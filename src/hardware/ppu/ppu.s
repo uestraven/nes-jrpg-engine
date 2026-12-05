@@ -208,6 +208,34 @@ done:   rts
         rts
 .endproc
 
+; -----------------------------------------------------------------------------
+; ppu_write_byte -- forced-blank single-byte VRAM write.
+;   tmp0 = address high, tmp1 = low, A = value.
+; -----------------------------------------------------------------------------
+.proc ppu_write_byte
+        pha
+        lda tmp0
+        ldx tmp1
+        jsr ppu_set_addr
+        pla
+        sta PPUDATA
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; ppu_read_byte -- forced-blank single-byte VRAM read. tmp0/tmp1 = address,
+;                  result in A. The first $2007 read returns the stale read
+;                  buffer and is discarded.
+; -----------------------------------------------------------------------------
+.proc ppu_read_byte
+        lda tmp0
+        ldx tmp1
+        jsr ppu_set_addr
+        lda PPUDATA                 ; discard the buffered byte
+        lda PPUDATA
+        rts
+.endproc
+
 ; =========================================================== update queue ===
 ;
 ; Command layout, repeated until a zero length byte:

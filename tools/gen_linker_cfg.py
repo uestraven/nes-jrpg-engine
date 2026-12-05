@@ -75,6 +75,12 @@ def build(cfg: dict) -> str:
     out.append(f"    BANK{bank_count - 1:02d}:   load = PRG{bank_count - 1:02d}   type = ro;")
     out.append(f"    CODE:     load = PRG{bank_count - 1:02d}   type = ro;")
     out.append(f"    RODATA:   load = PRG{bank_count - 1:02d}   type = ro;")
+    # The two fixed banks together are the only always-mapped code space, so
+    # the diagnostic application spills from bank 62 into the spare room in
+    # bank 63 via DIAG2/DIAGRO2. Both are fixed, so calls between them are
+    # ordinary jsr/jmp with no banking involved.
+    out.append(f"    DIAG2:    load = PRG{bank_count - 1:02d}   type = ro;")
+    out.append(f"    DIAGRO2:  load = PRG{bank_count - 1:02d}   type = ro;")
     out.append("    DMCSAMPLE:load = DMCSAMP type = ro;")
     out.append("    VECTORS:  load = VECTORS type = ro;")
     out.append("    CHR:      load = CHR     type = ro;")

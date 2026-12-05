@@ -39,6 +39,8 @@ scroll_y:       .res 1
 ppubuf_len:     .res 1      ; bytes currently used in the PPU update queue
 oam_dirty:      .res 1      ; non-zero: perform OAM DMA this frame
 pal_dirty:      .res 1      ; non-zero: rewrite the 32-byte palette this frame
+band_on:        .res 1      ; non-zero: tint the screen red for the duration of
+                            ; the NMI handler (vblank-overrun instrument)
 
 ; ---- controller state ----
 pad1:           .res 1      ; held buttons, port 1
@@ -96,6 +98,15 @@ ppu_queue:      .res 256
 ; ====================================================== working memory ($0400) ===
 .segment "BSS"
 
+; ---- shared diagnostic screen state ----
+hold_timer:     .res 1      ; frames a button has been held (exit gestures)
+test_state:     .res 1      ; 0 = idle, 1 = running, 2 = finished
+test_index:     .res 1      ; sweep cursor for the banking tests
+idle_min:       .res 2      ; smallest idle count seen since the screen opened
+chr_mode_sel:   .res 1      ; CHR banking mode selected by the CHR test
+mirror_sel:     .res 1      ; mirroring mode selected by the mirroring test
+mirror_res:     .res 4      ; four nametable alias check results, 0 = pass
+
 ; ---- shared diagnostic result state ----
 err_count:      .res 2      ; detected errors (saturating)
 iter_count:     .res 2      ; completed iterations (stress test)
@@ -122,6 +133,16 @@ save_seq:       .res 2
 save_work:      .res 32     ; staging copy of a save record
 save_scan_hi:   .res 1      ; non-destructive addressability scan cursor
 save_confirm:   .res 1      ; destructive-test confirmation state
+sm_a_class:     .res 1      ; slot A classification (0 valid, 1 bad checksum,
+                            ; 2 no record, 3 incomplete)
+sm_b_class:     .res 1      ; slot B classification
+sm_wp:          .res 1      ; write-protect check result, 0 = honoured
+sm_scan:        .res 1      ; 0 not run, 1 pass, 2 fail
+sm_action:      .res 1      ; last action performed, index into a label table
+sm_seq_a:       .res 2      ; slot A sequence number
+sm_seq_b:       .res 2      ; slot B sequence number
+sm_fail_lo:     .res 1      ; low byte of the first failing scan address
+sm_fail_hi:     .res 1
 
 ; ---- audio test ----
 audio_channel:  .res 1

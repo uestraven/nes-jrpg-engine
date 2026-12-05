@@ -67,7 +67,10 @@ skip_enter:
         jsr ppu_render_off
         jsr apu_silence
         jsr ppu_clear_oam
-        jmp text_clear
+        ; Clearing all of $2000-$2FFF (rather than just nametable 0) means a
+        ; screen that wrote into the second nametable, or that changed
+        ; mirroring, cannot leave anything behind for the next screen.
+        jmp ppu_clear_nametables
 .endproc
 
 ; -----------------------------------------------------------------------------

@@ -55,6 +55,8 @@
         lda mmc3_select
         and #<(~(MMC3_CHR_INVERT | MMC3_PRG_INVERT))
         sta mmc3_select             ; CHR mode 0, PRG mode 0
+        lda #MMC3_MIRROR_VERT
+        jsr mmc3_set_mirroring
 
         lda #DEF_CHR_R0
         ldx #0

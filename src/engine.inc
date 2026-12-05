@@ -14,7 +14,8 @@ ENGINE_INC = 1
 ; ======================================================= RAM: zero page ===
 .globalzp frame_count, nmi_count, nmi_ready, frame_missed, missed_count
 .globalzp idle_lo, idle_hi, spare_lo, spare_hi
-.globalzp ppu_ctrl, ppu_mask, scroll_x, scroll_y, ppubuf_len, oam_dirty, pal_dirty
+.globalzp ppu_ctrl, ppu_mask, scroll_x, scroll_y, ppubuf_len, oam_dirty
+.globalzp pal_dirty, band_on
 .globalzp pad1, pad1_prev, pad1_new, pad2, pad2_prev, pad2_new
 .globalzp mmc3_select, mmc3_mirror, mmc3_ram_prot, mmc3_banks
 .globalzp ptr, ptr2
@@ -24,10 +25,14 @@ ENGINE_INC = 1
 
 ; ============================================== RAM: buffers and work area ===
 .global oam_buffer, ppu_queue
+.global hold_timer, test_state, test_index, idle_min, chr_mode_sel
+.global mirror_sel, mirror_res
 .global err_count, iter_count, pass_count, fail_count
 .global prg_cursor, prg_fail_count, prg_fail_list, prg_obs
 .global chr_cursor, chr_fail_count, chr_fail_list, chr_readback, chr_expect
 .global save_slot, save_status, save_seq, save_work, save_scan_hi, save_confirm
+.global sm_a_class, sm_b_class, sm_wp, sm_scan, sm_action
+.global sm_seq_a, sm_seq_b, sm_fail_lo, sm_fail_hi
 .global audio_channel, audio_playing, audio_timer, audio_step, enabled_mask
 .global anim_phase, sprite_count, spr_x, spr_y
 .global text_buf
@@ -43,6 +48,7 @@ ENGINE_INC = 1
 ; ------------------------------------------------------------------- PPU ---
 .global ppu_init, ppu_render_off, ppu_render_on, ppu_load_palette
 .global ppu_set_addr, ppu_fill_vram, ppu_write_vram, ppu_read_vram_tile
+.global ppu_write_byte, ppu_read_byte
 .global ppu_clear_nametables, ppu_clear_oam
 .global queue_reset, queue_write_bytes, queue_write_fill, queue_flush
 .global palette_default

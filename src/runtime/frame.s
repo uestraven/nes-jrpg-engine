@@ -36,6 +36,7 @@
         sta spare_hi
         sta oam_dirty
         sta pal_dirty
+        sta band_on
         sta ppubuf_len
         rts
 .endproc
@@ -100,6 +101,18 @@ loop:
         tya
         pha
 
+        ; ---- optional vblank-overrun instrument (frame timing test) ----
+        ; Setting the red emphasis bit tints every pixel rendered while it is
+        ; set. If the handler finishes inside vertical blank nothing is tinted;
+        ; if it overruns, a red band appears at the top of the screen whose
+        ; height is the overrun in scanlines. Cost: 8 CPU cycles per frame when
+        ; enabled, 5 when disabled.
+        lda band_on
+        beq :+
+        lda ppu_mask
+        ora #PPUMASK_EMPH_R
+        sta PPUMASK
+:
         lda nmi_ready
         beq no_updates
 
@@ -160,6 +173,11 @@ counters:
         jsr input_poll
         jsr apu_tick
 
+        lda band_on
+        beq :+
+        lda ppu_mask
+        sta PPUMASK                 ; end of the instrumented interval
+:
         pla
         tay
         pla
