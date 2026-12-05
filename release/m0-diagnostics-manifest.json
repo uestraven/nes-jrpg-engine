@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "build_id": "87F2FDA+",
+  "build_id": "366854FD",
   "git": {
-    "commit": "87f2fdae17f643ddc4e6a112759a77db916acece",
-    "short": "87F2FDAE",
-    "working_tree_dirty": true
+    "commit": "366854fd92a29f46d3042186b8371032bd6f695c",
+    "short": "366854FD",
+    "working_tree_dirty": false
   },
   "toolchain": {
     "pinned": {
@@ -63,13 +63,13 @@
       "kind": "nes",
       "path": "build/m0-diagnostics.nes",
       "bytes": 786448,
-      "sha256": "18a6d97296f6cb8fc07756b5dec4d8e0db10674ce1fb5706304da84b5c5e152e"
+      "sha256": "2674ef9369f2ba92950aca22c63828b9dd0825d736e3d3713393b1234fe2780b"
     },
     {
       "kind": "prg",
       "path": "build/m0-diagnostics.prg",
       "bytes": 524288,
-      "sha256": "3b4ed755c576d6bc2a28beb9b75d47183bfb1a0f55adb8e2b2ae81cedf528e84"
+      "sha256": "62588a8a7b8e148df50a6c40648db6b632d0f53956387e2d01cc4b95d5a1c4c2"
     },
     {
       "kind": "chr",
@@ -87,7 +87,7 @@
       "kind": "dbg",
       "path": "build/m0-diagnostics.dbg",
       "bytes": 1089831,
-      "sha256": "b80707d965e31af0569f9c8f7556cddb4e253a84918a10bd1531c4ea4cd45d4e"
+      "sha256": "9905d7e7250b2e60a3fc002cf0f6a4fc429f74fd5b5a0ed808a6be2e003aef6a"
     }
   ],
   "prg_banks": [
@@ -467,7 +467,7 @@
       "bank": 62,
       "linked_bytes": 6666,
       "non_fill_bytes": 6630,
-      "sha256": "f7db6b60bd0cc8ae6d385c4cba773239f23ab93daf2b3cd212a422fbfbeb9fa5"
+      "sha256": "255e3a2cd82464cd6f94528d510e6426df48419882009f914dcd92aadd74a485"
     },
     {
       "bank": 63,
