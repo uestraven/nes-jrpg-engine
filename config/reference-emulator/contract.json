@@ -1,0 +1,165 @@
+{
+  "$comment": "The reference emulator contract. Every key below was read out of a real Mesen 2.1.1 settings.json produced by the emulator itself (see docs/architecture/REFERENCE_EMULATOR.md for how). No key here is invented. tools/container/validate_config.py checks the reference settings file against this contract before any acceptance test runs, and the harness additionally verifies the observable behaviour that matters.",
+  "emulator": {
+    "name": "Mesen",
+    "version": "2.1.1",
+    "release_tag": "2.1.1",
+    "source_repository": "https://github.com/SourMesen/Mesen2",
+    "release_url": "https://github.com/SourMesen/Mesen2/releases/tag/2.1.1",
+    "archive": "Mesen_2.1.1_Linux_x64.zip",
+    "archive_sha256": "7a9947575cc198209f743fef83fb2b702b786ea705506bdf3f2aea01ab7c1ce9",
+    "settings_schema_version": "2.1.1",
+    "settings_config_upgrade": 5
+  },
+  "container": {
+    "base_image": "ubuntu:22.04",
+    "image_tag": "nes-jrpg-mesen:2.1.1",
+    "dockerfile": "tools/container/Dockerfile.mesen"
+  },
+  "required_settings": [
+    {
+      "key": "Nes.Region",
+      "value": "Ntsc",
+      "why": "Pin NTSC explicitly. The default is 'Auto', which infers the region from the ROM; pinning removes the inference. The hardware contract is NTSC only."
+    },
+    {
+      "key": "Nes.ConsoleType",
+      "value": "Nes001",
+      "why": "The front-loading NTSC NES-001 is the modelled console."
+    },
+    {
+      "key": "Nes.RemoveSpriteLimit",
+      "value": false,
+      "why": "The eight-sprites-per-scanline restriction must stay. Removing it is a prohibited runtime enhancement, and graphics page 6 of the diagnostic depends on the limit being real."
+    },
+    {
+      "key": "Nes.AdaptiveSpriteLimit",
+      "value": false,
+      "why": "A second, softer sprite-limit relaxation. Also prohibited."
+    },
+    {
+      "key": "Nes.PpuExtraScanlinesBeforeNmi",
+      "value": 0,
+      "why": "Mesen's overclocking knob. Extra scanlines before the NMI would hand the engine CPU time real hardware does not have."
+    },
+    {
+      "key": "Nes.PpuExtraScanlinesAfterNmi",
+      "value": 0,
+      "why": "The other half of Mesen's overclocking. Must be zero."
+    },
+    {
+      "key": "Nes.EnableHdPacks",
+      "value": false,
+      "why": "HD texture replacement is prohibited. Mesen's own default is true, so this must be set explicitly."
+    },
+    {
+      "key": "Nes.DisableGameDatabase",
+      "value": true,
+      "why": "Stops Mesen applying per-game overrides from its internal database. The diagnostic ROM is not in any database, but an override must be impossible rather than merely unlikely."
+    },
+    {
+      "key": "Nes.EnableCpuTestMode",
+      "value": false,
+      "why": "A debug mode that changes CPU behaviour."
+    },
+    {
+      "key": "Nes.DisableSprites",
+      "value": false,
+      "why": "A debug view that stops the sprite layer being rendered. It must stay off: the graphics diagnostic's sprite pages and the eight-per-scanline limit demonstration would show nothing, and the qualification reads rendered pixels to prove the sprite limit is enforced."
+    },
+    {
+      "key": "Nes.DisableBackground",
+      "value": false,
+      "why": "The same debug view for the background layer. It must stay off: every diagnostic screen draws its text into the nametable, so with the background suppressed the screens would be blank and every content assertion would be meaningless."
+    },
+    {
+      "key": "Nes.DisableFlashSaves",
+      "value": false,
+      "why": "Battery-backed saves must persist."
+    },
+    {
+      "key": "Nes.RandomizeCpuPpuAlignment",
+      "value": false,
+      "why": "Deterministic CPU/PPU alignment, so timing measurements are repeatable. Real hardware alignment varies; that variability is a physical-validation question, not something to inject into a reproducible test."
+    },
+    {
+      "key": "Nes.RandomizeMapperPowerOnState",
+      "value": false,
+      "why": "Determinism. The ROM's independence from power-on mapper state is tested separately, in the purpose-built emulator, which boots from three different states."
+    },
+    {
+      "key": "Nes.RamPowerOnState",
+      "value": "AllZeros",
+      "why": "Deterministic. The ROM must not depend on startup RAM contents, which is asserted separately by booting the purpose-built emulator from three different RAM fills."
+    },
+    {
+      "key": "Nes.RestrictPpuAccessOnFirstFrame",
+      "value": false,
+      "why": "Left at Mesen's default. The ROM performs the documented two-vblank warm-up wait, so it does not depend on this either way."
+    },
+    {
+      "key": "Emulation.EmulationSpeed",
+      "value": 100,
+      "why": "Normal speed. Note that changing this does NOT change emulated hardware timing -- it changes how fast the emulation is driven in wall-clock terms. Accelerated stress runs are permitted on that basis and are not overclocking."
+    },
+    {
+      "key": "Emulation.RunAheadFrames",
+      "value": 0,
+      "why": "Run-ahead re-simulates frames to hide latency. It must be off for timing measurements to mean anything."
+    },
+    {
+      "key": "Cheats.DisableAllCheats",
+      "value": true,
+      "why": "No cheats, as a belt-and-braces measure alongside shipping no cheat files."
+    },
+    {
+      "key": "Preferences.AutomaticallyCheckForUpdates",
+      "value": false,
+      "why": "The container runs with no network; an update check would be a pointless failure path."
+    },
+    {
+      "key": "Preferences.EnableAutoSaveState",
+      "value": false,
+      "why": "Save states must not substitute for native persistent saves."
+    },
+    {
+      "key": "Preferences.EnableRewind",
+      "value": false,
+      "why": "Rewind continuously captures state and perturbs timing."
+    },
+    {
+      "key": "Preferences.SingleInstance",
+      "value": false,
+      "why": "Tests run concurrently in separate containers."
+    }
+  ],
+  "verified_behaviour": [
+    {
+      "check": "scanlines_per_frame",
+      "expect": 262,
+      "why": "NTSC. Proves the region is NTSC and that no extra scanlines have been inserted, independently of what the settings file says."
+    },
+    {
+      "check": "vblank_start_scanline",
+      "expect": 241,
+      "why": "NTSC vertical blank begins at scanline 241."
+    },
+    {
+      "check": "nmi_at_vblank",
+      "expect": true,
+      "why": "The NMI must arrive inside vertical blank."
+    }
+  ],
+  "known_limitations": [
+    "Mesen sandboxes Lua: the io, os and package libraries are absent, so a script cannot open a file or spawn a process, and emu.log does not reach stdout even with --enableStdout. However print DOES reach stdout with --enableStdout, measured 2026-12-05 with tools/container/harness/probe_api.lua, and that is the primary reporting channel. Cartridge save RAM is retained as a supporting channel with 8188 bytes of capacity.",
+    "--testRunner does not render to a window, so a virtual-display capture of a headless run is blank. Screenshots are obtained instead with emu.takeScreenshot(), which returns a PNG regardless of any display, and sent out over stdout base64-encoded with a length and a CRC-32.",
+    "emu.setInput ignores its port argument in 2.1.1: every port value drives player 1 and emu.getInput(1) stays idle. Controller port 2 is therefore NOT emulation-verified under Mesen; it is verified in the purpose-built emulator and on the physical checklist. Measured with tools/container/harness/probe_pad2.lua.",
+    "OPEN BLOCKER: a Mesen process in this container exits 255 after about 100 seconds of wall clock, at any frame count. Two observations on 2026-12-05, at 4207 and 27000 frames, both at 100.6 seconds. Runs finishing inside about 60 seconds have all succeeded. The 108000-frame stress requirement needs about 400 seconds and so cannot complete in one process until this is diagnosed. See docs/architecture/REFERENCE_EMULATOR.md section 8.",
+    "Mesen reports an OAM DMA as 256 individual writes to $2004, so any instrumentation counting PPU register writes must classify the burst once from its $4014 trigger rather than treating each write as an independent access.",
+    "Mesen numbers the NES pre-render scanline -1, not 261. Instrumentation that looks for 261 silently misses the scanline where an overrunning vertical-blank update lands first.",
+    "Mesen shows a modal first-run configuration wizard when no settings file exists, and it blocks --testRunner indefinitely with no output. The reference settings file suppresses it.",
+    "Xvfb provides no GL driver; Mesa's software rasteriser is required or Mesen hangs during renderer initialisation.",
+    "Audio is not verified in the container: the audio device is a dummy. The audio diagnostic is verified to the extent of its register writes and its on-screen state.",
+    "Mesen's keyboard bindings are opaque integer key codes assigned by its own auto-configuration, so GUI-mode keyboard automation is not used. All input is driven through emu.setInput from Lua."
+  ]
+}
