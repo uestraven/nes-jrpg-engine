@@ -190,14 +190,20 @@ two more (`frame_missed`, `save_slot`) in final cleanup.
 
 | | Bytes | Share |
 |---|---|---|
-| Linked content | 11,445 | 2.18% |
-| Unused (filled `$FF`) | 512,843 | 97.82% |
+| Linked content | 13,128 | 2.50% |
+| Unused (filled `$FF`) | 511,160 | 97.50% |
 
-Per bank: banks 0-61 hold a 67-byte signature block each; bank 62 holds the
-diagnostic application (6,655 of 8,192 bytes used, 1,537 free); bank 63 holds the
-runtime, handlers, vectors, the DMC sample and the diagnostic overflow (5,230 of
-8,192 used). **Remaining capacity for the game: 60 banks of 8 KiB entirely free,
-plus about 1.5 KiB in bank 62 and 2.9 KiB in bank 63.**
+Per bank: banks 0-61 hold nothing but their 67-byte signature block, leaving
+8,125 bytes free in each; bank 62 holds the diagnostic application
+(6,666 of 8,192 bytes used, 1,526 free); bank 63 holds the runtime,
+interrupt handlers, vectors, the DMC sample and the diagnostic overflow
+(5,308 of 8,192 used, 2,884 free). The runtime itself — boot, frame
+scheduler, PPU, APU, input, mapper, text and save code — is 2,096
+bytes.
+
+**Remaining capacity for the game: 503,750 bytes across the 62
+switchable banks, plus 1,526 bytes in bank 62 and 2,884 bytes
+in bank 63.**
 
 The fixed-bank pressure is worth flagging now rather than later: the two fixed
 banks together are only 16 KiB and are the only always-mapped code space. The M0
@@ -431,19 +437,36 @@ Physical validation settles it.
 
 ## 10. Build artifacts and SHA-256 hashes
 
-Built from commit `__COMMIT__`, build identifier **`__BUILD_ID__`**, on a clean
+Built from commit `f7d4270`, build identifier **`F7D4270B`**, on a clean
 working tree. Reproduce with `make clean && make release`.
 
-__ARTIFACT_TABLE__
+| Artifact | Bytes | SHA-256 |
+|---|---|---|
+| `build/m0-diagnostics.nes` | 786,448 | `ff50bf74b2874fcaa7f0382764d8da3c6d0d7777f621f50b35c6717cf0804f0f` |
+| `build/m0-diagnostics.prg` | 524,288 | `9a9d2d3292239460c0f3d8a63569eb1c5bcda20a263287f4492d4f3628559217` |
+| `build/m0-diagnostics.chr` | 262,144 | `f624711ebe080d3e6d8e77a5df57f2396d582fb1ea19e6a1c1cc4aaefaef89b1` |
+| `build/m0-diagnostics.map` | 51,797 | `ccacaa97f3e96e37432853816b439ddf507eae47a0678acd6b5e8e886c6e81a3` |
+| `build/m0-diagnostics.dbg` | 1,089,822 | `1adb2a36bd3fb7db5f786da480a037968df64321d7047cf1ab42db0f1d333a5c` |
 
 Independent clean rebuild: **byte-identical** for `.nes`, `.prg` and `.chr`,
 verified by `tools/check_determinism.py`, which performs a complete second build
 into a fresh directory and compares.
 
 Note on the build identifier: a ROM necessarily carries the hash of the commit it
-was built *from*, so these hashes correspond to commit `__COMMIT__` — the commit
-immediately before the one that adds this report. The `.map` and `.dbg` hashes
-are included for completeness but are not part of the shipped artifact set.
+was built *from*, which is why the identifier displayed on the ROM's menu is
+`F7D4270B` rather than the hash of the commit that records these numbers.
+`make clean && make release` at commit `f7d4270` reproduces the hashes above
+exactly; a build from any other commit differs **only** in the eight-character
+identifier string embedded in PRG bank 62.
+
+That last claim was verified rather than asserted: building the same sources with
+a clean-tree identifier (`F7D4270B`) and with a dirty-tree identifier
+(`F7D4270+`) and diffing the two 786,448-byte images gives **exactly one
+differing byte**, at file offset `0x7D09D` — CPU address `$D08D` in bank 62,
+which is the eighth character of `str_build_id`.
+
+The `.map` and `.dbg` hashes are included for completeness but are not part of
+the shipped artifact set.
 
 ---
 
@@ -645,10 +668,12 @@ is configured and no authorisation to push was given.
 | `f48d489` | verification emulator, test suite, and the defects it found |
 | `4cdd673` | architecture, hardware and decision documentation |
 | `90deca3` | independent emulator cross-check against jsnes |
-| `__COMMIT_SHORT__` | final cleanup: removed two write-only variables |
+| `f7d4270` | final cleanup, and this report |
 
-The commit adding this report follows. Artifact hashes in §10 are from commit
-`__COMMIT__`.
+Artifact hashes in §10 are from a clean-tree `make clean && make release` at
+commit `f7d4270`. The commit that follows fills those hashes into §10 and
+corrects the PRG capacity figures; it changes no source, so the artifacts it
+produces are the same ones listed.
 
 ---
 
