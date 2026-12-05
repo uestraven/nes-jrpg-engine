@@ -61,9 +61,11 @@ raises the load.**
 
 ### DMC cycle stealing
 
-A DMC sample fetch steals one CPU cycle, at most once per 432 CPU cycles even at
-the fastest rate — about 6 cycles inside a 2,273-cycle vblank. That is inside the
-headroom above. It is not separately measured: the verification emulator does not
+A DMC sample fetch halts the CPU for 1 to 4 cycles, and one fetch covers eight
+output-unit clocks. At the fastest NTSC rate (period 54 CPU cycles) that is a
+fetch roughly every 432 CPU cycles, so a 2,273-cycle vertical blank absorbs at
+most about five fetches, or **up to ~20 cycles**. That is inside the headroom
+above. It is not separately measured: the verification emulator does not
 model DMC DMA (see `tools/nesemu/nes.py`), and on real hardware it shows up as a
 slightly reduced idle count. The audio diagnostic's combined test plus the frame
 timing test's band instrument is how to observe it on a console.

@@ -34,7 +34,7 @@
 
 .include "diag.inc"
 
-C_VAL    = COL_LEFT + 8
+C_VAL    = COL_LEFT + 9
 R_SLOTA  = ROW_BODY
 R_SLOTB  = ROW_BODY + 1
 R_WP     = ROW_BODY + 3

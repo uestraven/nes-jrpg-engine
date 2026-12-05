@@ -114,7 +114,7 @@ help:
         jsr text_at
         ldy cnt0
         iny
-        cpy #4
+        cpy #5
         bne help
 
         ; the row the bounded VRAM update rewrites every frame
@@ -409,12 +409,13 @@ tl4: .asciiz "VRAM/FR :"
 tl5: .asciiz "SPRITES :"
 tl6: .asciiz "VB BAND :"
 
-help_lo: .byte <th0, <th1, <th2, <th3
-help_hi: .byte >th0, >th1, >th2, >th3
+help_lo: .byte <th0, <th1, <th2, <th3, <th4
+help_hi: .byte >th0, >th1, >th2, >th3, >th4
 th0: .asciiz "L/R: VRAM LOAD"
 th1: .asciiz "U/D: SPRITE COUNT"
 th2: .asciiz "SELECT: VBLANK BAND"
 th3: .asciiz "START: RESET COUNTERS"
+th4: .asciiz "B: BACK TO MENU"
 
 onoff_lo: .byte <oo0, <oo1
 onoff_hi: .byte >oo0, >oo1

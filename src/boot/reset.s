@@ -71,6 +71,11 @@ clear_oam:
         bne clear_oam
 
         ; ---- second vblank wait: PPU is now fully warmed up ----
+        ; Writes to $2000, $2001, $2005 and $2006 are ignored for about 29,658
+        ; CPU cycles after reset (NESdev, PPU power-up state). Two vblank waits
+        ; with the RAM clear between them is comfortably longer than that, which
+        ; is why the $2000/$2001 writes above are repeated by ppu_init and
+        ; ppu_render_off after this point rather than trusted.
 vblank2:
         bit PPUSTATUS
         bpl vblank2
