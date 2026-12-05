@@ -1,0 +1,63 @@
+# Containerised Mesen 2 for independent emulator verification.
+#
+# Why a container: Mesen 2's Linux release requires glibc 2.34 or newer and the
+# engineering host provides 2.26, with no SDL2 and no X server. Rather than
+# abandon independent verification, the emulator runs in a pinned Ubuntu 22.04
+# image (glibc 2.35) with SDL2 and a virtual display.
+#
+# The Mesen archive is NOT downloaded during the build. It is fetched once on the
+# host, its SHA-256 recorded, and passed into the build context, so the image is
+# reproducible from a known artifact and the build needs no network.
+#
+#   tools/container/mesen.sh build     # build the image
+#   tools/container/mesen.sh verify    # run the verification session
+#
+# Pinned versions:
+#   base      ubuntu:22.04 (glibc 2.35)
+#   Mesen     2.1.1, Mesen_2.1.1_Linux_x64.zip
+#             sha256 7a9947575cc198209f743fef83fb2b702b786ea705506bdf3f2aea01ab7c1ce9
+FROM ubuntu:22.04
+
+ARG MESEN_SHA256=7a9947575cc198209f743fef83fb2b702b786ea705506bdf3f2aea01ab7c1ce9
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Mesen 2 is a self-contained .NET build, so no runtime is needed -- only SDL2
+# for audio/video, and a virtual display because it is a GUI application.
+RUN apt-get update && apt-get install --no-install-recommends -y \
+        libsdl2-2.0-0 \
+        xvfb \
+        unzip \
+        ca-certificates \
+        libicu70 \
+        libfontconfig1 \
+        libx11-6 \
+        libxext6 \
+        libxrandr2 \
+        libxcursor1 \
+        libxi6 \
+        libgl1 \
+        libglx-mesa0 \
+        libgl1-mesa-dri \
+        libegl1 \
+        libgbm1 \
+        libpulse0 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Xvfb provides no hardware GL. Without a software rasteriser Mesen hangs during
+# renderer initialisation, so force Mesa's llvmpipe and a dummy audio device.
+ENV LIBGL_ALWAYS_SOFTWARE=1 \
+    GALLIUM_DRIVER=llvmpipe \
+    SDL_AUDIODRIVER=dummy
+
+WORKDIR /opt/mesen
+COPY Mesen2.zip /tmp/Mesen2.zip
+RUN echo "${MESEN_SHA256}  /tmp/Mesen2.zip" | sha256sum -c - \
+    && unzip -q /tmp/Mesen2.zip -d /opt/mesen \
+    && rm /tmp/Mesen2.zip \
+    && chmod +x /opt/mesen/Mesen \
+    && /opt/mesen/Mesen --help > /opt/mesen/help.txt 2>&1 || true
+
+# A writable home is needed: Mesen stores its settings and its Lua output there.
+ENV HOME=/work/.mesen-home
+WORKDIR /work

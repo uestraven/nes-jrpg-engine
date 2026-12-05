@@ -71,7 +71,7 @@ CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
              --bin-include-dir $(GEN)
 
 .PHONY: all build test validate release clean generated toolchain-version timing \
-        crosscheck
+        crosscheck mesen-verify mesen-capture
 
 all: build
 
@@ -146,6 +146,16 @@ crosscheck: build
 	  node tools/crosscheck/jsnes_crosscheck.mjs $(ROM) "$(JSNES_DIR)/src/index.js" \
 	    "$$($(PYTHON) -I tools/dump_symbols.py --map $(MAP) --dbg $(DBG))"; \
 	fi
+
+# Independent emulator verification under containerised Mesen 2. Skips cleanly
+# when docker or the image is unavailable, so a missing optional tool never
+# fails the build. See docs/hardware/EMULATOR_ENVIRONMENT.md.
+mesen-verify: build
+	@tools/container/mesen.sh verify || \
+	  { echo "mesen-verify unavailable or failed (see the message above)"; exit 1; }
+
+mesen-capture: build
+	@tools/container/mesen.sh capture
 
 release: build validate test
 	@$(PYTHON) -I tools/make_manifest.py --config $(CONFIG) --rom $(ROM) \

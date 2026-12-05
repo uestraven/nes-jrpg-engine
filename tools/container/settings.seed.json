@@ -1,0 +1,11 @@
+{
+  "_comment": "Minimal Mesen 2 settings seed. Mesen shows a modal first-run configuration wizard when no settings file exists, and that wizard blocks --testRunner indefinitely with no output on stdout -- the symptom is a process that sits at 2% CPU forever. The mere presence of a settings file suppresses it. Verified against Mesen 2.1.1 on 2026-12-05 by capturing the virtual display and reading the dialog.",
+  "Version": "2.1.1",
+  "Preferences": {
+    "AutomaticallyCheckForUpdates": false,
+    "SingleInstance": false,
+    "PauseWhenInBackground": false,
+    "PauseWhenInMenusAndConfig": false,
+    "ConfirmExitResetPower": false
+  }
+}
