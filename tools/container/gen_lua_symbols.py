@@ -17,10 +17,34 @@ sys.path.insert(0, str(HERE.parent))
 
 import maplib  # noqa: E402
 
-NEEDED = ("pad1", "menu_index", "app_state", "ppu_ctrl", "ppu_mask",
-          "pass_count", "fail_count", "test_state", "mirror_res",
-          "prg_fail_count", "chr_fail_count", "frame_count", "missed_count",
-          "iter_count", "err_count", "nmi_handler")
+NEEDED = (
+    # frame scheduler and PPU shadows
+    "frame_count", "nmi_count", "nmi_ready", "missed_count",
+    "idle_lo", "idle_hi", "spare_lo", "idle_min", "band_on",
+    "ppu_ctrl", "ppu_mask", "scroll_x", "scroll_y", "ppubuf_len", "ppu_queue",
+    # mapper shadows
+    "mmc3_select", "mmc3_mirror", "mmc3_ram_prot", "mmc3_banks",
+    # input
+    "pad1", "pad1_new", "pad2", "hold_timer",
+    # application state
+    "app_state", "menu_index", "sub_page",
+    # shared diagnostic results
+    "test_state", "test_index",
+    "pass_count", "fail_count", "err_count", "iter_count",
+    "prg_fail_count", "prg_fail_list", "prg_obs",
+    "chr_fail_count", "chr_fail_list", "chr_cursor",
+    "mirror_res", "mirror_sel",
+    # save diagnostic
+    "sm_a_class", "sm_b_class", "sm_wp", "sm_scan", "sm_action",
+    "sm_seq_a", "sm_seq_b", "sm_fail_lo", "sm_fail_hi",
+    "save_seq", "save_work", "save_slot_a", "save_slot_b", "save_scratch",
+    # audio diagnostic
+    "audio_channel", "audio_playing", "audio_step", "enabled_mask",
+    # graphics and stress
+    "sprite_count", "anim_phase", "stress_bank", "stress_chr", "oam_buffer",
+    # code addresses used for execution breakpoints
+    "nmi_handler", "reset_handler", "irq_handler", "queue_flush",
+)
 
 
 def main() -> int:
