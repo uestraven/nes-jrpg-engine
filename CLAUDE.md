@@ -13,6 +13,7 @@ a change and a bug that is invisible until it runs on real hardware.
 | the mapper, banking, mirroring | `docs/architecture/BANKING_CONTRACT.md` |
 | the NMI handler, the update queue, anything per-frame | `docs/architecture/FRAME_TIMING.md` |
 | the Makefile, generators, linker config | `docs/architecture/BUILD_SYSTEM.md` |
+| the Mesen harness, evidence, execution modes | `docs/architecture/REFERENCE_EMULATOR.md` |
 
 ## 2. Hard invariants
 
@@ -98,7 +99,7 @@ looking at.
 | `Host*` | the built artifact is well formed | `tests/test_host_*.py` |
 | `Tool*` | the verification emulator is correct | `tests/test_tool_cpu.py`, `tests/test_tool_model.py` |
 | `Emulated*` | the ROM behaves correctly under a hardware model | `tests/test_emulated.py` |
-| *independent emulator* | the ROM behaves correctly under an unrelated emulator | `make mesen-verify`, `make crosscheck` |
+| *independent emulator* | the ROM behaves correctly under an unrelated emulator | `make mesen-verify`, `make crosscheck`, `make mesen-qualify` |
 | *physical* | observed on a real console | **never automated** — `docs/hardware/PHYSICAL_VALIDATION.md` |
 
 Rules:
@@ -115,6 +116,15 @@ Rules:
   forced-blank redraw stops the controller being sampled for a frame or two.
 * **Never report a test as passed unless it was executed and its result
   observed.** This applies to documentation too.
+* **Keep authentic and instrumented execution apart.** A Mesen harness script
+  declares `H.mode("authentic")` or `H.mode("instrumented")` before `H.run`.
+  Authentic execution may not write emulated memory, inject state, add a cheat
+  or load a save state — the harness enforces this by replacing those entry
+  points — and its evidence is written to a separate directory. Instrumented
+  evidence must never be cited as describing unmodified gameplay, and no
+  save-memory test may use the save-RAM reporting channel, because it would
+  overwrite the bytes under test. See
+  `docs/architecture/REFERENCE_EMULATOR.md` section 4.
 
 ## 6. Adding a diagnostic screen
 
