@@ -669,11 +669,12 @@ is configured and no authorisation to push was given.
 | `4cdd673` | architecture, hardware and decision documentation |
 | `90deca3` | independent emulator cross-check against jsnes |
 | `f7d4270` | final cleanup, and this report |
+| `d115e41` | the release artifact hashes recorded in §10 |
 
 Artifact hashes in §10 are from a clean-tree `make clean && make release` at
-commit `f7d4270`. The commit that follows fills those hashes into §10 and
-corrects the PRG capacity figures; it changes no source, so the artifacts it
-produces are the same ones listed.
+commit `f7d4270`. The commit that records them changes no source, so the only
+difference in an image built from it is the one build-identifier byte described
+in §10.
 
 ---
 
