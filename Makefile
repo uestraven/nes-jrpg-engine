@@ -70,7 +70,8 @@ INCDIRS := src src/hardware src/hardware/mapper src/runtime src/diagnostics $(GE
 CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
              --bin-include-dir $(GEN)
 
-.PHONY: all build test validate release clean generated toolchain-version timing
+.PHONY: all build test validate release clean generated toolchain-version timing \
+        crosscheck
 
 all: build
 
@@ -131,6 +132,20 @@ validate: build
 
 timing: build
 	$(PYTHON) -I tools/measure_timing.py --rom $(ROM) --map $(MAP) --dbg $(DBG)
+
+# Independent emulator cross-check. jsnes is deliberately NOT a project
+# dependency: it is installed out of tree, and this target says so and exits 0
+# when it is absent, so a missing optional tool never fails the build.
+JSNES_DIR ?= /tmp/jsnes-check/node_modules/jsnes
+crosscheck: build
+	@if [ ! -f "$(JSNES_DIR)/src/index.js" ]; then \
+	  echo "jsnes not installed; skipping the independent cross-check."; \
+	  echo "to enable it, run:"; \
+	  echo "  mkdir -p /tmp/jsnes-check && cd /tmp/jsnes-check && npm --registry=https://registry.npmjs.org install jsnes@3.1.0"; \
+	else \
+	  node tools/crosscheck/jsnes_crosscheck.mjs $(ROM) "$(JSNES_DIR)/src/index.js" \
+	    "$$($(PYTHON) -I tools/dump_symbols.py --map $(MAP) --dbg $(DBG))"; \
+	fi
 
 release: build validate test
 	@$(PYTHON) -I tools/make_manifest.py --config $(CONFIG) --rom $(ROM) \

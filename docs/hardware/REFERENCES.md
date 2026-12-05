@@ -25,7 +25,6 @@ explicitly rather than silently resolved.
 | Standard controller | https://www.nesdev.org/wiki/Standard_controller | 2026-12-05 | bit 0 reads **1 if pressed, 0 if not**; shift order A, B, Select, Start, Up, Down, Left, Right, first bit out is A; reads 9 and later return 1 on official controllers |
 | Controller reading | https://www.nesdev.org/wiki/Controller_reading | 2026-12-05 | the strobe-and-read sequence; a DMC fetch coinciding with a `$4016`/`$4017` read clocks the shift register twice and deletes a bit, usually seen as a spurious Right; the documented mitigations are repeated reads with comparison, or OAM-DMA cycle alignment. **The page does not specify an attempt count**, so the four-attempt bound in `input_poll` is this project's engineering choice, not a documented figure |
 | CIC lockout chip | https://www.nesdev.org/wiki/CIC_lockout_chip | 2026-12-05 | the lock/key handshake; the front-loading NES has a CIC, the Famicom and top-loading NES do not; the charge-pump and cut-pin-4 options |
-| Cartridge connector | https://www.nesdev.org/wiki/Cartridge_connector | — | **not yet read**; the 72-pin pinout claim in the hardware contract is carried over from the assignment and is unverified |
 
 ### Terminology conflict, resolved
 
@@ -56,7 +55,39 @@ diagnostic.
 | Topic | URL | Verified | Used for |
 |---|---|---|---|
 | Mesen 2 releases | https://api.github.com/repos/SourMesen/Mesen2/releases/latest | 2026-12-05 | current release 2.1.1; the Linux x64 archive is a single 83 MB binary, SHA-256 `7a9947575cc198209f743fef83fb2b702b786ea705506bdf3f2aea01ab7c1ce9`, which requires glibc 2.34 and fails on this host (glibc 2.26) |
-| EverDrive N8 Pro | https://krikzz.com/our-products/cartridges/everdrive-n8-pro-nes.html | — | **HTTP 429 in this environment**; not read. All EverDrive claims in `PROCUREMENT.md` are flagged as requiring project-owner verification |
+| EverDrive N8 Pro | https://krikzz.com/our-products/cartridges/everdrive-n8-pro-nes.html | — | **HTTP 429 in this environment** on repeated attempts; not read. All EverDrive claims in `PROCUREMENT.md` are flagged as requiring project-owner verification |
+| jsnes 3.1.0 | https://github.com/bfirsh/jsnes (npm `jsnes@3.1.0`) | 2026-12-05 | used as the independent emulator cross-check (`make crosscheck`). Its `src/mappers/mapper4.js` was read directly: it maps the 2 KiB CHR windows as `arg` and `arg + 1` without masking bit 0, so it does not implement the ignored low bit of R0/R1 — see §"Cross-check disagreement" below |
+| NES-TKROM | https://www.nesdev.org/wiki/TKROM | 2026-12-05 | TKROM is MMC3 with up to 512 KB PRG, up to 256 KB CHR and 8 KB battery-backed PRG RAM — exactly this project's hardware contract. TLROM has no PRG RAM, TSROM's RAM is not battery-backed, and TKSROM is mapper 118 with CHR capped at 128 KB |
+| iNES Mapper 004 | https://www.nesdev.org/wiki/INES_Mapper_004 | 2026-12-05 | chip-level limits: up to 512K PRG, up to 256K CHR, an 8K PRG RAM window. The page gives no per-board breakdown |
+| Cartridge connector | https://www.nesdev.org/wiki/Cartridge_connector | 2026-12-05 | the NES cartridge edge connector is **72-pin** (Famicom is 60), +5V on pin 36, GND on pins 1 and 72; A0-A14 with /ROMSEL supplying the A15 information, M2, CPU R/W, PPU A0-A13 and /A13, PPU /RD and /WR, CIRAM A10 and /CE, /IRQ |
+
+## Cross-check disagreement, and how it was resolved
+
+`make crosscheck` runs the ROM under **jsnes 3.1.0**, an unrelated third-party
+JavaScript NES emulator, and compares the bank diagnostics' own result counters
+against the figures obtained from this project's emulator.
+
+| Diagnostic | tools/nesemu | jsnes 3.1.0 |
+|---|---|---|
+| PRG bank test | 128 pass, 0 fail | **128 pass, 0 fail** |
+| CHR bank test | 1152 pass, 0 fail | 1024 pass, **128 fail** |
+
+The 128 failures are exactly phase 2's third sub-check, which programs CHR
+register R0 with an **odd** unit number and asserts the mapping does not move.
+
+**The documentation decides this.** NESdev MMC3 (verified 2026-12-05) states of
+the bank data register: "R0 and R1 ignore the bottom bit", and of the CHR
+layout: "2 KiB banks can only select even numbered CHR banks. (The lowest bit is
+ignored.)" jsnes's `mapper4.js` maps `arg` and `arg + 1` directly without
+masking, so it does not implement that rule. **The ROM's check is correct and the
+emulator is inaccurate.**
+
+This is what an independent cross-check is for: it located a real behavioural
+disagreement, and the disagreement was settled against a published specification
+rather than by preferring whichever emulator was convenient. It is also a
+reminder that the 1152-pass figure from this project's own emulator is only
+evidence that the ROM and that emulator agree. **Physical validation settles it
+for certain** — `docs/hardware/PHYSICAL_VALIDATION.md` check 7.
 
 ## How to re-verify
 
