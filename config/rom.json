@@ -1,0 +1,80 @@
+{
+  "$comment": "Authoritative ROM configuration for the M0 diagnostic ROM. Consumed by tools/gen_linker_cfg.py, tools/gen_prg_banks.py, tools/gen_chr.py, tools/make_manifest.py and tests/. Any change here must be mirrored in src/boot/header.s (tests enforce this).",
+  "rom_name": "m0-diagnostics",
+  "mapper": 4,
+  "submapper": 0,
+  "mapper_name": "MMC3",
+  "console_type": 0,
+  "timing": 0,
+  "timing_name": "NTSC",
+  "expansion_device": 1,
+  "expansion_device_name": "standard NES controller",
+  "header_size": 16,
+  "header_format": "NES 2.0",
+  "trainer": false,
+  "four_screen": false,
+  "battery": true,
+  "prg_rom_bytes": 524288,
+  "prg_bank_size": 8192,
+  "prg_bank_count": 64,
+  "chr_rom_bytes": 262144,
+  "chr_unit_size": 1024,
+  "chr_unit_count": 256,
+  "prg_ram_volatile_bytes": 0,
+  "prg_nvram_bytes": 8192,
+  "chr_ram_bytes": 0,
+  "total_file_bytes": 786448,
+  "prg_layout": {
+    "window_a": {
+      "cpu_range": "8000-9FFF",
+      "mmc3_register": "R6",
+      "kind": "switchable"
+    },
+    "window_b": {
+      "cpu_range": "A000-BFFF",
+      "mmc3_register": "R7",
+      "kind": "switchable"
+    },
+    "window_c": {
+      "cpu_range": "C000-DFFF",
+      "kind": "fixed",
+      "bank": 62
+    },
+    "window_d": {
+      "cpu_range": "E000-FFFF",
+      "kind": "fixed",
+      "bank": 63
+    }
+  },
+  "prg_bank_roles": {
+    "0": "shared diagnostic data (palettes, strings, DMC sample) + bank signature",
+    "1-61": "PRG bank-test signature banks",
+    "62": "fixed bank: diagnostic application code",
+    "63": "fixed bank: boot, runtime, interrupt handlers, vectors"
+  },
+  "chr_unit_roles": {
+    "0-1": "font and UI tiles (background pattern table)",
+    "2-3": "graphics-test background patterns",
+    "4-7": "sprite tiles",
+    "8-255": "CHR bank-test signature units"
+  },
+  "chr_initial_mode": 0,
+  "chr_initial_mode_note": "MMC3 $8000 bit 7 = 0: two 2 KiB windows at PPU $0000/$0800, four 1 KiB windows at PPU $1000-$1FFF",
+  "signature": {
+    "prg_magic": [165, 90],
+    "prg_header_offset": 0,
+    "prg_table_offset": 4,
+    "prg_table_length": 32,
+    "prg_formula": "sig[i] = ((bank*29 + i*7) & 0xFF) ^ ((i*2) & 0xFF)",
+    "chr_signature_tile": 63,
+    "chr_signature_offset": 1008,
+    "chr_formula": "plane0[row] = ((unit*37 + row*11) & 0xFF) ^ 0x5A ; plane1[row] = (unit ^ (row*29)) & 0xFF"
+  },
+  "ram_allocation": [
+    { "range": "0000-00FF", "name": "ZEROPAGE", "purpose": "zero-page variables" },
+    { "range": "0100-01FF", "name": "STACK", "purpose": "CPU hardware stack" },
+    { "range": "0200-02FF", "name": "OAMBUF", "purpose": "OAM shadow buffer (OAM DMA source)" },
+    { "range": "0300-03FF", "name": "PPUBUF", "purpose": "PPU VRAM update queue" },
+    { "range": "0400-07FF", "name": "BSS", "purpose": "diagnostic working memory" }
+  ]
+}

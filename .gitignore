@@ -1,0 +1,6 @@
+# Build output. Everything under build/ is reproducible from source.
+/build/
+
+# Python bytecode from the host-side tools and tests.
+__pycache__/
+*.pyc

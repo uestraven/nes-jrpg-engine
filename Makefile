@@ -1,0 +1,142 @@
+# =============================================================================
+# nes-jrpg-engine -- M0 diagnostic ROM build
+#
+# Targets:
+#   make build     assemble and link build/m0-diagnostics.nes and its artifacts
+#   make test      run the host-side test suite (also builds)
+#   make validate  structural validation of the built ROM + determinism check
+#   make release   build, validate, test, and record artifact hashes
+#   make clean     remove everything under build/
+#
+# Toolchain: cc65 2.19 (ca65 / ld65). See docs/architecture/BUILD_SYSTEM.md for
+# installation and version-pinning requirements.
+# =============================================================================
+
+SHELL      := /bin/sh
+ROM_NAME   := m0-diagnostics
+
+CC65_PREFIX ?= $(HOME)/.local/cc65-2.19
+CA65       ?= $(CC65_PREFIX)/bin/ca65
+LD65       ?= $(CC65_PREFIX)/bin/ld65
+PYTHON     ?= python3
+
+BUILD      ?= build
+OBJ        := $(BUILD)/obj
+GEN        := $(BUILD)/generated
+
+CONFIG     := config/rom.json
+CFG        := $(GEN)/mmc3_512k.cfg
+CHRBIN     := $(GEN)/chr.bin
+CHRINC     := $(GEN)/chr_tiles.inc
+BUILDIDINC := $(GEN)/build_id.inc
+
+ROM        := $(BUILD)/$(ROM_NAME).nes
+PRG        := $(BUILD)/$(ROM_NAME).prg
+CHR        := $(BUILD)/$(ROM_NAME).chr
+MAP        := $(BUILD)/$(ROM_NAME).map
+DBG        := $(BUILD)/$(ROM_NAME).dbg
+MANIFEST   := $(BUILD)/$(ROM_NAME)-manifest.json
+
+SOURCES := \
+  src/boot/header.s \
+  src/boot/prg_banks.s \
+  src/boot/reset.s \
+  src/boot/vectors.s \
+  src/runtime/ram.s \
+  src/runtime/frame.s \
+  src/runtime/text.s \
+  src/runtime/save.s \
+  src/hardware/ppu/ppu.s \
+  src/hardware/apu/apu.s \
+  src/hardware/input/input.s \
+  src/hardware/mapper/mmc3.s \
+  src/diagnostics/chr_data.s \
+  src/diagnostics/diag.s \
+  src/diagnostics/menu.s \
+  src/diagnostics/status.s \
+  src/diagnostics/graphics.s \
+  src/diagnostics/controller.s \
+  src/diagnostics/audio.s \
+  src/diagnostics/prgbank.s \
+  src/diagnostics/chrbank.s \
+  src/diagnostics/mirror.s \
+  src/diagnostics/savemem.s \
+  src/diagnostics/timing.s \
+  src/diagnostics/stress.s
+
+OBJECTS := $(patsubst %.s,$(OBJ)/%.o,$(SOURCES))
+
+INCDIRS := src src/hardware src/hardware/mapper src/runtime src/diagnostics $(GEN)
+CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
+             --bin-include-dir $(GEN)
+
+.PHONY: all build test validate release clean generated toolchain-version
+
+all: build
+
+build: $(ROM) $(PRG) $(CHR) $(MANIFEST)
+
+generated: $(CFG) $(CHRBIN) $(CHRINC) $(BUILDIDINC)
+
+# --------------------------------------------------------------- generators ---
+$(CFG): tools/gen_linker_cfg.py $(CONFIG)
+	@mkdir -p $(GEN)
+	$(PYTHON) -I tools/gen_linker_cfg.py --config $(CONFIG) --out $@
+
+$(CHRBIN) $(CHRINC): tools/gen_chr.py tools/romsig.py \
+                     assets/diagnostics/font5x7.py $(CONFIG)
+	@mkdir -p $(GEN)
+	$(PYTHON) -I tools/gen_chr.py --config $(CONFIG) \
+	    --out $(CHRBIN) --symbols $(CHRINC)
+
+# The build identifier depends on repository state, so it is regenerated on
+# every invocation; the generator rewrites the file only when the value changed,
+# which keeps make from relinking unnecessarily.
+.PHONY: $(BUILDIDINC)
+$(BUILDIDINC): tools/gen_build_id.py
+	@mkdir -p $(GEN)
+	@$(PYTHON) -I tools/gen_build_id.py --out $@
+
+# ------------------------------------------------------------------ assemble ---
+$(OBJ)/%.o: %.s $(CFG) $(CHRBIN) $(CHRINC) $(BUILDIDINC)
+	@mkdir -p $(dir $@)
+	$(CA65) $(CA65FLAGS) -o $@ --listing $(@:.o=.lst) $<
+
+# --------------------------------------------------------------------- link ---
+$(ROM): $(OBJECTS) $(CFG)
+	@mkdir -p $(BUILD)
+	$(LD65) -C $(CFG) -o $@ -m $(MAP) --dbgfile $(DBG) $(OBJECTS)
+
+$(MAP) $(DBG): $(ROM)
+
+# ------------------------------------------------- raw programming artifacts ---
+$(PRG) $(CHR): $(ROM) tools/split_rom.py $(CONFIG)
+	$(PYTHON) -I tools/split_rom.py --config $(CONFIG) --rom $(ROM) \
+	    --prg $(PRG) --chr $(CHR)
+
+# ----------------------------------------------------------------- manifest ---
+$(MANIFEST): $(ROM) $(PRG) $(CHR) $(MAP) tools/make_manifest.py $(CONFIG)
+	$(PYTHON) -I tools/make_manifest.py --config $(CONFIG) --rom $(ROM) \
+	    --prg $(PRG) --chr $(CHR) --map $(MAP) --out $@ \
+	    --ca65 $(CA65) --ld65 $(LD65)
+
+# --------------------------------------------------------------------- test ---
+test: build
+	$(PYTHON) -I -m unittest discover -s tests -t . -v
+
+validate: build
+	$(PYTHON) -I tools/validate_rom.py --config $(CONFIG) --rom $(ROM) \
+	    --map $(MAP) --manifest $(MANIFEST)
+	$(PYTHON) -I tools/check_determinism.py --rom $(ROM)
+
+release: build validate test
+	@$(PYTHON) -I tools/make_manifest.py --config $(CONFIG) --rom $(ROM) \
+	    --prg $(PRG) --chr $(CHR) --map $(MAP) --out $(MANIFEST) \
+	    --ca65 $(CA65) --ld65 $(LD65) --print-hashes
+
+toolchain-version:
+	@$(CA65) --version 2>&1 || true
+	@$(LD65) --version 2>&1 || true
+
+clean:
+	rm -rf $(BUILD)
