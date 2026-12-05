@@ -52,6 +52,10 @@ the generators and the test suite.
 | `make timing` | `build`, then measure NMI cost and idle time per workload |
 | `make release` | `build`, `validate`, `test`, and print the artifact hashes |
 | `make clean` | remove everything under `build/` |
+| `make crosscheck` | independent cross-check under jsnes (skips cleanly if absent) |
+| `make mesen-verify` | independent verification under containerised Mesen 2 |
+| `make mesen-capture` | boot the ROM under Mesen and capture the screen to a PNG |
+| `make release-package` | assemble `release/`, the package for the project owner |
 | `make toolchain-version` | print what `ca65` and `ld65` report |
 
 ## 3. Artifacts
@@ -94,11 +98,18 @@ header is hand-written in `src/boot/header.s` so that every byte carries a
 comment explaining it; `tests/test_host_rom.py` cross-checks every field against
 the config, so the two cannot drift apart.
 
-### Generated files are not committed
+### Generated files are not committed — with one deliberate exception
 
 Everything under `build/` is reproducible from source and is gitignored. The
 generators rewrite a file only when its content actually changes, which keeps
 `make` from relinking unnecessarily.
+
+**`release/` is committed on purpose.** It is the physical validation package:
+the ROM, the two raw programming images, the manifest, checksums and the four
+documents the project owner needs. The whole point is that it can be handed over
+without the recipient installing cc65 or building anything, which a gitignored
+directory could not do. `tools/make_release.py` refuses to package a ROM that is
+not exactly 786,448 bytes, and warns when the build came from a dirty tree.
 
 ## 5. Linker configuration
 
@@ -177,11 +188,11 @@ reproducible by anyone else.
 
 ## 8. Known build-system limitations
 
-* The include-file dependency graph is not tracked. Editing `src/engine.inc` or
-  `src/hardware/nes.inc` does not trigger a rebuild of the modules that include
-  them. **Run `make clean` after editing any `.inc` file.** Fixing this needs
-  either generated dependency files or `ca65 --create-dep`, which is a candidate
-  improvement for M0-B.
+* ~~The include-file dependency graph is not tracked.~~ **Fixed in M0-B.**
+  `ca65 --create-full-dep` emits the include graph per module and the Makefile
+  `-include`s the resulting `.d` files, so editing `src/engine.inc` rebuilds
+  every module that includes it. `make clean` is no longer required after
+  editing an `.inc`.
 * `make -j` is untested. The generators are not written to be concurrency-safe
   against each other.
 * `make test` runs the full suite, which takes about three minutes — almost all

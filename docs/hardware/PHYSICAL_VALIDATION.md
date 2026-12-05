@@ -27,19 +27,53 @@ thing you can produce. Do not mark anything PASS that you did not observe.
 | A standard NES controller | Plugged into **port 1**. A second controller in port 2 is optional (one check uses it). |
 | **A CRT television** | Not optional for checks 2 and 4. The screen layout is deliberately kept away from the edges because a CRT cuts off the edges; you cannot check that on a modern flat panel, which shows the whole picture. |
 | The ROM on a cartridge | Either a flash cartridge (`m0-diagnostics.nes`) or a programmed dedicated board. |
-| Paper, or the results table at the end | You will record fourteen results. |
+| Paper, or `RESULTS_TEMPLATE.md` | You will record fifteen results. |
 | A camera or phone | For check 11. A photograph is the evidence. |
 
 ### Getting the ROM onto a cartridge
 
-**Flash cartridge:** copy `build/m0-diagnostics.nes` to the SD card and load it
-from the cartridge's menu. If the cartridge refuses the file, see Troubleshooting
-T1.
+#### EverDrive N8 Pro (the selected development cartridge)
 
-**Dedicated board:** the `.prg` and `.chr` files are the raw data for the two
-memory chips — `m0-diagnostics.prg` goes in the program ROM socket,
-`m0-diagnostics.chr` in the character ROM socket. Neither file has a header; they
-are exactly the bytes the chips should contain.
+1. **Get the official firmware.** Download it from Krikzz, the manufacturer, at
+   `https://krikzz.com` — the EverDrive N8 Pro support or downloads page. Do not
+   use firmware from anywhere else.
+   * The current release at the time of writing is **v25.1123** (23 Nov 2025).
+   * Note which version your cartridge already has: **a cartridge running
+     firmware older than v2.15 cannot install a `.efu` file directly.** Install
+     v2.15 first, then the newer one.
+2. **Prepare the microSD card** exactly as the manual that came with your
+   cartridge instructs. (The vendor's page and manual could not be read from the
+   engineering environment, so the manual in the box is the authority here, not
+   this document.) A small, slow, name-brand card is generally more reliable with
+   these cartridges than a large fast one.
+3. **Install the firmware.**
+   * `.efu` file: copy it to the card, insert the card, power on, and install it
+     from the cartridge's own menu.
+   * `.zip` file (legacy): unzip it and copy the folder it contains to the
+     **root** of the card. Follow the notes that came with the download for the
+     folder name — releases have used both `EDN8` and `MEGA`.
+4. **Copy the ROM.** Put `m0-diagnostics.nes` anywhere on the card. A folder
+   named `NES` or similar is fine.
+5. **Insert the cartridge with the console switched OFF.** Never insert or
+   remove a cartridge with the power on.
+6. **Power on the NES**, then select `m0-diagnostics.nes` from the cartridge's
+   file browser.
+
+**Do not install a custom mapper file for this ROM.** The EverDrive supports
+per-game mapper `.rbf` files, and this ROM must not need one: it uses standard
+mapper 4. If it only runs with a custom mapper core, that is a finding to
+report, not something to work around.
+
+**Do not edit the ROM's header**, and do not use any "force mapper" or "mapper
+override" option. If the cartridge disagrees with the ROM about the mapper, that
+disagreement is the result.
+
+#### Dedicated board
+
+The `.prg` and `.chr` files are the raw data for the two memory chips —
+`m0-diagnostics.prg` goes in the program ROM socket, `m0-diagnostics.chr` in the
+character ROM socket. Neither file has a header; they are exactly the bytes the
+chips should contain.
 
 ### The controls, everywhere in this ROM
 
@@ -56,8 +90,61 @@ second** to leave. The screen tells you so.
 
 ### How long this takes
 
-About 30 minutes for checks 1-12. Check 13 needs the console switched off for
-ten minutes. Check 14 is a soak test you can leave running.
+| Part | Time |
+|---|---|
+| Checks 0-11 | about 30 minutes |
+| Check 12, the integrated stress test | **30 minutes**, mostly unattended |
+| Check 13, battery retention | 10 minutes powered off, then ideally 24 hours |
+| Check 14, lockout | a minute, on a front-loader |
+
+Checks 0-12 can be done in one sitting of about an hour. Check 13 needs a break
+in the middle, and the 24-hour part needs a second session the next day.
+
+---
+
+## Check 0 — What the cartridge thinks the ROM is
+
+**Do this before any diagnostic.** It takes a minute and it can save the whole
+session: if the cartridge misreads the ROM, every later result would be about the
+cartridge rather than about the hardware under test.
+
+**Do:** with `m0-diagnostics.nes` highlighted in the EverDrive's file browser,
+open its **ROM Info** screen. (On the N8 Pro this is usually a button press on
+the highlighted file; the manual that came with the cartridge says which.)
+
+**Record what it reports, and compare:**
+
+| Field | Expected | What yours says |
+|---|---|---|
+| Mapper | **4** | |
+| Submapper (if shown) | **0** | |
+| PRG size | **512 KB** | |
+| CHR size | **256 KB** | |
+| Save RAM | **8 KB** | |
+| Battery | **yes / present** | |
+| Mapper supported | **yes** | |
+| Firmware / OS version | *(record whatever it says)* | |
+
+Also record the firmware version from the cartridge's own menu or settings
+screen, if it is not on the ROM Info screen.
+
+**PASS:** every expected value matches.
+**FAIL:** any mismatch — **write down exactly what it says and stop here.**
+
+**If it mismatches, do not:**
+* select a different mapper or use a "force mapper" option;
+* install a custom mapper `.rbf` file for this ROM;
+* edit the ROM file.
+
+A mismatch is information about the cartridge, and overriding it would hide the
+one thing this check exists to find. Report it and wait.
+
+**Why this matters:** the ROM declares 512 KB of program memory, 256 KB of
+character memory and 8 KB of battery-backed save memory in its header. If the
+cartridge reads those fields differently, or says the mapper is unsupported,
+then checks 6, 7 and 9 would be testing the cartridge's limitations rather than
+the hardware — and would report failures that are not the ROM's fault and not
+the console's.
 
 ---
 
@@ -434,14 +521,46 @@ value — the memory chip or its battery circuit is faulty.
 This test reads, writes and **restores** every byte, so your records survive it.
 It cannot detect two addresses wired to the same byte; check 9e does that.
 
-### 9d — Reset retention
+### 9d — Retention across the five different kinds of restart
 
-**Do:** note the slot numbers. Press the console's **RESET** button.
+These are five different operations and they do not prove the same thing. Do each
+one, and record each separately.
 
-**Expect:** the menu. Go back to `SAVE MEMORY TEST`.
+**First, note the slot numbers.** Write them down; you will compare against them
+five times.
 
-**PASS:** the same slot numbers as before the reset.
-**FAIL:** `NO RECORD`. Reset is erasing save memory, which is a serious fault.
+| # | Operation | How | What it proves |
+|---|---|---|---|
+| 9d-1 | **Console RESET** | press the console's RESET button | the ROM's own reset path does not erase save memory |
+| 9d-2 | **Restart the ROM** | from the EverDrive menu, select `m0-diagnostics.nes` again | a fresh ROM start reads the existing record correctly |
+| 9d-3 | **Return to the EverDrive menu** | the cartridge's menu shortcut (your manual says which button combination) and back into the ROM | the cartridge's own save handling preserved the data |
+| 9d-4 | **Switch to another ROM and back** | load any other game, then come back to `m0-diagnostics.nes` | the cartridge did not hand our save memory to the other game, or lose ours |
+| 9d-5 | **Complete power-off** | switch the console OFF at the power switch, wait 10 seconds, switch ON, reload the ROM | the data survives losing power |
+
+For each one: go to `SAVE MEMORY TEST` and compare the slot numbers.
+
+**PASS (each):** the same slot numbers as before.
+**FAIL (each):** `NO RECORD`, `BAD CKSUM`, or different numbers. Record **which**
+of the five failed — they have different causes:
+
+* **9d-1 fails** → the ROM's reset path is erasing save memory. A serious ROM
+  defect; report it immediately.
+* **9d-2 or 9d-3 fails** → the cartridge's save handling is not persisting the
+  data. An EverDrive-specific finding.
+* **9d-4 fails** → the cartridge is not keeping per-game saves separate.
+* **9d-5 fails** → the data is not surviving power loss.
+
+**Important, and the reason 9d-5 is not check 13.** On an EverDrive, save memory
+is managed by the cartridge's firmware and written to the microSD card — **there
+is no battery involved in your save**. So 9d-5 passing proves that *the save
+record format survives a cold start*, which is worth knowing, and proves
+**nothing at all** about whether a real cartridge's battery circuit works. That
+is check 13, and it needs a dedicated board.
+
+**One EverDrive-specific caution:** some flash cartridges write the save to the
+SD card when you **exit to the menu**, not continuously. So for 9d-5, prefer
+exiting to the cartridge menu first, then powering off. If 9d-5 fails but 9d-3
+passes, suspect this and note it — it is cartridge behaviour, not a ROM fault.
 
 ### 9e — Full address test (destructive)
 
@@ -553,12 +672,13 @@ know.**
 
 ---
 
-## Check 12 — Stress test
+## Check 12 — Integrated stress test, 30 minutes
 
-**Do:** from the menu select `STRESS TEST`. Leave it running for at least five
-minutes.
+The longest check, and mostly unattended. Set a timer.
 
-**Expect:** sprites moving and changing shape every frame, a bar at the bottom
+**Do:** from the menu select `STRESS TEST`.
+
+**Expect** sprites moving and changing shape every frame, a bar at the bottom
 animating, a tone playing, and:
 
 ```
@@ -571,21 +691,86 @@ animating, a tone playing, and:
 ```
 
 `ITERATIONS` climbs by about 60 per second. `PRG BANK` and `CHR UNIT` change
-every frame.
+every frame — the sprites change shape because the character memory bank they
+are drawn from is being switched 60 times a second.
 
-**PASS:** after five minutes (about `ITERATIONS: 18000` — the counter wraps past
-65535, which is expected), `ERRORS: 00000` and `MISSED: 00000`.
-**FAIL:** any non-zero `ERRORS`. Note the `ITERATIONS` value when it first
-appeared.
+### Record the starting counters
 
-**Do:** press **B**.
+As soon as the screen appears, write down:
 
-**Expect:** the menu, looking exactly as it did in check 1.
+```
+  start time  ______      ITERATIONS ______   ERRORS ______   MISSED ______
+```
 
-**Why this matters:** this runs everything at once, continuously, and checks a
-program memory block's fingerprint every single frame. An intermittent fault — a
-dirty connector, a marginal chip, a cold solder joint — shows up here and nowhere
-else. It never writes to save memory, so it is safe to leave running.
+`ITERATIONS` and `ERRORS` should both be near zero; `MISSED` should be `00000`.
+
+### Let it run for 30 minutes
+
+Leave the console on and the screen showing the stress test.
+
+**Interact with the controller during the run** — this is part of the test, not a
+distraction. The workload includes reading the controller every frame, so a
+controller that is never touched leaves that path only half exercised. Every few
+minutes:
+
+* press and release each of the eight buttons a few times;
+* hold two or three buttons at once for a second or two;
+* press and hold the D-pad in each direction.
+
+Do **not** press **B**: that leaves the screen and ends the test. If you do,
+start again and note it.
+
+The counter is a 16-bit number, so `ITERATIONS` wraps from `65535` back to
+`00000` roughly every 18 minutes. **That is expected and is not an error.** Note
+each time it wraps.
+
+### Record the final counters
+
+After 30 minutes:
+
+```
+  end time    ______      ITERATIONS ______   ERRORS ______   MISSED ______
+  wraps observed ______
+```
+
+### Pass and fail
+
+**PASS:** after 30 minutes, **`ERRORS: 00000` and `MISSED: 00000`**, the display
+is still animating normally, and the picture has not become corrupted.
+
+**FAIL — any of these:**
+
+| Observed | Means |
+|---|---|
+| `ERRORS` is non-zero | a program memory bank returned the wrong fingerprint at least once. **Note the `ITERATIONS` value when you first notice it.** |
+| `MISSED` is non-zero | the console could not keep up with the frame deadline |
+| The picture becomes corrupted or garbage appears | a graphics or banking fault |
+| It freezes — counters stop climbing | a crash |
+| The console switches itself off, or the screen starts flashing rhythmically | a power or lockout problem; see T2 and T3 |
+
+**Expected acceptable behaviour, to be clear about what is NOT a failure:**
+
+* `ITERATIONS` wrapping through zero — expected, several times.
+* Sprites flickering — expected. Thirty-two sprites are packed closely and the
+  console can only draw eight on any one line.
+* The sprites' shapes changing constantly — expected, that is the character
+  memory banking.
+* A faint buzz or click from the speaker — expected, a tone is playing.
+
+**Do, at the end:** press **B**.
+
+**Expect:** the menu, looking exactly as it did in check 1 — no leftover sprites,
+no corrupted text.
+
+**Why this matters, and why 30 minutes:** this runs everything at once and checks
+a program memory bank's fingerprint **every single frame** — about 108,000 checks
+in half an hour. An intermittent fault, which is what a dirty connector, a
+marginal chip, a cold solder joint or a failing console gives you, will not show
+up in a 2-second test. It shows up here, and essentially nowhere else in this
+procedure.
+
+It never writes to save memory, so it is safe to leave running and it cannot
+disturb the records from check 9.
 
 ---
 
@@ -610,9 +795,20 @@ not fitted, or not connected. See T10.
 **Do, if it passed:** repeat with a 24-hour wait. Ten minutes proves the battery
 is connected; a day begins to suggest it will hold a save for years.
 
+**If you only have an EverDrive, record this check as NOT APPLICABLE.** Do not
+record it as a pass. An EverDrive will almost certainly "pass" it, because its
+firmware wrote your save to the microSD card — which is a different mechanism
+with different failure modes, and card storage does not go flat after six years
+in a drawer. Writing PASS here on EverDrive evidence would be the single easiest
+way to declare the save system validated when it has not been.
+
+Check 9d-5 is the EverDrive version of this question, and it is deliberately
+numbered separately.
+
 **Why this matters:** a player's save is kept alive by a battery for years. This
-is the only check that touches that at all, and it is the reason the save test
-exists.
+is the only check in the whole procedure that touches that, and it is the reason
+the save diagnostic exists. It is also the gate that a dedicated cartridge has to
+pass and an EverDrive cannot — see `docs/hardware/PROCUREMENT.md` §6.
 
 ---
 
@@ -627,6 +823,39 @@ That is the console's lockout chip rejecting the cartridge. See T11.
 
 Skip this check on a top-loader: it has no lockout chip, so passing there proves
 nothing about a front-loader.
+
+---
+
+## Evidence to collect
+
+Photographs and video are asked for only where they actually prove something.
+Most checks are adequately recorded by writing the numbers down.
+
+| Check | Evidence | Why this form |
+|---|---|---|
+| **0 — ROM identification** | **Photograph of the ROM Info screen** | It records the mapper, sizes and firmware version in one shot, and ties every later result to a specific cartridge configuration. |
+| **1 — Boot** | **Photograph of the main menu** | Shows the build identifier, so the results can be tied to a specific ROM build. Also the one image that proves the whole chain worked. |
+| 2 — Display fits | Photograph only if it **fails**, framed to show which edge is cut off | A pass is adequately recorded as "all text visible with a margin". |
+| 3 — Controller | Written results | Eight buttons, written down, is clearer than a photograph of indicator boxes. |
+| 4 — Graphics | Photograph only of a page that **fails** | A pass is "as described". |
+| 5 — Audio | Written results. **Video with sound if any channel is wrong** | A silent channel is much easier to diagnose from a recording than from a description. |
+| **6 — PRG bank test** | **Photograph of the finished screen** | Shows `PASS: 00128`, `FAIL: 00000` and `STATE: FINISHED` together. If it fails, this image carries the failing bank numbers and the observed bytes, which is exactly what is needed to diagnose it. |
+| **7 — CHR bank test** | **Photograph of the finished screen**, plus one of the demo digits at a chosen `DEMO UNIT` | The counts prove the sweep; the digits photograph proves the visible demonstration matched the selected unit. |
+| 8 — Mirroring | Written results | Four PASS/FAIL lines. |
+| 9 — Save memory | Written results per sub-check (9a-9e), including which of the five 9d operations were done | The sub-checks have different meanings, so one overall verdict loses the information. |
+| **10/11 — Frame timing** | **Photograph of the red band at maximum load**, and the `IDLE MIN` value at default load | **The single most valuable image in the set.** The band's depth is a direct measurement of vblank overrun on real hardware, and it is the only timing figure here that is not a software counter. Nothing else can confirm or refute the predicted 14.6 scanlines. |
+| **12 — Stress test** | **Photograph of the final counters after 30 minutes**, plus the start/end figures written down | Shows `ERRORS` and `MISSED` against a large `ITERATIONS` count. The written start figures let the run length be verified. |
+| **13 — Battery retention** | **Two photographs of the save screen**: before power-off and after the wait | The slot sequence numbers must be legible in both. This is the only evidence that a battery circuit works. |
+| 14 — Lockout | Written result; **video if it fails** | The flashing-screen failure is much clearer in a few seconds of video than described. |
+
+**How to photograph a CRT:** turn the room lights down, do not use flash (it
+washes out the screen and reflects), and if your camera allows it set a shutter
+speed of 1/30 s or slower so you capture a whole frame rather than part of one. A
+slightly blurry photograph in which the text is readable is more useful than a
+sharp one with a dark band across it.
+
+Name the files so they can be matched up, for example
+`check06-prg-bank-test.jpg`, `check11-band-max-load.jpg`.
 
 ---
 

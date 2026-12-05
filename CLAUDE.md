@@ -33,12 +33,15 @@ Breaking any of these is a defect, not a trade-off.
 5. **Queue at most `Q_BUDGET_BYTES` (96) bytes per frame.** That is the measured
    vertical-blank ceiling with OAM DMA also running. The frame timing test is the
    only screen permitted to exceed it, deliberately, to demonstrate the overrun.
+   Enforced by `test_every_screen_respects_the_documented_vram_byte_budget` —
+   the queue's own 256-byte size does **not** protect the budget.
 6. **No `wait_frame` between `ppu_render_off` and `ppu_render_on`.** NMI is off in
    that window, so nothing will release the wait.
 7. **Mapper IRQs, the APU frame IRQ and the DMC IRQ stay disabled.** The PPU NMI
    is the only interrupt source for all of M0.
 8. **Reset must never write `$6000-$7FFF`.** A player's save survives power-on and
-   reset. There is a test for this.
+   reset. There is a test for this. Boot also leaves PRG NVRAM **write-protected**
+   (`$A001 = $C0`); only the save paths lift that, and each restores it.
 9. **Only documented 6502 instructions.** The verification emulator raises on an
    undocumented opcode, so an emulated test run proves their absence.
 10. **Never access `$4018-$401F` or `$4020-$5FFF`.** The emulator records any such
@@ -48,6 +51,10 @@ Breaking any of these is a defect, not a trade-off.
     reads through computed pointers only.
 12. **Every test screen must restore default banking before returning to the
     menu.** `diag_back_check` does this; use it.
+13. **Never read `$2007` with the DMC enabled.** A DMC DMA collision causes three
+    extra reads on the 2A03, which would silently corrupt a CHR or nametable
+    readback and make a good cartridge report false failures. `diag_screen_begin`
+    silences the APU, and a test asserts the invariant holds.
 
 ## 3. Writing 6502 in this codebase
 
@@ -89,8 +96,9 @@ looking at.
 | Class | Proves | Add to |
 |---|---|---|
 | `Host*` | the built artifact is well formed | `tests/test_host_*.py` |
-| `ToolCpu*` | the verification emulator is correct | `tests/test_tool_cpu.py` |
+| `Tool*` | the verification emulator is correct | `tests/test_tool_cpu.py`, `tests/test_tool_model.py` |
 | `Emulated*` | the ROM behaves correctly under a hardware model | `tests/test_emulated.py` |
+| *independent emulator* | the ROM behaves correctly under an unrelated emulator | `make mesen-verify`, `make crosscheck` |
 | *physical* | observed on a real console | **never automated** — `docs/hardware/PHYSICAL_VALIDATION.md` |
 
 Rules:
@@ -123,11 +131,14 @@ Rules:
 7. Keep every string ≤ 28 characters and within ASCII 32-94. There are tests for
    both; `_` has no glyph.
 
-## 7. After editing an `.inc` file, run `make clean`
+## 7. Include dependencies are tracked — keep it that way
 
-Include dependencies are not tracked. Editing `src/engine.inc` or
-`src/hardware/nes.inc` will not rebuild the modules that include them, and you
-will debug a stale object file. This is a known build-system limitation.
+`ca65 --create-full-dep` emits each module's include graph and the Makefile
+`-include`s the `.d` files, so editing `src/engine.inc` rebuilds everything that
+includes it. Before M0-B this was not tracked, and a stale object file could
+produce a ROM that did not match its sources — which would silently invalidate
+every hardware test result. If you change how objects are built, preserve the
+dependency generation.
 
 ## 8. Determinism
 

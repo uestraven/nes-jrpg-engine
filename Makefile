@@ -71,7 +71,7 @@ CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
              --bin-include-dir $(GEN)
 
 .PHONY: all build test validate release clean generated toolchain-version timing \
-        crosscheck mesen-verify mesen-capture
+        crosscheck mesen-verify mesen-capture release-package
 
 all: build
 
@@ -164,6 +164,12 @@ mesen-verify: build
 
 mesen-capture: build
 	@tools/container/mesen.sh capture
+
+# The physical validation package handed to the project owner. Committed to the
+# repository as a deliberate exception to "generated files are not committed":
+# it is a deliverable the owner must be able to obtain without a toolchain.
+release-package: build validate
+	$(PYTHON) -I tools/make_release.py --build $(BUILD) --out release
 
 release: build validate test
 	@$(PYTHON) -I tools/make_manifest.py --config $(CONFIG) --rom $(ROM) \
