@@ -12,7 +12,7 @@ ENGINE_INC = 1
 .include "nes.inc"
 
 ; ======================================================= RAM: zero page ===
-.globalzp frame_count, nmi_count, nmi_ready, frame_missed, missed_count
+.globalzp frame_count, nmi_count, nmi_ready, missed_count
 .globalzp idle_lo, idle_hi, spare_lo, spare_hi
 .globalzp ppu_ctrl, ppu_mask, scroll_x, scroll_y, ppubuf_len, oam_dirty
 .globalzp band_on
@@ -30,7 +30,7 @@ ENGINE_INC = 1
 .global err_count, iter_count, pass_count, fail_count
 .global prg_fail_count, prg_fail_list, prg_obs
 .global chr_cursor, chr_fail_count, chr_fail_list, chr_readback, chr_expect
-.global save_slot, save_seq, save_work
+.global save_seq, save_work
 .global sm_a_class, sm_b_class, sm_wp, sm_scan, sm_action
 .global sm_seq_a, sm_seq_b, sm_fail_lo, sm_fail_hi
 .global audio_channel, audio_playing, audio_timer, audio_step, enabled_mask

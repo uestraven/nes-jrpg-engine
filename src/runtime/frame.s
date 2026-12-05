@@ -27,7 +27,6 @@
         sta frame_count+1
         sta nmi_count
         sta nmi_ready
-        sta frame_missed
         sta missed_count
         sta missed_count+1
         sta idle_lo
@@ -54,7 +53,6 @@
         lda #0
         sta missed_count            ; discard the pre-arming state
         sta missed_count+1
-        sta frame_missed
         sta nmi_count
         lda ppu_mask
         sta PPUMASK
@@ -145,9 +143,9 @@ skip_oam:
         jmp counters
 
 no_updates:
-        ; The main thread did not finish preparing this frame in time.
-        lda #1
-        sta frame_missed
+        ; The main thread did not finish preparing this frame in time. Only the
+        ; saturating count is kept: a per-frame flag would need a reader, and
+        ; every screen reports the count instead.
         inc missed_count
         bne counters
         inc missed_count+1

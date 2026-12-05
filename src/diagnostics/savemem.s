@@ -66,7 +66,6 @@ PAGE_CONFIRM = 1
         sta sm_action
         lda #0
         sta sm_scan
-        sta save_slot
         jsr wp_test
         jsr refresh_slots
         jsr draw_main

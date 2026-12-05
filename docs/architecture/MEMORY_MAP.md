@@ -31,12 +31,12 @@ Internal CPU RAM is 2048 bytes. As built:
 
 | Region | Reserved | Used | Free |
 |---|---|---|---|
-| Zero page `$0000-$00FF` | 256 | **58** (`$00-$39`) | 198 |
+| Zero page `$0000-$00FF` | 256 | **57** (`$00-$38`) | 199 |
 | Stack `$0100-$01FF` | 256 | 256 reserved | — |
 | OAM shadow `$0200-$02FF` | 256 | 256 | 0 |
 | PPU queue `$0300-$03FF` | 256 | 256 | 0 |
-| Working memory `$0400-$07FF` | 1024 | **180** (`$0400-$04B3`) | 844 |
-| **Total** | **2048** | **1006** | **1042** |
+| Working memory `$0400-$07FF` | 1024 | **179** (`$0400-$04B2`) | 845 |
+| **Total** | **2048** | **1004** | **1044** |
 
 Stack depth: the deepest call chain in the ROM is the NMI handler interrupting a
 main-thread screen handler, which nests at most six `jsr` levels below the
@@ -65,8 +65,7 @@ interrupt-safety argument in `docs/architecture/FRAME_TIMING.md` checkable.
 | `$00` | `frame_count` | 2 | NMI writes, main reads |
 | `$02` | `nmi_count` | 1 | NMI writes, main reads (frame handshake) |
 | `$03` | `nmi_ready` | 1 | main sets, NMI clears (frame handshake) |
-| `$04` | `frame_missed` | 1 | NMI writes |
-| `$05` | `missed_count` | 2 | NMI writes, main reads |
+| `$04` | `missed_count` | 2 | NMI writes, main reads |
 | `$07` | `idle_lo`, `idle_hi` | 2 | main increments, NMI latches |
 | `$09` | `spare_lo`, `spare_hi` | 2 | NMI writes, main reads |
 | `$0B` | `ppu_ctrl` | 1 | PPU shadow |

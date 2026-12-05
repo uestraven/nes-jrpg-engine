@@ -24,7 +24,6 @@
 frame_count:    .res 2      ; 16-bit frame counter, incremented by the NMI
 nmi_count:      .res 1      ; wraps every 256 NMIs; main thread spins on changes
 nmi_ready:      .res 1      ; main -> NMI: this frame's updates are prepared
-frame_missed:   .res 1      ; NMI -> main: NMI arrived with nmi_ready clear
 missed_count:   .res 2      ; saturating count of missed frame deadlines
 idle_lo:        .res 1      ; live idle-loop counter (main thread)
 idle_hi:        .res 1
@@ -123,7 +122,6 @@ chr_readback:   .res 16     ; one tile read back through $2007
 chr_expect:     .res 16
 
 ; ---- save memory test ----
-save_slot:      .res 1
 save_seq:       .res 2
 save_work:      .res 32     ; staging copy of a save record
 sm_a_class:     .res 1      ; slot A classification (0 valid, 1 bad checksum,
