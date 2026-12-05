@@ -12,15 +12,20 @@ game title or a commercial engine name.
 
 ## Status
 
-**Milestone M0-A — hardware feasibility and engineering foundation.** Complete
-and submitted for technical review. M0 is *not* complete; M0-B is not authorised.
+**Milestone M0-B — pre-validation preparation.** The physical validation package
+is ready for the project owner. M0 is *not* complete, M0-B is not complete, and
+M1 is not authorised.
+
+M0-A is complete and was conditionally accepted. The hardware architecture is
+**not** locked.
 
 The deliverable is a self-contained, controller-operated diagnostic ROM that
 exercises the approved hardware target, plus the build system, memory and banking
 contracts, and verification apparatus the engine will be built on.
 
-See `docs/milestones/M0A_REPORT.md` for the engineering handoff, including known
-defects, unverified assumptions and outstanding blockers.
+Start with `docs/milestones/M0B_REPORT.md` for the current handoff, and
+`release/QUICK_START.md` if you have a cartridge in your hand.
+`docs/milestones/M0A_REPORT.md` is the earlier handoff and is superseded in part.
 
 ## Hardware target
 
@@ -56,6 +61,11 @@ make validate       # ROM structure + byte-identical rebuild
 make test           # 177 tests (about three minutes)
 make timing         # per-workload NMI cost and spare CPU time
 make release        # all of the above, and print the artifact hashes
+make release-package  # assemble release/, the package for the project owner
+
+# Independent emulator verification (optional; both skip cleanly if absent)
+make mesen-verify   # containerised Mesen 2.1.1, headless
+make crosscheck     # jsnes, a second independent emulator
 ```
 
 Requirements: cc65 2.19 and Python 3 (standard library only).
@@ -132,12 +142,15 @@ The project never conflates these, and neither should a reader of its results:
 | **Emulated** | the ROM was executed under a software model of the hardware | `tests/test_emulated.py` |
 | **Physical** | observed on a real console by the project owner | **nothing yet** — `docs/hardware/PHYSICAL_VALIDATION.md` |
 
-Mesen 2 is the preferred debugging emulator but cannot run in the current
-engineering environment: its Linux build requires glibc 2.34 and the host has
-2.26, with no SDL2 and no X server available. Emulated execution is therefore
-provided by `tools/nesemu`, written for this project, which documents exactly
-what it does and does not model. `docs/milestones/M0A_REPORT.md` records this as
-an outstanding blocker.
+**Mesen 2 now runs**, in a pinned container, and verifies the ROM independently
+and headlessly — the glibc blocker recorded in M0-A is resolved. It confirms the
+PRG bank test (128/0), the CHR bank test (1152/0), the mirroring checks, and its
+own reading of the NES 2.0 header. See `docs/hardware/EMULATOR_ENVIRONMENT.md`.
+
+A second independent emulator, jsnes, agrees on everything except one MMC3
+behaviour, and that disagreement has been adjudicated against the specification
+in `docs/hardware/JSNES_DISCREPANCY.md` — the ROM is right and jsnes is
+inaccurate.
 
 **No physical hardware capability is established by this milestone.** The
 configured 512 KiB / 256 KiB / 8 KiB figures are what the ROM declares; only the
@@ -154,9 +167,18 @@ bank diagnostics running on a real cartridge can say what a board provides.
 | `docs/architecture/BUILD_SYSTEM.md` | toolchain installation, targets, artifacts, reproducibility |
 | `docs/hardware/REFERENCES.md` | every technical reference with its verification date |
 | `docs/hardware/PROCUREMENT.md` | hardware options and what must be verified before buying |
-| `docs/hardware/PHYSICAL_VALIDATION.md` | step-by-step validation on a real NES, written for a non-programmer |
+| `docs/hardware/QUICK_START.md` | get the ROM running on a real NES in ten minutes |
+| `docs/hardware/PHYSICAL_VALIDATION.md` | the full fifteen-check validation procedure |
+| `docs/hardware/RESULTS_TEMPLATE.md` | the form the project owner fills in and returns |
+| `docs/hardware/KNOWN_ISSUES.md` | things that look like faults and are not |
+| `docs/hardware/EMULATOR_ENVIRONMENT.md` | the containerised Mesen 2 workflow |
+| `docs/hardware/JSNES_DISCREPANCY.md` | the one MMC3 behaviour two emulators disagree about |
+| `docs/architecture/TIMING_AUDIT.md` | the vblank budget re-derived with every term charged |
 | `docs/decisions/0001-toolchain-selection.md` | why cc65/ca65, and why not llvm-mos or NESFab |
-| `docs/milestones/M0A_REPORT.md` | the M0-A engineering handoff |
+| `docs/milestones/M0A_REPORT.md` | the M0-A engineering handoff (superseded in part) |
+| `docs/milestones/M0B_DEFECT_REVIEW.md` | every defect and assumption reviewed before validation |
+| `docs/milestones/M0B_REPORT.md` | **the current handoff** |
+| `release/` | the package to hand to the project owner |
 | `CLAUDE.md` | conventions and invariants for anyone, human or agent, working in this repository |
 
 ## Licence and content

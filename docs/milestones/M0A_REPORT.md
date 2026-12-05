@@ -1,8 +1,16 @@
 # M0-A engineering handoff
 
 Milestone: **M0-A — hardware feasibility and engineering foundation**
-Status: **complete and submitted for technical review**
+Status: **complete; conditionally accepted by the project architect**
 Date: 2026-12-05
+
+> **Superseded in part by M0-B.** The defect list in §13, the assumptions in §14
+> and the blockers in §15 have all been reviewed and several resolved. Read
+> `docs/milestones/M0B_DEFECT_REVIEW.md` and `docs/milestones/M0B_REPORT.md`
+> alongside this document; where they disagree, they are newer. In particular:
+> blocker B2 (no independent emulator) is **resolved**, defects D1 and D7/D8 are
+> **fixed**, and the vblank-overrun band prediction in §13 D4 was **wrong** and
+> is corrected in `docs/architecture/TIMING_AUDIT.md` §5.
 
 M0 is **not** complete. M0-B is **not** authorised and has not been started.
 
