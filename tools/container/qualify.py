@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""Run the full Mesen qualification suite and aggregate its evidence.
+
+    python3 -I tools/container/qualify.py --out build/evidence
+    python3 -I tools/container/qualify.py --out build/evidence --only save
+    python3 -I tools/container/qualify.py --out build/evidence --stress-frames 18000
+
+Each item is a separate Mesen process started by tools/container/run.py, with
+its own isolated work directory and its own empty save directory. This script
+adds the things a single run cannot do:
+
+  * the save chain, which needs SEVERAL processes with a .sav carried between
+    them -- that is the whole point of "native persistence across independent
+    emulator processes", and it cannot be faked inside one run;
+  * the host-side hash comparisons that turn "the ROM did not write save
+    memory" into a checked claim rather than an assertion the ROM makes about
+    itself;
+  * the determinism comparison, which runs one item twice and requires the
+    emulated cycle counts to match -- the observable consequence of
+    Nes.RandomizeCpuPpuAlignment=false and
+    Nes.RandomizeMapperPowerOnState=false;
+  * assertions against Mesen's OWN parse of the ROM header, which is an
+    independent reading of the mapper configuration the contract declares.
+
+Evidence is written under <out>/authentic/ and <out>/instrumented/. The split
+is not cosmetic: an instrumented run has modified emulated hardware, and its
+evidence must never be read as if it described unmodified gameplay. See
+docs/architecture/REFERENCE_EMULATOR.md section 3.
+
+KNOWN BLOCKER, recorded here because it changes what this script can deliver:
+a Mesen process in this container dies with exit 255 after roughly 100 seconds
+of wall-clock time, at any frame count -- confirmed independent of this
+project's harness by tools/container/ceiling_probe.sh's bare probe. The
+sustained 109,000-frame stress run needs about 400 seconds and therefore cannot
+complete in one process until that is fixed. Run ceiling_probe.sh first.
+
+--stress-frames lets the run be shortened for development; a shortened run is
+NOT equivalent, because continuity over 30 emulated minutes is the property
+being tested, and this script labels it as a shortfall rather than quietly
+reporting a pass.
+"""
+import argparse
+import hashlib
+import json
+import pathlib
+import subprocess
+import sys
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+RUN = HERE / "run.py"
+
+# Mesen's own parse of the ROM header, which must agree with the hardware
+# contract. These are substrings of lines Mesen prints to stdout on load.
+EXPECTED_HEADER = [
+    "[iNes] NES 2.0 file: Yes",
+    "[iNes] Mapper: 4 Sub: 0",
+    "[iNes] PRG ROM: 512 KB",
+    "[iNes] CHR ROM: 256 KB",
+    "[iNes] CHR RAM: 0 KB",
+    "[iNes] Save RAM: 8 KB",
+    "[iNes] Battery: Yes",
+]
+
+# The wall-clock ceiling observed in this container. Items are given timeouts
+# below it where possible so a failure is a real failure and not the blocker.
+OBSERVED_PROCESS_CEILING_SECONDS = 100
+
+
+def sha256(path: pathlib.Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class Suite:
+    def __init__(self, out: pathlib.Path, image: str, quiet: bool):
+        self.out = out
+        self.image = image
+        self.quiet = quiet
+        self.items = []
+        self.nvram = REPO / "build" / "nvram"
+        self.nvram.mkdir(parents=True, exist_ok=True)
+
+    def run_item(self, script, mode, name=None, args=None, timeout=600,
+                 nvram=None, keep_nvram=None, expect_exit=0, keep_log=False,
+                 note=None):
+        name = name or pathlib.Path(script).stem
+        cmd = [sys.executable, "-I", str(RUN), "--script", script,
+               "--mode", mode, "--out", str(self.out), "--name", name,
+               "--timeout", str(timeout), "--image", self.image,
+               "--expect-exit", str(expect_exit)]
+        for pair in (args or []):
+            cmd += ["--arg", pair]
+        if nvram:
+            cmd += ["--nvram", str(nvram)]
+        if keep_nvram:
+            cmd += ["--keep-nvram", str(keep_nvram)]
+        if keep_log:
+            cmd += ["--keep-log"]
+        started = time.time()
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        elapsed = time.time() - started
+        print(proc.stdout.rstrip())
+        if proc.stderr.strip():
+            print(proc.stderr.rstrip(), file=sys.stderr)
+
+        record = {"name": name, "script": script, "mode": mode,
+                  "ok": proc.returncode == 0,
+                  "wall_clock_seconds": round(elapsed, 1),
+                  "note": note}
+        result_path = self.out / mode / f"{name}.json"
+        if result_path.exists():
+            data = json.loads(result_path.read_text())
+            record.update({
+                "exit_code": data["exit_code"],
+                "checks": data["checks"],
+                "failures": data["failures"],
+                "evidence_class": data["evidence_class"],
+                "transport_problems": data["transport_problems"],
+                "blobs": sorted(data["blobs"]),
+                "meta": data["meta"],
+                "nvram_result_sha256": data.get("nvram_result_sha256"),
+            })
+        if elapsed >= OBSERVED_PROCESS_CEILING_SECONDS - 5 and not record["ok"]:
+            record["suspected_blocker"] = (
+                "failed at or near the observed ~100 second process ceiling; "
+                "this may be the container blocker rather than a ROM fault")
+        self.items.append(record)
+        return record
+
+    def check(self, name, ok, detail):
+        self.items.append({"name": name, "mode": "host", "ok": bool(ok),
+                           "checks": 1,
+                           "failures": [] if ok else [f"FAIL {detail}"],
+                           "detail": detail,
+                           "evidence_class": "host-verified"})
+        print(f"[{name}] host: {'PASS' if ok else 'FAIL'} -- {detail}")
+        return ok
+
+
+def item_header_check(suite: Suite) -> None:
+    """Assert Mesen's own ROM-header parse, from a kept log."""
+    log = suite.out / "authentic" / "qualify_config-mesen.log"
+    if not log.exists():
+        suite.check("mesen-rom-header", False,
+                    "no kept Mesen log to read the ROM header from")
+        return
+    text = log.read_text(errors="replace")
+    missing = [line for line in EXPECTED_HEADER if line not in text]
+    suite.check("mesen-rom-header", not missing,
+                "Mesen's own header parse agrees with the hardware contract"
+                if not missing else
+                f"Mesen's header parse differs: missing {missing}")
+
+
+def item_save_chain(suite: Suite) -> None:
+    """Native persistence across independent emulator processes."""
+    write_sav = suite.nvram / "chain-after-write.sav"
+    rec = suite.run_item("qualify_save.lua", "authentic", name="save-write",
+                         args=["phase=write"], timeout=400,
+                         keep_nvram=write_sav,
+                         note="writes a record through the ROM's own save path")
+    if not write_sav.exists():
+        suite.check("save-chain", False, "the write phase produced no .sav")
+        return
+    seq = (rec.get("meta") or {}).get("written_seq")
+    baseline = sha256(write_sav)
+    print(f"       .sav after the write: sha256 {baseline[:16]}... seq {seq}")
+
+    args = ["phase=verify"] + ([f"expect_seq={seq}"] if seq else [])
+    suite.run_item("qualify_save.lua", "authentic", name="save-verify",
+                   args=args, timeout=400, nvram=write_sav,
+                   keep_nvram=suite.nvram / "chain-after-verify.sav",
+                   note="a FRESH process reads the record back")
+
+    # Three independent processes that must each leave save memory alone.
+    for phase, note in (
+        ("untouched", "plays without opening the save screen"),
+        ("reset", "is reset mid-session (CLAUDE.md invariant 8)"),
+        ("protect", "runs the write-protect probe and the safe bit scan"),
+    ):
+        out_sav = suite.nvram / f"chain-after-{phase}.sav"
+        phase_args = ["phase=" + phase] + ([f"expect_seq={seq}"] if seq else [])
+        suite.run_item("qualify_save.lua", "authentic", name=f"save-{phase}",
+                       args=phase_args, timeout=500, nvram=write_sav,
+                       keep_nvram=out_sav, note=note)
+        if out_sav.exists():
+            same = sha256(out_sav) == baseline
+            suite.check(f"save-{phase}-byte-identical", same,
+                        f"the .sav is byte-identical after a process that {note}"
+                        if same else
+                        f"the .sav CHANGED after a process that {note}")
+        else:
+            suite.check(f"save-{phase}-byte-identical", False,
+                        "the phase produced no .sav to compare")
+
+    # The ROM's own destructive test, last, against a throwaway copy.
+    destruct_sav = suite.nvram / "chain-after-destruct.sav"
+    suite.run_item("qualify_save.lua", "authentic", name="save-destruct",
+                   args=["phase=destruct"], timeout=700, nvram=write_sav,
+                   keep_nvram=destruct_sav,
+                   note="runs the ROM's own destructive erase")
+    if destruct_sav.exists():
+        changed = sha256(destruct_sav) != baseline
+        suite.check("save-destruct-did-erase", changed,
+                    "the destructive test actually changed save memory"
+                    if changed else
+                    "the destructive test left save memory unchanged, so it "
+                    "did not do what it reports")
+
+
+def item_determinism(suite: Suite) -> None:
+    """Two identical runs must agree on emulated cycle counts."""
+    markers = []
+    for n in (1, 2):
+        rec = suite.run_item("qualify_config.lua", "authentic",
+                             name=f"determinism-{n}", timeout=500,
+                             keep_log=(n == 1),
+                             note="run twice to compare emulated cycle counts")
+        markers.append((rec.get("meta") or {}).get("determinism_cpu_cycles"))
+    ok = markers[0] is not None and markers[0] == markers[1]
+    suite.check("determinism", ok,
+                f"both runs reached the same emulated cycle count "
+                f"({markers[0]}), as Nes.RandomizeCpuPpuAlignment=false and "
+                f"Nes.RandomizeMapperPowerOnState=false require"
+                if ok else
+                f"the two runs disagreed: {markers[0]} vs {markers[1]}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="build/evidence")
+    ap.add_argument("--image", default="nes-jrpg-mesen:2.1.1")
+    # 109,000 and not the round 108,000: NTSC runs at 60.0988 fps, not 60, so
+    # 108,000 frames is 1,797.0 emulated seconds and falls three seconds short
+    # of the required 30 minutes. 109,000 gives 1,813.7 s.
+    ap.add_argument("--stress-frames", type=int, default=109000)
+    ap.add_argument("--only", action="append", default=[],
+                    help="run only these groups: probe, screens, diag, "
+                         "timing, config, integration, save, stress, session, "
+                         "transport, guard, determinism")
+    ap.add_argument("--quiet", action="store_true")
+    a = ap.parse_args()
+
+    out = pathlib.Path(a.out)
+    suite = Suite(out, a.image, a.quiet)
+    groups = set(a.only) if a.only else None
+
+    def want(group):
+        return groups is None or group in groups
+
+    if want("probe"):
+        suite.run_item("probe_api.lua", "authentic", timeout=300,
+                       note="records the Lua sandbox's actual capabilities")
+
+    if want("config"):
+        suite.run_item("qualify_config.lua", "authentic", timeout=500,
+                       keep_log=True,
+                       note="observable verification of the pinned settings")
+        item_header_check(suite)
+
+    if want("screens"):
+        suite.run_item("qualify_screens.lua", "authentic", timeout=700,
+                       note="every screen, with a real PNG of each")
+
+    if want("diag"):
+        suite.run_item("qualify_diag.lua", "authentic", timeout=900,
+                       note="every self-test run to completion")
+
+    if want("timing"):
+        suite.run_item("qualify_timing.lua", "authentic", timeout=1500,
+                       note="PPU access classification with both controls")
+
+    if want("integration"):
+        suite.run_item("qualify_integration.lua", "authentic", timeout=1300,
+                       note="controller-driven integration")
+
+    if want("guard"):
+        # The execution-mode guard must actually stop a forbidden call. This
+        # item is EXPECTED to exit 95; a zero exit would mean the guard is
+        # decorative.
+        suite.run_item("mode_guard_check.lua", "authentic",
+                       name="mode-guard", timeout=300, expect_exit=95,
+                       note="deliberately violates authentic mode; must be "
+                            "stopped with exit 95")
+
+    if want("save"):
+        item_save_chain(suite)
+
+    if want("determinism"):
+        item_determinism(suite)
+
+    if want("session"):
+        suite.run_item("qualify_session.lua", "authentic", timeout=1800,
+                       note="a representative owner session at normal pacing")
+
+    if want("stress"):
+        rec = suite.run_item("qualify_stress.lua", "authentic",
+                             args=[f"frames={a.stress_frames}"],
+                             timeout=2100,
+                             note=f"integrated stress run, {a.stress_frames} "
+                                  f"frames")
+        emulated = a.stress_frames / 60.0988
+        if emulated < 1800:
+            rec["shortfall"] = (
+                f"{a.stress_frames} frames is {emulated:.1f} emulated seconds, "
+                f"short of the required 1800 (30 minutes at 60.0988 fps). This "
+                f"does NOT satisfy the sustained stress requirement, because "
+                f"continuity over 30 emulated minutes is the property under "
+                f"test")
+
+    if want("transport"):
+        suite.run_item("transport_check.lua", "instrumented",
+                       name="transport-check", timeout=600,
+                       keep_nvram=suite.nvram / "transport.sav",
+                       note="transport round trip and save-diagnostic fault "
+                            "injection; corrupts save memory on purpose")
+
+    # ---------------------------------------------------------------- summary
+    total_checks = sum(i.get("checks", 0) or 0 for i in suite.items)
+    failed_items = [i for i in suite.items if not i["ok"]]
+    summary = {
+        "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+        "rom": str(REPO / "build" / "m0-diagnostics.nes"),
+        "rom_sha256": sha256(REPO / "build" / "m0-diagnostics.nes"),
+        "items": suite.items,
+        "item_count": len(suite.items),
+        "total_checks": total_checks,
+        "failed_items": [i["name"] for i in failed_items],
+        "stress_frames_requested": a.stress_frames,
+        "all_ok": not failed_items,
+    }
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "qualification-summary.json").write_text(
+        json.dumps(summary, indent=2) + "\n")
+
+    print()
+    print(f"{len(suite.items)} items, {total_checks} checks, "
+          f"{len(failed_items)} items failed")
+    for i in failed_items:
+        print(f"  FAILED {i['name']}")
+        for f in i.get("failures", [])[:5]:
+            print(f"     {f}")
+        if i.get("suspected_blocker"):
+            print(f"     NOTE {i['suspected_blocker']}")
+    print(f"summary written to {out / 'qualification-summary.json'}")
+    return 0 if not failed_items else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

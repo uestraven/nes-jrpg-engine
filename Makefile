@@ -71,7 +71,8 @@ CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
              --bin-include-dir $(GEN)
 
 .PHONY: all build test validate release clean generated toolchain-version timing \
-        crosscheck mesen-verify mesen-capture release-package
+        crosscheck mesen-verify mesen-capture release-package \
+        reference-config mesen-qualify mesen-qualify-quick
 
 all: build
 
@@ -164,6 +165,43 @@ mesen-verify: build
 
 mesen-capture: build
 	@tools/container/mesen.sh capture
+
+# ------------------------------------------------- reference emulator config ---
+# Regenerate the pinned settings file from the contract and check it. The
+# generator is deterministic and rewrites the file only when the value changed,
+# so this is safe to run at any time. See docs/architecture/REFERENCE_EMULATOR.md.
+REF_DIR  := config/reference-emulator
+CONTRACT := $(REF_DIR)/contract.json
+SETTINGS := $(REF_DIR)/settings.json
+reference-config:
+	$(PYTHON) -I tools/container/build_reference_settings.py \
+	    --contract $(CONTRACT) --out $(SETTINGS)
+	$(PYTHON) -I tools/container/validate_config.py \
+	    --contract $(CONTRACT) --settings $(SETTINGS)
+
+# The full Mesen qualification suite: every diagnostic screen, the self-tests,
+# PPU access timing with its controls, controller-driven integration, native
+# save persistence across independent emulator processes, a representative
+# session, and the long stress run. Evidence lands under build/evidence,
+# separated by execution mode.
+#
+# KNOWN BLOCKER: a Mesen process in this container exits 255 after about 100
+# seconds of wall clock, so the sustained stress item cannot currently
+# complete. Run tools/container/ceiling_probe.sh to diagnose it;
+# mesen-qualify-quick runs everything that fits inside the ceiling.
+#
+# 109,000 frames, not 108,000: NTSC is 60.0988 fps, so 108,000 frames is three
+# seconds short of the required 30 emulated minutes.
+EVIDENCE ?= build/evidence
+STRESS_FRAMES ?= 109000
+mesen-qualify: build reference-config
+	$(PYTHON) -I tools/container/qualify.py --out $(EVIDENCE) \
+	    --stress-frames $(STRESS_FRAMES)
+
+mesen-qualify-quick: build reference-config
+	$(PYTHON) -I tools/container/qualify.py --out $(EVIDENCE) \
+	    --only probe --only config --only screens --only diag \
+	    --only integration --only guard --only save --only transport
 
 # The physical validation package handed to the project owner. Committed to the
 # repository as a deliberate exception to "generated files are not committed":
