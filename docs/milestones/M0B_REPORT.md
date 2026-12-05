@@ -491,8 +491,13 @@ project owner outside this session.
 | `8aec230` | physical validation package, quick start, procurement update |
 | `366854f` | point M0-A's defect list forward, refresh README and CLAUDE.md |
 
+| `60ba0c8` | handoff report and the final release package |
+
 M0-A commits `60d0e83`, `4c12c6a`, `f48d489`, `4cdd673`, `90deca3`, `f7d4270`,
-`d115e41`, `9b88e30` are unchanged. The commit recording this report follows.
+`d115e41`, `9b88e30` are unchanged.
+
+Artifact hashes in §10 are from a clean-tree build at `366854fd`. The commit
+that records them, `60ba0c8`, changes no source.
 
 ---
 
