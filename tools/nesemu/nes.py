@@ -49,6 +49,18 @@ def _to_hardware_order(mask: int) -> int:
     return out
 
 
+# DMC timer periods in CPU cycles, NTSC (NESdev APU DMC, verified 2026-12-05).
+# One sample byte covers eight output-unit clocks, so a DMA fetch happens about
+# once every 8 * period CPU cycles.
+DMC_PERIODS_NTSC = (428, 380, 340, 320, 286, 254, 226, 214,
+                    190, 160, 142, 128, 106, 84, 72, 54)
+
+# A DMC fetch halts the CPU for 3 or 4 cycles (NESdev DMA, verified 2026-12-05);
+# a failed halt on a write cycle can add up to 3 more. The model charges the
+# pessimistic 4, and 2 extra when a fetch lands inside an OAM DMA.
+DMC_FETCH_CYCLES = 4
+DMC_DURING_OAM_EXTRA = 2
+
 CYCLES_PER_FRAME_EVEN = 29781
 CYCLES_PER_FRAME_ODD = 29780
 VBLANK_START_CYCLE = 27394      # scanline 241, dot 1
@@ -281,7 +293,7 @@ class NES:
     """The bus, the frame clock and the run loop."""
 
     def __init__(self, rom_path, ram_seed=0x5B, mapper_power_on=0xFF,
-                 nvram=None):
+                 nvram=None, model_dmc_dma=False):
         self.cart = Cartridge(rom_path)
         self.mapper = MMC3(self.cart, power_on=mapper_power_on)
         if nvram is not None:
@@ -305,8 +317,24 @@ class NES:
         # Accesses the hardware contract forbids the runtime from depending on.
         self.violations = []
         self.prg_ram_writes = []
+        # DMC DMA cycle stealing. Off unless model_dmc_dma is set, so the
+        # figures in FRAME_TIMING.md can be reported with and without it.
+        self.model_dmc_dma = model_dmc_dma
+        self.dmc_stolen_cycles = 0
+        self.dmc_fetches = 0
+        self._dmc_next_fetch = None
         self.nmi_cycle_samples = []          # whole handler, entry to rti
         self.nmi_critical_samples = []       # entry to the last PPU access
+        # $2007 writes performed inside the NMI handler, per frame. This is the
+        # quantity Q_BUDGET_BYTES in src/engine.inc bounds, so a test can
+        # enforce the documented budget instead of trusting it.
+        self.nmi_vram_write_samples = []
+        self._nmi_vram_writes = 0
+        # $2007 reads taken while the DMC is enabled. NESdev records that a DMC
+        # DMA collision causes three extra reads of $2007 on the 2A03, which
+        # would silently corrupt a CHR or nametable readback, so the ROM must
+        # never do it. Recorded here so a test can assert the list is empty.
+        self.ppudata_reads_with_dmc = []
         self.last_ppu_access_cycle = -1
         self._nmi_entry_cycle = None
         self._nmi_target_sp = None
@@ -317,7 +345,10 @@ class NES:
         if addr < 0x2000:
             return self.ram[addr & 0x07FF]
         if addr < 0x4000:
-            return self.ppu.read_register(addr & 0x07)
+            reg = addr & 0x07
+            if reg == 7 and (self.apu_regs[0x15] & 0x10):
+                self.ppudata_reads_with_dmc.append((self.cpu.cycles, addr))
+            return self.ppu.read_register(reg)
         if addr < 0x4018:
             if addr == 0x4015:
                 return 0x00
@@ -342,8 +373,11 @@ class NES:
             self.ram[addr & 0x07FF] = value
             return
         if addr < 0x4000:
-            self.ppu.write_register(addr & 0x07, value)
+            reg = addr & 0x07
+            self.ppu.write_register(reg, value)
             self.last_ppu_access_cycle = self.cpu.cycles
+            if reg == 7 and self._nmi_entry_cycle is not None:
+                self._nmi_vram_writes += 1
             return
         if addr == 0x4014:
             self._oam_dma(value)
@@ -381,6 +415,10 @@ class NES:
             self.ppu.oam[(self.ppu.oam_addr + i) & 0xFF] = self.cpu_read(base + i)
         # 513 cycles, plus one more if the DMA starts on an odd CPU cycle.
         self.cpu.cycles += 514 if (self.cpu.cycles & 1) else 513
+        if self.model_dmc_dma:
+            # DMC wins the bus, so a fetch due during the transfer pauses OAM
+            # DMA and costs it an extra realignment cycle.
+            self._service_dmc_dma(in_oam_dma=True)
         self.last_ppu_access_cycle = self.cpu.cycles
 
     # ------------------------------------------------------------- run loop
@@ -394,10 +432,45 @@ class NES:
     def step_instruction(self):
         before = self.cpu.cycles
         used = self.cpu.step()
+        if self.model_dmc_dma:
+            used += self._service_dmc_dma(in_oam_dma=False)
         self.frame_cycle += used
         self._service_timing()
         self._sample_nmi(before)
         return used
+
+    def _dmc_active(self):
+        """True when $4015 bit 4 is set and a sample length was programmed."""
+        return bool(self.apu_regs[0x15] & 0x10) and self.apu_regs[0x13] != 0
+
+    def _dmc_period(self):
+        return DMC_PERIODS_NTSC[self.apu_regs[0x10] & 0x0F] * 8
+
+    def _service_dmc_dma(self, in_oam_dma):
+        """Charge DMC DMA cycle theft that is due by now. Returns cycles added.
+
+        This is an approximation, and the approximations are stated rather than
+        hidden: the fetch interval is derived from the rate index rather than
+        tracked through the DMC output unit; every fetch is charged the
+        pessimistic 4 cycles; the extra reads that a collision causes on
+        $2007/$4016/$4017 are not reproduced. It is enough to show the budget
+        effect and to drive the fault-injection test, not to be cycle-exact.
+        """
+        if not self._dmc_active():
+            self._dmc_next_fetch = None
+            return 0
+        if self._dmc_next_fetch is None:
+            self._dmc_next_fetch = self.cpu.cycles + self._dmc_period()
+            return 0
+        added = 0
+        while self.cpu.cycles >= self._dmc_next_fetch:
+            cost = DMC_FETCH_CYCLES + (DMC_DURING_OAM_EXTRA if in_oam_dma else 0)
+            self.cpu.cycles += cost
+            added += cost
+            self.dmc_stolen_cycles += cost
+            self.dmc_fetches += 1
+            self._dmc_next_fetch += self._dmc_period()
+        return added
 
     def _sample_nmi(self, before):
         # The NMI handler's duration is measured by watching the stack pointer.
@@ -408,6 +481,7 @@ class NES:
         if self.cpu.last_was_nmi:
             self._nmi_entry_cycle = before
             self._nmi_target_sp = (self.cpu.sp + 3) & 0xFF
+            self._nmi_vram_writes = 0
         elif self._nmi_entry_cycle is not None \
                 and self.cpu.sp == self._nmi_target_sp:
             self.nmi_cycle_samples.append(self.cpu.cycles - self._nmi_entry_cycle)
@@ -418,6 +492,7 @@ class NES:
             if self.last_ppu_access_cycle >= self._nmi_entry_cycle:
                 self.nmi_critical_samples.append(
                     self.last_ppu_access_cycle - self._nmi_entry_cycle)
+            self.nmi_vram_write_samples.append(self._nmi_vram_writes)
             self._nmi_entry_cycle = None
 
     def _service_timing(self):

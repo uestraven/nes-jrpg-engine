@@ -39,7 +39,11 @@
         lda #MMC3_MIRROR_VERT       ; two horizontally adjacent nametables
         jsr mmc3_set_mirroring
 
-        lda #MMC3_RAM_ENABLE        ; PRG NVRAM enabled, writes permitted
+        ; PRG NVRAM is enabled but WRITE-PROTECTED from the moment of boot.
+        ; Only save_store and the save diagnostic lift the protection, and each
+        ; restores it immediately. Leaving the chip writable for a whole session
+        ; would expose a player's save to any stray write for no benefit.
+        lda #(MMC3_RAM_ENABLE | MMC3_RAM_DENY_WR)
         sta mmc3_ram_prot
         sta MMC3_PRG_RAM_PROT
 

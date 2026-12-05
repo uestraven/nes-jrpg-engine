@@ -112,9 +112,16 @@ workloads exceeding the vblank budget: FRAME TIMING max load
 
 * **Worst case under the engine's own rules: 1,917 cycles, 84% of budget.** That
   is the stress test, which is the heaviest workload the ROM runs on its own.
+  `docs/architecture/TIMING_AUDIT.md` re-derives this with DMC DMA cycle
+  stealing and worst-case interrupt-entry latency also charged, which raises it
+  to **1,947 cycles (86%)** and leaves 326 cycles of margin. That is the figure
+  to design against.
 * **No workload misses the frame deadline.** `missed_count` is 0 everywhere.
 * **The maximum operator-selected load in the frame timing test overruns vblank
-  by about 1,655 cycles**, which is roughly 73 scanlines. That is intentional:
+  by about 1,655 cycles**, which is 14.6 scanlines at 113 2/3 CPU cycles per
+  scanline. (An earlier revision of this document said ~73 scanlines; that
+  divided by cycles per *dot* rather than per scanline. Corrected in
+  `TIMING_AUDIT.md` §5.) That is intentional:
   the screen exists to let the operator cross the limit and watch what happens.
   `tests/test_emulated.py::test_maximum_operator_selected_load_overruns_as_documented`
   pins the behaviour so this document stays honest, and

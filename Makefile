@@ -99,9 +99,16 @@ $(BUILDIDINC): tools/gen_build_id.py
 	@$(PYTHON) -I tools/gen_build_id.py --out $@
 
 # ------------------------------------------------------------------ assemble ---
+# --create-full-dep records the include graph, so editing an .inc file rebuilds
+# every module that includes it. Without this a stale object file can silently
+# produce a ROM that does not match its sources.
 $(OBJ)/%.o: %.s $(CFG) $(CHRBIN) $(CHRINC) $(BUILDIDINC)
 	@mkdir -p $(dir $@)
-	$(CA65) $(CA65FLAGS) -o $@ --listing $(@:.o=.lst) $<
+	$(CA65) $(CA65FLAGS) --create-full-dep $(@:.o=.d) \
+	    -o $@ --listing $(@:.o=.lst) $<
+
+DEPFILES := $(OBJECTS:.o=.d)
+-include $(DEPFILES)
 
 # --------------------------------------------------------------------- link ---
 $(ROM): $(OBJECTS) $(CFG)
@@ -136,6 +143,7 @@ timing: build
 # Independent emulator cross-check. jsnes is deliberately NOT a project
 # dependency: it is installed out of tree, and this target says so and exits 0
 # when it is absent, so a missing optional tool never fails the build.
+MESEN_IMAGE ?= nes-jrpg-mesen:2.1.1
 JSNES_DIR ?= /tmp/jsnes-check/node_modules/jsnes
 crosscheck: build
 	@if [ ! -f "$(JSNES_DIR)/src/index.js" ]; then \
@@ -166,5 +174,13 @@ toolchain-version:
 	@$(CA65) --version 2>&1 || true
 	@$(LD65) --version 2>&1 || true
 
+# Mesen runs as root in its container and leaves root-owned files in the scratch
+# directory, which the host user cannot delete. Remove those from inside a
+# container first, when docker is available.
 clean:
+	@if [ -d $(BUILD)/mesen ] && command -v docker >/dev/null 2>&1 \
+	   && docker image inspect $(MESEN_IMAGE) >/dev/null 2>&1; then \
+	  docker run --rm -v "$(CURDIR)/$(BUILD)/mesen:/scratch" $(MESEN_IMAGE) \
+	    sh -c 'rm -rf /scratch/..?* /scratch/.[!.]* /scratch/*' >/dev/null 2>&1 || true; \
+	fi
 	rm -rf $(BUILD)

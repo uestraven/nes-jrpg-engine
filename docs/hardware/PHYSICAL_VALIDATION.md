@@ -531,14 +531,15 @@ thin red tint along the very top edge.
 **Do:** press **right** repeatedly until `VRAM/FR : 128`, and hold **up** until
 `SPRITES : 064`.
 
-**Expect:** a **red band across the top of the picture**, roughly 50-80
-television lines deep — about a quarter to a third of the screen height.
+**Expect:** a **red band across the top of the picture, roughly 15 television
+lines deep** — a thin strip, about 6% of the screen height. It should be clearly
+visible but not large.
 
 **Do:** photograph the screen. Press **left** repeatedly and watch the band
 shrink.
 
-**PASS:** the band is thin or absent at the default workload, and clearly visible
-at maximum. Record the `VRAM/FR` value at which you first notice it.
+**PASS:** the band is absent or hair-thin at the default workload, and clearly
+visible at maximum. Record the `VRAM/FR` value at which you first notice it.
 **FAIL:** a thick band at the *default* workload, or no band at all at maximum.
 
 **Why this matters:** the console only lets a program change the picture during a

@@ -120,6 +120,33 @@ class EmulatedProhibitedDependencies(unittest.TestCase):
         self.assertTrue(all(v & 0x40 for v in writes),
                         "every $4017 write must set the IRQ inhibit bit")
 
+    def test_ppudata_is_never_read_while_the_dmc_is_enabled(self):
+        """A documented hardware hazard the ROM has to avoid.
+
+        NESdev records that a DMC DMA collision with a $2007 read causes three
+        extra reads on the 2A03. The CHR bank test and the mirroring test both
+        read $2007, so a screen that left the DMC running would get silently
+        corrupted data and report false failures. diag_screen_begin silences the
+        APU, which is what makes those reads safe -- and this asserts it rather
+        than trusting it.
+        """
+        self.assertEqual(self.s.nes.ppudata_reads_with_dmc, [],
+                         "$2007 was read with the DMC enabled")
+
+    def test_chr_sweep_and_mirroring_read_ppudata_with_the_dmc_off(self):
+        s = Session()
+        for item in (MENU_CHRBANK, MENU_MIRROR):
+            s.open_menu_item(item)
+            if item == MENU_CHRBANK:
+                s.press(BUTTON_A)
+                s.frames(45)
+            s.frames(10)
+            s.press(BUTTON_B)
+            s.frames(4)
+        self.assertGreater(len(s.nes.ppu.vram), 0)
+        self.assertEqual(s.nes.ppudata_reads_with_dmc, [],
+                         "a $2007 read happened with the DMC enabled")
+
     def test_no_chr_ram_is_assumed(self):
         """Writes into PPU $0000-$1FFF would be silently discarded on a CHR-ROM
         board, so none may happen."""
@@ -127,6 +154,27 @@ class EmulatedProhibitedDependencies(unittest.TestCase):
 
 
 class EmulatedStartupSaveSafety(unittest.TestCase):
+    def test_nvram_is_write_protected_from_boot(self):
+        """The mapper can protect a player's save for free, so it should.
+
+        Nothing outside the save screen writes $6000-$7FFF, but leaving the chip
+        writable for a whole session exposes the save to any stray write. Boot
+        leaves it enabled and write-protected; only the save paths lift that,
+        and each restores it.
+        """
+        s = Session(nvram=bytes(8192))
+        self.assertTrue(s.nes.mapper.ram_enabled,
+                        "the chip must be enabled so records can be read")
+        self.assertFalse(s.nes.mapper.ram_writable,
+                         "writes must be denied until a save path enables them")
+        for item in (MENU_STATUS, MENU_PRGBANK, MENU_CHRBANK, MENU_STRESS):
+            s.open_menu_item(item)
+            s.frames(8)
+            s.press(BUTTON_B)
+            s.frames(4)
+            self.assertFalse(s.nes.mapper.ram_writable,
+                             f"menu item {item} left NVRAM writable")
+
     def test_startup_never_writes_prg_nvram(self):
         """A player's save must survive power-on and reset untouched."""
         nvram = bytes((i * 11 + 3) & 0xFF for i in range(8192))
@@ -870,6 +918,105 @@ class EmulatedFrameTiming(unittest.TestCase):
         self.assertGreater(max(s.nes.nmi_critical_samples), VBLANK_CYCLES)
         self.assertEqual(s.u16("missed_count"), 0,
                          "the frame deadline itself must still be met")
+
+    def test_every_screen_respects_the_documented_vram_byte_budget(self):
+        """Q_BUDGET_BYTES = 96 is a rule; this makes it a checked rule.
+
+        The update queue's own 256-byte size does NOT keep the handler inside
+        vertical blank -- a single 250-byte command would cost about 3,800
+        cycles of flush on its own. The budget is a policy, so it needs a test.
+        The frame timing test is the one screen allowed to exceed it.
+        """
+        budget = 96
+        for item, name in ((MENU_STATUS, "status"), (MENU_GRAPHICS, "graphics"),
+                           (MENU_CONTROLLER, "controller"), (MENU_AUDIO, "audio"),
+                           (MENU_PRGBANK, "prg bank"), (MENU_CHRBANK, "chr bank"),
+                           (MENU_MIRROR, "mirroring"), (MENU_SAVEMEM, "save memory"),
+                           (MENU_STRESS, "stress")):
+            s = Session()
+            s.open_menu_item(item)
+            s.nes.nmi_vram_write_samples.clear()
+            s.frames(40)
+            worst = max(s.nes.nmi_vram_write_samples)
+            self.assertLessEqual(worst, budget,
+                                 f"the {name} screen queued {worst} VRAM bytes "
+                                 f"in one frame, over the {budget}-byte budget")
+
+    def test_worst_case_load_with_dmc_dma_stays_inside_the_vblank_budget(self):
+        """The heaviest workload the engine runs, with the DMC also fetching.
+
+        The ROM never combines them -- the stress test plays pulse 1, not the
+        DMC -- but a production frame could, so the budget has to survive it.
+        The DMC is forced on from outside the ROM, at its fastest NTSC rate,
+        while the stress test's VRAM and OAM DMA load runs.
+        """
+        s = Session(model_dmc_dma=True)
+        s.open_menu_item(MENU_STRESS)
+        s.frames(10)
+        s.nes.apu_regs[0x10] = 0x0F          # fastest DMC rate: period 54
+        s.nes.apu_regs[0x13] = 4             # non-zero sample length
+        s.nes.apu_regs[0x15] |= 0x10         # DMC enabled
+        s.nes._dmc_next_fetch = None
+        s.nes.nmi_critical_samples.clear()
+        s.frames(60)
+        self.assertGreater(s.nes.dmc_fetches, 0, "the DMC model did not engage")
+        critical = max(s.nes.nmi_critical_samples)
+        self.assertLess(critical, VBLANK_CYCLES,
+                        f"PPU access ran {critical} cycles into the frame with "
+                        "DMC DMA active")
+        self.assertEqual(s.u16("missed_count"), 0)
+
+    def test_timing_diagnostic_detects_a_real_timing_failure(self):
+        """The frame timing test must fail when timing actually fails.
+
+        A diagnostic that only ever displays a counter proves nothing. Here CPU
+        cycles are stolen hard enough that the main thread cannot finish
+        preparing a frame in time, and the ROM's missed-deadline counter has to
+        notice. Without this test, a broken scheduler would look identical to a
+        working one.
+        """
+        s = Session(model_dmc_dma=True)
+        s.open_menu_item(MENU_TIMING)
+        s.frames(20)
+        self.assertEqual(s.u16("missed_count"), 0, "should start clean")
+
+        from nesemu import nes as nes_mod
+        original = nes_mod.DMC_FETCH_CYCLES
+        nes_mod.DMC_FETCH_CYCLES = 400       # far beyond any real DMA
+        try:
+            s.nes.apu_regs[0x10] = 0x0F
+            s.nes.apu_regs[0x13] = 4
+            s.nes.apu_regs[0x15] |= 0x10
+            s.nes._dmc_next_fetch = None
+            s.frames(90)
+        finally:
+            nes_mod.DMC_FETCH_CYCLES = original
+        self.assertGreater(s.u16("missed_count"), 0,
+                           "the missed-deadline counter did not react to a "
+                           "genuine loss of CPU time")
+
+    def test_vblank_overrun_is_not_programmatically_detectable(self):
+        """Documents a real limitation rather than papering over it.
+
+        The ROM cannot tell from software that its PPU writes ran past the end
+        of vertical blank: nothing readable changes. missed_count tracks the
+        frame deadline, which is a different thing, and it stays at zero even at
+        the overloaded setting. That is exactly why the red-emphasis band
+        instrument exists, and why check 11 of the physical validation guide
+        asks for a photograph.
+        """
+        s = Session()
+        s.open_menu_item(MENU_TIMING)
+        for _ in range(8):
+            s.press(BUTTON_RIGHT)
+        for _ in range(24):
+            s.press(BUTTON_UP)
+        s.nes.nmi_critical_samples.clear()
+        s.frames(30)
+        self.assertGreater(max(s.nes.nmi_critical_samples), VBLANK_CYCLES,
+                           "this setting is supposed to overrun vblank")
+        self.assertEqual(s.u16("missed_count"), 0,
+                         "and the ROM cannot see it, which is the point")
 
     def test_oam_dma_happens_and_costs_the_documented_cycles(self):
         s = Session()
