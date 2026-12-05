@@ -61,8 +61,11 @@ MAX_VRAM_STEPS = 8
         lda #0
         sta anim_phase
         sta band_on
-        lda #2
-        sta test_index              ; VRAM load in VRAM_STEP-byte units
+        lda #1
+        sta test_index              ; VRAM load in VRAM_STEP-byte units; the
+                                    ; default is chosen to sit comfortably
+                                    ; inside the vblank budget (see
+                                    ; docs/architecture/FRAME_TIMING.md)
         lda #16
         sta sprite_count
         lda #$FF

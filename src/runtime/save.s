@@ -219,7 +219,7 @@ cksum_ok:
         cmp #SAVE_VALID_MARK
         bne finish
         lda tmp6
-        ora #SAVESTAT_A_VALID       ; caller maps this onto the slot it asked for
+        ora #SAVESTAT_VALID
         sta tmp6
 
 finish:

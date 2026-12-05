@@ -102,7 +102,25 @@ MMC3_IRQ_ENABLE  = $E001
 MMC3_CHR_INVERT  = $80   ; 0 = 2 KiB windows at PPU $0000/$0800
 MMC3_PRG_INVERT  = $40   ; 0 = R6 at $8000, fixed second-to-last at $C000
 
-; MMC3 mirroring values ($A000) -- ignored by four-screen boards
+; MMC3 mirroring values ($A000 bit 0) -- ignored by four-screen boards.
+;
+; The naming here is stated in terms of the cartridge wiring, because the words
+; "horizontal" and "vertical" are used for opposite things depending on whether
+; one is describing the ARRANGEMENT of the nametables or the MIRRORING of them:
+;
+;   $00  CIRAM A10 = PPU A10.  $2000 aliases $2800 and $2400 aliases $2C00.
+;        The two nametables sit side by side (horizontal arrangement), which is
+;        what the NESdev wiki calls VERTICAL MIRRORING. Use for horizontal
+;        scrolling. The MMC3 register page labels this bit value "horizontal
+;        (A10)", meaning the arrangement.
+;
+;   $01  CIRAM A10 = PPU A11.  $2000 aliases $2400 and $2800 aliases $2C00.
+;        The two nametables sit one above the other (vertical arrangement),
+;        which the wiki calls HORIZONTAL MIRRORING. Use for vertical scrolling.
+;
+; The diagnostic's mirroring test asserts exactly those alias relationships, so
+; the convention is verified rather than assumed. See
+; docs/architecture/BANKING_CONTRACT.md.
 MMC3_MIRROR_VERT = $00
 MMC3_MIRROR_HORZ = $01
 

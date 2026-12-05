@@ -164,13 +164,15 @@ running:
         cmp #ST_RUN
         bne refresh
 
-        ldx #BANKS_PER_STEP
+        ; The per-frame counter must live in memory: verify_sig uses X.
+        lda #BANKS_PER_STEP
+        sta cnt1
 step:
         jsr verify_one
         lda test_state
         cmp #ST_RUN
         bne refresh
-        dex
+        dec cnt1
         bne step
 
 refresh:

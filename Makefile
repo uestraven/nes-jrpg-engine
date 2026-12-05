@@ -70,7 +70,7 @@ INCDIRS := src src/hardware src/hardware/mapper src/runtime src/diagnostics $(GE
 CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
              --bin-include-dir $(GEN)
 
-.PHONY: all build test validate release clean generated toolchain-version
+.PHONY: all build test validate release clean generated toolchain-version timing
 
 all: build
 
@@ -122,12 +122,15 @@ $(MANIFEST): $(ROM) $(PRG) $(CHR) $(MAP) tools/make_manifest.py $(CONFIG)
 
 # --------------------------------------------------------------------- test ---
 test: build
-	$(PYTHON) -I -m unittest discover -s tests -t . -v
+	$(PYTHON) -I -m unittest discover -s tests -t tests -v
 
 validate: build
 	$(PYTHON) -I tools/validate_rom.py --config $(CONFIG) --rom $(ROM) \
 	    --map $(MAP) --manifest $(MANIFEST)
 	$(PYTHON) -I tools/check_determinism.py --rom $(ROM)
+
+timing: build
+	$(PYTHON) -I tools/measure_timing.py --rom $(ROM) --map $(MAP) --dbg $(DBG)
 
 release: build validate test
 	@$(PYTHON) -I tools/make_manifest.py --config $(CONFIG) --rom $(ROM) \

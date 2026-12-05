@@ -204,7 +204,7 @@ str_audio_note:    .asciiz "NOTE STEP:"
 str_audio_mask:    .asciiz "4015 MASK:"
 str_none:          .asciiz "NONE        "
 str_dmc1:          .asciiz "DMC DMA STEALS CPU CYCLES."
-str_dmc2:          .asciiz "PAD READS RETRY UNTIL STABLE."
+str_dmc2:          .asciiz "PAD READS RETRY IF UNSTABLE"
 
 ch_name_lo: .byte <an0, <an1, <an2, <an3, <an4, <an5
 ch_name_hi: .byte >an0, >an1, >an2, >an3, >an4, >an5

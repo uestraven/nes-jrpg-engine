@@ -183,8 +183,8 @@ meas_loop:
 str_status_sub: .asciiz "SYSTEM STATUS"
 str_cfg_head:   .asciiz "CONFIGURED BY THIS ROM"
 str_meas_head:  .asciiz "MEASURED THIS SESSION"
-str_note1:      .asciiz "CONFIGURED VALUES ARE DECLARED,"
-str_note2:      .asciiz "NOT DETECTED. SEE BANK TESTS."
+str_note1:      .asciiz "CONFIGURED VALUES ARE STATED"
+str_note2:      .asciiz "BY THIS ROM, NOT DETECTED."
 str_lbl_build:  .asciiz "BUILD"
 
 cfg_lbl_lo: .byte <cl0, <cl1, <cl2, <cl3, <cl4, <cl5

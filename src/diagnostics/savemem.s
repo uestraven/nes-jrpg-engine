@@ -112,7 +112,7 @@ PAGE_CONFIRM = 1
         lda #CLASS_BAD_CKSUM
         rts
 :       lda tmp6
-        and #SAVESTAT_A_VALID
+        and #SAVESTAT_VALID
         beq :+
         lda #CLASS_VALID
         rts
@@ -130,6 +130,8 @@ PAGE_CONFIRM = 1
 ; -----------------------------------------------------------------------------
 .proc wp_test
         jsr mmc3_prg_ram_on
+        lda save_scratch
+        sta tmp5                    ; remember the operator's byte
         lda #$3C
         sta save_scratch
         jsr mmc3_prg_ram_readonly
@@ -140,13 +142,17 @@ PAGE_CONFIRM = 1
         beq honoured
         lda #1
         sta sm_wp
-        jmp leave
+        jmp restore
 honoured:
         lda #0
         sta sm_wp
-leave:
-        jsr mmc3_prg_ram_readonly
-        rts
+restore:
+        ; Put the byte back whether or not protection worked, so this check
+        ; leaves save memory exactly as it found it.
+        jsr mmc3_prg_ram_on
+        lda tmp5
+        sta save_scratch
+        jmp mmc3_prg_ram_readonly
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -184,12 +190,12 @@ have_seq:
         inc save_seq + 1
 :       jsr save_build_record
 
-        ; write to the slot that is not the newest: slot B if A is newer or B is
-        ; unusable, otherwise slot A
-        lda sm_b_class
-        bne use_b
+        ; Choose the slot holding nothing worth keeping -- slot A first -- and
+        ; if both hold valid records, overwrite the older of the two.
         lda sm_a_class
         bne use_a
+        lda sm_b_class
+        bne use_b
         lda sm_seq_a + 1
         cmp sm_seq_b + 1
         bcc use_a
@@ -353,9 +359,9 @@ advance:
         sta ptr
         lda #$60
         sta ptr+1
-        lda #0
 zero:
-        sta (ptr), y
+        lda #0                      ; must be reloaded: the page check below
+        sta (ptr), y                ; uses A
         inc ptr
         bne zero
         inc ptr+1

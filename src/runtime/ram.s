@@ -38,7 +38,6 @@ scroll_x:       .res 1
 scroll_y:       .res 1
 ppubuf_len:     .res 1      ; bytes currently used in the PPU update queue
 oam_dirty:      .res 1      ; non-zero: perform OAM DMA this frame
-pal_dirty:      .res 1      ; non-zero: rewrite the 32-byte palette this frame
 band_on:        .res 1      ; non-zero: tint the screen red for the duration of
                             ; the NMI handler (vblank-overrun instrument)
 
@@ -58,7 +57,6 @@ mmc3_banks:     .res 8      ; shadow of R0..R7
 
 ; ---- general scratch, main thread only; never touched by the NMI ----
 ptr:            .res 2
-ptr2:           .res 2
 tmp0:           .res 1
 tmp1:           .res 1
 tmp2:           .res 1
@@ -103,7 +101,6 @@ hold_timer:     .res 1      ; frames a button has been held (exit gestures)
 test_state:     .res 1      ; 0 = idle, 1 = running, 2 = finished
 test_index:     .res 1      ; sweep cursor for the banking tests
 idle_min:       .res 2      ; smallest idle count seen since the screen opened
-chr_mode_sel:   .res 1      ; CHR banking mode selected by the CHR test
 mirror_sel:     .res 1      ; mirroring mode selected by the mirroring test
 mirror_res:     .res 4      ; four nametable alias check results, 0 = pass
 
@@ -114,7 +111,6 @@ pass_count:     .res 2
 fail_count:     .res 2
 
 ; ---- PRG bank test ----
-prg_cursor:     .res 1      ; bank currently under test / displayed
 prg_fail_count: .res 1
 prg_fail_list:  .res 16     ; first 16 failing bank numbers
 prg_obs:        .res 4      ; observed magic/bank bytes for the reported failure
@@ -128,11 +124,8 @@ chr_expect:     .res 16
 
 ; ---- save memory test ----
 save_slot:      .res 1
-save_status:    .res 1
 save_seq:       .res 2
 save_work:      .res 32     ; staging copy of a save record
-save_scan_hi:   .res 1      ; non-destructive addressability scan cursor
-save_confirm:   .res 1      ; destructive-test confirmation state
 sm_a_class:     .res 1      ; slot A classification (0 valid, 1 bad checksum,
                             ; 2 no record, 3 incomplete)
 sm_b_class:     .res 1      ; slot B classification
@@ -154,14 +147,11 @@ audio_step:     .res 1
 ; ---- graphics / sprite tests ----
 anim_phase:     .res 1
 sprite_count:   .res 1
-spr_x:          .res 1
-spr_y:          .res 1
 
 ; ---- text formatting scratch ----
 text_buf:       .res 36
 
 ; ---- stress test ----
-stress_phase:   .res 1
 stress_bank:    .res 1
 stress_chr:     .res 1
 

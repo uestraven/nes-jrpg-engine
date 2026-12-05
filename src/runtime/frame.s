@@ -8,7 +8,7 @@
 ;     disabled. All in-frame PPU work is queued into $0300-$03FF and performed
 ;     by the NMI handler inside vertical blank.
 ;   * The NMI handler never writes an MMC3 register and never touches the main
-;     thread's scratch variables (tmp0-tmp7, ptr, ptr2). Only mapper-register
+;     thread's scratch variables (tmp0-tmp7, ptr). Only mapper-register
 ;     writes from the main thread exist, so no mapper race is possible.
 ;   * Hand-off uses nmi_ready (main -> NMI) and nmi_count (NMI -> main). Both are
 ;     single bytes written by exactly one side, so no critical section is needed.
@@ -35,7 +35,6 @@
         sta spare_lo
         sta spare_hi
         sta oam_dirty
-        sta pal_dirty
         sta band_on
         sta ppubuf_len
         rts
@@ -126,6 +125,8 @@ loop:
         sta OAMADDR
         lda #>oam_buffer            ; page $02
         sta OAMDMA
+        lda #0
+        sta oam_dirty               ; consumed; the main thread re-arms it
 skip_oam:
 
         ; ---- queued VRAM writes ----

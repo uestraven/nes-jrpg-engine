@@ -15,28 +15,28 @@ ENGINE_INC = 1
 .globalzp frame_count, nmi_count, nmi_ready, frame_missed, missed_count
 .globalzp idle_lo, idle_hi, spare_lo, spare_hi
 .globalzp ppu_ctrl, ppu_mask, scroll_x, scroll_y, ppubuf_len, oam_dirty
-.globalzp pal_dirty, band_on
+.globalzp band_on
 .globalzp pad1, pad1_prev, pad1_new, pad2, pad2_prev, pad2_new
 .globalzp mmc3_select, mmc3_mirror, mmc3_ram_prot, mmc3_banks
-.globalzp ptr, ptr2
+.globalzp ptr
 .globalzp tmp0, tmp1, tmp2, tmp3, tmp4, tmp5, tmp6, tmp7, cnt0, cnt1
 .globalzp nmi_tmp0, nmi_tmp1, nmi_tmp2, nmi_tmp3
 .globalzp app_state, app_prev_state, menu_index, redraw, sub_page, rng
 
 ; ============================================== RAM: buffers and work area ===
 .global oam_buffer, ppu_queue
-.global hold_timer, test_state, test_index, idle_min, chr_mode_sel
+.global hold_timer, test_state, test_index, idle_min
 .global mirror_sel, mirror_res
 .global err_count, iter_count, pass_count, fail_count
-.global prg_cursor, prg_fail_count, prg_fail_list, prg_obs
+.global prg_fail_count, prg_fail_list, prg_obs
 .global chr_cursor, chr_fail_count, chr_fail_list, chr_readback, chr_expect
-.global save_slot, save_status, save_seq, save_work, save_scan_hi, save_confirm
+.global save_slot, save_seq, save_work
 .global sm_a_class, sm_b_class, sm_wp, sm_scan, sm_action
 .global sm_seq_a, sm_seq_b, sm_fail_lo, sm_fail_hi
 .global audio_channel, audio_playing, audio_timer, audio_step, enabled_mask
-.global anim_phase, sprite_count, spr_x, spr_y
+.global anim_phase, sprite_count
 .global text_buf
-.global stress_phase, stress_bank, stress_chr
+.global stress_bank, stress_chr
 
 ; ================================================ PRG NVRAM ($6000-$7FFF) ===
 .global save_slot_a, save_slot_b, save_scratch
@@ -113,6 +113,14 @@ DEF_PRG_R7    = 1      ; $A000-$BFFF      <- PRG bank 1
 Q_VERTICAL    = $80    ; use +32 VRAM address increment
 Q_FILL        = $40    ; single data byte repeated `length` times
 
+; Per-frame queue budget. NTSC vertical blank is about 2273 CPU cycles; OAM DMA
+; costs 514 of them and the fixed NMI overhead about 110, leaving roughly 1650
+; cycles. queue_flush transfers a byte in 15 cycles plus ~40 per command, so
+; about 96 bytes per frame is the safe ceiling while OAM DMA is also performed.
+; The frame timing test deliberately allows the operator to exceed this in order
+; to demonstrate the overrun; nothing else in the ROM may.
+Q_BUDGET_BYTES = 96
+
 ; Save-record format (see docs/architecture/MEMORY_MAP.md and src/runtime/save.s).
 SAVE_MAGIC0   = $4E     ; 'N'
 SAVE_MAGIC1   = $4A     ; 'J'
@@ -130,11 +138,9 @@ SAVE_OFF_PAYLOAD = 8
 SAVE_OFF_CKSUM   = 24    ; 16-bit, little endian
 SAVE_OFF_VALID   = 26
 
-; save_status bit meanings
-SAVESTAT_A_VALID = $01
-SAVESTAT_B_VALID = $02
+; Status bits returned by save_verify.
+SAVESTAT_VALID     = $01
 SAVESTAT_CKSUM_BAD = $04
 SAVESTAT_MAGIC_BAD = $08
-SAVESTAT_WP_OK   = $10
 
 .endif

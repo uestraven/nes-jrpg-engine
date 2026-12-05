@@ -68,3 +68,52 @@ def bank_usage(segments: dict, bank_count: int) -> dict:
 
 def ram_usage(segments: dict) -> dict:
     return {name: segments[name]["size"] for name in RAM_SEGMENTS if name in segments}
+
+
+EXPORT_RE = re.compile(r"(\w+)\s+([0-9A-F]{6})\s+R?L?[AZ]")
+
+
+def parse_exports(map_path) -> dict:
+    """Return {symbol_name: address} from the 'Exports list by name' section."""
+    text = pathlib.Path(map_path).read_text()
+    try:
+        body = text.split("Exports list by name:", 1)[1]
+    except IndexError:
+        raise ValueError(f"{map_path}: no exports section")
+    body = body.split("Exports list by value:", 1)[0]
+    return {m.group(1): int(m.group(2), 16) for m in EXPORT_RE.finditer(body)}
+
+
+# Only `type=lab` entries are addresses; `type=equ` entries are constants and
+# must not be mistaken for them.
+DBG_SYM_RE = re.compile(
+    r'^sym\s+id=\d+,name="(?P<name>[^"]+)",[^\n]*?val=0x(?P<val>[0-9A-Fa-f]+)'
+    r'[^\n]*?type=lab',
+    re.MULTILINE)
+
+
+def parse_dbg_symbols(dbg_path) -> dict:
+    """Return {symbol_name: address} for every uniquely named symbol in a ld65
+    debug file. Names that occur more than once (module-local labels that happen
+    to share a name) are omitted, because they are ambiguous."""
+    text = pathlib.Path(dbg_path).read_text()
+    seen = {}
+    duplicated = set()
+    for m in DBG_SYM_RE.finditer(text):
+        name = m.group("name")
+        value = int(m.group("val"), 16)
+        if name in seen and seen[name] != value:
+            duplicated.add(name)
+        seen[name] = value
+    for name in duplicated:
+        seen.pop(name, None)
+    return seen
+
+
+def symbols(map_path, dbg_path=None) -> dict:
+    """Exported symbols, augmented with unambiguous debug-file symbols."""
+    table = dict(parse_exports(map_path))
+    if dbg_path is not None and pathlib.Path(dbg_path).exists():
+        for name, value in parse_dbg_symbols(dbg_path).items():
+            table.setdefault(name, value)
+    return table

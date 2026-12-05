@@ -63,11 +63,22 @@
 ; -----------------------------------------------------------------------------
 ; ppu_render_on -- leave forced blank. A = desired PPUMASK value.
 ; -----------------------------------------------------------------------------
+; A forced-blank redraw runs with NMI disabled, so the controller is not sampled
+; for the duration. Re-synchronising the edge state here means the first poll
+; after the transition cannot report a button that was already held as newly
+; pressed, and cannot report a stale release.
 .proc ppu_render_on
         sta ppu_mask
         jsr queue_reset
+        lda #1
+        sta oam_dirty               ; push the prepared OAM shadow on frame 1
+        lda pad1
+        sta pad1_prev
+        lda pad2
+        sta pad2_prev
         lda #0
-        sta oam_dirty
+        sta pad1_new
+        sta pad2_new
         bit PPUSTATUS
         lda #0
         sta PPUSCROLL               ; latch a known scroll before unblanking
@@ -338,7 +349,11 @@ full:   sec
 
 ; -----------------------------------------------------------------------------
 ; queue_flush -- execute every queued command. NMI context only.
-;                Uses nmi_tmp0/nmi_tmp1 so it cannot disturb the main thread.
+;
+; The byte counter lives in Y and the command flags in nmi_tmp1, so nothing the
+; main thread owns is disturbed. Cost: 15 cycles per transferred byte plus about
+; 40 cycles per command header -- see docs/architecture/FRAME_TIMING.md for the
+; resulting per-frame byte budget.
 ; -----------------------------------------------------------------------------
 .proc queue_flush
         lda ppubuf_len
@@ -348,7 +363,7 @@ full:   sec
 next:
         lda ppu_queue, x
         beq done
-        sta nmi_tmp0                ; remaining byte count
+        tay                         ; Y = remaining byte count
         inx
         lda ppu_queue, x
         sta nmi_tmp1                ; flags
@@ -375,14 +390,14 @@ set_ctrl:
 copy:   lda ppu_queue, x
         sta PPUDATA
         inx
-        dec nmi_tmp0
+        dey
         bne copy
         jmp next
 do_fill:
         lda ppu_queue, x
         inx
 fill:   sta PPUDATA
-        dec nmi_tmp0
+        dey
         bne fill
         jmp next
 done:
