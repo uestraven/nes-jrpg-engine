@@ -188,13 +188,20 @@ reopened because they remain deferred.**
 | Assignments 001–004 and continuations marked complete | §4 |
 | Emulator and hardware architecture locked | §5 |
 | Canonical release and evidence preserved | §3 |
-| Fast-forward merge into local `main` | `52654c6` — recorded below |
+| Fast-forward merge into local `main` | verified possible, then performed |
 | Annotated tag | `m0-complete` |
 | Working tree clean after closure | verified |
 | M1-A development branch created | `m1a-world-engine` |
 
-**Merge revision: `52654c6`.** `main` was fast-forwarded from `095d2ae` to
-`52654c6`, advancing 15 commits with no merge commit and no history rewrite.
+**Merge revision: `d8e8106`.** `main` was fast-forwarded from `095d2ae` to
+`d8e8106`, advancing **16 commits with zero merge commits** and no history
+rewrite. `git merge-base --is-ancestor` was checked first, so the
+fast-forward was known to be possible rather than attempted and hoped for.
+
+Note the distinction from the *packaging* revision `52654c6`, which is the
+commit that contains `release/` and the one the canonical ROM's provenance
+refers to (§3). `d8e8106` additionally carries this closure record and decision
+record 0002, neither of which is in the release package.
 
 **Nothing has been pushed.** No commit and no tag has left this machine, and no
 push is authorised.
