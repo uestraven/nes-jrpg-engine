@@ -1,7 +1,8 @@
 # M1-A — closure record
 
-**Status: ACCEPTED, with one known defect noted.** Closed administratively
-under Engineering Assignment 006 §2.
+**Status: FULLY ACCEPTED.** Closed administratively under Engineering
+Assignment 006 §2; formal owner approval recorded under *Assignment 006 —
+Authorization to Continue*.
 
 **Closed:** 2026-12-06
 **Baseline tag:** `m1a-complete`
@@ -15,12 +16,28 @@ separately by Assignment 006.
 
 ## 1. Owner acceptance — recorded verbatim
 
-The project owner's disposition of M1-A, given on 2026-12-06 in answer to a
-direct question about the acceptance gate:
+Two statements, in the order they were given, both on 2026-12-06. They are
+recorded separately because the second supersedes the first and the sequence is
+part of the record.
+
+**First**, in answer to a direct question about the acceptance gate, with the
+palette defect already raised:
 
 > **"Accepted with the palette defect noted."**
 
-That is the whole of it, and it is recorded without embellishment.
+**Then**, after the palette correction was implemented and reported
+(*Assignment 006 — Authorization to Continue*):
+
+> **"The project owner has officially approved the M1-A demonstration ROM.
+> M1-A is fully accepted."**
+
+The same document records that **Assignment 006 §4 is technically accepted**
+and that the 298-test regression baseline is accepted as reported.
+
+So M1-A's acceptance was conditional for the length of time it took to correct
+the defect, and is now unconditional. The defect record is not withdrawn by
+that — §2 and `M1A_ERRATUM.md` stand, because what was shipped and reviewed is
+a matter of fact regardless of what was later fixed.
 
 **What this acceptance is, precisely.** Unlike M0, M1-A had **no numbered owner
 validation checklist** and **no per-check PASS record**. `DEMO_QUICK_START.md`
@@ -29,23 +46,24 @@ protocol. So:
 
 | Claim | Status |
 |---|---|
-| M1-A is accepted | **yes** — recorded above |
-| The palette defect was known at acceptance | **yes** — the owner raised it; acceptance is explicitly conditioned on it being noted |
+| M1-A is accepted | **yes, unconditionally** — recorded above |
+| The palette defect was known at the first acceptance | **yes** — the owner raised it, and that acceptance was explicitly conditioned on it being noted |
+| The defect is now corrected | **yes** — `04d06a5`, on the M1-B branch, not in the `m1a-complete` tag. §2 and `M1A_ERRATUM.md` §6 |
 | A numbered owner check sequence passed | **no such sequence exists for M1-A.** Do not cite one |
 | Anything was observed on real hardware | **no.** Optional M9 |
 
-This distinction matters because M0's closure record *can* cite eleven observed
-PASS results, and someone reading both records should not assume M1-A's
-acceptance has the same shape of evidence behind it. It does not. It has the
-automated evidence of §3 plus the owner's stated disposition.
+That last distinction matters because M0's closure record *can* cite eleven
+observed PASS results, and someone reading both records should not assume
+M1-A's acceptance has the same shape of evidence behind it. It does not. It has
+the automated evidence of §3 plus the owner's stated approval.
 
 ---
 
-## 2. The known defect, noted at acceptance
+## 2. The defect found at acceptance — and its correction
 
 **The NES attribute byte holds four independent 2-bit palette selections — one
-per 16 × 16 metatile — not one palette per 32 × 32 area.** M1-A discards three
-of the four, makes the asset pipeline *reject* mixed-palette blocks, and
+per 16 × 16 metatile — not one palette per 32 × 32 area.** M1-A discarded three
+of the four, made the asset pipeline *reject* mixed-palette blocks, and
 documented the restriction as a hardware constraint while citing a NESdev page
 that says the opposite.
 
@@ -53,10 +71,18 @@ that says the opposite.
 |---|---|
 | Raised by | the project owner / architect, Assignment 006 §4 |
 | When | **after** the engineering work was technically complete |
-| Renders wrongly? | **no.** A replicated byte is a legal attribute byte, and every M1-A map was authored to pass the rejection. The loss is capability, not correctness |
-| Documentation | **corrected 2026-12-06**, revision `372c36d` |
-| Code, pipeline, maps, superseded tests | **still restricted.** M1-B §4 |
-| Full account | `docs/milestones/M1A_ERRATUM.md` |
+| Rendered wrongly? | **no.** A replicated byte is a legal attribute byte, and every M1-A map was authored to pass the rejection. The loss was capability, not correctness |
+| Documentation corrected | 2026-12-06, revision `372c36d` — **inside** the `m1a-complete` tag |
+| Engine, pipeline and tests corrected | revision `04d06a5`, Assignment 006 §4 — **outside** the tag, on the M1-B branch |
+| Status | **resolved**, and technically accepted by the owner |
+| Full account, including the measured cost | `docs/milestones/M1A_ERRATUM.md` §6 |
+
+**The tag deliberately contains the defect.** `m1a-complete` points at
+`a1518f2`, which has the corrected *documentation* but the restricted *code* —
+because that is the artifact the owner reviewed, and a baseline tag that
+silently included later fixes would misrepresent what was demonstrated. The
+correction is reachable only from `m1b-player-movement`. Verified:
+`git merge-base --is-ancestor 04d06a5 m1a-complete` fails, as it should.
 
 The erratum records how it happened rather than only what it was, because the
 mechanism is the useful part: the renderer's own comment proves the four fields
