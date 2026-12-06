@@ -148,14 +148,14 @@ remains a separate directory for exactly this reason.
 | Annotated tag | `m1a-world-engine-complete` |
 | M1-B development branch created | `m1b-player-movement` |
 
-**Merge revision: this record's own commit.** A document cannot state its own
-hash, so the exact revision is filled in by a follow-up commit — the same
-two-step M0-C used, and the reason `6537dbd` exists. Until that follow-up
-lands, this line is the honest version: `main` is fast-forwarded from `6537dbd`
-to the commit carrying this record, advancing **4 commits with zero merge
-commits** and no history rewrite. `git merge-base --is-ancestor` is checked
-first, so the fast-forward is known to be possible rather than attempted and
-hoped for.
+**Merge revision: `3f4893c`.** `main` was fast-forwarded from `6537dbd` to
+`3f4893c`, advancing **4 commits with zero merge commits** and no history
+rewrite. `git merge-base --is-ancestor` was checked first, so the fast-forward
+was known to be possible rather than attempted and hoped for.
+
+`3f4893c` is the commit carrying this record, so the hash could only be written
+after the record existed — the same two-step M0-C used, and the reason
+`6537dbd` exists. This paragraph is that second step.
 
 Note the three distinct revisions, which are easy to conflate:
 
