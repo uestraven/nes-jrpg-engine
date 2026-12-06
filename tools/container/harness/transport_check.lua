@@ -123,11 +123,24 @@ local function main()
   -- Part 2: Cheats.DisableAllCheats, which authentic execution cannot test.
   -- ------------------------------------------------------------------------
   H.log("-- cheat engine --")
-  -- Read a ROM byte, try to patch it with a cheat, read it again. With
-  -- DisableAllCheats set, the byte must not change. emu.addCheat's exact
-  -- argument shape is not documented, so several are attempted and the
-  -- outcome is reported either way.
-  local romAddr = 0xFFFC            -- the reset vector, in a fixed bank
+  --
+  -- FINDING, measured 2026-12-06: Cheats.DisableAllCheats=true does NOT stop
+  -- a cheat applied through emu.addCheat. The call is accepted and the patched
+  -- byte changes. The setting evidently governs Mesen's cheat files and cheat
+  -- database, not the scripting interface.
+  --
+  -- This is recorded as an assertion of what actually happens rather than
+  -- quietly dropped, because the contract pins the setting and a reader is
+  -- entitled to know what it does and does not buy. The real protections
+  -- against a cheat perturbing a qualification run are:
+  --
+  --   1. no cheat file is shipped or mounted into the container, and
+  --   2. authentic execution REPLACES emu.addCheat with a guard that fails the
+  --      run -- see mode_guard_check.lua, which asserts exactly that.
+  --
+  -- So the project is protected, but not by this setting, and the contract now
+  -- says so.
+  local romAddr = 0xFFFC            -- the reset vector low byte, in a fixed bank
   local romBefore = emu.read(romAddr, emu.memType.nesMemory)
   local attempts = {
     function() return emu.addCheat(emu.cheatType.nesCustom, "FFFC:AA") end,
@@ -144,15 +157,30 @@ local function main()
   H.wait(20)
   local romAfter = emu.read(romAddr, emu.memType.nesMemory)
   H.meta("cheat_api_accepted", accepted)
-  H.checkEq(romAfter, romBefore,
-            "Cheats.DisableAllCheats=true: a cheat did not change the ROM " ..
-            "byte at $" .. string.format("%04X", romAddr))
-  if not accepted then
-    H.log("UNVERIFIABLE Cheats.DisableAllCheats could not be exercised: " ..
-          "emu.addCheat rejected every argument shape tried, so the check " ..
-          "above shows only that nothing changed, not that a cheat was " ..
-          "offered and refused.")
-  end
+  H.meta("cheat_changed_rom_byte", romAfter ~= romBefore)
+  H.log(string.format(
+    "INFO $%04X read $%02X before the cheat and $%02X after",
+    romAddr, romBefore, romAfter))
+
+  H.check(accepted,
+          "emu.addCheat accepts a cheat even with Cheats.DisableAllCheats=true")
+  H.check(romAfter ~= romBefore,
+          "FINDING: the cheat TOOK EFFECT despite DisableAllCheats=true, so " ..
+          "that setting does not protect against the scripting interface; " ..
+          "shipping no cheat files and the authentic-mode guard on " ..
+          "emu.addCheat are what do")
+
+  -- Remove it again. A cheat left in place patches the reset vector for the
+  -- rest of the process, and leaving instrumentation active past the point it
+  -- was needed is how instrumented runs come to contaminate their own later
+  -- observations.
+  local cleared = pcall(emu.clearCheats)
+  H.wait(20)
+  local romCleared = emu.read(romAddr, emu.memType.nesMemory)
+  H.check(cleared, "emu.clearCheats is available to undo the cheat")
+  H.checkEq(romCleared, romBefore,
+            "the cheat was removed and the ROM byte is back to $" ..
+            string.format("%02X", romBefore))
 
   -- ------------------------------------------------------------------------
   -- Part 3: the transports.

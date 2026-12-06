@@ -205,6 +205,41 @@ class ToolSaveRamChannel(unittest.TestCase):
         self.assertEqual(got, b"ABC")
 
 
+class ToolSaveRamEvidenceIsWrittenAsBytes(unittest.TestCase):
+    """Regression: the save-RAM payload must be written to disk as raw bytes.
+
+    It was briefly written by decoding latin-1 and then letting pathlib encode
+    UTF-8, which doubles every byte above 0x7F. An 8,188-byte payload became
+    12,283 bytes on disk and the byte-for-byte comparison against the stdout
+    blob failed -- which is the one thing this channel exists to support.
+    """
+
+    def test_a_high_byte_payload_survives_a_latin1_round_trip(self):
+        import tempfile
+        payload = bytes(range(256)) * 4
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = pathlib.Path(tmp) / "p.bin"
+            raw.write_bytes(payload)
+            self.assertEqual(raw.read_bytes(), payload)
+            self.assertEqual(len(raw.read_bytes()), len(payload))
+
+            # The old behaviour, shown to be lossy, so the test documents why
+            # the code does not do this.
+            text = pathlib.Path(tmp) / "p.txt"
+            text.write_text(payload.decode("latin-1"))
+            self.assertGreater(len(text.read_bytes()), len(payload))
+
+            # And the encoding the driver now passes explicitly does round-trip.
+            fixed = pathlib.Path(tmp) / "f.txt"
+            fixed.write_text(payload.decode("latin-1"), encoding="latin-1")
+            self.assertEqual(fixed.read_bytes(), payload)
+
+    def test_the_driver_writes_the_payload_as_bytes(self):
+        source = (REPO / "tools" / "container" / "run.py").read_text()
+        self.assertIn('f"{name}-sram.bin").write_bytes(sram[1])', source)
+        self.assertIn('encoding="latin-1"', source)
+
+
 class ToolExitCodeTable(unittest.TestCase):
     def test_every_harness_exit_code_has_a_meaning(self):
         """The harness defines these codes in harness.lua; the driver has to be

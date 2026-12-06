@@ -44,6 +44,24 @@ local function main()
   H.check(emu.setInput == H.REAL.setInput,
           "emu.setInput is not guarded: controller input is the authentic path")
 
+  -- 4. The save-RAM reporting transport must refuse to run. This matters most
+  --    for the persistence tests: using save RAM to carry a report would
+  --    overwrite the very bytes under test. H.sramEcho checks the mode itself
+  --    rather than relying on the guard, because it holds the real emu.write.
+  local echoed, err = pcall(H.sramEcho, H.KIND_TEXT, "should never be written")
+  H.check(not echoed,
+          "H.sramEcho refuses to use save RAM as a transport in authentic mode")
+  H.log("INFO sramEcho refusal: " .. tostring(err))
+
+  -- 5. And save memory is in fact untouched: the first four bytes of slot A
+  --    are read back through the save-RAM view. The driver independently
+  --    hashes the resulting .sav, which is the stronger check.
+  local magic = {}
+  for i = 0, 3 do magic[#magic + 1] = string.format("%02X", H.sram(i)) end
+  H.log("INFO save RAM $6000-$6003 reads " .. table.concat(magic, " "))
+  H.check(H.sram(0) ~= H.CHANNEL_MAGIC,
+          "save RAM does not carry the reporting channel's magic byte")
+
   -- 4. Now break the rule on purpose. The guard logs the violation, finishes
   --    the report and stops the emulator with H.E_MODE (95). Nothing after
   --    this line runs.

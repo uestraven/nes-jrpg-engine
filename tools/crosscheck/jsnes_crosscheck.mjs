@@ -110,7 +110,14 @@ for (const required of ['pad1', 'menu_index', 'pass_count', 'fail_count',
 
 const BTN = { A: 0, B: 1, SELECT: 2, START: 3, UP: 4, DOWN: 5, LEFT: 6, RIGHT: 7 };
 
-function u8(name) { return nes.cpu.mem[symbols[name] & 0x07ff]; }
+function u8(name) {
+  // An unknown name would otherwise become `undefined & 0x07ff` === 0 and
+  // silently return whatever is at $0000.
+  if (symbols[name] === undefined) {
+    throw new Error('symbol not in the dump: ' + name);
+  }
+  return nes.cpu.mem[symbols[name] & 0x07ff];
+}
 function u16(name) {
   const a = symbols[name] & 0x07ff;
   return nes.cpu.mem[a] | (nes.cpu.mem[a + 1] << 8);
@@ -140,6 +147,98 @@ function openMenuItem(index) {
   }
   press(BTN.A);
   run(4);
+}
+
+// ---------------------------------------------------------------------------
+// --- Battery-backed save support, bounded ---
+//
+// Assignment 004-F section 6 asks whether the secondary emulator supports
+// native saves. This is a BOUNDED check: it drives the ROM's own save screen
+// and reads the ROM's verdict back. If jsnes does not map writable PRG RAM at
+// $6000-$7FFF the ROM will simply report no valid record, and that is recorded
+// as a limitation of the emulator rather than treated as a ROM failure. No
+// effort is spent working around it -- Mesen is the reference for persistence,
+// and it has already qualified it across six independent processes.
+//
+// Note on reads: u8() masks to the 2 KiB internal RAM mirror, which is right
+// for the ROM's variables but cannot reach $6000. The save record is read
+// through the full CPU address space instead.
+// ---------------------------------------------------------------------------
+// Return to the menu before navigating anywhere. One B press is not reliably
+// enough: a press arriving during a screen's forced-blank redraw is lost, and
+// while a screen is still open its own handler consumes the d-pad, so
+// openMenuItem would press up and down with no effect and report the cursor
+// stuck. ST_MENU is 0; see src/engine.inc.
+function backToMenu() {
+  for (let guard = 0; guard < 6 && u8('app_state') !== 0; guard++) {
+    press(BTN.B);
+    run(10);
+  }
+  return u8('app_state') === 0;
+}
+
+function checkSaveSupport() {
+  let saveNote;
+  try {
+  if (!backToMenu()) {
+    throw new Error('could not return to the menu from the CHR bank screen');
+  }
+  // Navigated inline rather than with openMenuItem, which exits the process on
+  // failure. A save-support limitation must be reported, not fatal.
+  for (let guard = 0; guard < 20 && u8('menu_index') !== 7; guard++) {
+    press(u8('menu_index') < 7 ? BTN.DOWN : BTN.UP);
+  }
+  if (u8('menu_index') !== 7) {
+    throw new Error('cursor stuck at ' + u8('menu_index'));
+  }
+  press(BTN.A);
+  run(30);
+  const classBefore = u8('sm_a_class');
+  press(BTN.A);                       // ask the ROM to write a record
+  run(40);
+  const classAfter = u8('sm_a_class');
+  const action = u8('sm_action');
+  // The ROM's save record magic is 'N' 'J' 'D' '0' at $6000; see
+  // src/runtime/save.s. Reading it directly says whether the write reached
+  // cartridge RAM at all, independently of the ROM's own classification.
+  const magic = [0, 1, 2, 3]
+    .map((i) => String.fromCharCode(nes.cpu.mem[0x6000 + i]))
+    .join('');
+  const wroteMagic = magic === 'NJD0';
+
+  console.log(`jsnes save memory: slot A class ${classBefore} -> ` +
+              `${classAfter}, action ${action}, $6000 magic ${JSON.stringify(magic)}`);
+
+  if (classAfter === 0 && wroteMagic) {
+    saveNote = 'save memory: jsnes maps writable battery RAM and the ROM ' +
+               'wrote and validated a record -- agrees with Mesen';
+  } else if (wroteMagic) {
+    saveNote = 'save memory: LIMITATION -- the record magic reached $6000 but ' +
+               `the ROM classified the slot as ${classAfter} rather than ` +
+               'VALID under jsnes. Not pursued: Mesen is the reference for ' +
+               'persistence and has qualified it across six processes.';
+  } else {
+    saveNote = 'save memory: LIMITATION -- no record magic appeared at $6000, ' +
+               'so jsnes does not appear to map writable PRG RAM for this ' +
+               'board. Not pursued, for the same reason.';
+  }
+  } catch (e) {
+    saveNote = 'save memory: LIMITATION -- the check could not be completed ' +
+               'under jsnes (' + e.message + '). Not pursued.';
+  }
+  return saveNote;
+}
+
+
+// Run the save check FIRST, while the ROM is freshly at its menu. Returning to
+// the menu from the CHR bank screen proved unreliable under jsnes, and chasing
+// that is exactly the disproportionate effort Assignment 004-F section 6 rules
+// out. Order costs nothing and sidesteps it.
+const saveNote = checkSaveSupport();
+console.log(saveNote);
+if (!backToMenu()) {
+  console.log('RESULT NAVIGATION_FAILED: could not leave the save screen');
+  process.exit(66);
 }
 
 // --- PRG bank test: expect 128 passes (64 banks x 2 switchable windows) ---
@@ -200,6 +299,7 @@ if (chrPass === CHR_TOTAL && chrFail === 0) {
 }
 
 if (chrNote) console.log(chrNote);
+
 if (problems.length) {
   console.log('RESULT CROSSCHECK_MISMATCH: ' + problems.join('; '));
   process.exit(5);
