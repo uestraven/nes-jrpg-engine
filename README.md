@@ -12,10 +12,13 @@ game title or a commercial engine name.
 
 ## Status
 
-**Milestone M0-B — pre-validation preparation.** The validation package is ready
-for the project owner, and it now runs in an emulator as well as on hardware:
-start with `release/EMULATOR_VALIDATION.md` if you have no cartridge yet. M0 is
-*not* complete, M0-B is not complete, and M1 is not authorised.
+**Milestone M0-B — awaiting owner validation.** This project is
+**emulator-first**: the validation that gates the milestone is
+`release/EMULATOR_VALIDATION.md` §9, a twenty-five-minute procedure on your own
+PC or Mac needing no NES, no cartridge and no development tools. Physical
+hardware validation and a dedicated cartridge are **deferred to optional M9**,
+and are documented but not blocking. M0 is *not* complete and M1 is not
+authorised.
 
 Independent qualification under a pinned Mesen 2.1.1 is complete: 24 items and
 820 assertions, real screenshots of all ten diagnostic screens, PPU access timing

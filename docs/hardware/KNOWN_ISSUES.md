@@ -122,8 +122,23 @@ system is later-milestone work.
 ### D. Nothing here has been tested on real hardware
 
 Every result so far comes from software: this project's own emulator, and
-Mesen 2.1.1 in a container. Both pass. **That is not evidence about a console** —
-it is the reason this procedure exists.
+Mesen 2.1.1 in a container. Both pass, and a human-driven run in the reference
+emulator is the validation that gates the current milestone
+(`EMULATOR_VALIDATION.md` §9).
+
+**None of that is evidence about a console.** These remain explicitly
+unverified, and are **deferred to optional M9** rather than blocking the
+current milestone:
+
+* original NES electrical behaviour;
+* physical cartridge operation;
+* physical battery-backed retention;
+* physical CRT presentation;
+* real-silicon timing behaviour, including CPU/PPU alignment, which the
+  reference emulator pins to one fixed value while real hardware varies.
+
+The hardware procedures in this package exist so that those questions *can* be
+answered when someone chooses to, not because they are outstanding work.
 
 ---
 

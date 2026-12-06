@@ -267,7 +267,91 @@ border, which is sometimes clearer in a defect report.
 
 ---
 
-## 9. Reporting a problem
+## 9. The owner validation procedure
+
+Eleven steps, about twenty-five minutes. This is the procedure that gates
+acceptance of this milestone. It needs **no NES, no cartridge, no compiler, no
+Docker and no test harness** — only Mesen and the files in this package.
+
+Work through it in order and note anything that differs from what is described.
+A blank line after each step is there to be written in.
+
+**1. Get the emulator.** §1 above. Mesen 2.1.1, the build matching your
+machine. ☐
+
+**2. Load the ROM.** **File → Open** → `m0-diagnostics.nes`. The main menu
+should appear within a second: `NES JRPG ENGINE`, `HARDWARE DIAGNOSTICS`, a
+build identifier, and ten entries. Compare with
+`evidence/screenshots/authentic/qualify_screens-menu.png`. ☐
+
+**3. Apply the reference settings.** §5 above. The two that are **on by
+default and must be turned off** are *Enable HD packs* and *Remove sprite
+limit*. ☐
+
+**4. Set up input.** Keyboard is fine: arrows, **X** = A, **Z** = B,
+**Return** = Start, **Right Shift** = Select. If you have a USB or Bluetooth
+controller, §4 covers it. If Select does nothing later, bind it by hand —
+Mesen's auto-configuration left it unbound here. ☐
+
+**5. Check the picture.** Open **SYSTEM STATUS**. Text should be crisp and
+steady, no flicker, no torn or shifted rows. It should state its configured
+values *and* say they are **not detected** — that distinction is deliberate. ☐
+
+**6. Check the audio.** Open **AUDIO TEST**. Play each of the five channels in
+turn with **A**, stopping with **Select**: Pulse 1, Pulse 2, Triangle, Noise,
+DMC. Then the sixth entry, *All channels*. You should hear four rising notes
+per channel; the DMC is a short rough sample. **This is the one check no
+automated run could make** — the engineering container had no real audio
+device, so your ears are the only evidence here. ☐
+
+**7. Exercise the controller.** Open **CONTROLLER TEST**. Press every button
+and confirm each lights up in the `HELD` column, and that `NEW` flickers on the
+press. Leave by **holding B for one second** — a tap deliberately does not
+exit, because B is one of the buttons under test. ☐
+
+**8. Run the banking tests.** These are the long ones and the most meaningful.
+* **PRG BANK TEST** → press **A**. Expect **PASS 00128 / FAIL 00000**, state
+  `FINISHED`. ☐
+* **CHR BANK TEST** → press **A**. Expect **PASS 01152 / FAIL 00000**, state
+  `FINISHED`. ☐
+* **MIRRORING TEST** → all four alias checks pass; **A** toggles the mode and
+  they should still pass. ☐
+
+**9. Confirm the save survives a restart.** This is the one step people skip
+and it is the whole point of the save screen.
+1. Open **SAVE MEMORY TEST**. Note the sequence number.
+2. Press **A** to write a record. `SLOT A` should read `VALID`.
+3. **Quit Mesen completely** — not just close the ROM.
+4. Start Mesen again, load the ROM again, open **SAVE MEMORY TEST**.
+5. The record must still be there, `VALID`, with the same sequence number. ☐
+
+If it is gone, say so — that is a real defect and worth reporting immediately.
+Mesen writes the save on a clean exit; killing the process may lose it.
+
+**10. Watch it run at normal speed.** Open **GRAPHICS TEST** and step through
+all six pages with **L/R**. Animation should be smooth and input should respond
+immediately. Page 6 **flickers on purpose** — twelve sprites on a line the
+hardware can only draw eight of — and the screen says so. Then open **FRAME
+TIMING TEST**, press **Select** to turn on the red vblank band, and watch for
+a few seconds. ☐
+
+**11. Write down anything unexpected.** Anything that differs from the
+descriptions above, or from the screenshots in `evidence/screenshots/`. "Looked
+fine" is a useful result too — say that if it is what you saw. ☐
+
+### What a clean run of this procedure establishes
+
+That the ROM behaves as designed in the reference emulator, on your machine,
+driven by a human. Combined with the automated qualification it is the
+acceptance evidence for this milestone.
+
+### What it does not establish
+
+Anything about real hardware. See the last section of this document.
+
+---
+
+## 10. Reporting a problem
 
 Please include:
 
@@ -288,7 +372,7 @@ document is a real defect.
 
 ---
 
-## What this does and does not establish
+## 11. What this does and does not establish
 
 An emulator run shows the ROM behaves as designed under **one model** of the
 hardware. It says nothing about:

@@ -3,9 +3,22 @@
 Get the diagnostic ROM running on a real NES in about ten minutes, and know
 within the first two whether anything is seriously wrong.
 
-This is the short version. The full procedure — fifteen checks, pass and fail
-conditions, troubleshooting — is `PHYSICAL_VALIDATION.md`. Do the quick start
-first: if something fails here, the long version will not help until it is fixed.
+> **Start here only if you have the hardware in front of you.** This project is
+> **emulator-first**: the validation that gates the current milestone is
+> `EMULATOR_VALIDATION.md`, which runs the same ROM on your own PC or Mac in
+> about twenty-five minutes and needs no NES, no cartridge and no flash cart.
+> Physical hardware validation and a dedicated cartridge are **deferred to
+> optional M9**. Nothing in this document is a prerequisite for accepting the
+> current milestone.
+>
+> If you do have an EverDrive and an NES, this is still worth doing — real
+> hardware answers questions no emulator can — but it is optional and it is not
+> blocking anything.
+
+This is the short version of the hardware path. The full procedure — fifteen
+checks, pass and fail conditions, troubleshooting — is
+`PHYSICAL_VALIDATION.md`. Do the quick start first: if something fails here,
+the long version will not help until it is fixed.
 
 You do **not** need to install a compiler, build anything, or touch the
 engineering environment. Everything you need is in this package.

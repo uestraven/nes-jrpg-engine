@@ -559,17 +559,55 @@ hardware. Save RAM is retained only for the cross-check above.
 all 113 checksum entries verified with `sha256sum -c` (`SHA256SUMS.txt` cannot
 hash itself).
 
-> **State of the evidence tree, stated precisely.** The `evidence/` and
-> `release/evidence/` trees on disk hold the evidence from the *individual*
-> runs. The orchestrated run above produced its own copies under
-> `build/evidence/`, which have **not** yet been copied into `evidence/` or
-> repackaged — command execution was withdrawn before that step (§14). The two
-> sets carry the same results item for item; the orchestrated set additionally
-> contains the refreshed `controller-pressed` capture and
-> `qualification-summary.json`. Re-running `make preserve-evidence` and
-> `make release-package` will fold them in, and the hashes in this table will
-> change accordingly for the screenshot and report files. The ROM, PRG, CHR and
-> manifest hashes will **not** change.
+### Release provenance
+
+Five distinct things, which the previous package conflated. Separated here
+because the earlier release recorded a source association that was not the
+revision it was built from.
+
+| | Value |
+|---|---|
+| **Source revision** — the commit whose `src/`, `assets/` and `config/rom.json` produced this ROM | `7690e692` |
+| **Embedded build identifier** — eight ASCII bytes at `0x07D096` | `7690E692` |
+| **ROM SHA-256** | `0705f9d8e952f07ec93909e54c98fa4f62159ca21da5238cdeeb0e555dde898d` |
+| **Release packaging revision** — the commit that contains `release/` | the next commit after `7690e692`; see §12 |
+| **Qualification evidence revision** — what the 820 assertions ran against | `ef16151`, ROM `2a748cc4…`, build id `EF161517` |
+
+The packaging revision is necessarily one commit later than the source
+revision: a ROM cannot embed the identifier of the commit that contains it.
+That is a property of deriving the identifier from committed state, which
+`BUILD_SYSTEM.md` requires, and it is **not** a self-referential scheme. The
+manifest records the source revision, and the build was made from a verified
+clean tree, so `dirty_tree` is `false` and there is no `+` marker.
+
+**What the previous package got wrong.** Its ROM embedded `366854FD`, so it was
+built at commit `366854f` — but it was recorded against `095d2ae`, two commits
+later. The source tree was identical between those commits, so the ROM was
+correct; only its recorded provenance was wrong. This package's manifest is
+generated from the same clean tree it was built from, so the two cannot
+disagree.
+
+### Binary identity against the qualified runtime
+
+The shipped ROM is not bit-identical to the one the 820 assertions ran against,
+because the build identifier moved. Nothing else did, and that is verified
+rather than asserted:
+
+```
+owner's current ROM : 2674ef93…  build id 366854FD
+final release ROM   : 0705f9d8…  build id 7690E692
+both 786448 bytes   : True
+differing bytes     : 7, all within 0x07D096..0x07D09D
+  canonical: b'366854FD'   final: b'7690E692'
+bytes differing outside that range: 0
+```
+
+Seven of the eight positions change; the second happens to be `6` in both. The
+qualified ROM (`2a748cc4…`, build id `EF161517`) was separately diffed against
+the same canonical ROM and also differed **only** inside that field. Since both
+differ from a common reference only within one 8-byte range, they differ from
+each other only within it too. **The shipped runtime is byte-for-byte the
+qualified runtime outside the build-identifier field.**
 
 | File | Bytes | SHA-256 |
 |---|---|---|
@@ -703,12 +741,13 @@ to `main`, not pushed.
 | 10 | `eaef8f9` | pass Mesen's `--timeout` and resolve the test-runner ceiling |
 | 11 | `67a8aa1` | execute the four outstanding scripts and fix what they found |
 | 12 | `ef16151` | preserve qualification evidence and package it for the owner |
-| 13 | **not committed** | final consolidated handoff — see §14 |
+| 13 | `7690e69` | orchestrated qualification run, and the evidence it preserved |
+| 14 | *this commit* | final release package and handoff |
 
-Commits 1–12 are in place and the tree was clean at `ef16151`. The thirteenth —
-this report plus the documentation updates from the final session — is **staged
-but uncommitted**, because command execution was withdrawn before it could be
-made. §14.
+**The release ROM's source revision is commit 13 (`7690e692`)**, which is the
+identifier embedded in it. Commit 14 is the packaging revision: it contains
+`release/`, and a ROM cannot embed the identifier of the commit that contains
+it. §9 sets out the five distinct provenance values.
 
 To put the work on `main` when it is accepted:
 
@@ -720,8 +759,33 @@ git checkout main && git merge --ff-only m0b-assignment-004
 
 ## 13. Recommendation on M0-C readiness
 
-**Recommend proceeding to owner validation. Do not declare M0 complete, and do
-not authorise M0-C until that validation returns.**
+**Recommend emulator-first acceptance of revised M0-B, subject to owner
+validation in the reference emulator. Do not declare M0 complete, and do not
+authorise M0-C until that validation returns.**
+
+> **Terminology corrected.** Earlier versions of this report treated physical
+> hardware validation as the gate for M0-B, and framed the absence of
+> hardware results as the reason to withhold acceptance. That was wrong for
+> this project. The approved project is **emulator-first**: physical hardware
+> validation and dedicated cartridge manufacturing are deferred to **optional
+> M9**. Unperformed physical tests are therefore **not** blocking revised M0-B
+> or digital project completion. They remain fully documented as unverified —
+> §11 and the list below — and nothing in this report claims otherwise.
+>
+> What still gates acceptance is the owner running the ROM in the reference
+> emulator (§7 of Assignment 004-H, and `EMULATOR_VALIDATION.md`), which needs
+> no hardware.
+
+### Explicitly unverified, and deferred to optional M9
+
+Documented, not blocking:
+
+* original NES electrical behaviour;
+* physical cartridge operation;
+* physical battery-backed retention;
+* physical CRT presentation;
+* real-silicon timing behaviour, including the CPU/PPU alignment the reference
+  configuration pins to one fixed value.
 
 ### What is now solid
 
@@ -775,28 +839,37 @@ complete. M1 has not been started.**
 
 ---
 
-## 14. Outstanding mechanical steps
+## 14. Release finalisation — completed
 
-Everything substantive is done, executed and recorded. Four mechanical steps
-remain, all of which need shell access that was withdrawn mid-session by a host
-safety evaluator — it refused `cp` and a `python3` invocation while permitting
-`git status`, with the explanation that it reacts to earlier conversation
-content rather than to the command. No attempt was made to work around it.
+The mechanical steps outstanding at the previous handoff have all been run and
+observed.
 
-Run in this order:
+| Step | Result |
+|---|---|
+| `make preserve-evidence` | 14 native save files, 55 screenshots, 41 reports; manifest problems: none |
+| `make validate` | two clean builds byte-identical |
+| `make release-package` | 128 files, build id `7690E692`, `dirty tree: False` |
+| `sha256sum -c SHA256SUMS.txt` | **127 of 127 OK** |
+| `make test` | **230 tests, OK** |
+| commits 13 and 14 | made; working tree clean |
 
-```sh
-make preserve-evidence     # fold in the orchestrated run's evidence
-make release-package       # regenerate release/ and its hashes
-make test                  # expect 230 tests, OK
-git add -A && git commit   # the thirteenth commit
-```
+Two defects were found and fixed while finalising:
 
-Then update two things in this document: the hash table in §9, and §12's last
-row with the resulting commit identifier.
+* **`preserve_evidence.py` described only the files it copied**, not the files
+  in the destination. A `make clean` between qualification runs changes what
+  `build/nvram` holds, so evidence already preserved from an earlier session
+  dropped out of the manifest while remaining in the tree — a manifest
+  describing fewer files than it ships with. It now copies what is present and
+  then describes the whole destination, marking which entries the run
+  refreshed.
+* **The first packaging attempt built from a dirty tree**, producing build id
+  `EF16151+`. A `+` means the build is not reproducible by anyone else, which
+  is not acceptable provenance for a release. The package was discarded,
+  `release/` restored to match `HEAD`, and the ROM rebuilt from a verified
+  clean tree. `make_release.py` already warned about this; the warning was the
+  thing that caught it.
 
-**Nothing in this report depends on those steps.** Every result stated here was
-executed and observed; the steps above only propagate the orchestrated run's
-copies of evidence that already exists in `evidence/` from the individual runs,
-and record the work in git. The repository is in a coherent state: commits 1–12
-are clean, and the remaining changes are staged.
+Keeping both sessions' save files made the persistence result stronger than it
+was: **ten** byte-identical files across two independent sessions for the five
+phases that must not disturb save memory, and three identical at the
+blank/erased state.
