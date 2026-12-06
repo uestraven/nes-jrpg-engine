@@ -181,7 +181,11 @@ def main() -> int:
     ap.add_argument("--out", default=None, help="evidence root directory")
     ap.add_argument("--name", default=None, help="evidence base name")
     ap.add_argument("--timeout", type=int, default=900,
-                    help="wall-clock seconds for the Mesen process")
+                    help="wall-clock seconds allowed for the emulation. This "
+                         "is passed to Mesen as --timeout=N; the outer shell "
+                         "and subprocess limits are derived from it with "
+                         "margin, so Mesen always gets to time out first and "
+                         "emit its report")
     ap.add_argument("--image", default="nes-jrpg-mesen:2.1.1")
     ap.add_argument("--nvram", default=None,
                     help="seed the isolated save directory with this .sav")
@@ -266,12 +270,31 @@ def main() -> int:
         + "\n" + script_src.read_text())
 
     # --- run it
+    #
+    # FOUR coordinated timeout layers, innermost first. They must be ordered
+    # so that Mesen's own timeout fires before anything kills it, because only
+    # Mesen can flush the harness report and the save file on the way out. A
+    # layer that fires early produces a truncated report, which the transport
+    # correctly flags as incomplete but which tells us nothing useful.
+    #
+    #   1. Mesen      --timeout=N          N
+    #   2. shell      timeout N+60         60 s of margin
+    #   3. subprocess timeout=N+180        a further 120 s
+    #   4. the harness's own frame budget, set by each script
+    #
+    # Mesen's --timeout is wall-clock SECONDS and defaults to 100, which is
+    # what capped every long run before this was found. It is deliberately
+    # absent from Mesen's own GetAvailableSwitches, so it does not appear in
+    # --help; see docs/architecture/REFERENCE_EMULATOR.md section 8.
+    mesen_timeout = a.timeout
+    shell_timeout = a.timeout + 60
     started = time.time()
     cmd = [
         "docker", "run", "--rm", "--network", "none",
         "-v", f"{work}:/work:rw", a.image, "sh", "-c",
-        f"timeout {a.timeout} xvfb-run -a -s '-screen 0 1024x768x24' "
-        "/opt/mesen/Mesen --enableStdout --testRunner /work/test.lua "
+        f"timeout {shell_timeout} xvfb-run -a -s '-screen 0 1024x768x24' "
+        f"/opt/mesen/Mesen --enableStdout --timeout={mesen_timeout} "
+        "--testRunner /work/test.lua "
         "/work/rom.nes > /work/mesen.log 2>&1; echo $? > /work/exitcode"
     ]
     proc = run(cmd, timeout=a.timeout + 180)
@@ -337,6 +360,11 @@ def main() -> int:
         "expected_exit": a.expect_exit,
         "ok": ok,
         "wall_clock_seconds": round(elapsed, 1),
+        "timeouts": {
+            "mesen_seconds": mesen_timeout,
+            "shell_seconds": shell_timeout,
+            "subprocess_seconds": a.timeout + 180,
+        },
         "rom": str(rom),
         "rom_sha256": hashlib.sha256(rom.read_bytes()).hexdigest(),
         "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
@@ -368,8 +396,16 @@ def main() -> int:
             (out / f"{name}-{blob_name}{suffix}").write_bytes(data)
         if sram_png:
             (out / f"{name}-sram.png").write_bytes(sram_png)
+        if sram is not None:
+            # ALWAYS write the save-RAM payload as raw bytes. Writing it as
+            # text re-encodes it: a latin-1 decode followed by pathlib's UTF-8
+            # write turns every byte above 0x7F into two, which inflated an
+            # 8,188-byte payload to 12,283 on disk and made a byte-for-byte
+            # comparison against the stdout blob fail for no good reason. The
+            # whole point of this channel is that it can be compared.
+            (out / f"{name}-sram.bin").write_bytes(sram[1])
         if sram_text:
-            (out / f"{name}-sram.txt").write_text(sram_text)
+            (out / f"{name}-sram.txt").write_text(sram_text, encoding="latin-1")
         if a.keep_log:
             (out / f"{name}-mesen.log").write_text(log_text)
 

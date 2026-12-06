@@ -89,12 +89,30 @@ class HostReferenceContract(unittest.TestCase):
             self.assertIn(want, path.read_text(), f"{path.name} pins a "
                                                   f"different archive")
 
-    def test_the_contract_records_the_open_blocker(self):
-        """The ~100 second process ceiling changes what the suite can deliver,
-        so it must be visible in the contract and not only in a report."""
+    def test_the_contract_records_the_test_runner_timeout(self):
+        """Mesen's --testRunner times out after 100 wall-clock seconds unless
+        --timeout=N is passed, and the switch is absent from Mesen's own
+        --help. Anyone invoking Mesen without going through run.py will hit
+        this, so the contract has to carry it."""
         text = " ".join(self.contract["known_limitations"])
+        self.assertIn("--timeout=", text)
         self.assertIn("100 seconds", text)
-        self.assertIn("108000", text.replace(",", ""))
+
+    def test_the_driver_passes_the_test_runner_timeout(self):
+        """The whole point of knowing the switch is that the driver uses it.
+        A regression here silently caps every long run at 100 seconds again."""
+        run_py = (CONTAINER / "run.py").read_text()
+        self.assertIn("--timeout={mesen_timeout}", run_py)
+        # The outer layers must be slower than Mesen's own timeout, or Mesen is
+        # killed before it can flush its report.
+        self.assertIn("shell_timeout = a.timeout + 60", run_py)
+
+    def test_the_container_wrappers_pass_a_timeout(self):
+        """mesen.sh runs Mesen directly, so it needs the switch too."""
+        mesen_sh = (CONTAINER / "mesen.sh").read_text()
+        self.assertIn("--timeout=", mesen_sh)
+        probe = (CONTAINER / "ceiling_probe.sh").read_text()
+        self.assertIn("--timeout=$MESEN_TIMEOUT", probe)
 
 
 class HostReferenceSettings(unittest.TestCase):

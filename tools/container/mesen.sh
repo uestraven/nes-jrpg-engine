@@ -80,7 +80,7 @@ cmd_rominfo() {
     # Mesen parses the NES 2.0 header itself and prints what it found, which is
     # an independent reading of every field the hardware contract declares.
     docker run --rm --network none -v "$WORK:/work:rw" "$IMAGE" sh -c '
-        timeout 60 xvfb-run -a /opt/mesen/Mesen --enableStdout \
+        timeout 60 xvfb-run -a /opt/mesen/Mesen --enableStdout --timeout=30 \
             --testRunner /work/noop.lua /work/rom.nes 2>&1 || true
     ' 2>/dev/null | grep -E '^\[iNes\]|^PRG |^PRG\+CHR |^File CRC32' || true
 }
@@ -90,7 +90,7 @@ cmd_verify() {
     set +e
     docker run --rm --network none -v "$WORK:/work:rw" "$IMAGE" sh -c '
         timeout 600 xvfb-run -a -s "-screen 0 1024x768x24" /opt/mesen/Mesen \
-            --enableStdout --testRunner /work/verify.lua /work/rom.nes \
+            --enableStdout --timeout=540 --testRunner /work/verify.lua /work/rom.nes \
             > /work/mesen.log 2>&1
         echo "$?" > /work/exitcode
     ' >/dev/null 2>&1

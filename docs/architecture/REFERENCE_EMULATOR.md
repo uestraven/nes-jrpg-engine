@@ -455,15 +455,102 @@ get closed instead of being forgotten.
 
 ### A Mesen process in this container dies after about 100 seconds
 
-**Open blocker. Leading cause: a frame limit inside `--testRunner` itself.**
+**RESOLVED 2026-12-05.** `--testRunner` enforces a wall-clock timeout that
+defaults to **100 seconds**. Pass **`--timeout=N`**, in seconds.
 
-> **Heading corrected.** This section first said "dies after about 100 seconds
-> of wall clock". That was wrong, and the error came from comparing runs with
-> very different host throughput. The evidence now points to a **frame** limit
-> of about 30,000, which at the bare probe's ~290 fps simply happens to take
-> about 100 seconds.
+```
+/opt/mesen/Mesen --enableStdout --timeout=900 --testRunner script.lua rom.nes
+```
 
-Observations, all 2026-12-05, all exit 255 with **empty stderr**:
+### Evidence, by class
+
+The two are kept apart deliberately, because they were obtained differently and
+support different things.
+
+**Source-confirmed** — read from the tagged Mesen 2.1.1 source by the project
+architect, at `UI/Utilities/CommandLineHelper.cs` and
+`UI/Utilities/TestRunner.cs`:
+
+* `TestRunnerTimeout` defaults to **100**.
+* `ProcessCommandLineArgs` recognises `timeout=` followed by an integer.
+* `TestRunner` compares `Stopwatch.ElapsedMilliseconds` against the timeout
+  multiplied by 1,000 — so the unit is wall-clock seconds.
+* The argument is **omitted from `GetAvailableSwitches`**, which is why it does
+  not appear in `--help` and why five guessed spellings all failed here.
+* The test-runner loop imposes **no fixed frame ceiling**.
+
+**Experimentally verified** — measured in this container, with the bare probe:
+
+| Invocation | Frames | Wall clock | Exit |
+|---|---|---|---|
+| default (no `--timeout`) | 29,400 of 60,000 | 100 s | 255 |
+| **`--timeout=900`** | **60,000 of 60,000** | **202 s** | **0** |
+
+The pinned binary therefore behaves as the tagged source describes, so no
+binary-provenance investigation was needed. `tools/container/ceiling_probe.sh`
+reproduces both rows; set `MESEN_TIMEOUT=100` to get the failure back.
+
+### Correction to this project's own earlier diagnosis
+
+Two successive diagnoses here were wrong, and both are recorded because the
+reasoning errors are instructive.
+
+1. First this section said "a ~100 second wall-clock ceiling" — **correct**,
+   but asserted without a mechanism and mixed in with a run that does not fit.
+2. Then it was changed to "a ~30,000-frame limit", on the grounds that the bare
+   probe stopped at exactly 29,400 four times while wall clock varied 100-104 s.
+   That was **wrong**. The frame count was reproducible only because the
+   workload, and therefore the host throughput, was identical across those four
+   runs; the varying 100-104 s was the real signal and it was explained away.
+
+The lesson worth keeping: a figure that is reproducible across runs of the
+*same* workload says nothing about which variable is causal. The three runs
+that mattered were the ones with *different* throughput — 42, 268 and 294 fps —
+and all three stopped at ~100 s.
+
+### Hypotheses eliminated before the answer was found
+
+Recorded so nobody repeats them. Each was tested directly:
+
+| Hypothesis | How it was tested | Result |
+|---|---|---|
+| this project's harness | 7-line bare probe, no harness at all | dies identically |
+| `xvfb-run` | long-lived `Xvfb` + `DISPLAY` instead | no change |
+| `print` volume | probe printing nothing until the end | also dies |
+| software rendering cost | `--noVideo --noAudio` | no change |
+| `qualify_timing`'s early death | — | see below |
+| five spellings of the switch | `--testRunnerTimeout` with `3600`, `5`, `=5`, lowercase, single-dash | none took effect |
+
+The switch could not be found by inspection either: Mesen's `--help` opens the
+GUI and hangs under Xvfb, and the `help.txt` baked into the image at build time
+contains only an `XOpenDisplay failed` exception because the build had no
+display. Reading the source was the only route, which is a reasonable thing to
+reach for sooner next time.
+
+`qualify_timing`'s 4,207-frame stop is explained by the same timeout: that run
+installed a PPU watcher calling `emu.getState()` on every PPU access, which cut
+throughput to ~42 fps, so 100 seconds bought only 4,207 frames. No second cause
+is needed, and the earlier speculation about an out-of-memory abort was
+unnecessary.
+
+### Coordinating the timeout layers
+
+Four layers now, and the ordering matters: only Mesen can flush the harness
+report and the save file on its way out, so every outer layer must be slower
+than Mesen's own timeout. `run.py` derives all of them from one `--timeout`:
+
+| Layer | Value | Margin |
+|---|---|---|
+| Mesen `--timeout=N` | `N` | — |
+| shell `timeout` | `N + 60` | 60 s |
+| Python `subprocess` | `N + 180` | a further 120 s |
+| harness frame budget | per script | — |
+
+Each run's evidence JSON records all three numbers under `timeouts`.
+
+### The original observations, for the record
+
+All 2026-12-05, all exit 255 with **empty stderr**:
 
 | Run | Harness | Frames reached | Wall clock | fps |
 |---|---|---|---|---|
@@ -475,70 +562,8 @@ Observations, all 2026-12-05, all exit 255 with **empty stderr**:
 | bare probe, `--noVideo --noAudio` | **no** | 29,400 of 60,000 | 100 s | 294 |
 | bare probe, per-10-frame logging | **no** | **last line 29,740** | ~100 s | — |
 
-### What has been ruled out
-
-* **This project's harness.** The bare probe is seven lines of Lua with one
-  `endFrame` counter — no symbol prelude, no memory callbacks, no
-  `emu.getState()`, no reporting transport. It dies identically.
-* **`xvfb-run`.** Replacing it with a long-lived `Xvfb` plus `DISPLAY` changes
-  nothing. Both variants reached exactly 29,400.
-* **`print` volume.** A probe that prints nothing at all until the end also
-  died.
-* **Video and audio output cost.** `--noVideo --noAudio` gave no speedup and no
-  extra frames, so software rendering is not the bottleneck and these switches
-  appear not to be recognised in this build.
-* **A wall-clock timeout.** The frame count is reproducible to the frame
-  (29,400, four times) while wall clock varies 100-104 s. A time limit would
-  show the opposite pattern.
-
-### What the evidence points to
-
-Per-10-frame logging puts the last recorded frame at **29,740**, CPU cycle
-885,669,569. Because stdout is buffered and the process dies abruptly, the last
-few lines are expected to be lost, so the true stopping point is consistent
-with a round **30,000 frames** — about **8.3 emulated minutes** at 60.0988 fps.
-
-Mesen's binary contains a `TestRunnerTimeout` property, in the same
-command-line class as `NoVideo`, `NoAudio`, `MovieToRecord`, `LuaScriptsToLoad`
-and `FilesToLoad`, processed by `ProcessCommandLineArgs`. So the limit is
-**intended to be configurable**. Five spellings were tried —
-`--testRunnerTimeout 3600`, `--testRunnerTimeout 5`, `--testRunnerTimeout=5`,
-`--testrunnertimeout 5`, `-testRunnerTimeout 5` — and **none changed the
-outcome**, including the deliberately tiny values that should have killed the
-run in seconds. The correct invocation has not been found.
-
-### What this costs
-
-If the limit really is ~30,000 frames, then **the sustained stress requirement
-is not achievable under `--testRunner` as currently invoked at all** — not
-merely slow. 109,000 frames is 3.6× the limit. Finding the right switch is
-therefore the whole ball game, and the three fallbacks, in order of preference:
-
-1. **Find the switch.** Mesen's own CLI help could not be captured: `--help`
-   opens the GUI and hangs under Xvfb, and the `help.txt` baked into the image
-   at build time contains only an `XOpenDisplay failed` exception because there
-   was no display during the build. Read the 2.1.1 source for
-   `ProcessCommandLineArgs` / `GetSwichesForObject` instead, or capture the help
-   text on a desktop.
-2. **GUI mode with `--luaScript`.** `LuaScriptsToLoad` is a CLI property, and
-   GUI mode has no test-runner limit. Needs checking whether `print` still
-   reaches stdout and whether `emu.stop` exits the process there; if not, the
-   save-RAM channel is the fallback for the final report.
-3. **Segment the run.** Weakest, and it must be labelled as such: continuity
-   over 30 emulated minutes is the property under test, so N shorter runs do
-   not establish it. Save-state resume would preserve emulated continuity, but
-   Assignment 004-F §4 requires the hardware state not be manipulated to
-   produce a pass, so this needs the owner's explicit agreement before use.
-
-Note that `qualify_timing`'s 4,207 frames does **not** fit a 30,000-frame limit
-and may be a second, distinct failure mode — that run had the most expensive
-per-access callback of any, and an out-of-memory abort is plausible. Do not
-assume one cause explains both until the switch question is settled.
-
-**What the third observation rules out.** The bare probe
-(`/tmp/ceil/test.lua` in the session that found this; reproduced below) uses
-none of this project's harness, no symbol prelude, no memory callbacks and no
-`emu.getState()`. It is 7 lines of Lua with a single `endFrame` counter:
+The bare probe used for every row above, which is what ruled out this
+project's own code, is seven lines:
 
 ```lua
 local n = 0
@@ -549,51 +574,12 @@ emu.addEventCallback(function()
 end, emu.eventType.endFrame)
 ```
 
-It died at the same ceiling. So the cause is **not** in `harness.lua`, not in
-the PPU write watcher, not in `emu.getState()` pressure, and not in the
-reporting transport. It is in Mesen itself, in the container, or in the
-`xvfb-run` wrapper.
+In each failing row Mesen exits 255 having written nothing after its last good
+line, so the harness's `@@X` line never arrives. The driver reports that as an
+incomplete run rather than a pass, which is how the truncated stress run was
+correctly classified at the time.
 
-Mesen exits 255 with nothing written to stdout after its last successful line;
-the harness's `@@X` line never arrives, which the driver correctly reports as an
-incomplete run rather than a pass. Every run that finished inside about 60
-seconds has succeeded.
-
-What this costs: the 108,000-frame stress requirement needs roughly 400 seconds
-at the observed 270 frames per second and therefore **cannot complete in one
-process** until this is diagnosed. Splitting it into shorter runs is not
-equivalent, because continuity over 30 emulated minutes is the property under
-test; `qualify.py` labels a shortened run as a shortfall rather than reporting
-a pass.
-
-### Reproducing all of this
-
-`tools/container/ceiling_probe.sh` runs the bare probe under both X server
-arrangements and reports the frame reached, the exit code and stderr for each.
-It is the starting point for any further work on this.
-
-### Steps already taken, so they are not repeated
-
-1. ~~Confirm the ceiling is independent of the harness.~~ **Done — it is.**
-2. ~~Replace `xvfb-run` with a long-lived `Xvfb`.~~ **Done — no change.**
-3. ~~Rule out `print` volume.~~ **Done — a silent probe also died.**
-4. ~~Try `--noVideo --noAudio` for throughput.~~ **Done — no change.**
-5. ~~Try five spellings of `--testRunnerTimeout`.~~ **Done — none took effect.**
-6. ~~Locate the exact stopping frame.~~ **Done — last line at 29,740.**
-
-### Steps not yet taken
-
-1. Read the Mesen 2.1.1 source for `ProcessCommandLineArgs` and
-   `GetSwichesForObject` to get the switch's real name and expected units, or
-   capture `--help` on a desktop where the GUI can open.
-2. Try GUI mode with the `LuaScriptsToLoad` switch.
-3. `docker inspect` the exit reason and check `dmesg`, which would settle
-   whether `qualify_timing`'s 4,207-frame death is a separate out-of-memory
-   abort.
-4. Add `PauseWhenInBackground: false` and `PauseWhenInMenusAndConfig: false` to
-   the reference settings. `tools/container/settings.seed.json` sets both and
-   the reference settings file does not. Low expectation now that a frame limit
-   looks more likely than a stall, but it is cheap.
+With `--timeout=900` the same probe reaches `@@DONE 60000` and exits 0.
 
 ### Audio is not verified in the container
 
