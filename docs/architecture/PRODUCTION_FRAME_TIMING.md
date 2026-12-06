@@ -103,6 +103,34 @@ looks right.
 them legitimate at any scanline. A single `raster-bad` here would mean the
 engine wrote VRAM with rendering still on.
 
+### Duration of the forced-blank window — measured
+
+The byte count above says nothing about how long the screen is black. That is
+measured separately, instruction by instruction under this project's own
+emulator (`tests/test_emulated_world.py`), because only an emulator you can
+single-step can answer it:
+
+| Attribute path | Forced blank | Instructions |
+|---|---|---|
+| M1-A, one palette per attribute byte | 59,571 cycles — **2.00 NTSC frames** | 18,095 |
+| M1-B, four palettes per attribute byte | 89,354 cycles — **3.00 NTSC frames** | 27,569 |
+
+The M1-B palette correction (Assignment 006 §4) moved the attribute merge from
+once per 2 × 2 block to once per metatile — 240 merges per scene instead of 60 —
+which is **one extra frame of black screen on a map change**, about 17 ms.
+
+Two things this does *not* change, both measured above and re-measured after
+the correction:
+
+* **per-frame VRAM traffic stays at zero** against the 96-byte budget, because
+  this work is in forced blank and not in vblank;
+* **no frame deadline is missed**, because the frame scheduler knows rendering
+  is off.
+
+If M1-C's incremental updates need the per-row cost lower, the attribute byte
+index is the thing to carry incrementally instead of recomputing it from
+`rend_row` and `rend_col` for every metatile.
+
 ---
 
 ## 4. The budget, and what is left

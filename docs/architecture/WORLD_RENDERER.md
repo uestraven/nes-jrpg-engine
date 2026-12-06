@@ -78,45 +78,81 @@ lookup one indexed load — see `METATILE_FORMAT.md` §2.
 
 ## 4. Attribute generation
 
-> **Erratum, 2026-12-06.** This section previously described the attribute byte
-> as selecting *the* palette for a 32 × 32 pixel area and cited
-> `PPU_attribute_tables` in support. The byte in fact holds **four independent
-> 2-bit palette selections**, one per 16 × 16 quadrant — one per metatile. The
-> renderer's uniform byte is a self-imposed simplification, recorded as a defect
-> in `docs/milestones/M1A_ERRATUM.md` and corrected in M1-B. The hardware
-> behaviour is in `METATILE_FORMAT.md` §4 and
-> `docs/hardware/REFERENCES.md`.
+> **Erratum, 2026-12-06.** Through M1-A this section described the attribute
+> byte as selecting *the* palette for a 32 × 32 pixel area, and cited
+> `PPU_attribute_tables` in support of the opposite of what that page says. The
+> byte holds **four independent 2-bit palette selections**, one per 16 × 16
+> quadrant — one per metatile. Corrected in M1-B; the record is
+> `docs/milestones/M1A_ERRATUM.md`.
 
 An attribute byte covers 32 × 32 pixels — 2 × 2 metatiles — as four 2-bit
-fields: `(BR << 6) | (BL << 4) | (TR << 2) | TL`. **As shipped in M1-A** the
-renderer:
+fields:
 
-* writes an attribute byte only on **even** metatile rows and columns, i.e.
-  once per block;
-* takes the palette of that block's **top-left** metatile;
-* replicates it into all four fields, **discarding the other three metatiles'
-  palettes**. The asset pipeline rejects maps where they would have differed, so
-  nothing renders wrongly — but nothing permits a mixed block either.
-
-```asm
-        lda tmp0                ; palette 0-3
-        sta tmp1
-        asl a
-        asl a
-        ora tmp1                ; pp pp
-        asl a
-        asl a
-        asl a
-        asl a
-        ora tmp1                ; pppppppp -- M1-A: all four fields equal
+```
+value = (BR << 6) | (BL << 4) | (TR << 2) | TL
 ```
 
-**There is no read-modify-write**, so attribute generation cannot corrupt a
-neighbouring cell. The reason is that a *complete* byte is assembled in RAM and
-written whole — not that the fields happen to be equal. M1-B assembles the byte
-from four different palettes and keeps the same property.
+So one field is one metatile. Every metatile writes **its own field and no
+other**, and which field that is comes from the metatile's position in the
+**destination nametable**:
+
+```asm
+        lda rend_row
+        and #$01
+        asl a                   ; row parity -> 2 (bottom) or 0 (top)
+        sta tmp1
+        lda rend_col
+        and #$01
+        ora tmp1
+        sta tmp1                ; quadrant 0 TL, 1 TR, 2 BL, 3 BR
+        ...
+        lda attr_field, y       ; palette already shifted into its field
+        sta tmp2
+        ldy tmp1
+        lda attr_keep, y        ; the other three fields' bits
+        and attr_buf, x
+        ora tmp2
+        sta attr_buf, x
+```
+
+Two 20-byte ROM tables replace a variable-length shift loop: `attr_keep[q]` is
+the mask of the three fields this metatile must not disturb, and
+`attr_field[q * 4 + palette]` is the palette pre-shifted into field `q`.
+
+Deriving the quadrant from the destination rather than from the source map is
+the part that matters. It is what makes the same code correct for a viewport
+origin away from (0,0), for maps whose width or height is odd, and for the
+partial last attribute row — none of which the source-map alignment would tell
+you about.
+
+**There is no PPU read-modify-write.** The merge above reads and writes `RAM`;
+the byte reaches `$23C0` as one complete write out of `attr_buf`, so attribute
+generation cannot corrupt a neighbouring cell. That follows from writing whole
+bytes, not from the fields being equal — which is why it survived the
+correction untouched.
+
+Masking rather than OR-accumulating makes a metatile's contribution
+**idempotent**, so a single row can be re-decoded into a dirty `attr_buf`
+without clearing all 64 bytes. M1-C needs exactly that.
 
 The byte index is `(row / 2) × 8 + (col / 2)`.
+
+### Measured cost of the correction
+
+The merge runs once per metatile (240 per scene) instead of once per 2 × 2
+block (60). Measured instruction by instruction under this project's emulator,
+`tests/test_emulated_world.py`:
+
+| | Forced blank per scene load | Instructions |
+|---|---|---|
+| M1-A, uniform byte | 59,571 cycles — 2.00 NTSC frames | 18,095 |
+| Corrected, four fields | 89,354 cycles — 3.00 NTSC frames | 27,569 |
+
+One extra frame of black screen when the scene changes. It is paid in forced
+blank, so **per-frame VRAM traffic is unchanged at zero** against the 96-byte
+budget, and no frame deadline is missed. If M1-C wants the per-row cost lower,
+carry the attribute byte index incrementally instead of recomputing it from
+`rend_row` and `rend_col` every metatile.
 
 ### The even-origin rule
 

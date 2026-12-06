@@ -22,12 +22,15 @@ import unittest
 
 import support   # must come first: it puts tools/ on sys.path
 
+import maplib   # noqa: E402  (available only after support's sys.path edit)
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 WORLD_CONFIG = REPO / "config" / "engine-demo.json"
 WORLD_ROOT = REPO / "assets" / "world"
 GEN = REPO / "build" / "generated"
 WORLD_ROM = REPO / "build" / "jrpg-engine-demo.nes"
 WORLD_MAP_FILE = REPO / "build" / "jrpg-engine-demo.map"
+WORLD_DBG = REPO / "build" / "jrpg-engine-demo.dbg"
 
 
 def _load_pipeline():
@@ -126,36 +129,156 @@ class HostWorldMetatileEncoding(unittest.TestCase):
         self.assertEqual((flags >> 2) & 0x07, gw.TERRAIN["floor"])
 
 
+def attribute_tables():
+    """The renderer's two lookup tables, read out of the BUILT ROM.
+
+    Not out of the source and not reimplemented here: the point is to test the
+    bytes the console will actually execute against. attr_keep and attr_field
+    are file-local labels in bank 62, so their addresses come from the debug
+    file and are translated through the bank's $C000 link address.
+    """
+    if not WORLD_ROM.exists() or not WORLD_DBG.exists():
+        raise unittest.SkipTest("run `make world` first")
+    syms = maplib.symbols(WORLD_MAP_FILE, WORLD_DBG)
+    rom = WORLD_ROM.read_bytes()
+    fixed_c = CFG["prg_bank_count"] - 2          # bank 62, linked at $C000
+
+    def read(name, length):
+        addr = syms.get(name)
+        if addr is None:
+            raise AssertionError(f"{name} is not in the debug file; the "
+                                 f"renderer's attribute tables must exist")
+        if not 0xC000 <= addr < 0xE000:
+            raise AssertionError(f"{name} is at ${addr:04X}, outside the "
+                                 f"fixed bank it is linked into")
+        offset = 16 + fixed_c * CFG["prg_bank_size"] + (addr - 0xC000)
+        return list(rom[offset:offset + length])
+
+    return read("attr_keep", 4), read("attr_field", 16)
+
+
+def compose_attribute_byte(keep, field, palettes, start=0x00):
+    """Model of the renderer's inner loop, driven by the ROM's own tables.
+
+    `palettes` is (top_left, top_right, bottom_left, bottom_right). Each
+    metatile masks its quadrant's two bits out of the byte and ORs its own
+    shifted palette in -- exactly the sequence in world_render_row.
+    """
+    byte = start
+    for quadrant, pal in enumerate(palettes):
+        byte = (byte & keep[quadrant]) | field[quadrant * 4 + pal]
+    return byte
+
+
 class HostWorldAttributeGeneration(unittest.TestCase):
-    """The attribute byte the renderer writes is the palette replicated four
-    times. That is only correct because the pipeline guarantees all four
-    metatiles in a 2x2 block agree, so the two are tested together."""
+    """One attribute byte, four independent 2-bit palette fields.
 
-    def test_an_attribute_byte_is_one_palette_four_times(self):
-        for pal in range(4):
-            expect = pal | (pal << 2) | (pal << 4) | (pal << 6)
-            self.assertEqual(expect, pal * 0b01010101)
+    From https://www.nesdev.org/wiki/PPU_attribute_tables (read 2026-12-06):
+    each byte "is divided into four 2-bit areas" of 16x16 pixels, encoded
 
-    def test_every_demonstration_map_satisfies_the_2x2_palette_rule(self):
-        """If this fails, the renderer's choice of the top-left palette would
-        silently change colours the author did not ask for."""
+        value = (BR << 6) | (BL << 4) | (TR << 2) | TL
+
+    so one field is exactly one metatile. M1-A asserted the opposite and
+    replicated one palette into all four fields; this class is what that
+    milestone should have had. See docs/milestones/M1A_ERRATUM.md.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.keep, cls.field = attribute_tables()
+
+    @staticmethod
+    def reference(tl, tr, bl, br):
+        """The encoding, written out longhand from the NESdev page rather than
+        derived from the tables under test."""
+        return (br << 6) | (bl << 4) | (tr << 2) | tl
+
+    def test_the_rom_tables_are_the_four_quadrant_masks_and_shifts(self):
+        """Hand-computed. attr_keep[q] preserves the three fields a metatile in
+        quadrant q must not disturb; attr_field[q*4+p] is p shifted into q."""
+        self.assertEqual(self.keep, [0xFC, 0xF3, 0xCF, 0x3F])
+        self.assertEqual(self.field, [
+            0x00, 0x01, 0x02, 0x03,     # quadrant 0, bits 1-0
+            0x00, 0x04, 0x08, 0x0C,     # quadrant 1, bits 3-2
+            0x00, 0x10, 0x20, 0x30,     # quadrant 2, bits 5-4
+            0x00, 0x40, 0x80, 0xC0,     # quadrant 3, bits 7-6
+        ])
+
+    def test_all_256_palette_combinations_compose_the_documented_byte(self):
+        """Every one of 4^4 assignments of four palettes to four metatiles,
+        through the ROM's own tables. 256 combinations is the whole space, so
+        this is exhaustive rather than a sample."""
+        seen = set()
+        for tl in range(4):
+            for tr in range(4):
+                for bl in range(4):
+                    for br in range(4):
+                        got = compose_attribute_byte(
+                            self.keep, self.field, (tl, tr, bl, br))
+                        self.assertEqual(
+                            got, self.reference(tl, tr, bl, br),
+                            f"TL={tl} TR={tr} BL={bl} BR={br}")
+                        seen.add(got)
+        self.assertEqual(len(seen), 256,
+                         "the 256 combinations must produce 256 distinct "
+                         "bytes; a collision would mean a lost field")
+
+    def test_the_famous_byte_is_E4(self):
+        """Palettes 0,1,2,3 in reading order. Quoted in the erratum and in
+        METATILE_FORMAT.md, so it is worth pinning."""
+        self.assertEqual(
+            compose_attribute_byte(self.keep, self.field, (0, 1, 2, 3)), 0xE4)
+
+    def test_a_metatile_never_disturbs_another_quadrant(self):
+        """The property that lets the byte be written whole with no PPU
+        read-modify-write. Starts from dirty bytes, because a cleared buffer
+        would hide a mask that was too wide."""
+        for dirty in (0x00, 0xFF, 0xA5, 0x5A, 0xE4):
+            for quadrant in range(4):
+                for pal in range(4):
+                    byte = (dirty & self.keep[quadrant]) \
+                        | self.field[quadrant * 4 + pal]
+                    shift = quadrant * 2
+                    self.assertEqual((byte >> shift) & 0x03, pal,
+                                     "the metatile's own field")
+                    self.assertEqual(byte & ~(0x03 << shift) & 0xFF,
+                                     dirty & ~(0x03 << shift) & 0xFF,
+                                     f"quadrant {quadrant} disturbed its "
+                                     f"neighbours in ${dirty:02X}")
+
+    def test_writing_a_metatile_twice_is_idempotent(self):
+        """M1-C re-decodes single rows into a dirty attr_buf without clearing
+        all 64 bytes, which only works if a second write is a no-op."""
+        for quadrant in range(4):
+            for pal in range(4):
+                once = (0xE4 & self.keep[quadrant]) \
+                    | self.field[quadrant * 4 + pal]
+                twice = (once & self.keep[quadrant]) \
+                    | self.field[quadrant * 4 + pal]
+                self.assertEqual(once, twice)
+
+    def test_the_quadrant_follows_the_destination_row_and_column_parity(self):
+        """The renderer derives the field from where the metatile lands in the
+        NAMETABLE, not from its position in the source map. This is the
+        mapping world_render_row computes: quadrant = (row&1)*2 + (col&1)."""
+        for row in range(15):
+            for col in range(16):
+                quadrant = ((row & 1) << 1) | (col & 1)
+                shift = quadrant * 2
+                expect_shift = (4 if row % 2 else 0) + (2 if col % 2 else 0)
+                self.assertEqual(shift, expect_shift,
+                                 f"metatile ({col},{row})")
+
+    def test_the_demonstration_maps_are_no_longer_constrained(self):
+        """Every demonstration map still compiles, and the compiler no longer
+        has an opinion about which palettes may sit next to each other. The
+        M1-A test this replaces asserted the opposite."""
         ts, tiles = tileset_and_tiles()
         gw.validate_tileset(ts, tiles)
-        mt_palette = {mt["name"]: mt["palette"] for mt in ts["metatiles"]}
         for path in sorted((WORLD_ROOT / "maps").glob("*.json")):
             m = gw.load_map(WORLD_ROOT, path.stem)
-            grid = gw.validate_map(m, ts, LIMITS)   # raises on a violation
-            names = [mt["name"] for mt in ts["metatiles"]]
-            for by in range(0, m["height"], 2):
-                for bx in range(0, m["width"], 2):
-                    pals = set()
-                    for dy in (0, 1):
-                        for dx in (0, 1):
-                            y, x = by + dy, bx + dx
-                            if y < m["height"] and x < m["width"]:
-                                pals.add(mt_palette[names[grid[y][x]]])
-                    self.assertEqual(len(pals), 1,
-                                     f"{path.stem} block ({bx},{by})")
+            grid = gw.validate_map(m, ts, LIMITS)
+            self.assertEqual(len(grid), m["height"], path.stem)
 
 
 # ===================================================== validation rejects
@@ -226,20 +349,37 @@ class HostWorldValidationRejects(unittest.TestCase):
     def test_an_initial_view_outside_the_map_is_rejected(self):
         self.assertRejects("outside the map", init_view=[4, 0])
 
-    def test_a_palette_conflict_in_one_attribute_cell_is_rejected(self):
-        """The headline validation. grass is palette 0 and water is palette 1,
-        so one water metatile dropped into a grass field shares an attribute
-        cell with three grass metatiles."""
+    def test_mixed_palettes_in_one_attribute_cell_are_ACCEPTED(self):
+        """The inverse of an M1-A test, and deliberately shouty.
+
+        M1-A rejected this map on the stated grounds that an attribute byte
+        covers 2x2 metatiles so all four must share a palette. The byte in fact
+        holds four independent 2-bit fields, one per 16x16 metatile, so a single
+        water metatile (palette 1) dropped into a grass field (palette 0) is
+        perfectly legal and the engine must render it. If a future change
+        reintroduces the restriction, this test is what catches it.
+
+        See docs/milestones/M1A_ERRATUM.md.
+        """
         rows = ["." * 16 for _ in range(15)]
         rows[4] = "." * 6 + "~" + "." * 9
-        with self.assertRaises(gw.AssetError) as ctx:
-            gw.validate_map(
-                self.valid_map(rows=rows,
-                               legend={".": "grass", "~": "water"}),
-                self.ts, LIMITS)
-        message = str(ctx.exception)
-        self.assertIn("more than one", message)
-        self.assertIn("attribute cell at metatile (6,4)", message)
+        grid = gw.validate_map(
+            self.valid_map(rows=rows, legend={".": "grass", "~": "water"}),
+            self.ts, LIMITS)
+        names = [mt["name"] for mt in self.ts["metatiles"]]
+        self.assertEqual(names[grid[4][6]], "water")
+        self.assertEqual(names[grid[4][7]], "grass")
+
+    def test_no_rejection_message_claims_a_palette_must_be_shared(self):
+        """The withdrawn restriction was enforced with an error message that
+        asserted a hardware rule. Belt and braces: no message in the pipeline
+        may say that again."""
+        text = (REPO / "tools" / "gen_world_assets.py").read_text()
+        code = "\n".join(line for line in text.splitlines()
+                         if not line.lstrip().startswith("#"))
+        for banned in ("must share a palette", "more than one palette"):
+            self.assertNotIn(banned, code,
+                             f"the pipeline still raises {banned!r}")
 
     def test_a_tileset_declaration_mismatch_is_rejected(self):
         self.assertRejects("but was compiled against", tileset="other")

@@ -86,6 +86,7 @@ auto-configuration left it unbound in our container.
 | **Village** | buildings, a path, water, trees, fences. Four palettes in one scene. |
 | **Overworld** | a forest band, open fields with tree clusters, a river down the right, a path across the middle. **Four times the size of the screen.** |
 | **Interior** | a stone-walled room with a floor, a rug and two pillars. A completely different tile and palette set through the same code. |
+| **Palette test pattern** | not a place — a deliberate checkerboard of all four palettes changing every 16 pixels. It looks like nothing, and that is the point: it is the case the engine could not render before M1-B. |
 
 ### The oversized map — press DOWN on the overworld
 
@@ -125,11 +126,13 @@ Worth reporting:
 * Any map that does not change when you press RIGHT.
 * Sluggishness, flicker or a picture that rolls.
 
-**Not** a defect, and already known: the colours are laid out in blocky 32-pixel
-units — a terrain change never falls on an odd 16-pixel boundary. That is a
-restriction this engine imposes on itself, not the NES; the hardware allows a
-different palette every 16 pixels. It is logged as a defect in
-`docs/milestones/M1A_ERRATUM.md` and is the first thing M1-B fixes.
+**Not** a defect, and already known: in the three M1-A environments the colours
+are laid out in blocky 32-pixel units — a terrain change never falls on an odd
+16-pixel boundary. That was a restriction the engine imposed on itself, not an
+NES limit, and those three maps were authored under it. It is logged in
+`docs/milestones/M1A_ERRATUM.md`. **M1-B removes the restriction**; the fourth
+map in the selector is a test pattern that changes palette every 16 pixels to
+prove it.
 
 Also worth reporting: anything in these instructions that is wrong. They have
 been followed on Linux only.

@@ -167,47 +167,47 @@ and forgets to list it otherwise sees nothing on screen and has no clue why.
 | A tileset declaration mismatch | |
 | A palette outside 0–3 | |
 | Map ids not dense from 0 | the map table is indexed by id |
-| **A 2 × 2 attribute cell containing more than one palette** | **being withdrawn — see below** |
+### The one rejection that was WITHDRAWN
 
-### The palette rejection is a project restriction, not a hardware rule
+> **Erratum, 2026-12-06.** Through M1-A the pipeline also rejected any map
+> whose aligned 2 × 2 block of metatiles used more than one palette, with the
+> error *"an NES attribute byte covers 2x2 metatiles, so all four must share a
+> palette."* **That clause is false.** The byte holds four independent 2-bit
+> palette selections, one per 16 × 16 metatile, so all four may differ. The
+> check enforced an engine simplification on map authors while claiming
+> hardware authority. Record: `docs/milestones/M1A_ERRATUM.md`.
 
-> **Erratum, 2026-12-06.** The error below tells the author that "an NES
-> attribute byte covers 2x2 metatiles, so all four must share a palette."
-> **The second clause is false.** The byte holds four independent 2-bit palette
-> selections, one per 16 × 16 metatile, so all four may differ. The check exists
-> only because the M1-A renderer writes a uniform byte; it enforces an engine
-> simplification on the author while claiming hardware authority. Recorded in
-> `docs/milestones/M1A_ERRATUM.md`; the check and the renderer are both
-> corrected in M1-B (Assignment 006 §4).
+**The check is gone, and there is a test that keeps it gone** —
+`test_mixed_palettes_in_one_attribute_cell_are_ACCEPTED` and
+`test_no_rejection_message_claims_a_palette_must_be_shared`. The removal is
+marked in `tools/gen_world_assets.py` with a comment rather than a blank line,
+so that re-adding it has to be a deliberate act.
 
-As shipped in M1-A the check is the most detailed error in the tool, because it
-is the one an author hits:
+Two things about it are worth keeping in mind:
 
-```
-assets/world/maps/village.json: 1 attribute cell(s) contain more than one
-palette. An NES attribute byte covers 2x2 metatiles, so all four must share a
-palette. Align the terrain change to an even metatile boundary, or give the
-metatiles a common palette.
-  attribute cell at metatile (6,4): (6,4) water -> palette 1, (7,4) grass ->
-  palette 0, (6,5) grass -> palette 0, (7,5) grass -> palette 0
-```
+* **The diagnostic form was good.** It named every offending cell, every
+  metatile in it and each one's palette, because "palette conflict" without
+  coordinates means opening the map and counting squares. Only the rule was
+  wrong. Future validation should aim for that level of detail.
+* **A validator can be wrong in the author's favour and in their way at the
+  same time.** This one never produced a bad ROM; it refused good maps. That is
+  the failure mode a rejection test cannot catch, because the test asserts the
+  rejection fires.
 
-The diagnostic form is right — it names every offending cell, every metatile in
-it, and each one's palette, because "palette conflict" without coordinates means
-opening the map and counting squares. Only the rule it enforces is wrong.
-
-The *odd initial view* rejection above is unaffected: the attribute grid really
-is anchored to the nametable, so an odd origin really would put each metatile in
-the wrong quadrant of its byte.
+The *odd initial view* rejection is unaffected and remains: the attribute grid
+really is anchored to the nametable, so an odd origin really would put each
+metatile in the wrong quadrant of its byte.
 
 ### Every rejection path has a test
 
-`tests/test_host_world.py` has 24 rejection tests, each proving one branch
-fires, plus a baseline test proving the valid input is accepted — without which
-the negative tests could all pass for the wrong reason.
+`tests/test_host_world.py` has 23 rejection tests across maps, tilesets and
+tile sheets, each proving one branch fires, plus a baseline test proving the
+valid input is accepted — without which the negative tests could all pass for
+the wrong reason.
 
 **A validator whose error branches are never exercised is a validator nobody
-should trust.**
+should trust.** And — the lesson of the withdrawn palette check — a rejection
+test proves the branch fires, never that the rule is right.
 
 ---
 

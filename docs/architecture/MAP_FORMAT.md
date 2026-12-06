@@ -220,12 +220,14 @@ Readable, diffable and reviewable in a terminal, which matters more than it
 sounds: a mistake in terrain, collision or colour is visible in the same window
 as the error message naming its coordinates. Validation covers row lengths, row
 count, unknown legend characters, unknown metatiles, dimension and byte limits,
-view bounds, view parity and — in M1-A only — a uniform-palette restriction per
-2 × 2 block. Every one has a test that proves the rejection fires.
+view bounds and view parity. Every one has a test that proves the rejection
+fires.
 
-That last restriction is **not** a hardware rule and is being withdrawn: an
-attribute byte carries a separate palette for each 16 × 16 metatile. See
-`docs/milestones/M1A_ERRATUM.md` and `METATILE_FORMAT.md` §4.
+M1-A additionally rejected any map whose aligned 2 × 2 block of metatiles used
+more than one palette, described as a hardware requirement. It is not one — an
+attribute byte carries a separate palette for each 16 × 16 metatile — and the
+check was **withdrawn in M1-B**. See `docs/milestones/M1A_ERRATUM.md` and
+`METATILE_FORMAT.md` §4.
 
 Map ids must be **dense from 0**, so `world_map_table` can be indexed directly
 by id.

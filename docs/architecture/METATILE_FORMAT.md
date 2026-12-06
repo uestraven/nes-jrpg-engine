@@ -97,13 +97,12 @@ behaviour out of scope for M1-A. `mt_flags` is where M1-B will read it from.
 
 ## 4. Palette: one per metatile
 
-> **Erratum, 2026-12-06.** This section previously asserted that one attribute
-> byte selects a single palette for a 32 × 32 pixel area, and therefore that
-> four metatiles sharing an attribute cell cannot have different palettes. **That
-> was false**, and the restriction the engine imposes as a result is a defect,
-> not a hardware constraint. The full record is in
-> `docs/milestones/M1A_ERRATUM.md`. This section now describes the hardware
-> correctly and labels the engine's current behaviour as the defect it is.
+> **Erratum, 2026-12-06.** Through M1-A this section asserted that one
+> attribute byte selects a single palette for a 32 × 32 pixel area, and
+> therefore that four metatiles sharing a cell cannot have different palettes.
+> **That was false.** The engine was restricted accordingly and the pipeline
+> rejected anything else. Both are **corrected in M1-B**; the record of how the
+> error happened is `docs/milestones/M1A_ERRATUM.md`.
 
 ### What the hardware actually does
 
@@ -129,35 +128,53 @@ attribute byte covers 4, so the last attribute row's **bottom** two fields
 address tile rows 30–31, which do not exist. For the bottom metatile row of a
 screen only the top-left and top-right fields are meaningful.
 
-### What this engine currently does — the M1-A defect
+### How the engine writes it
 
-| | |
-|---|---|
-| The format | **correct.** A metatile carries its own palette in `mt_flags` bits 0–1, per metatile, which is exactly what the hardware supports. |
-| The renderer | **restricted.** `src/world/renderer.s` takes the palette of each block's top-left metatile and replicates it into all four fields, so the other three metatiles' palettes are discarded. |
-| The pipeline | **restricted.** `tools/gen_world_assets.py` *rejects* any map where an aligned 2 × 2 block contains more than one palette — enforcing the renderer's simplification on the author. |
+Each metatile writes **its own field and nothing else**. The field is chosen by
+the metatile's position in the **destination nametable** — not by its position
+in the source map, which is what keeps this right for any map size, any even
+viewport origin and the partial last attribute row:
 
-Nothing renders wrongly: a replicated byte is a legal attribute byte, and every
-M1-A map was authored to satisfy the rejection. What is lost is capability — a
-terrain change cannot cross a 32-pixel boundary, and a single metatile of a
-different colour cannot be placed inside a field at all.
+```
+quadrant = (nametable_metatile_row & 1) * 2 + (nametable_metatile_col & 1)
+```
 
-**Both restrictions are removed in M1-B** (Assignment 006 §4), which builds a
-complete attribute byte from all four metatiles' palettes. Still with **no
-read-modify-write** — the byte is assembled in RAM from four known values and
-written whole, so attribute generation cannot corrupt a neighbouring cell. That
-property came from writing complete bytes, not from the uniformity.
+Two ROM tables (20 bytes, `src/world/renderer.s`) turn that into a masked merge
+with no variable-length shift: `attr_keep[quadrant]` preserves the other three
+fields, `attr_field[quadrant * 4 + palette]` is the palette already shifted
+into place. The merge is a read-modify-write of **RAM**; the byte still reaches
+`$23C0` as one complete write out of `attr_buf`, so there is **no PPU
+read-modify-write** and attribute generation cannot corrupt a neighbouring
+cell. That property comes from writing whole bytes, not from the fields being
+equal — which is why it survived the correction unchanged.
+
+Masking rather than OR-accumulating also makes one metatile's contribution
+idempotent, so M1-C can re-decode a single row into a dirty `attr_buf` without
+clearing all 64 bytes.
+
+**What it cost.** Measured under this project's emulator, instruction by
+instruction: the forced-blank window of one scene load went from 59,571 CPU
+cycles (2.00 NTSC frames, 18,095 instructions) to 89,354 (3.00 frames, 27,569
+instructions) — one extra frame of black screen on a map change. The merge now
+runs 240 times per scene instead of 60. Per-frame VRAM traffic is **unchanged
+at zero** against the 96-byte budget, because this work is in forced blank and
+not in vblank. If M1-C's incremental updates need the per-row cost lower, the
+byte index is the thing to carry incrementally rather than recompute.
 
 ### What this asks of an author
 
-**After the M1-B correction: nothing.** Any metatile may use any of the four
-background palettes.
+**Nothing.** Any metatile may use any of the four background palettes, and a
+palette boundary may fall on any 16-pixel line in either axis. The pipeline has
+no opinion about which palettes sit next to each other.
 
-Until then, the pipeline requires each aligned 2 × 2 block of metatiles to agree
-on a palette, and reports every offending cell with the metatiles in it. The
-demonstration tileset was built to make that painless — **grass, grass tufts,
-dirt paths, trees and fences all share palette 0** — which is why the M1-A maps
-look as uniform as they do.
+`assets/world/maps/palette_demo.json` is the test pattern that demonstrates it:
+44 of its 64 attribute bytes carry more than one palette, 13 distinct byte
+values appear on screen, and the eight bytes of one attribute row read `$E4`.
+**That map could not be compiled under M1-A at all.**
+
+The three M1-A demonstration maps are unchanged and still have **zero** mixed
+attribute bytes — they were authored under the restriction, which is why they
+look as blocky as they do.
 
 ### The view origin must be even
 
@@ -167,9 +184,9 @@ attribute byte from the one the renderer writes, so the palettes would land one
 quadrant out.
 
 `world_set_view` **refuses an odd origin**, and the pipeline refuses an odd
-`init_view`. Both are tested. This constraint is real and survives the palette
-correction; M1-B derives each field from the **destination nametable quadrant**
-rather than from source-map alignment, which is what makes it survive.
+`init_view`. Both are tested. This constraint is real and survived the palette
+correction — it is a property of the attribute grid's anchoring, not of the
+withdrawn uniform-palette rule.
 
 ---
 

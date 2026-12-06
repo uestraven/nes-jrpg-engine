@@ -266,7 +266,6 @@ def validate_map(m: dict, ts: dict, limits: dict) -> list:
     where = m["_path"]
     mt_names = [mt["name"] for mt in ts["metatiles"]]
     mt_index = {n: i for i, n in enumerate(mt_names)}
-    mt_palette = {n: ts["metatiles"][i]["palette"] for n, i in mt_index.items()}
 
     width, height = m.get("width"), m.get("height")
     for label, value, cap in (("width", width, limits["max_map_width_metatiles"]),
@@ -306,36 +305,24 @@ def validate_map(m: dict, ts: dict, limits: dict) -> list:
             out.append(mt_index[legend[ch]])
         grid.append(out)
 
-    # ---- the 2x2 palette rule -------------------------------------------
-    # One NES attribute byte selects the background palette for a 32x32 pixel
-    # area, which is 2x2 metatiles. Four metatiles sharing an attribute cell
-    # must therefore agree on their palette, or one of them renders with
-    # another's colours. The renderer resolves a conflict by taking the
-    # top-left metatile's palette, but a map that RELIES on that is a map whose
-    # colours are an accident, so it is rejected here instead.
-    conflicts = []
-    for by in range(0, height, 2):
-        for bx in range(0, width, 2):
-            cell = []
-            for dy in (0, 1):
-                for dx in (0, 1):
-                    y, x = by + dy, bx + dx
-                    if y < height and x < width:
-                        cell.append((x, y, mt_names[grid[y][x]]))
-            pals = {mt_palette[n] for _, _, n in cell}
-            if len(pals) > 1:
-                detail = ", ".join(f"({x},{y}) {n} -> palette {mt_palette[n]}"
-                                   for x, y, n in cell)
-                conflicts.append(
-                    f"  attribute cell at metatile ({bx},{by}): {detail}")
-    if conflicts:
-        raise AssetError(
-            f"{where}: {len(conflicts)} attribute cell(s) contain more than one "
-            f"palette. An NES attribute byte covers 2x2 metatiles, so all four "
-            f"must share a palette. Align the terrain change to an even "
-            f"metatile boundary, or give the metatiles a common palette.\n"
-            + "\n".join(conflicts[:12])
-            + ("\n  ..." if len(conflicts) > 12 else ""))
+    # NO PALETTE RESTRICTION IS CHECKED HERE, AND THERE MUST NOT BE ONE.
+    #
+    # M1-A rejected any map whose aligned 2x2 block of metatiles contained more
+    # than one palette, on the stated grounds that "an NES attribute byte
+    # covers 2x2 metatiles, so all four must share a palette". That is false.
+    # An attribute byte is divided into four independent 2-bit fields, one per
+    # 16x16 metatile:
+    #
+    #   value = (BR << 6) | (BL << 4) | (TR << 2) | TL
+    #
+    # https://www.nesdev.org/wiki/PPU_attribute_tables (read 2026-12-06)
+    #
+    # So every metatile may use any of the four background palettes, and the
+    # renderer writes each metatile's own field. The check was an engine
+    # simplification imposed on map authors as if it were a hardware law; see
+    # docs/milestones/M1A_ERRATUM.md. Re-adding it would silently take the
+    # capability away again, which is why this comment is here rather than a
+    # blank line.
 
     if m.get("tileset") != ts["_name"]:
         raise AssetError(f"{where}: declares tileset {m.get('tileset')!r} but "

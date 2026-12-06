@@ -3,8 +3,12 @@
 **Raised:** 2026-12-06, by the project architect (Engineering Assignment 006 §4)
 **Severity:** a false hardware claim in shipped documentation, and an
 unnecessary restriction imposed on map authoring.
-**Status:** documentation corrected by this erratum. **The code still imposes
-the restriction**; that is corrected in M1-B.
+**Status:** **RESOLVED.** Documentation corrected 2026-12-06 (`372c36d`, during
+M1-A closure); the code, the pipeline and the tests corrected in M1-B under
+Assignment 006 §4. §6 records what the fix was and how it was verified. §4's
+"not changed by this erratum" list is kept as written, because it was true of
+the documentation-only commit and the distinction between the two steps is the
+point.
 
 ---
 
@@ -179,3 +183,70 @@ viewport would be a read past the map.
 
 M1-B §4.2 lists "the bottom nametable attribute row" and "partial attribute
 regions" as cases to handle. This is why.
+
+In the implemented fix the viewport's 15th metatile row (row 14, even) writes
+the **top** fields of attribute row 7 and no row 15 exists, so the bottom pair
+is simply never written and stays at whatever `attr_buf` was cleared to. No map
+data is read for it, which is the correct answer: reading one row past the
+viewport to fill a field the PPU never displays would be a genuine bug.
+Verification masks those two fields out of the comparison rather than guessing.
+
+---
+
+## 6. The fix, and how it was verified
+
+**The engine.** `src/world/renderer.s` now has every metatile write its own
+2-bit field. The quadrant is derived from the metatile's position in the
+**destination nametable** — `quadrant = (row & 1) * 2 + (col & 1)` — not from
+the source map, which is what makes one code path right for any map size, any
+legal viewport origin and the partial last attribute row. Two 20-byte ROM
+tables (`attr_keep`, `attr_field`) replace a variable-length shift. The merge is
+a read-modify-write of RAM; the byte still reaches `$23C0` as one complete
+write, so **there is still no PPU read-modify-write** — that property came from
+writing whole bytes, not from the fields being equal.
+
+**The pipeline.** The rejection is removed from `tools/gen_world_assets.py`,
+with a comment where it was rather than a blank line, so re-adding it has to be
+deliberate.
+
+**The evidence**, all executed and observed:
+
+| Check | Result |
+|---|---|
+| Host tests, exhaustive over the encoding | all **256** combinations of four palettes compose the documented byte, driven by the two tables **read out of the built ROM** rather than reimplemented |
+| Host, isolation | a metatile never disturbs the other three fields, tested from dirty bytes `$00/$FF/$A5/$5A/$E4` |
+| Host, idempotence | writing the same metatile twice is a no-op, which is what lets M1-C re-decode one row |
+| Mesen, authentic mode | **110 assertions, 0 failed**, all four fields of every attribute byte compared against the compiled resources in the PPU's own memory. M1-A compared only the top-left metatile, so three quarters of the attribute table had never been verified |
+| Independent second emulator | `tests/test_emulated_world.py` repeats the comparison under this project's own emulator — 64 bytes, 256 palette selections |
+| Mixed case genuinely exercised | the new test pattern map has **44 of 64** attribute bytes carrying more than one palette, **13** distinct byte values on screen, and **8** bytes reading exactly `$E4` |
+| The M1-A maps | **0 of 64** mixed bytes in all three, unchanged — they were authored under the restriction, which is exactly why they look blocky |
+| Negative control | rebuilding with the M1-A attribute path makes **3** of the new tests fail; corrupting one byte of `attr_field` makes **4** host tests fail |
+| Suite | **298 tests, OK** (286 before) |
+
+**What it cost**, measured instruction by instruction rather than estimated:
+
+| | Forced blank per scene load | Instructions |
+|---|---|---|
+| M1-A, uniform byte | 59,571 cycles — 2.00 NTSC frames | 18,095 |
+| Corrected | 89,354 cycles — 3.00 NTSC frames | 27,569 |
+
+One extra frame of black screen on a scene change, paid in forced blank.
+Per-frame VRAM traffic is unchanged at zero against the 96-byte budget and no
+frame deadline is missed.
+
+### The new map
+
+`assets/world/maps/palette_demo.json` is a test pattern, not a place. It
+alternates all four palettes at single-metatile granularity in both axes, so
+every attribute byte of one row reads `$E4` — palettes 0, 1, 2, 3 in reading
+order, the canonical example from the NESdev page. **M1-A could not compile this
+map, let alone render it**, which is why demonstrating the correction needed a
+new map rather than an edit to an existing one. The three M1-A maps are
+preserved exactly as the owner reviewed them.
+
+### What is still owed
+
+The restriction shaped the demonstration content, and that is not undone by
+removing it. The three M1-A maps still have no mixed-palette geometry. Giving
+them any would be a content change to maps under owner review, so it belongs in
+M1-B §13's map update alongside the movement test geometry, not here.

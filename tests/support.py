@@ -147,3 +147,78 @@ class Session:
 
     def contains(self, needle, page=0):
         return screen.contains(self.nes, needle, page)
+
+
+# --------------------------------------------------------- the world engine
+# The production ROM is a SECOND target with its own artifacts and its own
+# symbol set. Everything above addresses the accepted M0 diagnostic ROM and
+# must keep doing so, so the world engine gets its own paths and session type
+# rather than a mode flag on the existing one.
+WORLD_ROM = BUILD / "jrpg-engine-demo.nes"
+WORLD_MAP = BUILD / "jrpg-engine-demo.map"
+WORLD_DBG = BUILD / "jrpg-engine-demo.dbg"
+
+
+def require_world_build():
+    missing = [str(p) for p in (WORLD_ROM, WORLD_MAP, WORLD_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make world` first; missing: "
+                                + ", ".join(missing))
+
+
+def world_symbols():
+    return maplib.symbols(WORLD_MAP, WORLD_DBG)
+
+
+class WorldSession(Session):
+    """A booted production ROM. Same controller and RAM helpers as Session.
+
+    Reads of PRG resources go through the mapper, not through a copy, so a test
+    reading a compiled map reads it through the same window the engine does.
+    """
+
+    def __init__(self, boot_frames=10, **kwargs):
+        require_world_build()
+        self.sym = world_symbols()
+        self.nes = NES(str(WORLD_ROM), **kwargs)
+        self.nes.reset()
+        if boot_frames:
+            self.nes.run_frames(boot_frames)
+
+    def prg(self, addr):
+        """Read one byte through the CPU bus, so banking applies."""
+        return self.nes.mapper.prg_read(addr)
+
+    def attr_byte(self, index, page=0):
+        """One of the 64 attribute bytes of a nametable, from PPU memory."""
+        return self.nes.ppu.vram_read(0x23C0 + page * 0x400 + index)
+
+    def background_on(self):
+        return bool(self.nes.ppu.mask & 0x08)
+
+    def measure_forced_blank(self, limit_frames=30):
+        """Cycles the next forced-blank window lasts, measured instruction by
+        instruction: from background rendering being switched off to it being
+        switched back on.
+
+        Returns (cycles, instructions). Raises if no window starts, because a
+        silent zero would look like a very fast renderer.
+        """
+        budget = limit_frames * 29781
+        start = None
+        instructions = 0
+        spent = 0
+        while spent < budget:
+            before = self.nes.cpu.cycles
+            self.nes.step_instruction()
+            spent += self.nes.cpu.cycles - before
+            instructions += 1
+            if start is None:
+                if not self.background_on():
+                    start = self.nes.cpu.cycles
+                    instructions = 0
+            elif self.background_on():
+                return self.nes.cpu.cycles - start, instructions
+        raise AssertionError(
+            f"no forced-blank window completed within {limit_frames} frames")

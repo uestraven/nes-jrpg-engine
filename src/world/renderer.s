@@ -25,13 +25,24 @@
 ; bounded update queue instead, and world_render_row is written so that path
 ; can reuse it.
 ;
-; ATTRIBUTE ALIGNMENT. One NES attribute byte selects the palette for a 32x32
-; pixel area, which is exactly 2x2 metatiles. The renderer therefore takes the
-; palette of the TOP-LEFT metatile of each 2x2 block, and the asset pipeline
-; rejects any map whose 2x2 blocks disagree -- so the rule is enforced at build
-; time and the renderer's choice is never actually a choice. It also means the
-; view origin must be on an even metatile boundary, or every attribute cell
-; would straddle two blocks. world_set_view enforces that.
+; ATTRIBUTES. One attribute byte covers 32x32 pixels, divided into FOUR
+; independent 2-bit fields of 16x16 pixels each -- so one field is exactly one
+; metatile, and every metatile carries its own background palette. Each
+; metatile writes only its own field, selected by its position in the
+; DESTINATION nametable rather than by anything about the source map.
+;
+; The byte still reaches the PPU as one complete write out of attr_buf, so
+; there is no PPU read-modify-write and attribute generation cannot corrupt a
+; neighbouring cell.
+;
+; The view origin must still be on an even metatile boundary: the attribute
+; grid is anchored to the nametable, so an odd origin would land every
+; metatile in the wrong quadrant of its byte. world_set_view enforces that.
+;
+; M1-A got this wrong -- it replicated the top-left metatile's palette into all
+; four fields and had the asset pipeline reject maps whose blocks disagreed,
+; documented as a hardware constraint. It is not one. See
+; docs/milestones/M1A_ERRATUM.md.
 ;
 ; References:
 ;   https://www.nesdev.org/wiki/PPU_nametables       (read 2026-12-06)
@@ -238,15 +249,25 @@ loop:
 ;
 ;   rend_row = metatile row within the viewport (0..VIEW_MT_H-1)
 ;
-; On return row_buf_top and row_buf_bot hold 32 nametable bytes each, and
-; attr_buf has been updated for the attribute cells this row starts.
+; On return row_buf_top and row_buf_bot hold 32 nametable bytes each, and each
+; of this row's metatiles has written its own 2-bit field of the attribute byte
+; it falls in -- the top fields on an even nametable metatile row, the bottom
+; fields on an odd one. Two calls, for rows 2n and 2n+1, between them define
+; attribute row n completely.
+;
+; The viewport is 15 metatile rows and an attribute byte spans two, so the LAST
+; attribute row is only half written: metatile row 14 fills its top fields and
+; there is no row 15. Those bottom fields cover nametable tile rows 30-31, which
+; the PPU never displays, so leaving them at whatever cleared value attr_buf
+; holds is correct -- and reading map data for them would be a read past the
+; viewport.
 ;
 ; Separated from the VRAM write on purpose: M1-C's incremental scrolling needs
 ; exactly this -- decode a row, then hand the bytes to the bounded update queue
 ; instead of writing them directly. That is the reusable interface Assignment
 ; 005 section 12 asks for, and it exists because the split costs nothing now.
 ;
-; Clobbers A, X, Y, ptr, row_ptr, tmp0-tmp3, mt_index.
+; Clobbers A, X, Y, ptr, row_ptr, tmp0-tmp2, mt_index.
 ; -----------------------------------------------------------------------------
 .proc world_render_row
         ; ---- row_ptr = map_rows_ptr[view_mt_y + rend_row] ----
@@ -293,52 +314,67 @@ col_loop:
         lda mt_tile_br, y
         sta row_buf_bot, x
 
-        ; ---- attribute byte, from the top-left metatile of each 2x2 block ----
-        ; Only even rows and even columns start a block, and the asset pipeline
-        ; has proved the other three metatiles agree.
-        lda rend_row
-        and #$01
-        bne next_col                ; odd metatile row: block already set
-        lda rend_col
-        and #$01
-        bne next_col                ; odd metatile column: ditto
-
+        ; ---- this metatile's own 2-bit attribute field ----
+        ; An attribute byte covers 32x32 pixels as FOUR independent 2-bit
+        ; fields, one per 16x16 quadrant -- so one field is exactly one
+        ; metatile, and every metatile carries its own palette to the PPU.
+        ;   value = (BR << 6) | (BL << 4) | (TR << 2) | TL
+        ; https://www.nesdev.org/wiki/PPU_attribute_tables (read 2026-12-06)
+        ;
+        ; Which field this metatile owns is decided by its position in the
+        ; DESTINATION nametable, not by anything about the source map: bottom
+        ; half of the byte pair if the nametable metatile row is odd, right half
+        ; if the column is odd. Deriving it from the destination is what keeps
+        ; this correct for any map geometry, including odd map dimensions and a
+        ; viewport whose origin is not at (0,0).
         ldy mt_index
         lda mt_flags, y
         and #MT_PALETTE_MASK
         sta tmp0                    ; palette 0-3
 
-        ; Attribute byte index = (row/2) * 8 + (col/2), and within the byte the
-        ; palette occupies a 2-bit field chosen by the cell's position. Because
-        ; the engine only ever writes a whole cell from its top-left metatile,
-        ; all four fields take the same value -- so the byte is the palette
-        ; replicated four times. That is why there is no read-modify-write
-        ; here, and why attribute generation cannot corrupt a neighbour.
-        lda tmp0
-        sta tmp1
-        asl a
-        asl a
-        ora tmp1
-        sta tmp1                    ; pp pp
-        asl a
-        asl a
-        asl a
-        asl a
-        ora tmp1                    ; pppppppp
-        sta tmp2
-
         lda rend_row
-        lsr a                       ; row / 2
-        asl a
-        asl a
-        asl a                       ; * 8
-        sta tmp3
+        and #$01
+        asl a                       ; row parity -> 2 (bottom) or 0 (top)
+        sta tmp1
         lda rend_col
-        lsr a                       ; col / 2
+        and #$01
+        ora tmp1
+        sta tmp1                    ; quadrant 0 TL, 1 TR, 2 BL, 3 BR
+
+        ; Attribute byte index = (row / 2) * 8 + (col / 2).
+        lda rend_row
+        lsr a
+        asl a
+        asl a
+        asl a                       ; (row / 2) * 8
+        sta tmp2
+        lda rend_col
+        lsr a
         clc
-        adc tmp3
-        tax
-        lda tmp2
+        adc tmp2
+        tax                         ; 0..NT_ATTR_BYTES-1
+
+        ; Merge: clear this quadrant's two bits, then OR the shifted palette in.
+        ; The tables avoid a shift loop whose length would depend on the
+        ; quadrant. This is a read-modify-write of RAM, never of the PPU -- the
+        ; byte still reaches $23C0 as one complete write from attr_buf, so
+        ; attribute generation cannot corrupt a neighbouring cell. That property
+        ; came from writing whole bytes, not from the fields being equal.
+        ;
+        ; Masking rather than OR-accumulating also makes a single metatile's
+        ; contribution idempotent, so M1-C can re-decode one row into a dirty
+        ; attr_buf without clearing all 64 bytes first.
+        lda tmp1
+        asl a
+        asl a
+        ora tmp0
+        tay                         ; quadrant * 4 + palette
+        lda attr_field, y           ; palette shifted into its field
+        sta tmp2
+        ldy tmp1
+        lda attr_keep, y            ; the other three fields' bits
+        and attr_buf, x
+        ora tmp2
         sta attr_buf, x
 
 next_col:
@@ -442,3 +478,30 @@ row_loop:
 done:
         rts
 .endproc
+
+; -----------------------------------------------------------------------------
+; Attribute field tables.
+;
+; An attribute byte is four 2-bit fields; a metatile owns exactly one of them,
+; chosen by its position in the destination nametable:
+;
+;   quadrant 0  top-left      bits 1-0
+;   quadrant 1  top-right     bits 3-2
+;   quadrant 2  bottom-left   bits 5-4
+;   quadrant 3  bottom-right  bits 7-6
+;
+; Twenty bytes of ROM to avoid a variable-length shift loop in the inner
+; rendering loop, which runs once per metatile -- 240 times per scene.
+; -----------------------------------------------------------------------------
+.segment "WORLDRO"
+
+; attr_keep[quadrant]: the three fields this metatile must NOT disturb.
+attr_keep:
+        .byte $FC, $F3, $CF, $3F
+
+; attr_field[quadrant * 4 + palette]: the palette shifted into its own field.
+attr_field:
+        .byte $00, $01, $02, $03    ; quadrant 0, palettes 0-3, bits 1-0
+        .byte $00, $04, $08, $0C    ; quadrant 1, bits 3-2
+        .byte $00, $10, $20, $30    ; quadrant 2, bits 5-4
+        .byte $00, $40, $80, $C0    ; quadrant 3, bits 7-6
