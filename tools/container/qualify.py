@@ -83,11 +83,13 @@ class Suite:
 
     def run_item(self, script, mode, name=None, args=None, timeout=600,
                  nvram=None, keep_nvram=None, expect_exit=0, keep_log=False,
-                 note=None):
+                 note=None, rom_name="m0-diagnostics",
+                 symbols="diagnostic"):
         name = name or pathlib.Path(script).stem
         cmd = [sys.executable, "-I", str(RUN), "--script", script,
                "--mode", mode, "--out", str(self.out), "--name", name,
                "--timeout", str(timeout), "--image", self.image,
+               "--rom-name", rom_name, "--symbols", symbols,
                "--expect-exit", str(expect_exit)]
         for pair in (args or []):
             cmd += ["--arg", pair]
@@ -105,6 +107,7 @@ class Suite:
             print(proc.stderr.rstrip(), file=sys.stderr)
 
         record = {"name": name, "script": script, "mode": mode,
+                  "rom": rom_name,
                   "ok": proc.returncode == 0,
                   "wall_clock_seconds": round(elapsed, 1),
                   "note": note}
@@ -235,10 +238,14 @@ def main() -> int:
     # 108,000 frames is 1,797.0 emulated seconds and falls three seconds short
     # of the required 30 minutes. 109,000 gives 1,813.7 s.
     ap.add_argument("--stress-frames", type=int, default=109000)
+    # 18,100 frames is 301.2 emulated seconds, just over the five
+    # minutes Assignment 005 section 16 asks for M1-A.
+    ap.add_argument("--world-stress-frames", type=int, default=18100)
     ap.add_argument("--only", action="append", default=[],
                     help="run only these groups: probe, screens, diag, "
                          "timing, config, integration, save, stress, session, "
-                         "transport, guard, determinism")
+                         "transport, guard, determinism, world, "
+                         "world-timing, world-stress")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
@@ -308,6 +315,37 @@ def main() -> int:
                 f"does NOT satisfy the sustained stress requirement, because "
                 f"continuity over 30 emulated minutes is the property under "
                 f"test")
+
+    # ---- M1-A production engine, a SEPARATE ROM target ----
+    if want("world"):
+        suite.run_item("qualify_world.lua", "authentic", name="world-render",
+                       timeout=700, rom_name="jrpg-engine-demo",
+                       symbols="world",
+                       note="renders all three demonstration environments and "
+                            "verifies the nametable and attribute table "
+                            "against the compiled resources")
+
+    if want("world-timing"):
+        suite.run_item("qualify_world_timing.lua", "authentic",
+                       name="world-timing", timeout=900,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="production frame budget: steady state against "
+                            "forced-blank scene loading, and the headroom left")
+
+    if want("world-stress"):
+        rec = suite.run_item("qualify_world_stress.lua", "authentic",
+                             name="world-stress",
+                             args=[f"frames={a.world_stress_frames}"],
+                             timeout=1200, rom_name="jrpg-engine-demo",
+                             symbols="world",
+                             note=f"production stability, "
+                                  f"{a.world_stress_frames} frames")
+        emulated = a.world_stress_frames / 60.0988
+        if emulated < 300:
+            rec["shortfall"] = (
+                f"{a.world_stress_frames} frames is {emulated:.1f} emulated "
+                f"seconds, short of the 300 (five minutes) Assignment 005 "
+                f"section 16 requires for M1-A")
 
     if want("transport"):
         suite.run_item("transport_check.lua", "instrumented",

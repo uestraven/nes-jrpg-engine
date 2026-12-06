@@ -74,16 +74,44 @@ def main() -> int:
     ap.add_argument("--build", default="build")
     ap.add_argument("--out", default="release")
     ap.add_argument("--name", default="m0-diagnostics")
+    ap.add_argument("--config", default=None,
+                    help="ROM config, for the expected sizes. Defaults to the "
+                         "diagnostic ROM's.")
+    # The two ROM targets ship different documents and different evidence, so
+    # the package contents are parameters rather than constants. Defaults
+    # reproduce the accepted M0 package exactly.
+    ap.add_argument("--docs", action="append", default=None,
+                    metavar="SRC:DST",
+                    help="a document to include; repeatable")
+    ap.add_argument("--tree", action="append", default=None,
+                    metavar="SRC:DST",
+                    help="a directory to include whole; repeatable")
+    ap.add_argument("--require-screenshots", action="store_true",
+                    default=None,
+                    help="fail if the canonical screenshot set is incomplete")
     a = ap.parse_args()
+
+    docs = DOCS if a.docs is None else tuple(
+        tuple(spec.split(":", 1)) for spec in a.docs)
+    trees = TREES if a.tree is None else tuple(
+        tuple(spec.split(":", 1)) for spec in a.tree)
+    require_shots = (a.docs is None if a.require_screenshots is None
+                     else a.require_screenshots)
 
     repo = pathlib.Path(a.repo).resolve()
     build = repo / a.build
     out = repo / a.out
 
+    cfg_sizes = {}
+    if a.config:
+        c = json.loads((pathlib.Path(a.repo) / a.config).read_text())
+        cfg_sizes = {"rom": c["total_file_bytes"],
+                     "prg": c["prg_rom_bytes"], "chr": c["chr_rom_bytes"]}
+
     artifacts = {
-        f"{a.name}.nes": ROM_BYTES,
-        f"{a.name}.prg": PRG_BYTES,
-        f"{a.name}.chr": CHR_BYTES,
+        f"{a.name}.nes": cfg_sizes.get("rom", ROM_BYTES),
+        f"{a.name}.prg": cfg_sizes.get("prg", PRG_BYTES),
+        f"{a.name}.chr": cfg_sizes.get("chr", CHR_BYTES),
         f"{a.name}-manifest.json": None,
     }
 
@@ -112,14 +140,14 @@ def main() -> int:
 
     for name in artifacts:
         shutil.copy2(build / name, out / name)
-    for src, dst in DOCS:
+    for src, dst in docs:
         source = repo / src
         if not source.exists():
             print(f"error: missing document {src}", file=sys.stderr)
             return 1
         shutil.copy2(source, out / dst)
 
-    for src, dst in TREES:
+    for src, dst in trees:
         source = repo / src
         if not source.is_dir():
             print(f"error: missing directory {src}. Evidence is packaged from "
@@ -133,7 +161,7 @@ def main() -> int:
     # claims to contain them and does not is worse than one that does not claim.
     shots_dir = out / "evidence" / "screenshots" / "authentic"
     missing_shots = [n for n in CANONICAL_SCREENSHOTS
-                     if not (shots_dir / n).exists()]
+                     if not (shots_dir / n).exists()] if require_shots else []
     if missing_shots:
         print(f"error: {len(missing_shots)} of "
               f"{len(CANONICAL_SCREENSHOTS)} canonical screenshots are "
@@ -155,7 +183,7 @@ def main() -> int:
             print(f"error: {name} differs from the build after copying",
                   file=sys.stderr)
             return 1
-    for src, dst in TREES:
+    for src, dst in trees:
         for source in (repo / src).rglob("*"):
             if not source.is_file():
                 continue
@@ -169,8 +197,9 @@ def main() -> int:
     print(f"build id       : {manifest['build_id']}")
     print(f"git commit     : {manifest['git']['commit'][:8]}")
     print(f"dirty tree     : {manifest['git']['working_tree_dirty']}")
-    print(f"files          : {len(packaged) + 1} "
-          f"(including {len(CANONICAL_SCREENSHOTS)} canonical screenshots)")
+    print(f"files          : {len(packaged) + 1}"
+          + (f" (including {len(CANONICAL_SCREENSHOTS)} canonical screenshots)"
+             if require_shots else ""))
     print()
     for name in packaged:
         if "/" in name:         # the evidence tree is summarised, not listed
@@ -179,7 +208,7 @@ def main() -> int:
         print(f"  {p.stat().st_size:>9}  {sha256(p)}  {name}")
     sums = out / "SHA256SUMS.txt"
     print(f"  {sums.stat().st_size:>9}  {sha256(sums)}  SHA256SUMS.txt")
-    for src, dst in TREES:
+    for src, dst in trees:
         count = sum(1 for p in (out / dst).rglob("*") if p.is_file())
         print(f"  {'':>9}  {'':>64}  {dst}/ ({count} files)")
     return 0

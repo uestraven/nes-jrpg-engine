@@ -1,0 +1,84 @@
+{
+  "$comment": "Temporary engineering tileset for the M1-A world engine demonstration. ORIGINAL WORK, not derived from any commercial NES game. Game-owned content per decision record 0002: a game repository replaces this wholesale.",
+
+  "name": "village",
+  "version": 1,
+  "tile_sheet": "tiles/village.tiles",
+
+  "$palette_comment": "Four background palettes, each four NES colour indices. Entry 0 is the shared backdrop and MUST be identical in all four, because real hardware has one backdrop colour for the whole background. The pipeline enforces that. Grass, dirt, trees and fences deliberately share palette 0 so a path can run through a field without crossing an attribute boundary -- see METATILE_FORMAT.md on the 2x2 palette rule.",
+  "palettes": [
+    { "name": "exterior", "colours": ["0F", "09", "19", "27"],
+      "note": "backdrop, dark green, mid green, tan" },
+    { "name": "water",    "colours": ["0F", "01", "11", "31"],
+      "note": "backdrop, dark blue, blue, pale blue" },
+    { "name": "structure","colours": ["0F", "06", "16", "30"],
+      "note": "backdrop, dark red, red, white" },
+    { "name": "interior", "colours": ["0F", "07", "18", "30"],
+      "note": "backdrop, dark brown, olive, white. The white is deliberate: it is the only high-contrast entry in the set, so the rug and the stone pillars read clearly against the floor. An earlier draft used 38 (pale yellow) here and the whole room came out flat." }
+  ],
+
+  "$tile_comment": "Order defines the CHR tile index. Index 0 is deliberately `blank` so an uninitialised nametable byte renders as backdrop rather than as noise.",
+  "tiles": [
+    "blank",
+    "grass_a", "grass_b", "grass_tuft",
+    "dirt_a", "dirt_b", "dirt_top", "dirt_bot",
+    "water_a", "water_b", "water_edge",
+    "tree_tl", "tree_tr", "tree_bl", "tree_br",
+    "wall_plain", "wall_brick",
+    "roof_tl", "roof_tr", "roof_bl", "roof_br",
+    "door_tl", "door_tr", "door_bl", "door_br",
+    "window_tl", "window_tr", "window_bl", "window_br",
+    "fence_l", "fence_r",
+    "floor_a", "floor_b",
+    "rug_tl", "rug_tr", "rug_bl", "rug_br",
+    "stone_a", "stone_b"
+  ],
+
+  "$metatile_comment": "Order defines the metatile index stored in map data. Tiles are listed top-left, top-right, bottom-left, bottom-right. `collision` is recorded for M1-B; collision BEHAVIOUR is out of scope for M1-A.",
+  "metatiles": [
+    { "name": "void",       "tiles": ["blank", "blank", "blank", "blank"],
+      "palette": 0, "terrain": "void",      "collision": "solid" },
+
+    { "name": "grass",      "tiles": ["grass_a", "grass_b", "grass_b", "grass_a"],
+      "palette": 0, "terrain": "grass",     "collision": "open" },
+    { "name": "grass_tuft", "tiles": ["grass_a", "grass_tuft", "grass_b", "grass_a"],
+      "palette": 0, "terrain": "grass",     "collision": "open" },
+
+    { "name": "path",       "tiles": ["dirt_a", "dirt_b", "dirt_b", "dirt_a"],
+      "palette": 0, "terrain": "path",      "collision": "open" },
+    { "name": "path_top",   "tiles": ["dirt_top", "dirt_top", "dirt_a", "dirt_b"],
+      "palette": 0, "terrain": "path",      "collision": "open" },
+    { "name": "path_bot",   "tiles": ["dirt_b", "dirt_a", "dirt_bot", "dirt_bot"],
+      "palette": 0, "terrain": "path",      "collision": "open" },
+
+    { "name": "tree",       "tiles": ["tree_tl", "tree_tr", "tree_bl", "tree_br"],
+      "palette": 0, "terrain": "forest",    "collision": "solid" },
+    { "name": "fence",      "tiles": ["fence_l", "fence_r", "grass_a", "grass_b"],
+      "palette": 0, "terrain": "boundary",  "collision": "solid" },
+
+    { "name": "water",      "tiles": ["water_a", "water_b", "water_b", "water_a"],
+      "palette": 1, "terrain": "water",     "collision": "water" },
+    { "name": "water_edge", "tiles": ["water_edge", "water_edge", "water_a", "water_b"],
+      "palette": 1, "terrain": "water",     "collision": "water" },
+
+    { "name": "wall",       "tiles": ["wall_plain", "wall_plain", "wall_plain", "wall_plain"],
+      "palette": 2, "terrain": "structure", "collision": "solid" },
+    { "name": "wall_brick", "tiles": ["wall_brick", "wall_brick", "wall_brick", "wall_brick"],
+      "palette": 2, "terrain": "structure", "collision": "solid" },
+    { "name": "roof",       "tiles": ["roof_tl", "roof_tr", "roof_bl", "roof_br"],
+      "palette": 2, "terrain": "structure", "collision": "solid" },
+    { "name": "door",       "tiles": ["door_tl", "door_tr", "door_bl", "door_br"],
+      "palette": 2, "terrain": "doorway",   "collision": "open" },
+    { "name": "window",     "tiles": ["window_tl", "window_tr", "window_bl", "window_br"],
+      "palette": 2, "terrain": "structure", "collision": "solid" },
+
+    { "name": "floor",      "tiles": ["floor_a", "floor_b", "floor_b", "floor_a"],
+      "palette": 3, "terrain": "floor",     "collision": "open" },
+    { "name": "rug",        "tiles": ["rug_tl", "rug_tr", "rug_bl", "rug_br"],
+      "palette": 3, "terrain": "floor",     "collision": "open" },
+    { "name": "stone",      "tiles": ["stone_a", "stone_b", "stone_b", "stone_a"],
+      "palette": 3, "terrain": "stone",     "collision": "open" },
+    { "name": "stone_wall", "tiles": ["stone_b", "stone_a", "stone_a", "stone_b"],
+      "palette": 3, "terrain": "structure", "collision": "solid" }
+  ]
+}

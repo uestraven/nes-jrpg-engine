@@ -47,15 +47,50 @@ NEEDED = (
 )
 
 
+# The production world engine's symbol set. A separate list because the two
+# ROMs have different RAM allocations and almost nothing in common beyond the
+# shared hardware services -- see docs/architecture/PRODUCTION_MEMORY_MAP.md.
+WORLD_NEEDED = (
+    # shared frame scheduler and PPU shadows
+    "frame_count", "nmi_count", "missed_count", "idle_lo", "idle_hi",
+    "spare_lo", "spare_hi", "band_on",
+    "ppu_ctrl", "ppu_mask", "scroll_x", "scroll_y", "ppubuf_len", "oam_dirty",
+    # mapper shadows
+    "mmc3_select", "mmc3_mirror", "mmc3_ram_prot", "mmc3_banks",
+    # input
+    "pad1", "pad1_new", "pad2",
+    # active map state
+    "map_id", "map_width", "map_height", "map_palette", "map_rows_ptr",
+    "view_mt_x", "view_mt_y",
+    # renderer state
+    "row_ptr", "mt_index", "rend_row", "rend_col", "vram_hi", "vram_lo",
+    "row_buf_top", "row_buf_bot", "attr_buf",
+    # demonstration application state
+    "demo_map", "demo_region", "demo_redraw", "demo_errors",
+    # compiled resources, for reading metatile tables out of PRG directly
+    "world_map_table", "world_palettes", "world_tileset_header",
+    "mt_tile_tl", "mt_tile_tr", "mt_tile_bl", "mt_tile_br", "mt_flags",
+    # code addresses, for execution breakpoints
+    "nmi_handler", "reset_handler", "irq_handler", "queue_flush",
+    "world_main", "world_render_view", "world_load_map", "world_set_view",
+)
+
+PROFILES = {"diagnostic": NEEDED, "world": WORLD_NEEDED}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--map", required=True)
     ap.add_argument("--dbg", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--profile", default="diagnostic",
+                    choices=sorted(PROFILES),
+                    help="which ROM target's symbol set to emit")
     a = ap.parse_args()
 
     table = maplib.symbols(a.map, a.dbg)
-    missing = [n for n in NEEDED if n not in table]
+    wanted = PROFILES[a.profile]
+    missing = [n for n in wanted if n not in table]
     if missing:
         print(f"error: symbols not found in the build: {', '.join(missing)}",
               file=sys.stderr)
@@ -67,7 +102,7 @@ def main() -> int:
         "-- linker map and debug files, and prepended to mesen_verify.lua.",
         "SYM = {",
     ]
-    for name in NEEDED:
+    for name in wanted:
         lines.append(f"  {name} = 0x{table[name]:04X},")
     lines.append("}")
     pathlib.Path(a.out).write_text("\n".join(lines) + "\n")

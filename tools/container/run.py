@@ -187,6 +187,11 @@ def main() -> int:
                          "margin, so Mesen always gets to time out first and "
                          "emit its report")
     ap.add_argument("--image", default="nes-jrpg-mesen:2.1.1")
+    ap.add_argument("--rom-name", default="m0-diagnostics",
+                    help="build/<name>.nes and its map/dbg files")
+    ap.add_argument("--symbols", default="diagnostic",
+                    help="symbol profile for the Lua prelude; the two ROM "
+                         "targets have different RAM allocations")
     ap.add_argument("--nvram", default=None,
                     help="seed the isolated save directory with this .sav")
     ap.add_argument("--keep-nvram", default=None,
@@ -198,9 +203,9 @@ def main() -> int:
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
-    rom = pathlib.Path(a.rom or REPO / "build" / "m0-diagnostics.nes")
-    mapf = pathlib.Path(a.map or REPO / "build" / "m0-diagnostics.map")
-    dbgf = pathlib.Path(a.dbg or REPO / "build" / "m0-diagnostics.dbg")
+    rom = pathlib.Path(a.rom or REPO / "build" / f"{a.rom_name}.nes")
+    mapf = pathlib.Path(a.map or REPO / "build" / f"{a.rom_name}.map")
+    dbgf = pathlib.Path(a.dbg or REPO / "build" / f"{a.rom_name}.dbg")
     name = a.name or pathlib.Path(a.script).stem
     work = pathlib.Path(a.work or REPO / "build" / "mesen" / f"run-{name}")
     out = (pathlib.Path(a.out) / a.mode) if a.out else None
@@ -244,6 +249,7 @@ def main() -> int:
 
     prelude = run([sys.executable, "-I", str(HERE / "gen_lua_symbols.py"),
                    "--map", str(mapf), "--dbg", str(dbgf),
+                   "--profile", a.symbols,
                    "--out", str(work / "symbols.lua")])
     if prelude.returncode != 0:
         print(prelude.stdout + prelude.stderr, file=sys.stderr)
@@ -366,6 +372,8 @@ def main() -> int:
             "subprocess_seconds": a.timeout + 180,
         },
         "rom": str(rom),
+        "rom_name": a.rom_name,
+        "symbol_profile": a.symbols,
         "rom_sha256": hashlib.sha256(rom.read_bytes()).hexdigest(),
         "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
         "evidence_class": ("emulation-verified, authentic execution"

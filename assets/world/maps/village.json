@@ -1,0 +1,48 @@
+{
+  "$comment": "Temporary engineering map for the M1-A world engine demonstration. ORIGINAL WORK. Game-owned content per decision record 0002. Establishes no setting, geography or narrative.",
+
+  "name": "village",
+  "id": 0,
+  "tileset": "village",
+  "palette": 0,
+  "init_view": [0, 0],
+
+  "$size_comment": "16 x 15 metatiles is exactly one viewport: 16*16 = 256 px wide, 15*16 = 240 px tall. This map demonstrates the renderer with no region selection involved.",
+  "width": 16,
+  "height": 15,
+
+  "$palette_rule": "Every aligned 2x2 metatile block must use ONE palette, because an NES attribute byte covers 32x32 pixels. The two buildings occupy columns 2-5 and 10-13 on rows 2-5, and the pond occupies columns 4-7 on rows 10-13; both are even-aligned, so each sits inside whole attribute cells. Grass, tufts, path, trees and fences all share palette 0 on purpose, which is why a path can cross a field without an attribute boundary. The pipeline rejects a map that breaks this.",
+
+  "legend": {
+    ".": "grass",
+    ",": "grass_tuft",
+    "#": "path",
+    "~": "water",
+    "W": "water_edge",
+    "T": "tree",
+    "F": "fence",
+    "B": "wall",
+    "K": "wall_brick",
+    "R": "roof",
+    "D": "door",
+    "N": "window"
+  },
+
+  "rows": [
+    "T..............T",
+    "......,.........",
+    "..RRRR....RRRR..",
+    "..RRRR....RRRR..",
+    "..KNNK....KNNK..",
+    "..KKDK....KDKK..",
+    "................",
+    "FFFF........FFFF",
+    "################",
+    "################",
+    "....WWWW........",
+    "....W~~W......,.",
+    "..,.W~~W........",
+    "....WWWW........",
+    "T..............T"
+  ]
+}

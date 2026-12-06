@@ -26,6 +26,11 @@ def sha256(path) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--rom", required=True)
+    # Which make target to rebuild. The repository now has two ROM targets and
+    # each must be independently reproducible, so the target is a parameter
+    # rather than hardcoded to the diagnostic ROM's.
+    ap.add_argument("--target", default="build",
+                    help="make target to rebuild (build, world)")
     ap.add_argument("--keep", action="store_true",
                     help="keep the second build directory for inspection")
     a = ap.parse_args()
@@ -36,7 +41,7 @@ def main() -> int:
 
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="nesdet-", dir=repo / "build"))
     try:
-        proc = subprocess.run(["make", f"BUILD={tmp}", "build"], cwd=repo,
+        proc = subprocess.run(["make", f"BUILD={tmp}", a.target], cwd=repo,
                               capture_output=True, text=True, timeout=1800)
         if proc.returncode != 0:
             print("second build failed:", file=sys.stderr)
