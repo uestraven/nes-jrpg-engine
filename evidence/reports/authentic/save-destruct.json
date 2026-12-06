@@ -1,0 +1,63 @@
+{
+  "script": "qualify_save.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [
+    "phase=destruct"
+  ],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 3.6,
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
+  "rom_sha256": "ae7cac6a40a5756c05c979c576a14cffcfc1436fcdc5e1aa9c2523f8b91bff79",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "30000",
+    "phase": "destruct",
+    "destruct_before_slot_a_class": "0",
+    "destruct_before_slot_b_class": "2",
+    "destruct_before_slot_a_seq": "1",
+    "destruct_before_slot_b_seq": "0",
+    "destruct_before_wp": "0",
+    "destruct_action": "4",
+    "destruct_scan": "1",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "864",
+    "checks": "11",
+    "failures": "0"
+  },
+  "report_lines": [
+    "-- save phase: destruct --",
+    "PASS entered the save memory screen",
+    "INFO destruct_before: slot A VALID seq 1, slot B NO RECORD seq 0, wp 0, scan 0",
+    "PASS SELECT+START opened the destructive-test confirmation",
+    "INFO screenshot save-confirm-page: 1389 bytes PNG",
+    "PASS A confirmed the destructive test",
+    "INFO after the destructive test: action=4 scan=1",
+    "PASS the ROM reports it erased all of save memory (got 4, want 4)",
+    "PASS both slots are gone after the erase (A NO RECORD, B NO RECORD)",
+    "INFO screenshot save-after-destruct: 2499 bytes PNG",
+    "PASS returned to the menu before exit"
+  ],
+  "checks": 6,
+  "failures": [],
+  "blobs": {
+    "save-after-destruct": {
+      "bytes": 2499,
+      "crc32": "650D7177"
+    },
+    "save-confirm-page": {
+      "bytes": 1389,
+      "crc32": "FF137F1D"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": "1a43503984f6688aec271831895cb842e84ac513cf29842fa1c8a32be52f3713",
+  "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47",
+  "sram_channel": null
+}

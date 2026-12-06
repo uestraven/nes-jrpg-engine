@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
-"""Assemble the physical validation release package.
+"""Assemble the validation release package.
 
 The package is a self-contained directory the project owner can copy to their own
 machine: the ROM, the two raw programming images, the build manifest, checksums,
-and the documents needed to run the procedure. It requires no toolchain, no
-compilation and no access to the engineering environment.
+the documents needed to run the procedure, the reference emulator configuration,
+and the qualification evidence. It requires no toolchain, no compilation, no
+Docker and no access to the engineering environment.
 
     make release-package
 
 The ROM must be exactly 786,448 bytes and must be byte-identical to the build in
 build/; this refuses to package anything else.
+
+Evidence comes from the committed `evidence/` tree, NOT from `build/`. That
+matters: this script rebuilds the output directory from scratch, and `build/` is
+destroyed by `make clean`. `tools/preserve_evidence.py` is what moves evidence
+out of `build/` into `evidence/`, and it must be run while the evidence is still
+there. Packaging straight from `build/` would produce a release whose evidence
+vanishes the first time anyone cleans the tree.
 """
 import argparse
 import hashlib
@@ -26,9 +34,29 @@ CHR_BYTES = 262144
 # survives being moved off this machine.
 DOCS = (
     ("docs/hardware/QUICK_START.md", "QUICK_START.md"),
+    ("docs/hardware/EMULATOR_VALIDATION.md", "EMULATOR_VALIDATION.md"),
     ("docs/hardware/PHYSICAL_VALIDATION.md", "PHYSICAL_VALIDATION.md"),
     ("docs/hardware/RESULTS_TEMPLATE.md", "RESULTS_TEMPLATE.md"),
     ("docs/hardware/KNOWN_ISSUES.md", "KNOWN_ISSUES.md"),
+)
+
+# Directory trees copied in whole, (source, destination) relative to the repo.
+TREES = (
+    ("evidence", "evidence"),
+    ("config/reference-emulator", "reference-emulator"),
+)
+
+# The ten diagnostic screens plus the menu plus the five further graphics pages
+# plus the controller screen under load: the seventeen captures the owner can
+# compare their own screen against. Named explicitly so a missing one is an
+# error rather than a quietly shorter list.
+CANONICAL_SCREENSHOTS = tuple(
+    f"qualify_screens-{tag}.png" for tag in (
+        "menu", "status", "graphics", "controller", "audio", "prgbank",
+        "chrbank", "mirror", "savemem", "timing", "stress",
+        "graphics-page2", "graphics-page3", "graphics-page4",
+        "graphics-page5", "graphics-page6", "controller-pressed",
+    )
 )
 
 
@@ -91,8 +119,33 @@ def main() -> int:
             return 1
         shutil.copy2(source, out / dst)
 
-    # SHA256SUMS.txt in the format `shasum -a 256 -c` and `sha256sum -c` accept.
-    packaged = sorted(p.name for p in out.iterdir())
+    for src, dst in TREES:
+        source = repo / src
+        if not source.is_dir():
+            print(f"error: missing directory {src}. Evidence is packaged from "
+                  f"the committed evidence/ tree; run "
+                  f"`python3 -I tools/preserve_evidence.py` while the "
+                  f"qualification output is still in build/.", file=sys.stderr)
+            return 1
+        shutil.copytree(source, out / dst)
+
+    # The seventeen canonical screenshots must all be present. A release that
+    # claims to contain them and does not is worse than one that does not claim.
+    shots_dir = out / "evidence" / "screenshots" / "authentic"
+    missing_shots = [n for n in CANONICAL_SCREENSHOTS
+                     if not (shots_dir / n).exists()]
+    if missing_shots:
+        print(f"error: {len(missing_shots)} of "
+              f"{len(CANONICAL_SCREENSHOTS)} canonical screenshots are "
+              f"missing: {', '.join(missing_shots)}", file=sys.stderr)
+        return 1
+
+    # SHA256SUMS.txt in the format `shasum -a 256 -c` and `sha256sum -c`
+    # accept, covering every file in the package including the evidence tree.
+    # Paths are relative to the package root so verification works after the
+    # directory is moved.
+    packaged = sorted(
+        str(p.relative_to(out)) for p in out.rglob("*") if p.is_file())
     lines = [f"{sha256(out / n)}  {n}" for n in packaged]
     (out / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n")
 
@@ -102,15 +155,33 @@ def main() -> int:
             print(f"error: {name} differs from the build after copying",
                   file=sys.stderr)
             return 1
+    for src, dst in TREES:
+        for source in (repo / src).rglob("*"):
+            if not source.is_file():
+                continue
+            copied = out / dst / source.relative_to(repo / src)
+            if sha256(copied) != sha256(source):
+                print(f"error: {copied} differs from {source} after copying",
+                      file=sys.stderr)
+                return 1
 
     print(f"release package: {out}")
     print(f"build id       : {manifest['build_id']}")
     print(f"git commit     : {manifest['git']['commit'][:8]}")
     print(f"dirty tree     : {manifest['git']['working_tree_dirty']}")
+    print(f"files          : {len(packaged) + 1} "
+          f"(including {len(CANONICAL_SCREENSHOTS)} canonical screenshots)")
     print()
-    for name in packaged + ["SHA256SUMS.txt"]:
+    for name in packaged:
+        if "/" in name:         # the evidence tree is summarised, not listed
+            continue
         p = out / name
         print(f"  {p.stat().st_size:>9}  {sha256(p)}  {name}")
+    sums = out / "SHA256SUMS.txt"
+    print(f"  {sums.stat().st_size:>9}  {sha256(sums)}  SHA256SUMS.txt")
+    for src, dst in TREES:
+        count = sum(1 for p in (out / dst).rglob("*") if p.is_file())
+        print(f"  {'':>9}  {'':>64}  {dst}/ ({count} files)")
     return 0
 
 

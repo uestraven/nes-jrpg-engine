@@ -1,0 +1,63 @@
+{
+  "script": "qualify_save.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [
+    "phase=protect",
+    "expect_seq=1"
+  ],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 2.2,
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
+  "rom_sha256": "ae7cac6a40a5756c05c979c576a14cffcfc1436fcdc5e1aa9c2523f8b91bff79",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "30000",
+    "phase": "protect",
+    "protect_before_slot_a_class": "0",
+    "protect_before_slot_b_class": "2",
+    "protect_before_slot_a_seq": "1",
+    "protect_before_slot_b_seq": "0",
+    "protect_before_wp": "0",
+    "write_protect_honoured": "true",
+    "mmc3_ram_prot": "C0",
+    "bit_scan": "pass",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "462",
+    "checks": "13",
+    "failures": "0"
+  },
+  "report_lines": [
+    "-- save phase: protect --",
+    "PASS entered the save memory screen",
+    "INFO protect_before: slot A VALID seq 1, slot B NO RECORD seq 0, wp 0, scan 0",
+    "PASS the write-protect probe produced a verdict",
+    "INFO WRITE_PROTECT=0 (the mapper blocked the protected write)",
+    "INFO mmc3_ram_prot shadow = $C0",
+    "PASS the ROM leaves PRG RAM enabled and write-protected ($A001 = $C0) (got 192, want 192)",
+    "PASS SELECT runs the safe bit scan",
+    "PASS the ROM reports it ran a bit scan (got 2, want 2)",
+    "PASS every byte of $6040-$7FFF held both test patterns (got 1, want 1)",
+    "PASS the bit scan left the existing record intact",
+    "INFO screenshot save-bit-scan: 2444 bytes PNG",
+    "PASS returned to the menu before exit"
+  ],
+  "checks": 8,
+  "failures": [],
+  "blobs": {
+    "save-bit-scan": {
+      "bytes": 2444,
+      "crc32": "FBAD044C"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": "1a43503984f6688aec271831895cb842e84ac513cf29842fa1c8a32be52f3713",
+  "nvram_result_sha256": "1a43503984f6688aec271831895cb842e84ac513cf29842fa1c8a32be52f3713",
+  "sram_channel": null
+}

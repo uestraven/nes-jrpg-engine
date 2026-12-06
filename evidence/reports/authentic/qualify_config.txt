@@ -1,0 +1,33 @@
+INFO 7147320 CPU cycles over 240 PPU frames = 29780.500 cycles/frame
+PASS Nes.Region=Ntsc applied: 29780.500 CPU cycles per frame (NTSC is 29780.5)
+PASS PpuExtraScanlines{Before,After}Nmi=0 applied: a single extra scanline would add about 113.7 cycles per frame
+PASS the NMI fired on every frame (240 NMIs)
+PASS every NMI arrives at scanline 241, the start of NTSC vertical blank
+INFO scanline sampled at end of frame: 240..240 (the endFrame event is always at 240)
+INFO 29780.500 cycles/frame / 113.6667 cycles/scanline = 261.999 scanlines
+PASS the frame is 262 scanlines (measured 261.999)
+PASS Nes.EnableHdPacks=false: the surface is 256 wide (got 256, want 256)
+PASS Nes.EnableHdPacks=false: the surface is 240 high (got 240, want 240)
+PASS a captured frame is 256 pixels wide (got 256, want 256)
+PASS a captured frame is 240 pixels high (got 240, want 240)
+PASS entered the graphics screen
+PASS reached graphics page 6, the sprite limit demo
+INFO scanline 124 had 3 distinct pixel patterns over 24 frames
+PASS Nes.RemoveSpriteLimit=false and AdaptiveSpriteLimit=false applied: the overloaded scanline flickers (3 distinct patterns in 24 frames); with the limit lifted it would be identical every frame
+PASS the PPU's sprite-overflow flag sets on the overloaded scanline
+INFO screenshot config-sprite-limit-page6: 1633 bytes PNG
+PASS returned to the menu
+PASS no IRQ fired: mapper, APU frame and DMC IRQs are off (got 0, want 0)
+PASS the APU frame counter has its IRQ inhibited (got true, want true)
+PASS the DMC IRQ is disabled (got false, want false)
+PASS no access to $4018-$401F or $4020-$5FFF (got 0, want 0)
+INFO Mesen's own ROM identity: name=rom.nes sha1=E354C7805C3EC935CF308B104DB28F29EFA3BA7C
+PASS Mesen reports a SHA-1 for the loaded ROM
+INFO determinism marker: ppu frame 854 at cpu cycle 25430049
+UNVERIFIABLE Nes.ConsoleType=Nes001: no behaviour distinguishes NES-001 from NES-101 for this ROM; the setting is recorded, not observed.
+UNVERIFIABLE Nes.DisableGameDatabase=true: the diagnostic ROM is in no database, so there is nothing for an override to change.
+UNVERIFIABLE Nes.RamPowerOnState=AllZeros: reset clears all of RAM before anything reads it, so the power-on fill is unobservable from inside the ROM. Independence from startup RAM is tested in the purpose-built emulator, which boots from three different fills.
+UNVERIFIABLE Nes.RandomizeMapperPowerOnState=false: same reasoning; the ROM programs every mapper register during reset.
+UNVERIFIABLE Emulation.EmulationSpeed=100 and Emulation.RunAheadFrames=0: host-side pacing and re-simulation. Run-ahead would perturb a timing measurement but leaves no trace a script can read.
+UNVERIFIABLE Cheats.DisableAllCheats=true: verified separately, in instrumented mode, by transport_check.lua -- it needs emu.addCheat, which authentic execution forbids.
+UNVERIFIABLE Preferences.*: update checks, auto save states, rewind and single instance are host-application behaviour with no emulated consequence.

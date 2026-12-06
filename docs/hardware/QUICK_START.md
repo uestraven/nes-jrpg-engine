@@ -29,11 +29,20 @@ engineering environment. Everything you need is in this package.
 | `SHA256SUMS.txt` | checksums, so you can confirm the files arrived intact |
 | `m0-diagnostics-manifest.json` | what is in the ROM and how it was built |
 | `QUICK_START.md` | this file |
+| `EMULATOR_VALIDATION.md` | **run the ROM on your own PC or Mac first** — no cartridge needed |
 | `PHYSICAL_VALIDATION.md` | the full fifteen-check procedure |
+| `evidence/` | screenshots, save files and reports from the engineering runs |
+| `reference-emulator/` | the pinned emulator configuration and the reason for each setting |
 | `RESULTS_TEMPLATE.md` | fill this in and send it back |
 | `KNOWN_ISSUES.md` | **read this** — things that look like faults but are not |
 
 Only `m0-diagnostics.nes` goes on the SD card.
+
+**No cartridge yet?** Start with `EMULATOR_VALIDATION.md`. It walks
+through running the same ROM on Windows, macOS or Linux in the emulator the
+engineering work used as its reference, which shows you what every screen
+should look like before you test real hardware. It needs no compiler, no
+Docker and no engineering tools.
 
 ---
 
