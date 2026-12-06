@@ -4,7 +4,7 @@
 under Engineering Assignment 006 §2.
 
 **Closed:** 2026-12-06
-**Baseline tag:** `m1a-world-engine-complete`
+**Baseline tag:** `m1a-complete`
 **Merge revision:** see §6
 
 M1-A is closed. **This does not complete M1**, and it does not authorise M1-C,
@@ -145,7 +145,7 @@ remains a separate directory for exactly this reason.
 | Known defect logged against the milestone | §2, and in the M1-A report §15 |
 | Documentation erratum committed | `372c36d`, docs only |
 | Fast-forward merge into local `main` | see below |
-| Annotated tag | `m1a-world-engine-complete` |
+| Annotated tag | `m1a-complete` |
 | M1-B development branch created | `m1b-player-movement` |
 
 **Merge revision: `3f4893c`.** `main` was fast-forwarded from `6537dbd` to
