@@ -217,10 +217,15 @@ What it does not provide, honestly:
 ```
 
 Readable, diffable and reviewable in a terminal, which matters more than it
-sounds: the 2 × 2 palette rule is far easier to satisfy when the map is visible
-as text. Validation covers row lengths, row count, unknown legend characters,
-unknown metatiles, dimension and byte limits, view bounds, view parity and the
-palette rule — every one with a test that proves the rejection fires.
+sounds: a mistake in terrain, collision or colour is visible in the same window
+as the error message naming its coordinates. Validation covers row lengths, row
+count, unknown legend characters, unknown metatiles, dimension and byte limits,
+view bounds, view parity and — in M1-A only — a uniform-palette restriction per
+2 × 2 block. Every one has a test that proves the rejection fires.
+
+That last restriction is **not** a hardware rule and is being withdrawn: an
+attribute byte carries a separate palette for each 16 × 16 metatile. See
+`docs/milestones/M1A_ERRATUM.md` and `METATILE_FORMAT.md` §4.
 
 Map ids must be **dense from 0**, so `world_map_table` can be indexed directly
 by id.

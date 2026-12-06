@@ -19,8 +19,9 @@ It buys three things that matter more than the indirection costs:
   palette attach to a 16 × 16 unit, which is the scale a character occupies and
   the scale a map author thinks at.
 * **It aligns with the attribute table.** An NES attribute byte covers 32 × 32
-  pixels, which is exactly 2 × 2 metatiles. §4 is about making that
-  work rather than fighting it.
+  pixels and is divided into four 2-bit fields, one per 16 × 16 quadrant — so
+  one field is exactly one metatile. Palette is a per-metatile property in the
+  hardware as well as in this format. §4.
 
 The cost is that a metatile expansion is four indexed loads per unit. At 240
 metatiles per screen that is 960 loads per scene load, in forced blank, once —
@@ -94,58 +95,81 @@ behaviour out of scope for M1-A. `mt_flags` is where M1-B will read it from.
 
 ---
 
-## 4. The 2 × 2 palette rule
+## 4. Palette: one per metatile
 
-This is the one part of the format that constrains map authoring, and it comes
-from the hardware.
+> **Erratum, 2026-12-06.** This section previously asserted that one attribute
+> byte selects a single palette for a 32 × 32 pixel area, and therefore that
+> four metatiles sharing an attribute cell cannot have different palettes. **That
+> was false**, and the restriction the engine imposes as a result is a defect,
+> not a hardware constraint. The full record is in
+> `docs/milestones/M1A_ERRATUM.md`. This section now describes the hardware
+> correctly and labels the engine's current behaviour as the defect it is.
 
-**One NES attribute byte selects the background palette for a 32 × 32 pixel
-area** — 2 × 2 metatiles. So four metatiles sharing an attribute cell cannot
-have different palettes, however the format stores them.
+### What the hardware actually does
 
-Three ways to handle that, and why this project chose the third:
+From <https://www.nesdev.org/wiki/PPU_attribute_tables>, read 2026-12-06:
 
-| Approach | Problem |
+> "Each byte controls the palette of a 32×32 pixel or 4×4 tile part of the
+> nametable and is divided into **four 2-bit areas**."
+
+Each area is 16 × 16 pixels, or 2 × 2 native tiles — **exactly one metatile**.
+The encoding is:
+
+```
+value = (bottomright << 6) | (bottomleft << 4) | (topright << 2) | (topleft << 0)
+```
+
+So **every metatile can have its own background palette.** Palettes 0, 1, 2, 3
+assigned to the four quadrants give `$E4`. The metatile grid and the attribute
+quadrant grid are the same grid, which is the third reason 16 × 16 is the right
+unit — not a constraint to work around.
+
+The one wrinkle the hardware does impose: a nametable is 30 tile rows, and an
+attribute byte covers 4, so the last attribute row's **bottom** two fields
+address tile rows 30–31, which do not exist. For the bottom metatile row of a
+screen only the top-left and top-right fields are meaningful.
+
+### What this engine currently does — the M1-A defect
+
+| | |
 |---|---|
-| Palette per 2 × 2 block, in a separate attribute layer | authors a map twice, in two grids with different resolutions |
-| Palette per metatile, renderer blends or picks | colours become an accident of which metatile won |
-| **Palette per metatile, build-time validation that each block agrees** | constrains authoring, but every map's colours are exactly what was authored |
+| The format | **correct.** A metatile carries its own palette in `mt_flags` bits 0–1, per metatile, which is exactly what the hardware supports. |
+| The renderer | **restricted.** `src/world/renderer.s` takes the palette of each block's top-left metatile and replicates it into all four fields, so the other three metatiles' palettes are discarded. |
+| The pipeline | **restricted.** `tools/gen_world_assets.py` *rejects* any map where an aligned 2 × 2 block contains more than one palette — enforcing the renderer's simplification on the author. |
 
-### How it works
+Nothing renders wrongly: a replicated byte is a legal attribute byte, and every
+M1-A map was authored to satisfy the rejection. What is lost is capability — a
+terrain change cannot cross a 32-pixel boundary, and a single metatile of a
+different colour cannot be placed inside a field at all.
 
-1. A metatile carries its own palette in `mt_flags` bits 0–1. Authoring is
-   per-metatile, which is the natural unit.
-2. **`tools/gen_world_assets.py` rejects any map where an aligned 2 × 2 block
-   contains more than one palette**, naming every offending cell and the
-   metatiles in it.
-3. The renderer writes each attribute byte from the **top-left** metatile of
-   the block. Because step 2 has already proved all four agree, that is not
-   really a choice — and a map that *relied* on the top-left rule would be a
-   map whose colours were an accident, which is why step 2 exists.
-4. Because all four 2-bit fields of the byte take the same value, the byte is
-   the palette replicated four times. **No read-modify-write**, so attribute
-   generation cannot corrupt a neighbouring cell.
+**Both restrictions are removed in M1-B** (Assignment 006 §4), which builds a
+complete attribute byte from all four metatiles' palettes. Still with **no
+read-modify-write** — the byte is assembled in RAM from four known values and
+written whole, so attribute generation cannot corrupt a neighbouring cell. That
+property came from writing complete bytes, not from the uniformity.
 
 ### What this asks of an author
 
-Align a terrain change to an even metatile boundary, or give the metatiles a
-common palette. In practice that is how NES maps are drawn anyway — buildings
-and ponds are blocky.
+**After the M1-B correction: nothing.** Any metatile may use any of the four
+background palettes.
 
-The demonstration tileset is designed to make it painless: **grass, grass
-tufts, dirt paths, trees and fences all share palette 0**, so a path can run
-through a field without crossing an attribute boundary. Only water (palette 1),
-structures (2) and interiors (3) differ, and those are naturally placed in
-blocks.
+Until then, the pipeline requires each aligned 2 × 2 block of metatiles to agree
+on a palette, and reports every offending cell with the metatiles in it. The
+demonstration tileset was built to make that painless — **grass, grass tufts,
+dirt paths, trees and fences all share palette 0** — which is why the M1-A maps
+look as uniform as they do.
 
 ### The view origin must be even
 
-The attribute grid is anchored to the nametable, so a viewport starting on an
-odd metatile would put every 2 × 2 block half in one attribute cell and half in
-the next — and the guarantee established above would silently stop holding.
+The attribute grid is anchored to the nametable, not to the map. A viewport
+starting on an odd metatile would put each metatile in the opposite half of an
+attribute byte from the one the renderer writes, so the palettes would land one
+quadrant out.
 
 `world_set_view` **refuses an odd origin**, and the pipeline refuses an odd
-`init_view`. Both are tested.
+`init_view`. Both are tested. This constraint is real and survives the palette
+correction; M1-B derives each field from the **destination nametable quadrant**
+rather than from source-map alignment, which is what makes it survive.
 
 ---
 

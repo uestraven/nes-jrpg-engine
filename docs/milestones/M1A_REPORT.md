@@ -186,6 +186,21 @@ collision behaviour is not implemented** — exactly the split §8 asks for.
 
 ### The 2 × 2 palette rule
 
+> **ERRATUM, 2026-12-06 — this subsection is wrong.** It claims the hardware
+> forces one palette per 32 × 32 pixel attribute byte. It does not: the byte
+> holds **four independent 2-bit palette selections**, one per 16 × 16 metatile,
+> so all four metatiles in a cell may differ
+> (<https://www.nesdev.org/wiki/PPU_attribute_tables>, read 2026-12-06). The
+> restriction described below is a self-imposed engine simplification that was
+> documented as a hardware constraint and enforced on map authors.
+>
+> The text is left as written because this is the milestone record of what was
+> delivered, and the engine does still behave this way. **Do not read it as a
+> statement about the NES.** Full account, consequences and scope:
+> `docs/milestones/M1A_ERRATUM.md`. Corrected in M1-B (Assignment 006 §4).
+> The *even view origin* requirement in this subsection is genuine and
+> unaffected.
+
 The one part of the design the hardware forces, and the part worth reading.
 
 An NES attribute byte selects the palette for 32 × 32 pixels = 2 × 2 metatiles,
@@ -631,9 +646,20 @@ this build, and the artwork is a temporary fixture.
 
 ## 15. Known defects and limitations
 
-### No known defects in the delivered engine
+### One known defect, found after technical acceptance
 
-Every issue found during M1-A was fixed. Those worth recording:
+| Defect | Status |
+|---|---|
+| **The attribute byte holds four independent 2-bit palette selections, one per 16 × 16 metatile. M1-A treats it as one palette per 32 × 32 area, discards three of the four, makes the asset pipeline reject mixed-palette blocks, and documented the restriction as a hardware constraint while citing a page that says the opposite.** | **Open.** Raised by the project architect on 2026-12-06, after the milestone was technically accepted. Documentation corrected the same day (`docs/milestones/M1A_ERRATUM.md`); code, pipeline and tests corrected in M1-B (Assignment 006 §4). No M1-A map renders wrongly — the loss is capability, not correctness. |
+
+This defect was not found by any test, because the tests asserted the wrong
+behaviour was enforced. It was found by reading the hardware reference, which
+`CLAUDE.md` §3 required at the time the claim was written and which was not
+done.
+
+### Issues found and fixed during M1-A
+
+Those worth recording:
 
 | Found | Nature |
 |---|---|
@@ -721,9 +747,12 @@ give most confidence are not the passing counts but three structural results:
 1. **The renderer's RAM cost does not scale with content.** 64 bytes for any
    map the format allows. That was the hard requirement and it is satisfied
    structurally rather than by fitting under a limit.
-2. **The palette constraint is enforced at build time, not hoped for at
-   runtime.** That is why the renderer can write attribute bytes blind, and why
-   a colour bleed is impossible rather than unlikely.
+2. **Attribute bytes are assembled complete and written whole**, never
+   read-modified-written, so attribute generation cannot corrupt a neighbouring
+   cell. *(As originally written, this item credited the build-time palette
+   constraint for that property. Per the 2026-12-06 erratum the constraint
+   should not exist; the no-RMW property comes from writing complete bytes and
+   survives its removal.)*
 3. **The diagnostic ROM's machine code is unchanged.** The accepted M0
    foundation absorbed a second application without being disturbed, verified
    by byte comparison and 230 passing tests.
@@ -737,6 +766,11 @@ give most confidence are not the passing counts but three structural results:
 * **The entire 96-byte queue budget is unspent**, and `world_render_row` is
   already separate from the VRAM write — the interface incremental updates
   need.
+* **The palette defect is M1-B's first task**, ahead of movement. Assignment
+  006 §4 is explicit: remove the pipeline rejection, build the attribute byte
+  from four metatile palettes derived from **destination nametable quadrants**
+  rather than source-map alignment, cover all 256 byte combinations, and add a
+  mixed-palette fixture. See `docs/milestones/M1A_ERRATUM.md`.
 * **The even-origin rule will become the camera's problem.** A pixel-scrolling
   camera cannot keep the view origin on even metatiles, so M1-C will need
   either to write attributes per scroll step or to reconsider the guarantee.

@@ -78,14 +78,25 @@ lookup one indexed load — see `METATILE_FORMAT.md` §2.
 
 ## 4. Attribute generation
 
-One NES attribute byte selects the palette for a 32 × 32 pixel area, which is
-2 × 2 metatiles. The renderer:
+> **Erratum, 2026-12-06.** This section previously described the attribute byte
+> as selecting *the* palette for a 32 × 32 pixel area and cited
+> `PPU_attribute_tables` in support. The byte in fact holds **four independent
+> 2-bit palette selections**, one per 16 × 16 quadrant — one per metatile. The
+> renderer's uniform byte is a self-imposed simplification, recorded as a defect
+> in `docs/milestones/M1A_ERRATUM.md` and corrected in M1-B. The hardware
+> behaviour is in `METATILE_FORMAT.md` §4 and
+> `docs/hardware/REFERENCES.md`.
+
+An attribute byte covers 32 × 32 pixels — 2 × 2 metatiles — as four 2-bit
+fields: `(BR << 6) | (BL << 4) | (TR << 2) | TL`. **As shipped in M1-A** the
+renderer:
 
 * writes an attribute byte only on **even** metatile rows and columns, i.e.
   once per block;
 * takes the palette of that block's **top-left** metatile;
-* replicates it into all four 2-bit fields, because the asset pipeline has
-  already proved the other three metatiles agree.
+* replicates it into all four fields, **discarding the other three metatiles'
+  palettes**. The asset pipeline rejects maps where they would have differed, so
+  nothing renders wrongly — but nothing permits a mixed block either.
 
 ```asm
         lda tmp0                ; palette 0-3
@@ -97,25 +108,35 @@ One NES attribute byte selects the palette for a 32 × 32 pixel area, which is
         asl a
         asl a
         asl a
-        ora tmp1                ; pppppppp
+        ora tmp1                ; pppppppp -- M1-A: all four fields equal
 ```
 
 **There is no read-modify-write**, so attribute generation cannot corrupt a
-neighbouring cell. That is a direct consequence of the build-time guarantee,
-not a lucky property: because all four fields take the same value, a whole byte
-can be written blind.
+neighbouring cell. The reason is that a *complete* byte is assembled in RAM and
+written whole — not that the fields happen to be equal. M1-B assembles the byte
+from four different palettes and keeps the same property.
 
 The byte index is `(row / 2) × 8 + (col / 2)`.
 
 ### The even-origin rule
 
-The attribute grid is anchored to the nametable. A view origin on an **odd**
-metatile would put every 2 × 2 palette block half in one attribute cell and half
-in the next, and the guarantee would silently stop holding.
+The attribute grid is anchored to the nametable, not to the map. A view origin
+on an **odd** metatile would offset each metatile by one quadrant from the field
+the renderer writes, so palettes would land in the wrong 16 × 16 areas.
 
 `world_set_view` refuses an odd origin and returns carry set. The pipeline
 refuses an odd `init_view`. Both are tested, and `qualify_world.lua` asserts the
-live origin is even for every rendered scene.
+live origin is even for every rendered scene. This rule is genuine and outlives
+the palette correction.
+
+### The last attribute row
+
+A nametable is 30 tile rows; eight attribute rows cover 32. The final attribute
+row's **bottom** two fields therefore address tile rows 30–31, which are never
+displayed. While all four fields held the same value this was invisible; once
+they are independent, only the top-left and top-right fields of metatile row 14
+are meaningful, and reading map data for the bottom pair would be a read past
+the viewport. M1-B handles this explicitly.
 
 ---
 

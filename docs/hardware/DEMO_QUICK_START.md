@@ -119,11 +119,17 @@ Worth reporting:
 
 * Garbled or noisy graphics, or a screen of one repeated tile.
 * Colours bleeding between areas — for example a patch of grass taking the
-  water's blue. The engine guarantees that cannot happen, and the build rejects
-  maps that would cause it, so seeing it would be a real defect.
+  water's blue. The engine writes every attribute byte whole, so seeing it would
+  be a real defect.
 * A region that shows the wrong part of the map, or a visible tear.
 * Any map that does not change when you press RIGHT.
 * Sluggishness, flicker or a picture that rolls.
+
+**Not** a defect, and already known: the colours are laid out in blocky 32-pixel
+units — a terrain change never falls on an odd 16-pixel boundary. That is a
+restriction this engine imposes on itself, not the NES; the hardware allows a
+different palette every 16 pixels. It is logged as a defect in
+`docs/milestones/M1A_ERRATUM.md` and is the first thing M1-B fixes.
 
 Also worth reporting: anything in these instructions that is wrong. They have
 been followed on Linux only.

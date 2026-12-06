@@ -63,10 +63,10 @@ files and keep everything downstream.
   "rows": [ "T..............T", "..RRRR....RRRR..", ... ] }
 ```
 
-This matters more than it sounds. The 2 × 2 palette rule
-(`METATILE_FORMAT.md` §4) constrains where terrain changes may fall, and that
-constraint is far easier to satisfy when the map is visible as text in the same
-window as the error message naming the offending cell.
+This matters more than it sounds. A map that is legible as text is a map whose
+geometry can be checked against an error message in the same window — which is
+how the (now withdrawn, see §5) palette restriction was made liveable, and how
+collision and terrain mistakes are found generally.
 
 ---
 
@@ -167,12 +167,21 @@ and forgets to list it otherwise sees nothing on screen and has no clue why.
 | A tileset declaration mismatch | |
 | A palette outside 0–3 | |
 | Map ids not dense from 0 | the map table is indexed by id |
-| **A 2 × 2 attribute cell containing more than one palette** | §5 |
+| **A 2 × 2 attribute cell containing more than one palette** | **being withdrawn — see below** |
 
-### The headline check
+### The palette rejection is a project restriction, not a hardware rule
 
-The palette rule gets the most detailed error in the tool, because it is the one
-an author will hit:
+> **Erratum, 2026-12-06.** The error below tells the author that "an NES
+> attribute byte covers 2x2 metatiles, so all four must share a palette."
+> **The second clause is false.** The byte holds four independent 2-bit palette
+> selections, one per 16 × 16 metatile, so all four may differ. The check exists
+> only because the M1-A renderer writes a uniform byte; it enforces an engine
+> simplification on the author while claiming hardware authority. Recorded in
+> `docs/milestones/M1A_ERRATUM.md`; the check and the renderer are both
+> corrected in M1-B (Assignment 006 §4).
+
+As shipped in M1-A the check is the most detailed error in the tool, because it
+is the one an author hits:
 
 ```
 assets/world/maps/village.json: 1 attribute cell(s) contain more than one
@@ -183,9 +192,13 @@ metatiles a common palette.
   palette 0, (6,5) grass -> palette 0, (7,5) grass -> palette 0
 ```
 
-It names every offending cell, every metatile in it, and each one's palette —
-because "palette conflict" without coordinates means opening the map and
-counting squares.
+The diagnostic form is right — it names every offending cell, every metatile in
+it, and each one's palette, because "palette conflict" without coordinates means
+opening the map and counting squares. Only the rule it enforces is wrong.
+
+The *odd initial view* rejection above is unaffected: the attribute grid really
+is anchored to the nametable, so an odd origin really would put each metatile in
+the wrong quadrant of its byte.
 
 ### Every rejection path has a test
 
