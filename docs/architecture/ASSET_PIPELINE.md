@@ -17,6 +17,8 @@ Or `make world-assets`. The build runs it automatically.
 ```
 <root>/tiles/<sheet>.tiles      8x8 indexed pixel artwork, one char per pixel
 <root>/tilesets/<name>.json     palettes, tile order, metatile definitions
+<root>/sprites/<name>.sprites   character artwork, 16x16 frames as text
+<root>/sprites/<name>.json      sprite palette, frame order, CHR placement
 <root>/maps/<name>.json         ASCII map art with a legend
 ```
 
@@ -76,6 +78,7 @@ collision and terrain mistakes are found generally.
 |---|---|
 | `world_chr.bin` | the 256 KiB CHR image; background tileset in units 0–3 |
 | `world_tileset.inc` | `RESTILE` segment: header, palettes, metatile tables |
+| `world_sprites.inc` | `RESSPR` segment: sprite palette and frame tile table — `SPRITE_PIPELINE.md` |
 | `world_maps.inc` | `RESMAP` segment: map table, headers, row tables, row data |
 | `world_defs.inc` | assembly-time constants: counts, versions, map ids |
 

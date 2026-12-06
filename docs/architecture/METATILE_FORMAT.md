@@ -89,9 +89,19 @@ animated-tile flag that M1-A does not implement. Reserving a whole byte for
 properties nothing reads would be the speculative abstraction this project's
 rules forbid; reserving one bit in a byte that exists anyway costs nothing.
 
-**Collision metadata is recorded; collision behaviour is not implemented.**
-Assignment 005 §8 asks for exactly that split, and §19 puts collision
-behaviour out of scope for M1-A. `mt_flags` is where M1-B will read it from.
+**Collision behaviour is implemented in M1-B.** Assignment 005 §8 asked M1-A to
+record the metadata without acting on it; `src/world/player.s` now reads it.
+Three things about how it is used:
+
+* **Only the collision class is consulted**, not the terrain class. `doorway`
+  is enterable because its collision class is `open`, not because the engine
+  knows what a door is.
+* **`water` blocks in M1-B** and remains a class of its own, so a later
+  milestone can give it a boat or a bridge without re-authoring maps.
+* **Nothing reads the terrain class yet.** It is there for footstep sounds,
+  encounter tables and the like, none of which exist.
+
+See `MOVEMENT_AND_COLLISION.md` §4.
 
 ---
 

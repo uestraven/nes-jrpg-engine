@@ -136,18 +136,59 @@ demo_redraw:    .res 1      ; non-zero: rebuild the scene on the next frame
 demo_errors:    .res 2      ; saturating count of rejected operations
 
 ; -----------------------------------------------------------------------------
-; Part 3: PROVISIONAL reservations.
+; Part 3: the player entity (M1-B).
 ;
-; Reserved for M1-B and M1-C, named so the allocation table is honest about the
-; difference between memory that is used and memory that is promised. Nothing
-; in this ROM reads or writes these. They are kept deliberately small --
-; Assignment 005 section 7 forbids reserving most of RAM for speculative
-; features, and 10 bytes is the whole player and camera footprint M1-B needs.
+; THE POSITION IS LOGICAL, NOT A SCREEN POSITION. player_mt_x and player_mt_y
+; are coordinates in the MAP, in metatiles, and they mean the same thing
+; whatever the viewport is showing -- which is what Assignment 006 section 5
+; requires and what makes the camera's problem separable from the player's.
+; Screen pixels are DERIVED, every frame, in player_screen_pos. Nothing stores
+; them.
+;
+; Why metatile + offset rather than a 16-bit pixel position. A 16-bit pixel
+; position would need 4 bytes, 16-bit arithmetic on every step, and a divide by
+; 16 to find the metatile under the player for collision -- which is the
+; operation collision needs on every step. Metatile plus a 0-15 offset makes
+; that lookup free and the arithmetic 8-bit. The cost is that a sub-metatile
+; position is two values rather than one, which the step state machine handles
+; in one place.
+;
+; OVERFLOW. A map is at most 255 metatiles in each axis (the format's limit,
+; because a map dimension is one byte), so a metatile coordinate fits a byte
+; with 254 as the largest legal value. The PIXEL position of a metatile --
+; mt * 16 + offset -- does NOT fit a byte beyond metatile 15, which is why no
+; absolute pixel position is ever computed: the renderer only ever needs the
+; offset of the player from the VIEWPORT origin, which is 0-15 metatiles by
+; construction. See PLAYER_ENTITY.md section 3.
 ; -----------------------------------------------------------------------------
-player_x:       .res 2      ; PROVISIONAL (M1-B): sub-pixel world position
-player_y:       .res 2      ; PROVISIONAL (M1-B)
-player_dir:     .res 1      ; PROVISIONAL (M1-B)
-player_anim:    .res 1      ; PROVISIONAL (M1-B)
+player_mt_x:    .res 1      ; metatile column in the map, 0..map_width-1
+player_mt_y:    .res 1      ; metatile row in the map, 0..map_height-1
+player_off_x:   .res 1      ; pixels travelled into the step in progress, 0-15
+player_off_y:   .res 1
+player_dir:     .res 1      ; facing: DIR_DOWN 0, UP 1, LEFT 2, RIGHT 3
+player_step:    .res 1      ; frames left in the step in progress; 0 = idle
+player_move_dir:.res 1      ; direction of the step in progress
+player_pose:    .res 1      ; animation pose: 0 stand, 1 step_a, 2 step_b
+player_walk:    .res 1      ; frames until the walk cycle advances
+player_buffer:  .res 1      ; direction buffered during a step; $FF = none
+player_blocked: .res 2      ; saturating count of refused moves, for tests
+
+; ---- metasprite composition ----
+; The OAM write cursor: how many native sprites the current frame has placed.
+; Reset by ms_begin, incremented by ms_draw_16x16, read by nothing else. One
+; byte rather than a pointer because OAM is 64 entries and a slot index times
+; four is the byte offset.
+ms_count:       .res 1
+
+; -----------------------------------------------------------------------------
+; Part 4: PROVISIONAL reservations.
+;
+; Reserved for M1-C, named so the allocation table is honest about the
+; difference between memory that is used and memory that is promised. Nothing
+; in this ROM reads or writes these. Assignment 005 section 7 forbids reserving
+; most of RAM for speculative features; four bytes is the camera's whole
+; footprint.
+; -----------------------------------------------------------------------------
 camera_x:       .res 2      ; PROVISIONAL (M1-C): pixel scroll position
 camera_y:       .res 2      ; PROVISIONAL (M1-C)
 

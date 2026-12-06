@@ -8,10 +8,12 @@
   "init_view": [0, 0],
 
   "$size_comment": "16 x 15 metatiles is exactly one viewport: 16*16 = 256 px wide, 15*16 = 240 px tall. This map demonstrates the renderer with no region selection involved.",
+
+  "$movement_comment": "M1-B movement geometry. The fence on row 7 spans the map with a two-metatile gap at columns 7-8, and a single wall block sits at (7,6) directly above the LEFT half of that gap -- so crossing from the upper field to the path means going through column 8, which is a real navigation test rather than an open field. The player starts at the centre of the viewport, (8,7), which is deliberately IN the gap: player_init does not search for an enterable tile, so the map has to put one where it places the player. The pond on rows 10-13 is collision class `water`, which M1-B treats as impassable, so walking south from the path stops at its edge. The doorways at (4,5) and (11,5) are collision class `doorway`, which is OPEN: the player can stand in a door. That distinction only matters because the metatile flags carry terrain and collision separately.",
   "width": 16,
   "height": 15,
 
-  "$palette_note": "The buildings on columns 2-5 and 10-13 and the pond on columns 4-7 are all even-aligned, so every palette change in this map falls on a 32-pixel boundary. That alignment was NOT necessary and is not a hardware requirement: an attribute byte carries a separate palette for each 16x16 metatile. M1-A asserted otherwise and had the pipeline reject anything else, which is why this map looks as blocky as it does -- see docs/milestones/M1A_ERRATUM.md. The geometry is left exactly as the owner reviewed it; assets/world/maps/palette_demo.json is the map that demonstrates what the engine can now actually do.",
+  "$palette_note": "The buildings and the pond are still even-aligned, because that is how blocky NES scenery is drawn and the layout the owner reviewed is worth keeping. What is NEW in M1-B is four details that are not aligned and could not have been compiled before the palette correction: a puddle at (9,1) and another at (11,13), both collision class water in open grass; and single wall blocks at (7,6) and (12,11). Each puts a second palette inside an attribute byte at an odd column, which M1-A rejected on the false grounds that one byte means one palette. See docs/milestones/M1A_ERRATUM.md.",
 
   "legend": {
     ".": "grass",
@@ -29,20 +31,20 @@
   },
 
   "rows": [
-    "T..............T",
-    "......,.........",
+    "T......,.......T",
+    "...,.....~......",
     "..RRRR....RRRR..",
     "..RRRR....RRRR..",
     "..KNNK....KNNK..",
     "..KKDK....KDKK..",
-    "................",
-    "FFFF........FFFF",
+    ".......B........",
+    "FFFFFFF..FFFFFFF",
     "################",
     "################",
     "....WWWW........",
-    "....W~~W......,.",
+    "....W~~W....B...",
     "..,.W~~W........",
-    "....WWWW........",
+    "....WWWW...~....",
     "T..............T"
   ]
 }

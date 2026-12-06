@@ -105,32 +105,65 @@ The 16-byte map header is **copied** into zero page at load time rather than
 re-read through a pointer. It is read on every row decode, so the copy pays for
 itself immediately; the map *data* is never copied anywhere.
 
-### 2c. Provisional reservations
+### 2c. The player entity — allocated in M1-B
+
+Every byte below is read and written by code in this ROM. The full rationale
+for the position model is `PLAYER_ENTITY.md` §2-3.
+
+| Symbol | Bytes | Purpose |
+|---|---|---|
+| `player_mt_x`, `player_mt_y` | 2 | **logical** position: metatile coordinates in the map |
+| `player_off_x`, `player_off_y` | 2 | pixels travelled into the step in progress |
+| `player_dir` | 1 | facing, 0-3 |
+| `player_step` | 1 | frames left in the step; 0 = idle |
+| `player_move_dir` | 1 | direction of the step in progress |
+| `player_pose` | 1 | animation pose, 0-2 |
+| `player_walk` | 1 | frames until the walk cycle advances |
+| `player_buffer` | 1 | direction buffered during a step; `$FF` none |
+| `player_blocked` | 2 | saturating count of refused steps |
+| `ms_count` | 1 | OAM write cursor for metasprite composition |
+| | **14** | |
+
+**This replaced M1-A's 10-byte provisional reservation**, which named
+`player_x`, `player_y` (a 16-bit sub-pixel position), `player_dir` and
+`player_anim`. Three of those four guesses were wrong, which is a useful
+illustration of why the project reserves provisionally and in small amounts:
+
+* a 16-bit pixel position was the obvious model and was rejected once it was
+  implemented, because it needs a divide by 16 on every collision query — see
+  `PLAYER_ENTITY.md` §3;
+* `player_anim` turned out to be two bytes, a pose and a timer;
+* nothing anticipated the step state machine (`player_step`, `player_move_dir`)
+  or the input buffer, which are four bytes between them.
+
+The reservation was 10 bytes and the reality is 14. Had it been 40, the
+mis-estimate would have been invisible and the layout would have been built
+around a position model that was never used.
+
+### 2d. Provisional reservations
 
 Named so the table is honest about the difference between memory that is used
 and memory that is promised. **Nothing in this ROM reads or writes these.**
 
 | Symbol | Bytes | For |
 |---|---|---|
-| `player_x`, `player_y` | 4 | M1-B: sub-pixel world position |
-| `player_dir`, `player_anim` | 2 | M1-B |
 | `camera_x`, `camera_y` | 4 | M1-C: pixel scroll position |
-| | **10** | |
+| | **4** | |
 
-Ten bytes is the whole player-and-camera footprint M1-B and M1-C need.
-Assignment 005 §7 forbids reserving most of RAM for speculative features, and
-this is the opposite of that: a specific, small, named reservation for two
-authorised milestones.
+### 2e. Zero page total
 
-### 2d. Zero page total
+| | Bytes | |
+|---|---|---|
+| Shared services | 50 | unchanged since M1-A |
+| World engine, allocated | 20 | unchanged |
+| Player entity and metasprite cursor | 14 | **M1-B** |
+| Provisional (M1-C camera) | 4 | |
+| **Used** | **87** | 80 at M1-A |
+| **Free** | **169** | |
 
-| | Bytes |
-|---|---|
-| Shared services | 50 |
-| World engine, allocated | 20 |
-| Provisional | 10 |
-| **Used** | **80** |
-| **Free** | **176** |
+Read from the linker map by `test_the_zero_page_does_not_overflow` and
+`test_the_provisional_reservations_are_small`, so the figure is what was laid
+out rather than what this table claims.
 
 ---
 
@@ -191,13 +224,15 @@ named owners, in this document, before it gets code.
 ## 5. How later systems fit
 
 Assignment 005 §7 asks how combat, inventory, dialogue, NPC and save state
-could coexist. The honest answer is that 176 bytes of zero page and 875 bytes
+could coexist. The honest answer is that 169 bytes of zero page and 875 bytes
 of working memory are free, and the following is a sketch of where things would
 go — **not an allocation, and nothing below is reserved**.
 
 | System | Likely home | Rough size | Note |
 |---|---|---|---|
-| Player and camera (M1-B, M1-C) | zero page, already reserved | 10 B | §2c |
+| Player entity (M1-B) | zero page, **allocated** | 14 B | §2c — the one row of this table that is now a measurement rather than an estimate, and it came in 4 bytes over the 10 that were reserved |
+| Camera (M1-C) | zero page, reserved | 4 B | §2d |
+| A second entity | zero page or working memory | 11 B each | the player's eleven bytes become a record; see `PLAYER_ENTITY.md` §6 |
 | Column/row streaming buffers (M1-C) | working memory | 64–128 B | the same shape as the row buffers; incremental updates decode one column or row at a time |
 | NPC table (M1-D) | working memory | 8–16 B per NPC | position, direction, animation phase; a small fixed cap, not a dynamic list |
 | Dialogue (M2) | working memory | 64–256 B | one window's worth of decoded text; the script stays in ROM and is read through a window, as maps are |

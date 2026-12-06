@@ -67,12 +67,21 @@ WORLD_NEEDED = (
     "row_buf_top", "row_buf_bot", "attr_buf",
     # demonstration application state
     "demo_map", "demo_region", "demo_redraw", "demo_errors",
+    # player entity and metasprite state (M1-B)
+    "player_mt_x", "player_mt_y", "player_off_x", "player_off_y",
+    "player_dir", "player_step", "player_move_dir",
+    "player_pose", "player_walk", "player_buffer", "player_blocked",
+    "ms_count",
     # compiled resources, for reading metatile tables out of PRG directly
     "world_map_table", "world_palettes", "world_tileset_header",
     "mt_tile_tl", "mt_tile_tr", "mt_tile_bl", "mt_tile_br", "mt_flags",
     # code addresses, for execution breakpoints
     "nmi_handler", "reset_handler", "irq_handler", "queue_flush",
     "world_main", "world_render_view", "world_load_map", "world_set_view",
+    "player_update", "player_try_step", "player_screen_pos",
+    "ms_draw_16x16",
+    # compiled sprite resource
+    "player_sprite_palette", "player_frame_tile",
 )
 
 PROFILES = {"diagnostic": NEEDED, "world": WORLD_NEEDED}

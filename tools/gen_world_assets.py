@@ -64,6 +64,23 @@ MAX_NES_COLOUR = 0x3F
 
 PIXEL_CHARS = {".": 0, "0": 0, "1": 1, "2": 2, "3": 3}
 
+# ---- sprites (M1-B) ---------------------------------------------------------
+# A metasprite is 16x16 pixels: four native 8x8 sprites. The PPU can draw 8x16
+# sprites instead, which would halve the OAM entries, but it is a GLOBAL mode
+# bit -- every sprite on screen becomes 8x16 -- so choosing it for the player
+# would constrain every later sprite in the game. Four 8x8 sprites per
+# character is the conventional answer and it keeps the mode bit free.
+SPRITE_PIXELS = 16
+SPRITE_TILES = 4         # tiles per 16x16 frame: TL, TR, BL, BR
+SPRITE_FACINGS = 4       # down, up, left, right -- the order the engine indexes
+SPRITE_POSES = 3         # stand, step_a, step_b
+SPRITE_FRAMES = SPRITE_FACINGS * SPRITE_POSES
+# CHR units 0-3 are the background pattern table at PPU $0000-$0FFF; the sprite
+# pattern table is $1000-$1FFF, which the MMC3 fills from units 4-7 through
+# registers R2-R5. The player set goes in unit 4, reached through R2.
+SPRITE_FIRST_UNIT = 4
+SPRITE_UNITS = 4
+
 
 class AssetError(Exception):
     """A malformed authored resource. Always names where the problem is."""
@@ -130,6 +147,163 @@ def encode_tile(rows: list) -> bytes:
             b1 |= ((value >> 1) & 1) << bit
         plane0[y], plane1[y] = b0, b1
     return bytes(plane0 + plane1)
+
+
+# -------------------------------------------------------------- sprite sheet
+def parse_sprite_sheet(path: pathlib.Path) -> dict:
+    """Parse a .sprites sheet into {name: [16 rows of 16 ints]}, in order.
+
+    Authored as whole 16x16 frames rather than as four 8x8 tiles, because a
+    character drawn in quarters is a character nobody can see while drawing it.
+    The split into native tiles happens in encode_sprite_frame.
+    """
+    if not path.exists():
+        raise AssetError(f"{path}: sprite sheet not found")
+    frames, name, rows = {}, None, []
+    for lineno, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("frame "):
+            if name is not None and len(rows) != SPRITE_PIXELS:
+                raise AssetError(
+                    f"{path}:{lineno}: frame {name!r} has {len(rows)} rows, "
+                    f"expected {SPRITE_PIXELS}")
+            name = line[6:].strip()
+            if not name:
+                raise AssetError(f"{path}:{lineno}: `frame` with no name")
+            if name in frames:
+                raise AssetError(f"{path}:{lineno}: duplicate frame {name!r}")
+            frames[name] = None
+            rows = []
+            continue
+        if name is None:
+            raise AssetError(f"{path}:{lineno}: pixel data before any `frame`")
+        if len(line) != SPRITE_PIXELS:
+            raise AssetError(
+                f"{path}:{lineno}: frame {name!r} row is {len(line)} "
+                f"characters, expected {SPRITE_PIXELS}")
+        try:
+            rows.append([PIXEL_CHARS[c] for c in line])
+        except KeyError as exc:
+            raise AssetError(
+                f"{path}:{lineno}: frame {name!r} uses {exc.args[0]!r}; only "
+                f"{''.join(sorted(PIXEL_CHARS))} are colour indices") from None
+        if len(rows) == SPRITE_PIXELS:
+            frames[name] = rows
+    if name is not None and frames.get(name) is None:
+        raise AssetError(f"{path}: frame {name!r} ends with {len(rows)} rows, "
+                         f"expected {SPRITE_PIXELS}")
+    if not frames:
+        raise AssetError(f"{path}: no frames defined")
+    return frames
+
+
+def encode_sprite_frame(rows: list) -> bytes:
+    """One 16x16 frame -> 64 bytes: four 8x8 tiles, TL, TR, BL, BR.
+
+    That order is the engine's contract, not a convention of this file: the
+    metasprite renderer adds 0, 1, 2 and 3 to the frame's first tile index and
+    places the results at pixel offsets (0,0), (8,0), (0,8) and (8,8).
+    """
+    out = bytearray()
+    for quadrant in range(SPRITE_TILES):
+        top = (quadrant // 2) * TILE_PIXELS
+        left = (quadrant % 2) * TILE_PIXELS
+        tile = [row[left:left + TILE_PIXELS]
+                for row in rows[top:top + TILE_PIXELS]]
+        out += encode_tile(tile)
+    return bytes(out)
+
+
+def load_sprite_set(root: pathlib.Path, name: str) -> dict:
+    path = root / "sprites" / f"{name}.json"
+    if not path.exists():
+        raise AssetError(f"{path}: sprite set not found")
+    ss = json.loads(path.read_text())
+    ss["_path"] = str(path)
+    ss["_name"] = name
+    return ss
+
+
+def sprite_frame_order(ss: dict) -> list:
+    """The twelve frame names in the order the engine indexes them.
+
+    frame = facing * SPRITE_POSES + pose. Derived from the declared facings and
+    poses rather than from the sheet's declaration order, so reordering the
+    sheet cannot silently reassign which artwork a direction uses.
+    """
+    return [f"{facing}_{pose}"
+            for facing in ss["facings"] for pose in ss["poses"]]
+
+
+def validate_sprite_set(ss: dict, frames: dict) -> list:
+    """Check a sprite set and return its frame names in engine index order."""
+    where = ss["_path"]
+
+    facings = ss.get("facings") or []
+    poses = ss.get("poses") or []
+    if facings != ["down", "up", "left", "right"]:
+        raise AssetError(
+            f"{where}: facings are {facings!r}. The engine computes a frame "
+            f"index as facing * {SPRITE_POSES} + pose and its direction "
+            f"constants are DIR_DOWN 0, DIR_UP 1, DIR_LEFT 2, DIR_RIGHT 3, so "
+            f"this list must be exactly ['down', 'up', 'left', 'right']")
+    if len(poses) != SPRITE_POSES:
+        raise AssetError(f"{where}: {len(poses)} poses, expected "
+                         f"{SPRITE_POSES} (a standing frame and two walk "
+                         f"frames)")
+    if poses[0] != "stand":
+        raise AssetError(f"{where}: pose 0 is {poses[0]!r}; it must be "
+                         f"'stand', because the animation controller selects "
+                         f"pose 0 whenever the player is not moving")
+
+    palette = ss.get("palette") or []
+    if len(palette) != PALETTE_SIZE:
+        raise AssetError(f"{where}: sprite palette has {len(palette)} "
+                         f"colours, expected {PALETTE_SIZE}")
+    for i, c in enumerate(palette):
+        try:
+            value = int(str(c), 16)
+        except ValueError:
+            raise AssetError(f"{where}: palette colour {i} is {c!r}, expected "
+                             f"a hex NES colour index") from None
+        if not 0 <= value <= MAX_NES_COLOUR:
+            raise AssetError(
+                f"{where}: palette colour {i} is ${value:02X}; the NES palette "
+                f"only has $00-${MAX_NES_COLOUR:02X}")
+
+    unit = ss.get("chr_unit")
+    if not isinstance(unit, int) or \
+            not SPRITE_FIRST_UNIT <= unit < SPRITE_FIRST_UNIT + SPRITE_UNITS:
+        raise AssetError(
+            f"{where}: chr_unit is {unit!r}. Sprite patterns live at PPU "
+            f"$1000-$1FFF, which the MMC3 fills from CHR units "
+            f"{SPRITE_FIRST_UNIT}-{SPRITE_FIRST_UNIT + SPRITE_UNITS - 1}; a "
+            f"lower unit would put the player in the BACKGROUND pattern table "
+            f"and overwrite the tileset")
+
+    order = sprite_frame_order(ss)
+    missing = [n for n in order if n not in frames]
+    if missing:
+        raise AssetError(
+            f"{where}: the sheet {ss.get('sheet')!r} does not define "
+            f"{', '.join(missing)}. Four facings x {SPRITE_POSES} poses means "
+            f"{SPRITE_FRAMES} frames and the engine indexes all of them, so a "
+            f"missing one is a direction that would draw whatever follows it "
+            f"in CHR")
+    extra = [n for n in frames if n not in order]
+    if extra:
+        print(f"warning: {ss.get('sheet')}: {len(extra)} frame(s) not used by "
+              f"any facing and pose: {', '.join(sorted(extra))}",
+              file=sys.stderr)
+
+    encoded = len(order) * SPRITE_TILES * TILE_BYTES
+    if encoded > CHR_UNIT_BYTES:
+        raise AssetError(
+            f"{where}: {len(order)} frames encode to {encoded} bytes, over the "
+            f"{CHR_UNIT_BYTES}-byte CHR unit {unit}")
+    return order
 
 
 # -------------------------------------------------------------------- tileset
@@ -486,7 +660,8 @@ def emit_maps_inc(maps: list) -> str:
     return "\n".join(lines) + "\n"
 
 
-def emit_defs_inc(ts: dict, maps: list, limits: dict) -> str:
+def emit_defs_inc(ts: dict, maps: list, limits: dict,
+                  ss: dict = None, sprite_order: list = None) -> str:
     mt_names = [mt["name"] for mt in ts["metatiles"]]
     lines = [
         "; GENERATED FILE -- do not edit.",
@@ -511,6 +686,18 @@ def emit_defs_inc(ts: dict, maps: list, limits: dict) -> str:
     for m in maps:
         lines.append(f"MAP_ID_{m['_name'].upper():<14}= {m['id']}")
     lines.append("")
+    if ss is not None:
+        lines += [
+            "; Sprite resource set. The counts are generated so the engine's",
+            "; animation and metasprite code never hardcodes how much artwork",
+            "; exists.",
+            f"SPR_FRAME_COUNT       = {len(sprite_order)}",
+            f"SPR_POSE_COUNT        = {SPRITE_POSES}",
+            f"SPR_FACING_COUNT      = {SPRITE_FACINGS}",
+            f"SPR_TILES_PER_FRAME   = {SPRITE_TILES}",
+            f"SPR_CHR_UNIT          = {ss['chr_unit']}",
+            "",
+        ]
     lines.append("; Metatile indices, for reference when reading map data.")
     for i, n in enumerate(mt_names):
         lines.append(f"; {i:3d}  {n}")
@@ -518,7 +705,56 @@ def emit_defs_inc(ts: dict, maps: list, limits: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build_chr(ts: dict, tiles: dict, chr_bytes: int) -> bytes:
+def emit_sprites_inc(ss: dict, order: list) -> str:
+    """The sprite resource: palette, counts and the frame tile indices."""
+    lines = [
+        "; GENERATED FILE -- do not edit.",
+        "; Produced by tools/gen_world_assets.py from "
+        f"{ss['_path']}",
+        ";",
+        "; Linked into PRG bank 0 alongside the tileset, in segment RESSPR.",
+        "; Read through window A at its link address with no fixup.",
+        "",
+        '.segment "RESSPR"',
+        "",
+        ".export player_sprite_palette, player_frame_tile",
+        "",
+        "; The four sprite palette entries, written to PPU $3F10-$3F13.",
+        "; Entry 0 is never DRAWN -- sprite colour 0 is transparency -- but the",
+        "; PPU still reads it, and $3F10 mirrors the backdrop at $3F00 on real",
+        "; hardware, so it matches the background backdrop deliberately.",
+        "player_sprite_palette:",
+        "        .byte " + ", ".join(f"${int(str(c), 16):02X}"
+                                     for c in ss["palette"]),
+        "",
+        "; First native tile index of each 16x16 frame, in engine index order:",
+        ";   frame = facing * 3 + pose",
+        "; Each frame's four quadrant tiles are CONSECUTIVE, so the renderer",
+        "; adds 0, 1, 2, 3 to the value here. The table is emitted even though",
+        "; the value is always 4 * index: the engine reads the table rather",
+        "; than computing it, so that a later resource set can pack frames",
+        "; differently without an engine change.",
+        "player_frame_tile:",
+    ]
+    for index, name in enumerate(order):
+        facing = index // SPRITE_POSES
+        pose = index % SPRITE_POSES
+        lines.append(f"        .byte {index * SPRITE_TILES:3d}"
+                     f"            ; {index:2d}  facing {facing} pose {pose}"
+                     f"  {name}")
+    lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+def build_chr(ts: dict, tiles: dict, chr_bytes: int,
+              ss: dict = None, frames: dict = None, order: list = None
+              ) -> bytes:
+    """The whole 256 KiB CHR image.
+
+    Units 0-3 are the background pattern table and hold the tileset. Unit 4
+    holds the player sprite frames, which the MMC3 maps to PPU $1000 through
+    R2 -- the sprite pattern table. Everything else is zero.
+    """
     data = bytearray()
     for name in ts["tiles"]:
         data += encode_tile(tiles[name])
@@ -529,6 +765,23 @@ def build_chr(ts: dict, tiles: dict, chr_bytes: int) -> bytes:
             f"bytes, over the {background}-byte background pattern table "
             f"(CHR units 0-{BACKGROUND_UNITS - 1})")
     data += bytes(background - len(data))
+
+    if ss is not None:
+        unit = ss["chr_unit"]
+        start = unit * CHR_UNIT_BYTES
+        if start < len(data):
+            raise AssetError(
+                f"{ss['_path']}: chr_unit {unit} starts at {start}, inside the "
+                f"background pattern table")
+        data += bytes(start - len(data))
+        for name in order:
+            data += encode_sprite_frame(frames[name])
+        end = start + CHR_UNIT_BYTES
+        if len(data) > end:
+            raise AssetError(
+                f"{ss['_path']}: {len(order)} frames overflow CHR unit {unit}")
+        data += bytes(end - len(data))
+
     data += bytes(chr_bytes - len(data))
     return bytes(data)
 
@@ -590,15 +843,31 @@ def main() -> int:
         for m in maps:
             m["_grid"] = validate_map(m, ts, limits)
 
-        chr_data = build_chr(ts, tiles, cfg["chr_rom_bytes"])
+        # Sprites (M1-B). Exactly one set, like the tileset: a second would
+        # need a runtime selector nothing asks for yet.
+        sprite_names = sorted(p.stem
+                              for p in (root / "sprites").glob("*.json"))
+        if len(sprite_names) != 1:
+            raise AssetError(
+                f"{root}/sprites: found {len(sprite_names)} sprite sets "
+                f"({', '.join(sprite_names) or 'none'}); M1-B compiles exactly "
+                f"one")
+        ss = load_sprite_set(root, sprite_names[0])
+        sprite_frames = parse_sprite_sheet(root / ss["sheet"])
+        sprite_order = validate_sprite_set(ss, sprite_frames)
+
+        chr_data = build_chr(ts, tiles, cfg["chr_rom_bytes"],
+                             ss, sprite_frames, sprite_order)
     except AssetError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
     write_if_changed(out / "world_chr.bin", chr_data)
     write_if_changed(out / "world_tileset.inc", emit_tileset_inc(ts, ts["tiles"]))
+    write_if_changed(out / "world_sprites.inc", emit_sprites_inc(ss, sprite_order))
     write_if_changed(out / "world_maps.inc", emit_maps_inc(maps))
-    write_if_changed(out / "world_defs.inc", emit_defs_inc(ts, maps, limits))
+    write_if_changed(out / "world_defs.inc",
+                     emit_defs_inc(ts, maps, limits, ss, sprite_order))
 
     if not a.quiet:
         tile_bytes = len(ts["tiles"]) * TILE_BYTES
@@ -607,6 +876,11 @@ def main() -> int:
               f"({tile_bytes} bytes of CHR), "
               f"{len(ts['metatiles'])} metatiles "
               f"({len(ts['metatiles']) * 5} bytes of tables)")
+        sprite_bytes = len(sprite_order) * SPRITE_TILES * TILE_BYTES
+        print(f"  sprites {ss['_name']}: {len(sprite_order)} frames of "
+              f"{SPRITE_PIXELS}x{SPRITE_PIXELS} "
+              f"({len(sprite_order) * SPRITE_TILES} native tiles, "
+              f"{sprite_bytes} bytes of CHR unit {ss['chr_unit']})")
         for m in maps:
             encoded = m["width"] * m["height"] + 2 * m["height"] + 16
             screens = (m["width"] / limits["viewport_metatiles_x"]) * \

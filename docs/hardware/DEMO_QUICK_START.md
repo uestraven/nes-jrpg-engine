@@ -4,10 +4,12 @@ How to look at the M1-A world engine demonstration. About five minutes, on your
 own PC or Mac. No NES, no cartridge, no compiler, no Docker, no development
 tools.
 
-**This is not a game.** It is an engineering demonstration of the map renderer:
-it shows that the engine draws real compiled map resources on real NES
-hardware rules. There is no player character, no movement and no collision —
-those are later milestones and are deliberately absent.
+**This is not a game, but it is now playable.** It is an engineering
+demonstration: you walk a character around four compiled environments, with
+collision against the terrain and a walking animation. There is no story, no
+NPC, no combat, no inventory and no scrolling — the screen does not follow you,
+because a scrolling camera is the next milestone. Those absences are
+deliberate, not unfinished work.
 
 ---
 
@@ -67,10 +69,15 @@ Keyboard defaults: arrow keys for the D-pad, **X** = A, **Z** = B,
 
 | Press | Does |
 |---|---|
-| **LEFT / RIGHT** | previous / next map |
-| **UP / DOWN** | previous / next region of the current map |
+| **D-PAD** | walk. Four directions, no diagonals. Hold to keep walking |
+| **A** | next environment (wraps) |
+| **B** | next region of the current environment (wraps) |
 | **SELECT** | toggle the vertical-blank timing band |
-| **START** | reset the frame and error counters |
+| **START** | reset the frame, error and blocked-move counters |
+
+**The controls changed since the M1-A demonstration**, where LEFT/RIGHT chose
+the map and UP/DOWN the region. The D-pad belongs to the character now, so the
+two selectors moved to A and B.
 
 If Select does nothing, bind it by hand in **Settings → Input** — Mesen's
 auto-configuration left it unbound in our container.
@@ -103,6 +110,26 @@ You should see four distinct regions. Consecutive vertical regions overlap by
 one row of metatiles — that is expected, and the reason is in
 `MAP_FORMAT.md` §4 if you are curious.
 
+### Walking
+
+The character moves one 16-pixel metatile per step, two pixels a frame, so a
+step takes 8 frames — about an eighth of a second. Things worth trying:
+
+* **Walk into a wall.** The character turns to face it and stays put. Facing a
+  wall is deliberate: it is how you line up with a doorway.
+* **Walk into the pond** in the village. Water blocks, like a wall. The engine
+  keeps water as a separate class from solid for a later milestone, but in this
+  build you cannot swim.
+* **Find the gap in the fence.** The village fence spans the screen with a
+  two-metatile gap, and a single wall block sits above half of it, so getting
+  from the north field to the path takes a moment's navigation.
+* **Walk to the edge of the screen.** You stop. The camera does not move in
+  this build — that is the next milestone, not a bug — so you are confined to
+  what is on screen. Press **B** to move the view to the next region and the
+  character comes with it.
+* **Hold a direction and tap another mid-step.** The second one is remembered
+  and happens as soon as the step finishes.
+
 ### The timing band — press SELECT
 
 The screen tints for exactly as long as the engine's vertical-blank work takes.
@@ -123,12 +150,30 @@ Worth reporting:
   water's blue. The engine writes every attribute byte whole, so seeing it would
   be a real defect.
 * A region that shows the wrong part of the map, or a visible tear.
-* Any map that does not change when you press RIGHT.
+* Any environment that does not change when you press **A**.
 * Sluggishness, flicker or a picture that rolls.
 
-**Not** a defect, and already known: in the three M1-A environments the colours
-are laid out in blocky 32-pixel units — a terrain change never falls on an odd
-16-pixel boundary. That was a restriction the engine imposed on itself, not an
+And about the character specifically:
+
+* **Part of it missing**, especially at the top or bottom edge of the screen.
+  Half a character is a clipping defect; one was found and fixed during M1-B
+  and there is a test for it now.
+* **Stray tiles** anywhere on screen — fragments of the character left behind,
+  or pieces of scenery that move.
+* **Walking through** a wall, a building, a tree or the pond.
+* **Standing inside** something solid.
+* **Drifting between metatiles**: after you let go, the character should come to
+  rest lined up with the grid, never half a tile over.
+* **The wrong artwork for a direction** — facing left but drawn facing right.
+* **A limp**: the walk cycle should be even, not two quick steps and a pause.
+* One **deliberate oddity**: standing on the very top row of the screen draws
+  the character one pixel lower than it should be. That is a hardware limit —
+  the top scanline is a position no NES sprite can occupy — and the engine
+  chooses one pixel of error over making your head disappear.
+
+**Not** a defect, and already known: in the three environments carried over
+from M1-A the colours are laid out mostly in blocky 32-pixel units. That was a
+restriction the engine imposed on itself, not an
 NES limit, and those three maps were authored under it. It is logged in
 `docs/milestones/M1A_ERRATUM.md`. **M1-B removes the restriction**; the fourth
 map in the selector is a test pattern that changes palette every 16 pixels to
@@ -144,17 +189,25 @@ identifier if you can find it.
 
 ## 7. What this does and does not establish
 
-**Does:** the engine's renderer, its map and metatile formats and its asset
-pipeline work end to end, on NES hardware rules, from authored content through
-to pixels.
+**Does:** the engine's renderer, its map, metatile and sprite formats, its
+asset pipeline, its player entity, grid movement, terrain collision, metasprite
+rendering and animation all work end to end, on NES hardware rules, from
+authored content through to pixels you can steer.
 
 **Does not:**
 
-* anything about real hardware — this is an emulator, and physical validation
-  is deferred to optional M9;
-* anything about gameplay. There is no player, no movement, no collision and no
-  scrolling in this build;
-* anything about the final game's look. The artwork is a temporary fixture.
+* anything about **real hardware** — this is an emulator, and physical
+  validation is deferred to optional M9;
+* anything about **scrolling**. The camera is fixed; M1-C;
+* anything about **a game**. No story, no NPC, no dialogue, no combat, no
+  inventory, no progression, no saving of your position, no music;
+* anything about **the final look**. The artwork and the character are
+  temporary engineering fixtures and a real game replaces all of it;
+* anything about **more than one moving thing**. One entity uses 2 of the
+  hardware's 8 sprites per scanline, and nothing here has been tested with a
+  crowd.
 
-For the engineering detail: `docs/architecture/WORLD_RENDERER.md`,
+For the engineering detail: `docs/architecture/PLAYER_ENTITY.md`,
+`MOVEMENT_AND_COLLISION.md`, `METASPRITE_RENDERER.md`, `ANIMATION.md`,
+`SPRITE_PIPELINE.md`, `docs/architecture/WORLD_RENDERER.md`,
 `MAP_FORMAT.md`, `METATILE_FORMAT.md` and the M1-A report.

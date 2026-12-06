@@ -79,10 +79,11 @@ WORLD_ROOT   ?= assets/world
 WORLD_CFG    := $(GEN)/world_mmc3_512k.cfg
 WORLD_CHRBIN := $(GEN)/world_chr.bin
 WORLD_TSINC  := $(GEN)/world_tileset.inc
+WORLD_SPRINC := $(GEN)/world_sprites.inc
 WORLD_MAPINC := $(GEN)/world_maps.inc
 WORLD_DEFINC := $(GEN)/world_defs.inc
-WORLD_GEN    := $(WORLD_CFG) $(WORLD_CHRBIN) $(WORLD_TSINC) $(WORLD_MAPINC) \
-                $(WORLD_DEFINC)
+WORLD_GEN    := $(WORLD_CFG) $(WORLD_CHRBIN) $(WORLD_TSINC) $(WORLD_SPRINC) \
+                $(WORLD_MAPINC) $(WORLD_DEFINC)
 
 WORLD_ROM      := $(BUILD)/$(WORLD_NAME).nes
 WORLD_PRG      := $(BUILD)/$(WORLD_NAME).prg
@@ -108,6 +109,8 @@ WORLD_OWN := \
   src/world/ram_world.s \
   src/world/app_entry.s \
   src/world/renderer.s \
+  src/world/metasprite.s \
+  src/world/player.s \
   src/world/demo.s \
   src/world/resources.s \
   src/world/chr_data.s
@@ -193,7 +196,7 @@ $(WORLD_CFG): tools/gen_linker_cfg.py $(WORLD_CONFIG)
 # so they cannot disagree with each other. WORLD_ROOT is a parameter: decision
 # record 0002 requires resource loading to be able to consume content from an
 # external game repository, and this is where that happens.
-$(WORLD_CHRBIN) $(WORLD_TSINC) $(WORLD_MAPINC) $(WORLD_DEFINC): \
+$(WORLD_CHRBIN) $(WORLD_TSINC) $(WORLD_SPRINC) $(WORLD_MAPINC) $(WORLD_DEFINC): \
     tools/gen_world_assets.py $(WORLD_CONFIG) \
     $(shell find $(WORLD_ROOT) -type f 2>/dev/null)
 	@mkdir -p $(GEN)

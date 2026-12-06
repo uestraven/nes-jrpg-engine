@@ -11,29 +11,30 @@
   "width": 16,
   "height": 15,
 
-  "$palette_rule": "Every metatile here uses palette 3, so the 2x2 block rule is satisfied trivially. That is itself the point of this map: it shows the renderer driving a completely different palette and tile selection from the two exterior maps while using the same code path. It also proves the palette is a property of the resource rather than of the engine.",
+  "$movement_comment": "M1-B movement geometry. Two stone pillars at (7,2) and (8,12) and an interior wall across row 8 with a five-metatile doorway at columns 5-9 divide the room into two halves, so the player has to find the opening. Stone is collision class floor and OPEN -- it is a floor variant, not an obstacle -- so the two 2x2 stone patches on rows 9-10 can be walked across; the pillars and the walls are collision class structure and block. The two single pillars at (7,2) and (8,12) are `wall` rather than `stone_wall`, which matters for more than appearance: wall is palette 2 and the floor is palette 3, so each pillar puts a second palette inside an attribute byte at an odd column. M1-A could not compile that. A pillar built from stone_wall would have been palette 3 like the floor and would have proved nothing.",
 
   "legend": {
     "S": "stone_wall",
     "f": "floor",
     "g": "rug",
-    "s": "stone"
+    "s": "stone",
+    "B": "wall"
   },
 
   "rows": [
     "SSSSSSSSSSSSSSSS",
     "SffffffffffffffS",
-    "SffffffffffffffS",
+    "SffffffBffffffSS",
     "SffffffffffffffS",
     "SffffffffffffffS",
     "SfffffggfffffffS",
     "SfffffggfffffffS",
     "SffffffffffffffS",
-    "SffffffffffffffS",
+    "SSSSSfffffSSSSSS",
     "SffssffffffssffS",
     "SffssffffffssffS",
     "SffffffffffffffS",
-    "SffffffffffffffS",
+    "SfffffffBffffffS",
     "SffffffffffffffS",
     "SSSSSSSSSSSSSSSS"
   ]

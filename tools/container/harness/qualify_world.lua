@@ -7,6 +7,10 @@
 -- Execution mode: AUTHENTIC. Every transition is a controller press through
 -- emu.setInput; nothing is written to emulated memory.
 --
+-- CONTROLS CHANGED IN M1-B. The D-pad now walks the player, so the map and
+-- region selectors moved to A and B. A script that still pressed RIGHT would
+-- move the character one metatile and then report that the map never changed.
+--
 -- WHAT THIS ASSERTS, AND WHY IT IS NOT JUST A SCREENSHOT.
 -- Assignment 005 section 15 is explicit that capturing a screenshot is not
 -- proof of correct rendering. So each environment is checked by reading the
@@ -300,7 +304,7 @@ local function qualifyRegions()
   -- Select the overworld.
   for _ = 1, WORLD_MAP_COUNT_GUESS do
     if H.u8("demo_map") == MAP_OVERWORLD then break end
-    H.check(H.press("right"), "advanced the map selector")
+    H.check(H.press("a"), "advanced the map selector")
     H.wait(20)
   end
   if not H.checkEq(H.u8("demo_map"), MAP_OVERWORLD,
@@ -327,7 +331,7 @@ local function qualifyRegions()
       H.checkEq(abad, 0, "region (" .. key .. "): attributes match the map")
       H.screenshot("world-overworld-region-" .. vx .. "-" .. vy)
     end
-    H.check(H.press("down"), "advanced the region selector")
+    H.check(H.press("b"), "advanced the region selector")
     H.wait(24)
   end
 
@@ -374,24 +378,24 @@ local function main()
   -- Each of the three environments, in selector order.
   qualifyMap(MAP_VILLAGE, MAP_NAMES[MAP_VILLAGE])
 
-  H.check(H.press("right"), "selector advanced to the second map")
+  H.check(H.press("a"), "selector advanced to the second map")
   H.wait(24)
   qualifyMap(MAP_OVERWORLD, MAP_NAMES[MAP_OVERWORLD])
 
-  H.check(H.press("right"), "selector advanced to the third map")
+  H.check(H.press("a"), "selector advanced to the third map")
   H.wait(24)
   qualifyMap(MAP_INTERIOR, MAP_NAMES[MAP_INTERIOR])
 
   -- The palette test pattern. This map could not be COMPILED under M1-A, let
   -- alone rendered, so it is the one that demonstrates the correction rather
   -- than merely surviving it.
-  H.check(H.press("right"), "selector advanced to the palette test pattern")
+  H.check(H.press("a"), "selector advanced to the palette test pattern")
   H.wait(24)
   qualifyMap(MAP_PALETTE, MAP_NAMES[MAP_PALETTE])
   qualifyMixedPalettes()
 
   -- Back to the oversized map for region coverage.
-  H.check(H.press("right"), "selector wrapped to the first map")
+  H.check(H.press("a"), "selector wrapped to the first map")
   H.wait(24)
   qualifyRegions()
 

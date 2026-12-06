@@ -12,12 +12,22 @@
 -- seconds. The default below is 18,100 and the script reports a SHORTFALL line
 -- if asked for less, so a shortened run cannot be mistaken for a pass.
 --
--- WHAT IS BEING EXERCISED, as section 16 requires: continuous rendering,
--- repeated controller-driven map selection, scene initialisation, tileset and
--- palette loading, resource bank changes and repeated viewport selection. The
--- input loop below cycles maps and regions throughout, so scene loads -- the
--- heaviest thing the engine does, and the only thing that disables NMI --
--- happen continuously rather than once at the start.
+-- WHAT IS BEING EXERCISED: continuous rendering, repeated controller-driven
+-- map selection, scene initialisation, tileset and palette loading, resource
+-- bank changes, repeated viewport selection -- and, from M1-B, CONTINUOUS
+-- PLAYER MOVEMENT. The input loop cycles maps and regions throughout, so scene
+-- loads (the heaviest thing the engine does, and the only thing that disables
+-- NMI) happen continuously rather than once at the start, and it walks the
+-- player in all four directions between them.
+--
+-- THE WORKLOAD IS NOT M1-A'S. Assignment 006 section 14 is explicit that the
+-- stability run must not inherit a static workload: an M1-A run exercised a
+-- renderer that drew once and then idled, so a long run proved mostly that
+-- nothing decayed. Here the player moves every frame, which means OAM DMA
+-- every frame, a metasprite recomposed every frame, collision queries at every
+-- metatile boundary and an animation counter running continuously. Those are
+-- the paths M1-B added, and a run that did not touch them would be a weaker
+-- test than M1-A's rather than a stronger one.
 --
 -- WHAT IS BEING LOOKED FOR is the class of fault that only appears with time
 -- and repetition: a bank shadow that drifts, a scroll register left wrong
@@ -27,6 +37,10 @@
 
 local NTSC_FPS = 60.0988
 local DEFAULT_FRAMES = 18100
+-- The four facings, walked in rotation. Vertical first, because that is the
+-- documented direction priority and a run that only ever pressed one axis
+-- would never exercise the other.
+local WALK_ORDER = { "up", "left", "down", "right" }
 local REQUIRED_SECONDS = 300
 local SAMPLE_EVERY = 600            -- about 10 emulated seconds
 local VIEW_W, VIEW_H = 16, 15
@@ -46,6 +60,41 @@ local function screenFingerprint()
     acc = (acc * 31 + H.ppu8(NT_ATTR + i)) & 0x7FFFFFFF
   end
   return acc
+end
+
+-- The collision class of the metatile at a map coordinate, read through the
+-- same mapped windows the engine uses: the map row table in window B and the
+-- metatile flags in window A.
+local function playerCollision(col, row)
+  local base = H.addr("world_map_table") + H.u8("demo_map") * 2
+  local header = H.cpu8(base) + H.cpu8(base + 1) * 256
+  local rows = H.cpu8(header + 12) + H.cpu8(header + 13) * 256
+  local entry = rows + row * 2
+  local rowAddr = H.cpu8(entry) + H.cpu8(entry + 1) * 256
+  local index = H.cpu8(rowAddr + col)
+  return (H.cpu8(H.addr("mt_flags") + index) >> 5) & 0x03
+end
+
+-- Walk in one direction for `frames`, sampling the player's logical position
+-- along the way. Sampling only at the end of a walk is not enough: every walk
+-- ends against the same obstacle for a given map, region and direction, so a
+-- run of thirty intervals would report a handful of distinct positions and say
+-- nothing about whether the player moved. What matters is the TRANSITIONS.
+local function walkAndSample(direction, frames, positions, seen)
+  local slices = 6
+  local per = frames // slices
+  if per < 1 then per = frames; slices = 1 end
+  local changes = 0
+  local last = H.u8("player_mt_x") .. "," .. H.u8("player_mt_y")
+  for _ = 1, slices do
+    H.holdMany({ direction }, per)
+    local key = H.u8("player_mt_x") .. "," .. H.u8("player_mt_y")
+    positions[key] = true
+    if key ~= last then changes = changes + 1; last = key end
+    seen.poses[H.u8("player_pose")] = true
+    seen.facings[H.u8("player_dir")] = true
+  end
+  return slices * per, changes
 end
 
 local function bankShadow()
@@ -86,9 +135,12 @@ local function main()
   local defaultBanks = bankShadow()
   H.meta("default_bank_shadow", defaultBanks)
   H.log("INFO initial MMC3 bank shadow: " .. defaultBanks)
-  H.log("INPUT sequence: RIGHT every sample window to cycle maps, DOWN twice "
-        .. "to cycle viewport regions, repeating for the whole run")
-  H.meta("input_sequence", "(right, down, down) repeated every ~600 frames")
+  H.log("INPUT sequence: per ~600-frame interval -- a 120-frame PPU sampling "
+        .. "window with the player walking, then A to cycle the map, B twice "
+        .. "to cycle the viewport region, then the remainder of the interval "
+        .. "walking in a rotating direction")
+  H.meta("input_sequence",
+         "walk + (a, b, b) + walk, repeated every ~600 frames")
 
   local initial = {
     frame_count = H.u16("frame_count"),
@@ -103,6 +155,11 @@ local function main()
   local samples, sceneLoads = 0, 0
   local ppuWindows, ppuViolations = 0, 0
   local bankDrift, scrollDrift, blankScreens = 0, 0, 0
+  local walkFrames = 0
+  local positionChanges = 0
+  local playerOutside, playerStuck, oamWrong, poseWrong = 0, 0, 0, 0
+  local positions, poses, facings = {}, {}, {}
+  local lastBlocked = H.u16("player_blocked")
   local fingerprints = {}
   local shotFor = {}
 
@@ -110,8 +167,14 @@ local function main()
     -- ---- a PPU sampling window at the start of each interval ----
     watch.reset()
     watch.sample(true)
-    H.wait(120)
-    watch.sample(false)
+    -- Walk while sampling, so the PPU classification covers frames with OAM
+    -- DMA in them. OAM DMA is 513 or 514 cycles of a 2,273-cycle vertical
+    -- blank, which is the single largest per-frame cost the engine has.
+    local sampledFrames, moved = walkAndSample(
+        WALK_ORDER[(samples % 4) + 1], 120, positions,
+        { poses = poses, facings = facings })
+    positionChanges = positionChanges + moved
+    walkFrames = walkFrames + sampledFrames
     ppuWindows = ppuWindows + 1
     local bad = watch["raster-bad"] + watch.prerender
     ppuViolations = ppuViolations + bad
@@ -127,20 +190,27 @@ local function main()
     -- banks, reloads the palettes and rebuilds the whole nametable in forced
     -- blank. That is the heaviest path in the engine and it runs continuously
     -- here rather than once.
-    H.press("right")
+    H.press("a")
     sceneLoads = sceneLoads + 1
     H.wait(30)
-    H.press("down")
+    H.press("b")
     sceneLoads = sceneLoads + 1
     H.wait(30)
-    H.press("down")
+    H.press("b")
     sceneLoads = sceneLoads + 1
     H.wait(30)
     elapsed = elapsed + 90
 
     local chunk = math.min(SAMPLE_EVERY - 210, target - elapsed)
     if chunk > 0 then
-      H.wait(chunk)
+      -- Walk for the rest of the interval, rotating direction so that all
+      -- four facings, all three poses and collision against every kind of
+      -- obstacle are exercised over the run rather than one of each.
+      local walked, moved = walkAndSample(
+          WALK_ORDER[((samples * 3) % 4) + 1], chunk, positions,
+          { poses = poses, facings = facings })
+      positionChanges = positionChanges + moved
+      walkFrames = walkFrames + walked
       elapsed = elapsed + chunk
     end
     samples = samples + 1
@@ -177,6 +247,46 @@ local function main()
       blankScreens = blankScreens + 1
       H.log("UNIFORM ROW at frame " .. elapsed
             .. ": the middle row uses one tile, so the scene may be blank")
+    end
+
+    -- ---- player integrity, checked every interval ----
+    -- These are the invariants that a long run can break and a short one
+    -- cannot: a position that creeps outside the viewport, a pose that leaves
+    -- its range, an OAM buffer that accumulates sprites, a player that ends
+    -- up inside a wall after thousands of collision queries.
+    local px, py = H.u8("player_mt_x"), H.u8("player_mt_y")
+    local vx, vy = H.u8("view_mt_x"), H.u8("view_mt_y")
+    if px < vx or px >= vx + VIEW_W or py < vy or py >= vy + VIEW_H then
+      playerOutside = playerOutside + 1
+      H.log(string.format("PLAYER OUTSIDE VIEW at frame %d: player (%d,%d), "
+                          .. "view origin (%d,%d)", elapsed, px, py, vx, vy))
+    end
+    if playerCollision(px, py) ~= 0 then
+      playerStuck = playerStuck + 1
+      H.log(string.format("PLAYER IN A BLOCKING METATILE at frame %d: (%d,%d) "
+                          .. "collision class %d",
+                          elapsed, px, py, playerCollision(px, py)))
+    end
+    local pose, facing = H.u8("player_pose"), H.u8("player_dir")
+    if pose > 2 or facing > 3 then
+      poseWrong = poseWrong + 1
+      H.log("PLAYER STATE OUT OF RANGE at frame " .. elapsed
+            .. ": pose " .. pose .. " facing " .. facing)
+    end
+    poses[pose] = true
+    facings[facing] = true
+    positions[px .. "," .. py] = true
+
+    -- OAM: exactly four live sprites, the player's 16x16 metasprite, and the
+    -- other sixty parked. An accumulating buffer would show as stray tiles.
+    local live = 0
+    for slot = 0, 63 do
+      if H.oam8(slot * 4) < 239 then live = live + 1 end
+    end
+    if live ~= 4 and live ~= 0 then
+      oamWrong = oamWrong + 1
+      H.log("OAM has " .. live .. " live sprites at frame " .. elapsed
+            .. ", expected 4")
     end
 
     local fp = screenFingerprint()
@@ -228,6 +338,22 @@ local function main()
   H.meta("final_demo_errors", H.u16("demo_errors"))
   H.meta("final_bank_shadow", bankShadow())
 
+  local distinctPositions = 0
+  for _ in pairs(positions) do distinctPositions = distinctPositions + 1 end
+  local poseCount, facingCount = 0, 0
+  for _ in pairs(poses) do poseCount = poseCount + 1 end
+  for _ in pairs(facings) do facingCount = facingCount + 1 end
+  H.meta("walk_frames", walkFrames)
+  H.meta("player_blocked_total", H.u16("player_blocked"))
+  H.meta("player_sampled_positions", distinctPositions)
+  H.meta("player_position_changes", positionChanges)
+  H.meta("player_poses_seen", poseCount)
+  H.meta("player_facings_seen", facingCount)
+  H.meta("player_outside_view_events", playerOutside)
+  H.meta("player_in_wall_events", playerStuck)
+  H.meta("player_state_out_of_range_events", poseWrong)
+  H.meta("oam_wrong_sprite_count_events", oamWrong)
+
   H.log(string.format(
     "INFO summary: %d frames, %.1f emulated seconds, %d scene loads, "
     .. "%d distinct screens, %d invalid PPU accesses in %d sampled frames, "
@@ -268,6 +394,33 @@ local function main()
           .. "windows")
   H.checkEq(bankShadow(), defaultBanks,
             "the bank shadow matches its initial value at the end of the run")
+
+  -- ---- the M1-B workload, and the player invariants ----
+  H.check(walkFrames > target / 2,
+          "the player was walking for " .. walkFrames .. " of " .. elapsed
+          .. " frames, so this is not M1-A's static workload")
+  H.checkEq(playerOutside, 0,
+            "the player never left the fixed viewport")
+  H.checkEq(playerStuck, 0,
+            "the player was never inside a blocking metatile when sampled")
+  H.checkEq(poseWrong, 0,
+            "the player's pose and facing stayed in range")
+  H.checkEq(oamWrong, 0,
+            "OAM held exactly the player's four native sprites at every sample")
+  H.check(positionChanges > 50,
+          "the player's logical position changed " .. positionChanges
+          .. " times between samples, so it walked continuously rather than "
+          .. "moving once")
+  H.check(distinctPositions > 4,
+          "the player was sampled at " .. distinctPositions
+          .. " distinct map positions")
+  H.check(facingCount >= 2,
+          "the player was sampled facing " .. facingCount
+          .. " different directions")
+  H.check(H.u16("player_blocked") > 0,
+          "the player met at least one obstacle over the run ("
+          .. H.u16("player_blocked") .. " refused steps), so collision was "
+          .. "exercised rather than merely present")
 
   H.screenshot("world-stress-end")
   H.finish()

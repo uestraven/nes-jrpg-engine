@@ -76,6 +76,30 @@
         lda #WORLD_CHR_BG_R1
         ldx #1
         jsr mmc3_set_chr_reg
+
+        ; Sprite pattern table: PPU $1000-$1FFF from R2-R5, 1 KiB each. The
+        ; compiled sprite set occupies CHR unit SPR_CHR_UNIT, which the asset
+        ; pipeline guarantees is 4 or above -- a lower unit would land in the
+        ; BACKGROUND table and overwrite the tileset.
+        ;
+        ; R3-R5 are set to the following units rather than left alone. They are
+        ; not used by any sprite M1-B draws, but the mapper is write-only and
+        ; powers up indeterminate, so leaving them unwritten means the shadow
+        ; in mmc3_banks does not describe the hardware -- and a later sprite
+        ; set that spills past 1 KiB would then be reading from wherever the
+        ; console happened to start.
+        lda #SPR_CHR_UNIT
+        ldx #MMC3_CHR_SPR_R2
+        jsr mmc3_set_chr_reg
+        lda #(SPR_CHR_UNIT + 1)
+        ldx #MMC3_CHR_SPR_R3
+        jsr mmc3_set_chr_reg
+        lda #(SPR_CHR_UNIT + 2)
+        ldx #MMC3_CHR_SPR_R4
+        jsr mmc3_set_chr_reg
+        lda #(SPR_CHR_UNIT + 3)
+        ldx #MMC3_CHR_SPR_R5
+        jsr mmc3_set_chr_reg
         rts
 .endproc
 

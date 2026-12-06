@@ -333,6 +333,14 @@ function H.cpu8(address) return emu.read(address, CPU) end
 function H.ppu8(address) return emu.read(address, PPU) end
 function H.sram(offset) return emu.read(offset, emu.memType.nesSaveRam) end
 
+-- REAL object attribute memory, not the engine's shadow buffer in CPU RAM.
+-- The distinction matters: the shadow is what the main thread composed, OAM is
+-- what the DMA actually delivered, and a test that read the shadow would pass
+-- even if the DMA never ran. Mesen exposes it as memType nesSpriteRam, which
+-- was confirmed by enumerating emu.memType in this container on 2026-12-06
+-- rather than assumed from the documentation.
+function H.oam8(offset) return emu.read(offset, emu.memType.nesSpriteRam) end
+
 -- The font maps ASCII 32..94 onto background tiles 0..62, so a nametable byte
 -- converts back to a character by adding 32.
 function H.ntChar(col, row, page)

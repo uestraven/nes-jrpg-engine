@@ -148,6 +148,7 @@ def build(cfg: dict) -> str:
         # every other switchable bank; the engine maps whichever it needs into
         # window A or B before reading.
         out.append("    RESTILE:  load = PRG00   type = ro;")
+        out.append("    RESSPR:   load = PRG00   type = ro;")
         out.append("    RESMAP:   load = PRG01   type = ro;")
         # apu.s asserts the sample length and references it, so the
         # segment must exist even though M1-A plays no DMC sample. It

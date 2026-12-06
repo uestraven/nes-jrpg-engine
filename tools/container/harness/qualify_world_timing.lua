@@ -84,6 +84,27 @@ local function main()
     (by[0x2006] or 0) / 300, (by[0x2007] or 0) / 300, s.oamBursts / 300))
   H.meta("steady_oam_dma_per_frame", string.format("%.2f", s.oamBursts / 300))
 
+  -- OAM DMA IS THE M1-B COST, and it is the largest single per-frame charge
+  -- the engine makes. $4014 halts the CPU for 513 or 514 cycles of a
+  -- 2,273-cycle vertical blank -- about 23 per cent of it -- and the frame
+  -- handler performs it FIRST for that reason. M1-A performed none: it drew no
+  -- sprites, so the whole vblank was available to queued VRAM writes.
+  --
+  -- The burst is also why the raw PPU-write count per frame jumps from about 4
+  -- to about 261: the watcher sees OAM DMA as 256 writes to $2004. Those are
+  -- not VRAM traffic and do not count against the 96-byte queue budget, which
+  -- is why the two figures are reported separately rather than summed.
+  local oamPerFrame = s.oamBursts / 300
+  H.checkEq(math.floor(oamPerFrame + 0.5), 1,
+            "exactly one OAM DMA per frame while the player is on screen")
+  H.log(string.format(
+    "INFO OAM DMA costs 513 or 514 CPU cycles of the %d-cycle vertical blank, "
+    .. "about %.0f%% of it, and happens %.2f times a frame",
+    NTSC_VBLANK_CYCLES, 513 / NTSC_VBLANK_CYCLES * 100, oamPerFrame))
+  H.meta("oam_dma_cycles", 513)
+  H.meta("oam_dma_percent_of_vblank",
+         string.format("%.1f", 513 / NTSC_VBLANK_CYCLES * 100))
+
   local spareSteady = H.u8("spare_lo") + H.u8("spare_hi") * 256
   H.log(string.format(
     "INFO steady state: spare idle count %d, about %d CPU cycles of "
@@ -102,7 +123,7 @@ local function main()
   -- wrote VRAM with rendering still on.
   H.log("-- scene load, forced blank --")
   watch.reset()
-  H.check(H.press("right"), "selector advanced, triggering a scene load")
+  H.check(H.press("a"), "selector advanced, triggering a scene load")
   H.wait(30)
   H.log("PPU scene_load: " .. watch.summary())
   H.log("PPU scene_load by register: " .. watch.regSummary())
@@ -118,10 +139,20 @@ local function main()
             "scene load: nothing written on the pre-render line")
 
   local nt_bytes = watch.byReg[0x2007] or 0
+  -- The arithmetic, stated so the measurement can disagree with it:
+  --   960  30 nametable rows of 32 tiles
+  --    64  the attribute table
+  --    16  four background palettes of four entries
+  --     4  ONE sprite palette, added in M1-B for the player
+  --  ----
+  --  1044
+  local expected = 960 + 64 + 16 + 4
   H.log("INFO one scene load writes " .. nt_bytes ..
-        " bytes through $2007: 30 nametable rows of 32 plus 64 attribute " ..
-        "bytes plus 16 palette entries = 1040 expected")
+        " bytes through $2007: 960 nametable + 64 attribute + 16 background " ..
+        "palette + 4 sprite palette = " .. expected .. " expected")
   H.meta("scene_load_vram_bytes", nt_bytes)
+  H.checkEq(nt_bytes, expected,
+            "a scene load writes exactly the bytes the formats predict")
 
   -- --------------------------------------------------------- repeated loads
   -- Scene loads are the heaviest thing the engine does. Doing them back to
@@ -131,7 +162,7 @@ local function main()
   watch.reset()
   local m0 = H.u16("missed_count")
   for i = 1, 6 do
-    H.press("right")
+    H.press("a")
     H.wait(20)
   end
   H.log("PPU repeated_loads: " .. watch.summary())

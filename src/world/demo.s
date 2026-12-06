@@ -1,17 +1,26 @@
 ; -----------------------------------------------------------------------------
-; demo.s -- the M1-A engineering demonstration application.
+; demo.s -- the M1-B engineering demonstration application.
 ;
-; A controller-operated selector that renders the compiled maps so a reviewer
-; can see the engine working. Assignment 005 section 13 permits this and is
-; explicit that it must NOT be presented as exploration gameplay: there is no
-; player, no movement and no collision here, and section 19 puts all three out
-; of scope.
+; An explorable demonstration: the player walks the compiled maps with
+; collision, animation and a fixed camera, and a reviewer can change map and
+; viewport region to see each environment. Assignment 006 section 11 specifies
+; fixed-camera exploration; there is no scrolling, no NPC and no combat, and
+; later milestones own all three.
 ;
-; Controls:
-;   LEFT / RIGHT   previous / next map
-;   UP / DOWN      previous / next aligned viewport region of the current map
+; THE CONTROLS CHANGED FROM M1-A, because the D-pad now belongs to the player.
+; M1-A used LEFT/RIGHT for the map and UP/DOWN for the region; Assignment 006
+; section 11 asks for the selector to be reassigned rather than removed, so the
+; reviewer can still reach every environment:
+;
+;   D-PAD          walk the player: four directions, no diagonals
+;   A              next map        (wraps)
+;   B              next viewport region of the current map (wraps)
 ;   SELECT         toggle the vertical-blank timing band
-;   START          reset the frame and error counters
+;   START          reset the frame, error and blocked-move counters
+;
+; A and B advance only; M1-A's separate previous/next pair cost two buttons for
+; a wrap-around list of four. Holding a direction walks continuously, so the
+; D-pad cannot also step a selector.
 ;
 ; Engine-owned mechanism, game-owned content: this file names no map. It walks
 ; whatever resource set the asset pipeline compiled, using the generated count
@@ -37,6 +46,8 @@
         sta demo_region
         sta demo_errors
         sta demo_errors + 1
+        sta player_blocked
+        sta player_blocked + 1
         lda #1
         sta demo_redraw
 
@@ -46,8 +57,14 @@ main_loop:
         jsr load_scene
 
 steady:
+        ; wait_frame first, so everything below runs with a whole frame of
+        ; main-thread time ahead of it and the NMI picks the result up at the
+        ; NEXT vertical blank. The OAM shadow the player writes is consumed by
+        ; the DMA in that vblank, which is why the sprite is never seen
+        ; half-updated.
         jsr wait_frame
         jsr handle_input
+        jsr player_update
         jmp main_loop
 .endproc
 
@@ -82,7 +99,12 @@ steady:
 map_ok:
         jsr apply_region
         jsr world_load_palettes
+        jsr ms_load_sprite_palette
         jsr world_render_view
+
+        ; The player is placed after the viewport is final, because its start
+        ; position is derived from the view origin and the map's size.
+        jsr player_init
 
         ; Scroll is restored explicitly. The renderer writes PPUADDR, which
         ; shares the internal address register with the scroll latches, so
@@ -90,6 +112,14 @@ map_ok:
         lda #0
         sta scroll_x
         sta scroll_y
+
+        ; Sprites come from the pattern table at PPU $1000. The background is
+        ; at $0000 and is unaffected: PPUCTRL bit 3 selects the SPRITE table
+        ; only. Without this the player would be drawn from background tiles
+        ; and appear as fragments of scenery.
+        lda ppu_ctrl
+        ora #PPUCTRL_SPRTBL_1000
+        sta ppu_ctrl
 
         lda #(PPUMASK_BG_ON | PPUMASK_SPR_ON | PPUMASK_BG_LEFT | PPUMASK_SPR_LEFT)
         jsr ppu_render_on
@@ -222,8 +252,8 @@ t_loop:
 ; -----------------------------------------------------------------------------
 .proc handle_input
         lda pad1_new
-        and #PAD_RIGHT
-        beq try_left
+        and #PAD_A
+        beq try_b
         lda demo_map
         clc
         adc #1
@@ -238,27 +268,10 @@ store_map:
         sta demo_redraw
         rts
 
-try_left:
+try_b:
         lda pad1_new
-        and #PAD_LEFT
-        beq try_down
-        lda demo_map
-        bne dec_map
-        lda #WORLD_MAP_COUNT
-dec_map:
-        sec
-        sbc #1
-        sta demo_map
-        lda #0
-        sta demo_region
-        lda #1
-        sta demo_redraw
-        rts
-
-try_down:
-        lda pad1_new
-        and #PAD_DOWN
-        beq try_up
+        and #PAD_B
+        beq try_select
         jsr region_counts           ; tmp3 = total regions
         lda demo_region
         clc
@@ -267,22 +280,6 @@ try_down:
         bcc store_region
         lda #0
 store_region:
-        sta demo_region
-        lda #1
-        sta demo_redraw
-        rts
-
-try_up:
-        lda pad1_new
-        and #PAD_UP
-        beq try_select
-        jsr region_counts
-        lda demo_region
-        bne dec_region
-        lda tmp3                    ; wrap to the last region
-dec_region:
-        sec
-        sbc #1
         sta demo_region
         lda #1
         sta demo_redraw
@@ -306,7 +303,14 @@ try_start:
         sta missed_count + 1
         sta demo_errors
         sta demo_errors + 1
+        sta player_blocked
+        sta player_blocked + 1
 done:
+        ; The D-pad is NOT read here. player_update reads it directly, because
+        ; movement needs the HELD state and a step in progress needs to see a
+        ; new press in the same frame it arrives. Splitting that across two
+        ; routines would mean deciding here what the player state machine is
+        ; allowed to know, which is exactly the coupling this avoids.
         rts
 .endproc
 

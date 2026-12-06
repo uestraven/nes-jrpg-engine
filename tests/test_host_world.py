@@ -52,6 +52,12 @@ def tileset_and_tiles():
     return ts, tiles
 
 
+def sprites_and_frames():
+    ss = gw.load_sprite_set(WORLD_ROOT, "player")
+    frames = gw.parse_sprite_sheet(WORLD_ROOT / ss["sheet"])
+    return ss, frames
+
+
 # ===================================================== conversion is correct
 class HostWorldChrEncoding(unittest.TestCase):
     def test_a_known_tile_encodes_to_the_hardware_bitplane_layout(self):
@@ -279,6 +285,270 @@ class HostWorldAttributeGeneration(unittest.TestCase):
             m = gw.load_map(WORLD_ROOT, path.stem)
             grid = gw.validate_map(m, ts, LIMITS)
             self.assertEqual(len(grid), m["height"], path.stem)
+
+
+# ============================================== sprites and metasprites (M1-B)
+class HostWorldSpriteEncoding(unittest.TestCase):
+    """The player sprite set: how 16x16 authored frames become native tiles."""
+
+    def test_a_frame_splits_into_four_tiles_in_quadrant_order(self):
+        """Hand-built frame: each quadrant filled with a different colour, so a
+        wrong split or a wrong order is unmistakable rather than subtle.
+
+        Quadrant order is TL, TR, BL, BR, which is the engine's contract --
+        the metasprite renderer adds 0, 1, 2, 3 to the frame's first tile and
+        places them at (0,0), (8,0), (0,8), (8,8).
+        """
+        rows = []
+        for y in range(16):
+            bottom = y >= 8
+            left_colour = 3 if bottom else 1
+            right_colour = 2 if bottom else 0
+            rows.append([left_colour] * 8 + [right_colour] * 8)
+        data = gw.encode_sprite_frame(rows)
+        self.assertEqual(len(data), 4 * gw.TILE_BYTES)
+
+        tl = data[0:16]
+        tr = data[16:32]
+        bl = data[32:48]
+        br = data[48:64]
+        # Colour 1 is plane 0 only; 2 is plane 1 only; 3 is both; 0 is neither.
+        self.assertEqual(tl, bytes([0xFF] * 8 + [0x00] * 8), "TL is colour 1")
+        self.assertEqual(tr, bytes(16), "TR is colour 0")
+        self.assertEqual(bl, bytes([0xFF] * 16), "BL is colour 3")
+        self.assertEqual(br, bytes([0x00] * 8 + [0xFF] * 8), "BR is colour 2")
+
+    def test_the_bottom_left_quadrant_comes_from_the_bottom_rows(self):
+        """Guards against the classic transposition: splitting into columns
+        then rows rather than rows then columns swaps TR and BL, which looks
+        almost right on a symmetric character and wrong on a profile."""
+        rows = [[0] * 16 for _ in range(16)]
+        rows[8][0] = 1          # one pixel, bottom-left quadrant, top-left of it
+        data = gw.encode_sprite_frame(rows)
+        self.assertEqual(data[32], 0x80, "BL plane 0 row 0 should have bit 7")
+        self.assertEqual(data[16], 0x00, "TR must be untouched")
+
+    def test_every_authored_frame_is_sixteen_by_sixteen(self):
+        _, frames = sprites_and_frames()
+        self.assertEqual(len(frames), gw.SPRITE_FRAMES)
+        for name, rows in frames.items():
+            self.assertEqual(len(rows), gw.SPRITE_PIXELS, name)
+            for y, row in enumerate(rows):
+                self.assertEqual(len(row), gw.SPRITE_PIXELS, f"{name} row {y}")
+
+    def test_the_frame_order_is_facing_times_poses_plus_pose(self):
+        """The engine computes the frame index arithmetically, so the compiled
+        order has to match DIR_DOWN 0, UP 1, LEFT 2, RIGHT 3."""
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        self.assertEqual(order, [
+            "down_stand", "down_step_a", "down_step_b",
+            "up_stand", "up_step_a", "up_step_b",
+            "left_stand", "left_step_a", "left_step_b",
+            "right_stand", "right_step_a", "right_step_b",
+        ])
+        for facing in range(gw.SPRITE_FACINGS):
+            for pose in range(gw.SPRITE_POSES):
+                index = facing * gw.SPRITE_POSES + pose
+                expect = f"{ss['facings'][facing]}_{ss['poses'][pose]}"
+                self.assertEqual(order[index], expect)
+
+    def test_every_facing_uses_different_artwork(self):
+        """Four facings exist so that the character looks different in each
+        direction. If two facings encoded identically, the artwork would be
+        doing nothing and a flip would have been the cheaper answer."""
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        encoded = {}
+        for name in order:
+            encoded[name] = gw.encode_sprite_frame(frames[name])
+        stands = [encoded[f"{f}_stand"] for f in ss["facings"]]
+        self.assertEqual(len(set(stands)), len(stands),
+                         "two facings have identical standing frames")
+
+    def test_the_two_walk_poses_differ_from_standing_and_each_other(self):
+        """An animation whose frames are identical is not an animation."""
+        ss, frames = sprites_and_frames()
+        for facing in ss["facings"]:
+            poses = [gw.encode_sprite_frame(frames[f"{facing}_{p}"])
+                     for p in ss["poses"]]
+            self.assertEqual(len(set(poses)), len(poses),
+                             f"{facing}: two poses are identical artwork")
+
+    def test_the_sprite_set_fits_one_chr_unit(self):
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        encoded = len(order) * gw.SPRITE_TILES * gw.TILE_BYTES
+        self.assertLessEqual(encoded, gw.CHR_UNIT_BYTES)
+        self.assertEqual(encoded, 768)
+
+    def test_the_sprites_land_in_the_sprite_pattern_table(self):
+        """CHR units 0-3 are the BACKGROUND pattern table. A sprite set placed
+        there would overwrite the tileset, which would look like corrupt
+        scenery rather than like a misplaced sprite."""
+        ss, _ = sprites_and_frames()
+        self.assertGreaterEqual(ss["chr_unit"], gw.BACKGROUND_UNITS)
+        self.assertGreaterEqual(ss["chr_unit"], gw.SPRITE_FIRST_UNIT)
+
+    def test_the_compiled_chr_holds_the_frames_at_the_declared_unit(self):
+        ts, tiles = tileset_and_tiles()
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        data = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"], ss, frames, order)
+        base = ss["chr_unit"] * gw.CHR_UNIT_BYTES
+        for index, name in enumerate(order):
+            offset = base + index * gw.SPRITE_TILES * gw.TILE_BYTES
+            self.assertEqual(
+                data[offset:offset + gw.SPRITE_TILES * gw.TILE_BYTES],
+                gw.encode_sprite_frame(frames[name]), name)
+
+    def test_the_background_pattern_table_is_untouched_by_sprites(self):
+        """The regression that matters: adding sprites must not move or
+        overwrite a single background tile."""
+        ts, tiles = tileset_and_tiles()
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        without = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"])
+        with_sprites = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"],
+                                    ss, frames, order)
+        bg = gw.BACKGROUND_UNITS * gw.CHR_UNIT_BYTES
+        self.assertEqual(without[:bg], with_sprites[:bg])
+
+
+class HostWorldSpriteRejects(unittest.TestCase):
+    """Every rejection path in the sprite pipeline, one test each."""
+
+    def setUp(self):
+        self.ss, self.frames = sprites_and_frames()
+
+    def modified(self, **overrides):
+        ss = dict(self.ss)
+        ss.update(overrides)
+        return ss
+
+    def assertRejects(self, fragment, frames=None, **overrides):
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_sprite_set(self.modified(**overrides),
+                                   frames if frames is not None else self.frames)
+        self.assertIn(fragment, str(ctx.exception))
+
+    def test_the_authored_set_is_accepted(self):
+        gw.validate_sprite_set(self.ss, self.frames)
+
+    def test_facings_in_the_wrong_order_are_rejected(self):
+        """The order is a contract with the engine's arithmetic. Reordering it
+        would silently make the character face the wrong way, which is the kind
+        of defect that gets attributed to the artwork."""
+        self.assertRejects("must be exactly",
+                           facings=["up", "down", "left", "right"])
+
+    def test_a_missing_facing_is_rejected(self):
+        self.assertRejects("must be exactly", facings=["down", "up", "left"])
+
+    def test_the_wrong_number_of_poses_is_rejected(self):
+        self.assertRejects("poses, expected", poses=["stand", "step_a"])
+
+    def test_a_first_pose_that_is_not_standing_is_rejected(self):
+        self.assertRejects("it must be 'stand'",
+                           poses=["step_a", "stand", "step_b"])
+
+    def test_a_missing_frame_is_rejected(self):
+        frames = dict(self.frames)
+        del frames["left_step_b"]
+        self.assertRejects("does not define left_step_b", frames=frames)
+
+    def test_a_wrong_palette_size_is_rejected(self):
+        self.assertRejects("expected", palette=["0F", "12", "27"])
+
+    def test_a_colour_outside_the_nes_palette_is_rejected(self):
+        self.assertRejects("only has", palette=["0F", "12", "27", "40"])
+
+    def test_a_chr_unit_in_the_background_table_is_rejected(self):
+        """The one that would be hardest to diagnose from the screen: the
+        tileset would be overwritten and the scenery would turn to noise."""
+        self.assertRejects("BACKGROUND pattern table", chr_unit=2)
+
+    def test_a_chr_unit_past_the_sprite_table_is_rejected(self):
+        self.assertRejects("$1000-$1FFF", chr_unit=9)
+
+    def test_a_frame_with_the_wrong_row_count_is_rejected(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".sprites",
+                                         delete=False) as fh:
+            fh.write("frame short\n" + "\n".join(["." * 16] * 15) + "\n")
+            path = pathlib.Path(fh.name)
+        try:
+            with self.assertRaises(gw.AssetError) as ctx:
+                gw.parse_sprite_sheet(path)
+            self.assertIn("expected 16", str(ctx.exception))
+        finally:
+            path.unlink()
+
+    def test_a_frame_row_of_the_wrong_width_is_rejected(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".sprites",
+                                         delete=False) as fh:
+            fh.write("frame narrow\n" + "." * 15 + "\n")
+            path = pathlib.Path(fh.name)
+        try:
+            with self.assertRaises(gw.AssetError) as ctx:
+                gw.parse_sprite_sheet(path)
+            self.assertIn("15 characters", str(ctx.exception))
+        finally:
+            path.unlink()
+
+
+class HostWorldMovementConstants(unittest.TestCase):
+    """The movement constants are not independent, and the relationships are
+    the kind of thing a later tweak breaks silently."""
+
+    def constants(self):
+        text = (REPO / "src" / "world" / "world.inc").read_text()
+        out = {}
+        for line in text.splitlines():
+            if "=" in line and not line.strip().startswith(";"):
+                name, _, value = line.partition("=")
+                name, value = name.strip(), value.split(";")[0].strip()
+                if name.isidentifier() and value.isdigit():
+                    out[name] = int(value)
+        return out
+
+    def test_a_step_crosses_exactly_one_metatile(self):
+        """If these three disagree the player arrives BETWEEN metatiles, and
+        every collision query after that is against the wrong tile."""
+        c = self.constants()
+        self.assertEqual(c["MOVE_PX_PER_FRAME"] * c["MOVE_STEP_FRAMES"],
+                         c["MT_PIXELS"],
+                         "pixels per frame * frames per step must equal the "
+                         "metatile size")
+
+    def test_the_walk_cycle_divides_the_step(self):
+        """Two poses per step. If WALK_FRAMES did not divide the step length
+        the walk cycle would drift against the steps and the character would
+        appear to limp."""
+        c = self.constants()
+        self.assertEqual(c["MOVE_STEP_FRAMES"] % c["WALK_FRAMES"], 0)
+        self.assertEqual(c["MOVE_STEP_FRAMES"] // c["WALK_FRAMES"], 2)
+
+    def test_the_direction_constants_match_the_compiled_frame_order(self):
+        c = self.constants()
+        self.assertEqual([c["DIR_DOWN"], c["DIR_UP"],
+                          c["DIR_LEFT"], c["DIR_RIGHT"]], [0, 1, 2, 3])
+        ss, frames = sprites_and_frames()
+        self.assertEqual(ss["facings"], ["down", "up", "left", "right"])
+
+    def test_the_pose_constants_match_the_compiled_pose_order(self):
+        c = self.constants()
+        self.assertEqual([c["POSE_STAND"], c["POSE_STEP_A"],
+                          c["POSE_STEP_B"]], [0, 1, 2])
+        ss, _ = sprites_and_frames()
+        self.assertEqual(ss["poses"], ["stand", "step_a", "step_b"])
+
+    def test_the_collision_constants_match_the_pipeline(self):
+        c = self.constants()
+        self.assertEqual(c["COLL_OPEN"], gw.COLLISION["open"])
+        self.assertEqual(c["COLL_SOLID"], gw.COLLISION["solid"])
+        self.assertEqual(c["COLL_WATER"], gw.COLLISION["water"])
 
 
 # ===================================================== validation rejects
@@ -734,3 +1004,66 @@ class HostEngineGameSeparation(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HostDiagnosticRomUnchanged(unittest.TestCase):
+    """The accepted M0 artifact must not be disturbed by production work.
+
+    M1-A claimed this and verified it by comparing bytes by hand. It is a test
+    now, because "the diagnostic ROM is unaffected" is exactly the kind of
+    claim that stays true until it quietly does not.
+    """
+
+    FROZEN = REPO / "release" / "m0-diagnostics.nes"
+    BUILT = REPO / "build" / "m0-diagnostics.nes"
+
+    @classmethod
+    def setUpClass(cls):
+        if not cls.FROZEN.exists() or not cls.BUILT.exists():
+            raise unittest.SkipTest("run `make build` first")
+        cls.frozen = cls.FROZEN.read_bytes()
+        cls.built = cls.BUILT.read_bytes()
+
+    def differing(self):
+        self.assertEqual(len(self.frozen), len(self.built),
+                         "the diagnostic ROM changed size")
+        return [i for i, (a, b) in enumerate(zip(self.frozen, self.built))
+                if a != b]
+
+    def test_only_the_embedded_build_identifier_differs(self):
+        """The build id is derived from the git commit, so it necessarily moves
+        with every commit. Everything else -- all 786,440 other bytes -- must
+        be identical to the artifact the owner accepted for M0."""
+        diff = self.differing()
+        self.assertLessEqual(
+            len(diff), 8,
+            f"{len(diff)} bytes of the diagnostic ROM differ from the accepted "
+            f"release; only the 8-byte build identifier may")
+        if diff:
+            span = max(diff) - min(diff) + 1
+            self.assertLessEqual(span, 8,
+                                 "the differing bytes are not one contiguous "
+                                 "8-byte field")
+            old = bytes(self.frozen[min(diff):min(diff) + 8])
+            new = bytes(self.built[min(diff):min(diff) + 8])
+            for label, value in (("accepted", old), ("built", new)):
+                text = value.decode("ascii", "replace")
+                self.assertRegex(text, r"^[0-9A-F]{7,8}\+?$",
+                                 f"the {label} field is not a build "
+                                 f"identifier: {text!r}")
+
+    def test_the_header_and_vectors_are_identical(self):
+        """Named separately because these are the bytes whose corruption would
+        make the accepted cartridge image unbootable rather than merely
+        different."""
+        self.assertEqual(self.frozen[:16], self.built[:16], "NES 2.0 header")
+        self.assertEqual(self.frozen[-6:], self.built[-6:],
+                         "NMI, RESET and IRQ vectors")
+
+    def test_the_chr_image_is_identical(self):
+        """The production ROM writes sprites into CHR unit 4. The diagnostic's
+        CHR must not have moved as a result -- it is a separate target with its
+        own generated CHR, and this is the check that they did not get crossed.
+        """
+        chr_start = 16 + CFG["prg_rom_bytes"]
+        self.assertEqual(self.frozen[chr_start:], self.built[chr_start:])
