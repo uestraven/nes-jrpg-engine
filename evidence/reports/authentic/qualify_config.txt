@@ -21,7 +21,7 @@ PASS no IRQ fired: mapper, APU frame and DMC IRQs are off (got 0, want 0)
 PASS the APU frame counter has its IRQ inhibited (got true, want true)
 PASS the DMC IRQ is disabled (got false, want false)
 PASS no access to $4018-$401F or $4020-$5FFF (got 0, want 0)
-INFO Mesen's own ROM identity: name=rom.nes sha1=E354C7805C3EC935CF308B104DB28F29EFA3BA7C
+INFO Mesen's own ROM identity: name=rom.nes sha1=58739CA82AF6FBEFC07E6A725CC2BA6D5BC81019
 PASS Mesen reports a SHA-1 for the loaded ROM
 INFO determinism marker: ppu frame 854 at cpu cycle 25430049
 UNVERIFIABLE Nes.ConsoleType=Nes001: no behaviour distinguishes NES-001 from NES-101 for this ROM; the setting is recorded, not observed.

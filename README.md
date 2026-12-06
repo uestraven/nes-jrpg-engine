@@ -12,9 +12,17 @@ game title or a commercial engine name.
 
 ## Status
 
-**Milestone M0-B — pre-validation preparation.** The physical validation package
-is ready for the project owner. M0 is *not* complete, M0-B is not complete, and
-M1 is not authorised.
+**Milestone M0-B — pre-validation preparation.** The validation package is ready
+for the project owner, and it now runs in an emulator as well as on hardware:
+start with `release/EMULATOR_VALIDATION.md` if you have no cartridge yet. M0 is
+*not* complete, M0-B is not complete, and M1 is not authorised.
+
+Independent qualification under a pinned Mesen 2.1.1 is complete: 24 items and
+820 assertions, real screenshots of all ten diagnostic screens, PPU access timing
+with positive and negative controls, native save persistence across six
+independent emulator processes, and a continuous 109,000-frame stress run
+covering 30.23 emulated minutes with zero errors. None of that is evidence
+about real hardware — see `docs/milestones/M0B_ASSIGNMENT_004_REPORT.md` §13.
 
 M0-A is complete and was conditionally accepted. The hardware architecture is
 **not** locked.

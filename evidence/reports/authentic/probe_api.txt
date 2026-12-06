@@ -1,6 +1,6 @@
 -- sandbox globals --
-note: emu.log and io.write markers are checked host-side by grepping
-      the captured stdout for MESENPROBE-EMULOG / -IOWRITE.
+note: the print/emu.log/io.write channel markers are checked
+      host-side by grepping the captured stdout.
 _G: ARGS:tbl H:tbl SYM:tbl _G:tbl _VERSION:string assert:fn collectgarbage:fn coroutine:tbl debug:tbl dofile:fn emu:tbl error:fn getmetatable:fn ipairs:fn load:fn loadfile:fn math:tbl next:fn pairs:fn pcall:fn print:fn rawequal:fn rawget:fn rawlen:fn rawset:fn select:fn setmetatable:fn string:tbl table:tbl tonumber:fn tostring:fn type:fn utf8:tbl warn:fn xpcall:fn
 io: ABSENT
 os: ABSENT
@@ -25,7 +25,7 @@ emu.log: fn
 emu.displayMessage: fn
 emu.getLogWindowLog: fn
 emu.getLabelAddress: fn
-takeScreenshot: ok, 2240 bytes, magic=89504E47
+takeScreenshot: ok, 2235 bytes, magic=89504E47
 memType.nesSaveRam=48 nesMemory=8 nesPpuMemory=9
 eventType: codeBreak:number endFrame:number inputPolled:number irq:number nmi:number reset:number scriptEnded:number startFrame:number stateLoaded:number stateSaved:number
 PASS probe completed

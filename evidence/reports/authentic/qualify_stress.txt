@@ -87,4 +87,4 @@ PASS returned to the menu after the stress run
 PASS the menu is intact after the stress run
 PASS the stress run restored default banking (got 0,2,4,5,6,7,0,1, want 0,2,4,5,6,7,0,1)
 PASS no missed frame survives to the menu (got 0, want 0)
-INFO screenshot stress-back-at-menu: 2249 bytes PNG
+INFO screenshot stress-back-at-menu: 2238 bytes PNG

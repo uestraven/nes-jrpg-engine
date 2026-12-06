@@ -59,6 +59,36 @@ headroom for command headers and for DMC cycle stealing. **The frame timing test
 is the only screen allowed to exceed it, and only when the operator deliberately
 raises the load.**
 
+### Independently cross-checked, 2026-12-06
+
+An independent emulator now measures where the frame timing screen actually
+starts to overrun vertical blank, by classifying every PPU access by the
+scanline it landed on rather than by calculation. See
+`docs/architecture/REFERENCE_EMULATOR.md` §7 for the method and the full sweep.
+
+The crossing point is between **61 and 77 actual `$2007` writes per frame**,
+reached at a *configured* load of 48 bytes. Two things to read carefully:
+
+* **The screen's own traffic is larger than its `VRAM/FR` figure.** That figure
+  counts only the operator-selected load; at a configured 0 bytes the screen is
+  already writing 29 bytes per frame for its sprite canvas, its per-frame
+  scroll change and its audio. This is why a configured 48 becomes an actual 77.
+* **The two models agree.** The table below gives 1,814 vblank-critical cycles
+  at a configured 16 bytes and 3,928 at 128, i.e. 18.9 cycles per configured
+  byte. At 48 configured bytes that implies 2,419 cycles against a 2,273-cycle
+  window — the same crossing point the other emulator measures directly.
+
+What is new is only that the intermediate steps are characterised; the table
+below lists just "default" and "max load". No figure here changes, and
+`Q_BUDGET_BYTES` does not change: every shipped screen measures at or below
+**56** bytes per frame, well inside the budget.
+
+One further measured distinction, worth keeping in mind when reading `MISSED`:
+**overrunning vertical blank is not the same as missing a frame.** At 128 bytes
+per frame the window was overrun by 88.8 accesses per frame while
+`missed_count` stayed at **0** — the update still completes, just too late,
+which corrupts the picture rather than dropping a frame.
+
 ### DMC cycle stealing
 
 A DMC sample fetch halts the CPU for 1 to 4 cycles, and one fetch covers eight

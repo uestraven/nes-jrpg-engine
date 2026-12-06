@@ -8,8 +8,13 @@
   "expected_exit": 0,
   "ok": true,
   "wall_clock_seconds": 0.6,
+  "timeouts": {
+    "mesen_seconds": 300,
+    "shell_seconds": 360,
+    "subprocess_seconds": 480
+  },
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
-  "rom_sha256": "ae7cac6a40a5756c05c979c576a14cffcfc1436fcdc5e1aa9c2523f8b91bff79",
+  "rom_sha256": "2a748cc4db5b8fbdfb97108f54de82048c6210cdc12ab1554107d9a5a6bbabde",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -23,8 +28,8 @@
   },
   "report_lines": [
     "-- sandbox globals --",
-    "note: emu.log and io.write markers are checked host-side by grepping",
-    "      the captured stdout for MESENPROBE-EMULOG / -IOWRITE.",
+    "note: the print/emu.log/io.write channel markers are checked",
+    "      host-side by grepping the captured stdout.",
     "_G: ARGS:tbl H:tbl SYM:tbl _G:tbl _VERSION:string assert:fn collectgarbage:fn coroutine:tbl debug:tbl dofile:fn emu:tbl error:fn getmetatable:fn ipairs:fn load:fn loadfile:fn math:tbl next:fn pairs:fn pcall:fn print:fn rawequal:fn rawget:fn rawlen:fn rawset:fn select:fn setmetatable:fn string:tbl table:tbl tonumber:fn tostring:fn type:fn utf8:tbl warn:fn xpcall:fn",
     "io: ABSENT",
     "os: ABSENT",
@@ -49,7 +54,7 @@
     "emu.displayMessage: fn",
     "emu.getLogWindowLog: fn",
     "emu.getLabelAddress: fn",
-    "takeScreenshot: ok, 2240 bytes, magic=89504E47",
+    "takeScreenshot: ok, 2235 bytes, magic=89504E47",
     "memType.nesSaveRam=48 nesMemory=8 nesPpuMemory=9",
     "eventType: codeBreak:number endFrame:number inputPolled:number irq:number nmi:number reset:number scriptEnded:number startFrame:number stateLoaded:number stateSaved:number",
     "PASS probe completed"

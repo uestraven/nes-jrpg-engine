@@ -262,7 +262,30 @@ Results below are from a run on 2026-12-05 that passed 19 of 19 checks.
 | mapper configuration | Mesen's own header parse | mapper 4, PRG 512 KB, CHR 256 KB, save RAM 8 KB, battery yes |
 | persistent memory behaviour | the save chain, section 6 | record survives independent processes |
 | `RandomizeCpuPpuAlignment=false`, `RandomizeMapperPowerOnState=false` | the same script run twice must reach the same emulated cycle count | compared by `qualify.py`'s determinism item |
-| `DisableAllCheats=true` | `transport_check.lua` offers a cheat and checks the ROM byte | needs instrumented mode |
+| `DisableAllCheats=true` | `transport_check.lua` offers a cheat and checks the ROM byte | **INEFFECTIVE** — see below |
+
+### Two pinned settings that do not do what their name suggests
+
+Both found by running the tests, not by reading the configuration.
+
+**`Cheats.DisableAllCheats=true` does not stop a cheat applied through the
+scripting interface.** Measured 2026-12-06 by `transport_check.lua`: with the
+setting on, `emu.addCheat(emu.cheatType.nesCustom, "FFFC:AA")` is accepted and
+the ROM byte at `$FFFC` changes from `$43` to `$AA`. The setting evidently
+governs Mesen's cheat files and cheat database only.
+
+What actually protects a qualification run is that **no cheat file is shipped
+or mounted into the container**, and that **authentic execution replaces
+`emu.addCheat` with a guard that fails the run** — asserted by
+`mode_guard_check.lua`. The setting is kept because it costs nothing and closes
+the file-based path, but it is not the protection. The test now asserts the
+real behaviour and clears the cheat afterwards, so instrumentation cannot
+outlive the moment it was needed.
+
+**`Emulation.EmulationSpeed=100` does not throttle `--testRunner`.** Runs
+proceed at 190–294 frames per second. This is why an accelerated run is not
+overclocking — the emulated cycle counts are identical either way — and why
+every report states *emulated* seconds rather than elapsed seconds.
 
 ### Settings that cannot be independently observed
 

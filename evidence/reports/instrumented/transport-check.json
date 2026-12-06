@@ -9,12 +9,12 @@
   "ok": true,
   "wall_clock_seconds": 2.0,
   "timeouts": {
-    "mesen_seconds": 500,
-    "shell_seconds": 560,
-    "subprocess_seconds": 680
+    "mesen_seconds": 600,
+    "shell_seconds": 660,
+    "subprocess_seconds": 780
   },
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
-  "rom_sha256": "fbb1c5cf5f70a924e8350da0a1c67048c927aea3e45965f6599b5bbef4a421ab",
+  "rom_sha256": "2a748cc4db5b8fbdfb97108f54de82048c6210cdc12ab1554107d9a5a6bbabde",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, instrumented execution",
   "meta": {
@@ -25,7 +25,7 @@
     "cheat_changed_rom_byte": "true",
     "sram_capacity": "8188",
     "oversize_offered": "9000",
-    "menu_png_bytes": "2250",
+    "menu_png_bytes": "2240",
     "mutating_calls_note": "every mutating call in this run is counted and reported",
     "mode_final": "instrumented",
     "mutating_calls": "16392",
@@ -74,7 +74,7 @@
     "PASS the channel header kind reads back (got 1, want 1)",
     "PASS the channel header declares its payload length (got 8188, want 8188)",
     "PASS every byte of the payload reads back from save RAM unchanged (got 0, want 0)",
-    "INFO a menu screenshot is 2250 bytes; the save-RAM channel holds 8188. Screenshots of the diagnostic screens measured 987 to 6,499 bytes, so they fit, but there is no guarantee for an arbitrary frame -- which is why the primary channel is stdout, where there is no limit.",
+    "INFO a menu screenshot is 2240 bytes; the save-RAM channel holds 8188. Screenshots of the diagnostic screens measured 987 to 6,499 bytes, so they fit, but there is no guarantee for an arbitrary frame -- which is why the primary channel is stdout, where there is no limit.",
     "PASS a screenshot was captured for the size comparison"
   ],
   "checks": 26,

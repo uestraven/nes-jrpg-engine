@@ -7,9 +7,14 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 3.2,
+  "wall_clock_seconds": 3.3,
+  "timeouts": {
+    "mesen_seconds": 700,
+    "shell_seconds": 760,
+    "subprocess_seconds": 880
+  },
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
-  "rom_sha256": "ae7cac6a40a5756c05c979c576a14cffcfc1436fcdc5e1aa9c2523f8b91bff79",
+  "rom_sha256": "2a748cc4db5b8fbdfb97108f54de82048c6210cdc12ab1554107d9a5a6bbabde",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -18,7 +23,7 @@
     "rom_crc_note": "see the driver's rom_sha256 field",
     "mode_final": "authentic",
     "mutating_calls": "0",
-    "frames": "777",
+    "frames": "796",
     "checks": "299",
     "failures": "0"
   },
@@ -36,10 +41,10 @@
     "PASS menu: entry 'SAVE MEMORY TEST'",
     "PASS menu: entry 'FRAME TIMING TEST'",
     "PASS menu: entry 'STRESS TEST'",
-    "INFO screenshot menu: 2240 bytes PNG",
+    "INFO screenshot menu: 2235 bytes PNG",
     "SCREEN menu 02|  NES JRPG ENGINE",
     "SCREEN menu 03|  HARDWARE DIAGNOSTICS",
-    "SCREEN menu 05|  BUILD: 095D2AE+",
+    "SCREEN menu 05|  BUILD: EF161517",
     "SCREEN menu 08|  . SYSTEM STATUS",
     "SCREEN menu 09|    GRAPHICS TEST",
     "SCREEN menu 10|    CONTROLLER TEST",
@@ -60,7 +65,7 @@
     "PASS status: '8KB BATTERY' on screen",
     "PASS status: background rendering on",
     "PASS status: vblank NMI enabled",
-    "INFO screenshot status: 3483 bytes PNG",
+    "INFO screenshot status: 3474 bytes PNG",
     "SCREEN status 02|  NES JRPG ENGINE",
     "SCREEN status 03|  SYSTEM STATUS",
     "SCREEN status 05|  CONFIGURED BY THIS ROM",
@@ -70,7 +75,7 @@
     "SCREEN status 09|   CHR ROM     256KB 256 UNITS",
     "SCREEN status 10|   PRG NVRAM   8KB BATTERY",
     "SCREEN status 11|   MIRRORING   MAPPER CTRL",
-    "SCREEN status 12|   BUILD       095D2AE+",
+    "SCREEN status 12|   BUILD       EF161517",
     "SCREEN status 14|  MEASURED THIS SESSION",
     "SCREEN status 15|   FRAMES      00042",
     "SCREEN status 16|   MISSED      00000",
@@ -150,7 +155,7 @@
     "PASS controller: the ROM observed select on pad 1",
     "PASS controller: the ROM observed start on pad 1",
     "PASS controller: the ROM observed a on pad 1",
-    "INFO screenshot controller-pressed: 1731 bytes PNG",
+    "INFO screenshot controller-pressed: 1757 bytes PNG",
     "PASS controller: one-second B hold exits",
     "PASS back at the menu after index 2 (got 0, want 0)",
     "PASS entered audio (app_state 4)",
@@ -275,13 +280,13 @@
     "PASS timing: 'VB BAND :' on screen",
     "PASS timing: background rendering on",
     "PASS timing: vblank NMI enabled",
-    "INFO screenshot timing: 2820 bytes PNG",
+    "INFO screenshot timing: 2847 bytes PNG",
     "SCREEN timing 02|  NES JRPG ENGINE",
     "SCREEN timing 03|  FRAME TIMING TEST",
-    "SCREEN timing 05|  FRAMES  : 00627",
+    "SCREEN timing 05|  FRAMES  : 00647",
     "SCREEN timing 06|  MISSED  : 00000",
     "SCREEN timing 07|  IDLE    : 01224",
-    "SCREEN timing 08|  IDLE MIN: 01181",
+    "SCREEN timing 08|  IDLE MIN: 01158",
     "SCREEN timing 09|  VRAM/FR : 016",
     "SCREEN timing 10|  SPRITES : 016",
     "SCREEN timing 11|  VB BAND : OFF",
@@ -339,8 +344,8 @@
       "crc32": "0CBD8968"
     },
     "controller-pressed": {
-      "bytes": 1731,
-      "crc32": "0CBD8968"
+      "bytes": 1757,
+      "crc32": "3C443B57"
     },
     "graphics": {
       "bytes": 5432,
@@ -367,8 +372,8 @@
       "crc32": "A10D7617"
     },
     "menu": {
-      "bytes": 2240,
-      "crc32": "7240AF34"
+      "bytes": 2235,
+      "crc32": "726C23A1"
     },
     "mirror": {
       "bytes": 2019,
@@ -383,16 +388,16 @@
       "crc32": "24FB019A"
     },
     "status": {
-      "bytes": 3483,
-      "crc32": "9BAC8DDA"
+      "bytes": 3474,
+      "crc32": "4CC31BBD"
     },
     "stress": {
       "bytes": 3107,
       "crc32": "DBFC494D"
     },
     "timing": {
-      "bytes": 2820,
-      "crc32": "892A20C6"
+      "bytes": 2847,
+      "crc32": "9D6B70A6"
     }
   },
   "transport_problems": [],

@@ -72,7 +72,7 @@ CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
 
 .PHONY: all build test validate release clean generated toolchain-version timing \
         crosscheck mesen-verify mesen-capture release-package \
-        reference-config mesen-qualify mesen-qualify-quick
+        reference-config mesen-qualify mesen-qualify-quick preserve-evidence
 
 all: build
 
@@ -203,9 +203,17 @@ mesen-qualify-quick: build reference-config
 	    --only probe --only config --only screens --only diag \
 	    --only integration --only guard --only save --only transport
 
-# The physical validation package handed to the project owner. Committed to the
+# Copy qualification evidence out of build/ into the committed evidence/ tree.
+# Run this after a qualification run and BEFORE `make clean`, which destroys
+# build/. make_release.py packages from evidence/, never from build/, so the
+# release does not depend on files that disappear.
+preserve-evidence:
+	$(PYTHON) -I tools/preserve_evidence.py --build $(BUILD) --out evidence
+
+# The validation package handed to the project owner. Committed to the
 # repository as a deliberate exception to "generated files are not committed":
 # it is a deliverable the owner must be able to obtain without a toolchain.
+# Requires the committed evidence/ tree; see preserve-evidence above.
 release-package: build validate
 	$(PYTHON) -I tools/make_release.py --build $(BUILD) --out release
 

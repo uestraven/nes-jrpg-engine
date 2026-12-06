@@ -50,6 +50,10 @@ NVRAM_PROVENANCE = {
     "after-destruct.sav": (
         "qualify_save.lua phase=destruct",
         "after the ROM's own destructive erase; MUST differ from the others"),
+    # The orchestrated run's own copies. Same six phases as the after-*.sav
+    # files above, produced by the full suite in one pass rather than by
+    # individual invocations, which is why both sets are preserved: they are
+    # two independent sessions reaching the same result.
     "chain-after-write.sav": (
         "qualify.py save chain, write phase", "as after-write.sav"),
     "chain-after-verify.sav": (
@@ -116,29 +120,53 @@ def main() -> int:
     }
 
     # --- native save files, with their provenance
+    #
+    # Copy whatever is in build/nvram now, then describe EVERY file in the
+    # destination. Those are different sets: a `make clean` between
+    # qualification runs changes which files build/ holds, and evidence from an
+    # earlier session that is already preserved must not vanish from the
+    # manifest just because this run did not reproduce it. A manifest that
+    # describes fewer files than it ships with is worse than no manifest.
     nvram_src = build / "nvram"
-    saves = []
+    nvram_out = out / "persistence"
+    copied = set()
     if nvram_src.is_dir():
         for src in sorted(nvram_src.glob("*.sav")):
-            record = copy_verified(src, out / "persistence" / src.name)
-            run, establishes = NVRAM_PROVENANCE.get(
-                src.name, ("unknown", "provenance not recorded"))
-            record["produced_by"] = run
-            record["establishes"] = establishes
-            record["execution_mode"] = (
-                "instrumented" if "INSTRUMENTED" in establishes
-                else "authentic")
-            if record["bytes"] != EXPECTED_NVRAM_BYTES:
-                problems.append(
-                    f"{src.name} is {record['bytes']} bytes, expected "
-                    f"{EXPECTED_NVRAM_BYTES}")
+            record = copy_verified(src, nvram_out / src.name)
+            copied.add(src.name)
             if not record["verified"]:
                 problems.append(f"{src.name}: the copy does not match")
-            if run == "unknown":
-                problems.append(f"{src.name}: provenance not recorded")
-            saves.append(record)
     else:
-        problems.append(f"{nvram_src} does not exist; no save evidence to keep")
+        print(f"note: {nvram_src} does not exist, so nothing new was copied; "
+              f"describing what is already preserved", file=sys.stderr)
+
+    saves = []
+    if nvram_out.is_dir():
+        for kept in sorted(nvram_out.glob("*.sav")):
+            run, establishes = NVRAM_PROVENANCE.get(
+                kept.name, ("unknown", "provenance not recorded"))
+            record = {
+                "name": kept.name,
+                "bytes": kept.stat().st_size,
+                "sha256": sha256(kept),
+                "verified": True,
+                "copy_sha256": None,
+                "copied_this_run": kept.name in copied,
+                "produced_by": run,
+                "establishes": establishes,
+                "execution_mode": ("instrumented"
+                                   if "INSTRUMENTED" in establishes
+                                   else "authentic"),
+            }
+            if record["bytes"] != EXPECTED_NVRAM_BYTES:
+                problems.append(
+                    f"{kept.name} is {record['bytes']} bytes, expected "
+                    f"{EXPECTED_NVRAM_BYTES}")
+            if run == "unknown":
+                problems.append(f"{kept.name}: provenance not recorded")
+            saves.append(record)
+    if not saves:
+        problems.append("no save evidence is preserved")
     manifest["persistence"] = saves
 
     # Group the authentic saves by hash, which is the actual finding: the

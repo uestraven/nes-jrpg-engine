@@ -9,12 +9,12 @@
   "ok": true,
   "wall_clock_seconds": 0.7,
   "timeouts": {
-    "mesen_seconds": 240,
-    "shell_seconds": 300,
-    "subprocess_seconds": 420
+    "mesen_seconds": 300,
+    "shell_seconds": 360,
+    "subprocess_seconds": 480
   },
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
-  "rom_sha256": "fbb1c5cf5f70a924e8350da0a1c67048c927aea3e45965f6599b5bbef4a421ab",
+  "rom_sha256": "2a748cc4db5b8fbdfb97108f54de82048c6210cdc12ab1554107d9a5a6bbabde",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {

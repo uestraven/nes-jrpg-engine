@@ -138,6 +138,21 @@ Only relevant if you build the ROM yourself; they do not affect the package.
 
 ---
 
+## Limitations of the reference emulator
+
+Only relevant if you run the ROM in Mesen; see `EMULATOR_VALIDATION.md`. None of
+these is a fault in the ROM, but each bounds what an emulator run can tell you.
+
+| | Limitation | What it means for you |
+|---|---|---|
+| E1 | **`--testRunner` times out after 100 seconds** unless `--timeout=N` is passed, and the switch is absent from Mesen's own `--help`. Measured: a run stops at ~29,400 frames on the default and completes 60,000 with `--timeout=900`. | Only affects scripted runs. Interactive use is unaffected. |
+| E2 | **`Cheats.DisableAllCheats` does not stop a cheat added through the scripting interface.** Measured: with the setting on, Mesen accepted a cheat and the patched ROM byte changed from `$43` to `$AA`. It governs cheat files and the cheat database only. | Do not rely on that setting alone. Ship no cheat files, which this package does not. |
+| E3 | **Controller port 2 cannot be driven from Mesen's scripting interface** — the port argument is ignored and every value drives player 1. | Pad 2 is **not** emulation-verified under Mesen. It is verified in the project's own emulator and is on the hardware checklist. Worth checking on a real console. |
+| E4 | **Audio is not verified in the container at all** — its audio device is a dummy. | On your desktop you *can* hear it, and that is genuinely useful feedback. |
+| E5 | **jsnes does not implement the MMC3's ignored low bit on the 2 KiB CHR registers**, so 128 of the CHR bank test's 1,152 checks fail under it. Per NESdev the ROM is correct and jsnes is inaccurate. | Expected if you try jsnes. Mesen and the project's own emulator both agree with the ROM. |
+
+---
+
 ## Research gaps
 
 Things we could not establish from the engineering environment.

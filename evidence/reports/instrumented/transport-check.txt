@@ -38,5 +38,5 @@ PASS the channel header magic reads back (got 77, want 77)
 PASS the channel header kind reads back (got 1, want 1)
 PASS the channel header declares its payload length (got 8188, want 8188)
 PASS every byte of the payload reads back from save RAM unchanged (got 0, want 0)
-INFO a menu screenshot is 2250 bytes; the save-RAM channel holds 8188. Screenshots of the diagnostic screens measured 987 to 6,499 bytes, so they fit, but there is no guarantee for an arbitrary frame -- which is why the primary channel is stdout, where there is no limit.
+INFO a menu screenshot is 2240 bytes; the save-RAM channel holds 8188. Screenshots of the diagnostic screens measured 987 to 6,499 bytes, so they fit, but there is no guarantee for an arbitrary frame -- which is why the primary channel is stdout, where there is no limit.
 PASS a screenshot was captured for the size comparison

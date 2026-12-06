@@ -1,7 +1,7 @@
 PASS the cartridge boots to the menu (got 0, want 0)
 PASS opened system status
 PASS status screen is readable
-INFO screenshot session-status: 3500 bytes PNG
+INFO screenshot session-status: 3488 bytes PNG
 PASS left system status
 PASS opened the graphics test
 PASS advanced to graphics page 2
@@ -70,7 +70,7 @@ INFO screenshot session-stress: 2203 bytes PNG
 PASS left the stress test
 PASS the menu is intact at the end of the session
 PASS the whole session missed no frame (got 0, want 0)
-INFO screenshot session-end: 2247 bytes PNG
+INFO screenshot session-end: 2238 bytes PNG
 -- session timeline --
 SESSION power on, read the menu               121 frames     2.0s
 SESSION system status                         721 frames    12.0s
