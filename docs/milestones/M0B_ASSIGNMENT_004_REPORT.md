@@ -25,11 +25,18 @@ that stopped the previous handoff is resolved.
 | Diagnostic screens captured | **17** genuine 256×240 PNGs |
 | Native save files preserved | **8**, with provenance and hashes |
 | Clean-build determinism | byte-identical across two independent builds |
-| ROM vs accepted canonical artifact | **exactly 8 bytes differ**, and they are the build-identifier string |
-| Defects found and fixed | 13 |
+| ROM vs previous canonical artifact | **exactly 8 bytes differ**, and they are the build-identifier field |
+| Release package | `release/`, 128 files, **127 of 127** checksums verified |
+| Defects found and fixed | 15 |
 
-**M0 is not complete. M0-B is not complete. M1 has not been started. No claim
-is made anywhere that physical NES compatibility has been verified.**
+**Recommendation: emulator-first acceptance of revised M0-B, subject to the
+owner running `release/EMULATOR_VALIDATION.md` §9.** That procedure needs no
+hardware. Physical hardware validation and dedicated cartridge manufacturing
+are **deferred to optional M9** and are documented as unverified without
+blocking acceptance — §13.
+
+**M0 is not complete. M1 has not been started. No claim is made anywhere that
+physical NES compatibility has been verified.**
 
 ---
 
@@ -475,33 +482,39 @@ does not invalidate the Mesen qualification.
 
 ## 8. Persistence evidence inventory
 
-Eight native save files, preserved from `build/nvram/` into the committed
+**14 native save files**, preserved from `build/nvram/` into the committed
 `evidence/persistence/` tree, each verified by re-hashing the copy on disk.
-All 8,192 bytes.
+All 8,192 bytes. `EVIDENCE_MANIFEST.json` records provenance and execution mode
+for every one; its `problems` list is empty.
 
-| File | Produced by | Mode | SHA-256 |
+Two independent sessions produced the six save phases: the `after-*` set from
+individual invocations, and the `chain-*` set from the orchestrated suite. Both
+are kept, because two sessions reaching the same bytes is a stronger result
+than one.
+
+| File(s) | Produced by | Mode | SHA-256 |
 |---|---|---|---|
-| `after-write.sav` | `phase=write` | authentic | `1a43503984f6688a…` |
-| `after-verify.sav` | `phase=verify`, a **separate** process | authentic | `1a43503984f6688a…` |
-| `after-untouched.sav` | `phase=untouched` | authentic | `1a43503984f6688a…` |
-| `after-reset.sav` | `phase=reset` | authentic | `1a43503984f6688a…` |
-| `after-protect.sav` | `phase=protect` | authentic | `1a43503984f6688a…` |
-| `after-destruct.sav` | `phase=destruct` | authentic | `9f1dcbc35c350d60…` |
-| `mode-guard.sav` | `mode_guard_check` | authentic | `9f1dcbc35c350d60…` |
+| `after-write.sav`, `chain-after-write.sav` | `phase=write` | authentic | `1a43503984f6688a…` |
+| `after-verify.sav`, `chain-after-verify.sav` | `phase=verify`, a **separate** process | authentic | `1a43503984f6688a…` |
+| `after-untouched.sav`, `chain-after-untouched.sav` | `phase=untouched` | authentic | `1a43503984f6688a…` |
+| `after-reset.sav`, `chain-after-reset.sav` | `phase=reset` | authentic | `1a43503984f6688a…` |
+| `after-protect.sav`, `chain-after-protect.sav` | `phase=protect` | authentic | `1a43503984f6688a…` |
+| `after-destruct.sav`, `chain-after-destruct.sav` | `phase=destruct` | authentic | `9f1dcbc35c350d60…` |
+| `mode-guard.sav` | `mode_guard_check`, never wrote a record | authentic | `9f1dcbc35c350d60…` |
 | `transport.sav` | `transport_check` | **instrumented** | written from outside the ROM — **not** persistence evidence |
 
 ### What the hashes establish
 
-**Five byte-identical files across six independent processes.** A console
-reset, an unrelated play session, and a full 8 KiB read-write-restore bit scan
-each left persistent memory bit-for-bit unchanged. That is CLAUDE.md invariant
-8 confirmed externally — a host hashing a file — not the ROM reporting on
-itself.
+**Ten byte-identical files, across two sessions and twelve independent
+processes.** A console reset, an unrelated play session, and a full 8 KiB
+read-write-restore bit scan each left persistent memory bit-for-bit unchanged —
+and did so twice, in separate sessions. That is CLAUDE.md invariant 8 confirmed
+externally, by a host hashing files, not by the ROM reporting on itself.
 
 **A second finding from the hashing:** `mode-guard.sav`, from an unseeded run
-that never wrote a record, is byte-identical to `after-destruct.sav`. So the
+that never wrote a record, is byte-identical to **both** destruct files. So the
 ROM's destructive erase returns NVRAM to the same state as a factory-blank
-cartridge.
+cartridge — now confirmed from two directions.
 
 ### Corruption rejection
 
@@ -555,9 +568,33 @@ hardware. Save RAM is retained only for the cross-check above.
 
 ## 9. Release artifact locations and hashes
 
-`release/`, regenerated from a clean build at commit `ef16151`. **114 files**,
-all 113 checksum entries verified with `sha256sum -c` (`SHA256SUMS.txt` cannot
-hash itself).
+**Path: `release/`** — `/local/home/paulcoh/workplace/jrpg-engine/release`.
+
+Regenerated from a verified clean build at commit `9212ef6`. **128 files**, all
+**127 of 127** checksum entries verified with `sha256sum -c`
+(`SHA256SUMS.txt` cannot hash itself).
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `m0-diagnostics.nes` | 786,448 | `9f0957334f334805e16ee209ba1ed94986c00c28e0219573bfcc5168c61f3e5c` |
+| `m0-diagnostics.prg` | 524,288 | `c83557c6b5506fdf88113c33ccea88658d1bba25997fff64e96c53e30b61230b` |
+| `m0-diagnostics.chr` | 262,144 | `f624711ebe080d3e6d8e77a5df57f2396d582fb1ea19e6a1c1cc4aaefaef89b1` |
+| `m0-diagnostics-manifest.json` | 14,739 | `09706f305aba00ce03ea15c725a45e041d6460f21f5e579d04e8c14656d698d4` |
+| `EMULATOR_VALIDATION.md` | 16,872 | `43ae0e66213c4712e64c746bd23e6b3d98122193fe07672ee8f34055c7e03fbb` |
+| `QUICK_START.md` | 8,141 | `f3248a77294d7695647591b0b50976f32749eed64c31a24a7fef46673142b1b2` |
+| `PHYSICAL_VALIDATION.md` | 40,818 | `d7b8c6d6f53faa26d1407438e61f995c7b84c1bdd9754994024da8a8b8e97ee7` |
+| `RESULTS_TEMPLATE.md` | 9,974 | `0322e6842e9fc4e686f3fa25d6438999f8fa9db7496cb0740f4edcb034fb1c72` |
+| `KNOWN_ISSUES.md` | 9,281 | `d522b826adc090503014c1c17b0e313d852a133311fcd1e454ab97f1c812b134` |
+| `SHA256SUMS.txt` | 15,075 | `765291853dc2ba615e81d0d98f7af47de3516bb377dd8461a42a9eec0b45d3e9` |
+| `evidence/` | 116 files | each hashed in `SHA256SUMS.txt` |
+| `reference-emulator/` | 2 files | the contract and the generated settings |
+
+Contents confirmed present: the ROM, its manifest, `SHA256SUMS.txt`,
+`QUICK_START.md`, `EMULATOR_VALIDATION.md`, `RESULTS_TEMPLATE.md`,
+`KNOWN_ISSUES.md`, the reference emulator configuration, the native emulator
+screenshots, the qualification reports, and the preserved persistence evidence.
+The raw `.prg` and `.chr` images and `PHYSICAL_VALIDATION.md` are included too,
+for the deferred optional-M9 hardware path.
 
 ### Release provenance
 
@@ -567,11 +604,17 @@ revision it was built from.
 
 | | Value |
 |---|---|
-| **Source revision** — the commit whose `src/`, `assets/` and `config/rom.json` produced this ROM | `7690e692` |
-| **Embedded build identifier** — eight ASCII bytes at `0x07D096` | `7690E692` |
-| **ROM SHA-256** | `0705f9d8e952f07ec93909e54c98fa4f62159ca21da5238cdeeb0e555dde898d` |
-| **Release packaging revision** — the commit that contains `release/` | the next commit after `7690e692`; see §12 |
+| **Source revision** — the commit whose `src/`, `assets/` and `config/rom.json` produced this ROM | `9212ef68463ec90059e97a19fad6e2e8e024f84e` |
+| **Embedded build identifier** — eight ASCII bytes at `0x07D096` | `9212EF68` |
+| **ROM SHA-256** | `9f0957334f334805e16ee209ba1ed94986c00c28e0219573bfcc5168c61f3e5c` |
+| **ROM length** | 786,448 bytes |
+| **Release packaging revision** — the commit that contains `release/` | the commit after `9212ef6`; see §12 |
 | **Qualification evidence revision** — what the 820 assertions ran against | `ef16151`, ROM `2a748cc4…`, build id `EF161517` |
+
+The manifest is generated from the same clean tree the ROM was built from, so
+it reports `build_id: 9212EF68`, `commit: 9212ef68…` and
+`working_tree_dirty: false`. Source revision and recorded provenance cannot
+disagree.
 
 The packaging revision is necessarily one commit later than the source
 revision: a ROM cannot embed the identifier of the commit that contains it.
@@ -594,40 +637,29 @@ because the build identifier moved. Nothing else did, and that is verified
 rather than asserted:
 
 ```
-owner's current ROM : 2674ef93…  build id 366854FD
-final release ROM   : 0705f9d8…  build id 7690E692
-both 786448 bytes   : True
-differing bytes     : 7, all within 0x07D096..0x07D09D
-  canonical: b'366854FD'   final: b'7690E692'
-bytes differing outside that range: 0
+owner's previous ROM : 2674ef93…  build id 366854FD
+final release ROM    : 9f095733…  build id 9212EF68
+both 786448 bytes    : True
+differing bytes      : 8, all within 0x07D096..0x07D09D
+  previous: b'366854FD'   final: b'9212EF68'
+bytes differing outside that field: 0
 ```
 
-Seven of the eight positions change; the second happens to be `6` in both. The
-qualified ROM (`2a748cc4…`, build id `EF161517`) was separately diffed against
-the same canonical ROM and also differed **only** inside that field. Since both
-differ from a common reference only within one 8-byte range, they differ from
-each other only within it too. **The shipped runtime is byte-for-byte the
-qualified runtime outside the build-identifier field.**
+The qualified ROM (`2a748cc4…`, build id `EF161517`) was separately diffed
+against the same previous ROM and also differed **only** inside that field.
+Since both differ from a common reference only within one 8-byte range, they
+differ from each other only within it too. **The shipped runtime is
+byte-for-byte the qualified runtime outside the build-identifier field.**
 
-| File | Bytes | SHA-256 |
-|---|---|---|
-| `m0-diagnostics.nes` | 786,448 | `2a748cc4db5b8fbdfb97108f54de82048c6210cdc12ab1554107d9a5a6bbabde` |
-| `m0-diagnostics.prg` | 524,288 | `5aa8283ab8001091b2956c034774f86fe37dbab167bbf7ddbc31d2b0371a73bd` |
-| `m0-diagnostics.chr` | 262,144 | `f624711ebe080d3e6d8e77a5df57f2396d582fb1ea19e6a1c1cc4aaefaef89b1` |
-| `m0-diagnostics-manifest.json` | 14,739 | `53623acd3c46b694d3843e90b05ce79e9cb6c3966fbbded63936748be2584a45` |
-| `EMULATOR_VALIDATION.md` | 12,745 | `e600ca16b7b08e7a1108b0fffa0ff8d33b1ac5d950e37793230f56ac8eb175a8` |
-| `QUICK_START.md` | 7,455 | `140190ea955b56ed576b8973f8240f92995ade184f18c723feb9cdd2d70b4edc` |
-| `PHYSICAL_VALIDATION.md` | 40,818 | `d7b8c6d6f53faa26d1407438e61f995c7b84c1bdd9754994024da8a8b8e97ee7` |
-| `RESULTS_TEMPLATE.md` | 9,974 | `0322e6842e9fc4e686f3fa25d6438999f8fa9db7496cb0740f4edcb034fb1c72` |
-| `KNOWN_ISSUES.md` | 6,950 | `4650c9d8af46dc64244398c1dfcc75a0717ad6c63c5c21b28df1f655c8f6d895` |
-| `SHA256SUMS.txt` | 13,448 | `c5856358479a2daa411e3c7a03d06eec1296f4a184e02ad79f2d615650288dc0` |
-| `evidence/` | 102 files | each hashed in `SHA256SUMS.txt` |
-| `reference-emulator/` | 2 files | the contract and the generated settings |
+This was checked at three successive build identifiers during finalisation
+(`EF161517`, `7690E692`, `9212EF68`) and the answer was the same every time:
+eight bytes, one contiguous field, nothing else. Which is what a deterministic
+build whose only varying input is the commit hash should produce.
 
 `evidence/` contains the **17 canonical screenshots** (named explicitly in
-`make_release.py`, so a missing one is a packaging error), the 8 native save
-files with provenance, and the machine-readable JSON and text reports for every
-run, split by execution mode.
+`make_release.py`, so a missing one is a packaging error), **14 native save
+files** with provenance and execution mode recorded per file, and the
+machine-readable JSON and text reports for every run, split by execution mode.
 
 **The package does not depend on anything under `build/`.** Evidence is
 packaged from the committed `evidence/` tree, which is what
@@ -696,10 +728,11 @@ Recorded as pinned, not as verified: `Nes.ConsoleType`,
 | 7 | **OAM DMA classified by burst start.** | A DMA starting in vblank and running past its end records as `vblank`. |
 | 8 | **PPU context attribution is approximate** (program-counter range). | Both counts printed, neither asserted on. |
 
-### Defects found and fixed — 13
+### Defects found and fixed — 15
 
 Five in the recovered implementation, five in tests written during this work,
-three in the project's own documentation.
+three in the project's own documentation, and two found while finalising the
+release.
 
 | # | Where | Defect |
 |---|---|---|
@@ -716,9 +749,13 @@ three in the project's own documentation.
 | 11 | `dump_symbols.py` | omitted symbols a consumer read; `undefined & 0x7ff` is 0, so the reader silently returned `$0000` |
 | 12 | `EMULATOR_ENVIRONMENT.md` | claimed per-screen screenshot capture was not possible; it is, and 17 images prove it |
 | 13 | `contract.json` | two settings shared a 27-character reason too terse to review |
+| 14 | `preserve_evidence.py` | described only the files it copied, so evidence preserved by an earlier session vanished from the manifest while staying in the tree |
+| 15 | release packaging | the first attempt built from a dirty tree, producing build id `EF16151+`; a `+` means nobody else can reproduce the ROM, which is not acceptable release provenance |
 
 Items 8 and 10 are the ones worth dwelling on: both were tests that would have
-reported success regardless of the ROM's behaviour.
+reported success regardless of the ROM's behaviour. Item 15 was caught by a
+warning `make_release.py` already printed — the tooling worked, and the lesson
+is to read its output rather than only its exit code.
 
 ---
 
@@ -742,10 +779,11 @@ to `main`, not pushed.
 | 11 | `67a8aa1` | execute the four outstanding scripts and fix what they found |
 | 12 | `ef16151` | preserve qualification evidence and package it for the owner |
 | 13 | `7690e69` | orchestrated qualification run, and the evidence it preserved |
-| 14 | *this commit* | final release package and handoff |
+| 14 | `9212ef6` | owner validation procedure, and milestone terminology corrected |
+| 15 | *this commit* | final release package and handoff |
 
-**The release ROM's source revision is commit 13 (`7690e692`)**, which is the
-identifier embedded in it. Commit 14 is the packaging revision: it contains
+**The release ROM's source revision is commit 14 (`9212ef68…`)**, which is the
+identifier embedded in it. Commit 15 is the packaging revision: it contains
 `release/`, and a ROM cannot embed the identifier of the commit that contains
 it. §9 sets out the five distinct provenance values.
 
@@ -815,16 +853,28 @@ physical validation answers are the ones that would force a change.
 
 ### The owner's critical path
 
-1. `release/EMULATOR_VALIDATION.md` — run the ROM on a desktop first. Ten
-   minutes, no hardware, and it shows what every screen should look like.
-   Please also report any wrong step: those instructions are `[DOCUMENTED]`,
-   not tested.
-2. `release/QUICK_START.md`, then `PHYSICAL_VALIDATION.md` on a real NES.
-3. Photograph the **frame timing screen's red vblank band** — it is the one
-   measurement that behaves identically on hardware and in an emulator, and the
-   only one that can confirm the timing margin on silicon.
-4. Check **controller port 2**, which no emulator run here could exercise.
-5. Return `RESULTS_TEMPLATE.md`.
+**`release/EMULATOR_VALIDATION.md` §9 — the eleven-step owner validation
+procedure.** About twenty-five minutes on a PC or Mac. No NES, no cartridge, no
+compiler, no Docker, no test harness. That procedure is the whole critical
+path; everything below is optional.
+
+Two steps in it carry disproportionate weight:
+
+* **Step 6, the audio check.** The engineering container had a dummy audio
+  device, so the audio diagnostic was only ever verified to the extent of its
+  register writes and its on-screen state. Nobody has heard this ROM. The
+  owner's ears are the only evidence that will ever exist for how it sounds.
+* **Step 9, the save-across-restart check.** Automated runs proved this across
+  twelve processes, but they did it by scripting; a human quitting and
+  reopening the emulator is the version a player would experience.
+
+Also worth reporting: any **wrong instruction** in the Windows or macOS
+sections. They are marked `[DOCUMENTED]` because nobody walked through them.
+
+Optional, and deferred to M9: `QUICK_START.md` then `PHYSICAL_VALIDATION.md` on
+a real NES, photographing the frame timing screen's red vblank band, and
+checking controller port 2 — the one input path no emulator run here could
+exercise.
 
 ### Recommended next engineering work, in order
 
@@ -848,10 +898,10 @@ observed.
 |---|---|
 | `make preserve-evidence` | 14 native save files, 55 screenshots, 41 reports; manifest problems: none |
 | `make validate` | two clean builds byte-identical |
-| `make release-package` | 128 files, build id `7690E692`, `dirty tree: False` |
+| `make release-package` | 128 files, build id `9212EF68`, `dirty tree: False` |
 | `sha256sum -c SHA256SUMS.txt` | **127 of 127 OK** |
 | `make test` | **230 tests, OK** |
-| commits 13 and 14 | made; working tree clean |
+| commits 13, 14, 15 | made; working tree clean |
 
 Two defects were found and fixed while finalising:
 

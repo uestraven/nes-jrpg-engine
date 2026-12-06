@@ -1,0 +1,36 @@
+{
+  "_comment": "GENERATED -- do not edit. Produced by tools/container/build_reference_settings.py from config/reference-emulator/contract.json. Keys not listed here take Mesen 2.1.1's own defaults. The mere presence of this file also suppresses Mesen's modal first-run wizard, which otherwise blocks --testRunner indefinitely.",
+  "Version": "2.1.1",
+  "ConfigUpgrade": 5,
+  "Nes": {
+    "Region": "Ntsc",
+    "ConsoleType": "Nes001",
+    "RemoveSpriteLimit": false,
+    "AdaptiveSpriteLimit": false,
+    "PpuExtraScanlinesBeforeNmi": 0,
+    "PpuExtraScanlinesAfterNmi": 0,
+    "EnableHdPacks": false,
+    "DisableGameDatabase": true,
+    "EnableCpuTestMode": false,
+    "DisableSprites": false,
+    "DisableBackground": false,
+    "DisableFlashSaves": false,
+    "RandomizeCpuPpuAlignment": false,
+    "RandomizeMapperPowerOnState": false,
+    "RamPowerOnState": "AllZeros",
+    "RestrictPpuAccessOnFirstFrame": false
+  },
+  "Emulation": {
+    "EmulationSpeed": 100,
+    "RunAheadFrames": 0
+  },
+  "Cheats": {
+    "DisableAllCheats": true
+  },
+  "Preferences": {
+    "AutomaticallyCheckForUpdates": false,
+    "EnableAutoSaveState": false,
+    "EnableRewind": false,
+    "SingleInstance": false
+  }
+}
