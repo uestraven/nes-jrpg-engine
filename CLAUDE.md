@@ -236,33 +236,45 @@ The project's credibility rests on these.
 
 ## 10. Milestone scope
 
-**M0 is complete** (`docs/milestones/M0_CLOSURE.md`, tag `m0-complete`).
-**M1-A is complete and fully accepted** (`M1A_CLOSURE.md`, tag `m1a-complete`).
-**M1-B is implemented and TECHNICALLY ACCEPTED at its implementation boundary,
-and is HELD for owner playtesting** (`M1B_REPORT.md`, `M1B_HOLD.md`). It is
-**not** owner-accepted, **not** merged, **not** tagged, and **no further work
-on it is authorised** until the playtest result is recorded.
+| Milestone | State |
+|---|---|
+| **M0** | complete — `docs/milestones/M0_CLOSURE.md`, tag `m0-complete` |
+| **M1-A** | complete, fully accepted — `M1A_CLOSURE.md`, tag `m1a-complete` |
+| **M1-B** | complete, owner-accepted, merged — `M1B_CLOSURE.md`, tag `m1b-complete` |
+| **M1-C** | **complete, owner-accepted, merged** — `M1C_CLOSURE.md`, tag `m1c-complete` at `9161f6c` |
+| **M1-D.0** | **the only authorised work**: entity resource and performance qualification, Assignment 008 §6-§14 |
+| M1-D.1 and later | **not authorised** |
 
-Four things are **frozen** pending that playtest and must not be tuned:
-movement speed, directional animation, the input buffer and viewport
-confinement. `M1B_HOLD.md` §2.
+**M1-D.0 is a measurement and proposal exercise.** A bounded benchmark
+implementation is authorised to measure it. What is *not* authorised: map
+transitions, interiors, production NPC implementation, NPC behaviours,
+interaction dispatch, a general-purpose entity-component framework, dialogue,
+combat, inventory, equipment, character progression, quests, saving the
+player's position, production art or music, a desktop editor, story, PAL
+support, or custom mapper hardware. Do not create the production game
+repository. Assignment 008 §15 sets an architecture review gate: **stop after
+qualification**.
 
-**M1-C is not authorised.** Do not implement camera scrolling, NPCs, party
-management, combat, inventory, equipment, character progression, dialogue,
-quests, saving the player's position, production art or music, a desktop
-editor, story, PAL support, or custom mapper hardware. Do not create the
-production game repository. Do not add speculative abstractions for features
-that belong to later milestones.
+Carry these constraints into any M1-D.0 measurement:
 
-**Six M1-C prerequisites are recorded as requirements, none designed and none
-implemented** — `docs/decisions/0004`: the vblank and queue budgets accounting
-for OAM DMA, attribute streaming (`0003`), nametable ownership and mirroring,
-four-directional seam management, camera-relative sprite positioning, and
-bounded resource decoding. Writing code for any of them is out of scope.
+* **`Q_BUDGET_WORLD` stays at 84** and the queue-refusal contract is unchanged.
+  Zero missed deadlines and zero refused required VRAM operations are required
+  inside any recommended workload.
+* **The main thread's frame is the binding constraint, not the vertical
+  blank.** The worst row-streaming frame already uses about 87% of the measured
+  idle slack. Do not equate a spare-loop percentage with total frame
+  utilisation.
+* **Native sprite limits stand.** Do not disable Mesen's sprite limitations or
+  use its enhanced sprite capabilities, and do not add emulator-specific
+  runtime extensions.
+* **The accepted M1-C presentation limitations are closed subjects** —
+  `M1C_CLOSURE.md` §6. Do not reopen the seam optimization.
+* **Only 1 px/frame scrolling is qualified.** Nothing may claim otherwise.
 
-Note that **leaving `Q_BUDGET_BYTES` at 96 is itself a decision**, and one taken
-by silence: it was derived against a vertical blank with nothing in it, and OAM
-DMA now occupies about 23% of one.
+M1-C's six architecture prerequisites (`docs/decisions/0004`) are all resolved;
+that record is closed. Note that **leaving `Q_BUDGET_BYTES` at 96 for the
+diagnostic ROM is itself a decision**, and one taken by silence: it was derived
+against a vertical blank with nothing in it.
 
-If a change seems to need one of those, it belongs in a decision record and a
-conversation with the project owner, not in the code.
+If a change seems to need something outside the authorised scope, it belongs in
+a decision record and a conversation with the project owner, not in the code.

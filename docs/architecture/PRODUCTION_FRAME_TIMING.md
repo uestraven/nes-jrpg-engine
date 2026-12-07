@@ -274,25 +274,42 @@ was 517 cycles on 26 and 518 on 14 — the modelled 513/514 plus the 4 cycles of
 the `sta OAMDMA` instruction. The odd alignment is not hypothetical; it happens
 about a third of the time.
 
-| Occupancy | Shape | Cycles | + entry | % of vblank | Margin |
-|---|---|--:|--:|--:|--:|
-| **59 B** | real, 1,600-frame peak | 1,609 | 1,622 | **71.4%** | 651 (28.6%) |
-| **79 B** | real, **36,230-frame peak** | 1,940 | 1,953 | **85.9%** | 320 (14.1%) |
-| **84 B** | the budget bound, worst shape | 2,020 | 2,033 | **89.4%** | 240 (10.6%) |
+| Occupancy | Shape | Cycles | + entry | % of vblank | Margin | Class |
+|---|---|--:|--:|--:|--:|---|
+| **48 B** | the **accepted final build's** 1,400-frame peak | 1,441 | 1,454 | **64.0%** | 819 (36.0%) | measured |
+| **69 B** | the accepted final build's **36,230-frame** peak | — | — | — | — | **not separately measured**; bounded above by the 84-byte row |
+| **84 B** | the budget bound, worst shape | 2,020 | 2,033 | **89.4%** | 240 (10.6%) | calculated bound |
+| *59 B* | *superseded* — 1,600-frame peak at 007-B | *1,609* | *1,622* | *71.4%* | *651* | *measured* |
+| *79 B* | *superseded* — 36,230-frame peak at **007-C** | *1,940* | *1,953* | *85.9%* | *320* | *measured* |
 
-**The 70.7% figure previously recorded here described the 59-byte occupancy and
-was presented as though it described the engine's worst case.** It did not: the
-36,230-frame stability run reaches **79** bytes, where the cost is 85.9%.
-007-C §3 is correct and the figures above replace it.
+**Cite 1,454 cycles, 64.0%, as the worst measured vblank-critical cost of the
+accepted build.** The 1,441 is entry-to-last-PPU-write per `CLAUDE.md`
+invariant 5; the 13 added is the worst-case interrupt entry derived above.
 
-The 79-byte figure is the *contiguous* cost, measured directly. §4.2 shows
-contiguous is the most expensive shape for a given byte count, so it is an
-upper bound on any real 79-byte line.
+**Why it fell.** The 007-D..F visibility-weighted ownership policy rewrites the
+contested quadrant only when ownership actually changes, where the superseded
+schedule rewrote it once per 8-pixel step unconditionally. That took attribute
+bytes off the worst lines: the queue peak dropped from 79 bytes to **48** over
+the 1,400-frame route and **69** over the 36,230-frame run.
 
-The peak rose from 74 to 79 bytes when the 007-C §4 seam corrections changed
-which palettes a crossing writes — more of them now differ from the mirror and
-so are actually sent. It is recorded because a presentation fix moved a timing
-number, which is the kind of coupling that goes unnoticed.
+**The 69-byte row is deliberately empty.** The long run reports the queue peak,
+not a cycle count, and no 69-byte line was timed directly on the accepted
+build. Do not interpolate one: the cost depends on the line's shape as well as
+its length (§4.2). What can be said is that 69 bytes cannot cost more than the
+84-byte bound, so **89.4% stands as the worst case and 10.6% as the floor on
+margin.**
+
+Two superseded claims are kept deliberately, because each was wrong in a way
+worth remembering. **The 70.7% figure once recorded here described the 59-byte
+occupancy and was presented as the engine's worst case**; it was not. And
+**the 007-C peak rose from 74 to 79 bytes when that assignment's seam
+corrections changed which palettes a crossing writes** — a presentation fix
+moving a timing number, which is the kind of coupling that goes unnoticed. The
+final policy moved it back down, for the same reason in reverse.
+
+Every byte figure here is the *contiguous* cost, measured directly. §4.2 shows
+contiguous is the most expensive shape for a given byte count, so each is an
+upper bound on any real line of that length.
 
 #### The budget stays at 84
 
@@ -421,16 +438,16 @@ without testing the vertical axis, and `stream_update` returns immediately if
 cursors absorb because they are compared rather than counted, and at one pixel
 per frame there are eight frames between crossings.
 
-| After the fix, **36,230 frames** (10:02 emulated) | |
-|---|---|
-| missed deadlines | **0** (was 36) |
-| updates refused | **0** (was 48) |
-| queue peak | **74** bytes of 84 |
-| tile columns / rows streamed | 1,692 / 1,526 |
-| attribute bytes queued / skipped | 14,981 / 12,455 |
-| direction changes | 451 |
-| **min spare on a column frame** | **685** (was 0) — 37% of the idle slack |
-| camera, final vs limits | (393, 704) against (768, 720) |
+| After the fix, **36,230 frames** (10:02 emulated) | at 007-C | **accepted final build** |
+|---|---|---|
+| missed deadlines | **0** (was 36) | **0** |
+| updates refused | **0** (was 48) | **0** |
+| queue peak | 74 bytes of 84 → 79 after the §4 seam corrections | **69** bytes of 84 |
+| tile columns / rows streamed | 1,692 / 1,526 | 1,692 / 1,526 |
+| attribute bytes queued / skipped | 14,981 / 12,455 | fewer queued — the final policy writes the quadrant only on a change of ownership |
+| direction changes | 451 | 451 |
+| **min spare on a column frame** | **685** (was 0) — 37% of the idle slack | **38%** of the idle slack |
+| camera, final vs limits | (393, 704) against (768, 720) | (393, 704) against (768, 720) |
 | palette and tile oracles after the run | clean |
 
 `EmulatedWorldStability`, Assignment 007 §17's floor of 36,200 frames.
@@ -444,8 +461,9 @@ ten emulated minutes to show that what happened was unrecoverable.
 
 ### 4.4b What is still true, and what is not qualified
 
-* The vertical blank is **not** the binding constraint: **85.9%** at the
-  36,230-frame peak of 79 bytes and **89.4%** at the 84-byte bound, both
+* The vertical blank is **not** the binding constraint: **64.0%** at the
+  accepted build's worst measured line and **89.4%** at the 84-byte bound
+  (85.9% at the superseded 007-C peak of 79 bytes), all
   including worst-case interrupt entry.
 * The **main thread** is the binding constraint, at **60%** of the idle slack
   on a worst-case column crossing and **86%** on a row crossing.

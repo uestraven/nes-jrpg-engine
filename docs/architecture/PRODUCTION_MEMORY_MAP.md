@@ -188,28 +188,54 @@ a frame boundary is exactly where the NMI has just flushed the queue, so it
 always reads zero. The budget in `PRODUCTION_FRAME_TIMING.md` §4 is enforced
 against a figure the main thread records before the flush.
 
-### 2e. Zero page total — measured
+### 2e. Zero page total — measured, final
+
+**These are the M1-C closure figures (revision `1b94a9e`), read from the
+linker map.** Earlier editions of this section recorded 133 bytes; that was
+measured before the 007-C seam correction and three later corrections added
+storage, and it was never updated. Assignment 008 §3 asked for the
+reconciliation, so the superseded intermediate figures are shown beside the
+final ones rather than silently replaced.
 
 | | Bytes | |
 |---|---|---|
 | Shared services | 50 | unchanged since M1-A |
-| World engine, allocated | 22 | +2: `map_init_mt_x/y`, the validated spawn from the map header |
+| World engine, allocated | 22 | `map_init_mt_x/y` included |
 | Player entity and metasprite cursor | 14 | M1-B |
-| Camera | 16 | **M1-C**, replacing a 4-byte reservation |
-| Streaming state | 21 | **M1-C** |
-| Streaming instrumentation | 11 | **M1-C** |
-| **Used** | **133** | 87 at M1-B, 80 at M1-A |
-| **Free** | **123** | |
+| Camera | 16 | M1-C |
+| Streaming state | 32 | M1-C, incl. the 007-C/F attribute-ownership flags |
+| Streaming instrumentation | 9 | M1-C |
+| **Used** | **143** | `ZEROPAGE` is `$0000-$008E` |
+| **Free** | **113** | of 256 |
 
-Read from the linker map (`ZEROPAGE` is `$0000-$0084`) by
-`test_the_zero_page_does_not_overflow`, so the figure is what was laid out
-rather than what this table claims.
+#### Reconciliation against the accepted 007-C baseline
 
-**The M1-C estimate in `0003` §9 was ~100 bytes and the reality is 133.** The
-gap is almost entirely the instrumentation and the attribute working state,
-neither of which the estimate named — the estimate counted the camera and the
-cursors and stopped. Nothing here scales with map area, which was the
-structural claim, and that part held.
+| | 007-C accepted (`9448263`) | Final (`1b94a9e`) | Δ |
+|---|--:|--:|--:|
+| Zero page | `$0000-$0089`, **138** | `$0000-$008E`, **143** | **+5** |
+| Working memory | `$0400-$05A4`, **421** | `$0400-$05B4`, **437** | **+16** |
+| | | | **+21 bytes** |
+
+The five zero-page bytes are `str_usepart`, `str_switched`, `str_ownnow`,
+`str_staged` and `str_stagedali` — the attribute-ownership flags. The sixteen
+working-memory bytes are `attr_stage_part`. A symbol diff of the two linker
+maps shows exactly those six additions and no removals.
+
+**The "+22 bytes" and "+24/25/26 bytes" figures in the 007-D..F reports were
+wrong.** The correct figure is **+21**, and it is the one to quote.
+
+### 2f. Superseded intermediate measurements
+
+Recorded so that an intermediate number found in an older report is
+recognisable as superseded rather than contradictory.
+
+| Figure | Where it came from | Status |
+|---|---|---|
+| zero page 133 | this section, mid-M1-C; it was already out of date when 007-C was accepted at **138** | **superseded; the accepted build is 143** |
+| RAM increase +22, +24, +25, +26 | my own arithmetic in 007-D..F, never reconciled against the map | **superseded; the measured figure is +21** |
+| queue peak 59, 74, 79 | successive M1-C revisions | **superseded; the accepted peak is 69** over 36,230 frames, 48 over a short route |
+| vblank utilisation 70.7%, 82.4%, 85.9% | successive revisions, and one attributed to the wrong occupancy | **superseded; the accepted figure is 64.0%** |
+| residual seam 7 px / 8 px | 007-B..E schedules | **superseded; the accepted bound is 4 px** |
 
 ---
 
@@ -223,10 +249,11 @@ structural claim, and that part held.
 | `scene_tmp` | 16 | scene-load scratch |
 | `attr_shadow` | 128 | **M1-C.** The attribute tables of both physical nametables, 64 bytes each |
 | `attr_mirror` | 128 | **M1-C.** What VRAM is known to hold |
-| `attr_stage` | 16 | **M1-C.** The palettes of one streamed column's 16 quadrant rows |
+| `attr_stage` | 16 | **M1-C.** The ALIASED member's palette per quadrant row |
+| `attr_stage_part` | 16 | **M1-C.** The visible PARTNER's, same indexing — both are needed because the contested quadrant's owner changes within an 8-pixel step |
 | APU driver state | 5 | absolute, see §2a |
-| **Used** | **421** | 149 at M1-B |
-| **Free** | **603** | |
+| **Used** | **437** | 421 at 007-C, 149 at M1-B |
+| **Free** | **587** | of 1,024 |
 
 ### Why there are two attribute shadows and not one
 
@@ -301,8 +328,8 @@ named owners, in this document, before it gets code.
 ## 5. How later systems fit
 
 Assignment 005 §7 asks how combat, inventory, dialogue, NPC and save state
-could coexist. The honest answer is that **123 bytes of zero page and 603 bytes
-of working memory are free** after M1-C, and the following is a sketch of where
+could coexist. The honest answer is that **113 bytes of zero page and 587 bytes
+of working memory are free** after M1-C closure, and the following is a sketch of where
 things would go — **not an allocation, and nothing below is reserved**.
 
 | System | Likely home | Rough size | Note |
@@ -345,8 +372,8 @@ Two structural points that make this plausible rather than wishful:
 
 | | Diagnostic | Production, M1-A | Production, now (M1-C) |
 |---|---|---|---|
-| Zero page used | ~115 B | 80 B | **133 B** |
-| Working memory used | ~900 B | 149 B | **421 B** |
+| Zero page used | ~115 B | 80 B | **143 B** |
+| Working memory used | ~900 B | 149 B | **437 B** |
 | Reserved for future features | none | 10 B, named | **none — all of it spent** |
 | `$6000-$7FFF` | save-record tests | unallocated | unallocated |
 
@@ -361,7 +388,7 @@ of working memory, and the next milestone's estimates in §5 should be read
 knowing that M1-B and M1-C both came in over.
 
 `docs/architecture/PRODUCTION_FRAME_TIMING.md` §4 gives the matching figure for
-CPU time, which after M1-C is **85.9%** of the vertical blank at the
-36,230-frame peak of 79 queue bytes, against **89.4%** at the 84-byte budget
-bound. Both include worst-case interrupt entry. The binding constraint is not
+CPU time: the accepted final M1-C build's **worst measured** vblank-critical
+line costs **64.0%** of the vertical blank, and the 84-byte budget bound
+**89.4%**. (The 85.9% that stood here described the superseded 007-C build.) Both include worst-case interrupt entry. The binding constraint is not
 the vertical blank at all but the main thread's frame — §4.4a.

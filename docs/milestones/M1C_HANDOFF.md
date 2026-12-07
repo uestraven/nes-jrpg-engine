@@ -74,6 +74,12 @@ by their command count.
 | 79 B — the 36,230-frame peak | 1,953 | **85.9%** | 320 (14.1%) |
 | 84 B — the budget bound, worst shape | 2,032 | **89.4%** | 241 (10.6%) |
 
+> **The 79-byte row is superseded** — it is the 007-C peak. The accepted final
+> build's worst measured vblank-critical line is **1,454 cycles, 64.0%**, its
+> short-route queue peak 48 bytes and its 36,230-frame peak 69.
+> `PRODUCTION_FRAME_TIMING.md` §4.3. The 84-byte bound and the budget itself
+> are unchanged.
+
 **`Q_BUDGET_WORLD` = 84**, preserved on this evidence. Lower than M0's 96
 because 96 leaves 65 cycles, which is not a documentable margin.
 
@@ -202,10 +208,18 @@ the queue-refusal integrity defect (§8), and the two seam-schedule defects
 
 ## 12. RAM
 
-Zero page **133** of 256 (87 at M1-B); working memory **421** of 1,024 (149);
-internal RAM ~1,066 of 2,048. **Nothing scales with map area.** The M1-C
+**Superseded by the final M1-C build — see the box below.** As written for
+007-C: zero page **133** of 256 (87 at M1-B); working memory **421** of 1,024
+(149); internal RAM ~1,066 of 2,048. **Nothing scales with map area.** The M1-C
 estimate in `0003` §9 was ~100 and ~310 — low by 2.6× and 2.1×, and the gap was
 bookkeeping the estimate did not name. `PRODUCTION_MEMORY_MAP.md` §2d, §3, §5.
+
+> **Corrected and re-measured for 008 §3.** The 133 above was never right: the
+> 007-C build's own linker map says **138**. The accepted final build
+> (`1b94a9e`) measures **zero page 143 of 256, working memory 437 of 1,024** —
+> +5 and +16 on 007-C, **+21 bytes in all**, accounted for symbol by symbol in
+> `PRODUCTION_MEMORY_MAP.md` §2e. §2f lists the superseded figures. **Cite
+> 143 / 437.**
 
 ## 13. Map format 2
 
@@ -322,7 +336,7 @@ existing documents satisfy several items each and are referenced, not copied.
 | 8 | Seam-management strategy | `ATTRIBUTE_STREAMING.md` §1–§4 and `M1C_ATTRIBUTE_SEAM_GATE.md`; the mandated schedule and the two corrections that made it actually hold — §9 of this document |
 | 9 | Actual Mesen visual evidence | `evidence/authentic/` — `qualify_seam_pixels` (9 checks, per-phase pixel widths), `qualify_scroll_visual` (13 checks, 20 captures through motion), `qualify_world`, `qualify_world_player`, `qualify_world_timing`, `qualify_world_stress`. **232 authentic checks, 0 failed** |
 | 10 | Player and camera integration results | `qualify_world_player.lua` (72 checks) and `EmulatedCameraTracking`; `CAMERA_SYSTEM.md` §4 on the committed camera, §5 on the signed-offset defect |
-| 11 | Memory allocation and remaining headroom | `PRODUCTION_MEMORY_MAP.md` §2d, §2d-bis, §2e, §3, §5, §6 — zero page 133/256, working memory 421/1,024, and how far the estimates were out |
+| 11 | Memory allocation and remaining headroom | `PRODUCTION_MEMORY_MAP.md` §2d, §2d-bis, §2e, §2f, §3, §5, §6 — **final: zero page 143/256, working memory 437/1,024** (the 133/421 first written here was the 007-C figure, and its zero page was wrong; §2e reconciles), and how far the estimates were out |
 | 12 | Revised production VRAM budget | `PRODUCTION_FRAME_TIMING.md` §4.2–§4.4 — `Q_BUDGET_WORLD` = 84, derived, enforced by `stream_queue_bytes`, asserted at assembly time |
 | 13 | Worst-case timing measurements | `PRODUCTION_FRAME_TIMING.md` §4.2 (measured extremes incl. 79 B (the stability peak) and 84 B, fragmented and contiguous), §4.3 (ceiling, margin, both OAM DMA alignments, interrupt entry, DMC), §4.4a (the main thread, measured separately) |
 | 14 | Regression and qualification results | §14 of this document; `build/logs/` for the runs |

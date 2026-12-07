@@ -3,9 +3,17 @@
 How background palette assignment is maintained while the camera scrolls, and
 the one artifact it cannot eliminate.
 
-**Authority:** Assignment 007 §11, Assignment 007-A §3–§8, Assignment 007-B
-§2–§5. **Decision record:** `docs/decisions/0003`. **Gate submission:**
-`docs/milestones/M1C_ATTRIBUTE_SEAM_GATE.md`.
+**Authority:** Assignment 007 §11, 007-A §3–§8, 007-B §2–§5, 007-D..F, and
+Assignment 008 §1 (final owner acceptance).
+**Decision record:** `docs/decisions/0003` §5a carries the **final accepted
+policy**. **Gate submission:** `docs/milestones/M1C_ATTRIBUTE_SEAM_GATE.md`.
+**Measurement history:** `docs/milestones/M1C_SEAM_OPTIMIZATION.md`.
+
+> **ACCEPTED BOUND: 4 PIXELS.** Sections 2, 3 and 3a below describe the
+> schedules that preceded it and their 7- and 8-pixel bounds. Those are
+> **superseded**; they are kept because the measurements that rejected them are
+> the reason the final policy is what it is. For the policy in force, read
+> `0003` §5a.
 
 Read `METATILE_FORMAT.md` first for what an attribute byte is, and
 `MAP_STREAMING.md` for the ring mapping this follows.
@@ -51,7 +59,7 @@ another PPU rendering, which Assignment 007-A §5 explicitly forbids.
 
 | | Result |
 |---|---|
-| Maximum artifact width | **8 px** naive, **7 px** under the best schedule |
+| Maximum artifact width | **8 px** naive, **7 px** under 007-B's schedule — **superseded: 4 px under the accepted policy**, `0003` §5a |
 | Height | full screen, 240 px |
 | Scroll phases affected | **8 of 16** — the conflict depends on coarse-X parity |
 | Affected edge, travelling right | left, at x 8–15, immediately outside the mask |
@@ -106,6 +114,13 @@ problems, 0 unjudged pixels.**
 So the **≤ 7 px** figure that 007-B §4's acceptance boundary rests on survives a
 calibration that cannot launder it. Had the figures moved, the earlier
 acceptance would have been based on a measurement artifact.
+
+**That boundary has since been superseded by a stricter one.** 007-D..F
+replaced the schedule measured here, and the accepted bound is **4 px** — the
+arithmetic minimum of `min(s, 8−s)`. `0003` §5a; the measurements are in
+`M1C_SEAM_OPTIMIZATION.md`, taken by the authentic-mode pixel oracle
+`tools/container/harness/qualify_seam_pixels.lua`, which is a stronger
+instrument than the one used for the table above.
 
 ### The negative control, and the one thing it cannot cover
 
@@ -208,7 +223,8 @@ displayed quadrant through the ring and compares it against the compiled map.
 * The affected region is the **visible half of the leftmost attribute
   quadrant**. A quadrant is 16 px and the mask is 8, so x 0–7 is hidden and
   x 8–15 is not. That is the conflict §1 describes, in the shipped code, at the
-  edge §2 predicted.
+  edge §2 predicted. **Under the accepted policy the affected edge alternates**
+  between there and the right edge, by phase — `0003` §5a.
 * **This oracle resolves quadrants, not pixels.** It can say the quadrant at
   x 8–15 holds the wrong palette; it cannot say how many of those 8 pixels
   visibly differ. §2's figure of **7 px** comes from a pixel-exact comparison
@@ -327,7 +343,7 @@ The acceptance boundary 007-B §4 sets:
 
 | Condition | Status |
 |---|---|
-| Residual horizontal palette seam no wider than **7 px** | the mandated schedule's measured maximum is 7 |
+| Residual horizontal palette seam no wider than **7 px** | the mandated schedule's measured maximum is 7. **Since superseded:** the accepted policy measures **4 px**, and 4 is the arithmetic minimum — `0003` §5a |
 | **No** vertical seams | measured 0 at every position tested |
 | **No** stale attribute corruption | `attr_mirror` is what makes this true; §5 |
 | **No** added masking | none added — the 8-pixel left mask is the approved one and nothing widened it |

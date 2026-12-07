@@ -133,6 +133,13 @@ westward column path that this optimization merely exposed.
 | Zero page | 133 B | **141 B** | +8 |
 | Working memory | 421 B | **437 B** | +16 (`attr_stage_part`) |
 
+> **The "133 B" in this and the following progression tables is wrong**, and so
+> is every zero-page delta derived from it. The accepted 007-C build measures
+> **138**, re-read from its own linker map during 008 §3. The tables are left as
+> they were written — they are the record of what was reported at the time — but
+> the figure to cite is the reconciliation under F9 †: **138 → 143, +5 zero
+> page, +16 working memory, +21 total.**
+
 It is *faster* than the accepted build because `attr_track_owner` writes only
 when ownership actually changes, where the superseded schedule rewrote the
 quadrant once per 8-pixel step unconditionally. The 007-C attempt that consumed
@@ -566,8 +573,11 @@ The 84-byte budget and the queue-refusal integrity contract are unchanged.
 
 **One regression to disclose:** the worst **row** frame now consumes 88% of
 idle slack against 86% at 007-C. Two percentage points, no missed deadline, and
-the row path was already the tightest of the three. The 25 bytes of extra RAM
-are `attr_stage_part` (16) and nine single-byte flags.
+the row path was already the tightest of the three.
+
+> **Corrected during 008 §3.** This paragraph originally read "the 25 bytes of
+> extra RAM"; F9 said 22. **The measured figure is 21 bytes** —
+> `attr_stage_part` (16) and five single-byte flags. See the note under F9.
 
 ## F7. Two further regressions of mine, found by comparison not by qualification
 
@@ -628,7 +638,7 @@ includes `LEFT 90 → UP 90` and `LEFT 40 → …`, 451 direction changes in all
 | Worst column frame, % of idle slack | 86% | 75% | 63% | **62%** |
 | Worst row frame, % of idle slack | 86% | — | — | **87%** |
 | Missed deadlines / refusals | 0 / 0 | 0 / 0 | 0 / 0 | **0 / 0** |
-| Zero page | 133 B | 141 | 141 | **143 B** |
+| Zero page | 138 B † | 141 | 141 | **143 B** |
 | Working memory | 421 B | 437 | 437 | **437 B** |
 
 Vblank percentages are of the 2,273-cycle vertical blank; column and row
@@ -642,8 +652,25 @@ contract are unchanged.
 
 **Disclosed regression:** the worst **row** frame uses 87% of idle slack
 against 86%. One percentage point, no missed deadline, and the row path was
-already the tightest of the three. 22 bytes of extra RAM: `attr_stage_part`
-(16) and six single-byte flags.
+already the tightest of the three.
+
+**† The RAM figures, re-measured for 008 §3.** This table first recorded the
+007-C zero page as 133 bytes and the increase as 22. Both were wrong. The
+accepted revision `9448263` was rebuilt in a detached worktree and its linker
+map read directly: **zero page 138, working memory 421**. Against the final
+`1b94a9e` map (**143** and **437**) the increase is
+
+| | 007-C accepted | final | Δ |
+|---|--:|--:|--:|
+| Zero page | 138 | 143 | +5 |
+| Working memory | 421 | 437 | +16 |
+| | | | **+21** |
+
+and a symbol-by-symbol diff of the two maps accounts for every byte: six new
+RAM symbols, none removed — `attr_stage_part` (16 B) plus `str_ownnow`,
+`str_staged`, `str_stagedali`, `str_switched`, `str_usepart` (1 B each).
+**Cite 21, not 22 or 25.** `PRODUCTION_MEMORY_MAP.md` §2e carries the
+reconciliation and §2f lists every superseded intermediate figure.
 
 ## F10. Remaining limitations
 

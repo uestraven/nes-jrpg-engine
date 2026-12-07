@@ -1,18 +1,13 @@
 # 0003 — Four-directional scrolling: nametable, seam and attribute strategy
 
-**Status:** **approved and implemented.** The mirroring and nametable strategy
-was approved by Assignment 007-A §2. The second compromise found afterwards —
-the 8-pixel mask conceals the tile seam but **not** the attribute seam — was
-submitted as `docs/milestones/M1C_ATTRIBUTE_SEAM_GATE.md` and resolved by
-Assignment 007-B §2, which accepted **Option A**: a bounded residual seam, no
-wider than seven pixels, as an **accepted provisional presentation
-limitation**, subject to owner playtesting. 007-B §3 mandated the measured best
-schedule (late at phase 0, early afterwards), which `stream_attr_column` and
-`stream_attr_early` implement.
-
-Implementation has since begun and the production renderer exists. The
-vertical-blank budget §11 left to be measured **has been measured**:
-`docs/architecture/PRODUCTION_FRAME_TIMING.md` §4.
+**Status:** **ACCEPTED AND CLOSED.** The mirroring and nametable strategy was
+approved by Assignment 007-A §2. The residual attribute seam was accepted by
+007-B §2 as a bounded presentation limitation, then **optimized to 4 pixels**
+by 007-D..F under the **visibility-weighted ownership policy** (008 §3 asks
+that this record state the final policy, below) and granted final owner
+acceptance by Assignment 008 §1.
+**Superseded within this record:** the "late at phase 0, early afterwards"
+schedule of 007-B §3, and the 7-pixel and 8-pixel bounds reported against it.
 **Date:** 2026-12-07, status updated 2026-12-07 after 007-B
 **Authority:** Engineering Assignment 007 §6, §6.1, §11
 **Supersedes:** the open version of this record, which posed the attribute
@@ -169,6 +164,57 @@ edge of the screen, always, whether scrolling or not. No tearing, no garbage,
 no flicker, and no change in behaviour at any fine-scroll offset.
 
 ---
+
+## 5a. THE FINAL ACCEPTED POLICY — visibility-weighted ownership
+
+This supersedes §5's schedule discussion and 007-B §3's phase-based mandate.
+
+The contested quadrant serves two physical columns. With fine scroll `s`:
+
+| | Visible width | Where |
+|---|--:|---|
+| the **aliased** column | `s` | right edge, x 256−s..255 (its other occurrence, x 0..7−s, is entirely inside the 8-pixel mask) |
+| its **partner** | `8 − s` | left edge, x 8..15−s |
+
+**The quadrant is given to whichever member has more pixels on screen**, so the
+error is `min(s, 8−s)`:
+
+| phase | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8–15 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| error (px) | 0 | 1 | 2 | 3 | 4 | 3 | 2 | 1 | **0** |
+| edge | — | R | R | R | R | L | L | L | — |
+
+Maximum **4 px**, integrated **16 pixel-frames** per 16-phase cycle. `s = 4` is
+a tie and goes to the partner, deterministically
+(`ATTR_OWN_PARTNER_MAX` in `world.inc`).
+
+**Four pixels is the arithmetic minimum of this choice, not a tuning result.**
+Whichever member is favoured, the other is wrong by `min(s, 8−s)`, which peaks
+at 4. Going below it requires different hardware, not a better schedule.
+
+**Phases 8–15 are free of conflict** because at odd coarse X the field's two
+members hold adjacent world columns — the halves of one metatile — and
+therefore share a palette. Measured 0 at every condition.
+
+**The artifact alternates edges** within each 8-pixel step as ownership
+changes. That is a consequence of the policy and is documented rather than
+treated as a defect.
+
+Three properties the implementation must preserve, each of which was a measured
+defect before it was an invariant:
+
+1. **Ownership describes the presented frame.** The queue prepared during frame
+   N is flushed by the NMI at frame N+1 together with the scroll written from
+   `cam_shown`, so ownership is computed from `cam_x` with no phase offset and
+   no direction test.
+2. **The staging arrays are keyed to the contested members, not to the streamed
+   column.** Eastward the streamed column is the aliased member; westward it is
+   the partner.
+3. **Re-ownership applies only while the staged column still shares the
+   contested quadrant**, and only after a real column stream has staged
+   palettes.
+
+Full measurement history: `docs/milestones/M1C_SEAM_OPTIMIZATION.md`.
 
 ## 6. Attribute management
 

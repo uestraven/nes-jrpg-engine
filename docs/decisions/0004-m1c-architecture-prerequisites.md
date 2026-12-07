@@ -1,9 +1,22 @@
 # 0004 — M1-C architecture prerequisites
 
-**Status:** items 2, 3 and partly 1 are now **resolved** by
-`docs/decisions/0003` (2026-12-07), which selects the mirroring, nametable and
-attribute strategy and is awaiting approval of one presentation compromise.
-Items 4, 5 and 6 remain open. Item 1's budget still requires measurement.
+**Status: CLOSED with M1-C** (Assignment 008 §3, `M1C_CLOSURE.md`). All six
+items are designed, implemented and qualified; each section below is left as
+written, because it records what was *known* before implementation and the gap
+between that and what was measured is itself the useful part.
+
+| # | Item | Where it was resolved | Caveat |
+|--:|---|---|---|
+| 1 | vblank and queue budgets accounting for OAM DMA | `Q_BUDGET_WORLD = 84`, re-derived by measurement -- `PRODUCTION_FRAME_TIMING.md` section 4 | the **main thread's frame**, not the vertical blank, turned out to be the binding constraint |
+| 2 | attribute streaming | `docs/decisions/0003`, final policy in section 5a; `ATTRIBUTE_STREAMING.md` | a 4-pixel residual seam is accepted, not eliminated -- `M1C_CLOSURE.md` section 6.2 |
+| 3 | nametable ownership and mirroring | `NAMETABLE_MANAGEMENT.md`; horizontal mirroring, the two wrap moduli | -- |
+| 4 | four-directional seam management | `MAP_STREAMING.md`; `stream_update` streams at most one line per **frame** | only **1 px/frame** is qualified -- `M1C_CLOSURE.md` section 6.5 |
+| 5 | camera-relative sprite positioning | `CAMERA_SYSTEM.md`, `src/world/metasprite.s` | qualified for **one** entity, the player. Capacity for more is M1-D.0's subject |
+| 6 | bounded resource decoding and streaming | `MAP_STREAMING.md`, `METATILE_FORMAT.md`; nothing scales with map area | -- |
+
+Earlier status lines recorded items 4, 5 and 6 as open and item 1's budget as
+requiring measurement. That was true when written and is superseded by the
+table above.
 **Date:** 2026-12-07
 **Authority:** *M1-B — Architectural Acceptance and Validation Hold*
 **Affects:** M1-C (scrolling). **Supersedes:** nothing. **Absorbs:** nothing —
