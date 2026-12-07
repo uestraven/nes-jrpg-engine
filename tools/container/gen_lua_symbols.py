@@ -72,6 +72,14 @@ WORLD_NEEDED = (
     "player_dir", "player_step", "player_move_dir",
     "player_pose", "player_walk", "player_buffer", "player_blocked",
     "ms_count",
+    # camera and streaming (M1-C)
+    "cam_x", "cam_y", "cam_shown_x", "cam_shown_y", "cam_max_x", "cam_max_y",
+    "cam_tcol", "cam_trow",
+    "str_col", "str_row", "str_attr_phase",
+    "str_overflow", "str_cols", "str_rows", "str_attrs", "str_skipped",
+    "str_qpeak",
+    "attr_shadow", "attr_stage",
+    "map_init_mt_x", "map_init_mt_y",
     # compiled resources, for reading metatile tables out of PRG directly
     "world_map_table", "world_palettes", "world_tileset_header",
     "mt_tile_tl", "mt_tile_tr", "mt_tile_bl", "mt_tile_br", "mt_flags",
@@ -80,6 +88,7 @@ WORLD_NEEDED = (
     "world_main", "world_render_view", "world_load_map", "world_set_view",
     "player_update", "player_try_step", "player_screen_pos",
     "ms_draw_16x16",
+    "camera_update", "camera_commit", "stream_update", "stream_prepare_scene",
     # compiled sprite resource
     "player_sprite_palette", "player_frame_tile",
 )

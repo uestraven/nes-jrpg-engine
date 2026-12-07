@@ -66,6 +66,13 @@ STEP_FRAMES = CFG_MOVE["MOVE_STEP_FRAMES"]
 WALK_FRAMES = CFG_MOVE["WALK_FRAMES"]
 
 
+def signed8(value):
+    """A byte as two's complement. player_off_x holds -1..-15 travelling left
+    or up, stored as $FF..$F1; adding it as an unsigned byte is wrong by 256,
+    which is the defect that put the camera a screen away from the player."""
+    return value - 256 if value >= 128 else value
+
+
 def tap_step(session, button):
     """Walk exactly one metatile, or refuse exactly once, then come to rest.
 
@@ -104,84 +111,120 @@ def compiled_map_palettes(session, map_id):
 
 
 class EmulatedWorldAttributePalettes(unittest.TestCase):
-    """The attribute table in PPU memory, byte by byte and field by field."""
+    """Every DISPLAYED palette region, against the compiled world.
 
-    @classmethod
-    def setUpClass(cls):
+    M1-B's version of this walked attribute byte indices directly, because the
+    viewport was the nametable and the two were the same thing. Under M1-C a
+    world tile lands at ring position (W mod 32, R mod 60) across two physical
+    nametables, and the camera can be anywhere -- so this walks the DISPLAYED
+    metatiles, maps each through the ring to the attribute byte and quadrant
+    that actually serves it, and compares.
+
+    Only displayed regions are checked, and that is deliberate rather than
+    convenient. The aliased nametable column holds the world column one screen
+    to the right, which on a map narrower than the ring is outside the map
+    entirely; its field is never shown, because the leftmost 8 pixels of
+    background are blanked. Asserting anything about it would be asserting
+    something about memory the player cannot see.
+    """
+
+    MAP = 4          # the 64x60 streaming fixture, where nothing is clamped
+
+    def setUp(self):
+        # A FRESH session per test. setUpClass shared one, so each test began
+        # wherever the previous one had left the camera -- and a failure
+        # reported "after walking 200 frames" from a position 350 pixels away
+        # from where that leg actually started. Shared mutable state between
+        # tests is a defect in the tests, not a saving.
         support.require_world_build()
-        cls.session = support.WorldSession()
-        # The selector starts on map 0; the palette test pattern is map 3.
-        # A advances the map in M1-B -- the D-pad belongs to the player now.
-        for _ in range(MAP_PALETTE_DEMO):
-            cls.session.press(BUTTON_A)
-        cls.session.frames(4)
-        if cls.session.u8("demo_map") != MAP_PALETTE_DEMO:
-            raise unittest.SkipTest(
-                f"the selector is on map {cls.session.u8('demo_map')}, not the "
-                f"palette test pattern")
+        self.s = support.WorldSession()
+        for _ in range(self.MAP):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != self.MAP:
+            self.skipTest("could not select the large map")
 
-    def expected_bytes(self):
-        """The 64 attribute bytes the compiled map implies, and a per-byte mask
-        of which fields are meaningful.
+    def walk(self, button, frames):
+        self.s.nes.set_buttons(0, button)
+        self.s.nes.run_frames(frames)
+        self.s.nes.set_buttons(0, 0)
+        self.s.nes.run_frames(2)
 
-        The viewport is 15 metatile rows and a byte spans two, so the last
-        attribute row has no bottom metatiles: those fields cover nametable
-        tile rows 30-31, which the PPU never displays.
+    def check_displayed(self):
+        """Compare every displayed metatile's palette. Returns the mismatches.
+
+        SAMPLED, NOT EXHAUSTIVE over pixels: this checks every displayed
+        attribute QUADRANT -- all of them, 16 x 15 of them -- by reading the
+        attribute byte the ring maps it to. It does not compare rendered
+        pixels; the Mesen qualification does that. Addendum item 6 asks for the
+        distinction to be explicit, so it is stated here rather than implied.
         """
-        grid, _, _ = compiled_map_palettes(self.session, MAP_PALETTE_DEMO)
-        vx, vy = self.session.u8("view_mt_x"), self.session.u8("view_mt_y")
-        want, mask = [0] * 64, [0] * 64
-        for row in range(VIEW_H):
-            for col in range(VIEW_W):
-                quadrant = ((row & 1) << 1) | (col & 1)
-                index = (row // 2) * 8 + (col // 2)
-                pal = grid[(vx + col, vy + row)]
-                want[index] |= pal << (quadrant * 2)
-                mask[index] |= 0x03 << (quadrant * 2)
-        return want, mask
-
-    def test_every_attribute_field_matches_its_own_metatile(self):
-        """All four fields of all 64 bytes -- 256 palette selections, against
-        the compiled resource. M1-A checked only the top-left metatile of each
-        block, so three quarters of the attribute table went unverified."""
-        want, mask = self.expected_bytes()
+        s = self.s
+        grid, mw, mh = compiled_map_palettes(s, self.MAP)
+        cam_x, cam_y = s.u16("cam_x"), s.u16("cam_y")
         bad = []
-        for i in range(64):
-            got = self.session.attr_byte(i) & mask[i]
-            if got != want[i]:
-                bad.append(f"byte {i} at $23{0xC0 + i:02X}: PPU has "
-                           f"${got:02X}, the map wants ${want[i]:02X}")
-        self.assertEqual(bad, [], "\n".join(bad[:8]))
+        # Displayed background starts at x = 8: the leftmost 8 pixels are
+        # blanked, so the metatile there is not shown.
+        for sy in range(0, 240, 8):
+            for sx in range(8, 256, 8):
+                wtx = (cam_x + sx) // 8          # world tile
+                wty = (cam_y + sy) // 8
+                mtx, mty = wtx // 2, wty // 2
+                if not (0 <= mtx < mw and 0 <= mty < mh):
+                    continue
+                vcol, vrow = wtx % 32, wty % 60
+                half = 0 if vrow < 30 else 64
+                r = vrow if vrow < 30 else vrow - 30
+                index = half + (r // 4) * 8 + (vcol // 4)
+                shift = (((r % 4) // 2) * 2 + ((vcol % 4) // 2)) * 2
+                base = 0x23C0 if vrow < 30 else 0x2BC0
+                byte = s.nes.ppu.vram_read(base + (index & 63))
+                got = (byte >> shift) & 0x03
+                want = grid[(mtx, mty)]
+                if got != want:
+                    bad.append((sx, sy, wtx, wty, got, want))
+        return bad
 
-    def test_the_rendered_table_really_does_mix_palettes(self):
-        """Guards the test above: it would also pass on a uniform map, which is
-        exactly how M1-A's equivalent passed while the capability was absent."""
-        want, mask = self.expected_bytes()
-        mixed = 0
-        for i in range(64):
-            fields = {(want[i] >> (q * 2)) & 0x03
-                      for q in range(4) if mask[i] >> (q * 2) & 0x03}
-            if len(fields) > 1:
-                mixed += 1
-        self.assertGreaterEqual(
-            mixed, 16,
-            f"only {mixed} of 64 attribute bytes mix palettes; this map is "
-            f"supposed to be the adversarial case")
+    def test_every_displayed_palette_region_matches_the_world(self):
+        bad = self.check_displayed()
+        self.assertEqual(
+            bad[:6], [],
+            f"{len(bad)} displayed palette regions disagree with the compiled "
+            f"map; first few (screen x, screen y, world tile x, world tile y, "
+            f"got, want): {bad[:6]}")
 
-    def test_the_canonical_E4_byte_is_in_ppu_memory(self):
-        """Pattern rows 2-3 alternate palettes 0,1,2,3 in reading order, which
-        is the example the NESdev page gives. Attribute row 1 is bytes 8-15."""
-        got = [self.session.attr_byte(i) for i in range(8, 16)]
-        self.assertEqual(got, [0xE4] * 8,
-                         "every byte of attribute row 1 should read $E4")
+    def test_palettes_stay_correct_after_scrolling_in_all_directions(self):
+        """The regression that matters: streaming must leave the attribute
+        table correct, not merely plausible."""
+        for button, frames in ((BUTTON_RIGHT, 200), (BUTTON_DOWN, 200),
+                               (BUTTON_LEFT, 120), (BUTTON_UP, 120)):
+            self.walk(button, frames)
+            bad = self.check_displayed()
+            self.assertEqual(
+                bad[:4], [],
+                f"after walking {frames} frames, {len(bad)} regions wrong: "
+                f"{bad[:4]}")
 
-    def test_no_attribute_byte_is_one_palette_replicated(self):
-        """A renderer that still built the byte from one metatile could only
-        ever produce $00, $55, $AA or $FF. Pattern rows 2-3 prove it does not."""
-        for i in range(8, 16):
-            self.assertNotIn(self.session.attr_byte(i),
-                             (0x00, 0x55, 0xAA, 0xFF),
-                             f"attribute byte {i} is a replicated palette")
+    def test_palettes_stay_correct_across_the_nametable_row_boundary(self):
+        """Walking down past world tile row 30 crosses from the first physical
+        nametable into the second. The ring mapping is what makes that
+        invisible, and this is the test that it is."""
+        self.walk(BUTTON_DOWN, 16 * 20)       # ~20 metatiles down
+        self.assertGreater(self.s.u16("cam_y"), 240,
+                           "this test needs the camera past the boundary")
+        bad = self.check_displayed()
+        self.assertEqual(bad[:4], [], f"{len(bad)} regions wrong: {bad[:4]}")
+
+    def test_mixed_palette_regions_are_actually_present(self):
+        """Guards the three tests above: on uniform terrain they would pass
+        while proving nothing. The large map's adversarial block changes
+        palette on every metatile in both axes."""
+        s = self.s
+        grid, mw, mh = compiled_map_palettes(s, self.MAP)
+        # the authored adversarial region: columns 38-48, rows 50-55
+        seen = {grid[(x, y)] for x in range(38, 49) for y in range(50, 56)}
+        self.assertEqual(seen, {0, 1, 2, 3},
+                         f"the adversarial block should use all four "
+                         f"palettes, found {sorted(seen)}")
 
 
 class EmulatedWorldSceneLoadCost(unittest.TestCase):
@@ -193,8 +236,18 @@ class EmulatedWorldSceneLoadCost(unittest.TestCase):
     # more than one frame of forced blank; the bound here is deliberately loose
     # because the figure that matters is the one the test prints, and a tight
     # bound would turn an unrelated change into a mysterious failure.
+    #
+    # M1-C RAISED THIS from 8 frames to 40. M1-B's scene load wrote one
+    # nametable -- 1,040 bytes; M1-C fills BOTH physical nametables plus the
+    # attribute shadow, 2,048 bytes, and performs a map lookup for each of
+    # 1,920 tiles. Assignment 007 section 9 permits rendering-disabled bulk
+    # initialisation at demonstration map selection, and forbids it only for
+    # ordinary scrolling updates -- which never disable rendering.
+    #
+    # It is a visible black interval when changing map, and it is reported in
+    # the owner validation instructions rather than left to be discovered.
     FRAME_CYCLES = 29781
-    MAX_FRAMES = 8
+    MAX_FRAMES = 40
 
     def test_a_scene_load_fits_the_forced_blank_window(self):
         support.require_world_build()
@@ -554,52 +607,140 @@ class EmulatedPlayerCollision(unittest.TestCase):
                              f"doorway at column {col} blocks")
 
 
-class EmulatedPlayerCameraConfinement(unittest.TestCase):
-    """M1-B has a FIXED camera, so the player is confined to the viewport.
+class EmulatedCameraTracking(unittest.TestCase):
+    """The camera, which replaces M1-B's fixed viewport.
 
-    This is a milestone limitation, not an engine one, and it is tested
-    separately from terrain collision because it fails for a different reason
-    and M1-C removes it.
+    M1-B confined the player to the viewport and this class asserted that
+    confinement. Assignment 007 section 8 removes it from normal exploration,
+    so those two expectations are legitimately superseded and are replaced here
+    by the behaviour that took their place: the camera follows, and it clamps.
     """
 
-    def test_the_player_cannot_leave_the_fixed_viewport(self):
+    def setUp(self):
         support.require_world_build()
-        s = support.WorldSession()
-        # The oversized map's second region has map in every direction, so a
-        # viewport edge there is NOT also a map edge.
-        s.press(BUTTON_A)                 # map 1: the 32x30 overworld
-        s.press(BUTTON_B)                 # region 1
-        s.frames(4)
-        if s.u8("demo_map") != 1:
-            self.skipTest("could not select the oversized map")
-        vx, vy = s.u8("view_mt_x"), s.u8("view_mt_y")
-        self.assertTrue(vx > 0 or vy > 0,
-                        "this test needs a region away from the map origin")
+        self.s = support.WorldSession()
+        # The 64x60 streaming map, whose spawn is a path intersection with a
+        # clear route in all four directions. The 32x30 overworld was used
+        # first and its river blocked the eastward route before the test could
+        # reach the old viewport boundary -- correct engine behaviour, wrong
+        # fixture for a camera test.
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
 
-        for button in (BUTTON_UP, BUTTON_LEFT, BUTTON_DOWN, BUTTON_RIGHT):
+    def cam(self):
+        return self.s.u16("cam_x"), self.s.u16("cam_y")
+
+    def test_the_player_crosses_the_old_viewport_boundary(self):
+        """The point of the milestone. The M1-B viewport was 16 metatiles
+        wide; the player must walk past column 16 without interruption."""
+        start_x = self.s.u8("player_mt_x")
+        self.s.nes.set_buttons(0, BUTTON_RIGHT)
+        self.s.nes.run_frames(STEP_FRAMES * 14)
+        self.s.nes.set_buttons(0, 0)
+        self.s.nes.run_frames(STEP_FRAMES)
+        self.assertGreater(self.s.u8("player_mt_x"), 16,
+                           "the player did not get past the old viewport edge")
+        self.assertGreater(self.s.u16("cam_x"), 0, "the camera followed")
+
+    def test_the_camera_is_stable_when_idle(self):
+        self.s.nes.set_buttons(0, BUTTON_RIGHT)
+        self.s.nes.run_frames(STEP_FRAMES * 3)
+        self.s.nes.set_buttons(0, 0)
+        self.s.nes.run_frames(STEP_FRAMES)
+        before = self.cam()
+        self.s.nes.run_frames(90)
+        self.assertEqual(self.cam(), before,
+                         "the camera drifted while the player stood still")
+
+    def test_the_camera_is_stable_when_movement_is_blocked(self):
+        """A refused step does not move the player, so it must not move the
+        camera either."""
+        self.s.nes.set_buttons(0, BUTTON_LEFT)
+        self.s.nes.run_frames(STEP_FRAMES * 30)
+        before = self.cam()
+        blocked_before = self.s.u16("player_blocked")
+        self.s.nes.run_frames(STEP_FRAMES * 4)
+        self.s.nes.set_buttons(0, 0)
+        self.assertGreater(self.s.u16("player_blocked"), blocked_before,
+                           "this test needs the player to be blocked")
+        self.assertEqual(self.cam(), before,
+                         "the camera moved while the player was blocked")
+
+    def test_the_camera_clamps_at_the_map_origin(self):
+        self.s.nes.set_buttons(0, BUTTON_LEFT)
+        self.s.nes.run_frames(STEP_FRAMES * 30)
+        self.s.nes.set_buttons(0, BUTTON_UP)
+        self.s.nes.run_frames(STEP_FRAMES * 30)
+        self.s.nes.set_buttons(0, 0)
+        self.s.nes.run_frames(STEP_FRAMES)
+        self.assertEqual(self.cam(), (0, 0),
+                         "the camera should be clamped at the top-left")
+
+    def test_the_camera_clamps_and_never_exceeds_its_limits(self):
+        """cam_max is map pixels minus the screen. The camera must never go
+        past it in either axis, however long the player walks.
+
+        This checks the INVARIANT rather than that a particular route reaches
+        the corner: the large map's river is crossable only at two bridges, so
+        a blind 'hold right' legitimately stops short. An earlier version
+        asserted arrival and failed on the terrain rather than on the camera.
+        """
+        mx = self.s.u16("cam_max_x")
+        my = self.s.u16("cam_max_y")
+        self.assertGreater(mx, 0, "this test needs a map wider than a screen")
+        self.assertGreater(my, 0, "and taller than one")
+        for button in (BUTTON_RIGHT, BUTTON_DOWN, BUTTON_RIGHT, BUTTON_DOWN):
+            self.s.nes.set_buttons(0, button)
+            for _ in range(STEP_FRAMES * 30):
+                self.s.nes.run_frames(1)
+                self.assertLessEqual(self.s.u16("cam_x"), mx,
+                                     "cam_x exceeded cam_max_x")
+                self.assertLessEqual(self.s.u16("cam_y"), my,
+                                     "cam_y exceeded cam_max_y")
+            self.s.nes.set_buttons(0, 0)
+            self.s.nes.run_frames(2)
+        self.assertGreater(self.s.u16("cam_x") + self.s.u16("cam_y"), 400,
+                           "the camera should have travelled a long way")
+
+    def test_the_camera_reverses_cleanly(self):
+        """No inertia, so a reversal is immediate and symmetric."""
+        self.s.nes.set_buttons(0, BUTTON_RIGHT)
+        self.s.nes.run_frames(STEP_FRAMES * 4)
+        self.s.nes.set_buttons(0, 0)
+        self.s.nes.run_frames(STEP_FRAMES)
+        there = self.s.u16("cam_x")
+        self.s.nes.set_buttons(0, BUTTON_LEFT)
+        self.s.nes.run_frames(STEP_FRAMES * 4)
+        self.s.nes.set_buttons(0, 0)
+        self.s.nes.run_frames(STEP_FRAMES)
+        back = self.s.u16("cam_x")
+        self.assertLess(back, there, "the camera came back")
+
+    def test_a_one_screen_map_does_not_scroll(self):
+        """The village is exactly one screen, so cam_max is zero on both axes
+        and the camera must never move -- Assignment 007 section 7's
+        'maps equal to the visible playfield'."""
+        s = support.WorldSession()          # map 0: the 16x15 village
+        self.assertEqual(s.u8("demo_map"), 0)
+        self.assertEqual(s.u16("cam_max_x"), 0)
+        self.assertEqual(s.u16("cam_max_y"), 0)
+        for button in (BUTTON_RIGHT, BUTTON_DOWN, BUTTON_LEFT, BUTTON_UP):
             s.nes.set_buttons(0, button)
-            s.nes.run_frames(STEP_FRAMES * 20)
+            s.nes.run_frames(STEP_FRAMES * 10)
             s.nes.set_buttons(0, 0)
             s.nes.run_frames(2)
-            x, y = s.u8("player_mt_x"), s.u8("player_mt_y")
-            self.assertGreaterEqual(x, vx)
-            self.assertLess(x, vx + VIEW_W)
-            self.assertGreaterEqual(y, vy)
-            self.assertLess(y, VIEW_H + vy)
+            self.assertEqual((s.u16("cam_x"), s.u16("cam_y")), (0, 0),
+                             "a one-screen map must not scroll")
 
-    def test_changing_region_moves_the_player_with_the_viewport(self):
-        """The player is re-placed at the centre of the new viewport rather
-        than left behind off-screen."""
-        support.require_world_build()
+    def test_the_player_spawns_where_the_map_says(self):
+        """M1-B centred the player in the viewport. The spawn is now a
+        validated field of the map resource, and the pipeline refuses a map
+        whose spawn is not enterable."""
         s = support.WorldSession()
-        s.press(BUTTON_A)
-        s.frames(4)
-        for _ in range(3):
-            s.press(BUTTON_B)
-            s.frames(4)
-            vx, vy = s.u8("view_mt_x"), s.u8("view_mt_y")
-            self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")),
-                             (vx + 8, vy + 7))
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")),
+                         (s.u8("map_init_mt_x"), s.u8("map_init_mt_y")))
 
 
 class EmulatedPlayerAnimation(unittest.TestCase):
@@ -681,19 +822,37 @@ class EmulatedPlayerAnimation(unittest.TestCase):
 
     def test_each_direction_selects_its_own_artwork(self):
         """facing * 3 + pose must land on a different frame per direction, and
-        the compiled tile index must follow."""
+        the compiled tile index must follow.
+
+        Sampled while IDLE after a complete step, so the pose is always
+        POSE_STAND and the four frames are 0, 3, 6 and 9 -- tiles 0, 12, 24
+        and 36. The earlier version ran a fixed 8 frames and then 6, which was
+        half a step at the approved speed, so it sampled mid-stride and the
+        pose it caught depended on the walk timer. It reported three distinct
+        tiles rather than four for that reason, not because the artwork was
+        wrong.
+        """
         seen = {}
         for button, expect_dir in ((BUTTON_UP, 1), (BUTTON_LEFT, 2),
                                    (BUTTON_RIGHT, 3), (BUTTON_DOWN, 0)):
-            self.s.nes.set_buttons(0, button)
-            self.s.nes.run_frames(8)
-            self.s.nes.set_buttons(0, 0)
-            self.s.nes.run_frames(6)
+            tap_step(self.s, button)
             self.assertEqual(self.s.u8("player_dir"), expect_dir)
+            self.assertEqual(self.s.u8("player_step"), 0, "must be idle")
+            self.assertEqual(self.s.u8("player_pose"), 0, "POSE_STAND")
+            # REAL OAM LAGS RAM BY ONE FRAME, and that is the OAM path working
+            # as designed rather than a defect: the main thread composes the
+            # shadow during a frame and the NMI uploads it at the START of the
+            # next vertical blank. Reading ppu.oam immediately after the step
+            # completes therefore sees the frame composed with the last WALK
+            # pose, not the standing pose that is already in RAM. One more
+            # frame lets the DMA deliver it.
+            self.s.nes.run_frames(2)
             seen[expect_dir] = self.s.nes.ppu.oam[1]     # tile of sprite 0
         self.assertEqual(len(set(seen.values())), 4,
                          f"four facings produced {len(set(seen.values()))} "
                          f"distinct tiles: {seen}")
+        self.assertEqual([seen[d] for d in (0, 1, 2, 3)], [0, 12, 24, 36],
+                         "frame = facing * 3 + pose, four tiles per frame")
 
 
 class EmulatedPlayerMetasprite(unittest.TestCase):
@@ -724,10 +883,19 @@ class EmulatedPlayerMetasprite(unittest.TestCase):
     def test_the_metasprite_is_where_the_logical_position_says(self):
         """The derived screen position, checked against OAM. OAM's Y is the
         true Y minus one, which is hardware, so the expected value accounts
-        for it rather than the test being written around it."""
-        vx, vy = self.s.u8("view_mt_x"), self.s.u8("view_mt_y")
-        x = (self.s.u8("player_mt_x") - vx) * 16 + self.s.u8("player_off_x")
-        y = (self.s.u8("player_mt_y") - vy) * 16 + self.s.u8("player_off_y")
+        for it rather than the test being written around it.
+
+        CAMERA-RELATIVE, not viewport-relative. This test previously subtracted
+        M1-B's `view_mt_x`/`view_mt_y`, which M1-C replaced with the camera. It
+        kept passing on a one-screen map only because both the viewport origin
+        and the camera are zero there -- so it would have gone on passing while
+        measuring nothing on every map that scrolls.
+        """
+        s = self.s
+        world_x = s.u8("player_mt_x") * 16 + signed8(s.u8("player_off_x"))
+        world_y = s.u8("player_mt_y") * 16 + signed8(s.u8("player_off_y"))
+        x = world_x - s.u16("cam_shown_x")
+        y = world_y - s.u16("cam_shown_y")
         self.assertEqual(self.oam(0)["x"], x)
         self.assertEqual(self.oam(0)["y"], (y - 1) & 0xFF)
 
@@ -917,3 +1085,257 @@ class EmulatedPlayerMetaspriteClipping(unittest.TestCase):
         self.assertEqual(ys, [0, 0, 7, 7],
                          "the top quadrants clamp to OAM Y 0 (scanlines 1-8) "
                          "and the bottom pair follow at OAM Y 7")
+
+
+# ---------------------------------------------------------------------------
+# The re-derived production vertical-blank budget. Assignment 007 section 13.
+# ---------------------------------------------------------------------------
+
+VBLANK_CYCLES = 2273            # NTSC, 20 scanlines x 113.667 CPU cycles
+INTERRUPT_ENTRY = 13            # 7 for the NMI sequence, up to 6 for the
+                                # in-flight instruction to retire: cycles the
+                                # measurement below starts too late to see
+
+
+class EmulatedProductionVblankBudget(unittest.TestCase):
+    """The budget is re-derived by measurement, and enforced, not inherited.
+
+    M0's 96-byte figure was derived against a vertical blank with nothing else
+    in it. The production ROM runs OAM DMA every frame, which takes 513 of the
+    2,273 cycles before the queue is touched, so the figure has to be redone.
+    `Q_BUDGET_WORLD` in world.inc carries the derivation; this class is the
+    measurement it rests on.
+
+    WHAT INTERVAL IS TIMED, and why it is not the whole NMI. The handler's last
+    PPU register write is the second PPUSCROLL store. `input_poll`, `apu_tick`
+    and the frame counters run after it and touch no PPU register, so they may
+    legitimately continue once rendering has resumed -- they need only finish
+    before the next NMI, 29,780 cycles away. Timing the whole handler instead
+    overstates the vblank cost by about 610 cycles and makes a comfortable
+    budget look like an overrun. That mistake was made once here; these tests
+    time entry to the last scroll write, which is the interval that must fit.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+    # ------------------------------------------------------------- measuring
+    def sweep(self, frames_per_direction=240):
+        """-> {queue_bytes: worst vblank-critical cycles} over all four axes.
+
+        Returns the worst case per queue occupancy rather than an average,
+        because a budget is a statement about the worst frame.
+        """
+        s = self.s
+        ram, cpu = s.nes.ram, s.nes.cpu
+        nmi = s.addr("nmi_handler")
+        poll = s.addr("input_poll")      # the first instruction after the
+                                         # last PPU register write
+        qlen = s.addr("ppubuf_len") & 0x07FF
+        worst = {}
+        for button in (BUTTON_RIGHT, BUTTON_DOWN, BUTTON_LEFT, BUTTON_UP):
+            s.nes.set_buttons(0, button)
+            seen = 0
+            while seen < frames_per_direction:
+                if cpu.pc == nmi:
+                    occupancy = ram[qlen]
+                    start, sp = cpu.cycles, cpu.sp
+                    critical = None
+                    for _ in range(5000):
+                        s.nes.step_instruction()
+                        if critical is None and cpu.pc == poll:
+                            critical = cpu.cycles - start
+                        if cpu.sp > sp + 2:     # the handler has unwound
+                            break
+                    seen += 1
+                    if critical is not None:
+                        worst[occupancy] = max(worst.get(occupancy, 0),
+                                               critical)
+                else:
+                    s.nes.step_instruction()
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(2)
+        return worst
+
+    def test_the_vblank_critical_interval_fits_with_a_documented_margin(self):
+        """The acceptance measurement. Section 13 requires the budget be
+        enforced with a margin preserved, so a margin that has quietly
+        evaporated must fail here rather than be discovered on hardware."""
+        worst = self.sweep()
+        self.assertTrue(worst, "no streaming frames were observed")
+        peak = max(worst.values())
+        charged = peak + INTERRUPT_ENTRY
+        margin = VBLANK_CYCLES - charged
+        self.assertGreater(
+            margin, 0,
+            f"the vblank-critical NMI interval is {charged} cycles including "
+            f"interrupt entry, which overruns the {VBLANK_CYCLES}-cycle "
+            f"vertical blank")
+        # A margin is only a margin if it is big enough to absorb something.
+        # Ten per cent is the figure world.inc's derivation is written against.
+        self.assertGreaterEqual(
+            margin, VBLANK_CYCLES // 10,
+            f"only {margin} cycles of vertical blank remain "
+            f"({margin / VBLANK_CYCLES:.1%}); world.inc's derivation claims a "
+            f"margin of about 15% and the budget must be reduced if that is no "
+            f"longer true")
+
+    def test_the_measured_cost_model_still_predicts_the_budget(self):
+        """The derivation in world.inc is arithmetic on two measured numbers --
+        a fixed cost and a per-byte cost. If either moves, the budget it
+        produced is wrong even though nothing has overrun yet, so the model is
+        checked rather than only its conclusion."""
+        worst = self.sweep()
+        occupancies = sorted(worst)
+        self.assertGreaterEqual(len(occupancies), 3,
+                                "too few distinct queue occupancies to fit a "
+                                "cost model")
+        lo, hi = occupancies[0], occupancies[-1]
+        per_byte = (worst[hi] - worst[lo]) / (hi - lo)
+        fixed = worst[lo] - per_byte * lo
+
+        # Both from the measurement recorded in world.inc. The tolerance is
+        # wide enough to survive a different map or route and narrow enough
+        # that adding work to the handler fails the test.
+        self.assertAlmostEqual(
+            fixed, 671, delta=60,
+            msg=f"the fixed vblank-critical cost is now {fixed:.0f} cycles, "
+                f"not the ~671 world.inc's budget is derived from")
+        self.assertAlmostEqual(
+            per_byte, 15.88, delta=1.5,
+            msg=f"a queue byte now costs {per_byte:.2f} cycles, not the "
+                f"~15.88 world.inc's budget is derived from")
+
+        # And the conclusion: the budget must be inside the ceiling the model
+        # gives, which is what makes Q_BUDGET_WORLD a derived number rather
+        # than a guess.
+        ceiling = (VBLANK_CYCLES - INTERRUPT_ENTRY - fixed) / per_byte
+        self.assertLessEqual(
+            CFG_MOVE["Q_BUDGET_WORLD"], ceiling,
+            f"Q_BUDGET_WORLD is {CFG_MOVE['Q_BUDGET_WORLD']} but the measured "
+            f"ceiling is {ceiling:.0f} bytes")
+
+    # ------------------------------------------------------------- enforcing
+    def test_the_queue_never_exceeds_the_budget_while_exploring(self):
+        """str_qpeak is the high-water mark the main thread records before the
+        NMI drains the queue. Sampling ppubuf_len from the test instead would
+        always read zero, because a frame boundary is exactly where the flush
+        has just happened."""
+        s = self.s
+        for button in (BUTTON_RIGHT, BUTTON_DOWN, BUTTON_LEFT, BUTTON_UP):
+            s.hold(button, 300)
+            s.release()
+        budget = CFG_MOVE["Q_BUDGET_WORLD"]
+        self.assertLessEqual(
+            s.u8("str_qpeak"), budget,
+            f"the queue reached {s.u8('str_qpeak')} bytes against a budget of "
+            f"{budget}")
+        self.assertEqual(
+            s.u16("str_overflow"), 0,
+            "a VRAM update was refused during ordinary exploration, so the "
+            "budget is too small for the work the streamer is asked to do")
+
+    def call(self, name, limit=2000):
+        """Call a routine directly and return the processor status.
+
+        Used to exercise the budget gate at occupancies ordinary gameplay does
+        not reach. The WORLD segment is in a fixed bank, so an ordinary jsr
+        reaches it with banking in its default state.
+        """
+        s = self.s
+        nes, cpu = s.nes, s.nes.cpu
+        sentinel = 0x8000
+        sp = cpu.sp
+        nes.ram[0x0100 + sp] = ((sentinel - 1) >> 8) & 0xFF
+        nes.ram[0x0100 + ((sp - 1) & 0xFF)] = (sentinel - 1) & 0xFF
+        cpu.sp = (sp - 2) & 0xFF
+        cpu.pc = s.addr(name)
+        for _ in range(limit):
+            nes.step_instruction()
+            if cpu.pc == sentinel:
+                return cpu.p
+        raise AssertionError(f"{name} did not return within {limit} "
+                             f"instructions")
+
+    def attempt(self, occupancy, payload):
+        """Offer the gate a `payload`-byte command with the queue already
+        `occupancy` bytes deep. -> (refused, resulting ppubuf_len)."""
+        s = self.s
+        qlen = s.addr("ppubuf_len") & 0x07FF
+        s.nes.ram[qlen] = occupancy
+        for i, name in enumerate(("tmp0", "tmp1", "tmp2", "tmp3")):
+            s.nes.ram[s.addr(name) & 0x07FF] = (0x23, 0xC0, 0, payload)[i]
+        # Any readable source will do; the queue copies the payload out.
+        s.nes.ram[s.addr("ptr") & 0x07FF] = s.addr("attr_shadow") & 0xFF
+        s.nes.ram[(s.addr("ptr") & 0x07FF) + 1] = s.addr("attr_shadow") >> 8
+        status = self.call("stream_queue_bytes")
+        return bool(status & 0x01), s.nes.ram[qlen]
+
+    def test_the_budget_gate_refuses_rather_than_exceeding_the_budget(self):
+        """The enforcement itself. Without this the budget would be a comment.
+
+        Checked either side of the boundary, because a gate that refuses
+        everything would pass a one-sided test while silently breaking the
+        engine -- and a gate that refuses nothing is what the budget exists to
+        prevent.
+        """
+        budget = CFG_MOVE["Q_BUDGET_WORLD"]
+        header = CFG_MOVE["Q_CMD_HEADER"]
+        payload = 8
+
+        exact = budget - header - payload       # fills the budget precisely
+        refused, length = self.attempt(exact, payload)
+        self.assertFalse(refused,
+                         f"a command that exactly fills the budget was "
+                         f"refused at occupancy {exact}")
+        self.assertEqual(length, budget,
+                         "the accepted command did not land at the budget")
+
+        refused, length = self.attempt(exact + 1, payload)
+        self.assertTrue(refused,
+                        f"a command one byte over the budget was ACCEPTED at "
+                        f"occupancy {exact + 1}; the budget is not enforced")
+        self.assertEqual(
+            length, exact + 1,
+            "the refused command still modified the queue, so it was "
+            "partially applied -- a torn tile run no later crossing repairs")
+
+    def test_a_refused_command_is_counted_not_silently_dropped(self):
+        """Section 12 requires queue exhaustion be deterministic AND
+        instrumented. A drop that nothing records is indistinguishable from
+        correct streaming until the display is wrong."""
+        s = self.s
+        ram, cpu = s.nes.ram, s.nes.cpu
+        nmi = s.addr("nmi_handler")
+        qlen = s.addr("ppubuf_len") & 0x07FF
+        budget = CFG_MOVE["Q_BUDGET_WORLD"]
+        before = s.u16("str_overflow")
+
+        # The queue has to be filled where the STREAMER will see it, which is
+        # after the handler has unwound and before the main thread runs. Poking
+        # ppubuf_len from a frame boundary instead achieves nothing: the flush
+        # has just set it to zero and will do so again before stream_update is
+        # reached. That mistake made this test pass against an unenforced
+        # budget, which is the one thing it must not do.
+        s.nes.set_buttons(0, BUTTON_LEFT)
+        for _ in range(40):
+            while cpu.pc != nmi:                    # into the handler
+                s.nes.step_instruction()
+            sp = cpu.sp
+            while cpu.sp <= sp + 2:                 # and out the other side
+                s.nes.step_instruction()
+            ram[qlen] = budget                      # no room for anything
+            while cpu.pc != nmi:                    # let the main thread try
+                s.nes.step_instruction()
+            if s.u16("str_overflow") > before:
+                break
+        s.nes.set_buttons(0, 0)
+        self.assertGreater(
+            s.u16("str_overflow"), before,
+            "the streamer was given a full queue for 40 frames of travel and "
+            "recorded no refusal")

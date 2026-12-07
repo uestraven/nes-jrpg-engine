@@ -215,6 +215,16 @@ class HostHarnessHygiene(unittest.TestCase):
         for path in self.scripts():
             if path.name.startswith("probe_") and path.name != "probe_api.lua":
                 continue      # diagnostic probes are run by hand, by design
+            if path.name.startswith("experiment_"):
+                # Bounded architecture experiments are PRESERVED EVIDENCE, not
+                # qualification. They answer a one-off question about the
+                # hardware -- can the 8-pixel mask conceal a seam -- and they
+                # were run once, before the production renderer existed.
+                # Assignment 007-B section 2 requires their source and output
+                # be kept; re-running them on every qualification would say
+                # nothing about the ROM. They are still bound by the
+                # instrumented-documentation rule below.
+                continue
             self.assertIn(path.name, orchestrator,
                           f"{path.name} is never run by qualify.py")
 

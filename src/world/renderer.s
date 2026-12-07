@@ -168,6 +168,17 @@ in_range:
         ; The authored initial view. world_set_view re-validates it rather
         ; than trusting the resource, because a map that asks for a view
         ; outside itself would otherwise read whatever follows it in the bank.
+        ; The authored SPAWN -- where the player starts. Distinct from the
+        ; initial view, which M1-B used for both and which is a viewport
+        ; origin, not a place a character can stand. The asset pipeline refuses
+        ; a map whose spawn metatile is not enterable.
+        ldy #MAP_OFF_SPAWN_X
+        lda (ptr), y
+        sta map_init_mt_x
+        ldy #MAP_OFF_SPAWN_Y
+        lda (ptr), y
+        sta map_init_mt_y
+
         ldy #MAP_OFF_VIEW_X
         lda (ptr), y
         tax

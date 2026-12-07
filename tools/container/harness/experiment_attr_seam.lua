@@ -600,10 +600,22 @@ local function main()
     if cx // 8 ~= lc then streamColumn(cx, 0, "visible", 1); lc = cx // 8 end
     setScroll(cx, 0); H.wait(1)
   end
+  -- MEASURE WHILE THE MASK IS STILL ON. The first version of this block
+  -- captured the masked screenshot, then disabled the mask, and only then
+  -- measured -- so the figure labelled "worst masked measurement" was taken
+  -- from an unmasked frame. Found by the project architect reading this file.
+  -- The number happened to be unaffected, because the artifact it measures
+  -- lives at x >= 8 where the mask has no effect, but the measurement was
+  -- still wrong and is corrected here.
   H.screenshot("attr-seam-worst-masked")
+  local wm = measure(cx, 0, true)
   setMask(false); H.wait(2)
   H.screenshot("attr-seam-worst-unmasked")
-  local wm = measure(cx, 0, true)
+  local wu = measure(cx, 0, false)
+  H.log(string.format(
+    "WORST unmasked at the same camX=%d: %d bad pixels, x=%d..%d, width %d",
+    cx, wu.bad, wu.minX, wu.maxX, wu.width))
+  H.meta("worst_case_unmasked_width", wu.width)
   H.log(string.format(
     "WORST masked measurement at camX=%d phase=%d: %d bad pixels across %d "
     .. "columns, x=%d..%d, width %d",

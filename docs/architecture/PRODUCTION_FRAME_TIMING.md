@@ -22,7 +22,7 @@ every number meaningless.
 |---|---|---|
 | Rendering | **disabled** (forced blank) | enabled |
 | VRAM written | 1,040 bytes | 0 bytes |
-| Cost ceiling | none — no vblank involved | the 96-byte queue budget |
+| Cost ceiling | none — no vblank involved | the queue budget, **84 bytes** (§4) |
 | How often | on a map or region change | every other frame |
 | NMI | disabled for the duration | normal |
 
@@ -52,7 +52,7 @@ Two figures changed and the change in each is worth naming.
 instrumentation sees OAM DMA as 256 writes to `$2004`, so the raw count is
 256 + 4 + 1: the DMA, the four NMI shadow writes M1-A already paid, and one
 write to `$2003` (OAMADDR) to reset the OAM pointer before the DMA begins. Those are not VRAM writes, do not go through `$2007`, and do not count
-against the 96-byte queue budget. The two are reported separately rather than
+against the queue budget. The two are reported separately rather than
 summed because they compete for the vertical blank in completely different
 ways: a queued VRAM write costs about 8 cycles a byte and can be split across
 frames, while OAM DMA is one indivisible 513- or 514-cycle halt.
@@ -86,8 +86,12 @@ whole vblank was available to the queue.
 What this means for M1-C: the vblank has roughly 1,760 cycles left after the
 DMA, and the 96-byte queue budget was derived against the full 2,273. **The
 budget figure should be re-derived when scrolling actually queues bytes**, not
-assumed to be still 96 with a sprite on screen. That re-derivation is M1-C's,
-and it is flagged here rather than left to be discovered.
+assumed to be still 96 with a sprite on screen.
+
+**That re-derivation has since been done — §4.** It gave 84 bytes, and the
+measured fixed charge is 671 cycles rather than the 513 estimated here, because
+OAM DMA is not the only fixed cost in the window. The projection flagged in this
+paragraph was right to flag it and wrong in its arithmetic; §4.5 says how.
 
 The five remaining register writes per frame are the NMI's original fixed cost:
 
@@ -165,7 +169,7 @@ which is **one extra frame of black screen on a map change**, about 17 ms.
 Two things this does *not* change, both measured above and re-measured after
 the correction:
 
-* **per-frame VRAM traffic stays at zero** against the 96-byte budget, because
+* **per-frame VRAM traffic stays at zero** against the queue budget, because
   this work is in forced blank and not in vblank;
 * **no frame deadline is missed**, because the frame scheduler knows rendering
   is off.
@@ -176,51 +180,159 @@ index is the thing to carry incrementally instead of recomputing it from
 
 ---
 
-## 4. The budget, and what is left
+## 4. The budget — re-derived by measurement (M1-C)
 
-`Q_BUDGET_BYTES` remains **96** bytes of queued VRAM data per frame. The
-diagnostic ROM's derivation of that figure (`FRAME_TIMING.md` §2) holds
-unchanged, because it is a property of the vertical blank and the queue
-implementation, both of which are shared.
+**`Q_BUDGET_WORLD` is 84 bytes.** The production ROM does **not** use the
+diagnostic ROM's `Q_BUDGET_BYTES` of 96. Assignment 007 §13 required the figure
+be re-derived rather than inherited, and it was, by measurement.
 
-| | Bytes/frame |
+Evidence class: **emulation-verified** (the verification emulator, cycle
+counts). Not physically verified.
+
+### 4.1 What interval has to fit, and the mistake made first
+
+The NMI handler's **last PPU register write is the second `PPUSCROLL` store**.
+After it, `input_poll`, `apu_tick` and the frame counters run, and they touch no
+PPU register — so they may legitimately continue once rendering has resumed.
+They need only finish before the next NMI, 29,780 cycles away.
+
+**The first attempt timed the whole handler and reached a false conclusion.**
+Whole-handler cost is `1,276 + 15.9 × queue_bytes` cycles, which at the measured
+peak of 59 bytes is 2,217 of the 2,273 available — an apparent margin of 56
+cycles, and at an earlier revision an apparent *overrun* of 174. Both readings
+were artifacts of timing an interval about 610 cycles longer than the one that
+must fit inside the vertical blank. This is recorded because the wrong interval
+is the easy mistake to make here, and acting on it cost a schedule change to the
+attribute streamer that was later reverted for buying nothing.
+
+### 4.2 The measured cost model
+
+Entry to the final scroll write, over 697 streaming frames in all four
+directions on the 64 × 60 demonstration map:
+
+```
+vblank-critical cycles = 671 + 15.88 × queue_bytes
+```
+
+| Queue bytes | Measured cycles | % of vertical blank |
+|--:|--:|--:|
+| 0 | 671 | 29.5% |
+| 5 | 756 | 33.3% |
+| 10 | 833 | 36.6% |
+| 15 | 910 | 40.0% |
+| 20 | 987 | 43.4% |
+| 39 | 1,301 | 57.2% |
+| 48 | 1,441 | 63.4% |
+| 54 | 1,532 | 67.4% |
+| 59 | 1,608 | 70.7% |
+
+Ten points, linear to within a cycle or two. The two coefficients:
+
+| | Cycles | What it is |
+|---|--:|---|
+| Fixed | **671** | OAM DMA (513) plus 158 of register save, `PPUMASK`, `PPUCTRL`, the `$2006` latch reset and two scroll writes |
+| Per queue byte | **15.88** | per byte of `ppubuf_len`, **command headers included** — that is the unit the budget is expressed in |
+
+The per-byte figure agrees with `queue_flush`'s own header comment (15 cycles
+per transferred byte plus about 40 per command), which is reassuring but is not
+the evidence; the table is.
+
+### 4.3 The ceiling, and the budget
+
+| | Cycles |
+|---|--:|
+| NTSC vertical blank | 2,273 |
+| Interrupt entry the measurement starts too late to see | −13 |
+| Fixed vblank-critical cost | −671 |
+| **Available to the queue** | **1,589** |
+| **Ceiling** | **100 bytes** at zero margin |
+
+The 13 cycles are 7 for the NMI sequence plus up to 6 for the in-flight
+instruction to retire. Charging them is what keeps the ceiling honest.
+
+**The budget is 84**, which is what the worst single crossing needs plus room:
+
+| Event | Queue bytes | Why |
+|---|--:|---|
+| Tile **column**, worst case | **84** | 31 tile bytes, but up to **two** commands because a column straddling the nametable boundary at row 30 or the ring wrap at row 60 is cut in two (2 × 4 header), plus up to **nine** attribute bytes that are 8 apart in the attribute table and so cannot share a command — 5 bytes of queue each, 45 in total |
+| Tile **row**, worst case | **48** | one 36-byte command for 32 tiles (a row never straddles a boundary), plus 8 *contiguous* attribute bytes as a single 12-byte command |
+| Measured peak, demonstration map | 59 | the 84 is the bound, reached only where all nine of a column's attribute bytes change at once |
+
+**Nine attribute bytes, not eight**, and this was a defect before it was a
+budget line. A column's 16 quadrant rows fit in 8 attribute bytes only when the
+camera's top tile row is a multiple of four; the byte boundaries are fixed in
+VRAM at every fourth tile row and the camera's top row is not. Three times in
+four, 31 rows reach into a ninth byte row. The code that assumed eight also
+mis-paired the quadrants and permanently corrupted palettes —
+`ATTRIBUTE_STREAMING.md` §3a.
+
+| Occupancy | Cycles | % of vblank | Margin |
+|---|--:|--:|--:|
+| 84 — the bound | 2,018 | **88.8%** | 255 cycles (11.2%) |
+| 59 — measured peak | 1,608 | **70.7%** | 665 cycles (29.3%) |
+
+**The production budget is lower than M0's 96** — not because 96 overran, but
+because 96 would leave 65 cycles, and 65 cycles is not a margin anyone can
+document. 84 admits every line the streamer can be asked to write, in one frame,
+with a ninth of the vertical blank still unused at the bound and nearly a third
+unused at the measured peak.
+
+### 4.4 How it is enforced
+
+A budget that is only a comment is not a budget. Every append the streamer makes
+goes through **`stream_queue_bytes`**, which refuses any command that would
+carry `ppubuf_len` past `Q_BUDGET_WORLD` (84) and counts the refusal in
+`str_overflow`. Nothing in the production ROM calls `queue_write_bytes`
+directly. A refused command is refused **whole** — never truncated — because a
+partially applied tile run leaves a torn column that no later crossing repairs.
+
+The queue's own 256-byte capacity protects nothing: it is more than three times
+what the vertical blank can drain.
+
+Assembly-time assertions in `world.inc` tie the budget to the derivation, so a
+change to the column length, the header size or the nametable row count that
+made a line no longer fit would fail the build rather than the display:
+
+```
+.assert Q_WORST_COLUMN <= Q_BUDGET_WORLD   ; 84 <= 84
+.assert Q_WORST_ROW    <= Q_BUDGET_WORLD   ; 48 <= 84
+.assert Q_BUDGET_WORLD <= 100              ; the measured ceiling
+```
+
+Five tests in `EmulatedProductionVblankBudget`:
+
+| Test | Proves |
 |---|---|
-| Budget | 96 |
-| Used in steady state, M1-B | **0.00** |
-| **Available to M1-C** | **96** |
+| `…interval_fits_with_a_documented_margin` | the worst measured frame fits, with ≥10% of the vblank spare |
+| `…cost_model_still_predicts_the_budget` | the 671 and the 15.88 still hold, so the derivation is still valid — not merely that nothing has overrun yet |
+| `…never_exceeds_the_budget_while_exploring` | `str_qpeak` ≤ 80 and no refusals during ordinary travel |
+| `…gate_refuses_rather_than_exceeding_the_budget` | the gate accepts a command that exactly fills the budget and refuses one byte more, without modifying the queue |
+| `…refused_command_is_counted_not_silently_dropped` | a refusal reaches `str_overflow` |
 
-**But see §2**: the budget's derivation assumed a vertical blank with nothing
-else in it, and M1-B now spends about 23% of the vblank on OAM DMA before the
-queue runs. The 96 bytes are still unspent; whether 96 is still the right
-ceiling is a question M1-C must re-derive rather than inherit.
+**Both enforcement tests were confirmed to fail when the gate is bypassed** (a
+`jmp queue_write_bytes` inserted ahead of the check, built, run, reverted).
+Per the rule in `CLAUDE.md` §5, a budget test that cannot fail is not a budget
+test.
 
-### Headroom for scrolling and animation
+### 4.5 What the M1-B projection in this section got wrong
 
-Assignment 005 §14 asks for this figure explicitly.
+The superseded §4 projected that a column plus its attribute strip would cost 38
+bytes and that a column **and** row together with both strips would cost 94,
+fitting 96 "just". Three errors, all in the optimistic direction:
 
-**The entire queue budget is unspent.** A smooth-scrolling camera needs, per
-frame of movement, one new column or row of tiles pushed into the nametable:
+* it counted **payload bytes only**, ignoring the 4-byte command header — and
+  for a column's 8 attribute bytes the headers cost 32 bytes, more than the
+  payload;
+* it assumed a column is **one** command; it is up to two, because of the
+  nametable boundary;
+* it budgeted for **diagonal movement**, which this engine does not have — the
+  player moves on one axis at a time, so a column and a row never stream in the
+  same frame. That error was conservative, and it is the only reason the
+  optimistic arithmetic happened to land inside the real ceiling.
 
-| Update | Bytes | Fits in 96? |
-|---|---|---|
-| One tile column (30 tiles) | 30 | yes |
-| One tile row (32 tiles) | 32 | yes |
-| A column plus its attribute strip (8 bytes) | 38 | yes |
-| A row plus its attribute strip | 40 | yes |
-| Column **and** row (diagonal movement) | 78 | yes |
-| Plus both attribute strips | 94 | yes, just |
-
-So diagonal scrolling with attribute updates fits the existing budget with
-2 bytes to spare — and that is before considering that a 16-pixel metatile
-means a new column is needed only every 8 frames at 2 px/frame, not every
-frame.
-
-Sprite work will also want OAM DMA, which costs 513 cycles of the vblank but no
-queue bytes. The diagnostic ROM runs OAM DMA plus 56 queue bytes per frame
-within budget, so the combination is known to fit.
-
-**This is a projection from measured per-frame costs, not a measurement of
-scrolling.** M1-C will measure the real thing.
+Net: the true worst case is 84 bytes where 38 was projected, and the real
+constraint turned out to be the 671-cycle fixed charge rather than the byte
+count at all.
 
 ---
 

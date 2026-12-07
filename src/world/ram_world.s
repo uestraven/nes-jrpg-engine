@@ -115,9 +115,23 @@ map_height:     .res 1      ; metatiles
 map_palette:    .res 1
 map_rows_ptr:   .res 2      ; -> row pointer table, in window B ($A000 range)
 
-; ---- viewport origin, in metatiles. Must be even; see WORLD_RENDERER.md ----
+; ---- viewport origin, in metatiles ----
+; RETAINED for the static renderer and the diagnostic selector. With a camera
+; the viewport is derived from cam_x/cam_y every frame and these are only the
+; scene-load starting point.
+;
+; THE EVEN-ORIGIN RULE IS GONE. M1-B refused an odd origin because the static
+; renderer wrote one attribute byte per 2x2 metatile block from the block's
+; top-left, so an odd origin put every block half in one byte. M1-C derives
+; every quadrant from its own position in the DESTINATION nametable, which is
+; what makes any origin and any fine scroll correct -- and Assignment 007
+; section 6 forbids imposing even-metatile camera alignment.
 view_mt_x:      .res 1
 view_mt_y:      .res 1
+
+; ---- the authored spawn, from the map header ----
+map_init_mt_x:  .res 1
+map_init_mt_y:  .res 1
 
 ; ---- renderer working pointers ----
 row_ptr:        .res 2      ; -> the map row currently being decoded
@@ -181,16 +195,118 @@ player_blocked: .res 2      ; saturating count of refused moves, for tests
 ms_count:       .res 1
 
 ; -----------------------------------------------------------------------------
-; Part 4: PROVISIONAL reservations.
+; Part 4: the camera and the terrain streamer (M1-C).
 ;
-; Reserved for M1-C, named so the allocation table is honest about the
-; difference between memory that is used and memory that is promised. Nothing
-; in this ROM reads or writes these. Assignment 005 section 7 forbids reserving
-; most of RAM for speculative features; four bytes is the camera's whole
-; footprint.
+; FOUR COORDINATE SPACES, and Assignment 007 section 6 warns against confusing
+; them. They are kept in separate variables with separate names:
+;
+;   WORLD      pixels from the map's top-left. 16-bit. The player's
+;              interpolated position and the camera both live here.
+;   CAMERA     the world position of the screen's top-left corner: cam_x/cam_y.
+;   SCREEN     pixels from the screen's top-left, 0-255 and 0-239. Derived,
+;              never stored, except as the OAM bytes themselves.
+;   PHYSICAL   an address in the 2 KiB of nametable RAM. Derived from world
+;              tile coordinates by the ring mapping in stream.s, and nothing
+;              outside that file computes one.
+;
+; OVERFLOW. A map is at most 255 metatiles per axis, so a world pixel
+; coordinate is at most 255 * 16 + 15 = 4,095 and fits 12 of the 16 bits with
+; room to spare. Intermediate values are signed where a subtraction can go
+; negative -- the camera target before clamping, and the player's screen
+; position -- and those are computed as 16-bit with an explicit sign test
+; rather than relying on unsigned wraparound, which is what section 8 forbids.
 ; -----------------------------------------------------------------------------
-camera_x:       .res 2      ; PROVISIONAL (M1-C): pixel scroll position
-camera_y:       .res 2      ; PROVISIONAL (M1-C)
+
+; ---- the camera, in world pixels ----
+cam_x:          .res 2
+cam_y:          .res 2
+; The camera the NMI last PRESENTED. The main thread may advance cam_x/cam_y
+; after the NMI has taken its copy, and the OAM shadow must agree with whatever
+; scroll the PPU was given for the same frame -- section 8 and section 12. The
+; committed copy is what sprite positions are derived from.
+cam_shown_x:    .res 2
+cam_shown_y:    .res 2
+; Clamp limits, recomputed per scene load from the map's size. Kept rather than
+; recomputed per frame because they are a property of the map, not the frame.
+cam_max_x:      .res 2
+cam_max_y:      .res 2
+
+; ---- streaming cursors, in world TILE coordinates ----
+; The last tile column and row the streamer has satisfied. A crossing is
+; detected by comparing these against the camera's current tile position, which
+; makes the streamer idempotent: if a frame is missed, the next one catches up
+; rather than losing a line.
+str_col:        .res 2      ; world tile column
+str_row:        .res 2      ; world tile row
+str_attr_phase: .res 1      ; non-zero once the phase-1 attribute fix-up for
+                            ; the current 16-pixel cycle has been applied
+
+; ---- scratch for the streamer, main thread only ----
+str_tmp0:       .res 1
+str_tmp1:       .res 1
+str_tmp2:       .res 1
+str_tmp3:       .res 1
+
+; ---- streaming instrumentation (section 12 requires it) ----
+; Queue exhaustion must not happen during qualified gameplay, and "must not
+; happen" is only a claim if something counts it. These saturate rather than
+; wrap, like every other counter in this engine.
+; ---- the camera's tile position for the current streaming pass ----
+; Dedicated bytes, NOT tmp scratch. stream_attr_apply reaches
+; queue_write_bytes and clobbers tmp0-tmp7, so the camera position cannot live
+; there across a streaming call. An earlier version kept it in tmp6/tmp7 and
+; the attribute pass destroyed it, after which stream_update read garbage as
+; the camera row and performed a SPURIOUS ROW STREAM on every column crossing
+; -- 50 extra queue bytes and 32 extra map lookups per crossing, which
+; overran the frame. Four bytes of real storage instead.
+cam_tcol:       .res 2      ; camera tile column
+cam_trow:       .res 2      ; camera tile row
+
+; ---- streaming loop state ----
+; Dedicated bytes rather than tmp scratch. stream_attr_apply clobbers tmp0-tmp7
+; on its way through queue_write_bytes, so anything a loop needs across that
+; call cannot live there. An earlier version tried to stack-juggle it and was
+; inventing save-variables as it went, which is how a subtle streaming bug gets
+; written. These cost four bytes and make every loop obviously correct.
+str_i:          .res 1      ; loop index
+str_vcol:       .res 1      ; physical column being written
+str_sel:        .res 1      ; which world column the attribute write uses
+str_dir:        .res 1      ; $00 forward, $FF backward
+str_sel_pal:    .res 1      ; palette being inserted
+str_row_phys:   .res 1      ; physical row of the attribute row being rebuilt
+str_keep:       .res 1      ; the three fields a partial update preserves
+str_winbase:    .res 1      ; low byte of the column window's first member
+
+; ---- grouping a column's quadrant writes into whole attribute bytes ----
+; An attribute byte holds two vertically stacked quadrants, so a column's 16
+; quadrant rows SHOULD cost 8 byte writes. They cost 8 or 9, and which depends
+; on the camera, because the byte boundaries are fixed in VRAM at every fourth
+; tile row while the camera's top row is wherever the player put it. The pass
+; therefore groups by the byte index it computes rather than assuming a pairing:
+; str_qbyte is the byte being accumulated, $FF when none is.
+str_qbyte:      .res 1      ; shadow index of the byte being accumulated
+str_qnew:       .res 1      ; shadow index this quadrant row belongs to
+
+; ---- the column staging cache ----
+; A column of 31 tile rows is only 16 METATILE rows: each metatile supplies a
+; top tile and a bottom tile. Caching the metatile lookup across the two rows
+; it serves halves the map reads, and capturing the palette at the same time
+; removes the attribute pass's lookups entirely. Together that took a crossing
+; frame from overrunning its deadline to roughly 40% of one.
+str_mtrow:      .res 2      ; the metatile row currently cached, +1 = none
+str_mtidx:      .res 1      ; its metatile index
+str_mtpal:      .res 1      ; its palette
+
+str_overflow:   .res 2      ; VRAM updates the queue refused
+str_cols:       .res 2      ; tile columns streamed
+str_rows:       .res 2      ; tile rows streamed
+str_attrs:      .res 2      ; attribute bytes queued
+str_skipped:    .res 2      ; attribute writes skipped as redundant
+; The high-water mark of queue occupancy the MAIN THREAD built, recorded before
+; the NMI consumes it. Sampling ppubuf_len at a frame boundary always reads
+; zero because the flush has already happened, so the figure the vertical-blank
+; budget actually needs has to be recorded here, at the moment it is true.
+str_qpeak:      .res 1
 
 ; =============================================== page-aligned OAM shadow ===
 .segment "OAM"
@@ -225,6 +341,38 @@ attr_buf:       .res 64
 
 ; ---- scene load scratch ----
 scene_tmp:      .res 16
+
+; ---- the attribute shadow (M1-C) ----
+; 64 bytes per physical nametable, 128 total, exactly as Assignment 007 section
+; 11 proposes. This is the READ SOURCE for a partial attribute update, so a
+; 2-bit field can be changed and the WHOLE byte written -- $2007 is never read
+; back, which invariant 13 of CLAUDE.md forbids anyway with the DMC enabled.
+;
+; Indexed by PHYSICAL position, not by camera origin: half * 64 + (row within
+; the nametable / 4) * 8 + column / 4. Section 11 requires attribute tracking
+; to follow actual nametable occupancy, and this is what that means.
+attr_shadow:    .res 128
+
+; What VRAM is KNOWN to hold, so the skip-if-unchanged test compares against
+; the PPU's contents rather than against the shadow we have just modified.
+; Keeping one buffer for both made the comparison vacuous: the shadow was
+; updated first, so it always equalled itself.
+attr_mirror:    .res 128
+
+; ---- streaming staging buffer ----
+; One tile column is 30 bytes; one tile row is 32. The row buffers above are
+; 32 bytes each and are used by the full-scene renderer, which never runs at
+; the same time as incremental streaming, so a column is staged in row_buf_top
+; rather than in 30 more bytes. This buffer is the ATTRIBUTE staging for a
+; streamed line: 8 bytes, one per attribute row or column the line touches.
+; SIXTEEN, not eight. A streamed tile column is one quadrant wide and 31 tile
+; rows tall, which is 16 quadrant ROWS spread over 8 attribute bytes -- each
+; byte covers 4 tile rows, so two quadrant rows. An earlier version wrote 8
+; fields, stepping the world row by 4, and so only ever touched one vertical
+; half of each byte; the other half kept whatever the scene load left there.
+; Stationary screens were correct and scrolled ones were wrong in half their
+; rows.
+attr_stage:     .res 16
 
 ; ---- shared-service symbol satisfied without reserving memory ----
 ; src/hardware/ppu/ppu.s contains ppu_read_vram_tile, which reads pattern

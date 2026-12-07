@@ -110,6 +110,8 @@ WORLD_OWN := \
   src/world/app_entry.s \
   src/world/renderer.s \
   src/world/metasprite.s \
+  src/world/camera.s \
+  src/world/stream.s \
   src/world/player.s \
   src/world/demo.s \
   src/world/resources.s \

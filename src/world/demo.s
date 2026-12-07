@@ -57,14 +57,30 @@ main_loop:
         jsr load_scene
 
 steady:
-        ; wait_frame first, so everything below runs with a whole frame of
-        ; main-thread time ahead of it and the NMI picks the result up at the
-        ; NEXT vertical blank. The OAM shadow the player writes is consumed by
-        ; the DMA in that vblank, which is why the sprite is never seen
-        ; half-updated.
+        ; ORDERING MATTERS, and Assignment 007 sections 8 and 12 are explicit
+        ; about why. wait_frame comes first, so everything below runs with a
+        ; whole frame of main-thread time ahead of it and the NMI consumes the
+        ; result at the NEXT vertical blank.
+        ;
+        ; Then, in this order:
+        ;   input           -> the player's intent for this frame
+        ;   player_update   -> advances the step; does NOT draw
+        ;   camera_update   -> follows the player's new position, clamps
+        ;   stream_update   -> queues the terrain the new camera needs
+        ;   camera_commit   -> publishes the camera and the scroll shadows
+        ;   player_draw     -> composes OAM from the COMMITTED camera
+        ;
+        ; The camera is committed BEFORE the sprite is composed, so the scroll
+        ; registers the NMI writes and the OAM it uploads describe the same
+        ; frame. Composing first and committing after would show the player one
+        ; pixel out of place whenever the camera moved, which reads as jitter.
         jsr wait_frame
         jsr handle_input
         jsr player_update
+        jsr camera_update
+        jsr stream_update
+        jsr camera_commit
+        jsr player_draw
         jmp main_loop
 .endproc
 
@@ -100,11 +116,26 @@ map_ok:
         jsr apply_region
         jsr world_load_palettes
         jsr ms_load_sprite_palette
-        jsr world_render_view
 
-        ; The player is placed after the viewport is final, because its start
-        ; position is derived from the view origin and the map's size.
+        ; ---- stacked nametables: the approved arrangement ----
+        ; MMC3 $A000 = 1 pairs the nametables VERTICALLY, giving a 32 x 60 tile
+        ; virtual map. docs/decisions/0003 derives why this is the only
+        ; arrangement that permits four-directional pixel scrolling on 2 KiB.
+        lda #MMC3_MIRROR_HORZ
+        jsr mmc3_set_mirroring
+
+        ; The player and then the camera, in that order: the camera follows the
+        ; player, so the player's position must be final first.
         jsr player_init
+        jsr camera_init
+
+        ; Both physical nametables are filled here, in forced blank. Assignment
+        ; 007 section 9 permits rendering-disabled bulk initialisation at scene
+        ; selection and forbids using forced blank to conceal ordinary
+        ; scrolling updates -- this is the former, and nothing during walking
+        ; disables rendering.
+        jsr stream_init
+        jsr stream_prepare_scene
 
         ; Scroll is restored explicitly. The renderer writes PPUADDR, which
         ; shares the internal address register with the scroll latches, so
@@ -121,7 +152,24 @@ map_ok:
         ora #PPUCTRL_SPRTBL_1000
         sta ppu_ctrl
 
-        lda #(PPUMASK_BG_ON | PPUMASK_SPR_ON | PPUMASK_BG_LEFT | PPUMASK_SPR_LEFT)
+        ; The scroll shadows and the vertical nametable select must be right
+        ; BEFORE rendering resumes, or the first frame is drawn at whatever
+        ; scroll the previous scene left. Section 9 requires a valid scroll
+        ; state before rendering resumes.
+        jsr camera_commit
+
+        ; ---- THE APPROVED PRESENTATION COMPROMISE ----
+        ; PPUMASK_BG_LEFT is deliberately NOT set: the leftmost 8 pixels of the
+        ; BACKGROUND are permanently blanked and show the backdrop colour. That
+        ; is what hides the horizontal tile seam, and it is the only thing that
+        ; can -- there is no equivalent register for any other edge.
+        ; Assignment 007-A section 2 approves it. docs/decisions/0003.
+        ;
+        ; PPUMASK_SPR_LEFT IS still set, and that is a separate decision:
+        ; background clipping and sprite clipping are independently controlled
+        ; (section 8), so the player remains visible when it walks into the
+        ; blanked strip at the far left of a map rather than vanishing.
+        lda #(PPUMASK_BG_ON | PPUMASK_SPR_ON | PPUMASK_SPR_LEFT)
         jsr ppu_render_on
         rts
 .endproc

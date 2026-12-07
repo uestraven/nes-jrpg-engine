@@ -245,7 +245,8 @@ def main() -> int:
                     help="run only these groups: probe, screens, diag, "
                          "timing, config, integration, save, stress, session, "
                          "transport, guard, determinism, world, "
-                         "world-player, world-timing, world-stress")
+                         "world-player, world-scroll, world-timing, "
+                         "world-stress")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
@@ -338,6 +339,14 @@ def main() -> int:
                        note="player movement, collision, animation cadence, "
                             "viewport confinement, selection, PPU timing and "
                             "mapper state under controller-driven execution")
+
+    if want("world-scroll"):
+        suite.run_item("qualify_scroll_visual.lua", "authentic",
+                       name="world-scroll", timeout=700,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="camera scrolling in both axes on the large map, "
+                            "with the approved mask and mirroring asserted in "
+                            "force, and screenshots through the motion")
 
     if want("world-timing"):
         suite.run_item("qualify_world_timing.lua", "authentic",

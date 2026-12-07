@@ -506,6 +506,37 @@ def validate_map(m: dict, ts: dict, limits: dict) -> list:
         raise AssetError(f"{where}: palette is {pal!r}, expected "
                          f"0-{PALETTE_COUNT - 1}")
 
+    # ---- the spawn (map format 2) --------------------------------------
+    # M1-B placed the player at the centre of the fixed viewport. With a
+    # camera there is no viewport to centre on, so the map declares where the
+    # player starts -- and the pipeline checks that the player can actually
+    # STAND there. The first M1-C build reused init_view as a spawn and put
+    # the player inside a tree in the corner of every map, unable to move in
+    # any direction. A validated spawn makes that a build failure rather than
+    # a demonstration nobody can play.
+    spawn = m.get("spawn")
+    if spawn is None:
+        raise AssetError(
+            f"{where}: no spawn. A map must declare where the player starts, "
+            f"as \"spawn\": [x, y] in metatiles")
+    if len(spawn) != 2 or not all(isinstance(v, int) for v in spawn):
+        raise AssetError(f"{where}: spawn is {spawn!r}, expected [x, y]")
+    sx, sy = spawn
+    if not 0 <= sx < width or not 0 <= sy < height:
+        raise AssetError(
+            f"{where}: spawn {spawn} is outside the {width}x{height} map")
+    spawn_name = mt_names[grid[sy][sx]]
+    spawn_mt = ts["metatiles"][grid[sy][sx]]
+    collision = COLLISION[TERRAIN_ALIASES.get(spawn_mt["collision"],
+                                              spawn_mt["collision"])] \
+        if spawn_mt["collision"] in TERRAIN_ALIASES else \
+        COLLISION[spawn_mt["collision"]]
+    if collision != COLLISION["open"]:
+        raise AssetError(
+            f"{where}: spawn {spawn} is metatile {spawn_name!r}, whose "
+            f"collision class is {spawn_mt['collision']!r}. The player would "
+            f"start inside it and be unable to move")
+
     view = m.get("init_view") or [0, 0]
     if len(view) != 2 or not all(isinstance(v, int) for v in view):
         raise AssetError(f"{where}: init_view is {view!r}, expected [x, y]")
@@ -595,7 +626,7 @@ def emit_tileset_inc(ts: dict, tile_names: list) -> str:
     return "\n".join(lines) + "\n"
 
 
-def emit_maps_inc(maps: list) -> str:
+def emit_maps_inc(maps: list, limits: dict) -> str:
     lines = [
         "; GENERATED FILE -- do not edit.",
         "; Produced by tools/gen_world_assets.py.",
@@ -635,7 +666,8 @@ def emit_maps_inc(maps: list) -> str:
             f"{w * 16}x{h * 16} pixels, {w * h} bytes of data ----",
             f"map_{name}:",
             "        .byte $4D, $50              ; 'M','P'",
-            f"        .byte {m.get('version', 1)}                      ; format version",
+            f"        .byte {limits['map_format_version']}"
+            f"                      ; format version",
             f"        .byte {m['id']}                      ; map id",
             f"        .byte {w}                     ; width in metatiles",
             f"        .byte {h}                     ; height in metatiles",
@@ -646,6 +678,8 @@ def emit_maps_inc(maps: list) -> str:
             "        .byte 0                      ; flags",
             "        .byte 0                      ; reserved",
             f"        .addr map_{name}_rows        ; row pointer table",
+            f"        .byte {m['spawn'][0]}                      ; spawn metatile x",
+            f"        .byte {m['spawn'][1]}                      ; spawn metatile y",
             "        .byte 0, 0                   ; reserved -> 16-byte header",
             "",
             f"map_{name}_rows:",
@@ -865,7 +899,7 @@ def main() -> int:
     write_if_changed(out / "world_chr.bin", chr_data)
     write_if_changed(out / "world_tileset.inc", emit_tileset_inc(ts, ts["tiles"]))
     write_if_changed(out / "world_sprites.inc", emit_sprites_inc(ss, sprite_order))
-    write_if_changed(out / "world_maps.inc", emit_maps_inc(maps))
+    write_if_changed(out / "world_maps.inc", emit_maps_inc(maps, limits))
     write_if_changed(out / "world_defs.inc",
                      emit_defs_inc(ts, maps, limits, ss, sprite_order))
 

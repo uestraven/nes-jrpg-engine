@@ -626,6 +626,9 @@ class HostWorldValidationRejects(unittest.TestCase):
             "palette": 0, "init_view": [0, 0], "width": 16, "height": 15,
             "legend": {".": "grass"},
             "rows": ["." * 16 for _ in range(15)],
+            # Map format 2 requires a spawn, and the pipeline checks that the
+            # player can stand on it.
+            "spawn": [8, 7],
         }
         m.update(overrides)
         return m
@@ -669,6 +672,29 @@ class HostWorldValidationRejects(unittest.TestCase):
         self.assertRejects("over the",
                            width=200, height=200,
                            rows=["." * 200 for _ in range(200)])
+
+    def test_a_map_with_no_spawn_is_rejected(self):
+        """Map format 2. M1-C's first build reused init_view as a spawn and
+        put the player inside a tree in the corner of every map, unable to
+        move in any direction."""
+        m = self.valid_map()
+        del m["spawn"]
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_map(m, self.ts, LIMITS)
+        self.assertIn("no spawn", str(ctx.exception))
+
+    def test_a_spawn_outside_the_map_is_rejected(self):
+        self.assertRejects("outside the", spawn=[99, 99])
+
+    def test_a_spawn_on_a_blocking_metatile_is_rejected(self):
+        """The check that matters: a spawn the player cannot stand on makes the
+        demonstration unplayable, and it is a build failure rather than
+        something an owner discovers."""
+        rows = ["." * 16 for _ in range(15)]
+        rows[7] = "." * 8 + "T" + "." * 7
+        self.assertRejects("unable to move",
+                           rows=rows, spawn=[8, 7],
+                           legend={".": "grass", "T": "tree"})
 
     def test_an_odd_initial_view_is_rejected(self):
         """An odd origin shifts every attribute cell by half a cell and
@@ -844,7 +870,7 @@ class HostWorldDeterminism(unittest.TestCase):
                 m["_grid"] = gw.validate_map(m, ts, LIMITS)
                 maps.append(m)
             maps.sort(key=lambda m: m["id"])
-            emitted.append(gw.emit_maps_inc(maps))
+            emitted.append(gw.emit_maps_inc(maps, LIMITS))
         self.assertEqual(emitted[0], emitted[1])
 
     def test_no_generated_resource_carries_a_timestamp_or_path(self):
@@ -1051,7 +1077,9 @@ class HostEngineGameSeparation(unittest.TestCase):
         self.assertIn("--resource-root $(WORLD_ROOT)", makefile)
 
     def test_compiled_resources_carry_a_format_version(self):
-        self.assertEqual(LIMITS["map_format_version"], 1)
+        # Map format 2 added the validated spawn, which M1-C needs because
+        # there is no longer a viewport to centre the player in.
+        self.assertEqual(LIMITS["map_format_version"], 2)
         self.assertEqual(LIMITS["tileset_format_version"], 1)
         renderer = (REPO / "src" / "world" / "renderer.s").read_text()
         self.assertIn("WORLD_MAP_VERSION", renderer,

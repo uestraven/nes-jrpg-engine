@@ -18,6 +18,8 @@ a change and a bug that is invisible until it runs on real hardware.
 | the map renderer, attributes, palettes | `docs/architecture/WORLD_RENDERER.md`, `METATILE_FORMAT.md` |
 | the player, movement, collision | `docs/architecture/PLAYER_ENTITY.md`, `MOVEMENT_AND_COLLISION.md` |
 | sprites, OAM, animation | `docs/architecture/METASPRITE_RENDERER.md`, `ANIMATION.md`, `SPRITE_PIPELINE.md` |
+| background palettes while scrolling, the attribute seam | `docs/architecture/ATTRIBUTE_STREAMING.md`, `docs/decisions/0003` |
+| the production ROM's per-frame CPU and VRAM budget | `docs/architecture/PRODUCTION_FRAME_TIMING.md` §4 |
 
 **Before writing any constant that encodes a hardware behaviour — a threshold,
 a register value, a limit — open the reference page and quote it.** Two defects
@@ -44,11 +46,26 @@ Breaking any of these is a defect, not a trade-off.
 4. **The main thread must not write a PPU register while rendering is enabled.**
    Queue the update instead (`queue_write_bytes` / `queue_write_fill`), or go
    through forced blank.
-5. **Queue at most `Q_BUDGET_BYTES` (96) bytes per frame.** That is the measured
-   vertical-blank ceiling with OAM DMA also running. The frame timing test is the
-   only screen permitted to exceed it, deliberately, to demonstrate the overrun.
-   Enforced by `test_every_screen_respects_the_documented_vram_byte_budget` —
-   the queue's own 256-byte size does **not** protect the budget.
+5. **Queue at most one frame's byte budget, and the two ROM targets have
+   different budgets.** The queue's own 256-byte size does **not** protect
+   either; it is more than three times what a vertical blank can drain.
+   * **Diagnostic ROM: `Q_BUDGET_BYTES`, 96.** The frame timing test is the only
+     screen permitted to exceed it, deliberately, to demonstrate the overrun.
+     Enforced by `test_every_screen_respects_the_documented_vram_byte_budget`.
+   * **Production ROM: `Q_BUDGET_WORLD`, 84.** Re-derived by measurement for
+     M1-C, because 96 was derived against a vertical blank with nothing in it
+     and the production ROM runs OAM DMA every frame. Enforced at runtime by
+     `stream_queue_bytes`, which refuses a command whole rather than truncating
+     it, and counts the refusal. The derivation is
+     `PRODUCTION_FRAME_TIMING.md` §4; do not change the constant without
+     redoing it.
+
+   When you time the vertical-blank cost of a change, **time NMI entry to the
+   last PPU register write**, not the whole handler. `input_poll`, `apu_tick`
+   and the frame counters run after it and touch no PPU register, so they may
+   legitimately continue once rendering has resumed. Timing the whole handler
+   overstates the cost by about 610 cycles; it has already produced one false
+   overrun report and one reverted change.
 6. **No `wait_frame` between `ppu_render_off` and `ppu_render_on`.** NMI is off in
    that window, so nothing will release the wait.
 7. **Mapper IRQs, the APU frame IRQ and the DMC IRQ stay disabled.** The PPU NMI

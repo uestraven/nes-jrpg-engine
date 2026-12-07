@@ -1,11 +1,19 @@
 # 0003 — Four-directional scrolling: nametable, seam and attribute strategy
 
-**Status:** the mirroring and nametable strategy is **approved**
-(Assignment 007-A §2). A **second** presentation compromise was then found and
-is **awaiting evaluation**: the 8-pixel mask conceals the tile seam but does
-**not** conceal the attribute seam. Measured evidence and three options:
-`docs/milestones/M1C_ATTRIBUTE_SEAM_GATE.md`. Implementation has not begun.
-**Date:** 2026-12-07
+**Status:** **approved and implemented.** The mirroring and nametable strategy
+was approved by Assignment 007-A §2. The second compromise found afterwards —
+the 8-pixel mask conceals the tile seam but **not** the attribute seam — was
+submitted as `docs/milestones/M1C_ATTRIBUTE_SEAM_GATE.md` and resolved by
+Assignment 007-B §2, which accepted **Option A**: a bounded residual seam, no
+wider than seven pixels, as an **accepted provisional presentation
+limitation**, subject to owner playtesting. 007-B §3 mandated the measured best
+schedule (late at phase 0, early afterwards), which `stream_attr_column` and
+`stream_attr_early` implement.
+
+Implementation has since begun and the production renderer exists. The
+vertical-blank budget §11 left to be measured **has been measured**:
+`docs/architecture/PRODUCTION_FRAME_TIMING.md` §4.
+**Date:** 2026-12-07, status updated 2026-12-07 after 007-B
 **Authority:** Engineering Assignment 007 §6, §6.1, §11
 **Supersedes:** the open version of this record, which posed the attribute
 question only. **Related:** `docs/decisions/0004` (M1-C prerequisites).
@@ -300,8 +308,25 @@ why that bit matters more than the byte count does.
 
 ## 11. Estimated CPU timing requirement
 
-To be **measured**, not asserted; §13 requires re-derivation and this record
-does not pre-empt it. The arithmetic that frames the measurement:
+**Superseded by measurement: `PRODUCTION_FRAME_TIMING.md` §4.** The answer is
+`671 + 15.88 × queue_bytes` cycles for the interval that must fit the vertical
+blank, a ceiling of 100 queue bytes, and a budget of **80**. Three things this
+section's framing got wrong, kept because they are the instructive part:
+
+* **The per-byte cost is 15.88 cycles, not ~8.** The 8 below counts the two
+  instructions and forgets the loop overhead and the 4-byte command header.
+* **A column costs 79 queue bytes, not 38.** Headers dominate: a column's 8
+  attribute bytes are 8 apart in the attribute table, so each needs its own
+  command, and 8 headers cost 32 bytes against 8 of payload.
+* **The fixed charge is 671 cycles, not the 513 of OAM DMA**; register save,
+  `PPUMASK`, `PPUCTRL`, the `$2006` latch reset and two scroll writes are the
+  other 158, and they are unavoidable.
+
+The guess that "a single column or row looks affordable within one vertical
+blank with margin" was nonetheless right, and the NESdev page's advice of about
+64 bytes per NMI turned out to sit sensibly below the measured 100-byte ceiling.
+
+The original arithmetic, for the record:
 
 | | Cycles |
 |---|---|

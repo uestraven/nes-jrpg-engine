@@ -140,30 +140,76 @@ The reservation was 10 bytes and the reality is 14. Had it been 40, the
 mis-estimate would have been invisible and the layout would have been built
 around a position model that was never used.
 
-### 2d. Provisional reservations
+### 2d. Camera and streaming (M1-C) — allocated
 
-Named so the table is honest about the difference between memory that is used
-and memory that is promised. **Nothing in this ROM reads or writes these.**
+**This replaces the 4-byte provisional `camera_x`/`camera_y` reservation.** The
+camera alone came in at 16 bytes, four times the reservation, for reasons §2c's
+player entity will recognise: the guess named the thing and not its bookkeeping.
 
-| Symbol | Bytes | For |
+| Symbol | Bytes | Purpose |
 |---|---|---|
-| `camera_x`, `camera_y` | 4 | M1-C: pixel scroll position |
-| | **4** | |
+| `cam_x`, `cam_y` | 4 | WORLD pixel position of the screen's top-left corner, 16-bit |
+| `cam_shown_x`, `cam_shown_y` | 4 | the camera the NMI last gave the PPU. Sprites are placed against this, not the live camera, so the OAM shadow and the scroll registers describe the same frame |
+| `cam_max_x`, `cam_max_y` | 4 | clamp limits, recomputed per scene from the map size |
+| `cam_tcol`, `cam_trow` | 4 | the camera's tile position, as a dedicated copy |
+| | **16** | |
 
-### 2e. Zero page total
+`cam_tcol`/`cam_trow` are 4 bytes that look redundant — they are derivable from
+`cam_x`/`cam_y` by a shift — and they exist because of a defect. The crossing
+detector originally kept them in `tmp6`/`tmp7`, which `stream_attr_quadrants`
+clobbers, so every column crossing also appeared to be a row crossing and the
+streamer wrote a spurious tile row. Scratch is caller-owned (`CLAUDE.md` §3);
+state that must survive a call is not scratch.
+
+| Symbol | Bytes | Purpose |
+|---|---|---|
+| `str_col`, `str_row` | 4 | the camera tile position as of the last satisfied crossing. **Compared, not counted**, which is what makes streaming idempotent — a frame that does no work leaves the cursor behind and the next frame catches up |
+| `str_attr_phase` | 1 | guards the phase-1 attribute fix-up so it happens once per 16-pixel cycle, not once per pixel |
+| `str_tmp0`-`str_tmp3` | 4 | streaming's own scratch. Separate from `tmp0`-`tmp7` because `queue_write_bytes` owns several of those as parameters |
+| `str_i`, `str_vcol`, `str_sel`, `str_dir`, `str_sel_pal`, `str_row_phys`, `str_keep`, `str_winbase` | 8 | attribute-update working state |
+| `str_mtrow`, `str_mtidx`, `str_mtpal` | 4 | a one-metatile-row decode cache. The map format is row-indexed, so streaming a *column* would otherwise cost one row-table lookup per tile row |
+| | **21** | |
+
+### 2d-bis. Streaming instrumentation
+
+Not debug aids — Assignment 007 §12 requires queue exhaustion be deterministic
+**and** instrumented, and §17's stability run asserts on these.
+
+| Symbol | Bytes | Purpose |
+|---|---|---|
+| `str_overflow` | 2 | VRAM updates the budget gate refused. **Non-zero is a defect**: a dropped tile leaves stale content no later crossing repairs |
+| `str_cols`, `str_rows` | 4 | tile columns and rows streamed |
+| `str_attrs`, `str_skipped` | 4 | attribute bytes queued, and skipped as already correct |
+| `str_qpeak` | 1 | queue high-water mark, recorded by the **main thread** |
+| | **11** | |
+
+`str_qpeak` exists because `ppubuf_len` cannot be sampled usefully from outside:
+a frame boundary is exactly where the NMI has just flushed the queue, so it
+always reads zero. The budget in `PRODUCTION_FRAME_TIMING.md` §4 is enforced
+against a figure the main thread records before the flush.
+
+### 2e. Zero page total — measured
 
 | | Bytes | |
 |---|---|---|
 | Shared services | 50 | unchanged since M1-A |
-| World engine, allocated | 20 | unchanged |
-| Player entity and metasprite cursor | 14 | **M1-B** |
-| Provisional (M1-C camera) | 4 | |
-| **Used** | **87** | 80 at M1-A |
-| **Free** | **169** | |
+| World engine, allocated | 22 | +2: `map_init_mt_x/y`, the validated spawn from the map header |
+| Player entity and metasprite cursor | 14 | M1-B |
+| Camera | 16 | **M1-C**, replacing a 4-byte reservation |
+| Streaming state | 21 | **M1-C** |
+| Streaming instrumentation | 11 | **M1-C** |
+| **Used** | **133** | 87 at M1-B, 80 at M1-A |
+| **Free** | **123** | |
 
-Read from the linker map by `test_the_zero_page_does_not_overflow` and
-`test_the_provisional_reservations_are_small`, so the figure is what was laid
-out rather than what this table claims.
+Read from the linker map (`ZEROPAGE` is `$0000-$0084`) by
+`test_the_zero_page_does_not_overflow`, so the figure is what was laid out
+rather than what this table claims.
+
+**The M1-C estimate in `0003` §9 was ~100 bytes and the reality is 133.** The
+gap is almost entirely the instrumentation and the attribute working state,
+neither of which the estimate named — the estimate counted the camera and the
+cursors and stopped. Nothing here scales with map area, which was the
+structural claim, and that part held.
 
 ---
 
@@ -173,11 +219,42 @@ out rather than what this table claims.
 |---|---|---|
 | `row_buf_top` | 32 | decoded nametable bytes, upper tile row |
 | `row_buf_bot` | 32 | decoded nametable bytes, lower tile row |
-| `attr_buf` | 64 | one full nametable's attribute table |
+| `attr_buf` | 64 | one full nametable's attribute table, scene load |
 | `scene_tmp` | 16 | scene-load scratch |
+| `attr_shadow` | 128 | **M1-C.** The attribute tables of both physical nametables, 64 bytes each |
+| `attr_mirror` | 128 | **M1-C.** What VRAM is known to hold |
+| `attr_stage` | 16 | **M1-C.** The palettes of one streamed column's 16 quadrant rows |
 | APU driver state | 5 | absolute, see §2a |
-| **Used** | **149** | |
-| **Free** | **875** | |
+| **Used** | **421** | 149 at M1-B |
+| **Free** | **603** | |
+
+### Why there are two attribute shadows and not one
+
+`attr_shadow` is what the attributes **should** be; `attr_mirror` is what VRAM
+**is** known to hold. The second one is what makes skip-if-unchanged correct.
+
+A single buffer cannot do both jobs. An update computes the new byte *into* the
+shadow and then asks whether it needs to be sent — but by then the shadow has
+already been modified, so comparing against it always answers "unchanged" and
+every write is suppressed. That is not a hypothetical: it happened, and the
+symptom was a streamer reporting hundreds of redundant attribute writes while
+the display went stale. The measured split today is 388 queued against 460
+skipped, so more than half of all attribute traffic is genuinely avoided —
+which only means anything because the comparison is against VRAM's contents.
+
+`attr_mirror` is also why a dropped write would be permanent rather than
+self-healing: the mirror records the attempt. The budget gate counts refusals in
+`str_overflow` for exactly this reason, and no refusal has been observed during
+ordinary exploration.
+
+### Why `attr_stage` is 16 bytes and not 8
+
+A streamed column spans 30 tile rows, which is 8 attribute **bytes** but 16
+attribute **quadrant rows** — each byte holds two vertically-stacked quadrants.
+An 8-byte staging buffer stepped by 4 touches only one vertical half of each
+byte, which left the other half holding the previous world column's palette.
+`METATILE_FORMAT.md` says an attribute byte is four independent 2-bit fields;
+the staging buffer has to be indexed by field, not by byte.
 
 ### Why the row buffers are the whole story
 
@@ -224,22 +301,32 @@ named owners, in this document, before it gets code.
 ## 5. How later systems fit
 
 Assignment 005 §7 asks how combat, inventory, dialogue, NPC and save state
-could coexist. The honest answer is that 169 bytes of zero page and 875 bytes
-of working memory are free, and the following is a sketch of where things would
-go — **not an allocation, and nothing below is reserved**.
+could coexist. The honest answer is that **123 bytes of zero page and 603 bytes
+of working memory are free** after M1-C, and the following is a sketch of where
+things would go — **not an allocation, and nothing below is reserved**.
 
 | System | Likely home | Rough size | Note |
 |---|---|---|---|
 | Player entity (M1-B) | zero page, **allocated** | 14 B | §2c — the one row of this table that is now a measurement rather than an estimate, and it came in 4 bytes over the 10 that were reserved |
-| Camera (M1-C) | zero page, reserved | 4 B | §2d |
+| Camera (M1-C) | zero page, **allocated** | 16 B | §2d — reserved as 4, came in at 16 |
+| Streaming state and instrumentation (M1-C) | zero page, **allocated** | 32 B | §2d, §2d-bis — not estimated at all beforehand |
+| Attribute shadows (M1-C) | working memory, **allocated** | 272 B | §3 — estimated at 128; the mirror and the staging buffer were both missed |
 | A second entity | zero page or working memory | 11 B each | the player's eleven bytes become a record; see `PLAYER_ENTITY.md` §6 |
-| Column/row streaming buffers (M1-C) | working memory | 64–128 B | the same shape as the row buffers; incremental updates decode one column or row at a time |
+| Column/row streaming buffers (M1-C) | working memory, **allocated** | 0 B | the existing 64 bytes of row buffers served, as this row hoped they might — the one M1-C estimate that came in under |
 | NPC table (M1-D) | working memory | 8–16 B per NPC | position, direction, animation phase; a small fixed cap, not a dynamic list |
 | Dialogue (M2) | working memory | 64–256 B | one window's worth of decoded text; the script stays in ROM and is read through a window, as maps are |
 | Party state (M3) | working memory, mirrored to NVRAM | 32–64 B | the authoritative copy is the save record |
 | Inventory (M3) | working memory, mirrored to NVRAM | 32–64 B | |
 | Combat (M5) | working memory, transient | 128–256 B | a battle is a scene: it can reuse the row buffers, which are idle while a battle is on screen |
 | Save staging (M3) | working memory | 32 B | one record, built in RAM then written under lifted protection |
+
+**M1-C is now three measurements in this table rather than three estimates,
+and the estimates were low by 2.6x in zero page and 2.1x in working memory.**
+The pattern is consistent with §2c's: what gets estimated is the thing, and what
+gets missed is its bookkeeping — a mirror to compare against, a staging buffer
+indexed the way the hardware actually works, and the counters without which a
+dropped update is invisible. Later rows in this table should be read in that
+light.
 
 Two structural points that make this plausible rather than wishful:
 
@@ -256,15 +343,23 @@ Two structural points that make this plausible rather than wishful:
 
 ## 6. Comparison with the diagnostic ROM
 
-| | Diagnostic | Production |
-|---|---|---|
-| Zero page used | ~115 B | 80 B |
-| Working memory used | ~900 B | 149 B |
-| Reserved for future features | none | 10 B, named |
-| `$6000-$7FFF` | save-record tests | unallocated |
+| | Diagnostic | Production, M1-A | Production, now (M1-C) |
+|---|---|---|---|
+| Zero page used | ~115 B | 80 B | **133 B** |
+| Working memory used | ~900 B | 149 B | **421 B** |
+| Reserved for future features | none | 10 B, named | **none — all of it spent** |
+| `$6000-$7FFF` | save-record tests | unallocated | unallocated |
 
-The production engine uses less RAM than the diagnostic because it does less:
-M1-A renders a fixed viewport and has no player, no collision and no scrolling.
-That headroom is the budget M1-B and M1-C will spend, and
-`docs/architecture/PRODUCTION_FRAME_TIMING.md` gives the matching figure for
-CPU time.
+At M1-A the production engine used less RAM than the diagnostic because it did
+less: a fixed viewport, no player, no collision, no scrolling. **That headroom
+was the budget M1-B and M1-C have now spent**, and the production ROM's zero
+page is within 20 bytes of the diagnostic's.
+
+The two never link together, so this is a comparison and not a sum. What it is
+useful for is the trend: two milestones consumed 53 bytes of zero page and 272
+of working memory, and the next milestone's estimates in §5 should be read
+knowing that M1-B and M1-C both came in over.
+
+`docs/architecture/PRODUCTION_FRAME_TIMING.md` §4 gives the matching figure for
+CPU time, which after M1-C is 70.7% of the vertical blank at the measured peak
+against a budget set at 86%.

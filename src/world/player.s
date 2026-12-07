@@ -86,17 +86,19 @@
 ; different scene.
 ;
 ; -----------------------------------------------------------------------------
-; THE CAMERA DOES NOT MOVE IN M1-B
+; THE CAMERA FOLLOWS THE PLAYER (M1-C)
 ;
-; Assignment 006 section 11 specifies fixed-camera exploration and forbids
-; scrolling, so the player is confined to the metatiles the viewport is showing.
-; The confinement is enforced in the same place as collision and counted the
-; same way: a step whose target is outside the viewport is refused.
+; M1-B confined the player to the fixed viewport and counted a step that would
+; leave it as a blocked move. That is gone: camera.s now tracks the player and
+; clamps itself to the map, so the only thing bounding exploration is the map
+; edge and the terrain.
 ;
-; That is a LIMIT OF THIS MILESTONE, not of the engine. The check is a single
-; comparison against the view origin, and M1-C replaces it with a camera that
-; follows the player. It is deliberately not disguised as a wall -- the demo
-; screen's region selector moves the viewport, and the player moves with it.
+; The player's SCREEN position is derived from the COMMITTED camera -- the one
+; the NMI last gave the PPU -- and not from the live camera, because the OAM
+; shadow and the scroll registers must describe the same frame. Deriving it
+; from the live camera would show the player one pixel out of place on any
+; frame where the camera advanced after the sprite was composed, which reads
+; as jitter rather than as a logic error.
 ;
 ; References:
 ;   https://www.nesdev.org/wiki/PPU_OAM (read 2026-12-06)
@@ -107,12 +109,12 @@
 .segment "WORLD"
 
 ; -----------------------------------------------------------------------------
-; player_init -- place the player at the centre of the current viewport.
+; player_init -- place the player at the map's declared spawn.
 ;
-; Called after a scene load, because the viewport may have moved and the map
-; may have changed size. The centre is chosen rather than the origin so the
-; player is visible and has room to walk in every direction without immediately
-; meeting the viewport edge.
+; M1-B placed the player at the centre of the fixed viewport, which was the
+; right answer when the viewport was the world. With a camera there is no
+; viewport to centre on, so the spawn comes from the MAP: the compiled
+; init_view, reinterpreted as a spawn metatile. The camera then follows.
 ;
 ; If the centre metatile is not enterable -- it may be a building or water --
 ; the player is placed there anyway and simply cannot move in whichever
@@ -123,13 +125,9 @@
 ; Clobbers A.
 ; -----------------------------------------------------------------------------
 .proc player_init
-        lda view_mt_x
-        clc
-        adc #(VIEW_MT_W / 2)
+        lda map_init_mt_x
         sta player_mt_x
-        lda view_mt_y
-        clc
-        adc #(VIEW_MT_H / 2)
+        lda map_init_mt_y
         sta player_mt_y
 
         lda #0
@@ -160,7 +158,17 @@
 .proc player_update
         jsr advance_step
         jsr start_step_if_idle
-        jsr advance_animation
+        jmp advance_animation
+.endproc
+
+; -----------------------------------------------------------------------------
+; player_draw -- compose the player's metasprite. Call AFTER camera_commit.
+;
+; Split out from player_update in M1-C so the demo can commit the camera
+; between advancing the player and drawing it. The sprite's position is derived
+; from the committed camera, so the two must happen in that order.
+; -----------------------------------------------------------------------------
+.proc player_draw
         jmp draw_player
 .endproc
 
@@ -389,28 +397,15 @@ bounds:
         cmp map_height
         bcs off_map
 
-        ; ---- inside the FIXED viewport? (M1-B only; see the file header) ----
-        lda tmp0
-        cmp view_mt_x
-        bcc off_view
-        sec
-        sbc view_mt_x
-        cmp #VIEW_MT_W
-        bcs off_view
-
-        lda tmp1
-        cmp view_mt_y
-        bcc off_view
-        sec
-        sbc view_mt_y
-        cmp #VIEW_MT_H
-        bcs off_view
-
+        ; M1-B confined the player to the fixed viewport here. M1-C removes
+        ; that -- Assignment 007 section 8 -- because the camera now follows
+        ; the player and there is no viewport to be confined to. The MAP
+        ; boundary check above stays, and it is the only thing that bounds
+        ; exploration.
         clc
         rts
 
 off_map:
-off_view:
         sec
         rts
 .endproc
@@ -561,49 +556,103 @@ done:
 ; -----------------------------------------------------------------------------
 ; player_screen_pos -- where the player is on screen THIS frame.
 ;
-; Returns tmp0 = screen X, tmp1 = screen Y, both in pixels, carry CLEAR; carry
-; SET means the player is outside the viewport entirely and should not be
-; drawn.
+; Returns tmp0 = screen X, tmp1 = screen Y in pixels, carry CLEAR; carry SET
+; means the player is off screen and must not be drawn.
 ;
 ; This is the ONLY place a screen coordinate exists, and it is recomputed every
-; frame from the logical position. That is what Assignment 006 section 5 means
-; by keeping the two independent.
+; frame from the logical position and the COMMITTED camera. Nothing stores it.
 ;
-; NO 16-BIT ARITHMETIC IS NEEDED, and that is the reason for the position model.
-; The player's offset from the view origin is 0..15 metatiles by construction,
-; so (mt - view) * 16 is at most 240 and fits a byte. An absolute pixel
-; position in the map would not: metatile 16 is already pixel 256.
+; THE SUBTRACTION IS 16-BIT AND SIGNED, which M1-B's was not and could not be:
+; M1-B's player was confined to a fixed viewport, so its offset from the origin
+; was 0..15 metatiles by construction and 8-bit arithmetic sufficed. With a
+; camera there is no such guarantee -- the player can be anywhere in a 4,095
+; pixel world and the camera anywhere else -- so the difference is computed as
+; a signed 16-bit value and range-checked.
 ;
-; Clobbers A, tmp0, tmp1.
+; Assignment 007 section 8 is explicit about why: an unsigned 8-bit subtraction
+; that borrowed would wrap, and the sprite would appear on the opposite side of
+; the screen. The borrow is tested instead.
+;
+; Clobbers A, tmp0, tmp1, tmp2, tmp3.
 ; -----------------------------------------------------------------------------
 .proc player_screen_pos
+        ; ---- player world pixel X - cam_shown_x ----
         lda player_mt_x
-        sec
-        sbc view_mt_x
-        bcc outside                 ; left of the viewport
-        cmp #VIEW_MT_W
-        bcs outside
-        asl a
-        asl a
-        asl a
-        asl a                       ; * MT_PIXELS; at most 15 * 16 = 240
+        sta tmp2
+        lda #0
+        sta tmp3
+        ldx #4
+:       asl tmp2
+        rol tmp3
+        dex
+        bne :-
+        ; The offset is SIGNED; see camera.s for why adding it unsigned is
+        ; wrong by 256 and why M1-B's 8-bit arithmetic hid that.
+        lda player_off_x
+        bpl sx_positive
         clc
-        adc player_off_x            ; + at most 15, so at most 255: no carry
+        adc tmp2
+        sta tmp2
+        lda tmp3
+        adc #$FF
+        sta tmp3
+        jmp sx_done
+sx_positive:
+        clc
+        adc tmp2
+        sta tmp2
+        lda tmp3
+        adc #0
+        sta tmp3
+sx_done:
+        lda tmp2
+        sec
+        sbc cam_shown_x
         sta tmp0
+        lda tmp3
+        sbc cam_shown_x + 1
+        bne outside                 ; high byte non-zero: negative, or >= 256
 
+        ; ---- player world pixel Y - cam_shown_y ----
         lda player_mt_y
-        sec
-        sbc view_mt_y
-        bcc outside
-        cmp #VIEW_MT_H
-        bcs outside
-        asl a
-        asl a
-        asl a
-        asl a
+        sta tmp2
+        lda #0
+        sta tmp3
+        ldx #4
+:       asl tmp2
+        rol tmp3
+        dex
+        bne :-
+        lda player_off_y
+        bpl sy_positive
         clc
-        adc player_off_y
+        adc tmp2
+        sta tmp2
+        lda tmp3
+        adc #$FF
+        sta tmp3
+        jmp sy_done
+sy_positive:
+        clc
+        adc tmp2
+        sta tmp2
+        lda tmp3
+        adc #0
+        sta tmp3
+sy_done:
+        lda tmp2
+        sec
+        sbc cam_shown_y
         sta tmp1
+        lda tmp3
+        sbc cam_shown_y + 1
+        bne outside
+
+        ; Y must also be inside the 240-line picture; X cannot exceed 255
+        ; because the high byte was checked to be zero.
+        lda tmp1
+        cmp #SCREEN_PIXELS_Y
+        bcs outside
 
         clc
         rts

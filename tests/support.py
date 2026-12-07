@@ -185,6 +185,53 @@ class WorldSession(Session):
         self.nes.reset()
         if boot_frames:
             self.nes.run_frames(boot_frames)
+        self.wait_ready()
+
+    def wait_ready(self, limit=120):
+        """Wait until a scene is actually on screen.
+
+        A FIXED FRAME COUNT IS NOT ENOUGH, and this is the second time that
+        lesson has cost something in this project. M1-B's scene load took about
+        three frames of forced blank; M1-C's fills BOTH physical nametables and
+        takes about fifteen. Every route-based test silently began pressing
+        buttons before the scene existed, and thirty-three of them failed in a
+        way that looked like a movement regression.
+
+        The readiness condition is the ROM's own: demo_redraw is cleared when
+        the scene load starts and the frame counter advances once rendering
+        resumes. Waiting on the ROM's state rather than on a count is the same
+        rule Session.press already follows for the controller.
+
+        THE PLAYER SPRITE IS PART OF READINESS, and it is the last thing to
+        arrive. A background scene can be fully drawn while OAM still holds the
+        parked buffer, because the metasprite is composed after camera_commit
+        and does not reach real OAM until the NEXT frame's DMA. A test reading
+        OAM at that moment sees y=$FF, x=$FF, attr=$03 in every slot -- which
+        is not a metasprite defect but looks exactly like one, and it failed
+        five assertions in EmulatedPlayerMetasprite that way. Waiting for slot
+        0 to stop being parked waits for the thing the tests read.
+        """
+        parked = 0xFF
+        for _ in range(limit):
+            if self.u8("demo_redraw") == 0 and self.u8("player_step") == 0:
+                before = self.u16("frame_count")
+                self.nes.run_frames(2)
+                if self.u16("frame_count") != before \
+                        and self.nes.ppu.oam[0] != parked:
+                    return True
+            self.nes.run_frames(1)
+        raise AssertionError(
+            f"no scene became ready within {limit} frames "
+            f"(demo_redraw={self.u8('demo_redraw')}, "
+            f"OAM slot 0 y=${self.nes.ppu.oam[0]:02X})")
+
+    def press(self, mask, settle=60):
+        super().press(mask, settle)
+        # A map or region change triggers a full scene rebuild in forced blank,
+        # which takes about fifteen frames. Waiting for it here means no test
+        # has to know that number.
+        if self.u8("demo_redraw") != 0:
+            self.wait_ready()
 
     def prg(self, addr):
         """Read one byte through the CPU bus, so banking applies."""

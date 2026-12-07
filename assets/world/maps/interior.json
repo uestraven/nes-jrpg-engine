@@ -6,6 +6,8 @@
   "tileset": "village",
   "palette": 3,
   "init_view": [0, 0],
+  "$spawn_comment": "Where the player starts, in metatiles. The asset pipeline refuses a map whose spawn metatile is not enterable, because a player that starts inside a wall cannot move and the demonstration is unplayable.",
+  "spawn": [4, 4],
 
   "$size_comment": "16 x 15 metatiles, exactly one viewport. A stone room with a floor, a rug and two pillars.",
   "width": 16,
