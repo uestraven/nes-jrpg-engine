@@ -31,9 +31,9 @@ INFO screenshot seam-adversarial: 3655 bytes PNG
   reversal                           run  3 px  span   3  cols   3  bad    6  x=   8..10   cam(69,112) phase  5
   stationary at spawn                run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(40,112) phase  8
   stopped after east                 run  4 px  span   4  cols   4  bad    4  x= 252..255  cam(132,112) phase  4
-  stopped after west                 run  7 px  span   7  cols   7  bad    8  x= 249..255  cam(71,112) phase  7
+  stopped after west                 run  3 px  span   3  cols   3  bad    6  x=   8..10   cam(69,112) phase  5
   travelling east                    run  4 px  span   4  cols   4  bad    5  x= 252..255  cam(68,112) phase  4
-  travelling west                    run  7 px  span   7  cols   7  bad    7  x= 249..255  cam(135,112) phase  7
+  travelling west                    run  4 px  span   4  cols   4  bad    4  x= 252..255  cam(132,112) phase  4
   vertical at phase from east        run  4 px  span   4  cols   4  bad    5  x= 252..255  cam(68,112) phase  4
   vertical at shifted phase          run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(72,149) phase  8
 -- WORST BY HORIZONTAL SCROLL PHASE --
@@ -42,9 +42,9 @@ INFO screenshot seam-adversarial: 3655 bytes PNG
   phase  2: run  2 px  span   2  x= 254..255 
   phase  3: run  3 px  span   3  x= 253..255 
   phase  4: run  4 px  span   4  x= 252..255 
-  phase  5: run  5 px  span   5  x= 251..255 
-  phase  6: run  6 px  span   6  x= 250..255 
-  phase  7: run  7 px  span   7  x= 249..255 
+  phase  5: run  3 px  span   3  x=   8..10  
+  phase  6: run  2 px  span   2  x=   8..9   
+  phase  7: run  1 px  span   1  x=   8..8   
   phase  8: run  0 px  span   0  x=  -1..-1  
   phase  9: run  0 px  span   0  x=  -1..-1  
   phase 10: run  0 px  span   0  x=  -1..-1  
@@ -54,19 +54,19 @@ INFO screenshot seam-adversarial: 3655 bytes PNG
   phase 14: run  0 px  span   0  x=  -1..-1  
   phase 15: run  0 px  span   0  x=  -1..-1  
 PASS every horizontal scroll phase was reached (got 16, want 16)
-WORST OVERALL: contiguous run 7 px, span 7, 7 bad pixels in 7 columns at x=249..255, condition 'travelling west', cam (135,112) phase 7
+WORST OVERALL: contiguous run 4 px, span 4, 5 bad pixels in 4 columns at x=252..255, condition 'travelling east', cam (68,112) phase 4
 PASS the colour equivalence mapping was dominant and injective in every sampled frame, so the widths above are measurements (got 0, want 0)
 INFO unjudged pixels: 0 in total, 0 of them inside the region under test (x=8..31 or x=232..255). Unjudged means the expected colour never appeared in the calibration band, so it is reported, never counted as correct.
 PASS every pixel in the region under test could be judged (got 0, want 0)
-FAIL the residual palette seam is no wider than 4 pixels anywhere measured (got 7, want 0..4)
+PASS the residual palette seam is no wider than 4 pixels anywhere measured (got 4, want 0..4)
 PASS phase 0: 0 px against a target of 0
 PASS phase 1: 1 px against a target of 1
 PASS phase 2: 2 px against a target of 2
 PASS phase 3: 3 px against a target of 3
 PASS phase 4: 4 px against a target of 4
-FAIL phase 5: 5 px against a target of 3
-FAIL phase 6: 6 px against a target of 2
-FAIL phase 7: 7 px against a target of 1
+PASS phase 5: 3 px against a target of 3
+PASS phase 6: 2 px against a target of 2
+PASS phase 7: 1 px against a target of 1
 PASS phase 8: 0 px against a target of 0
 PASS phase 9: 0 px against a target of 0
 PASS phase 10: 0 px against a target of 0
@@ -75,8 +75,8 @@ PASS phase 12: 0 px against a target of 0
 PASS phase 13: 0 px against a target of 0
 PASS phase 14: 0 px against a target of 0
 PASS phase 15: 0 px against a target of 0
-INTEGRATED artifact width over the 16-phase cycle: 28 pixel-frames (007-D section 5 target: 16)
-PASS the residual seam stays in an approved edge region (measured x=249..255; approved x=8..31 or x=232..255)
+INTEGRATED artifact width over the 16-phase cycle: 16 pixel-frames (007-D section 5 target: 16)
+PASS the residual seam stays in an approved edge region (measured x=252..255; approved x=8..31 or x=232..255)
 INFO the residual seam is at the RIGHT edge
 PASS no missed frame deadline during the run (got 0, want 0)
 PASS no VRAM update was refused (got 0, want 0)

@@ -300,7 +300,10 @@ str_failed:     .res 1      ; non-zero: this line was not fully accepted
 ; column's, because resolving the row pointer is most of the cost: a separate
 ; pass of sixteen world_palette_at calls consumed 99% of the main thread's
 ; slack on a crossing frame, against 745 of 1,835 spin iterations before it.
-str_partcol:    .res 1      ; partner METATILE column, $FF when off the map
+str_partcol:    .res 1      ; the OTHER contested member's METATILE column,
+                            ; $FF when off the map
+str_stagedali:  .res 1      ; non-zero: the column being streamed IS the
+                            ; aliased member (true eastward, false westward)
 str_partpal:    .res 1      ; its palette for the metatile row just fetched
 
 ; ---- BOTH candidate palettes are staged, for the visibility-weighted
@@ -314,6 +317,13 @@ str_partpal:    .res 1      ; its palette for the metatile row just fetched
 str_usepart:    .res 1      ; non-zero: the quadrant belongs to the partner
 str_ownnow:     .res 1      ; the owner VRAM currently holds, so a rewrite
                             ; happens only when ownership actually changes
+str_staged:     .res 1      ; non-zero once a real column stream has filled
+                            ; attr_stage. Until then attr_track_owner must not
+                            ; write: a scene load leaves the staging arrays
+                            ; zeroed, and a spurious rewrite from them clobbers
+                            ; nine attribute bytes of a freshly drawn scene --
+                            ; measured as 15 wrong palette fields and 9 extra
+                            ; $2007 writes per scene load.
 str_switched:   .res 1      ; retained: reset marker for the step
 
 ; ---- the column staging cache ----

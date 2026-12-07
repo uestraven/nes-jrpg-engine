@@ -15,7 +15,7 @@ INFO screenshot scroll-02-right: 2980 bytes PNG
 INFO screenshot scroll-03-right: 2187 bytes PNG
 INFO screenshot scroll-04-right: 2251 bytes PNG
 INFO screenshot scroll-05-right: 2212 bytes PNG
-INFO screenshot scroll-06-right: 2361 bytes PNG
+INFO screenshot scroll-06-right: 2380 bytes PNG
 INFO screenshot scroll-07-right: 2331 bytes PNG
 INFO screenshot scroll-08-right: 2193 bytes PNG
 PASS the camera moved right: 40 -> 385

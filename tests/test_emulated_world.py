@@ -160,7 +160,19 @@ class EmulatedWorldAttributePalettes(unittest.TestCase):
         """
         s = self.s
         grid, mw, mh = compiled_map_palettes(s, self.MAP)
-        cam_x, cam_y = s.u16("cam_x"), s.u16("cam_y")
+        # THE COMMITTED CAMERA, not the proposed one. cam_x is what the main
+        # thread has just computed for the NEXT frame; cam_shown is what the
+        # NMI last gave the PPU, and therefore what the picture on screen
+        # actually shows. Using cam_x evaluates a viewport one pixel ahead of
+        # the display.
+        #
+        # This mattered: with cam_x, sampling in the single frame between a
+        # camera crossing a tile boundary and the streamer servicing it
+        # reported 8 tile columns of corruption at the top of the screen, on
+        # both this build and the owner-tested baseline. There was no
+        # corruption -- the oracle was looking at a row the display had not
+        # reached. See M1C_SEAM_OPTIMIZATION.md §F2.
+        cam_x, cam_y = s.u16("cam_shown_x"), s.u16("cam_shown_y")
         bad = []
         # Displayed background starts at x = 8: the leftmost 8 pixels are
         # blanked, so the metatile there is not shown.
@@ -1523,7 +1535,11 @@ class EmulatedWorldNametableTiles(unittest.TestCase):
         the column is entirely inside the mask and genuinely exempt.
         """
         grid, mw, mh = compiled_map_tiles(session, map_id)
-        cam_x, cam_y = session.u16("cam_x"), session.u16("cam_y")
+        # The COMMITTED camera -- see the note in
+        # EmulatedWorldAttributePalettes.check_displayed. cam_shown is what the
+        # NMI gave the PPU and so what is on screen; cam_x is one frame ahead.
+        cam_x = session.u16("cam_shown_x")
+        cam_y = session.u16("cam_shown_y")
         tx0, ty0 = cam_x // 8, cam_y // 8
         fine = cam_x & 7
         bad = []
@@ -2056,7 +2072,8 @@ class EmulatedOracleNegativeControls(unittest.TestCase):
 
     def displayed_attr_address(self):
         """An attribute byte that definitely serves displayed metatiles."""
-        cam_x, cam_y = self.s.u16("cam_x"), self.s.u16("cam_y")
+        cam_x = self.s.u16("cam_shown_x")
+        cam_y = self.s.u16("cam_shown_y")
         wtx, wty = cam_x // 8 + 10, cam_y // 8 + 10
         vcol, vrow = wtx % 32, wty % 60
         base = 0x23C0 if vrow < 30 else 0x2BC0
@@ -2089,7 +2106,8 @@ class EmulatedOracleNegativeControls(unittest.TestCase):
         self.assertEqual(oracle.check(self.s, 4)[:2], [],
                          "the ROM must be clean before the control is injected")
 
-        cam_x, cam_y = self.s.u16("cam_x"), self.s.u16("cam_y")
+        cam_x = self.s.u16("cam_shown_x")
+        cam_y = self.s.u16("cam_shown_y")
         addr = ring_tile_address(cam_x // 8 + 10, cam_y // 8 + 10)
         original = self.s.nes.ppu.vram_read(addr)
         self.s.nes.ppu.vram_write(addr, (original + 1) & 0xFF)
@@ -2107,8 +2125,8 @@ class EmulatedOracleNegativeControls(unittest.TestCase):
         beside it."""
         oracle = EmulatedWorldNametableTiles(
             "test_every_displayed_tile_matches_the_map_on_every_map")
-        tx0 = self.s.u16("cam_x") // 8
-        wty = self.s.u16("cam_y") // 8 + 10
+        tx0 = self.s.u16("cam_shown_x") // 8
+        wty = self.s.u16("cam_shown_y") // 8 + 10
 
         masked = ring_tile_address(tx0, wty)
         keep = self.s.nes.ppu.vram_read(masked)
@@ -2141,18 +2159,21 @@ class EmulatedOracleNegativeControls(unittest.TestCase):
         oracle = EmulatedWorldNametableTiles(
             "test_every_displayed_tile_matches_the_map_on_every_map")
 
-        # Get a non-zero fine scroll, so the sliver exists.
+        # Get a non-zero fine scroll, so the sliver exists. THE PRESENTED
+        # camera, because that is the one the oracle evaluates -- gating on
+        # cam_x lets the two disagree and the test then describes a frame that
+        # is not on screen.
         for _ in range(200):
             s.hold(BUTTON_RIGHT, 1)
-            if (s.u16("cam_x") & 7) != 0:
+            if (s.u16("cam_shown_x") & 7) != 0:
                 break
-        self.assertNotEqual(s.u16("cam_x") & 7, 0,
+        self.assertNotEqual(s.u16("cam_shown_x") & 7, 0,
                             "needed a non-zero fine X scroll")
         self.assertEqual(oracle.check(s, 4)[:2], [],
                          "the ROM must be clean before the control")
 
-        tx0 = s.u16("cam_x") // 8
-        wty = s.u16("cam_y") // 8 + 10
+        tx0 = s.u16("cam_shown_x") // 8
+        wty = s.u16("cam_shown_y") // 8 + 10
         addr = ring_tile_address(tx0, wty)
         keep = s.nes.ppu.vram_read(addr)
         s.nes.ppu.vram_write(addr, (keep + 1) & 0xFF)
@@ -2173,12 +2194,13 @@ class EmulatedOracleNegativeControls(unittest.TestCase):
             "test_every_displayed_tile_matches_the_map_on_every_map")
         for _ in range(200):
             s.hold(BUTTON_RIGHT, 1)
-            if (s.u16("cam_x") & 7) == 0:
+            if (s.u16("cam_shown_x") & 7) == 0:
                 break
-        self.assertEqual(s.u16("cam_x") & 7, 0, "needed fine X scroll 0")
+        self.assertEqual(s.u16("cam_shown_x") & 7, 0,
+                         "needed fine X scroll 0 on the PRESENTED camera")
 
-        tx0 = s.u16("cam_x") // 8
-        wty = s.u16("cam_y") // 8 + 10
+        tx0 = s.u16("cam_shown_x") // 8
+        wty = s.u16("cam_shown_y") // 8 + 10
         addr = ring_tile_address(tx0, wty)
         keep = s.nes.ppu.vram_read(addr)
         s.nes.ppu.vram_write(addr, (keep + 1) & 0xFF)
@@ -2209,3 +2231,226 @@ class EmulatedOracleNegativeControls(unittest.TestCase):
         self.assertTrue(classes <= {0, 1, 2},
                         f"collision classes {sorted(classes)} outside the "
                         f"documented 0 open / 1 solid / 2 water")
+
+
+class EmulatedRendererInvariants(unittest.TestCase):
+    """Assignment 007-F §6 and §8. The renderer invariants, and controls that
+    prove each check can fail.
+
+    §8 asks for negative controls on specific corruptions. Each test below
+    injects exactly one and asserts the oracle reports it; the pair of
+    masked-column tests in `EmulatedOracleNegativeControls` covers the
+    right-edge sliver.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+        self.tiles = EmulatedWorldNametableTiles(
+            "test_every_displayed_tile_matches_the_map_on_every_map")
+        self.pal = EmulatedWorldAttributePalettes(
+            "test_every_displayed_palette_region_matches_the_world")
+        self.pal.s = self.s
+
+    def settle(self):
+        """Let the streamer catch up with the camera.
+
+        THE ORACLES DESCRIBE THE PRESENTED FRAME, not the proposed one, so they
+        read cam_shown. This waits for the cursors as well, so a test that
+        wants a fully converged state gets one -- without it a check can land
+        in the single frame between a camera crossing a boundary and the line
+        being streamed, which is normal operation and not corruption.
+        """
+        s = self.s
+        for _ in range(60):
+            s.nes.run_frames(1)
+            if (s.u8("player_step") == 0
+                    and s.u16("cam_trow") == s.u16("str_row")
+                    and s.u16("cam_tcol") == s.u16("str_col")):
+                return
+        raise AssertionError("the streamer never converged with the camera")
+
+    # ------------------------------------------------ tile correctness (§6)
+    def test_the_007f_reproduction_route_is_clean(self):
+        """The exact route 007-F §3 specifies. It was reported as showing 8
+        corrupt tile columns; that was an oracle fault, not a ROM fault -- the
+        oracle compared against `cam_x`, one frame ahead of the display. With
+        the committed camera it is clean, on this build and on the
+        owner-tested baseline alike."""
+        s = self.s
+        for button, frames in ((BUTTON_RIGHT, 200), (BUTTON_DOWN, 200),
+                               (BUTTON_LEFT, 200), (BUTTON_UP, 120)):
+            s.hold(button, frames)
+            s.release()
+            self.assertEqual(
+                self.tiles.check(s, 4)[:4], [],
+                f"tile corruption after {frames} frames of travel")
+
+    def test_every_axis_change_leaves_tiles_correct(self):
+        """§8's 'stale tile data after a change of movement axis'. Eight
+        transitions, checked after each."""
+        s = self.s
+        seq = (BUTTON_RIGHT, BUTTON_DOWN, BUTTON_RIGHT, BUTTON_UP,
+               BUTTON_LEFT, BUTTON_DOWN, BUTTON_LEFT, BUTTON_UP)
+        for button in seq:
+            s.hold(button, 37)          # not a multiple of 8: ends mid-tile
+            s.release()
+            self.settle()
+            self.assertEqual(self.tiles.check(s, 4)[:4], [],
+                             "tiles wrong after an axis change")
+            bad = [b for b in self.pal.check_displayed() if 15 < b[0] < 248]
+            self.assertEqual(bad[:4], [],
+                             "palettes wrong away from both edge regions "
+                             "after an axis change")
+
+    def test_a_scene_load_is_not_clobbered_by_an_ownership_rewrite(self):
+        """A freshly drawn scene must survive its first frames untouched.
+
+        `attr_track_owner` rewrites the contested quadrant when ownership
+        changes. `str_ownnow` records what VRAM holds, and it is meaningless
+        before any column has been staged -- so on the first frame after a
+        scene load it compared against an uninitialised value, decided the
+        owner had changed, and rewrote nine attribute bytes from the still
+        zeroed `attr_stage`. Measured: 15 wrong palette fields per map and 9
+        extra $2007 writes per scene load, on maps where no quadrant is even
+        contested.
+
+        `str_staged` now gates the rewrite, and `stream_prepare_scene` clears
+        it. This test loads every map and checks the scene immediately.
+        """
+        s = self.s
+        for map_id in range(5):
+            # WALK FIRST. The defect needs prior streaming to have left
+            # str_ownnow and attr_stage describing a column that the scene load
+            # then replaces; without that the stale value happens to agree and
+            # nothing is rewritten. A version of this test that switched maps
+            # from rest passed against the unfixed ROM, which is the one thing
+            # a regression test must not do.
+            s.hold(BUTTON_RIGHT, 40)
+            s.release()
+            limit = 8
+            while s.u8("demo_map") != map_id and limit:
+                s.press(BUTTON_A)
+                limit -= 1
+            if s.u8("demo_map") != map_id:
+                continue
+            # The oracle must compare against THIS map's compiled data. Left at
+            # the default it checked every map's screen against map 4 and
+            # reported differences that were simply a different map.
+            self.pal.MAP = map_id
+            bad = [b for b in self.pal.check_displayed() if 15 < b[0] < 248]
+            self.assertEqual(
+                bad[:4], [],
+                f"map {map_id}: {len(bad)} palette fields wrong immediately "
+                f"after the scene load, away from both edge regions: "
+                f"{bad[:4]}")
+            self.assertEqual(
+                self.tiles.check(s, map_id)[:4], [],
+                f"map {map_id}: tiles wrong immediately after the scene load")
+
+    # --------------------------------------------------- negative controls
+    def corrupt(self, addr):
+        keep = self.s.nes.ppu.vram_read(addr)
+        self.s.nes.ppu.vram_write(addr, (keep + 1) & 0xFF)
+        return keep
+
+    def test_control_top_edge_partial_row(self):
+        """A partially visible top row is still visible. Corrupting it must be
+        detected."""
+        s = self.s
+        s.hold(BUTTON_DOWN, 100)
+        s.release()
+        self.settle()
+        # Settling parks the player on the metatile grid, which leaves fine Y
+        # at 0 and no partial row. Step until a partial row exists.
+        for _ in range(16):
+            if s.u16("cam_shown_y") & 7:
+                break
+            s.hold(BUTTON_DOWN, 1)
+        self.assertNotEqual(s.u16("cam_shown_y") & 7, 0,
+                            "needed a non-zero fine Y for a partial top row")
+        ty = s.u16("cam_shown_y") // 8
+        tx = s.u16("cam_shown_x") // 8 + 5
+        keep = self.corrupt(ring_tile_address(tx, ty))
+        bad = self.tiles.check(s, 4)
+        s.nes.ppu.vram_write(ring_tile_address(tx, ty), keep)
+        self.assertNotEqual(bad, [], "a corrupt partial TOP row was not seen")
+
+    def test_control_bottom_edge_partial_row(self):
+        s = self.s
+        s.hold(BUTTON_DOWN, 100)
+        s.release()
+        self.settle()
+        for _ in range(16):
+            if s.u16("cam_shown_y") & 7:
+                break
+            s.hold(BUTTON_DOWN, 1)
+        ty = s.u16("cam_shown_y") // 8 + 29
+        tx = s.u16("cam_shown_x") // 8 + 5
+        keep = self.corrupt(ring_tile_address(tx, ty))
+        bad = self.tiles.check(s, 4)
+        s.nes.ppu.vram_write(ring_tile_address(tx, ty), keep)
+        self.assertNotEqual(bad, [],
+                            "a corrupt partial BOTTOM row was not seen")
+
+    def test_control_wrong_physical_nametable(self):
+        """§8's 'incorrect physical nametable selection'. Corrupt the cell the
+        OTHER nametable would supply for the same world row: if the oracle were
+        reading the wrong nametable it would report that as the error, and if
+        it reads the right one it must report nothing."""
+        s = self.s
+        s.hold(BUTTON_DOWN, 260)        # cross the row-30 boundary
+        s.release()
+        self.settle()
+        ty = s.u16("cam_shown_y") // 8 + 4
+        tx = s.u16("cam_shown_x") // 8 + 5
+        right = ring_tile_address(tx, ty)
+        other = right ^ 0x0800          # the same row in the other nametable
+        keep = self.corrupt(other)
+        quiet = self.tiles.check(s, 4)
+        s.nes.ppu.vram_write(other, keep)
+        self.assertEqual(
+            quiet[:2], [],
+            f"corrupting ${other:04X} was reported, so the oracle is reading "
+            f"the wrong physical nametable (correct is ${right:04X})")
+        keep = self.corrupt(right)
+        loud = self.tiles.check(s, 4)
+        s.nes.ppu.vram_write(right, keep)
+        self.assertNotEqual(loud, [],
+                            "corrupting the correct nametable was not seen")
+
+    def test_control_attribute_ownership_overwrite(self):
+        """§8's 'an attribute crossing overwriting correctly established
+        ownership' -- the 007-E/F defect, as a control. Forcing the contested
+        field to the other member must be detected by the palette oracle."""
+        s = self.s
+        # Travel until the contested quadrant is genuinely contested, i.e. the
+        # oracle reports a seam at one edge.
+        found = False
+        for _ in range(300):
+            s.hold(BUTTON_RIGHT, 1)
+            if [b for b in self.pal.check_displayed() if b[0] <= 15
+                    or b[0] >= 248]:
+                found = True
+                break
+        if not found:
+            self.skipTest("no contested quadrant reached")
+        # The seam itself is approved; what must be detected is corruption
+        # AWAY from the two edge regions.
+        cam_x = s.u16("cam_shown_x")
+        cam_y = s.u16("cam_shown_y")
+        wtx, wty = cam_x // 8 + 12, cam_y // 8 + 12
+        vcol, vrow = wtx % 32, wty % 60
+        base = 0x23C0 if vrow < 30 else 0x2BC0
+        addr = base + ((vrow % 30) // 4) * 8 + (vcol // 4)
+        keep = self.corrupt(addr)
+        bad = [b for b in self.pal.check_displayed() if 15 < b[0] < 248]
+        s.nes.ppu.vram_write(addr, keep)
+        self.assertNotEqual(
+            bad, [],
+            "a corrupted attribute byte in the middle of the screen was not "
+            "detected, so the palette oracle's zeroes mean nothing")

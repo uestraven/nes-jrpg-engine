@@ -73,7 +73,7 @@ PASS and on an enterable metatile (got 0, want 0)
 PASS no PPU register written during active rendering while walking (got 0, want 0)
 PASS nothing written on the pre-render line while walking (got 0, want 0)
 PASS OAM DMA ran 112 times, so the sprite was being delivered throughout
-INFO PPU access classes while walking: vblank=633 blanked=0 postrender=0 prerender=0 raster-ok=0 raster-bad=0 total=29305 ungated_total=29305 nmi_pc=560 main_pc=73 vblank_sl=241..258 oam_dma=112 oam_writes=28672 oam_dma_when=vblank:112
+INFO PPU access classes while walking: vblank=633 blanked=0 postrender=0 prerender=0 raster-ok=0 raster-bad=0 total=29305 ungated_total=29305 nmi_pc=560 main_pc=73 vblank_sl=241..252 oam_dma=112 oam_writes=28672 oam_dma_when=vblank:112
 PASS the MMC3 shadow is unchanged by movement (0,2,4,5,6,7,0,1) (got 0,2,4,5,6,7,0,1, want 0,2,4,5,6,7,0,1)
 PASS PRG RAM is still enabled and write protected, as at boot (got 192, want 192)
 PASS background rendering still on

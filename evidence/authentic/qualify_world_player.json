@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 8.1,
+  "wall_clock_seconds": 9.7,
   "timeouts": {
     "mesen_seconds": 700,
     "shell_seconds": 760,
@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
   "rom_name": "jrpg-engine-demo",
   "symbol_profile": "world",
-  "rom_sha256": "56e3e2d397a479ab7acd0647a6ba5b0c991bc635580dbc7c29c693ba36372e5e",
+  "rom_sha256": "56bb22b5a19616a8ea890ef1e8265e00c5a0b573a1e641a5c3ba3ed2ad60a420",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -112,7 +112,7 @@
     "PASS no PPU register written during active rendering while walking (got 0, want 0)",
     "PASS nothing written on the pre-render line while walking (got 0, want 0)",
     "PASS OAM DMA ran 112 times, so the sprite was being delivered throughout",
-    "INFO PPU access classes while walking: vblank=633 blanked=0 postrender=0 prerender=0 raster-ok=0 raster-bad=0 total=29305 ungated_total=29305 nmi_pc=560 main_pc=73 vblank_sl=241..258 oam_dma=112 oam_writes=28672 oam_dma_when=vblank:112",
+    "INFO PPU access classes while walking: vblank=633 blanked=0 postrender=0 prerender=0 raster-ok=0 raster-bad=0 total=29305 ungated_total=29305 nmi_pc=560 main_pc=73 vblank_sl=241..252 oam_dma=112 oam_writes=28672 oam_dma_when=vblank:112",
     "PASS the MMC3 shadow is unchanged by movement (0,2,4,5,6,7,0,1) (got 0,2,4,5,6,7,0,1, want 0,2,4,5,6,7,0,1)",
     "PASS PRG RAM is still enabled and write protected, as at boot (got 192, want 192)",
     "PASS background rendering still on",

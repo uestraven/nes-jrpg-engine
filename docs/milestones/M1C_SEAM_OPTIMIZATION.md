@@ -377,3 +377,283 @@ release was packaged. Both baselines are preserved: see §5 above and E8.
 already validated, and it is reachable by ordinary westward-then-northward
 walking. That matters more than the remaining three pixels of palette seam, and
 the two are likely one cause.
+
+---
+---
+
+# Assignment 007-F — streaming correctness resolution
+
+**Status:** **Outcome A — four-pixel target achieved in both directions.**
+Pending the full regression and stability run before packaging.
+**Date:** 2026-12-07
+
+## F1. THE REPORTED TILE DEFECT DOES NOT EXIST — my 007-E report was wrong
+
+§3 asked me to reproduce it and add a regression test that fails on the
+owner-tested baseline. **There is nothing to reproduce.** The correction
+belongs in my oracle, not in the ROM.
+
+`EmulatedWorldNametableTiles.check` and
+`EmulatedWorldAttributePalettes.check_displayed` both derived the displayed
+viewport from **`cam_x`/`cam_y`** — the camera the main thread has just
+computed for the *next* frame. What is on screen is **`cam_shown`**, which the
+NMI last gave the PPU. The two differ by one pixel while the camera moves.
+
+So when the route ended with the camera having just crossed a tile row
+boundary, the oracle evaluated a row the display had not yet reached, found the
+ring partner's content there, and reported 8 corrupt tile columns. The same
+route sampled after the streamer converges, or sampled against `cam_shown`,
+is clean:
+
+| Sampling | Result |
+|---|---|
+| against `cam_x`, crossing pending | 8 mismatches |
+| against `cam_x`, after converging | **0** |
+| against **`cam_shown`** (corrected), at every leg | **0** |
+
+The Mesen pixel oracle always latched `cam_shown` and was never affected.
+
+**The owner-tested release is not defective in this respect, and 007-F §1's
+premise that it contains tile corruption is withdrawn on my evidence.** I
+reported a defect in a build the owner had validated, on the strength of an
+oracle fault. Both oracles now read `cam_shown`, with the reason recorded at
+the call site.
+
+## F2. The westward palette root cause — confirmed
+
+§4 asked which world column the westward crossing streams. Measured, in
+`stream_column`:
+
+```
+                     streamed world column     which contested member
+  eastward           c0 + 32                   the ALIASED one
+  westward           c0 + 1                    the PARTNER one
+```
+
+Both are **correct for tiles**: after moving west to c0, physical column
+`(c0+1) mod 32` is claimed only by world column c0+1, so it must be rewritten,
+while `c0 mod 32` already holds c0+32 from before the move.
+
+The attribute staging did not know that. It assumed the streamed column is
+always the aliased member, and `str_partcol` computed the metatile of `c0+1`
+unconditionally — which **westward is the streamed column itself**. So both
+staged arrays received the same palette, and the visibility-weighted ownership
+decision could not change anything. Measured directly: at `cam_x = 135`, s = 7,
+ownership `A` throughout, the field read `0` (correct, 1 px) and then `2`
+(the partner's, 7 px) once the crossing's own write landed.
+
+**Correction**, `src/world/stream.s`:
+
+* `str_partcol` now names the **other contested member** — `c0+1` going east,
+  `c0+32` going west;
+* `str_stagedali` records which member was streamed, so the capture files the
+  two palettes under **aliased** and **partner** rather than *streamed* and
+  *other*;
+* and the swap applies **only where a conflict exists**, which is when `c0` is
+  even. At odd `c0` the field's two members hold adjacent world columns — the
+  halves of one metatile — so the streamed column's own palette is simply
+  correct. Applying the swap there wrote the far column's palette into a
+  quadrant that was never contested and measured as a **16-pixel band** at
+  every westward phase; that intermediate state is recorded because the fix
+  looked right and was not.
+
+## F3. A SECOND REAL DEFECT, introduced by my own 007-D work
+
+`attr_track_owner` rewrites the contested quadrant when ownership changes,
+comparing against `str_ownnow` — the owner VRAM is believed to hold.
+**`str_ownnow` is meaningless before any column has been staged.** After
+walking and then loading a scene, it still described the old column while
+`attr_stage` held that column's palettes, so the first frame after the load
+rewrote nine attribute bytes of a freshly drawn scene from stale data.
+
+Measured: **15 wrong palette fields per map and 9 extra `$2007` writes per
+scene load** — on maps where no quadrant is contested at all. `qualify_world`
+and `qualify_world_timing` both caught it; the 007-C baseline passes both, so
+it was mine.
+
+Fixed with `str_staged`, set when a column stream actually fills the staging
+arrays and cleared by `stream_prepare_scene`. The regression test
+`test_a_scene_load_is_not_clobbered_by_an_ownership_rewrite` walks first and
+then switches maps, because a version that switched from rest **passed against
+the unfixed ROM** — which is the one thing a regression test must not do.
+
+## F4. Phase measurements — §9's target, met in both directions
+
+`qualify_seam_pixels.lua`, authentic, 25 checks, 0 failed:
+
+| phase | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8–15 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| **target** | 0 | 1 | 2 | 3 | 4 | 3 | 2 | 1 | 0 |
+| **measured** | **0** | **1** | **2** | **3** | **4** | **3** | **2** | **1** | **0** |
+| edge | — | R | R | R | R | L | L | L | — |
+
+**Maximum 4 px. Integrated 16 pixel-frames** — both exactly on target, against
+28 for the accepted baseline (a 42.9% reduction).
+
+| Condition | 007-C | 007-D | 007-E | **007-F** |
+|---|--:|--:|--:|--:|
+| travelling east | 7 | 4 | 4 | **4** |
+| travelling **west** | 7 | 7 | 7 | **4** |
+| stopped after east | 7 | 4 | 4 | **4** |
+| stopped after west | 7 | 7 | 7 | **3** |
+| reversal | 5 | 5 | 3 | **3** |
+| vertical at a phase from east | 7 | 4 | 4 | **4** |
+| adversarial region — east, west, vertical, stationary | 0 | 0 | 0 | **0** |
+| clamped east, collision stop, far field | 0 | 0 | 0 | **0** |
+| stationary at spawn | 0 | 0 | 0 | **0** |
+
+§9 asked that an initially stationary scene be distinguished from a camera that
+becomes stationary after movement. Both are measured: `stationary at spawn` is
+**0**, and `stopped after east` / `stopped after west` are **4** and **3** —
+a stopped camera *retains* the artifact of the phase it stopped on, which is
+reported rather than described as clean.
+
+**The artifact alternates edges** as ownership changes: the right edge
+(x 252–255) for phases 1–4, the left edge (x 8–10) for phases 5–7. §6 asked
+that this be documented and measured; it is the direct consequence of favouring
+the wider member.
+
+## F5. Oracle corrections and negative controls — §7, §8
+
+| Correction | |
+|---|---|
+| Both displayed-region oracles read `cam_shown` | F1 |
+| The tile exemption covers the **masked pixels**, not the column | the sliver at x 256−s..255 is checked against world column tx0+32; at fine scroll 0 the column is genuinely exempt |
+
+Negative controls, all demonstrated to fail when the matching corruption is
+injected:
+
+| Control | Covers |
+|---|---|
+| `test_the_masked_column_exemption_is_only_the_masked_pixels` | right-edge sliver tiles |
+| `test_a_fully_masked_column_is_still_exempt` | concealed pixels are *not* flagged |
+| `test_control_top_edge_partial_row` | top partial row |
+| `test_control_bottom_edge_partial_row` | bottom partial row |
+| `test_control_wrong_physical_nametable` | nametable selection, both directions |
+| `test_control_attribute_ownership_overwrite` | a crossing overwriting established ownership |
+| `test_every_axis_change_leaves_tiles_correct` | stale data across 8 axis changes |
+| `test_a_scene_load_is_not_clobbered_by_an_ownership_rewrite` | F3 |
+| `test_the_palette_oracle_notices_a_corrupted_attribute_byte`, `…tile_oracle_notices_a_corrupted_nametable_byte`, `test_the_collision_helper_reads_the_collision_class` | retained from 007-C |
+
+The expected viewport is still derived from the compiled map, the metatile
+tables, CHR pattern bits and palette RAM — never from the attribute table or
+any other PPU contents.
+
+## F6. Performance — §10
+
+Same route and workload for every column.
+
+| | 007-C accepted | 007-D | 007-E | **007-F** |
+|---|--:|--:|--:|--:|
+| Worst vblank-critical | 1,953 cy, **85.9%** of the vblank | — | — | **1,441 cy, 63.4%** (64.0% with entry) |
+| Vblank margin | 320 cy | — | — | **819 cy** |
+| Queue high-water mark | 79 B | 59 B | 59 B | **48 B** |
+| Worst column frame, % of **idle slack** | 86% | 75% | 63% | **75%** |
+| Worst row frame, % of **idle slack** | 86% | — | — | **88%** |
+| Missed frame deadlines | 0 | 0 | 0 | **0** |
+| Refused VRAM operations | 0 | 0 | 0 | **0** |
+| Zero page | 133 B | 141 B | 141 B | **142 B** |
+| Working memory | 421 B | 437 B | 437 B | **437 B** |
+
+§10 asked that frame-capacity percentages be distinguished from idle-slack
+percentages. The vblank figures are percentages of the **2,273-cycle vertical
+blank**; the column and row figures are percentages of the **main thread's idle
+slack** (~1,835 spin iterations), not of the whole frame.
+
+**Materially better than the accepted baseline on the vertical blank** —
+63.4% against 85.9%, because the queue carries 48 bytes where it carried 79.
+The 84-byte budget and the queue-refusal integrity contract are unchanged.
+
+**One regression to disclose:** the worst **row** frame now consumes 88% of
+idle slack against 86% at 007-C. Two percentage points, no missed deadline, and
+the row path was already the tightest of the three. The 25 bytes of extra RAM
+are `attr_stage_part` (16) and nine single-byte flags.
+
+## F7. Two further regressions of mine, found by comparison not by qualification
+
+Neither was visible to the seam qualification, which passed 25/25 while both
+were live. Both were found by running the accepted baseline through the same
+route and oracle.
+
+### The stale re-ownership rewrite
+
+`attr_track_owner` rewrites the contested quadrant from `attr_stage`,
+`attr_stage_part` and `str_vcol` — all of which describe the column of the
+**last crossing**. Once the camera moved on, it applied those stale palettes to
+a quadrant that had become an ordinary middle column.
+
+| Same route, same oracle | mid-screen palette errors |
+|---|---|
+| 007-C accepted baseline | **0 of 20 samples** |
+| 007-F before this fix | **9 of 20 samples, up to 36 at once** |
+
+Mid-screen — nowhere near either edge — so the seam qualification could not see
+it and a 1,400-frame walk did not reach it. Only the 36,230-frame run did.
+
+Fixed by requiring that the staged column still share the contested quadrant.
+
+### And that gate, first written too strictly
+
+The first version required the staged column to **equal** the aliased column.
+That is false westward, where the streamed column is `(c0+1) mod 32`, so it
+blocked re-ownership in that direction entirely and put phase 0 back to 8 px.
+The correct test compares the quadrant pair index — the column number with bit
+0 masked — which accepts either member.
+
+**Three times in this assignment a fix of mine looked right and measurement
+said otherwise.** That is the argument for the baseline comparison being part
+of the method rather than an afterthought.
+
+## F8. Full qualification — §11
+
+| | |
+|---|---|
+| Regression suite | **415 tests, 0 failures** |
+| Stability | **36,230 frames** — 0 missed deadlines, 0 refused VRAM updates, queue peak 69 of 84, 451 direction changes, camera inside its limits, palette and tile oracles clean at all 30 samples |
+| Monitoring classes | 36,230 frames EXHAUSTIVE, 30 SAMPLED, plus END-OF-RUN — unchanged from 007-C §6 |
+| Mesen authentic, six items | `world` 103, `world-player` 72, `world-scroll` 13, `world-timing` 13, `world-seam` 25, `world-stress` 22 — **248 checks, 0 failed** |
+| Determinism | `make world-validate` — both builds byte-identical |
+| Oracle negative controls | 6 in `EmulatedOracleNegativeControls`, 5 in `EmulatedRendererInvariants`, each demonstrated to fail on its matching corruption |
+
+§11 asked that stability cover the westward-to-northward combination: the route
+includes `LEFT 90 → UP 90` and `LEFT 40 → …`, 451 direction changes in all.
+
+## F9. Performance — §10, final
+
+| | 007-C accepted | 007-D | 007-E | **007-F final** |
+|---|--:|--:|--:|--:|
+| Worst vblank-critical | 1,953 cy, **85.9%** | — | — | **1,441 cy, 64.0%** |
+| Vblank margin | 320 cy | — | — | **819 cy** |
+| Queue high-water mark | 79 B | 59 | 59 | **48 B** (69 over the long run) |
+| Worst column frame, % of idle slack | 86% | 75% | 63% | **62%** |
+| Worst row frame, % of idle slack | 86% | — | — | **87%** |
+| Missed deadlines / refusals | 0 / 0 | 0 / 0 | 0 / 0 | **0 / 0** |
+| Zero page | 133 B | 141 | 141 | **143 B** |
+| Working memory | 421 B | 437 | 437 | **437 B** |
+
+Vblank percentages are of the 2,273-cycle vertical blank; column and row
+percentages are of the main thread's **idle slack** (~1,835 spin iterations),
+not of the whole frame.
+
+**Better than the accepted build on the vertical blank** — 64.0% against
+85.9%, with 819 cycles of margin instead of 320 — because the queue carries 48
+bytes where it carried 79. The 84-byte budget and the queue-refusal integrity
+contract are unchanged.
+
+**Disclosed regression:** the worst **row** frame uses 87% of idle slack
+against 86%. One percentage point, no missed deadline, and the row path was
+already the tightest of the three. 22 bytes of extra RAM: `attr_stage_part`
+(16) and six single-byte flags.
+
+## F10. Remaining limitations
+
+* **4 pixels is the arithmetic minimum for this choice**, not a target that
+  could be pushed further: the two columns are visible for `s` and `8−s`
+  pixels, so whichever is favoured the other is wrong by `min(s, 8−s)`, peaking
+  at 4. Going below it needs a different architecture, not a better schedule.
+* **A camera stopped mid-step keeps the artifact of the phase it stopped on**,
+  up to 4 px. Reported rather than described as clean.
+* **Only 1 px/frame is streaming-qualified.** Unchanged.
+* **No headroom analysis for a second entity, NPCs, animated terrain or
+  music.** Unchanged.
+* **Nothing about real hardware.** Optional M9. No claim is made.

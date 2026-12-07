@@ -709,6 +709,14 @@ clear:  sta attr_shadow, x
 ; Clobbers A, X, Y and all main-thread scratch.
 ; -----------------------------------------------------------------------------
 .proc stream_prepare_scene
+        ; The staging arrays describe no column yet, and the scene this routine
+        ; is about to draw is correct by construction -- so nothing may re-own
+        ; a quadrant until a real crossing stages one.
+        lda #0
+        sta str_staged
+        sta str_ownnow
+        sta str_usepart
+
         ; cnt0 = vrow counter 0..59
         lda #0
         sta cnt0
@@ -1405,9 +1413,24 @@ have_column:
         lda #$FF
         sta str_mtrow + 1           ; invalidate the cache
 
-        ; ---- the partner METATILE column, once for the whole column -------
-        ; World tile column c0+1, so metatile column (c0+1)/2, bounds-checked
-        ; against the map. $FF means there is no partner to fetch.
+        ; ---- THE OTHER CONTESTED MEMBER'S METATILE COLUMN ----------------
+        ; The contested quadrant holds physical columns c0 and c0+1 (c0 even).
+        ; Which of them is being STREAMED depends on direction:
+        ;
+        ;   eastward  the streamed world column is c0+32 -> the ALIASED member
+        ;   westward  the streamed world column is c0+1  -> the PARTNER member
+        ;
+        ; So the column whose palette must ALSO be staged is the other one:
+        ; c0+1 going east, c0+32 going west. Computing c0+1 unconditionally --
+        ; as this did -- means that westward the "other" column is the streamed
+        ; column itself, both staged arrays come out identical, and the
+        ; ownership decision cannot change anything. That is the whole westward
+        ; discrepancy: measured, the crossing overwrote a correct aliased
+        ; palette with the partner's while ownership said aliased.
+        ;
+        ; str_stagedali records which member was streamed, so the capture can
+        ; file the two palettes under ALIASED and PARTNER rather than under
+        ; STREAMED and OTHER.
         lda cam_x
         sta tmp4
         lda cam_x + 1
@@ -1418,11 +1441,54 @@ have_column:
         ror tmp4
         lsr tmp5
         ror tmp4                    ; c0
-        inc tmp4
-        bne :+
+
+        ; Which member is being streamed? str_tmp0 holds the world column
+        ; stream_column chose: c0+32 eastward, c0+1 westward.
+        ; THE SWAP APPLIES ONLY WHERE A CONFLICT EXISTS. A contested quadrant
+        ; needs physical columns c0 and c0+1 to share a field, which happens
+        ; only when c0 is EVEN. At odd c0 the field's two members hold
+        ; ADJACENT world columns -- the halves of one metatile -- so there is
+        ; nothing to arbitrate and the streamed column's own palette is simply
+        ; correct.
+        ;
+        ; Swapping unconditionally wrote the far column's palette into a
+        ; quadrant that was never contested, and measured as a 16-pixel band
+        ; -- a whole metatile column -- at every westward phase.
+        lda cam_x
+        and #$08
+        bne stage_as_streamed       ; odd c0: no conflict
+
+        lda str_tmp0
+        sec
+        sbc tmp4
+        cmp #2                      ; offset 1 = partner, 32 = aliased
+        bcc streamed_partner
+stage_as_streamed:
+        lda #$FF
+        sta str_stagedali           ; attr_stage takes the streamed palette
+        ; the other contested member, for the even-c0 eastward case; harmless
+        ; at odd c0 because nothing reads attr_stage_part there.
+        clc
+        lda tmp4
+        adc #1
+        sta tmp4
+        bcc :+
         inc tmp5
-:       lsr tmp5
-        ror tmp4                    ; (c0 + 1) / 2
+:       jmp other_ready
+streamed_partner:
+        lda #0
+        sta str_stagedali           ; streamed the PARTNER member (west)
+        ; the other member is c0 + 32
+        lda tmp4
+        clc
+        adc #32
+        sta tmp4
+        bcc :+
+        inc tmp5
+:
+other_ready:
+        lsr tmp5
+        ror tmp4                    ; the other member's metatile column
         lda tmp5
         bne no_part
         lda tmp4
@@ -1512,9 +1578,19 @@ staged_byte:
         ; needed at the switch must already be in RAM -- re-reading the map at
         ; that moment would be a second decode pass, and 007-C measured what
         ; one of those costs.
-        lda str_mtpal
+        ; attr_stage is always the ALIASED member's palette and
+        ; attr_stage_part always the PARTNER's, whichever of them was streamed.
+        lda str_stagedali
+        beq swap_capture
+        lda str_mtpal               ; streamed the aliased member
         sta attr_stage, x
         lda str_partpal
+        sta attr_stage_part, x
+        jmp no_capture
+swap_capture:
+        lda str_partpal             ; streamed the partner: the OTHER lookup
+        sta attr_stage, x           ; is the aliased member
+        lda str_mtpal
         sta attr_stage_part, x
 no_capture:
         inc cnt0
@@ -1523,6 +1599,8 @@ no_capture:
         beq staged
         jmp stage
 staged:
+        lda #$FF
+        sta str_staged              ; attr_stage/attr_stage_part are real now
 
         ; ---- write the column as runs, split at the nametable boundary ----
         ; The first run starts at vrow = r0 mod 60 and continues until either
@@ -1768,6 +1846,51 @@ done:
         ;
         ; Writes only when ownership actually changes, so a stationary camera
         ; writes nothing and a moving one writes twice per 16-pixel cycle.
+        ; Nothing to re-own until a column stream has actually staged
+        ; palettes. A freshly loaded scene has already been drawn correctly by
+        ; stream_prepare_scene, and attr_stage is still zeroed.
+        lda str_staged
+        beq no_change
+
+        ; ---- AND ONLY WHILE THE STAGED COLUMN IS STILL THE CONTESTED ONE --
+        ; attr_stage, attr_stage_part and str_vcol all describe the column of
+        ; the LAST crossing. Re-owning a quadrant means rewriting it from those
+        ; arrays, which is only meaningful while that column is still the
+        ; aliased one -- physical column (cam_x / 8) mod 32.
+        ;
+        ; Without this the rewrite fired after the camera had moved on, and
+        ; applied a stale column's palettes to a quadrant that had since become
+        ; an ordinary middle column. Measured against the accepted baseline on
+        ; the same reversal-heavy route: 9 of 20 samples carried mid-screen
+        ; palette errors, up to 36 at once, where the baseline had none. The
+        ; artifact was nowhere near either edge, so neither the seam
+        ; qualification nor a short walk saw it -- only the 36,230-frame run.
+        lda cam_x
+        sta tmp6
+        lda cam_x + 1
+        sta tmp7
+        lsr tmp7
+        ror tmp6
+        lsr tmp7
+        ror tmp6
+        lsr tmp7
+        ror tmp6
+        ; The staged column must share the CONTESTED QUADRANT -- not merely
+        ; equal the aliased column. The quadrant's two members are physical
+        ; columns (c0 mod 32) and its pair partner, so comparing the pair
+        ; indices (the column number with bit 0 masked off) accepts either
+        ; member and rejects anything else.
+        ;
+        ; Requiring equality with the aliased column was too strict: westward
+        ; the streamed column is (c0+1) mod 32, so it blocked re-ownership in
+        ; that direction entirely and put phase 0 back to 8 px.
+        lda tmp6
+        and #$1E                    ; (c0 mod 32) with bit 0 cleared
+        sta tmp7
+        lda str_vcol
+        and #$1E
+        cmp tmp7
+        bne no_change
         jsr attr_set_owner
         lda str_usepart
         cmp str_ownnow

@@ -56,7 +56,8 @@ WORLD_INC = 1
 .globalzp str_i, str_vcol, str_sel, str_dir
 .globalzp str_sel_pal, str_row_phys, str_keep, str_winbase
 .globalzp str_qbyte, str_qnew, str_failed, str_partcol, str_partpal
-.globalzp str_usepart, str_switched, str_ownnow
+.globalzp str_usepart, str_switched, str_ownnow, str_stagedali
+.globalzp str_staged
 .globalzp str_mtrow, str_mtidx, str_mtpal
 .globalzp str_overflow, str_cols, str_rows, str_attrs, str_skipped
 .globalzp str_qpeak
