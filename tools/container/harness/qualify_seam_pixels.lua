@@ -50,7 +50,11 @@ local CAL_LO, CAL_HI = 32, 247  -- calibration band: excludes the edges
 local SEAM_LO, SEAM_HI = 8, 31          -- left edge region
 local SEAM_R_LO, SEAM_R_HI = 232, 255   -- right edge region
 local DOMINANCE = 0.80
-local SEAM_BOUND = 7            -- 007-B section 4's accepted maximum
+-- 007-D section 5's target. The visibility-weighted schedule caps the error at
+-- min(s, 8-s); the previous bound of 7 belonged to the schedule it supersedes.
+local SEAM_BOUND = 4
+SEAM_TARGET = { [0]=0, [1]=1, [2]=2, [3]=3, [4]=4, [5]=3, [6]=2, [7]=1,
+                [8]=0, [9]=0, [10]=0, [11]=0, [12]=0, [13]=0, [14]=0, [15]=0 }
 local MAP_EXPANSE = 4
 
 -- ----------------------------------------------------------------- resources
@@ -502,6 +506,22 @@ local function main()
   H.checkRange(worstAll.width, 0, SEAM_BOUND,
                "the residual palette seam is no wider than "
                .. SEAM_BOUND .. " pixels anywhere measured")
+
+  -- PER-PHASE, against the derived target. A maximum of 4 could also be
+  -- reached by a schedule that is wrong in a compensating way, so each phase
+  -- is checked against min(s, 8-s) rather than only the worst overall.
+  local integrated = 0
+  for phase = 0, 15 do
+    local m = perPhase[phase]
+    local got = m and m.width or 0
+    integrated = integrated + got
+    H.check(got <= SEAM_TARGET[phase],
+            string.format("phase %d: %d px against a target of %d",
+                          phase, got, SEAM_TARGET[phase]))
+  end
+  H.log("INTEGRATED artifact width over the 16-phase cycle: "
+        .. integrated .. " pixel-frames (007-D section 5 target: 16)")
+  H.meta("seam_integrated", integrated)
   if worstAll.maxX >= 0 then
     local atLeft = worstAll.minX >= SEAM_LO and worstAll.maxX <= SEAM_HI
     local atRight = worstAll.minX >= SEAM_R_LO and worstAll.maxX <= SEAM_R_HI

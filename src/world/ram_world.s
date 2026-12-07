@@ -303,6 +303,19 @@ str_failed:     .res 1      ; non-zero: this line was not fully accepted
 str_partcol:    .res 1      ; partner METATILE column, $FF when off the map
 str_partpal:    .res 1      ; its palette for the metatile row just fetched
 
+; ---- BOTH candidate palettes are staged, for the visibility-weighted
+; ---- schedule (Assignment 007-D section 4). ---------------------------
+; The contested quadrant's owner CHANGES WITHIN an 8-pixel step: the partner
+; owns it while its visible width is the greater, the aliased column once the
+; aliased column's right-edge sliver overtakes it. So both palettes must be
+; available at the switch, and re-reading the map at that moment would be a
+; second decode pass -- which 007-C showed costs 97% of the frame's slack.
+; Sixteen more bytes of RAM instead.
+str_usepart:    .res 1      ; non-zero: the quadrant belongs to the partner
+str_ownnow:     .res 1      ; the owner VRAM currently holds, so a rewrite
+                            ; happens only when ownership actually changes
+str_switched:   .res 1      ; retained: reset marker for the step
+
 ; ---- the column staging cache ----
 ; A column of 31 tile rows is only 16 METATILE rows: each metatile supplies a
 ; top tile and a bottom tile. Caching the metatile lookup across the two rows
@@ -388,7 +401,8 @@ attr_mirror:    .res 128
 ; half of each byte; the other half kept whatever the scene load left there.
 ; Stationary screens were correct and scrolled ones were wrong in half their
 ; rows.
-attr_stage:     .res 16
+attr_stage:     .res 16     ; the ALIASED column's palette per quadrant row
+attr_stage_part:.res 16     ; the visible PARTNER's, same indexing
 
 ; ---- shared-service symbol satisfied without reserving memory ----
 ; src/hardware/ppu/ppu.s contains ppu_read_vram_tile, which reads pattern

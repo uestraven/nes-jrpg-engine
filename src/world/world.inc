@@ -56,6 +56,7 @@ WORLD_INC = 1
 .globalzp str_i, str_vcol, str_sel, str_dir
 .globalzp str_sel_pal, str_row_phys, str_keep, str_winbase
 .globalzp str_qbyte, str_qnew, str_failed, str_partcol, str_partpal
+.globalzp str_usepart, str_switched, str_ownnow
 .globalzp str_mtrow, str_mtidx, str_mtpal
 .globalzp str_overflow, str_cols, str_rows, str_attrs, str_skipped
 .globalzp str_qpeak
@@ -64,7 +65,7 @@ WORLD_INC = 1
 .global enabled_mask
 .global oam_buffer, ppu_queue
 .global row_buf_top, row_buf_bot, attr_buf, scene_tmp
-.global attr_shadow, attr_mirror, attr_stage
+.global attr_shadow, attr_mirror, attr_stage, attr_stage_part
 
 ; ====================================================== shared services ===
 ; Reused unchanged from the accepted M0 foundation.
@@ -204,6 +205,28 @@ CAM_CENTRE_Y        = 112           ; 120 - 8
 ; which the quadrant conflict exists for the first 8 and not the second 8.
 ; Assignment 007-B section 3 selects: LATE at phase 0, EARLY afterwards.
 ATTR_PHASE_MASK     = 15
+
+; ---- the visibility-weighted attribute ownership boundary (007-D §4) ------
+; The contested quadrant serves two physical columns. With fine scroll s:
+;
+;   the ALIASED column is visible for s pixels   (x 256-s .. 255; its other
+;                                                 occurrence, x 0..7-s, is
+;                                                 entirely inside the mask)
+;   its PARTNER is visible for 8-s pixels        (x 8 .. 15-s)
+;
+; Favour whichever is wider, so the error is min(s, 8-s):
+;
+;   s      0  1  2  3  4  5  6  7
+;   owner  P  P  P  P  P  A  A  A
+;   error  0  1  2  3  4  3  2  1      max 4, integrated 16
+;   edge   -  R  R  R  R  L  L  L
+;
+; s = 4 is a tie and the policy is deterministic: the PARTNER takes it. That
+; keeps the left edge -- the one abutting the blank strip, where the eye is
+; already drawn -- correct for five of the eight affected phases, and puts the
+; single widest error at the right edge where the incoming column is arriving
+; anyway.
+ATTR_OWN_PARTNER_MAX = 4        ; s <= this: the partner owns the quadrant
 ATTR_LATE_PHASE     = 0
 
 ; ---- player entity and movement (M1-B) --------------------------------------

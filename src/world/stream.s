@@ -911,9 +911,20 @@ attr_col:
         ; member already resolves to offset 30 -- world column c0+31, the
         ; rightmost VISIBLE column -- so the loop picks a visible member
         ; unaided.
+        ; The same ownership question as the streaming paths, so a freshly
+        ; loaded scene starts in the state the scheduler would have produced
+        ; rather than one the first crossing has to correct.
         cmp #31
         bne member_resolved
-        lda #0                      ; world column c0+1, the visible partner
+        pha
+        jsr attr_set_owner
+        lda str_usepart
+        beq prep_keep_aliased
+        pla
+        lda #0                      ; the partner owns it
+        jmp member_resolved
+prep_keep_aliased:
+        pla                         ; the aliased column owns it: offset 31
 member_resolved:
         clc
         adc tmp4
@@ -1254,23 +1265,36 @@ one_line_is_enough:
         ; scheduling fixes that mattered are the one-line-per-frame rule and the
         ; occupied-queue deferral, neither of which touches this schedule.
         ; PRODUCTION_FRAME_TIMING.md section 4.4a.
-        lda cam_x
-        and #$07
-        beq phase_reset             ; a crossing frame: the flag resets there
-        lda cam_x
-        and #$08
-        bne no_fixup                ; odd coarse X: no conflict exists
-        lda str_attr_phase
-        bne no_fixup                ; already applied this cycle
-        jsr stream_attr_early
-        lda #1
-        sta str_attr_phase
-no_fixup:
+        ; ---- THE MID-STEP OWNERSHIP SWITCH (007-D section 4) ------------
+        ; The partner owns the contested quadrant for s = 0..4 and the aliased
+        ; column for s = 5..7, so exactly ONE rewrite is needed per 8-pixel
+        ; step, at s = 5. str_switched makes it happen once rather than on
+        ; every pixel of 5..7, which section 6 forbids.
+        ;
+        ; At odd coarse X there is no conflict and no switch.
+        ; ---- OWNERSHIP IS TRACKED, NOT SCHEDULED BY PHASE NUMBER --------
+        ; A write computed during frame s lands in VRAM at frame s+1, so the
+        ; owner to write is the one the NEXT displayed frame wants. Which frame
+        ; that is depends on the direction of travel: eastward the next phase
+        ; is s+1, westward it is s-1.
+        ;
+        ; A fixed "switch at s = 4" is therefore wrong in one direction, and
+        ; measured as such: eastward it produced the target profile, while
+        ; reversals kept the old 8-pixel error because westward the next frame
+        ; is on the other side of the boundary. 007-D section 4 warned against
+        ; carrying over direction-dependent reasoning; this removes the
+        ; direction dependence instead, by asking what the next frame needs.
+        ;
+        ; A rewrite happens only when the answer differs from what VRAM already
+        ; holds (str_ownnow), so a stationary camera writes nothing and a
+        ; moving one writes twice per 16-pixel cycle -- not once per pixel,
+        ; which section 6 forbids.
+        jsr attr_track_owner
         jmp record_peak
 phase_reset:
         lda #0
         sta str_attr_phase
-        ; fall through
+        sta str_switched
 record_peak:
         ; The queue occupancy this frame's streaming built, before the NMI
         ; consumes it. This is the number the vertical-blank budget is about.
@@ -1483,20 +1507,15 @@ staged_byte:
         tax
         cpx #16
         bcs no_capture
-        ; WHICH palette goes into attr_stage is the schedule's choice, and the
-        ; parity is known before the loop starts. At EVEN coarse X the aliased
-        ; column is entirely behind the mask, so the contested quadrant takes
-        ; the VISIBLE partner's palette; at odd coarse X there is no conflict
-        ; and the aliased column's own palette is correct.
-        lda cam_x
-        and #$08
-        bne use_aliased
-        lda str_partpal
-        jmp capture
-use_aliased:
+        ; BOTH candidates are staged. The owner of the contested quadrant
+        ; changes WITHIN the 8-pixel step (007-D section 4), so the palette
+        ; needed at the switch must already be in RAM -- re-reading the map at
+        ; that moment would be a second decode pass, and 007-C measured what
+        ; one of those costs.
         lda str_mtpal
-capture:
         sta attr_stage, x
+        lda str_partpal
+        sta attr_stage_part, x
 no_capture:
         inc cnt0
         lda cnt0
@@ -1697,6 +1716,129 @@ done:
 .endproc
 
 ; -----------------------------------------------------------------------------
+; attr_track_owner -- rewrite the contested quadrant when, and only when, the
+; owner the NEXT displayed frame wants differs from the one VRAM holds.
+;
+;   next phase  = s + 1 travelling east, s - 1 travelling west
+;   owner(p)    = the partner while p <= ATTR_OWN_PARTNER_MAX, else the aliased
+;                 column -- and always the aliased column at odd coarse X,
+;                 where the two members of the field are halves of one metatile
+;                 and share a palette anyway
+;
+; Direction comes from cam_x against cam_shown_x: stream_update runs before
+; camera_commit, so cam_shown_x is still the previous frame's camera. Equal
+; means the camera did not move, and nothing is written.
+;
+; A next phase outside 0..7 means the coarse column changes this frame, so a
+; crossing is about to re-stage the column and write it; this routine leaves
+; that to it.
+;
+; Clobbers A, X, Y, ptr, all tmp, str_tmp*, str_i -- it may call
+; stream_attr_quadrants.
+; -----------------------------------------------------------------------------
+.proc attr_track_owner
+        ; ---- direction ----
+        lda cam_x + 1
+        cmp cam_shown_x + 1
+        bne hi_differs
+        lda cam_x
+        cmp cam_shown_x
+        beq no_change               ; stationary: nothing to do
+        bcs going_east
+        jmp going_west
+hi_differs:
+        bcs going_east
+        jmp going_west
+
+going_east:
+        lda cam_x
+        and #$07
+        cmp #7
+        beq no_change               ; next frame crosses; the crossing writes it
+        clc
+        adc #1
+        jmp have_next
+going_west:
+        lda cam_x
+        and #$07
+        beq no_change               ; next frame crosses
+        sec
+        sbc #1
+have_next:
+        sta tmp6                    ; the next displayed phase, 0..7
+
+        ; ---- owner(next) ----
+        lda cam_x
+        and #$08
+        bne want_aliased            ; odd coarse X: no conflict
+        lda tmp6
+        cmp #ATTR_OWN_PARTNER_MAX + 1
+        bcs want_aliased
+        lda #$FF
+        jmp have_want
+want_aliased:
+        lda #0
+have_want:
+        ; ---- only write if it differs from what VRAM holds ----
+        cmp str_ownnow
+        beq no_change
+        sta str_usepart
+        sta str_ownnow
+        jmp stream_attr_quadrants
+no_change:
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; attr_set_owner -- decide which column owns the contested quadrant NOW.
+;
+; Sets str_usepart: non-zero when the visible PARTNER owns it, zero when the
+; aliased column does. stream_attr_quadrants reads it to pick its source array.
+;
+; THE DERIVATION, because section 4 of 007-D requires it be derived from actual
+; visible pixel ownership rather than inherited from the old direction-based
+; wording. With fine scroll s = cam_x & 7 and coarse column C = cam_x >> 3:
+;
+;   * physical column C appears TWICE, because the ring is 32 columns wide: at
+;     screen x 0..7-s and again at x 256-s..255. The first occurrence is
+;     entirely inside the 8-pixel mask whatever s is, so the aliased column's
+;     VISIBLE width is s, at the right edge.
+;   * its partner C+1 appears once, at x 8-s..15-s, of which the mask hides
+;     x < 8 -- so its VISIBLE width is 8-s, at the left edge.
+;   * they share an attribute field only when C is EVEN. When C is odd the two
+;     members of the field hold adjacent world columns, which are the two
+;     halves of one metatile and therefore the same palette: no conflict, and
+;     the aliased palette is simply correct.
+;
+; Favour the wider, so the error is min(s, 8-s): 0 1 2 3 4 3 2 1 across the
+; step, maximum 4. ATTR_OWN_PARTNER_MAX in world.inc fixes the tie at s = 4.
+;
+; DIRECTION DOES NOT ENTER THIS. The old implementation reasoned about
+; travelling left versus right; visible width does not care. Travelling west,
+; cam_x decreases and s runs 7,6,5,... -- the same s gives the same ownership,
+; which is why reversals need no special case and why the measurement shows
+; none.
+;
+; Clobbers A.
+; -----------------------------------------------------------------------------
+.proc attr_set_owner
+        lda cam_x
+        and #$08
+        bne aliased_owns            ; odd coarse X: no conflict exists
+        lda cam_x
+        and #$07
+        cmp #ATTR_OWN_PARTNER_MAX + 1
+        bcs aliased_owns            ; s > 4: the aliased sliver is wider
+        lda #$FF
+        sta str_usepart
+        rts
+aliased_owns:
+        lda #0
+        sta str_usepart
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
 ; stream_attr_quadrants -- write the attribute BYTES a column touches.
 ;
 ;   str_vcol = physical column
@@ -1785,8 +1927,15 @@ accumulate:
         sta tmp5
 
         ; ---- merge this quadrant row's palette into it ----
+        ; Which staged array is the current owner's -- attr_set_owner decided.
         ldx str_i
+        lda str_usepart
+        beq own_aliased
+        lda attr_stage_part, x
+        jmp own_got
+own_aliased:
         lda attr_stage, x
+own_got:
         sta str_sel_pal
         lda str_vcol
         sta str_tmp0
@@ -1944,56 +2093,40 @@ unchanged:
 ; produce zero artifact.
 ; -----------------------------------------------------------------------------
 .proc stream_attr_column
-        lda cam_x
-        and #$08
-        beq late_phase_zero         ; even coarse X: the LATE half of the schedule
-        lda #0
-        sta str_sel                 ; the aliased column's own palette
-        jmp stream_attr_quadrants
-
-late_phase_zero:
-        ; ---- "LATE" MEANS GIVE THE QUADRANT THE VISIBLE PARTNER'S PALETTE,
-        ; ---- NOT LEAVE IT ALONE. --------------------------------------
-        ; This used to `rts`, and that was wrong. 007-B section 3's schedule is
-        ; late at phase 0, and the gate measured the resulting artifact width
-        ; as ZERO there: at phase 0 the aliased column occupies screen x 0..7,
-        ; which the mask covers entirely, so nothing of it is visible and the
-        ; quadrant should simply carry the palette of its visible partner.
-        ;
-        ; Writing nothing instead left the field holding whatever the previous
-        ; 8-pixel step had put there -- the PREVIOUS aliased column's palette --
-        ; so the visible partner at x 8..15 rendered in the wrong palette for
-        ; all eight of its pixels. Measured on the production ROM:
-        ;
-        ;   phase  0  1  2  3  4  5  6  7   8-15
-        ;   before 8  7  6  5  4  5  6  7    0     worst 8 px, over the bound
-        ;   after  0  7  6  5  4  5  6  7    0     worst 7 px, the mandate
-        ;
-        ; The partner is world tile column c0 + 1, one column right of the
-        ; aliased one, and its sixteen quadrant-row palettes have to be fetched
-        ; because attr_stage currently holds the aliased column's.
-        ; attr_stage already holds the PARTNER's palettes: the staging loop
-        ; captured them, chosen by the same parity test, in the same map-row
-        ; lookups it was already doing. No second pass.
-        lda #0
-        sta str_sel
+        ; The crossing frame is s = 0, where the partner always owns the
+        ; quadrant: the aliased column has no visible width at all there. The
+        ; decision is still taken by attr_set_owner rather than assumed, so
+        ; there is one place that knows the policy.
+        jsr attr_set_owner
+        lda str_usepart
+        sta str_ownnow              ; VRAM will hold this owner
         jmp stream_attr_quadrants
 .endproc
 
 
 ; -----------------------------------------------------------------------------
-; stream_attr_early -- the phase-one half of the approved schedule.
+; stream_attr_switch -- hand the contested quadrant to the aliased column.
 ;
-; One pixel after an even-coarse-X crossing the aliased column's sliver becomes
-; visible and begins to widen, while its visible partner's share shrinks. From
-; that point the aliased column's own palette is the better of the two, so the
-; eight quadrants are rewritten with it. Called ONCE per 16-pixel cycle,
-; gated by str_attr_phase -- section 11 forbids rewriting attributes on every
-; pixel of camera movement.
+; Called once per 8-pixel step, at s = ATTR_OWN_PARTNER_MAX + 1, when the
+; aliased column's right-edge sliver becomes the wider of the two visible
+; occurrences. Replaces the old phase-one "early" fix-up, whose schedule
+; 007-D section 4 supersedes.
+;
+; Clobbers A, X, Y, ptr, all tmp, str_tmp*, str_i.
 ; -----------------------------------------------------------------------------
-.proc stream_attr_early
+.proc stream_attr_switch
+        ; Hand the contested quadrant to the aliased column, because from the
+        ; next displayed frame its right-edge sliver is the wider of the two.
+        ; attr_stage still holds that column's palettes from the crossing, so
+        ; this costs no map reads -- and only the attribute bytes that actually
+        ; change are queued, because attr_mirror suppresses the rest.
+        ;
+        ; The owner is forced rather than asked: attr_set_owner answers for the
+        ; frame being displayed NOW, and this write is for the next one. One
+        ; function per question is clearer than a function that has to know
+        ; which frame its caller meant.
         lda #0
-        sta str_sel
+        sta str_usepart             ; the aliased column owns it from s+1
         jmp stream_attr_quadrants
 .endproc
 
@@ -2187,9 +2320,26 @@ build:
         ; CLAMPED eastern edge, where no column crossing can ever occur to
         ; repair it -- a persistent artifact on a stationary camera, which is
         ; the case 007-C section 4 singles out.
+        ; ---- THE CONTESTED MEMBER GOES TO WHOEVER OWNS IT NOW ------------
+        ; Offset 31 is the aliased column (world c0+32); offset 0 is its
+        ; visible partner (world c0+1). A streamed row refreshes every quadrant
+        ; of the bytes it touches, so if it always picked one of them it would
+        ; overwrite the horizontal path's decision -- which 007-C measured as a
+        ; persistent 8-pixel error at the clamped edge, and which 007-D
+        ; section 6 requires cannot happen.
+        ;
+        ; So the row asks the same question the column does.
         cmp #31
         bne row_member_resolved
-        lda #0                      ; world column c0+1, the visible partner
+        pha
+        jsr attr_set_owner
+        lda str_usepart
+        beq row_keep_aliased
+        pla
+        lda #0                      ; the partner owns it
+        jmp row_member_resolved
+row_keep_aliased:
+        pla                         ; the aliased column owns it: offset 31
 row_member_resolved:
         clc
         adc str_winbase
