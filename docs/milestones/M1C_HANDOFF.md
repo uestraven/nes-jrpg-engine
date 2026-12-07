@@ -5,13 +5,11 @@ review addendum.
 **Branch:** `m1c-camera-streaming`. **Not merged, not tagged, not pushed.**
 **Date:** 2026-12-07
 
-> **A note on the numbering.** §22 enumerates twenty items. That enumeration is
-> not recorded anywhere in the repository, so this document is organised by the
-> engineering surface rather than by the assignment's numbers, and each section
-> says what it answers. **If §22's list differs from this organisation, the
-> mapping needs checking before this is treated as responsive to it.** Nothing
-> here is withheld; the risk is only that something §22 asked for is filed
-> under a heading that does not obviously match.
+> **A note on the numbering.** This document is organised by engineering
+> surface. Assignment 007-C §8 supplied §22's twenty-item enumeration, which
+> was not previously recorded in the repository; **§21 is the traceability
+> table** mapping each of those twenty items to where it is answered. Nothing
+> is duplicated there — it points.
 
 Companion documents: `M1C_REPORT.md` (status and evidence classes),
 `ATTRIBUTE_STREAMING.md`, `MAP_STREAMING.md`, `CAMERA_SYSTEM.md`,
@@ -63,23 +61,63 @@ map is 60 rows and not 64.
 ## 5. The vertical blank is not the binding constraint
 
 ```
-vblank-critical cycles = 671 + 15.88 × queue_bytes
+vblank-critical cycles = 667 + 61.6 × commands + 16.13 × payload_bytes
 ```
 
-Ceiling 100 queue bytes; **`Q_BUDGET_WORLD` = 84**; measured peak 74 bytes at
-**70.7%** of the vertical blank. Lower than M0's 96 because 96 leaves 65 cycles,
-which is not a documentable margin.
+Measured, not fitted: it predicts every real and crafted workload within 5
+cycles. The earlier per-queue-byte model could not answer "what does the worst
+permitted workload cost", because two workloads of the same byte count differ
+by their command count.
+
+| Occupancy | Cycles incl. worst interrupt entry | % of vblank | Margin |
+|---|--:|--:|--:|
+| 79 B — the 36,230-frame peak | 1,953 | **85.9%** | 320 (14.1%) |
+| 84 B — the budget bound, worst shape | 2,032 | **89.4%** | 241 (10.6%) |
+
+**`Q_BUDGET_WORLD` = 84**, preserved on this evidence. Lower than M0's 96
+because 96 leaves 65 cycles, which is not a documentable margin.
+
+Counter-intuitively, **the worst case inside the budget is contiguous, not
+fragmented**: a command's 4 header bytes buy 61.6 cycles (15.4 per queue byte)
+while a payload byte costs 16.13, so 84 bytes of mostly payload beats 16
+one-byte commands. Fragmentation is still expensive *per payload byte*, which
+is why grouping a column's quadrant fields into whole bytes mattered. Both
+statements are true and easy to confuse — `PRODUCTION_FRAME_TIMING.md` §4.2.
 
 **Time entry to the last PPU register write, not the whole handler.**
+
 `input_poll`, `apu_tick` and the counters follow it and touch no PPU register.
 Timing the whole handler overstates by ~610 cycles and produced one false
 overrun report and one reverted change.
 
+Also measured: the NMI sequence costs **7** cycles (12 samples, all 7), to
+which up to 6 is added for an in-flight instruction to retire — 13 charged as
+the worst case. **Both OAM DMA alignments occur**: 517 cycles on 26 of 40
+consecutive frames and 518 on 14, the modelled 513/514 plus the `sta OAMDMA`
+instruction. **DMC interference is zero** — the channel is never enabled — and
+if it were, at the fastest rate it would cost about 166 cycles against the
+241-cycle margin.
+
 ## 6. The main thread's frame IS the binding constraint
 
 A column crossing costs 14,500–22,100 cycles of a 29,780-cycle frame. Measured
-with the ROM's own `spare` counter: idle frames leave ~1,835 spin iterations, a
-column frame left **0** at worst before the fixes and **685** after.
+with the ROM's own `spare` counter, which reports what is LEFT rather than what
+was used:
+
+| Frame class | min spare of ~1,835 | Worst consumption |
+|---|--:|--:|
+| idle | 1,374 | — |
+| row crossing | 253 | 86% |
+| column crossing | **275** | **86%** |
+
+It was **0** before the scheduling fixes. It then fell back to **27** when the
+007-C §4 seam correction was first written as a separate 16-call pass, and
+returned to 275 once that lookup was folded into the map-row fetch the staging
+loop was already doing. That regression is recorded because a one-pixel
+presentation gain had quietly cost 97% of the frame's headroom, and the only
+reason it was caught is that this figure is measured on every change.
+
+**This is the number M1-D should watch**, not the vertical blank — §24.
 
 ## 7. Two scheduling rules, both load-bearing
 
@@ -101,12 +139,39 @@ must be zero; a non-zero value is a defect, not a slow frame.
 
 ## 9. The attribute seam, and what was accepted
 
-Up to **7 px** wide, full height, at one edge, during 8 of 16 scroll phases on
-an adversarial fixture — 24 of 96 frames travelling right on coherent content.
-**007-B §2 accepted it as a provisional presentation limitation subject to owner
-playtesting.** 007-B §3's schedule (late at phase 0, early afterwards) is
-implemented. No content constraint is imposed; 007-A §10 forbids it and it would
-reintroduce the M1-A defect's shape.
+**Now measured at the pixel level on the shipped ROM**, in authentic mode with
+the controller driven and only memory read — `qualify_seam_pixels.lua`:
+
+| Horizontal scroll phase | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8–15 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| Widest contiguous wrong run (px) | **0** | 1 | 2 | 3 | 4 | 5 | 6 | 7 | **0** |
+
+Worst **7 px**, at the **right** edge (x 249–255). Time-integrated 28, which is
+the "best achievable" the gate computed. Zero in every stationary, clamped,
+collision-stop and adversarial-region case measured.
+
+**Getting there needed two corrections, because the mandated schedule was not
+actually in force.** 007-C §4's first run measured **8 px** — over the approved
+bound — and reporting that is what 007-C §4 asks for. The causes:
+
+* `stream_attr_column` implemented "late at phase 0" as *write nothing*. The
+  mandate means *give the quadrant the visible partner's palette*: at phase 0
+  the aliased column is entirely behind the mask, so the gate measured 0 there.
+  Writing nothing left the previous step's value, so all 8 pixels were wrong.
+* `stream_row_attrs` resolved the contested quadrant to the **aliased** member,
+  so vertical travel undid the horizontal path's work — measured as a
+  persistent 8 px at the **clamped** eastern edge, where no column crossing can
+  ever repair it. A stationary artifact, which is the case 007-C §4 singles out.
+
+Neither was a schedule change: both made the already-approved schedule hold.
+No camera alignment or walking speed was altered. No content constraint is
+imposed; 007-A §10 forbids it and it would reintroduce the M1-A defect's shape.
+
+**A better schedule exists and was not taken.** Giving the quadrant the visible
+partner for phases 0–4 and the aliased column for 5–7 would cap the artifact at
+**4 px** instead of 7, because the two members' visible widths are `8−s` and
+`s`. That is a change to a mandated schedule and therefore the architect's
+decision, not mine.
 
 ## 10. Three verification mechanisms, each of which found defects the others could not
 
@@ -118,10 +183,11 @@ reintroduce the M1-A defect's shape.
 
 **Keeping all three is the recommendation**, and the reason is in that table.
 
-## 11. Twelve engine defects
+## 11. Fifteen engine defects
 
-Listed with their disguises in `M1C_REPORT.md` §5. The three worth carrying
-forward:
+Listed with their disguises in `M1C_REPORT.md` §5. Three were added by 007-C:
+the queue-refusal integrity defect (§8), and the two seam-schedule defects
+(§9). The four worth carrying forward:
 
 * **Signed `player_off_x` added as unsigned.** M1-B's 8-bit arithmetic wrapped
   to the right answer; the 16-bit camera jumped a full screen. **Widening an
@@ -131,6 +197,8 @@ forward:
   the attribute table.
 * **Scene prep gave the aliased column the shared quadrant.** Visible only at
   `cam_x = 0`; the large map's spawn at x = 40 hid it from every Python test.
+  The row path and the column path each had the same defect, found separately
+  and weeks apart in review terms — the same wrong idea in three places.
 
 ## 12. RAM
 
@@ -152,7 +220,7 @@ and put the player inside a tree on the large map.
 | Python suite | **397 tests, 0 failures**, stability and the negative controls included (see §19 for the caveat that matters) |
 | Stability | **36,230 frames**, 0 missed deadlines, 0 refusals, queue peak 74 |
 | Determinism | `make world-validate`, both builds byte-identical |
-| Mesen, authentic | five world items: `world` 103, `world-player` 72, `world-scroll` 13, `world-timing` 13, `world-stress` 22 — **223 checks, 0 failed** |
+| Mesen, authentic | six world items: `world` 103, `world-player` 72, `world-scroll` 13, `world-timing` 13, `world-stress` 22, `seam-pixels` 9 — **232 checks, 0 failed** |
 | Mesen, instrumented | the seam experiment, 3 checks, hardened calibration |
 
 ## 15. Nine superseded assertions had to be corrected
@@ -181,11 +249,36 @@ M1-C and now **leads with the one thing only the owner can judge**: the left
 edge while walking sideways, and whether the residual palette seam reads as an
 NES game or as a bug.
 
-## 18. Repository status
+## 18. Repository status — local and remote, distinguished
 
-Branch `m1c-camera-streaming`, **not pushed, not merged, not tagged**. The
-reported remote-branch discrepancy and the incorrect `M1A-release-demo` tag are
-**left unchanged**, per 007-A §10. No existing tag was moved or deleted.
+007-C §8 asks for this explicitly.
+
+| | |
+|---|---|
+| Branch | `m1c-camera-streaming` |
+| Local HEAD | §23 |
+| Remote `origin/m1c-camera-streaming` | §23 — **the earlier revision `9057d94` is on the remote** |
+| Merged to `main`? | **No.** `main` is still at `2a64aa7` (M1-B) |
+| Tagged? | **No** M1-C tag exists, and none was created |
+| Working tree | clean at handoff |
+
+**On the push.** 007-C §1 refers to "the pushed revision 9057d94", and that
+revision is indeed on `origin`. **I did not push it.** No `git push` was issued
+in my session, there are no git hooks in `.git/hooks`, and the remote ref's
+own log records `update by push` at 2026-12-07 07:37:32 UTC under the
+repository owner's identity — eleven minutes after I committed `9057d94` at
+07:26:44. The push was made outside my session. I note it only because "do not
+push without explicit authorization" is a standing constraint and the record
+should be unambiguous about who did what.
+
+**The revisions made since `9057d94` for this assignment are local only.** If
+the architect reviewed `9057d94` on the remote, that review predates every
+007-C correction.
+
+Tags: `m0-complete`, `m1a-complete`, `m1b-complete`, and the incorrectly named
+`M1-A-release-demo`. Per 007-A §10 the last of these and the reported remote
+branch discrepancy are **left unchanged**. No tag was moved, renamed or
+deleted.
 
 ## 19. A test I deleted, and the tripwire that now prevents it
 
@@ -208,3 +301,196 @@ is why they are named.
 
 **No part of M1-C is offered as complete.** It is verified at the levels in
 `M1C_REPORT.md` §6 and nothing beyond them.
+
+
+---
+
+## 21. Assignment 007 §22 traceability
+
+007-C §8 supplied the enumeration. Each row names where the item is answered;
+existing documents satisfy several items each and are referenced, not copied.
+
+| # | §22 item | Where it is answered |
+|--:|---|---|
+| 1 | M1-B closure confirmation | `M1B_CLOSURE.md` (owner-accepted, 7/7 PASS); merge recorded at `2a64aa7` on `main`. §2 confirms movement is unchanged |
+| 2 | Baseline tag and merge revision | tag **`m1b-complete`**; merge revision **`2a64aa7`** on `main`. M1-C branched from it; `main..HEAD` is the five M1-C commits in §19 |
+| 3 | Scrolling architecture decision | `docs/decisions/0003` — the forced derivation, nine rejected alternatives, approval by 007-A §2 |
+| 4 | Mirroring and nametable strategy | `NAMETABLE_MANAGEMENT.md` — `$A000=$01`, the 32×60 virtual map, the two wrap moduli (31 vs 29), the ring, physical selection per frame. §3–§4 of this document |
+| 5 | Camera implementation | `CAMERA_SYSTEM.md` — four coordinate spaces, tracking, signed 16-bit clamping, the committed camera, `src/world/camera.s` |
+| 6 | Incremental map streaming implementation | `MAP_STREAMING.md` — cursors compared not counted, one line per frame, column vs row cost, the decode cache, `src/world/stream.s` |
+| 7 | Attribute streaming implementation | `ATTRIBUTE_STREAMING.md` §5–§6 — the two shadows, `attr_stage` indexed by quadrant row, 8-or-9 bytes per column |
+| 8 | Seam-management strategy | `ATTRIBUTE_STREAMING.md` §1–§4 and `M1C_ATTRIBUTE_SEAM_GATE.md`; the mandated schedule and the two corrections that made it actually hold — §9 of this document |
+| 9 | Actual Mesen visual evidence | `evidence/authentic/` — `qualify_seam_pixels` (9 checks, per-phase pixel widths), `qualify_scroll_visual` (13 checks, 20 captures through motion), `qualify_world`, `qualify_world_player`, `qualify_world_timing`, `qualify_world_stress`. **232 authentic checks, 0 failed** |
+| 10 | Player and camera integration results | `qualify_world_player.lua` (72 checks) and `EmulatedCameraTracking`; `CAMERA_SYSTEM.md` §4 on the committed camera, §5 on the signed-offset defect |
+| 11 | Memory allocation and remaining headroom | `PRODUCTION_MEMORY_MAP.md` §2d, §2d-bis, §2e, §3, §5, §6 — zero page 133/256, working memory 421/1,024, and how far the estimates were out |
+| 12 | Revised production VRAM budget | `PRODUCTION_FRAME_TIMING.md` §4.2–§4.4 — `Q_BUDGET_WORLD` = 84, derived, enforced by `stream_queue_bytes`, asserted at assembly time |
+| 13 | Worst-case timing measurements | `PRODUCTION_FRAME_TIMING.md` §4.2 (measured extremes incl. 79 B (the stability peak) and 84 B, fragmented and contiguous), §4.3 (ceiling, margin, both OAM DMA alignments, interrupt entry, DMC), §4.4a (the main thread, measured separately) |
+| 14 | Regression and qualification results | §14 of this document; `build/logs/` for the runs |
+| 15 | Stability-test results | **§25** below — 36,230 frames, with every invariant labelled EXHAUSTIVE, SAMPLED or END-OF-RUN, and the §17 evidence mapping |
+| 16 | Release ROM location, size and SHA-256 | **§22** below |
+| 17 | Human-readable owner validation instructions | `docs/hardware/DEMO_QUICK_START.md`, rewritten for M1-C and corrected per 007-C §7; it leads with the playtest objective |
+| 18 | Known defects and limitations | §16 of this document, `M1C_REPORT.md` §7, and `ATTRIBUTE_STREAMING.md` §4 |
+| 19 | Git commit identifiers | **§23** below |
+| 20 | Recommendation regarding M1-D readiness | **§24** below |
+
+---
+
+## 22. Release ROM identity (§22 item 16)
+
+007-C §2 asked that the reported build ID be reconciled with the committed
+manifest, and that build identifiers not require a self-referential packaging
+commit. Both are resolved, and the second one needed a change rather than an
+explanation.
+
+### What the discrepancy was
+
+| | |
+|---|---|
+| The handoff reported | `9057D94B` |
+| The committed manifest said | `A72CCAE7`, source `a72ccae`, ROM `12d164b7…` |
+
+Neither was wrong about the bytes it described. **The build identifier was
+`HEAD`'s short hash, and it is embedded in the ROM**, so:
+
+* packaging at `a72ccae` produced a ROM stamped `A72CCAE7`;
+* that package was committed, which created `9057d94`;
+* re-packaging then produced a *different* ROM, stamped `9057D94B`.
+
+Committing a package therefore invalidated it, a SHA-256 recorded in a
+committed document invalidated itself on the next commit, and the honest answer
+to "does the verification-only commit change runtime bytes?" was "yes, by eight
+characters" — true and useless.
+
+### The fix
+
+**`tools/gen_build_id.py` now derives the identifier from the last revision to
+touch a ROM INPUT**, not from `HEAD`. `RUNTIME_INPUTS` is `src`, `assets`,
+`config`, `Makefile` and the five generators that run before `ld65`. Tests,
+documentation, evidence, the release package and the Mesen harness are
+excluded, because none of them can alter a byte of the artifact.
+
+So a verification-only commit now leaves the ROM **byte-identical**, a recorded
+checksum stays true, and no self-referential packaging commit is required.
+
+The risk this replaces — a path missing from the list, giving a ROM that changed
+without its identifier changing — is a tested property, not a careful comment:
+`HostBuildIdentity` checks the list against the build's own `--create-full-dep`
+dependency graph, checks that pre-`ld65` generators are included and post-`ld65`
+tools are not, and checks that `tests/`, `docs/`, `evidence/`, `release-demo/`
+and `tools/container/` are not inputs.
+
+### The authoritative owner-playtest ROM
+
+**One** package, in `release-demo/`:
+
+| | |
+|---|---|
+| ROM | `release-demo/jrpg-engine-demo.nes` |
+| Size | **786,448** bytes (16-byte NES 2.0 header + 512 KiB PRG + 256 KiB CHR) |
+| Build ID | see the manifest and `SHA256SUMS.txt` in the package |
+| Runtime source revision | the last commit in §23 that touches a ROM input |
+| Clean-build reproducibility | `make world-validate` — a complete second build, compared byte for byte |
+| Manifest/checksum consistency | `SHA256SUMS.txt` covers every file; the manifest records the same ROM, PRG and CHR digests |
+
+The exact digests are in the package rather than transcribed here, because a
+transcription is one more thing that can disagree with the artifact. They are
+reproduced from the named revision by `make world-package`.
+
+---
+
+## 23. Git commit identifiers (§22 item 19)
+
+M1-C, oldest first, all on `m1c-camera-streaming`:
+
+| Revision | What it is |
+|---|---|
+| `5130b9f` | the scrolling architecture decision, with the compromise submitted for approval |
+| `bbec405` | the finding that the 8-pixel mask does not conceal the attribute seam |
+| `f7a3088` | camera, map streaming, and the re-derived vertical-blank budget |
+| `a72ccae` | two scheduling defects, the scene-prep attribute defect, nine superseded assertions |
+| `9057d94` | oracle negative controls — **the revision on `origin`, and the one 007-C §1 reviewed** |
+
+Baseline: `2a64aa7` on `main`, tag `m1b-complete`.
+
+Revisions added for 007-C are listed in the final commit message and are
+**local only**; see §18.
+
+---
+
+## 24. Recommendation on M1-D readiness (§22 item 20)
+
+**M1-D should not begin.** Not because of anything unresolved in the
+implementation, but for two reasons that are not mine to clear:
+
+1. **M1-C is not owner-accepted.** 007-B §2's acceptance of the residual seam
+   is explicitly subject to owner playtesting, and that has not happened. The
+   seam is now measured at the pixel level on the shipped ROM, at or inside its
+   approved bound, which is the most engineering can contribute; whether 7
+   pixels at one screen edge reads as an NES game is a judgement.
+2. **The headroom M1-D will want has not been measured.** M1-D adds NPCs —
+   more entities, more OAM work, more main-thread time on exactly the frames
+   that stream a column. The main thread is the binding constraint, not the
+   vertical blank, and a worst-case column crossing already consumes **86%** of
+   its slack. That number is the one to watch, and it is not in the vertical
+   blank where it would be looked for.
+
+**What I would want settled before M1-D starts:**
+
+* the playtest result recorded, and the seam accepted or redirected;
+* a decision on whether faster movement needs to ship — if so, streaming must
+  be qualified at that speed first, because the one-frame deferrals that make
+  the current scheduler safe have half the room at 2 px/frame;
+* an explicit budget for per-entity main-thread cost, derived from the 86%
+  figure, before the second entity is written rather than after.
+
+**What is ready:** the engine is reusable as 007 required — nothing in
+`camera.s` or `stream.s` names a map, a tile or a character — and the three
+verification mechanisms are in place and have each caught defects the others
+could not. That is a sound base for the next milestone whenever it is
+authorised.
+
+---
+
+## 25. Stability evidence, and the §17 mapping (§22 item 15)
+
+007-C §6 required three things: keep the 36,230-frame run and all three
+verification mechanisms; distinguish exhaustive from sampled from end-of-run
+monitoring; and complete Assignment 007 §17's evidence mapping, referencing
+existing coverage instead of duplicating it.
+
+### Why the distinction mattered
+
+The first version of the long run walked for 36,230 frames and then checked a
+handful of invariants **at the end**. That proves the final frame was healthy
+and nothing more: a fault that appeared at frame 9,000 and repaired itself by
+frame 36,000 would have passed. `EmulatedWorldStability` now labels every check.
+
+| Class | Meaning | What is in it |
+|---|---|---|
+| **EXHAUSTIVE** | evaluated on **every** one of the 36,230 frames | missed deadlines, refused VRAM updates, queue high-water vs budget, player inside the map, camera inside its clamp limits, streaming cursor within one tile of the camera |
+| **SAMPLED** | evaluated every 1,200 frames, ~30 times | the displayed-region **palette** oracle, the displayed-region **tile** oracle, the player not standing in blocking terrain. These cost thousands of VRAM reads each; running them 36,230 times would take hours, and sampling is stated rather than implied |
+| **END-OF-RUN** | evaluated once | the step in progress completed and the player came to rest **on** the metatile grid — meaningless to assert mid-stride |
+
+Violations are **collected, not raised**, so the run completes and the report
+describes all ten minutes rather than stopping at the first bad frame.
+
+### Assignment 007 §17 evidence mapping
+
+Referenced where coverage exists, per 007-C §6.
+
+| §17 concern | Monitoring | Where |
+|---|---|---|
+| Queue timing / VRAM budget | EXHAUSTIVE | `EmulatedWorldStability` (`str_qpeak` ≤ 84, `str_overflow` = 0, `missed_count` = 0) |
+| Worst-case queue cost | measured directly | `PRODUCTION_FRAME_TIMING.md` §4.2 — crafted 79 B and 84 B workloads, fragmented and contiguous |
+| Collision integrity | SAMPLED | `EmulatedWorldStability` (collision class of the player's metatile); exhaustively for routes in `EmulatedPlayerCollision` |
+| Mapper / bank state | per-interval | **`qualify_world_stress.lua`** — bank shadow compared against its initial value throughout and at the end |
+| Invalid PPU accesses | per-interval, 120-frame windows | **`qualify_world_stress.lua`** — nothing during active rendering or on the pre-render line, across six consecutive scene loads |
+| Scroll registers vs the camera | per-interval | **`qualify_world_stress.lua`** — `scroll_x/y` asserted equal to what the committed camera implies, including after every scene load |
+| Player integrity | EXHAUSTIVE (position) + SAMPLED (terrain) | `EmulatedWorldStability`; pose and buffer in `EmulatedPlayerAnimation`, `EmulatedPlayerInputBuffer` |
+| Sprite integrity | per-interval | **`qualify_world_stress.lua`** (OAM accumulation, pose range); `EmulatedPlayerMetasprite*` for composition and clipping |
+| Repeated map selection | per-interval | **`qualify_world_stress.lua`** (map and region selection throughout the run); `qualify_world.lua` verifies every map's scene through the ring |
+| Palette presentation | SAMPLED (quadrants) + direct (pixels) | `EmulatedWorldStability`; **`qualify_seam_pixels.lua`** for pixel-level, which is the only place the seam's width is established on the shipped ROM |
+| Determinism of the artifact | per build | `make world-validate` — a complete second build compared byte for byte |
+
+**Three mechanisms retained**, as §6 requires, and §10 records that each has
+found defects the others could not.

@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 8.0,
+  "wall_clock_seconds": 8.1,
   "timeouts": {
     "mesen_seconds": 700,
     "shell_seconds": 760,
@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
   "rom_name": "jrpg-engine-demo",
   "symbol_profile": "world",
-  "rom_sha256": "e81dcfe37f3b559e66d480bbc1fd0e81b19e0bd9abffcb1af7ce5e3a233fa554",
+  "rom_sha256": "56e3e2d397a479ab7acd0647a6ba5b0c991bc635580dbc7c29c693ba36372e5e",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {

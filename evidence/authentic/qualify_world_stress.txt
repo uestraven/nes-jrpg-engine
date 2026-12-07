@@ -37,7 +37,7 @@ STRESS frame 16800/18100 (279.5s emulated): map 3 region 0, 84 scene loads, miss
 STRESS frame 17400/18100 (289.5s emulated): map 4 region 2, 87 scene loads, missed 0, engine errors 0, screen fingerprint 258AF036
 STRESS frame 18000/18100 (299.5s emulated): map 0 region 0, 90 scene loads, missed 0, engine errors 0, screen fingerprint 6B0ED677
 STRESS frame 18210/18100 (303.0s emulated): map 1 region 2, 93 scene loads, missed 0, engine errors 0, screen fingerprint 0D3786B2
-INFO summary: 18210 frames, 303.0 emulated seconds, 93 scene loads, 11 distinct screens, 0 invalid PPU accesses in 3720 sampled frames, 5028434 PPU accesses counted in total
+INFO summary: 18210 frames, 303.0 emulated seconds, 93 scene loads, 11 distinct screens, 0 invalid PPU accesses in 3720 sampled frames, 5028426 PPU accesses counted in total
 PASS the run reached its target of 18100 frames (ran 18210)
 PASS the run covered at least 300 emulated seconds (303.0)
 PASS no rejected engine operation (got 0, want 0)

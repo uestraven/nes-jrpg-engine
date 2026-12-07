@@ -361,5 +361,7 @@ of working memory, and the next milestone's estimates in §5 should be read
 knowing that M1-B and M1-C both came in over.
 
 `docs/architecture/PRODUCTION_FRAME_TIMING.md` §4 gives the matching figure for
-CPU time, which after M1-C is 70.7% of the vertical blank at the measured peak
-against a budget set at 86%.
+CPU time, which after M1-C is **85.9%** of the vertical blank at the
+36,230-frame peak of 79 queue bytes, against **89.4%** at the 84-byte budget
+bound. Both include worst-case interrupt entry. The binding constraint is not
+the vertical blank at all but the main thread's frame — §4.4a.

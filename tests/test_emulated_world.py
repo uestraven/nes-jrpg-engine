@@ -1587,23 +1587,43 @@ class EmulatedWorldNametableTiles(unittest.TestCase):
 
 
 class EmulatedWorldStability(unittest.TestCase):
-    """Assignment 007 section 17. Long-run streaming, with the metrics recorded.
+    """Assignment 007 §17. Ten emulated minutes of streaming, with every
+    invariant assigned a MONITORING CLASS.
 
-    Ten emulated minutes of continuous four-directional travel on the 16-screen
-    map, with direction reversals, so that every mechanism with a cursor, a ring
-    index or a saturating counter is exercised far past the point where an
-    off-by-one would still look like a coincidence.
+    007-C §6 asked for that distinction, and it was missing: the first version
+    walked for 36,230 frames and then checked a handful of things at the end,
+    which proves only that the final frame was healthy. A fault that appeared
+    at frame 9,000 and repaired itself by frame 36,000 would have passed.
 
-    It earned its place: it is the only thing that found the two scheduling
-    defects in `EmulatedStreamingScheduler`, both of which occur a couple of
-    times in a thousand frames and neither of which any shorter test reached.
+    The three classes, used verbatim in the report this prints:
 
-    SLOW BY DESIGN -- about ten minutes of wall clock. It is one test rather
-    than several because the point is the single uninterrupted run; splitting it
-    would reset the state being tested.
+      EXHAUSTIVE   evaluated on EVERY frame of the run. Reserved for checks
+                   cheap enough to afford 36,230 times: saturating counters
+                   and a handful of byte comparisons.
+      SAMPLED      evaluated every SAMPLE_EVERY frames. The displayed-region
+                   oracles cost thousands of VRAM reads each, so running them
+                   every frame would make the test hours long. Sampling is
+                   stated, never implied.
+      END-OF-RUN   evaluated once, at the end. Only for properties that are
+                   meaningless mid-run -- "the player came to rest on the
+                   grid" cannot be asserted while it is walking.
+
+    Coverage that already exists elsewhere is REFERENCED, not duplicated:
+
+      mapper/bank state, invalid PPU accesses during active rendering and on
+      the pre-render line, repeated map selection, forced-blank scene loads
+          -> qualify_world_stress.lua (authentic Mesen, 110 s, 22 checks)
+      per-frame VRAM traffic and OAM DMA accounting
+          -> qualify_world_timing.lua (authentic Mesen, 13 checks)
+      pixel-level palette correctness of the seam
+          -> qualify_seam_pixels.lua (authentic Mesen, 9 checks)
+
+    SLOW BY DESIGN -- about ten minutes. One test, because the point is the
+    single uninterrupted run.
     """
 
-    FRAMES = 36200          # 007 section 17's floor; ~10:02 at 60.1 fps
+    FRAMES = 36200          # 007 §17's floor; ~10:02 at 60.1 fps
+    SAMPLE_EVERY = 1200     # the oracles, ~30 times across the run
 
     def test_ten_minutes_of_streaming_leaves_every_invariant_intact(self):
         s = support.WorldSession()
@@ -1612,31 +1632,103 @@ class EmulatedWorldStability(unittest.TestCase):
         if s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
-        # A route that keeps crossing boundaries in both axes and reverses
-        # often, because a reversal is where a cursor comparison can go wrong --
-        # and where both axes can fall due in the same frame.
+        palettes = EmulatedWorldAttributePalettes(
+            "test_every_displayed_palette_region_matches_the_world")
+        palettes.s = s
+        tiles = EmulatedWorldNametableTiles(
+            "test_every_displayed_tile_matches_the_map_on_every_map")
+
         legs = ((BUTTON_RIGHT, 150), (BUTTON_DOWN, 150),
                 (BUTTON_LEFT, 90), (BUTTON_UP, 90),
                 (BUTTON_DOWN, 40), (BUTTON_RIGHT, 40),
                 (BUTTON_UP, 40), (BUTTON_LEFT, 40))
-        flown = 0
-        reversals = 0
+
+        # ---- violations, collected rather than raised, so the run completes
+        # and the report describes the whole ten minutes rather than the first
+        # bad frame.
+        v = {k: [] for k in ("missed", "overflow", "qpeak", "off_map",
+                             "inside_terrain", "cursor_runaway",
+                             "camera_escaped", "palette", "tile")}
+        exhaustive_frames = 0
+        sampled_frames = 0
         peak_cam = (0, 0)
+        reversals = 0
+        budget = CFG_MOVE["Q_BUDGET_WORLD"]
+        mw, mh = s.u8("map_width"), s.u8("map_height")
+
+        def collision_at(mtx, mty):
+            table = s.addr("world_map_table") + 4 * 2
+            header = s.prg(table) | (s.prg(table + 1) << 8)
+            rows = s.prg(header + 12) | (s.prg(header + 13) << 8)
+            entry = rows + mty * 2
+            row_addr = s.prg(entry) | (s.prg(entry + 1) << 8)
+            index = s.prg(row_addr + mtx)
+            # Collision class is bits 5-6 of mt_flags (0 open, 1 solid,
+            # 2 water) -- METATILE_FORMAT.md. Bits 2-4 are the TERRAIN class,
+            # which is non-zero for most metatiles and which the engine
+            # deliberately does NOT consult for collision. Reading those by
+            # mistake reported the player as standing in blocking terrain on
+            # every single sample.
+            return (s.prg(s.addr("mt_flags") + index) >> 5) & 0x03
+
+        flown = 0
         while flown < self.FRAMES:
             for button, length in legs:
                 if flown >= self.FRAMES:
                     break
-                s.hold(button, length)
-                s.release(0)
-                flown += length
+                s.nes.set_buttons(0, button)
+                for _ in range(length):
+                    s.nes.run_frames(1)
+                    flown += 1
+                    exhaustive_frames += 1
+
+                    # ---------------- EXHAUSTIVE, every frame ----------------
+                    if s.u16("missed_count"):
+                        v["missed"].append(flown)
+                    if s.u16("str_overflow"):
+                        v["overflow"].append(flown)
+                    if s.u8("str_qpeak") > budget:
+                        v["qpeak"].append((flown, s.u8("str_qpeak")))
+                    px, py = s.u8("player_mt_x"), s.u8("player_mt_y")
+                    if px >= mw or py >= mh:
+                        v["off_map"].append((flown, px, py))
+                    cx, cy = s.u16("cam_x"), s.u16("cam_y")
+                    if cx > s.u16("cam_max_x") or cy > s.u16("cam_max_y"):
+                        v["camera_escaped"].append((flown, cx, cy))
+                    # The cursor must stay within one tile of the camera, or
+                    # streaming has fallen behind in a way the deferrals are
+                    # supposed to make impossible.
+                    if abs(s.u16("str_col") - cx // 8) > 2:
+                        v["cursor_runaway"].append((flown, s.u16("str_col")))
+                    peak_cam = (max(peak_cam[0], cx), max(peak_cam[1], cy))
+
+                    # ---------------- SAMPLED, every SAMPLE_EVERY ------------
+                    if flown % self.SAMPLE_EVERY == 0:
+                        sampled_frames += 1
+                        if collision_at(px, py) != 0:
+                            v["inside_terrain"].append((flown, px, py))
+                        bad = [b for b in palettes.check_displayed()
+                               if b[0] > 15]
+                        if bad:
+                            v["palette"].append((flown, len(bad), bad[0]))
+                        bad_t = tiles.check(s, 4)
+                        if bad_t:
+                            v["tile"].append((flown, len(bad_t), bad_t[0]))
+                s.nes.set_buttons(0, 0)
                 reversals += 1
-                peak_cam = (max(peak_cam[0], s.u16("cam_x")),
-                            max(peak_cam[1], s.u16("cam_y")))
+
+        # ------------------------- END-OF-RUN -------------------------------
+        for _ in range(MT_PIXELS * 2):
+            if s.u8("player_step") == 0:
+                break
+            s.frames(1)
 
         metrics = {
             "frames run": flown,
             "frame_count (ROM's own)": s.u16("frame_count"),
             "direction changes": reversals,
+            "frames monitored EXHAUSTIVELY": exhaustive_frames,
+            "frames monitored SAMPLED": sampled_frames,
             "missed frame deadlines": s.u16("missed_count"),
             "VRAM updates refused": s.u16("str_overflow"),
             "tile columns streamed": s.u16("str_cols"),
@@ -1649,89 +1741,278 @@ class EmulatedWorldStability(unittest.TestCase):
             "final camera": (s.u16("cam_x"), s.u16("cam_y")),
             "camera limits": (s.u16("cam_max_x"), s.u16("cam_max_y")),
         }
-        report = "\n".join(f"      {k:28s} {v}" for k, v in metrics.items())
+        report = "\n".join(f"      {k:32s} {val}"
+                            for k, val in metrics.items())
 
-        # --- the assertions, each naming what a failure would mean ----------
-        self.assertEqual(metrics["missed frame deadlines"], 0,
-                         f"a frame deadline was missed, so streaming does not "
-                         f"fit the frame\n{report}")
-        self.assertEqual(metrics["VRAM updates refused"], 0,
-                         f"the budget refused an update; a refused attribute "
-                         f"write is permanent\n{report}")
-        self.assertLessEqual(metrics["queue high-water mark"],
-                             CFG_MOVE["Q_BUDGET_WORLD"],
-                             f"the queue exceeded its budget\n{report}")
+        def fail_if(key, label):
+            hits = v[key]
+            self.assertEqual(
+                hits[:3], [],
+                f"{label}: {len(hits)} occurrence(s), first few {hits[:3]}"
+                f"\n{report}")
+
+        # EXHAUSTIVE
+        fail_if("missed", "a frame deadline was missed")
+        fail_if("overflow", "a VRAM update was refused")
+        fail_if("qpeak", "the queue exceeded its budget")
+        fail_if("off_map", "the player left the map")
+        fail_if("camera_escaped", "the camera escaped its clamp limits")
+        fail_if("cursor_runaway", "a streaming cursor fell behind the camera")
+        # SAMPLED
+        fail_if("inside_terrain", "the player was inside blocking terrain")
+        fail_if("palette", "a displayed palette region disagreed with the map")
+        fail_if("tile", "a displayed tile disagreed with the map")
+        # END-OF-RUN
+        self.assertEqual(s.u8("player_step"), 0,
+                         f"a step never completed\n{report}")
+        self.assertEqual(s.u8("player_off_x"), 0, "came to rest off-grid")
+        self.assertEqual(s.u8("player_off_y"), 0, "came to rest off-grid")
         self.assertGreater(metrics["tile columns streamed"], 100,
-                           f"too little streaming happened for this to be a "
-                           f"stability run\n{report}")
+                           f"too little streaming for a stability run\n{report}")
         self.assertGreater(metrics["tile rows streamed"], 100,
                            f"vertical streaming barely ran\n{report}")
 
-        # The camera must still be inside its limits after ten minutes of
-        # arithmetic -- this is where a 16-bit slip would have accumulated.
-        self.assertLessEqual(metrics["final camera"][0],
-                             metrics["camera limits"][0],
-                             f"camera X escaped its limit\n{report}")
-        self.assertLessEqual(metrics["final camera"][1],
-                             metrics["camera limits"][1],
-                             f"camera Y escaped its limit\n{report}")
+        print(f"\n    stability, {flown} frames "
+              f"({exhaustive_frames} exhaustive, {sampled_frames} sampled):"
+              f"\n{report}")
 
-        # The player must still be on the map and not inside terrain.
-        self.assertLess(s.u8("player_mt_x"), s.u8("map_width"))
-        self.assertLess(s.u8("player_mt_y"), s.u8("map_height"))
 
-        # Let the step in progress finish before asking whether one is in
-        # progress. The route ends with the button still held, so a non-zero
-        # player_off_x here means the walk was interrupted mid-stride -- which
-        # is correct behaviour and not an invariant. Asserting it directly
-        # failed the whole run on its last line after every real check had
-        # passed, which is a test defect and was reported as one.
-        for _ in range(MT_PIXELS * 2):
-            if s.u8("player_step") == 0:
+class EmulatedQueueRefusalIntegrity(unittest.TestCase):
+    """A refused update must stay owed. Assignment 007-C §5.
+
+    THE DEFECT THIS CLASS EXISTS FOR. `attr_queue_byte` used to copy the
+    shadow byte into `attr_mirror` -- the record of what VRAM is believed to
+    hold -- and only then offer it to the queue. If the queue refused it, the
+    mirror claimed VRAM held a value it had never been given, and
+    skip-if-unchanged declined to retry it for the rest of the session. The
+    byte was counted in `str_overflow` and never written.
+
+    Counting a refusal is not handling it. The contract is now:
+
+      * `attr_mirror` is written only after the queue ACCEPTS the byte;
+      * the streaming cursor advances only if the whole line was accepted, so a
+        refused line is re-streamed rather than skipped;
+      * re-streaming is idempotent, and `attr_mirror` makes the already-accepted
+        bytes skip themselves, so a retry costs only what was missed;
+      * it is bounded: `stream_update` will not run at all while the queue is
+        occupied, so at most one line per axis is ever outstanding.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+    def call(self, name, limit=4000):
+        s = self.s
+        nes, cpu = s.nes, s.nes.cpu
+        sentinel = 0x8000
+        sp = cpu.sp
+        nes.ram[0x0100 + sp] = ((sentinel - 1) >> 8) & 0xFF
+        nes.ram[0x0100 + ((sp - 1) & 0xFF)] = (sentinel - 1) & 0xFF
+        cpu.sp = (sp - 2) & 0xFF
+        cpu.pc = s.addr(name)
+        for _ in range(limit):
+            nes.step_instruction()
+            if cpu.pc == sentinel:
+                return
+        raise AssertionError(f"{name} did not return")
+
+    def test_a_refused_attribute_byte_is_not_recorded_as_submitted(self):
+        """The negative control §5 asks for. Without it the integrity fix is
+        unobservable: both the broken and the fixed version count the refusal
+        identically, and only the mirror tells them apart."""
+        s = self.s
+        ram = s.nes.ram
+        idx = 7
+        shadow = s.addr("attr_shadow") & 0x07FF
+        mirror = s.addr("attr_mirror") & 0x07FF
+        qlen = s.addr("ppubuf_len") & 0x07FF
+
+        ram[shadow + idx] = 0x55
+        ram[mirror + idx] = 0xAA            # VRAM really holds $AA
+        ram[s.addr("tmp5") & 0x07FF] = idx
+        ram[qlen] = CFG_MOVE["Q_BUDGET_WORLD"]      # no room at all
+        before = s.u16("str_overflow")
+
+        self.call("attr_queue_byte")
+
+        self.assertEqual(
+            s.u16("str_overflow"), before + 1,
+            "the refusal was not counted")
+        self.assertEqual(
+            ram[mirror + idx], 0xAA,
+            "attr_mirror was updated for a byte the queue REFUSED, so the "
+            "engine now believes VRAM holds a value it was never sent and "
+            "skip-if-unchanged will never retry it")
+
+    def test_an_accepted_attribute_byte_is_recorded_as_submitted(self):
+        """The other half: if acceptance did not record the byte, every write
+        would be re-sent forever and the 'skipped' saving would vanish. A
+        one-sided test would pass against a mirror that is never written."""
+        s = self.s
+        ram = s.nes.ram
+        idx = 9
+        shadow = s.addr("attr_shadow") & 0x07FF
+        mirror = s.addr("attr_mirror") & 0x07FF
+        ram[shadow + idx] = 0x1B
+        ram[mirror + idx] = 0xE4
+        ram[s.addr("tmp5") & 0x07FF] = idx
+        ram[s.addr("ppubuf_len") & 0x07FF] = 0      # plenty of room
+
+        self.call("attr_queue_byte")
+
+        self.assertEqual(
+            ram[mirror + idx], 0x1B,
+            "an accepted byte was not recorded as sent, so it would be "
+            "re-queued every crossing for ever")
+
+    def test_a_starved_queue_makes_the_streamer_defer_rather_than_be_refused(self):
+        """The designed behaviour, and the reason a refusal is now unreachable
+        from the streamer.
+
+        `stream_update` returns immediately when `ppubuf_len` is non-zero, so
+        it never offers a line into a partly full queue; and the budget admits
+        the worst line (84 bytes) when the queue is empty. Between them,
+        `str_overflow` cannot rise during ordinary operation -- the budget gate
+        is a backstop, not a working mechanism.
+
+        This test was first written to starve the queue and expect a refusal.
+        It got none, which was the correct answer to the wrong question.
+        """
+        s = self.s
+        ram, cpu = s.nes.ram, s.nes.cpu
+        nmi = s.addr("nmi_handler")
+        qlen = s.addr("ppubuf_len") & 0x07FF
+
+        s.nes.set_buttons(0, BUTTON_RIGHT)
+        before = (s.u16("str_cols"), s.u16("str_overflow"))
+        cursor = None
+        for _ in range(40):
+            while cpu.pc != nmi:
+                s.nes.step_instruction()
+            sp = cpu.sp
+            while cpu.sp <= sp + 2:
+                s.nes.step_instruction()
+            cursor = s.u16("str_col")
+            ram[qlen] = CFG_MOVE["Q_BUDGET_WORLD"] - 1   # room for nothing
+            while cpu.pc != nmi:
+                s.nes.step_instruction()
+            self.assertEqual(
+                s.u16("str_col"), cursor,
+                "the cursor moved while the queue was occupied, so the "
+                "streamer ran when it should have deferred")
+        s.nes.set_buttons(0, 0)
+
+        self.assertEqual(
+            s.u16("str_overflow"), before[1],
+            "a refusal was recorded; the streamer offered work into an "
+            "occupied queue instead of deferring")
+        self.assertEqual(
+            s.u16("str_cols"), before[0],
+            "a column was streamed into an occupied queue")
+
+    def test_a_line_refused_part_way_leaves_the_cursor_and_the_mirror(self):
+        """The cursor backstop, exercised by refusing a line MID-WAY.
+
+        The tile run is queued first and the attribute bytes after it, so
+        taking the remaining room away once the tiles are in produces exactly
+        the state the contract is about: partially accepted, then refused.
+
+        TWO THINGS HAVE TO BE INJECTED, and the first attempt injected only
+        one. Taking the queue away is not enough, because on most crossings
+        every attribute byte is already correct and `attr_queue_byte` returns
+        at its skip-if-unchanged check before the queue is ever consulted --
+        the observed peak occupancy was 39 bytes, all of it tiles. The mirror
+        must also be made to disagree with the shadow, so the bytes are
+        genuinely offered and genuinely refused.
+
+        This state cannot arise in ordinary operation -- see the test above --
+        which is why it has to be injected to be tested at all.
+        """
+        s = self.s
+        ram, cpu = s.nes.ram, s.nes.cpu
+        nmi = s.addr("nmi_handler")
+        update = s.addr("stream_update")
+        qlen = s.addr("ppubuf_len") & 0x07FF
+        mirror = s.addr("attr_mirror") & 0x07FF
+        shadow = s.addr("attr_shadow") & 0x07FF
+
+        # WHICH FRAME to inject into is not knowable in advance: a crossing at
+        # even coarse X queues only tiles, because the attribute write is
+        # deferred to phase 1 by the approved schedule, so there is nothing
+        # left to refuse after the tiles are in. Rather than predict the
+        # parity, inject on every frame that queues anything and stop once a
+        # refusal has actually been produced.
+        s.nes.set_buttons(0, BUTTON_RIGHT)
+        cursor = None
+        mirror_after_injection = None
+        for _ in range(400):
+            while cpu.pc not in (nmi, update):
+                s.nes.step_instruction()
+            if cpu.pc == nmi:
+                sp = cpu.sp
+                while cpu.sp <= sp + 2:
+                    s.nes.step_instruction()
+                continue
+            cursor_this = s.u16("str_col")
+            injected_here = False
+            sp = cpu.sp
+            while cpu.sp <= sp:
+                s.nes.step_instruction()
+                if not injected_here and ram[qlen] > 0:
+                    # Take away every remaining byte of room...
+                    ram[qlen] = CFG_MOVE["Q_BUDGET_WORLD"]
+                    # ...and make every attribute byte look like it still
+                    # needs sending, so each is offered and each is refused.
+                    for i in range(128):
+                        ram[mirror + i] = ram[shadow + i] ^ 0xFF
+                    mirror_after_injection = bytes(ram[mirror:mirror + 128])
+                    injected_here = True
+            if injected_here and s.u16("str_overflow") > 0:
+                cursor = cursor_this
                 break
-            s.frames(1)
-        self.assertEqual(s.u8("player_step"), 0,
-                         "a step never completed after the input stopped")
-        self.assertEqual(s.u8("player_off_x"), 0, "came to rest off-grid")
-        self.assertEqual(s.u8("player_off_y"), 0, "came to rest off-grid")
+        s.nes.set_buttons(0, 0)
 
-        # And the display must still agree with the map. A streaming defect
-        # that only manifests after thousands of crossings would show here and
-        # nowhere else.
-        oracle = EmulatedWorldAttributePalettes(
-            "test_every_displayed_palette_region_matches_the_world")
-        oracle.s = s
-        bad = oracle.check_displayed()
-        edge = [b for b in bad if b[0] > 15]        # outside the known seam
+        if cursor is None:
+            self.skipTest("no partially-accepted line could be produced")
+
+        self.assertGreater(
+            s.u16("str_overflow"), 0,
+            "the injection produced no refusal, so this test proved nothing")
         self.assertEqual(
-            edge[:4], [],
-            f"{len(edge)} palette regions away from the documented left-edge "
-            f"seam disagree with the map after {flown} frames\n{report}")
+            s.u16("str_col"), cursor,
+            "the cursor advanced past a line that was refused part way "
+            "through, so the remainder of that line is lost and no later "
+            "crossing repairs it")
 
-        tiles = EmulatedWorldNametableTiles(
-            "test_every_displayed_tile_matches_the_map_on_every_map")
-        bad_tiles = tiles.check(s, 4)
+        changed = [i for i in range(128)
+                   if ram[mirror + i] != mirror_after_injection[i]]
         self.assertEqual(
-            bad_tiles[:4], [],
-            f"{len(bad_tiles)} displayed tiles disagree with the map after "
-            f"{flown} frames: {bad_tiles[:4]}\n{report}")
-
-        print(f"\n    stability, {flown} frames:\n{report}")
+            changed, [],
+            f"{len(changed)} mirror bytes were recorded as sent while the "
+            f"queue was refusing everything (indices {changed[:8]}); a "
+            f"refused byte recorded as sent is never retried")
 
 
 class EmulatedOracleNegativeControls(unittest.TestCase):
     """The oracles must FAIL when the thing they check is broken.
 
     Assignment 007 §16 asks for negative controls, and `CLAUDE.md` §5 puts it
-    more bluntly: a bank test that cannot fail is not a bank test. The same
-    applies to the three M1-C oracles, each of which reports "0 mismatches" on
-    a correct ROM -- a number indistinguishable from the one a broken oracle
-    reports.
+    bluntly: a bank test that cannot fail is not a bank test. The same applies
+    to the M1-C oracles, each of which reports "0 mismatches" on a correct ROM
+    -- a number indistinguishable from the one a blind oracle reports.
 
     These deliberately corrupt VRAM, not the engine. The engine is left alone
     and the comparison is what is under test, so a failure here means the
     oracle is blind rather than that the ROM is wrong. That is the opposite of
     every other test in this file and the reason it is its own class.
+
+    (Re-added after a span-based edit deleted it for the second time. The
+    tripwire in `HostDocumentedTestsExist` is what caught it, both times.)
     """
 
     def setUp(self):
@@ -1745,7 +2026,6 @@ class EmulatedOracleNegativeControls(unittest.TestCase):
     def displayed_attr_address(self):
         """An attribute byte that definitely serves displayed metatiles."""
         cam_x, cam_y = self.s.u16("cam_x"), self.s.u16("cam_y")
-        # A tile well inside the picture, away from the documented left seam.
         wtx, wty = cam_x // 8 + 10, cam_y // 8 + 10
         vcol, vrow = wtx % 32, wty % 60
         base = 0x23C0 if vrow < 30 else 0x2BC0
@@ -1763,13 +2043,11 @@ class EmulatedOracleNegativeControls(unittest.TestCase):
         addr = self.displayed_attr_address()
         original = self.s.nes.ppu.vram_read(addr)
         # Flip every field to a different palette: a SYSTEMATIC error, which is
-        # the class the review addendum was worried a learned comparison could
-        # absorb.
+        # the class a learned colour comparison could absorb.
         self.s.nes.ppu.vram_write(addr, (~original) & 0xFF)
 
-        bad = oracle.check_displayed()
         self.assertNotEqual(
-            bad, [],
+            oracle.check_displayed(), [],
             f"attribute byte ${addr:04X} was corrupted from ${original:02X} "
             f"to ${(~original) & 0xFF:02X} and the palette oracle reported no "
             f"mismatch, so its zeroes mean nothing")
@@ -1781,28 +2059,26 @@ class EmulatedOracleNegativeControls(unittest.TestCase):
                          "the ROM must be clean before the control is injected")
 
         cam_x, cam_y = self.s.u16("cam_x"), self.s.u16("cam_y")
-        wtx, wty = cam_x // 8 + 10, cam_y // 8 + 10
-        addr = ring_tile_address(wtx, wty)
+        addr = ring_tile_address(cam_x // 8 + 10, cam_y // 8 + 10)
         original = self.s.nes.ppu.vram_read(addr)
         self.s.nes.ppu.vram_write(addr, (original + 1) & 0xFF)
 
-        bad = oracle.check(self.s, 4)
         self.assertNotEqual(
-            bad, [],
+            oracle.check(self.s, 4), [],
             f"nametable byte ${addr:04X} was changed from {original} to "
             f"{(original + 1) & 0xFF} and the tile oracle reported no "
             f"mismatch")
 
     def test_the_tile_oracle_does_not_excuse_an_error_as_the_left_seam(self):
         """The oracles skip the masked column by design. That exemption must be
-        exactly one column wide, or it becomes a place for real errors to hide.
-        """
+        exactly one column wide, or it becomes a place for real errors to hide
+        -- and the scene-preparation defect lived at screen x 8-15, immediately
+        beside it."""
         oracle = EmulatedWorldNametableTiles(
             "test_every_displayed_tile_matches_the_map_on_every_map")
         tx0 = self.s.u16("cam_x") // 8
         wty = self.s.u16("cam_y") // 8 + 10
 
-        # The masked column: corrupting it must NOT be reported.
         masked = ring_tile_address(tx0, wty)
         keep = self.s.nes.ppu.vram_read(masked)
         self.s.nes.ppu.vram_write(masked, (keep + 1) & 0xFF)
@@ -1812,7 +2088,6 @@ class EmulatedOracleNegativeControls(unittest.TestCase):
             "mismatch -- that is the mechanism scrolling depends on")
         self.s.nes.ppu.vram_write(masked, keep)
 
-        # The column IMMEDIATELY right of it is displayed, and must be.
         shown = ring_tile_address(tx0 + 1, wty)
         keep = self.s.nes.ppu.vram_read(shown)
         self.s.nes.ppu.vram_write(shown, (keep + 1) & 0xFF)
@@ -1821,3 +2096,24 @@ class EmulatedOracleNegativeControls(unittest.TestCase):
             "the column at screen x 8-15 IS displayed; if the oracle excuses "
             "it too, the exemption is two columns wide and the scene-prep "
             "defect that lived exactly there would be invisible again")
+
+    def test_the_collision_helper_reads_the_collision_class(self):
+        """A negative control on the long run's OWN helper.
+
+        The stability test reported the player inside blocking terrain on every
+        sample, because the helper read bits 2-4 (the TERRAIN class, non-zero
+        for most metatiles) instead of bits 5-6. A helper that is wrong in that
+        direction turns a clean run red; wrong in the other direction it would
+        have hidden a real collision defect for the whole ten minutes.
+        """
+        s = self.s
+        flags = s.addr("mt_flags")
+        classes = set()
+        for index in range(32):
+            classes.add((s.prg(flags + index) >> 5) & 0x03)
+        self.assertIn(0, classes,
+                      "no metatile is open, so bits 5-6 are not the collision "
+                      "class")
+        self.assertTrue(classes <= {0, 1, 2},
+                        f"collision classes {sorted(classes)} outside the "
+                        f"documented 0 open / 1 solid / 2 water")

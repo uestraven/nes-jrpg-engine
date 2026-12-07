@@ -287,6 +287,22 @@ str_winbase:    .res 1      ; low byte of the column window's first member
 str_qbyte:      .res 1      ; shadow index of the byte being accumulated
 str_qnew:       .res 1      ; shadow index this quadrant row belongs to
 
+; ---- did anything in the line now being streamed get refused? -------------
+; Cleared when a line starts, set by stream_count_overflow. The cursor only
+; advances when it is still clear, so a line the queue could not take is
+; retried rather than skipped. Assignment 007-C section 5.
+str_failed:     .res 1      ; non-zero: this line was not fully accepted
+
+; ---- the contested quadrant's VISIBLE partner --------------------------
+; At even coarse X the aliased column is hidden behind the 8-pixel mask and
+; shares its attribute quadrant with the visible column one to its right. That
+; column's palette is fetched in the SAME map-row lookup as the aliased
+; column's, because resolving the row pointer is most of the cost: a separate
+; pass of sixteen world_palette_at calls consumed 99% of the main thread's
+; slack on a crossing frame, against 745 of 1,835 spin iterations before it.
+str_partcol:    .res 1      ; partner METATILE column, $FF when off the map
+str_partpal:    .res 1      ; its palette for the metatile row just fetched
+
 ; ---- the column staging cache ----
 ; A column of 31 tile rows is only 16 METATILE rows: each metatile supplies a
 ; top tile and a bottom tile. Caching the metatile lookup across the two rows

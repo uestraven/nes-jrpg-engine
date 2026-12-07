@@ -3,6 +3,8 @@
 import hashlib
 import json
 import pathlib
+import subprocess
+import sys
 import unittest
 
 import support
@@ -143,3 +145,111 @@ class HostManifest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ============================================ build identity (007-C §2) ====
+class HostBuildIdentity(unittest.TestCase):
+    """The build identifier must name the ROM's inputs, and nothing else.
+
+    It is embedded in the ROM, so its definition decides whether a
+    verification-only commit changes runtime bytes. Assignment 007-C §2
+    requires that build identifiers "not create a requirement for a
+    self-referential packaging commit", and the identifier used to be HEAD --
+    so every docs-only commit changed the ROM, a committed release package
+    could never match its own commit, and a recorded SHA-256 invalidated itself.
+
+    `tools/gen_build_id.py` now derives it from `RUNTIME_INPUTS`. The risk that
+    replaces the old problem is a path MISSING from that list: the ROM would
+    change while its identifier did not, which is worse. So the list is checked
+    against the build's own dependency graph rather than read approvingly.
+    """
+
+    REPO = pathlib.Path(__file__).resolve().parent.parent
+
+    def inputs(self):
+        """The declared list, read from the generator -- never copied here."""
+        out = subprocess.run(
+            [sys.executable, "-I", str(self.REPO / "tools" / "gen_build_id.py"),
+             "--print-inputs"],
+            capture_output=True, text=True, check=True, cwd=self.REPO)
+        return [line for line in out.stdout.split() if line]
+
+    def covered(self, rel, declared):
+        return any(rel == d or rel.startswith(d.rstrip("/") + "/")
+                   for d in declared)
+
+    def test_every_assembled_source_and_include_is_a_declared_input(self):
+        """From the ca65 `--create-full-dep` graph, which is the authority on
+        what the ROM was actually assembled from. A source outside the declared
+        inputs would not move the build identifier when it changed."""
+        deps = sorted((self.REPO / "build").rglob("*.d"))
+        if not deps:
+            self.skipTest("no dependency files; run `make` first")
+        declared = self.inputs()
+        missing = set()
+        for path in deps:
+            head = path.read_text().split(":", 1)
+            if len(head) < 2:
+                continue
+            for token in head[1].split():
+                if token in (":", "\\"):
+                    continue
+                # Generated artifacts live under build/ and are themselves
+                # produced from declared inputs by declared generators.
+                if token.startswith("build/"):
+                    continue
+                if not self.covered(token, declared):
+                    missing.add(token)
+        self.assertEqual(
+            sorted(missing), [],
+            f"these files are assembled into a ROM but are not declared "
+            f"build-identity inputs, so changing one would leave the build id "
+            f"stale: {sorted(missing)}")
+
+    def test_the_rom_input_generators_are_declared(self):
+        """A generator that runs before ld65 can change the ROM. One that runs
+        after it cannot, and must NOT be declared -- otherwise the identifier
+        moves for reasons the ROM does not reflect."""
+        declared = self.inputs()
+        makefile = (self.REPO / "Makefile").read_text()
+        for tool in ("tools/gen_build_id.py", "tools/gen_chr.py",
+                     "tools/gen_linker_cfg.py", "tools/gen_world_assets.py",
+                     "tools/romsig.py"):
+            self.assertIn(tool, makefile, f"{tool} is no longer used")
+            self.assertTrue(self.covered(tool, declared),
+                            f"{tool} feeds the ROM but is not a declared input")
+        for after in ("tools/split_rom.py", "tools/make_manifest.py",
+                      "tools/make_release.py", "tools/validate_rom.py"):
+            self.assertFalse(
+                self.covered(after, declared),
+                f"{after} runs after ld65 and cannot change the ROM, so "
+                f"declaring it would move the build id for nothing")
+
+    def test_verification_only_paths_are_not_inputs(self):
+        """The property 007-C §2 actually wants: tests, documentation,
+        evidence, the release package and the Mesen harness cannot alter a byte
+        of the artifact, so they must not alter its identifier."""
+        declared = self.inputs()
+        for rel in ("tests", "docs", "evidence", "release-demo",
+                    "tools/container", "CLAUDE.md", "README.md"):
+            self.assertFalse(
+                self.covered(rel, declared),
+                f"{rel} is declared a build-identity input, which reintroduces "
+                f"the self-referential packaging commit 007-C §2 forbids")
+
+    def test_the_identifier_is_the_last_revision_to_touch_an_input(self):
+        declared = self.inputs()
+        rev = subprocess.run(
+            ["git", "log", "-1", "--format=%h", "--abbrev=8", "--"] + declared,
+            capture_output=True, text=True, check=True, cwd=self.REPO
+        ).stdout.strip().upper()
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain", "--"] + declared,
+            capture_output=True, text=True, check=True, cwd=self.REPO).stdout
+        got = subprocess.run(
+            [sys.executable, "-I", str(self.REPO / "tools" / "gen_build_id.py"),
+             "--print"],
+            capture_output=True, text=True, check=True,
+            cwd=self.REPO).stdout.strip()
+        want = (rev[:7] + "+") if dirty.strip() else rev[:8]
+        self.assertEqual(got, want)

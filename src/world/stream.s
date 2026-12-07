@@ -372,6 +372,8 @@ refuse:
 ; defect, and the stability run asserts it stays zero.
 ; -----------------------------------------------------------------------------
 .proc stream_count_overflow
+        lda #$FF
+        sta str_failed              ; this line was not fully accepted
         inc str_overflow
         bne done
         inc str_overflow + 1
@@ -610,12 +612,32 @@ fetch:
         lda mt_flags, y
         and #MT_PALETTE_MASK
         sta str_mtpal
+
+        ; ---- the visible partner's palette, from the SAME row pointer -----
+        ; ptr already addresses this metatile row, which is the expensive part
+        ; of the lookup, so the partner column costs one more indexed read and
+        ; a flags read -- about 20 cycles against the ~100 a separate
+        ; world_palette_at call costs.
+        ldy str_partcol
+        cpy #$FF
+        beq no_partner
+        lda (ptr), y
+        tay
+        lda mt_flags, y
+        and #MT_PALETTE_MASK
+        sta str_partpal
+        jmp partner_done
+no_partner:
+        lda #0
+        sta str_partpal
+partner_done:
         lda str_mtidx
         rts
 blank:
         lda #0
         sta str_mtidx
         sta str_mtpal
+        sta str_partpal
         rts
 .endproc
 
@@ -1152,6 +1174,11 @@ r_br:   lda mt_tile_br, y
         beq queue_clear
         rts
 queue_clear:
+        ; A fresh line starts with no refusals recorded against it. Cleared
+        ; here rather than inside each line routine so that the flag covers
+        ; everything a frame queues, including the phase-1 attribute fix-up.
+        lda #0
+        sta str_failed
 
         ; ---- current camera tile position, into DEDICATED storage ----
         ; Not tmp scratch: the attribute pass below reaches the update queue
@@ -1353,6 +1380,37 @@ have_column:
         ; so the attribute pass that follows performs no map reads.
         lda #$FF
         sta str_mtrow + 1           ; invalidate the cache
+
+        ; ---- the partner METATILE column, once for the whole column -------
+        ; World tile column c0+1, so metatile column (c0+1)/2, bounds-checked
+        ; against the map. $FF means there is no partner to fetch.
+        lda cam_x
+        sta tmp4
+        lda cam_x + 1
+        sta tmp5
+        lsr tmp5
+        ror tmp4
+        lsr tmp5
+        ror tmp4
+        lsr tmp5
+        ror tmp4                    ; c0
+        inc tmp4
+        bne :+
+        inc tmp5
+:       lsr tmp5
+        ror tmp4                    ; (c0 + 1) / 2
+        lda tmp5
+        bne no_part
+        lda tmp4
+        cmp map_width
+        bcs no_part
+        sta str_partcol
+        jmp part_ready
+no_part:
+        lda #$FF
+        sta str_partcol
+part_ready:
+
         lda #0
         sta cnt0
 stage:
@@ -1425,7 +1483,19 @@ staged_byte:
         tax
         cpx #16
         bcs no_capture
+        ; WHICH palette goes into attr_stage is the schedule's choice, and the
+        ; parity is known before the loop starts. At EVEN coarse X the aliased
+        ; column is entirely behind the mask, so the contested quadrant takes
+        ; the VISIBLE partner's palette; at odd coarse X there is no conflict
+        ; and the aliased column's own palette is correct.
+        lda cam_x
+        and #$08
+        bne use_aliased
+        lda str_partpal
+        jmp capture
+use_aliased:
         lda str_mtpal
+capture:
         sta attr_stage, x
 no_capture:
         inc cnt0
@@ -1520,7 +1590,26 @@ run_ok:
         ; ---- the attribute quadrants this column touches ----
         jsr stream_attr_column
 
-        ; ---- the cursor, and the phase flag ----
+        ; ---- THE CURSOR ONLY ADVANCES IF THE WHOLE LINE WAS ACCEPTED -----
+        ; Assignment 007-C section 5. str_failed is raised by
+        ; stream_count_overflow, so if any run or any attribute byte of this
+        ; column was refused the cursor stays where it was and the next frame
+        ; streams the column again.
+        ;
+        ; Re-streaming is safe because it is idempotent: the same world column
+        ; produces the same tile bytes at the same addresses and the same
+        ; attribute fields. attr_mirror makes the accepted bytes skip
+        ; themselves, so a retry costs only what was actually missed.
+        ;
+        ; BOUNDED. A retry can only happen while the queue is occupied, and
+        ; stream_update refuses to run at all in that case, so at most one
+        ; line is outstanding per axis and it clears on the next frame with an
+        ; empty queue. There is no backlog to grow.
+        lda str_failed
+        beq column_accepted
+        rts                         ; leave the cursor; retry next frame
+column_accepted:
+
         ; Recomputed from the camera rather than incremented, because the run
         ; loop above reused tmp4 and tmp5. At one pixel per frame the camera
         ; has moved exactly one tile, so this is the same value either way --
@@ -1777,7 +1866,12 @@ mask_done:
         lda attr_shadow, x
         cmp attr_mirror, x
         beq unchanged
-        sta attr_mirror, x
+        ; NOTE: attr_mirror is NOT updated here. It is updated only after the
+        ; queue has ACCEPTED the byte -- see accepted: below. Recording the
+        ; byte as sent before offering it to the queue is the defect
+        ; Assignment 007-C section 5 names: a refusal then left the mirror
+        ; claiming VRAM held a value it had never been given, and
+        ; skip-if-unchanged declined to retry it for the rest of the session.
 
         ; address = (index < 64 ? $23C0 : $2BC0) + (index & 63)
         cpx #64
@@ -1813,11 +1907,19 @@ no_carry:
         sta tmp3
         jsr stream_queue_bytes
         bcs overflow
+
+        ; ---- ACCEPTED: now, and only now, record it as sent ----
+        ldx tmp5
+        lda attr_shadow, x
+        sta attr_mirror, x
         inc str_attrs
         bne ok
         inc str_attrs + 1
 ok:     rts
 overflow:
+        ; Refused. attr_mirror still describes what VRAM actually holds, so
+        ; the next crossing that touches this byte will find it unequal and
+        ; offer it again. Nothing is lost; it is deferred.
         jmp stream_count_overflow
 unchanged:
         inc str_skipped
@@ -1844,13 +1946,40 @@ unchanged:
 .proc stream_attr_column
         lda cam_x
         and #$08
-        beq nothing_to_do           ; even coarse X at phase 0: LATE, no write
+        beq late_phase_zero         ; even coarse X: the LATE half of the schedule
         lda #0
         sta str_sel                 ; the aliased column's own palette
         jmp stream_attr_quadrants
-nothing_to_do:
-        rts
+
+late_phase_zero:
+        ; ---- "LATE" MEANS GIVE THE QUADRANT THE VISIBLE PARTNER'S PALETTE,
+        ; ---- NOT LEAVE IT ALONE. --------------------------------------
+        ; This used to `rts`, and that was wrong. 007-B section 3's schedule is
+        ; late at phase 0, and the gate measured the resulting artifact width
+        ; as ZERO there: at phase 0 the aliased column occupies screen x 0..7,
+        ; which the mask covers entirely, so nothing of it is visible and the
+        ; quadrant should simply carry the palette of its visible partner.
+        ;
+        ; Writing nothing instead left the field holding whatever the previous
+        ; 8-pixel step had put there -- the PREVIOUS aliased column's palette --
+        ; so the visible partner at x 8..15 rendered in the wrong palette for
+        ; all eight of its pixels. Measured on the production ROM:
+        ;
+        ;   phase  0  1  2  3  4  5  6  7   8-15
+        ;   before 8  7  6  5  4  5  6  7    0     worst 8 px, over the bound
+        ;   after  0  7  6  5  4  5  6  7    0     worst 7 px, the mandate
+        ;
+        ; The partner is world tile column c0 + 1, one column right of the
+        ; aliased one, and its sixteen quadrant-row palettes have to be fetched
+        ; because attr_stage currently holds the aliased column's.
+        ; attr_stage already holds the PARTNER's palettes: the staging loop
+        ; captured them, chosen by the same parity test, in the same map-row
+        ; lookups it was already doing. No second pass.
+        lda #0
+        sta str_sel
+        jmp stream_attr_quadrants
 .endproc
+
 
 ; -----------------------------------------------------------------------------
 ; stream_attr_early -- the phase-one half of the approved schedule.
@@ -1990,7 +2119,11 @@ tiles_ok:
         ; which is correct because a row spans all 32 columns.
         jsr stream_row_attrs
 
-        ; ---- the cursor ----
+        ; ---- the cursor, on the same contract as the column ----
+        lda str_failed
+        beq row_accepted
+        rts                         ; refused: leave the cursor, retry
+row_accepted:
         jsr cam_tile_row
         lda str_tmp1
         sta str_row
@@ -2039,6 +2172,25 @@ build:
         sec
         sbc str_winbase
         and #31
+
+        ; ---- THE ALIASED MEMBER MUST NOT WIN THE CONTESTED QUADRANT ------
+        ; The same correction the scene-load attribute pass needed, for the
+        ; same reason. Offset 31 is world column c0+32: the column arriving at
+        ; the right edge, which the mask hides at the left. It shares a
+        ; quadrant with the VISIBLE column c0+1, and the approved schedule
+        ; gives the quadrant to the visible member.
+        ;
+        ; Without this, VERTICAL travel undid the horizontal path's work: a
+        ; streamed row refreshes every quadrant of the bytes it touches, so it
+        ; rewrote the contested field with the hidden column's palette and
+        ; reintroduced an 8-pixel error at x 8..15. It was measured at the
+        ; CLAMPED eastern edge, where no column crossing can ever occur to
+        ; repair it -- a persistent artifact on a stationary camera, which is
+        ; the case 007-C section 4 singles out.
+        cmp #31
+        bne row_member_resolved
+        lda #0                      ; world column c0+1, the visible partner
+row_member_resolved:
         clc
         adc str_winbase
         sta str_tmp0

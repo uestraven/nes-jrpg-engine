@@ -245,7 +245,7 @@ def main() -> int:
                     help="run only these groups: probe, screens, diag, "
                          "timing, config, integration, save, stress, session, "
                          "transport, guard, determinism, world, "
-                         "world-player, world-scroll, world-timing, "
+                         "world-player, world-scroll, world-seam, world-timing, "
                          "world-stress")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
@@ -347,6 +347,16 @@ def main() -> int:
                        note="camera scrolling in both axes on the large map, "
                             "with the approved mask and mirroring asserted in "
                             "force, and screenshots through the motion")
+
+    if want("world-seam"):
+        suite.run_item("qualify_seam_pixels.lua", "authentic",
+                       name="world-seam", timeout=900,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="the residual palette seam measured in VISIBLE "
+                            "PIXELS on the production ROM, against an "
+                            "expected viewport derived from the compiled map, "
+                            "CHR patterns and palette RAM -- not from the "
+                            "attribute table, which is what is under test")
 
     if want("world-timing"):
         suite.run_item("qualify_world_timing.lua", "authentic",

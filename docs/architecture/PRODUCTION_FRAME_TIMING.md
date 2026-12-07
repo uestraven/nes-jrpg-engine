@@ -207,75 +207,114 @@ attribute streamer that was later reverted for buying nothing.
 
 ### 4.2 The measured cost model
 
-Entry to the final scroll write, over 697 streaming frames in all four
-directions on the 64 × 60 demonstration map:
+Superseded by a better one. The first model was linear in *queue bytes*:
+`671 + 15.88 × queue_bytes`. It fits the workloads the streamer happens to
+produce, and it cannot answer "what does the worst permitted workload cost",
+because two workloads of the same byte count differ by their **command count**.
+
+Assignment 007-C §3 asked for the permitted extremes to be exercised directly.
+They were, by installing crafted command streams in the queue and timing the
+resulting NMI:
 
 ```
-vblank-critical cycles = 671 + 15.88 × queue_bytes
+vblank-critical cycles = 667 + 61.6 × commands + 16.13 × payload_bytes
 ```
 
-| Queue bytes | Measured cycles | % of vertical blank |
-|--:|--:|--:|
-| 0 | 671 | 29.5% |
-| 5 | 756 | 33.3% |
-| 10 | 833 | 36.6% |
-| 15 | 910 | 40.0% |
-| 20 | 987 | 43.4% |
-| 39 | 1,301 | 57.2% |
-| 48 | 1,441 | 63.4% |
-| 54 | 1,532 | 67.4% |
-| 59 | 1,608 | 70.7% |
+| Workload | cmds | payload | predicted | **measured** | Δ |
+|---|--:|--:|--:|--:|--:|
+| empty queue (fixed cost) | 0 | 0 | 667 | **667** | 0 |
+| 59 B contiguous | 1 | 55 | 1,616 | **1,620** | +4 |
+| 74 B contiguous | 1 | 70 | 1,858 | **1,860** | +2 |
+| 79 B contiguous — the stability peak | 1 | 75 | 1,939 | **1,940** | +1 |
+| 84 B contiguous | 1 | 80 | 2,019 | **2,019** | 0 |
+| 84 B worst real column (2 tile runs + 9 attribute bytes) | 11 | 40 | 1,990 | **1,993** | +3 |
+| 48 B worst real row (1 tile run + 1 attribute run) | 2 | 40 | 1,435 | **1,440** | +5 |
+| 80 B maximally fragmented (16 one-byte commands) | 16 | 16 | 1,911 | **1,911** | 0 |
 
-Ten points, linear to within a cycle or two. The two coefficients:
+Every real workload is predicted within 5 cycles, so the two coefficients are a
+measurement and not a curve fit.
 
-| | Cycles | What it is |
-|---|--:|---|
-| Fixed | **671** | OAM DMA (513) plus 158 of register save, `PPUMASK`, `PPUCTRL`, the `$2006` latch reset and two scroll writes |
-| Per queue byte | **15.88** | per byte of `ppubuf_len`, **command headers included** — that is the unit the budget is expressed in |
+**A command costs 61.6 cycles and a payload byte 16.13.** The fixed 667
+includes the OAM DMA, which the verification emulator charges at 513 or 514
+cycles (`tools/nesemu/nes.py:417`).
 
-The per-byte figure agrees with `queue_flush`'s own header comment (15 cycles
-per transferred byte plus about 40 per command), which is reassuring but is not
-the evidence; the table is.
+#### Fragmentation is expensive per payload byte and *cheap* per queue byte
 
-### 4.3 The ceiling, and the budget
+This corrects a claim in `docs/decisions/0003` §11 and in an earlier comment of
+mine, both of which asserted that fragmented transfers are the worst case.
+Both things are true and they are easy to confuse:
+
+* **For a fixed payload**, fragmentation is costly. A column's 9 attribute
+  bytes as 9 commands cost `9 × 61.6 = 554` cycles of overhead where one
+  command would cost 62. That is why grouping the quadrant fields into whole
+  bytes mattered.
+* **For a fixed queue-byte budget**, fragmentation is *cheaper*. A command's
+  4 header bytes buy 61.6 cycles (15.4 per queue byte) while a payload byte
+  costs 16.13. So the most expensive thing 84 queue bytes can buy is **one
+  command with 80 bytes of payload**, measured at 2,019 cycles — more than the
+  real column (1,993) and more than maximal fragmentation (1,911).
+
+The worst case inside the budget is therefore contiguous, not fragmented.
+
+### 4.3 The ceiling, the budget, and the margin
 
 | | Cycles |
 |---|--:|
 | NTSC vertical blank | 2,273 |
-| Interrupt entry the measurement starts too late to see | −13 |
-| Fixed vblank-critical cost | −671 |
-| **Available to the queue** | **1,589** |
-| **Ceiling** | **100 bytes** at zero margin |
+| **Measured** NMI sequence | **7** |
+| Up to, for an in-flight instruction to retire before the NMI is taken | 6 |
+| Worst-case interrupt entry charged | **13** |
 
-The 13 cycles are 7 for the NMI sequence plus up to 6 for the in-flight
-instruction to retire. Charging them is what keeps the ceiling honest.
+The 7 is measured (12 samples, all 7). The additional 0–6 is a hardware
+property of where the vertical blank falls relative to an instruction boundary
+and is not observable as a single number here, so the worst case is charged.
 
-**The budget is 84**, which is what the worst single crossing needs plus room:
+**OAM DMA alignment: both costs occur.** Over 40 consecutive frames the charge
+was 517 cycles on 26 and 518 on 14 — the modelled 513/514 plus the 4 cycles of
+the `sta OAMDMA` instruction. The odd alignment is not hypothetical; it happens
+about a third of the time.
 
-| Event | Queue bytes | Why |
-|---|--:|---|
-| Tile **column**, worst case | **84** | 31 tile bytes, but up to **two** commands because a column straddling the nametable boundary at row 30 or the ring wrap at row 60 is cut in two (2 × 4 header), plus up to **nine** attribute bytes that are 8 apart in the attribute table and so cannot share a command — 5 bytes of queue each, 45 in total |
-| Tile **row**, worst case | **48** | one 36-byte command for 32 tiles (a row never straddles a boundary), plus 8 *contiguous* attribute bytes as a single 12-byte command |
-| Measured peak, demonstration map | 59 | the 84 is the bound, reached only where all nine of a column's attribute bytes change at once |
+| Occupancy | Shape | Cycles | + entry | % of vblank | Margin |
+|---|---|--:|--:|--:|--:|
+| **59 B** | real, 1,600-frame peak | 1,609 | 1,622 | **71.4%** | 651 (28.6%) |
+| **79 B** | real, **36,230-frame peak** | 1,940 | 1,953 | **85.9%** | 320 (14.1%) |
+| **84 B** | the budget bound, worst shape | 2,020 | 2,033 | **89.4%** | 240 (10.6%) |
 
-**Nine attribute bytes, not eight**, and this was a defect before it was a
-budget line. A column's 16 quadrant rows fit in 8 attribute bytes only when the
-camera's top tile row is a multiple of four; the byte boundaries are fixed in
-VRAM at every fourth tile row and the camera's top row is not. Three times in
-four, 31 rows reach into a ninth byte row. The code that assumed eight also
-mis-paired the quadrants and permanently corrupted palettes —
-`ATTRIBUTE_STREAMING.md` §3a.
+**The 70.7% figure previously recorded here described the 59-byte occupancy and
+was presented as though it described the engine's worst case.** It did not: the
+36,230-frame stability run reaches **79** bytes, where the cost is 85.9%.
+007-C §3 is correct and the figures above replace it.
 
-| Occupancy | Cycles | % of vblank | Margin |
-|---|--:|--:|--:|
-| 84 — the bound | 2,018 | **88.8%** | 255 cycles (11.2%) |
-| 59 — measured peak | 1,608 | **70.7%** | 665 cycles (29.3%) |
+The 79-byte figure is the *contiguous* cost, measured directly. §4.2 shows
+contiguous is the most expensive shape for a given byte count, so it is an
+upper bound on any real 79-byte line.
 
-**The production budget is lower than M0's 96** — not because 96 overran, but
-because 96 would leave 65 cycles, and 65 cycles is not a margin anyone can
-document. 84 admits every line the streamer can be asked to write, in one frame,
-with a ninth of the vertical blank still unused at the bound and nearly a third
-unused at the measured peak.
+The peak rose from 74 to 79 bytes when the 007-C §4 seam corrections changed
+which palettes a crossing writes — more of them now differ from the mirror and
+so are actually sent. It is recorded because a presentation fix moved a timing
+number, which is the kind of coupling that goes unnoticed.
+
+#### The budget stays at 84
+
+007-C §3 asks that it be preserved only if the evidence supports it. It does:
+the worst workload 84 queue bytes can express costs 2,032 cycles including
+worst-case interrupt entry, leaving **241 cycles (10.6%)**. The budget admits
+every line the streamer can produce, and no line it cannot.
+
+#### Margin against DMC interference
+
+**Measured: zero.** `dmc_fetches` is 0 after boot and after 120 frames of
+walking. `apu_init` writes `$4015 = 0` and the enable mask only ever touches
+the pulse, triangle and noise channels, so the DMC never fetches and
+`CLAUDE.md` invariant 7 holds.
+
+**Extrapolated** (clearly labelled, because the condition does not occur): at
+the fastest NTSC DMC rate, one fetch per 54 CPU cycles, a 2,019-cycle window
+would take about 37 fetches at 4 cycles each, plus 2 extra for each of the ~9
+landing inside the OAM DMA — about **166 cycles**. The 241-cycle margin at the
+budget bound absorbs that with roughly 75 cycles left. So enabling the DMC
+would not by itself break the budget, but it would reduce the margin to about
+3%, and nothing here qualifies audio.
 
 ### 4.4 How it is enforced
 
@@ -331,11 +370,39 @@ idle count the main thread accumulates spinning in `wait_frame`, latched by the
 NMI each frame. It is the right unit because it measures what is left, not what
 was used.
 
+007-C §3 asks that worst-case main-thread costs be documented **separately**
+from vertical-blank costs. They are different budgets with different units and
+different failure modes, and conflating them is what hid the overruns:
+
+| | Vertical blank | Main thread |
+|---|---|---|
+| Budget | 2,273 cycles | 29,780 cycles between NMIs |
+| Spent by | `queue_flush` and the register writes | decoding, attribute merging, queue preparation |
+| Unit | cycles, measured directly | `spare` spin iterations, latched per frame |
+| Failure | a PPU write lands during rendering | a missed frame deadline |
+| Worst case | **89.4%** at the budget bound | **60%** of slack on a column crossing |
+
+Measured before the fixes:
+
 | Frame class | n | min spare | median | Interpretation |
 |---|--:|--:|--:|---|
 | idle | 1,255 | 1,347 | 1,835 | the full slack |
 | row crossing | 68 | 259 | 326 | ~82% consumed |
 | **column crossing** | 107 | **0** | 829 | **the entire slack, at worst** |
+
+And after, on the ROM as shipped (1,400 frames, all four directions):
+
+| Frame class | n | min spare | median | Worst consumption |
+|---|--:|--:|--:|--:|
+| idle | 1,255 | 1,346 | 1,835 | — |
+| row crossing | 68 | **258** | 325 | 86% |
+| column crossing | 107 | **745** | 835 | **60%** |
+
+A row crossing leaves less slack than a column one, which looks wrong and is
+not: the row path is cheap in the vertical blank (48 bytes) and comparatively
+expensive on the main thread, because 32 tiles of a row cost one map row-table
+lookup each with no metatile cache to amortise them. Neither is near zero, and
+neither misses a deadline.
 
 A column crossing cost 14,500–22,100 cycles of `stream_update` alone, profiled
 as roughly 6,700 staging, 5,400 attributes and 800 in the queue copy — **no
@@ -377,10 +444,11 @@ ten emulated minutes to show that what happened was unrecoverable.
 
 ### 4.4b What is still true, and what is not qualified
 
-* The vertical blank is **not** the binding constraint: 70.7% at the measured
-  peak, 88.8% at the bound.
-* The **main thread** is the binding constraint, at 63% of the idle slack on a
-  worst-case column crossing after the fix.
+* The vertical blank is **not** the binding constraint: **85.9%** at the
+  36,230-frame peak of 79 bytes and **89.4%** at the 84-byte bound, both
+  including worst-case interrupt entry.
+* The **main thread** is the binding constraint, at **60%** of the idle slack
+  on a worst-case column crossing and **86%** on a row crossing.
 * **Only 1 px/frame is qualified.** At 2 px/frame a line is needed every 4
   frames rather than every 8, so the one-frame deferrals above have half the
   room to absorb. Nothing here qualifies the faster configurations

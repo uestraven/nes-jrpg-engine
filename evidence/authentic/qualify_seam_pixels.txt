@@ -1,0 +1,65 @@
+-- navigating to the large streaming map --
+PASS selected the large streaming map (got 4, want 4)
+INFO map 64x60 metatiles, background patterns at $0000
+INFO backdrop $0F, palettes 0-3 colour 1 = $09 $01 $06 $07
+INFO calibration band x=32..247; masked strip x<8 excluded; sprite boxes excluded
+-- stationary, before any movement --
+-- horizontal travel east, every phase --
+-- stopping after horizontal movement --
+-- horizontal travel west, every phase --
+-- stopping after westward movement --
+-- direction reversals --
+-- vertical travel, at the phase left by eastward movement --
+-- then one pixel east, and vertical again at the other parity --
+-- collision-induced stop: walk until the step is refused --
+INFO blocked steps now 1
+-- travelling east toward the adversarial palette region --
+INFO camera now (768,0) of limits (768,720)
+-- camera clamping at the eastern edge --
+PASS the camera clamped at its eastern limit (got 768, want 768)
+-- descending toward the adversarial block, then sampling --
+INFO camera now (768,448); metatile region x 48..63 y 28..42
+INFO screenshot seam-adversarial: 3655 bytes PNG
+-- WORST VISIBLE PALETTE ERROR, by condition --
+  adversarial region, east           run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(768,448) phase  0
+  adversarial region, stationary     run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(768,448) phase  0
+  adversarial region, vertical       run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(768,448) phase  0
+  adversarial region, west           run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(768,448) phase  0
+  clamped east                       run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(768,0) phase  0
+  collision stop                     run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(72,0) phase  8
+  east, far field                    run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(768,0) phase  0
+  reversal                           run  5 px  span   5  cols   5  bad    6  x= 251..255  cam(69,112) phase  5
+  stationary at spawn                run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(40,112) phase  8
+  stopped after east                 run  7 px  span   7  cols   7  bad    7  x= 249..255  cam(135,112) phase  7
+  stopped after west                 run  7 px  span   7  cols   7  bad    8  x= 249..255  cam(71,112) phase  7
+  travelling east                    run  7 px  span   7  cols   7  bad    8  x= 249..255  cam(71,112) phase  7
+  travelling west                    run  7 px  span   7  cols   7  bad    7  x= 249..255  cam(135,112) phase  7
+  vertical at phase from east        run  7 px  span   7  cols   7  bad    8  x= 249..255  cam(71,112) phase  7
+  vertical at shifted phase          run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(72,149) phase  8
+-- WORST BY HORIZONTAL SCROLL PHASE --
+  phase  0: run  0 px  span   0  x=  -1..-1  
+  phase  1: run  1 px  span   1  x= 255..255 
+  phase  2: run  2 px  span   2  x= 254..255 
+  phase  3: run  3 px  span   3  x= 253..255 
+  phase  4: run  4 px  span   4  x= 252..255 
+  phase  5: run  5 px  span   5  x= 251..255 
+  phase  6: run  6 px  span   6  x= 250..255 
+  phase  7: run  7 px  span   7  x= 249..255 
+  phase  8: run  0 px  span   0  x=  -1..-1  
+  phase  9: run  0 px  span   0  x=  -1..-1  
+  phase 10: run  0 px  span   0  x=  -1..-1  
+  phase 11: run  0 px  span   0  x=  -1..-1  
+  phase 12: run  0 px  span   0  x=  -1..-1  
+  phase 13: run  0 px  span   0  x=  -1..-1  
+  phase 14: run  0 px  span   0  x=  -1..-1  
+  phase 15: run  0 px  span   0  x=  -1..-1  
+PASS every horizontal scroll phase was reached (got 16, want 16)
+WORST OVERALL: contiguous run 7 px, span 7, 8 bad pixels in 7 columns at x=249..255, condition 'travelling east', cam (71,112) phase 7
+PASS the colour equivalence mapping was dominant and injective in every sampled frame, so the widths above are measurements (got 0, want 0)
+INFO unjudged pixels: 0 in total, 0 of them inside the region under test (x=8..31 or x=232..255). Unjudged means the expected colour never appeared in the calibration band, so it is reported, never counted as correct.
+PASS every pixel in the region under test could be judged (got 0, want 0)
+PASS the residual palette seam is no wider than 7 pixels anywhere measured (got 7, want 0..7)
+PASS the residual seam stays in an approved edge region (measured x=249..255; approved x=8..31 or x=232..255)
+INFO the residual seam is at the RIGHT edge
+PASS no missed frame deadline during the run (got 0, want 0)
+PASS no VRAM update was refused (got 0, want 0)

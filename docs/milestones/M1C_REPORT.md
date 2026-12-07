@@ -107,8 +107,9 @@ vblank-critical cycles = 671 + 15.88 × queue_bytes
 |---|---|
 | Ceiling | **100 queue bytes** (2,273 − 13 interrupt entry − 671 fixed) |
 | **Budget `Q_BUDGET_WORLD`** | **84** — the worst single crossing plus room |
-| At the bound | 2,018 cycles, 88.8%, margin 255 (11.2%) |
-| At the measured peak of 59 bytes | 1,608 cycles, **70.7%**, margin 665 (29.3%) |
+| At the 84-byte bound, worst shape | 2,032 cycles incl. entry, **89.4%**, margin 241 (10.6%) |
+| At the 36,230-frame peak of **79** bytes | 1,953 cycles incl. entry, **85.9%**, margin 320 (14.1%) |
+| At the 1,600-frame peak of 59 bytes | 1,622 cycles, 71.4%, margin 651 (28.6%) |
 
 **Lower than M0's 96**, because 96 would leave 65 cycles and 65 cycles is not a
 margin anyone can document. Enforced at runtime by `stream_queue_bytes`, which
@@ -139,7 +140,7 @@ it — so counting a refusal was not the same as handling it.
 |---|---|
 | missed deadlines | **0** (was 36) |
 | updates refused | **0** (was 48) |
-| queue peak | **74** of 84 |
+| queue peak | **79** of 84 |
 | tile columns / rows streamed | 1,692 / 1,526 |
 | min spare on a column frame | **685** (was 0) |
 | camera, final vs limits | (393, 704) against (768, 720) |
