@@ -218,8 +218,14 @@ The project's credibility rests on these.
 
 **M0 is complete** (`docs/milestones/M0_CLOSURE.md`, tag `m0-complete`).
 **M1-A is complete and fully accepted** (`M1A_CLOSURE.md`, tag `m1a-complete`).
-**M1-B is implemented and awaiting architectural review and owner playtesting**
-(`M1B_REPORT.md`) — it is **not** accepted and **not** merged.
+**M1-B is implemented and TECHNICALLY ACCEPTED at its implementation boundary,
+and is HELD for owner playtesting** (`M1B_REPORT.md`, `M1B_HOLD.md`). It is
+**not** owner-accepted, **not** merged, **not** tagged, and **no further work
+on it is authorised** until the playtest result is recorded.
+
+Four things are **frozen** pending that playtest and must not be tuned:
+movement speed, directional animation, the input buffer and viewport
+confinement. `M1B_HOLD.md` §2.
 
 **M1-C is not authorised.** Do not implement camera scrolling, NPCs, party
 management, combat, inventory, equipment, character progression, dialogue,
@@ -228,12 +234,15 @@ editor, story, PAL support, or custom mapper hardware. Do not create the
 production game repository. Do not add speculative abstractions for features
 that belong to later milestones.
 
-Two decisions are recorded as **open** rather than made, and both must be
-settled before the code they constrain is written:
+**Six M1-C prerequisites are recorded as requirements, none designed and none
+implemented** — `docs/decisions/0004`: the vblank and queue budgets accounting
+for OAM DMA, attribute streaming (`0003`), nametable ownership and mirroring,
+four-directional seam management, camera-relative sprite positioning, and
+bounded resource decoding. Writing code for any of them is out of scope.
 
-* attribute streaming for a scrolling camera — `docs/decisions/0003`;
-* whether `Q_BUDGET_BYTES` is still 96 now that OAM DMA occupies about 23% of
-  the vertical blank — `PRODUCTION_FRAME_TIMING.md` §2.
+Note that **leaving `Q_BUDGET_BYTES` at 96 is itself a decision**, and one taken
+by silence: it was derived against a vertical blank with nothing in it, and OAM
+DMA now occupies about 23% of one.
 
 If a change seems to need one of those, it belongs in a decision record and a
 conversation with the project owner, not in the code.

@@ -4,7 +4,11 @@ Engineering handoff. Engineering Assignment 006, §5–§20.
 
 **Date:** 2026-12-06
 **Branch:** `m1b-player-movement`
-**Nothing pushed.** No commit and no tag has left this machine.
+**Push state:** no push was performed by the engineering session, and no tag
+exists. One commit — `04d06a5`, the §4 palette correction — was pushed to
+`origin/m1b-player-movement` by the repository owner on 2026-12-06 at 22:55
+UTC. Everything after it is local only, and `origin/main` is 23 commits behind
+local `main`. Corrected and evidenced in `M1B_HOLD.md` §3.
 
 ---
 
@@ -628,6 +632,13 @@ map, tile, character or place, and the separation test checks it mechanically.
 ## 19. Recommendation
 
 **Recommend architectural review and owner playtesting of M1-B.**
+
+> **Outcome, 2026-12-07:** architecturally accepted at the implementation
+> boundary and **held** for owner playtesting. Movement speed, directional
+> animation, the input buffer and viewport confinement are frozen pending that
+> evaluation; the six M1-C prerequisites are recorded in
+> `docs/decisions/0004`. See `docs/milestones/M1B_HOLD.md` — including a
+> correction to this report's push-state claim.
 
 The thing most worth the owner's attention is not a number: it is whether
 walking around *feels* right. The measurements say the step length is exactly
