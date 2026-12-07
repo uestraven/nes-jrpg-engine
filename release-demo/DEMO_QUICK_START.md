@@ -15,9 +15,9 @@ not unfinished work.
 
 ## The one thing I need you to look at
 
-**M1-C cannot be accepted until you have walked east and west across the large
-map and decided whether the colour seam at the screen edge reads as "an NES
-game" or as "a bug".** Everything else in this ROM is verified by machine.
+**This build halves the colour seam you reported, from 7 pixels to 4, in both
+directions. What I need from you is whether that is now acceptable** — walk
+east and west across the large map and watch both screen edges. Everything else in this ROM is verified by machine.
 That judgement is not, and cannot be.
 
 ### What is there by design
@@ -28,15 +28,15 @@ That judgement is not, and cannot be.
    four-directional scroll is hidden. The playfield is 248 × 240 rather than
    256 × 240.
 
-2. **A column up to 7 pixels wide can show the wrong palette while you are
+2. **A column up to 4 pixels wide can show the wrong palette while you are
    moving horizontally.** Not the wrong *picture* — the shapes are right and
    the colours are wrong.
 
-   **In this build it appears at the RIGHT edge of the screen**, at x 249–255,
-   not at the left. Earlier drafts of this document said the left edge; that
-   was wrong, and the left edge is where it appeared before two scheduling
-   corrections moved it. Both edges are capable of showing it, depending on
-   which scroll phase and which schedule is in force.
+   **It appears at BOTH screen edges, alternating**: the right edge for the
+   first half of each 8-pixel step, the left edge for the second half. Earlier
+   builds put it at one edge and up to 7 pixels wide; this one halves the
+   worst case by giving the shared palette region to whichever of its two
+   columns has more pixels on screen at that moment.
 
    It appears only where the terrain's colour changes across roughly one screen
    width, so on open ground you will not see it at all.
@@ -44,33 +44,43 @@ That judgement is not, and cannot be.
 ### What was measured, so you know what to trust
 
 Measured on this exact ROM, under an independent emulator, driving the
-controller and only reading memory — `qualify_seam_pixels.lua`, 9 checks:
+controller and only reading memory — `qualify_seam_pixels.lua`, 25 checks:
 
 | Horizontal scroll phase | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8–15 |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| Wrong pixels, width | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | **0** |
+| Wrong pixels, width | 0 | 1 | 2 | 3 | 4 | 3 | 2 | 1 | **0** |
+| Edge | — | R | R | R | R | L | L | L | — |
 
-So it is absent for half of every 16 pixels of travel, and at its worst is
-7 pixels wide at one edge.
+Absent for half of every 16 pixels of travel, and at worst **4 pixels** wide.
+Total across a full cycle: 16 pixel-frames, against 28 in the build you
+validated — a 43% reduction.
 
-**Standing still, every case measured was clean** — at the spawn, with the
-camera clamped against the map edge, after a step was refused by terrain, and
-inside the deliberately hostile palette region. That is a measurement of those
-cases, **not** a guarantee that no stationary scene anywhere can show it; a
-scene is only clean if the last thing written to that screen edge was right.
-If you see colour fringing while standing still, that is worth reporting.
+**Both directions are now equal.** The build you tested was 7 pixels
+travelling west; this one is 4 in both directions.
+
+**Standing still:** at the spawn, clamped against the map edge, after a step
+refused by terrain, and inside the deliberately hostile palette region, every
+case measured **0**. But a camera that stops *mid-step* keeps the artifact of
+the phase it stopped on — up to 4 pixels — so if you halt while walking
+sideways you may see it sitting there. That is expected, and it is measured
+rather than described as clean.
 
 ### Why it cannot simply be fixed
 
 A background tile is 8 pixels wide, a palette region is 16, and the only
 register that can hide a screen edge hides 8. With 2 KiB of nametable memory a
 four-directional scroll must reuse the column at one edge, so one 16-pixel
-palette region always straddles the join. The alternatives are all worse and
-are listed in `docs/decisions/0003` §3; the measurements are in
+palette region always straddles the join — and one of its two columns must
+take the other's colours.
+
+Four pixels is the arithmetic minimum for that choice: the two columns are
+visible for `s` and `8 − s` pixels, so whichever you favour, the other is wrong
+by `min(s, 8 − s)`, which peaks at 4. **This build is at that minimum.**
+`docs/decisions/0003` §3 lists the alternatives; the measurements are in
 `docs/architecture/ATTRIBUTE_STREAMING.md`.
 
-**If it reads as a bug, say so.** There are honest alternatives — a 16-pixel
-border, a status bar, or a smaller world — and each costs more than 7 pixels.
+**If it still reads as a bug, say so.** The honest alternatives — a 16-pixel
+border, a status bar, or a smaller world — each cost more than 4 pixels.
 
 ---
 
@@ -301,9 +311,9 @@ authored content through to pixels you can steer.
 * anything about **how fast the camera can go**. One pixel per frame is the
   **only** speed qualified for scrolling, even though 2, 4 and 8 px/frame are
   configurable movement settings;
-* anything about **the seam being confined to one edge**. It is at the right
-  edge in this build and was at the left before two scheduling corrections;
-  both edges can show it;
+* anything about **the seam being confined to one edge**. It alternates
+  between both edges within every 8 pixels of travel, by design — that is what
+  keeps it to 4 pixels;
 * anything about **stationary scenes being categorically clean**. Every
   stationary case measured was clean, which is a measurement of those cases and
   not a proof about all of them;

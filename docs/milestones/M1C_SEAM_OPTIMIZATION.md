@@ -657,3 +657,37 @@ already the tightest of the three. 22 bytes of extra RAM: `attr_stage_part`
 * **No headroom analysis for a second entity, NPCs, animated terrain or
   music.** Unchanged.
 * **Nothing about real hardware.** Optional M9. No claim is made.
+
+## F11. Replacement release identity — §11
+
+| | |
+|---|---|
+| ROM | `release-demo/jrpg-engine-demo.nes` |
+| Size | **786,448** bytes |
+| **Build ID** | **`1B94A9E3`** |
+| **Runtime source revision** | **`1b94a9e`** |
+| Packaging revision | the docs-only commit that follows; it does **not** change the ROM |
+| **ROM SHA-256** | `56bb22b5a19616a8ea890ef1e8265e00c5a0b573a1e641a5c3ba3ed2ad60a420` |
+| PRG SHA-256 | `aecb23909f619d15f0cf2cec6e2100925a450b31e2941de2d0251a426dd8388d` |
+| CHR SHA-256 | `5f6b1f89bba0fc57367ae9a053fd3be2db6595a35ae6250a17953b3f2759ebbd` |
+| Manifest SHA-256 | `cd2bb7486256c3a69ba22b4769004b29966c70c608fadca9390005db1812df5c` |
+| Clean-build reproducibility | `make world-validate`, **passed** |
+
+The 007-C non-self-referential build identity mechanism is preserved: the ID is
+the last revision to touch a ROM input, so this docs commit leaves the ROM
+byte-identical.
+
+### Both earlier baselines remain recoverable — §2
+
+| Candidate | Runtime revision | ROM SHA-256 prefix |
+|---|---|---|
+| **007-C, owner-tested** | `9448263` | `56e3e2d3` |
+| 007-D | `9448263`+ (superseded in place) | — |
+| 007-E | `fa69f6f` | — |
+| **007-F, this release** | `1b94a9e` | `56bb22b5` |
+
+The owner-tested ROM reproduces byte-identically from `9448263` — verified by a
+clean build in a separate worktree. **It is no longer described as free of
+known unapproved rendering defects**, per §2: it carries the 7-pixel westward
+seam this release reduces to 4. The tile corruption I previously attributed to
+it was my own oracle fault and is withdrawn (F1).
