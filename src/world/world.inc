@@ -46,7 +46,12 @@ WORLD_INC = 1
 .globalzp player_mt_x, player_mt_y, player_off_x, player_off_y
 .globalzp player_dir, player_step, player_move_dir
 .globalzp player_pose, player_walk, player_buffer, player_blocked
-.globalzp ms_count
+.globalzp ms_count, ms_px, ms_px_hi, ms_py, ms_py_hi
+
+; ---- entity table (M1-D.0) ----
+.globalzp ent_count, ent_visible, ent_drawn, ent_state, ent_refused
+.global ent_def, ent_mt_x, ent_mt_y, ent_off_x, ent_off_y
+.global ent_dir, ent_step, ent_pose, ent_walk, ent_flags, ent_timer
 
 ; ---- camera and terrain streaming (M1-C) ----
 .globalzp cam_x, cam_y, cam_shown_x, cam_shown_y, cam_max_x, cam_max_y
@@ -101,7 +106,10 @@ WORLD_INC = 1
 .global player_terrain_at, player_can_enter
 
 ; ---- metasprite rendering (M1-B) ----
-.global ms_begin, ms_draw_16x16, ms_end, ms_load_sprite_palette
+.global ms_begin, ms_draw_16x16, ms_draw_16x16_at, ms_end
+.global ms_load_sprite_palette
+.global ent_init, ent_update_all, ent_draw_all, ent_set_state
+.global ent_def_table, ent_bench_counts, ent_bench_layout
 
 ; ---- camera (M1-C) ----
 .global camera_init, camera_update, camera_commit, camera_limits
@@ -325,6 +333,59 @@ OAM_ATTR_FLIP_V     = $80
 
 ; A palette is four entries, background or sprite.
 PALETTE_ENTRIES     = 4
+
+; ---- entities (M1-D.0 qualification) ---------------------------------------
+; A FIXED-CAPACITY table, sized once at assembly time. Assignment 008 section 7
+; asks for a compact fixed-capacity table and forbids a general-purpose
+; entity-component framework, and there is a hardware reason beyond taste: a
+; variable-length structure needs a pointer per access, and on a 6502 a pointer
+; dereference is `lda (ptr),y` where a fixed array is `lda arr,x` -- one
+; instruction against four, per field, per entity, per frame.
+;
+; ENT_MAX IS THE BENCHMARK CAPACITY, NOT A PRODUCTION LIMIT. Assignment 008
+; section 8 asks for populations up to twelve to be measured, so the table is
+; sized for twelve; what capacity the production engine should adopt is a
+; recommendation that follows from the measurements, in M1D0_REPORT.md.
+ENT_MAX             = 12
+ENT_FIELDS          = 11        ; parallel arrays; see ram_world.s
+ENT_FREE            = $FF       ; ent_def of an empty slot
+
+; ent_flags bits. ACTIVE and SOLID are owned by the simulation and persist;
+; VISIBLE and DRAWN are recomputed every frame by ent_draw_all and must never
+; be read as though they described anything but the last composed frame.
+ENT_F_ACTIVE        = $80
+ENT_F_SOLID         = $40
+ENT_F_VISIBLE       = $20
+ENT_F_DRAWN         = $10
+
+; Behaviour types. Synthetic, which section 8 explicitly permits: the purpose
+; is to cost the engine's per-entity work, not to act like a character.
+ENT_BEH_STILL       = 0         ; stands, no animation at all
+ENT_BEH_ANIM        = 1         ; stands and animates
+ENT_BEH_PACE        = 2         ; walks back and forth along one axis
+ENT_BEH_COUNT       = 3
+
+; A definition record in ROM. Assignment 008 section 7 asks that immutable
+; ROM-backed definitions be distinguished from mutable RAM-backed state; this
+; is the ROM half, and nothing in it is ever copied into RAM.
+ENT_DEF_BYTES       = 6
+ENT_DEF_MT_X        = 0
+ENT_DEF_MT_Y        = 1
+ENT_DEF_BEH         = 2
+ENT_DEF_FRAMES      = 3         ; index of the frame table; 0 is the player set
+ENT_DEF_FLAGS       = 4         ; the persistent ent_flags bits
+ENT_DEF_INTERACT    = 5         ; interaction id, reserved for M1-D.4
+
+; How far outside the screen an entity may be and still be worth drawing. A
+; 16x16 metasprite is visible while its left edge is in -15..255, so the
+; visibility test accepts a signed screen position in that range and lets
+; ms_draw_16x16_at clip the individual quadrants.
+ENT_MARGIN          = 16
+
+; The benchmark population cycle. Assignment 008 section 8 lists the workloads;
+; these are those plus the two crowded-scanline arrangements section 9 asks
+; for, in the order SELECT steps through them.
+ENT_BENCH_STATES    = 8
 
 ; ---- the shared VRAM update queue's command flags -------------------------
 ; Declared here rather than included from engine.inc, which also declares the

@@ -31,7 +31,7 @@ import unittest
 
 import support
 from support import (BUTTON_A, BUTTON_B, BUTTON_RIGHT, BUTTON_LEFT,
-                     BUTTON_UP, BUTTON_DOWN, BUTTON_START)
+                     BUTTON_UP, BUTTON_DOWN, BUTTON_START, BUTTON_SELECT)
 
 MAP_PALETTE_DEMO = 3
 VIEW_W, VIEW_H = 16, 15
@@ -2454,3 +2454,745 @@ class EmulatedRendererInvariants(unittest.TestCase):
             bad, [],
             "a corrupted attribute byte in the middle of the screen was not "
             "detected, so the palette oracle's zeroes mean nothing")
+
+
+# ===========================================================================
+# M1-D.0 -- the entity table
+# ===========================================================================
+
+ENT_F_ACTIVE, ENT_F_SOLID, ENT_F_VISIBLE, ENT_F_DRAWN = 0x80, 0x40, 0x20, 0x10
+ENT_MAX = 12
+ENT_BENCH_STATES = 8
+# The populations SELECT cycles through, from entity.s's ent_bench_counts.
+BENCH_COUNTS = [0, 2, 4, 6, 8, 12, 8, 12]
+
+
+def sync_to_dma(session, limit=200000):
+    """Step until the NMI has just performed OAM DMA. -> True on success.
+
+    THE ONLY POINT WHERE RAM AND OAM DESCRIBE THE SAME FRAME, and this cost
+    three wrong tests before it was written down.
+
+    run_frames returns somewhere inside the vertical blank, by which time the
+    main loop for the new frame may already have run camera_commit -- so
+    cam_shown has advanced while the OAM on screen still describes the previous
+    composition. Latching before the frame instead is off by one the other way.
+    And `ent_drawn` is worse than either: ent_draw_all zeroes it and counts up,
+    so a sample taken mid-pass reads a partial count against a complete OAM.
+    That is what produced "40 live sprites for 3 rendered metasprites" in a
+    full-suite run after the same test had passed in isolation.
+
+    Immediately after the DMA, none of that applies: the NMI copied the shadow
+    the last main loop composed, and that loop's state is still intact because
+    the next one cannot start until the handler returns. queue_flush is the
+    first call after the DMA in src/runtime/frame.s, so its entry is the point.
+
+    This is the same class of error as 007-F's, and the same fix: pair the
+    observation with the state that produced it, not with whatever is in RAM
+    when you happen to look.
+    """
+    cpu = session.nes.cpu
+    target = session.addr("queue_flush")
+    for _ in range(limit):
+        session.nes.step_instruction()
+        if cpu.pc == target:
+            return True
+    return False
+
+
+def select_state(session, want, limit=16):
+    """Reach benchmark state `want` the way a player would: press SELECT.
+
+    Not by writing ent_state. Assignment 008 section 12 asks that authentic
+    qualification be read-only, and a test that sets up its own subject by
+    poking RAM cannot be promoted to an authentic claim later.
+    """
+    for _ in range(limit):
+        if session.u8("ent_state") == want:
+            return True
+        session.press(BUTTON_SELECT)
+    return session.u8("ent_state") == want
+
+
+class EmulatedEntityTable(unittest.TestCase):
+    """The table's own contract: capacity, occupancy and the four populations.
+
+    Assignment 008 section 7 insists that NPCs DEFINED, ACTIVE, VISIBLE and
+    RENDERED are not necessarily the same number. A table that reported one
+    number for all four would hide exactly the thing the entity budget depends
+    on, so these tests require them to differ when they should.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+
+    def test_the_table_starts_empty_and_the_control_state_adds_nothing(self):
+        self.assertEqual(self.s.u8("ent_state"), 0)
+        self.assertEqual(self.s.u8("ent_count"), 0,
+                         "state 0 is the control: the player and nothing else")
+        self.assertEqual(self.s.u8("ent_visible"), 0)
+        self.assertEqual(self.s.u8("ent_drawn"), 0)
+
+    def test_every_benchmark_state_activates_the_population_it_promises(self):
+        for want, count in enumerate(BENCH_COUNTS):
+            self.assertTrue(select_state(self.s, want),
+                            f"could not reach benchmark state {want}")
+            self.s.nes.run_frames(4)
+            self.assertEqual(self.s.u8("ent_count"), count,
+                             f"state {want} should activate {count} entities")
+            self.assertLessEqual(count, ENT_MAX)
+
+    def test_the_cycle_returns_to_the_control_state(self):
+        for _ in range(ENT_BENCH_STATES):
+            self.s.press(BUTTON_SELECT)
+        self.assertEqual(self.s.u8("ent_state"), 0,
+                         "SELECT must wrap, or a reviewer who overshoots is "
+                         "stuck in the crowded state")
+        self.assertEqual(self.s.u8("ent_count"), 0)
+
+    def test_active_visible_and_rendered_are_three_different_numbers(self):
+        """The distributed layout puts three entities beyond the viewport on
+        the large map. If VISIBLE equalled ACTIVE the visibility test would be
+        doing nothing, and the per-entity draw cost would be charged for
+        entities that are not drawn."""
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+        self.assertTrue(select_state(self.s, 5), "12 distributed")
+        self.assertTrue(sync_to_dma(self.s))
+        active = self.s.u8("ent_count")
+        visible = self.s.u8("ent_visible")
+        drawn = self.s.u8("ent_drawn")
+        self.assertEqual(active, 12)
+        self.assertLess(visible, active,
+                        f"all {active} entities reported visible; the "
+                        f"off-screen population is not being excluded")
+        self.assertLessEqual(drawn, visible,
+                            "more entities rendered than were visible")
+        self.assertGreater(drawn, 0, "nothing was rendered at all")
+
+    def test_the_per_frame_flags_agree_with_the_counts(self):
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        self.assertTrue(select_state(self.s, 5))
+        # At the DMA: the per-frame flags and the counters are written as
+        # ent_draw_all walks the table, so any other sampling point can catch
+        # a flag set whose counter has not been incremented yet.
+        self.assertTrue(sync_to_dma(self.s))
+        flags = [self.s.u8("ent_flags", i) for i in range(ENT_MAX)]
+        active = sum(1 for f in flags if f & ENT_F_ACTIVE)
+        visible = sum(1 for f in flags if f & ENT_F_VISIBLE)
+        drawn = sum(1 for f in flags if f & ENT_F_DRAWN)
+        self.assertEqual(active, self.s.u8("ent_count"))
+        self.assertEqual(visible, self.s.u8("ent_visible"))
+        self.assertEqual(drawn, self.s.u8("ent_drawn"))
+        for i, f in enumerate(flags):
+            if f & ENT_F_DRAWN:
+                self.assertTrue(f & ENT_F_VISIBLE,
+                                f"slot {i} was rendered without being visible")
+
+    def test_a_map_change_empties_the_table_rather_than_relocating_npcs(self):
+        """An entity's position is a position on THIS map. A slot that survived
+        a map change would put a village NPC in the middle of the overworld,
+        and the terrain lookup would read another map's rows."""
+        self.assertTrue(select_state(self.s, 4), "8 distributed")
+        self.s.nes.run_frames(4)
+        before = [(self.s.u8("ent_mt_x", i), self.s.u8("ent_mt_y", i))
+                  for i in range(self.s.u8("ent_count"))]
+        self.assertTrue(before)
+        self.s.press(BUTTON_A)
+        self.s.nes.run_frames(6)
+        self.assertEqual(self.s.u8("ent_count"), 8,
+                         "the chosen population should follow the reviewer "
+                         "from map to map")
+        after = [(self.s.u8("ent_mt_x", i), self.s.u8("ent_mt_y", i))
+                 for i in range(self.s.u8("ent_count"))]
+        self.assertNotEqual(before, after,
+                            "the entities kept the previous map's positions")
+
+    def test_every_entity_stands_on_a_metatile_inside_the_map(self):
+        for want in range(ENT_BENCH_STATES):
+            self.assertTrue(select_state(self.s, want))
+            self.s.nes.run_frames(4)
+            w, h = self.s.u8("map_width"), self.s.u8("map_height")
+            for i in range(self.s.u8("ent_count")):
+                x, y = self.s.u8("ent_mt_x", i), self.s.u8("ent_mt_y", i)
+                self.assertLess(x, w, f"state {want} slot {i} x={x} >= {w}")
+                self.assertLess(y, h, f"state {want} slot {i} y={y} >= {h}")
+
+
+class EmulatedEntityRendering(unittest.TestCase):
+    """What reaches OAM, and where.
+
+    The oracle computes each visible entity's expected screen position from its
+    own metatile coordinate, its subtile offset and cam_shown -- the camera of
+    the DISPLAYED frame, which Assignment 008 section 12 requires and which
+    M1-C got wrong twice by using cam_x.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+    def sync_to_dma(self, limit=200000):
+        return sync_to_dma(self.s, limit)
+
+    def snapshot(self):
+        """-> ((player x, y), [(slot, x, y)]) for the OAM now on screen."""
+        s = self.s
+        cam_x, cam_y = s.u16("cam_shown_x"), s.u16("cam_shown_y")
+        out = []
+        for i in range(s.u8("ent_count")):
+            if not (s.u8("ent_flags", i) & ENT_F_ACTIVE):
+                continue
+            off_x, off_y = s.u8("ent_off_x", i), s.u8("ent_off_y", i)
+            if off_x > 127:
+                off_x -= 256
+            if off_y > 127:
+                off_y -= 256
+            wx = s.u8("ent_mt_x", i) * 16 + off_x
+            wy = s.u8("ent_mt_y", i) * 16 + off_y
+            out.append((i, wx - cam_x, wy - cam_y))
+        px = s.u8("player_mt_x") * 16 - cam_x
+        py = s.u8("player_mt_y") * 16 - cam_y
+        poff_x, poff_y = s.u8("player_off_x"), s.u8("player_off_y")
+        px += poff_x - 256 if poff_x > 127 else poff_x
+        py += poff_y - 256 if poff_y > 127 else poff_y
+        return (px, py), out
+
+    @staticmethod
+    def quadrants(x, y):
+        """-> the OAM (x, y) each visible quadrant of a 16x16 at (x,y) takes.
+
+        The clipping rule is metasprite.s's, from
+        https://www.nesdev.org/wiki/PPU_OAM: X 249 or more is past the right
+        edge, a true Y of 240 or more cannot be shown, and OAM Y is the true Y
+        minus one with a true Y of 0 clamped to OAM 0 rather than dropped.
+        """
+        out = []
+        for q in range(4):
+            qx = x + (8 if q in (1, 3) else 0)
+            qy = y + (8 if q >= 2 else 0)
+            if not (0 <= qx <= 248):
+                continue
+            if not (0 <= qy < 240):
+                continue
+            out.append((qx, max(qy - 1, 0)))
+        return out
+
+    def live_oam(self):
+        oam = self.s.nes.ppu.oam
+        return [(slot, oam[slot * 4], oam[slot * 4 + 1], oam[slot * 4 + 3])
+                for slot in range(64) if oam[slot * 4] < 0xEF]
+
+    def test_the_player_always_holds_the_four_highest_priority_slots(self):
+        """Section 9 asks for a recommendation that does not permanently
+        obscure the player. Composition order is the mechanism: slot 0 is the
+        last sprite the PPU drops, and player_draw runs before ent_draw_all."""
+        self.assertTrue(select_state(self.s, 7), "12 crowded")
+        checked = 0
+        for button in (0, BUTTON_RIGHT, BUTTON_DOWN, BUTTON_LEFT, BUTTON_UP):
+            self.s.nes.set_buttons(0, button)
+            for _ in range(20):
+                self.assertTrue(self.sync_to_dma())
+                (px, py), _ents = self.snapshot()
+                if not (0 <= px <= 240 and 0 <= py < 232):
+                    continue
+                oam = self.s.nes.ppu.oam
+                for slot in range(4):
+                    self.assertLess(oam[slot * 4], 0xEF,
+                                    f"slot {slot} is not the player's: the "
+                                    f"player can be dropped on a crowded line")
+                checked += 1
+            self.s.nes.set_buttons(0, 0)
+            self.s.nes.run_frames(2)
+        self.assertGreater(checked, 40, "the player was never on screen")
+
+    def test_every_rendered_entity_is_where_the_camera_says_it_should_be(self):
+        self.assertTrue(select_state(self.s, 5))
+        self.s.nes.set_buttons(0, BUTTON_RIGHT)
+        checked = 0
+        for _ in range(90):
+            self.assertTrue(self.sync_to_dma())
+            (px, py), ents = self.snapshot()
+            oam = self.s.nes.ppu.oam
+            present = {(oam[i * 4 + 3], oam[i * 4]) for i in range(64)
+                       if oam[i * 4] < 0xEF}
+            for i, ex, ey in ents:
+                want = self.quadrants(ex, ey)
+                if not want:
+                    continue                # entirely off screen
+                for qx, qy in want:
+                    self.assertIn((qx, qy), present,
+                                  f"entity {i} at screen ({ex},{ey}) should "
+                                  f"have a quadrant at OAM ({qx},{qy})")
+                    checked += 1
+        self.s.nes.set_buttons(0, 0)
+        self.assertGreater(checked, 200,
+                           f"only {checked} quadrant placements were checked; "
+                           f"the oracle is not exercising anything")
+
+    def test_no_sprite_ever_lands_outside_the_visible_picture(self):
+        for want in (5, 7):
+            self.assertTrue(select_state(self.s, want))
+            for button in (BUTTON_LEFT, BUTTON_RIGHT, BUTTON_UP, BUTTON_DOWN):
+                self.s.nes.set_buttons(0, button)
+                for _ in range(40):
+                    self.s.nes.run_frames(1)
+                    oam = self.s.nes.ppu.oam
+                    for slot in range(64):
+                        y, x = oam[slot * 4], oam[slot * 4 + 3]
+                        if y >= 0xEF:
+                            continue
+                        self.assertLessEqual(x, 248,
+                            f"state {want}: sprite {slot} at x={x} is past "
+                            f"the right edge and invisible")
+                        self.assertLess(y, 239,
+                            f"state {want}: sprite {slot} at OAM y={y}")
+                self.s.nes.set_buttons(0, 0)
+                self.s.nes.run_frames(2)
+
+    def test_an_entity_crossing_an_edge_places_only_its_visible_quadrants(self):
+        """THE DEFECT ms_draw_16x16_at EXISTS TO PREVENT. A metasprite whose
+        left edge is at screen -8 has its right half visible at x 0-7.
+        Computed as an unsigned byte, -8 is 248, which the old 0..248 test
+        accepted, and the left half would have been drawn at the FAR RIGHT of
+        the screen.
+
+        The oracle is a COUNT rather than a search for a stray sprite, because
+        a stray cannot be attributed to an entity from OAM alone -- twelve
+        identical NPCs on one row all carry the same four tile indices. If the
+        sign were lost, a straddling entity would place four quadrants where
+        two are visible, and the total would exceed what the positions allow.
+        """
+        self.assertTrue(select_state(self.s, 7), "12 crowded")
+        straddling_frames = 0
+        for button in (BUTTON_LEFT, BUTTON_RIGHT):
+            self.s.nes.set_buttons(0, button)
+            for _ in range(140):
+                self.assertTrue(self.sync_to_dma())
+                (px, py), ents = self.snapshot()
+                expect = len(self.quadrants(px, py))
+                straddler = False
+                for _i, ex, ey in ents:
+                    q = self.quadrants(ex, ey)
+                    expect += len(q)
+                    if 0 < len(q) < 4:
+                        straddler = True
+                live = sum(1 for s in range(64)
+                           if self.s.nes.ppu.oam[s * 4] < 0xEF)
+                self.assertEqual(live, expect,
+                    f"{live} sprites are live where the entity positions "
+                    f"allow {expect}. A metasprite has placed a quadrant "
+                    f"that should have been clipped -- which, at the left "
+                    f"edge, is the sign of the screen position being lost.")
+                if straddler:
+                    straddling_frames += 1
+            self.s.nes.set_buttons(0, 0)
+            self.s.nes.run_frames(2)
+        self.assertGreater(straddling_frames, 0,
+                           "no entity ever straddled an edge, so this test "
+                           "proved nothing")
+
+
+class EmulatedEntityNativeSpriteLimits(unittest.TestCase):
+    """The eight-sprite-per-scanline limit, measured and not evaded.
+
+    Assignment 008 section 9 requires that the limit be measured with Mesen's
+    sprite limitations intact, and section 13 that acceptable native flicker be
+    distinguished from a rendering defect. These tests establish the facts the
+    distinction rests on: how many sprites a crowded line actually carries, and
+    that the player is never the one dropped.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+    def scanline_load(self):
+        """-> {scanline: sprites covering it} from real OAM after DMA."""
+        oam = self.s.nes.ppu.oam
+        load = {}
+        for slot in range(64):
+            y = oam[slot * 4]
+            if y >= 0xEF:
+                continue
+            for line in range(y + 1, y + 9):
+                if line < 240:
+                    load[line] = load.get(line, 0) + 1
+        return load
+
+    def test_a_distributed_population_stays_inside_the_hardware_limit(self):
+        self.assertTrue(select_state(self.s, 5), "12 distributed")
+        worst = 0
+        self.s.nes.set_buttons(0, BUTTON_RIGHT)
+        for _ in range(60):
+            self.s.nes.run_frames(1)
+            load = self.scanline_load()
+            if load:
+                worst = max(worst, max(load.values()))
+        self.s.nes.set_buttons(0, 0)
+        self.assertLessEqual(worst, 8,
+            f"twelve NPCs spread over the viewport put {worst} sprites on one "
+            f"scanline; the layout is not actually distributed")
+
+    def test_the_crowded_population_exceeds_the_limit_on_purpose(self):
+        """A test that cannot fail is not a test. If the crowded layout never
+        exceeded eight sprites on a line, every claim about dropout below
+        would be vacuous."""
+        self.assertTrue(select_state(self.s, 7), "12 crowded")
+        worst, over = 0, 0
+        for _ in range(30):
+            self.s.nes.run_frames(1)
+            load = self.scanline_load()
+            if load:
+                worst = max(worst, max(load.values()))
+                over = max(over, sum(1 for v in load.values() if v > 8))
+        self.assertGreater(worst, 8,
+            f"the crowded layout peaked at {worst} sprites on a scanline; it "
+            f"is supposed to exceed eight so that dropout can be observed")
+        self.assertGreater(over, 0, "no scanline was over the limit")
+
+    def test_oam_never_overflows_and_a_refusal_is_counted(self):
+        """ms_draw_16x16_at refuses a metasprite whole rather than placing part
+        of it, and ent_draw_all counts the refusal. Twelve 16x16 entities plus
+        the player is 52 of 64 entries, so the benchmark should never refuse --
+        and if it does, the count must say so rather than a character silently
+        going missing."""
+        for want in (5, 7):
+            self.assertTrue(select_state(self.s, want))
+            self.s.nes.set_buttons(0, BUTTON_DOWN)
+            for _ in range(40):
+                # AT THE DMA, not at a frame boundary. ent_drawn is zeroed by
+                # ent_draw_all and counted up, so comparing it against OAM
+                # anywhere else compares a partial count with a complete
+                # buffer. See sync_to_dma.
+                self.assertTrue(sync_to_dma(self.s))
+                live = sum(1 for s in range(64)
+                           if self.s.nes.ppu.oam[s * 4] < 0xEF)
+                self.assertLessEqual(live, 64)
+                # NOT a multiple of four. A metasprite straddling an edge
+                # correctly places only the quadrants inside the picture, so
+                # the invariant is a BOUND, not a multiple -- and the exact
+                # count is checked against the entity positions in
+                # EmulatedEntityRendering, which is the oracle that can.
+                rendered = self.s.u8("ent_drawn") + 1
+                self.assertLessEqual(live, 4 * rendered,
+                    f"{live} live sprites for {rendered} rendered "
+                    f"metasprites: more than four quadrants each")
+                self.assertGreaterEqual(live, 1,
+                    "the player alone should have put a quadrant in OAM")
+            self.s.nes.set_buttons(0, 0)
+            self.s.nes.run_frames(2)
+        self.assertEqual(self.s.u8("ent_refused"), 0,
+            "the benchmark populations fit in OAM, so a refusal here means "
+            "slots are being leaked rather than reset by ms_begin")
+
+
+class EmulatedEntityOracleNegativeControls(unittest.TestCase):
+    """The entity oracles must FAIL when the thing they check is broken.
+
+    CLAUDE.md section 5 is blunt about this and M1-C earned the rule twice: a
+    test class was silently deleted by a span edit and the suite reported a
+    clean count without it, and a seam oracle passed 25 of 25 while two
+    regressions were live. Each control below breaks the model in the specific
+    way the matching oracle is supposed to catch, and asserts the oracle
+    notices.
+
+    INSTRUMENTED, AND LABELLED AS SUCH. These tests write emulator memory.
+    They are evidence about the ORACLE, never about the ROM, and no result
+    here may be cited as describing unmodified execution.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+        self.assertTrue(select_state(self.s, 5), "12 distributed")
+        self.r = EmulatedEntityRendering()
+        self.r.s = self.s
+
+    def live(self):
+        return sum(1 for slot in range(64)
+                   if self.s.nes.ppu.oam[slot * 4] < 0xEF)
+
+    def test_the_count_oracle_notices_an_extra_sprite(self):
+        """The lost-sign defect would place a quadrant that should have been
+        clipped. Simulate exactly that: wake one parked OAM entry. If the
+        count oracle cannot see one extra sprite it cannot see the defect."""
+        self.assertTrue(self.r.sync_to_dma())
+        (px, py), ents = self.r.snapshot()
+        expect = len(self.r.quadrants(px, py))
+        for _i, ex, ey in ents:
+            expect += len(self.r.quadrants(ex, ey))
+        self.assertEqual(self.live(), expect, "the unmodified frame is clean")
+
+        # Wake a parked entry, which is what an unclipped quadrant looks like.
+        parked = next(slot for slot in range(64)
+                      if self.s.nes.ppu.oam[slot * 4] >= 0xEF)
+        self.s.nes.ppu.oam[parked * 4] = 100
+        self.s.nes.ppu.oam[parked * 4 + 3] = 248
+        self.assertNotEqual(self.live(), expect,
+                            "the count oracle did not notice an extra sprite")
+
+    def test_the_position_oracle_notices_a_displaced_quadrant(self):
+        """Move one quadrant one pixel. A one-pixel error is the smallest the
+        oracle must resolve, because the defects it exists to catch -- a stale
+        camera, a lost sign -- show up as exactly that."""
+        self.assertTrue(self.r.sync_to_dma())
+        (_px, _py), ents = self.r.snapshot()
+        present = {(self.s.nes.ppu.oam[i * 4 + 3], self.s.nes.ppu.oam[i * 4])
+                   for i in range(64) if self.s.nes.ppu.oam[i * 4] < 0xEF}
+        target = None
+        for i, ex, ey in ents:
+            q = self.r.quadrants(ex, ey)
+            if len(q) == 4:
+                target = (i, q[0])
+                break
+        if target is None:
+            self.skipTest("no fully visible entity in this frame")
+        _i, (qx, qy) = target
+        self.assertIn((qx, qy), present, "the unmodified frame is clean")
+
+        slot = next(s for s in range(64)
+                    if self.s.nes.ppu.oam[s * 4] == qy
+                    and self.s.nes.ppu.oam[s * 4 + 3] == qx)
+        self.s.nes.ppu.oam[slot * 4 + 3] = qx + 1
+        moved = {(self.s.nes.ppu.oam[i * 4 + 3], self.s.nes.ppu.oam[i * 4])
+                 for i in range(64) if self.s.nes.ppu.oam[i * 4] < 0xEF}
+        self.assertNotIn((qx, qy), moved,
+                         "the position oracle cannot resolve one pixel")
+
+    def test_the_population_counts_are_not_simply_echoing_each_other(self):
+        """If ent_visible were assigned from ent_count the four populations
+        would be indistinguishable and every per-entity cost would be charged
+        against the wrong number. The distributed layout on the large map must
+        produce visible < active."""
+        self.assertTrue(sync_to_dma(self.s))
+        self.assertEqual(self.s.u8("ent_count"), 12)
+        self.assertLess(self.s.u8("ent_visible"), self.s.u8("ent_count"))
+
+    def test_the_crowded_layout_really_is_crowded(self):
+        """The dropout claims rest on the crowded layout exceeding eight
+        sprites on a scanline. If it did not, nothing about the sprite limit
+        would have been measured at all."""
+        self.assertTrue(select_state(self.s, 7), "12 crowded")
+        worst = 0
+        for _ in range(20):
+            self.s.nes.run_frames(1)
+            oam = self.s.nes.ppu.oam
+            load = {}
+            for slot in range(64):
+                y = oam[slot * 4]
+                if y >= 0xEF:
+                    continue
+                for line in range(y + 1, y + 9):
+                    if line < 240:
+                        load[line] = load.get(line, 0) + 1
+            if load:
+                worst = max(worst, max(load.values()))
+        self.assertGreater(worst, 8, f"peaked at {worst} sprites per scanline")
+
+
+class EmulatedEntityFrameBudget(unittest.TestCase):
+    """The frame deadline, measured per population.
+
+    Assignment 008 section 10 requires zero missed frame deadlines and zero
+    refused VRAM operations within the recommended qualified workload, and
+    forbids qualifying a population because it works while the camera is
+    stationary. So every test here walks, and the vertical conditions are the
+    ones that matter: a row crossing is the engine's most expensive frame.
+
+    THE QUALIFIED CAPACITY IS TWO. That is a measurement, not a target, and
+    it is low for a reason the report sets out: the worst row-streaming frame
+    already consumes 25,102 of the 29,781-cycle frame before any entity work
+    at all. These tests pin the result so that a future change which makes it
+    better -- or worse -- cannot pass unnoticed.
+    """
+
+    QUALIFIED_STATE = 1            # +2 NPCs
+    FRAME_CYCLES = 29781
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+    def walk(self, button, frames):
+        self.s.nes.set_buttons(0, button)
+        self.s.nes.run_frames(frames)
+        self.s.nes.set_buttons(0, 0)
+        self.s.nes.run_frames(2)
+
+    def test_the_qualified_population_misses_no_deadline_in_any_direction(self):
+        self.assertTrue(select_state(self.s, self.QUALIFIED_STATE))
+        self.s.press(BUTTON_START)                  # zero the counters
+        for button in (BUTTON_RIGHT, BUTTON_LEFT, BUTTON_DOWN, BUTTON_UP):
+            self.walk(button, 150)
+            self.assertEqual(self.s.u16("missed_count"), 0,
+                f"the qualified population missed "
+                f"{self.s.u16('missed_count')} deadlines")
+        # Reversals and the mixed route, which put a direction change and a
+        # crossing in the same frames.
+        for _ in range(4):
+            self.walk(BUTTON_RIGHT, 20)
+            self.walk(BUTTON_LEFT, 20)
+        for button in (BUTTON_RIGHT, BUTTON_DOWN, BUTTON_LEFT, BUTTON_UP):
+            self.walk(button, 30)
+        self.assertEqual(self.s.u16("missed_count"), 0)
+        self.assertEqual(self.s.u8("ent_refused"), 0)
+        self.assertEqual(self.s.u8("str_overflow"), 0,
+                         "a VRAM update was refused")
+        self.assertEqual(self.s.u16("demo_errors"), 0)
+
+    def test_the_vram_budget_is_untouched_by_entity_work(self):
+        """Entities write OAM, never the VRAM queue, so the 84-byte budget
+        must be exactly what M1-C measured. If it moved, something in the
+        entity path is queueing, which would be an architectural defect rather
+        than a performance one."""
+        self.assertTrue(select_state(self.s, 5), "12 distributed")
+        self.s.press(BUTTON_START)
+        for button in (BUTTON_RIGHT, BUTTON_DOWN, BUTTON_LEFT, BUTTON_UP):
+            self.walk(button, 120)
+        peak = self.s.u8("str_qpeak")
+        self.assertLessEqual(peak, 84,
+            f"the queue peaked at {peak} bytes against a budget of 84")
+        self.assertEqual(self.s.u8("str_overflow"), 0)
+
+    def test_a_population_beyond_the_qualified_one_is_known_to_overrun(self):
+        """A NEGATIVE result, pinned deliberately. The report recommends two
+        entities because four misses deadlines; if a future change made four
+        fit, this test fails and the recommendation must be revisited. A
+        qualification that only pinned the good case would let the limit drift
+        silently in either direction."""
+        self.assertTrue(select_state(self.s, 2), "+4 NPCs")
+        self.s.press(BUTTON_START)
+        self.walk(BUTTON_DOWN, 150)
+        self.walk(BUTTON_UP, 150)
+        self.assertGreater(self.s.u16("missed_count"), 0,
+            "four entities no longer miss a deadline on a row crossing. That "
+            "is good news, but M1D0_REPORT.md's recommendation of two rests "
+            "on them doing so -- re-measure and update the report.")
+
+    def test_the_stack_margin_is_ample_at_every_population(self):
+        """The 6502 stack wraps silently, so the margin has to be observed
+        rather than reasoned about. Section 6 asks for stack usage and safety
+        margin specifically."""
+        cpu = self.s.nes.cpu
+        deepest = 0xFF
+        for state in (0, 5, 7):
+            self.assertTrue(select_state(self.s, state))
+            self.s.nes.set_buttons(0, BUTTON_DOWN)
+            for _ in range(40000):
+                self.s.nes.step_instruction()
+                if cpu.sp < deepest:
+                    deepest = cpu.sp
+            self.s.nes.set_buttons(0, 0)
+            self.s.nes.run_frames(2)
+        used = 0xFF - deepest
+        self.assertLess(used, 64,
+            f"the stack reached {used} bytes deep; the margin is no longer "
+            f"the comfortable one the report claims")
+        self.assertGreater(used, 0, "no stack use was observed at all")
+
+
+class EmulatedEntityAnimation(unittest.TestCase):
+    """Poses and frame indices.
+
+    THE DEFECT THIS CLASS WAS WRITTEN FOR. The pose toggle is an exclusive-or
+    with POSE_STEP_A ^ POSE_STEP_B, which is 3. From POSE_STAND, which is 0,
+    that yields 3 -- and 3 is not a pose. The frame index is
+    dir * SPR_POSE_COUNT + pose, so pose 3 reads the NEXT direction's stand
+    frame, and for DIR_RIGHT it reads one byte PAST the end of a twelve-entry
+    frame table.
+
+    The player never meets it: advance_animation only toggles while
+    player_step is non-zero, and a step always begins from a step pose. An
+    entity meets it every time a standing-and-animating one first animates.
+    The first guard written for it masked with POSE_STEP_A | POSE_STEP_B,
+    which is also 3, so 3 & 3 = 3 and the guard did nothing.
+    """
+
+    POSE_STAND, POSE_STEP_A, POSE_STEP_B = 0, 1, 2
+    SPR_POSE_COUNT = 3
+    SPR_DIR_COUNT = 4
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+
+    def test_no_entity_ever_holds_a_pose_that_is_not_a_pose(self):
+        """Every state, every direction, long enough for the animation timer
+        to tick many times. WALK_FRAMES is 8, so 300 frames is about 37
+        toggles per entity."""
+        valid = {self.POSE_STAND, self.POSE_STEP_A, self.POSE_STEP_B}
+        for state in (1, 2, 4, 5, 6, 7):
+            self.assertTrue(select_state(self.s, state))
+            for button in (0, BUTTON_RIGHT, BUTTON_DOWN, BUTTON_LEFT,
+                           BUTTON_UP):
+                self.s.nes.set_buttons(0, button)
+                for _ in range(60):
+                    self.s.nes.run_frames(1)
+                    for i in range(self.s.u8("ent_count")):
+                        pose = self.s.u8("ent_pose", i)
+                        self.assertIn(pose, valid,
+                            f"state {state}, slot {i} holds pose {pose}; the "
+                            f"frame index would be dir * 3 + {pose}, which is "
+                            f"not that direction's frame")
+                self.s.nes.set_buttons(0, 0)
+                self.s.nes.run_frames(2)
+
+    def test_no_frame_index_reaches_past_the_frame_table(self):
+        """The table is SPR_DIR_COUNT * SPR_POSE_COUNT entries. An index at or
+        beyond that reads whatever the linker put next, which is a different
+        resource entirely."""
+        limit = self.SPR_DIR_COUNT * self.SPR_POSE_COUNT
+        self.assertTrue(select_state(self.s, 7), "12 crowded")
+        worst = 0
+        for button in (0, BUTTON_RIGHT, BUTTON_UP):
+            self.s.nes.set_buttons(0, button)
+            for _ in range(80):
+                self.s.nes.run_frames(1)
+                for i in range(self.s.u8("ent_count")):
+                    idx = (self.s.u8("ent_dir", i) * self.SPR_POSE_COUNT
+                           + self.s.u8("ent_pose", i))
+                    worst = max(worst, idx)
+                    self.assertLess(idx, limit,
+                        f"slot {i} computes frame index {idx} of a "
+                        f"{limit}-entry table")
+            self.s.nes.set_buttons(0, 0)
+            self.s.nes.run_frames(2)
+        self.assertGreater(worst, 0, "no frame index was observed at all")
+
+    def test_an_animating_entity_actually_changes_pose(self):
+        """A test that cannot fail is not a test. If the animation never
+        advanced, the pose-validity checks above would pass trivially."""
+        self.assertTrue(select_state(self.s, 3), "+6 NPCs, two of them ANIM")
+        seen = set()
+        for _ in range(200):
+            self.s.nes.run_frames(1)
+            for i in range(self.s.u8("ent_count")):
+                seen.add((i, self.s.u8("ent_pose", i)))
+        poses_per_slot = {}
+        for slot, pose in seen:
+            poses_per_slot.setdefault(slot, set()).add(pose)
+        animating = [s for s, p in poses_per_slot.items() if len(p) > 1]
+        self.assertGreater(len(animating), 0,
+            "no entity changed pose in 200 frames, so the pose checks above "
+            "proved nothing")

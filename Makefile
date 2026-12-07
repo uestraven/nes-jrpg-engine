@@ -113,6 +113,7 @@ WORLD_OWN := \
   src/world/camera.s \
   src/world/stream.s \
   src/world/player.s \
+  src/world/entity.s \
   src/world/demo.s \
   src/world/resources.s \
   src/world/chr_data.s

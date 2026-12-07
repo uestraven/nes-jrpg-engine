@@ -194,6 +194,51 @@ player_blocked: .res 2      ; saturating count of refused moves, for tests
 ; four is the byte offset.
 ms_count:       .res 1
 
+; The signed 16-bit screen position ms_draw_16x16_at places a metasprite at.
+; Four bytes of zero page rather than four of tmp, because the quadrant loop
+; already needs tmp0-tmp6 and an entity's position must survive it.
+;
+; WHY SIGNED AND SIXTEEN BITS. The player cannot leave the screen -- the camera
+; follows it -- so M1-B and M1-C could place a metasprite from an 8-bit screen
+; coordinate. An NPC can be anywhere in a 4,095-pixel world while the camera is
+; anywhere else, so its screen position is a difference that may be negative or
+; may exceed 255, and an 8-bit subtraction would wrap it onto the opposite edge.
+ms_px:          .res 1      ; screen X of the left edge, low byte
+ms_px_hi:       .res 1      ; high byte: 0 on screen, $FF just off the left
+ms_py:          .res 1      ; TRUE screen Y of the top edge, low byte
+ms_py_hi:       .res 1
+
+; -----------------------------------------------------------------------------
+; Part 3b: the entity table (M1-D.0 qualification).
+;
+; PARALLEL ARRAYS, ONE PER FIELD, not an array of structures. With structures
+; of 11 bytes, reaching field F of entity N costs a multiply or a pointer; with
+; parallel arrays it is `lda ent_field, x` with x the entity index -- four
+; cycles, one instruction, no pointer. The cost is that the arrays are eleven
+; separate reservations, which is why they are all here together.
+;
+; WHAT IS NOT HERE. No entity owns a screen position, a metasprite address, a
+; palette or an OAM slot. Screen position is recomputed every frame from the
+; committed camera and thrown away (the same rule player_screen_pos follows,
+; and for the same reason: a stored screen coordinate is stale the moment the
+; camera moves). The metasprite and the interaction are references into the
+; ROM definition, not copies of it.
+;
+; ent_def IS THE SLOT'S OCCUPANCY. $FF means free; any other value is an index
+; into the ROM definition table, which carries identity, behaviour, appearance
+; and interaction. Assignment 008 section 7 asks that immutable ROM-backed
+; definitions be distinguished from mutable RAM-backed state, and this is the
+; whole of the distinction: one byte of RAM per entity points at six of ROM.
+;
+; 11 bytes x ENT_MAX. At the benchmark's twelve that is 132 bytes; see
+; PRODUCTION_MEMORY_MAP.md for what a smaller production capacity would cost.
+; -----------------------------------------------------------------------------
+ent_count:      .res 1      ; slots occupied, 0..ENT_MAX. The ACTIVE population
+ent_visible:    .res 1      ; recomputed by ent_draw_all: inside the viewport
+ent_drawn:      .res 1      ; recomputed by ent_draw_all: given OAM slots
+ent_refused:    .res 1      ; saturating: metasprites refused for want of OAM
+ent_state:      .res 1      ; benchmark population state, 0..ENT_BENCH_STATES-1
+
 ; -----------------------------------------------------------------------------
 ; Part 4: the camera and the terrain streamer (M1-C).
 ;
@@ -413,6 +458,27 @@ attr_mirror:    .res 128
 ; rows.
 attr_stage:     .res 16     ; the ALIASED column's palette per quadrant row
 attr_stage_part:.res 16     ; the visible PARTNER's, same indexing
+
+; ---- the entity table's per-entity arrays (M1-D.0) ----
+; Working memory rather than zero page: these are indexed with `lda arr, x`,
+; which is 4 cycles absolute and 4 cycles zero-page-indexed on a 6502 -- the
+; one addressing mode where zero page buys nothing. Zero page is the scarcer
+; resource (113 bytes free against 587 here), so the arrays go where there is
+; room and the scalars above stay where the saving is real.
+;
+; ent_off_x and ent_off_y are SIGNED, -15..15, exactly as player_off_x is, so
+; that an entity mid-step between two metatiles has one position and not two.
+ent_def:        .res ENT_MAX    ; ROM definition index; ENT_FREE = empty slot
+ent_mt_x:       .res ENT_MAX    ; metatile X
+ent_mt_y:       .res ENT_MAX    ; metatile Y
+ent_off_x:      .res ENT_MAX    ; signed subtile offset within the metatile
+ent_off_y:      .res ENT_MAX
+ent_dir:        .res ENT_MAX    ; facing, DIR_DOWN..DIR_RIGHT
+ent_step:       .res ENT_MAX    ; frames left in the step in progress; 0 = idle
+ent_pose:       .res ENT_MAX    ; animation pose
+ent_walk:       .res ENT_MAX    ; frames until the walk cycle advances
+ent_flags:      .res ENT_MAX    ; ENT_F_*; VISIBLE and DRAWN are per-frame
+ent_timer:      .res ENT_MAX    ; behaviour timer
 
 ; ---- shared-service symbol satisfied without reserving memory ----
 ; src/hardware/ppu/ppu.s contains ppu_read_vram_tile, which reads pattern

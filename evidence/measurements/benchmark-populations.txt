@@ -1,0 +1,115 @@
+
+==============================================================================
+STATE 0: player only   (0 entities active)
+==============================================================================
+  condition      worst frame  headroom  ent upd ent draw  vblank  queue  OAM spr/line  miss refus
+  stationary            2810     26971       13       20     667      0    4        2     0     0  
+  walk east            18471     11310       13       20    1301     39    4        2     0     0  
+  walk west            18439     11342       13       20    1301     39    4        2     0     0  
+  walk south           25102      4679       13       20    1441     48    4        2     0     0  
+  walk north           24368      5413       13       20    1441     48    4        2     0     0  
+  reversing            18469     11312       13       20    1301     39    4        2     0     0  
+  diagonal mix         24871      4910       13       20    1454     49    4        2     0     0  
+  populations at the end: active 0, visible 0, rendered 0
+  stack: minimum SP $01F3  (12 bytes deep, 243 free)
+
+==============================================================================
+STATE 1: +2 NPCs   (2 entities active)
+==============================================================================
+  condition      worst frame  headroom  ent upd ent draw  vblank  queue  OAM spr/line  miss refus
+  stationary            5200     24581      504     1919     667      0   12        2     0     0  
+  walk east            20861      8920      504     1919    1301     39   12        2     0     0  
+  walk west            20829      8952      504     1919    1301     39   12        2     0     0  
+  walk south           27468      2313      504     1919    1441     48   12        4     0     0  
+  walk north           26592      3189      504     1919    1441     48   12        4     0     0  
+  reversing            20859      8922      504     1919    1301     39   12        2     0     0  
+  diagonal mix         27261      2520      504     1919    1454     49   12        2     0     0  
+  populations at the end: active 2, visible 2, rendered 2
+  stack: minimum SP $01F3  (12 bytes deep, 243 free)
+
+==============================================================================
+STATE 2: +4 NPCs   (4 entities active)
+==============================================================================
+  condition      worst frame  headroom  ent upd ent draw  vblank  queue  OAM spr/line  miss refus
+  stationary            7640     22141     1048     3815     667      0   20        2     0     0  
+  walk east            23255      6526     1046     3815    1301     39   20        2     0     0  
+  walk west            23223      6558     1046     3815    1301     39   20        2     0     0  
+  walk south           28404      1377     1046     3815    1441     48   20        4    10     0 !
+  walk north           28353      1428     1046     3815    1441     48   20        4     4     0 !
+  reversing            23253      6528     1046     3815    1301     39   20        2     0     0  
+  diagonal mix         28139      1642     1046     3815    1454     49   20        4     6     0 !
+  populations at the end: active 4, visible 4, rendered 4
+  stack: minimum SP $01F1  (14 bytes deep, 241 free)
+
+==============================================================================
+STATE 3: +6 NPCs   (6 entities active)
+==============================================================================
+  condition      worst frame  headroom  ent upd ent draw  vblank  queue  OAM spr/line  miss refus
+  stationary           10218     19563     1730     5711     667      0   28        4     0     0  
+  walk east            25665      4116     1730     5711    1305     39   28        4     0     0  
+  walk west            25633      4148     1730     5711    1301     39   28        4     0     0  
+  walk south           10306     19475     1730     5711    1441     48   28        4    19     0 !
+  walk north           10303     19478     1730     5711    1441     48   28        4    40     0 !
+  reversing            25663      4118     1730     5711    1301     39   28        4     0     0  
+  diagonal mix         25667      4114     1730     5711    1454     49   28        4     8     0 !
+  populations at the end: active 6, visible 6, rendered 6
+  stack: minimum SP $01F1  (14 bytes deep, 241 free)
+
+==============================================================================
+STATE 4: +8 NPCs   (8 entities active)
+==============================================================================
+  condition      worst frame  headroom  ent upd ent draw  vblank  queue  OAM spr/line  miss refus
+  stationary           12616     17165     2232     7607     667      0   36        4     0     0  
+  walk east            28063      1718     2232     7607    1305     39   36        4     0     0  
+  walk west            28031      1750     2232     7607    1301     39   36        4     0     0  
+  walk south           12692     17089     2232     7607    1441     48   36        4    19     0 !
+  walk north           12701     17080     2232     7607    1441     48   36        4    40     0 !
+  reversing            28061      1720     2232     7607    1301     39   36        4     0     0  
+  diagonal mix         28065      1716     2232     7607    1454     49   36        4     8     0 !
+  populations at the end: active 8, visible 8, rendered 8
+  stack: minimum SP $01F1  (14 bytes deep, 241 free)
+
+==============================================================================
+STATE 5: +12 NPCs   (12 entities active)
+==============================================================================
+  condition      worst frame  headroom  ent upd ent draw  vblank  queue  OAM spr/line  miss refus
+  stationary           15165     14616     3284     9104     667      0   40        4     0     0  
+  walk east            28220      1561     3284     9104    1301     39   40        4     6     0 !
+  walk west            28208      1573     3284     9104    1301     39   40        4     7     0 !
+  walk south           15251     14530     3284     9104    1441     48   40        4    19     0 !
+  walk north           15250     14531     3284     9104    1441     48   40        4    40     0 !
+  reversing            20717      9064     3284     9104    1301     39   40        4    15     0 !
+  diagonal mix         33411     -3630     3284     9104    1455     49   40        4    17     0 !
+  populations at the end: active 12, visible 9, rendered 9
+  stack: minimum SP $01F1  (14 bytes deep, 241 free)
+
+==============================================================================
+STATE 6: +8 crowded   (8 entities active)
+==============================================================================
+  condition      worst frame  headroom  ent upd ent draw  vblank  queue  OAM spr/line  miss refus
+  stationary           12184     17597     2158     7249     667      0   32       16     0     0  
+  walk east            27261      2520     2150     7249    1301     39   32       16     0     0  
+  walk west            27229      2552     2150     7073    1301     39   32       16     0     0  
+  walk south           28329      1452     2150     7249    1441     48   32       16    18     0 !
+  walk north           28220      1561     2150     7249    1441     48   32       16    18     0 !
+  reversing            27259      2522     2150     7249    1301     39   32       16     0     0  
+  diagonal mix         27263      2518     2150     7249    1455     49   32       16     8     0 !
+  populations at the end: active 8, visible 8, rendered 8
+  stack: minimum SP $01F1  (14 bytes deep, 241 free)
+
+==============================================================================
+STATE 7: +12 crowded   (12 entities active)
+==============================================================================
+  condition      worst frame  headroom  ent upd ent draw  vblank  queue  OAM spr/line  miss refus
+  stationary           14003     15778     3238     7988     667      0   32       16     0     0  
+  walk east            28387      1394     3226     7988    1301     39   32       16     9     0 !
+  walk west            28380      1401     3226     7830    1301     39   32       16     8     0 !
+  walk south           14079     15702     3226     7988    1441     48   32       16    19     0 !
+  walk north           14088     15693     3226     7988    1441     48   32       16    40     0 !
+  reversing            28371      1410     3226     7988    1301     39   32       16     9     0 !
+  diagonal mix         19936      9845     3226     7995    1454     49   32       16    17     0 !
+  populations at the end: active 12, visible 8, rendered 8
+  stack: minimum SP $01F1  (14 bytes deep, 241 free)
+
+raw results written to /tmp/bench2.json
+EXIT=0

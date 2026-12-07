@@ -1049,6 +1049,72 @@ class HostWorldMemoryAllocation(unittest.TestCase):
         self.assertLess(size, 0xD0,
                         "the production zero page should leave room to grow")
 
+    # ------------------------------------------- the entity table (M1-D.0)
+    def test_the_entity_table_is_a_fixed_capacity_allocation(self):
+        """Assignment 008 section 7 asks for a compact fixed-capacity table.
+        Fixed capacity means the eleven arrays are all exactly ENT_MAX bytes
+        and the allocation does not depend on the map -- so a reader of the
+        map file can see the whole entity cost at a glance, and no map can
+        make it grow."""
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^ENT_MAX\s*=\s*(\d+)", inc, re.M)
+        self.assertIsNotNone(m, "ENT_MAX is not declared in world.inc")
+        ent_max = int(m.group(1))
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        arrays = re.findall(r"^(ent_\w+):\s*\.res\s+(\S+)", ram, re.M)
+        sized = [(n, s) for n, s in arrays if s == "ENT_MAX"]
+        self.assertEqual(len(sized), 11,
+                         f"expected 11 per-entity arrays of ENT_MAX bytes, "
+                         f"found {len(sized)}: {[n for n, _ in sized]}")
+        for name, size in arrays:
+            self.assertIn(size, ("ENT_MAX", "1"),
+                          f"{name} is .res {size}; a per-entity array must be "
+                          f"ENT_MAX and a scalar must be 1")
+        self.assertGreaterEqual(ent_max, 12,
+                                "the benchmark needs capacity for twelve")
+
+    def test_no_entity_state_is_reserved_outside_the_ram_module(self):
+        """Invariant 1, in its per-ROM-target form. entity.s must declare no
+        storage of its own, or the memory map stops being authoritative."""
+        src = (REPO / "src" / "world" / "entity.s").read_text()
+        body = "\n".join(line.split(";", 1)[0] for line in src.splitlines())
+        self.assertNotIn(".res", body,
+                         "entity.s reserves storage; only ram_world.s may")
+
+    def test_the_entity_definitions_live_in_rom_not_ram(self):
+        """Section 7 asks that immutable ROM-backed definitions be
+        distinguished from mutable RAM-backed state. The definition tables
+        must be in a ROM segment, and their size must not appear in any RAM
+        segment."""
+        src = (REPO / "src" / "world" / "entity.s").read_text()
+        self.assertIn('.segment "WORLDRO"', src,
+                      "the definition tables must be in a ROM segment")
+        tail = src.split('.segment "WORLDRO"', 1)[1]
+        for name in ("ent_def_table", "ent_def_crowd", "ent_bench_counts",
+                     "ent_bench_layout"):
+            self.assertIn(f"{name}:", tail,
+                          f"{name} must be after the WORLDRO switch")
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        for name in ("ent_def_table", "ent_def_crowd"):
+            self.assertNotIn(f"{name}:", ram)
+
+    def test_internal_ram_still_has_documented_headroom(self):
+        """Section 11: entity work must not consume every remaining byte.
+        The reservation the report makes is that at least a quarter of
+        internal RAM stays unallocated after M1-D.0."""
+        regions = self.regions()
+        # BY NAME, not by address. CHR and HEADER are ROM segments that also
+        # start at $0000, so an address filter sums a quarter of a megabyte of
+        # character data into the RAM total -- which is what the first version
+        # of this test did, and it reported 263,649 bytes of a 2,048-byte space.
+        declared = sum(regions[name][1]
+                       for name in ("ZEROPAGE", "OAM", "PPUQUEUE", "BSS")
+                       if name in regions)
+        total = declared + 256          # the stack page, which no segment owns
+        self.assertLess(total, 2048 - 512,
+                        f"{total} of 2,048 bytes of internal RAM are "
+                        f"committed; fewer than 512 remain")
+
 
 # ======================================= engine / game separation (0002)
 class HostEngineGameSeparation(unittest.TestCase):

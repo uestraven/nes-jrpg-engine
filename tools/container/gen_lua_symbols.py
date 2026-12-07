@@ -87,7 +87,17 @@ WORLD_NEEDED = (
     "nmi_handler", "reset_handler", "irq_handler", "queue_flush",
     "world_main", "world_render_view", "world_load_map", "world_set_view",
     "player_update", "player_try_step", "player_screen_pos",
-    "ms_draw_16x16",
+    "ms_draw_16x16", "ms_draw_16x16_at",
+    # the entity table and its benchmark (M1-D.0). Every one of these is a
+    # name a Mesen script must be able to read: the production ROM has no text
+    # renderer, so a figure that is not a named variable cannot be observed
+    # during authentic qualification at all.
+    "ent_count", "ent_visible", "ent_drawn", "ent_refused", "ent_state",
+    "ent_def", "ent_mt_x", "ent_mt_y", "ent_off_x", "ent_off_y",
+    "ent_dir", "ent_step", "ent_pose", "ent_walk", "ent_flags", "ent_timer",
+    "ent_init", "ent_set_state", "ent_update_all", "ent_draw_all",
+    "ent_screen_pos", "ent_def_table", "ent_def_crowd",
+    "ent_bench_counts", "ent_bench_layout",
     "camera_update", "camera_commit", "stream_update", "stream_prepare_scene",
     # compiled sprite resource
     "player_sprite_palette", "player_frame_tile",

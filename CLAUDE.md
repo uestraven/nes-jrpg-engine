@@ -23,6 +23,7 @@ a change and a bug that is invisible until it runs on real hardware.
 | the nametable ring, mirroring, the two wrap moduli | `docs/architecture/NAMETABLE_MANAGEMENT.md` |
 | background palettes while scrolling, the attribute seam | `docs/architecture/ATTRIBUTE_STREAMING.md`, `docs/decisions/0003` |
 | the production ROM's per-frame CPU and VRAM budget | `docs/architecture/PRODUCTION_FRAME_TIMING.md` §4 |
+| entities, NPCs, the entity table, OAM budget | `docs/architecture/ENTITY_SYSTEM.md`, `docs/milestones/M1D0_REPORT.md` |
 
 **Before writing any constant that encodes a hardware behaviour — a threshold,
 a register value, a limit — open the reference page and quote it.** Two defects
@@ -242,7 +243,8 @@ The project's credibility rests on these.
 | **M1-A** | complete, fully accepted — `M1A_CLOSURE.md`, tag `m1a-complete` |
 | **M1-B** | complete, owner-accepted, merged — `M1B_CLOSURE.md`, tag `m1b-complete` |
 | **M1-C** | **complete, owner-accepted, merged** — `M1C_CLOSURE.md`, tag `m1c-complete` at `9161f6c` |
-| **M1-D.0** | **the only authorised work**: entity resource and performance qualification, Assignment 008 §6-§14 |
+| **M1-D.0** | **complete, awaiting final architecture review** — `M1D0_REPORT.md`, `M1D0_HANDOFF.md`, `M1D0_STREAMING_ANALYSIS.md` |
+| next | **the loop-invariant coordinate hoist, alone**, measured before anything further is authorised |
 | M1-D.1 and later | **not authorised** |
 
 **M1-D.0 is a measurement and proposal exercise.** A bounded benchmark
@@ -255,7 +257,24 @@ support, or custom mapper hardware. Do not create the production game
 repository. Assignment 008 §15 sets an architecture review gate: **stop after
 qualification**.
 
-Carry these constraints into any M1-D.0 measurement:
+**Four things are settled and must not be reopened** (Assignment 008's revised
+architecture response): the accepted M1-C presentation architecture and its
+**four-pixel seam boundary**, **camera synchronisation**, the **movement
+parameters**, and the **queue integrity contract**.
+
+**Distributed row preparation is DEFERRED and no multi-frame streaming redesign
+is authorised.** Do not modify production streaming code until the loop-invariant
+hoist is separately assigned. `M1D0_STREAMING_ANALYSIS.md` §4 records why
+frame-splitting is the last resort: five invalidation conditions, and all four
+of M1-C's scheduling defects were of that shape.
+
+**Never present raw CPU capacity as production rendering capacity.** The seven
+capacities of `M1D0_REPORT.md` §11e are different numbers with different
+binding constraints. The production figure retains the 4,500-cycle
+future-system reservation; today that figure is **zero**, and the raw CPU
+figure of 2-3 is not a substitute for it.
+
+Carry these constraints into any M1-D measurement:
 
 * **`Q_BUDGET_WORLD` stays at 84** and the queue-refusal contract is unchanged.
   Zero missed deadlines and zero refused required VRAM operations are required

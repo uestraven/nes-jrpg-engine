@@ -65,10 +65,18 @@ steady:
         ; Then, in this order:
         ;   input           -> the player's intent for this frame
         ;   player_update   -> advances the step; does NOT draw
+        ;   ent_update_all  -> one frame of behaviour for every ACTIVE entity
         ;   camera_update   -> follows the player's new position, clamps
         ;   stream_update   -> queues the terrain the new camera needs
         ;   camera_commit   -> publishes the camera and the scroll shadows
-        ;   player_draw     -> composes OAM from the COMMITTED camera
+        ;   player_draw     -> composes OAM from the COMMITTED camera, FIRST,
+        ;                      so the player holds slots 0-3 and is the last
+        ;                      sprite the hardware drops on a crowded line
+        ;   ent_draw_all    -> composes the entities into what is left
+        ;
+        ; ENTITIES UPDATE BEFORE THE CAMERA AND DRAW AFTER IT, for the same
+        ; reason the player does: behaviour decides where a thing IS, and only
+        ; the committed camera can say where that appears.
         ;
         ; The camera is committed BEFORE the sprite is composed, so the scroll
         ; registers the NMI writes and the OAM it uploads describe the same
@@ -77,10 +85,12 @@ steady:
         jsr wait_frame
         jsr handle_input
         jsr player_update
+        jsr ent_update_all
         jsr camera_update
         jsr stream_update
         jsr camera_commit
         jsr player_draw
+        jsr ent_draw_all
         jmp main_loop
 .endproc
 
@@ -128,6 +138,13 @@ map_ok:
         ; player, so the player's position must be final first.
         jsr player_init
         jsr camera_init
+
+        ; Entities are repopulated for the NEW map. The benchmark layouts are
+        ; offsets from the spawn metatile, so a slot that survived a map change
+        ; would place an NPC from the village in the middle of the overworld.
+        ; ent_set_state re-reads ent_state, so the reviewer's chosen population
+        ; follows them from map to map.
+        jsr ent_set_state
 
         ; Both physical nametables are filled here, in forced blank. Assignment
         ; 007 section 9 permits rendering-disabled bulk initialisation at scene
@@ -337,9 +354,29 @@ try_select:
         lda pad1_new
         and #PAD_SELECT
         beq try_start
+
+        ; SELECT cycles the benchmark population, which is what a reviewer
+        ; needs to reach. The vertical-blank band is an engineer's instrument
+        ; and moves to B HELD + SELECT -- B is a press-action, so holding it
+        ; does nothing on its own and the gesture is unambiguous.
+        lda pad1
+        and #PAD_B
+        beq cycle_population
         lda band_on
         eor #$01
         sta band_on
+        rts
+
+cycle_population:
+        lda ent_state
+        clc
+        adc #1
+        cmp #ENT_BENCH_STATES
+        bcc store_state
+        lda #0
+store_state:
+        sta ent_state
+        jsr ent_set_state
         rts
 
 try_start:
@@ -353,6 +390,7 @@ try_start:
         sta demo_errors + 1
         sta player_blocked
         sta player_blocked + 1
+        sta ent_refused
 done:
         ; The D-pad is NOT read here. player_update reads it directly, because
         ; movement needs the HELD state and a step in progress needs to see a

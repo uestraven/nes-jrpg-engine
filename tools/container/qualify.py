@@ -245,8 +245,8 @@ def main() -> int:
                     help="run only these groups: probe, screens, diag, "
                          "timing, config, integration, save, stress, session, "
                          "transport, guard, determinism, world, "
-                         "world-player, world-scroll, world-seam, world-timing, "
-                         "world-stress")
+                         "world-player, world-scroll, world-seam, "
+                         "world-entities, world-timing, world-stress")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
@@ -357,6 +357,16 @@ def main() -> int:
                             "expected viewport derived from the compiled map, "
                             "CHR patterns and palette RAM -- not from the "
                             "attribute table, which is what is under test")
+
+    if want("world-entities"):
+        suite.run_item("qualify_world_entities.lua", "authentic",
+                       name="world-entities", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-D.0 entity populations on an independent "
+                            "emulator: OAM occupancy, sprites per scanline, "
+                            "the four populations, and the deadline record of "
+                            "the qualified workload -- all from real OAM with "
+                            "Mesen's sprite limitations intact")
 
     if want("world-timing"):
         suite.run_item("qualify_world_timing.lua", "authentic",

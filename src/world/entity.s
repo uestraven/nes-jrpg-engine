@@ -1,0 +1,851 @@
+; -----------------------------------------------------------------------------
+; entity.s -- the fixed-capacity entity table and its M1-D.0 benchmark.
+;
+; WHAT THIS IS FOR. Assignment 008 section 6 says that M1-C's average frame
+; utilisation is not sufficient to establish safe future workloads, and asks
+; that the actual remaining capacity be measured before an entity architecture
+; is committed to. This file is the measurement subject: a minimal, honest
+; implementation of the table section 7 proposes, so that per-entity cost can
+; be measured rather than estimated.
+;
+; IT IS NOT A PRODUCTION NPC SYSTEM, and three things it lacks are deliberate:
+;
+;   * Behaviour is synthetic -- stand, animate, pace. Section 8 says simple
+;     synthetic behaviour is sufficient and forbids production dialogue, story
+;     events, pathfinding and finished artwork.
+;   * The NPC definitions are a static table in this bank, NOT a section of the
+;     compiled map. Adding an NPC table to the map format is M1-D.1's work and
+;     section 15 sets a review gate before it. A benchmark that changed the map
+;     format would commit the project to a format before the architecture it
+;     serves had been approved.
+;   * The benchmark NPCs use the PLAYER's frame table, so they look like the
+;     player. Section 8 forbids finished NPC artwork, and for a cost
+;     measurement what a sprite depicts is irrelevant -- four OAM entries cost
+;     the same whatever is in them.
+;
+; THE FOUR POPULATIONS, which section 7 insists are not the same number:
+;
+;   DEFINED   NPCs the definition table lists for the current benchmark state.
+;             In ROM. Never counted into RAM.
+;   ACTIVE    slots occupied in the entity table: ent_count. These are
+;             simulated every frame whether or not they can be seen.
+;   VISIBLE   active and inside the viewport plus a 16-pixel margin:
+;             ent_visible. Recomputed every frame.
+;   RENDERED  visible and granted OAM slots: ent_drawn. Lower than VISIBLE when
+;             OAM runs out, and the difference is counted in ent_refused rather
+;             than hidden.
+;
+; WHY ACTIVE IS SIMULATED WHEN INVISIBLE. An NPC that stops moving when it
+; cannot be seen arrives in the wrong place when the player turns round, which
+; is a visible defect rather than an optimisation. The cost of that choice is
+; measured: ent_update_all's cost scales with ACTIVE, and ent_draw_all's with
+; VISIBLE.
+;
+; ORDER IS PRIORITY, and that is the hardware's rule, not a policy invented
+; here. OAM slot 0 has the highest priority and is the last sprite the PPU
+; drops when more than eight land on a scanline, so the player is composed
+; first (demo.s calls player_draw before ent_draw_all) and keeps slots 0-3.
+; Entities take what is left in table order. Section 9 asks for a bounded
+; deterministic ordering or rotation policy to be evaluated; see
+; ent_draw_all's header for what this file does and M1D0_REPORT.md for the
+; recommendation.
+; -----------------------------------------------------------------------------
+
+.include "world.inc"
+
+; Benchmark layouts. Two arrangements, because section 9 asks about crowded
+; scanlines specifically and a population spread over the screen never produces
+; one. Both are expressed as metatile offsets from the map's spawn, so they
+; work on whatever map the selector is on.
+;
+; DISTRIBUTED spreads twelve NPCs over the viewport and beyond it: some share
+; no scanline with any other, some are off screen entirely, and the pacing ones
+; cross the viewport edge as the camera moves. CONCENTRATED puts every NPC on
+; the same metatile row, which is the worst case for the eight-sprite limit:
+; twelve 16x16 metasprites on one row is 24 sprites on each of 16 scanlines.
+ENT_LAYOUT_DISTRIBUTED = 0
+ENT_LAYOUT_CONCENTRATED = 1
+
+.segment "WORLD"
+
+; -----------------------------------------------------------------------------
+; ent_init -- empty the table.
+;
+; Called from load_scene, because an entity's position is a position on THIS
+; map and a slot that survived a map change would place an NPC from the village
+; in the middle of the overworld.
+;
+; Clobbers A, X.
+; -----------------------------------------------------------------------------
+.proc ent_init
+        ldx #(ENT_MAX - 1)
+        lda #ENT_FREE
+:       sta ent_def, x
+        dex
+        bpl :-
+
+        lda #0
+        ldx #(ENT_MAX - 1)
+:       sta ent_flags, x
+        dex
+        bpl :-
+
+        sta ent_count
+        sta ent_visible
+        sta ent_drawn
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; ent_set_state -- populate the table for benchmark state ent_state.
+;
+; Reads the definition table in this bank and spawns the first N records of the
+; selected layout. The map's spawn metatile is the origin, so a layout offset
+; of (+3, -2) means three metatiles east and two north of where the player
+; started.
+;
+; A definition whose position falls outside the map is spawned anyway and
+; clamped to the map's edge, exactly as player_init places the player on an
+; unenterable metatile rather than searching for a better one: a visible,
+; diagnosable outcome beats a silent relocation.
+;
+; Clobbers A, X, Y, tmp0, tmp1, tmp2, cnt0.
+; -----------------------------------------------------------------------------
+.proc ent_set_state
+        jsr ent_init
+
+        ; ---- how many, and from which layout ----
+        ldx ent_state
+        cpx #ENT_BENCH_STATES
+        bcc state_ok
+        ldx #0
+        stx ent_state
+state_ok:
+        lda ent_bench_counts, x
+        sta cnt0                    ; NPCs to spawn
+        beq done                    ; state 0 is the control: player only
+
+        lda ent_bench_layout, x
+        ; tmp0/tmp1 = the base address of the layout's definition records
+        bne concentrated
+        lda #<ent_def_table
+        sta tmp0
+        lda #>ent_def_table
+        sta tmp1
+        jmp have_base
+concentrated:
+        lda #<ent_def_crowd
+        sta tmp0
+        lda #>ent_def_crowd
+        sta tmp1
+have_base:
+
+        ldx #0                      ; slot index
+spawn_loop:
+        ; ---- ptr = base + slot * ENT_DEF_BYTES ----
+        ; Six bytes per record, so slot * 6 = slot * 4 + slot * 2, which is
+        ; three shifts and an add and no multiply routine.
+        txa
+        asl a                       ; *2
+        sta tmp2
+        asl a                       ; *4
+        clc
+        adc tmp2                    ; *6
+        clc
+        adc tmp0
+        sta ptr
+        lda tmp1
+        adc #0
+        sta ptr + 1
+
+        ; ---- position: the map's spawn plus the record's signed offset ----
+        ldy #ENT_DEF_MT_X
+        lda (ptr), y
+        clc
+        adc map_init_mt_x
+        jsr clamp_x
+        sta ent_mt_x, x
+
+        ldy #ENT_DEF_MT_Y
+        lda (ptr), y
+        clc
+        adc map_init_mt_y
+        jsr clamp_y
+        sta ent_mt_y, x
+
+        ; ---- the rest of the record ----
+        ldy #ENT_DEF_FLAGS
+        lda (ptr), y
+        ora #ENT_F_ACTIVE
+        sta ent_flags, x
+
+        txa                         ; ent_def is the record index, which for
+        sta ent_def, x              ; the benchmark is the slot index
+
+        lda #0
+        sta ent_off_x, x
+        sta ent_off_y, x
+        sta ent_step, x
+        sta ent_pose, x
+        lda #DIR_DOWN
+        sta ent_dir, x
+        lda #WALK_FRAMES
+        sta ent_walk, x
+        ; A different timer per entity, so the pacing NPCs do not all turn
+        ; round on the same frame. An identical phase would make the worst
+        ; frame rarer and the benchmark kinder than reality.
+        txa
+        asl a
+        asl a
+        asl a
+        clc
+        adc #8
+        sta ent_timer, x
+
+        inx
+        cpx cnt0
+        bcc spawn_loop
+
+        stx ent_count
+done:
+        rts
+
+; A metatile coordinate must stay inside the map or the terrain lookup would
+; read another row's data. The map is at least as wide and tall as a screen,
+; which is 16x15 metatiles, so clamping cannot collapse the layout.
+clamp_x:
+        cmp map_width
+        bcc :+
+        lda map_width
+        sec
+        sbc #1
+:       rts
+clamp_y:
+        cmp map_height
+        bcc :+
+        lda map_height
+        sec
+        sbc #1
+:       rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; ent_update_all -- one frame of behaviour for every ACTIVE entity.
+;
+; Cost scales with ent_count and with nothing else: an invisible entity costs
+; the same as a visible one, which is the price of the decision recorded in the
+; file header. Measured per entity in M1D0_REPORT.md.
+;
+; Clobbers A, X, Y, tmp0, tmp1, cnt1.
+; -----------------------------------------------------------------------------
+.proc ent_update_all
+        lda ent_count
+        beq done
+        lda #0
+        sta cnt1                    ; slot index; X is needed for indexing
+
+slot_loop:
+        ldx cnt1
+        lda ent_flags, x
+        and #ENT_F_ACTIVE
+        beq next
+
+        ; ---- advance a step in progress ----
+        lda ent_step, x
+        beq idle
+        jsr step_advance
+        jmp animate
+
+idle:
+        ; ---- decide whether to start one ----
+        jsr behaviour
+
+animate:
+        ldx cnt1
+        jsr anim_advance
+
+next:
+        inc cnt1
+        lda cnt1
+        cmp ent_count
+        bcc slot_loop
+done:
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; step_advance -- move entity X one pixel along its step, and finish it.
+;
+; The same state machine the player uses, and deliberately so: a second
+; movement rule would produce NPCs that slide between metatiles differently
+; from the player, and the collision grid assumes everything occupies one
+; metatile at a time.
+; -----------------------------------------------------------------------------
+.proc step_advance
+        lda ent_dir, x
+        cmp #DIR_UP
+        beq up
+        cmp #DIR_DOWN
+        beq down
+        cmp #DIR_LEFT
+        beq left
+
+        lda ent_off_x, x
+        clc
+        adc #MOVE_PX_PER_FRAME
+        sta ent_off_x, x
+        jmp tick
+left:
+        lda ent_off_x, x
+        sec
+        sbc #MOVE_PX_PER_FRAME
+        sta ent_off_x, x
+        jmp tick
+down:
+        lda ent_off_y, x
+        clc
+        adc #MOVE_PX_PER_FRAME
+        sta ent_off_y, x
+        jmp tick
+up:
+        lda ent_off_y, x
+        sec
+        sbc #MOVE_PX_PER_FRAME
+        sta ent_off_y, x
+
+tick:
+        dec ent_step, x
+        bne done
+
+        ; The step completed. Offset returns to zero and the metatile
+        ; coordinate moves by one, in that order, so the derived screen
+        ; position is continuous across the boundary.
+        lda #0
+        sta ent_off_x, x
+        sta ent_off_y, x
+
+        lda ent_dir, x
+        cmp #DIR_UP
+        beq fin_up
+        cmp #DIR_DOWN
+        beq fin_down
+        cmp #DIR_LEFT
+        beq fin_left
+        inc ent_mt_x, x
+        rts
+fin_left:
+        dec ent_mt_x, x
+        rts
+fin_down:
+        inc ent_mt_y, x
+        rts
+fin_up:
+        dec ent_mt_y, x
+        rts
+done:
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; behaviour -- synthetic behaviour for idle entity X.
+;
+; ENT_BEH_STILL   nothing at all
+; ENT_BEH_ANIM    nothing here; anim_advance animates a standing entity
+; ENT_BEH_PACE    counts down, then reverses and starts a step
+;
+; THE TERRAIN IS CHECKED, by the same collision rule the player obeys. An NPC
+; that walked into water would be a defect the benchmark would otherwise not
+; notice, and the lookup is part of the per-entity cost section 6 asks for.
+; -----------------------------------------------------------------------------
+.proc behaviour
+        jsr def_byte_beh
+        cmp #ENT_BEH_PACE
+        bne done
+
+        ldx cnt1
+        dec ent_timer, x
+        bne done
+
+        ; Reverse, then walk. LEFT is 2 and RIGHT is 3, so flipping bit 0
+        ; reverses a horizontal facing.
+        lda ent_dir, x
+        cmp #DIR_LEFT
+        bcc face_left               ; was facing up or down: start horizontal
+        eor #$01
+        jmp set_dir
+face_left:
+        lda #DIR_LEFT
+set_dir:
+        sta ent_dir, x
+
+        ; How far before turning round again. A short leg, so that an entity
+        ; crosses the viewport edge often -- section 8 asks for NPCs entering
+        ; and leaving the viewport, and a long leg would make that rare.
+        lda #(MOVE_STEP_FRAMES * 4)
+        sta ent_timer, x
+
+        jsr can_step
+        bcs done                    ; blocked: the timer has been reset, so it
+                                    ; will try the other way next time
+        ldx cnt1
+        lda #MOVE_STEP_FRAMES
+        sta ent_step, x
+done:
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; can_step -- may entity cnt1 enter the metatile it is facing?
+;
+; Carry CLEAR: yes. Carry SET: no, or the target is outside the map.
+;
+; Reuses the player's terrain lookup rather than copying it. player_terrain_at
+; takes a metatile coordinate in tmp0/tmp1 and returns the collision class, so
+; the only entity-specific part is working out which metatile is being entered.
+; -----------------------------------------------------------------------------
+.proc can_step
+        ldx cnt1
+        lda ent_mt_x, x
+        sta tmp0
+        lda ent_mt_y, x
+        sta tmp1
+
+        lda ent_dir, x
+        cmp #DIR_UP
+        beq up
+        cmp #DIR_DOWN
+        beq down
+        cmp #DIR_LEFT
+        beq left
+
+        inc tmp0
+        lda tmp0
+        cmp map_width
+        bcs blocked
+        jmp test
+left:
+        lda tmp0
+        beq blocked                 ; already at column 0
+        dec tmp0
+        jmp test
+down:
+        inc tmp1
+        lda tmp1
+        cmp map_height
+        bcs blocked
+        jmp test
+up:
+        lda tmp1
+        beq blocked
+        dec tmp1
+
+test:
+        jsr player_terrain_at
+        cmp #COLL_OPEN
+        bne blocked
+        clc
+        rts
+blocked:
+        sec
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; anim_advance -- pick entity X's pose for this frame.
+;
+; A STILL entity has no animation at all and costs two instructions; an ANIM
+; one animates while standing; a walking one animates because it is walking.
+; The three are separated because section 6 asks for animation update cost, and
+; a figure averaged over entities that do not animate would understate it.
+; -----------------------------------------------------------------------------
+.proc anim_advance
+        lda ent_step, x
+        bne walking
+
+        jsr def_byte_beh
+        cmp #ENT_BEH_ANIM
+        beq walking                 ; animates while standing
+
+        ldx cnt1
+        lda #POSE_STAND
+        sta ent_pose, x
+        rts
+
+walking:
+        ldx cnt1
+        dec ent_walk, x
+        bne done
+        lda #WALK_FRAMES
+        sta ent_walk, x
+        lda ent_pose, x
+        eor #(POSE_STEP_A ^ POSE_STEP_B)
+        ; POSE_STAND IS 0 AND THE EXCLUSIVE-OR LEAVES 3, WHICH IS NOT A POSE.
+        ; The player never meets this: advance_animation only toggles while
+        ; player_step is non-zero, and a step always begins from a step pose.
+        ; An entity does meet it, every time a STILL or ANIM one first
+        ; animates, and pose 3 makes the frame index dir * 3 + 3 -- the NEXT
+        ; direction's stand frame, or for DIR_RIGHT one byte PAST the end of
+        ; a 12-entry frame table.
+        ;
+        ; An earlier version of this masked with POSE_STEP_A | POSE_STEP_B,
+        ; which is 3, so 3 & 3 = 3 and the guard did nothing at all. Compare
+        ; against 3 instead.
+        cmp #(POSE_STEP_A | POSE_STEP_B)
+        bne store
+        lda #POSE_STEP_A
+store:
+        sta ent_pose, x
+done:
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; def_byte_beh -- A = the behaviour byte of entity cnt1's ROM definition.
+;
+; THE DEFINITION IS READ FROM ROM EVERY TIME IT IS NEEDED, not cached in RAM.
+; Six bytes per NPC cached would be 72 bytes at the benchmark's twelve, for a
+; field read a few times a frame; the read costs about 30 cycles. Section 7
+; asks that map-wide NPC tables not be loaded into internal RAM, and this is
+; the same principle one level down.
+;
+; Clobbers A, X, Y, ptr.
+; -----------------------------------------------------------------------------
+.proc def_byte_beh
+        ldx cnt1
+        lda ent_def, x
+        cmp #ENT_FREE
+        bne have
+        lda #ENT_BEH_STILL
+        rts
+have:
+        ; record = base + index * 6
+        sta tmp0
+        asl a
+        sta tmp1
+        asl a
+        clc
+        adc tmp1                    ; index * 6
+        sta tmp1
+
+        lda ent_state
+        tax
+        lda ent_bench_layout, x
+        bne crowd
+        lda #<ent_def_table
+        clc
+        adc tmp1
+        sta ptr
+        lda #>ent_def_table
+        adc #0
+        sta ptr + 1
+        jmp fetch
+crowd:
+        lda #<ent_def_crowd
+        clc
+        adc tmp1
+        sta ptr
+        lda #>ent_def_crowd
+        adc #0
+        sta ptr + 1
+fetch:
+        ldy #ENT_DEF_BEH
+        lda (ptr), y
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; ent_draw_all -- compose every VISIBLE entity's metasprite.
+;
+; Call AFTER camera_commit and AFTER player_draw: the camera must be published
+; before a camera-relative position can be derived from it, and the player must
+; have slot 0 before anything else takes one.
+;
+; THE CHEAP TEST COMES FIRST. Visibility is decided by a 16-bit signed
+; subtraction and two range tests. MEASURED against the population series, the
+; whole draw pass costs 183 cycles for an entity it rejects and 948 for one it
+; places -- so an entity off screen costs about a fifth of a drawn one, which
+; is what makes simulating invisible entities affordable. M1D0_REPORT.md
+; section 4a derives both figures from the slope rather than by dividing a
+; total, which gives a different and wrong answer.
+;
+; ORDERING POLICY: TABLE ORDER, AND NOTHING ELSE. No rotation, no sorting, no
+; flicker. Section 9 asks that bounded deterministic ordering or rotation be
+; EVALUATED; this file implements the simplest policy so that the problem can
+; be measured, and the measurement is what the recommendation rests on. What
+; table order guarantees is that the player is never the sprite dropped, which
+; is the one property section 9 asks for by name.
+;
+; Clobbers A, X, Y, tmp0-tmp6, cnt1, ms_px, ms_py.
+; -----------------------------------------------------------------------------
+.proc ent_draw_all
+        lda #0
+        sta ent_visible
+        sta ent_drawn
+        lda ent_count
+        beq done
+
+        lda #0
+        sta cnt1
+slot_loop:
+        ldx cnt1
+        lda ent_flags, x
+        and #ENT_F_ACTIVE
+        beq next
+
+        ; Clear last frame's per-frame bits before deciding this frame's.
+        lda ent_flags, x
+        and #<(~(ENT_F_VISIBLE | ENT_F_DRAWN))
+        sta ent_flags, x
+
+        jsr ent_screen_pos
+        bcs next                    ; not visible
+
+        ldx cnt1
+        lda ent_flags, x
+        ora #ENT_F_VISIBLE
+        sta ent_flags, x
+        inc ent_visible
+
+        ; ---- frame = dir * SPR_POSE_COUNT + pose ----
+        lda ent_dir, x
+        asl a
+        clc
+        adc ent_dir, x
+        clc
+        adc ent_pose, x
+        tay
+        lda player_frame_tile, y
+        sta tmp2
+        lda #OAM_ATTR_PAL0
+        sta tmp3
+
+        jsr ms_draw_16x16_at
+        bcc placed
+
+        ; Refused for want of OAM slots. COUNTED, not hidden: section 9 asks
+        ; for visible sprite dropout to be measured, and an entity silently
+        ; missing from the screen is exactly what a benchmark must not do.
+        inc ent_refused
+        bne next
+        dec ent_refused             ; saturate at 255
+        jmp next
+
+placed:
+        ldx cnt1
+        lda ent_flags, x
+        ora #ENT_F_DRAWN
+        sta ent_flags, x
+        inc ent_drawn
+
+next:
+        inc cnt1
+        lda cnt1
+        cmp ent_count
+        bcc slot_loop
+done:
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; ent_screen_pos -- where entity cnt1 is on screen this frame.
+;
+; Sets ms_px/ms_px_hi and ms_py/ms_py_hi; carry CLEAR if any part of the
+; 16x16 metasprite can be seen, SET if none of it can.
+;
+; SIXTEEN-BIT SIGNED, for the reason player_screen_pos gives and one more: the
+; player is always on screen, so its routine may reject anything outside
+; 0..255 and 0..239. An entity may legitimately STRADDLE an edge, so the
+; acceptance window is -15..255 in X and -15..239 in Y, and the sign has to
+; survive into ms_draw_16x16_at rather than being tested away here.
+;
+; Clobbers A, X, Y, tmp0, tmp1.
+; -----------------------------------------------------------------------------
+.proc ent_screen_pos
+        ldx cnt1
+
+        ; ---- world pixel X = mt_x * 16 + off_x, minus cam_shown_x ----
+        lda ent_mt_x, x
+        sta tmp0
+        lda #0
+        sta tmp1
+        ldy #4
+:       asl tmp0
+        rol tmp1
+        dey
+        bne :-
+
+        lda ent_off_x, x            ; signed
+        bpl px_pos
+        clc
+        adc tmp0
+        sta tmp0
+        lda tmp1
+        adc #$FF                    ; sign extension of a negative offset
+        sta tmp1
+        jmp px_done
+px_pos:
+        clc
+        adc tmp0
+        sta tmp0
+        lda tmp1
+        adc #0
+        sta tmp1
+px_done:
+        lda tmp0
+        sec
+        sbc cam_shown_x
+        sta ms_px
+        lda tmp1
+        sbc cam_shown_x + 1
+        sta ms_px_hi
+
+        ; ---- visible in X? ----
+        ; Accept 0..255 (high byte 0) and -15..-1 (high byte $FF with the low
+        ; byte at or above 256-ENT_MARGIN+1). Anything else is off screen.
+        lda ms_px_hi
+        beq px_ok
+        cmp #$FF
+        bne outside
+        lda ms_px
+        cmp #(256 - ENT_MARGIN + 1)
+        bcc outside
+px_ok:
+
+        ; ---- world pixel Y, the same way ----
+        ldx cnt1
+        lda ent_mt_y, x
+        sta tmp0
+        lda #0
+        sta tmp1
+        ldy #4
+:       asl tmp0
+        rol tmp1
+        dey
+        bne :-
+
+        lda ent_off_y, x
+        bpl py_pos
+        clc
+        adc tmp0
+        sta tmp0
+        lda tmp1
+        adc #$FF
+        sta tmp1
+        jmp py_done
+py_pos:
+        clc
+        adc tmp0
+        sta tmp0
+        lda tmp1
+        adc #0
+        sta tmp1
+py_done:
+        lda tmp0
+        sec
+        sbc cam_shown_y
+        sta ms_py
+        lda tmp1
+        sbc cam_shown_y + 1
+        sta ms_py_hi
+
+        lda ms_py_hi
+        beq py_ok
+        cmp #$FF
+        bne outside
+        lda ms_py
+        cmp #(256 - ENT_MARGIN + 1)
+        bcc outside
+        clc
+        rts
+py_ok:
+        ; On screen in Y means above scanline 240. A metasprite whose top edge
+        ; is at 239 still shows one row, so the first fully invisible top edge
+        ; is 240 and the test is against SCREEN_PIXELS_Y.
+        lda ms_py
+        cmp #SCREEN_PIXELS_Y
+        bcs outside
+        clc
+        rts
+outside:
+        sec
+        rts
+.endproc
+
+.segment "WORLDRO"
+
+; -----------------------------------------------------------------------------
+; The benchmark population cycle. SELECT steps through these in order.
+;
+; State 5 is twelve distributed; states 6 and 7 are the crowded-scanline
+; arrangements section 9 asks for. The control (state 0) is player only, so
+; that every other state's cost can be reported as a difference against a
+; frame with no entity work in it at all.
+; -----------------------------------------------------------------------------
+ent_bench_counts:
+        .byte 0, 2, 4, 6, 8, 12, 8, 12
+ent_bench_layout:
+        .byte ENT_LAYOUT_DISTRIBUTED, ENT_LAYOUT_DISTRIBUTED
+        .byte ENT_LAYOUT_DISTRIBUTED, ENT_LAYOUT_DISTRIBUTED
+        .byte ENT_LAYOUT_DISTRIBUTED, ENT_LAYOUT_DISTRIBUTED
+        .byte ENT_LAYOUT_CONCENTRATED, ENT_LAYOUT_CONCENTRATED
+.assert * - ent_bench_layout = ENT_BENCH_STATES, error, "benchmark layout table does not match ENT_BENCH_STATES"
+
+; -----------------------------------------------------------------------------
+; ent_def_table -- the DISTRIBUTED layout, twelve records of ENT_DEF_BYTES.
+;
+; Offsets are from the map's spawn metatile, so they follow the selector onto
+; whatever map it is on. The viewport is 16x15 metatiles and the player starts
+; near its centre, so an offset beyond about +8 or -8 in X is off screen at
+; spawn, which is how the off-screen population of section 8 is produced.
+;
+; The mix is deliberate and section 8 asks for each part of it:
+;   slots 0-1   stationary, close, on different rows
+;   slots 2-3   animated while standing
+;   slots 4-6   pacing, so they enter and leave the viewport
+;   slots 7-8   near the screen boundary at spawn, to exercise clipping
+;   slots 9-11  far off screen: ACTIVE but never VISIBLE
+;
+;        X    Y   behaviour       frames flags            interaction
+; -----------------------------------------------------------------------------
+ent_def_table:
+        .byte  <(-3),  <(-2), ENT_BEH_STILL, 0, ENT_F_SOLID, 0
+        .byte   4,   3, ENT_BEH_STILL, 0, ENT_F_SOLID, 1
+        .byte  <(-5),   2, ENT_BEH_ANIM,  0, ENT_F_SOLID, 2
+        .byte   2,  <(-4), ENT_BEH_ANIM,  0, ENT_F_SOLID, 3
+        .byte   6,   0, ENT_BEH_PACE,  0, ENT_F_SOLID, 4
+        .byte  <(-6),   4, ENT_BEH_PACE,  0, ENT_F_SOLID, 5
+        .byte   1,   5, ENT_BEH_PACE,  0, ENT_F_SOLID, 6
+        .byte   7,  <(-6), ENT_BEH_STILL, 0, ENT_F_SOLID, 7
+        .byte  <(-7),  <(-6), ENT_BEH_ANIM,  0, ENT_F_SOLID, 8
+        .byte  12,   9, ENT_BEH_STILL, 0, ENT_F_SOLID, 9
+        .byte <(-12),  <(-9), ENT_BEH_PACE,  0, ENT_F_SOLID, 10
+        .byte  14,  <(-9), ENT_BEH_ANIM,  0, ENT_F_SOLID, 11
+.assert * - ent_def_table = ENT_MAX * ENT_DEF_BYTES, error, "the distributed layout does not hold ENT_MAX records"
+
+; -----------------------------------------------------------------------------
+; ent_def_crowd -- the CONCENTRATED layout. Every record on ONE metatile row.
+;
+; A 16x16 metasprite occupies two sprites on each of the sixteen scanlines it
+; covers, so twelve of them on one row put 24 sprites on each of those
+; scanlines against a hardware limit of eight. That is the condition section 9
+; asks to be measured, and the dropout it causes is correct hardware behaviour
+; rather than a defect -- see M1D0_REPORT.md.
+;
+; Adjacent in X by two metatiles so they do not overlap, and spread across more
+; than a screen width so that the number actually on screen changes as the
+; camera moves.
+; -----------------------------------------------------------------------------
+ent_def_crowd:
+        .byte  <(-8),   0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 0
+        .byte  <(-6),   0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 1
+        .byte  <(-4),   0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 2
+        .byte  <(-2),   0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 3
+        .byte   2,   0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 4
+        .byte   4,   0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 5
+        .byte   6,   0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 6
+        .byte   8,   0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 7
+        .byte  10,   0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 8
+        .byte  12,   0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 9
+        .byte  <(-10),  0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 10
+        .byte  <(-12),  0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 11
+.assert * - ent_def_crowd = ENT_MAX * ENT_DEF_BYTES, error, "the concentrated layout does not hold ENT_MAX records"

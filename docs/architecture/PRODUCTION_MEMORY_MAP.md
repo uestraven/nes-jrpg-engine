@@ -239,6 +239,69 @@ recognisable as superseded rather than contradictory.
 
 ---
 
+### 2g. The entity table — M1-D.0 qualification
+
+**Not an approved allocation.** Assignment 008 §15 gates it;
+`ENTITY_SYSTEM.md` and `M1D0_REPORT.md` carry the proposal and the
+measurements. The figures are here because the memory map is the single
+authority on what the production ROM reserves, and a qualification subject that
+reserved RAM invisibly would break that.
+
+Measured from the linker map of the build that carries it:
+
+| | before M1-D.0 (`1b94a9e`) | with the entity table | Δ |
+|---|--:|--:|--:|
+| Zero page | 143 | **152** | +9 |
+| Working memory | 437 | **569** | +132 |
+| OAM shadow | 256 | 256 | — |
+| PPU update queue | 256 | 256 | — |
+| Stack page (hardware) | 256 | 256 | — |
+| **Total committed** | 1,348 | **1,489** of 2,048 | +141 |
+| **Unallocated** | 700 | **559** | −141 |
+
+The +9 of zero page is four bytes of signed 16-bit metasprite position
+(`ms_px`, `ms_px_hi`, `ms_py`, `ms_py_hi`) and five scalars (`ent_count`,
+`ent_visible`, `ent_drawn`, `ent_refused`, `ent_state`).
+
+The +132 is the eleven per-entity arrays at `ENT_MAX = 12`. **It scales
+linearly and visibly with capacity**, which is the point of a fixed-capacity
+table:
+
+| `ENT_MAX` | arrays | committed total | unallocated |
+|--:|--:|--:|--:|
+| 4 | 44 | 1,401 | 647 |
+| **8** (the provisional production direction) | **88** | **1,445** | **603** |
+| **12** (benchmarked, measured) | **132** | **1,489** | **559** |
+| 16 | 176 | 1,533 | 515 |
+| 24 | 264 | 1,621 | 427 |
+
+**Two free-space figures are in circulation and both are right.** 559 is this
+build, measured, with twelve slots. **604** is the proposed eight-slot
+production table — the 603 above plus one byte for `ent_state`, the benchmark
+population selector, which production drops. The difference from 559 is exactly
+45 bytes: 44 of arrays and 1 of `ent_state`. `M1D0_REPORT.md` §11f has the
+reconciliation; cite 559 for the qualification build and 604 for the production
+proposal, labelling the latter computed because no eight-slot build has been
+linked.
+
+**RAM is not the binding constraint on entity capacity; CPU time is.** Even at
+24 slots, 427 bytes of internal RAM remain — more than M1-C's entire working
+set. The capacity recommendation in `M1D0_REPORT.md` §8 is set by the frame
+budget, and the table above exists so that nobody reads a low recommendation as
+a memory problem.
+
+**The arrays are in working memory, not zero page, on purpose.** They are read
+with `lda arr,x` — absolute indexed, 4 cycles, the same as zero-page indexed.
+It is the one addressing mode where zero page buys nothing, and zero page is the
+scarcer resource (104 bytes free against 455).
+
+**The ROM definitions cost no RAM at all.** Six bytes per defined NPC live in
+`WORLDRO` and are read through a computed pointer when needed.
+`HostWorldMemoryAllocation.test_the_entity_definitions_live_in_rom_not_ram`
+enforces the separation.
+
+---
+
 ## 3. Working memory, `$0400-$07FF`
 
 | Symbol | Bytes | Purpose |
@@ -292,6 +355,15 @@ overworld is 960 bytes of map data in PRG ROM; rendering any region of it costs
 That is what makes Assignment 005 §9's requirement — "do not require an entire
 large map to be decompressed into the 2 KiB internal RAM" — structurally true
 rather than true by luck. A map ten times larger would still cost 64 bytes.
+
+### The entity arrays are in this region too
+
+Eleven arrays of `ENT_MAX` bytes — 132 at the benchmarked twelve — sit after
+`attr_stage_part`. They are deliberately NOT itemised in the table above,
+because they are an **M1-D.0 qualification subject rather than an approved
+allocation**: §2g carries their sizes, their scaling with capacity and the
+review gate they are waiting on. When a capacity is approved they move into the
+table above and §2g becomes history.
 
 `chr_readback` is an **alias** onto `scene_tmp`, not a reservation.
 `src/hardware/ppu/ppu.s` contains `ppu_read_vram_tile`, which only the CHR bank

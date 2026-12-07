@@ -143,7 +143,8 @@ Keyboard defaults: arrow keys for the D-pad, **X** = A, **Z** = B,
 | **D-PAD** | walk. Four directions, no diagonals. Hold to keep walking |
 | **A** | next environment (wraps) |
 | **B** | next region of the current environment. A leftover of the fixed-camera build: it still works on the small maps, and on the large map the camera has made it pointless, because you can simply walk |
-| **SELECT** | toggle the vertical-blank timing band |
+| **SELECT** | cycle the NPC population: none → 2 → 4 → 6 → 8 → 12 → 8 crowded → 12 crowded → none |
+| **B held + SELECT** | toggle the vertical-blank timing band |
 | **START** | reset the frame, error and blocked-move counters |
 
 **The controls changed since the M1-A demonstration**, where LEFT/RIGHT chose
@@ -230,7 +231,31 @@ Things worth trying:
   grid. A direction change always finishes the step in progress first — the
   character never stops half-way between tiles.
 
-### The timing band — press SELECT
+### The NPC populations — press SELECT
+
+**These are benchmark workloads, not a feature and not an approved NPC limit.**
+They exist so that the cost of drawing entities can be measured on real
+hardware behaviour rather than estimated. The NPCs look like the player
+because reusing its artwork was deliberate: four sprites cost the same whatever
+is in them.
+
+Press SELECT to step through eight populations. What to notice:
+
+* **None and 2** are the only ones that keep the frame deadline while walking.
+  `docs/milestones/M1D0_REPORT.md` explains why, and it is not the entities'
+  fault — a metatile row crossing already uses 84% of a frame.
+* **4 and above** will stutter when you walk **up or down**, and look fine
+  walking left or right. That asymmetry is the point: a row crossing is more
+  expensive than a column crossing.
+* **The two crowded populations** put every NPC on one row. You will see their
+  halves wink in and out. **That is the NES doing exactly what it specifies** —
+  it draws at most eight sprites on any scanline — and it is not a defect. The
+  player never flickers, because the player is composed first and is the last
+  thing the hardware drops.
+* **Some NPCs are off screen** in the 12-NPC population. They are still being
+  simulated; walk towards them and they appear where they should be.
+
+### The timing band — press B and SELECT together
 
 The screen tints for exactly as long as the engine's vertical-blank work takes.
 Standing still there is almost nothing to do, so you should see little or no

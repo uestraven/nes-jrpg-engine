@@ -91,8 +91,14 @@
 ;   tmp2 = first native tile index of the frame
 ;   tmp3 = OAM attribute byte (palette in bits 1-0)
 ;
-; Returns carry CLEAR if the metasprite was placed, SET if it was rejected for
-; want of OAM slots or because it is entirely off-screen.
+; Returns carry CLEAR if the metasprite was offered to OAM, SET if it was
+; refused for want of slots. CLEAR does NOT mean pixels were written: a
+; metasprite every quadrant of which falls outside the picture is clipped away
+; and still returns CLEAR, because it was not refused.
+;
+; AN 8-BIT WRAPPER over ms_draw_16x16_at. Kept as the player's entry point
+; because a screen coordinate derived from a camera that follows the player
+; cannot be negative, and because M1-B and M1-C qualified this signature.
 ;
 ; CLIPPING. The 6502 has no bounds checking and the PPU no clipping, so a
 ; metasprite near an edge would otherwise wrap to the far side of the screen.
@@ -103,6 +109,40 @@
 ; Clobbers A, X, Y, tmp4, tmp5, tmp6, ms_count.
 ; -----------------------------------------------------------------------------
 .proc ms_draw_16x16
+        lda tmp0
+        sta ms_px
+        lda tmp1
+        sta ms_py
+        lda #0                      ; a screen coordinate, so on screen by
+        sta ms_px_hi                ; construction: both high bytes are zero
+        sta ms_py_hi
+        jmp ms_draw_16x16_at
+.endproc
+
+; -----------------------------------------------------------------------------
+; ms_draw_16x16_at -- place one 16x16 metasprite from a SIGNED 16-bit position.
+;
+;   ms_px / ms_px_hi = screen X of the left edge, signed 16-bit
+;   ms_py / ms_py_hi = TRUE screen Y of the top edge, signed 16-bit
+;   tmp2             = first native tile index of the frame
+;   tmp3             = OAM attribute byte (palette in bits 1-0)
+;
+; Returns carry CLEAR if any quadrant was placed, SET if the metasprite was
+; refused for want of OAM slots. A metasprite entirely off screen returns CLEAR
+; with nothing placed: it was not refused, there was simply nothing to draw.
+;
+; WHY THE SIGN MATTERS, and why ms_draw_16x16 could get away without it. The
+; player's screen position is a screen position by construction -- the camera
+; follows it, so it is always 0..255. An entity's is a DIFFERENCE between two
+; 16-bit world coordinates, and a metasprite straddling the left edge has a
+; left edge at -8 while its right half is plainly visible. Computed as an
+; unsigned byte, -8 is 248, which is inside the 0..248 the old code accepted,
+; so the left half of the character would have appeared at the RIGHT edge of
+; the screen. Testing the high byte is what prevents that.
+;
+; Clobbers A, X, Y, tmp4, tmp5, tmp6, ms_count.
+; -----------------------------------------------------------------------------
+.proc ms_draw_16x16_at
         ; Four quadrants need four free slots. Refuse the whole metasprite
         ; rather than half of it: half a character is harder to diagnose than
         ; no character.
@@ -116,7 +156,8 @@
         sta tmp4                    ; quadrant counter 0..3
 quad_loop:
         ; ---- quadrant offsets: bit 0 is right, bit 1 is bottom ----
-        lda tmp0
+        lda ms_px
+        ldy ms_px_hi
         ldx tmp4
         cpx #0
         beq x_done
@@ -124,22 +165,33 @@ quad_loop:
         beq x_done
         clc
         adc #8                      ; right-hand quadrants
+        bcc x_done
+        iny                         ; carried into the high byte
 x_done:
-        sta tmp5                    ; quadrant screen X
+        sta tmp5                    ; quadrant screen X, low byte
+        ; High byte non-zero means the quadrant is off screen in one direction
+        ; or the other: negative (high byte $FF) or past 255 (high byte 1).
+        ; Either way there is nothing to draw and nothing to clamp.
+        cpy #0
+        bne next_quad
 
         ; X $F9-$FF is past the right edge and invisible; see the header.
         lda tmp5
         cmp #249
         bcs next_quad
 
-        lda tmp1
+        lda ms_py
+        ldy ms_py_hi
         ldx tmp4
         cpx #2
         bcc y_done
         clc
         adc #8                      ; bottom quadrants
-        bcs next_quad               ; past 255: far below the picture
+        bcc y_done
+        iny
 y_done:
+        cpy #0
+        bne next_quad
         ; OAM Y $EF-$FF hides a sprite, and OAM Y is the true Y minus one, so
         ; the first true Y that cannot be shown is 240. Anything below that is
         ; clipped by the hardware at scanline 239, which is what lets a
