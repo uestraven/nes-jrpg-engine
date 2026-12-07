@@ -256,8 +256,8 @@ NES game or as a bug.
 | | |
 |---|---|
 | Branch | `m1c-camera-streaming` |
-| Local HEAD | **`9ed3579`** |
-| Remote `origin/m1c-camera-streaming` | **`9057d94`** — four revisions behind; everything for 007-C is local only |
+| Local HEAD | the tip of `m1c-camera-streaming`. **A document cannot name its own commit**, so the stable identifier to quote is the runtime revision: **`9448263`**, which is what the release ROM is built from and what its build ID says |
+| Remote `origin/m1c-camera-streaming` | **`9057d94`** — behind by every 007-C revision; all of this assignment's work is local only |
 | Merged to `main`? | **No.** `main` is still at `2a64aa7` (M1-B) |
 | Tagged? | **No** M1-C tag exists, and none was created |
 | Working tree | clean at handoff |
@@ -422,6 +422,7 @@ M1-C, oldest first, all on `m1c-camera-streaming`:
 | `9057d94` | oracle negative controls — **the revision on `origin`, and the one 007-C §1 reviewed** |
 | `9448263` | 007-C: the mandated seam schedule was never in force, plus three more defects. **Runtime revision of the release ROM** |
 | `9ed3579` | 007-C: the authoritative owner-playtest package and its exact identity. Docs and package only — the ROM is byte-identical to `9448263`'s, verified |
+| *(tip)* | 007-C: the local and remote revisions at handoff. Docs only |
 
 Baseline: `2a64aa7` on `main`, tag `m1b-complete`.
 
