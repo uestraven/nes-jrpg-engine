@@ -7,14 +7,16 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 11.8,
+  "wall_clock_seconds": 12.1,
   "timeouts": {
     "mesen_seconds": 1300,
     "shell_seconds": 1360,
     "subprocess_seconds": 1480
   },
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
-  "rom_sha256": "2a748cc4db5b8fbdfb97108f54de82048c6210cdc12ab1554107d9a5a6bbabde",
+  "rom_name": "m0-diagnostics",
+  "symbol_profile": "diagnostic",
+  "rom_sha256": "71dcdfb49af1879847ef6bc36c22f9461deb3a5b1a25da33e62536851f74d82d",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -245,7 +247,7 @@
     "PASS the menu is redrawn after a reset",
     "PASS reset restored default banking (got 0,2,4,5,6,7,0,1, want 0,2,4,5,6,7,0,1)",
     "PASS the frame counter restarted after the reset (2241 -> 232)",
-    "INFO screenshot integration-after-reset: 2235 bytes PNG",
+    "INFO screenshot integration-after-reset: 2253 bytes PNG",
     "-- post-reset pass --",
     "PASS post-reset: entered index 0",
     "PASS post-reset: index 0 drew its header",
@@ -283,8 +285,8 @@
   "failures": [],
   "blobs": {
     "integration-after-reset": {
-      "bytes": 2235,
-      "crc32": "726C23A1"
+      "bytes": 2253,
+      "crc32": "67CF9E5F"
     },
     "integration-pad1-buttons": {
       "bytes": 1731,

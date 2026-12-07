@@ -14,7 +14,9 @@
     "subprocess_seconds": 880
   },
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
-  "rom_sha256": "2a748cc4db5b8fbdfb97108f54de82048c6210cdc12ab1554107d9a5a6bbabde",
+  "rom_name": "m0-diagnostics",
+  "symbol_profile": "diagnostic",
+  "rom_sha256": "71dcdfb49af1879847ef6bc36c22f9461deb3a5b1a25da33e62536851f74d82d",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -41,10 +43,10 @@
     "PASS menu: entry 'SAVE MEMORY TEST'",
     "PASS menu: entry 'FRAME TIMING TEST'",
     "PASS menu: entry 'STRESS TEST'",
-    "INFO screenshot menu: 2235 bytes PNG",
+    "INFO screenshot menu: 2253 bytes PNG",
     "SCREEN menu 02|  NES JRPG ENGINE",
     "SCREEN menu 03|  HARDWARE DIAGNOSTICS",
-    "SCREEN menu 05|  BUILD: EF161517",
+    "SCREEN menu 05|  BUILD: D4739FD+",
     "SCREEN menu 08|  . SYSTEM STATUS",
     "SCREEN menu 09|    GRAPHICS TEST",
     "SCREEN menu 10|    CONTROLLER TEST",
@@ -65,7 +67,7 @@
     "PASS status: '8KB BATTERY' on screen",
     "PASS status: background rendering on",
     "PASS status: vblank NMI enabled",
-    "INFO screenshot status: 3474 bytes PNG",
+    "INFO screenshot status: 3483 bytes PNG",
     "SCREEN status 02|  NES JRPG ENGINE",
     "SCREEN status 03|  SYSTEM STATUS",
     "SCREEN status 05|  CONFIGURED BY THIS ROM",
@@ -75,7 +77,7 @@
     "SCREEN status 09|   CHR ROM     256KB 256 UNITS",
     "SCREEN status 10|   PRG NVRAM   8KB BATTERY",
     "SCREEN status 11|   MIRRORING   MAPPER CTRL",
-    "SCREEN status 12|   BUILD       EF161517",
+    "SCREEN status 12|   BUILD       D4739FD+",
     "SCREEN status 14|  MEASURED THIS SESSION",
     "SCREEN status 15|   FRAMES      00042",
     "SCREEN status 16|   MISSED      00000",
@@ -372,8 +374,8 @@
       "crc32": "A10D7617"
     },
     "menu": {
-      "bytes": 2235,
-      "crc32": "726C23A1"
+      "bytes": 2253,
+      "crc32": "67CF9E5F"
     },
     "mirror": {
       "bytes": 2019,
@@ -388,8 +390,8 @@
       "crc32": "24FB019A"
     },
     "status": {
-      "bytes": 3474,
-      "crc32": "4CC31BBD"
+      "bytes": 3483,
+      "crc32": "0AA2EDF3"
     },
     "stress": {
       "bytes": 3107,

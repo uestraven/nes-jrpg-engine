@@ -211,7 +211,7 @@ PASS the ROM booted back into the menu (got 0, want 0)
 PASS the menu is redrawn after a reset
 PASS reset restored default banking (got 0,2,4,5,6,7,0,1, want 0,2,4,5,6,7,0,1)
 PASS the frame counter restarted after the reset (2241 -> 232)
-INFO screenshot integration-after-reset: 2235 bytes PNG
+INFO screenshot integration-after-reset: 2253 bytes PNG
 -- post-reset pass --
 PASS post-reset: entered index 0
 PASS post-reset: index 0 drew its header

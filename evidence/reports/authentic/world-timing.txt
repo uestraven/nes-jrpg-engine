@@ -1,0 +1,30 @@
+INFO attribution: program counter in [$E0B6,$E2B6)
+-- steady state, fixed viewport, no scene load --
+PPU steady: vblank=1500 blanked=0 postrender=0 prerender=0 raster-ok=0 raster-bad=0 total=78300 ungated_total=78300 nmi_pc=1500 main_pc=0 vblank_sl=241..246 oam_dma=300 oam_writes=76800 oam_dma_when=vblank:300
+PPU steady by register: $2000=300 $2001=300 $2003=300 $2004=76800 $2005=600
+PASS steady state: no PPU access during active rendering over 300 frames (got 0, want 0)
+PASS steady state: no PPU access on the pre-render line (got 0, want 0)
+PASS steady state: no missed frame deadline (got 0, want 0)
+INFO steady state: 0.00 VRAM bytes/frame and 261.00 PPU register writes/frame, against the 96-byte budget
+PASS steady-state VRAM traffic is within the 96-byte budget
+INFO per-frame NMI register writes: $2000 1.00, $2001 1.00, $2005 2.00, $2006 0.00, $2007 0.00, OAM DMA bursts 1.00
+PASS exactly one OAM DMA per frame while the player is on screen (got 1, want 1)
+INFO OAM DMA costs 513 or 514 CPU cycles of the 2273-cycle vertical blank, about 23% of it, and happens 1.00 times a frame
+INFO steady state: spare idle count 1900, about 26600 CPU cycles of main-thread slack per frame at 14 cycles per spin iteration
+PASS the main thread has measurable slack in steady state (1900 spin iterations)
+-- scene load, forced blank --
+PASS selector advanced, triggering a scene load
+PPU scene_load: vblank=300 blanked=975 postrender=0 prerender=0 raster-ok=1 raster-bad=0 total=9468 ungated_total=87768 nmi_pc=1250 main_pc=26 vblank_sl=241..253 oam_dma=32 oam_writes=8192 oam_dma_when=vblank:32
+PPU scene_load by register: $2000=34 $2001=34 $2003=32 $2004=8192 $2005=66 $2006=66 $2007=1044
+PASS a scene load legitimately writes 975 accesses with rendering off, far beyond the 96-byte vblank budget -- which is why it runs in forced blank
+PASS scene load: nothing written during active rendering (got 0, want 0)
+PASS scene load: nothing written on the pre-render line (got 0, want 0)
+INFO one scene load writes 1044 bytes through $2007: 960 nametable + 64 attribute + 16 background palette + 4 sprite palette = 1044 expected
+PASS a scene load writes exactly the bytes the formats predict (got 1044, want 1044)
+-- repeated scene loads --
+PPU repeated_loads: vblank=1490 blanked=5860 postrender=0 prerender=0 raster-ok=6 raster-bad=0 total=41148 ungated_total=128916 nmi_pc=7200 main_pc=156 vblank_sl=241..253 oam_dma=132 oam_writes=33792 oam_dma_when=vblank:132
+PASS six consecutive scene loads: nothing during active rendering (got 0, want 0)
+INFO missed frames across six scene loads: 0
+-- headroom for M1-C --
+INFO the NTSC vertical blank is 2273 CPU cycles. Steady state spends it on the fixed NMI costs only -- no queued VRAM data -- so essentially the whole queue budget of 96 bytes per frame is unspent and available to M1-C's incremental column and row updates.
+PASS no rejected engine operation (got 0, want 0)

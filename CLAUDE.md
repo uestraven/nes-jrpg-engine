@@ -14,6 +14,19 @@ a change and a bug that is invisible until it runs on real hardware.
 | the NMI handler, the update queue, anything per-frame | `docs/architecture/FRAME_TIMING.md` |
 | the Makefile, generators, linker config | `docs/architecture/BUILD_SYSTEM.md` |
 | the Mesen harness, evidence, execution modes | `docs/architecture/REFERENCE_EMULATOR.md` |
+| the production ROM's RAM | `docs/architecture/PRODUCTION_MEMORY_MAP.md` |
+| the map renderer, attributes, palettes | `docs/architecture/WORLD_RENDERER.md`, `METATILE_FORMAT.md` |
+| the player, movement, collision | `docs/architecture/PLAYER_ENTITY.md`, `MOVEMENT_AND_COLLISION.md` |
+| sprites, OAM, animation | `docs/architecture/METASPRITE_RENDERER.md`, `ANIMATION.md`, `SPRITE_PIPELINE.md` |
+
+**Before writing any constant that encodes a hardware behaviour — a threshold,
+a register value, a limit — open the reference page and quote it.** Two defects
+in this project trace to not doing that: the M1-A attribute byte
+(`docs/milestones/M1A_ERRATUM.md`) and the M1-B sprite clipping threshold
+(`docs/milestones/M1B_REPORT.md` §13). Both were written from memory, both were
+wrong, and in both cases the page said so plainly. §3 already requires citing
+the page and recording the read date; this is a note about *when* in the work
+to do it, which is before rather than after.
 
 ## 2. Hard invariants
 
@@ -98,7 +111,7 @@ looking at.
 |---|---|---|
 | `Host*` | the built artifact is well formed | `tests/test_host_*.py` |
 | `Tool*` | the verification emulator is correct | `tests/test_tool_cpu.py`, `tests/test_tool_model.py` |
-| `Emulated*` | the ROM behaves correctly under a hardware model | `tests/test_emulated.py` |
+| `Emulated*` | the ROM behaves correctly under a hardware model | `tests/test_emulated.py` (diagnostic ROM), `tests/test_emulated_world.py` (production ROM) |
 | *independent emulator* | the ROM behaves correctly under an unrelated emulator | `make mesen-verify`, `make crosscheck`, `make mesen-qualify` |
 | *physical* | observed on a real console | **never automated** — `docs/hardware/PHYSICAL_VALIDATION.md` |
 
@@ -141,6 +154,27 @@ Rules:
 7. Keep every string ≤ 28 characters and within ASCII 32-94. There are tests for
    both; `_` has no glyph.
 
+### 6b. Working on the production ROM instead
+
+The two targets are separate and share only the runtime services. The
+production equivalents of the rules above:
+
+* **`src/world/ram_world.s` is the only place the production ROM reserves
+  RAM**, declared in `src/world/world.inc`, documented in
+  `PRODUCTION_MEMORY_MAP.md`. Invariant 1 reads "one RAM module per ROM
+  target"; the two never link together.
+* Segments are `WORLD`/`WORLDRO` (bank 62) and `WORLD2`/`WORLDRO2` (bank 63),
+  both fixed. Compiled resources go in `RESTILE`/`RESSPR` (bank 0, window A)
+  and `RESMAP` (bank 1, window B), and are **read through a window, never
+  executed**.
+* Add new modules to `WORLD_OWN` in the `Makefile`, not `SOURCES`.
+* The production ROM has **no text renderer**, so nothing can be reported on
+  screen. New state that a test needs to see must be a named variable the
+  symbol profile in `tools/container/gen_lua_symbols.py` exports — a Mesen
+  script raises on a symbol that is not in the prelude.
+* Anything that writes OAM goes through `src/world/metasprite.s` and the
+  existing `oam_dirty` handshake. Do not add a second DMA path.
+
 ## 7. Include dependencies are tracked — keep it that way
 
 `ca65 --create-full-dep` emits each module's include graph and the Makefile
@@ -182,11 +216,24 @@ The project's credibility rests on these.
 
 ## 10. Milestone scope
 
-M0-A is complete. **M0 is not complete, and M0-B is not authorised.** Do not
-implement map engines, party management, combat, inventory, equipment, character
-progression, dialogue, quests, production art or music, a desktop editor, story,
-PAL support, or custom mapper hardware. Do not add speculative abstractions for
-features that belong to later milestones.
+**M0 is complete** (`docs/milestones/M0_CLOSURE.md`, tag `m0-complete`).
+**M1-A is complete and fully accepted** (`M1A_CLOSURE.md`, tag `m1a-complete`).
+**M1-B is implemented and awaiting architectural review and owner playtesting**
+(`M1B_REPORT.md`) — it is **not** accepted and **not** merged.
+
+**M1-C is not authorised.** Do not implement camera scrolling, NPCs, party
+management, combat, inventory, equipment, character progression, dialogue,
+quests, saving the player's position, production art or music, a desktop
+editor, story, PAL support, or custom mapper hardware. Do not create the
+production game repository. Do not add speculative abstractions for features
+that belong to later milestones.
+
+Two decisions are recorded as **open** rather than made, and both must be
+settled before the code they constrain is written:
+
+* attribute streaming for a scrolling camera — `docs/decisions/0003`;
+* whether `Q_BUDGET_BYTES` is still 96 now that OAM DMA occupies about 23% of
+  the vertical blank — `PRODUCTION_FRAME_TIMING.md` §2.
 
 If a change seems to need one of those, it belongs in a decision record and a
 conversation with the project owner, not in the code.

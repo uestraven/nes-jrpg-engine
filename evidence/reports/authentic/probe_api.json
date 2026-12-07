@@ -14,7 +14,9 @@
     "subprocess_seconds": 480
   },
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
-  "rom_sha256": "2a748cc4db5b8fbdfb97108f54de82048c6210cdc12ab1554107d9a5a6bbabde",
+  "rom_name": "m0-diagnostics",
+  "symbol_profile": "diagnostic",
+  "rom_sha256": "71dcdfb49af1879847ef6bc36c22f9461deb3a5b1a25da33e62536851f74d82d",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -54,7 +56,7 @@
     "emu.displayMessage: fn",
     "emu.getLogWindowLog: fn",
     "emu.getLabelAddress: fn",
-    "takeScreenshot: ok, 2235 bytes, magic=89504E47",
+    "takeScreenshot: ok, 2253 bytes, magic=89504E47",
     "memType.nesSaveRam=48 nesMemory=8 nesPpuMemory=9",
     "eventType: codeBreak:number endFrame:number inputPolled:number irq:number nmi:number reset:number scriptEnded:number startFrame:number stateLoaded:number stateSaved:number",
     "PASS probe completed"

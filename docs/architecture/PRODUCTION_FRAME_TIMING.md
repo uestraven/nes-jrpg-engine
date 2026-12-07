@@ -50,7 +50,8 @@ Two figures changed and the change in each is worth naming.
 
 **The register count jumped from 4 to 261 and VRAM traffic did not move.** The
 instrumentation sees OAM DMA as 256 writes to `$2004`, so the raw count is
-256 + 5. Those are not VRAM writes, do not go through `$2007`, and do not count
+256 + 4 + 1: the DMA, the four NMI shadow writes M1-A already paid, and one
+write to `$2003` (OAMADDR) to reset the OAM pointer before the DMA begins. Those are not VRAM writes, do not go through `$2007`, and do not count
 against the 96-byte queue budget. The two are reported separately rather than
 summed because they compete for the vertical blank in completely different
 ways: a queued VRAM write costs about 8 cycles a byte and can be split across

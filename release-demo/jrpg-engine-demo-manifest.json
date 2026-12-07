@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "build_id": "A93DF801",
+  "build_id": "861942DA",
   "git": {
-    "commit": "a93df80172231209a9724f0df75fef38723de6e3",
-    "short": "A93DF801",
+    "commit": "861942da200ced116ec201463813efb4c6c300bf",
+    "short": "861942DA",
     "working_tree_dirty": false
   },
   "toolchain": {
@@ -67,45 +67,45 @@
       "kind": "nes",
       "path": "build/jrpg-engine-demo.nes",
       "bytes": 786448,
-      "sha256": "32905c7f806ea60df425e6c757fe2ed7dcab649669be0860816dd0de83778102"
+      "sha256": "c935caf3ae63e37c246dd41e7ac3340acac91a600e8e24f6ff74aaa0ed4cb243"
     },
     {
       "kind": "prg",
       "path": "build/jrpg-engine-demo.prg",
       "bytes": 524288,
-      "sha256": "97114ab40b20232ead13435576e206dbb3abb49b860517b3a8c8a78bbcec06e5"
+      "sha256": "db592c5f9d8aca918bb47fdaa30ee65355368c5103dd8c0643502a2dad43ea21"
     },
     {
       "kind": "chr",
       "path": "build/jrpg-engine-demo.chr",
       "bytes": 262144,
-      "sha256": "12caa5bb3b6cdea5becfe52e893efce3dc805014beb5545fb5ac28120759ee5d"
+      "sha256": "5f6b1f89bba0fc57367ae9a053fd3be2db6595a35ae6250a17953b3f2759ebbd"
     },
     {
       "kind": "map",
       "path": "build/jrpg-engine-demo.map",
-      "bytes": 20208,
-      "sha256": "bea7a18438b1d35594e96b34365df3d676059176c077e73be36f949949f492ce"
+      "bytes": 25186,
+      "sha256": "3d8bcf1cd7854731482e9ab8fad50a4eac4b6a66055c0e1f8dc116c63a31a1e5"
     },
     {
       "kind": "dbg",
       "path": "build/jrpg-engine-demo.dbg",
-      "bytes": 374668,
-      "sha256": "9529010908a58233f87d22441beb0bdfe240b311f1ff3f9c2a2b63ea11d11028"
+      "bytes": 492373,
+      "sha256": "c14e425317e78c7c0db54e9558464589427c10c2574632444dd2a6aac3e2ff54"
     }
   ],
   "prg_banks": [
     {
       "bank": 0,
       "linked_bytes": 0,
-      "non_fill_bytes": 119,
-      "sha256": "23e7c8acad27dba74e4767a9c6a512c2443fdf4110e7a88ff5892898f0611196"
+      "non_fill_bytes": 135,
+      "sha256": "84282c00418758f3f7dbb7f66767c1a87a9e88a9a0fb0c0dfcb901f7d71c9dd5"
     },
     {
       "bank": 1,
       "linked_bytes": 0,
-      "non_fill_bytes": 1614,
-      "sha256": "e99f4570e68b1482fee0f971b5a0481f74bee72fc82562b2cc8952361b21c2ae"
+      "non_fill_bytes": 1902,
+      "sha256": "6e4f1024cfe0d4f49b7ebd7610347d8ed7cf17c375adbfadf67e21d3fc0383b1"
     },
     {
       "bank": 2,
@@ -470,21 +470,21 @@
     {
       "bank": 62,
       "linked_bytes": 0,
-      "non_fill_bytes": 807,
-      "sha256": "20ea8896b303847d9736c8eca2dcecc5ffef487f9759f0652dfd6fb6d8755f85"
+      "non_fill_bytes": 1501,
+      "sha256": "681bed0051d554ec812b88d6fe3934adef714d3bb778059c7a9177b6edaa4741"
     },
     {
       "bank": 63,
       "linked_bytes": 1628,
       "non_fill_bytes": 1609,
-      "sha256": "b26bfd7b35c53dd1e1ba907e8c97221651180689c4c0926ee1cf310722096114"
+      "sha256": "0be5ed73261a88712f3f17afc58eb142a27a712cb2f326a4f69656085660510c"
     }
   ],
   "rom_utilisation": {
     "prg_linked_bytes": 1628,
     "prg_capacity_bytes": 524288,
     "prg_used_percent": 0.3105,
-    "prg_non_fill_bytes": 4149,
+    "prg_non_fill_bytes": 5147,
     "chr_bytes": 262144,
     "chr_used_percent": 100.0,
     "chr_note": "every CHR 1 KiB unit carries generated content, so CHR utilisation is 100% by construction"
@@ -492,7 +492,7 @@
   "internal_ram": {
     "total_bytes": 2048,
     "segments": {
-      "ZEROPAGE": 80,
+      "ZEROPAGE": 87,
       "OAM": 256,
       "PPUQUEUE": 256,
       "BSS": 149

@@ -9,14 +9,16 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 472.2,
+  "wall_clock_seconds": 473.3,
   "timeouts": {
     "mesen_seconds": 2100,
     "shell_seconds": 2160,
     "subprocess_seconds": 2280
   },
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
-  "rom_sha256": "2a748cc4db5b8fbdfb97108f54de82048c6210cdc12ab1554107d9a5a6bbabde",
+  "rom_name": "m0-diagnostics",
+  "symbol_profile": "diagnostic",
+  "rom_sha256": "71dcdfb49af1879847ef6bc36c22f9461deb3a5b1a25da33e62536851f74d82d",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -28,20 +30,20 @@
     "satisfies_sustained_requirement": "true",
     "default_bank_shadow": "0,2,4,5,6,7,0,1",
     "input_sequence": "down*9,a,<idle for the whole run>,b",
-    "initial_frame_count": "142",
     "initial_stress_bank": "8",
-    "initial_err_count": "0",
     "initial_iter_count": "72",
-    "initial_missed_count": "0",
-    "initial_stress_chr": "80",
+    "initial_frame_count": "142",
+    "initial_err_count": "0",
     "initial_sprite_count": "32",
-    "final_frame_count": "43606",
+    "initial_stress_chr": "80",
+    "initial_missed_count": "0",
     "final_stress_bank": "16",
-    "final_err_count": "0",
     "final_iter_count": "43536",
-    "final_missed_count": "0",
-    "final_stress_chr": "24",
+    "final_frame_count": "43606",
+    "final_err_count": "0",
     "final_sprite_count": "32",
+    "final_stress_chr": "24",
+    "final_missed_count": "0",
     "frames_run": "109000",
     "emulated_seconds": "1813.7",
     "emulated_minutes": "30.23",
@@ -152,14 +154,14 @@
     "PASS the menu is intact after the stress run",
     "PASS the stress run restored default banking (got 0,2,4,5,6,7,0,1, want 0,2,4,5,6,7,0,1)",
     "PASS no missed frame survives to the menu (got 0, want 0)",
-    "INFO screenshot stress-back-at-menu: 2238 bytes PNG"
+    "INFO screenshot stress-back-at-menu: 2259 bytes PNG"
   ],
   "checks": 20,
   "failures": [],
   "blobs": {
     "stress-back-at-menu": {
-      "bytes": 2238,
-      "crc32": "96870E0F"
+      "bytes": 2259,
+      "crc32": "0F4226B1"
     },
     "stress-end": {
       "bytes": 3291,

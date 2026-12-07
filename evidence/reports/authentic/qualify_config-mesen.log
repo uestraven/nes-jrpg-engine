@@ -1,8 +1,8 @@
 ------------------------------------------------------
 Loading rom: rom.nes
-File CRC32: 0xB7787EEF
-PRG CRC32: 0xF0F87EF2
-PRG+CHR CRC32: 0x2F21844B
+File CRC32: 0x30DBF81E
+PRG CRC32: 0x7F4CCBB8
+PRG+CHR CRC32: 0xA88202BA
 [iNes] NES 2.0 file: Yes
 [iNes] Mapper: 4 Sub: 0
 [iNes] PRG ROM: 512 KB
@@ -73,8 +73,8 @@ PRG+CHR CRC32: 0x2F21844B
 @@L PASS the APU frame counter has its IRQ inhibited (got true, want true)
 @@L PASS the DMC IRQ is disabled (got false, want false)
 @@L PASS no access to $4018-$401F or $4020-$5FFF (got 0, want 0)
-@@L INFO Mesen's own ROM identity: name=rom.nes sha1=58739CA82AF6FBEFC07E6A725CC2BA6D5BC81019
-@@M mesen_rom_sha1=58739CA82AF6FBEFC07E6A725CC2BA6D5BC81019
+@@L INFO Mesen's own ROM identity: name=rom.nes sha1=9647E4BCA9EB37207D3EF20A47543DCBEA7E6CC3
+@@M mesen_rom_sha1=9647E4BCA9EB37207D3EF20A47543DCBEA7E6CC3
 @@L PASS Mesen reports a SHA-1 for the loaded ROM
 @@M determinism_frame=854
 @@M determinism_cpu_cycles=25430049

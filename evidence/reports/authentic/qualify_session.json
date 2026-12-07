@@ -7,14 +7,16 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 79.6,
+  "wall_clock_seconds": 79.7,
   "timeouts": {
     "mesen_seconds": 1800,
     "shell_seconds": 1860,
     "subprocess_seconds": 1980
   },
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
-  "rom_sha256": "2a748cc4db5b8fbdfb97108f54de82048c6210cdc12ab1554107d9a5a6bbabde",
+  "rom_name": "m0-diagnostics",
+  "symbol_profile": "diagnostic",
+  "rom_sha256": "71dcdfb49af1879847ef6bc36c22f9461deb3a5b1a25da33e62536851f74d82d",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -33,7 +35,7 @@
     "PASS the cartridge boots to the menu (got 0, want 0)",
     "PASS opened system status",
     "PASS status screen is readable",
-    "INFO screenshot session-status: 3488 bytes PNG",
+    "INFO screenshot session-status: 3496 bytes PNG",
     "PASS left system status",
     "PASS opened the graphics test",
     "PASS advanced to graphics page 2",
@@ -102,7 +104,7 @@
     "PASS left the stress test",
     "PASS the menu is intact at the end of the session",
     "PASS the whole session missed no frame (got 0, want 0)",
-    "INFO screenshot session-end: 2238 bytes PNG",
+    "INFO screenshot session-end: 2259 bytes PNG",
     "-- session timeline --",
     "SESSION power on, read the menu               121 frames     2.0s",
     "SESSION system status                         721 frames    12.0s",
@@ -152,8 +154,8 @@
       "crc32": "0CBD8968"
     },
     "session-end": {
-      "bytes": 2238,
-      "crc32": "96870E0F"
+      "bytes": 2259,
+      "crc32": "0F4226B1"
     },
     "session-graphics-page6": {
       "bytes": 1623,
@@ -172,8 +174,8 @@
       "crc32": "73C9DAEE"
     },
     "session-status": {
-      "bytes": 3488,
-      "crc32": "EC13A597"
+      "bytes": 3496,
+      "crc32": "086E8B9F"
     },
     "session-stress": {
       "bytes": 2203,

@@ -11,10 +11,10 @@ PASS menu: entry 'MIRRORING TEST'
 PASS menu: entry 'SAVE MEMORY TEST'
 PASS menu: entry 'FRAME TIMING TEST'
 PASS menu: entry 'STRESS TEST'
-INFO screenshot menu: 2235 bytes PNG
+INFO screenshot menu: 2253 bytes PNG
 SCREEN menu 02|  NES JRPG ENGINE
 SCREEN menu 03|  HARDWARE DIAGNOSTICS
-SCREEN menu 05|  BUILD: EF161517
+SCREEN menu 05|  BUILD: D4739FD+
 SCREEN menu 08|  . SYSTEM STATUS
 SCREEN menu 09|    GRAPHICS TEST
 SCREEN menu 10|    CONTROLLER TEST
@@ -35,7 +35,7 @@ PASS status: '512KB 64 BANKS' on screen
 PASS status: '8KB BATTERY' on screen
 PASS status: background rendering on
 PASS status: vblank NMI enabled
-INFO screenshot status: 3474 bytes PNG
+INFO screenshot status: 3483 bytes PNG
 SCREEN status 02|  NES JRPG ENGINE
 SCREEN status 03|  SYSTEM STATUS
 SCREEN status 05|  CONFIGURED BY THIS ROM
@@ -45,7 +45,7 @@ SCREEN status 08|   PRG ROM     512KB 64 BANKS
 SCREEN status 09|   CHR ROM     256KB 256 UNITS
 SCREEN status 10|   PRG NVRAM   8KB BATTERY
 SCREEN status 11|   MIRRORING   MAPPER CTRL
-SCREEN status 12|   BUILD       EF161517
+SCREEN status 12|   BUILD       D4739FD+
 SCREEN status 14|  MEASURED THIS SESSION
 SCREEN status 15|   FRAMES      00042
 SCREEN status 16|   MISSED      00000

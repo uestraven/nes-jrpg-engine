@@ -25,7 +25,7 @@ emu.log: fn
 emu.displayMessage: fn
 emu.getLogWindowLog: fn
 emu.getLabelAddress: fn
-takeScreenshot: ok, 2235 bytes, magic=89504E47
+takeScreenshot: ok, 2253 bytes, magic=89504E47
 memType.nesSaveRam=48 nesMemory=8 nesPpuMemory=9
 eventType: codeBreak:number endFrame:number inputPolled:number irq:number nmi:number reset:number scriptEnded:number startFrame:number stateLoaded:number stateSaved:number
 PASS probe completed

@@ -14,7 +14,9 @@
     "subprocess_seconds": 680
   },
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
-  "rom_sha256": "2a748cc4db5b8fbdfb97108f54de82048c6210cdc12ab1554107d9a5a6bbabde",
+  "rom_name": "m0-diagnostics",
+  "symbol_profile": "diagnostic",
+  "rom_sha256": "71dcdfb49af1879847ef6bc36c22f9461deb3a5b1a25da33e62536851f74d82d",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -25,7 +27,7 @@
     "nmi_count": "240",
     "implied_scanlines": "261.999",
     "sprite_limit_distinct_rows": "3",
-    "mesen_rom_sha1": "58739CA82AF6FBEFC07E6A725CC2BA6D5BC81019",
+    "mesen_rom_sha1": "9647E4BCA9EB37207D3EF20A47543DCBEA7E6CC3",
     "determinism_frame": "854",
     "determinism_cpu_cycles": "25430049",
     "mode_final": "authentic",
@@ -58,7 +60,7 @@
     "PASS the APU frame counter has its IRQ inhibited (got true, want true)",
     "PASS the DMC IRQ is disabled (got false, want false)",
     "PASS no access to $4018-$401F or $4020-$5FFF (got 0, want 0)",
-    "INFO Mesen's own ROM identity: name=rom.nes sha1=58739CA82AF6FBEFC07E6A725CC2BA6D5BC81019",
+    "INFO Mesen's own ROM identity: name=rom.nes sha1=9647E4BCA9EB37207D3EF20A47543DCBEA7E6CC3",
     "PASS Mesen reports a SHA-1 for the loaded ROM",
     "INFO determinism marker: ppu frame 854 at cpu cycle 25430049",
     "UNVERIFIABLE Nes.ConsoleType=Nes001: no behaviour distinguishes NES-001 from NES-101 for this ROM; the setting is recorded, not observed.",
