@@ -314,6 +314,81 @@ Five tests in `EmulatedProductionVblankBudget`:
 Per the rule in `CLAUDE.md` §5, a budget test that cannot fail is not a budget
 test.
 
+### 4.4a The OTHER budget — the main thread's frame
+
+§4 so far is about the **vertical blank**, which is what §13 asked for. The
+budget that M1-C actually violated is a different one: **the main thread's
+29,780 cycles between NMIs.**
+
+Streaming's expensive work — decoding 31 tile rows, merging 16 attribute
+quadrants, preparing up to 10 queue commands — all happens on the main thread,
+by design (§10 requires it, and `CLAUDE.md` invariants 3 and 4 depend on it).
+None of it is in the vertical blank. So a line can sit comfortably inside the
+84-byte VRAM budget and still overrun the frame.
+
+**Measured with the ROM's own instrumentation.** `spare_lo`/`spare_hi` is the
+idle count the main thread accumulates spinning in `wait_frame`, latched by the
+NMI each frame. It is the right unit because it measures what is left, not what
+was used.
+
+| Frame class | n | min spare | median | Interpretation |
+|---|--:|--:|--:|---|
+| idle | 1,255 | 1,347 | 1,835 | the full slack |
+| row crossing | 68 | 259 | 326 | ~82% consumed |
+| **column crossing** | 107 | **0** | 829 | **the entire slack, at worst** |
+
+A column crossing cost 14,500–22,100 cycles of `stream_update` alone, profiled
+as roughly 6,700 staging, 5,400 attributes and 800 in the queue copy — **no
+single hotspot**, which is why micro-optimisation was not the answer.
+
+**Two scheduling defects, both found here and neither visible in shorter runs:**
+
+| Defect | Rate | Why it was fatal |
+|---|---|---|
+| A frame serviced **both** axes | 2 in 3,000 | 84 + 48 = **132 queue bytes** against 84, and ~30,000 cycles against 29,780 |
+| A frame appended after a **missed deadline** | 36 in 36,230 | the NMI gates `queue_flush` on `nmi_ready`, so the stale line stayed in the queue and the next crossing's append was refused |
+
+Both are now **prevented** rather than counted: a column crossing returns
+without testing the vertical axis, and `stream_update` returns immediately if
+`ppubuf_len` is non-zero. Each costs one frame of streaming latency, which the
+cursors absorb because they are compared rather than counted, and at one pixel
+per frame there are eight frames between crossings.
+
+| After the fix, **36,230 frames** (10:02 emulated) | |
+|---|---|
+| missed deadlines | **0** (was 36) |
+| updates refused | **0** (was 48) |
+| queue peak | **74** bytes of 84 |
+| tile columns / rows streamed | 1,692 / 1,526 |
+| attribute bytes queued / skipped | 14,981 / 12,455 |
+| direction changes | 451 |
+| **min spare on a column frame** | **685** (was 0) — 37% of the idle slack |
+| camera, final vs limits | (393, 704) against (768, 720) |
+| palette and tile oracles after the run | clean |
+
+`EmulatedWorldStability`, Assignment 007 §17's floor of 36,200 frames.
+
+**Why a refusal mattered so much.** `attr_mirror` records an attribute byte as
+sent the moment it is queued, so a refused attribute write is never retried:
+skip-if-unchanged actively declines to repair it. The mechanism that makes
+streaming cheap is the one that makes a dropped write permanent. **Counting a
+refusal is not handling it** — the budget gate told us it happened, and it took
+ten emulated minutes to show that what happened was unrecoverable.
+
+### 4.4b What is still true, and what is not qualified
+
+* The vertical blank is **not** the binding constraint: 70.7% at the measured
+  peak, 88.8% at the bound.
+* The **main thread** is the binding constraint, at 63% of the idle slack on a
+  worst-case column crossing after the fix.
+* **Only 1 px/frame is qualified.** At 2 px/frame a line is needed every 4
+  frames rather than every 8, so the one-frame deferrals above have half the
+  room to absorb. Nothing here qualifies the faster configurations
+  `world.inc` documents — `MAP_STREAMING.md` §5 says so plainly.
+* There is **no headroom analysis for a second entity, NPCs or animated
+  terrain**, all of which would take main-thread time on the same frames.
+  §12 forbids claiming unimplemented features have been timing-qualified.
+
 ### 4.5 What the M1-B projection in this section got wrong
 
 The superseded §4 projected that a column plus its attribute strip would cost 38

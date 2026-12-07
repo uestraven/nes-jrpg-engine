@@ -18,6 +18,7 @@ not here: see tools/container/harness/qualify_world.lua.
 import importlib.util
 import json
 import pathlib
+import re
 import unittest
 
 import support   # must come first: it puts tools/ on sys.path
@@ -1156,3 +1157,53 @@ class HostDiagnosticRomUnchanged(unittest.TestCase):
         """
         chr_start = 16 + CFG["prg_rom_bytes"]
         self.assertEqual(self.frozen[chr_start:], self.built[chr_start:])
+
+
+# ================================ documentation names real tests ===========
+class HostDocumentedTestsExist(unittest.TestCase):
+    """A test class named in the architecture documents must still exist.
+
+    WHY THIS EXISTS. During M1-C a careless span-based edit to
+    `tests/test_emulated_world.py` deleted the whole `EmulatedWorldStability`
+    class -- the 36,200-frame run that had just found two scheduling defects.
+    The suite then reported 392 tests and OK, and the absence was invisible,
+    because a test that does not exist cannot fail.
+
+    That is the same failure mode the M1-C report warns about in other people's
+    code: a check that silently stops running looks exactly like a check that
+    passes. Documentation referencing a class by name is the cheapest available
+    tripwire, and unlike a hardcoded count it does not need updating every time
+    a test is added.
+    """
+
+    DOCS = ("docs/architecture", "docs/milestones", "docs/decisions")
+
+    def test_class_names_in_the_docs_resolve_to_real_test_classes(self):
+        sources = {}
+        for path in (REPO / "tests").glob("test_*.py"):
+            sources[path.name] = path.read_text()
+        declared = set()
+        for text in sources.values():
+            declared.update(re.findall(r"^class\s+(\w+)\(", text, re.M))
+
+        # Only look for names that are obviously test classes, so prose is not
+        # scanned for arbitrary words. A trailing `*` means the document is
+        # referring to a FAMILY of classes by prefix -- `ToolCpu*` is the whole
+        # group, not a class -- so those are matched by prefix instead.
+        pattern = re.compile(r"\b((?:Emulated|Host|Tool)[A-Z]\w+)(\*?)")
+        missing = {}
+        for root in self.DOCS:
+            for path in (REPO / root).rglob("*.md"):
+                text = path.read_text()
+                for name, glob in pattern.findall(text):
+                    if glob:
+                        hit = any(d.startswith(name) for d in declared)
+                    else:
+                        hit = name in declared
+                    if not hit:
+                        missing.setdefault(name + glob, []).append(
+                            str(path.relative_to(REPO)))
+        self.assertEqual(
+            missing, {},
+            "these test classes are named in the documentation but do not "
+            f"exist in tests/: {missing}")

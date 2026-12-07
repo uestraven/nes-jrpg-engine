@@ -231,63 +231,125 @@ local function expectedColour(camX, camY, x, y)
 end
 
 -- ------------------------------------------------------------- measurement
--- Compare rendered pixels against the expectation BY EQUIVALENCE: group the
--- sampled pixels by their expected colour index, take the dominant rendered
--- value in each group as that index's rendering, and count any pixel that
--- disagrees. This needs no emulator palette table and never treats another
--- PPU rendering as the reference.
--- The equivalence mapping is built PER SAMPLE ROW, not for the whole frame.
--- The ROM's vertical-blank timing band applies PPUMASK colour emphasis for the
--- duration of the NMI, which tints the upper scanlines: palette 0's white
--- renders as one RGB value at the top of the screen and a different one lower
--- down. A frame-wide mapping reported 88 of those tinted pixels as streaming
--- errors. A per-row mapping absorbs any effect that is constant along a
--- scanline, which every emphasis and tint effect is, while still catching a
--- wrong palette -- because a wrong palette changes the colour of some pixels
--- in a row and not others.
+-- Compare rendered pixels against the independently computed expectation BY
+-- EQUIVALENCE: learn which rendered value stands for each expected NES colour
+-- index, then count any pixel that disagrees. This needs no emulator palette
+-- table and never treats another PPU rendering as the reference (007-A section
+-- 5 forbids that).
+--
+-- THE MAPPING IS BUILT PER SAMPLE ROW. The ROM's vertical-blank timing band
+-- applies PPUMASK colour emphasis for the duration of the NMI, which tints the
+-- upper scanlines: palette 0's white renders as one RGB value at the top of
+-- the screen and a different one lower down. A frame-wide mapping reported 88
+-- of those tinted pixels as streaming errors. A per-row mapping absorbs any
+-- effect that is constant along a scanline, which every emphasis and tint
+-- effect is, while still catching a wrong palette -- because a wrong palette
+-- changes the colour of some pixels in a row and not others.
+--
+-- THREE GUARDS AGAINST THE MAPPING ABSORBING THE VERY ERROR IT JUDGES.
+-- Assignment 007-B's review addendum, item 3, asked for exactly this: a
+-- learned equivalence can launder a systematic palette error into a consistent
+-- "correct" answer. The original version had two ways to do so and this has
+-- none:
+--
+--   1. CALIBRATE AWAY FROM THE SEAM. The mapping is learned only from the
+--      columns in [CAL_LO, CAL_HI], a band that excludes both the left seam
+--      (x 0-15) and the right edge (x 248-255), and is then APPLIED to the
+--      whole range under test. A seam error can no longer vote on the standard
+--      it is measured against. Previously the mapping was learned from the same
+--      pixels it judged, so an error wide enough to be the majority of its
+--      colour group in a row defined itself as correct.
+--
+--   2. REQUIRE INJECTIVITY. Distinct expected NES colour indices must render
+--      to distinct values. The fixture's four palettes are chosen so their
+--      colour-1 entries all differ, so a collision is not possible unless the
+--      rendering is faulty -- and if two indices collided, a palette SWAP
+--      between them would have been completely invisible. A collision is now
+--      a reported failure, not a silent pass.
+--
+--   3. REQUIRE DOMINANCE. The winning rendered value must account for at least
+--      DOMINANCE of its group. A group where no value is clearly dominant
+--      means the calibration band itself is inconsistent, which is a result
+--      worth failing on rather than resolving by majority vote.
+--
+-- An expected index that never appears in the calibration band cannot be
+-- judged. Those pixels are counted as UNJUDGED and reported separately; they
+-- are never counted as correct.
+
+local CAL_LO, CAL_HI = 32, 223      -- the clean band: no seam at either end
+local DOMINANCE = 0.80
+
+-- Learn exp -> rendered, per row, from the calibration band only.
+-- Returns groups, plus a list of problems found in the calibration itself.
+local function calibrate(camX, camY, buf)
+  local groups, problems = {}, {}
+  for _, y in ipairs(SAMPLE_ROWS) do
+    local hist = {}
+    for x = CAL_LO, CAL_HI do
+      local exp = expectedColour(camX, camY, x, y)
+      local act = buf[y * SCREEN_W + x + 1]
+      hist[exp] = hist[exp] or {}
+      hist[exp][act] = (hist[exp][act] or 0) + 1
+    end
+    groups[y] = {}
+    local seen = {}
+    for exp, h in pairs(hist) do
+      local best, bestN, total = nil, -1, 0
+      for act, n in pairs(h) do
+        total = total + n
+        if n > bestN then best, bestN = act, n end
+      end
+      -- guard 3: dominance
+      if bestN < total * DOMINANCE then
+        problems[#problems + 1] = string.format(
+          "row %d, expected colour $%02X: no dominant rendering (%d of %d)",
+          y, exp, bestN, total)
+      end
+      -- guard 2: injectivity
+      if seen[best] ~= nil and seen[best] ~= exp then
+        problems[#problems + 1] = string.format(
+          "row %d: expected colours $%02X and $%02X both render as %d, so a "
+          .. "swap between them would be invisible", y, seen[best], exp, best)
+      end
+      seen[best] = exp
+      groups[y][exp] = best
+    end
+  end
+  return groups, problems
+end
+
 local function measure(camX, camY, maskedLeft, xLo, xHi)
   local buf = emu.getScreenBuffer()
-  local groups, counts = {}, {}
   local samples = {}
 
   xLo = xLo or 0
   xHi = xHi or (SCREEN_W - 1)
+
+  -- The standard is learned away from the seam, then applied to it.
+  local groups, calProblems = calibrate(camX, camY, buf)
+
   for _, y in ipairs(SAMPLE_ROWS) do
-    counts[y] = {}
     for x = xLo, xHi do
-      local exp = expectedColour(camX, camY, x, y)
-      local act = buf[y * SCREEN_W + x + 1]
-      samples[#samples + 1] = { x = x, y = y, exp = exp, act = act }
-      counts[y][exp] = counts[y][exp] or {}
-      counts[y][exp][act] = (counts[y][exp][act] or 0) + 1
-    end
-  end
-  for y, byExp in pairs(counts) do
-    groups[y] = {}
-    for exp, hist in pairs(byExp) do
-      local best, bestN = nil, -1
-      for act, n in pairs(hist) do
-        if n > bestN then best, bestN = act, n end
-      end
-      groups[y][exp] = best
+      samples[#samples + 1] = {
+        x = x, y = y,
+        exp = expectedColour(camX, camY, x, y),
+        act = buf[y * SCREEN_W + x + 1],
+      }
     end
   end
 
-  local badX, bad = {}, 0
-  for _, s in ipairs(samples) do
-    if groups[s.y][s.exp] ~= s.act then
-      -- A pixel inside the masked strip is not an error when the mask is on:
-      -- it is SUPPOSED to be the backdrop there.
-      if not (maskedLeft and s.x < 8) then
-        bad = bad + 1
-        badX[s.x] = (badX[s.x] or 0) + 1
-      end
-    end
-  end
-
+  local badX, bad, unjudged = {}, 0, 0
   local offenders = {}
   for _, s in ipairs(samples) do
-    if groups[s.y][s.exp] ~= s.act and not (maskedLeft and s.x < 8) then
+    -- A pixel inside the masked strip is not an error when the mask is on:
+    -- it is SUPPOSED to be the backdrop there.
+    local exempt = maskedLeft and s.x < 8
+    local want = groups[s.y][s.exp]
+    if want == nil then
+      if not exempt then unjudged = unjudged + 1 end
+    elseif want ~= s.act and not exempt then
+      bad = bad + 1
+      badX[s.x] = (badX[s.x] or 0) + 1
       if #offenders < 16 then offenders[#offenders + 1] = s end
     end
   end
@@ -303,6 +365,9 @@ local function measure(camX, camY, maskedLeft, xLo, xHi)
     minX = (maxX >= 0) and minX or -1, maxX = maxX,
     width = (maxX >= 0) and (maxX - minX + 1) or 0,
     offenders = offenders, groups = groups,
+    -- Reported so a weak measurement cannot be mistaken for a clean one.
+    unjudged = unjudged,
+    calProblems = calProblems,
   }
 end
 
@@ -473,6 +538,25 @@ local function main()
             "MODEL VALIDATION: with no aliasing (world columns w0..w0+31) the "
             .. "screen matches the independent expectation on every sampled "
             .. "pixel, so later differences are the seam and not the model")
+
+  -- THE CALIBRATION MUST ITSELF BE SOUND, or every "0 bad pixels" below is
+  -- worthless. Addendum item 3: a learned colour equivalence can launder a
+  -- systematic palette error, so the three guards in calibrate() are asserted
+  -- rather than merely computed.
+  for _, why in ipairs(base.calProblems) do
+    H.log("CALIBRATION PROBLEM: " .. why)
+  end
+  H.checkEq(#base.calProblems, 0,
+            "the colour equivalence mapping is injective and dominant in "
+            .. "every sampled row, so no palette swap can hide inside it")
+  H.checkEq(base.unjudged, 0,
+            "every sampled pixel's expected colour also occurs in the "
+            .. "calibration band, so none is unjudged and silently counted "
+            .. "as correct")
+  H.log(string.format(
+    "CALIBRATION: learned from x=%d..%d only, which excludes the left seam "
+    .. "(x 0-15) and the right edge (x 248-255), so a seam error cannot vote "
+    .. "on the standard that judges it", 32, 223))
   H.screenshot("attr-fixture-stationary")
 
   -- Now the aliased layout -- the one a scrolling renderer must use -- at the

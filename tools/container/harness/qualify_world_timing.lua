@@ -18,7 +18,8 @@
 --   whole scene up; and
 --
 --   steady state, which is what happens on a frame where nothing is being
---   loaded. M1-A has a fixed viewport, so steady state is nearly free, and the
+--   loaded. With the player idle the camera does not move and nothing is
+--   streamed, so steady state is nearly free, and the
 --   headroom that leaves is the budget M1-C's scrolling and animation will
 --   spend. Reporting that number is the point of this script.
 --
@@ -26,7 +27,11 @@
 -- docs/architecture/REFERENCE_EMULATOR.md section 7. They are unchanged here:
 -- reusing the qualified instrumentation is what section 14 asks for.
 
-local Q_BUDGET_BYTES = 96        -- the enforced per-frame VRAM ceiling
+-- The PRODUCTION per-frame VRAM ceiling, re-derived by measurement for M1-C
+-- (PRODUCTION_FRAME_TIMING.md section 4). NOT the diagnostic ROM's 96: that
+-- figure was derived against a vertical blank with nothing in it, and this ROM
+-- runs OAM DMA every frame.
+local Q_BUDGET_BYTES = 84
 local NTSC_VBLANK_CYCLES = 2273
 local CYCLES_PER_IDLE_ITER = 14  -- wait_frame's spin loop, from FRAME_TIMING.md
 
@@ -53,7 +58,7 @@ local function main()
   -- ---------------------------------------------------------------- steady
   -- A frame on which nothing is loaded. This is the production runtime's
   -- actual per-frame cost, and the number section 14 asks for.
-  H.log("-- steady state, fixed viewport, no scene load --")
+  H.log("-- steady state, player idle, no scene load --")
   local s = measure(watch, "steady", 300)
   H.checkEq(s["raster-bad"], 0,
             "steady state: no PPU access during active rendering over 300 frames")
@@ -92,7 +97,7 @@ local function main()
   --
   -- The burst is also why the raw PPU-write count per frame jumps from about 4
   -- to about 261: the watcher sees OAM DMA as 256 writes to $2004. Those are
-  -- not VRAM traffic and do not count against the 96-byte queue budget, which
+  -- not VRAM traffic and do not count against the queue budget, which
   -- is why the two figures are reported separately rather than summed.
   local oamPerFrame = s.oamBursts / 300
   H.checkEq(math.floor(oamPerFrame + 0.5), 1,
@@ -140,16 +145,23 @@ local function main()
 
   local nt_bytes = watch.byReg[0x2007] or 0
   -- The arithmetic, stated so the measurement can disagree with it:
-  --   960  30 nametable rows of 32 tiles
-  --    64  the attribute table
+  --  1920  TWO nametables of 30 rows x 32 tiles
+  --   128  TWO attribute tables
   --    16  four background palettes of four entries
   --     4  ONE sprite palette, added in M1-B for the player
   --  ----
-  --  1044
-  local expected = 960 + 64 + 16 + 4
+  --  2068
+  --
+  -- M1-B's figure was 1044, for ONE nametable. M1-C's scene preparation fills
+  -- BOTH, because horizontal mirroring stacks them into a 32x60 virtual map
+  -- and the camera can be anywhere in it (NAMETABLE_MANAGEMENT.md section 5).
+  -- This assertion caught the change rather than absorbing it, which is what
+  -- it is for: the measured 2068 was correct and the expectation was stale.
+  local expected = 2 * 960 + 2 * 64 + 16 + 4
   H.log("INFO one scene load writes " .. nt_bytes ..
-        " bytes through $2007: 960 nametable + 64 attribute + 16 background " ..
-        "palette + 4 sprite palette = " .. expected .. " expected")
+        " bytes through $2007: 1920 nametable (both) + 128 attribute (both) " ..
+        "+ 16 background palette + 4 sprite palette = " .. expected ..
+        " expected")
   H.meta("scene_load_vram_bytes", nt_bytes)
   H.checkEq(nt_bytes, expected,
             "a scene load writes exactly the bytes the formats predict")
@@ -174,18 +186,23 @@ local function main()
   H.meta("missed_repeated_loads", H.u16("missed_count") - m0)
 
   -- -------------------------------------------------------------- headroom
-  -- What is left for M1-C. Stated as the measured steady-state slack, not as
-  -- a projection of what scrolling will cost.
-  H.log("-- headroom for M1-C --")
+  -- Steady state here is an IDLE player, so it measures the floor, not the
+  -- cost of scrolling. What a crossing frame actually costs was measured
+  -- separately and is the binding constraint: PRODUCTION_FRAME_TIMING.md
+  -- section 4.4a. Do not read the slack below as headroom for streaming --
+  -- streaming is not running in this window.
+  H.log("-- steady-state floor, player idle --")
   watch.reset()
   H.wait(200)
   local spareFinal = H.u8("spare_lo") + H.u8("spare_hi") * 256
   local vblankUsed = NTSC_VBLANK_CYCLES
   H.log(string.format(
-    "INFO the NTSC vertical blank is %d CPU cycles. Steady state spends it on "
-    .. "the fixed NMI costs only -- no queued VRAM data -- so essentially the "
-    .. "whole queue budget of %d bytes per frame is unspent and available to "
-    .. "M1-C's incremental column and row updates.",
+    "INFO the NTSC vertical blank is %d CPU cycles. With the player IDLE no "
+    .. "line is streamed, so none of the %d-byte queue budget is spent -- this "
+    .. "is the floor and not a statement about scrolling. Measured separately, "
+    .. "a streamed column peaks at 59 queue bytes and 70.7%% of the vertical "
+    .. "blank, and the binding constraint is the MAIN THREAD's frame rather "
+    .. "than the vertical blank at all.",
     vblankUsed, Q_BUDGET_BYTES))
   H.meta("vblank_cycles", vblankUsed)
   H.meta("queue_budget_bytes", Q_BUDGET_BYTES)

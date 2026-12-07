@@ -240,18 +240,28 @@ regions of the oversized map.
 
 ---
 
-## 8. Limitations
+## 8. What M1-C changed, and what this module still is
 
-* **Fixed viewport.** M1-A renders a region and stops. Smooth scrolling is
-  M1-C.
-* **One nametable.** The renderer writes `$2000` only. Scrolling will need the
-  second nametable and the mirroring mode to match.
-* **Vertical region step is 14, not 15.** `VIEW_MT_H` is 15, which is odd, so
-  an even vertical step must round down — consecutive vertical regions overlap
-  by one metatile row. For an engineering selector that makes the seam visible;
-  a real camera scrolls by pixels and will not have this property.
-* **Column access is not O(1).** Fetching a vertical strip costs one row-table
-  lookup per row. Fine today; worth measuring if vertical scrolling becomes the
-  hot path.
-* **No sprites.** M1-A renders no sprites, so sprite palettes are deliberately
-  left alone rather than written with values nothing uses.
+**This module is still the SCENE renderer — the whole-screen draw done in
+forced blank on a map load.** M1-C did not replace it. The per-frame
+incremental updates that keep the picture correct as the camera moves are a
+separate module, `src/world/stream.s`, and the two share only the metatile
+expansion idea described in §1.
+
+| M1-A/M1-B limitation | Status after M1-C |
+|---|---|
+| **Fixed viewport** — renders a region and stops | **superseded.** The camera scrolls by pixels in four directions; `CAMERA_SYSTEM.md`. Viewport confinement is gone from normal exploration |
+| **One nametable** — writes `$2000` only | **superseded.** Scene preparation fills both physical nametables through the ring mapping, and the mirroring register is set to horizontal; `NAMETABLE_MANAGEMENT.md` |
+| **Vertical region step is 14, not 15** — consecutive regions overlap by a metatile row | **gone.** That was an artifact of stepping by whole regions. A pixel camera has no region step |
+| **Column access is not O(1)** — one row-table lookup per tile row | **still true, and it is now the hot path.** Measured: a streamed column costs 14,500–22,100 cycles of main-thread work, against 8,000 for a row. `MAP_STREAMING.md` §3 and `PRODUCTION_FRAME_TIMING.md` §4.4a. A one-metatile-row decode cache halves the lookups; the asymmetry remains |
+| **No sprites** | **superseded** by M1-B's player metasprite; `METASPRITE_RENDERER.md` |
+
+### Still true of this module
+
+* It renders **one metatile row at a time**, so its RAM cost does not scale
+  with map size — §1, and the property M1-C's streamer inherited.
+* It runs only in **forced blank**, so it is exempt from the vertical-blank
+  byte budget that constrains streaming.
+* A scene load now costs about **15–24 frames** rather than M1-B's three,
+  because it fills both nametables. Nothing may assume a fixed number; see
+  `NAMETABLE_MANAGEMENT.md` §5 for the 33 tests that assumed one.

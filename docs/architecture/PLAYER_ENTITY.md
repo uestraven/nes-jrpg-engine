@@ -64,9 +64,10 @@ thing whatever the viewport is showing. The screen position is computed by
 
 Assignment 006 §5 requires that separation. The reason it matters:
 
-* **The camera becomes separable.** M1-C adds a camera by changing one
-  subtraction in `player_screen_pos`. Movement, collision and animation do not
-  know the viewport exists.
+* **The camera becomes separable.** This held: M1-C's camera changed
+  `player_screen_pos` and nothing else about movement, collision or animation,
+  none of which know the camera exists. It was not quite "one subtraction" —
+  see the correction below.
 * **Collision is a map question.** The metatile under the player is
   `player_mt_x`, directly — no division, no subtraction of a scroll offset.
 * **A save file can hold a position.** Two bytes, map-relative, meaningful
@@ -99,10 +100,34 @@ from the **viewport origin**, which is 0–15 metatiles by construction, so
 `(mt - view) * 16 + offset` is at most `15 * 16 + 15 = 255` and fits a byte
 exactly. That is not luck — it is why the viewport is 16 metatiles wide.
 
-If M1-C introduces a camera that scrolls within a map larger than 16 metatiles,
-this arithmetic stays valid as long as the camera's origin is what the player
-is measured against. A 16-bit absolute pixel position would be needed only if
-something wanted a distance across a whole map, which nothing does.
+### What M1-C actually required — a correction to the paragraph above
+
+The prediction was that "this arithmetic stays valid as long as the camera's
+origin is what the player is measured against", and that a 16-bit pixel
+position "would be needed only if something wanted a distance across a whole
+map, which nothing does".
+
+**Something did: the camera.** `cam_x`/`cam_y` are 16-bit world pixel
+positions, because a 64-metatile-wide map is 1,024 pixels across. So
+`player_screen_pos` now computes a **signed 16-bit intermediate** —
+`player_mt * 16 + player_off − cam_shown` — and narrows to a byte only at the
+end, once the result is known to be on screen.
+
+The *conclusion* survives: the player's stored position is still two bytes and
+still map-relative, and no absolute pixel position is stored anywhere. Only the
+intermediate widened.
+
+**The widening exposed a latent bug, which is the part worth remembering.**
+`player_off_x` is two's complement: travelling left or up it holds −1 to −15 as
+`$FF` down to `$F1`. M1-B added it as an *unsigned* byte and got away with it,
+because the 8-bit result wrapped modulo 256 to the same value and the sprite
+landed in the right place by accident. In 16-bit arithmetic the same expression
+is wrong by exactly 256, and the camera jumped a full screen the first time the
+player walked left. `CAMERA_SYSTEM.md` §5.
+
+Widening an arithmetic path exposes sign errors the narrow path silently
+absorbed. The M1-B code was not wrong; it was right for a reason that stopped
+being true.
 
 ---
 
@@ -168,8 +193,8 @@ NPCs are a later milestone and are **not** authorised.
 | Claim | Evidence |
 |---|---|
 | Position is logical and screen position derived | `test_the_metasprite_is_where_the_logical_position_says` recomputes the screen position from the logical one and compares against real OAM |
-| Starts at the viewport centre, on an enterable tile | `test_the_player_starts_at_the_centre_of_the_viewport`, `test_the_starting_tile_is_enterable` |
-| Moves with the viewport when the region changes | `test_changing_region_moves_the_player_with_the_viewport` |
+| Starts where the map header's validated `spawn` says, on an enterable tile | `test_the_player_starts_where_the_map_header_says`, `test_the_starting_tile_is_enterable`, `test_the_player_spawns_where_the_map_says` |
+| ~~Moves with the viewport when the region changes~~ | **superseded by M1-C** — there is no fixed viewport to move with. `EmulatedCameraTracking` replaces it |
 | Never inside a blocking metatile | `test_the_player_never_ends_inside_a_blocking_metatile`, and the stability run samples it 30 times over 18,210 frames |
 | State stays in range over a long run | the stability run's `player_state_out_of_range_events`, 0 |
 

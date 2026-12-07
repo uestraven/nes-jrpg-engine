@@ -18,6 +18,9 @@ a change and a bug that is invisible until it runs on real hardware.
 | the map renderer, attributes, palettes | `docs/architecture/WORLD_RENDERER.md`, `METATILE_FORMAT.md` |
 | the player, movement, collision | `docs/architecture/PLAYER_ENTITY.md`, `MOVEMENT_AND_COLLISION.md` |
 | sprites, OAM, animation | `docs/architecture/METASPRITE_RENDERER.md`, `ANIMATION.md`, `SPRITE_PIPELINE.md` |
+| the camera, scrolling, coordinate spaces | `docs/architecture/CAMERA_SYSTEM.md` |
+| tile streaming, what speeds it sustains | `docs/architecture/MAP_STREAMING.md` |
+| the nametable ring, mirroring, the two wrap moduli | `docs/architecture/NAMETABLE_MANAGEMENT.md` |
 | background palettes while scrolling, the attribute seam | `docs/architecture/ATTRIBUTE_STREAMING.md`, `docs/decisions/0003` |
 | the production ROM's per-frame CPU and VRAM budget | `docs/architecture/PRODUCTION_FRAME_TIMING.md` §4 |
 

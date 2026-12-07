@@ -1,0 +1,164 @@
+{
+  "script": "qualify_scroll_visual.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 6.9,
+  "timeouts": {
+    "mesen_seconds": 700,
+    "shell_seconds": 760,
+    "subprocess_seconds": 880
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
+  "rom_name": "jrpg-engine-demo",
+  "symbol_profile": "world",
+  "rom_sha256": "e81dcfe37f3b559e66d480bbc1fd0e81b19e0bd9abffcb1af7ce5e3a233fa554",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "3000",
+    "cam_x": "404",
+    "cam_y": "720",
+    "streamed_cols": "45",
+    "streamed_rows": "76",
+    "queue_overflows": "0",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "1852",
+    "checks": "38",
+    "failures": "0"
+  },
+  "report_lines": [
+    "PASS advanced the map selector",
+    "PASS advanced the map selector",
+    "PASS advanced the map selector",
+    "PASS advanced the map selector",
+    "PASS selected the large streaming map (got 4, want 4)",
+    "INFO map is 64x60 metatiles, cam_max (768,720)",
+    "INFO mirroring $A000 = $01 (01 = stacked, the approved arrangement)",
+    "INFO ppu_mask = $1C (bit 1 clear = leftmost 8 background pixels blanked)",
+    "PASS stacked nametables are selected (got 1, want 1)",
+    "PASS the leftmost 8 background pixels are blanked (got 0, want 0)",
+    "PASS sprites are NOT clipped at the left edge, so the player stays visible there (got 4, want 4)",
+    "INFO screenshot scroll-00-start: 3441 bytes PNG",
+    "INFO screenshot scroll-01-right: 3099 bytes PNG",
+    "INFO screenshot scroll-02-right: 2980 bytes PNG",
+    "INFO screenshot scroll-03-right: 2187 bytes PNG",
+    "INFO screenshot scroll-04-right: 2251 bytes PNG",
+    "INFO screenshot scroll-05-right: 2212 bytes PNG",
+    "INFO screenshot scroll-06-right: 2380 bytes PNG",
+    "INFO screenshot scroll-07-right: 2331 bytes PNG",
+    "INFO screenshot scroll-08-right: 2193 bytes PNG",
+    "PASS the camera moved right: 40 -> 385",
+    "INFO screenshot scroll-01-down: 2487 bytes PNG",
+    "INFO screenshot scroll-02-down: 2859 bytes PNG",
+    "INFO screenshot scroll-03-down: 3099 bytes PNG",
+    "INFO screenshot scroll-04-down: 3382 bytes PNG",
+    "INFO screenshot scroll-05-down: 3607 bytes PNG",
+    "INFO screenshot scroll-06-down: 3662 bytes PNG",
+    "INFO screenshot scroll-07-down: 3584 bytes PNG",
+    "INFO screenshot scroll-08-down: 3548 bytes PNG",
+    "INFO screenshot scroll-09-down: 3419 bytes PNG",
+    "INFO screenshot scroll-10-down: 3406 bytes PNG",
+    "INFO screenshot scroll-corner-southeast: 3110 bytes PNG",
+    "INFO southeast corner: cam (400,720) clamped to (768,720)",
+    "PASS the camera travelled east (400 of 768); the river blocks a blind route",
+    "PASS camera clamped in y (got 720, want 720)",
+    "INFO cam now (404,720) scroll (148,0) ctrl $8A",
+    "PASS no VRAM update was ever refused (got 0, want 0)",
+    "PASS no missed frame deadline (got 0, want 0)"
+  ],
+  "checks": 13,
+  "failures": [],
+  "blobs": {
+    "scroll-00-start": {
+      "bytes": 3441,
+      "crc32": "15125F88"
+    },
+    "scroll-01-down": {
+      "bytes": 2487,
+      "crc32": "C188A09C"
+    },
+    "scroll-01-right": {
+      "bytes": 3099,
+      "crc32": "9A857027"
+    },
+    "scroll-02-down": {
+      "bytes": 2859,
+      "crc32": "A27A3024"
+    },
+    "scroll-02-right": {
+      "bytes": 2980,
+      "crc32": "D438B161"
+    },
+    "scroll-03-down": {
+      "bytes": 3099,
+      "crc32": "0591D3ED"
+    },
+    "scroll-03-right": {
+      "bytes": 2187,
+      "crc32": "F66DC5A8"
+    },
+    "scroll-04-down": {
+      "bytes": 3382,
+      "crc32": "8E1D4105"
+    },
+    "scroll-04-right": {
+      "bytes": 2251,
+      "crc32": "57F41C68"
+    },
+    "scroll-05-down": {
+      "bytes": 3607,
+      "crc32": "944776AE"
+    },
+    "scroll-05-right": {
+      "bytes": 2212,
+      "crc32": "2870AFFB"
+    },
+    "scroll-06-down": {
+      "bytes": 3662,
+      "crc32": "9A6CB45E"
+    },
+    "scroll-06-right": {
+      "bytes": 2380,
+      "crc32": "8D584287"
+    },
+    "scroll-07-down": {
+      "bytes": 3584,
+      "crc32": "330777D4"
+    },
+    "scroll-07-right": {
+      "bytes": 2331,
+      "crc32": "021F5A66"
+    },
+    "scroll-08-down": {
+      "bytes": 3548,
+      "crc32": "419CDE89"
+    },
+    "scroll-08-right": {
+      "bytes": 2193,
+      "crc32": "85157661"
+    },
+    "scroll-09-down": {
+      "bytes": 3419,
+      "crc32": "7DC4AE03"
+    },
+    "scroll-10-down": {
+      "bytes": 3406,
+      "crc32": "61321D23"
+    },
+    "scroll-corner-southeast": {
+      "bytes": 3110,
+      "crc32": "B95D7B3D"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": null,
+  "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47",
+  "sram_channel": null
+}

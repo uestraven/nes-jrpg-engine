@@ -342,29 +342,42 @@ local function qualifyViewportAndSelection()
   H.log("-- viewport confinement, map and region selection --")
 
   local vx, vy = H.u8("view_mt_x"), H.u8("view_mt_y")
+  -- WHAT BOUNDS THE PLAYER IS THE MAP, NOT A VIEWPORT. M1-B confined the
+  -- player to the 16x15 metatiles on screen and this loop asserted that.
+  -- Assignment 007 section 8 removed the confinement, so the bound is now the
+  -- map edge and terrain.
+  --
+  -- The old assertion kept PASSING after the removal, because the map reached
+  -- here is exactly one screen and the player could not leave it anyway. It
+  -- was measuring a coincidence. The map bound is the real invariant.
   for _, dir in ipairs({ DIR_UP, DIR_LEFT, DIR_DOWN, DIR_RIGHT }) do
     hold({ BUTTON_FOR[dir] }, STEP_FRAMES * 20)
     release(STEP_FRAMES)
     local x, y = pos()
-    H.check(x >= vx and x < vx + VIEW_W and y >= vy and y < vy + VIEW_H,
+    H.check(x < H.u8("map_width") and y < H.u8("map_height"),
             "walking " .. BUTTON_FOR[dir] .. " left the player at (" .. x
-            .. "," .. y .. "), inside the viewport at (" .. vx .. "," .. vy
-            .. ")")
+            .. "," .. y .. "), inside the " .. H.u8("map_width") .. "x"
+            .. H.u8("map_height") .. " map")
+    H.checkEq(collisionAt(x, y), 0,
+              "and on an enterable metatile, not inside terrain")
   end
 
-  -- Map selection: A advances the map and re-places the player at the centre
-  -- of the new viewport.
+  -- Map selection: A advances the map and re-places the player at the SPAWN
+  -- THE MAP DECLARES. M1-B derived it as the centre of the fixed viewport,
+  -- view + (8, 7); M1-C reads a validated `spawn` from the map header, because
+  -- there is no viewport to be the centre of -- and because a derived centre
+  -- put the player inside a tree on the large map.
   local map0 = H.u8("demo_map")
   H.check(H.press("a"), "A advanced the map selector")
   H.wait(STEP_FRAMES * 2)
   H.check(H.u8("demo_map") ~= map0,
           "the map changed from " .. map0 .. " to " .. H.u8("demo_map"))
-  local nvx, nvy = H.u8("view_mt_x"), H.u8("view_mt_y")
   local px, py = pos()
-  H.checkEq(px, nvx + VIEW_W // 2, "the player is re-placed at the centre")
-  H.checkEq(py, nvy + VIEW_H // 2, "on both axes")
+  H.checkEq(px, H.u8("map_init_mt_x"),
+            "the player is re-placed at the spawn the map header declares")
+  H.checkEq(py, H.u8("map_init_mt_y"), "on both axes")
   H.checkEq(collisionAt(px, py), 0,
-            "and the centre metatile is enterable, so the player can move")
+            "and the spawn metatile is enterable, so the player can move")
 
   -- Region selection on the oversized map.
   for _ = 1, 6 do
@@ -380,10 +393,14 @@ local function qualifyViewportAndSelection()
     H.check(H.u8("demo_region") ~= r0 or
             (H.u8("view_mt_x") .. "," .. H.u8("view_mt_y")) ~= o0,
             "the viewport moved to a different region")
+    -- The player no longer "moves with the viewport" -- there is no viewport.
+    -- A region change reloads the scene, which re-places the player at the
+    -- map's declared spawn. That assertion is superseded, not deleted quietly.
     local x, y = pos()
-    H.checkEq(x, H.u8("view_mt_x") + VIEW_W // 2,
-              "the player moved with the viewport")
-    H.checkEq(y, H.u8("view_mt_y") + VIEW_H // 2, "on both axes")
+    H.checkEq(x, H.u8("map_init_mt_x"),
+              "a region change re-places the player at the map's spawn")
+    H.checkEq(y, H.u8("map_init_mt_y"), "on both axes")
+    H.checkEq(collisionAt(x, y), 0, "and on an enterable metatile")
   else
     H.log("INFO no oversized map reached; region selection not exercised here")
   end

@@ -862,6 +862,37 @@ attr_col:
         sec
         sbc tmp4
         and #31
+
+        ; ---- THE ALIASED MEMBER MUST NOT WIN THIS QUADRANT --------------
+        ; Offset 31 is world column c0+32: the column ARRIVING at the right
+        ; edge, which the ring puts in the same physical column as c0 and which
+        ; the 8-pixel mask hides. It shares this attribute quadrant with the
+        ; VISIBLE column c0+1, and the approved schedule (007-B section 3) is
+        ; LATE at phase 0 -- the quadrant shows the visible column's palette,
+        ; because the aliased column has no right-edge sliver yet.
+        ;
+        ; Writing it from offset 31 instead gave the quadrant the incoming
+        ; column's palette. On a one-screen map that column is off the map
+        ; entirely, so the quadrant took the blank palette 0 and the leftmost
+        ; VISIBLE metatile column rendered in the wrong palette -- 8 pixels
+        ; wide at screen x 8-15, full height, with the camera STATIONARY at
+        ; the origin and no scrolling involved at all.
+        ;
+        ; Measured on the interior map: $23C0 held $CC, so the two left
+        ; quadrants read palette 0 where the map says 3, while the two right
+        ; quadrants were correct. The displayed-region oracle never caught it
+        ; because the large map's spawn puts the camera at x=40, not 0; the
+        ; Mesen qualification caught it because it checks maps whose camera
+        ; cannot move.
+        ;
+        ; This only arises when c0 is EVEN. For odd c0 the quadrant's even
+        ; member already resolves to offset 30 -- world column c0+31, the
+        ; rightmost VISIBLE column -- so the loop picks a visible member
+        ; unaided.
+        cmp #31
+        bne member_resolved
+        lda #0                      ; world column c0+1, the visible partner
+member_resolved:
         clc
         adc tmp4
         sta str_tmp0
@@ -1087,15 +1118,41 @@ r_br:   lda mt_tile_br, y
 ; cursor behind and the next frame catches up, rather than a line being lost.
 ; A map change resets them, which is what invalidates obsolete requests.
 ;
-; ONE LINE PER FRAME AT MOST. At one pixel per frame a crossing happens every
-; eighth frame, so there is never more than one line of work pending; the loop
-; below handles only a single step in each axis and leaves any further
-; difference to the next frame. Section 12 forbids unbounded backlogs and this
-; is why there cannot be one.
+; ONE LINE PER FRAME AT MOST -- per FRAME, not per axis. At one pixel per frame
+; a crossing happens every eighth frame, so no more than one line is ever
+; pending per axis, and section 12 forbids unbounded backlogs.
+;
+; But servicing BOTH axes in one frame does not fit, and an earlier version did.
+; See the comment at one_line_is_enough below for the measurement. Any further
+; difference is left to the next frame, which is safe because the cursors are
+; compared rather than counted.
 ;
 ; Clobbers A, X, Y, ptr and all main-thread scratch.
 ; -----------------------------------------------------------------------------
 .proc stream_update
+        ; ---- DEFER IF THE PREVIOUS LINE IS STILL IN THE QUEUE ----------
+        ; Normally the queue is empty here, because the NMI flushed it at the
+        ; top of this frame. It is NOT empty if the previous frame missed its
+        ; deadline: the handler gates the flush on nmi_ready, so a frame whose
+        ; main-thread work overran leaves its line sitting in the queue.
+        ;
+        ; Appending on top of that is what turns a one-frame timing hiccup into
+        ; PERMANENT corruption. Measured: a missed frame left 75 bytes in the
+        ; queue, the next crossing's ninth attribute command was refused by the
+        ; budget, and attr_mirror had already recorded it as sent -- so
+        ; skip-if-unchanged declined to repair it, for good. 36 missed frames
+        ; produced 48 refusals over ten emulated minutes.
+        ;
+        ; Deferring instead costs one frame of streaming latency and nothing
+        ; else, because the cursors are COMPARED, not counted: this frame does
+        ; no work, str_col and str_row stay where they were, and the next frame
+        ; does the same work with the queue empty. That idempotence was already
+        ; the design; this just uses it.
+        lda ppubuf_len
+        beq queue_clear
+        rts
+queue_clear:
+
         ; ---- current camera tile position, into DEDICATED storage ----
         ; Not tmp scratch: the attribute pass below reaches the update queue
         ; and clobbers tmp0-tmp7.
@@ -1110,8 +1167,9 @@ r_br:   lda mt_tile_br, y
         beq h_same
 h_cross:
         jsr stream_column
-h_same:
+        jmp one_line_is_enough
 
+h_same:
         ; ---- vertical crossing? Recompute, because stream_column's
         ; attribute pass went through the queue and clobbered everything. ----
         jsr cam_tiles
@@ -1124,6 +1182,27 @@ h_same:
 v_cross:
         jsr stream_row
 v_same:
+one_line_is_enough:
+        ; ---- ONE LINE PER FRAME, NOT ONE PER AXIS -----------------------
+        ; A column crossing jumps straight here rather than also testing the
+        ; vertical axis. The header comment used to say "a single step in each
+        ; axis", and that was the defect: measured, a frame that streamed a
+        ; column AND a row needed 84 + 48 = 132 queue bytes against an 84-byte
+        ; budget, and about 30,000 cycles of main-thread work against the
+        ; 29,780 a frame has. It overran the frame and had updates refused, and
+        ; a refused attribute update is permanent (see attr_queue_byte).
+        ;
+        ; It happens without diagonal movement, which this engine does not
+        ; have: a direction change can leave one axis' crossing still pending
+        ; when the other axis crosses. Rare -- 2 frames in 3,000 of
+        ; reversal-heavy travel -- which is exactly why it had to be measured
+        ; rather than reasoned about.
+        ;
+        ; Deferring the other axis costs one frame of latency and nothing else,
+        ; because the cursors are COMPARED, not counted: str_row is untouched,
+        ; so the next frame sees the same difference and services it with an
+        ; empty queue. At one pixel per frame there are eight frames between
+        ; crossings, so a one-frame deferral cannot accumulate.
 
         ; ---- the phase-1 attribute fix-up -------------------------------
         ; The approved schedule (Assignment 007-B section 3): LATE at phase 0,
@@ -1141,8 +1220,13 @@ v_same:
         ; the attribute writes, so the two were rarely co-resident -- and it
         ; would have put a one-frame palette artifact into the coarse-X parity
         ; that M1C_ATTRIBUTE_SEAM_GATE.md measured as exactly zero at every
-        ; schedule. Cost with no benefit. The budget was never the problem; see
-        ; PRODUCTION_FRAME_TIMING.md for what the measurement actually showed.
+        ; schedule. Cost with no benefit.
+        ;
+        ; The VERTICAL BLANK was never the problem -- it runs at 70.7% of
+        ; budget at the measured peak. The MAIN THREAD's frame was, and the two
+        ; scheduling fixes that mattered are the one-line-per-frame rule and the
+        ; occupied-queue deferral, neither of which touches this schedule.
+        ; PRODUCTION_FRAME_TIMING.md section 4.4a.
         lda cam_x
         and #$07
         beq phase_reset             ; a crossing frame: the flag resets there

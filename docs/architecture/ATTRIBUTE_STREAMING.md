@@ -67,6 +67,52 @@ The fixture is adversarial by design — the palette changes every metatile — 
 the artifact is always present in it. In ordinary content it appears only where
 terrain colour changes across roughly one screen width.
 
+### 2a. The oracle was strengthened, and the figures did not move
+
+Assignment 007-B's review addendum, **item 3**, asked that the pixel oracle be
+hardened so that a *systematic* palette error could not pass through its
+learned colour equivalence. It could have, in two ways, and both are now closed.
+
+The oracle groups sampled pixels by their expected NES colour index, learns
+which rendered value stands for each, and counts disagreements. The weaknesses:
+
+1. **It learned from the same pixels it judged.** An error wide enough to be the
+   majority of its colour group in a row would define itself as correct. The
+   mapping is now learned **only from x 32–223**, a band that excludes both the
+   left seam (x 0–15) and the right edge (x 248–255), and is then *applied* to
+   the region under test. A seam error can no longer vote on the standard that
+   measures it.
+2. **It never checked injectivity.** If two distinct expected colours resolved
+   to the same rendered value, a palette *swap* between them was completely
+   invisible. Distinct expected colours must now render distinctly, and a
+   collision is a reported failure.
+
+A third guard was added: the winning rendered value must account for **≥80%**
+of its group, so a group with no clear majority fails rather than being
+resolved by vote. A pixel whose expected colour never appears in the
+calibration band is counted as **unjudged** and reported, never as correct.
+
+All three are asserted, not merely computed. Measured: **0 calibration
+problems, 0 unjudged pixels.**
+
+**The conclusions did not change**, which is the point of reporting this:
+
+| Schedule | Masked worst | Where |
+|---|--:|---|
+| early | **8 px** | x 8–15, phase 0 |
+| **late / visible** | **7 px** | x 8–14, phase 1 |
+| unmasked, same camera position | 12 px | x 0–11 |
+
+So the **≤ 7 px** figure that 007-B §4's acceptance boundary rests on survives a
+calibration that cannot launder it. Had the figures moved, the earlier
+acceptance would have been based on a measurement artifact.
+
+**What this still does not establish.** The guards prove the mapping is sound;
+they do not prove the oracle would catch *every* class of error. A deliberate
+injected palette swap as a negative control has not been run — `#16`'s negative
+controls are an open item — so the correct reading is "the measurement is not
+self-confirming", not "the measurement is exhaustive".
+
 ---
 
 ## 3. The schedule, and why this one
@@ -151,10 +197,15 @@ displayed quadrant through the ring and compares it against the compiled map.
 * **Vertical scrolling is seam-free in the production ROM**, not merely in the
   fixture, including across the physical nametable boundary and the row-59 wrap
   (`test_palettes_stay_correct_across_the_nametable_row_boundary`).
-* **A stationary camera shows nothing**, which 007-B §5 asked to be
-  established. The streamer does no work when the camera does not move — the
-  cursors are compared, not counted — so there is no mechanism by which it
-  could.
+* **A stationary camera shows nothing *from the streamer*** — it does no work
+  when the camera does not move, because the cursors are compared rather than
+  counted. 007-B §5 asked for this to be established and it is.
+
+  **But that was not the whole stationary story, and the first version of this
+  section was wrong.** Scene *preparation* had a defect of exactly the shape
+  007-B §5 was asking about: with the camera stationary at x = 0, the leftmost
+  visible metatile column rendered in the wrong palette — 8 pixels wide, full
+  height, permanently, with no scrolling involved. §3b.
 
 ### The defect this measurement found
 
@@ -188,6 +239,58 @@ Two consequences beyond the fix:
 Both the pairing and the staging index were written from the structure of the
 *column* rather than the structure of the *attribute table*, which is the same
 mistake in two places.
+
+## 3b. Scene preparation had the same conflict, resolved the wrong way
+
+**Found by `qualify_world.lua` in authentic mode, not by any Python test.**
+
+Scene preparation fills the nametables from a 32-column window `[c0+1, c0+32]`
+— deliberately starting one past the camera's own column, because the masked
+column is where the *incoming* column belongs. For tiles that is the whole
+mechanism that makes scrolling possible.
+
+For **attributes** it was wrong. The quadrant covering physical columns
+`c0 mod 32` and `c0+1 mod 32` was written from the window member at offset 31,
+which is world column **c0+32** — the incoming column, behind the mask. It
+shares the quadrant with the *visible* column c0+1, and the mandated schedule
+is LATE at phase 0: the quadrant must show the **visible** column's palette,
+because the aliased column has no right-edge sliver yet.
+
+**On a map no wider than one screen the incoming column is off the map
+entirely**, so the quadrant took the blank palette 0.
+
+Measured on the interior map: `$23C0` held `$CC` — the two left quadrants read
+palette 0 where the map says 3, while the two right quadrants were correct. On
+screen that is an 8-pixel column at x 8–15, full height, in the wrong palette,
+**with the camera stationary at the origin**.
+
+The fix is one comparison: offset 31 resolves to offset 0 instead. It only
+arises when `c0` is even; for odd `c0` the quadrant's even member already
+resolves to offset 30 — world column c0+31, the rightmost visible column — so
+the loop picks a visible member unaided.
+
+### Why no Python test saw it
+
+Two reasons, both worth keeping.
+
+1. **The displayed-region oracle starts at screen x 8** and the large
+   demonstration map's spawn puts the camera at x = 40, so `tx0` was never 0
+   and the leftmost quadrant of a *stationary, origin* camera was never the one
+   under test. The Mesen qualification checks the small maps, whose camera
+   **cannot** move off zero.
+2. **There was no tile oracle at all.** The palette oracle existed; its tile
+   counterpart did not. Two oracles' worth of surface, one oracle.
+
+Both gaps are closed: `EmulatedWorldNametableTiles` checks every displayed tile
+against the compiled map through the ring, on every map including the
+one-screen ones, and
+`test_the_leftmost_visible_metatile_has_the_right_palette` is the direct
+regression test. It was confirmed to fail against the unfixed ROM.
+
+**The general lesson** is the one the project keeps relearning: a check that
+only ever runs in one configuration is testing that configuration, not the
+engine. The camera's starting position was an incidental property of one map,
+and it was load-bearing for the test coverage.
 
 ## 4. The accepted limitation
 

@@ -27,6 +27,41 @@
 local MAP_VILLAGE, MAP_OVERWORLD, MAP_INTERIOR, MAP_PALETTE = 0, 1, 2, 3
 local VIEW_W, VIEW_H = 16, 15
 local NT_BASE, NT_ATTR = 0x2000, 0x23C0
+local NT_BASE_2, NT_ATTR_2 = 0x2800, 0x2BC0
+
+-- ---------------------------------------------------------- the ring mapping
+-- M1-B's checks mapped a SCREEN position straight to a nametable address,
+-- because the viewport WAS the nametable and the two were the same thing.
+-- M1-C makes VRAM a ring in both axes: a world tile lands at
+-- (W mod 32, R mod 60) across two stacked nametables, and the camera can be
+-- anywhere in the map. Under horizontal mirroring coarse X wraps at 31 without
+-- changing nametable, while coarse Y wraps at 29 and selects the other one --
+-- see NAMETABLE_MANAGEMENT.md.
+--
+-- The old mapping kept PASSING on a stationary camera at the origin and failed
+-- by exactly one tile column per column the camera had travelled. It was
+-- reporting the ring, not a defect: a ring-aware check of the same ROM finds
+-- zero tile and zero attribute mismatches in all four directions.
+local function tileAddr(wtx, wty)
+  local vcol, vrow = wtx % 32, wty % 60
+  local base = (vrow < 30) and NT_BASE or NT_BASE_2
+  return base + (vrow % 30) * 32 + vcol
+end
+
+-- -> address, bit shift of the 2-bit field serving this world tile
+local function attrAddrShift(wtx, wty)
+  local vcol, vrow = wtx % 32, wty % 60
+  local base = (vrow < 30) and NT_ATTR or NT_ATTR_2
+  local r = vrow % 30
+  local addr = base + (r // 4) * 8 + (vcol // 4)
+  local shift = (((r % 4) // 2) * 2 + ((vcol % 4) // 2)) * 2
+  return addr, shift
+end
+
+-- The camera's top-left world TILE coordinate.
+local function camTileOrigin()
+  return H.u16("cam_x") // 8, H.u16("cam_y") // 8
+end
 
 local MAP_NAMES = { [0] = "village", [1] = "overworld", [2] = "interior",
                     [3] = "palette-demo" }
@@ -73,31 +108,40 @@ end
 -- ------------------------------------------------------------ verification
 -- Compare the rendered nametable against the compiled map, metatile by
 -- metatile. Returns mismatches and a bounded sample.
-local function verifyNametable(id, viewX, viewY)
-  local bad, samples = 0, {}
-  for my = 0, VIEW_H - 1 do
-    for mx = 0, VIEW_W - 1 do
-      local index = mapMetatile(id, viewX + mx, viewY + my)
-      local tl, tr, bl, br = metatileTiles(index)
-      local col, row = mx * 2, my * 2
-      local topAddr = NT_BASE + row * 32 + col
-      local botAddr = NT_BASE + (row + 1) * 32 + col
-      local got = { H.ppu8(topAddr), H.ppu8(topAddr + 1),
-                    H.ppu8(botAddr), H.ppu8(botAddr + 1) }
-      local want = { tl, tr, bl, br }
-      for i = 1, 4 do
-        if got[i] ~= want[i] then
-          bad = bad + 1
-          if #samples < 8 then
-            samples[#samples + 1] = string.format(
-              "metatile (%d,%d) index %d quadrant %d: nametable has %d, "
-              .. "resource says %d", mx, my, index, i, got[i], want[i])
+local function verifyNametable(id, w, h)
+  local bad, samples, checked = 0, {}, 0
+  local tx0, ty0 = camTileOrigin()
+  for ty = ty0, ty0 + 29 do
+    for tx = tx0, tx0 + 31 do
+      -- The leftmost 8 pixels are blanked, so that tile column is not shown
+      -- and legitimately holds the aliased world column instead.
+      if tx > tx0 then
+        local mtx, mty = tx // 2, ty // 2
+        if mtx < w and mty < h then
+          local index = mapMetatile(id, mtx, mty)
+          local tl, tr, bl, br = metatileTiles(index)
+          local want
+          if ty % 2 == 0 then
+            want = (tx % 2 == 0) and tl or tr
+          else
+            want = (tx % 2 == 0) and bl or br
+          end
+          local addr = tileAddr(tx, ty)
+          local got = H.ppu8(addr)
+          checked = checked + 1
+          if got ~= want then
+            bad = bad + 1
+            if #samples < 8 then
+              samples[#samples + 1] = string.format(
+                "world tile (%d,%d) -> $%04X: nametable has %d, metatile %d "
+                .. "says %d", tx, ty, addr, got, index, want)
+            end
           end
         end
       end
     end
   end
-  return bad, samples
+  return bad, samples, checked
 end
 
 -- The attribute table in the PPU's own memory must agree with the palettes the
@@ -116,46 +160,46 @@ end
 -- row has no bottom metatiles: its bottom fields cover nametable tile rows
 -- 30-31, which the PPU never displays. Those two fields are masked out of the
 -- comparison rather than guessed at.
-local function verifyAttributes(id, viewX, viewY)
-  local bad, samples = 0, {}
-  local mixed = 0
-  for by = 0, VIEW_H - 1, 2 do
-    for bx = 0, VIEW_W - 1, 2 do
-      local expect, mask = 0, 0
-      local pals = {}
-      for quadrant = 0, 3 do
-        local dy = quadrant // 2
-        local dx = quadrant % 2
-        local my, mx = by + dy, bx + dx
-        if my < VIEW_H and mx < VIEW_W then
-          local pal = metatilePalette(mapMetatile(id, viewX + mx, viewY + my))
-          expect = expect | (pal << (quadrant * 2))
-          mask = mask | (0x03 << (quadrant * 2))
-          pals[#pals + 1] = pal
-        end
-      end
-
-      -- Record whether this map actually exercises mixed palettes, so a pass
-      -- on a uniform map is not mistaken for a pass on the capability.
-      for i = 2, #pals do
-        if pals[i] ~= pals[1] then mixed = mixed + 1; break end
-      end
-
-      local addr = NT_ATTR + (by // 2) * 8 + (bx // 2)
-      local got = H.ppu8(addr) & mask
-      if got ~= expect then
-        bad = bad + 1
-        if #samples < 8 then
-          samples[#samples + 1] = string.format(
-            "attribute byte (%d,%d) at $%04X: PPU has $%02X masked to $%02X, "
-            .. "the compiled metatiles want $%02X (TL..BR palettes %s)",
-            bx, by, addr, H.ppu8(addr), got, expect,
-            table.concat(pals, ","))
+local function verifyAttributes(id, w, h)
+  local bad, samples, checked = 0, {}, 0
+  local seen, mixedSet = {}, {}
+  local tx0, ty0 = camTileOrigin()
+  for ty = ty0, ty0 + 29 do
+    for tx = tx0, tx0 + 31 do
+      if tx > tx0 then                      -- the masked column, as above
+        local mtx, mty = tx // 2, ty // 2
+        if mtx < w and mty < h then
+          local pal = metatilePalette(mapMetatile(id, mtx, mty))
+          local addr, shift = attrAddrShift(tx, ty)
+          local got = (H.ppu8(addr) >> shift) & 0x03
+          checked = checked + 1
+          -- Count an attribute BYTE as mixed if its fields differ.
+          mixedSet[addr] = mixedSet[addr] or {}
+          mixedSet[addr][pal] = true
+          local key = addr .. ":" .. shift
+          if not seen[key] then
+            seen[key] = true
+            if got ~= pal then
+              bad = bad + 1
+              if #samples < 8 then
+                samples[#samples + 1] = string.format(
+                  "world tile (%d,%d) metatile (%d,%d) -> $%04X field %d: "
+                  .. "PPU has palette %d, the compiled metatile says %d",
+                  tx, ty, mtx, mty, addr, shift // 2, got, pal)
+              end
+            end
+          end
         end
       end
     end
   end
-  return bad, samples, mixed
+  local mixed = 0
+  for _, pals in pairs(mixedSet) do
+    local n = 0
+    for _ in pairs(pals) do n = n + 1 end
+    if n > 1 then mixed = mixed + 1 end
+  end
+  return bad, samples, mixed, checked
 end
 
 -- The backdrop and the four background palettes must match the tileset.
@@ -204,13 +248,22 @@ local function qualifyMap(id, tag)
   -- The resource header must be a map of a version this engine implements.
   H.checkEq(mapField(id, 0), 0x4D, tag .. ": resource magic 'M'")
   H.checkEq(mapField(id, 1), 0x50, tag .. ": resource magic 'P'")
-  H.checkEq(mapField(id, 2), 1, tag .. ": map format version 1")
+  -- Bumped to 2 by M1-C, which added the validated `spawn` field to the map
+  -- header. The pipeline refuses a spawn on a non-enterable metatile; M1-B
+  -- derived the start position instead and put the player inside a tree.
+  H.checkEq(mapField(id, 2), 2, tag .. ": map format version 2")
 
-  local vx, vy = H.u8("view_mt_x"), H.u8("view_mt_y")
-  H.checkEq(vx % 2, 0, tag .. ": view x is on an even metatile boundary")
-  H.checkEq(vy % 2, 0, tag .. ": view y is on an even metatile boundary")
-  H.check(vx + VIEW_W <= w, tag .. ": the view fits horizontally")
-  H.check(vy + VIEW_H <= h, tag .. ": the view fits vertically")
+  -- THE CAMERA, NOT A VIEW ORIGIN. M1-B asserted the view origin sat on an
+  -- even metatile boundary and fitted the map, because it stepped by whole
+  -- regions. M1-C scrolls by pixels, so neither is true nor meaningful; what
+  -- must hold is that the camera is inside its clamp limits.
+  local camX, camY = H.u16("cam_x"), H.u16("cam_y")
+  H.check(camX <= H.u16("cam_max_x"),
+          tag .. ": camera x " .. camX .. " is within its limit " ..
+          H.u16("cam_max_x"))
+  H.check(camY <= H.u16("cam_max_y"),
+          tag .. ": camera y " .. camY .. " is within its limit " ..
+          H.u16("cam_max_y"))
 
   local distinct = screenNotBlank()
   H.log("INFO " .. tag .. ": " .. distinct .. " distinct tiles on screen")
@@ -218,12 +271,13 @@ local function qualifyMap(id, tag)
           tag .. ": the screen uses " .. distinct .. " distinct tiles, so it " ..
           "is a rendered scene rather than a uniform fill")
 
-  local bad, samples = verifyNametable(id, vx, vy)
+  local bad, samples, ntChecked = verifyNametable(id, w, h)
   for _, s in ipairs(samples) do H.log("NAMETABLE " .. s) end
-  H.checkEq(bad, 0, tag .. ": all " .. (VIEW_W * VIEW_H * 4) ..
-            " nametable bytes match the compiled metatiles")
+  H.checkEq(bad, 0, tag .. ": all " .. ntChecked ..
+            " displayed nametable bytes match the compiled metatiles, " ..
+            "through the ring")
 
-  local abad, asamples, mixed = verifyAttributes(id, vx, vy)
+  local abad, asamples, mixed = verifyAttributes(id, w, h)
   for _, s in ipairs(asamples) do H.log("ATTRIBUTE " .. s) end
   H.checkEq(abad, 0, tag .. ": all four palette fields of every attribute " ..
             "byte match the compiled metatiles")
@@ -252,8 +306,8 @@ end
 local function qualifyMixedPalettes()
   H.log("-- the palette correction: four palettes per attribute byte --")
 
-  local vx, vy = H.u8("view_mt_x"), H.u8("view_mt_y")
-  local _, _, mixed = verifyAttributes(MAP_PALETTE, vx, vy)
+  local _, _, mixed = verifyAttributes(MAP_PALETTE,
+                                      H.u8("map_width"), H.u8("map_height"))
   H.check(mixed >= 16,
           "the test pattern puts more than one palette in " .. mixed ..
           " attribute bytes, so the mixed case is genuinely exercised")
@@ -325,9 +379,10 @@ local function qualifyRegions()
       verified = verified + 1
       H.log("INFO region " .. H.u8("demo_region") .. " at origin (" .. key .. ")")
 
-      local bad = verifyNametable(MAP_OVERWORLD, vx, vy)
+      local mw, mh = H.u8("map_width"), H.u8("map_height")
+      local bad = verifyNametable(MAP_OVERWORLD, mw, mh)
       H.checkEq(bad, 0, "region (" .. key .. "): nametable matches the map")
-      local abad = verifyAttributes(MAP_OVERWORLD, vx, vy)
+      local abad = verifyAttributes(MAP_OVERWORLD, mw, mh)
       H.checkEq(abad, 0, "region (" .. key .. "): attributes match the map")
       H.screenshot("world-overworld-region-" .. vx .. "-" .. vy)
     end

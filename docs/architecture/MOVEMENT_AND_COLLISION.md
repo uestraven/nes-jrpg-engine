@@ -230,25 +230,38 @@ because `dec` on 0 wraps to 255 and 255 is inside a large map.
 
 ---
 
-## 5. The fixed camera, and the confinement it implies
+## 5. Viewport confinement — removed in M1-C
 
-M1-B has **no scrolling** (Assignment 006 §11 specifies fixed-camera
-exploration and forbids it). The player is therefore confined to the metatiles
-the viewport is showing, and a step whose target is outside the viewport is
-refused by the same routine and counted the same way as a collision.
+**Historical, and recorded because two tests were legitimately superseded by
+its removal.**
 
-**This is a limitation of the milestone, not of the engine.** The check is two
-comparisons against the view origin in `target_metatile`, and M1-C replaces it
-with a camera that follows the player.
+M1-B had **no scrolling** (Assignment 006 §11 specified fixed-camera
+exploration and forbade it). The player was confined to the metatiles the
+viewport was showing, and a step whose target lay outside it was refused by the
+same routine, and counted the same way, as a collision. That was a limitation
+of the milestone, not of the engine — two comparisons against the view origin
+in `target_metatile`.
 
-It is deliberately not disguised as a wall: the demonstration's region selector
-moves the viewport, and the player moves with it, so every part of an oversized
-map is reachable. `test_the_player_cannot_leave_the_fixed_viewport` uses the
-overworld's *second* region, where the viewport edge is not also the map edge,
-so it is testing confinement rather than the bounds check.
+**M1-C removed those two comparisons.** Assignment 007 §8 requires it. What
+bounds the player now is terrain and the map edge; what bounds the *view* is
+the camera clamp, which is a separate thing with separate limits —
+`CAMERA_SYSTEM.md` §3.
 
-The attribute-streaming question M1-C must answer before scrolling code is
-written is recorded in `docs/decisions/0003-attribute-streaming-for-scrolling.md`.
+The consequence worth stating plainly: **near a map edge the camera stops while
+the player keeps going**, so the player leaves the centre of the screen rather
+than the view sliding past the map boundary. That is the required behaviour, not
+a side effect.
+
+Two M1-B tests asserted the confinement and are superseded rather than deleted
+quietly: `test_the_player_cannot_leave_the_fixed_viewport` and
+`test_changing_region_moves_the_player_with_the_viewport`. What replaced them is
+`EmulatedCameraTracking`, whose first test — `test_the_player_crosses_the_old_
+viewport_boundary` — asserts the opposite of the first of those, deliberately.
+
+The attribute-streaming question that had to be answered before any scrolling
+code was written is `docs/decisions/0003-attribute-streaming-for-scrolling.md`;
+it was answered, and the answer is implemented in
+`ATTRIBUTE_STREAMING.md`.
 
 ---
 

@@ -299,14 +299,26 @@ class EmulatedPlayerMovement(unittest.TestCase):
     def pos(self):
         return self.s.u8("player_mt_x"), self.s.u8("player_mt_y")
 
-    def test_the_player_starts_at_the_centre_of_the_viewport(self):
-        """Not at the origin: the centre is where a character has room to walk
-        in every direction, and it is derived from the view origin so it
-        follows the region selector."""
-        vx, vy = self.s.u8("view_mt_x"), self.s.u8("view_mt_y")
-        self.assertEqual(self.pos(), (vx + 8, vy + 7))
-        self.assertEqual(self.s.u8("player_step"), 0, "idle on arrival")
-        self.assertEqual(self.s.u8("player_dir"), 0, "DIR_DOWN")
+    def test_the_player_starts_where_the_map_header_says(self):
+        """M1-B derived the start from the view origin as `view + (8, 7)`, the
+        centre of the fixed viewport. M1-C reads a validated `spawn` from the
+        map header instead, because there is no viewport to be the centre of
+        and because a derived centre put the player inside a tree on the large
+        map.
+
+        This test asserted `view + (8, 7)` until M1-C and kept passing, because
+        on the default map the header's spawn happens to be exactly that. It was
+        therefore measuring a coincidence rather than the engine -- the same way
+        the metasprite position test was. It now reads the header.
+        """
+        s = self.s
+        self.assertEqual(self.pos(),
+                         (s.u8("map_init_mt_x"), s.u8("map_init_mt_y")),
+                         "the player is not at the spawn the map declares")
+        self.assertEqual(s.u8("player_step"), 0, "idle on arrival")
+        self.assertEqual(s.u8("player_dir"), 0, "DIR_DOWN")
+        self.assertEqual(s.u8("player_off_x"), 0, "on the metatile grid")
+        self.assertEqual(s.u8("player_off_y"), 0, "on the metatile grid")
 
     def test_the_starting_tile_is_enterable(self):
         """player_init does not search for a free tile, so the map has to put
@@ -1308,34 +1320,400 @@ class EmulatedProductionVblankBudget(unittest.TestCase):
     def test_a_refused_command_is_counted_not_silently_dropped(self):
         """Section 12 requires queue exhaustion be deterministic AND
         instrumented. A drop that nothing records is indistinguishable from
-        correct streaming until the display is wrong."""
+        correct streaming until the display is wrong.
+
+        HOW THIS TEST CHANGED, and why. It used to force a full queue and then
+        walk, expecting the streamer to append and be refused. That stopped
+        working -- correctly -- once `stream_update` learned to DEFER when the
+        queue is occupied, because deferring is what stops a one-frame timing
+        hiccup becoming permanent corruption. The test was asserting the
+        behaviour the fix removed, and it failed, which is what a good test
+        does when the thing it describes changes.
+
+        The claim still needs proving, so it is now proved against the counting
+        path itself: `attr_queue_byte` is called directly with no room left,
+        which is the one place a refusal can still originate.
+        """
+        s = self.s
+        ram = s.nes.ram
+        qlen = s.addr("ppubuf_len") & 0x07FF
+        before = s.u16("str_overflow")
+
+        # A shadow byte that differs from the mirror, so the write is not
+        # skipped as redundant before the budget is ever consulted.
+        idx = 3
+        ram[(s.addr("attr_shadow") & 0x07FF) + idx] = 0x55
+        ram[(s.addr("attr_mirror") & 0x07FF) + idx] = 0xAA
+        ram[s.addr("tmp5") & 0x07FF] = idx
+        ram[qlen] = CFG_MOVE["Q_BUDGET_WORLD"]      # no room for anything
+
+        self.call("attr_queue_byte")
+
+        self.assertEqual(
+            s.u16("str_overflow"), before + 1,
+            "a refused attribute write was not counted, so a dropped update "
+            "would be invisible")
+        self.assertEqual(
+            ram[qlen], CFG_MOVE["Q_BUDGET_WORLD"],
+            "the refused command still modified the queue")
+
+
+class EmulatedStreamingScheduler(unittest.TestCase):
+    """One line per FRAME, and never on top of an unflushed queue.
+
+    Both of these were defects the stability run found, and both are the kind
+    that appear a couple of times in a thousand frames -- so each has a test
+    that reproduces the condition deliberately rather than waiting for it.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+    def test_no_frame_ever_streams_both_a_column_and_a_row(self):
+        """84 + 48 = 132 queue bytes against a budget of 84, and about 30,000
+        cycles against the 29,780 a frame has. A direction change can make both
+        axes due in the same frame even without diagonal movement."""
+        s = self.s
+        legs = ((BUTTON_RIGHT, 150), (BUTTON_DOWN, 150),
+                (BUTTON_LEFT, 90), (BUTTON_UP, 90),
+                (BUTTON_DOWN, 40), (BUTTON_RIGHT, 40),
+                (BUTTON_UP, 40), (BUTTON_LEFT, 40))
+        prev = (s.u16("str_cols"), s.u16("str_rows"))
+        both = []
+        flown = 0
+        while flown < 3000:
+            for button, length in legs:
+                s.nes.set_buttons(0, button)
+                for _ in range(length):
+                    s.nes.run_frames(1)
+                    flown += 1
+                    now = (s.u16("str_cols"), s.u16("str_rows"))
+                    if now[0] > prev[0] and now[1] > prev[1]:
+                        both.append((flown, s.u16("cam_x"), s.u16("cam_y")))
+                    prev = now
+                s.nes.set_buttons(0, 0)
+                if flown >= 3000:
+                    break
+        self.assertEqual(
+            both[:4], [],
+            f"{len(both)} frames streamed a column AND a row; the first few "
+            f"(frame, cam x, cam y): {both[:4]}")
+
+    def test_streaming_defers_rather_than_appending_to_a_full_queue(self):
+        """The NMI gates queue_flush on nmi_ready, so a missed frame leaves a
+        line in the queue. Appending on top of it is what turned a one-frame
+        hiccup into permanent palette corruption."""
         s = self.s
         ram, cpu = s.nes.ram, s.nes.cpu
         nmi = s.addr("nmi_handler")
         qlen = s.addr("ppubuf_len") & 0x07FF
-        budget = CFG_MOVE["Q_BUDGET_WORLD"]
-        before = s.u16("str_overflow")
 
-        # The queue has to be filled where the STREAMER will see it, which is
-        # after the handler has unwound and before the main thread runs. Poking
-        # ppubuf_len from a frame boundary instead achieves nothing: the flush
-        # has just set it to zero and will do so again before stream_update is
-        # reached. That mistake made this test pass against an unenforced
-        # budget, which is the one thing it must not do.
-        s.nes.set_buttons(0, BUTTON_LEFT)
+        before = (s.u16("str_cols"), s.u16("str_rows"), s.u16("str_overflow"))
+        s.nes.set_buttons(0, BUTTON_RIGHT)
+        # Put a plausible stale line in the queue where the streamer will see
+        # it -- after the handler unwinds, before the main thread runs.
         for _ in range(40):
-            while cpu.pc != nmi:                    # into the handler
+            while cpu.pc != nmi:
                 s.nes.step_instruction()
             sp = cpu.sp
-            while cpu.sp <= sp + 2:                 # and out the other side
+            while cpu.sp <= sp + 2:
                 s.nes.step_instruction()
-            ram[qlen] = budget                      # no room for anything
-            while cpu.pc != nmi:                    # let the main thread try
+            ram[qlen] = 75
+            while cpu.pc != nmi:
                 s.nes.step_instruction()
-            if s.u16("str_overflow") > before:
-                break
         s.nes.set_buttons(0, 0)
-        self.assertGreater(
-            s.u16("str_overflow"), before,
-            "the streamer was given a full queue for 40 frames of travel and "
-            "recorded no refusal")
+        after = (s.u16("str_cols"), s.u16("str_rows"), s.u16("str_overflow"))
+
+        self.assertEqual(
+            after[2], before[2],
+            "an update was refused while the queue was occupied, so the "
+            "streamer appended instead of deferring")
+        self.assertEqual(
+            (after[0], after[1]), (before[0], before[1]),
+            "a line was streamed into an occupied queue")
+
+    def test_a_deferred_line_is_streamed_on_a_later_frame(self):
+        """Deferring must not lose the line. The cursors are compared, not
+        counted, and this is the test that they are -- without it the two
+        deferrals above would be indistinguishable from dropping the work."""
+        s = self.s
+        before = s.u16("str_cols") + s.u16("str_rows")
+        s.hold(BUTTON_RIGHT, 200)
+        s.release()
+        s.hold(BUTTON_DOWN, 200)
+        s.release()
+        after = s.u16("str_cols") + s.u16("str_rows")
+        # 400 px of travel at 8 px per tile line is ~50 lines, in two axes.
+        self.assertGreaterEqual(
+            after - before, 40,
+            f"only {after - before} lines streamed over 400 pixels of travel; "
+            f"deferral is dropping work rather than postponing it")
+        self.assertEqual(s.u16("str_overflow"), 0)
+        self.assertEqual(s.u16("missed_count"), 0)
+
+
+def compiled_map_tiles(session, map_id):
+    """(col,row) -> (tl, tr, bl, br) native tile indices for every metatile.
+
+    The palette counterpart of this already existed; the TILE counterpart did
+    not, and its absence is why a scene-preparation defect reached the Mesen
+    qualification before any Python test saw it.
+    """
+    table = session.addr("world_map_table") + map_id * 2
+    header = session.prg(table) | (session.prg(table + 1) << 8)
+    width = session.prg(header + 4)
+    height = session.prg(header + 5)
+    rows_ptr = session.prg(header + 12) | (session.prg(header + 13) << 8)
+    quads = [session.addr(n) for n in
+             ("mt_tile_tl", "mt_tile_tr", "mt_tile_bl", "mt_tile_br")]
+    grid = {}
+    for row in range(height):
+        entry = rows_ptr + row * 2
+        row_addr = session.prg(entry) | (session.prg(entry + 1) << 8)
+        for col in range(width):
+            index = session.prg(row_addr + col)
+            grid[(col, row)] = tuple(session.prg(q + index) for q in quads)
+    return grid, width, height
+
+
+def ring_tile_address(world_tile_x, world_tile_y):
+    """The physical VRAM address serving a world TILE, under the M1-C ring.
+
+    Columns ring modulo 32 and stay in the same physical nametable, because
+    horizontal mirroring ignores the bit coarse-X wrap toggles. Rows ring
+    modulo 60 and DO cross, because coarse Y wraps at 29 and toggles the
+    nametable select. NAMETABLE_MANAGEMENT.md section 2.
+    """
+    vcol = world_tile_x % 32
+    vrow = world_tile_y % 60
+    base = 0x2000 if vrow < 30 else 0x2800
+    return base + (vrow % 30) * 32 + vcol
+
+
+class EmulatedWorldNametableTiles(unittest.TestCase):
+    """Every displayed TILE, against the compiled map, through the ring.
+
+    The attribute oracle has a counterpart class; this is the tile one, and it
+    was added after `qualify_world.lua` found a scene-preparation defect that
+    no Python test could see. The lesson is recorded rather than just fixed:
+    there were two oracles' worth of surface and only one oracle.
+    """
+
+    def check(self, session, map_id, skip_masked=True):
+        grid, mw, mh = compiled_map_tiles(session, map_id)
+        cam_x, cam_y = session.u16("cam_x"), session.u16("cam_y")
+        tx0, ty0 = cam_x // 8, cam_y // 8
+        bad = []
+        for ty in range(ty0, ty0 + 30):
+            for tx in range(tx0, tx0 + 32):
+                # The leftmost 8 pixels are blanked, so that tile column is not
+                # displayed and legitimately holds the ALIASED world column --
+                # which is the whole mechanism that makes scrolling possible.
+                if skip_masked and tx == tx0:
+                    continue
+                mtx, mty = tx // 2, ty // 2
+                if not (0 <= mtx < mw and 0 <= mty < mh):
+                    continue
+                want = grid[(mtx, mty)][(ty % 2) * 2 + (tx % 2)]
+                got = session.nes.ppu.vram_read(ring_tile_address(tx, ty))
+                if got != want:
+                    bad.append((tx, ty, got, want))
+        return bad
+
+    def test_every_displayed_tile_matches_the_map_on_every_map(self):
+        """Including the maps whose camera cannot move. A one-screen map is
+        where the scene-preparation defect lived, because the camera sits at
+        x = 0 and the leftmost metatile's visible half is on screen."""
+        s = support.WorldSession()
+        for map_id in range(4):
+            limit = 8
+            while s.u8("demo_map") != map_id and limit:
+                s.press(BUTTON_A)
+                limit -= 1
+            if s.u8("demo_map") != map_id:
+                self.skipTest(f"could not select map {map_id}")
+            bad = self.check(s, map_id)
+            self.assertEqual(
+                bad[:4], [],
+                f"map {map_id}: {len(bad)} displayed tiles disagree with the "
+                f"compiled map; (world tile x, y, got, want): {bad[:4]}")
+
+    def test_tiles_stay_correct_while_scrolling_in_all_directions(self):
+        s = support.WorldSession()
+        for _ in range(4):
+            s.press(BUTTON_A)
+        if s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+        for button, frames in ((BUTTON_RIGHT, 200), (BUTTON_DOWN, 200),
+                               (BUTTON_LEFT, 120), (BUTTON_UP, 120)):
+            s.hold(button, frames)
+            s.release()
+            bad = self.check(s, 4)
+            self.assertEqual(
+                bad[:4], [],
+                f"after {frames} frames, {len(bad)} tiles wrong: {bad[:4]}")
+
+    def test_the_leftmost_visible_metatile_has_the_right_palette(self):
+        """The regression test for the scene-preparation defect, stated as the
+        thing a player would have seen: with the camera stationary at the
+        origin, an 8-pixel column at screen x 8-15 rendered in the wrong
+        palette, full height, on every map smaller than the scroll range."""
+        s = support.WorldSession()
+        for map_id in range(4):
+            limit = 8
+            while s.u8("demo_map") != map_id and limit:
+                s.press(BUTTON_A)
+                limit -= 1
+            if s.u8("demo_map") != map_id or s.u16("cam_x") != 0:
+                continue                    # only meaningful at cam_x = 0
+            grid, mw, mh = compiled_map_palettes(s, map_id)
+            byte = s.nes.ppu.vram_read(0x23C0)
+            for field, (mtx, mty) in enumerate(
+                    ((0, 0), (1, 0), (0, 1), (1, 1))):
+                if mtx >= mw or mty >= mh:
+                    continue
+                got = (byte >> (field * 2)) & 0x03
+                self.assertEqual(
+                    got, grid[(mtx, mty)],
+                    f"map {map_id}: attribute $23C0 field {field} serves "
+                    f"metatile ({mtx},{mty}); PPU has palette {got}, the map "
+                    f"says {grid[(mtx, mty)]}. The aliased column must not "
+                    f"win this quadrant -- the visible partner must")
+
+
+class EmulatedWorldStability(unittest.TestCase):
+    """Assignment 007 section 17. Long-run streaming, with the metrics recorded.
+
+    Ten emulated minutes of continuous four-directional travel on the 16-screen
+    map, with direction reversals, so that every mechanism with a cursor, a ring
+    index or a saturating counter is exercised far past the point where an
+    off-by-one would still look like a coincidence.
+
+    It earned its place: it is the only thing that found the two scheduling
+    defects in `EmulatedStreamingScheduler`, both of which occur a couple of
+    times in a thousand frames and neither of which any shorter test reached.
+
+    SLOW BY DESIGN -- about ten minutes of wall clock. It is one test rather
+    than several because the point is the single uninterrupted run; splitting it
+    would reset the state being tested.
+    """
+
+    FRAMES = 36200          # 007 section 17's floor; ~10:02 at 60.1 fps
+
+    def test_ten_minutes_of_streaming_leaves_every_invariant_intact(self):
+        s = support.WorldSession()
+        for _ in range(4):
+            s.press(BUTTON_A)
+        if s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+        # A route that keeps crossing boundaries in both axes and reverses
+        # often, because a reversal is where a cursor comparison can go wrong --
+        # and where both axes can fall due in the same frame.
+        legs = ((BUTTON_RIGHT, 150), (BUTTON_DOWN, 150),
+                (BUTTON_LEFT, 90), (BUTTON_UP, 90),
+                (BUTTON_DOWN, 40), (BUTTON_RIGHT, 40),
+                (BUTTON_UP, 40), (BUTTON_LEFT, 40))
+        flown = 0
+        reversals = 0
+        peak_cam = (0, 0)
+        while flown < self.FRAMES:
+            for button, length in legs:
+                if flown >= self.FRAMES:
+                    break
+                s.hold(button, length)
+                s.release(0)
+                flown += length
+                reversals += 1
+                peak_cam = (max(peak_cam[0], s.u16("cam_x")),
+                            max(peak_cam[1], s.u16("cam_y")))
+
+        metrics = {
+            "frames run": flown,
+            "frame_count (ROM's own)": s.u16("frame_count"),
+            "direction changes": reversals,
+            "missed frame deadlines": s.u16("missed_count"),
+            "VRAM updates refused": s.u16("str_overflow"),
+            "tile columns streamed": s.u16("str_cols"),
+            "tile rows streamed": s.u16("str_rows"),
+            "attribute bytes queued": s.u16("str_attrs"),
+            "attribute writes skipped": s.u16("str_skipped"),
+            "queue high-water mark": s.u8("str_qpeak"),
+            "steps refused by terrain": s.u16("player_blocked"),
+            "peak camera": peak_cam,
+            "final camera": (s.u16("cam_x"), s.u16("cam_y")),
+            "camera limits": (s.u16("cam_max_x"), s.u16("cam_max_y")),
+        }
+        report = "\n".join(f"      {k:28s} {v}" for k, v in metrics.items())
+
+        # --- the assertions, each naming what a failure would mean ----------
+        self.assertEqual(metrics["missed frame deadlines"], 0,
+                         f"a frame deadline was missed, so streaming does not "
+                         f"fit the frame\n{report}")
+        self.assertEqual(metrics["VRAM updates refused"], 0,
+                         f"the budget refused an update; a refused attribute "
+                         f"write is permanent\n{report}")
+        self.assertLessEqual(metrics["queue high-water mark"],
+                             CFG_MOVE["Q_BUDGET_WORLD"],
+                             f"the queue exceeded its budget\n{report}")
+        self.assertGreater(metrics["tile columns streamed"], 100,
+                           f"too little streaming happened for this to be a "
+                           f"stability run\n{report}")
+        self.assertGreater(metrics["tile rows streamed"], 100,
+                           f"vertical streaming barely ran\n{report}")
+
+        # The camera must still be inside its limits after ten minutes of
+        # arithmetic -- this is where a 16-bit slip would have accumulated.
+        self.assertLessEqual(metrics["final camera"][0],
+                             metrics["camera limits"][0],
+                             f"camera X escaped its limit\n{report}")
+        self.assertLessEqual(metrics["final camera"][1],
+                             metrics["camera limits"][1],
+                             f"camera Y escaped its limit\n{report}")
+
+        # The player must still be on the map and not inside terrain.
+        self.assertLess(s.u8("player_mt_x"), s.u8("map_width"))
+        self.assertLess(s.u8("player_mt_y"), s.u8("map_height"))
+
+        # Let the step in progress finish before asking whether one is in
+        # progress. The route ends with the button still held, so a non-zero
+        # player_off_x here means the walk was interrupted mid-stride -- which
+        # is correct behaviour and not an invariant. Asserting it directly
+        # failed the whole run on its last line after every real check had
+        # passed, which is a test defect and was reported as one.
+        for _ in range(MT_PIXELS * 2):
+            if s.u8("player_step") == 0:
+                break
+            s.frames(1)
+        self.assertEqual(s.u8("player_step"), 0,
+                         "a step never completed after the input stopped")
+        self.assertEqual(s.u8("player_off_x"), 0, "came to rest off-grid")
+        self.assertEqual(s.u8("player_off_y"), 0, "came to rest off-grid")
+
+        # And the display must still agree with the map. A streaming defect
+        # that only manifests after thousands of crossings would show here and
+        # nowhere else.
+        oracle = EmulatedWorldAttributePalettes(
+            "test_every_displayed_palette_region_matches_the_world")
+        oracle.s = s
+        bad = oracle.check_displayed()
+        edge = [b for b in bad if b[0] > 15]        # outside the known seam
+        self.assertEqual(
+            edge[:4], [],
+            f"{len(edge)} palette regions away from the documented left-edge "
+            f"seam disagree with the map after {flown} frames\n{report}")
+
+        tiles = EmulatedWorldNametableTiles(
+            "test_every_displayed_tile_matches_the_map_on_every_map")
+        bad_tiles = tiles.check(s, 4)
+        self.assertEqual(
+            bad_tiles[:4], [],
+            f"{len(bad_tiles)} displayed tiles disagree with the map after "
+            f"{flown} frames: {bad_tiles[:4]}\n{report}")
+
+        print(f"\n    stability, {flown} frames:\n{report}")

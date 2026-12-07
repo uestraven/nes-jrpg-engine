@@ -1,0 +1,63 @@
+INFO target: 18100 frames = 301.2 emulated seconds (5.02 minutes) at 60.0988 fps
+INFO initial MMC3 bank shadow: 0,2,4,5,6,7,0,1
+INPUT sequence: per ~600-frame interval -- a 120-frame PPU sampling window with the player walking, then A to cycle the map, B twice to cycle the viewport region, then the remainder of the interval walking in a rotating direction
+STRESS frame 600/18100 (10.0s emulated): map 1 region 2, 3 scene loads, missed 0, engine errors 0, screen fingerprint 4E61E1D2
+INFO screenshot world-stress-map1: 3106 bytes PNG
+STRESS frame 1200/18100 (20.0s emulated): map 2 region 0, 6 scene loads, missed 0, engine errors 0, screen fingerprint 68C93A46
+INFO screenshot world-stress-map2: 2721 bytes PNG
+STRESS frame 1800/18100 (30.0s emulated): map 3 region 0, 9 scene loads, missed 0, engine errors 0, screen fingerprint 741AF789
+INFO screenshot world-stress-map3: 2918 bytes PNG
+STRESS frame 2400/18100 (39.9s emulated): map 4 region 2, 12 scene loads, missed 0, engine errors 0, screen fingerprint 03EE81EE
+INFO screenshot world-stress-map4: 4491 bytes PNG
+STRESS frame 3000/18100 (49.9s emulated): map 0 region 0, 15 scene loads, missed 0, engine errors 0, screen fingerprint 6B0ED677
+INFO screenshot world-stress-map0: 3623 bytes PNG
+STRESS frame 3600/18100 (59.9s emulated): map 1 region 2, 18 scene loads, missed 0, engine errors 0, screen fingerprint 32821B6D
+STRESS frame 4200/18100 (69.9s emulated): map 2 region 0, 21 scene loads, missed 0, engine errors 0, screen fingerprint 68C93A46
+STRESS frame 4800/18100 (79.9s emulated): map 3 region 0, 24 scene loads, missed 0, engine errors 0, screen fingerprint 741AF789
+STRESS frame 5400/18100 (89.9s emulated): map 4 region 2, 27 scene loads, missed 0, engine errors 0, screen fingerprint 258AF036
+STRESS frame 6000/18100 (99.8s emulated): map 0 region 0, 30 scene loads, missed 0, engine errors 0, screen fingerprint 6B0ED677
+STRESS frame 6600/18100 (109.8s emulated): map 1 region 2, 33 scene loads, missed 0, engine errors 0, screen fingerprint 0D3786B2
+STRESS frame 7200/18100 (119.8s emulated): map 2 region 0, 36 scene loads, missed 0, engine errors 0, screen fingerprint 68C93A46
+STRESS frame 7800/18100 (129.8s emulated): map 3 region 0, 39 scene loads, missed 0, engine errors 0, screen fingerprint 741AF789
+STRESS frame 8400/18100 (139.8s emulated): map 4 region 2, 42 scene loads, missed 0, engine errors 0, screen fingerprint 192C3BF3
+STRESS frame 9000/18100 (149.8s emulated): map 0 region 0, 45 scene loads, missed 0, engine errors 0, screen fingerprint 6B0ED677
+STRESS frame 9600/18100 (159.7s emulated): map 1 region 2, 48 scene loads, missed 0, engine errors 0, screen fingerprint 35B4AF09
+STRESS frame 10200/18100 (169.7s emulated): map 2 region 0, 51 scene loads, missed 0, engine errors 0, screen fingerprint 68C93A46
+STRESS frame 10800/18100 (179.7s emulated): map 3 region 0, 54 scene loads, missed 0, engine errors 0, screen fingerprint 741AF789
+STRESS frame 11400/18100 (189.7s emulated): map 4 region 2, 57 scene loads, missed 0, engine errors 0, screen fingerprint 275AB713
+STRESS frame 12000/18100 (199.7s emulated): map 0 region 0, 60 scene loads, missed 0, engine errors 0, screen fingerprint 6B0ED677
+STRESS frame 12600/18100 (209.7s emulated): map 1 region 2, 63 scene loads, missed 0, engine errors 0, screen fingerprint 4E61E1D2
+STRESS frame 13200/18100 (219.6s emulated): map 2 region 0, 66 scene loads, missed 0, engine errors 0, screen fingerprint 68C93A46
+STRESS frame 13800/18100 (229.6s emulated): map 3 region 0, 69 scene loads, missed 0, engine errors 0, screen fingerprint 741AF789
+STRESS frame 14400/18100 (239.6s emulated): map 4 region 2, 72 scene loads, missed 0, engine errors 0, screen fingerprint 03EE81EE
+STRESS frame 15000/18100 (249.6s emulated): map 0 region 0, 75 scene loads, missed 0, engine errors 0, screen fingerprint 6B0ED677
+STRESS frame 15600/18100 (259.6s emulated): map 1 region 2, 78 scene loads, missed 0, engine errors 0, screen fingerprint 32821B6D
+STRESS frame 16200/18100 (269.6s emulated): map 2 region 0, 81 scene loads, missed 0, engine errors 0, screen fingerprint 68C93A46
+STRESS frame 16800/18100 (279.5s emulated): map 3 region 0, 84 scene loads, missed 0, engine errors 0, screen fingerprint 741AF789
+STRESS frame 17400/18100 (289.5s emulated): map 4 region 2, 87 scene loads, missed 0, engine errors 0, screen fingerprint 258AF036
+STRESS frame 18000/18100 (299.5s emulated): map 0 region 0, 90 scene loads, missed 0, engine errors 0, screen fingerprint 6B0ED677
+STRESS frame 18210/18100 (303.0s emulated): map 1 region 2, 93 scene loads, missed 0, engine errors 0, screen fingerprint 0D3786B2
+INFO summary: 18210 frames, 303.0 emulated seconds, 93 scene loads, 11 distinct screens, 0 invalid PPU accesses in 3720 sampled frames, 5028434 PPU accesses counted in total
+PASS the run reached its target of 18100 frames (ran 18210)
+PASS the run covered at least 300 emulated seconds (303.0)
+PASS no rejected engine operation (got 0, want 0)
+PASS no missed frame deadline (got 0, want 0)
+PASS no unexpected reset (got 0, want 0)
+PASS no invalid PPU access in 3720 sampled frames (got 0, want 0)
+PASS the resource bank shadow never drifted (got 0, want 0)
+PASS the scroll registers agreed with the committed camera at every sample, including after every scene load (got 0, want 0)
+PASS the screen was never a uniform fill (got 0, want 0)
+PASS the run performed 93 scene loads, so scene initialisation and resource bank changes were exercised repeatedly rather than once
+PASS the selector actually changed what was rendered (11 distinct screen fingerprints)
+PASS PPU traffic was counted throughout, including outside the sampling windows
+PASS the bank shadow matches its initial value at the end of the run (got 0,2,4,5,6,7,0,1, want 0,2,4,5,6,7,0,1)
+PASS the player was walking for 15420 of 18210 frames, so this is not M1-A's static workload
+PASS the player never left the map (got 0, want 0)
+PASS the player was never inside a blocking metatile when sampled (got 0, want 0)
+PASS the player's pose and facing stayed in range (got 0, want 0)
+PASS OAM held exactly the player's four native sprites at every sample (got 0, want 0)
+PASS the player's logical position changed 201 times between samples, so it walked continuously rather than moving once
+PASS the player was sampled at 112 distinct map positions
+PASS the player was sampled facing 4 different directions
+PASS the player met at least one obstacle over the run (9570 refused steps), so collision was exercised rather than merely present
+INFO screenshot world-stress-end: 3126 bytes PNG

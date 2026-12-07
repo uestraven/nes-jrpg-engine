@@ -226,13 +226,28 @@ local function main()
             .. " (expected " .. defaultBanks .. ")")
     end
 
-    -- Scroll must be back at the origin after every scene load: the renderer
-    -- writes PPUADDR, which shares the internal register with the scroll
-    -- latches, so a load that forgot to restore it would shift the picture.
-    if H.u8("scroll_x") ~= 0 or H.u8("scroll_y") ~= 0 then
+    -- THE SCROLL MUST AGREE WITH THE CAMERA, not sit at the origin.
+    -- M1-B had no scrolling, so the only correct scroll was (0,0) and this
+    -- check asserted it -- a load that forgot to restore PPUADDR, which shares
+    -- the internal register with the scroll latches, would shift the picture.
+    -- M1-C scrolls, so the invariant is that the shadow registers the NMI
+    -- writes are exactly what the committed camera implies:
+    --
+    --   scroll_x = cam_shown_x mod 256
+    --   scroll_y = cam_shown_y mod 480, less 240 in the second nametable
+    --
+    -- That still catches the original defect -- a load that clobbered the
+    -- latches would disagree with the camera -- while no longer asserting a
+    -- value that is now wrong by design.
+    local csx = H.u16("cam_shown_x") % 256
+    local csy = H.u16("cam_shown_y") % 480
+    local wantY = (csy >= 240) and (csy - 240) or csy
+    if H.u8("scroll_x") ~= csx or H.u8("scroll_y") ~= wantY then
       scrollDrift = scrollDrift + 1
-      H.log("SCROLL DRIFT at frame " .. elapsed .. ": x="
-            .. H.u8("scroll_x") .. " y=" .. H.u8("scroll_y"))
+      H.log(string.format(
+        "SCROLL DISAGREES WITH THE CAMERA at frame %d: scroll (%d,%d), "
+        .. "camera implies (%d,%d)", elapsed,
+        H.u8("scroll_x"), H.u8("scroll_y"), csx, wantY))
     end
 
     -- The screen must be a rendered scene, not a uniform fill. A renderer that
@@ -251,15 +266,20 @@ local function main()
 
     -- ---- player integrity, checked every interval ----
     -- These are the invariants that a long run can break and a short one
-    -- cannot: a position that creeps outside the viewport, a pose that leaves
-    -- its range, an OAM buffer that accumulates sprites, a player that ends
-    -- up inside a wall after thousands of collision queries.
+    -- cannot: a position that creeps outside the MAP, a pose that leaves its
+    -- range, an OAM buffer that accumulates sprites, a player that ends up
+    -- inside a wall after thousands of collision queries.
+    --
+    -- M1-B bounded the player by the 16x15 viewport and this counted
+    -- departures from it. Assignment 007 section 8 removed that confinement,
+    -- so the bound is the MAP -- which is the invariant that actually matters,
+    -- because a position outside the map indexes resources that do not exist.
     local px, py = H.u8("player_mt_x"), H.u8("player_mt_y")
-    local vx, vy = H.u8("view_mt_x"), H.u8("view_mt_y")
-    if px < vx or px >= vx + VIEW_W or py < vy or py >= vy + VIEW_H then
+    if px >= H.u8("map_width") or py >= H.u8("map_height") then
       playerOutside = playerOutside + 1
-      H.log(string.format("PLAYER OUTSIDE VIEW at frame %d: player (%d,%d), "
-                          .. "view origin (%d,%d)", elapsed, px, py, vx, vy))
+      H.log(string.format("PLAYER OUTSIDE THE MAP at frame %d: player (%d,%d), "
+                          .. "map %dx%d", elapsed, px, py,
+                          H.u8("map_width"), H.u8("map_height")))
     end
     if playerCollision(px, py) ~= 0 then
       playerStuck = playerStuck + 1
@@ -349,7 +369,7 @@ local function main()
   H.meta("player_position_changes", positionChanges)
   H.meta("player_poses_seen", poseCount)
   H.meta("player_facings_seen", facingCount)
-  H.meta("player_outside_view_events", playerOutside)
+  H.meta("player_outside_map_events", playerOutside)
   H.meta("player_in_wall_events", playerStuck)
   H.meta("player_state_out_of_range_events", poseWrong)
   H.meta("oam_wrong_sprite_count_events", oamWrong)
@@ -380,7 +400,8 @@ local function main()
             .. " sampled frames")
   H.checkEq(bankDrift, 0, "the resource bank shadow never drifted")
   H.checkEq(scrollDrift, 0,
-            "scroll was restored to the origin after every scene load")
+            "the scroll registers agreed with the committed camera at every "
+            .. "sample, including after every scene load")
   H.checkEq(blankScreens, 0, "the screen was never a uniform fill")
   H.check(sceneLoads > 30,
           "the run performed " .. sceneLoads .. " scene loads, so scene "
@@ -400,7 +421,7 @@ local function main()
           "the player was walking for " .. walkFrames .. " of " .. elapsed
           .. " frames, so this is not M1-A's static workload")
   H.checkEq(playerOutside, 0,
-            "the player never left the fixed viewport")
+            "the player never left the map")
   H.checkEq(playerStuck, 0,
             "the player was never inside a blocking metatile when sampled")
   H.checkEq(poseWrong, 0,

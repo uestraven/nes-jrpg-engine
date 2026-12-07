@@ -1,0 +1,38 @@
+PASS advanced the map selector
+PASS advanced the map selector
+PASS advanced the map selector
+PASS advanced the map selector
+PASS selected the large streaming map (got 4, want 4)
+INFO map is 64x60 metatiles, cam_max (768,720)
+INFO mirroring $A000 = $01 (01 = stacked, the approved arrangement)
+INFO ppu_mask = $1C (bit 1 clear = leftmost 8 background pixels blanked)
+PASS stacked nametables are selected (got 1, want 1)
+PASS the leftmost 8 background pixels are blanked (got 0, want 0)
+PASS sprites are NOT clipped at the left edge, so the player stays visible there (got 4, want 4)
+INFO screenshot scroll-00-start: 3441 bytes PNG
+INFO screenshot scroll-01-right: 3099 bytes PNG
+INFO screenshot scroll-02-right: 2980 bytes PNG
+INFO screenshot scroll-03-right: 2187 bytes PNG
+INFO screenshot scroll-04-right: 2251 bytes PNG
+INFO screenshot scroll-05-right: 2212 bytes PNG
+INFO screenshot scroll-06-right: 2380 bytes PNG
+INFO screenshot scroll-07-right: 2331 bytes PNG
+INFO screenshot scroll-08-right: 2193 bytes PNG
+PASS the camera moved right: 40 -> 385
+INFO screenshot scroll-01-down: 2487 bytes PNG
+INFO screenshot scroll-02-down: 2859 bytes PNG
+INFO screenshot scroll-03-down: 3099 bytes PNG
+INFO screenshot scroll-04-down: 3382 bytes PNG
+INFO screenshot scroll-05-down: 3607 bytes PNG
+INFO screenshot scroll-06-down: 3662 bytes PNG
+INFO screenshot scroll-07-down: 3584 bytes PNG
+INFO screenshot scroll-08-down: 3548 bytes PNG
+INFO screenshot scroll-09-down: 3419 bytes PNG
+INFO screenshot scroll-10-down: 3406 bytes PNG
+INFO screenshot scroll-corner-southeast: 3110 bytes PNG
+INFO southeast corner: cam (400,720) clamped to (768,720)
+PASS the camera travelled east (400 of 768); the river blocks a blind route
+PASS camera clamped in y (got 720, want 720)
+INFO cam now (404,720) scroll (148,0) ctrl $8A
+PASS no VRAM update was ever refused (got 0, want 0)
+PASS no missed frame deadline (got 0, want 0)
