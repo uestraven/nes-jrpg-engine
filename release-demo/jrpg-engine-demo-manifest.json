@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "build_id": "861942DA",
+  "build_id": "1C18B306",
   "git": {
-    "commit": "861942da200ced116ec201463813efb4c6c300bf",
-    "short": "861942DA",
+    "commit": "1c18b306ef3489e3f5ba028f6943b07157cc6e16",
+    "short": "1C18B306",
     "working_tree_dirty": false
   },
   "toolchain": {
@@ -67,13 +67,13 @@
       "kind": "nes",
       "path": "build/jrpg-engine-demo.nes",
       "bytes": 786448,
-      "sha256": "c935caf3ae63e37c246dd41e7ac3340acac91a600e8e24f6ff74aaa0ed4cb243"
+      "sha256": "d408ba60c839c07c52d3a04fd9e9596a6fbfcafc4572d8d45cebc568fabf5c69"
     },
     {
       "kind": "prg",
       "path": "build/jrpg-engine-demo.prg",
       "bytes": 524288,
-      "sha256": "db592c5f9d8aca918bb47fdaa30ee65355368c5103dd8c0643502a2dad43ea21"
+      "sha256": "4d8fa51a1ae511c53c14eee96bcb807231427f6951a1336f815f2e5a7ac570d3"
     },
     {
       "kind": "chr",
@@ -90,8 +90,8 @@
     {
       "kind": "dbg",
       "path": "build/jrpg-engine-demo.dbg",
-      "bytes": 492373,
-      "sha256": "c14e425317e78c7c0db54e9558464589427c10c2574632444dd2a6aac3e2ff54"
+      "bytes": 493321,
+      "sha256": "34db087f3dd0a274c1e38adcf0cfb918d89bd908d93010685316708bb3ff45b7"
     }
   ],
   "prg_banks": [
@@ -471,7 +471,7 @@
       "bank": 62,
       "linked_bytes": 0,
       "non_fill_bytes": 1501,
-      "sha256": "681bed0051d554ec812b88d6fe3934adef714d3bb778059c7a9177b6edaa4741"
+      "sha256": "7bcc36e75d0f30ba0841f269b18291a4689ad2231518ef8a43d1a5b5ea932733"
     },
     {
       "bank": 63,
