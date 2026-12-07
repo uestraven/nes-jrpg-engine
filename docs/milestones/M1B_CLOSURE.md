@@ -203,13 +203,15 @@ see why the two differ. `main` and the tags remain unpushed.
 | History rewritten | **no** |
 | Pushed | **no** |
 
-**Merge revision: `ae7cb95`.** `main` was fast-forwarded from `a1518f2` to
-`ae7cb95`, advancing **8 commits with zero merge commits** and no history
-rewrite. The ancestry check was run first, so the fast-forward was known to be
-possible rather than attempted and hoped for.
+**Merge revision: `e47c5e8`**, the commit carrying this record. `main` was
+fast-forwarded from `a1518f2` to `e47c5e8`, advancing **9 commits with zero
+merge commits** and no history rewrite. The ancestry check was run immediately
+before the merge, so the fast-forward was known to be possible rather than
+attempted and hoped for.
 
-The closure record and the tag are added after that merge, so — as with M0-C and
-M1-A — the exact revisions are stated in §8 by a follow-up commit.
+A document cannot state its own hash, so this paragraph was written by a
+follow-up commit — the same two-step M0-C and M1-A used, and the reason
+`6537dbd` and `a1518f2` exist.
 
 ---
 
