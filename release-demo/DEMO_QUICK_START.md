@@ -15,32 +15,62 @@ not unfinished work.
 
 ## The one thing I need you to look at
 
-**M1-C cannot be accepted until you have looked at the left edge of the screen
-while walking sideways.** Everything else here is verified by machine; this is
-not, and cannot be.
+**M1-C cannot be accepted until you have walked east and west across the large
+map and decided whether the colour seam at the screen edge reads as "an NES
+game" or as "a bug".** Everything else in this ROM is verified by machine.
+That judgement is not, and cannot be.
 
-Two things are there by design:
+### What is there by design
 
-1. **The leftmost 8 pixels of the background are blank.** Permanently, scrolling
-   or not. This is the standard NES solution and the reason the hardware has a
-   register bit for it — it is where the seam of a four-directional scroll is
-   hidden. The playfield is 248 × 240 instead of 256 × 240.
-2. **Immediately to the right of that strip, a column up to 7 pixels wide can
-   briefly show the wrong palette while scrolling horizontally.** Not the wrong
-   *picture* — the shapes are right, the colours are wrong. It appears only
-   where the terrain's colour changes across roughly one screen width, and only
-   while moving left or right.
+1. **The leftmost 8 pixels of the background are blank.** Permanently,
+   scrolling or not. This is the standard NES solution and the reason the
+   hardware has a register bit for it: it is where the seam of a
+   four-directional scroll is hidden. The playfield is 248 × 240 rather than
+   256 × 240.
 
-The second one is an accepted compromise, not a bug, and the measurements
-behind it are in `docs/architecture/ATTRIBUTE_STREAMING.md`. **No arrangement
-of this hardware removes it**: a background tile is 8 pixels wide, a palette
-region is 16, and the only register that can hide an edge hides 8. The
-alternatives are all worse and are listed in `docs/decisions/0003` §3.
+2. **A column up to 7 pixels wide can show the wrong palette while you are
+   moving horizontally.** Not the wrong *picture* — the shapes are right and
+   the colours are wrong.
 
-**The question only you can answer: does it read as "an NES game" or as "a
-bug"?** Walk east and west across the large map for a minute, especially where
-grass meets stone or water. If it reads as a bug, say so — there are honest
-alternatives, all of which cost more.
+   **In this build it appears at the RIGHT edge of the screen**, at x 249–255,
+   not at the left. Earlier drafts of this document said the left edge; that
+   was wrong, and the left edge is where it appeared before two scheduling
+   corrections moved it. Both edges are capable of showing it, depending on
+   which scroll phase and which schedule is in force.
+
+   It appears only where the terrain's colour changes across roughly one screen
+   width, so on open ground you will not see it at all.
+
+### What was measured, so you know what to trust
+
+Measured on this exact ROM, under an independent emulator, driving the
+controller and only reading memory — `qualify_seam_pixels.lua`, 9 checks:
+
+| Horizontal scroll phase | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8–15 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| Wrong pixels, width | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | **0** |
+
+So it is absent for half of every 16 pixels of travel, and at its worst is
+7 pixels wide at one edge.
+
+**Standing still, every case measured was clean** — at the spawn, with the
+camera clamped against the map edge, after a step was refused by terrain, and
+inside the deliberately hostile palette region. That is a measurement of those
+cases, **not** a guarantee that no stationary scene anywhere can show it; a
+scene is only clean if the last thing written to that screen edge was right.
+If you see colour fringing while standing still, that is worth reporting.
+
+### Why it cannot simply be fixed
+
+A background tile is 8 pixels wide, a palette region is 16, and the only
+register that can hide a screen edge hides 8. With 2 KiB of nametable memory a
+four-directional scroll must reuse the column at one edge, so one 16-pixel
+palette region always straddles the join. The alternatives are all worse and
+are listed in `docs/decisions/0003` §3; the measurements are in
+`docs/architecture/ATTRIBUTE_STREAMING.md`.
+
+**If it reads as a bug, say so.** There are honest alternatives — a 16-pixel
+border, a status bar, or a smaller world — and each costs more than 7 pixels.
 
 ---
 
@@ -102,7 +132,7 @@ Keyboard defaults: arrow keys for the D-pad, **X** = A, **Z** = B,
 |---|---|
 | **D-PAD** | walk. Four directions, no diagonals. Hold to keep walking |
 | **A** | next environment (wraps) |
-| **B** | next region — only meaningful on maps smaller than the scroll range; on the expanse map the camera makes it redundant |
+| **B** | next region of the current environment. A leftover of the fixed-camera build: it still works on the small maps, and on the large map the camera has made it pointless, because you can simply walk |
 | **SELECT** | toggle the vertical-blank timing band |
 | **START** | reset the frame, error and blocked-move counters |
 
@@ -156,9 +186,16 @@ second**.
 **This is half the speed of the first demonstration build.** You reported that
 one as too fast; everything else about movement passed. If this one is now too
 slow, or still not right, the speed is four numbers in one place and changing
-it is a few minutes' work — the engine supports 1, 2, 4 and 8 pixels a frame,
+it is a few minutes' work — the engine *accepts* 1, 2, 4 and 8 pixels a frame,
 and the walking animation adjusts itself to match so the stride always covers
 the same ground.
+
+**But only 1 pixel a frame has been qualified for scrolling.** The faster
+settings are supported movement configurations and nothing more: at 2 px/frame
+the engine needs a new column or row of the map every 4 frames instead of every
+8, and that has not been measured. Changing the speed is a few minutes' work;
+re-qualifying the streaming at the new speed is not, and must happen before a
+faster setting ships. `docs/architecture/MAP_STREAMING.md` §5.
 
 Things worth trying:
 
@@ -170,10 +207,12 @@ Things worth trying:
 * **Find the gap in the fence.** The village fence spans the screen with a
   two-metatile gap, and a single wall block sits above half of it, so getting
   from the north field to the path takes a moment's navigation.
-* **Walk to the edge of the screen.** You stop. The camera does not move in
-  this build — that is the next milestone, not a bug — so you are confined to
-  what is on screen. Press **B** to move the view to the next region and the
-  character comes with it.
+* **Walk a long way in one direction.** The camera follows you one pixel at a
+  time and the world keeps going — the large map is sixteen screens. Nothing
+  confines you to the screen any more; that was the previous build.
+* **Walk to the edge of the MAP.** The camera stops and you keep walking, so
+  you end up off-centre rather than the view sliding past the edge of the
+  world. That is deliberate.
 * **Hold a direction and tap another mid-step.** The second one is remembered
   and happens as soon as the step finishes. At the slower speed a step lasts a
   quarter of a second, so this is easier to feel than it was before.
@@ -259,9 +298,15 @@ authored content through to pixels you can steer.
   validation is deferred to optional M9;
 * anything about **diagonal movement**. You move on one axis at a time, and the
   engine depends on that;
-* anything about **how fast the camera can go**. One pixel per frame is the only
-  speed that has been qualified for scrolling, even though faster movement
-  speeds are configurable;
+* anything about **how fast the camera can go**. One pixel per frame is the
+  **only** speed qualified for scrolling, even though 2, 4 and 8 px/frame are
+  configurable movement settings;
+* anything about **the seam being confined to one edge**. It is at the right
+  edge in this build and was at the left before two scheduling corrections;
+  both edges can show it;
+* anything about **stationary scenes being categorically clean**. Every
+  stationary case measured was clean, which is a measurement of those cases and
+  not a proof about all of them;
 * anything about **a game**. No story, no NPC, no dialogue, no combat, no
   inventory, no progression, no saving of your position, no music;
 * anything about **the final look**. The artwork and the character are

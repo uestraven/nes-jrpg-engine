@@ -386,15 +386,26 @@ and `tools/container/` are not inputs.
 | | |
 |---|---|
 | ROM | `release-demo/jrpg-engine-demo.nes` |
-| Size | **786,448** bytes (16-byte NES 2.0 header + 512 KiB PRG + 256 KiB CHR) |
-| Build ID | see the manifest and `SHA256SUMS.txt` in the package |
-| Runtime source revision | the last commit in §23 that touches a ROM input |
-| Clean-build reproducibility | `make world-validate` — a complete second build, compared byte for byte |
-| Manifest/checksum consistency | `SHA256SUMS.txt` covers every file; the manifest records the same ROM, PRG and CHR digests |
+| Size | **786,448** bytes — 16-byte NES 2.0 header + 512 KiB PRG + 256 KiB CHR |
+| **Build ID** | **`94482635`** |
+| **Runtime source revision** | **`9448263`** — the last commit touching a ROM input |
+| Packaging revision | the docs-only commit that follows it; **it does not change the ROM**, which is the point of the §2 fix |
+| **ROM SHA-256** | `56e3e2d397a479ab7acd0647a6ba5b0c991bc635580dbc7c29c693ba36372e5e` |
+| PRG SHA-256 | `841f55698f0ae19da705ab1ca708df6f55809fb6472e58fc9e3a76760e4b42b8` |
+| CHR SHA-256 | `5f6b1f89bba0fc57367ae9a053fd3be2db6595a35ae6250a17953b3f2759ebbd` |
+| Manifest SHA-256 | `88b599ea2a92ff88b30ec96cdde8d7c667b2ea28c0c4cb898d1adacdcc740e05` |
+| Clean-build reproducibility | `make world-validate` — a complete second build compared byte for byte, **passed** |
+| Manifest/checksum consistency | `SHA256SUMS.txt` covers all 8 files; the manifest records the same ROM, PRG and CHR digests |
 
-The exact digests are in the package rather than transcribed here, because a
-transcription is one more thing that can disagree with the artifact. They are
-reproduced from the named revision by `make world-package`.
+**The build ID equals the runtime revision**, which is what tells you the two
+agree. Re-running `make world-package` at any later docs-only revision
+reproduces exactly these bytes; that is now a tested property, not a hope.
+
+**The discrepancy 007-C §2 reported is therefore closed in both directions:**
+the old manifest's `A72CCAE7` correctly described the ROM built at `a72ccae`,
+and the handoff's `9057D94B` correctly described the ROM built at `9057d94` —
+they differed because the identifier tracked `HEAD` rather than the inputs.
+Only one ROM is now authoritative, and it is the one above.
 
 ---
 
