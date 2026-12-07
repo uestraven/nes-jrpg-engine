@@ -515,12 +515,73 @@ class HostWorldMovementConstants(unittest.TestCase):
 
     def test_a_step_crosses_exactly_one_metatile(self):
         """If these three disagree the player arrives BETWEEN metatiles, and
-        every collision query after that is against the wrong tile."""
+        every collision query after that is against the wrong tile.
+
+        Also enforced at assembly time by a .assert in world.inc, so a bad
+        configuration fails the BUILD. This test remains because it names the
+        relationship in a place a reader looking for test coverage will find.
+        """
         c = self.constants()
         self.assertEqual(c["MOVE_PX_PER_FRAME"] * c["MOVE_STEP_FRAMES"],
                          c["MT_PIXELS"],
                          "pixels per frame * frames per step must equal the "
                          "metatile size")
+
+    def test_the_owner_approved_default_speed_is_what_is_built(self):
+        """Assignment 006-A section 2 approves 1 px/frame, 16 frames a step,
+        about 3.75 metatiles a second. This pins the DEFAULT, so a change to it
+        has to be a deliberate edit to a test rather than a quiet constant
+        tweak -- which is what the hold on movement tuning requires."""
+        c = self.constants()
+        self.assertEqual(c["MOVE_PX_PER_FRAME"], 1)
+        self.assertEqual(c["MOVE_STEP_FRAMES"], 16)
+        self.assertEqual(c["WALK_FRAMES"], 8)
+        self.assertEqual(c["MT_PIXELS"], 16)
+
+    def test_the_configured_speed_is_the_documented_speed(self):
+        """The arithmetic the owner approved, recomputed from the constants
+        rather than copied: 16 frames at 60.0988 fps is 266 ms a metatile,
+        which is 3.75 metatiles a second."""
+        c = self.constants()
+        fps = 60.0988
+        ms = c["MOVE_STEP_FRAMES"] / fps * 1000
+        per_second = fps / c["MOVE_STEP_FRAMES"]
+        self.assertAlmostEqual(ms, 266.2, places=1)
+        self.assertAlmostEqual(per_second, 3.756, places=2)
+
+    def test_a_footfall_covers_half_a_metatile_at_any_supported_speed(self):
+        """The invariant that keeps the walk looking right when the speed
+        changes: the stride is a DISTANCE, not a duration."""
+        c = self.constants()
+        self.assertEqual(c["WALK_FRAMES"] * c["MOVE_PX_PER_FRAME"],
+                         c["MT_PIXELS"] // 2)
+
+    def test_every_documented_configuration_satisfies_the_invariants(self):
+        """world.inc documents a table of supported configurations. Each row is
+        checked against the same two relationships the assembler enforces, so
+        the table cannot drift into advertising something that would not
+        build."""
+        documented = [
+            # px/frame, frames/step, WALK_FRAMES
+            (1, 16, 8),
+            (2, 8, 4),
+            (4, 4, 2),
+            (8, 2, 1),
+        ]
+        text = (REPO / "src" / "world" / "world.inc").read_text()
+        for px, frames, walk in documented:
+            self.assertEqual(px * frames, 16,
+                             f"{px} px/frame x {frames} frames != 16")
+            self.assertEqual(frames, walk * 2,
+                             f"{frames} frames is not two poses of {walk}")
+            self.assertEqual(walk * px, 8,
+                             f"{px} px/frame x {walk} frames is not a "
+                             f"half-metatile stride")
+        # 16 px in one frame is arithmetically legal and deliberately excluded,
+        # because a step would complete in the frame it began and the walk
+        # cycle could not divide it into two poses. world.inc must say so.
+        self.assertIn("is NOT supported", text,
+                      "world.inc must explain why 16 px/frame is excluded")
 
     def test_the_walk_cycle_divides_the_step(self):
         """Two poses per step. If WALK_FRAMES did not divide the step length

@@ -13,56 +13,99 @@ collision read from the compiled metatile flags. M1-B.
 | | Value | |
 |---|---|---|
 | Grid | 16 pixels | one metatile, the unit the map is authored in |
-| Speed | 2 pixels per frame | `MOVE_PX_PER_FRAME` |
-| Step length | 8 frames | `MOVE_STEP_FRAMES` |
-| Time per metatile | 133 ms | 8 / 60.0988 fps |
+| Speed | **1 pixel per frame** | `MOVE_PX_PER_FRAME` |
+| Step length | **16 frames** | `MOVE_STEP_FRAMES` |
+| Time per metatile | **266.2 ms** | 16 / 60.0988 fps |
+| Walking speed | **3.756 metatiles/second** | |
 | Diagonals | none | §3 |
 
-**These three numbers are not independent.**
-`MOVE_PX_PER_FRAME * MOVE_STEP_FRAMES` must equal `MT_PIXELS`, or the player
-arrives between metatiles and every subsequent collision query is against the
-wrong tile. `test_a_step_crosses_exactly_one_metatile` asserts it rather than
-trusting the comment.
+**These numbers are not independent**, and the relationships are enforced at
+**assembly time** by `.assert` directives in `src/world/world.inc`:
 
-### Why two pixels a frame
+```
+MOVE_PX_PER_FRAME * MOVE_STEP_FRAMES == MT_PIXELS
+MOVE_STEP_FRAMES / WALK_FRAMES       == 2
+MOVE_STEP_FRAMES                      > 1
+```
 
-One pixel would be 266 ms per metatile, which feels like wading. Four would be
-a 4-frame step, and with two walk poses that is 2 frames per pose — a twitch
-rather than a stride. Two is also the only value in between that divides 16
-into a step count that the 2-pose walk cycle divides evenly
-(`test_the_walk_cycle_divides_the_step`).
+A configuration that breaks any of them **fails the build**, which is stronger
+than failing a test because it cannot produce a ROM at all. Verified by
+building a deliberately bad configuration and observing the assembler refuse
+it. The equivalent tests remain, so a reader looking for test coverage finds
+the relationship named there too.
+
+### The speed is a configuration, and this is its default
+
+**1 pixel per frame is the owner-approved default for the reusable engine**,
+set after playtesting (Engineering Assignment 006-A §1–2). The accepted M1-B
+implementation ran at 2 px/frame — 133 ms per metatile, 7.5 metatiles a second
+— and the owner's playtest reported it as **too fast**. Everything else about
+movement passed.
+
+A game built on this engine changes four constants and nothing else. Supported
+configurations, all with a whole number of frames per walk pose:
+
+| px/frame | frames/step | `WALK_FRAMES` | ms/metatile | metatiles/s | |
+|---:|---:|---:|---:|---:|---|
+| **1** | **16** | **8** | **266.2** | **3.76** | **default** |
+| 2 | 8 | 4 | 133.1 | 7.51 | the accepted M1-B speed |
+| 4 | 4 | 2 | 66.6 | 15.02 | |
+| 8 | 2 | 1 | 33.3 | 30.05 | |
+
+16 px/frame in 1 frame is arithmetically legal and **not supported**: the step
+would complete in the frame it began, the walk cycle could not divide it into
+two poses, and the character would teleport a metatile at a time. The third
+assembly-time assertion refuses it.
+
+`test_every_documented_configuration_satisfies_the_invariants` checks every row
+of that table against the same two relationships the assembler enforces, so the
+documentation cannot drift into advertising something that would not build.
 
 ### Smooth interpolation, and what makes it smooth
 
 The player is drawn at `(mt - view) * 16 + offset`, recomputed every frame, so
-it moves two pixels per frame rather than jumping sixteen. The metatile
+it moves one pixel per frame rather than jumping sixteen. The metatile
 coordinate commits at the end of the step; the offset carries the visual
 progress. Measured frame by frame in
-`test_one_step_takes_eight_frames_and_moves_one_metatile`, which samples the
-offset on all eight frames rather than only the endpoint:
+`test_one_step_takes_the_configured_frames_and_moves_one_metatile`, which
+samples the offset on **every** frame of the step rather than only the
+endpoints, and derives what it expects from the configuration:
 
 ```
-frame   1    2    3    4    5    6    7    8
-off_y  -2   -4   -6   -8  -10  -12  -14    0   (and mt_y -= 1)
-step    7    6    5    4    3    2    1    0
+frame   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15  16
+off_y  -1  -2  -3  -4  -5  -6  -7  -8  -9 -10 -11 -12 -13 -14 -15   0
+step   15  14  13  12  11  10   9   8   7   6   5   4   3   2   1   0
+pose    1   1   1   1   1   1   1   2   2   2   2   2   2   2   2   -
 ```
 
-Upward and leftward travel use a negative offset in 8-bit arithmetic, which is
-why the raw values read 254, 252, 250 …
+and at frame 16 `mt_y` decrements. Upward and leftward travel use a negative
+offset in 8-bit arithmetic, which is why the raw values read 255, 254, 253 …
+
+The same sequence is measured independently under Mesen by
+`qualify_world_player.lua`, which reports **16 px per step, 266.2 ms per
+metatile, 3.756 metatiles/second**.
 
 ### A step moves on the frame it starts
 
 `player_update` advances a running step *before* it considers starting a new
 one, so that a step completing this frame can be followed immediately — that is
 what makes holding a direction produce continuous walking rather than a pause
-at every boundary.
+at every boundary. `test_there_is_no_pause_between_steps` samples every frame
+of a four-metatile walk and asserts there is no frame without a step in
+progress; the Mesen script counts the step-counter restarts and checks the same
+thing independently.
 
 The cost of that order is that a newly started step would not move until the
-*next* frame, making a step nine frames rather than eight. So
-`player_try_step` takes its first two pixels immediately, in the frame the step
-begins. Without it there is a one-frame hitch at every metatile boundary — small
-enough to pass a casual look and large enough to make the measured step length
-disagree with `MOVE_STEP_FRAMES`. It was caught by the measurement, not by eye.
+*next* frame, making a step 17 frames rather than 16. So `player_try_step`
+takes its first pixel immediately, in the frame the step begins — which is also
+what §3 of Assignment 006-A requires as "immediate movement initiation".
+`test_movement_begins_on_the_first_frame_of_input` asserts both that the step
+counter has already ticked and that a pixel of travel has happened after one
+frame of input.
+
+Without it there is a one-frame hitch at every metatile boundary. At 2 px/frame
+that was small enough to pass a casual look; at 1 px/frame it would be a
+seventeenth of every step. It was caught by the measurement, not by eye.
 
 ---
 
@@ -223,3 +266,9 @@ Measured, not estimated. See `PRODUCTION_FRAME_TIMING.md` §5.
 The player costs about 2,300 CPU cycles a frame of main-thread time out of
 29,780 — under 8% — and nothing of the vertical-blank budget except the OAM DMA
 the sprite requires.
+
+**Halving the speed did not change any of these.** The per-frame work is
+identical; there are simply more frames in a step. The only figures that moved
+are the step duration and the walk cadence, both of which are counts of frames
+rather than work per frame. Confirmed by re-measuring after the change rather
+than by reasoning about it.

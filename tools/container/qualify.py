@@ -245,7 +245,7 @@ def main() -> int:
                     help="run only these groups: probe, screens, diag, "
                          "timing, config, integration, save, stress, session, "
                          "transport, guard, determinism, world, "
-                         "world-timing, world-stress")
+                         "world-player, world-timing, world-stress")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
@@ -324,6 +324,20 @@ def main() -> int:
                        note="renders all three demonstration environments and "
                             "verifies the nametable and attribute table "
                             "against the compiled resources")
+
+    if want("world-player"):
+        # The movement configuration is compiled in as immediate operands, so
+        # it cannot be read back out of RAM. It is passed to the script and
+        # cross-checked against the measured behaviour, which is what makes
+        # this a verification rather than a restatement.
+        suite.run_item("qualify_world_player.lua", "authentic",
+                       name="world-player", timeout=700,
+                       args=["px_per_frame=1", "step_frames=16",
+                             "walk_frames=8"],
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="player movement, collision, animation cadence, "
+                            "viewport confinement, selection, PPU timing and "
+                            "mapper state under controller-driven execution")
 
     if want("world-timing"):
         suite.run_item("qualify_world_timing.lua", "authentic",

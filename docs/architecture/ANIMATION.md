@@ -43,7 +43,7 @@ Two bytes: `player_pose` and `player_walk`.
 ```
 idle  (player_step == 0)        pose = POSE_STAND
 walking                          pose alternates STEP_A <-> STEP_B
-                                 every WALK_FRAMES (4) frames
+                                 every WALK_FRAMES (8) frames
 ```
 
 Three details that are deliberate:
@@ -60,17 +60,62 @@ Three details that are deliberate:
 
 ### Why two walk poses
 
-Two is the minimum that reads as walking rather than sliding, and
-`WALK_FRAMES = 4` means one pose change per 4 frames — twice per step.
-
-Faster looks like a vibration at this sprite size. `WALK_FRAMES` must also
-divide `MOVE_STEP_FRAMES` or the cycle drifts against the steps and the
-character appears to limp; `test_the_walk_cycle_divides_the_step` asserts both
-that it divides and that the quotient is exactly 2.
+Two is the minimum that reads as walking rather than sliding. `WALK_FRAMES`
+must divide `MOVE_STEP_FRAMES` into exactly two, or the cycle drifts against
+the steps and the character appears to limp. That is enforced at **assembly
+time** in `world.inc`, not just by a test.
 
 A third walk pose would be the conventional four-frame cycle (A, stand, B,
 stand). It is not built: three poses is what Assignment 006 specifies, and the
 2-pose cycle is visibly a walk.
+
+### The cadence is a DISTANCE, not a duration
+
+This is the part that matters when the speed changes, and it is why the walking
+speed could be halved without the animation looking wrong.
+
+`WALK_FRAMES * MOVE_PX_PER_FRAME` is the ground the character covers per
+footfall. At **every** supported configuration that product is **8 pixels —
+half a metatile**:
+
+| px/frame | `WALK_FRAMES` | frames/pose | pixels/pose |
+|---:|---:|---:|---:|
+| **1** | **8** | **8** | **8** |
+| 2 | 4 | 4 | 8 |
+| 4 | 2 | 2 | 8 |
+| 8 | 1 | 1 | 8 |
+
+So the stride length never changes. A slower walk takes longer between
+footfalls and covers the same ground per footfall, which is what makes it read
+as *slower* rather than as *wrong*. Had `WALK_FRAMES` been left at 4 when the
+speed halved, the character would have taken twice as many paces to cover the
+same distance — a scurry at half speed.
+
+`test_a_footfall_covers_half_a_metatile_at_any_supported_speed` pins the
+invariant;
+`test_the_walk_cadence_matches_the_configuration` measures the actual runs of
+consecutive poses over four metatiles of walking, and the Mesen script
+`qualify_world_player.lua` measures them again independently.
+
+### The measured cadence, and a one-frame asymmetry
+
+Measured over 64 held frames at the default configuration, the runs of
+consecutive identical poses are:
+
+```
+pose 1 for 7 frames, pose 2 for 8, pose 1 for 7, pose 2 for 8, ...
+```
+
+Seven and eight rather than eight and eight, because `player_walk` is set to
+`WALK_FRAMES` when a step begins and then decremented in that same frame. The
+boundary frame starts the next step and its pose, so the cycle over a 16-frame
+step is 8 + 8 with the division falling one frame early in the first pose.
+
+It is one frame in sixteen — 17 ms — and it is left alone deliberately: the
+accepted M1-B build had the same structure at 3 and 4 frames, where the
+asymmetry was proportionally four times larger and nobody saw it. Correcting it
+would mean an extra `inc` on the step-start path for no visible gain. The tests
+accept either `WALK_FRAMES` or `WALK_FRAMES - 1` and say why.
 
 ---
 

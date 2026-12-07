@@ -157,18 +157,58 @@ POSE_STAND          = 0
 POSE_STEP_A         = 1
 POSE_STEP_B         = 2
 
-; Movement. One step crosses one metatile: 16 pixels at 2 pixels per frame is
-; 8 frames, which at 60.0988 fps is 133 ms per metatile. These three numbers
-; are not independent -- MOVE_PIXELS_PER_FRAME * MOVE_STEP_FRAMES must equal
-; the metatile size -- and a test asserts it rather than trusting the comment.
+; ---- THE MOVEMENT CONFIGURATION ------------------------------------------
+;
+; This block is the ONLY place walking speed is set. Four constants, and the
+; relationships between them are enforced at assembly time below rather than
+; left to a comment and a test, because a combination that does not satisfy
+; them produces a player that arrives between metatiles -- and every collision
+; query after that is against the wrong tile.
+;
+; A step crosses exactly one metatile:
+;
+;   MOVE_PX_PER_FRAME * MOVE_STEP_FRAMES == MT_PIXELS
+;
+; and the walk cycle divides the step into exactly two poses:
+;
+;   MOVE_STEP_FRAMES / WALK_FRAMES == 2
+;
+; SUPPORTED CONFIGURATIONS. Any pair whose product is MT_PIXELS works; these
+; are the ones that also give a whole number of frames per walk pose. Speeds
+; are at the NTSC frame rate of 60.0988 fps.
+;
+;   px/frame  frames/step  WALK_FRAMES  ms/metatile  metatiles/s
+;   --------  -----------  -----------  -----------  -----------
+;      1          16            8          266.2         3.75     <- DEFAULT
+;      2           8            4          133.1         7.51
+;      4           4            2           66.6        15.02
+;      8           2            1           33.3        30.05
+;
+;   16 px/frame in 1 frame is arithmetically legal and is NOT supported: a step
+;   would complete in the frame it began, so WALK_FRAMES could not divide it
+;   into two poses and the character would teleport a metatile at a time.
+;
+; THE DEFAULT IS 1 PIXEL PER FRAME, set by the project owner after playtesting
+; the 2 px/frame build and reporting it as too fast (Engineering Assignment
+; 006-A §1-2). It is the default for the reusable engine, not a property of the
+; demonstration: a game built on this engine changes these four numbers and
+; nothing else.
+;
+; WHY THE WALK CADENCE IS 8 AND NOT 4. The walk cycle is tied to DISTANCE, not
+; to time: 1 px/frame for 8 frames is 8 pixels per pose, which is exactly what
+; 2 px/frame for 4 frames was. The character's stride covers the same ground
+; per footfall as the accepted build and simply takes longer to get there,
+; which is what makes a slower walk look slower rather than look wrong.
 MT_PIXELS           = 16
-MOVE_PX_PER_FRAME   = 2
-MOVE_STEP_FRAMES    = 8
+MOVE_PX_PER_FRAME   = 1
+MOVE_STEP_FRAMES    = 16
+WALK_FRAMES         = 8
 
-; The walk cycle alternates the two step poses, switching halfway through a
-; step. One pose change per 4 frames reads as walking; faster looks like a
-; vibration at this sprite size.
-WALK_FRAMES         = 4
+; Enforced at assembly time: a bad configuration fails the BUILD, which is
+; stronger than failing a test, because it cannot produce a ROM at all.
+.assert MOVE_PX_PER_FRAME * MOVE_STEP_FRAMES = MT_PIXELS, error, "movement: px/frame * frames/step must equal MT_PIXELS"
+.assert MOVE_STEP_FRAMES = WALK_FRAMES * 2, error, "movement: WALK_FRAMES must divide a step into exactly two poses"
+.assert MOVE_STEP_FRAMES > 1, error, "movement: a step must span more than one frame"
 
 ; Collision classes, from mt_flags bits 6-5. Engine-owned vocabulary.
 COLL_OPEN           = 0

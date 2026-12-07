@@ -36,7 +36,7 @@ there are no provisional reservations in this block.
 |---|---|---|
 | 1 | `player_mt_x` | metatile column in the **map** |
 | 1 | `player_mt_y` | metatile row in the map |
-| 1 | `player_off_x` | pixels travelled into the step in progress, in two-pixel units of travel |
+| 1 | `player_off_x` | pixels travelled into the step in progress, 0 to `MT_PIXELS - 1` |
 | 1 | `player_off_y` | likewise, vertically |
 | 1 | `player_dir` | facing: 0 down, 1 up, 2 left, 3 right |
 | 1 | `player_step` | frames left in the step in progress; **0 means idle** |
@@ -49,8 +49,10 @@ there are no provisional reservations in this block.
 `player_blocked` is there for the tests and the stability run: a movement test
 that asserts "the player did not move" cannot tell a wall from a dropped input.
 It counts **attempts**, not distinct obstacles — holding a direction against a
-wall increments it once a frame, which is why the stability run reports 13,803
-over five minutes rather than a small number.
+wall increments it once a frame, which is why the stability run reports figures
+in the thousands rather than a small number. Note that the count scales with
+the frame rate and not with the walking speed, so it is not comparable between
+movement configurations.
 
 ---
 

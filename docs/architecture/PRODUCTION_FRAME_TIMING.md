@@ -63,6 +63,19 @@ the controller's held state, advancing the step, the animation counter, parking
 64 OAM Y bytes and composing four OAM entries. The main thread still has 89% of
 the frame idle.
 
+### The movement speed does not affect any of this
+
+The owner-approved speed change (Assignment 006-A: 2 px/frame → 1 px/frame,
+8-frame steps → 16) changed **no** figure in this section. The per-frame work
+is identical — one controller read, one step advance, one animation tick, one
+metasprite composition, one OAM DMA — and a slower walk simply spreads the same
+per-frame cost over more frames.
+
+Re-measured after the change rather than reasoned about: steady-state VRAM
+traffic 0.00 bytes, OAM DMA 1.00 per frame, main-thread slack 1,900 iterations,
+0 missed deadlines. The scene-load figure is also unchanged at 1,044 bytes,
+because a scene load does not involve the player.
+
 ### OAM DMA is the one large per-frame charge
 
 `$4014` halts the CPU for 513 or 514 cycles — **about 23% of the 2,273-cycle

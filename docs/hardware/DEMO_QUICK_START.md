@@ -112,8 +112,18 @@ one row of metatiles — that is expected, and the reason is in
 
 ### Walking
 
-The character moves one 16-pixel metatile per step, two pixels a frame, so a
-step takes 8 frames — about an eighth of a second. Things worth trying:
+The character moves one 16-pixel metatile per step, **one pixel a frame**, so a
+step takes 16 frames — about a quarter of a second, or **3.8 metatiles a
+second**.
+
+**This is half the speed of the first demonstration build.** You reported that
+one as too fast; everything else about movement passed. If this one is now too
+slow, or still not right, the speed is four numbers in one place and changing
+it is a few minutes' work — the engine supports 1, 2, 4 and 8 pixels a frame,
+and the walking animation adjusts itself to match so the stride always covers
+the same ground.
+
+Things worth trying:
 
 * **Walk into a wall.** The character turns to face it and stays put. Facing a
   wall is deliberate: it is how you line up with a doorway.
@@ -128,7 +138,11 @@ step takes 8 frames — about an eighth of a second. Things worth trying:
   what is on screen. Press **B** to move the view to the next region and the
   character comes with it.
 * **Hold a direction and tap another mid-step.** The second one is remembered
-  and happens as soon as the step finishes.
+  and happens as soon as the step finishes. At the slower speed a step lasts a
+  quarter of a second, so this is easier to feel than it was before.
+* **Tap a direction once.** Exactly one metatile, then a stop lined up with the
+  grid. A direction change always finishes the step in progress first — the
+  character never stops half-way between tiles.
 
 ### The timing band — press SELECT
 
@@ -166,6 +180,11 @@ And about the character specifically:
   rest lined up with the grid, never half a tile over.
 * **The wrong artwork for a direction** — facing left but drawn facing right.
 * **A limp**: the walk cycle should be even, not two quick steps and a pause.
+* **A scurry**: the legs should move at the speed the character travels, not
+  faster. If the animation looks too busy for the pace, that is the walk
+  cadence being wrong rather than the speed.
+* **Any pause between metatiles** while a direction is held. Walking should be
+  continuous.
 * One **deliberate oddity**: standing on the very top row of the screen draws
   the character one pixel lower than it should be. That is a hardware limit —
   the top scanline is a position no NES sprite can occupy — and the engine

@@ -26,6 +26,7 @@ What is proved here:
 See docs/milestones/M1A_ERRATUM.md for why the attribute tests exist, and
 docs/architecture/PLAYER_ENTITY.md for the movement model.
 """
+import pathlib
 import unittest
 
 import support
@@ -36,20 +37,49 @@ MAP_PALETTE_DEMO = 3
 VIEW_W, VIEW_H = 16, 15
 
 
+def movement_config():
+    """The movement constants, parsed from src/world/world.inc.
+
+    Read rather than duplicated so that a speed change -- which Assignment
+    006-A establishes as a supported, owner-directed configuration change --
+    does not require editing frame counts scattered through this file. A test
+    that hardcoded 16 would silently stop testing the engine's actual step
+    length the moment the default moved again.
+    """
+    repo = pathlib.Path(__file__).resolve().parent.parent
+    text = (repo / "src" / "world" / "world.inc").read_text()
+    out = {}
+    for line in text.splitlines():
+        if "=" in line and not line.strip().startswith(";") \
+                and not line.strip().startswith("."):
+            name, _, value = line.partition("=")
+            name, value = name.strip(), value.split(";")[0].strip()
+            if name.isidentifier() and value.isdigit():
+                out[name] = int(value)
+    return out
+
+
+CFG_MOVE = movement_config()
+MT_PIXELS = CFG_MOVE["MT_PIXELS"]
+PX_PER_FRAME = CFG_MOVE["MOVE_PX_PER_FRAME"]
+STEP_FRAMES = CFG_MOVE["MOVE_STEP_FRAMES"]
+WALK_FRAMES = CFG_MOVE["WALK_FRAMES"]
+
+
 def tap_step(session, button):
     """Walk exactly one metatile, or refuse exactly once, then come to rest.
 
     A HELD direction starts the next step in the same frame the current one
-    completes -- that is what makes walking continuous -- so holding for a
-    multiple of eight frames always leaves a step in flight and the player one
-    metatile further on than the arithmetic suggests. Route-based tests tap
-    instead: one frame of input starts the step, seven more finish it, and the
-    player is idle afterwards.
+    completes -- that is what makes walking continuous -- so holding for an
+    exact multiple of the step length always leaves a step in flight and the
+    player one metatile further on than the arithmetic suggests. Route-based
+    tests tap instead: one frame of input starts the step, the rest of the step
+    finishes it, and the player is idle afterwards.
     """
     session.nes.set_buttons(0, button)
     session.nes.run_frames(1)
     session.nes.set_buttons(0, 0)
-    session.nes.run_frames(7)
+    session.nes.run_frames(STEP_FRAMES - 1)
 
 
 def compiled_map_palettes(session, map_id):
@@ -235,9 +265,15 @@ class EmulatedPlayerMovement(unittest.TestCase):
         self.assertEqual(self.s.u16("player_blocked"), 0,
                          "the player could not leave its starting tile")
 
-    def test_one_step_takes_eight_frames_and_moves_one_metatile(self):
+    def test_one_step_takes_the_configured_frames_and_moves_one_metatile(self):
         """The whole movement model in one assertion. Sampled every frame, so
-        a step that jumped or stalled would be caught, not just the endpoint."""
+        a step that jumped or stalled would be caught, not just the endpoint.
+
+        The expected offsets are DERIVED from the configuration rather than
+        written out, so this test measures the engine's step against its own
+        declared speed. At the owner-approved default -- 1 px/frame, 16 frames
+        -- that is -1, -2, ... -15 and then the metatile commit.
+        """
         start = self.pos()
         # Tap rather than hold: a held direction starts the NEXT step in the
         # same frame the current one completes -- which is the behaviour that
@@ -247,18 +283,22 @@ class EmulatedPlayerMovement(unittest.TestCase):
         self.s.nes.run_frames(1)
         offsets.append((self.s.u8("player_off_y"), self.s.u8("player_step")))
         self.s.nes.set_buttons(0, 0)
-        for _ in range(7):
+        for _ in range(STEP_FRAMES - 1):
             self.s.nes.run_frames(1)
             offsets.append((self.s.u8("player_off_y"), self.s.u8("player_step")))
         # The offset advances 2 pixels a frame and the step counter runs down.
-        # Upward travel is a negative offset in 8-bit arithmetic: -2 a frame.
-        self.assertEqual([o for o, _ in offsets[:7]],
-                         [254, 252, 250, 248, 246, 244, 242],
-                         "two pixels a frame, starting on the frame the step "
-                         "begins")
+        # Upward travel is a negative offset in 8-bit arithmetic.
+        expect_offsets = [(-PX_PER_FRAME * n) & 0xFF
+                          for n in range(1, STEP_FRAMES)]
+        self.assertEqual([o for o, _ in offsets[:STEP_FRAMES - 1]],
+                         expect_offsets,
+                         f"{PX_PER_FRAME} pixel(s) a frame, starting on the "
+                         f"frame the step begins")
         self.assertEqual([s for _, s in offsets],
-                         [7, 6, 5, 4, 3, 2, 1, 0],
+                         list(range(STEP_FRAMES - 1, -1, -1)),
                          "the step counter runs down once a frame")
+        self.assertEqual(len(offsets), STEP_FRAMES,
+                         "a step is exactly MOVE_STEP_FRAMES frames long")
         self.assertEqual(self.pos(), (start[0], start[1] - 1))
         self.assertEqual(self.s.u8("player_off_y"), 0,
                          "the offset returns to zero at the metatile boundary")
@@ -267,9 +307,9 @@ class EmulatedPlayerMovement(unittest.TestCase):
         """Both axes pressed together: exactly one of them must change."""
         start = self.pos()
         self.s.nes.set_buttons(0, BUTTON_UP | BUTTON_LEFT)
-        self.s.nes.run_frames(10)
+        self.s.nes.run_frames(STEP_FRAMES)
         self.s.nes.set_buttons(0, 0)
-        self.s.nes.run_frames(4)
+        self.s.nes.run_frames(STEP_FRAMES)
         x, y = self.pos()
         moved = (x != start[0]) + (y != start[1])
         self.assertEqual(moved, 1, f"moved on {moved} axes: {start} -> {(x, y)}")
@@ -279,9 +319,9 @@ class EmulatedPlayerMovement(unittest.TestCase):
         would do; what matters is that it is the DOCUMENTED one."""
         start = self.pos()
         self.s.nes.set_buttons(0, BUTTON_UP | BUTTON_LEFT)
-        self.s.nes.run_frames(10)
+        self.s.nes.run_frames(1)
         self.s.nes.set_buttons(0, 0)
-        self.s.nes.run_frames(4)
+        self.s.nes.run_frames(STEP_FRAMES)
         self.assertEqual(self.pos(), (start[0], start[1] - 1))
 
     def test_up_beats_down_and_left_beats_right(self):
@@ -290,9 +330,9 @@ class EmulatedPlayerMovement(unittest.TestCase):
             s = support.WorldSession()
             start = (s.u8("player_mt_x"), s.u8("player_mt_y"))
             s.nes.set_buttons(0, buttons)
-            s.nes.run_frames(10)
+            s.nes.run_frames(1)
             s.nes.set_buttons(0, 0)
-            s.nes.run_frames(4)
+            s.nes.run_frames(STEP_FRAMES)
             self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")),
                              (start[0] + expect[0], start[1] + expect[1]),
                              f"buttons ${buttons:02X}")
@@ -301,11 +341,106 @@ class EmulatedPlayerMovement(unittest.TestCase):
         """Without this, every metatile would need a fresh press."""
         start = self.pos()
         self.s.nes.set_buttons(0, BUTTON_UP)
-        self.s.nes.run_frames(8 * 4)
+        self.s.nes.run_frames(STEP_FRAMES * 4)
         self.s.nes.set_buttons(0, 0)
         self.s.nes.run_frames(2)
         self.assertEqual(self.pos(), (start[0], start[1] - 4),
-                         "four steps in 32 frames")
+                         f"four steps in {STEP_FRAMES * 4} frames")
+
+    def test_there_is_no_pause_between_steps(self):
+        """Assignment 006-A section 3: continuous movement without pauses
+        between metatiles. Asserted by sampling EVERY frame of a four-metatile
+        walk -- an inter-step gap of even one frame would show as a frame where
+        no step is in progress, and would read as a stutter at the slower
+        speed where each step lasts a quarter of a second."""
+        self.s.nes.set_buttons(0, BUTTON_UP)
+        idle_frames = 0
+        for _ in range(STEP_FRAMES * 4):
+            self.s.nes.run_frames(1)
+            if self.s.u8("player_step") == 0:
+                idle_frames += 1
+        self.s.nes.set_buttons(0, 0)
+        self.assertEqual(idle_frames, 0,
+                         f"{idle_frames} frame(s) with no step in progress "
+                         f"while a direction was held")
+
+    def test_movement_begins_on_the_first_frame_of_input(self):
+        """Assignment 006-A section 3: immediate movement initiation when idle
+        and unblocked. One frame of input must produce one pixel of travel --
+        not a frame of acknowledgement followed by movement."""
+        self.assertEqual(self.s.u8("player_step"), 0, "must start idle")
+        self.s.nes.set_buttons(0, BUTTON_UP)
+        self.s.nes.run_frames(1)
+        self.s.nes.set_buttons(0, 0)
+        self.assertEqual(self.s.u8("player_step"), STEP_FRAMES - 1,
+                         "the step counter must already have ticked once")
+        self.assertEqual(self.s.u8("player_off_y"),
+                         (-PX_PER_FRAME) & 0xFF,
+                         "the player must already have moved a pixel")
+
+    def test_a_brief_press_completes_exactly_one_step(self):
+        """Assignment 006-A section 5: brief directional input. A tap must
+        move exactly one metatile and come to rest aligned to the grid -- never
+        stop part-way, and never carry on."""
+        start = self.pos()
+        tap_step(self.s, BUTTON_UP)
+        self.assertEqual(self.pos(), (start[0], start[1] - 1))
+        self.assertEqual(self.s.u8("player_step"), 0, "must be at rest")
+        self.assertEqual(self.s.u8("player_off_x"), 0, "aligned to the grid")
+        self.assertEqual(self.s.u8("player_off_y"), 0)
+
+    def test_a_sustained_press_keeps_walking_until_released(self):
+        """Assignment 006-A section 5: sustained directional input."""
+        start = self.pos()
+        self.s.nes.set_buttons(0, BUTTON_UP)
+        self.s.nes.run_frames(STEP_FRAMES * 3)
+        mid = self.pos()
+        self.s.nes.run_frames(STEP_FRAMES * 2)
+        self.s.nes.set_buttons(0, 0)
+        self.s.nes.run_frames(STEP_FRAMES)
+        end = self.pos()
+        self.assertEqual(mid[1], start[1] - 3, "three metatiles by mid-walk")
+        # Six, not five: holding for an exact multiple of the step length
+        # leaves a sixth step in flight at the moment of release, and release
+        # does not abandon a step in progress -- it finishes and stops aligned.
+        self.assertEqual(end[1], start[1] - 6,
+                         "five completed steps plus the one in flight at "
+                         "release")
+        self.assertEqual(self.s.u8("player_off_y"), 0, "stopped aligned")
+
+    def test_changing_direction_mid_walk_finishes_the_step_first(self):
+        """Assignment 006-A section 5: direction changes. The engine is grid
+        based, so a direction change cannot take effect part-way across a
+        metatile -- the step in progress completes and the new direction starts
+        from the grid. That is what keeps the player aligned."""
+        start = self.pos()
+        self.s.nes.set_buttons(0, BUTTON_UP)
+        self.s.nes.run_frames(STEP_FRAMES + STEP_FRAMES // 2)
+        self.assertNotEqual(self.s.u8("player_step"), 0,
+                            "a step should be in progress mid-walk")
+        self.s.nes.set_buttons(0, BUTTON_RIGHT)
+        self.s.nes.run_frames(STEP_FRAMES * 2)
+        self.s.nes.set_buttons(0, 0)
+        self.s.nes.run_frames(STEP_FRAMES)
+        x, y = self.pos()
+        self.assertEqual(self.s.u8("player_off_x"), 0, "aligned after turning")
+        self.assertEqual(self.s.u8("player_off_y"), 0)
+        self.assertGreater(x, start[0], "moved right after the turn")
+        self.assertLess(y, start[1], "moved up before the turn")
+
+    def test_releasing_input_stops_at_the_next_metatile(self):
+        """Assignment 006-A section 5: stopping behaviour. Releasing mid-step
+        must not abandon the step half-way -- the player finishes crossing and
+        stops aligned."""
+        start = self.pos()
+        self.s.nes.set_buttons(0, BUTTON_UP)
+        self.s.nes.run_frames(STEP_FRAMES // 2)
+        self.s.nes.set_buttons(0, 0)
+        self.s.nes.run_frames(STEP_FRAMES * 2)
+        self.assertEqual(self.pos(), (start[0], start[1] - 1),
+                         "exactly one metatile, finished after release")
+        self.assertEqual(self.s.u8("player_step"), 0)
+        self.assertEqual(self.s.u8("player_off_y"), 0)
 
     def test_facing_changes_even_when_the_step_is_refused(self):
         """Walking into a wall must still turn the character: it is the only
@@ -313,7 +448,7 @@ class EmulatedPlayerMovement(unittest.TestCase):
         door before entering it."""
         # Walk up to the roof of the left-hand building and then press left.
         self.s.nes.set_buttons(0, BUTTON_LEFT)
-        self.s.nes.run_frames(8 * 10)
+        self.s.nes.run_frames(STEP_FRAMES * 10)
         self.s.nes.set_buttons(0, 0)
         self.s.nes.run_frames(4)
         self.assertEqual(self.s.u8("player_dir"), 2, "DIR_LEFT")
@@ -328,7 +463,7 @@ class EmulatedPlayerCollision(unittest.TestCase):
     def setUpClass(cls):
         support.require_world_build()
 
-    def walk(self, button, frames=8 * 20):
+    def walk(self, button, frames=STEP_FRAMES * 20):
         s = support.WorldSession()
         s.nes.set_buttons(0, button)
         s.nes.run_frames(frames)
@@ -387,7 +522,7 @@ class EmulatedPlayerCollision(unittest.TestCase):
         for button in (BUTTON_UP, BUTTON_LEFT, BUTTON_DOWN, BUTTON_RIGHT,
                        BUTTON_UP, BUTTON_RIGHT, BUTTON_DOWN, BUTTON_LEFT):
             s.nes.set_buttons(0, button)
-            s.nes.run_frames(8 * 5)
+            s.nes.run_frames(STEP_FRAMES * 5)
             s.nes.set_buttons(0, 0)
             s.nes.run_frames(2)
             x, y = s.u8("player_mt_x"), s.u8("player_mt_y")
@@ -443,7 +578,7 @@ class EmulatedPlayerCameraConfinement(unittest.TestCase):
 
         for button in (BUTTON_UP, BUTTON_LEFT, BUTTON_DOWN, BUTTON_RIGHT):
             s.nes.set_buttons(0, button)
-            s.nes.run_frames(8 * 20)
+            s.nes.run_frames(STEP_FRAMES * 20)
             s.nes.set_buttons(0, 0)
             s.nes.run_frames(2)
             x, y = s.u8("player_mt_x"), s.u8("player_mt_y")
@@ -479,12 +614,56 @@ class EmulatedPlayerAnimation(unittest.TestCase):
         self.assertEqual(self.s.u8("player_step"), 0)
         self.assertEqual(self.s.u8("player_pose"), 0, "POSE_STAND")
 
+    def test_the_walk_cadence_matches_the_configuration(self):
+        """Assignment 006-A section 3: the animation cadence must stay visually
+        natural at the reduced speed.
+
+        The cadence is tied to DISTANCE, not to time. WALK_FRAMES frames at
+        MOVE_PX_PER_FRAME is the pixels the character covers per footfall, and
+        at every supported configuration that product is half a metatile -- 8
+        pixels. So a slower walk has the same stride and simply takes longer,
+        which is what makes it read as slower rather than as wrong.
+
+        Sampled every frame over four metatiles, and the runs of consecutive
+        identical poses are measured rather than inferred.
+        """
+        import itertools
+        self.s.nes.set_buttons(0, BUTTON_UP)
+        poses = []
+        for _ in range(STEP_FRAMES * 4):
+            self.s.nes.run_frames(1)
+            poses.append(self.s.u8("player_pose"))
+        self.s.nes.set_buttons(0, 0)
+
+        runs = [(pose, len(list(group)))
+                for pose, group in itertools.groupby(poses)]
+        self.assertGreater(len(runs), 4, "the pose must change repeatedly")
+
+        # Drop the final run: the sample window ends mid-pose.
+        for pose, length in runs[:-1]:
+            self.assertIn(pose, (1, 2), "only walk poses while walking")
+            self.assertIn(
+                length, (WALK_FRAMES - 1, WALK_FRAMES),
+                f"a pose lasted {length} frames; expected about "
+                f"{WALK_FRAMES}. The one-frame short run is the timer being "
+                f"set and decremented in the same frame the step starts")
+
+        # The stride in PIXELS is the figure that must not change when the
+        # speed does.
+        self.assertEqual(WALK_FRAMES * PX_PER_FRAME, MT_PIXELS // 2,
+                         "a footfall must cover half a metatile")
+
+        # Both poses, alternating, never the standing pose.
+        self.assertEqual({pose for pose, _ in runs[:-1]}, {1, 2})
+        for (a, _), (b, _) in zip(runs, runs[1:]):
+            self.assertNotEqual(a, b, "consecutive runs must differ")
+
     def test_walking_alternates_the_two_step_poses(self):
         """Not merely "the pose changes": it must visit both walk poses and
         never the standing pose while a step is in progress."""
         self.s.nes.set_buttons(0, BUTTON_UP)
         seen = set()
-        for _ in range(8 * 4):
+        for _ in range(STEP_FRAMES * 4):
             self.s.nes.run_frames(1)
             if self.s.u8("player_step"):
                 seen.add(self.s.u8("player_pose"))
@@ -598,7 +777,7 @@ class EmulatedPlayerInputBuffer(unittest.TestCase):
         # rather than LEFT because (7,6) is the village's lone wall block and a
         # refused step would prove nothing about buffering.
         s.nes.set_buttons(0, BUTTON_UP)
-        s.nes.run_frames(3)
+        s.nes.run_frames(STEP_FRAMES // 4)
         self.assertNotEqual(s.u8("player_step"), 0, "a step must be running")
         s.nes.set_buttons(0, BUTTON_RIGHT)
         s.nes.run_frames(1)
@@ -606,8 +785,9 @@ class EmulatedPlayerInputBuffer(unittest.TestCase):
         self.assertEqual(s.u8("player_buffer"), 3,
                          "RIGHT should be buffered as DIR_RIGHT")
 
-        # Let the step finish; the buffered direction takes over immediately.
-        s.nes.run_frames(12)
+        # Let both steps finish; the buffered direction takes over the instant
+        # the first completes.
+        s.nes.run_frames(STEP_FRAMES * 2)
         self.assertEqual(s.u8("player_buffer"), 0xFF, "the buffer is consumed")
         self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")),
                          (start[0] + 1, start[1] - 1),
@@ -627,7 +807,7 @@ class EmulatedPlayerCounters(unittest.TestCase):
         support.require_world_build()
         s = support.WorldSession()
         s.nes.set_buttons(0, BUTTON_LEFT)
-        s.nes.run_frames(8 * 20)
+        s.nes.run_frames(STEP_FRAMES * 20)
         s.nes.set_buttons(0, 0)
         s.nes.run_frames(4)
         self.assertGreater(s.u16("player_blocked"), 0)
