@@ -1,7 +1,10 @@
 # 0003 — Four-directional scrolling: nametable, seam and attribute strategy
 
-**Status:** decided, **pending architectural approval of one presentation
-compromise** (§8)
+**Status:** the mirroring and nametable strategy is **approved**
+(Assignment 007-A §2). A **second** presentation compromise was then found and
+is **awaiting evaluation**: the 8-pixel mask conceals the tile seam but does
+**not** conceal the attribute seam. Measured evidence and three options:
+`docs/milestones/M1C_ATTRIBUTE_SEAM_GATE.md`. Implementation has not begun.
 **Date:** 2026-12-07
 **Authority:** Engineering Assignment 007 §6, §6.1, §11
 **Supersedes:** the open version of this record, which posed the attribute
@@ -131,12 +134,20 @@ above is the only place the engine converts between the last two.
 
 ## 5. Expected seam behaviour
 
-Measured in §7 rather than predicted.
+Measured in §7 rather than predicted. **§5 as originally written was wrong
+about the horizontal axis** and is corrected here: it claimed nothing visible
+remains, which is true of tiles and false of attributes.
 
-| Axis | Behaviour |
-|---|---|
-| **Vertical** | **No seam.** 30 rows of off-screen margin; an incoming row is written 30 rows ahead of where it will appear |
-| **Horizontal** | The incoming column is written into the column displayed at screen x 0–7, which is masked. Nothing is visible |
+| Axis | Tiles | Attributes |
+|---|---|---|
+| **Vertical** | **no seam** — 30 rows of off-screen margin, confirmed 0 errors through the physical nametable boundary and the row-59 wrap | **no seam** |
+| **Horizontal** | **no visible seam** — the incoming column is written into the masked strip | **a visible artifact up to 8 px wide and 240 tall, during 8 of every 16 scroll phases** |
+
+The attribute artifact exists because a palette region is 16 pixels wide and
+the mask is 8: the quadrant owning the masked column also owns its visible
+neighbour, and one of the two must take the wrong palette. Full measurement,
+per-phase profile, schedule comparison and magnified screenshots:
+`docs/milestones/M1C_ATTRIBUTE_SEAM_GATE.md`.
 
 At fine X scroll *s* with coarse X *c*, nametable column *c* is displayed at
 screen x `0 .. 7-s` **and** the same memory supplies screen x `256-s .. 255`.
