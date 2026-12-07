@@ -504,18 +504,28 @@ release-demo/jrpg-engine-demo.nes   786,448 bytes
 sha256  c935caf3ae63e37c246dd41e7ac3340acac91a600e8e24f6ff74aaa0ed4cb243
 ```
 
+Five values, kept distinct because conflating them is how a release report
+starts lying:
+
 | | |
 |---|---|
-| Source revision | `861942da` |
-| Manifest build identifier | `861942DA` |
-| Working tree at build | **clean** |
+| **Source revision** | `861942da` — the engine the ROM was built from |
+| **Manifest build identifier** | `861942DA` — derived from that revision |
+| **Packaging revision** | `ae28001` — the commit containing `release-demo/` |
+| **ROM SHA-256** | `c935caf3ae63e37c246dd41e7ac3340acac91a600e8e24f6ff74aaa0ed4cb243` |
+| **Qualification evidence revision** | `ae28001` — the 27-item run in §11 |
+| Working tree at build | **clean**, verified before packaging |
 | Package checksums | **8 of 8 verified** |
-| Determinism | both targets byte-identical across independent clean builds |
 
 The production ROM embeds **no** build identifier — it has no text renderer to
-display one — so its bytes do not depend on the git state. The manifest carries
-provenance instead. This is a limitation, carried over from M1-A, not a
-determinism claim.
+display one — so its bytes do not depend on the git state at all. The manifest
+carries provenance instead. That is a limitation carried over from M1-A, not a
+determinism claim; it does mean the ROM rebuilt at the packaging revision is
+byte-identical to the packaged one, which was verified rather than assumed.
+
+Determinism proper: both ROM targets are byte-identical across independent
+complete clean builds (`tools/check_determinism.py`, part of
+`make world-validate`).
 
 ### The accepted M0 diagnostic ROM is untouched
 
