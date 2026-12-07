@@ -256,8 +256,8 @@ NES game or as a bug.
 | | |
 |---|---|
 | Branch | `m1c-camera-streaming` |
-| Local HEAD | §23 |
-| Remote `origin/m1c-camera-streaming` | §23 — **the earlier revision `9057d94` is on the remote** |
+| Local HEAD | **`9ed3579`** |
+| Remote `origin/m1c-camera-streaming` | **`9057d94`** — four revisions behind; everything for 007-C is local only |
 | Merged to `main`? | **No.** `main` is still at `2a64aa7` (M1-B) |
 | Tagged? | **No** M1-C tag exists, and none was created |
 | Working tree | clean at handoff |
@@ -420,11 +420,13 @@ M1-C, oldest first, all on `m1c-camera-streaming`:
 | `f7a3088` | camera, map streaming, and the re-derived vertical-blank budget |
 | `a72ccae` | two scheduling defects, the scene-prep attribute defect, nine superseded assertions |
 | `9057d94` | oracle negative controls — **the revision on `origin`, and the one 007-C §1 reviewed** |
+| `9448263` | 007-C: the mandated seam schedule was never in force, plus three more defects. **Runtime revision of the release ROM** |
+| `9ed3579` | 007-C: the authoritative owner-playtest package and its exact identity. Docs and package only — the ROM is byte-identical to `9448263`'s, verified |
 
 Baseline: `2a64aa7` on `main`, tag `m1b-complete`.
 
-Revisions added for 007-C are listed in the final commit message and are
-**local only**; see §18.
+**`9448263` and `9ed3579` are local only.** The architect's review in 007-C §1
+covered `9057d94`, which predates every correction in this assignment.
 
 ---
 
