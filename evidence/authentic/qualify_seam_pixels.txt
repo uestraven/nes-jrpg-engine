@@ -28,20 +28,20 @@ INFO screenshot seam-adversarial: 3655 bytes PNG
   clamped east                       run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(768,0) phase  0
   collision stop                     run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(72,0) phase  8
   east, far field                    run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(768,0) phase  0
-  reversal                           run  5 px  span   5  cols   5  bad    6  x= 251..255  cam(69,112) phase  5
+  reversal                           run  3 px  span   3  cols   3  bad    6  x=   8..10   cam(69,112) phase  5
   stationary at spawn                run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(40,112) phase  8
-  stopped after east                 run  4 px  span   4  cols   4  bad    4  x=   8..11   cam(132,112) phase  4
+  stopped after east                 run  4 px  span   4  cols   4  bad    4  x= 252..255  cam(132,112) phase  4
   stopped after west                 run  7 px  span   7  cols   7  bad    8  x= 249..255  cam(71,112) phase  7
-  travelling east                    run  4 px  span   4  cols   4  bad    8  x=   8..11   cam(68,112) phase  4
+  travelling east                    run  4 px  span   4  cols   4  bad    5  x= 252..255  cam(68,112) phase  4
   travelling west                    run  7 px  span   7  cols   7  bad    7  x= 249..255  cam(135,112) phase  7
-  vertical at phase from east        run  4 px  span   4  cols   4  bad    8  x=   8..11   cam(68,112) phase  4
+  vertical at phase from east        run  4 px  span   4  cols   4  bad    5  x= 252..255  cam(68,112) phase  4
   vertical at shifted phase          run  0 px  span   0  cols   0  bad    0  x=  -1..-1   cam(72,149) phase  8
 -- WORST BY HORIZONTAL SCROLL PHASE --
   phase  0: run  0 px  span   0  x=  -1..-1  
   phase  1: run  1 px  span   1  x= 255..255 
   phase  2: run  2 px  span   2  x= 254..255 
   phase  3: run  3 px  span   3  x= 253..255 
-  phase  4: run  4 px  span   4  x=   8..11  
+  phase  4: run  4 px  span   4  x= 252..255 
   phase  5: run  5 px  span   5  x= 251..255 
   phase  6: run  6 px  span   6  x= 250..255 
   phase  7: run  7 px  span   7  x= 249..255 

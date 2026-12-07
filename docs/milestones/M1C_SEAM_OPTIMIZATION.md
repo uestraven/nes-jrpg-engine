@@ -1,4 +1,4 @@
-# 007-D — the four-pixel seam optimization: partial result
+# 007-D / 007-E — the four-pixel seam optimization
 
 **Authority:** Engineering Assignment 007-D.
 **Status:** **TARGET NOT MET.** Eastward travel reaches 4 px; westward travel
@@ -199,3 +199,181 @@ My recommendation is **(3) then (1)**: the unexplained westward phases 5–6 are
 the kind of discrepancy that has twice in this milestone turned out to be a real
 defect rather than a limit, and I would rather know which it is before either
 accepting or discarding the work.
+
+
+---
+---
+
+# Assignment 007-E — westward resolution
+
+**Status:** **TARGET STILL NOT MET.** One root cause found and corrected; a
+second mechanism measured but not fully isolated. Reported under §10.
+**Date:** 2026-12-07
+
+## E1. Phase-by-phase, after the correction
+
+| phase | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8–15 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| **target** | 0 | 1 | 2 | 3 | 4 | 3 | 2 | 1 | 0 |
+| **measured** | **0** | **1** | **2** | **3** | **4** | 5 | 6 | 7 | **0** |
+
+| Condition | 007-C | 007-D | **007-E** | target |
+|---|--:|--:|--:|--:|
+| travelling east | 7 | 4 | **4** | 4 ✅ |
+| stopped after east | 7 | 4 | **4** | 4 ✅ |
+| vertical at a phase from east | 7 | 4 | **4** | 4 ✅ |
+| **reversal** | 5 | 5 | **3** | 4 ✅ |
+| adversarial ×4, clamped, collision, stationary, far field | 0 | 0 | **0** | ✅ |
+| **travelling west** | 7 | 7 | **7** | 4 ❌ |
+| **stopped after west** | 7 | 7 | **7** | 4 ❌ |
+
+Integrated 28 against a target of 16. Eastward and reversals meet the target;
+westward phase 7 does not.
+
+## E2. Root cause found — §4, frame presentation alignment
+
+**The 007-D candidate's own "next phase" correction was the first defect, and
+it was mine.** §4 asked for the complete relationship to be reviewed. It is:
+
+```
+frame N    main thread: stream_update queues attribute writes from cam_x,
+                        then camera_commit copies cam_x -> cam_shown
+frame N+1  NMI: flushes that queue AND writes the scroll registers from
+                cam_shown
+frame N+1  displays the queued attributes together with the scroll they were
+           computed for
+```
+
+**The queue and the committed camera are already in step.** A write prepared
+from `cam_x` is presented with `cam_x`'s scroll, so ownership must be computed
+for `cam_x` itself — no phase offset, and therefore no direction test.
+
+007-D computed ownership for "the next phase" and picked that phase by travel
+direction. That double-counted a latency which does not exist. Eastward the
+error cancelled, because the coarse column changes at s = 0 where the artifact
+is 0 whichever palette is held; westward the column changes at s = 7, where the
+stale choice lands on the widest phase. That is exactly the 7 px 007-D could
+not explain, and it accounts for the direction asymmetry entirely.
+
+An earlier probe of mine appeared to show a one-frame lag and was **itself off
+by one**: it compared VRAM after frame N — which the NMI had filled from frame
+N−1's queue — against `cam_x` as of frame N.
+
+Correcting it removed the direction logic altogether and brought **reversals
+from 5 px to 3 px** and eastward onto the predicted edge.
+
+## E3. What remains, measured but not isolated — §3
+
+The hypothesis §3 named is **confirmed in effect and not in cause.**
+
+Measured at a deliberately contested column (partner palette 2, aliased 0),
+travelling west through C = 16, two samples at the same `cam_x = 135`, s = 7,
+with ownership `A` throughout:
+
+| | field |
+|---|--:|
+| before the crossing's write landed | **0** — the aliased palette, error 1 px, left edge, **on target** |
+| after it landed | **2** — the partner's palette, error 7 px, right edge |
+
+So the westward crossing's own attribute write **overwrote a correct value with
+the partner's palette while ownership said aliased**. That can only mean the
+palette it staged for the aliased slot was the partner's — i.e. both staged
+palettes came from the same metatile, which is what §3 asked to be confirmed or
+rejected.
+
+**What is established:** the physical column holds world column c0+32 in *both*
+directions (measured by comparing nametable contents against the compiled map).
+The staged palettes are *not* always identical — at another contested column
+they measured 2 and 3. So the fault is conditional, not structural.
+
+**What is not established:** which world column the westward crossing actually
+streams, and why its palette equals the partner's at C = 16 but not at C = 8. I
+stopped here: §10 authorises one focused investigation and forbids a general
+redesign, and the next step would be instrumenting `stream_column`'s world
+column selection, which is the tile path rather than the attribute path.
+
+## E4. A PRE-EXISTING DEFECT IN THE OWNER-TESTED BASELINE
+
+Narrowing the tile oracle (§7) immediately found this, and it is **not** a
+regression — the accepted 007-C ROM behaves identically, verified by building
+it in a worktree at revision `9448263` and running the same oracle:
+
+| | |
+|---|---|
+| Route | east 200, down 200, **west 200**, up 120 |
+| End state | cam (40, 103) — fine Y scroll 7, so the top tile row shows **one scanline** |
+| Symptom | tile columns 10–17 of tile row 12 hold tiles 1,2 repeating where 17,18 are required |
+| Extent | 8 tile columns × 1 scanline, at the very top of the screen |
+| Present in | **007-C baseline (owner-tested), 007-D, 007-E — identical** |
+
+It needs a westward leg; a route without one produces no mismatches. The
+existing `test_tiles_stay_correct_while_scrolling_in_all_directions` uses
+`LEFT 120` and does not reach it.
+
+This is **visible** — the project rejects relying on overscan
+(`docs/decisions/0003` §3) — and it blocks §6's "zero unapproved tile
+corruption" for *any* candidate, including the accepted baseline. It is almost
+certainly the tile-path sibling of E3's palette symptom.
+
+## E5. Tile oracle corrected — §7
+
+`EmulatedWorldNametableTiles.check` exempted the aliased column outright. The
+column appears **twice**: hidden at x 0..7−s and **visible** at x 256−s..255,
+both reading the same memory. The exemption now covers the hidden occurrence
+only:
+
+* fine scroll 0 — the column is entirely behind the mask: exempt;
+* fine scroll > 0 — the sliver is on screen and is checked against world column
+  **tx0 + 32**, the column it actually displays.
+
+Two negative controls, both passing:
+
+| Control | Asserts |
+|---|---|
+| `test_the_masked_column_exemption_is_only_the_masked_pixels` | corrupting the aliased column **is** detected when the sliver is visible |
+| `test_a_fully_masked_column_is_still_exempt` | corrupting it at fine scroll 0 is **not** flagged — concealed by design |
+
+Tile-level and pixel-level checks stay distinct: the tile oracle compares
+nametable bytes, `qualify_seam_pixels.lua` compares rendered pixels.
+
+## E6. Performance — §8
+
+| | 007-C | 007-D | **007-E** |
+|---|--:|--:|--:|
+| Worst column-frame main-thread slack used | 86% | 75% | **63%** |
+| Min spare on a column crossing (of ~1,835) | 275 | 512 | **682** |
+| Min spare on a row crossing | 253 | 249 | **250** |
+| Queue high-water mark | 79 B | 59 B | **59 B** |
+| Missed frame deadlines | 0 | 0 | **0** |
+| Refused VRAM operations | 0 | 0 | **0** |
+| Zero page | 133 B | 141 B | **141 B** |
+| Working memory | 421 B | 437 B | **437 B** |
+
+**Headroom improved, not sacrificed.** Removing the direction logic made the
+candidate cheaper than 007-D, which was already cheaper than the accepted
+build, because the quadrant is rewritten only when ownership actually changes.
+The 84-byte budget and the 007-C queue-refusal integrity contract are
+unchanged. 24 bytes of extra RAM.
+
+Correctness spot checks over 1,400 frames of four-directional travel: 0 palette
+regions wrong away from the seam, **0 tiles wrong under the narrowed oracle**.
+
+## E7. Qualification not run — §9
+
+§9 is conditional on the target being achieved. It is not, so the full
+regression suite, the 36,230-frame stability run, the remaining Mesen items and
+release packaging were **not** executed for this candidate, and no replacement
+release was packaged. Both baselines are preserved: see §5 above and E8.
+
+## E8. Recommendation
+
+| Option | Cost |
+|---|---|
+| **1. Authorise one more bounded step** on `stream_column`'s westward world-column selection | Likely resolves E3 *and* E4 together, since they are probably the same defect in the tile and attribute paths. E4 affects the accepted baseline regardless of this optimization |
+| 2. Accept the 007-E candidate as a partial improvement | East 7→4, reversals 5→3, west unchanged at 7, performance better. Requires the full §9 qualification first |
+| 3. Discard and keep the 007-C baseline | Keeps E4 unfixed, since it is already in that build |
+
+**Recommended: (1).** E4 is a visible tile defect in the ROM the owner has
+already validated, and it is reachable by ordinary westward-then-northward
+walking. That matters more than the remaining three pixels of palette seam, and
+the two are likely one cause.

@@ -1505,17 +1505,48 @@ class EmulatedWorldNametableTiles(unittest.TestCase):
     """
 
     def check(self, session, map_id, skip_masked=True):
+        """Every displayed tile against the compiled map, through the ring.
+
+        THE EXEMPTION IS ONE COLUMN'S *MASKED PIXELS*, NOT ONE COLUMN.
+        Physical column tx0 appears TWICE on screen: at x 0..7-s, which the
+        PPUMASK strip hides, and again at x 256-s..255, which is fully visible.
+        Both occurrences read the same memory, so that memory must match the
+        world column the RIGHT-EDGE occurrence needs -- world column tx0 + 32.
+
+        This method used to `continue` on tx == tx0 and so excused both
+        occurrences. A wrong tile in the visible right-edge sliver could not be
+        detected by the oracle that runs 36,230 times in the stability run.
+        Assignment 007-E section 7 required that closed.
+
+        So tx0 is still checked, but against tx0 + 32 -- the column whose
+        sliver is visible -- and only when the sliver exists (s > 0). At s = 0
+        the column is entirely inside the mask and genuinely exempt.
+        """
         grid, mw, mh = compiled_map_tiles(session, map_id)
         cam_x, cam_y = session.u16("cam_x"), session.u16("cam_y")
         tx0, ty0 = cam_x // 8, cam_y // 8
+        fine = cam_x & 7
         bad = []
         for ty in range(ty0, ty0 + 30):
             for tx in range(tx0, tx0 + 32):
-                # The leftmost 8 pixels are blanked, so that tile column is not
-                # displayed and legitimately holds the ALIASED world column --
-                # which is the whole mechanism that makes scrolling possible.
-                if skip_masked and tx == tx0:
-                    continue
+                if tx == tx0:
+                    if not skip_masked:
+                        pass
+                    elif fine == 0:
+                        # Entirely behind the mask this frame: genuinely exempt.
+                        continue
+                    else:
+                        # The sliver at x 256-s..255 is visible, and it shows
+                        # world column tx0 + 32.
+                        mtx, mty = (tx + 32) // 2, ty // 2
+                        if not (0 <= mtx < mw and 0 <= mty < mh):
+                            continue
+                        want = grid[(mtx, mty)][(ty % 2) * 2 + ((tx + 32) % 2)]
+                        got = session.nes.ppu.vram_read(
+                            ring_tile_address(tx, ty))
+                        if got != want:
+                            bad.append((tx, ty, got, want))
+                        continue
                 mtx, mty = tx // 2, ty // 2
                 if not (0 <= mtx < mw and 0 <= mty < mh):
                     continue
@@ -2096,6 +2127,67 @@ class EmulatedOracleNegativeControls(unittest.TestCase):
             "the column at screen x 8-15 IS displayed; if the oracle excuses "
             "it too, the exemption is two columns wide and the scene-prep "
             "defect that lived exactly there would be invisible again")
+
+    def test_the_masked_column_exemption_is_only_the_masked_pixels(self):
+        """007-E section 7. The aliased column appears TWICE -- hidden at
+        x 0..7-s and VISIBLE at x 256-s..255 -- and both read the same memory.
+        The exemption must cover the hidden occurrence only.
+
+        Before this, `check` skipped the column outright, so a wrong tile in
+        the visible right-edge sliver could not be detected by the oracle that
+        runs 36,230 times in the stability run.
+        """
+        s = self.s
+        oracle = EmulatedWorldNametableTiles(
+            "test_every_displayed_tile_matches_the_map_on_every_map")
+
+        # Get a non-zero fine scroll, so the sliver exists.
+        for _ in range(200):
+            s.hold(BUTTON_RIGHT, 1)
+            if (s.u16("cam_x") & 7) != 0:
+                break
+        self.assertNotEqual(s.u16("cam_x") & 7, 0,
+                            "needed a non-zero fine X scroll")
+        self.assertEqual(oracle.check(s, 4)[:2], [],
+                         "the ROM must be clean before the control")
+
+        tx0 = s.u16("cam_x") // 8
+        wty = s.u16("cam_y") // 8 + 10
+        addr = ring_tile_address(tx0, wty)
+        keep = s.nes.ppu.vram_read(addr)
+        s.nes.ppu.vram_write(addr, (keep + 1) & 0xFF)
+        bad = oracle.check(s, 4)
+        s.nes.ppu.vram_write(addr, keep)
+        self.assertNotEqual(
+            bad, [],
+            "corrupting the aliased column was not detected, yet its "
+            "right-edge sliver is on screen -- the exemption is too wide")
+
+    def test_a_fully_masked_column_is_still_exempt(self):
+        """The other half: at fine scroll 0 the aliased column is entirely
+        behind the mask and legitimately holds the incoming world column, which
+        is the mechanism scrolling depends on. Flagging it would make the
+        oracle fail on correct behaviour."""
+        s = self.s
+        oracle = EmulatedWorldNametableTiles(
+            "test_every_displayed_tile_matches_the_map_on_every_map")
+        for _ in range(200):
+            s.hold(BUTTON_RIGHT, 1)
+            if (s.u16("cam_x") & 7) == 0:
+                break
+        self.assertEqual(s.u16("cam_x") & 7, 0, "needed fine X scroll 0")
+
+        tx0 = s.u16("cam_x") // 8
+        wty = s.u16("cam_y") // 8 + 10
+        addr = ring_tile_address(tx0, wty)
+        keep = s.nes.ppu.vram_read(addr)
+        s.nes.ppu.vram_write(addr, (keep + 1) & 0xFF)
+        bad = oracle.check(s, 4)
+        s.nes.ppu.vram_write(addr, keep)
+        self.assertEqual(
+            bad[:2], [],
+            "a column entirely behind the 8-pixel mask was reported as a "
+            "mismatch; it is concealed by design")
 
     def test_the_collision_helper_reads_the_collision_class(self):
         """A negative control on the long run's OWN helper.

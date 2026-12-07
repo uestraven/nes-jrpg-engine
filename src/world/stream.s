@@ -1737,52 +1737,41 @@ done:
 ; stream_attr_quadrants.
 ; -----------------------------------------------------------------------------
 .proc attr_track_owner
-        ; ---- direction ----
-        lda cam_x + 1
-        cmp cam_shown_x + 1
-        bne hi_differs
-        lda cam_x
-        cmp cam_shown_x
-        beq no_change               ; stationary: nothing to do
-        bcs going_east
-        jmp going_west
-hi_differs:
-        bcs going_east
-        jmp going_west
-
-going_east:
-        lda cam_x
-        and #$07
-        cmp #7
-        beq no_change               ; next frame crosses; the crossing writes it
-        clc
-        adc #1
-        jmp have_next
-going_west:
-        lda cam_x
-        and #$07
-        beq no_change               ; next frame crosses
-        sec
-        sbc #1
-have_next:
-        sta tmp6                    ; the next displayed phase, 0..7
-
-        ; ---- owner(next) ----
-        lda cam_x
-        and #$08
-        bne want_aliased            ; odd coarse X: no conflict
-        lda tmp6
-        cmp #ATTR_OWN_PARTNER_MAX + 1
-        bcs want_aliased
-        lda #$FF
-        jmp have_want
-want_aliased:
-        lda #0
-have_want:
-        ; ---- only write if it differs from what VRAM holds ----
+        ; Ownership for the viewport ABOUT TO BE PRESENTED, which is the one
+        ; cam_x already describes -- no phase adjustment, no direction test.
+        ;
+        ; THE SYNCHRONISATION, because 007-E section 4 asks for it explicitly
+        ; and because getting it wrong is what broke westward travel:
+        ;
+        ;   frame N   main thread: stream_update queues from cam_x, then
+        ;                          camera_commit copies cam_x -> cam_shown
+        ;   frame N+1 NMI: flushes that queue AND writes the scroll registers
+        ;                  from cam_shown
+        ;   frame N+1 displays the queued attributes together with the scroll
+        ;             they were computed for
+        ;
+        ; So a write prepared from cam_x is presented with cam_x's scroll. The
+        ; queue and the committed camera are already in step, and ownership
+        ; must be computed for cam_x itself.
+        ;
+        ; The 007-D candidate computed it for "the next phase" and chose that
+        ; phase by travel direction. That double-counted a latency which does
+        ; not exist. Eastward the error cancelled, because the coarse column
+        ; changes at s = 0 where the artifact is 0 either way; westward the
+        ; column changes at s = 7, where the stale choice is displayed at the
+        ; widest phase -- which is precisely the 7 px that was measured and
+        ; could not be explained.
+        ;
+        ; An earlier probe appeared to show a one-frame lag and was itself off
+        ; by one: it compared VRAM after frame N, which the NMI had filled from
+        ; frame N-1's queue, against cam_x as of frame N.
+        ;
+        ; Writes only when ownership actually changes, so a stationary camera
+        ; writes nothing and a moving one writes twice per 16-pixel cycle.
+        jsr attr_set_owner
+        lda str_usepart
         cmp str_ownnow
         beq no_change
-        sta str_usepart
         sta str_ownnow
         jmp stream_attr_quadrants
 no_change:
