@@ -1717,3 +1717,107 @@ class EmulatedWorldStability(unittest.TestCase):
             f"{flown} frames: {bad_tiles[:4]}\n{report}")
 
         print(f"\n    stability, {flown} frames:\n{report}")
+
+
+class EmulatedOracleNegativeControls(unittest.TestCase):
+    """The oracles must FAIL when the thing they check is broken.
+
+    Assignment 007 §16 asks for negative controls, and `CLAUDE.md` §5 puts it
+    more bluntly: a bank test that cannot fail is not a bank test. The same
+    applies to the three M1-C oracles, each of which reports "0 mismatches" on
+    a correct ROM -- a number indistinguishable from the one a broken oracle
+    reports.
+
+    These deliberately corrupt VRAM, not the engine. The engine is left alone
+    and the comparison is what is under test, so a failure here means the
+    oracle is blind rather than that the ROM is wrong. That is the opposite of
+    every other test in this file and the reason it is its own class.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+    def displayed_attr_address(self):
+        """An attribute byte that definitely serves displayed metatiles."""
+        cam_x, cam_y = self.s.u16("cam_x"), self.s.u16("cam_y")
+        # A tile well inside the picture, away from the documented left seam.
+        wtx, wty = cam_x // 8 + 10, cam_y // 8 + 10
+        vcol, vrow = wtx % 32, wty % 60
+        base = 0x23C0 if vrow < 30 else 0x2BC0
+        r = vrow % 30
+        return base + (r // 4) * 8 + (vcol // 4)
+
+    def test_the_palette_oracle_notices_a_corrupted_attribute_byte(self):
+        oracle = EmulatedWorldAttributePalettes(
+            "test_every_displayed_palette_region_matches_the_world")
+        oracle.s = self.s
+        self.assertEqual(
+            [b for b in oracle.check_displayed() if b[0] > 15][:2], [],
+            "the ROM must be clean before the control is injected")
+
+        addr = self.displayed_attr_address()
+        original = self.s.nes.ppu.vram_read(addr)
+        # Flip every field to a different palette: a SYSTEMATIC error, which is
+        # the class the review addendum was worried a learned comparison could
+        # absorb.
+        self.s.nes.ppu.vram_write(addr, (~original) & 0xFF)
+
+        bad = oracle.check_displayed()
+        self.assertNotEqual(
+            bad, [],
+            f"attribute byte ${addr:04X} was corrupted from ${original:02X} "
+            f"to ${(~original) & 0xFF:02X} and the palette oracle reported no "
+            f"mismatch, so its zeroes mean nothing")
+
+    def test_the_tile_oracle_notices_a_corrupted_nametable_byte(self):
+        oracle = EmulatedWorldNametableTiles(
+            "test_every_displayed_tile_matches_the_map_on_every_map")
+        self.assertEqual(oracle.check(self.s, 4)[:2], [],
+                         "the ROM must be clean before the control is injected")
+
+        cam_x, cam_y = self.s.u16("cam_x"), self.s.u16("cam_y")
+        wtx, wty = cam_x // 8 + 10, cam_y // 8 + 10
+        addr = ring_tile_address(wtx, wty)
+        original = self.s.nes.ppu.vram_read(addr)
+        self.s.nes.ppu.vram_write(addr, (original + 1) & 0xFF)
+
+        bad = oracle.check(self.s, 4)
+        self.assertNotEqual(
+            bad, [],
+            f"nametable byte ${addr:04X} was changed from {original} to "
+            f"{(original + 1) & 0xFF} and the tile oracle reported no "
+            f"mismatch")
+
+    def test_the_tile_oracle_does_not_excuse_an_error_as_the_left_seam(self):
+        """The oracles skip the masked column by design. That exemption must be
+        exactly one column wide, or it becomes a place for real errors to hide.
+        """
+        oracle = EmulatedWorldNametableTiles(
+            "test_every_displayed_tile_matches_the_map_on_every_map")
+        tx0 = self.s.u16("cam_x") // 8
+        wty = self.s.u16("cam_y") // 8 + 10
+
+        # The masked column: corrupting it must NOT be reported.
+        masked = ring_tile_address(tx0, wty)
+        keep = self.s.nes.ppu.vram_read(masked)
+        self.s.nes.ppu.vram_write(masked, (keep + 1) & 0xFF)
+        self.assertEqual(
+            oracle.check(self.s, 4)[:2], [],
+            "the masked column is not displayed, so a change there is not a "
+            "mismatch -- that is the mechanism scrolling depends on")
+        self.s.nes.ppu.vram_write(masked, keep)
+
+        # The column IMMEDIATELY right of it is displayed, and must be.
+        shown = ring_tile_address(tx0 + 1, wty)
+        keep = self.s.nes.ppu.vram_read(shown)
+        self.s.nes.ppu.vram_write(shown, (keep + 1) & 0xFF)
+        self.assertNotEqual(
+            oracle.check(self.s, 4), [],
+            "the column at screen x 8-15 IS displayed; if the oracle excuses "
+            "it too, the exemption is two columns wide and the scene-prep "
+            "defect that lived exactly there would be invisible again")

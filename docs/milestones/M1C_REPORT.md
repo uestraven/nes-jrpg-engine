@@ -264,9 +264,12 @@ Stated because §5 forbids silently claiming compatibility.
 * **No headroom analysis for a second entity, NPCs, animated terrain or music.**
   All would take main-thread time on the same frames. §12 forbids claiming
   unimplemented features have been timing-qualified.
-* **Negative controls for the oracle** — a deliberately injected palette swap —
-  have not been run. The oracle is not self-confirming; it is not proven
-  exhaustive.
+* **Negative controls have now been run** for all four oracles — three Python
+  and the Mesen pixel oracle — including one that pins the masked-column
+  exemption to exactly one column. `ATTRIBUTE_STREAMING.md` §2a. What remains
+  uncovered is stated there: a palette permutation applied *uniformly* to the
+  whole frame is invisible to colour-equivalence by construction, and is checked
+  instead by comparing palette RAM against the tileset.
 * **A test that does not exist cannot fail.** During this milestone a careless
   span-based edit deleted `EmulatedWorldStability` outright, and the suite
   reported 392 tests and OK without it. `HostDocumentedTestsExist` is now the
@@ -282,8 +285,8 @@ Stated because §5 forbids silently claiming compatibility.
 1. ~~§7's visual qualification under Mesen in authentic mode~~ — **done**, see
    §6a. The remaining gap is that the adversarial *fixture* captures are
    instrumented; the adversarial content inside the coherent map is authentic.
-2. §16's remaining automated verification, including the negative controls above.
-   Note that bringing the five Mesen world items back to green required fixing
+2. §16's negative controls — **done**, see §7's note. Bringing the five Mesen
+   world items back to green required fixing
    **nine superseded assertions** that were asserting M1-B behaviour — the
    fixed viewport, the view-derived spawn, the scroll pinned to the origin, the
    single-nametable scene load, map format version 1, and the screen-to-VRAM

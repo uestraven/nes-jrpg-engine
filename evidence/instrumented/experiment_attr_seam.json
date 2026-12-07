@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 4.7,
+  "wall_clock_seconds": 4.6,
   "timeouts": {
     "mesen_seconds": 700,
     "shell_seconds": 760,
@@ -53,9 +53,9 @@
     "worst_case_minX": "8",
     "worst_case_maxX": "11",
     "mode_final": "instrumented",
-    "mutating_calls": "40612",
-    "frames": "852",
-    "checks": "49",
+    "mutating_calls": "40614",
+    "frames": "858",
+    "checks": "53",
     "failures": "0"
   },
   "report_lines": [
@@ -65,6 +65,10 @@
     "PASS the colour equivalence mapping is injective and dominant in every sampled row, so no palette swap can hide inside it (got 0, want 0)",
     "PASS every sampled pixel's expected colour also occurs in the calibration band, so none is unjudged and silently counted as correct (got 0, want 0)",
     "CALIBRATION: learned from x=32..223 only, which excludes the left seam (x 0-15) and the right edge (x 248-255), so a seam error cannot vote on the standard that judges it",
+    "NEGATIVE CONTROL: attribute byte $23DB forced from $22 to $DD gives 32 bad pixels across 32 columns, x=96..127",
+    "PASS the oracle reports a corrupted attribute byte, so its zeroes above are a measurement and not a blind spot",
+    "PASS the fixture is clean again after the negative control, so later measurements are not reading its damage (got 0, want 0)",
+    "NEGATIVE CONTROL LIMIT: a palette permutation applied uniformly to the whole frame is invisible to colour-equivalence by construction; palette RAM contents are checked separately by qualify_world.lua",
     "INFO screenshot attr-fixture-stationary: 1090 bytes PNG",
     "ALIASED STATIONARY camX=0 masked: 40 bad pixels across 8 columns, x=8..15, width 8",
     "INFO screenshot attr-aliased-stationary-masked: 1106 bytes PNG",
@@ -109,7 +113,7 @@
     "WORST unmasked at the same camX=4: 60 bad pixels, x=0..11, width 12",
     "WORST masked measurement at camX=4 phase=4: 20 bad pixels across 4 columns, x=8..11, width 4"
   ],
-  "checks": 3,
+  "checks": 5,
   "failures": [],
   "blobs": {
     "attr-aliased-stationary-masked": {

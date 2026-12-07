@@ -149,7 +149,7 @@ and put the player inside a tree on the large map.
 
 | | |
 |---|---|
-| Python suite | **394 tests, 0 failures**, stability included (see §19 for the caveat that matters) |
+| Python suite | **397 tests, 0 failures**, stability and the negative controls included (see §19 for the caveat that matters) |
 | Stability | **36,230 frames**, 0 missed deadlines, 0 refusals, queue peak 74 |
 | Determinism | `make world-validate`, both builds byte-identical |
 | Mesen, authentic | five world items: `world` 103, `world-player` 72, `world-scroll` 13, `world-timing` 13, `world-stress` 22 — **223 checks, 0 failed** |
@@ -170,8 +170,8 @@ because two values coincide on one fixture is measuring the fixture.
   deferrals in §7 have half the room.
 * **No headroom analysis for a second entity, NPCs, animated terrain or music.**
   All take main-thread time on the same frames.
-* **Negative controls for the oracles** (an injected palette swap) have not been
-  run.
+* ~~Negative controls~~ — **done** for all four oracles;
+  `ATTRIBUTE_STREAMING.md` §2a states the one class they cannot cover.
 * **Nothing about real hardware.** Optional M9. No claim is made.
 
 ## 17. Owner-facing release
@@ -200,8 +200,9 @@ is why they are named.
 
 ## 20. Before this can be offered for acceptance
 
-1. §16's negative controls.
-2. §19's release package produced and checked.
+1. ~~§16's negative controls~~ — done.
+2. ~~§19's release package~~ — built: `release-demo`, build id `A72CCAE7` from a
+   clean tree, 9 files, SHA256SUMS included.
 3. **Owner playtesting of the residual seam** — what 007-B §2's acceptance is
    explicitly subject to, and not an engineering judgement.
 

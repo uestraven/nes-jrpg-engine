@@ -557,6 +557,56 @@ local function main()
     "CALIBRATION: learned from x=%d..%d only, which excludes the left seam "
     .. "(x 0-15) and the right edge (x 248-255), so a seam error cannot vote "
     .. "on the standard that judges it", 32, 223))
+
+  -- ---------------------------------------------------------------------
+  -- NEGATIVE CONTROL. Section 16 asks for these, and CLAUDE.md section 5
+  -- puts it bluntly: a test that cannot fail is not a test. The baseline
+  -- above reports "0 bad pixels", which is the same number a blind oracle
+  -- reports, so the oracle is now shown to produce a different answer when
+  -- the picture is wrong.
+  --
+  -- A SINGLE ATTRIBUTE BYTE is corrupted, which is a LOCALISED systematic
+  -- palette error -- the class the architecture can actually produce, and
+  -- the class the seam belongs to.
+  local probeVcol, probeVrow = 12, 12
+  local probeAddr = attrAddr(probeVcol, probeVrow)
+  local probeKeep = emu.read(probeAddr, emu.memType.nesPpuMemory)
+  ppuWrite(probeAddr, (~probeKeep) & 0xFF)
+  H.wait(3)
+  local control = measure(0, 0, false)
+  ppuWrite(probeAddr, probeKeep)
+  H.wait(3)
+  H.log(string.format(
+    "NEGATIVE CONTROL: attribute byte $%04X forced from $%02X to $%02X gives "
+    .. "%d bad pixels across %d columns, x=%d..%d",
+    probeAddr, probeKeep, (~probeKeep) & 0xFF,
+    control.bad, control.cols, control.minX, control.maxX))
+  H.check(control.bad > 0,
+          "the oracle reports a corrupted attribute byte, so its zeroes above "
+          .. "are a measurement and not a blind spot")
+
+  -- And the baseline must come back, or the control left damage behind and
+  -- every later measurement is against a dirty fixture.
+  local restored = measure(0, 0, false)
+  H.checkEq(restored.bad, 0,
+            "the fixture is clean again after the negative control, so later "
+            .. "measurements are not reading its damage")
+
+  -- WHAT THIS ORACLE CANNOT CATCH, stated so the guarantee is not overread.
+  -- A palette permutation applied UNIFORMLY to the whole frame is invisible
+  -- to colour-equivalence by construction: the learned mapping simply learns
+  -- the permuted colours, stays injective, and reports nothing. That is a
+  -- deliberate trade -- it is what lets the comparison work with no emulator
+  -- palette table, and it is why the mapping is calibrated away from the
+  -- seam rather than trusted blindly. A uniform permutation is also not a
+  -- failure mode of streaming: it would be a palette-upload defect, and
+  -- qualify_world.lua checks palette RAM contents against the tileset
+  -- directly.
+  H.log("NEGATIVE CONTROL LIMIT: a palette permutation applied uniformly to "
+        .. "the whole frame is invisible to colour-equivalence by "
+        .. "construction; palette RAM contents are checked separately by "
+        .. "qualify_world.lua")
+
   H.screenshot("attr-fixture-stationary")
 
   -- Now the aliased layout -- the one a scrolling renderer must use -- at the

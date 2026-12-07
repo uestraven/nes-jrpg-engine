@@ -107,11 +107,37 @@ So the **≤ 7 px** figure that 007-B §4's acceptance boundary rests on survive
 calibration that cannot launder it. Had the figures moved, the earlier
 acceptance would have been based on a measurement artifact.
 
-**What this still does not establish.** The guards prove the mapping is sound;
-they do not prove the oracle would catch *every* class of error. A deliberate
-injected palette swap as a negative control has not been run — `#16`'s negative
-controls are an open item — so the correct reading is "the measurement is not
-self-confirming", not "the measurement is exhaustive".
+### The negative control, and the one thing it cannot cover
+
+Assignment 007 §16 asks for negative controls, and `CLAUDE.md` §5 is blunter: a
+test that cannot fail is not a test. "0 bad pixels" is the same number a blind
+oracle reports, so the oracle is shown to answer differently when the picture
+is wrong.
+
+**One attribute byte is forced to its complement** — a *localised* systematic
+palette error, which is the class the architecture can actually produce and the
+class the seam belongs to. Measured: `$23DB` forced from `$22` to `$DD` gives
+**32 bad pixels across 32 columns, x 96–127**, which is exactly the span that
+byte serves. The fixture is then re-measured and asserted clean, so the control
+leaves no damage behind for later measurements to read.
+
+**What it cannot cover, stated so the guarantee is not overread.** A palette
+permutation applied **uniformly to the whole frame** is invisible to
+colour-equivalence *by construction*: the learned mapping simply learns the
+permuted colours, stays injective, and reports nothing. That is a deliberate
+trade — it is what lets the comparison work with no emulator palette table at
+all — and it is precisely why the mapping is calibrated away from the seam
+rather than trusted blindly.
+
+A uniform permutation is also not a failure mode of streaming. It would be a
+palette-upload defect, and `qualify_world.lua` checks palette RAM against the
+tileset directly (`verifyPalettes`).
+
+The three Python oracles have matching controls in
+`EmulatedOracleNegativeControls`, including one that pins the width of the
+masked-column exemption to **exactly one column** — because that exemption is
+otherwise a place for a real error to hide, and the scene-prep defect in §3b
+lived at screen x 8–15, immediately beside it.
 
 ---
 

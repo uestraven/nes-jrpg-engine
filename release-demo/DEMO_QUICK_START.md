@@ -1,15 +1,46 @@
 # Engine demonstration — quick start
 
-How to look at the M1-A world engine demonstration. About five minutes, on your
+How to look at the M1-C world engine demonstration. About five minutes, on your
 own PC or Mac. No NES, no cartridge, no compiler, no Docker, no development
 tools.
 
-**This is not a game, but it is now playable.** It is an engineering
-demonstration: you walk a character around four compiled environments, with
-collision against the terrain and a walking animation. There is no story, no
-NPC, no combat, no inventory and no scrolling — the screen does not follow you,
-because a scrolling camera is the next milestone. Those absences are
-deliberate, not unfinished work.
+**This is not a game, but it is playable.** It is an engineering demonstration:
+you walk a character around five compiled environments, with collision against
+the terrain, a walking animation, and **a camera that follows you smoothly in
+all four directions** across an environment sixteen screens in size. There is
+no story, no NPC, no combat and no inventory. Those absences are deliberate,
+not unfinished work.
+
+---
+
+## The one thing I need you to look at
+
+**M1-C cannot be accepted until you have looked at the left edge of the screen
+while walking sideways.** Everything else here is verified by machine; this is
+not, and cannot be.
+
+Two things are there by design:
+
+1. **The leftmost 8 pixels of the background are blank.** Permanently, scrolling
+   or not. This is the standard NES solution and the reason the hardware has a
+   register bit for it — it is where the seam of a four-directional scroll is
+   hidden. The playfield is 248 × 240 instead of 256 × 240.
+2. **Immediately to the right of that strip, a column up to 7 pixels wide can
+   briefly show the wrong palette while scrolling horizontally.** Not the wrong
+   *picture* — the shapes are right, the colours are wrong. It appears only
+   where the terrain's colour changes across roughly one screen width, and only
+   while moving left or right.
+
+The second one is an accepted compromise, not a bug, and the measurements
+behind it are in `docs/architecture/ATTRIBUTE_STREAMING.md`. **No arrangement
+of this hardware removes it**: a background tile is 8 pixels wide, a palette
+region is 16, and the only register that can hide an edge hides 8. The
+alternatives are all worse and are listed in `docs/decisions/0003` §3.
+
+**The question only you can answer: does it read as "an NES game" or as "a
+bug"?** Walk east and west across the large map for a minute, especially where
+grass meets stone or water. If it reads as a bug, say so — there are honest
+alternatives, all of which cost more.
 
 ---
 
@@ -71,7 +102,7 @@ Keyboard defaults: arrow keys for the D-pad, **X** = A, **Z** = B,
 |---|---|
 | **D-PAD** | walk. Four directions, no diagonals. Hold to keep walking |
 | **A** | next environment (wraps) |
-| **B** | next region of the current environment (wraps) |
+| **B** | next region — only meaningful on maps smaller than the scroll range; on the expanse map the camera makes it redundant |
 | **SELECT** | toggle the vertical-blank timing band |
 | **START** | reset the frame, error and blocked-move counters |
 
@@ -86,7 +117,7 @@ auto-configuration left it unbound in our container.
 
 ## 5. What to look at
 
-### The three environments — press RIGHT to cycle
+### The five environments — press A to cycle
 
 | Map | What it shows |
 |---|---|
@@ -94,20 +125,26 @@ auto-configuration left it unbound in our container.
 | **Overworld** | a forest band, open fields with tree clusters, a river down the right, a path across the middle. **Four times the size of the screen.** |
 | **Interior** | a stone-walled room with a floor, a rug and two pillars. A completely different tile and palette set through the same code. |
 | **Palette test pattern** | not a place — a deliberate checkerboard of all four palettes changing every 16 pixels. It looks like nothing, and that is the point: it is the case the engine could not render before M1-B. |
+| **Expanse** | **the M1-C map: 64 × 60 metatiles, sixteen screens.** Marker columns at irregular intervals, so a streaming error cannot look like scenery, and one block of deliberately hostile palette changes. This is the one to walk around. |
 
-### The oversized map — press DOWN on the overworld
+### The large map — just walk
 
-The overworld is 32 × 30 metatiles: 512 × 480 pixels, or **four screens**.
-Pressing DOWN moves the viewport to the next region.
+The expanse map is 64 × 60 metatiles: 1,024 × 960 pixels, or **sixteen
+screens**. There is no region selector any more; you walk, and the camera
+follows you one pixel at a time.
 
-This is the part worth dwelling on. The engine renders any region of that map
-**without ever holding the map in memory**. The whole map is 960 bytes in ROM;
-rendering it uses 64 bytes of the console's 2 KiB of RAM, and a map ten times
-larger would still use 64. That is what makes large environments possible on
-this hardware.
+This is the part worth dwelling on. The engine never holds the map in memory.
+The whole map is 3,976 bytes in ROM; **scrolling it uses one row or one column
+at a time**, and a map ten times larger would cost exactly the same RAM. That
+is what makes large environments possible on this hardware.
 
-You should see four distinct regions. Consecutive vertical regions overlap by
-one row of metatiles — that is expected, and the reason is in
+Walk to an edge. The camera stops at the map boundary while you keep
+walking — so you end up off-centre rather than the view sliding past the edge
+of the world. That is deliberate.
+
+The overworld map still exists and is four screens; it no longer has regions
+either. The old region selector overlapped consecutive views by one metatile
+row, which was an artifact of stepping by whole screens and is gone, as is
 `MAP_FORMAT.md` §4 if you are curious.
 
 ### Walking
@@ -147,8 +184,11 @@ Things worth trying:
 ### The timing band — press SELECT
 
 The screen tints for exactly as long as the engine's vertical-blank work takes.
-With a fixed viewport there is almost nothing to do per frame, so you should see
-little or no tint.
+Standing still there is almost nothing to do, so you should see little or no
+tint. **Walking, you should see the band grow a little every eighth step-pixel**
+— that is a row or column of the map being pushed into video memory. Measured,
+the worst case uses about 71% of the available time, so the band should never
+reach the bottom of the screen.
 
 This is the one measurement that behaves identically in an emulator and on real
 hardware, which is why it is worth knowing about now.
@@ -217,7 +257,11 @@ authored content through to pixels you can steer.
 
 * anything about **real hardware** — this is an emulator, and physical
   validation is deferred to optional M9;
-* anything about **scrolling**. The camera is fixed; M1-C;
+* anything about **diagonal movement**. You move on one axis at a time, and the
+  engine depends on that;
+* anything about **how fast the camera can go**. One pixel per frame is the only
+  speed that has been qualified for scrolling, even though faster movement
+  speeds are configurable;
 * anything about **a game**. No story, no NPC, no dialogue, no combat, no
   inventory, no progression, no saving of your position, no music;
 * anything about **the final look**. The artwork and the character are
