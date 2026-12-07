@@ -1,89 +1,333 @@
-# 0003 — Attribute streaming is an unresolved M1-C requirement
+# 0003 — Four-directional scrolling: nametable, seam and attribute strategy
 
-**Status:** open — recorded, not decided
-**Date:** 2026-12-06
-**Authority:** Engineering Assignment 006 §4.5
-**Supersedes:** nothing. **Affects:** M1-C (scrolling) and anything that moves
-the viewport by less than a whole metatile.
-
----
-
-## The problem
-
-Now that every metatile carries its own palette (M1-B §4,
-`docs/milestones/M1A_ERRATUM.md`), attribute data is **four times denser in
-meaning** than it was: a 32 × 32 pixel byte can change because any of four
-16 × 16 areas changed. That makes the question M1-A left open sharper rather
-than softer.
-
-Two facts that do not fit together:
-
-1. **The attribute grid is anchored to the nametable, not to the map.** The
-   engine therefore requires an **even** metatile view origin; `world_set_view`
-   refuses an odd one and the asset pipeline refuses an odd `init_view`. Both
-   are tested, and the Mesen run asserts the live origin is even for every
-   rendered scene.
-2. **A pixel-scrolling camera cannot keep the origin even.** Scrolling by two
-   pixels a frame puts the viewport on an odd metatile boundary for half of its
-   travel.
-
-M1-A could paper over this because the whole screen was redrawn in forced blank
-whenever the view changed, and the view only ever changed by whole regions.
-M1-C's incremental updates have no such window.
+**Status:** decided, **pending architectural approval of one presentation
+compromise** (§8)
+**Date:** 2026-12-07
+**Authority:** Engineering Assignment 007 §6, §6.1, §11
+**Supersedes:** the open version of this record, which posed the attribute
+question only. **Related:** `docs/decisions/0004` (M1-C prerequisites).
 
 ---
 
-## What this does NOT decide
+## 1. The decision, in one paragraph
 
-The resolution is M1-C's to make. Recording it here is deliberate: the choice
-has to be made **before** scrolling code is written, because each option
-implies a different `world_render_row` interface, and discovering that after
-the fact is how a renderer acquires a second, incompatible path.
+**Stacked nametables (MMC3 horizontal mirroring, `$A000 = $01`), giving a
+32 × 60 tile virtual map. Vertical scrolling is seamless. Horizontal scrolling
+rewrites the nametable column that aliases the one arriving at the right edge,
+and that write is hidden by clearing PPUMASK bit 1, which blanks the leftmost 8
+pixels of the background.** Attributes are managed through a 128-byte CPU-side
+shadow, two 64-byte halves, with complete bytes written to VRAM and never read
+back.
 
-Three candidate approaches, listed so the eventual decision has something to
-be measured against — **none is chosen here**:
+The cost is **8 pixels of the left edge showing the backdrop colour,
+permanently**: 3.1% of the picture's width. That is a presentation compromise,
+and §6 requires architectural approval before it is locked. §8 is the request.
 
-| Approach | What it would cost |
+---
+
+## 2. Why one axis must have a seam — the arithmetic
+
+This is forced, not chosen.
+
+| | |
 |---|---|
-| Stream attribute bytes alongside nametable columns, through the existing 96-byte queue | the queue budget is currently entirely unspent, so there is room; but an attribute byte spans two metatile columns, so a one-column scroll step dirties bytes whose other half is off-screen |
-| Decouple the attribute write from the metatile write: keep a shadow of the 64 bytes in RAM and queue only bytes that changed | 64 bytes of RAM, which the production map says is available; makes the dirty set exact rather than conservative |
-| Keep the even-origin rule and scroll in whole-metatile steps | cheapest, and visibly not what a JRPG overworld looks like |
+| Nametable RAM on the cartridge | **2 KiB** — two physical nametables. The hardware contract forbids adding more |
+| Screen | 32 × 30 tiles, 256 × 240 pixels |
+| Stacked (horizontal mirroring) | **32 × 60** tiles — 30 rows of vertical margin, **zero** columns of horizontal margin |
+| Side by side (vertical mirroring) | **64 × 30** tiles — 32 columns of horizontal margin, **zero** rows of vertical margin |
 
-The second is where the current code already points: the per-metatile merge is
-a masked insert into `attr_buf`, deliberately **idempotent**, so a single row
-can be re-decoded into a dirty buffer without clearing all 64 bytes. That was
-written for this.
+Quoting <https://www.nesdev.org/wiki/Mirroring> (read 2026-12-07):
+
+> "A vertical arrangement of the nametables results in **horizontal
+> mirroring**, which makes a **32x60 tilemap**. … This is most commonly used
+> for games which only scroll vertically **or in all directions**."
+
+> "A horizontal arrangement of the nametables results in **vertical
+> mirroring**, which makes a **64x30 tilemap**. … This is most commonly used
+> for games which only scroll horizontally."
+
+The screen consumes the whole of one axis in either arrangement. So in that
+axis the tile line that must be rewritten for the incoming edge **is the same
+physical memory** as the line still displayed at the outgoing edge. There is no
+off-screen copy to prepare. Four-directional pixel scrolling on 2 KiB cannot
+avoid that aliased write.
+
+### Why the masked axis must be horizontal
+
+The only tool the PPU offers for hiding an edge is PPUMASK, and it is
+one-sided. From <https://www.nesdev.org/wiki/PPU_registers> (read 2026-12-07):
+
+> Bit 1: "1: Show background in leftmost 8 pixels of screen, 0: Hide"
+
+and when hidden those pixels are "transparent and thus drawing the backdrop
+color there". **There is no equivalent register for the top, bottom or right
+edge.** So if the artifact is to be hidden at all, it must be on the left,
+which means the seam must be horizontal, which means the nametables must be
+**stacked**.
+
+That is the whole derivation. The mirroring choice is a consequence of where
+the hardware can hide things, not a preference.
 
 ---
 
-## What must be true of whatever is chosen
+## 3. Approaches evaluated
 
-These follow from the hardware and from invariants already enforced, so they
-are not open:
+| Approach | Outcome |
+|---|---|
+| **Stacked + left-8 mask** | **SELECTED.** Seamless vertical, horizontal seam hidden in 8 masked pixels. Cost: 8 px of permanent backdrop at the left edge |
+| Side by side + masked vertical seam | **Impossible.** No register hides the top or bottom 8 pixels |
+| Side by side, relying on CRT overscan to hide a vertical seam | **Rejected.** This is an emulator-first project; Mesen presents all 240 lines under the pinned configuration. It would also make correctness depend on the player's television |
+| Cover the seam with sprites | **Rejected.** An 8 × 240 strip is 30 sprites — half of OAM — and one of the 8 sprites per scanline across the whole screen height. That is a material compromise to future sprite capacity, for a worse result than a register bit |
+| Switch mirroring with the direction of travel | **Rejected.** Changing `$A000` reinterprets the existing contents of both nametables, so the picture would scramble on every turn unless both were redrawn. Not viable for continuous turning |
+| Whole-tile (8 px) scroll steps in the seam axis | **Rejected**, and forbidden: §6 requires pixel scrolling at all fine-scroll offsets |
+| Restrict the world to 32 tiles wide | **Rejected.** §14 asks for a 64 × 60 metatile environment, 128 tiles wide |
+| Four-screen mirroring | **Rejected.** Requires extra cartridge RAM; the hardware contract forbids it |
+| Reduce the playfield vertically with a status bar | **Rejected for now.** It would give vertical margin at the cost of far more than 8 pixels, and M1-C has no status bar to justify |
 
-1. **No PPU read-modify-write.** An attribute byte is assembled in RAM and
-   written whole. Reading `$2007` to merge a field would be a second
-   correctness problem and, with the DMC enabled, a hardware hazard
-   (`CLAUDE.md` invariant 13).
-2. **The per-frame queue stays within `Q_BUDGET_BYTES` (96).** Attribute
-   traffic competes with nametable traffic for the same vblank.
-3. **The last attribute row's bottom two fields are never written from map
-   data.** They cover nametable tile rows 30–31, which the PPU does not
-   display; reading a map row for them would be a read past the viewport.
-4. **The quadrant must keep being derived from the destination nametable
-   position**, not from source-map alignment. That is what makes the current
-   code correct for any origin, and a scrolling camera makes the two diverge
-   constantly rather than occasionally.
-5. **Whatever is built must be verifiable against PPU memory**, not by
-   screenshot — the existing comparison in `qualify_world.lua` reads all four
-   fields of all 64 bytes and should keep being the pass/fail criterion.
+Per §6, **no competing complete renderer was implemented.** One bounded
+instrumented experiment answered the one question the choice turns on (§7).
 
 ---
 
-## Why a decision record rather than a code comment
+## 4. Physical nametable organisation
 
-The M1-A palette defect reached a shipped milestone partly because a design
-simplification was recorded only in the code that implemented it, where it read
-as a fact about the hardware rather than as a choice someone made. A question
-this open, with this much downstream consequence, belongs somewhere a reader
-will find it before they start writing the thing it constrains.
+With `$A000 = $01`, from `BANKING_CONTRACT.md` (established by the M0 mirroring
+diagnostic and re-confirmed in §7):
+
+```
+logical $2000 ≡ $2400  -> physical nametable A   virtual tile rows  0..29
+logical $2800 ≡ $2C00  -> physical nametable B   virtual tile rows 30..59
+```
+
+* **Coarse X wraps at 31** and toggles PPU address bit 10, which horizontal
+  mirroring ignores — so horizontal wrap stays inside the same physical
+  nametable. This is the aliasing.
+* **Coarse Y wraps at 29**, not 31, and toggles bit 11, which selects the
+  physical nametable — so vertical wrap crosses from A to B seamlessly.
+
+That `29` is from <https://www.nesdev.org/wiki/PPU_scrolling> (read
+2026-12-07): the Y increment resets coarse Y and toggles the vertical nametable
+bit **at 29**; at 31 it wraps without toggling, and rows 30–31 address the
+attribute table rather than tiles. **A nametable has 30 usable tile rows, not
+32** — §11 of the assignment names this explicitly and it is the reason the
+virtual map is 60 rows rather than 64.
+
+The engine therefore treats VRAM as a **ring buffer in both axes**: 32 columns
+modulo 32, and 60 rows modulo 60 across two physical nametables. A world tile
+coordinate maps to physical VRAM by
+
+```
+vram_col = world_tile_x mod 32
+vram_row = world_tile_y mod 60
+nametable = (vram_row < 30) ? $2000 : $2800
+address   = nametable + (vram_row mod 30) * 32 + vram_col
+```
+
+**World, camera, logical nametable address and physical nametable memory are
+four different things** (§6 warns against conflating them), and the mapping
+above is the only place the engine converts between the last two.
+
+---
+
+## 5. Expected seam behaviour
+
+Measured in §7 rather than predicted.
+
+| Axis | Behaviour |
+|---|---|
+| **Vertical** | **No seam.** 30 rows of off-screen margin; an incoming row is written 30 rows ahead of where it will appear |
+| **Horizontal** | The incoming column is written into the column displayed at screen x 0–7, which is masked. Nothing is visible |
+
+At fine X scroll *s* with coarse X *c*, nametable column *c* is displayed at
+screen x `0 .. 7-s` **and** the same memory supplies screen x `256-s .. 255`.
+The left occurrence is entirely inside the masked strip; the right occurrence
+shows the newly written content, which is what should be there. The column is
+written when coarse X advances — once per 8 pixels of travel — before any of it
+is exposed on the right.
+
+**What the player sees:** an 8-pixel column of backdrop colour down the left
+edge of the screen, always, whether scrolling or not. No tearing, no garbage,
+no flicker, and no change in behaviour at any fine-scroll offset.
+
+---
+
+## 6. Attribute management
+
+**A 128-byte CPU-side shadow: 64 bytes per physical nametable.** This is the
+allocation §11 proposes, and it is accepted rather than replaced by
+resource-derived reconstruction, for one reason: the alternative must re-derive
+all four 2-bit fields of a byte from map data to write that byte safely, and
+three of the four belong to metatiles that are not the one that changed. The
+shadow makes a partial update a masked insert into a byte the engine already
+has, which is the same operation the M1-B renderer already performs on
+`attr_buf` and which is already proven idempotent.
+
+| Requirement from §11 | How it is met |
+|---|---|
+| Independent palette per 16 × 16 metatile | unchanged from M1-B; each metatile writes its own 2-bit field |
+| All four quadrants | the quadrant comes from the **destination** nametable position, as in M1-B |
+| Partial attribute-byte updates | masked insert into the shadow, then the **whole** byte is queued |
+| No unsafe PPU read-modify-write | the shadow is the read source; `$2007` is never read |
+| Physical nametable reuse | the shadow is indexed by physical nametable, so a reused byte is tracked where it actually lives |
+| Odd world alignments | no even-alignment requirement exists; §6 forbids imposing one |
+| Bottom nametable attribute region | attribute row 7 of each nametable covers tile rows 28–29 in its top quadrants only; its bottom quadrants address rows 30–31, which are not displayed, and are never written from map data |
+| Vertical wrapping at 30 rows | the row ring is modulo 60 across two nametables, and the attribute shadow follows the same mapping |
+| Not rewriting on every pixel | attribute bytes are touched only when a tile row or column is streamed — once per 8 pixels of travel, not once per pixel |
+| Tracked by occupancy, not camera origin | the shadow is indexed by physical VRAM position, which is what occupancy means |
+| The uniform-palette restriction stays withdrawn | nothing here reintroduces it; `M1A_ERRATUM.md` records why |
+
+A streamed **column** spans 30 tile rows = 8 attribute rows, so it touches 8
+attribute bytes. A streamed **row** spans 32 tile columns = 8 attribute
+columns, so also 8.
+
+---
+
+## 7. The bounded experiment, and what it measured
+
+`tools/container/harness/experiment_scroll_seam.lua`, run in **instrumented**
+mode because it writes PPU memory and registers directly to reach states the
+M1-B ROM cannot. **Its evidence is not evidence about the engine** and is
+written to the instrumented directory accordingly.
+
+25 assertions, 0 failed.
+
+| Measured | Result |
+|---|---|
+| `$2000` and `$2400` under `$A000 = $01` | **same** physical memory — a write to one appears at the other |
+| `$2000` and `$2800` | **different** — the second nametable is genuinely available for vertical margin |
+| `$2800` and `$2C00` | same |
+| Writing the aliased column changes the leftmost 8 pixels | **true at every fine-X offset 0, 1, 3, 5, 7** |
+| …changes the middle of the screen | **false at every offset** |
+| …changes the right edge | true at offsets 5 and 7 — the new content correctly arriving |
+| With PPUMASK bit 1 cleared, column 0 becomes a single uniform value | **true at every offset** |
+| Masking changes anything outside the leftmost 8 pixels | **false** |
+| Width of the masked strip, measured pixel by pixel | **exactly 8** |
+
+Screenshots: `seam-fineX{0,1,3,5,7}-masked-{off,on}.png`, ten images, in
+`evidence/instrumented/`.
+
+**Two defects in the experiment itself**, both found by running it, both worth
+recording because each would have produced a false conclusion:
+
+* the first marker tile was index 0, which is `blank` and renders in the
+  backdrop colour — the same thing the mask draws. Masked and unmasked
+  screenshots came out **byte-identical** and the experiment appeared to show
+  the mask doing nothing. The marker is now chosen by measurement: a tile whose
+  pixels differ from the backdrop;
+* the column was not restored between offsets, so four of the five iterations
+  compared a marker-filled column against itself and reported **no artifact**.
+  Had that been believed, the conclusion would have been that no mask is needed.
+
+---
+
+## 8. The approval this record is asking for
+
+Per §6, presenting the compromise rather than locking it.
+
+> **The leftmost 8 pixels of the background are permanently blanked, showing
+> the backdrop colour. The visible playfield becomes 248 × 240 instead of
+> 256 × 240 — a 3.1% reduction in width.**
+
+| | |
+|---|---|
+| Visible edge artifacts | **none.** That is what the mask buys |
+| Permanent masking | **yes, 8 pixels, left edge only** |
+| Viewport reduction | 8 of 256 pixels of width; no reduction in height |
+| Sprite capacity | **unaffected.** No sprite is spent on the seam. Sprites may still be shown in the leftmost 8 pixels independently (PPUMASK bit 2), and whether to is a later decision |
+| Alternative with no compromise | **none exists** on this hardware contract — §2 and §3 |
+
+This is the standard solution on the NES and the reason PPUMASK bit 1 exists.
+If it is not approved, the honest alternatives are: a status bar or other
+deliberate viewport reduction to buy vertical margin; restricting worlds to one
+nametable's width; or abandoning pixel-accurate four-directional scrolling.
+Each is a larger compromise than 8 pixels.
+
+**Implementation of the streaming renderer has not begun**, and will not until
+this is approved or redirected.
+
+---
+
+## 9. Estimated RAM cost
+
+Derived, to be replaced by measurement during implementation (§15).
+
+| | Bytes | Where |
+|---|---|---|
+| Camera world position | 4 | zero page — 4 already reserved as `camera_x`/`camera_y` |
+| Committed camera copy, for frame coherence (§8, §12) | 4 | zero page |
+| Streaming cursors — next tile column and row, per axis | ~8 | zero page |
+| Attribute shadow, 2 × 64 | **128** | working memory |
+| Column staging buffer, 30 bytes | 30 | working memory — the existing 64 bytes of row buffers may serve instead |
+| VRAM queue | 256 | unchanged, `$0300` |
+| OAM shadow | 256 | unchanged, `$0200` |
+
+Expected totals: zero page ~**100** of 256 (87 today); working memory ~**310**
+of 1,024 (149 today); internal RAM ~**920** of 2,048. **No allocation scales
+with map area** — the working set is one row or one column, as in M1-B.
+
+## 10. Estimated VRAM traffic
+
+At the approved 1 pixel per frame, a tile boundary is crossed **once every 8
+frames**, and diagonal movement does not exist.
+
+| Event | Payload |
+|---|---|
+| One tile column | 30 tile bytes + 8 attribute bytes = **38** |
+| One tile row | 32 tile bytes + 8 attribute bytes = **40** |
+| Per frame, averaged | 40 / 8 = **5 bytes** |
+
+So the payload is small and the **transfer cost**, not the byte count, is what
+§13 requires budgeting — a point that record takes seriously because a column
+and a row cost differently:
+
+* a **column** can use the `+32` VRAM increment (`PPUCTRL` bit 2, "1: add 32,
+  going down") — **one address setup and 30 sequential writes**;
+* a **row** uses the `+1` increment — one address setup and 32 writes.
+
+Without the `+32` increment a column would need 30 address setups, which is
+why that bit matters more than the byte count does.
+
+## 11. Estimated CPU timing requirement
+
+To be **measured**, not asserted; §13 requires re-derivation and this record
+does not pre-empt it. The arithmetic that frames the measurement:
+
+| | Cycles |
+|---|---|
+| NTSC vertical blank | 2,273 |
+| OAM DMA | 513 or 514, ~23% |
+| Remaining | ~1,760 |
+| A `$2007` write from a buffer, 6502 | ~8 (`lda abs,y` + `sta abs`) plus loop overhead |
+| 30-byte column, body only | ~240–330 |
+| Address setup, `$2006` pair plus `$2000` increment-mode change | ~30 |
+
+A single column or row therefore looks affordable within one vertical blank
+with margin, and **the 96-byte M0 budget is not reusable** — it was derived
+against a vertical blank with nothing else in it. The NESdev scrolling page
+advises that most games write "no more than about 64 bytes of nametable data
+per NMI", which is below the current nominal budget and is itself a reason to
+re-derive rather than inherit.
+
+## 12. Limitations and future extension implications
+
+1. **8 pixels of the left edge are gone**, permanently, pending §8.
+2. **Only one axis is free.** Any future feature wanting vertical margin — a
+   status bar, a split-scroll effect — competes with nothing, but anything
+   wanting *horizontal* margin has none.
+3. **A world is at most 255 metatiles per axis** (the map format's byte-wide
+   dimensions), unchanged by this decision.
+4. **Column access is not O(1)**: the map format is row-indexed, so a column
+   costs one row-table lookup per row. Vertical and horizontal streaming will
+   not cost the same, and §16 requires both be measured rather than assumed.
+5. **NPC sprites are unaffected** by the mask, but the 8-sprite-per-scanline
+   limit is untouched and unmeasured beyond one entity.
+6. **Animated terrain** would contend for the same VRAM queue as streaming;
+   nothing here reserves room for it, and §13 forbids claiming unimplemented
+   features have been timing-qualified.
+7. **Movement rates.** This architecture sustains one tile line per 8 pixels of
+   travel. At 1 px/frame that is one line per 8 frames. The supported movement
+   configurations and what streaming can sustain are stated in
+   `MAP_STREAMING.md` when it exists; §5 forbids silently claiming
+   compatibility with configurations the streaming cannot sustain, and the
+   faster documented configurations (4 and 8 px/frame) demand a line every 2
+   frames and every 1 frame respectively and have **not** been qualified.

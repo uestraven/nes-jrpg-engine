@@ -1,6 +1,9 @@
 # 0004 — M1-C architecture prerequisites
 
-**Status:** open — six requirements recorded, none designed, none implemented
+**Status:** items 2, 3 and partly 1 are now **resolved** by
+`docs/decisions/0003` (2026-12-07), which selects the mirroring, nametable and
+attribute strategy and is awaiting approval of one presentation compromise.
+Items 4, 5 and 6 remain open. Item 1's budget still requires measurement.
 **Date:** 2026-12-07
 **Authority:** *M1-B — Architectural Acceptance and Validation Hold*
 **Affects:** M1-C (scrolling). **Supersedes:** nothing. **Absorbs:** nothing —
