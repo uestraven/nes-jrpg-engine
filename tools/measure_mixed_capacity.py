@@ -93,12 +93,15 @@ def main():
             kind = "row" if r != prev_rows else ("col" if c != prev_cols
                                                  else "-")
             prev_rows, prev_cols = r, c
+            moving = sum(1 for i in range(b.u8("ent_count"))
+                         if b.u8("ent_step", i))
             rows.append({
                 "idle": FB.reclaimable(f.get("wait_frame", 0)),
                 "kind": kind,
                 "active": b.u8("ent_count"),
                 "visible": b.u8("ent_visible"),
                 "rendered": b.u8("ent_drawn"),
+                "moving": moving,
                 "oam": b.u8("ms_prev") if "ms_prev" in sym else -1,
             })
         b.nes.set_buttons(0, 0)
@@ -132,6 +135,11 @@ def main():
               f"(margin {w['idle'] - RESERVATION:+}, {len(xs)} frames)")
         return w
 
+    mv = collections.Counter(r["moving"] for r in rows)
+    print(f"\nsimultaneously-moving entities across the samples:")
+    for k in sorted(mv):
+        print(f"   {k} moving: {mv[k]:>5} frames")
+
     print(f"\nminimum reclaimable idle, by class:")
     worst(lambda r: True, "any valid frame")
     worst(lambda r: r["rendered"] == want,
@@ -142,6 +150,16 @@ def main():
           f"COLUMN crossing + exactly {want} rendered")
     worst(lambda r: r["rendered"] > want, f"MORE than {want} rendered")
     worst(lambda r: r["rendered"] < want, f"FEWER than {want} rendered")
+    worst(lambda r: r["moving"] == 0, "no entity moving")
+    worst(lambda r: r["moving"] > 0, "at least one entity moving")
+    worst(lambda r: r["rendered"] == want and r["moving"] > 0,
+          f"exactly {want} rendered AND moving")
+    worst(lambda r: r["rendered"] == want and r["kind"] == "row"
+          and r["moving"] > 0,
+          f"ROW crossing + {want} rendered + moving")
+    worst(lambda r: r["rendered"] == want and r["kind"] == "col"
+          and r["moving"] > 0,
+          f"COLUMN crossing + {want} rendered + moving")
 
     n_row = sum(1 for r in rows if r["kind"] == "row")
     n_col = sum(1 for r in rows if r["kind"] == "col")

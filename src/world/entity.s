@@ -72,6 +72,11 @@ ENT_LAYOUT_CONCENTRATED = 1
 ; activation or visibility management. The five distant NPCs are simulated
 ; every frame exactly like the near three; nothing deactivates them.
 ENT_LAYOUT_SPARSE = 2
+; SPARSE_MOVE: the same eight-active / three-rendered shape as SPARSE, but with
+; entities that actually walk. 008-C.1 exists because nothing in the benchmark
+; ever moved, so the stationary fixture is kept for historical comparison and
+; this is the representative one.
+ENT_LAYOUT_SPARSE_MOVE = 3
 
 .segment "WORLD"
 
@@ -116,7 +121,7 @@ ENT_LAYOUT_SPARSE = 2
 ; unenterable metatile rather than searching for a better one: a visible,
 ; diagnosable outcome beats a silent relocation.
 ;
-; Clobbers A, X, Y, tmp0, tmp1, tmp2, cnt0.
+; Clobbers A, X, Y, tmp0, tmp1, tmp2, tmp4, tmp5, tmp6, cnt0, ptr.
 ; -----------------------------------------------------------------------------
 .proc ent_set_state
         jsr ent_init
@@ -140,9 +145,17 @@ have_count:
         beq concentrated
         cmp #ENT_LAYOUT_SPARSE
         beq sparse
+        cmp #ENT_LAYOUT_SPARSE_MOVE
+        beq sparse_move
         lda #<ent_def_table
         sta tmp0
         lda #>ent_def_table
+        sta tmp1
+        jmp have_base
+sparse_move:
+        lda #<ent_def_sparse_move
+        sta tmp0
+        lda #>ent_def_sparse_move
         sta tmp1
         jmp have_base
 concentrated:
@@ -177,17 +190,24 @@ spawn_loop:
         sta ptr + 1
 
         ; ---- position: the map's spawn plus the record's signed offset ----
+        ; The addition is INSIDE clamp_x / clamp_y now, because adding here
+        ; and clamping afterwards is what lost the sign: an underflowed byte
+        ; is indistinguishable from a large positive one once the carry is
+        ; discarded. The offset is handed over in Y.
+        ; X is the SLOT INDEX throughout this loop -- not cnt1, which belongs
+        ; to ent_update_all and ent_draw_all and is stale here. clamp_x and
+        ; clamp_y preserve X, so it needs no reload; a first version reloaded
+        ; `ldx cnt1` and wrote every entity's position to one garbage slot,
+        ; leaving all eight at (0,0).
         ldy #ENT_DEF_MT_X
         lda (ptr), y
-        clc
-        adc map_init_mt_x
+        tay
         jsr clamp_x
         sta ent_mt_x, x
 
         ldy #ENT_DEF_MT_Y
         lda (ptr), y
-        clc
-        adc map_init_mt_y
+        tay
         jsr clamp_y
         sta ent_mt_y, x
 
@@ -229,22 +249,65 @@ done:
         rts
 
 ; A metatile coordinate must stay inside the map or the terrain lookup would
-; read another row's data. The map is at least as wide and tall as a screen,
-; which is 16x15 metatiles, so clamping cannot collapse the layout.
+; read another row's data.
+;
+; THE CLAMP IS SIGNED, and the previous version was not. A spawn offset that
+; placed an entity west or north of the map underflowed to $FC-$FF, compared
+; as a large POSITIVE number against the map dimension, and clamped to the
+; FAR edge instead of to zero. Three slots across two layouts stood at the
+; eastern map edge instead of west of the spawn, two of them at map_width - 1
+; where an eastward step is refused by the bounds test.
+;
+; Entry: Y = the signed offset from the ROM definition.
+;        tmp5 = the map's spawn coordinate, tmp6 = the map dimension.
+; Exit:  A = a coordinate in 0 .. dimension-1.
+;
+; SCRATCH: tmp4, tmp5, tmp6 -- NOT tmp0-tmp2. tmp0 and tmp1 hold the layout's
+; base address and tmp2 the record-offset working value, and all three are live
+; across the whole spawn loop. A first version of this routine used tmp1 and
+; tmp2 and corrupted the base address for every slot after the first.
+;
+; The sum is computed 16-bit with the offset sign-extended, so all four cases
+; Assignment 008-C.1 section 3 lists are distinguishable: negative, valid,
+; at or beyond the dimension, and past eight bits.
+clamp_signed:
+        tya                         ; A = the signed offset
+        ldy #0
+        cmp #$80
+        bcc :+
+        ldy #$FF                    ; sign-extend a negative offset
+:       clc
+        adc tmp5                    ; + the map's spawn coordinate
+        sta tmp4
+        tya
+        adc #0                      ; high byte = sign extension + carry
+        bmi below                   ; negative result
+        bne above                   ; past eight bits
+        lda tmp4
+        cmp tmp6
+        bcs above                   ; at or beyond the dimension
+        rts                         ; valid
+below:
+        lda #0
+        rts
+above:
+        lda tmp6
+        sec
+        sbc #1
+        rts
+
 clamp_x:
-        cmp map_width
-        bcc :+
+        lda map_init_mt_x
+        sta tmp5
         lda map_width
-        sec
-        sbc #1
-:       rts
+        sta tmp6
+        jmp clamp_signed
 clamp_y:
-        cmp map_height
-        bcc :+
+        lda map_init_mt_y
+        sta tmp5
         lda map_height
-        sec
-        sbc #1
-:       rts
+        sta tmp6
+        jmp clamp_signed
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -378,15 +441,35 @@ done:
 .proc behaviour
         jsr def_byte_beh
         cmp #ENT_BEH_PACE
-        bne done
+        beq pace_h
+        cmp #ENT_BEH_PACE_V
+        beq pace_v
+        jmp done
 
+pace_v:
         ldx cnt1
         dec ent_timer, x
-        bne done
+        beq :+
+        jmp done
+        ; Reverse vertically. DOWN is 0 and UP is 1, so flipping bit 0
+        ; reverses a vertical facing; anything horizontal starts at UP.
+:       lda ent_dir, x
+        cmp #DIR_LEFT
+        bcs face_up                 ; was horizontal: start vertical
+        eor #$01
+        jmp set_dir
+face_up:
+        lda #DIR_UP
+        jmp set_dir
 
-        ; Reverse, then walk. LEFT is 2 and RIGHT is 3, so flipping bit 0
+pace_h:
+        ldx cnt1
+        dec ent_timer, x
+        beq :+
+        jmp done
+        ; Reverse horizontally. LEFT is 2 and RIGHT is 3, so flipping bit 0
         ; reverses a horizontal facing.
-        lda ent_dir, x
+:       lda ent_dir, x
         cmp #DIR_LEFT
         bcc face_left               ; was facing up or down: start horizontal
         eor #$01
@@ -458,9 +541,25 @@ up:
         dec tmp1
 
 test:
+        ; THE COLLISION CLASS IS BITS 5-6, NOT THE WHOLE BYTE.
+        ; player_terrain_at returns the raw mt_flags byte -- its header says
+        ; so -- and bits 2-4 are the TERRAIN class, which is non-zero for most
+        ; metatiles and which the engine deliberately does not consult for
+        ; collision (METATILE_FORMAT.md).
+        ;
+        ; This compared the whole byte against COLL_OPEN, so ANY metatile with
+        ; a terrain class refused entry. The effect was total: no benchmark
+        ; entity moved in 900,000 instructions, and all six observed
+        ; can_step calls were refused. 008-C's investigation found it.
+        ;
+        ; THE SAME CONFUSION, THE THIRD TIME IN THIS PROJECT. M1-C's stability
+        ; test read bits 2-4 and reported the player as standing in blocking
+        ; terrain on all thirty samples. player_can_enter has always masked
+        ; correctly; this routine was written from the wrong memory of it.
         jsr player_terrain_at
-        cmp #COLL_OPEN
-        bne blocked
+        mt_collision                ; world.inc -- the shared contract, and
+                                    ; the same instruction the player uses
+        bne blocked                 ; COLL_OPEN is 0, so this is the fast path
         clc
         rts
 blocked:
@@ -552,11 +651,22 @@ have:
         beq crowd
         cmp #ENT_LAYOUT_SPARSE
         beq sparse
+        cmp #ENT_LAYOUT_SPARSE_MOVE
+        beq sparse_move
         lda #<ent_def_table
         clc
         adc tmp1
         sta ptr
         lda #>ent_def_table
+        adc #0
+        sta ptr + 1
+        jmp fetch
+sparse_move:
+        lda #<ent_def_sparse_move
+        clc
+        adc tmp1
+        sta ptr
+        lda #>ent_def_sparse_move
         adc #0
         sta ptr + 1
         jmp fetch
@@ -812,13 +922,13 @@ outside:
 ; frame with no entity work in it at all.
 ; -----------------------------------------------------------------------------
 ent_bench_counts:
-        .byte 0, 2, 4, 6, 8, 12, 8, 12, 8
+        .byte 0, 2, 4, 6, 8, 12, 8, 12, 8, 8
 ent_bench_layout:
         .byte ENT_LAYOUT_DISTRIBUTED, ENT_LAYOUT_DISTRIBUTED
         .byte ENT_LAYOUT_DISTRIBUTED, ENT_LAYOUT_DISTRIBUTED
         .byte ENT_LAYOUT_DISTRIBUTED, ENT_LAYOUT_DISTRIBUTED
         .byte ENT_LAYOUT_CONCENTRATED, ENT_LAYOUT_CONCENTRATED
-        .byte ENT_LAYOUT_SPARSE
+        .byte ENT_LAYOUT_SPARSE, ENT_LAYOUT_SPARSE_MOVE
 .assert * - ent_bench_layout = ENT_BENCH_STATES, error, "benchmark layout table does not match ENT_BENCH_STATES"
 
 ; -----------------------------------------------------------------------------
@@ -904,15 +1014,60 @@ ent_def_crowd:
 ent_def_sparse:
         .byte   <(-3),   <(-2), ENT_BEH_ANIM , 0, ENT_F_SOLID, 0
         .byte       3,       2, ENT_BEH_ANIM , 0, ENT_F_SOLID, 1
-        .byte   <(-4),       4, ENT_BEH_PACE , 0, ENT_F_SOLID, 2
-        .byte      14,      10, ENT_BEH_PACE , 0, ENT_F_SOLID, 3
-        .byte  <(-14),  <(-10), ENT_BEH_PACE , 0, ENT_F_SOLID, 4
-        .byte      15,  <(-11), ENT_BEH_PACE , 0, ENT_F_SOLID, 5
-        .byte  <(-15),      11, ENT_BEH_PACE , 0, ENT_F_SOLID, 6
-        .byte      13,      12, ENT_BEH_PACE , 0, ENT_F_SOLID, 7
+        .byte   <(-4),       4, ENT_BEH_ANIM , 0, ENT_F_SOLID, 2
+        .byte      14,      10, ENT_BEH_STILL, 0, ENT_F_SOLID, 3
+        .byte  <(-14),  <(-10), ENT_BEH_STILL, 0, ENT_F_SOLID, 4
+        .byte      15,  <(-11), ENT_BEH_STILL, 0, ENT_F_SOLID, 5
+        .byte  <(-15),      11, ENT_BEH_STILL, 0, ENT_F_SOLID, 6
+        .byte      13,      12, ENT_BEH_STILL, 0, ENT_F_SOLID, 7
         .byte      30,      30, ENT_BEH_STILL, 0, ENT_F_SOLID, 8
         .byte      30,      30, ENT_BEH_STILL, 0, ENT_F_SOLID, 9
         .byte      30,      30, ENT_BEH_STILL, 0, ENT_F_SOLID, 10
         .byte      30,      30, ENT_BEH_STILL, 0, ENT_F_SOLID, 11
 .assert * - ent_def_sparse = ENT_MAX * ENT_DEF_BYTES, error, "the sparse layout does not hold ENT_MAX records"
+
+; -----------------------------------------------------------------------------
+; ent_def_sparse_move -- the MOVING eight-active / three-rendered fixture.
+;
+; 008-C.1 section 7. The same population shape as ent_def_sparse above, but
+; with entities that actually walk -- which nothing in the benchmark did until
+; the collision-mask defect was fixed. ent_def_sparse is retained unchanged in
+; SHAPE and made entirely stationary, so it remains the historical comparison
+; for every measurement taken before movement worked.
+;
+; Composition, stated explicitly as section 7 requires:
+;
+;   VISIBLE (3)   slot 0  paces HORIZONTALLY
+;                 slot 1  paces VERTICALLY
+;                 slot 2  animates, stationary
+;   OFFSCREEN (5) slots 3, 4  pace horizontally
+;                 slots 5, 6  pace vertically
+;                 slot 7      DELIBERATELY BLOCKED -- its offset clamps it to
+;                             column 0, so its westward step is refused by the
+;                             bounds test on every attempt, and its eastward
+;                             step is accepted. One entity that exercises the
+;                             refusal path on purpose.
+;
+; All eight are active and updated every frame. Nothing deactivates the
+; distant ones; the ordinary visibility test excludes them from rendering.
+; Terrain collision rules are untouched -- the moving slots are placed on
+; terrain the existing rules already allow, which is what section 5 requires.
+;
+; Records 8-11 are padding to ENT_MAX; ent_bench_counts stops this state at 8.
+; -----------------------------------------------------------------------------
+ent_def_sparse_move:
+        .byte   <(-3),   <(-2), ENT_BEH_PACE  , 0, ENT_F_SOLID, 0
+        .byte       3,       2, ENT_BEH_PACE_V, 0, ENT_F_SOLID, 1
+        .byte   <(-4),       4, ENT_BEH_ANIM  , 0, ENT_F_SOLID, 2
+        .byte      14,      10, ENT_BEH_PACE  , 0, ENT_F_SOLID, 3
+        .byte  <(-14),  <(-10), ENT_BEH_PACE  , 0, ENT_F_SOLID, 4
+        .byte      15,  <(-11), ENT_BEH_PACE_V, 0, ENT_F_SOLID, 5
+        .byte  <(-15),      11, ENT_BEH_PACE_V, 0, ENT_F_SOLID, 6
+        .byte  <(-40),       6, ENT_BEH_PACE  , 0, ENT_F_SOLID, 7
+        .byte      30,      30, ENT_BEH_STILL , 0, ENT_F_SOLID, 8
+        .byte      30,      30, ENT_BEH_STILL , 0, ENT_F_SOLID, 9
+        .byte      30,      30, ENT_BEH_STILL , 0, ENT_F_SOLID, 10
+        .byte      30,      30, ENT_BEH_STILL , 0, ENT_F_SOLID, 11
+.assert * - ent_def_sparse_move = ENT_MAX * ENT_DEF_BYTES, error, "the moving sparse layout does not hold ENT_MAX records"
+
 

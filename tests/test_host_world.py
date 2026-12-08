@@ -1406,3 +1406,115 @@ class HostRunTiers(unittest.TestCase):
         quick = re.search(r"^test-quick: build\n(\t.*\n)+", mk, re.M)
         self.assertIsNotNone(quick, "there is no test-quick target")
         self.assertIn("JRPG_QUICK=1", quick.group(0))
+
+
+class HostCollisionClassification(unittest.TestCase):
+    """The collision class is bits 5-6 and NOTHING ELSE may be consulted.
+
+    Assignment 008-C.1 §3. This confusion has occurred three times: M1-C's
+    stability helper read the terrain bits and reported the player inside
+    blocking terrain on all thirty samples, and M1-D.0's `can_step` compared
+    the whole raw byte, which stopped every benchmark NPC from ever moving.
+
+    These are HOST tests over the real compiled tileset, so they are fast and
+    they fail on the data rather than on a route that happens to touch the
+    wrong metatile.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        support.require_world_build()
+        cls.s = support.WorldSession()
+        hdr = cls.s.addr("world_tileset_header")
+        cls.count = cls.s.prg(hdr)
+        base = cls.s.addr("mt_flags")
+        cls.flags = [cls.s.prg(base + i) for i in range(cls.count)]
+
+    @staticmethod
+    def collision(raw):
+        return (raw >> 5) & 0x03
+
+    @staticmethod
+    def terrain(raw):
+        return (raw >> 2) & 0x07
+
+    def test_the_tileset_has_walkable_metatiles_with_terrain_bits_set(self):
+        """The precondition that makes the whole class meaningful. If every
+        open metatile had a zero raw byte, comparing the raw byte would be
+        harmless and these tests would prove nothing."""
+        open_nonzero = [f for f in self.flags
+                        if self.collision(f) == 0 and f != 0]
+        self.assertGreater(
+            len(open_nonzero), 0,
+            "no metatile is COLL_OPEN with a non-zero raw flags byte, so the "
+            "raw-byte comparison would be harmless and this class is vacuous")
+        # Recorded as a figure so a tileset change that weakens it is visible.
+        self.assertGreaterEqual(len(open_nonzero), 10,
+                                f"only {len(open_nonzero)} walkable metatiles "
+                                f"carry terrain bits")
+
+    def test_comparing_the_raw_byte_would_refuse_almost_everything(self):
+        """The defect, quantified. Exactly one metatile in the tileset has a
+        raw byte of zero, so `cmp #COLL_OPEN` on the raw value accepts one
+        metatile in 84 and refuses every other walkable one."""
+        raw_zero = [f for f in self.flags if f == 0]
+        open_class = [f for f in self.flags if self.collision(f) == 0]
+        self.assertEqual(
+            len(raw_zero), 1,
+            f"{len(raw_zero)} metatiles have a raw byte of zero; the figure "
+            f"this project's history rests on is one")
+        self.assertGreater(
+            len(open_class), len(raw_zero),
+            "the raw-byte test and the collision-class test agree on this "
+            "tileset, so nothing here is being verified")
+
+    def test_every_collision_class_the_format_defines_is_distinguished(self):
+        """All four two-bit values appear, and each is classified by the mask
+        and not by the raw byte."""
+        seen = {self.collision(f) for f in self.flags}
+        self.assertIn(0, seen, "no COLL_OPEN metatile")
+        self.assertIn(1, seen, "no COLL_SOLID metatile")
+        for f in self.flags:
+            self.assertEqual(f & 0x60, self.collision(f) << 5,
+                             f"${f:02X}: the mask and the shift disagree")
+
+    def test_blocking_metatiles_span_several_terrain_classes(self):
+        """§3 asks for blocking classification with DIFFERENT terrain
+        classifications, so that a test cannot pass by accident on a tileset
+        where blocking and terrain happen to correlate."""
+        terrains = {self.terrain(f) for f in self.flags
+                    if self.collision(f) != 0}
+        self.assertGreaterEqual(
+            len(terrains), 2,
+            f"blocking metatiles carry only terrain class(es) {terrains}; "
+            f"the test cannot distinguish the two fields")
+
+    def test_both_movement_paths_use_the_shared_contract(self):
+        """§3's compile-time contract. Player and NPC movement must extract
+        the class the same way, and neither may compare a raw
+        player_terrain_at result."""
+        for name in ("player.s", "entity.s"):
+            src = (REPO / "src" / "world" / name).read_text()
+            body = "\n".join(line.split(";", 1)[0]
+                             for line in src.splitlines())
+            self.assertIn(
+                "mt_collision", body,
+                f"{name} does not use the shared mt_collision contract")
+            # The dangerous shape: comparing the terrain result directly.
+            for bad in ("cmp #COLL_OPEN", "cmp #COLL_SOLID",
+                        "cmp #COLL_WATER"):
+                self.assertNotIn(
+                    bad, body,
+                    f"{name} contains `{bad}`. A collision class must be "
+                    f"extracted with mt_collision first -- comparing a raw "
+                    f"mt_flags byte against a class constant is the defect "
+                    f"that stopped every NPC from moving.")
+
+    def test_the_mask_is_the_documented_field(self):
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^MT_COLLISION_MASK\s*=\s*%([01]+)", inc, re.M)
+        self.assertIsNotNone(m)
+        self.assertEqual(int(m.group(1), 2), 0x60,
+                         "MT_COLLISION_MASK is not bits 5-6")
+        self.assertIn(".macro mt_collision", inc,
+                      "the shared contract macro is gone")

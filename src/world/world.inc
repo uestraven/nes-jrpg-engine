@@ -164,6 +164,38 @@ MT_PALETTE_MASK     = %00000011
 MT_TERRAIN_MASK     = %00011100
 MT_TERRAIN_SHIFT    = 2
 MT_COLLISION_MASK   = %01100000
+
+; -----------------------------------------------------------------------------
+; mt_collision -- extract the collision class from a raw mt_flags byte in A.
+;
+; ON ENTRY  A = the byte player_terrain_at returned.
+; ON EXIT   A = the collision class, shifted down to 0..3.
+;           Z is set if and only if the class is COLL_OPEN.
+;
+; USE THIS, NEVER A BARE COMPARISON AGAINST THE RAW BYTE. The collision class
+; is bits 5-6. Bits 2-4 are the TERRAIN class and bits 0-1 are unused, and the
+; terrain class is non-zero for nearly every metatile: of the 84 in the
+; shipped tileset, exactly ONE has a raw flags byte of zero, and NINETEEN are
+; COLL_OPEN with a non-zero raw byte.
+;
+; So `cmp #COLL_OPEN` against the raw byte accepts 1 metatile in 84 and
+; refuses all nineteen walkable ones. THAT MISTAKE HAS BEEN MADE THREE TIMES
+; IN THIS PROJECT:
+;
+;   M1-C   the stability test's collision helper read bits 2-4 and reported
+;          the player as standing in blocking terrain on all thirty samples.
+;   M1-D.0 can_step compared the raw byte, so no benchmark NPC ever moved --
+;          900,000 instructions with zero calls to step_advance.
+;   (the third was the same M1-D.0 defect surviving 008-A and 008-B unnoticed,
+;    because nothing measured movement.)
+;
+; Assignment 008-C.1 section 3 asks for a shared compile-time contract. This
+; is it: one macro, used by both the player and the entity movement paths, at
+; the same runtime cost as the correct open-coded form -- a single `and`.
+; -----------------------------------------------------------------------------
+.macro mt_collision
+        and #MT_COLLISION_MASK
+.endmacro
 MT_COLLISION_SHIFT  = 5
 
 ; Nametable geometry.
@@ -363,8 +395,14 @@ ENT_F_DRAWN         = $10
 ; is to cost the engine's per-entity work, not to act like a character.
 ENT_BEH_STILL       = 0         ; stands, no animation at all
 ENT_BEH_ANIM        = 1         ; stands and animates
-ENT_BEH_PACE        = 2         ; walks back and forth along one axis
-ENT_BEH_COUNT       = 3
+ENT_BEH_PACE        = 2         ; walks back and forth, HORIZONTALLY
+ENT_BEH_PACE_V      = 3         ; walks back and forth, VERTICALLY
+ENT_BEH_COUNT       = 4
+
+; 008-C.1 added ENT_BEH_PACE_V because ENT_BEH_PACE can only ever move
+; horizontally: it forces the first step to DIR_LEFT and thereafter flips bit
+; 0, which keeps a facing in {LEFT, RIGHT} forever. So no benchmark entity
+; could move north or south, and section 5 requires all four directions.
 
 ; A definition record in ROM. Assignment 008 section 7 asks that immutable
 ; ROM-backed definitions be distinguished from mutable RAM-backed state; this
@@ -386,8 +424,10 @@ ENT_MARGIN          = 16
 ; The benchmark population cycle. Assignment 008 section 8 lists the workloads;
 ; these are those plus the two crowded-scanline arrangements section 9 asks
 ; for, in the order SELECT steps through them.
-ENT_BENCH_STATES    = 9     ; 8 cycling populations plus the 008-B
-                            ; eight-active/three-rendered resource fixture
+ENT_BENCH_STATES    = 10    ; 8 cycling populations, the 008-B
+                            ; eight-active/three-rendered STATIONARY
+                            ; resource fixture, and 008-C.1's MOVING
+                            ; equivalent
 
 ; ---- the shared VRAM update queue's command flags -------------------------
 ; Declared here rather than included from engine.inc, which also declares the

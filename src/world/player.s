@@ -457,7 +457,7 @@ off_map:
 ; -----------------------------------------------------------------------------
 .proc player_can_enter
         jsr player_terrain_at
-        and #MT_COLLISION_MASK
+        mt_collision                ; world.inc -- the shared contract
         beq open                    ; COLL_OPEN is 0, so this is the fast path
         ; Everything else blocks in M1-B, including COLL_WATER. The class is
         ; kept distinct in the map data for a later milestone; see the header.
