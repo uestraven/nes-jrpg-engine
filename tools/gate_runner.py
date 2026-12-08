@@ -92,16 +92,19 @@ def _prepare_path():
             sys.path.insert(0, p)
 
 
-def discover_inventory():
+def discover_inventory(tests_dir=None):
     """Every test id in the suite, as a list in discovery order.
 
     THE CANONICAL INVENTORY. Discovered, never declared: §4 forbids another
     hardcoded population-style constant, and this project has had five
     separate defects from exactly that.
     """
+    root = pathlib.Path(tests_dir) if tests_dir else TESTS
     _prepare_path()
+    if tests_dir and str(root) not in sys.path:
+        sys.path.insert(0, str(root))
     loader = unittest.TestLoader()
-    suite = loader.discover(str(TESTS), top_level_dir=str(TESTS))
+    suite = loader.discover(str(root), top_level_dir=str(root))
     ids = []
 
     def walk(s):
@@ -118,7 +121,7 @@ def discover_inventory():
     return ids
 
 
-def quick_guarded_ids(ids):
+def quick_guarded_ids(ids, tests_dir=None):
     """The tests behind the quick-tier guard, found from the guard itself.
 
     NOT A HARDCODED LIST OF NAMES. A copied list of three names would be the
@@ -140,8 +143,9 @@ def quick_guarded_ids(ids):
     inventory reconciliation, not from the split being good.
     """
     import re
+    root = pathlib.Path(tests_dir) if tests_dir else TESTS
     out = []
-    for path in sorted(TESTS.glob("test_*.py")):
+    for path in sorted(root.glob("test_*.py")):
         src = path.read_text()
         module = path.stem
         # Split into method bodies, keeping the name, then look for the guard.
@@ -156,7 +160,7 @@ def quick_guarded_ids(ids):
     return out
 
 
-def partition(ids, workers):
+def partition(ids, workers, tests_dir=None):
     """Split the inventory so the long runs land in different workers.
 
     Every id goes to exactly one worker, which the caller then verifies by
@@ -165,7 +169,7 @@ def partition(ids, workers):
     them dominate the wall clock; everything else is dealt round-robin
     starting from the emptiest bucket. No duration model and no measurement.
     """
-    longs = quick_guarded_ids(ids)
+    longs = quick_guarded_ids(ids, tests_dir)
     buckets = [[] for _ in range(workers)]
     weights = [0.0] * workers
     for n, tid in enumerate(longs):
@@ -291,6 +295,198 @@ def run_worker(idfile, outfile, extra_path=""):
     return 0 if result.wasSuccessful() else 1
 
 
+# ------------------------------------------------------- reconciliation
+#
+# EXTRACTED SO IT CAN BE TESTED WITHOUT RUNNING A GATE. Assignment 009 §2.
+# The verdict is the product this tool exists to produce, and before this
+# correction the only way to exercise it was a 17-minute run -- so the tests
+# checked set arithmetic they computed themselves, which is not the same
+# thing as checking the runner's answer.
+
+# Every outcome `RecordingResult` can record. Anything else in a result file
+# is malformed, which is fatal rather than ignored: an outcome this tool does
+# not understand is an outcome it cannot have checked.
+VALID_OUTCOMES = frozenset((
+    "pass", "fail", "error", "skip", "expected_failure",
+    "unexpected_success",
+))
+
+# The ONLY outcome a full qualification accepts.
+#
+# EXPECTED FAILURES ARE FATAL, and that is the gap §2 identified. unittest
+# treats an `expectedFailure` as success and `wasSuccessful()` returns True,
+# so a test decorated that way would have travelled the whole gate invisibly.
+# A milestone qualification cannot accept "this is known to be broken": the
+# decorator is a development convenience and the gate is the place it must be
+# refused. The same applies to a skip, for the same reason.
+QUALIFYING_OUTCOME = "pass"
+
+
+def validate_partition(expected, buckets):
+    """Check the split BEFORE any worker starts. -> list of fatal strings.
+
+    WHY BEFOREHAND AND NOT ONLY AFTERWARDS. Several tests write fixed paths
+    in the shared build directory -- `build/generated/_test_bad{,2,3}.tiles`
+    and `build/bench-states-probe.inc` -- and each is safe only because
+    exactly one test touches it. If a partition ever scheduled a test twice,
+    two workers would race on one path and the failure would look like a
+    defect in the test. Detecting it after the run would be too late to stop
+    the race; detecting it here costs microseconds.
+    """
+    fatal = []
+    flat = [t for b in buckets for t in b]
+    seen = set()
+    dup = sorted({t for t in flat if t in seen or seen.add(t)})
+    if dup:
+        fatal.append(f"the partition schedules {len(dup)} test(s) more than "
+                     f"once, and some tests share fixed temporary paths: "
+                     f"{dup[:5]}")
+    missing = sorted(set(expected) - set(flat))
+    if missing:
+        fatal.append(f"the partition omits {len(missing)} test(s): "
+                     f"{missing[:5]}")
+    extra = sorted(set(flat) - set(expected))
+    if extra:
+        fatal.append(f"the partition contains {len(extra)} test(s) that are "
+                     f"not in the inventory: {extra[:5]}")
+    return fatal
+
+
+def reconcile(expected, results):
+    """Decide the qualification verdict. -> (fatal, totals, executed).
+
+    `expected` is the discovered inventory. `results` is one dict per worker:
+    `{"worker": int, "exit": int, "data": dict or None}`, where `data` is the
+    parsed result file or None if there was not one.
+
+    A PASSING VERDICT REQUIRES, and §2 enumerates these:
+
+      * every expected identifier STARTED exactly once;
+      * every expected identifier has exactly one VALID TERMINAL OUTCOME;
+      * every terminal outcome is `pass`;
+      * each worker's `testsRun` agrees with what it recorded starting;
+      * no expected failure, skip or unexpected success anywhere;
+      * every worker reported itself successful and exited zero;
+      * the set of PASSING identifiers equals the whole expected inventory.
+
+    The last of those is not implied by the others and is the one that
+    matters: "every test started" is not "every test passed", and before this
+    correction the aggregate check was on starts.
+    """
+    fatal = []
+    expected = set(expected)
+    started_all = []
+    outcomes_all = {}
+    totals = {"pass": 0, "fail": 0, "error": 0, "skip": 0,
+              "expected_failure": 0, "unexpected_success": 0}
+
+    for rec in results:
+        i = rec.get("worker")
+        data = rec.get("data")
+        if data is None:
+            fatal.append(f"worker {i} left NO result file (exit "
+                         f"{rec.get('exit')}) -- a missing result is never a "
+                         f"pass")
+            continue
+        if not data.get("complete"):
+            fatal.append(f"worker {i} result file is INCOMPLETE")
+            continue
+        if rec.get("exit") != 0:
+            fatal.append(f"worker {i} exited {rec.get('exit')}")
+        if not data.get("wasSuccessful"):
+            fatal.append(f"worker {i} reported its own run unsuccessful")
+        if data.get("jrpg_quick") is not None:
+            fatal.append(f"worker {i} ran with JRPG_QUICK="
+                         f"{data['jrpg_quick']!r}; a full qualification must "
+                         f"disable quick-tier skipping")
+
+        started = list(data.get("started", []))
+        outcomes = dict(data.get("outcomes", {}))
+        started_all.extend(started)
+
+        seen = set()
+        dup_here = sorted({t for t in started if t in seen or seen.add(t)})
+        if dup_here:
+            fatal.append(f"worker {i} started {len(dup_here)} test(s) more "
+                         f"than once: {dup_here[:3]}")
+
+        run = data.get("testsRun")
+        if run != len(started):
+            fatal.append(f"worker {i} reports testsRun={run} but recorded "
+                         f"{len(started)} starts; its result file is "
+                         f"internally inconsistent")
+
+        never_ran = set(data.get("requested", [])) - set(started)
+        if never_ran:
+            fatal.append(f"worker {i} was given "
+                         f"{len(data.get('requested', []))} tests and never "
+                         f"ran {len(never_ran)}: {sorted(never_ran)[:3]}")
+
+        no_outcome = sorted(set(started) - set(outcomes))
+        if no_outcome:
+            fatal.append(f"worker {i} started {len(no_outcome)} test(s) that "
+                         f"reached NO terminal outcome -- they began and the "
+                         f"result was never recorded: {no_outcome[:3]}")
+        stray = sorted(set(outcomes) - set(started))
+        if stray:
+            fatal.append(f"worker {i} recorded an outcome for "
+                         f"{len(stray)} test(s) it never started: "
+                         f"{stray[:3]}")
+
+        for tid, outcome in sorted(outcomes.items()):
+            if outcome not in VALID_OUTCOMES:
+                fatal.append(f"worker {i}: {tid} has the unrecognised "
+                             f"outcome {outcome!r}; an outcome this runner "
+                             f"does not understand is one it cannot have "
+                             f"checked")
+                continue
+            totals[outcome] += 1
+            if outcome != QUALIFYING_OUTCOME:
+                label = {"skip": "UNEXPECTED SKIP",
+                         "expected_failure": "EXPECTED FAILURE",
+                         "unexpected_success": "UNEXPECTED SUCCESS",
+                         "fail": "FAILURE", "error": "ERROR"}[outcome]
+                fatal.append(f"{label}: {tid}")
+            if tid in outcomes_all and outcomes_all[tid] != outcome:
+                fatal.append(f"{tid} has conflicting outcomes across "
+                             f"workers: {outcomes_all[tid]} and {outcome}")
+            outcomes_all[tid] = outcome
+
+    # ---- the inventory, as set algebra -------------------------------
+    started_set = set(started_all)
+    seen = set()
+    duplicated = sorted({t for t in started_all if t in seen or seen.add(t)})
+    missing = sorted(expected - started_set)
+    unexpected = sorted(started_set - expected)
+    if missing:
+        fatal.append(f"{len(missing)} test(s) never ran: {missing[:5]}")
+    if duplicated:
+        fatal.append(f"{len(duplicated)} test(s) ran more than once: "
+                     f"{duplicated[:5]}")
+    if unexpected:
+        fatal.append(f"{len(unexpected)} test(s) ran that are not in the "
+                     f"inventory: {unexpected[:5]}")
+
+    # ---- and the check that is not implied by any of the above --------
+    passing = {t for t, o in outcomes_all.items()
+               if o == QUALIFYING_OUTCOME}
+    if passing != expected:
+        short = sorted(expected - passing)
+        over = sorted(passing - expected)
+        fatal.append(
+            f"the set of PASSING tests is not the expected inventory: "
+            f"{len(passing)} passing against {len(expected)} expected"
+            + (f"; {len(short)} expected test(s) did not pass: {short[:5]}"
+               if short else "")
+            + (f"; {len(over)} passing test(s) are unexpected: {over[:5]}"
+               if over else ""))
+
+    return fatal, totals, {"started": started_all, "outcomes": outcomes_all,
+                           "missing": missing, "duplicated": duplicated,
+                           "unexpected": unexpected,
+                           "passing": sorted(passing)}
+
+
 # ------------------------------------------------------------ orchestrator
 
 def sha256(path):
@@ -316,22 +512,35 @@ def peak_rss_kb():
         return None
 
 
-def orchestrate(workers, outdir, keep_going):
+def orchestrate(workers, outdir, keep_going, tests_dir=None):
     outdir = pathlib.Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
 
     print("=" * 78)
     print("PARALLEL QUALIFICATION GATE")
     print("=" * 78)
-    for p in ARTIFACTS:
+    # `--tests-dir` EXISTS SO THE ORCHESTRATOR ITSELF CAN BE TESTED in a
+    # couple of seconds instead of seventeen minutes. Assignment 009 §2
+    # forbids running a full gate for the integrity correction, and the
+    # rewired orchestration had nothing exercising it otherwise. A run that
+    # uses it is NOT a qualification and says so loudly; `make test-parallel`
+    # never passes it, and a test asserts that.
+    if tests_dir:
+        print("!! --tests-dir IS SET: this is NOT a qualification run. The")
+        print("!! inventory below is a synthetic directory, not the suite.")
+        artifacts = []
+    else:
+        artifacts = ARTIFACTS
+    for p in artifacts:
         if not p.exists():
             print(f"FATAL: {p} does not exist. Build once, before the gate.",
                   file=sys.stderr)
             return 2
-    before = {p.name: sha256(p) for p in ARTIFACTS}
-    print(f"ROM SHA-256 before : {before[ROM.name]}")
+    before = {p.name: sha256(p) for p in artifacts}
+    if artifacts:
+        print(f"ROM SHA-256 before : {before[ROM.name]}")
 
-    inventory = discover_inventory()
+    inventory = discover_inventory(tests_dir)
     dup_in_inventory = [t for t in set(inventory)
                         if inventory.count(t) > 1]
     if dup_in_inventory:
@@ -339,7 +548,7 @@ def orchestrate(workers, outdir, keep_going):
               f"{dup_in_inventory[:5]}", file=sys.stderr)
         return 2
     expected = set(inventory)
-    buckets, longs = partition(inventory, workers)
+    buckets, longs = partition(inventory, workers, tests_dir)
     print(f"inventory          : {len(inventory)} tests, discovered")
     print(f"long runs          : {len(longs)} (one per worker, from the "
           f"skip_if_quick guard)")
@@ -350,6 +559,21 @@ def orchestrate(workers, outdir, keep_going):
         mine = [t for t in b if t in set(longs)]
         print(f"  worker {i}: {len(b):>4} tests"
               + (f", including {len(mine)} long run(s)" if mine else ""))
+
+    # ---- VALIDATE THE PARTITION BEFORE ANY WORKER STARTS (§2) ---------
+    # Several tests share fixed paths in build/ and are safe only because
+    # exactly one test touches each. A duplicate would race, and detecting it
+    # after the run would be too late to prevent the race.
+    pre = validate_partition(inventory, buckets)
+    if pre:
+        print()
+        print("FATAL: the partition is invalid; no worker was started.",
+              file=sys.stderr)
+        for f in pre:
+            print(f"  {f}", file=sys.stderr)
+        return 2
+    print(f"partition          : validated -- every test scheduled exactly "
+          f"once")
 
     # ---- spawn ---------------------------------------------------------
     procs = []
@@ -370,9 +594,12 @@ def orchestrate(workers, outdir, keep_going):
         tmp.mkdir(exist_ok=True)
         env["TMPDIR"] = str(tmp)
         log = open(logfile, "w")
+        cmd = [sys.executable, "-I", str(HERE / "gate_runner.py"),
+               "--run", str(idfile), "--out", str(resfile)]
+        if tests_dir:
+            cmd += ["--extra-path", str(pathlib.Path(tests_dir).resolve())]
         p = subprocess.Popen(
-            [sys.executable, "-I", str(HERE / "gate_runner.py"),
-             "--run", str(idfile), "--out", str(resfile)],
+            cmd,
             cwd=str(REPO), env=env, stdout=log, stderr=subprocess.STDOUT)
         procs.append({"i": i, "p": p, "log": log, "res": resfile,
                       "ids": b, "start": time.time()})
@@ -396,90 +623,74 @@ def orchestrate(workers, outdir, keep_going):
     print("WORKER RESULTS")
     print("=" * 78)
     print(f"  {'worker':>6} {'exit':>5} {'tests':>6} {'pass':>6} {'fail':>5} "
-          f"{'err':>4} {'skip':>5} {'seconds':>9}  result")
+          f"{'err':>4} {'skip':>5} {'xfail':>6} {'seconds':>9}  result")
     print(f"  (seconds is each worker's OWN measurement, from its result "
           f"file)")
-    fatal = []
-    executed = []
-    totals = {"pass": 0, "fail": 0, "error": 0, "skip": 0}
+
+    # Collect the raw results, then hand them to `reconcile`. The verdict
+    # logic lives in one testable function and this loop only reads files.
+    results = []
     for rec in procs:
         i = rec["i"]
-        if not rec["res"].exists():
-            fatal.append(f"worker {i} left NO result file (exit {rec['rc']}) "
-                         f"-- a missing result is never a pass")
+        data = None
+        if rec["res"].exists():
+            try:
+                data = json.loads(rec["res"].read_text())
+            except Exception as exc:
+                print(f"  {i:>6} {rec['rc']:>5}  unreadable result file: "
+                      f"{exc}")
+        rec["data"] = data
+        results.append({"worker": i, "exit": rec["rc"], "data": data})
+
+    fatal, totals, detail = reconcile(inventory, results)
+
+    for rec in procs:
+        i, data = rec["i"], rec.get("data")
+        if data is None:
             print(f"  {i:>6} {rec['rc']:>5} {'-':>6} {'-':>6} {'-':>5} "
-                  f"{'-':>4} {'-':>5} {rec['joined_at']:>9.1f}  "
+                  f"{'-':>4} {'-':>5} {'-':>6} {rec['joined_at']:>9.1f}  "
                   f"NO RESULT FILE")
             continue
-        try:
-            data = json.loads(rec["res"].read_text())
-        except Exception as exc:
-            fatal.append(f"worker {i} result file is unreadable: {exc}")
-            print(f"  {i:>6} {rec['rc']:>5} unreadable result file")
-            continue
-        if not data.get("complete"):
-            fatal.append(f"worker {i} result file is INCOMPLETE")
-            print(f"  {i:>6} {rec['rc']:>5} incomplete result file")
-            continue
-        rec["data"] = data
-        executed.extend(data["started"])
-        n_pass = sum(1 for v in data["outcomes"].values() if v == "pass")
-        for k in ("pass", "fail", "error", "skip"):
-            totals[k] += sum(1 for v in data["outcomes"].values() if v == k)
-        verdict = "ok" if (rec["rc"] == 0 and data["wasSuccessful"]
-                           and not data["skipped"]) else "FAILED"
-        print(f"  {i:>6} {rec['rc']:>5} {data['testsRun']:>6} {n_pass:>6} "
-              f"{len(data['failures']):>5} {len(data['errors']):>4} "
-              f"{len(data['skipped']):>5} {data['duration']:>9.1f}  "
-              f"{verdict}")
-        if rec["rc"] != 0:
-            fatal.append(f"worker {i} exited {rec['rc']}")
-        for t in data["failures"]:
-            fatal.append(f"FAILURE: {t}")
-        for t in data["errors"]:
-            fatal.append(f"ERROR: {t}")
-        for t in data["skipped"]:
-            fatal.append(f"UNEXPECTED SKIP: {t}")
-        for t in data["unexpected_successes"]:
-            fatal.append(f"UNEXPECTED SUCCESS: {t}")
-        if data.get("jrpg_quick") is not None:
-            fatal.append(f"worker {i} ran with JRPG_QUICK="
-                         f"{data['jrpg_quick']!r}; the parallel gate must "
-                         f"disable quick-tier skipping")
-        missing_here = set(data["requested"]) - set(data["started"])
-        if missing_here:
-            fatal.append(f"worker {i} was given {len(data['requested'])} "
-                         f"tests and started {len(data['started'])}; "
-                         f"{len(missing_here)} never ran: "
-                         f"{sorted(missing_here)[:3]}")
+        oc = data.get("outcomes", {})
+        n_pass = sum(1 for v in oc.values() if v == "pass")
+        n_x = sum(1 for v in oc.values() if v == "expected_failure")
+        ok = (rec["rc"] == 0 and data.get("wasSuccessful")
+              and not data.get("skipped") and not data.get("expected_failures")
+              and all(v == "pass" for v in oc.values()))
+        print(f"  {i:>6} {rec['rc']:>5} {data.get('testsRun', 0):>6} "
+              f"{n_pass:>6} {len(data.get('failures', [])):>5} "
+              f"{len(data.get('errors', [])):>4} "
+              f"{len(data.get('skipped', [])):>5} {n_x:>6} "
+              f"{data.get('duration', 0.0):>9.1f}  "
+              f"{'ok' if ok else 'FAILED'}")
 
-    # ---- the inventory, as set algebra ---------------------------------
-    executed_set = set(executed)
-    duplicated = sorted(t for t in executed_set if executed.count(t) > 1)
-    missing = sorted(expected - executed_set)
-    unexpected = sorted(executed_set - expected)
+    missing = detail["missing"]
+    duplicated = detail["duplicated"]
+    unexpected = detail["unexpected"]
+    executed_set = set(detail["started"])
+    executed = detail["started"]
+    expected = set(inventory)
 
     print()
     print("=" * 78)
     print("INVENTORY RECONCILIATION")
     print("=" * 78)
     print(f"  expected (discovered)      {len(expected)}")
-    print(f"  executed (distinct)        {len(executed_set)}")
-    print(f"  executions (with repeats)  {len(executed)}")
+    print(f"  started (distinct)         {len(executed_set)}")
+    print(f"  starts (with repeats)      {len(executed)}")
+    print(f"  terminal outcomes recorded {len(detail['outcomes'])}")
+    print(f"  PASSING                    {len(detail['passing'])}")
     print(f"  missing                    {len(missing)}  {missing[:3]}")
-    print(f"  duplicated                 {len(duplicated)}  {duplicated[:3]}")
-    print(f"  unexpected                 {len(unexpected)}  {unexpected[:3]}")
-    if missing:
-        fatal.append(f"{len(missing)} tests never ran: {missing[:5]}")
-    if duplicated:
-        fatal.append(f"{len(duplicated)} tests ran more than once: "
-                     f"{duplicated[:5]}")
-    if unexpected:
-        fatal.append(f"{len(unexpected)} tests ran that are not in the "
-                     f"inventory: {unexpected[:5]}")
+    print(f"  duplicated                 {len(duplicated)}  "
+          f"{duplicated[:3]}")
+    print(f"  unexpected                 {len(unexpected)}  "
+          f"{unexpected[:3]}")
+    print(f"  expected failures          {totals['expected_failure']}"
+          f"   (FATAL to a full qualification)")
+    print(f"  unexpected successes       {totals['unexpected_success']}")
 
     # ---- artifact identity --------------------------------------------
-    after = {p.name: sha256(p) for p in ARTIFACTS}
+    after = {p.name: sha256(p) for p in artifacts}
     print()
     print("=" * 78)
     print("ARTIFACT IDENTITY")
@@ -491,7 +702,8 @@ def orchestrate(workers, outdir, keep_going):
             fatal.append(f"{name} changed during the gate "
                          f"({before[name]} -> {after[name]}); a worker "
                          f"rebuilt or replaced a shared artifact")
-    print(f"  ROM SHA-256 after  : {after[ROM.name]}")
+    if artifacts:
+        print(f"  ROM SHA-256 after  : {after[ROM.name]}")
 
     # ---- the report ----------------------------------------------------
     rss = peak_rss_kb()
@@ -504,6 +716,8 @@ def orchestrate(workers, outdir, keep_going):
     print(f"  failed                     {totals['fail']}")
     print(f"  errored                    {totals['error']}")
     print(f"  skipped                    {totals['skip']}")
+    print(f"  expected failures          {totals['expected_failure']}")
+    print(f"  unexpected successes       {totals['unexpected_success']}")
     print(f"  workers                    {workers}")
     print(f"  available CPUs             {cpu_count()}")
     durs = [r["data"]["duration"] for r in procs if r.get("data")]
@@ -522,7 +736,8 @@ def orchestrate(workers, outdir, keep_going):
     if rss:
         print(f"  peak child RSS             {rss / 1024:.0f} MiB "
               f"(sum over workers, as the kernel reports it)")
-    print(f"  ROM SHA-256                {after[ROM.name]}")
+    if artifacts:
+        print(f"  ROM SHA-256                {after[ROM.name]}")
     print(f"  worker logs                {outdir}/worker-*.log")
 
     summary = {
@@ -532,6 +747,8 @@ def orchestrate(workers, outdir, keep_going):
         "duplicated": duplicated,
         "unexpected": unexpected,
         "totals": totals,
+        "passing": detail["passing"],
+        "outcomes": detail["outcomes"],
         "workers": [{"i": r["i"], "exit": r["rc"],
                      "seconds": r.get("data", {}).get("duration"),
                      "joined_at": r["joined_at"],
@@ -541,8 +758,10 @@ def orchestrate(workers, outdir, keep_going):
         "wall_clock": wall,
         "cpus": cpu_count(),
         "peak_child_rss_kb": rss,
-        "rom_sha256_before": before[ROM.name],
-        "rom_sha256_after": after[ROM.name],
+        "rom_sha256_before": before.get(ROM.name),
+        "rom_sha256_after": after.get(ROM.name),
+        "tests_dir": tests_dir or None,
+        "qualification": tests_dir is None,
         "fatal": fatal,
         "verdict": "PASS" if not fatal else "FAIL",
     }
@@ -559,8 +778,9 @@ def orchestrate(workers, outdir, keep_going):
             print(f"  ... and {len(fatal) - 40} more")
         return 1
     print("=" * 78)
-    print(f"VERDICT: PASS -- {len(expected)} tests, 0 failures, 0 errors, "
-          f"0 skips, inventory reconciled, artifacts unchanged")
+    print(f"VERDICT: PASS -- {len(expected)} tests, every one with a "
+          f"terminal outcome of pass,\n         inventory reconciled, "
+          f"artifacts unchanged")
     print("=" * 78)
     return 0
 
@@ -579,10 +799,14 @@ def main():
                     help="worker count; defaults to GATE_WORKERS or 4")
     ap.add_argument("--outdir", default=str(REPO / "build" / "gate-parallel"))
     ap.add_argument("--keep-going", action="store_true")
+    ap.add_argument("--tests-dir", default="",
+                    help="discover from this directory instead of tests/. "
+                         "NOT a qualification run; for testing the "
+                         "orchestrator itself")
     args = ap.parse_args()
 
     if args.list:
-        for t in discover_inventory():
+        for t in discover_inventory(args.tests_dir or None):
             print(t)
         return 0
     if args.run:
@@ -594,7 +818,8 @@ def main():
     if workers < 1:
         print("FATAL: --workers must be at least 1", file=sys.stderr)
         return 2
-    return orchestrate(workers, args.outdir, args.keep_going)
+    return orchestrate(workers, args.outdir, args.keep_going,
+                       args.tests_dir or None)
 
 
 if __name__ == "__main__":
