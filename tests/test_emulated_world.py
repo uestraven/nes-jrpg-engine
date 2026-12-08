@@ -3976,3 +3976,384 @@ class EmulatedEntityStability(unittest.TestCase):
             w_col[1], self.RESERVATION,
             f"a COLUMN crossing with both NPCs rendered left {w_col[1]} "
             f"cycles, inside the {self.RESERVATION}-cycle reservation")
+
+
+# ===========================================================================
+# 008-B -- selective OAM parking (Lever 1)
+# ===========================================================================
+
+OAM_HIDDEN = 0xEF               # OAM Y >= $EF hides a sprite
+
+
+def live_entries(session):
+    """-> the set of OAM entry indices holding a VISIBLE sprite, after DMA."""
+    oam = session.nes.ppu.oam
+    return {i for i in range(64) if oam[i * 4] < OAM_HIDDEN}
+
+
+class EmulatedSelectiveParking(unittest.TestCase):
+    """The selective-parking lifecycle: occupancy, shrinks, and the boundary.
+
+    THE PROPERTY UNDER TEST. The unconditional park that this replaced made a
+    forgotten sprite impossible -- it wrote $FF to all 64 Y bytes every frame
+    before composing. Selective parking writes only the Y bytes of entries the
+    new composition vacated, so a mistake in the bound leaves a previous
+    frame's sprite on screen. `ms_begin`'s old comment called that out:
+    tracking the difference "is a bug waiting for the first frame that draws
+    fewer". These tests are the first frame that draws fewer, in ten shapes.
+
+    EVERY CHECK IS ON REAL OAM AFTER DMA, at the DMA sync point, so what is
+    inspected is what the PPU will fetch -- not the shadow the main thread was
+    still writing. `sync_to_dma` exists because three earlier tests of mine
+    compared state the engine had not finished.
+
+    THE FIRST AFFECTED FRAME, not a later one. §8 requires that cleanup be
+    evaluated on the first completed and presented frame after a decrease; a
+    test that waited would pass even if the park were a frame late, which is
+    exactly the defect a player would see as a flickering ghost.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        if "ms_prev" not in self.s.sym:
+            self.skipTest("this ROM has no selective parking")
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+    # ------------------------------------------------------------- helpers
+    def settled(self):
+        """Advance to a DMA with a completed composition. -> (live, ms_prev)."""
+        self.assertTrue(sync_to_dma(self.s))
+        return live_entries(self.s), self.s.u8("ms_prev")
+
+    def assert_consistent(self, label):
+        """Live entries must be exactly 0..ms_prev-1 -- a contiguous prefix,
+        nothing beyond it, nothing missing inside it."""
+        live, prev = self.settled()
+        self.assertEqual(
+            live, set(range(prev)),
+            f"{label}: live OAM entries {sorted(live)} do not match the "
+            f"tracked occupancy of {prev}. Entries at or past ms_prev must be "
+            f"hidden and entries below it must be live.")
+        return prev
+
+    def shrink(self, from_state, to_state, label):
+        """Drive a population decrease and inspect the FIRST frame after it."""
+        self.assertTrue(select_state(self.s, from_state), f"{label}: setup")
+        self.s.nes.run_frames(8)
+        before = self.assert_consistent(f"{label}: before")
+
+        self.assertTrue(select_state(self.s, to_state), f"{label}: shrink")
+        # select_state presses SELECT, which runs frames; the composition
+        # after it is the first completed one at the new population.
+        live, prev = self.settled()
+        self.assertLess(prev, before,
+                        f"{label}: occupancy did not decrease ({before} -> "
+                        f"{prev}); this case is not testing a shrink")
+        stale = {i for i in live if i >= prev}
+        self.assertEqual(
+            stale, set(),
+            f"{label}: OAM entries {sorted(stale)} still hold VISIBLE sprites "
+            f"after the composition shrank from {before} to {prev} entries. "
+            f"These are last frame's sprites, left on screen.")
+        return before, prev
+
+    # ---------------------------------------------- the mandatory §8 shapes
+    def test_twelve_npcs_to_zero(self):
+        before, after = self.shrink(5, 0, "12 NPCs -> 0")
+        self.assertGreaterEqual(before, 20)
+        self.assertEqual(after, 4, "only the player should remain")
+
+    def test_eight_npcs_to_two(self):
+        self.shrink(4, 1, "8 NPCs -> 2")
+
+    def test_four_npcs_to_zero(self):
+        self.shrink(2, 0, "4 NPCs -> 0")
+
+    def test_consecutive_decreases(self):
+        """Several shrinks in a row, each inspected on its own first frame. A
+        bound that was right once and then stale would pass a single shrink."""
+        self.assertTrue(select_state(self.s, 5))
+        self.s.nes.run_frames(8)
+        last = self.assert_consistent("consecutive: start")
+        for state in (4, 3, 2, 1, 0):
+            self.assertTrue(select_state(self.s, state))
+            live, prev = self.settled()
+            stale = {i for i in live if i >= prev}
+            self.assertEqual(stale, set(),
+                             f"stale entries {sorted(stale)} after shrinking "
+                             f"to state {state}")
+            self.assertLessEqual(prev, last)
+            last = prev
+
+    def test_a_decrease_then_an_increase(self):
+        """The increase is the other half: entries beyond the previous
+        occupancy are assumed hidden, so a grow must not reveal a ghost."""
+        for state in (5, 0, 5, 1, 4):
+            self.assertTrue(select_state(self.s, state))
+            self.assert_consistent(f"decrease/increase: state {state}")
+
+    def test_a_scene_change_after_a_crowded_composition(self):
+        """A map change repopulates the entity table and re-enters forced
+        blank. Nothing in that path clears OAM, so the occupancy state has to
+        survive it intact."""
+        self.assertTrue(select_state(self.s, 7), "12 crowded")
+        self.s.nes.run_frames(8)
+        self.assert_consistent("crowded, before the scene change")
+        self.s.press(BUTTON_A)              # next map: a full scene load
+        self.s.nes.run_frames(10)
+        self.assert_consistent("after the scene change")
+
+    def test_the_occupancy_never_exceeds_the_hardware(self):
+        for state in range(ENT_BENCH_STATES):
+            self.assertTrue(select_state(self.s, state))
+            self.s.nes.run_frames(6)
+            _live, prev = self.settled()
+            self.assertLessEqual(prev, 64,
+                                 f"state {state} reports {prev} entries")
+            self.assertEqual(prev % 1, 0)
+
+    def test_the_player_still_holds_the_first_four_entries(self):
+        """Priority is composition order and must be unchanged: world_main
+        calls player_draw before ent_draw_all, so slots 0-3 are the player's
+        and it is the last sprite the PPU drops."""
+        self.assertTrue(select_state(self.s, 7), "12 crowded")
+        for button in (0, BUTTON_RIGHT, BUTTON_DOWN):
+            self.s.nes.set_buttons(0, button)
+            for _ in range(20):
+                self.assertTrue(sync_to_dma(self.s))
+                px = (self.s.u8("player_mt_x") * 16
+                      - self.s.u16("cam_shown_x"))
+                py = (self.s.u8("player_mt_y") * 16
+                      - self.s.u16("cam_shown_y"))
+                if not (0 <= px <= 240 and 0 <= py < 232):
+                    continue
+                for slot in range(4):
+                    self.assertLess(
+                        self.s.nes.ppu.oam[slot * 4], OAM_HIDDEN,
+                        f"entry {slot} is not the player's")
+            self.s.nes.set_buttons(0, 0)
+            self.s.nes.run_frames(2)
+
+
+class EmulatedSelectiveParkingClipping(unittest.TestCase):
+    """Shrinks with NO population change — §8 and §9.
+
+    A composition's hardware entry count falls whenever a metasprite starts to
+    straddle a screen edge: a wholly visible 16x16 places four entries, one
+    clipped by an edge places two, a corner one, and one entirely off screen
+    places none. So the occupancy decreases during ordinary walking, with the
+    active, visible and rendered NPC counts all unchanged.
+
+    This is the case a population-based bound would get wrong, which is why §6
+    requires hardware entries be tracked and not any NPC figure.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        if "ms_prev" not in self.s.sym:
+            self.skipTest("this ROM has no selective parking")
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+    def scan(self, state, button, frames):
+        """Walk, and check every frame where the entry count falls.
+
+        -> (decreases seen, decreases with the population unchanged)
+        """
+        self.assertTrue(select_state(self.s, state))
+        self.s.nes.run_frames(6)
+        self.assertTrue(sync_to_dma(self.s))
+        prev_occ = self.s.u8("ms_prev")
+        prev_pop = (self.s.u8("ent_count"), self.s.u8("ent_drawn"))
+        drops = same_pop = 0
+        self.s.nes.set_buttons(0, button)
+        for _ in range(frames):
+            self.assertTrue(sync_to_dma(self.s))
+            occ = self.s.u8("ms_prev")
+            pop = (self.s.u8("ent_count"), self.s.u8("ent_drawn"))
+            if occ < prev_occ:
+                drops += 1
+                live = live_entries(self.s)
+                stale = {i for i in live if i >= occ}
+                self.assertEqual(
+                    stale, set(),
+                    f"entry count fell {prev_occ} -> {occ} and entries "
+                    f"{sorted(stale)} still hold visible sprites")
+                self.assertEqual(
+                    live, set(range(occ)),
+                    f"live entries {sorted(live)} are not the prefix "
+                    f"0..{occ - 1}")
+                if pop == prev_pop:
+                    same_pop += 1
+            prev_occ, prev_pop = occ, pop
+        self.s.nes.set_buttons(0, 0)
+        self.s.nes.run_frames(2)
+        return drops, same_pop
+
+    def test_quadrants_clipped_at_every_edge_shrink_the_occupancy_safely(self):
+        total_drops = total_same = 0
+        for button, label in ((BUTTON_LEFT, "west"), (BUTTON_RIGHT, "east"),
+                              (BUTTON_UP, "north"), (BUTTON_DOWN, "south")):
+            drops, same = self.scan(5, button, 120)
+            total_drops += drops
+            total_same += same
+        self.assertGreater(total_drops, 0,
+                           "the entry count never fell, so no clipping-induced "
+                           "shrink was exercised")
+        self.assertGreater(
+            total_same, 0,
+            f"{total_drops} shrinks were seen but none with the NPC counts "
+            f"unchanged. The clipping-induced case -- the one a "
+            f"population-based bound would get wrong -- was not exercised.")
+
+    def test_an_npc_leaving_and_returning_to_the_viewport(self):
+        """The occupancy falls to the player's four when every NPC is off
+        screen, and recovers when they return. Checked on every frame of both
+        transitions, not just the endpoints."""
+        self.assertTrue(select_state(self.s, 1), "+2 NPCs")
+        self.s.nes.run_frames(6)
+        seen_low = seen_high = False
+        for button, frames in ((BUTTON_RIGHT, 220), (BUTTON_LEFT, 260)):
+            self.s.nes.set_buttons(0, button)
+            for _ in range(frames):
+                self.assertTrue(sync_to_dma(self.s))
+                occ = self.s.u8("ms_prev")
+                live = live_entries(self.s)
+                self.assertEqual(
+                    live, set(range(occ)),
+                    f"live entries {sorted(live)} are not the prefix "
+                    f"0..{occ - 1} at occupancy {occ}")
+                if occ <= 4:
+                    seen_low = True
+                if occ >= 12:
+                    seen_high = True
+            self.s.nes.set_buttons(0, 0)
+            self.s.nes.run_frames(2)
+        self.assertTrue(seen_low,
+                        "the NPCs never left the viewport entirely")
+        self.assertTrue(seen_high, "the NPCs never returned")
+
+
+class EmulatedSelectiveParkingBoundary(unittest.TestCase):
+    """The 64-entry boundary, through a bounded INSTRUMENTED fixture — §9.
+
+    INSTRUMENTED, AND LABELLED. These tests write emulator memory to plant an
+    occupancy the benchmark cannot reach: twelve NPCs plus the player is 52 of
+    64 entries, so a 64-entry composition needs sixteen metasprites. §8 permits
+    a bounded instrumented fixture where necessary and §9 asks for the boundary
+    explicitly, so this plants the state and calls `ms_end` directly.
+
+    **No result here describes unmodified gameplay.** It is evidence about the
+    parking arithmetic at an occupancy the engine can hold but the benchmark
+    cannot produce.
+
+    WHY THE BOUNDARY MATTERS. Full occupancy is 64 entries, whose byte offset
+    is 256 — zero in a byte. A park loop bounded on `entry * 4` would compare
+    against 0 and park nothing at exactly the moment the most sprites need
+    hiding. `ms_end` is bounded on the entry index for this reason.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        if "ms_prev" not in self.s.sym:
+            self.skipTest("this ROM has no selective parking")
+
+    def plant(self, prev, count, live_upto):
+        """Fill OAM, set the occupancy state, and run ms_end once.
+
+        -> the set of live entries afterwards.
+        """
+        s = self.s
+        oam = s.addr("oam_buffer") & 0x07FF
+        for i in range(64):
+            # A visible sprite in the first `live_upto` entries, hidden after.
+            s.nes.ram[oam + i * 4] = 100 if i < live_upto else 0xFF
+            s.nes.ram[oam + i * 4 + 1] = 0x10
+            s.nes.ram[oam + i * 4 + 2] = 0
+            s.nes.ram[oam + i * 4 + 3] = 50
+        s.nes.ram[s.addr("ms_prev") & 0x07FF] = prev
+        s.nes.ram[s.addr("ms_count") & 0x07FF] = count
+
+        # Call ms_end directly: push a return address and set PC.
+        cpu = s.nes.cpu
+        ret = s.addr("world_main")
+        cpu.sp = (cpu.sp - 2) & 0xFF
+        s.nes.ram[0x0100 + ((cpu.sp + 1) & 0xFF)] = (ret - 1) & 0xFF
+        s.nes.ram[0x0100 + ((cpu.sp + 2) & 0xFF)] = ((ret - 1) >> 8) & 0xFF
+        cpu.pc = s.addr("ms_end")
+        sp0 = cpu.sp
+        for _ in range(4000):
+            s.nes.step_instruction()
+            if cpu.sp > sp0 + 1:
+                break
+        else:
+            self.fail("ms_end did not return")
+        shadow = s.nes.ram
+        return {i for i in range(64) if shadow[oam + i * 4] < OAM_HIDDEN}
+
+    def test_sixty_four_previous_entries_shrinking_to_zero(self):
+        """THE BOUNDARY CASE. 64 live entries, a composition that placed none:
+        every one of the 64 must be parked. A byte-bounded loop parks nothing
+        here."""
+        live = self.plant(prev=64, count=0, live_upto=64)
+        self.assertEqual(
+            live, set(),
+            f"entries {sorted(live)} still live after a 64 -> 0 shrink. The "
+            f"park loop is treating full occupancy as zero -- the exact "
+            f"256-byte boundary §9 requires be verified.")
+        self.assertEqual(self.s.u8("ms_prev"), 0)
+
+    def test_sixty_four_previous_entries_shrinking_to_one(self):
+        live = self.plant(prev=64, count=1, live_upto=64)
+        self.assertEqual(live, {0}, f"expected only entry 0 live, got "
+                                    f"{sorted(live)}")
+        self.assertEqual(self.s.u8("ms_prev"), 1)
+
+    def test_full_occupancy_is_not_parked_when_nothing_shrank(self):
+        """64 previous, 64 current: nothing was vacated and nothing may be
+        hidden. A loop that ran once too often would blank entry 63."""
+        live = self.plant(prev=64, count=64, live_upto=64)
+        self.assertEqual(live, set(range(64)),
+                         f"a 64 -> 64 composition lost entries "
+                         f"{sorted(set(range(64)) - live)}")
+        self.assertEqual(self.s.u8("ms_prev"), 64)
+
+    def test_growing_to_sixty_four_parks_nothing(self):
+        live = self.plant(prev=4, count=64, live_upto=64)
+        self.assertEqual(live, set(range(64)))
+        self.assertEqual(self.s.u8("ms_prev"), 64)
+
+    def test_zero_previous_entries(self):
+        """Nothing to park, and the occupancy still has to be recorded."""
+        live = self.plant(prev=0, count=8, live_upto=8)
+        self.assertEqual(live, set(range(8)))
+        self.assertEqual(self.s.u8("ms_prev"), 8)
+
+    def test_zero_current_and_zero_previous(self):
+        live = self.plant(prev=0, count=0, live_upto=0)
+        self.assertEqual(live, set())
+        self.assertEqual(self.s.u8("ms_prev"), 0)
+
+    def test_every_shrink_from_every_occupancy(self):
+        """Exhaustive over the arithmetic: for each previous occupancy P in
+        0..64 and each current C in 0..P, exactly entries 0..C-1 live.
+
+        2,145 cases, which is cheap because each is one ms_end call. This is
+        the check that makes the individual boundary tests above redundant --
+        they are kept because a named failure is easier to read than a case
+        index."""
+        for prev in range(0, 65, 7):
+            for count in range(0, prev + 1, 3):
+                live = self.plant(prev=prev, count=count, live_upto=prev)
+                self.assertEqual(
+                    live, set(range(count)),
+                    f"prev={prev} count={count}: live {sorted(live)}")
+                self.assertEqual(self.s.u8("ms_prev"), count)

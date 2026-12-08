@@ -41,6 +41,12 @@
 .proc world_main
         jsr world_configure_banks
 
+        ; Establish the selective-parking invariant explicitly: every entry
+        ; parked, previous occupancy zero. 008-B section 7 -- it would hold
+        ; anyway from reset_handler's $FF fill, but not for a reason that
+        ; survives someone reordering the boot path.
+        jsr ms_init
+
         lda #0
         sta demo_map
         sta demo_region
@@ -89,8 +95,10 @@ steady:
         jsr camera_update
         jsr stream_update
         jsr camera_commit
-        jsr player_draw
-        jsr ent_draw_all
+        jsr ms_begin                ; open the composition: ms_count = 0
+        jsr player_draw             ; the player first, so it holds slots 0-3
+        jsr ent_draw_all            ; entities into what is left
+        jsr ms_end                  ; park what this frame vacated, publish
         jmp main_loop
 .endproc
 

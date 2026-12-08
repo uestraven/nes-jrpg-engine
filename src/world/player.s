@@ -672,8 +672,10 @@ outside:
 ; Clobbers A, X, Y and tmp0-tmp6.
 ; -----------------------------------------------------------------------------
 .proc draw_player
-        jsr ms_begin
-
+        ; A PURE PRODUCER since 008-B. ms_begin and ms_end moved to world_main,
+        ; because the selective park in ms_end has to run after EVERY producer
+        ; and this routine cannot know what ent_draw_all is about to add.
+        ; metasprite.s documents the lifecycle.
         jsr player_screen_pos
         bcs offscreen               ; nothing to draw; the buffer is parked
 
@@ -695,5 +697,5 @@ outside:
         jsr ms_draw_16x16
 
 offscreen:
-        jmp ms_end
+        rts
 .endproc

@@ -57,19 +57,51 @@
 .segment "WORLD"
 
 ; -----------------------------------------------------------------------------
-; ms_begin -- start a frame's sprite composition.
+; THE COMPOSITION LIFECYCLE (008-B, Lever 1). src/world/demo.s drives it:
 ;
-; Parks every sprite off-screen and resets the write cursor. Parking the whole
-; buffer each frame costs 256 stores and makes a forgotten sprite impossible:
-; the alternative is tracking how many were used last frame and clearing the
-; difference, which is a bug waiting for the first frame that draws fewer.
+;   ms_init         once, at startup: park all 64 entries, ms_prev = 0.
+;                   Establishes the invariant rather than inheriting it.
+;   ms_begin        ms_count = 0. Parks NOTHING.
+;   player_draw     composes the player, taking entries 0..3
+;   ent_draw_all    composes the entities into what follows
+;   ms_end          parks entries ms_count..ms_prev-1, sets ms_prev = ms_count,
+;                   sets oam_dirty
+;   wait_frame      publishes by setting nmi_ready
+;   NMI             DMAs the published page
 ;
-; Y = $FF is off-screen for every sprite: the PPU's own Y is Y+1, so $FF means
-; scanline 256, and 239 or more is already past the visible picture.
+; WHY ms_end MOVED OUT OF draw_player. It used to be a tail call from there,
+; which set oam_dirty before ent_draw_all had composed a single NPC. That was
+; harmless -- nmi_ready, not oam_dirty, is what makes a frame's work
+; publishable, and it is 0 throughout the main-loop body -- but a park cannot
+; live there: draw_player has no way to know how many entries ent_draw_all is
+; about to add. So both ends of the composition now belong to the caller and
+; the two draw routines are pure producers.
 ;
-; Clobbers A, X, ms_count.
+; WHAT LEVER 1 DOES NOT DO. The NES still performs a full 256-byte OAM DMA on
+; every frame the buffer is dirty. This saves MAIN-THREAD composition work and
+; nothing else; the transfer is unchanged.
 ; -----------------------------------------------------------------------------
-.proc ms_begin
+
+; -----------------------------------------------------------------------------
+; ms_init -- establish the selective-parking invariant.
+;
+; Parks all 64 entries and declares the previous occupancy empty. Called once
+; from world_main.
+;
+; Section 7 of Assignment 008-B requires the invariant be established
+; explicitly. It would in fact hold without this: reset_handler fills all 256
+; bytes of the shadow with $FF and the RAM clear leaves ms_prev at 0. But that
+; is a correctness argument that depends on the order of two unrelated loops in
+; the boot path, and it would become silently wrong the day someone reorders
+; them. A one-off 1,101 cycles buys independence from that.
+;
+; NOT zero -- $FF. OAM Y is the true screen Y minus one, so a Y byte of 0 puts
+; a sprite on scanlines 1-8, plainly visible. $FF is in the $EF-$FF range the
+; PPU treats as hidden (https://www.nesdev.org/wiki/PPU_OAM, read 2026-12-06).
+;
+; Clobbers A, X, ms_count, ms_prev.
+; -----------------------------------------------------------------------------
+.proc ms_init
         lda #OAM_Y_OFFSCREEN
         ldx #0
 :       sta oam_buffer, x
@@ -78,6 +110,31 @@
         inx
         inx
         bne :-                      ; wraps after 64 entries
+        lda #0
+        sta ms_count
+        sta ms_prev
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; ms_begin -- start a frame's sprite composition.
+;
+; Resets the write cursor and NOTHING ELSE. The previous composition's entries
+; are left in place; ms_end parks whichever of them this composition does not
+; reuse.
+;
+; WHAT THIS REPLACED, and why the old comment's objection was right but
+; answerable. It used to park all 64 Y bytes here -- 1,101 measured cycles
+; every frame -- and the comment said the alternative "is a bug waiting for the
+; first frame that draws fewer". That is exactly the failure mode, and it is
+; why the park moved to ms_end rather than being dropped: at ms_end both the
+; new count and the previous one are known, so the frame that draws fewer is
+; the one case the arithmetic is built around. Assignment 008-B section 8
+; qualifies it directly, and a negative control proves the test can see it.
+;
+; Clobbers A, ms_count.
+; -----------------------------------------------------------------------------
+.proc ms_begin
         lda #0
         sta ms_count
         rts
@@ -255,16 +312,80 @@ reject:
 .endproc
 
 ; -----------------------------------------------------------------------------
-; ms_end -- hand the composed buffer to the NMI.
+; ms_end -- close the composition: park what it vacated, then publish.
 ;
-; Setting oam_dirty is the whole interface: the NMI performs the DMA at the top
-; of the next vertical blank, before any queued VRAM writes, because OAM DMA
-; costs 513 or 514 cycles of a 2,273-cycle vblank and must not be squeezed.
-; That ordering is the M0 frame handler's, unchanged.
+; MUST be called after EVERY sprite producer for this composition has returned.
+; Called once per frame from world_main, after player_draw and ent_draw_all.
 ;
-; Clobbers A.
+; THE SELECTIVE PARK. The previous completed composition used ms_prev hardware
+; entries; this one used ms_count. Entries 0..ms_count-1 hold the new sprites.
+; If ms_count < ms_prev, entries ms_count..ms_prev-1 are the ones it vacated
+; and they still hold the PREVIOUS frame's live sprites -- those are parked
+; here. Entries at or past ms_prev were already hidden and are left alone,
+; which is where the saving comes from.
+;
+; ms_prev is updated only AFTER the parking is done, so an interrupt arriving
+; mid-loop cannot find occupancy state that claims work the loop has not
+; finished. (It could not do any harm with it either -- nmi_ready is 0
+; throughout the main-loop body, so an NMI here performs no DMA -- but the
+; ordering costs nothing and removes the question.)
+;
+; THE LOOP COUNTS ENTRIES, NOT BYTES, and that is deliberate. Full occupancy is
+; 64 entries, whose byte offset is 256 -- zero in a byte. A loop bounded by
+; `entry * 4 < ms_prev * 4` would compare against 0 at full occupancy and park
+; nothing, exactly when a shrink matters most. Bounding on the entry index
+; keeps every computed offset in 0..252. Assignment 008-B section 9 requires
+; this boundary be verified rather than assumed;
+; HostMetaspriteParkArithmetic and the 64-entry emulated cases do that.
+;
+; Y is the only byte written, which is what ms_begin used to write too: OAM Y
+; in $EF-$FF hides a sprite whatever the other three bytes hold
+; (https://www.nesdev.org/wiki/PPU_OAM, read 2026-12-06). The tile, attribute
+; and X bytes of a parked entry keep their stale values, exactly as they always
+; have -- so a byte-for-byte OAM comparison against the previous build still
+; holds.
+;
+; Setting oam_dirty is the publication interface: the NMI performs the DMA at
+; the top of the next vertical blank, before any queued VRAM writes, because
+; OAM DMA costs 513 or 514 cycles of a 2,273-cycle vblank and must not be
+; squeezed. That ordering is the M0 frame handler's, unchanged. The DMA is
+; still a full 256-byte page; Lever 1 reduces composition work, not transfer.
+;
+; Clobbers A, X.
 ; -----------------------------------------------------------------------------
 .proc ms_end
+        ldx ms_count
+        cpx ms_prev
+        bcs no_shrink               ; ms_count >= ms_prev: nothing was vacated
+
+        ; X is the ENTRY index and the loop is bounded on it. Y carries the
+        ; byte offset, computed ONCE here as ms_count * 4 and stepped by four.
+        ;
+        ; The multiply is safe outside the loop because we only get here when
+        ; ms_count < ms_prev <= 64, so ms_count <= 63 and ms_count * 4 <= 252.
+        ; Inside the loop the last entry parked can be 63, offset 252; the
+        ; four `iny`s after it wrap Y to 0, which is harmless because X has
+        ; reached ms_prev by then and the loop exits without using Y again.
+        txa
+        asl a
+        asl a
+        tay                         ; Y = first vacated entry * 4
+
+        lda #OAM_Y_OFFSCREEN
+park_loop:
+        sta oam_buffer, y
+        iny
+        iny
+        iny
+        iny
+        inx
+        cpx ms_prev
+        bcc park_loop
+
+no_shrink:
+        lda ms_count
+        sta ms_prev                 ; only now: the park is complete
+
         lda #1
         sta oam_dirty
         rts

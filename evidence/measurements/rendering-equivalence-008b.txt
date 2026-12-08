@@ -1,0 +1,34 @@
+=== EQUIVALENCE, population state 1 ===
+  entity population state 1
+  route: 1420 frames, 17 input phases
+
+frames compared                  1420
+missed deadlines (timing, not presentation)  A=0  B=0
+frames with differing graphics    0
+scalars that ever differed        0
+
+RESULT: EQUIVALENT -- the presented world is identical on every frame
+
+=== EQUIVALENCE, population state 5 ===
+  entity population state 5
+  route: 1420 frames, 17 input phases
+
+frames compared                  1420
+missed deadlines (timing, not presentation)  A=80  B=46
+frames with differing graphics    0
+scalars that ever differed        0
+
+RESULT: EQUIVALENT -- the presented world is identical on every frame
+
+=== EQUIVALENCE, population state 7 ===
+  entity population state 7
+  route: 1420 frames, 17 input phases
+
+frames compared                  1420
+missed deadlines (timing, not presentation)  A=106  B=53
+frames with differing graphics    0
+scalars that ever differed        0
+
+RESULT: EQUIVALENT -- the presented world is identical on every frame
+
+DONE

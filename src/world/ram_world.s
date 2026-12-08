@@ -219,6 +219,27 @@ str_cam_valid:  .res 1      ; non-zero: the two above describe this invocation
 ; four is the byte offset.
 ms_count:       .res 1
 
+; PREVIOUS OCCUPANCY: how many hardware sprite entries the last COMPLETED
+; composition used (008-B, Lever 1).
+;
+; THE INVARIANT IT CARRIES: entries ms_prev..63 of the OAM shadow are hidden.
+; Entries 0..ms_prev-1 may hold live sprites. ms_end is the only writer, and it
+; writes only after both sprite producers have returned -- so a missed frame
+; deadline, which leaves the composition unpublished but finished, cannot leave
+; this describing a composition that never completed.
+;
+; ONE BYTE, NOT PER-SPRITE METADATA. The occupied entries form a strictly
+; contiguous prefix (metasprite.s places each at ms_count * 4 and increments by
+; one), so a single count describes the whole occupancy exactly.
+;
+; Counts HARDWARE ENTRIES, never NPCs. A clipped metasprite places one, two or
+; three entries instead of four, and an entirely off-screen one places none, so
+; no population figure can stand in for this.
+;
+; Initialised by ms_init, which also parks the whole buffer -- the invariant is
+; established rather than inherited from the RAM clear.
+ms_prev:        .res 1
+
 ; The signed 16-bit screen position ms_draw_16x16_at places a metasprite at.
 ; Four bytes of zero page rather than four of tmp, because the quadrant loop
 ; already needs tmp0-tmp6 and an entity's position must survive it.

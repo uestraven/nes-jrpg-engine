@@ -46,7 +46,7 @@ WORLD_INC = 1
 .globalzp player_mt_x, player_mt_y, player_off_x, player_off_y
 .globalzp player_dir, player_step, player_move_dir
 .globalzp player_pose, player_walk, player_buffer, player_blocked
-.globalzp ms_count, ms_px, ms_px_hi, ms_py, ms_py_hi
+.globalzp ms_count, ms_prev, ms_px, ms_px_hi, ms_py, ms_py_hi
 
 ; ---- entity table (M1-D.0) ----
 .globalzp ent_count, ent_visible, ent_drawn, ent_state, ent_refused
@@ -107,7 +107,7 @@ WORLD_INC = 1
 .global player_terrain_at, player_can_enter
 
 ; ---- metasprite rendering (M1-B) ----
-.global ms_begin, ms_draw_16x16, ms_draw_16x16_at, ms_end
+.global ms_init, ms_begin, ms_draw_16x16, ms_draw_16x16_at, ms_end
 .global ms_load_sprite_palette
 .global ent_init, ent_update_all, ent_draw_all, ent_set_state
 .global ent_def_table, ent_bench_counts, ent_bench_layout
