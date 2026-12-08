@@ -521,7 +521,7 @@ distribution.
 | Implementation and oracle | **`ff155a3`** |
 | Qualification evidence | **`239c3f1`** |
 | Qualification and handoff | **`39edf4e`** |
-| Final | **`__FINAL__`** |
+| Final | **`e8ae5ed`** |
 | **Candidate ROM SHA-256** | **`d2b6612da0758edb70d7ca420a713289e80aa291daffc1ccdf5221b3f2aac958`** |
 | Negative-control ROMs | `55ded346…`, `c85508c1…`, `b4b8894e…` — detached worktrees |
 | Pushed or merged | **no** |
