@@ -553,6 +553,7 @@ do not enter the ROM at all.
 | 008-B final | **`da81df6`** |
 | Branch | **`m1d-entity-position-optimization`** |
 | 008-C investigation | **`f6f1784`** |
-| 008-C.1 corrections and fixture | **`3e9e640`** |
-| 008-C.1 closure | *recorded below* |
+| 008-C.1 collision contract, signed clamp and moving fixture | **`3e9e640`** |
+| 008-C.1 movement coverage, clamp oracle and Lever 4 investigation | **`73cdf60`** |
+| 008-C.1 closure — the moved boundary and the authentic movement qualification | **`80a5611`** |
 | Pushed or merged | **no** |
