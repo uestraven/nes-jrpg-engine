@@ -27,6 +27,7 @@ See docs/milestones/M1A_ERRATUM.md for why the attribute tests exist, and
 docs/architecture/PLAYER_ENTITY.md for the movement model.
 """
 import pathlib
+import re
 import unittest
 
 import support
@@ -1674,6 +1675,7 @@ class EmulatedWorldStability(unittest.TestCase):
     SAMPLE_EVERY = 1200     # the oracles, ~30 times across the run
 
     def test_ten_minutes_of_streaming_leaves_every_invariant_intact(self):
+        support.skip_if_quick(self, "the 36,230-frame player-only stability run")
         s = support.WorldSession()
         for _ in range(4):
             s.press(BUTTON_A)
@@ -2463,9 +2465,37 @@ class EmulatedRendererInvariants(unittest.TestCase):
 
 ENT_F_ACTIVE, ENT_F_SOLID, ENT_F_VISIBLE, ENT_F_DRAWN = 0x80, 0x40, 0x20, 0x10
 ENT_MAX = 12
-ENT_BENCH_STATES = 8
-# The populations SELECT cycles through, from entity.s's ent_bench_counts.
-BENCH_COUNTS = [0, 2, 4, 6, 8, 12, 8, 12]
+
+
+def _bench_config():
+    """Read the benchmark population table from the SOURCES, not a copy.
+
+    WHY THIS IS PARSED. These were hardcoded as `ENT_BENCH_STATES = 8` and
+    `[0, 2, 4, 6, 8, 12, 8, 12]`. Assignment 008-B added a ninth population --
+    the eight-active/three-rendered fixture -- and the stale copy made
+    `test_the_cycle_returns_to_the_control_state` press SELECT eight times and
+    land on state 8 instead of wrapping to 0. The test was right and its
+    constant was wrong, which is the sort of failure a parsed value cannot
+    have.
+    """
+    repo = support.REPO
+    inc = (repo / "src" / "world" / "world.inc").read_text()
+    m = re.search(r"^ENT_BENCH_STATES\s*=\s*(\d+)", inc, re.M)
+    assert m, "ENT_BENCH_STATES is not declared in world.inc"
+    states = int(m.group(1))
+
+    src = (repo / "src" / "world" / "entity.s").read_text()
+    m = re.search(r"^ent_bench_counts:\s*\n\s*\.byte\s+([0-9,\s]+)",
+                  src, re.M)
+    assert m, "ent_bench_counts is not a single .byte row in entity.s"
+    counts = [int(x) for x in m.group(1).split(",")]
+    assert len(counts) == states, (
+        f"ent_bench_counts has {len(counts)} entries but ENT_BENCH_STATES is "
+        f"{states}")
+    return states, counts
+
+
+ENT_BENCH_STATES, BENCH_COUNTS = _bench_config()
 
 
 def sync_to_dma(session, limit=200000):
@@ -3080,37 +3110,42 @@ class EmulatedEntityFrameBudget(unittest.TestCase):
         """A NEGATIVE result, pinned deliberately -- and it has already earned
         its keep by failing.
 
-        At M1-D.0 this test pinned FOUR entities as the population that misses
-        a deadline. Assignment 008-A's Lever 0 recovered 5,106 cycles from the
-        worst frame, and four entities became deadline-clean: the test failed,
-        with its own message saying "that is good news ... re-measure and
-        update the report". That is exactly what a pinned negative result is
-        for -- a capacity claim going stale is invisible otherwise.
+        THE PIN HAS MOVED TWICE, each time because an optimization landed.
 
-        The boundary is now EIGHT. Measured on the optimized build: four and
-        six entities overrun on no condition, eight overruns on the vertical
-        ones. M1D0A_REPORT.md §6.1.
+        At M1-D.0 it was FOUR. Assignment 008-A's Lever 0 recovered 5,106
+        cycles from the worst frame and four became deadline-clean, so the
+        test failed and said to re-measure; the pin moved to EIGHT. Assignment
+        008-B's Lever 1 recovered another ~1,075 on every frame and eight
+        became deadline-clean too, so it failed again; the pin is now TWELVE.
 
-        If a later change makes eight fit, this fails again, and the right
-        response is again to re-measure and move the pin -- not to delete it.
+        Measured on the 008-B build: four, six and eight entities overrun on
+        no condition; twelve overruns on every walking condition.
+        M1D0B_REPORT.md §7.
+
+        Twice now this test has been the only thing that objected to a
+        capacity claim going stale. Nothing else in the suite cares what the
+        boundary is, so when it fails the response is to re-measure the series
+        and move it -- never to delete it.
         """
-        self.assertTrue(select_state(self.s, 4), "+8 NPCs")
+        self.assertTrue(select_state(self.s, 5), "+12 NPCs")
         self.s.press(BUTTON_START)
         self.walk(BUTTON_DOWN, 150)
         self.walk(BUTTON_UP, 150)
         self.assertGreater(self.s.u16("missed_count"), 0,
-            "eight entities no longer miss a deadline on a row crossing. "
-            "That is good news, but the capacity recommendation rests on "
-            "where this boundary is -- re-measure the population series and "
-            "move the pin, as 008-A did when Lever 0 moved it from four.")
+            "twelve entities no longer miss a deadline. That is good news, "
+            "but the capacity recommendation rests on where this boundary "
+            "is -- re-measure the population series and move the pin, as "
+            "008-A did at four and 008-B did at eight.")
 
-    def test_four_and_six_entities_are_now_deadline_clean(self):
-        """The positive half of the same boundary, and the measured result of
-        Lever 0. On the M1-D.0 baseline four entities missed 10 deadlines on a
-        southward walk and six missed 19; both are clean now. Pinned so that a
-        regression in the streaming path shows up here as well as in the
-        timing measurements."""
-        for state, label in ((2, "+4 NPCs"), (3, "+6 NPCs")):
+    def test_four_six_and_eight_entities_are_now_deadline_clean(self):
+        """The positive half of the same boundary.
+
+        M1-D.0: four missed 10 deadlines on a southward walk, six missed 19,
+        eight missed 19. After Lever 0 four and six were clean and eight still
+        overran. After Lever 1 all three are clean. Pinned so a regression in
+        either the streaming or the sprite path shows up here as well as in
+        the timing measurements."""
+        for state, label in ((2, "+4 NPCs"), (3, "+6 NPCs"), (4, "+8 NPCs")):
             self.assertTrue(select_state(self.s, state), label)
             self.s.press(BUTTON_START)
             self.walk(BUTTON_DOWN, 150)
@@ -3118,9 +3153,9 @@ class EmulatedEntityFrameBudget(unittest.TestCase):
             self.assertEqual(
                 self.s.u16("missed_count"), 0,
                 f"{label} missed {self.s.u16('missed_count')} deadlines. On "
-                f"the optimized build both four and six entities are "
+                f"the 008-B build four, six and eight entities are all "
                 f"deadline-clean -- this is a regression in the streaming "
-                f"path or in entity cost.")
+                f"path, the sprite path or entity cost.")
 
     def test_the_stack_margin_is_ample_at_every_population(self):
         """The 6502 stack wraps silently, so the margin has to be observed
@@ -3645,6 +3680,8 @@ class EmulatedEntityStability(unittest.TestCase):
     WAIT_LOOP_CYCLES = 14
 
     def test_the_qualified_two_npc_workload_sustains_the_full_run(self):
+        support.skip_if_quick(
+            self, "the 36,232-frame NPC-inclusive stability run")
         s = support.WorldSession()
         for _ in range(4):
             s.press(BUTTON_A)
@@ -4357,3 +4394,75 @@ class EmulatedSelectiveParkingBoundary(unittest.TestCase):
                     live, set(range(count)),
                     f"prev={prev} count={count}: live {sorted(live)}")
                 self.assertEqual(self.s.u8("ms_prev"), count)
+
+
+class EmulatedSelectiveParkingNegativeControls(unittest.TestCase):
+    """Prove that an incorrectly bounded park WOULD be detected — §11.
+
+    The whole risk of Lever 1 is a stale sprite left on screen, so the
+    question is not whether the shipped ROM passes — it does — but whether the
+    oracles could tell if it did not.
+
+    THE STRONGEST CONTROL IS A BUILD, not a runtime poke, and it was run
+    out-of-suite because a test cannot assemble a ROM. `tools/break_park.py`
+    adds one `inx` to the park loop, bounding it one entry short;
+    `tools/isolated_build.sh` builds it in its own detached worktree. Result,
+    on a 12-NPC to 0-NPC shrink:
+
+        BROKEN: occupancy 40 -> 4, live [0,1,2,3, 18..31, 36..39]
+                18 stale live entries   -> DEFECT DETECTED
+        FIXED : occupancy 40 -> 4, live [0,1,2,3]
+                0 stale live entries    -> clean
+
+    and `compare_streams.py` reports NOT EQUIVALENT on 1,337 of 1,420 frames
+    against it. M1D0B_REPORT.md §5 records both.
+
+    WHAT IS IN THE SUITE is the equivalent condition reached by planting
+    occupancy state — instrumented, and evidence about the ORACLE rather than
+    about the ROM. No result here describes unmodified gameplay.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        if "ms_prev" not in self.s.sym:
+            self.skipTest("this ROM has no selective parking")
+
+    def test_an_understated_occupancy_leaves_stale_sprites_the_oracle_sees(self):
+        """Plant an occupancy LOWER than the live region, which is what a park
+        bounded too short produces, and confirm the prefix check fails.
+
+        If this passed, every clean run of the shrink tests would be
+        establishing nothing."""
+        fixture = EmulatedSelectiveParkingBoundary()
+        fixture.s = self.s
+        # 40 entries live, but the state claims only 20 were used last frame.
+        # ms_end will park 20..19 -- nothing -- so 20..39 stay live.
+        live = fixture.plant(prev=20, count=4, live_upto=40)
+        stale = sorted(i for i in live if i >= 4)
+        self.assertNotEqual(
+            stale, [],
+            "an understated occupancy left no stale live entries, so the "
+            "prefix check cannot detect a park bounded too short")
+        self.assertNotEqual(
+            live, set(range(4)),
+            "the prefix oracle cannot distinguish a correct 4-entry "
+            "composition from one with twenty stale sprites behind it")
+
+    def test_the_prefix_oracle_rejects_a_hole(self):
+        """The other failure shape: a hidden entry inside the live prefix. The
+        shrink tests assert set equality against range(ms_prev), so a hole is
+        caught as well as a tail -- checked here so that is not accidental."""
+        oam = self.s.addr("oam_buffer") & 0x07FF
+        self.s.nes.run_frames(4)
+        self.assertTrue(sync_to_dma(self.s))
+        occ = self.s.u8("ms_prev")
+        if occ < 2:
+            self.skipTest("no composition to punch a hole in")
+        self.assertEqual(live_entries(self.s), set(range(occ)),
+                         "the unmodified frame is clean")
+        self.s.nes.ppu.oam[1 * 4] = 0xFF            # hide entry 1
+        self.assertNotEqual(
+            live_entries(self.s), set(range(occ)),
+            "the prefix oracle cannot see a hidden entry inside the live "
+            "prefix")

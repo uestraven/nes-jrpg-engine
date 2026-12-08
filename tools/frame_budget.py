@@ -61,7 +61,8 @@ WAIT_LOOP_CYCLES = 14           # wait_frame's spin body, from FRAME_TIMING.md
 NMI_SIDE = ["nmi_handler", "queue_flush", "input_poll", "apu_tick"]
 MAIN_SIDE = ["handle_input", "player_update", "ent_update_all",
              "camera_update", "stream_update", "camera_commit",
-             "player_draw", "ent_draw_all", "load_scene"]
+             "ms_begin", "player_draw", "ent_draw_all", "ms_end",
+             "load_scene"]
 IDLE = ["wait_frame"]
 WATCH = NMI_SIDE + MAIN_SIDE + IDLE
 
@@ -77,7 +78,8 @@ CONDITIONS = [
 ]
 
 BENCH_LABELS = ["player only", "+2 NPCs", "+4 NPCs", "+6 NPCs", "+8 NPCs",
-                "+12 NPCs", "+8 crowded", "+12 crowded"]
+                "+12 NPCs", "+8 crowded", "+12 crowded",
+                "8 active / 3 rendered"]
 
 
 class FrameBudget:
@@ -152,10 +154,12 @@ class FrameBudget:
         # Step past the entry instruction so the loop below can detect the
         # NEXT entry as the end of the frame.
         first = True
+        complete = False
 
         for _ in range(step_limit):
             pc = cpu.pc
             if pc == self.nmi and not first:
+                complete = True
                 break
             first = False
             if pc == self.wait:
@@ -183,6 +187,13 @@ class FrameBudget:
         buckets["oam_dma"] = oam_dma
         buckets["reached_wait"] = reached_wait
         buckets["missed_delta"] = self.u16("missed_count") - missed0
+        # EXHAUSTING THE INSTRUCTION LIMIT IS NOT A FRAME. If the loop above
+        # ran out of steps before reaching the next NMI entry, the buckets
+        # describe part of a frame and their total is not a frame length --
+        # accepting it would understate the work and overstate the idle.
+        # Addendum item: measure_frame must reject such a sample explicitly
+        # rather than return a plausible-looking partial.
+        buckets["complete"] = complete
         return buckets
 
     def worst_frame(self, script):
@@ -203,6 +214,9 @@ class FrameBudget:
                     incomplete += 1
                     continue
                 frames += 1
+                if not f.get("complete"):
+                    incomplete += 1
+                    continue
                 if not f["reached_wait"] or f["missed_delta"]:
                     overruns += 1
                     continue
@@ -212,6 +226,21 @@ class FrameBudget:
             self.nes.set_buttons(0, 0)
             self.nes.run_frames(2)
         return best, overruns, incomplete, frames
+
+
+# wait_frame's entry and return are not reclaimable: `lda #1 / sta nmi_ready /
+# lda nmi_count` before the loop and `rts` after it run whatever the workload,
+# so they are fixed cost that happens to be inside the routine this tool
+# charges idle to. Measured from src/runtime/frame.s: 2 + 3 + 3 cycles of
+# preamble, 3 of the final comparison and 6 of rts -- 17 cycles. Deducted
+# conservatively from the idle figure so that "idle" means genuinely
+# reclaimable spin, which is what a capacity claim spends.
+WAIT_FIXED_CYCLES = 17
+
+
+def reclaimable(idle):
+    """-> the idle cycles a workload could actually use."""
+    return max(0, idle - WAIT_FIXED_CYCLES)
 
 
 def report(label, f, overruns, incomplete, frames, spare_iters=None):
@@ -273,11 +302,18 @@ def main():
             b.press(BUTTON_START)
             f, ov, inc, fr = b.worst_frame(script)
             report(label, f, ov, inc, fr)
+            # EVERY condition records its counts, whether or not it also
+            # produced a valid sample. The previous version attached the
+            # overrun and incomplete counts only when NO valid sample was
+            # found, so a condition that overran on some frames and was clean
+            # on others lost that fact from the machine-readable results --
+            # and the overrun count is exactly what disqualifies a capacity
+            # claim.
+            rec = {"overruns": ov, "incomplete": inc, "frames_seen": fr,
+                   "valid_sample": f is not None}
             if f is not None:
-                out[f"{st}:{label}"] = {k: v for k, v in f.items()}
-            else:
-                out[f"{st}:{label}"] = {"no_valid_sample": True,
-                                        "overruns": ov, "frames": fr}
+                rec.update({k: v for k, v in f.items()})
+            out[f"{st}:{label}"] = rec
         spare = b.u8("spare_lo") | (b.u8("spare_hi") << 8)
         print(f"  reconciliation: the ROM's own spare counter reads {spare} "
               f"iterations = {spare * WAIT_LOOP_CYCLES:,} cycles "

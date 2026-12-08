@@ -61,6 +61,9 @@ WATCH = [
     "stream_attr_apply",
     # queue construction
     "stream_tile_addr", "stream_queue_bytes", "stream_count_overflow",
+    # sprite composition (008-B)
+    "ms_init", "ms_begin", "ms_end", "ms_draw_16x16", "ms_draw_16x16_at",
+    "player_screen_pos", "ent_screen_pos", "draw_player",
 ]
 
 # How the parts group in the report. Assignment 008's response names four
@@ -80,6 +83,9 @@ GROUPS = [
      ["stream_tile_addr", "stream_queue_bytes", "stream_count_overflow"]),
     ("the line routine's own loop and control flow",
      ["stream_row", "stream_column"]),
+    ("sprite composition",
+     ["ms_init", "ms_begin", "ms_end", "ms_draw_16x16", "ms_draw_16x16_at",
+      "player_screen_pos", "ent_screen_pos", "draw_player"]),
 ]
 
 

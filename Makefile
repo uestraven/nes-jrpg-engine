@@ -129,7 +129,7 @@ INCDIRS := src src/hardware src/hardware/mapper src/runtime src/diagnostics $(GE
 CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
              --bin-include-dir $(GEN)
 
-.PHONY: all build world world-assets world-validate test validate release clean \
+.PHONY: all build world world-assets world-validate test test-quick validate release clean \
         generated toolchain-version timing \
         crosscheck mesen-verify mesen-capture release-package \
         reference-config mesen-qualify mesen-qualify-quick preserve-evidence \
@@ -255,8 +255,18 @@ world-validate: world
 	$(PYTHON) -I tools/check_determinism.py --rom $(WORLD_ROM) --target world
 
 # --------------------------------------------------------------------- test ---
+# THE QUALIFICATION GATE. Everything, including both 36,230-frame stability
+# runs. About 39 minutes. Must report zero failures, errors AND skips.
 test: build
 	$(PYTHON) -I -m unittest discover -s tests -t tests -v
+
+# THE ITERATION LOOP. Everything except the two stability runs, which are 25 of
+# the gate's 39 minutes for 2 of its ~480 tests. About 14 minutes.
+#
+# It REPORTS ITS SKIPS, so it cannot be mistaken for the gate. Use it while
+# changing code; run `make test` once, at the end, for the gate.
+test-quick: build
+	JRPG_QUICK=1 $(PYTHON) -I -m unittest discover -s tests -t tests -v
 
 validate: build
 	$(PYTHON) -I tools/validate_rom.py --config $(CONFIG) --rom $(ROM) \

@@ -173,10 +173,30 @@ def main():
                   file=sys.stderr)
             return 1
         if args.state:
-            for _ in range(16):
+            # FAIL LOUDLY IF THE STATE IS UNREACHABLE. A population that does
+            # not exist on one of the two builds cannot be compared, and
+            # silently settling on a different one produces a confident
+            # NOT EQUIVALENT that means nothing.
+            #
+            # That is exactly what happened on the first run of 008-B's
+            # state 8: the 008-A baseline has eight populations, so sixteen
+            # SELECT presses left it back at state 0 while the candidate sat
+            # at state 8, and the tool reported all 1,420 frames differing.
+            # The populations differed, not the rendering.
+            reached = False
+            for _ in range(24):
                 if m.u8("ent_state") == args.state:
+                    reached = True
                     break
                 m.press(BUTTON_SELECT)
+            if not reached:
+                print(f"!! {m.label}: population state {args.state} is "
+                      f"UNREACHABLE on this build (it settled at "
+                      f"{m.u8('ent_state')}). Equivalence is not applicable "
+                      f"to a population that exists on only one of the two "
+                      f"builds -- compare a state both have.",
+                      file=sys.stderr)
+                return 3
 
     print(f"comparing presented world, frame by frame")
     print(f"  A = {args.a}")

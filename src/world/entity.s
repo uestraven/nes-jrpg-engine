@@ -65,6 +65,13 @@
 ; twelve 16x16 metasprites on one row is 24 sprites on each of 16 scanlines.
 ENT_LAYOUT_DISTRIBUTED = 0
 ENT_LAYOUT_CONCENTRATED = 1
+; SPARSE: three NPCs near the spawn and five far outside the viewport. The
+; eight-active/three-rendered configuration Assignment 008-B section 15
+; authorises as a RESOURCE MEASUREMENT FIXTURE -- it exists so that workload
+; can be measured instead of calculated, and it implements no production
+; activation or visibility management. The five distant NPCs are simulated
+; every frame exactly like the near three; nothing deactivates them.
+ENT_LAYOUT_SPARSE = 2
 
 .segment "WORLD"
 
@@ -123,11 +130,16 @@ ENT_LAYOUT_CONCENTRATED = 1
 state_ok:
         lda ent_bench_counts, x
         sta cnt0                    ; NPCs to spawn
-        beq done                    ; state 0 is the control: player only
+        bne have_count
+        jmp done                    ; state 0 is the control: player only
+have_count:
 
         lda ent_bench_layout, x
         ; tmp0/tmp1 = the base address of the layout's definition records
-        bne concentrated
+        cmp #ENT_LAYOUT_CONCENTRATED
+        beq concentrated
+        cmp #ENT_LAYOUT_SPARSE
+        beq sparse
         lda #<ent_def_table
         sta tmp0
         lda #>ent_def_table
@@ -137,6 +149,12 @@ concentrated:
         lda #<ent_def_crowd
         sta tmp0
         lda #>ent_def_crowd
+        sta tmp1
+        jmp have_base
+sparse:
+        lda #<ent_def_sparse
+        sta tmp0
+        lda #>ent_def_sparse
         sta tmp1
 have_base:
 
@@ -530,7 +548,10 @@ have:
         lda ent_state
         tax
         lda ent_bench_layout, x
-        bne crowd
+        cmp #ENT_LAYOUT_CONCENTRATED
+        beq crowd
+        cmp #ENT_LAYOUT_SPARSE
+        beq sparse
         lda #<ent_def_table
         clc
         adc tmp1
@@ -545,6 +566,15 @@ crowd:
         adc tmp1
         sta ptr
         lda #>ent_def_crowd
+        adc #0
+        sta ptr + 1
+        jmp fetch
+sparse:
+        lda #<ent_def_sparse
+        clc
+        adc tmp1
+        sta ptr
+        lda #>ent_def_sparse
         adc #0
         sta ptr + 1
 fetch:
@@ -782,12 +812,13 @@ outside:
 ; frame with no entity work in it at all.
 ; -----------------------------------------------------------------------------
 ent_bench_counts:
-        .byte 0, 2, 4, 6, 8, 12, 8, 12
+        .byte 0, 2, 4, 6, 8, 12, 8, 12, 8
 ent_bench_layout:
         .byte ENT_LAYOUT_DISTRIBUTED, ENT_LAYOUT_DISTRIBUTED
         .byte ENT_LAYOUT_DISTRIBUTED, ENT_LAYOUT_DISTRIBUTED
         .byte ENT_LAYOUT_DISTRIBUTED, ENT_LAYOUT_DISTRIBUTED
         .byte ENT_LAYOUT_CONCENTRATED, ENT_LAYOUT_CONCENTRATED
+        .byte ENT_LAYOUT_SPARSE
 .assert * - ent_bench_layout = ENT_BENCH_STATES, error, "benchmark layout table does not match ENT_BENCH_STATES"
 
 ; -----------------------------------------------------------------------------
@@ -849,3 +880,39 @@ ent_def_crowd:
         .byte  <(-10),  0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 10
         .byte  <(-12),  0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 11
 .assert * - ent_def_crowd = ENT_MAX * ENT_DEF_BYTES, error, "the concentrated layout does not hold ENT_MAX records"
+; -----------------------------------------------------------------------------
+; ent_def_sparse -- the EIGHT-ACTIVE / THREE-RENDERED resource fixture.
+;
+; Assignment 008-B section 15 authorises this for resource measurement only.
+; It is NOT production activation or visibility management: all eight NPCs are
+; active and simulated every frame, and nothing deactivates the distant ones.
+; The only thing the layout does is place five of them far enough outside the
+; viewport that the ordinary visibility test excludes them from rendering.
+;
+; Three near the spawn, on three different metatile rows so they share no
+; scanline band with each other or the player -- four metasprites total, which
+; is exactly the native scanline limit and not over it.
+;
+; Five at a radius of 13-15 metatiles, which is beyond the 16x15-metatile
+; viewport from any position the route reaches, so they stay ACTIVE and never
+; VISIBLE. They pace, so their cost includes the behaviour and terrain work a
+; real offscreen NPC would do.
+;
+; Records 8-11 are padding: ENT_MAX is 12 and the assert below checks the
+; table is complete, but ent_bench_counts stops this state at eight.
+; -----------------------------------------------------------------------------
+ent_def_sparse:
+        .byte   <(-3),   <(-2), ENT_BEH_ANIM , 0, ENT_F_SOLID, 0
+        .byte       3,       2, ENT_BEH_ANIM , 0, ENT_F_SOLID, 1
+        .byte   <(-4),       4, ENT_BEH_PACE , 0, ENT_F_SOLID, 2
+        .byte      14,      10, ENT_BEH_PACE , 0, ENT_F_SOLID, 3
+        .byte  <(-14),  <(-10), ENT_BEH_PACE , 0, ENT_F_SOLID, 4
+        .byte      15,  <(-11), ENT_BEH_PACE , 0, ENT_F_SOLID, 5
+        .byte  <(-15),      11, ENT_BEH_PACE , 0, ENT_F_SOLID, 6
+        .byte      13,      12, ENT_BEH_PACE , 0, ENT_F_SOLID, 7
+        .byte      30,      30, ENT_BEH_STILL, 0, ENT_F_SOLID, 8
+        .byte      30,      30, ENT_BEH_STILL, 0, ENT_F_SOLID, 9
+        .byte      30,      30, ENT_BEH_STILL, 0, ENT_F_SOLID, 10
+        .byte      30,      30, ENT_BEH_STILL, 0, ENT_F_SOLID, 11
+.assert * - ent_def_sparse = ENT_MAX * ENT_DEF_BYTES, error, "the sparse layout does not hold ENT_MAX records"
+

@@ -16,6 +16,7 @@ Three distinct kinds of test live in tests/, and they are never conflated:
 Test class names carry the prefix so a reader of the output can tell them apart.
 """
 import json
+import os
 import pathlib
 import sys
 import unittest
@@ -47,6 +48,28 @@ MENU_TIMING, MENU_STRESS = 8, 9
 
 # NTSC vertical blank, in CPU cycles: 20 scanlines * 341 dots / 3.
 VBLANK_CYCLES = 2273
+
+
+# ---------------------------------------------------------------- run tiers
+#
+# Two tests of ~480 -- the 36,230-frame player-only and NPC-inclusive
+# stability runs -- are 25 of the suite's 39 minutes. They are mandatory for a
+# milestone qualification gate and wasteful as an iteration loop, and running
+# the whole suite five times to find stale assertions cost most of a working
+# day during M1-D.0.
+#
+# So: `make test-quick` sets JRPG_QUICK=1 and the long runs skip themselves.
+# `make test` is the gate and runs everything. A quick run REPORTS ITS SKIPS,
+# so it can never be mistaken for a gate run -- a gate run has none.
+QUICK = os.environ.get("JRPG_QUICK") == "1"
+
+
+def skip_if_quick(test, what):
+    """Skip a long-running test under `make test-quick`, loudly."""
+    if QUICK:
+        test.skipTest(
+            f"{what} is a qualification-gate run, skipped because JRPG_QUICK=1. "
+            f"Use `make test` for the gate -- it must report zero skips.")
 
 
 def require_build():

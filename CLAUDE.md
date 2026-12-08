@@ -268,6 +268,14 @@ hoist is separately assigned. `M1D0_STREAMING_ANALYSIS.md` §4 records why
 frame-splitting is the last resort: five invalidation conditions, and all four
 of M1-C's scheduling defects were of that shape.
 
+**Iterate with `make test-quick`; gate with `make test`, once.** The two
+36,230-frame stability runs are 25 of the gate's 39 minutes for 2 of its ~480
+tests. `test-quick` skips them and says so in its output, so it can never be
+mistaken for a gate run — a gate run reports zero skips. During M1-D.0 the full
+suite was run five times to find stale assertions that a quick run would have
+caught just as well; that cost most of a day. The gate's long runs are
+mandatory for a milestone qualification and wasteful as a development loop.
+
 **Serialise builds against verification runs.** Never rebuild the ROM while a
 regression suite, a Mesen qualification or a long measurement is reading it —
 doing so invalidated two full suite runs during M1-D.0. For a comparison build,

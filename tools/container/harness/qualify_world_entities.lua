@@ -26,7 +26,9 @@
 -- four populations, the missed-deadline count and the screenshots section 13
 -- asks for -- all read from the running machine.
 
-local ENT_BENCH_STATES = 8
+-- Nine: the eight cycling populations plus 008-B's eight-active /
+-- three-rendered resource fixture (state 8).
+local ENT_BENCH_STATES = 9
 local ENT_MAX = 12
 local SPRITE_LIMIT = 8                  -- the PPU's eight sprite output units
 local ENT_F_ACTIVE, ENT_F_VISIBLE, ENT_F_DRAWN = 0x80, 0x20, 0x10
@@ -34,9 +36,10 @@ local ENT_F_ACTIVE, ENT_F_VISIBLE, ENT_F_DRAWN = 0x80, 0x20, 0x10
 -- The populations entity.s's ent_bench_counts declares, in SELECT order. Read
 -- from ROM below rather than trusted from here: a table in a script that
 -- disagreed with the ROM would silently qualify the wrong workload.
-local EXPECT_COUNTS = { 0, 2, 4, 6, 8, 12, 8, 12 }
+local EXPECT_COUNTS = { 0, 2, 4, 6, 8, 12, 8, 12, 8 }
 local LABELS = { "player only", "2 NPCs", "4 NPCs", "6 NPCs", "8 NPCs",
-                 "12 NPCs", "8 crowded", "12 crowded" }
+                 "12 NPCs", "8 crowded", "12 crowded",
+                 "8 active 3 rendered" }
 
 -- ---------------------------------------------------------------- helpers
 
@@ -229,7 +232,7 @@ local function main()
 
     -- Crowded states must actually crowd, or every claim about the sprite
     -- limit below is vacuous. States 6 and 7 are the concentrated layouts.
-    if state >= 6 then
+    if state == 6 or state == 7 then
       H.check(wp > SPRITE_LIMIT,
               "entities: the crowded layout at state " .. state
               .. " exceeds eight sprites on a scanline ON PURPOSE, peaking "

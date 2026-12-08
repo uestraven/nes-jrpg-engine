@@ -386,7 +386,8 @@ ENT_MARGIN          = 16
 ; The benchmark population cycle. Assignment 008 section 8 lists the workloads;
 ; these are those plus the two crowded-scanline arrangements section 9 asks
 ; for, in the order SELECT steps through them.
-ENT_BENCH_STATES    = 8
+ENT_BENCH_STATES    = 9     ; 8 cycling populations plus the 008-B
+                            ; eight-active/three-rendered resource fixture
 
 ; ---- the shared VRAM update queue's command flags -------------------------
 ; Declared here rather than included from engine.inc, which also declares the

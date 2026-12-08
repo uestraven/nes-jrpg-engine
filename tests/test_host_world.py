@@ -17,6 +17,7 @@ not here: see tools/container/harness/qualify_world.lua.
 """
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import unittest
@@ -1352,3 +1353,56 @@ class HostFrameBudgetTool(unittest.TestCase):
         self.assertNotIn("NOMINAL_FRAME -", body,
                          "headroom is being computed by subtracting from the "
                          "nominal frame again")
+
+
+class HostRunTiers(unittest.TestCase):
+    """The quick/gate split must not be able to weaken the gate.
+
+    `make test-quick` skips the two 36,230-frame stability runs; `make test`
+    is the qualification gate and must run them. The guard that implements it
+    is two lines inside each long test, so the thing worth checking is that it
+    is INERT when the environment variable is unset -- otherwise a gate run
+    could silently become a quick one.
+    """
+
+    def test_the_guard_is_inert_without_the_environment_variable(self):
+        # ONLY MEANINGFUL ON THE GATE PATH, so it skips on the quick one
+        # rather than failing there. The first version asserted the variable
+        # was unset, which is false by construction under `make test-quick` --
+        # it failed the quick run it was written to protect.
+        support.skip_if_quick(
+            self, "the gate-path inertness check (there is nothing to check "
+                  "when JRPG_QUICK is deliberately set)")
+        self.assertFalse(support.QUICK,
+                         "support.QUICK is set without JRPG_QUICK=1")
+
+        class Fake(unittest.TestCase):
+            def runTest(self):
+                pass
+        probe = Fake()
+        # On the gate path this must do nothing at all. If it raised SkipTest
+        # here, every gate run would be skipping its stability tests.
+        self.assertIsNone(support.skip_if_quick(probe, "a probe"))
+
+    def test_both_long_runs_are_behind_the_guard(self):
+        """Neither more nor fewer: if a third long test is added it should be
+        added to the tier deliberately, and if one of these loses its guard
+        the quick run stops being quick."""
+        src = (REPO / "tests" / "test_emulated_world.py").read_text()
+        guarded = re.findall(r"support\.skip_if_quick\(\s*self", src)
+        self.assertEqual(
+            len(guarded), 2,
+            f"{len(guarded)} tests are behind the quick-run guard; expected "
+            f"the two 36,230-frame stability runs. Adding a long test? Guard "
+            f"it and update this count.")
+
+    def test_the_gate_target_does_not_set_the_quick_variable(self):
+        mk = (REPO / "Makefile").read_text()
+        gate = re.search(r"^test: build\n(\t.*\n)+", mk, re.M)
+        self.assertIsNotNone(gate, "the `test` target is not where expected")
+        self.assertNotIn("JRPG_QUICK", gate.group(0),
+                         "the qualification gate sets JRPG_QUICK, which would "
+                         "make it skip the stability runs")
+        quick = re.search(r"^test-quick: build\n(\t.*\n)+", mk, re.M)
+        self.assertIsNotNone(quick, "there is no test-quick target")
+        self.assertIn("JRPG_QUICK=1", quick.group(0))
