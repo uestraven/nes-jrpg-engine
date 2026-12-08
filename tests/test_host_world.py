@@ -1385,17 +1385,35 @@ class HostRunTiers(unittest.TestCase):
         # here, every gate run would be skipping its stability tests.
         self.assertIsNone(support.skip_if_quick(probe, "a probe"))
 
-    def test_both_long_runs_are_behind_the_guard(self):
-        """Neither more nor fewer: if a third long test is added it should be
-        added to the tier deliberately, and if one of these loses its guard
-        the quick run stops being quick."""
+    LONG_RUNS = 3       # player-only, two-NPC, and moving eight-active
+
+    def test_every_long_run_is_behind_the_guard(self):
+        """Neither more nor fewer. Adding a long test means adding it to the
+        tier deliberately; losing a guard means the quick run stops being
+        quick. Assignment 008-C.2 §17 requires a mixed-population stability
+        run to be included in the quick-tier contract explicitly, which is
+        why this count went from two to three."""
         src = (REPO / "tests" / "test_emulated_world.py").read_text()
         guarded = re.findall(r"support\.skip_if_quick\(\s*self", src)
         self.assertEqual(
-            len(guarded), 2,
+            len(guarded), self.LONG_RUNS,
             f"{len(guarded)} tests are behind the quick-run guard; expected "
-            f"the two 36,230-frame stability runs. Adding a long test? Guard "
-            f"it and update this count.")
+            f"{self.LONG_RUNS} -- the player-only, two-NPC and moving "
+            f"eight-active 36,230-frame runs. Adding a long test? Guard it "
+            f"and update this count.")
+
+    def test_the_named_long_runs_all_exist(self):
+        """The count alone would pass if a guard moved to the wrong test."""
+        src = (REPO / "tests" / "test_emulated_world.py").read_text()
+        for name in ("test_ten_minutes_of_streaming_leaves_every_invariant_intact",
+                     "test_the_qualified_two_npc_workload_sustains_the_full_run",
+                     "test_the_moving_eight_active_workload_sustains_the_full_run"):
+            self.assertIn(f"def {name}(", src,
+                          f"{name} is gone; the quick-tier contract names it")
+            body = src.split(f"def {name}(", 1)[1][:600]
+            self.assertIn("skip_if_quick", body,
+                          f"{name} is no longer behind the quick-run guard, "
+                          f"so `make test-quick` would run it")
 
     def test_the_quick_flag_state_is_reported(self):
         """A PROBE, not a check. It prints whether the quick flag is in

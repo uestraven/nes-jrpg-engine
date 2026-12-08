@@ -26,6 +26,7 @@ What is proved here:
 See docs/milestones/M1A_ERRATUM.md for why the attribute tests exist, and
 docs/architecture/PLAYER_ENTITY.md for the movement model.
 """
+import collections
 import pathlib
 import re
 import unittest
@@ -5577,3 +5578,526 @@ class EmulatedBehaviourCache(unittest.TestCase):
         self.assertNotIn(
             "def_byte_beh", self.s.sym,
             "def_byte_beh is still in the linked symbol table")
+
+
+class EmulatedBehaviourCacheNegativeControls(unittest.TestCase):
+    """The oracle must be able to FAIL, and the behaviour must be able to show
+    it. §9 of Assignment 008-C.2.
+
+    THE AUTHORITATIVE CONTROLS ARE THREE REAL BUILDS, each produced by
+    `tools/isolated_build.sh` from the candidate revision with one deliberate
+    defect patched in, and each checked with `tools/check_cache.py`:
+
+        break_cache_missing.py      50 of 68 slots disagree, 0 entities move
+        break_cache_wrong_field.py  67 of 68 disagree, 1 entity moves
+        break_cache_stale_reuse.py  46 of 68 disagree, 1 entity moves
+        the candidate                0 of 68 disagree, 7 entities move
+
+    Those live outside the suite because they are foreign artifacts. THESE
+    tests keep the detection CAPABILITY inside it, by corrupting the cache in
+    emulated RAM and requiring both detectors to notice. They are
+    INSTRUMENTED -- they write emulated memory -- and could never be cited as
+    authentic gameplay.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        self.oracle = CacheOracle(self.s)
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+        if ENT_BENCH_STATES < 10:
+            self.skipTest("this ROM has no moving mixed fixture")
+
+    def _poke_beh(self, slot, value):
+        self.s.nes.ram[(self.s.addr("ent_beh") & 0x07FF) + slot] = value
+
+    def _movers(self, frames=60):
+        """Entities whose metatile changes, and frames with a step running."""
+        s = self.s
+        n = s.u8("ent_count")
+        was = {i: (s.u8("ent_mt_x", i), s.u8("ent_mt_y", i)) for i in range(n)}
+        moved, stepping = set(), 0
+        for button in (BUTTON_DOWN, BUTTON_RIGHT):
+            s.nes.set_buttons(0, button)
+            for _ in range(frames):
+                s.nes.run_frames(1)
+                for i in range(n):
+                    if s.u8("ent_step", i):
+                        stepping += 1
+                    now = (s.u8("ent_mt_x", i), s.u8("ent_mt_y", i))
+                    if now != was[i]:
+                        moved.add(i)
+                        was[i] = now
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(2)
+        return moved, stepping
+
+    def test_the_oracle_detects_a_single_corrupted_byte(self):
+        """§9's direct detector. One byte, on a slot whose correct class is
+        NOT the value written -- §9 requires the corrupted value to differ
+        from the correct one, or the control proves nothing."""
+        self.assertTrue(select_state(self.s, 9))
+        self.assertEqual(self.oracle.disagreements(9), {},
+                         "the unmodified cache is clean")
+        want = self.oracle.expected(9)
+        slot = next(i for i, v in want.items() if v != ENT_BEH_STILL)
+        self._poke_beh(slot, ENT_BEH_STILL)
+        bad = self.oracle.disagreements(9)
+        self.assertEqual(
+            set(bad), {slot},
+            f"corrupting slot {slot} from {BEH_NAMES[want[slot]]} to STILL "
+            f"was not detected, or was detected on the wrong slots: {bad}")
+
+    def test_an_uninitialized_cache_stops_every_entity_moving(self):
+        """§9.1's observable detector, in the suite. Zeroing the whole cache
+        reproduces what `break_cache_missing.py` builds: every slot reads
+        STILL, so nothing paces and nothing animates."""
+        self.assertTrue(select_state(self.s, 9))
+        self.s.press(BUTTON_START)
+        moved, stepping = self._movers()
+        self.assertGreaterEqual(
+            len(moved), 2,
+            f"only {len(moved)} entities moved BEFORE the corruption, so "
+            f"this control has nothing to detect")
+        self.assertGreater(stepping, 0)
+
+        self.assertTrue(select_state(self.s, 9))
+        for i in range(ENT_MAX):
+            self._poke_beh(i, ENT_BEH_STILL)
+        self.assertNotEqual(
+            self.oracle.disagreements(9), {},
+            "a wholly zeroed cache was not detected by the direct oracle")
+
+        # IN-FLIGHT STEPS MUST DRAIN FIRST, and the first version of this
+        # test did not let them: it saw 2 entities move over 18 stepping
+        # frames and called it a failure. The ROM was right. The cached class
+        # governs the DECISION to start a step -- `behaviour` -- and not the
+        # ADVANCE of one already running: `ent_update_all` calls
+        # `step_advance` whenever `ent_step` is non-zero, and that path never
+        # consults the class. So an entity caught mid-step finishes it, which
+        # takes at most MOVE_STEP_FRAMES frames. That is also why the real
+        # `break_cache_missing.py` build shows zero movers: there the cache is
+        # never initialized, so no step is ever started to be in flight.
+        self.s.nes.run_frames(STEP_FRAMES + 4)
+        for i in range(ENT_MAX):
+            self._poke_beh(i, ENT_BEH_STILL)
+        self.assertEqual(
+            [i for i in range(self.s.u8("ent_count"))
+             if self.s.u8("ent_step", i)], [],
+            "a step was still in progress after draining")
+
+        moved, stepping = self._movers()
+        self.assertEqual(
+            (len(moved), stepping), (0, 0),
+            f"with every cached class forced to STILL and all in-flight "
+            f"steps drained, {len(moved)} entities still moved over "
+            f"{stepping} stepping frames -- so the cache is not what the "
+            f"movement DECISION reads, and the optimization would be reading "
+            f"something else")
+
+    def test_a_stale_cache_from_another_population_is_detected(self):
+        """§9.3's shape, without a build: take state 8's classifications,
+        move to state 9, and write state 8's values back. Seven of the eight
+        slots differ between the two, so a stale cache is wrong in seven."""
+        self.assertTrue(select_state(self.s, 8))
+        stale = dict(self.oracle.actual(8))
+        self.assertTrue(select_state(self.s, 9))
+        fresh = dict(self.oracle.actual(9))
+        differ = [i for i in stale if stale[i] != fresh.get(i)]
+        self.assertGreaterEqual(
+            len(differ), 5,
+            f"only {len(differ)} slots differ between states 8 and 9, so "
+            f"writing one population's cache over the other's proves little")
+        for i, v in stale.items():
+            self._poke_beh(i, v)
+        bad = self.oracle.disagreements(9)
+        self.assertEqual(
+            sorted(bad), sorted(differ),
+            f"a stale cache carried over from state 8 was detected on "
+            f"{sorted(bad)}, expected exactly {sorted(differ)}")
+
+    def test_a_cache_value_outside_the_enumeration_is_detected(self):
+        """§9.2's shape: the wrong FIELD of the record gives values that are
+        not behaviour classes at all. `break_cache_wrong_field.py` copies a
+        signed spawn offset, which is how $F2 ends up in a two-bit field."""
+        self.assertTrue(select_state(self.s, 9))
+        want = self.oracle.expected(9)
+        for i in want:
+            self._poke_beh(i, 0xF2)
+        bad = self.oracle.disagreements(9)
+        self.assertEqual(
+            sorted(bad), sorted(want),
+            f"out-of-enumeration cache values were detected on {sorted(bad)}, "
+            f"expected every active slot {sorted(want)}")
+        for i in want:
+            self.assertGreaterEqual(
+                self.s.u8("ent_beh", i), ENT_BEH_COUNT,
+                "the poke did not take, so nothing was detected")
+
+
+class EmulatedMovingEntityStability(unittest.TestCase):
+    """The recommended workload, sustained: eight active, three rendered, and
+    the NPCs actually moving. Assignment 008-C.2 §15.
+
+    WHY THIS RUN DID NOT EXIST BEFORE. The two-NPC run is the workload M1-D.0
+    recommended; this is the one 008-C.2 makes affordable. It is also the
+    first sustained run in this project in which any benchmark NPC moves at
+    all -- `can_step` compared the raw `mt_flags` byte until 008-C.1, so every
+    earlier sustained run was eight stationary entities.
+
+    THE BINDING CONDITION CHANGED, and this run is aimed at the new one.
+    Before the behaviour cache the worst frame had NO entity moving, because
+    an idle entity pays for a movement DECISION (about 250 cycles) where a
+    moving one pays only for the ADVANCE (48) and skips `anim_advance`'s class
+    read. After the cache the decision is cheap, the two classes swapped, and
+    the worst measured frame is now one with movement in it. So the
+    instruction-level bursts are classified by movement as well as by
+    crossing kind, and the row-crossing-with-movement class is asserted
+    separately.
+
+    MONITORING CLASSES, kept distinct:
+
+      EXHAUSTIVE   every frame -- missed deadlines, refused VRAM updates,
+                   refused metasprites, engine errors, queue peak, the
+                   population, how many NPCs were rendered, how many were
+                   moving, and every metatile change per slot.
+      SAMPLED      bursts of 40 frames measured instruction-level: the
+                   authoritative complete-frame idle, plus the tile and
+                   palette oracles and the OAM prefix invariant.
+      END-OF-RUN   aggregates and the camera against its limits.
+
+    WHAT THE SAMPLED CHANNEL CANNOT ESTABLISH, again plainly: it measures
+    about 1,200 of 36,230 frames, so its minimum is a sample's minimum. The
+    authoritative worst case is the classified 440-frame route in
+    `tools/measure_mixed_capacity.py --state 9`, every frame of which is
+    measured: **4,846 cycles, a margin of +346**. Cite that, not this run.
+    """
+
+    FRAMES = 36230
+    SAMPLE_EVERY = 1200
+    BURST = 40
+    STATE = 9                       # 8 active / 3 rendered, moving
+    RENDERED = 3
+    RESERVATION = 4500
+
+    def test_the_moving_eight_active_workload_sustains_the_full_run(self):
+        support.skip_if_quick(
+            self, "the 36,230-frame moving eight-active stability run")
+        s = support.WorldSession()
+        if ENT_BENCH_STATES < 10:
+            self.skipTest("this ROM has no moving mixed fixture")
+        for _ in range(4):
+            s.press(BUTTON_A)
+        if s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+        self.assertTrue(select_state(s, self.STATE),
+                        "could not reach the moving mixed population")
+        s.press(BUTTON_START)
+        self.assertEqual(s.u8("ent_count"), 8)
+
+        palettes = EmulatedWorldAttributePalettes(
+            "test_every_displayed_palette_region_matches_the_world")
+        palettes.s = s
+        tiles = EmulatedWorldNametableTiles(
+            "test_every_displayed_tile_matches_the_map_on_every_map")
+        budgeter = frame_budget.FrameBudget.__new__(frame_budget.FrameBudget)
+        budgeter.sym = s.sym
+        budgeter.nes = s.nes
+        budgeter.entries = {s.sym[n]: n for n in frame_budget.WATCH
+                            if n in s.sym}
+        budgeter.absent = []
+        budgeter.nmi = s.sym["nmi_handler"]
+        budgeter.wait = s.sym["wait_frame"]
+        budgeter.min_sp = 0xFF
+
+        # SHORT LEGS AROUND THE SPAWN, for the reason the two-NPC run gives:
+        # the sparse-moving layout places its three near NPCs within a few
+        # metatiles of the spawn, and a long leg walks away from them. §15
+        # forbids qualifying a workload that passes because fewer than three
+        # NPCs are rendered, so the route oscillates and the rendered count
+        # is asserted below.
+        legs = ((BUTTON_RIGHT, 72), (BUTTON_DOWN, 72),
+                (BUTTON_LEFT, 72), (BUTTON_UP, 72),
+                (BUTTON_DOWN, 40), (BUTTON_RIGHT, 40),
+                (BUTTON_UP, 40), (BUTTON_LEFT, 40),
+                (BUTTON_RIGHT, 24), (BUTTON_LEFT, 24),
+                (BUTTON_DOWN, 24), (BUTTON_UP, 24))
+
+        v = {k: [] for k in ("missed", "overflow", "refused", "errors",
+                             "qpeak", "reservation", "palette", "tile",
+                             "population", "oam")}
+        seam_frames = []
+        exhaustive = sampled = 0
+        frames_rendered = collections.Counter()
+        moving_dist = collections.Counter()
+        completed_dirs = collections.Counter()
+        row_cross = col_cross = 0
+        row_cross_loaded = col_cross_loaded = 0
+        row_cross_moving = 0
+        measured = []           # (frame, idle, drawn, kind, moving)
+        burst_left = 0
+        prev_rows, prev_cols = s.u16("str_rows"), s.u16("str_cols")
+        peak_cam = (0, 0)
+        was_mt = {i: (s.u8("ent_mt_x", i), s.u8("ent_mt_y", i))
+                  for i in range(8)}
+        budget = CFG_MOVE["Q_BUDGET_WORLD"]
+        delta_dir = {(0, 1): "DOWN", (0, -1): "UP",
+                     (-1, 0): "LEFT", (1, 0): "RIGHT"}
+
+        flown = 0
+        while flown < self.FRAMES:
+            for button, length in legs:
+                if flown >= self.FRAMES:
+                    break
+                s.nes.set_buttons(0, button)
+                for _ in range(length):
+                    if burst_left > 0:
+                        burst_left -= 1
+                        f = budgeter.measure_frame()
+                        valid = (f is not None and f.get("complete")
+                                 and f["reached_wait"]
+                                 and not f["missed_delta"])
+                    else:
+                        s.nes.run_frames(1)
+                        f, valid = None, False
+                    flown += 1
+                    exhaustive += 1
+
+                    rows, cols = s.u16("str_rows"), s.u16("str_cols")
+                    drawn = s.u8("ent_drawn")
+                    n = s.u8("ent_count")
+                    moving = sum(1 for i in range(n) if s.u8("ent_step", i))
+                    frames_rendered[drawn] += 1
+                    moving_dist[moving] += 1
+
+                    # MOVEMENT COVERAGE BY DIRECTION, exhaustively, from the
+                    # metatile change actually observed -- not from the facing
+                    # field, which `behaviour` may already have reversed.
+                    for i in range(n):
+                        now = (s.u8("ent_mt_x", i), s.u8("ent_mt_y", i))
+                        if now != was_mt.get(i):
+                            d = (now[0] - was_mt[i][0], now[1] - was_mt[i][1])
+                            name = delta_dir.get(d)
+                            if name:
+                                completed_dirs[name] += 1
+                            was_mt[i] = now
+
+                    kind = "-"
+                    if rows != prev_rows:
+                        kind = "row"
+                        row_cross += 1
+                        if drawn == self.RENDERED:
+                            row_cross_loaded += 1
+                            if moving:
+                                row_cross_moving += 1
+                    elif cols != prev_cols:
+                        kind = "col"
+                        col_cross += 1
+                        if drawn == self.RENDERED:
+                            col_cross_loaded += 1
+                    prev_rows, prev_cols = rows, cols
+
+                    if valid:
+                        idle = frame_budget.reclaimable(f.get("wait_frame", 0))
+                        measured.append((flown, idle, drawn, kind, moving))
+                        if idle < self.RESERVATION:
+                            v["reservation"].append(
+                                (flown, idle, drawn, kind, moving))
+
+                    # ---------------------------------------- EXHAUSTIVE
+                    if s.u16("missed_count"):
+                        v["missed"].append(flown)
+                    if s.u8("str_overflow"):
+                        v["overflow"].append(flown)
+                    if s.u8("ent_refused"):
+                        v["refused"].append(flown)
+                    if s.u16("demo_errors"):
+                        v["errors"].append(flown)
+                    if s.u8("str_qpeak") > budget:
+                        v["qpeak"].append((flown, s.u8("str_qpeak")))
+                    if s.u8("ent_count") != 8:
+                        v["population"].append((flown, s.u8("ent_count")))
+
+                    cx, cy = s.u16("cam_x"), s.u16("cam_y")
+                    peak_cam = (max(peak_cam[0], cx), max(peak_cam[1], cy))
+
+                    # ------------------------------------------- SAMPLED
+                    if flown % self.SAMPLE_EVERY == 0:
+                        sampled += 1
+                        held = button
+                        s.nes.set_buttons(0, 0)
+                        s.nes.run_frames(2)
+                        # STALE OR MISPLACED SPRITES, which §15 asks for: the
+                        # live OAM entries must be exactly the prefix
+                        # 0 .. ms_prev-1. A stale tail or a hole inside the
+                        # prefix both fail. This is Lever 1's invariant and
+                        # the behaviour cache must not disturb it.
+                        self.assertTrue(sync_to_dma(s))
+                        occ = s.u8("ms_prev")
+                        live = live_entries(s)
+                        if live != set(range(occ)):
+                            v["oam"].append((flown, occ, sorted(live)[:6]))
+                        bad_p = palettes.check_displayed()
+                        if bad_p:
+                            off_seam = [x for x in bad_p
+                                        if not (x[0] < 16 or x[0] >= 240)]
+                            if off_seam:
+                                v["palette"].append((flown, len(off_seam),
+                                                     off_seam[:2]))
+                            else:
+                                seam_frames.append((flown, len(bad_p)))
+                        bad_t = tiles.check(s, 4)
+                        if bad_t:
+                            v["tile"].append((flown, len(bad_t)))
+                        s.nes.set_buttons(0, held)
+                        burst_left = self.BURST
+                s.nes.set_buttons(0, 0)
+
+        # ------------------------------------------------------ END-OF-RUN
+        three = frames_rendered[self.RENDERED]
+        print(f"\n    MOVING eight-active stability, {flown} frames "
+              f"({exhaustive} exhaustive, {sampled} sampled):")
+        print(f"      population held                  "
+              f"{s.u8('ent_count')} active, {s.u8('ent_visible')} visible, "
+              f"{s.u8('ent_drawn')} rendered")
+        print(f"      missed frame deadlines           "
+              f"{s.u16('missed_count')}")
+        print(f"      VRAM updates refused             "
+              f"{s.u8('str_overflow')}")
+        print(f"      metasprites refused              "
+              f"{s.u8('ent_refused')}")
+        print(f"      engine errors                    "
+              f"{s.u16('demo_errors')}")
+        print(f"      queue high-water mark            "
+              f"{s.u8('str_qpeak')} of {budget}")
+        print(f"      rendered-count distribution      "
+              f"{dict(sorted(frames_rendered.items()))}")
+        print(f"      frames with exactly {self.RENDERED} rendered     "
+              f"{three} of {flown} "
+              f"({100.0 * three / max(flown, 1):.1f}%)")
+        print(f"      moving-population distribution   "
+              f"{dict(sorted(moving_dist.items()))}")
+        print(f"      completed steps by direction     "
+              f"{dict(sorted(completed_dirs.items()))}")
+        print(f"      tile lines streamed: rows / cols {row_cross} / "
+              f"{col_cross}")
+        print(f"      ROW crossings with {self.RENDERED} rendered      "
+              f"{row_cross_loaded}  (of which with movement "
+              f"{row_cross_moving})")
+        print(f"      COLUMN crossings with {self.RENDERED} rendered   "
+              f"{col_cross_loaded}")
+        print(f"      frames measured instruction-level {len(measured)}")
+
+        def worst_of(pred, label):
+            xs = [m for m in measured if pred(m)]
+            if not xs:
+                print(f"      {label:<42} NO SAMPLE")
+                return None
+            w = min(xs, key=lambda m: m[1])
+            print(f"      {label:<42} {w[1]:>6} cycles  (frame {w[0]}, "
+                  f"{len(xs)} measured, margin {w[1] - self.RESERVATION:+})")
+            return w
+
+        print("      --- MEASURED minimum complete-frame idle, by class ---")
+        worst_of(lambda m: True, "any measured frame")
+        w_load = worst_of(lambda m: m[2] == self.RENDERED,
+                          f"{self.RENDERED} rendered")
+        w_row = worst_of(lambda m: m[2] == self.RENDERED and m[3] == "row",
+                         f"ROW crossing + {self.RENDERED} rendered")
+        w_col = worst_of(lambda m: m[2] == self.RENDERED and m[3] == "col",
+                         f"COLUMN crossing + {self.RENDERED} rendered")
+        w_rowmov = worst_of(
+            lambda m: m[2] == self.RENDERED and m[3] == "row" and m[4] > 0,
+            "ROW crossing + rendered + MOVING")
+        worst_of(lambda m: m[4] == 0, "no entity moving")
+        print(f"      reservation violations (measured) "
+              f"{len(v['reservation'])}  {v['reservation'][:2]}")
+        print(f"      sampled frames showing the ACCEPTED seam  "
+              f"{len(seam_frames)} of {sampled}")
+        print(f"      sampled frames with palette errors OFF the seam  "
+              f"{len(v['palette'])}")
+        print(f"      sampled frames with a stale or missing OAM entry  "
+              f"{len(v['oam'])}")
+        print(f"      camera, peak / final / limits    "
+              f"{peak_cam} / ({s.u16('cam_x')},{s.u16('cam_y')}) / "
+              f"({s.u16('cam_max_x')},{s.u16('cam_max_y')})")
+
+        # ---- the required-zero list, §15 ----
+        self.assertEqual(v["missed"][:1], [],
+                         f"a frame deadline was missed; first at frame "
+                         f"{v['missed'][:1]}")
+        self.assertEqual(v["overflow"][:1], [],
+                         f"a VRAM update was refused at {v['overflow'][:1]}")
+        self.assertEqual(v["refused"][:1], [],
+                         f"a metasprite was refused at {v['refused'][:1]}")
+        self.assertEqual(v["errors"][:1], [], "an engine error was counted")
+        self.assertEqual(v["qpeak"][:1], [],
+                         f"the queue exceeded {budget} bytes: "
+                         f"{v['qpeak'][:1]}")
+        self.assertEqual(v["population"][:3], [],
+                         f"the population changed mid-run: "
+                         f"{v['population'][:3]}")
+        self.assertEqual(
+            v["oam"][:3], [],
+            f"the live OAM entries were not exactly the prefix 0..ms_prev-1 "
+            f"on {len(v['oam'])} sampled frames: {v['oam'][:3]}. A stale "
+            f"tail means a sprite is on screen that nothing composed.")
+        self.assertEqual(
+            v["palette"][:3], [],
+            f"displayed palettes wrong AWAY FROM the accepted seam edges: "
+            f"{v['palette'][:3]}")
+        self.assertEqual(v["tile"][:3], [],
+                         f"displayed tiles wrong at {v['tile'][:3]}")
+        self.assertEqual(
+            v["reservation"][:3], [],
+            f"the {self.RESERVATION}-cycle reservation was violated on "
+            f"{len(v['reservation'])} measured frames; worst "
+            f"{v['reservation'][:3]}")
+        self.assertLessEqual(s.u16("cam_x"), s.u16("cam_max_x"))
+        self.assertLessEqual(s.u16("cam_y"), s.u16("cam_max_y"))
+
+        # ---- the run must have carried the workload it claims, §15 ----
+        self.assertGreater(
+            three, flown // 2,
+            f"only {three} of {flown} frames rendered {self.RENDERED} NPCs. "
+            f"§15 forbids qualifying a workload that passes because fewer "
+            f"than three were rendered during expensive streaming.")
+        self.assertGreater(
+            sum(n for k, n in moving_dist.items() if k > 0), flown // 4,
+            f"entities were moving on only "
+            f"{sum(n for k, n in moving_dist.items() if k > 0)} of {flown} "
+            f"frames; this is meant to be the MOVING workload")
+        self.assertEqual(
+            {d for d, n in completed_dirs.items() if n > 0}, set(DIR_NAMES),
+            f"completed steps were only observed in "
+            f"{sorted(completed_dirs)}; §15 asks for movement coverage by "
+            f"direction")
+        self.assertGreater(
+            row_cross_loaded, 50,
+            f"only {row_cross_loaded} row crossings happened with "
+            f"{self.RENDERED} NPCs rendered")
+        self.assertGreater(
+            col_cross_loaded, 50,
+            f"only {col_cross_loaded} column crossings happened with "
+            f"{self.RENDERED} NPCs rendered")
+        self.assertGreater(
+            row_cross_moving, 20,
+            f"only {row_cross_moving} row crossings coincided with NPC "
+            f"movement, which is the candidate's new binding condition")
+
+        # ---- the binding classes must have been MEASURED, not inferred ----
+        self.assertTrue(measured, "no frame was measured instruction-level")
+        for w, label in ((w_load, f"{self.RENDERED} rendered"),
+                         (w_row, "a ROW crossing with 3 rendered"),
+                         (w_col, "a COLUMN crossing with 3 rendered"),
+                         (w_rowmov, "a ROW crossing with 3 rendered AND "
+                                    "movement -- the new binding condition")):
+            self.assertIsNotNone(
+                w, f"{label} was never measured instruction-level")
+            self.assertGreaterEqual(
+                w[1], self.RESERVATION,
+                f"{label} left {w[1]} cycles, inside the "
+                f"{self.RESERVATION}-cycle reservation")

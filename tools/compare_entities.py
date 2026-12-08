@@ -68,8 +68,20 @@ LAYOUT_TABLES = {0: "ent_def_table", 1: "ent_def_crowd",
                  2: "ent_def_sparse", 3: "ent_def_sparse_move"}
 ENT_FREE = 0xFF
 
-ROUTE = [(BUTTON_DOWN, 90), (BUTTON_UP, 90), (BUTTON_RIGHT, 90),
-         (BUTTON_LEFT, 90), (BUTTON_DOWN, 50), (BUTTON_RIGHT, 50)]
+ROUTES = {
+    # Both axes. Row crossings are the engine's most expensive frame, which
+    # is why this is the default -- and why the baseline overruns on it at
+    # the larger populations.
+    "mixed": [(BUTTON_DOWN, 90), (BUTTON_UP, 90), (BUTTON_RIGHT, 90),
+              (BUTTON_LEFT, 90), (BUTTON_DOWN, 50), (BUTTON_RIGHT, 50)],
+    # COLUMN crossings only. A column crossing is cheaper than a row
+    # crossing, so this keeps the BASELINE deadline-clean at populations
+    # where the mixed route does not -- which is how the overloaded
+    # comparisons get a deadline-clean counterpart instead of an argument.
+    "horizontal": [(BUTTON_RIGHT, 110), (BUTTON_LEFT, 110),
+                   (BUTTON_RIGHT, 110), (BUTTON_LEFT, 110)],
+}
+ROUTE = ROUTES["mixed"]
 
 FIELDS = ("def", "beh", "mt_x", "mt_y", "off_x", "off_y", "px", "py",
           "dir", "step", "timer", "walk", "pose", "flags")
@@ -166,6 +178,14 @@ class Run:
         return v - 256 if v >= 128 else v
 
     def sample(self):
+        # TAGGED WITH THE ROM'S OWN FRAME COUNTER, so samples are paired by
+        # the frame they describe rather than by their position in a list.
+        # Comparing by list position drifts: the candidate is faster, so an
+        # ms_begin can fall on the other side of a measurement window's edge
+        # and the whole tail of the list shifts by one. That produced six
+        # "differing" samples at state 1, every one of them slot 0's VISIBLE
+        # and DRAWN bits at the moment an NPC crossed the viewport edge --
+        # two runs looking at different frames, not two different behaviours.
         out = []
         for i in range(self.u8("ent_count")):
             mx, my = self.u8("ent_mt_x", i), self.u8("ent_mt_y", i)
@@ -190,15 +210,28 @@ class Run:
         cpu = self.nes.cpu
         for button, count in route:
             self.nes.set_buttons(0, button)
+            # LEGS ARE MEASURED IN FRAMES, NOT ITERATIONS, and that is the
+            # difference between a real comparison and a phase artifact. The
+            # first version ended each leg after `count` main-loop
+            # iterations. The candidate is faster, so it reached that count
+            # at a different point within a frame, the inter-leg
+            # `run_frames(2)` then left the two builds a frame or two out of
+            # phase, and state 1 reported one differing sample: slot 0's
+            # VISIBLE and DRAWN bits at the moment an NPC crossed the
+            # viewport edge. Nothing about the entity had changed -- the two
+            # runs were simply looking at different frames. The ROM responds
+            # to input per FRAME, so the controller script has to be
+            # identical in frames.
             taken = 0
             while taken < count:
                 pc = cpu.pc
                 if pc == self.nmi:
                     self.frames += 1
+                    taken += 1
                 if pc == self.ms_begin:
                     self.iterations += 1
-                    taken += 1
-                    self.samples.append(self.sample())
+                    self.samples.append((self.u16("frame_count"),
+                                         self.sample()))
                 if pc == self.can_step:
                     self.attempts += 1
                     sp0 = cpu.sp
@@ -226,8 +259,10 @@ def main():
     ap.add_argument("--baseline-map", required=True)
     ap.add_argument("--baseline-dbg", required=True)
     ap.add_argument("--state", type=int, default=9)
+    ap.add_argument("--route", choices=sorted(ROUTES), default="mixed")
     ap.add_argument("--json", default="")
     args = ap.parse_args()
+    route = ROUTES[args.route]
 
     cand = Run(pathlib.Path(args.rom),
                maplib.symbols(pathlib.Path(args.map), pathlib.Path(args.dbg)),
@@ -270,26 +305,55 @@ def main():
         return 2
 
     print(f"state {args.state}: {cand.u8('ent_count')} active on both builds")
-    print(f"route {sum(n for _x, n in ROUTE)} iterations, instruction-level, "
-          f"sampled at ms_begin\n")
+    print(f"route '{args.route}': {sum(n for _x, n in route)} frames, "
+          f"instruction-level, sampled at ms_begin\n")
 
     for r in (base, cand):
-        r.run_route(ROUTE)
+        r.run_route(route)
 
-    n = min(len(base.samples), len(cand.samples))
-    print(f"baseline: {base.iterations} iterations, {base.frames} frames")
-    print(f"candidate: {cand.iterations} iterations, {cand.frames} frames")
-    if base.frames != base.iterations or cand.frames != cand.iterations:
-        print("   note: iterations and frames differ on at least one build, "
-              "so this workload overruns somewhere; the comparison is "
-              "iteration-aligned and is reported as such")
-    print(f"comparing {n} aligned samples\n")
+    # PAIRED BY THE ROM'S FRAME COUNTER. Only frames BOTH runs sampled are
+    # compared, and how many that is gets reported, so a shrinking overlap
+    # cannot hide behind a passing verdict.
+    bmap = dict(base.samples)
+    cmap = dict(cand.samples)
+    shared = sorted(set(bmap) & set(cmap))
+    n = len(shared)
+    print(f"baseline: {base.iterations} iterations, {base.frames} frames, "
+          f"{len(bmap)} distinct frames sampled")
+    print(f"candidate: {cand.iterations} iterations, {cand.frames} frames, "
+          f"{len(cmap)} distinct frames sampled")
+    # ONE LEG BOUNDARY CAN CLIP ONE FRAME OR ONE ITERATION, because a leg
+    # ends when its iteration count is reached and that may be before or
+    # after the NMI that bounds the frame. A discrepancy up to the number of
+    # legs is that; more than that would mean the main loop is not running
+    # once per frame, which is a real finding.
+    legs = len(route)
+    for r in (base, cand):
+        slack = abs(r.frames - r.iterations)
+        if slack > legs:
+            print(f"   !! {r.name}: {r.frames} frames against "
+                  f"{r.iterations} iterations across {legs} legs -- more "
+                  f"than one discrepancy per leg boundary, so this workload "
+                  f"is not running one update per frame. The comparison "
+                  f"below is ITERATION-aligned and must not be described as "
+                  f"frame-aligned.")
+        elif slack:
+            print(f"   {r.name}: {r.frames} frames, {r.iterations} "
+                  f"iterations -- {slack} of {legs} leg boundaries clipped a "
+                  f"frame, which is the expected boundary effect")
+    print(f"comparing {n} frames present in BOTH runs "
+          f"(baseline-only {len(set(bmap) - set(cmap))}, candidate-only "
+          f"{len(set(cmap) - set(bmap))})\n")
+    if n < 0.9 * max(len(bmap), len(cmap)):
+        print(f"   !! only {n} frames overlap; the comparison covers less "
+              f"than 90% of either run and should not be cited as full "
+              f"coverage")
 
     diffs = collections.Counter()
     first = []
     equal_frames = 0
-    for k in range(n):
-        bs, cs = base.samples[k], cand.samples[k]
+    for k in shared:
+        bs, cs = bmap[k], cmap[k]
         if len(bs) != len(cs):
             diffs["population"] += 1
             if len(first) < 5:
@@ -311,6 +375,31 @@ def main():
         print(f"  {f:<12}{diffs[f]:>20}")
     print(f"\nidentical samples: {equal_frames} of {n}")
 
+    # §10: "Use deadline-clean workloads as primary equivalence evidence.
+    # Report overloaded comparisons separately." Whether each side was
+    # deadline-clean is therefore part of the result, not a footnote: a
+    # missed deadline means that build skipped a main-loop body, so its
+    # entities fall a frame behind and every animation timer diverges. That
+    # is a real difference and it is NOT caused by the optimization.
+    print(f"\ndeadline health over the route:")
+    print(f"  {'':<12}{'missed':>8}{'refused VRAM':>14}"
+          f"{'refused sprites':>17}")
+    for r in (base, cand):
+        print(f"  {r.name:<12}{r.u16('missed_count'):>8}"
+              f"{r.u8('str_overflow'):>14}{r.u8('ent_refused'):>17}")
+    base_clean = base.u16("missed_count") == 0
+    cand_clean = cand.u16("missed_count") == 0
+    if not (base_clean and cand_clean):
+        print(f"  !! OVERLOADED COMPARISON -- "
+              f"{'baseline' if not base_clean else ''}"
+              f"{' and ' if not base_clean and not cand_clean else ''}"
+              f"{'candidate' if not cand_clean else ''} missed deadlines. A "
+              f"build that misses a deadline skips a main-loop body, so its "
+              f"entities fall a frame behind and every animation and "
+              f"behaviour timer diverges from the other build's. This "
+              f"comparison is reported SEPARATELY and is not primary "
+              f"equivalence evidence.")
+
     print(f"\nmovement attempts and outcomes:")
     print(f"  {'':<12}{'attempts':>10}{'accepted':>10}{'refused':>10}")
     for r in (base, cand):
@@ -324,7 +413,9 @@ def main():
             print(f"  sample {k}: {what}: baseline {bv}, candidate {cv}")
 
     ok = equal_frames == n and attempts_match
-    print(f"\nVERDICT: {'EQUIVALENT' if ok else 'NOT EQUIVALENT'}")
+    kind = "deadline-clean" if (base_clean and cand_clean) else "OVERLOADED"
+    print(f"\nVERDICT ({kind}): "
+          f"{'EQUIVALENT' if ok else 'NOT EQUIVALENT'}")
     if not attempts_match:
         print("  the movement attempt counts differ, which is a behaviour "
               "difference even if every sampled field agreed")

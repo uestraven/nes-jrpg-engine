@@ -247,7 +247,8 @@ The project's credibility rests on these.
 | **008-A** | complete — Lever 0, the loop-invariant coordinate hoist. `M1D0A_REPORT.md`, `M1D0A_HANDOFF.md` |
 | **008-B** | complete — Lever 1, selective OAM parking. `M1D0B_REPORT.md`, `M1D0B_HANDOFF.md` |
 | **008-C / 008-C.1** | complete — the coordinate investigation, the benchmark corrections and the corrected moving baseline. **Lever 2 was investigated and not implemented.** `M1D0C_REPORT.md`, `M1D0C_HANDOFF.md` |
-| next | **Lever 4 — behaviour-definition caching, alone**, if the architect accepts 008-C.1's recommendation. **Not yet authorised**; nothing in it is implemented |
+| **008-C.2** | Lever 4, behaviour-definition caching. `ent_beh` is copied from the ROM record at spawn and read with `lda ent_beh, x`; `def_byte_beh` is gone. `M1D0C2_REPORT.md`, `M1D0C2_HANDOFF.md` |
+| next | **nothing is authorised.** Lever 2 and Lever 3 are deferred, M1-D.1 is not authorised, and the architecture review gate stands |
 | M1-D.1 and later | **not authorised** |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
@@ -255,10 +256,26 @@ The project's credibility rests on these.
 masking bits 5–6, so 83 of 84 metatiles were refused and **no benchmark NPC
 ever moved** through M1-D.0, 008-A and 008-B. Populations, OAM,
 sprites-per-scanline and VRAM figures from that period stand; per-entity costs,
-capacities and deficits do not. **The 8-active / 3-rendered deficit is 983
-cycles**, from the moving fixture — not the 867 measured when nothing moved,
-and not 008-B's 841. Both earlier figures are superseded and must not be
-reverted to.
+capacities and deficits do not. **The 8-active / 3-rendered deficit was 983
+cycles** on the 008-C.1 baseline, from the moving fixture — not the 867
+measured when nothing moved, and not 008-B's 841. Both earlier figures are
+superseded and must not be reverted to.
+
+**008-C.2's behaviour cache closed it.** The worst representative
+eight-active / three-rendered frame now leaves **4,846 cycles** of reclaimable
+idle, a margin of **+346** on the 4,500-cycle reservation, and the binding
+frame moved: before the cache the worst frame had *no* entity moving, because
+an idle entity pays ~250 cycles for a movement decision where a moving one
+pays 48 for the advance and skips a class read. Cite 4,846 — the worst of
+every representative route measured — not the 4,860 of any single one.
+
+**One instrumented bound still falls short and that is recorded, not hidden.**
+Forcing all eight entities to evaluate movement on a row-crossing frame leaves
+3,933 cycles, a margin of **−567**. It is an upper bound reached by writing
+entity RAM, not a reachable workload: the representative route produces at
+most two decisions in a frame and **no** frame with a decision and a row
+crossing. A production behaviour system must keep its timers phased;
+`M1D0C2_REPORT.md` §13 is the record.
 
 **Use `maplib.bench_labels()` for benchmark population labels.** Three
 measurement tools each kept their own literal copy and all three were wrong at
@@ -286,10 +303,15 @@ hoist is separately assigned. `M1D0_STREAMING_ANALYSIS.md` §4 records why
 frame-splitting is the last resort: five invalidation conditions, and all four
 of M1-C's scheduling defects were of that shape.
 
-**Iterate with `make test-quick`; gate with `make test`, once.** The two
-36,230-frame stability runs are 25 of the gate's 39 minutes for 2 of its ~480
-tests. `test-quick` skips them and says so in its output, so it can never be
-mistaken for a gate run — a gate run reports zero skips. During M1-D.0 the full
+**Iterate with `make test-quick`; gate with `make test`, once.** The **three**
+36,230-frame stability runs — player-only, two-NPC, and the moving
+eight-active workload 008-C.2 added — are most of the gate's running time for
+3 of its ~530 tests. `test-quick` skips them and says so in its output, so it
+can never be mistaken for a gate run — a gate run reports zero skips.
+`HostRunTiers` pins the count at three and names all three, and **the gate
+recipe begins `unset JRPG_QUICK`**: before 008-C.2 it merely did not *set* the
+variable, so `JRPG_QUICK=1 make test` ran the gate with both stability runs
+skipped and reported `OK (skipped=3)`. During M1-D.0 the full
 suite was run five times to find stale assertions that a quick run would have
 caught just as well; that cost most of a day. The gate's long runs are
 mandatory for a milestone qualification and wasteful as a development loop.
