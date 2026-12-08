@@ -1,0 +1,339 @@
+------------------------------------------------------
+Loading rom: rom.nes
+File CRC32: 0x865DE658
+PRG CRC32: 0xCDACF567
+PRG+CHR CRC32: 0x1E041CFC
+[iNes] NES 2.0 file: Yes
+[iNes] Mapper: 4 Sub: 0
+[iNes] PRG ROM: 512 KB
+[iNes] CHR ROM: 256 KB
+[iNes] CHR RAM: 0 KB
+[iNes] Work RAM: 0 KB
+[iNes] Save RAM: 8 KB
+[iNes] Mirroring: Horizontal
+[iNes] Battery: Yes
+[Input] 2 NES controllers connected
+@@M mode=authentic
+@@M frame_budget=114000
+@@M target_frames=109000
+@@M target_emulated_seconds=1813.7
+@@M ntsc_fps=60.0988
+@@L INFO target: 109000 frames = 1813.7 emulated seconds (30.2 minutes) at 60.0988 fps
+@@M satisfies_sustained_requirement=true
+@@L PASS booted into the menu (got 0, want 0)
+@@M default_bank_shadow=0,2,4,5,6,7,0,1
+@@L INPUT sequence: d-pad down x9 to reach menu index 9, then A to enter, then NO further input until B at the end of the run
+@@M input_sequence=down*9,a,<idle for the whole run>,b
+@@L PASS entered the stress screen
+@@M initial_err_count=0
+@@M initial_frame_count=142
+@@M initial_missed_count=0
+@@M initial_iter_count=72
+@@M initial_sprite_count=32
+@@M initial_stress_chr=80
+@@M initial_stress_bank=8
+@@L INFO initial counters: frame=142 iter=72 err=0 missed=0 prg_bank=8 chr_unit=80 sprites=32
+@@L PASS the stress screen is drawn
+@@L PASS the screen states it performs no save memory writes
+@@B stress-start 2490 4218AA56
+@@D iVBORw0KGgoAAAANSUhEUgAAAQAAAADwCAIAAABg9S2cAAAJgUlEQVR4Ae3d7ZGkNhCA4Y7Fkbj8
+@@D y5E4LGdwoTgFB+AgTt47blkGpFa3kNTAvE9tTbFarWAaNQgxHyIAAAAAAAAAAAAAAAAAAAAAAOC+
+@@D 0ve0/Lgq7/6ltKy0ny1X2syuFzhF6bjV+rvy9U/GxCiVVNsBuvF2LCUBdo96/dJf29oBGm0Pt8Yz
+@@D gD50KQ2NSqMg4/Yw/sEQHYdArmVLCWcADEcC4N0xCwQAb0k5oivXu676wNVZRud6ueWvwEWRAHhr
+@@D yhWq8eK11A5wA/YzwPn/Ai6HBMBb04dA9pckkAAAAAAAAAAAAAAAcAmud2ZJ7WbwyfV6yy3vWxCg
+@@D RH8Lol7HtRb7Wx9dy942gRd6p9k+Huu41lJKgPTd9DEqpfJjBWN94IfqUXPQ0EJPMHv59q+W9oEX
+@@D vYYc1bVksyi7Lle5FDZDqQ98CUyALstSTgC9AvCLaxYo9fvoh9RjFkjU/OyynQCA3jqeAVzlwGzj
+@@D rgHOXMMAk6Rh9wG85cAleOf7e5UDAcbdB/CWAwG4BgD2mAUCgFCBQ4WGIzdHdHQ250rx/DWAMJTH
+@@D CHMmCjveBwB6ihpUeOfvU78X4QFfAs8A3nn97DJwyl2uAUgADHGjWSCGQADQVSp/rs60VYttezgD
+@@D YJTAaVApr51rAExynfsAxwrHX0kAdDa/S5Xm+7d/PRYyBMIQ17kPIOXer1cA2l3qGoAEwGxRr4Yo
+@@D zfe76gMA7qZ6H8BSH7gB7gPgrTXcBxBbYgC3pNwH0Ic69H7cj+s+wLZOtQS4gfPXAELvx8O4ZoFS
+@@D 3KtWAQC9eef7e5UDs9mvAUYvAwHs9wFGlwOXULoPMLocCGC/DzC6HAjANQCwxywQAAAAAAAAAAAA
+@@D AAxReqdVtdzefnZZ/O8Is7RZbb+6XsEbyvYSvaaxr3R/PY+SGF3Wm22Q3Hi4hgQQWw70TYDz2+ld
+@@D XktIgCdTxgnGoYjeciq8Xj+7rAxRSu3r5cahXbVNPNboM4ArAaS8PZwBMMTQa4C173YZ6ytnpFL5
+@@D mfXungWeSR8CZYcQYpP8s0De5fS98lFCxvbp5QDeTOnwKbX58mS7b6Cvou9TsJTrY31X41JoZ86T
+@@D 9e4vQVb14q/6X96a3q2y19SX//v7t+2PsVso1x6uaxvjWlw1z1/bzLSLv1zEIxNgd9jLJoOYzwDK
+@@D 8vZRr29fy5ntsS8PVT3tXCsBlM11JYDr1GzZnrYOuj0wp9xQbTn8y7AE8G5/c31LO/MToLrGC/V+
+@@D ye3C418t5d7ONKJmNgF2dbbRX8v//Off5cfSftuy/Vm01ey7PWfszsO7v2Z7vxL/4bLjhONfq+UX
+@@D TAA5pPd67N/W38b9uA9K8bldAszp/VI+N0q592eXJ1F2WPIMjZJhdkjGSIcR/+7YfzIBkmcWaPQR
+@@D tyEBhgY/uyWlrLtiAtzX2rn/+qk6Apby6HM9BbMD7Ij/i+S/CeA9OB2P9Ovjt2/fPh4/dsOy0Hba
+@@D +aj8sQPsQx3XKrxxaDjDtD3rZpb4i9PlEqBtbHpm2d7+8rgE/cOycDz52jvoGv05219dzj6F0vOa
+@@D 0+mPayzFv8EVD/9zEqCt/XUHbEuWI5A416WcfAMTYPd4LC+1P8cx/vJ5KvC64uAnDZif3pVvK7ja
+@@D 33b39HMMKj9DXz1q6u1nS9JhjKs/L8v2689rtz0pN6mgr0KmWA832fh3aV/K8Z+k7QxwLNePWG1H
+@@D 0DUB1kPROgY92f5xy3djXCk/L/v2n1nW1zunl6wJkI1/l/alHP9JeiWAqGPWMwlwPAno63W1L12v
+@@D MfouK+udmQCl+HdpX7peY4xVTQDJ5YBrCLFbXkeff31Kr9cAyXnGPA5ypNM1hhiGgueX09xBwhIZ
+@@D +Tz2rzkgnRzj37f9OwmZJB49xr2RJ8e/V4updjEn5SOWfiRb4r78ul1u3p5km49PtWuM+QfdEFF3
+@@D atPga4yv1UgP3iGQvX5zAhjbLy3vxrhrPujtP09sAoy7xvhajfQwLgHk9VZ5wzVDtX1pusaQtxHy
+@@D UoXR1xi/jBgCldq3DEX0cYV9B3jb14dw20e9nWd74GulUm1GecIR91i/1Pvtvc3bvv3MoLf/YM98
+@@D peDoBJBCn6smzLbCevLtlQCibk91uXrsf9iZ4WovVeh57k212Qx7AiR1gsVYXz/KdkyA5uX1MdUm
+@@D lAQDvPl5ON7uPCCYa1L8k3/+PrsshRNWcl40n9nO478kz0XwrtxyBsA4u70gg2z3t6VTWuqfWVa2
+@@D s6Ed5VlYSnbJgJnS681KGaSUZ8kwu3Kyo7v6VkgCyIQjEAq8h8hTq8l26FQeurgSYNdO2yeHebdz
+@@D +1+WcuO46AEu+sltOTMibz+a2usfl0utdUkA8XT0Url3GPYMF0+AGeYkQLbB3YeXVLdTv/Y4fwYQ
+@@D wzZIYavuiN7/g2XoYh/TJ/Nsj/1TO6vbmV0W9QSqD4FcQ6ybJgC9PxLRj0X8g7EDYhH/YLfeATea
+@@D RSkh/uiDHRCL+Eci+rGIfySiH4v4RyL6sYh/MHZArNvEPz30VcR32QHEP5LlhRUYh/gH275Khx0w
+@@D H/EPVnr9JuYg/sHSnHf0oID4B2MMGov4x3vqLETJ1b4CkfhjHr4HNxbxD8YOiEX84/FF3LGI/1Ww
+@@D A2IR/0hEP9bs+K+3WiK/5/UaQk6+xH8VM/jZ3msM+57XN0b8gy2hv833vD4O8Q+27gDZ3HHkCDQN
+@@D 8a8YPUZMfM+uivgHGz1GTHO+5/W2iH+w0WPENOd7Xm+L+AcbPUac9D2vt0X8g3UcI3KfuQHxD9Zr
+@@D jMiLjdoQ/2C9xojsgDbEP5gyRvROyfFquwbE/6LOvGWOHXAe8Z8kHb7jJPvrWr/68dNr9NPrt6qU
+@@D Guyy5c9r//rxfwh9BxyDuP1ZvsZr/dmdfC07QG+/1MI7tH/9+D9ENTRS+HatXfT1Hay3n90kVwd6
+@@D dvvXjP9DtO2AbPTftoOObv+a8X+IP35PHz/ZMJWedin66XNGb7G0rLQvhcs7ZQe8VfsXjL88T0OA
+@@D SIDY9kmAnpYALcvHMGV/GnaAq/2GDvRW7QfGX55HD5A4eXeAONF+bPsAAAAAAAAAAAAAAAAAAAAA
+@@D AAAAAAAAAAAAAABhlA8Gc31a2LbabjnbvncZGOjY1bwdce3fSkfP1hcSAOG6JMDuUf9fS30SAJMM
+@@D TYDS+GpbQaRxvUAHvRLA/r9cA+BCSAC8taR+jYIY9JoF8q4XAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+@@D AAAAAAAAAAAAAAAAAAAAAAL9D6OXoEXsh03bAAAAAElFTkSuQmCC
+@@L INFO screenshot stress-start: 2490 bytes PNG
+@@L STRESS frame 1800/109000 (30.0s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 3600/109000 (59.9s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 5400/109000 (89.9s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 7200/109000 (119.8s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 9000/109000 (149.8s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 10800/109000 (179.7s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 12600/109000 (209.7s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 14400/109000 (239.6s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 16200/109000 (269.6s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 18000/109000 (299.5s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 19800/109000 (329.5s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 21600/109000 (359.4s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 23400/109000 (389.4s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 25200/109000 (419.3s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 27000/109000 (449.3s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 28800/109000 (479.2s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 30600/109000 (509.2s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 32400/109000 (539.1s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 34200/109000 (569.1s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 36000/109000 (599.0s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 37800/109000 (629.0s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 39600/109000 (658.9s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 41400/109000 (688.9s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 43200/109000 (718.8s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 45000/109000 (748.8s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 46800/109000 (778.7s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 48600/109000 (808.7s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 50400/109000 (838.6s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 52200/109000 (868.6s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 54000/109000 (898.5s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 55800/109000 (928.5s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@B stress-midpoint 2601 7199BCE7
+@@D iVBORw0KGgoAAAANSUhEUgAAAQAAAADwCAIAAABg9S2cAAAJ8ElEQVR4Ae3d7XHkNgyAYdSSSjL5
+@@D lUqurHTgUtJCCkgRYTy3Nxp6KYAAP0TRep/xeHQ6LqWFCIrUyloRAAAAAAAAAAAAAAAAAAAAAACw
+@@D qfRfOn60/4rWk79EWzbqP11v1Gm8BaDC01g9DUsrk7dLf/1aVnheCwT0NHqtnnJ9/tsur/1vWz1A
+@@D hTZ+yLtb5xkgVI9dv7GmrIfxD9rZPbddpqeehiGQ87VAAAmARzMaEFeBAOCRjB7dmO+GygN35xmd
+@@D 2+s9/wvcFAmARzNmqM7Jq1YPsAH/GaD/VcDtkAB4NHsI5L8lgQQAAAAAAAAAAAAAgEsN+cssqX0Y
+@@D HN2Zhr9D8NQjwb90wyOE/gY3jXs+j51g0fXRMuQAfgklwNtvrQbndp2nEWP96bK2Ms9eEgC/RBNA
+@@D zLYr0/bqdH3oJjwtgfFoDQkg8eHKaclkPpaiut6ek4i5RRIAv9wnAaLbbUgAuwAeJ41+Po9cuD/2
+@@D +lD9AIDVBp4BQuuBq82bA/TMYYCLGAmQfI9TH7UeuAXtOv3s9cACSfk07Vi+bD2wAHMA4B1XgQDg
+@@D EjccKiTz5jZ6dIyUavf3T21Y/jmAcG8PZvBcLpy6da2Va9fv7doECDEa3JL2ZCSkPdSh9aOFPe5f
+@@D cgawh2Rytle0fjSqNrKbzAGicwPApaHBXbBL/qs9SX/6AwCg5m49a3R/6P7Ra9WlFf8cwFOGHECj
+@@D GyZA8j3ppFoeqFuVANoWk3IRVluTLrloi2/rVmcA7Qpsqt0dRAKg0RZzgOqIiARAi2TefSmXMz4H
+@@D CJUHANTc7ZPU6ucAnvKAy9p2E5oDVMuQAwi7bQKk+J3PJABa3G38I8p1/cTfA2CqJR97+T8HyMtU
+@@D 1wBhN0mA02WtjND60eNul4AkeBUo8fcAAPB9RK/3j1oPXM0/B5i9DCzg/xxg9nrgFrTPAWavBxbw
+@@D fw4wez2wAHMA4B1XgQAAAAAAAAAAAACgV+gvrarrfdu0bkmo7o+nHmNPQp8Q87HxN2c3Gs+at/XO
+@@D tjL8fh4jMYZs97RCcmN7wxNAfDkwNgH69zO6fKwhAfaWzD8qN8YJzqGIsV3R79c/XTaGKFr99nrn
+@@D 0K5aJza29gwQSgDR94czABotnAMcbXfIWN84I2nre7b79i6wq4YESIuuAkWXkzlq8tdPKwfwTVW7
+@@D SeMkoJWP9sST+tfo/p8uN1QuSj3XvNno8ZKHiw4ttDX9JT36h1j2UEfcw/pybvDvX7/lP8k3t3Fu
+@@D JVQytPxtcuAt/t6XkQD5cv7brjzpT52QnwfDud3qhhpK9ixvoXr6iiVAw/gklAChU7NnP0M9tPgm
+@@D x/4EKEu+1fPq/p3bNbbSXN5Tz74JUN3zQOuXWlP2N3RtfbSxzijZs6zVnDepvHwe/Xz9n3//46y/
+@@D 3FZPyf73ezf5ibfcc6315/E/r87YTMOrqiWjZXpKTkoAKY7B0fe/1fMZ/dsmwF6tX8xztdH62xOg
+@@D LJMiQ6PkuDokc2hDgtCyUW1ZuZYA0noG8GtIgKnBnycpsy8xBz9qAkDz8fHxGd/P3z9+/BAlYzkA
+@@D 81wX/6mdQRr0OYNnE28rtWVn5ccBOF7yeSQ+/1lW4jmzaQcgGoeGM1iaf7Kd4S3+n2u0+Hu4hkD9
+@@D I05//Q0HMlq/1kDFV/kR+s+4H63frtNYNhIguhx6X3s1+twR7dP4R22ZAP3157/t8qW873l1PPlC
+@@D 6L28JmGnx6AtPtr7Oj2NyJ7y5l7GP+Q8/toYy64rTbg+/bY+LxCqX+sRmxPg1escC2+9b+qb3Ofx
+@@D L1/V8L60LfoP1q3Y8R+zgaSMsar6zxWeHsuZAEOWS0fc5WdkXpxnAM+e2/HvOTNo9soBO/5jNpD0
+@@D Ma5tVAKIOWadmgDVysteJzQHcJ4B0qA5hme7eyWAHf8BjuqOfkhax1iGagKIftVCgvU7l52VH73y
+@@D 0UCldQ5wKr++VMa/OQFEeb97tX75Gv/Xgoxtn9PHWFu5/jo98c8t+JzEP8btUZ3Mid5jeXoyf49r
+@@D 1P+6RKD1lKHtavtfmj7G3Yd1q8I8/jFuj+gQqKe8f2BT0m5VsBt6vmDXX5o+xt3KggSwx1i7JIBE
+@@D LrzI0ASQs03742bH/2mW3SriaXCd9TcPITz1lDW07Y82BLKHcKcJkPacdK61WQL4D/DYM0B/utpn
+@@D gNMJQPMy/O6VANU+rD8BRGnT1SbefwYoV+YflfvPVNXl0617dvVp5xDjVpHpylN8PrfrH3XY9ST9
+@@D kkvyXTXS1hj7U13fuWy/3+qucj5ZLO9rOQDXI/6XMs4AEhwTR3vuFJnsRvtFz36WL0mRSXBqmq87
+@@D 91yLPwazT9PG/xoNPVq+Z1nTVo/xLppLRtnxx2D+Pj5fU/ZPdoOwy/vPGBKZe4SWtTX9JaOiqY4u
+@@D 9vn9tLwoDdoYuoQSoLp15/t6+10+uU3c9af/rMm69l/Sqr+GG2p8ctts0Sj7e1N/+XK5v3+1E087
+@@D AP1ngGiZZyIB6sv9ZwBt7lE+t7Ba/6gE+H79eoMbtX4xr2Zo5bXlNOgqkFZe4meAcll7cpu2P6cl
+@@D xXy/dj0PT4B7tf6nIfprEf/FOABr7R3/m87iI7Y+AMT/RuhK1yL+KxH9tYj/SkR/LeK/EtFfi/gv
+@@D xgFYi/gvtssB8H+utxfijzrPDRqYh/gvlt9NxAG4HvFfTLsPFNcg/osl/qJqKeK/GGPQtR4a/1t9
+@@D C+IDr0IQ/5WWPdUIPxH/9TgAaxH/xTgAaxH/xTgAaxH/xTgAaxH/lZY83bfte46/JeL/RD3fc4x+
+@@D xH+x4xu1Gr7nGP2I/2J5uI+Ohx7oMsS/YvYYke/ZtRH/xWaPEfmeXRvxX2z2GJHv2bUR/8VmjxGP
+@@D o8v37J4i/ouNHSPyQU8U8V9s4BiRux0bEP/Fxo4ROQBRxH8xY4zYcEmOAxBF/G+q7U/mOACjEH9V
+@@D +vqtJ8Ofb1HWn7JvMbIf/+05ANfv/+71j43/ZtLZ1xNVD8BpEI0fu/78AORlXt/iePwcdztG65+9
+@@D /7vXPzb+m7EDVJYx3nPDATDqL7ufsfXP3v/d62+O/2bueQBOH39JA5Ud4r+Z1xv4yPzxezp+jDBp
+@@D VZ3+nNavHQbj+6tD9c/e/93rHxh/2dcNDzAJsF38ZV92gPIy+XL0J1T/29xreP2z93/3+hviL7uL
+@@D HgAJov7vXT8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAw+bOQPM9FMh4MFnpamLZdrf7oMuCS
+@@D zIdOVl91usafSFI8kEx77dszzJq3C3xxtMKGV2lrnAkgZ1s3EqBangRAWNsTIacmgDa+yguING4X
+@@D +GLtGcD/WuYAmGLhHCD0WhIAU7Q1oGR+jYI4jLoKFN0uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+@@D AAAAAAAAAAAAAAAAAFzgf76zje1oVWxfAAAAAElFTkSuQmCC
+@@L INFO screenshot stress-midpoint: 2601 bytes PNG
+@@L PASS stress: the screen is still legible at the midpoint
+@@L STRESS frame 57600/109000 (958.4s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 59400/109000 (988.4s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 61200/109000 (1018.3s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 63000/109000 (1048.3s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 64800/109000 (1078.2s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 66600/109000 (1108.2s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 68400/109000 (1138.1s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 70200/109000 (1168.1s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 72000/109000 (1198.0s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 73800/109000 (1228.0s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 75600/109000 (1257.9s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 77400/109000 (1287.9s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 79200/109000 (1317.8s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 81000/109000 (1347.8s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 82800/109000 (1377.7s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 84600/109000 (1407.7s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 86400/109000 (1437.6s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 88200/109000 (1467.6s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 90000/109000 (1497.5s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 91800/109000 (1527.5s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 93600/109000 (1557.4s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 95400/109000 (1587.4s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 97200/109000 (1617.3s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 99000/109000 (1647.3s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 100800/109000 (1677.2s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 102600/109000 (1707.2s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 104400/109000 (1737.1s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 106200/109000 (1767.1s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 108000/109000 (1797.0s emulated): +1800 iterations (1.000/frame), errors 0, missed 0, state 10
+@@L STRESS frame 109000/109000 (1813.7s emulated): +1000 iterations (1.000/frame), errors 0, missed 0, state 10
+@@M final_err_count=0
+@@M final_frame_count=43606
+@@M final_missed_count=0
+@@M final_iter_count=43536
+@@M final_sprite_count=32
+@@M final_stress_chr=24
+@@M final_stress_bank=16
+@@L INFO final counters: frame=43606 iter=43536 err=0 missed=0 prg_bank=16 chr_unit=24 sprites=32
+@@M frames_run=109000
+@@M emulated_seconds=1813.7
+@@M emulated_minutes=30.23
+@@M iterations=43464
+@@M samples=61
+@@M worst_iterations_per_frame=1.000
+@@M err_count=0
+@@M missed_count=0
+@@M unexpected_resets=0
+@@M ppu_sample_windows=61
+@@M ppu_frames_sampled=7320
+@@M ppu_invalid_accesses=0
+@@M ppu_accesses_total_ungated=36879452
+@@M bank_index_frozen_windows=0
+@@L INFO sustained run summary: 109000 frames, 1813.7 emulated seconds (30.23 minutes), 43464 iterations, 0 resets, 0 invalid PPU accesses in 7320 sampled frames, 36879452 PPU accesses counted in total
+@@L PASS the run reached its target frame count (got 109000, want 109000)
+@@L PASS the run covered at least 1800 emulated seconds (1813.7 at 60.0988 fps)
+@@L PASS no execution error over the whole run (got 0, want 0)
+@@L PASS no missed frame deadline over the whole run (got 0, want 0)
+@@L PASS no unexpected reset over the whole run (got 0, want 0)
+@@L PASS no invalid PPU access in 7320 sampled frames across 61 windows (got 0, want 0)
+@@L PASS the bank indices kept moving in every sample window, so the banking workload never stalled (got 0, want 0)
+@@L PASS PPU traffic was counted throughout the run, including outside the sampling windows (36879452 accesses)
+@@L PASS the workload never stalled for a whole sample window (got 0, want 0)
+@@L PASS the workload iterated 43464 times (modulo 65536) over 109000 frames
+@@L PASS the stress screen is still legible at the end of the run
+@@B stress-end 3291 7A159B20
+@@D iVBORw0KGgoAAAANSUhEUgAAAQAAAADwCAIAAABg9S2cAAAMoklEQVR4Ae2d7bHjug1AUUsqyeRX
+@@D Ktmy0sGWkhZSQIpYvjureRquRIAAP0TK95zxeHhpGoRAgAQpX1sEAAAAAAAAAAAAAAAAAAAAAAAA
+@@D AAAAAABeSvqVtHL+uLylWB/tKyo81Kmmv1Y25Gt6Su26ovaBBeTjZDhHtd7Z1/Cyp69LffV6izHQ
+@@D IAdewDFg+XNer7Xv6au/HO3rXu+/Xu3VNjmwHfk05klR8pckSE8KpOlp9BWSY8s3avx2gx2ZkWb4
+@@D 5XtczZbj6devj/Zeu4YV4MWsDQAp7URDcjz9hvQRAuBbkYKnGQ1LfAqeooTkVBsnToEAAFSqM71n
+@@D BTBmvmh9VUnnjBttD9+R1HT8Z5dtCXa9TXJk53a951X4RhAA8N0x8gFjR+jPZ6L1tqpOfSR4XQCB
+@@D 4z//TOxp43fHUf0SAFDAHwDiPr/3tCEAYBn2kUhoD1A9dfH3a2gruv6efjU5AAAAAAAAAAAAAAAA
+@@D AAAfRfVObc8d36h8CX54Lv2q/4fXkPu+TuFtd6aFm9Nr8Y+Kp6Wn7JdWlVn8eFKbPxkfnTAERvvV
+@@D YltgFa8OgMuzmJJttJVHTIGhmV6UzxESACsJOWJ16dfq5wWAlHy36ogeisuLU75HH0M+PMeoFcDv
+@@D uB5pHjmeWd/vW9EAbutXWzGIgWWMCgBR1vdmaVU5swPAI2SIPnj/Mozpx06Bok7pDIA04hRo+LTq
+@@D TPkMPduWEQCAaaTgufXAmW/4JD2J0PUOrIcncG7Uppb3IZRiTS3DQxAAOck8pizqP6keHiKa6hj1
+@@D Wjm9eelP2fHu/Rrn1cND2CtA0Wuldp6jDXBUh+fRAv4sP1YPD2EHgJSO/+x6rWyM7uYBsKQMD5HG
+@@D neunQanRbiROgQDgM0nBza4EZ6yonA1TBeN6X5HXgcXsnLVBprZZvFcOxx+Qxcael2AvZjh9v/z8
+@@D +V4/j+S+D3B59V5JALyDaApkO0SbfG2m11aGJ9ECMn+1WEMAvANjEZfIeb9Hfn95yQpg+LSxsVkV
+@@D sRDDDgBxn/d75A8p77MHEDbBH0A1AMR33m/ITyNOe6KBN5DUdBpGAADAG4jO0NEVIFQ29FmVW0dX
+@@D gCVKQiOzUxE7kDQ5q/KKV6dq0EJ0DzB2E5w/a+/y1I8iNR37rtIWBmAMXlLO6dPQFCi5bzDJCpey
+@@D A1Xw/rfTtgL4R7dtJdlqBdgwVYNhNOe1o1YAeeceQPD+jyGNOKcfJV9rX2z5DCn4UY606LQKACBO
+@@D aLNrTG+jZsrdZtAhdoBNadsEa+/1SIu2fJJQqlZtQwy8AALg0rsWAIn7AJ9KaIm385NQALwihUj6
+@@D fQBbT7z/ffiX+/650OMfz/tQCt4H0Orx/lfiDwCtwUcGQLGstRG8/10YqY7WXmsTSo3SoI9aPEBz
+@@D ikgkAMDeNMzoof1xdaaX7Ylu1kfVwxOcptfGplrTWb/VwPv3ALPL8BCn94vP3YcHgOw08EYA3Few
+@@D qfXwENEAkOBSnhyb7J0HXrPP7Hp4CNsR7SHpmd1ftAIUs7XZ9fAQywOAPUCxDA+RgqdAKXIEdKm/
+@@D z3yvGPLEKRAAAAAAAAAAAAAAAAAAvI7Qh9Wqd3aNm8HFSued0Wi/0durA++Ie2RW5Vf7FRiIZn3j
+@@D 1WrNvb6n7K+51Dt9ZZSeWr/D7VMUSGw0ojlW/uxp75F8r58aAOKLgbEBsHCCIABaMAYsuf9TzE4J
+@@D jNRFkzOkX4kEwN19kyMVvOujybfrNfn+AIBGbFebMRN7ZsoZ/Wo0BIDUVs57vdZvf/msISpaWBUA
+@@D YubKQ/p1OsTpOs4Zt6q/cV1afU+/l6uAAA0phJ2KaFmNR/6oftP8U6BoeZR98HIAGET6FTuPn911
+@@D dZp06lldGUJdDCGqf7HcIFwUOc9cbHS85GHaUhGPtIaW///PP45HVJ/kyLCjLT30p1h2qpMXnPKL
+@@D jiW+vc3F/kYvfn2i5adjoN/pNWl2s/u4HnY/KvOyR7ePDIDLc4/8i5yL/XObH2gx8EAAyMMxYOQD
+@@D eYOQHLu9Ngx55dcAaEtkUXgoANKIlM9/vXdNkiMlmxcA+YKg6X8PgIbrTcHUtFieztiIDA1Vylbn
+@@D /NWL9f/93/+dD7+ja/VRZ5rRsqfcL/8SAHKT32B/W582PR9iVQAkZYazF19tDAiAfFop1ou5Gpxt
+@@D jA2A/La/+GgOgEe9X8alBG09XuTfM5/8XfL3AGirqvYuo/divcwhmammsxwSLkoAXOb+s43t/TI5
+@@D AKYafw0/fvw4y6mW+Z1HEPeDiHMJFoiA/afgn8m+BuCr/PPnz6Pm68+vsujTsCH/oH8MkmNz5tfH
+@@D 7uJSqZWjM1+b/b8ed/sbwot2uKegDStYmr/YhgmNrr+cW/woG+azZR5oATBJf2lKRbRyKqW5xco2
+@@D +fdy1f5R+fcUNHpdGzl9zgwHOuaeH785h+EoFN+lyclPIcSh1Sj97+V++fmz3d4j3+7XY3+PnLv9
+@@D /ddlj+8WpI7zXedg59NP5wpw4VjiQ5eQgilQPpMNsU/VblX5zn499rfl2PLlb/tfGuR/2l3IPsyY
+@@D Qc/nHxkNK4DBscm77zGc+t/rO/WRiH3sske+3a/H/h45Rlnb44luT62vxcwLgMv6m0avAD05brHe
+@@D 0HBqADiHYKz9e+SLaX/PdW0UAH4Mh7ivj+eyexhIfs/WWvtq/b3ZJce9yK/q33ZdfvnOcgrmA8l3
+@@D CnTxyHO2dgqvyk/mHqN6va/0/iKeTeoMUlOO+3lg/6cxJoniOXFopvfM0HlNQ46bfJv4anvnTNms
+@@D T4PdtGPKGZNum/03xW8a20GLA9BctvtNf+a4ku2GpVV/uxxt7wyAIfIP/z4moKgObbTZf1M6A8BY
+@@D gucFwD3HlQl7gGh7+XMPWmVIAFw+rflMALTZfzsalsjqEqzJv7e3y1r7Hhr0SbVz8WIv0q1Ptf6u
+@@D s50CCWi0WUcbgHsbLYGxy1r74qsPzLj39v3hGpVv62mnoKDSEwCeW+Wi5Al2WWtffLU47YXkFH2u
+@@D qk//ChCSX3R6j/21XmZEyCevOanjVEdbzTX52lJu+5w9/LYcf/tqL+KjZ0VylqtDJkPxhx9MIY8E
+@@D BuB5Xmb/6Axti7IndU+/1Zm+qv/5HJ25qyuS3W9UT1u+Rx+n3UL27OcyCrI5uV2cjqLJqdZHyx5O
+@@D /S8FbQDu7fv17AwAQ47HqtGWs9E8alO0eH1RAFSf7fZ5vb8swUnuWwVAsbwpebBWB8b+5rDokq2V
+@@D U2S9Ljp0MvMBCQZAcuy82/SMyj/tr61syZ1KTeX5Htvxz0yebw6LyrTLHqJy2vTxSPPoqQWeR75t
+@@D f48m7/DIh2lzyv4AEGXs9wwATWAoAM7r7Zc/KgBeM0/Pw3bQooGK3p+aTkvspTw6qFpq4Q/Ifv0b
+@@D 9CyWxbS/326plmJ99wCIUv3uJJgK9l8J1l8L9l+J8c1hb+EzlMf+0IL/FAtmgP03ggFYC/ZfCdZf
+@@D C/ZfCdZfC/ZfCdZfy2vs778P9SJedIqC/VeSHB8ogHlg/8Xkn05hAJ4H+y9G+9wiPAP2X0x613/0
+@@D fBzYfzHkoGvB/uv5yFMIjVXfrmyA/WENjMFasP9iGIC1YP81sASvBfvvAmOwFuy/GAZgLU/b//hR
+@@D g4NvdfKQs/AUAvvL2lOght/ZhYFg/8U0/M4uDAT7ryQ1/c4ujAL7Lyb/orLv/Du7BlNzdOxfZe4e
+@@D 6RyAT/id1zlMzdGxf5W5e6S7UHLQC1NzdOxfZe4e6UN+53Uas3N07G/DHmkxo3J0Pu3YBvZfzIwc
+@@D nTHwg/0XMyNHZwD8YP/FGDl69EiOJbgB7L8pPf+yyBj0s5H905+/SjL8+zz2lG80u3zr013+MQCf
+@@D bZ/Z8v32v1MIgLsS9iN6Ad9Hfv7LRccYnE5/WYL31P/z7H+gngIVdar2qjUzVP8w+ckxwHkAfDf7
+@@D yDb2r8AATBqAYgq0j/5vl++3v4voBfzM+Nc/0/kwLuNbyf+yPvZZa38JwQAMlJ97P/ZZYn/xY2jZ
+@@D cAFF1b+V/MvXf2OftfYXZwBIkOgFSBDkI79HPgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+@@D AAAAAAAAvJj8u7WkA0NOqD7/06PS5evBPP1qcrRyUX60DJtiD9gQB2orh7ynqLnxalHC0cxw9GJ7
+@@D IQBezQ4BcJcTdZ0hASCl3j16EgAvZnYK5Ekh7u0l3rtR0xkAdqrmTI1gU1gBpEPPtvfCRrAHcOrT
+@@D 0J4AeAEPpEDFcv4WZ3u7d9FVEgdp0ClQtF8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+@@D AAAAAAAAAAAAAAAAAAAAAAAA+Ej+Ajd3RXufOeLEAAAAAElFTkSuQmCC
+@@L INFO screenshot stress-end: 3291 bytes PNG
+@@L PASS returned to the menu after the stress run
+@@L PASS the menu is intact after the stress run
+@@L PASS the stress run restored default banking (got 0,2,4,5,6,7,0,1, want 0,2,4,5,6,7,0,1)
+@@L PASS no missed frame survives to the menu (got 0, want 0)
+@@B stress-back-at-menu 2249 EF614326
+@@D iVBORw0KGgoAAAANSUhEUgAAAQAAAADwCAIAAABg9S2cAAAIkElEQVR4Ae3c25LrJhCFYd7/odO5
+@@D yM7EkdXNWhw8kvx/tWuKwgjwmEMjj3ZrAAAAAAAAAAAAAAAAAAAAAADg8eKvyNKv/w6XnOa7bbmV
+@@D W41m/c/SRf1ZP1vvfbm/H/yC18+pGBzdfLGt5WmlrUN+9/2ezoGBenAD/3xgrz9f87PyM23Np922
+@@D 3vP195u9OlYPLud1GVNClNeXmmkmBMr6WbRl1VPXX+Tovzdc0Y4wQ69fGWp1PUq7en+ya+scdoAb
+@@D +90J0M5OolY9SrtWfxoT4KuEeTdjYIsP8y6KVU+3cHAXCADOuSti9A6vu+sXV9aipLXSN3MHUOoR
+@@D d4zhfrLzGNyYeCamX5VWZP3JMgf6c9rEWP+zV8f6CcOOAbo7rYjNh9p4uYv1WxNAyUdHCIfdLP9Q
+@@D T5E+HShu/WEegk/TRU6Uh2Y3v8mhUVsxAer6kRpbid0V1F0prQ/+1MAE2JrWWx8r6ZbBH8MfarYD
+@@D nC57r4nJ+kVZPVnmHSeAfhVSCz/scO4CDdcfe+4CuaHLQHk3BArzrpT+ywEAAAAAAAAAAADwcGH+
+@@D cVsTvhntFp7sqpIfvT+221Q/bsb9kwQ955BfjLm2oZ9uf1bVr7yKC/nYBMiucidAyH9U5+5sSp3d
+@@D a5VXcSFjA2XVBNDFv39S2vKQbGZAZ5ndUEosj4u60Q5QR1MDfXDfFzvAA939DJBldt+L+BaYAA9X
+@@D 7NdWfjdUaOu6epovlu++qfDPGAx3AAAAAAAAAAAAAAAAAAAAAAAAAJdlPTlVlHfzs/rdfkbvefas
+@@D kpn3i4foPvvb5p6dLeqPf/9LCGVgzbSr9GpycuKuig/4Z4CK5Zv/cP1pE2LNertMAFSK/T3kh9Oz
+@@D 8kV80pwJMNPuzASo28Wj6Ou3Xt4NsRSTA3qgfJ2Ph2ACZK/W+bixKG9x6CGNUn4mzh5oV3z1vQm9
+@@D XQC4OXfls8oPHC67+e6OEeb3BmJ5PIESluxIKzkxcU7QW6zzlVdxY+4h9ZMTQMmvMQHQ8fPRFlv/
+@@D oXw3VFDKH1ovct6rajIrjgrnkI2HqFfr+RBl1Q7glllbPxPgsboDWjzU7pgASp01JgD6wrl7s3AC
+@@D WKFIDN2KqUMgJYTL6gGAR3BX4iztrqzd+sX8gRV9rB5lUwq+N7iXgVAnOx50c9x0XbOev+PMENw2
+@@D fQZ3AMXL3SEmgF4PLmpsArT/bwVFbUX80E3XNXfrD743QNfwBGjODjC2M9Q1K/nuQNR3gPmrcAkz
+@@D IYo+AdrS7xOs/PkdYNNVuAprix+eAE37HiDMuzFFftZuoQ6BsnaVegDgktxDarHs6TtJtzPiSt+S
+@@D xTi4Hw/FcNwvbv0LQxGxpP4q8LlDcGMC4ILcQ+QvToCBEIsJgI677wDzV+Gr3f0MMH8VvlqM3qc/
+@@D rcoNUZReHSoJ7scDwBrh3Fw/vDRTf/O/fzhNK+2G9v2AWx5PsPYQvKT+02NGlGcPpfX68uB26nfa
+@@D Mejn63/9+Z4/1nqWU+crr+LG3BDodSV2Q5EsP1vps51BF3yfgFq9Isb0bc1VIdbuHWD+KtxSNyTI
+@@D doD2GxOgbTsDzF+FW+pOgKZ9P1DUHyvu9rgTLysZfJ8AAP9xV+glO8BAu6dppd2s/8W5XCmPJ9gd
+@@D igzUeRrux+YzQHAb9Du5Z4APTIDDz/d8HRMAHcWAGDgs1vWI9b8WOJRvpuB7ANTGdgB9QIztAPPt
+@@D vteQ5ay6Crc0PCj1HWBtetMZYP4q3FV86m7MTP1uu1nJsdCOCQDgiYqVtXt4VfLdepq5I2XlM8oO
+@@D oHQ1+H7gGX4+v2wsFjk70kXO6TEg1oVGYkn9VdzAz+hv8kDcmq5z3vs5NgSZAPhjYAK4oVGWDufQ
+@@D +br8R3J3aHIHCL4f+EIzK7Gen6X1dXdsJ8noO8D8Vbi0sQnQzk6idX6WdncAMV1jAuCP8O8CWWm3
+@@D nlXla3UINBOqAcCtRO9ce8jM0uHcF3frGdgx3J0k62d3Z1Cadn8/+JAQjqFuWmz35xys1KOU39dn
+@@D PfoPbpveyy9OgMPP1/yx8vqO0cwOMwGerLuPi4MszD9JaMmALkIXawLEusNrlIfm7CWlHlzIZ8KJ
+@@D sXrG+jO2TivllRrGrsKvmQkhrjkBsgqZAPgjhu6W1CGBOziy0EWfkPP913vb7SchEICbGFjJrBV3
+@@D YGeI3v11pd1V5d1+Kv2f+f1gsYUx98/ZIISYfr5Xdbvd8s0/h4j9EUvqr2KjhRPg8LOuf75Xdbtu
+@@D +VX9ZALcjLVft94h9XRghb+/754ALd+prK5mO0zIoWNWDz6kHmr1kHLTq3ql9MctvzsEmr8KW3SH
+@@D 2vsOMJxe2CuxLSYAOpShNpkeiIKyOCEucxfotIZWhoiEQACup7tiKStZmPe/W29RLDop7jBueTyH
+@@D /umGeXvOjZvd/FrI0bP7vvAo+iLHBMADHTb67mjQD2cD8YybX3dV7E8z3xceRd8BDleJOfpKrJTR
+@@D O7mqXSbAw7lD/+cqPed9B2h+/fq13f4svwpfIcz702He7x8Imeretrz/SrtZPQAAAAAAAAAAAAAA
+@@D AAAAAAAAAADwee5jVu5D5QOPcWXtnqaLdrP02MNlVldXveWQ/5+i4vHR7kN2Yvlnyp7Z7ZZ309mj
+@@D hnq7P8/XD/eh7X+4sW7Ler8fy//qZ6DdwbF28LkD4vVnW9SHte44AdxXH8UNFUJ4aH3H4Fs4AeIj
+@@D 8c98E93f8yG/9fqjlFdefZSZHUCpZ8eKuCq9w6r3q9e5Nl959VFi4gyQ5ceeM4CVbmfbRWMCaHV+
+@@D 1wSwPpWBCRDTwUDrDfSQ/z+fhSFKM/vp1tMNgbLQTslv5u8NAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+@@D AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+@@D AAAAmPI3DRCyEa9Ut5UAAAAASUVORK5CYII=
+@@L INFO screenshot stress-back-at-menu: 2249 bytes PNG
+@@M mode_final=authentic
+@@M mutating_calls=0
+@@M frames=109170
+@@M checks=90
+@@M failures=0
+@@X 0

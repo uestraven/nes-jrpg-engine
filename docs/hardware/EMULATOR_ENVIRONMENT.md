@@ -163,34 +163,41 @@ Checks 6 and 7 matter most, because they are performed by Mesen's independent
 MMC3 implementation. Check 7 in particular resolved the jsnes disagreement — see
 `docs/hardware/JSNES_DISCREPANCY.md`.
 
-## 6. Limitation: per-screen screenshot capture is not automated
+## 6. Per-screen screenshot capture IS automated
 
-`make mesen-capture` captures the **main menu**, which needs no input. Capturing
-an *individual* diagnostic screen in the container is **not** automated, and the
-reason is specific:
+> **This section previously said the opposite.** It recorded that per-screen
+> capture in the container was not automated and not practical. That conclusion
+> rested on one true observation and one wrong inference. Corrected
+> 2026-12-05; the superseded reasoning is kept below because it explains why
+> the obvious approaches do not work.
 
-* `--testRunner` can drive input through Lua but **does not render**, so there is
-  nothing to capture. Verified: a capture during a testRunner session is a
-  uniformly black image.
-* GUI mode renders and can be captured, but driving it needs keyboard input, and
-  Mesen's key bindings are **opaque integer key codes** assigned by its own
-  auto-configuration (observed: A=4097, B=4096, Up=4125, Down=4124, Left=4123,
-  Right=4122, Start=4107, Select=**unbound**). There is no documented mapping
-  from those integers to X11 keysyms, so `xdotool` cannot be aimed at them
-  reliably, and Select has no binding at all.
+**What is true:** `--testRunner` does not render to a window, so an X11 capture
+of a headless session is a uniformly black image. And Mesen's GUI key bindings
+really are opaque integer key codes assigned by its own auto-configuration
+(observed: A=4097, B=4096, Up=4125, Down=4124, Left=4123, Right=4122,
+Start=4107, Select=**unbound**), with no documented mapping to X11 keysyms, so
+`xdotool` cannot be aimed at them.
 
-Rather than reverse-engineer an undocumented key table, the capability is
-provided where it is cheap:
+**What was wrong:** the inference that a frame therefore cannot be captured.
+`emu.takeScreenshot()` renders the current frame and returns it as a PNG in a
+Lua string, independently of whether anything is on a display. Combined with
+`emu.setInput` for navigation and the stdout reporting channel for exfiltration,
+the whole capability falls out:
 
-* **Screen content is already verified** — by Mesen reading the nametable in
-  check 1, and in far more detail by this project's own emulator, which decodes
-  every screen to text (`tools/nesemu/screen.py`).
-* **Per-screen captures come from the desktop**, interactively, which is both
-  trivial and more useful than an automated capture nobody looks at. See §7.
+```
+python3 -I tools/container/run.py --script qualify_screens.lua \
+    --mode authentic --out build/evidence
+```
 
-This is a deliberate stopping point: the assignment asks not to spend
-disproportionate effort on host infrastructure, and the verification value is
-already obtained.
+Measured on 2026-12-05: one run navigated the menu with the controller, entered
+all ten diagnostic screens, and produced **17 genuine 256 × 240 PNGs** — the
+menu, each of the ten screens, the five further graphics pages and the
+controller screen under load — alongside 123 passing content assertions, in 3.2
+seconds. Each image's byte length and CRC-32 are declared by the harness and
+checked by the driver, so a truncated capture is reported rather than written.
+
+See `docs/architecture/REFERENCE_EMULATOR.md` for the transport, and §7 below
+for the desktop procedure, which remains the right tool for interactive work.
 
 ## 7. Desktop procedure, for the project owner
 

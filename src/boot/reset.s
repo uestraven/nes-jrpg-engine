@@ -19,7 +19,6 @@
 ; -----------------------------------------------------------------------------
 
 .include "engine.inc"
-.include "diag.inc"
 
 .segment "CODE"
 
@@ -92,8 +91,16 @@ vblank2:
         jsr ppu_load_palette
         jsr ppu_clear_oam
 
-        ; ---- hand over to the diagnostic application ----
-        ; diag_main enables rendering and NMI itself, once its first screen has
+        ; ---- hand over to the application ----
+        ; The application enables rendering and NMI itself, once its first screen has
         ; been drawn, so the very first visible frame is already correct.
-        jmp diag_main
+        ; The application entry point, not the diagnostic's by name. Each ROM
+        ; target supplies app_main, which is what lets this boot sequence be
+        ; SHARED between the accepted diagnostic ROM and the production engine
+        ; rather than forked. The diagnostic's binding is in
+        ; src/diagnostics/app_entry.s and the production one in
+        ; src/world/app_entry.s; both are aliases, so this assembles to exactly
+        ; the three bytes `jmp diag_main` did and the diagnostic ROM's machine
+        ; code is unchanged.
+        jmp app_main
 .endproc

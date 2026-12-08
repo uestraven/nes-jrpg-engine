@@ -1,0 +1,73 @@
+=== 522ec8f (008-A) vs 008-B candidate, population state 0 ===
+  entity population state 0
+  route: 1420 frames, 17 input phases
+
+frames compared                  1420
+missed deadlines (timing, not presentation)  A=0  B=0
+frames with differing graphics    0
+scalars that ever differed        0
+
+RESULT: EQUIVALENT -- the presented world is identical on every frame
+
+=== 522ec8f (008-A) vs 008-B candidate, population state 1 ===
+  entity population state 1
+  route: 1420 frames, 17 input phases
+
+frames compared                  1420
+missed deadlines (timing, not presentation)  A=0  B=0
+frames with differing graphics    0
+scalars that ever differed        0
+
+RESULT: EQUIVALENT -- the presented world is identical on every frame
+
+=== 522ec8f (008-A) vs 008-B candidate, population state 5 ===
+  entity population state 5
+  route: 1420 frames, 17 input phases
+
+frames compared                  1420
+missed deadlines (timing, not presentation)  A=80  B=48
+frames with differing graphics    0
+scalars that ever differed        0
+
+RESULT: EQUIVALENT -- the presented world is identical on every frame
+
+=== 522ec8f (008-A) vs 008-B candidate, population state 7 ===
+  entity population state 7
+  route: 1420 frames, 17 input phases
+
+frames compared                  1420
+missed deadlines (timing, not presentation)  A=106  B=61
+frames with differing graphics    0
+scalars that ever differed        0
+
+RESULT: EQUIVALENT -- the presented world is identical on every frame
+
+=== 522ec8f (008-A) vs 008-B candidate, population state 8 ===
+    NOT APPLICABLE. State 8 is the 008-B eight-active/three-rendered resource
+    fixture; the 008-A baseline has only eight populations (0-7), so there is
+    no counterpart to compare against.
+
+    The first run of this comparison reported "frames with differing graphics
+    1420 / RESULT: NOT EQUIVALENT", which was a measurement artifact and not a
+    defect: the tool pressed SELECT sixteen times looking for state 8, the
+    baseline cycled 0-7 and landed back on 0, and the two machines then ran
+    DIFFERENT POPULATIONS. compare_streams.py now refuses the comparison
+    instead:
+
+      !! baseline: population state 8 is UNREACHABLE on this build (it settled
+         at 0). Equivalence is not applicable to a population that exists on
+         only one of the two builds -- compare a state both have.
+
+=== NEGATIVE CONTROL: park bounded one entry short ===
+  route: 1420 frames, 17 input phases
+
+frames compared                  1420
+missed deadlines (timing, not presentation)  A=46  B=48
+frames with differing graphics    1337
+scalars that ever differed        0
+  frame 36: presented graphics differ (A 42691472c3832e3a, B 6ed23fc3e72bc385)
+  frame 37: presented graphics differ (A 9888a4c4477e1924, B 417f15d9da891fcc)
+  frame 38: presented graphics differ (A d8a175ffc5cb33d4, B a99da41225b1dce8)
+
+RESULT: NOT EQUIVALENT
+DONE

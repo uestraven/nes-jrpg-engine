@@ -1,0 +1,47 @@
+{
+  "$comment": "Temporary engineering map for the M1-B palette correction. ORIGINAL WORK. Game-owned content per decision record 0002. Establishes no setting, geography or narrative. This is a TEST PATTERN, not a place -- it is not meant to look like anywhere.",
+
+  "name": "palette_demo",
+  "id": 3,
+  "tileset": "village",
+  "palette": 0,
+  "init_view": [0, 0],
+  "$spawn_comment": "Where the player starts, in metatiles. The asset pipeline refuses a map whose spawn metatile is not enterable, because a player that starts inside a wall cannot move and the demonstration is unplayable.",
+  "spawn": [8, 7],
+
+  "$size_comment": "16 x 15 metatiles is exactly one viewport, so the whole pattern is on screen at once with no region selection involved.",
+  "width": 16,
+  "height": 15,
+
+  "$purpose": "Proves the engine can give every 16x16 metatile its own background palette. M1-A could not render this map at all: the asset pipeline rejected any aligned 2x2 block of metatiles whose palettes disagreed, on the false grounds that an NES attribute byte selects one palette for its whole 32x32 pixel area. It does not -- the byte is four independent 2-bit fields, one per metatile. See docs/milestones/M1A_ERRATUM.md.",
+
+  "$pattern": "Deliberately adversarial, because a pattern that changes palette only on even boundaries would pass under the withdrawn restriction and prove nothing. Rows 2-3 alternate all four palettes so that EVERY attribute byte in that row is $E4 -- palettes 0,1,2,3 in reading order, the canonical example from the NESdev page. Row 5 puts a palette boundary on an even column (legal before), row 6 on every odd column (illegal before). Rows 8-9 mix block runs with odd-aligned changes; rows 11-12 change palette at every single metatile in both axes.",
+
+  "$appearance": "It will look like a checkerboard of unrelated materials, and that is the point: water tiles beside wall tiles beside floor stone is not scenery. The engine has no opinion about what a metatile depicts, so the test pattern exercises the colour path without needing artwork that pretends to be a location.",
+
+  "legend": {
+    ".": "grass",
+    "~": "water",
+    "B": "wall",
+    "S": "stone",
+    "T": "tree"
+  },
+
+  "rows": [
+    "T..............T",
+    "................",
+    ".~.~.~.~.~.~.~.~",
+    "BSBSBSBSBSBSBSBS",
+    "................",
+    "~~~~~~~~........",
+    "~.~.~.~.~.~.~.~.",
+    "................",
+    "BBBBSSSSBBBBSSSS",
+    "BSSBSBBSBSSBSBBS",
+    "................",
+    ".B.S.~.B.S.~.B.S",
+    "S.~.B.S.~.B.S.~.",
+    "................",
+    "T..............T"
+  ]
+}

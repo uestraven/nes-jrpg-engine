@@ -1,0 +1,62 @@
+{
+  "$comment": "Temporary engineering map for the M1-A world engine demonstration. ORIGINAL WORK. Game-owned content per decision record 0002. Establishes no setting, geography or narrative.",
+
+  "name": "overworld",
+  "id": 1,
+  "tileset": "village",
+  "palette": 0,
+  "init_view": [0, 0],
+  "$spawn_comment": "Where the player starts, in metatiles. The asset pipeline refuses a map whose spawn metatile is not enterable, because a player that starts inside a wall cannot move and the demonstration is unplayable.",
+  "spawn": [8, 8],
+
+  "$size_comment": "32 x 30 metatiles = 512 x 480 pixels = FOUR viewports (2 across by 2 down). This is the oversized map the assignment requires: it exceeds a single visible screen, and the engine renders a selected region of it without ever holding the whole map in the 2 KiB of internal RAM. The four aligned regions are view origins (0,0), (16,0), (0,15) and (16,15).",
+  "width": 32,
+  "height": 30,
+
+  "$palette_rule": "The river occupies columns 14-17 on every row: column 14 and 17 are water_edge, 15 and 16 are open water, and all four are palette 1. The aligned 2x2 blocks are therefore columns 14-15 and 16-17, each entirely palette 1, so the river never shares an attribute cell with the grass beside it. Everything else is palette 0.",
+
+  "$region_comment": "Region (0,15) and (16,15) start on an ODD metatile row, which is deliberate: it exercises the renderer's handling of a view origin whose attribute grid is offset. See WORLD_RENDERER.md -- the engine constrains selectable origins to even rows for exactly this reason, and the demonstration selector only offers even origins. The row is named here so the constraint is visible in the data rather than only in code.",
+
+  "legend": {
+    ".": "grass",
+    ",": "grass_tuft",
+    "#": "path",
+    "~": "water",
+    "W": "water_edge",
+    "T": "tree",
+    "F": "fence"
+  },
+
+  "rows": [
+    "TTTTTTTTTTTTTTW~~WTTTTTTTTTTTTT.",
+    "TTTTTTTTTTTTTTW~~WTTTTTTTTTTTTT.",
+    "..,....~......W~~W...........,..",
+    "..............W~~W..............",
+    "...TT.........W~~W.........TT...",
+    "...TT.........W~~W.........TT...",
+    "..............W~~W..............",
+    "......,.......W~~W.......,....~.",
+    "..............W~~W..............",
+    "..TTTT........W~~W........TTTT..",
+    "..TTTT........W~~W........TTTT..",
+    "..............W~~W..............",
+    "..............W~~W..............",
+    "..............W~~W..............",
+    "##############W~~W##############",
+    "##############W~~W##############",
+    "..............W~~W..............",
+    "..,...........W~~W...........,..",
+    "....TT........W~~W........TT....",
+    "....TT........W~~W........TT....",
+    "..............W~~W..............",
+    "..............W~~W..............",
+    "......TTTT....W~~W....TTTT......",
+    "......TTTT....W~~W....TTTT......",
+    "..............W~~W..............",
+    "....,...~.....W~~W.........,....",
+    "..............W~~W..............",
+    "..............W~~W..............",
+    "TTTTTTTTTTTTTTW~~WTTTTTTTTTTTTT.",
+    "TTTTTTTTTTTTTTW~~WTTTTTTTTTTTTT."
+  ]
+}

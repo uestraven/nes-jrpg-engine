@@ -3,9 +3,22 @@
 Get the diagnostic ROM running on a real NES in about ten minutes, and know
 within the first two whether anything is seriously wrong.
 
-This is the short version. The full procedure — fifteen checks, pass and fail
-conditions, troubleshooting — is `PHYSICAL_VALIDATION.md`. Do the quick start
-first: if something fails here, the long version will not help until it is fixed.
+> **Start here only if you have the hardware in front of you.** This project is
+> **emulator-first**: the validation that gates the current milestone is
+> `EMULATOR_VALIDATION.md`, which runs the same ROM on your own PC or Mac in
+> about twenty-five minutes and needs no NES, no cartridge and no flash cart.
+> Physical hardware validation and a dedicated cartridge are **deferred to
+> optional M9**. Nothing in this document is a prerequisite for accepting the
+> current milestone.
+>
+> If you do have an EverDrive and an NES, this is still worth doing — real
+> hardware answers questions no emulator can — but it is optional and it is not
+> blocking anything.
+
+This is the short version of the hardware path. The full procedure — fifteen
+checks, pass and fail conditions, troubleshooting — is
+`PHYSICAL_VALIDATION.md`. Do the quick start first: if something fails here,
+the long version will not help until it is fixed.
 
 You do **not** need to install a compiler, build anything, or touch the
 engineering environment. Everything you need is in this package.
@@ -29,11 +42,20 @@ engineering environment. Everything you need is in this package.
 | `SHA256SUMS.txt` | checksums, so you can confirm the files arrived intact |
 | `m0-diagnostics-manifest.json` | what is in the ROM and how it was built |
 | `QUICK_START.md` | this file |
+| `EMULATOR_VALIDATION.md` | **run the ROM on your own PC or Mac first** — no cartridge needed |
 | `PHYSICAL_VALIDATION.md` | the full fifteen-check procedure |
+| `evidence/` | screenshots, save files and reports from the engineering runs |
+| `reference-emulator/` | the pinned emulator configuration and the reason for each setting |
 | `RESULTS_TEMPLATE.md` | fill this in and send it back |
 | `KNOWN_ISSUES.md` | **read this** — things that look like faults but are not |
 
 Only `m0-diagnostics.nes` goes on the SD card.
+
+**No cartridge yet?** Start with `EMULATOR_VALIDATION.md`. It walks
+through running the same ROM on Windows, macOS or Linux in the emulator the
+engineering work used as its reference, which shows you what every screen
+should look like before you test real hardware. It needs no compiler, no
+Docker and no engineering tools.
 
 ---
 

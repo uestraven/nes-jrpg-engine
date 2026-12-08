@@ -16,6 +16,7 @@ Three distinct kinds of test live in tests/, and they are never conflated:
 Test class names carry the prefix so a reader of the output can tell them apart.
 """
 import json
+import os
 import pathlib
 import sys
 import unittest
@@ -47,6 +48,28 @@ MENU_TIMING, MENU_STRESS = 8, 9
 
 # NTSC vertical blank, in CPU cycles: 20 scanlines * 341 dots / 3.
 VBLANK_CYCLES = 2273
+
+
+# ---------------------------------------------------------------- run tiers
+#
+# Two tests of ~480 -- the 36,230-frame player-only and NPC-inclusive
+# stability runs -- are 25 of the suite's 39 minutes. They are mandatory for a
+# milestone qualification gate and wasteful as an iteration loop, and running
+# the whole suite five times to find stale assertions cost most of a working
+# day during M1-D.0.
+#
+# So: `make test-quick` sets JRPG_QUICK=1 and the long runs skip themselves.
+# `make test` is the gate and runs everything. A quick run REPORTS ITS SKIPS,
+# so it can never be mistaken for a gate run -- a gate run has none.
+QUICK = os.environ.get("JRPG_QUICK") == "1"
+
+
+def skip_if_quick(test, what):
+    """Skip a long-running test under `make test-quick`, loudly."""
+    if QUICK:
+        test.skipTest(
+            f"{what} is a qualification-gate run, skipped because JRPG_QUICK=1. "
+            f"Use `make test` for the gate -- it must report zero skips.")
 
 
 def require_build():
@@ -147,3 +170,125 @@ class Session:
 
     def contains(self, needle, page=0):
         return screen.contains(self.nes, needle, page)
+
+
+# --------------------------------------------------------- the world engine
+# The production ROM is a SECOND target with its own artifacts and its own
+# symbol set. Everything above addresses the accepted M0 diagnostic ROM and
+# must keep doing so, so the world engine gets its own paths and session type
+# rather than a mode flag on the existing one.
+WORLD_ROM = BUILD / "jrpg-engine-demo.nes"
+WORLD_MAP = BUILD / "jrpg-engine-demo.map"
+WORLD_DBG = BUILD / "jrpg-engine-demo.dbg"
+
+
+def require_world_build():
+    missing = [str(p) for p in (WORLD_ROM, WORLD_MAP, WORLD_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make world` first; missing: "
+                                + ", ".join(missing))
+
+
+def world_symbols():
+    return maplib.symbols(WORLD_MAP, WORLD_DBG)
+
+
+class WorldSession(Session):
+    """A booted production ROM. Same controller and RAM helpers as Session.
+
+    Reads of PRG resources go through the mapper, not through a copy, so a test
+    reading a compiled map reads it through the same window the engine does.
+    """
+
+    def __init__(self, boot_frames=10, **kwargs):
+        require_world_build()
+        self.sym = world_symbols()
+        self.nes = NES(str(WORLD_ROM), **kwargs)
+        self.nes.reset()
+        if boot_frames:
+            self.nes.run_frames(boot_frames)
+        self.wait_ready()
+
+    def wait_ready(self, limit=120):
+        """Wait until a scene is actually on screen.
+
+        A FIXED FRAME COUNT IS NOT ENOUGH, and this is the second time that
+        lesson has cost something in this project. M1-B's scene load took about
+        three frames of forced blank; M1-C's fills BOTH physical nametables and
+        takes about fifteen. Every route-based test silently began pressing
+        buttons before the scene existed, and thirty-three of them failed in a
+        way that looked like a movement regression.
+
+        The readiness condition is the ROM's own: demo_redraw is cleared when
+        the scene load starts and the frame counter advances once rendering
+        resumes. Waiting on the ROM's state rather than on a count is the same
+        rule Session.press already follows for the controller.
+
+        THE PLAYER SPRITE IS PART OF READINESS, and it is the last thing to
+        arrive. A background scene can be fully drawn while OAM still holds the
+        parked buffer, because the metasprite is composed after camera_commit
+        and does not reach real OAM until the NEXT frame's DMA. A test reading
+        OAM at that moment sees y=$FF, x=$FF, attr=$03 in every slot -- which
+        is not a metasprite defect but looks exactly like one, and it failed
+        five assertions in EmulatedPlayerMetasprite that way. Waiting for slot
+        0 to stop being parked waits for the thing the tests read.
+        """
+        parked = 0xFF
+        for _ in range(limit):
+            if self.u8("demo_redraw") == 0 and self.u8("player_step") == 0:
+                before = self.u16("frame_count")
+                self.nes.run_frames(2)
+                if self.u16("frame_count") != before \
+                        and self.nes.ppu.oam[0] != parked:
+                    return True
+            self.nes.run_frames(1)
+        raise AssertionError(
+            f"no scene became ready within {limit} frames "
+            f"(demo_redraw={self.u8('demo_redraw')}, "
+            f"OAM slot 0 y=${self.nes.ppu.oam[0]:02X})")
+
+    def press(self, mask, settle=60):
+        super().press(mask, settle)
+        # A map or region change triggers a full scene rebuild in forced blank,
+        # which takes about fifteen frames. Waiting for it here means no test
+        # has to know that number.
+        if self.u8("demo_redraw") != 0:
+            self.wait_ready()
+
+    def prg(self, addr):
+        """Read one byte through the CPU bus, so banking applies."""
+        return self.nes.mapper.prg_read(addr)
+
+    def attr_byte(self, index, page=0):
+        """One of the 64 attribute bytes of a nametable, from PPU memory."""
+        return self.nes.ppu.vram_read(0x23C0 + page * 0x400 + index)
+
+    def background_on(self):
+        return bool(self.nes.ppu.mask & 0x08)
+
+    def measure_forced_blank(self, limit_frames=30):
+        """Cycles the next forced-blank window lasts, measured instruction by
+        instruction: from background rendering being switched off to it being
+        switched back on.
+
+        Returns (cycles, instructions). Raises if no window starts, because a
+        silent zero would look like a very fast renderer.
+        """
+        budget = limit_frames * 29781
+        start = None
+        instructions = 0
+        spent = 0
+        while spent < budget:
+            before = self.nes.cpu.cycles
+            self.nes.step_instruction()
+            spent += self.nes.cpu.cycles - before
+            instructions += 1
+            if start is None:
+                if not self.background_on():
+                    start = self.nes.cpu.cycles
+                    instructions = 0
+            elif self.background_on():
+                return self.nes.cpu.cycles - start, instructions
+        raise AssertionError(
+            f"no forced-blank window completed within {limit_frames} frames")

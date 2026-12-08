@@ -1,0 +1,112 @@
+{
+  "$comment": "Authoritative ROM configuration for the M1-A production engine demonstration ROM. Consumed by tools/gen_linker_cfg.py, tools/gen_world_assets.py, tools/make_manifest.py and tests/. The hardware contract is IDENTICAL to config/rom.json -- same mapper, same capacities, same header fields -- because the accepted M0 hardware contract carries forward unchanged. What differs is the PRG bank roles, the CHR unit roles and the RAM allocation, because this is a different application on the same machine.",
+  "rom_name": "jrpg-engine-demo",
+  "link_profile": "world",
+  "mapper": 4,
+  "submapper": 0,
+  "mapper_name": "MMC3",
+  "console_type": 0,
+  "timing": 0,
+  "timing_name": "NTSC",
+  "expansion_device": 1,
+  "expansion_device_name": "standard NES controller",
+  "header_size": 16,
+  "header_format": "NES 2.0",
+  "trainer": false,
+  "four_screen": false,
+  "battery": true,
+  "prg_rom_bytes": 524288,
+  "prg_bank_size": 8192,
+  "prg_bank_count": 64,
+  "chr_rom_bytes": 262144,
+  "chr_unit_size": 1024,
+  "chr_unit_count": 256,
+  "prg_ram_volatile_bytes": 0,
+  "prg_nvram_bytes": 8192,
+  "chr_ram_bytes": 0,
+  "total_file_bytes": 786448,
+  "prg_layout": {
+    "window_a": {
+      "cpu_range": "8000-9FFF",
+      "mmc3_register": "R6",
+      "kind": "switchable",
+      "role": "map and tileset resource banks, mapped for data reads"
+    },
+    "window_b": {
+      "cpu_range": "A000-BFFF",
+      "mmc3_register": "R7",
+      "kind": "switchable",
+      "role": "second resource window, data reads only"
+    },
+    "window_c": {
+      "cpu_range": "C000-DFFF",
+      "kind": "fixed",
+      "bank": 62,
+      "role": "world engine: renderer, map and tileset decoders, demo application"
+    },
+    "window_d": {
+      "cpu_range": "E000-FFFF",
+      "kind": "fixed",
+      "bank": 63,
+      "role": "boot, frame scheduler, hardware services, interrupt handlers, vectors"
+    }
+  },
+  "prg_bank_roles": {
+    "0": "compiled world resources: tilesets, palettes, metatile tables",
+    "1": "compiled world resources: demonstration maps",
+    "2-61": "unallocated, $FF filled -- reserved for future maps and resources",
+    "62": "fixed bank: world engine and demonstration application",
+    "63": "fixed bank: boot, runtime, hardware services, interrupt handlers, vectors"
+  },
+  "chr_unit_roles": {
+    "0-3": "world background tileset (PPU $0000-$0FFF, background pattern table)",
+    "4-7": "reserved for the production sprite set (PPU $1000-$1FFF)",
+    "8-255": "unallocated, zero filled -- reserved for future tilesets"
+  },
+  "chr_initial_mode": 0,
+  "chr_initial_mode_note": "MMC3 $8000 bit 7 = 0: two 2 KiB windows at PPU $0000/$0800 (background), four 1 KiB windows at PPU $1000-$1FFF (sprites). The background tileset therefore occupies CHR units 0-3 via R0 and R1.",
+  "ram_allocation": [
+    {
+      "range": "0000-00FF",
+      "name": "ZEROPAGE",
+      "purpose": "zero-page variables: shared hardware service state and world engine state"
+    },
+    {
+      "range": "0100-01FF",
+      "name": "STACK",
+      "purpose": "CPU hardware stack"
+    },
+    {
+      "range": "0200-02FF",
+      "name": "OAMBUF",
+      "purpose": "OAM shadow buffer, page aligned, OAM DMA source"
+    },
+    {
+      "range": "0300-03FF",
+      "name": "PPUBUF",
+      "purpose": "PPU VRAM update queue"
+    },
+    {
+      "range": "0400-07FF",
+      "name": "BSS",
+      "purpose": "world engine working memory: row decode buffers, map header, provisional reservations"
+    }
+  ],
+  "ram_allocation_note": "The top-level split matches the diagnostic ROM's because it is forced by the hardware: the OAM DMA source must be page aligned, and the update queue design is reused unchanged. What differs is the contents of ZEROPAGE and BSS. See docs/architecture/PRODUCTION_MEMORY_MAP.md for the byte-level table.",
+  "world": {
+    "viewport_metatiles_x": 16,
+    "viewport_metatiles_y": 15,
+    "metatile_pixels": 16,
+    "nametable_tiles_x": 32,
+    "nametable_tiles_y": 30,
+    "max_tiles_per_tileset": 256,
+    "max_metatiles_per_tileset": 256,
+    "max_map_width_metatiles": 255,
+    "max_map_height_metatiles": 255,
+    "max_map_encoded_bytes": 8000,
+    "map_format_version": 2,
+    "tileset_format_version": 1,
+    "resource_root": "assets/world",
+    "resource_root_note": "A build parameter, not a fixed path. Decision record 0002 requires resource loading to be able to consume content from an external game repository; --resource-root is how that happens without the engine changing."
+  }
+}

@@ -1,0 +1,105 @@
+PASS the cartridge boots to the menu (got 0, want 0)
+PASS opened system status
+PASS status screen is readable
+INFO screenshot session-status: 3496 bytes PNG
+PASS left system status
+PASS opened the graphics test
+PASS advanced to graphics page 2
+PASS graphics page 2 is drawn
+PASS advanced to graphics page 3
+PASS graphics page 3 is drawn
+PASS advanced to graphics page 4
+PASS graphics page 4 is drawn
+PASS advanced to graphics page 5
+PASS graphics page 5 is drawn
+PASS advanced to graphics page 6
+PASS graphics page 6 is drawn
+INFO screenshot session-graphics-page6: 1623 bytes PNG
+PASS left the graphics test
+PASS opened the controller test
+INFO screenshot session-controller: 1731 bytes PNG
+PASS left the controller test with a one-second hold
+PASS opened the audio test
+PASS played audio channel 0
+PASS stopped audio channel 0
+PASS played audio channel 1
+PASS stopped audio channel 1
+PASS played audio channel 2
+PASS stopped audio channel 2
+PASS played audio channel 3
+PASS stopped audio channel 3
+PASS played audio channel 4
+PASS stopped audio channel 4
+PASS played audio channel 5
+PASS stopped audio channel 5
+INFO screenshot session-audio: 2124 bytes PNG
+PASS left the audio test
+PASS opened the prgbank test
+PASS started the prgbank sweep
+PASS prgbank: the sweep finished
+PASS prgbank: no failures (got 0, want 0)
+INFO screenshot session-prgbank: 2140 bytes PNG
+PASS left the prgbank test
+PASS opened the chrbank test
+PASS started the chrbank sweep
+PASS chrbank: the sweep finished
+PASS chrbank: no failures (got 0, want 0)
+INFO screenshot session-chrbank: 2129 bytes PNG
+PASS left the chrbank test
+PASS opened the mirroring test
+PASS toggled the mirroring mode
+PASS scrolled right
+INFO screenshot session-mirror: 2129 bytes PNG
+PASS left the mirroring test
+PASS opened the save memory test
+PASS wrote a save record
+PASS the ROM reports it wrote a record (got 1, want 1)
+INFO screenshot session-savemem: 2518 bytes PNG
+PASS left the save memory test
+PASS opened the frame timing test
+PASS turned the vblank band on
+INFO screenshot session-timing-band: 1809 bytes PNG
+PASS turned the vblank band off
+PASS reset the timing counters
+PASS no missed frame on the timing screen (got 0, want 0)
+PASS left the frame timing test
+PASS opened the stress test
+PASS no stress errors during the session (got 0, want 0)
+PASS the stress workload iterated during the session
+INFO screenshot session-stress: 2203 bytes PNG
+PASS left the stress test
+PASS the menu is intact at the end of the session
+PASS the whole session missed no frame (got 0, want 0)
+INFO screenshot session-end: 2259 bytes PNG
+-- session timeline --
+SESSION power on, read the menu               121 frames     2.0s
+SESSION system status                         721 frames    12.0s
+SESSION graphics page 1                       361 frames     6.0s
+SESSION graphics page 2                       361 frames     6.0s
+SESSION graphics page 3                       361 frames     6.0s
+SESSION graphics page 4                       361 frames     6.0s
+SESSION graphics page 5                       361 frames     6.0s
+SESSION graphics page 6                       361 frames     6.0s
+SESSION controller test                      3301 frames    54.9s
+SESSION audio channel 0                       180 frames     3.0s
+SESSION audio channel 1                       180 frames     3.0s
+SESSION audio channel 2                       180 frames     3.0s
+SESSION audio channel 3                       180 frames     3.0s
+SESSION audio channel 4                       180 frames     3.0s
+SESSION audio channel 5                       180 frames     3.0s
+SESSION prgbank sweep                          27 frames     0.4s
+SESSION prgbank result on screen              240 frames     4.0s
+SESSION chrbank sweep                           0 frames     0.0s
+SESSION chrbank result on screen              240 frames     4.0s
+SESSION mirroring, mode A                     240 frames     4.0s
+SESSION mirroring, mode B                     240 frames     4.0s
+SESSION mirroring, scrolled                   180 frames     3.0s
+SESSION save memory, reading slots            240 frames     4.0s
+SESSION save memory, after the write          240 frames     4.0s
+SESSION frame timing, default load            481 frames     8.0s
+SESSION frame timing, band on                 361 frames     6.0s
+SESSION frame timing, after reset             361 frames     6.0s
+SESSION stress test                         14424 frames   240.0s
+SESSION back at the menu                      240 frames     4.0s
+SESSION TOTAL                               22853 frames   380.3s
+INFO the emulated machine ran at normal NTSC speed throughout (29780.5 CPU cycles per frame, measured by qualify_config.lua). The wall-clock time of this run is shorter because Mesen's --testRunner mode is not throttled by Emulation.EmulationSpeed.

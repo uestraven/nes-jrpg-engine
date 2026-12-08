@@ -13,7 +13,14 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import maplib  # noqa: E402
 
 DEFAULT = ("pad1", "menu_index", "app_state", "pass_count", "fail_count",
-           "test_state")
+           "test_state",
+           # The save screen's verdicts, for the secondary emulator's bounded
+           # battery-RAM check. A name absent from this list resolves to
+           # `undefined` in the JavaScript cross-check, and `undefined & 0x7ff`
+           # is 0, so the reader silently returns whatever is at $0000 instead
+           # of failing. That cost a round of confusing results; keep every
+           # symbol a consumer reads in here.
+           "sm_a_class", "sm_b_class", "sm_action")
 
 
 def main() -> int:

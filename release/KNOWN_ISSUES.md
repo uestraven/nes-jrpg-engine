@@ -122,8 +122,23 @@ system is later-milestone work.
 ### D. Nothing here has been tested on real hardware
 
 Every result so far comes from software: this project's own emulator, and
-Mesen 2.1.1 in a container. Both pass. **That is not evidence about a console** —
-it is the reason this procedure exists.
+Mesen 2.1.1 in a container. Both pass, and a human-driven run in the reference
+emulator is the validation that gates the current milestone
+(`EMULATOR_VALIDATION.md` §9).
+
+**None of that is evidence about a console.** These remain explicitly
+unverified, and are **deferred to optional M9** rather than blocking the
+current milestone:
+
+* original NES electrical behaviour;
+* physical cartridge operation;
+* physical battery-backed retention;
+* physical CRT presentation;
+* real-silicon timing behaviour, including CPU/PPU alignment, which the
+  reference emulator pins to one fixed value while real hardware varies.
+
+The hardware procedures in this package exist so that those questions *can* be
+answered when someone chooses to, not because they are outstanding work.
 
 ---
 
@@ -135,6 +150,21 @@ Only relevant if you build the ROM yourself; they do not affect the package.
 |---|---|---|
 | D2 | `make -j` (parallel build) is untested | build serially; the release package is built serially |
 | D6 | `make test` takes about three minutes | `-k Host` runs the fast subset |
+
+---
+
+## Limitations of the reference emulator
+
+Only relevant if you run the ROM in Mesen; see `EMULATOR_VALIDATION.md`. None of
+these is a fault in the ROM, but each bounds what an emulator run can tell you.
+
+| | Limitation | What it means for you |
+|---|---|---|
+| E1 | **`--testRunner` times out after 100 seconds** unless `--timeout=N` is passed, and the switch is absent from Mesen's own `--help`. Measured: a run stops at ~29,400 frames on the default and completes 60,000 with `--timeout=900`. | Only affects scripted runs. Interactive use is unaffected. |
+| E2 | **`Cheats.DisableAllCheats` does not stop a cheat added through the scripting interface.** Measured: with the setting on, Mesen accepted a cheat and the patched ROM byte changed from `$43` to `$AA`. It governs cheat files and the cheat database only. | Do not rely on that setting alone. Ship no cheat files, which this package does not. |
+| E3 | **Controller port 2 cannot be driven from Mesen's scripting interface** — the port argument is ignored and every value drives player 1. | Pad 2 is **not** emulation-verified under Mesen. It is verified in the project's own emulator and is on the hardware checklist. Worth checking on a real console. |
+| E4 | **Audio is not verified in the container at all** — its audio device is a dummy. | On your desktop you *can* hear it, and that is genuinely useful feedback. |
+| E5 | **jsnes does not implement the MMC3's ignored low bit on the 2 KiB CHR registers**, so 128 of the CHR bank test's 1,152 checks fail under it. Per NESdev the ROM is correct and jsnes is inaccurate. | Expected if you try jsnes. Mesen and the project's own emulator both agree with the ROM. |
 
 ---
 

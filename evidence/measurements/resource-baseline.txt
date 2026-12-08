@@ -1,0 +1,131 @@
+========================================================================
+STATIC RAM ALLOCATION  (internal CPU RAM is 2,048 bytes)
+========================================================================
+  ZEROPAGE   $0000-$0097   152 bytes
+  OAM        $0200-$02FF   256 bytes
+  PPUQUEUE   $0300-$03FF   256 bytes
+  BSS        $0400-$0638   569 bytes
+  STACK      $0100-$01FF   256 bytes  (hardware, not a segment)
+                          ----
+  declared                1233 bytes of 2,048  (60.2%)
+  + stack                 1489 bytes of 2,048  (72.7%)
+  free                     559 bytes
+
+========================================================================
+MAIN-THREAD COST PER FRAME  (NTSC frame = 29781 cycles)
+========================================================================
+
+  -- stationary (40 frames timed) --
+     routine              min     max    mean     n  dropped
+     handle_input          38      38      38    39        0
+     player_update        114     114     114    39        0
+     ent_update_all        13      13      13    39        0
+     camera_update        280     280     280    39        0
+     stream_update        275     275     275    39        0
+     camera_commit         80      80      80    39        0
+     player_draw         1990    1990    1990    39        0
+     ent_draw_all          20      20      20    40        0
+     SUM OF WORSTS               2810   9.4% of the frame
+
+  -- right (40 frames timed) --
+     routine              min     max    mean     n  dropped
+     handle_input          38      38      38    40        0
+     player_update        147     430     167    40        0
+     ent_update_all        13      13      13    40        0
+     camera_update        280     280     280    40        0
+     stream_update        275   15692    2547    40        0
+     camera_commit         80      80      80    40        0
+     player_draw         1990    1990    1990    40        0
+     ent_draw_all          20      20      20    40        0
+     SUM OF WORSTS              18543   62.3% of the frame
+
+  -- down (40 frames timed) --
+     routine              min     max    mean     n  dropped
+     handle_input          38      38      38    40        0
+     player_update        136     410     164    40        0
+     ent_update_all        13      13      13    40        0
+     camera_update        280     280     280    40        0
+     stream_update        333   22285    3022    40        0
+     camera_commit         80      80      80    40        0
+     player_draw         1990    1990    1990    40        0
+     ent_draw_all          20      20      20    40        0
+     SUM OF WORSTS              25116   84.3% of the frame
+
+  -- left (40 frames timed) --
+     routine              min     max    mean     n  dropped
+     handle_input          38      38      38    40        0
+     player_update        140     432     161    40        0
+     ent_update_all        13      13      13    40        0
+     camera_update        280     282     281    40        0
+     stream_update        333   22285    3079    40        0
+     camera_commit         80      80      80    40        0
+     player_draw         1990    1992    1991    40        0
+     ent_draw_all          20      20      20    40        0
+     SUM OF WORSTS              25142   84.4% of the frame
+
+  -- up (40 frames timed) --
+     routine              min     max    mean     n  dropped
+     handle_input          38      38      38    40        0
+     player_update        137     397     156    40        0
+     ent_update_all        13      13      13    40        0
+     camera_update        282     282     282    40        0
+     stream_update        333   21399    3447    40        0
+     camera_commit         80      80      80    40        0
+     player_draw         1992    1992    1992    40        0
+     ent_draw_all          20      20      20    40        0
+     SUM OF WORSTS              24221   81.3% of the frame
+
+  worst observed per routine, across every condition above:
+     handle_input          38   0.13%
+     player_update        432   1.45%
+     ent_update_all        13   0.04%
+     camera_update        282   0.95%
+     stream_update      22285  74.83%
+     camera_commit         80   0.27%
+     player_draw         1992   6.69%
+     ent_draw_all          20   0.07%
+     TOTAL              25142  84.42% of the frame
+     frame left          4639  15.58%
+
+========================================================================
+INSIDE player_draw  (a breakdown of its cost, not an addition)
+========================================================================
+     part                     min     max     n   class
+     ms_begin                1101    1101    39   FIXED per frame
+     player_screen_pos        241     243    39   PER ENTITY
+     ms_draw_16x16            582     582    39   PER ENTITY
+     player_draw (whole)             1992         from the table above
+
+  fixed cost of composing a frame        1101 cycles  (3.70% of the frame)
+  cost of the one entity drawn            825 cycles  (2.77%)
+  unaccounted inside player_draw           66 cycles  (call overhead, frame-index lookup)
+  -> entities of this cost that fit in the worst frame's 4639 spare cycles: 5
+
+========================================================================
+INSIDE stream_update  (a breakdown, over all four directions)
+========================================================================
+     part                       worst   calls   % of frame
+     stream_column              15428      12   51.80%
+     stream_row                 21952      10   73.71%
+     stream_attr_quadrants       6261       5   21.02%
+     stream_row_attrs               0       0    0.00%
+     stream_attr_switch             0       0    0.00%
+
+========================================================================
+STACK
+========================================================================
+  scene loads observed               1
+  minimum SP during a scene load   $01F7   (8 bytes deep)
+  minimum stack pointer observed   $01F3
+  deepest use                       12 bytes of 256
+  margin                           243 bytes
+
+========================================================================
+OAM  (one 16x16 metasprite = 4 entries, 2 per occupied scanline)
+========================================================================
+  shadow buffer                    256 bytes at $0200
+  entries in use                     4 of 64
+  peak sprites on one scanline       2 of 8
+  scanlines over the limit           0
+  entries free                      60
+  -> 16x16 metasprites addable      15 by OAM alone

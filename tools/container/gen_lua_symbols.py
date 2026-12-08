@@ -17,10 +17,93 @@ sys.path.insert(0, str(HERE.parent))
 
 import maplib  # noqa: E402
 
-NEEDED = ("pad1", "menu_index", "app_state", "ppu_ctrl", "ppu_mask",
-          "pass_count", "fail_count", "test_state", "mirror_res",
-          "prg_fail_count", "chr_fail_count", "frame_count", "missed_count",
-          "iter_count", "err_count", "nmi_handler")
+NEEDED = (
+    # frame scheduler and PPU shadows
+    "frame_count", "nmi_count", "nmi_ready", "missed_count",
+    "idle_lo", "idle_hi", "spare_lo", "idle_min", "band_on",
+    "ppu_ctrl", "ppu_mask", "scroll_x", "scroll_y", "ppubuf_len", "ppu_queue",
+    # mapper shadows
+    "mmc3_select", "mmc3_mirror", "mmc3_ram_prot", "mmc3_banks",
+    # input
+    "pad1", "pad1_new", "pad2", "hold_timer",
+    # application state
+    "app_state", "menu_index", "sub_page",
+    # shared diagnostic results
+    "test_state", "test_index",
+    "pass_count", "fail_count", "err_count", "iter_count",
+    "prg_fail_count", "prg_fail_list", "prg_obs",
+    "chr_fail_count", "chr_fail_list", "chr_cursor",
+    "mirror_res", "mirror_sel",
+    # save diagnostic
+    "sm_a_class", "sm_b_class", "sm_wp", "sm_scan", "sm_action",
+    "sm_seq_a", "sm_seq_b", "sm_fail_lo", "sm_fail_hi",
+    "save_seq", "save_work", "save_slot_a", "save_slot_b", "save_scratch",
+    # audio diagnostic
+    "audio_channel", "audio_playing", "audio_step", "enabled_mask",
+    # graphics and stress
+    "sprite_count", "anim_phase", "stress_bank", "stress_chr", "oam_buffer",
+    # code addresses used for execution breakpoints
+    "nmi_handler", "reset_handler", "irq_handler", "queue_flush",
+)
+
+
+# The production world engine's symbol set. A separate list because the two
+# ROMs have different RAM allocations and almost nothing in common beyond the
+# shared hardware services -- see docs/architecture/PRODUCTION_MEMORY_MAP.md.
+WORLD_NEEDED = (
+    # shared frame scheduler and PPU shadows
+    "frame_count", "nmi_count", "missed_count", "idle_lo", "idle_hi",
+    "spare_lo", "spare_hi", "band_on",
+    "ppu_ctrl", "ppu_mask", "scroll_x", "scroll_y", "ppubuf_len", "oam_dirty",
+    # mapper shadows
+    "mmc3_select", "mmc3_mirror", "mmc3_ram_prot", "mmc3_banks",
+    # input
+    "pad1", "pad1_new", "pad2",
+    # active map state
+    "map_id", "map_width", "map_height", "map_palette", "map_rows_ptr",
+    "view_mt_x", "view_mt_y",
+    # renderer state
+    "row_ptr", "mt_index", "rend_row", "rend_col", "vram_hi", "vram_lo",
+    "row_buf_top", "row_buf_bot", "attr_buf",
+    # demonstration application state
+    "demo_map", "demo_region", "demo_redraw", "demo_errors",
+    # player entity and metasprite state (M1-B)
+    "player_mt_x", "player_mt_y", "player_off_x", "player_off_y",
+    "player_dir", "player_step", "player_move_dir",
+    "player_pose", "player_walk", "player_buffer", "player_blocked",
+    "ms_count",
+    # camera and streaming (M1-C)
+    "cam_x", "cam_y", "cam_shown_x", "cam_shown_y", "cam_max_x", "cam_max_y",
+    "cam_tcol", "cam_trow",
+    "str_col", "str_row", "str_attr_phase",
+    "str_overflow", "str_cols", "str_rows", "str_attrs", "str_skipped",
+    "str_qpeak",
+    "attr_shadow", "attr_stage",
+    "map_init_mt_x", "map_init_mt_y",
+    # compiled resources, for reading metatile tables out of PRG directly
+    "world_map_table", "world_palettes", "world_tileset_header",
+    "mt_tile_tl", "mt_tile_tr", "mt_tile_bl", "mt_tile_br", "mt_flags",
+    # code addresses, for execution breakpoints
+    "nmi_handler", "reset_handler", "irq_handler", "queue_flush",
+    "world_main", "world_render_view", "world_load_map", "world_set_view",
+    "player_update", "player_try_step", "player_screen_pos",
+    "ms_draw_16x16", "ms_draw_16x16_at",
+    # the entity table and its benchmark (M1-D.0). Every one of these is a
+    # name a Mesen script must be able to read: the production ROM has no text
+    # renderer, so a figure that is not a named variable cannot be observed
+    # during authentic qualification at all.
+    "ent_count", "ent_visible", "ent_drawn", "ent_refused", "ent_state",
+    "ent_def", "ent_mt_x", "ent_mt_y", "ent_off_x", "ent_off_y",
+    "ent_dir", "ent_step", "ent_pose", "ent_walk", "ent_flags", "ent_timer",
+    "ent_init", "ent_set_state", "ent_update_all", "ent_draw_all",
+    "ent_screen_pos", "ent_def_table", "ent_def_crowd",
+    "ent_bench_counts", "ent_bench_layout",
+    "camera_update", "camera_commit", "stream_update", "stream_prepare_scene",
+    # compiled sprite resource
+    "player_sprite_palette", "player_frame_tile",
+)
+
+PROFILES = {"diagnostic": NEEDED, "world": WORLD_NEEDED}
 
 
 def main() -> int:
@@ -28,10 +111,14 @@ def main() -> int:
     ap.add_argument("--map", required=True)
     ap.add_argument("--dbg", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--profile", default="diagnostic",
+                    choices=sorted(PROFILES),
+                    help="which ROM target's symbol set to emit")
     a = ap.parse_args()
 
     table = maplib.symbols(a.map, a.dbg)
-    missing = [n for n in NEEDED if n not in table]
+    wanted = PROFILES[a.profile]
+    missing = [n for n in wanted if n not in table]
     if missing:
         print(f"error: symbols not found in the build: {', '.join(missing)}",
               file=sys.stderr)
@@ -43,7 +130,7 @@ def main() -> int:
         "-- linker map and debug files, and prepended to mesen_verify.lua.",
         "SYM = {",
     ]
-    for name in NEEDED:
+    for name in wanted:
         lines.append(f"  {name} = 0x{table[name]:04X},")
     lines.append("}")
     pathlib.Path(a.out).write_text("\n".join(lines) + "\n")

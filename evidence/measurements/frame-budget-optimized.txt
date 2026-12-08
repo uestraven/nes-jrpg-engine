@@ -1,0 +1,123 @@
+
+======================================================================================
+COMPLETE-FRAME ACCOUNTING  state 0: player only   (0 active)
+nominal frame 29,781 cycles; every cycle charged, nothing subtracted from a constant
+======================================================================================
+  condition        frame NMI side main side   other     IDLE  idle %  ovrun  unacc
+  stationary      29,779    1,275     2,812      85   25,607   86.0%      0      0
+  walk east       29,780    1,274    18,481      82    9,943   33.4%      0      0
+  walk west       29,780    1,275    18,449      82    9,974   33.5%      0      0
+  walk south      29,781    1,275    19,998      85    8,423   28.3%      0      0
+  walk north      29,782    1,275    19,551      74    8,882   29.8%      0      0
+  reversing       29,782    1,275    18,479      85    9,943   33.4%      0      0
+  mixed route     29,779    1,909    19,768      77    8,025   26.9%      0      0
+  reconciliation: the ROM's own spare counter reads 1767 iterations = 24,738 cycles at 14 cycles per iteration
+  stack: minimum SP $01F3 (12 bytes deep)
+
+======================================================================================
+COMPLETE-FRAME ACCOUNTING  state 1: +2 NPCs   (2 active)
+nominal frame 29,781 cycles; every cycle charged, nothing subtracted from a constant
+======================================================================================
+  condition        frame NMI side main side   other     IDLE  idle %  ovrun  unacc
+  stationary      29,779    1,275     5,202      85   23,217   78.0%      0      0
+  walk east       29,780    1,275    20,871      85    7,549   25.3%      0      0
+  walk west       29,784    1,275    20,839      82    7,588   25.5%      0      0
+  walk south      29,781    1,274    22,364      85    6,058   20.3%      0      0
+  walk north      29,778    1,274    21,775      77    6,652   22.3%      0      0
+  reversing       29,781    1,275    20,869      82    7,555   25.4%      0      0
+  mixed route     29,781    1,908    21,984      77    5,812   19.5%      0      0
+  reconciliation: the ROM's own spare counter reads 1596 iterations = 22,344 cycles at 14 cycles per iteration
+  stack: minimum SP $01F3 (12 bytes deep)
+
+======================================================================================
+COMPLETE-FRAME ACCOUNTING  state 2: +4 NPCs   (4 active)
+nominal frame 29,781 cycles; every cycle charged, nothing subtracted from a constant
+======================================================================================
+  condition        frame NMI side main side   other     IDLE  idle %  ovrun  unacc
+  stationary      29,779    1,274     7,640      85   20,780   69.8%      0      0
+  walk east       29,784    1,275    23,265      82    5,162   17.3%      0      0
+  walk west       29,780    1,275    23,277      85    5,143   17.3%      0      0
+  walk south      29,782    1,274    24,758      77    3,673   12.3%      0      0
+  walk north      29,781    1,275    24,213      77    4,216   14.2%      0      0
+  reversing       29,781    1,274    23,263      82    5,162   17.3%      0      0
+  mixed route     29,781    1,908    23,620      82    4,171   14.0%      0      0
+  reconciliation: the ROM's own spare counter reads 1437 iterations = 20,118 cycles at 14 cycles per iteration
+  stack: minimum SP $01F3 (12 bytes deep)
+
+======================================================================================
+COMPLETE-FRAME ACCOUNTING  state 3: +6 NPCs   (6 active)
+nominal frame 29,781 cycles; every cycle charged, nothing subtracted from a constant
+======================================================================================
+  condition        frame NMI side main side   other     IDLE  idle %  ovrun  unacc
+  stationary      29,780    1,275    10,216      85   18,204   61.1%      0      0
+  walk east       29,782    1,275    25,675      82    2,750    9.2%      0      0
+  walk west       29,780    1,274    25,687      74    2,745    9.2%      0      0
+  walk south      29,782    1,274    27,168      85    1,255    4.2%      0      0
+  walk north      29,782    1,275    26,623      77    1,807    6.1%      0      0
+  reversing       29,783    1,275    25,673      85    2,750    9.2%      0      0
+  mixed route     29,781    1,909    25,272      74    2,526    8.5%      0      0
+  reconciliation: the ROM's own spare counter reads 1319 iterations = 18,466 cycles at 14 cycles per iteration
+  stack: minimum SP $01F3 (12 bytes deep)
+
+======================================================================================
+COMPLETE-FRAME ACCOUNTING  state 4: +8 NPCs   (8 active)
+nominal frame 29,781 cycles; every cycle charged, nothing subtracted from a constant
+======================================================================================
+  condition        frame NMI side main side   other     IDLE  idle %  ovrun  unacc
+  stationary      29,779    1,274    12,614      85   15,806   53.1%      0      0
+  walk east       29,783    1,274    28,073      77      359    1.2%      0      0
+  walk west       29,783    1,274    28,085      82      342    1.1%      0      0
+  walk south      29,780    1,275    28,355      85       65    0.2%      8      0  <-- OVERRUNS: idle is NOT capacity
+  walk north      29,782    1,274    28,344      74       90    0.3%      4      0  <-- OVERRUNS: idle is NOT capacity
+  reversing       29,782    1,275    28,071      77      359    1.2%      0      0
+  mixed route     29,778    1,275    28,045      85      373    1.3%      0      0
+  reconciliation: the ROM's own spare counter reads 1149 iterations = 16,086 cycles at 14 cycles per iteration
+  stack: minimum SP $01F1 (14 bytes deep)
+
+======================================================================================
+COMPLETE-FRAME ACCOUNTING  state 5: +12 NPCs   (12 active)
+nominal frame 29,781 cycles; every cycle charged, nothing subtracted from a constant
+======================================================================================
+  condition        frame NMI side main side   other     IDLE  idle %  ovrun  unacc
+  stationary      29,781    1,274    15,163      82   13,262   44.5%      0      0
+  walk east       29,781    1,275    28,230      85      191    0.6%     12      0  <-- OVERRUNS: idle is NOT capacity
+  walk west       29,783    1,275    28,223      77      208    0.7%     12      0  <-- OVERRUNS: idle is NOT capacity
+  walk south      29,780    1,275    28,352      74       79    0.3%     29      0  <-- OVERRUNS: idle is NOT capacity
+  walk north      29,780    1,274    28,322      74      110    0.4%     22      0  <-- OVERRUNS: idle is NOT capacity
+  reversing       29,779    1,275    20,763      77    7,664   25.7%     25      0  <-- OVERRUNS: idle is NOT capacity
+  mixed route     29,780    1,275    20,815      82    7,608   25.5%     27      0  <-- OVERRUNS: idle is NOT capacity
+  reconciliation: the ROM's own spare counter reads 1870 iterations = 26,180 cycles at 14 cycles per iteration
+  stack: minimum SP $01F1 (14 bytes deep)
+
+======================================================================================
+COMPLETE-FRAME ACCOUNTING  state 6: +8 crowded   (8 active)
+nominal frame 29,781 cycles; every cycle charged, nothing subtracted from a constant
+======================================================================================
+  condition        frame NMI side main side   other     IDLE  idle %  ovrun  unacc
+  stationary      29,778    1,275    12,178      85   16,240   54.5%      0      0
+  walk east       29,781    1,274    27,271      82    1,154    3.9%      0      0
+  walk west       29,778    1,275    27,415      85    1,003    3.4%      0      0
+  walk south      29,780    1,275    28,324      74      107    0.4%     14      0  <-- OVERRUNS: idle is NOT capacity
+  walk north      29,781    1,275    28,303      82      121    0.4%      8      0  <-- OVERRUNS: idle is NOT capacity
+  reversing       29,782    1,274    27,269      85    1,154    3.9%      0      0
+  mixed route     29,779    1,909    27,042      85      743    2.5%      0      0
+  reconciliation: the ROM's own spare counter reads 1181 iterations = 16,534 cycles at 14 cycles per iteration
+  stack: minimum SP $01F1 (14 bytes deep)
+
+======================================================================================
+COMPLETE-FRAME ACCOUNTING  state 7: +12 crowded   (12 active)
+nominal frame 29,781 cycles; every cycle charged, nothing subtracted from a constant
+======================================================================================
+  condition        frame NMI side main side   other     IDLE  idle %  ovrun  unacc
+  stationary      29,780    1,274    13,993      85   14,428   48.4%      0      0
+  walk east       29,779    1,274    28,397      82       26    0.1%     18      0  <-- OVERRUNS: idle is NOT capacity
+  walk west       29,779    1,275    28,390      85       29    0.1%     16      0  <-- OVERRUNS: idle is NOT capacity
+  walk south      29,781    1,274    25,168      85    3,254   10.9%     30      0  <-- OVERRUNS: idle is NOT capacity
+  walk north      29,780    1,274    28,294      85      127    0.4%     29      0  <-- OVERRUNS: idle is NOT capacity
+  reversing       29,783    1,275    28,313      77      118    0.4%     20      0  <-- OVERRUNS: idle is NOT capacity
+  mixed route     29,784    1,274    19,126      74    9,310   31.3%     28      0  <-- OVERRUNS: idle is NOT capacity
+  reconciliation: the ROM's own spare counter reads 1071 iterations = 14,994 cycles at 14 cycles per iteration
+  stack: minimum SP $01F1 (14 bytes deep)
+
+raw results written to /tmp/fb_opt2.json
+EXIT=0

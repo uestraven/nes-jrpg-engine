@@ -1,7 +1,19 @@
 #!/usr/bin/env python3
 """Generate the ld65 linker configuration for the MMC3 512 KiB PRG / 256 KiB CHR ROM.
 
-Deterministic: the output depends only on config/rom.json. Run via `make`.
+Deterministic: the output depends only on the input config. Run via `make`.
+
+Two link profiles share one MEMORY layout, because both ROMs run on the same
+machine under the same hardware contract. They differ only in which SEGMENTS
+exist:
+
+  diagnostic  the accepted M0 application. 62 signature banks, the diagnostic
+              application in banks 62 and 63, the DMC sample at $FF00.
+  world       the M1-A production engine. Compiled world resources in banks 0
+              and 1, the world engine in bank 62, shared runtime in bank 63.
+
+The profile comes from the config's `link_profile` key and defaults to
+`diagnostic`, so config/rom.json produces byte-identical output to before.
 """
 import argparse
 import json
@@ -22,6 +34,24 @@ HEADER_COMMENT = """# GENERATED FILE -- do not edit.
 # used for data reads through computed pointers only.
 """
 
+WORLD_HEADER_COMMENT = """# GENERATED FILE -- do not edit.
+# Produced by tools/gen_linker_cfg.py from config/engine-demo.json.
+#
+# PRG layout (MMC3 PRG mode 0), production world engine:
+#   $8000-$9FFF  switchable  (MMC3 R6)   -> compiled world resources, data reads
+#   $A000-$BFFF  switchable  (MMC3 R7)   -> second resource window, data reads
+#   $C000-$DFFF  fixed       bank 62     -> world engine: renderer and decoders
+#   $E000-$FFFF  fixed       bank 63     -> boot, runtime, hardware services, vectors
+#
+# The entire engine lives in the two FIXED banks, so every engine routine is
+# callable with an ordinary jsr no matter which resource bank is mapped. Nothing
+# in a switchable bank is ever executed -- resources are read through a mapped
+# window only, which is what invariant 11 of CLAUDE.md requires.
+#
+# Bank 0 holds tilesets, palettes and metatile tables; bank 1 holds maps.
+# Banks 2-61 are unallocated and fill with $FF.
+"""
+
 
 def build(cfg: dict) -> str:
     bank_size = cfg["prg_bank_size"]
@@ -29,7 +59,9 @@ def build(cfg: dict) -> str:
     chr_bytes = cfg["chr_rom_bytes"]
     switchable = bank_count - 2  # banks 0..61
 
-    out = [HEADER_COMMENT, "MEMORY {"]
+    profile = cfg.get("link_profile", "diagnostic")
+    comment = WORLD_HEADER_COMMENT if profile == "world" else HEADER_COMMENT
+    out = [comment, "MEMORY {"]
     out.append("    # ---- internal CPU RAM (2 KiB, $0000-$07FF) ----")
     out.append("    ZP:      start $0000 size $0100 type rw define yes;")
     out.append("    CPUSTACK:start $0100 size $0100 type rw define yes;")
@@ -44,8 +76,15 @@ def build(cfg: dict) -> str:
     out.append(f"    HEADER:  start $0000 size ${cfg['header_size']:04X} "
                "file %O fill yes fillval $00;")
     for b in range(switchable):
+        # World profile only: bank 1 is linked at $A000 rather than $8000, so
+        # that it can be mapped into window B and read with correct absolute
+        # addresses while bank 0 stays in window A. That lets the engine hold
+        # the tileset and the maps addressable at the same time, with no
+        # pointer fixup and no bank switch per lookup. Every other bank is
+        # linked at $8000 as the banking contract requires.
+        origin = 0xA000 if (profile == "world" and b == 1) else 0x8000
         out.append(
-            f"    PRG{b:02d}:   start $8000 size ${bank_size:04X} "
+            f"    PRG{b:02d}:   start ${origin:04X} size ${bank_size:04X} "
             f"file %O fill yes fillval $FF;")
     out.append(
         f"    PRG{bank_count - 2:02d}:   start $C000 size ${bank_size:04X} "
@@ -60,28 +99,64 @@ def build(cfg: dict) -> str:
                "file %O fill yes fillval $00;")
     out.append("}")
     out.append("")
+    fixed_c = bank_count - 2       # 62
+    fixed_d = bank_count - 1       # 63
+
     out.append("SEGMENTS {")
     out.append("    ZEROPAGE: load = ZP      type = zp;")
     out.append("    OAM:      load = OAMBUF  type = bss align = $100;")
     out.append("    PPUQUEUE: load = PPUBUF  type = bss;")
     out.append("    BSS:      load = BSS     type = bss;")
-    out.append("    SRAMDATA: load = SRAM    type = bss;")
+    # The production engine defines no save-RAM storage yet -- the production
+    # save format is later-milestone work -- so the segment is optional there.
+    # A warning on every link is a warning everyone learns to ignore.
+    out.append("    SRAMDATA: load = SRAM    type = bss"
+               + (" optional = yes;" if profile == "world" else ";"))
     out.append("    HEADER:   load = HEADER  type = ro;")
     for b in range(switchable):
         out.append(f"    BANK{b:02d}:   load = PRG{b:02d}   type = ro optional = yes;")
-    out.append(f"    BANK{bank_count - 2:02d}:   load = PRG{bank_count - 2:02d}   type = ro;")
-    out.append(f"    DIAG:     load = PRG{bank_count - 2:02d}   type = ro;")
-    out.append(f"    DIAGRO:   load = PRG{bank_count - 2:02d}   type = ro;")
-    out.append(f"    BANK{bank_count - 1:02d}:   load = PRG{bank_count - 1:02d}   type = ro;")
-    out.append(f"    CODE:     load = PRG{bank_count - 1:02d}   type = ro;")
-    out.append(f"    RODATA:   load = PRG{bank_count - 1:02d}   type = ro;")
-    # The two fixed banks together are the only always-mapped code space, so
-    # the diagnostic application spills from bank 62 into the spare room in
-    # bank 63 via DIAG2/DIAGRO2. Both are fixed, so calls between them are
-    # ordinary jsr/jmp with no banking involved.
-    out.append(f"    DIAG2:    load = PRG{bank_count - 1:02d}   type = ro;")
-    out.append(f"    DIAGRO2:  load = PRG{bank_count - 1:02d}   type = ro;")
-    out.append("    DMCSAMPLE:load = DMCSAMP type = ro;")
+    out.append(f"    BANK{fixed_c:02d}:   load = PRG{fixed_c:02d}   type = ro"
+               + (" optional = yes;" if profile == "world" else ";"))
+
+    if profile == "diagnostic":
+        out.append(f"    DIAG:     load = PRG{fixed_c:02d}   type = ro;")
+        out.append(f"    DIAGRO:   load = PRG{fixed_c:02d}   type = ro;")
+        out.append(f"    BANK{fixed_d:02d}:   load = PRG{fixed_d:02d}   type = ro;")
+        out.append(f"    CODE:     load = PRG{fixed_d:02d}   type = ro;")
+        out.append(f"    RODATA:   load = PRG{fixed_d:02d}   type = ro;")
+        # The two fixed banks together are the only always-mapped code space, so
+        # the diagnostic application spills from bank 62 into the spare room in
+        # bank 63 via DIAG2/DIAGRO2. Both are fixed, so calls between them are
+        # ordinary jsr/jmp with no banking involved.
+        out.append(f"    DIAG2:    load = PRG{fixed_d:02d}   type = ro;")
+        out.append(f"    DIAGRO2:  load = PRG{fixed_d:02d}   type = ro;")
+        out.append("    DMCSAMPLE:load = DMCSAMP type = ro;")
+    elif profile == "world":
+        # The world engine lives in the two fixed banks, so every engine
+        # routine is callable with an ordinary jsr regardless of which resource
+        # bank is currently mapped. Resources live in switchable banks and are
+        # only ever READ through a mapped window -- never executed -- which is
+        # what invariant 11 of CLAUDE.md requires.
+        out.append(f"    WORLD:    load = PRG{fixed_c:02d}   type = ro;")
+        out.append(f"    WORLDRO:  load = PRG{fixed_c:02d}   type = ro optional = yes;")
+        out.append(f"    BANK{fixed_d:02d}:   load = PRG{fixed_d:02d}   type = ro optional = yes;")
+        out.append(f"    CODE:     load = PRG{fixed_d:02d}   type = ro;")
+        out.append(f"    RODATA:   load = PRG{fixed_d:02d}   type = ro;")
+        out.append(f"    WORLD2:   load = PRG{fixed_d:02d}   type = ro optional = yes;")
+        out.append(f"    WORLDRO2: load = PRG{fixed_d:02d}   type = ro optional = yes;")
+        # Compiled world resources. Banks 0 and 1 are linked at $8000 like
+        # every other switchable bank; the engine maps whichever it needs into
+        # window A or B before reading.
+        out.append("    RESTILE:  load = PRG00   type = ro;")
+        out.append("    RESSPR:   load = PRG00   type = ro;")
+        out.append("    RESMAP:   load = PRG01   type = ro;")
+        # apu.s asserts the sample length and references it, so the
+        # segment must exist even though M1-A plays no DMC sample. It
+        # occupies 250 bytes of a bank that is otherwise $FF filler.
+        out.append("    DMCSAMPLE:load = DMCSAMP type = ro;")
+    else:
+        raise SystemExit(f"error: unknown link_profile {profile!r}")
+
     out.append("    VECTORS:  load = VECTORS type = ro;")
     out.append("    CHR:      load = CHR     type = ro;")
     out.append("}")

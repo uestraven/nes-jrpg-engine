@@ -1,0 +1,10 @@
+-- save phase: untouched --
+PASS booted into the menu (got 0, want 0)
+PASS visited menu index 0
+PASS left menu index 0
+PASS visited menu index 1
+PASS left menu index 1
+PASS visited menu index 9
+PASS left menu index 9
+PASS the save screen was never entered
+PASS returned to the menu before exit

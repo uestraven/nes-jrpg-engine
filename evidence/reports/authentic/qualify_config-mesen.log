@@ -1,0 +1,94 @@
+------------------------------------------------------
+Loading rom: rom.nes
+File CRC32: 0x30DBF81E
+PRG CRC32: 0x7F4CCBB8
+PRG+CHR CRC32: 0xA88202BA
+[iNes] NES 2.0 file: Yes
+[iNes] Mapper: 4 Sub: 0
+[iNes] PRG ROM: 512 KB
+[iNes] CHR ROM: 256 KB
+[iNes] CHR RAM: 0 KB
+[iNes] Work RAM: 0 KB
+[iNes] Save RAM: 8 KB
+[iNes] Mirroring: Horizontal
+[iNes] Battery: Yes
+[Input] 2 NES controllers connected
+@@M mode=authentic
+@@M frame_budget=20000
+@@L INFO 7147320 CPU cycles over 240 PPU frames = 29780.500 cycles/frame
+@@M cpu_cycles_per_frame=29780.500
+@@L PASS Nes.Region=Ntsc applied: 29780.500 CPU cycles per frame (NTSC is 29780.5)
+@@L PASS PpuExtraScanlines{Before,After}Nmi=0 applied: a single extra scanline would add about 113.7 cycles per frame
+@@L PASS the NMI fired on every frame (240 NMIs)
+@@L PASS every NMI arrives at scanline 241, the start of NTSC vertical blank
+@@M nmi_scanline=241
+@@M nmi_count=240
+@@L INFO scanline sampled at end of frame: 240..240 (the endFrame event is always at 240)
+@@L INFO 29780.500 cycles/frame / 113.6667 cycles/scanline = 261.999 scanlines
+@@M implied_scanlines=261.999
+@@L PASS the frame is 262 scanlines (measured 261.999)
+@@L PASS Nes.EnableHdPacks=false: the surface is 256 wide (got 256, want 256)
+@@L PASS Nes.EnableHdPacks=false: the surface is 240 high (got 240, want 240)
+@@L PASS a captured frame is 256 pixels wide (got 256, want 256)
+@@L PASS a captured frame is 240 pixels high (got 240, want 240)
+@@L PASS entered the graphics screen
+@@L PASS reached graphics page 6, the sprite limit demo
+@@L INFO scanline 124 had 3 distinct pixel patterns over 24 frames
+@@M sprite_limit_distinct_rows=3
+@@L PASS Nes.RemoveSpriteLimit=false and AdaptiveSpriteLimit=false applied: the overloaded scanline flickers (3 distinct patterns in 24 frames); with the limit lifted it would be identical every frame
+@@L PASS the PPU's sprite-overflow flag sets on the overloaded scanline
+@@B config-sprite-limit-page6 1633 73D7B9A8
+@@D iVBORw0KGgoAAAANSUhEUgAAAQAAAADwCAIAAABg9S2cAAAGKElEQVR4Ae3bAY6juBIAUJ/ln+af
+@@D cm+0V9gD7CHGO1JLI9TBRZUNnYS8p6hlOaZsDAUOSbcGAAAAAAAAAAAAAADcXv/VR+Xt69smu/XV
+@@D vqrBS52Oxj8qB/FH42xH+1WdH55ge5yCk+OwPtnX6eVMX9/qD/d3Nwcm4vAGvg7Y9u+2ftR+pa/1
+@@D crWvx/r8/o7enYvDy9lexjJLlO1brWhlCTQaZ9BXKU4cP6jJzxuv6IplRj5+5lSL42T6zY9ntG1c
+@@D 4w7wxp6bAG3vk2gpTqbf0niaBPgovfg0Y+IW34tPUUpxDht3T4EAhvoZz+P70YfOtnbFbcWbT+YO
+@@D ltkFV/Sbq66Jzypnavry2jrTY1yfeZc3ljkhnpUAmfqYBOBALz7PziwtMu2/9R7UPIZqaaV1VBBf
+@@D AtxWfLVeX6KcdQeotjk3vgS4rcMTOvmh9ooEyMSMSQCO9dnn9IsJUFqK9KlHMfESKLOEG8UBAAAA
+@@D AAAAeHXxN6yj71NbJXjw5e6o/WgMmW+gJ+KUvmw+q9+W+OY7OZ5+9E8UyTnMd3oTvfhL4MUfIzzW
+@@D J8u7P0+aGPxEnEzkZL8996vYuD5oGSReZjwrc/KWDncyOaHJzUv1j+Xt3zjO6N25OJnIc/3G0SYS
+@@D oFV+oxXPw6ckQK/8CKzXf5R2uCQYxd89GMEVazfaqKZXfgyXiZzp9ykJEMy/BDhYC5bar/R12Gbu
+@@D IMWn2ln7stJvHO3qO8DctrfyCglwVjnucSVOJvJcv3G0iQTIHMQmAbZKS5RR+8PGwWpq1G+y3CtP
+@@D mSbiHO7XSr8tnM9SAnRPgYAZo8tP6UowutL0o+fcmX6DK9lEF/H4v1Xuls+KU73ztMSULo7nsN9k
+@@D nOp+Pc1o1nbLQZDD+vykZ6JVW8biA/lYf1aclXEm+z1xPKPsqsZ5OdXdzre5QQJ8+3tunCsS4Lrx
+@@D jOZ/fb+eLL7xtXSQnl6H9OL3D6P6XlxKBYOPy8lQ1Ti9vk7oR0uR3caP/Y7G08KuRzXr+/VM1etK
+@@D PloceeV6FrdcaZMpnxVn5fzIz/NcOY62EufllC7DpWiHB2b9DtAq48m0efcEOKsc97gY54UypFee
+@@D uhwGyd+aR216ZWnUE0+HWs7h+JOhSnHOmueJfqvjOXG/SscFuEw/+pAUbJKpr14hzrpyT4Sq7td0
+@@D ffLKWr0zjMqlea72+/Z6YomSeffw9tqXl0bT46lGuLqc6TfeKh+n2u9HnPRbVyTAY321fdwm3qq6
+@@D 7dx4rkiA6rvVca60v63gVhhvdVizjV/qt9fvv3EXLWHiRCmN/6x5DlpOL3Uy9bd11pXp3DvAWdfv
+@@D zLuZ8YzKo/2q7m91VNVxjtrnx3lbVyRAP+MzwPodIPnuY5tSebRf1f1tT/oMkBznbfVw6dLTTy1G
+@@D 9T2xhKgevGS//eynSd8qq+XqfLaTEqA0z8E4AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+@@D AAAAAAAAAAAAAAAAAPgY/Vf/euU3+fev/7VP8v+///n9yrT8M5n5Ka3O/+/J/3plGn+N/PHVcuOf
+@@D ODfezHbfkvuZn/17SJ76jzLzWZ3/7cxnjsLu4OMESFbexJ99q16E2me49OxvEuDpvvZt+zfjoxLg
+@@D cNnwqHTGTC+BJMAJtlMvAR5tz5X8x4CWNrEE/UMCnGDuAEiAwM8kQP5DcLIyGMOdE6Bd/BTiBqpL
+@@D oOrpMjf/ycYSgI/mMSgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+@@D AAAAAAAAAAAA8Gr6r15q87v859UWBHFK9ds4i0MqecF52C1n+h1NaUsY9TuKXy1f7rCz0kSfMnHT
+@@D 5Z/0svNQmpDdkQfv7kb4ahac6LvtmwSYLo/i/KTXnIfqbJySAG2v98w43yABgvvv4ij70f13dEV5
+@@D rD9lPFVPn4fdOK3ee1CzmAA9XKr13NLockFnu2/18Eozd+Ub1VfLP8kdoC2Mc27bS8wlQPCuBGgf
+@@D 9hmgtO0rJkD1VnvYJtlvNX6vLBWudlan/Wip0NLzMGof997GQ2oJwUl8eF5l9gsAAAAAAAAAAAAA
+@@D AAAAAAAAAAAAAAAAAABeyn+XeyBI72Au7gAAAABJRU5ErkJggg==
+@@L INFO screenshot config-sprite-limit-page6: 1633 bytes PNG
+@@L PASS returned to the menu
+@@L PASS no IRQ fired: mapper, APU frame and DMC IRQs are off (got 0, want 0)
+@@L PASS the APU frame counter has its IRQ inhibited (got true, want true)
+@@L PASS the DMC IRQ is disabled (got false, want false)
+@@L PASS no access to $4018-$401F or $4020-$5FFF (got 0, want 0)
+@@L INFO Mesen's own ROM identity: name=rom.nes sha1=9647E4BCA9EB37207D3EF20A47543DCBEA7E6CC3
+@@M mesen_rom_sha1=9647E4BCA9EB37207D3EF20A47543DCBEA7E6CC3
+@@L PASS Mesen reports a SHA-1 for the loaded ROM
+@@M determinism_frame=854
+@@M determinism_cpu_cycles=25430049
+@@L INFO determinism marker: ppu frame 854 at cpu cycle 25430049
+@@L UNVERIFIABLE Nes.ConsoleType=Nes001: no behaviour distinguishes NES-001 from NES-101 for this ROM; the setting is recorded, not observed.
+@@L UNVERIFIABLE Nes.DisableGameDatabase=true: the diagnostic ROM is in no database, so there is nothing for an override to change.
+@@L UNVERIFIABLE Nes.RamPowerOnState=AllZeros: reset clears all of RAM before anything reads it, so the power-on fill is unobservable from inside the ROM. Independence from startup RAM is tested in the purpose-built emulator, which boots from three different fills.
+@@L UNVERIFIABLE Nes.RandomizeMapperPowerOnState=false: same reasoning; the ROM programs every mapper register during reset.
+@@L UNVERIFIABLE Emulation.EmulationSpeed=100 and Emulation.RunAheadFrames=0: host-side pacing and re-simulation. Run-ahead would perturb a timing measurement but leaves no trace a script can read.
+@@L UNVERIFIABLE Cheats.DisableAllCheats=true: verified separately, in instrumented mode, by transport_check.lua -- it needs emu.addCheat, which authentic execution forbids.
+@@L UNVERIFIABLE Preferences.*: update checks, auto save states, rewind and single instance are host-application behaviour with no emulated consequence.
+@@M mode_final=authentic
+@@M mutating_calls=0
+@@M frames=854
+@@M checks=33
+@@M failures=0
+@@X 0

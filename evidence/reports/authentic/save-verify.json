@@ -1,0 +1,64 @@
+{
+  "script": "qualify_save.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [
+    "phase=verify",
+    "expect_seq=1"
+  ],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 1.4,
+  "timeouts": {
+    "mesen_seconds": 400,
+    "shell_seconds": 460,
+    "subprocess_seconds": 580
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
+  "rom_name": "m0-diagnostics",
+  "symbol_profile": "diagnostic",
+  "rom_sha256": "71dcdfb49af1879847ef6bc36c22f9461deb3a5b1a25da33e62536851f74d82d",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "30000",
+    "phase": "verify",
+    "loaded_slot_a_class": "0",
+    "loaded_slot_b_class": "2",
+    "loaded_slot_a_seq": "1",
+    "loaded_slot_b_seq": "0",
+    "loaded_wp": "0",
+    "loaded_seq": "1",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "200",
+    "checks": "9",
+    "failures": "0"
+  },
+  "report_lines": [
+    "-- save phase: verify --",
+    "PASS entered the save memory screen",
+    "INFO loaded: slot A VALID seq 1, slot B NO RECORD seq 0, wp 0, scan 0",
+    "PASS a fresh emulator process finds a VALID record (A VALID, B NO RECORD)",
+    "INFO LOADED_SEQ=1",
+    "PASS the sequence number written by the previous process survived (got 1, want 1)",
+    "PASS the screen shows a VALID slot",
+    "INFO screenshot save-after-reload: 2463 bytes PNG",
+    "PASS returned to the menu before exit"
+  ],
+  "checks": 5,
+  "failures": [],
+  "blobs": {
+    "save-after-reload": {
+      "bytes": 2463,
+      "crc32": "72A5BAB2"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": "1a43503984f6688aec271831895cb842e84ac513cf29842fa1c8a32be52f3713",
+  "nvram_result_sha256": "1a43503984f6688aec271831895cb842e84ac513cf29842fa1c8a32be52f3713",
+  "sram_channel": null
+}

@@ -13,6 +13,26 @@ a change and a bug that is invisible until it runs on real hardware.
 | the mapper, banking, mirroring | `docs/architecture/BANKING_CONTRACT.md` |
 | the NMI handler, the update queue, anything per-frame | `docs/architecture/FRAME_TIMING.md` |
 | the Makefile, generators, linker config | `docs/architecture/BUILD_SYSTEM.md` |
+| the Mesen harness, evidence, execution modes | `docs/architecture/REFERENCE_EMULATOR.md` |
+| the production ROM's RAM | `docs/architecture/PRODUCTION_MEMORY_MAP.md` |
+| the map renderer, attributes, palettes | `docs/architecture/WORLD_RENDERER.md`, `METATILE_FORMAT.md` |
+| the player, movement, collision | `docs/architecture/PLAYER_ENTITY.md`, `MOVEMENT_AND_COLLISION.md` |
+| sprites, OAM, animation | `docs/architecture/METASPRITE_RENDERER.md`, `ANIMATION.md`, `SPRITE_PIPELINE.md` |
+| the camera, scrolling, coordinate spaces | `docs/architecture/CAMERA_SYSTEM.md` |
+| tile streaming, what speeds it sustains | `docs/architecture/MAP_STREAMING.md` |
+| the nametable ring, mirroring, the two wrap moduli | `docs/architecture/NAMETABLE_MANAGEMENT.md` |
+| background palettes while scrolling, the attribute seam | `docs/architecture/ATTRIBUTE_STREAMING.md`, `docs/decisions/0003` |
+| the production ROM's per-frame CPU and VRAM budget | `docs/architecture/PRODUCTION_FRAME_TIMING.md` §4 |
+| entities, NPCs, the entity table, OAM budget | `docs/architecture/ENTITY_SYSTEM.md`, `docs/milestones/M1D0_REPORT.md` |
+
+**Before writing any constant that encodes a hardware behaviour — a threshold,
+a register value, a limit — open the reference page and quote it.** Two defects
+in this project trace to not doing that: the M1-A attribute byte
+(`docs/milestones/M1A_ERRATUM.md`) and the M1-B sprite clipping threshold
+(`docs/milestones/M1B_REPORT.md` §13). Both were written from memory, both were
+wrong, and in both cases the page said so plainly. §3 already requires citing
+the page and recording the read date; this is a note about *when* in the work
+to do it, which is before rather than after.
 
 ## 2. Hard invariants
 
@@ -30,11 +50,26 @@ Breaking any of these is a defect, not a trade-off.
 4. **The main thread must not write a PPU register while rendering is enabled.**
    Queue the update instead (`queue_write_bytes` / `queue_write_fill`), or go
    through forced blank.
-5. **Queue at most `Q_BUDGET_BYTES` (96) bytes per frame.** That is the measured
-   vertical-blank ceiling with OAM DMA also running. The frame timing test is the
-   only screen permitted to exceed it, deliberately, to demonstrate the overrun.
-   Enforced by `test_every_screen_respects_the_documented_vram_byte_budget` —
-   the queue's own 256-byte size does **not** protect the budget.
+5. **Queue at most one frame's byte budget, and the two ROM targets have
+   different budgets.** The queue's own 256-byte size does **not** protect
+   either; it is more than three times what a vertical blank can drain.
+   * **Diagnostic ROM: `Q_BUDGET_BYTES`, 96.** The frame timing test is the only
+     screen permitted to exceed it, deliberately, to demonstrate the overrun.
+     Enforced by `test_every_screen_respects_the_documented_vram_byte_budget`.
+   * **Production ROM: `Q_BUDGET_WORLD`, 84.** Re-derived by measurement for
+     M1-C, because 96 was derived against a vertical blank with nothing in it
+     and the production ROM runs OAM DMA every frame. Enforced at runtime by
+     `stream_queue_bytes`, which refuses a command whole rather than truncating
+     it, and counts the refusal. The derivation is
+     `PRODUCTION_FRAME_TIMING.md` §4; do not change the constant without
+     redoing it.
+
+   When you time the vertical-blank cost of a change, **time NMI entry to the
+   last PPU register write**, not the whole handler. `input_poll`, `apu_tick`
+   and the frame counters run after it and touch no PPU register, so they may
+   legitimately continue once rendering has resumed. Timing the whole handler
+   overstates the cost by about 610 cycles; it has already produced one false
+   overrun report and one reverted change.
 6. **No `wait_frame` between `ppu_render_off` and `ppu_render_on`.** NMI is off in
    that window, so nothing will release the wait.
 7. **Mapper IRQs, the APU frame IRQ and the DMC IRQ stay disabled.** The PPU NMI
@@ -97,8 +132,8 @@ looking at.
 |---|---|---|
 | `Host*` | the built artifact is well formed | `tests/test_host_*.py` |
 | `Tool*` | the verification emulator is correct | `tests/test_tool_cpu.py`, `tests/test_tool_model.py` |
-| `Emulated*` | the ROM behaves correctly under a hardware model | `tests/test_emulated.py` |
-| *independent emulator* | the ROM behaves correctly under an unrelated emulator | `make mesen-verify`, `make crosscheck` |
+| `Emulated*` | the ROM behaves correctly under a hardware model | `tests/test_emulated.py` (diagnostic ROM), `tests/test_emulated_world.py` (production ROM) |
+| *independent emulator* | the ROM behaves correctly under an unrelated emulator | `make mesen-verify`, `make crosscheck`, `make mesen-qualify` |
 | *physical* | observed on a real console | **never automated** — `docs/hardware/PHYSICAL_VALIDATION.md` |
 
 Rules:
@@ -115,6 +150,15 @@ Rules:
   forced-blank redraw stops the controller being sampled for a frame or two.
 * **Never report a test as passed unless it was executed and its result
   observed.** This applies to documentation too.
+* **Keep authentic and instrumented execution apart.** A Mesen harness script
+  declares `H.mode("authentic")` or `H.mode("instrumented")` before `H.run`.
+  Authentic execution may not write emulated memory, inject state, add a cheat
+  or load a save state — the harness enforces this by replacing those entry
+  points — and its evidence is written to a separate directory. Instrumented
+  evidence must never be cited as describing unmodified gameplay, and no
+  save-memory test may use the save-RAM reporting channel, because it would
+  overwrite the bytes under test. See
+  `docs/architecture/REFERENCE_EMULATOR.md` section 4.
 
 ## 6. Adding a diagnostic screen
 
@@ -130,6 +174,27 @@ Rules:
    `<name>_update` must end by falling through to `diag_back_check`.
 7. Keep every string ≤ 28 characters and within ASCII 32-94. There are tests for
    both; `_` has no glyph.
+
+### 6b. Working on the production ROM instead
+
+The two targets are separate and share only the runtime services. The
+production equivalents of the rules above:
+
+* **`src/world/ram_world.s` is the only place the production ROM reserves
+  RAM**, declared in `src/world/world.inc`, documented in
+  `PRODUCTION_MEMORY_MAP.md`. Invariant 1 reads "one RAM module per ROM
+  target"; the two never link together.
+* Segments are `WORLD`/`WORLDRO` (bank 62) and `WORLD2`/`WORLDRO2` (bank 63),
+  both fixed. Compiled resources go in `RESTILE`/`RESSPR` (bank 0, window A)
+  and `RESMAP` (bank 1, window B), and are **read through a window, never
+  executed**.
+* Add new modules to `WORLD_OWN` in the `Makefile`, not `SOURCES`.
+* The production ROM has **no text renderer**, so nothing can be reported on
+  screen. New state that a test needs to see must be a named variable the
+  symbol profile in `tools/container/gen_lua_symbols.py` exports — a Mesen
+  script raises on a symbol that is not in the prelude.
+* Anything that writes OAM goes through `src/world/metasprite.s` and the
+  existing `oam_dirty` handshake. Do not add a second DMA path.
 
 ## 7. Include dependencies are tracked — keep it that way
 
@@ -172,11 +237,86 @@ The project's credibility rests on these.
 
 ## 10. Milestone scope
 
-M0-A is complete. **M0 is not complete, and M0-B is not authorised.** Do not
-implement map engines, party management, combat, inventory, equipment, character
-progression, dialogue, quests, production art or music, a desktop editor, story,
-PAL support, or custom mapper hardware. Do not add speculative abstractions for
-features that belong to later milestones.
+| Milestone | State |
+|---|---|
+| **M0** | complete — `docs/milestones/M0_CLOSURE.md`, tag `m0-complete` |
+| **M1-A** | complete, fully accepted — `M1A_CLOSURE.md`, tag `m1a-complete` |
+| **M1-B** | complete, owner-accepted, merged — `M1B_CLOSURE.md`, tag `m1b-complete` |
+| **M1-C** | **complete, owner-accepted, merged** — `M1C_CLOSURE.md`, tag `m1c-complete` at `9161f6c` |
+| **M1-D.0** | **complete, awaiting final architecture review** — `M1D0_REPORT.md`, `M1D0_HANDOFF.md`, `M1D0_STREAMING_ANALYSIS.md` |
+| next | **the loop-invariant coordinate hoist, alone**, measured before anything further is authorised |
+| M1-D.1 and later | **not authorised** |
 
-If a change seems to need one of those, it belongs in a decision record and a
-conversation with the project owner, not in the code.
+**M1-D.0 is a measurement and proposal exercise.** A bounded benchmark
+implementation is authorised to measure it. What is *not* authorised: map
+transitions, interiors, production NPC implementation, NPC behaviours,
+interaction dispatch, a general-purpose entity-component framework, dialogue,
+combat, inventory, equipment, character progression, quests, saving the
+player's position, production art or music, a desktop editor, story, PAL
+support, or custom mapper hardware. Do not create the production game
+repository. Assignment 008 §15 sets an architecture review gate: **stop after
+qualification**.
+
+**Four things are settled and must not be reopened** (Assignment 008's revised
+architecture response): the accepted M1-C presentation architecture and its
+**four-pixel seam boundary**, **camera synchronisation**, the **movement
+parameters**, and the **queue integrity contract**.
+
+**Distributed row preparation is DEFERRED and no multi-frame streaming redesign
+is authorised.** Do not modify production streaming code until the loop-invariant
+hoist is separately assigned. `M1D0_STREAMING_ANALYSIS.md` §4 records why
+frame-splitting is the last resort: five invalidation conditions, and all four
+of M1-C's scheduling defects were of that shape.
+
+**Iterate with `make test-quick`; gate with `make test`, once.** The two
+36,230-frame stability runs are 25 of the gate's 39 minutes for 2 of its ~480
+tests. `test-quick` skips them and says so in its output, so it can never be
+mistaken for a gate run — a gate run reports zero skips. During M1-D.0 the full
+suite was run five times to find stale assertions that a quick run would have
+caught just as well; that cost most of a day. The gate's long runs are
+mandatory for a milestone qualification and wasteful as a development loop.
+
+**Serialise builds against verification runs.** Never rebuild the ROM while a
+regression suite, a Mesen qualification or a long measurement is reading it —
+doing so invalidated two full suite runs during M1-D.0. For a comparison build,
+use `tools/isolated_build.sh`, which builds a named revision in its own
+detached worktree and aborts if anything is not as expected; never chain
+worktree steps with `;`, which is how a patch meant for a throwaway tree landed
+in the real one.
+
+**Never present raw CPU capacity as production rendering capacity.** The seven
+capacities of `M1D0_REPORT.md` §11e are different numbers with different
+binding constraints. The production figure retains the 4,500-cycle
+future-system reservation; today that figure is **zero**, and the raw CPU
+figure of 2-3 is not a substitute for it.
+
+Carry these constraints into any M1-D measurement:
+
+* **`Q_BUDGET_WORLD` stays at 84** and the queue-refusal contract is unchanged.
+  Zero missed deadlines and zero refused required VRAM operations are required
+  inside any recommended workload.
+* **The main thread's frame is the binding constraint, not the vertical
+  blank.** The worst row-streaming frame already uses about 87% of the measured
+  idle slack. Do not equate a spare-loop percentage with total frame
+  utilisation.
+* **Native sprite limits stand.** Do not disable Mesen's sprite limitations or
+  use its enhanced sprite capabilities, and do not add emulator-specific
+  runtime extensions.
+* **The accepted M1-C presentation limitations are closed subjects** —
+  `M1C_CLOSURE.md` §6. Do not reopen the seam optimization.
+* **Only 1 px/frame scrolling is qualified.** Nothing may claim otherwise.
+* **Four 16×16 metasprites is the scanline limit, the player included.** Three
+  NPCs plus the player sits exactly at it; four NPCs plus the player exceeds
+  it. No population is "inherently flicker-free" — `M1D0A_REPORT.md` §6.3.
+* **The spare-loop counter is advisory.** It is latched for the previous
+  interval and produced three false reservation violations during 008-A. Any
+  capacity or headroom claim must come from the complete-frame accounting in
+  `tools/frame_budget.py`, which charges every cycle including the NMI.
+
+M1-C's six architecture prerequisites (`docs/decisions/0004`) are all resolved;
+that record is closed. Note that **leaving `Q_BUDGET_BYTES` at 96 for the
+diagnostic ROM is itself a decision**, and one taken by silence: it was derived
+against a vertical blank with nothing in it.
+
+If a change seems to need something outside the authorised scope, it belongs in
+a decision record and a conversation with the project owner, not in the code.

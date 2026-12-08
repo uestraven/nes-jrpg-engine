@@ -50,6 +50,7 @@ SOURCES := \
   src/hardware/apu/apu.s \
   src/hardware/input/input.s \
   src/hardware/mapper/mmc3.s \
+  src/diagnostics/app_entry.s \
   src/diagnostics/chr_data.s \
   src/diagnostics/diag.s \
   src/diagnostics/menu.s \
@@ -66,14 +67,75 @@ SOURCES := \
 
 OBJECTS := $(patsubst %.s,$(OBJ)/%.o,$(SOURCES))
 
+# ------------------------------------------------ production engine target ---
+# A SEPARATE ROM. The accepted diagnostic artifact is frozen (see
+# docs/milestones/M0_CLOSURE.md); M1-A adds a second target rather than
+# changing it. The two share the boot sequence and every hardware service, and
+# differ in their RAM allocation, their application and their resources.
+WORLD_NAME   := jrpg-engine-demo
+WORLD_CONFIG := config/engine-demo.json
+WORLD_ROOT   ?= assets/world
+
+WORLD_CFG    := $(GEN)/world_mmc3_512k.cfg
+WORLD_CHRBIN := $(GEN)/world_chr.bin
+WORLD_TSINC  := $(GEN)/world_tileset.inc
+WORLD_SPRINC := $(GEN)/world_sprites.inc
+WORLD_MAPINC := $(GEN)/world_maps.inc
+WORLD_DEFINC := $(GEN)/world_defs.inc
+WORLD_GEN    := $(WORLD_CFG) $(WORLD_CHRBIN) $(WORLD_TSINC) $(WORLD_SPRINC) \
+                $(WORLD_MAPINC) $(WORLD_DEFINC)
+
+WORLD_ROM      := $(BUILD)/$(WORLD_NAME).nes
+WORLD_PRG      := $(BUILD)/$(WORLD_NAME).prg
+WORLD_CHR      := $(BUILD)/$(WORLD_NAME).chr
+WORLD_MAP      := $(BUILD)/$(WORLD_NAME).map
+WORLD_DBG      := $(BUILD)/$(WORLD_NAME).dbg
+WORLD_MANIFEST := $(BUILD)/$(WORLD_NAME)-manifest.json
+
+# Shared with the diagnostic ROM, unchanged. Reusing these rather than forking
+# them is what Assignment 005 section 6 asks for.
+WORLD_SHARED := \
+  src/boot/header.s \
+  src/boot/reset.s \
+  src/boot/vectors.s \
+  src/runtime/frame.s \
+  src/hardware/ppu/ppu.s \
+  src/hardware/apu/apu.s \
+  src/hardware/input/input.s \
+  src/hardware/mapper/mmc3.s
+
+# Production only.
+WORLD_OWN := \
+  src/world/ram_world.s \
+  src/world/app_entry.s \
+  src/world/renderer.s \
+  src/world/metasprite.s \
+  src/world/camera.s \
+  src/world/stream.s \
+  src/world/player.s \
+  src/world/entity.s \
+  src/world/demo.s \
+  src/world/resources.s \
+  src/world/chr_data.s
+
+WORLD_SOURCES := $(WORLD_SHARED) $(WORLD_OWN)
+WORLD_OBJECTS := $(patsubst %.s,$(OBJ)/world/%.o,$(WORLD_SOURCES))
+
+WORLD_INCDIRS := src src/hardware src/hardware/mapper src/runtime src/world $(GEN)
+WORLD_CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(WORLD_INCDIRS)) \
+                   --bin-include-dir $(GEN)
+
 INCDIRS := src src/hardware src/hardware/mapper src/runtime src/diagnostics $(GEN)
 CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
              --bin-include-dir $(GEN)
 
-.PHONY: all build test validate release clean generated toolchain-version timing \
-        crosscheck mesen-verify mesen-capture release-package
+.PHONY: all build world world-assets world-validate test test-quick validate release clean \
+        generated toolchain-version timing \
+        crosscheck mesen-verify mesen-capture release-package \
+        reference-config mesen-qualify mesen-qualify-quick preserve-evidence \
+        world-package
 
-all: build
+all: build world
 
 build: $(ROM) $(PRG) $(CHR) $(MANIFEST)
 
@@ -128,9 +190,83 @@ $(MANIFEST): $(ROM) $(PRG) $(CHR) $(MAP) tools/make_manifest.py $(CONFIG)
 	    --prg $(PRG) --chr $(CHR) --map $(MAP) --out $@ \
 	    --ca65 $(CA65) --ld65 $(LD65)
 
+# ------------------------------------------- production engine build rules ---
+$(WORLD_CFG): tools/gen_linker_cfg.py $(WORLD_CONFIG)
+	@mkdir -p $(GEN)
+	$(PYTHON) -I tools/gen_linker_cfg.py --config $(WORLD_CONFIG) --out $@
+
+# One tool produces all four resource artifacts from the authored resource set,
+# so they cannot disagree with each other. WORLD_ROOT is a parameter: decision
+# record 0002 requires resource loading to be able to consume content from an
+# external game repository, and this is where that happens.
+$(WORLD_CHRBIN) $(WORLD_TSINC) $(WORLD_SPRINC) $(WORLD_MAPINC) $(WORLD_DEFINC): \
+    tools/gen_world_assets.py $(WORLD_CONFIG) \
+    $(shell find $(WORLD_ROOT) -type f 2>/dev/null)
+	@mkdir -p $(GEN)
+	$(PYTHON) -I tools/gen_world_assets.py --config $(WORLD_CONFIG) \
+	    --resource-root $(WORLD_ROOT) --out $(GEN)
+
+$(OBJ)/world/%.o: %.s $(WORLD_GEN) $(BUILDIDINC)
+	@mkdir -p $(dir $@)
+	$(CA65) $(WORLD_CA65FLAGS) --create-full-dep $(@:.o=.d) \
+	    -o $@ --listing $(@:.o=.lst) $<
+
+WORLD_DEPFILES := $(WORLD_OBJECTS:.o=.d)
+-include $(WORLD_DEPFILES)
+
+$(WORLD_ROM): $(WORLD_OBJECTS) $(WORLD_CFG)
+	@mkdir -p $(BUILD)
+	$(LD65) -C $(WORLD_CFG) -o $@ -m $(WORLD_MAP) --dbgfile $(WORLD_DBG) \
+	    $(WORLD_OBJECTS)
+
+$(WORLD_MAP) $(WORLD_DBG): $(WORLD_ROM)
+
+$(WORLD_PRG) $(WORLD_CHR): $(WORLD_ROM) tools/split_rom.py $(WORLD_CONFIG)
+	$(PYTHON) -I tools/split_rom.py --config $(WORLD_CONFIG) --rom $(WORLD_ROM) \
+	    --prg $(WORLD_PRG) --chr $(WORLD_CHR)
+
+$(WORLD_MANIFEST): $(WORLD_ROM) $(WORLD_PRG) $(WORLD_CHR) $(WORLD_MAP) \
+                   tools/make_manifest.py $(WORLD_CONFIG)
+	$(PYTHON) -I tools/make_manifest.py --config $(WORLD_CONFIG) \
+	    --rom $(WORLD_ROM) --prg $(WORLD_PRG) --chr $(WORLD_CHR) \
+	    --map $(WORLD_MAP) --out $@ --ca65 $(CA65) --ld65 $(LD65)
+
+world: $(WORLD_ROM) $(WORLD_PRG) $(WORLD_CHR) $(WORLD_MANIFEST)
+
+world-assets:
+	$(PYTHON) -I tools/gen_world_assets.py --config $(WORLD_CONFIG) \
+	    --resource-root $(WORLD_ROOT) --out $(GEN)
+
+# The demonstration package handed to the project owner for M1-A review. A
+# SEPARATE directory from release/, which holds the frozen accepted M0
+# artifact: the two must not be confused, and overwriting release/ with a
+# demonstration build would destroy an accepted deliverable.
+WORLD_RELEASE ?= release-demo
+world-package: world world-validate
+	$(PYTHON) -I tools/make_release.py --config $(WORLD_CONFIG) \
+	    --build $(BUILD) --out $(WORLD_RELEASE) --name $(WORLD_NAME) \
+	    --docs docs/hardware/DEMO_QUICK_START.md:DEMO_QUICK_START.md \
+	    --docs docs/hardware/EMULATOR_VALIDATION.md:EMULATOR_VALIDATION.md \
+	    --tree config/reference-emulator:reference-emulator
+
+world-validate: world
+	$(PYTHON) -I tools/validate_rom.py --config $(WORLD_CONFIG) \
+	    --rom $(WORLD_ROM) --map $(WORLD_MAP) --manifest $(WORLD_MANIFEST)
+	$(PYTHON) -I tools/check_determinism.py --rom $(WORLD_ROM) --target world
+
 # --------------------------------------------------------------------- test ---
+# THE QUALIFICATION GATE. Everything, including both 36,230-frame stability
+# runs. About 39 minutes. Must report zero failures, errors AND skips.
 test: build
 	$(PYTHON) -I -m unittest discover -s tests -t tests -v
+
+# THE ITERATION LOOP. Everything except the two stability runs, which are 25 of
+# the gate's 39 minutes for 2 of its ~480 tests. About 14 minutes.
+#
+# It REPORTS ITS SKIPS, so it cannot be mistaken for the gate. Use it while
+# changing code; run `make test` once, at the end, for the gate.
+test-quick: build
+	JRPG_QUICK=1 $(PYTHON) -I -m unittest discover -s tests -t tests -v
 
 validate: build
 	$(PYTHON) -I tools/validate_rom.py --config $(CONFIG) --rom $(ROM) \
@@ -165,9 +301,54 @@ mesen-verify: build
 mesen-capture: build
 	@tools/container/mesen.sh capture
 
-# The physical validation package handed to the project owner. Committed to the
+# ------------------------------------------------- reference emulator config ---
+# Regenerate the pinned settings file from the contract and check it. The
+# generator is deterministic and rewrites the file only when the value changed,
+# so this is safe to run at any time. See docs/architecture/REFERENCE_EMULATOR.md.
+REF_DIR  := config/reference-emulator
+CONTRACT := $(REF_DIR)/contract.json
+SETTINGS := $(REF_DIR)/settings.json
+reference-config:
+	$(PYTHON) -I tools/container/build_reference_settings.py \
+	    --contract $(CONTRACT) --out $(SETTINGS)
+	$(PYTHON) -I tools/container/validate_config.py \
+	    --contract $(CONTRACT) --settings $(SETTINGS)
+
+# The full Mesen qualification suite: every diagnostic screen, the self-tests,
+# PPU access timing with its controls, controller-driven integration, native
+# save persistence across independent emulator processes, a representative
+# session, and the long stress run. Evidence lands under build/evidence,
+# separated by execution mode.
+#
+# KNOWN BLOCKER: a Mesen process in this container exits 255 after about 100
+# seconds of wall clock, so the sustained stress item cannot currently
+# complete. Run tools/container/ceiling_probe.sh to diagnose it;
+# mesen-qualify-quick runs everything that fits inside the ceiling.
+#
+# 109,000 frames, not 108,000: NTSC is 60.0988 fps, so 108,000 frames is three
+# seconds short of the required 30 emulated minutes.
+EVIDENCE ?= build/evidence
+STRESS_FRAMES ?= 109000
+mesen-qualify: build reference-config
+	$(PYTHON) -I tools/container/qualify.py --out $(EVIDENCE) \
+	    --stress-frames $(STRESS_FRAMES)
+
+mesen-qualify-quick: build reference-config
+	$(PYTHON) -I tools/container/qualify.py --out $(EVIDENCE) \
+	    --only probe --only config --only screens --only diag \
+	    --only integration --only guard --only save --only transport
+
+# Copy qualification evidence out of build/ into the committed evidence/ tree.
+# Run this after a qualification run and BEFORE `make clean`, which destroys
+# build/. make_release.py packages from evidence/, never from build/, so the
+# release does not depend on files that disappear.
+preserve-evidence:
+	$(PYTHON) -I tools/preserve_evidence.py --build $(BUILD) --out evidence
+
+# The validation package handed to the project owner. Committed to the
 # repository as a deliberate exception to "generated files are not committed":
 # it is a deliverable the owner must be able to obtain without a toolchain.
+# Requires the committed evidence/ tree; see preserve-evidence above.
 release-package: build validate
 	$(PYTHON) -I tools/make_release.py --build $(BUILD) --out release
 

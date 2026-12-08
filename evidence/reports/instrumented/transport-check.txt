@@ -1,0 +1,42 @@
+PASS booted into the menu (got 0, want 0)
+-- fault injection: the save diagnostic must detect corruption --
+PASS opened the save memory screen
+PASS wrote a save record through the ROM
+PASS slot A is VALID before any fault is injected (got 0, want 0)
+INFO injecting a payload corruption at $6010 (was $2C)
+PASS back at the menu
+PASS opened the save memory screen
+PASS the ROM reports BAD CKSUM after a payload byte was flipped (got BAD CKSUM) (got 1, want 1)
+PASS the screen shows BAD CKSUM
+INFO screenshot fault-bad-checksum: 2487 bytes PNG
+INFO injecting a magic-word corruption at $6000
+PASS back at the menu
+PASS opened the save memory screen
+PASS the ROM reports NO RECORD after the magic word was destroyed (got NO RECORD) (got 2, want 2)
+PASS the screen shows NO RECORD
+INFO screenshot fault-no-record: 2490 bytes PNG
+PASS wrote a fresh record after the faults
+PASS the diagnostic reports VALID again once a good record is written (A VALID, B NO RECORD)
+INFO screenshot fault-recovered: 2518 bytes PNG
+PASS returned to the menu after fault injection
+-- cheat engine --
+INFO addCheat attempt 1: accepted
+INFO addCheat attempt 2: rejected: /work/test.lua:322: too few parameters.  expected 2 got 1
+INFO addCheat attempt 3: rejected: /work/test.lua:322: invalid cheat code
+INFO $FFFC read $43 before the cheat and $AA after
+PASS emu.addCheat accepts a cheat even with Cheats.DisableAllCheats=true
+PASS FINDING: the cheat TOOK EFFECT despite DisableAllCheats=true, so that setting does not protect against the scripting interface; shipping no cheat files and the authentic-mode guard on emu.addCheat are what do
+PASS emu.clearCheats is available to undo the cheat
+PASS the cheat was removed and the ROM byte is back to $43 (got 67, want 67)
+-- reporting transports --
+INFO stdout blob 'sram-payload' declares 8188 bytes, crc32 1125D319
+INFO sram channel: 8188 of 9000 bytes written (capacity 8188)
+PASS the save-RAM channel reports failure for a payload of 9000 bytes against a capacity of 8188 (got false, want false)
+INFO sram channel: 8188 of 8188 bytes written (capacity 8188)
+PASS the save-RAM channel accepts a payload of exactly 8188 bytes (got true, want true)
+PASS the channel header magic reads back (got 77, want 77)
+PASS the channel header kind reads back (got 1, want 1)
+PASS the channel header declares its payload length (got 8188, want 8188)
+PASS every byte of the payload reads back from save RAM unchanged (got 0, want 0)
+INFO a menu screenshot is 2262 bytes; the save-RAM channel holds 8188. Screenshots of the diagnostic screens measured 987 to 6,499 bytes, so they fit, but there is no guarantee for an arbitrary frame -- which is why the primary channel is stdout, where there is no limit.
+PASS a screenshot was captured for the size comparison

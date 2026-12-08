@@ -42,6 +42,12 @@ ENGINE_INC = 1
 .global save_slot_a, save_slot_b, save_scratch
 
 ; ======================================================== boot / runtime ===
+; The application entry point reset.s hands control to. Each ROM target
+; defines its own alias, which is what lets the boot sequence be shared
+; between the diagnostic ROM and the production engine. See
+; src/diagnostics/app_entry.s and src/world/app_entry.s.
+.global app_main
+
 .global reset_handler, nmi_handler, irq_handler
 .global frame_init, wait_frame, frame_begin
 

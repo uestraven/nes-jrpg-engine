@@ -1,0 +1,68 @@
+{
+  "script": "qualify_save.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [
+    "phase=write"
+  ],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 1.4,
+  "timeouts": {
+    "mesen_seconds": 400,
+    "shell_seconds": 460,
+    "subprocess_seconds": 580
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
+  "rom_sha256": "2a748cc4db5b8fbdfb97108f54de82048c6210cdc12ab1554107d9a5a6bbabde",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "30000",
+    "phase": "write",
+    "before_slot_a_class": "2",
+    "before_slot_b_class": "2",
+    "before_slot_a_seq": "0",
+    "before_slot_b_seq": "0",
+    "before_wp": "0",
+    "after_slot_a_class": "0",
+    "after_slot_b_class": "2",
+    "after_slot_a_seq": "1",
+    "after_slot_b_seq": "0",
+    "after_wp": "0",
+    "written_seq": "1",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "245",
+    "checks": "11",
+    "failures": "0"
+  },
+  "report_lines": [
+    "-- save phase: write --",
+    "PASS entered the save memory screen",
+    "INFO before: slot A NO RECORD seq 0, slot B NO RECORD seq 0, wp 0, scan 0",
+    "PASS A requests the ROM to write the next save record",
+    "INFO after: slot A VALID seq 1, slot B NO RECORD seq 0, wp 0, scan 0",
+    "PASS the ROM reports it wrote a record (got 1, want 1)",
+    "PASS at least one slot is VALID after the write (A VALID, B NO RECORD)",
+    "PASS the sequence number advanced (0 -> 1)",
+    "INFO WROTE_SEQ=1",
+    "INFO screenshot save-after-write: 2518 bytes PNG",
+    "PASS returned to the menu before exit"
+  ],
+  "checks": 6,
+  "failures": [],
+  "blobs": {
+    "save-after-write": {
+      "bytes": 2518,
+      "crc32": "73C9DAEE"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": null,
+  "nvram_result_sha256": "1a43503984f6688aec271831895cb842e84ac513cf29842fa1c8a32be52f3713",
+  "sram_channel": null
+}

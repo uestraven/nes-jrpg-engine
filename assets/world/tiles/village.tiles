@@ -1,0 +1,439 @@
+# Temporary engineering artwork for the M1-A world engine demonstration.
+#
+# ORIGINAL WORK. Nothing here is copied or derived from any commercial NES
+# game. These are engineering fixtures whose only purpose is to demonstrate
+# that the engine renders real compiled resources. They establish no setting,
+# no character, no title and no artistic style, and decision record 0002
+# classifies them as game-owned content that a game repository replaces.
+#
+# Format. Each tile is a `tile <name>` line followed by exactly 8 rows of
+# exactly 8 characters. Characters are colour indices within the metatile's
+# background palette:
+#
+#   .  colour 0  the shared backdrop (always $0F black)
+#   1  colour 1
+#   2  colour 2
+#   3  colour 3
+#
+# Colour 0 is shared by all four background palettes on real hardware, so a
+# tile that uses `.` shows the backdrop whichever palette it is drawn with.
+#
+# Blank lines and lines starting with # are ignored.
+
+# ---------------------------------------------------------------- terrain ---
+# Grass. Two variants so large fields are not visibly tiled. Colour 1 is the
+# dark green, 2 the mid green; the sparse colour-2 flecks read as texture at
+# the 16x16 metatile scale without shimmering when scrolled.
+tile grass_a
+11111111
+12111121
+11111111
+11211111
+11111111
+11112111
+11111111
+21111112
+
+tile grass_b
+11111111
+11121111
+11111111
+12111121
+11111111
+11111211
+11111111
+11211111
+
+# A denser tuft, used sparingly to break up open ground.
+tile grass_tuft
+11111111
+11211211
+12122121
+11211211
+11111111
+12111121
+11111111
+11111111
+
+# Dirt path. Colour 3 is the tan. Edges keep a single row of grass colour so
+# a path metatile sits against grass without a hard seam.
+tile dirt_a
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+
+tile dirt_b
+33333333
+33133333
+33333333
+33333313
+33333333
+31333333
+33333333
+33333133
+
+# Path edges, for the top and bottom rows of a horizontal path.
+tile dirt_top
+11111111
+13131313
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+
+tile dirt_bot
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+31313131
+11111111
+
+# ------------------------------------------------------------------ water ---
+# Drawn with the water palette: 1 dark blue, 2 blue, 3 pale highlight.
+tile water_a
+22222222
+22222222
+23222232
+22222222
+22222222
+22322222
+22222222
+22222322
+
+tile water_b
+22222222
+22322222
+22222222
+22222322
+22222222
+23222232
+22222222
+22222222
+
+# Water edge, darker, for the perimeter of a pond.
+tile water_edge
+11111111
+12111121
+11111111
+11211111
+11111111
+11112111
+11111111
+21111112
+
+# ------------------------------------------------------------------- tree ---
+# A tree occupies one whole metatile: canopy across the top two tiles, trunk
+# and shadow across the bottom two. Colour 1 dark green, 2 mid green, 3 tan
+# for the trunk, which is why trees share the exterior palette with dirt.
+tile tree_tl
+11111111
+11111122
+11112222
+11122222
+11222222
+12222222
+12222222
+12222221
+
+tile tree_tr
+11111111
+22111111
+22221111
+22222111
+22222211
+22222221
+22222221
+12222221
+
+tile tree_bl
+11222221
+11122211
+11111111
+11111133
+11111133
+11111133
+11111133
+11111111
+
+tile tree_br
+12222211
+11222111
+11111111
+33111111
+33111111
+33111111
+33111111
+11111111
+
+# ------------------------------------------------------------------ walls ---
+# Structure palette: 1 dark, 2 mid, 3 light.
+tile wall_plain
+22222222
+22222222
+22222222
+22222222
+22222222
+22222222
+22222222
+22222222
+
+tile wall_brick
+11111111
+22222222
+22122122
+22222222
+11111111
+22222222
+12212212
+22222222
+
+# ------------------------------------------------------------------- roof ---
+tile roof_tl
+.......1
+......13
+.....133
+....1333
+...13333
+..133333
+.1333333
+13333333
+
+tile roof_tr
+1.......
+31......
+331.....
+3331....
+33331...
+333331..
+3333331.
+33333331
+
+tile roof_bl
+13333333
+11111111
+13333333
+13333333
+11111111
+13333333
+13333333
+11111111
+
+tile roof_br
+33333331
+11111111
+33333331
+33333331
+11111111
+33333331
+33333331
+11111111
+
+# ------------------------------------------------------------------- door ---
+tile door_tl
+22222222
+21111111
+21333333
+21311111
+21313333
+21313111
+21313133
+21313133
+
+tile door_tr
+22222222
+11111112
+33333312
+11111312
+33331312
+11131312
+33131312
+33131312
+
+tile door_bl
+21313133
+21313133
+21313133
+21313133
+21311111
+21333333
+21111111
+22222222
+
+tile door_br
+33131312
+33131312
+33131312
+33131312
+11131312
+33333312
+11111112
+22222222
+
+# ----------------------------------------------------------------- window ---
+tile window_tl
+22222222
+22222222
+22111111
+21333333
+21333333
+21331111
+21331333
+21331333
+
+tile window_tr
+22222222
+22222222
+11111122
+33333312
+33333312
+11113312
+33313312
+33313312
+
+tile window_bl
+21331333
+21331333
+21331111
+21333333
+21333333
+22111111
+22222222
+22222222
+
+tile window_br
+33313312
+33313312
+11113312
+33333312
+33333312
+11111122
+22222222
+22222222
+
+# ------------------------------------------------------------------ fence ---
+# Exterior palette. A horizontal rail with posts, on grass.
+tile fence_l
+11111111
+11111111
+11311111
+33333333
+11311111
+11311111
+11111111
+11111111
+
+tile fence_r
+11111111
+11111111
+11111311
+33333333
+11111311
+11111311
+11111111
+11111111
+
+# --------------------------------------------------------------- interior ---
+# Interior palette: 1 dark, 2 mid floorboard, 3 light.
+tile floor_a
+22222222
+22222222
+22222222
+11111111
+22222222
+22222222
+22222222
+11111111
+
+tile floor_b
+22222222
+11111111
+22222222
+22222222
+22222222
+11111111
+22222222
+22222222
+
+tile rug_tl
+.......1
+..333331
+.3333331
+.3333331
+.3311331
+.3313331
+.3333331
+.3333331
+
+tile rug_tr
+1.......
+133333..
+1333333.
+1333333.
+1331133.
+1333133.
+1333333.
+1333333.
+
+tile rug_bl
+.3333331
+.3333331
+.3313331
+.3311331
+.3333331
+.3333331
+..333331
+.......1
+
+tile rug_br
+1333333.
+1333333.
+1333133.
+1331133.
+1333333.
+1333333.
+133333..
+1.......
+
+# ----------------------------------------------------------------- dungeon ---
+# Interior palette, used for a stone room.
+tile stone_a
+11111111
+13333331
+13333331
+13333331
+13333331
+13333331
+13333331
+11111111
+
+tile stone_b
+11111111
+13331333
+13331333
+11111111
+13331333
+13331333
+11111111
+13331333
+
+# ------------------------------------------------------------------- blank ---
+# All backdrop. Used for the void outside a map and for unlit interior walls.
+tile blank
+........
+........
+........
+........
+........
+........
+........
+........

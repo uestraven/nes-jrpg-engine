@@ -101,9 +101,18 @@ def main() -> int:
         "VECTORS": (0xFFFA, 0xFFFF),
         "DMCSAMPLE": (0xFF00, 0xFFF9),
     }
+    profile = cfg.get("link_profile", "diagnostic")
+
+    # Segments a ROM target need not populate. The production engine declares
+    # no save-RAM storage (the production save format is later-milestone work)
+    # and plays no DMC sample, so neither segment is required of it. Requiring
+    # them would be requiring the production ROM to carry the diagnostic's
+    # features, which Assignment 005 section 6 forbids.
+    optional = {"SRAMDATA", "DMCSAMPLE"} if profile == "world" else set()
     for name, (lo, hi) in limits.items():
         if name not in exported:
-            FAILURES.append(f"segment {name} is missing from the map file")
+            if name not in optional:
+                FAILURES.append(f"segment {name} is missing from the map file")
             continue
         s = exported[name]
         check(s["start"] >= lo and s["end"] <= hi,
@@ -119,13 +128,33 @@ def main() -> int:
               f"${s['start']:04X}")
 
     # Switchable banks must be linked at $8000; fixed banks at $C000/$E000.
+    #
+    # The world profile has one deliberate exception: bank 1 is linked at
+    # $A000 so it can be mapped into window B and read at its real addresses
+    # while bank 0 stays in window A. See PRODUCTION_RUNTIME.md section 3.
+    world_window_b_bank = 1 if profile == "world" else None
     for b in range(cfg["prg_bank_count"] - 2):
         name = f"BANK{b:02d}"
         if name in exported:
-            check(exported[name]["start"] == 0x8000,
-                  f"{name} is linked at ${exported[name]['start']:04X}, not $8000")
-    check(exported["BANK62"]["start"] == 0xC000, "BANK62 is not linked at $C000")
-    check(exported["BANK63"]["start"] == 0xE000, "BANK63 is not linked at $E000")
+            want = 0xA000 if b == world_window_b_bank else 0x8000
+            check(exported[name]["start"] == want,
+                  f"{name} is linked at ${exported[name]['start']:04X}, "
+                  f"not ${want:04X}")
+    # The fixed-bank segments exist only when a module populates them. The
+    # world ROM carries no per-bank signature blocks, so it has no BANK62 or
+    # BANK63 segment; what matters there is that its code segments land in the
+    # fixed windows, which the checks below cover.
+    for name, want in (("BANK62", 0xC000), ("BANK63", 0xE000)):
+        if name in exported:
+            check(exported[name]["start"] == want,
+                  f"{name} is not linked at ${want:04X}")
+    if profile == "world":
+        for name, want in (("WORLD", 0xC000), ("CODE", 0xE000)):
+            check(name in exported, f"the world ROM has no {name} segment")
+            if name in exported:
+                check(exported[name]["start"] == want,
+                      f"{name} is linked at ${exported[name]['start']:04X}, "
+                      f"not ${want:04X}")
 
     # ---- bank allocation does not overflow --------------------------------
     usage = maplib.bank_usage(exported, cfg["prg_bank_count"])
@@ -135,25 +164,35 @@ def main() -> int:
               f"{cfg['prg_bank_size']}-byte bank size")
 
     # ---- per-bank signatures ----------------------------------------------
+    # Only the diagnostic ROM carries them: they exist so the PRG bank test can
+    # prove a bank is really distinct. The production ROM has no bank test, so
+    # requiring signature blocks of it would be requiring it to carry the
+    # diagnostic's data -- which Assignment 005 section 6 forbids.
     size = cfg["prg_bank_size"]
-    for b in range(cfg["prg_bank_count"]):
-        off = b * size
-        expect = romsig.prg_sig_block(b)
-        got = prg[off:off + len(expect)]
-        check(got == expect, f"PRG bank {b} signature block mismatch")
-        ident = prg[off + romsig.PRG_IDENTITY_OFFSET:
-                    off + romsig.PRG_IDENTITY_OFFSET + 3]
-        check(ident == romsig.prg_identity_code(b),
-              f"PRG bank {b} identity routine mismatch: {ident.hex()}")
+    if profile == "diagnostic":
+        for b in range(cfg["prg_bank_count"]):
+            off = b * size
+            expect = romsig.prg_sig_block(b)
+            got = prg[off:off + len(expect)]
+            check(got == expect, f"PRG bank {b} signature block mismatch")
+            ident = prg[off + romsig.PRG_IDENTITY_OFFSET:
+                        off + romsig.PRG_IDENTITY_OFFSET + 3]
+            check(ident == romsig.prg_identity_code(b),
+                  f"PRG bank {b} identity routine mismatch: {ident.hex()}")
 
     # ---- every PRG bank must be distinct ----------------------------------
-    seen = {}
-    for b in range(cfg["prg_bank_count"]):
-        key = prg[b * size:b * size + 36]
-        if key in seen:
-            FAILURES.append(f"PRG banks {seen[key]} and {b} have identical "
-                            "signature blocks")
-        seen[key] = b
+    # Diagnostic only, and for the same reason as the signature blocks above:
+    # distinctness is what the PRG bank test proves, and it is established by
+    # the signature blocks. The production ROM's unallocated banks are all $FF
+    # filler and are *supposed* to be identical.
+    if profile == "diagnostic":
+        seen = {}
+        for b in range(cfg["prg_bank_count"]):
+            key = prg[b * size:b * size + 36]
+            if key in seen:
+                FAILURES.append(f"PRG banks {seen[key]} and {b} have identical "
+                                "signature blocks")
+            seen[key] = b
 
     report()
     return 1 if FAILURES else 0

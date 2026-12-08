@@ -1,0 +1,53 @@
+{
+  "script": "qualify_save.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [
+    "phase=untouched",
+    "expect_seq=1"
+  ],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 3.0,
+  "timeouts": {
+    "mesen_seconds": 500,
+    "shell_seconds": 560,
+    "subprocess_seconds": 680
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
+  "rom_sha256": "2a748cc4db5b8fbdfb97108f54de82048c6210cdc12ab1554107d9a5a6bbabde",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "30000",
+    "phase": "untouched",
+    "untouched_frames": "628",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "688",
+    "checks": "10",
+    "failures": "0"
+  },
+  "report_lines": [
+    "-- save phase: untouched --",
+    "PASS booted into the menu (got 0, want 0)",
+    "PASS visited menu index 0",
+    "PASS left menu index 0",
+    "PASS visited menu index 1",
+    "PASS left menu index 1",
+    "PASS visited menu index 9",
+    "PASS left menu index 9",
+    "PASS the save screen was never entered",
+    "PASS returned to the menu before exit"
+  ],
+  "checks": 9,
+  "failures": [],
+  "blobs": {},
+  "transport_problems": [],
+  "nvram_seeded_sha256": "1a43503984f6688aec271831895cb842e84ac513cf29842fa1c8a32be52f3713",
+  "nvram_result_sha256": "1a43503984f6688aec271831895cb842e84ac513cf29842fa1c8a32be52f3713",
+  "sram_channel": null
+}

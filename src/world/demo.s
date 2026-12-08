@@ -1,0 +1,428 @@
+; -----------------------------------------------------------------------------
+; demo.s -- the M1-B engineering demonstration application.
+;
+; An explorable demonstration: the player walks the compiled maps with
+; collision, animation and a fixed camera, and a reviewer can change map and
+; viewport region to see each environment. Assignment 006 section 11 specifies
+; fixed-camera exploration; there is no scrolling, no NPC and no combat, and
+; later milestones own all three.
+;
+; THE CONTROLS CHANGED FROM M1-A, because the D-pad now belongs to the player.
+; M1-A used LEFT/RIGHT for the map and UP/DOWN for the region; Assignment 006
+; section 11 asks for the selector to be reassigned rather than removed, so the
+; reviewer can still reach every environment:
+;
+;   D-PAD          walk the player: four directions, no diagonals
+;   A              next map        (wraps)
+;   B              next viewport region of the current map (wraps)
+;   SELECT         toggle the vertical-blank timing band
+;   START          reset the frame, error and blocked-move counters
+;
+; A and B advance only; M1-A's separate previous/next pair cost two buttons for
+; a wrap-around list of four. Holding a direction walks continuously, so the
+; D-pad cannot also step a selector.
+;
+; Engine-owned mechanism, game-owned content: this file names no map. It walks
+; whatever resource set the asset pipeline compiled, using the generated count
+; in world_defs.inc, so a different resource set needs no change here.
+; -----------------------------------------------------------------------------
+
+.include "world.inc"
+
+.segment "WORLD"
+
+; -----------------------------------------------------------------------------
+; world_main -- the production entry point. Never returns.
+;
+; reset.s has already brought the hardware up: MMC3 programmed, APU silenced,
+; controllers initialised, frame scheduler armed, PPU shadows set, nametables
+; and OAM cleared. What remains is engine-specific.
+; -----------------------------------------------------------------------------
+.proc world_main
+        jsr world_configure_banks
+
+        ; Establish the selective-parking invariant explicitly: every entry
+        ; parked, previous occupancy zero. 008-B section 7 -- it would hold
+        ; anyway from reset_handler's $FF fill, but not for a reason that
+        ; survives someone reordering the boot path.
+        jsr ms_init
+
+        lda #0
+        sta demo_map
+        sta demo_region
+        sta demo_errors
+        sta demo_errors + 1
+        sta player_blocked
+        sta player_blocked + 1
+        lda #1
+        sta demo_redraw
+
+main_loop:
+        lda demo_redraw
+        beq steady
+        jsr load_scene
+
+steady:
+        ; ORDERING MATTERS, and Assignment 007 sections 8 and 12 are explicit
+        ; about why. wait_frame comes first, so everything below runs with a
+        ; whole frame of main-thread time ahead of it and the NMI consumes the
+        ; result at the NEXT vertical blank.
+        ;
+        ; Then, in this order:
+        ;   input           -> the player's intent for this frame
+        ;   player_update   -> advances the step; does NOT draw
+        ;   ent_update_all  -> one frame of behaviour for every ACTIVE entity
+        ;   camera_update   -> follows the player's new position, clamps
+        ;   stream_update   -> queues the terrain the new camera needs
+        ;   camera_commit   -> publishes the camera and the scroll shadows
+        ;   player_draw     -> composes OAM from the COMMITTED camera, FIRST,
+        ;                      so the player holds slots 0-3 and is the last
+        ;                      sprite the hardware drops on a crowded line
+        ;   ent_draw_all    -> composes the entities into what is left
+        ;
+        ; ENTITIES UPDATE BEFORE THE CAMERA AND DRAW AFTER IT, for the same
+        ; reason the player does: behaviour decides where a thing IS, and only
+        ; the committed camera can say where that appears.
+        ;
+        ; The camera is committed BEFORE the sprite is composed, so the scroll
+        ; registers the NMI writes and the OAM it uploads describe the same
+        ; frame. Composing first and committing after would show the player one
+        ; pixel out of place whenever the camera moved, which reads as jitter.
+        jsr wait_frame
+        jsr handle_input
+        jsr player_update
+        jsr ent_update_all
+        jsr camera_update
+        jsr stream_update
+        jsr camera_commit
+        jsr ms_begin                ; open the composition: ms_count = 0
+        jsr player_draw             ; the player first, so it holds slots 0-3
+        jsr ent_draw_all            ; entities into what is left
+        jsr ms_end                  ; park what this frame vacated, publish
+        jmp main_loop
+.endproc
+
+; -----------------------------------------------------------------------------
+; load_scene -- rebuild the whole visible scene for demo_map / demo_region.
+;
+; Runs in forced blank, which is why it is a scene LOAD and not a per-frame
+; update: it moves about a kilobyte of VRAM, far beyond a vertical blank's
+; budget. There is no wait_frame anywhere between ppu_render_off and
+; ppu_render_on -- invariant 6 of CLAUDE.md -- because NMI is disabled in that
+; window and nothing would ever release the wait.
+; -----------------------------------------------------------------------------
+.proc load_scene
+        lda #0
+        sta demo_redraw
+
+        jsr ppu_render_off
+
+        ; Banking is re-asserted on every scene load rather than assumed. It
+        ; costs a handful of cycles in forced blank and it means a scene can
+        ; never render from the wrong bank, which is the kind of fault that
+        ; looks like corrupt artwork rather than like a banking bug.
+        jsr world_configure_banks
+
+        lda demo_map
+        jsr world_load_map
+        bcc map_ok
+        jsr count_error
+        ; A rejected map leaves the previous one loaded. Fall through and
+        ; redraw it: a visibly unchanged screen is a debuggable outcome, where
+        ; rendering a rejected resource would be noise.
+map_ok:
+        jsr apply_region
+        jsr world_load_palettes
+        jsr ms_load_sprite_palette
+
+        ; ---- stacked nametables: the approved arrangement ----
+        ; MMC3 $A000 = 1 pairs the nametables VERTICALLY, giving a 32 x 60 tile
+        ; virtual map. docs/decisions/0003 derives why this is the only
+        ; arrangement that permits four-directional pixel scrolling on 2 KiB.
+        lda #MMC3_MIRROR_HORZ
+        jsr mmc3_set_mirroring
+
+        ; The player and then the camera, in that order: the camera follows the
+        ; player, so the player's position must be final first.
+        jsr player_init
+        jsr camera_init
+
+        ; Entities are repopulated for the NEW map. The benchmark layouts are
+        ; offsets from the spawn metatile, so a slot that survived a map change
+        ; would place an NPC from the village in the middle of the overworld.
+        ; ent_set_state re-reads ent_state, so the reviewer's chosen population
+        ; follows them from map to map.
+        jsr ent_set_state
+
+        ; Both physical nametables are filled here, in forced blank. Assignment
+        ; 007 section 9 permits rendering-disabled bulk initialisation at scene
+        ; selection and forbids using forced blank to conceal ordinary
+        ; scrolling updates -- this is the former, and nothing during walking
+        ; disables rendering.
+        jsr stream_init
+        jsr stream_prepare_scene
+
+        ; Scroll is restored explicitly. The renderer writes PPUADDR, which
+        ; shares the internal address register with the scroll latches, so
+        ; leaving it alone would start the frame at an arbitrary offset.
+        lda #0
+        sta scroll_x
+        sta scroll_y
+
+        ; Sprites come from the pattern table at PPU $1000. The background is
+        ; at $0000 and is unaffected: PPUCTRL bit 3 selects the SPRITE table
+        ; only. Without this the player would be drawn from background tiles
+        ; and appear as fragments of scenery.
+        lda ppu_ctrl
+        ora #PPUCTRL_SPRTBL_1000
+        sta ppu_ctrl
+
+        ; The scroll shadows and the vertical nametable select must be right
+        ; BEFORE rendering resumes, or the first frame is drawn at whatever
+        ; scroll the previous scene left. Section 9 requires a valid scroll
+        ; state before rendering resumes.
+        jsr camera_commit
+
+        ; ---- THE APPROVED PRESENTATION COMPROMISE ----
+        ; PPUMASK_BG_LEFT is deliberately NOT set: the leftmost 8 pixels of the
+        ; BACKGROUND are permanently blanked and show the backdrop colour. That
+        ; is what hides the horizontal tile seam, and it is the only thing that
+        ; can -- there is no equivalent register for any other edge.
+        ; Assignment 007-A section 2 approves it. docs/decisions/0003.
+        ;
+        ; PPUMASK_SPR_LEFT IS still set, and that is a separate decision:
+        ; background clipping and sprite clipping are independently controlled
+        ; (section 8), so the player remains visible when it walks into the
+        ; blanked strip at the far left of a map rather than vanishing.
+        lda #(PPUMASK_BG_ON | PPUMASK_SPR_ON | PPUMASK_SPR_LEFT)
+        jsr ppu_render_on
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; apply_region -- place the viewport at aligned region demo_region.
+;
+; Regions tile the map in viewport-sized steps, left to right then top to
+; bottom. Both the step and the count come from the map's own dimensions, so a
+; one-screen map has exactly one region and an oversized map has as many as it
+; has room for.
+;
+; Every origin produced here is even, because VIEW_MT_W is 16 and VIEW_MT_H is
+; 15 -- and 15 is odd, which is why the vertical step is forced even below.
+; Getting that wrong would offset the attribute grid; world_set_view would
+; reject it, and this routine would silently render region 0 forever.
+; -----------------------------------------------------------------------------
+.proc apply_region
+        jsr region_counts           ; tmp4 = columns, tmp5 = rows
+
+        ; column = demo_region mod tmp4, row = demo_region div tmp4
+        lda demo_region
+        ldx #0
+div_loop:
+        cmp tmp4
+        bcc div_done
+        sec
+        sbc tmp4
+        inx
+        jmp div_loop
+div_done:
+        sta tmp6                    ; column index
+        stx tmp7                    ; row index
+
+        ; x = column * VIEW_MT_W. VIEW_MT_W is 16, so this is a shift.
+        lda tmp6
+        asl a
+        asl a
+        asl a
+        asl a
+        sta tmp0
+
+        ; y = row * (VIEW_MT_H rounded DOWN to even). VIEW_MT_H is 15, so the
+        ; step is 14: an odd step would produce odd origins on alternate rows
+        ; and break attribute alignment. The cost is that consecutive vertical
+        ; regions overlap by one metatile row, which for an engineering
+        ; selector is a feature -- it makes the seam visible.
+        lda tmp7
+        sta tmp1
+        lda #0
+        ldx tmp1
+        beq y_done
+y_mul:
+        clc
+        adc #(VIEW_MT_H - 1)
+        dex
+        bne y_mul
+y_done:
+        tay
+        lda tmp0
+        jsr world_set_view
+        bcc ok
+        jsr count_error
+        ; Fall back to the origin every valid map accepts.
+        lda #0
+        ldy #0
+        jsr world_set_view
+ok:
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; region_counts -- tmp4 = horizontal regions, tmp5 = vertical regions,
+;                  tmp3 = tmp4 * tmp5 (total, saturated at 255).
+;
+; Derived from the loaded map rather than from a table, so it is correct for
+; any map the format allows.
+; -----------------------------------------------------------------------------
+.proc region_counts
+        ; columns = 1 + (map_width - VIEW_MT_W) / VIEW_MT_W, floor
+        lda map_width
+        sec
+        sbc #VIEW_MT_W
+        bcs h_ok
+        lda #0                      ; narrower than a viewport: one region
+h_ok:
+        lsr a
+        lsr a
+        lsr a
+        lsr a                       ; / 16
+        clc
+        adc #1
+        sta tmp4
+
+        ; rows = 1 + (map_height - VIEW_MT_H) / (VIEW_MT_H - 1), floor
+        lda map_height
+        sec
+        sbc #VIEW_MT_H
+        bcs v_ok
+        lda #0
+v_ok:
+        ldx #0
+v_loop:
+        cmp #(VIEW_MT_H - 1)
+        bcc v_done
+        sec
+        sbc #(VIEW_MT_H - 1)
+        inx
+        jmp v_loop
+v_done:
+        inx
+        stx tmp5
+
+        ; total = tmp4 * tmp5
+        lda #0
+        ldx tmp5
+t_loop:
+        clc
+        adc tmp4
+        dex
+        bne t_loop
+        sta tmp3
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; handle_input -- one frame's worth of controller handling.
+; -----------------------------------------------------------------------------
+.proc handle_input
+        lda pad1_new
+        and #PAD_A
+        beq try_b
+        lda demo_map
+        clc
+        adc #1
+        cmp #WORLD_MAP_COUNT
+        bcc store_map
+        lda #0
+store_map:
+        sta demo_map
+        lda #0
+        sta demo_region             ; a new map starts at its first region
+        lda #1
+        sta demo_redraw
+        rts
+
+try_b:
+        lda pad1_new
+        and #PAD_B
+        beq try_select
+        jsr region_counts           ; tmp3 = total regions
+        lda demo_region
+        clc
+        adc #1
+        cmp tmp3
+        bcc store_region
+        lda #0
+store_region:
+        sta demo_region
+        lda #1
+        sta demo_redraw
+        rts
+
+try_select:
+        lda pad1_new
+        and #PAD_SELECT
+        beq try_start
+
+        ; SELECT cycles the benchmark population, which is what a reviewer
+        ; needs to reach. The vertical-blank band is an engineer's instrument
+        ; and moves to B HELD + SELECT -- B is a press-action, so holding it
+        ; does nothing on its own and the gesture is unambiguous.
+        lda pad1
+        and #PAD_B
+        beq cycle_population
+        lda band_on
+        eor #$01
+        sta band_on
+        rts
+
+cycle_population:
+        lda ent_state
+        clc
+        adc #1
+        cmp #ENT_BENCH_STATES
+        bcc store_state
+        lda #0
+store_state:
+        sta ent_state
+        jsr ent_set_state
+        rts
+
+try_start:
+        lda pad1_new
+        and #PAD_START
+        beq done
+        lda #0
+        sta missed_count
+        sta missed_count + 1
+        sta demo_errors
+        sta demo_errors + 1
+        sta player_blocked
+        sta player_blocked + 1
+        sta ent_refused
+done:
+        ; The D-pad is NOT read here. player_update reads it directly, because
+        ; movement needs the HELD state and a step in progress needs to see a
+        ; new press in the same frame it arrives. Splitting that across two
+        ; routines would mean deciding here what the player state machine is
+        ; allowed to know, which is exactly the coupling this avoids.
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; count_error -- saturating increment of the rejected-operation counter.
+;
+; The demonstration deliberately counts rather than hides a rejection: the
+; stability test asserts this stays zero, so a silent fallback would make the
+; test meaningless.
+; -----------------------------------------------------------------------------
+.proc count_error
+        inc demo_errors
+        bne done
+        inc demo_errors + 1
+        bne done
+        lda #$FF                    ; saturate rather than wrap
+        sta demo_errors
+        sta demo_errors + 1
+done:
+        rts
+.endproc

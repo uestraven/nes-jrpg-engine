@@ -12,9 +12,20 @@ game title or a commercial engine name.
 
 ## Status
 
-**Milestone M0-B — pre-validation preparation.** The physical validation package
-is ready for the project owner. M0 is *not* complete, M0-B is not complete, and
-M1 is not authorised.
+**Milestone M0-B — awaiting owner validation.** This project is
+**emulator-first**: the validation that gates the milestone is
+`release/EMULATOR_VALIDATION.md` §9, a twenty-five-minute procedure on your own
+PC or Mac needing no NES, no cartridge and no development tools. Physical
+hardware validation and a dedicated cartridge are **deferred to optional M9**,
+and are documented but not blocking. M0 is *not* complete and M1 is not
+authorised.
+
+Independent qualification under a pinned Mesen 2.1.1 is complete: 24 items and
+820 assertions, real screenshots of all ten diagnostic screens, PPU access timing
+with positive and negative controls, native save persistence across six
+independent emulator processes, and a continuous 109,000-frame stress run
+covering 30.23 emulated minutes with zero errors. None of that is evidence
+about real hardware — see `docs/milestones/M0B_ASSIGNMENT_004_REPORT.md` §13.
 
 M0-A is complete and was conditionally accepted. The hardware architecture is
 **not** locked.
@@ -23,9 +34,10 @@ The deliverable is a self-contained, controller-operated diagnostic ROM that
 exercises the approved hardware target, plus the build system, memory and banking
 contracts, and verification apparatus the engine will be built on.
 
-Start with `docs/milestones/M0B_REPORT.md` for the current handoff, and
-`release/QUICK_START.md` if you have a cartridge in your hand.
-`docs/milestones/M0A_REPORT.md` is the earlier handoff and is superseded in part.
+Start with `docs/milestones/M0B_ASSIGNMENT_004_REPORT.md` for the current
+handoff, and `release/QUICK_START.md` if you have a cartridge in your hand.
+`docs/milestones/M0B_REPORT.md` and `M0A_REPORT.md` are earlier handoffs and are
+superseded in part.
 
 ## Hardware target
 
@@ -58,15 +70,24 @@ make build          # -> build/m0-diagnostics.nes  (786,448 bytes)
 
 # Check it
 make validate       # ROM structure + byte-identical rebuild
-make test           # 177 tests (about three minutes)
+make test           # 190 tests (about three and a half minutes)
 make timing         # per-workload NMI cost and spare CPU time
 make release        # all of the above, and print the artifact hashes
 make release-package  # assemble release/, the package for the project owner
 
-# Independent emulator verification (optional; both skip cleanly if absent)
-make mesen-verify   # containerised Mesen 2.1.1, headless
+# Independent emulator verification (optional; all skip cleanly if absent)
+make mesen-verify   # containerised Mesen 2.1.1, headless, exit-code result
 make crosscheck     # jsnes, a second independent emulator
+make mesen-qualify  # the full Mesen qualification suite -> build/evidence/
 ```
+
+The qualification suite drives the ROM through the controller under Mesen and
+produces real screenshots, PPU access timing measurements, and save
+persistence evidence across independent emulator processes. Evidence is split
+by execution mode, because a run that modified emulated hardware may not be
+read as describing unmodified gameplay. See
+`docs/architecture/REFERENCE_EMULATOR.md`, and note the open ~100-second
+process ceiling recorded in its §8.
 
 Requirements: cc65 2.19 and Python 3 (standard library only).
 

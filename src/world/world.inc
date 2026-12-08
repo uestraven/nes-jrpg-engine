@@ -1,0 +1,487 @@
+; -----------------------------------------------------------------------------
+; world.inc -- shared declarations for the production world engine.
+;
+; The production counterpart of src/engine.inc. It declares the hardware
+; registers and the shared-service symbols the reused runtime needs, plus the
+; world engine's own state and routines.
+;
+; It deliberately does NOT include engine.inc. engine.inc also declares the
+; diagnostic application's variables, and while an unreferenced import costs no
+; bytes, importing forty names this ROM has no business touching would make it
+; impossible to tell by reading what the production engine actually uses.
+;
+; Engine-owned, per decision record 0002: nothing here names a map, a tileset,
+; a character or a place. The only generated identifiers come from
+; world_defs.inc, which the asset pipeline writes from the authored resource
+; set.
+; -----------------------------------------------------------------------------
+
+.ifndef WORLD_INC
+WORLD_INC = 1
+
+.include "nes.inc"
+.include "world_defs.inc"
+
+; ============================================================ RAM symbols ===
+; Allocated in src/world/ram_world.s, the single production RAM module.
+
+; ---- shared hardware service state (names fixed by the reused services) ----
+.globalzp frame_count, nmi_count, nmi_ready, missed_count
+.globalzp idle_lo, idle_hi, spare_lo, spare_hi
+.globalzp ppu_ctrl, ppu_mask, scroll_x, scroll_y, ppubuf_len, oam_dirty
+.globalzp band_on
+.globalzp pad1, pad1_prev, pad1_new, pad2, pad2_prev, pad2_new
+.globalzp mmc3_select, mmc3_mirror, mmc3_ram_prot, mmc3_banks
+.globalzp ptr
+.globalzp tmp0, tmp1, tmp2, tmp3, tmp4, tmp5, tmp6, tmp7, cnt0, cnt1
+.globalzp nmi_tmp0, nmi_tmp1, nmi_tmp2, nmi_tmp3
+
+; ---- world engine state ----
+.globalzp map_id, map_width, map_height, map_palette, map_rows_ptr
+.globalzp view_mt_x, view_mt_y, map_init_mt_x, map_init_mt_y
+.globalzp row_ptr, mt_index, rend_row, rend_col, vram_hi, vram_lo
+.globalzp demo_map, demo_region, demo_redraw, demo_errors
+
+; ---- player entity (M1-B) ----
+.globalzp player_mt_x, player_mt_y, player_off_x, player_off_y
+.globalzp player_dir, player_step, player_move_dir
+.globalzp player_pose, player_walk, player_buffer, player_blocked
+.globalzp ms_count, ms_prev, ms_px, ms_px_hi, ms_py, ms_py_hi
+
+; ---- entity table (M1-D.0) ----
+.globalzp ent_count, ent_visible, ent_drawn, ent_state, ent_refused
+.global ent_def, ent_mt_x, ent_mt_y, ent_off_x, ent_off_y
+.global ent_dir, ent_step, ent_pose, ent_walk, ent_flags, ent_timer
+
+; ---- camera and terrain streaming (M1-C) ----
+.globalzp cam_x, cam_y, cam_shown_x, cam_shown_y, cam_max_x, cam_max_y
+.globalzp str_col, str_row, str_attr_phase
+.globalzp str_tmp0, str_tmp1, str_tmp2, str_tmp3
+.globalzp cam_tcol, cam_trow
+.globalzp str_i, str_vcol, str_sel, str_dir
+.globalzp str_sel_pal, str_row_phys, str_keep, str_winbase
+.globalzp str_qbyte, str_qnew, str_failed, str_partcol, str_partpal
+.globalzp str_usepart, str_switched, str_ownnow, str_stagedali
+.globalzp str_staged
+.globalzp str_mtrow, str_mtidx, str_mtpal
+.globalzp str_cam_col, str_cam_row, str_cam_valid
+.globalzp str_overflow, str_cols, str_rows, str_attrs, str_skipped
+.globalzp str_qpeak
+
+.global audio_channel, audio_playing, audio_timer, audio_step
+.global enabled_mask
+.global oam_buffer, ppu_queue
+.global row_buf_top, row_buf_bot, attr_buf, scene_tmp
+.global attr_shadow, attr_mirror, attr_stage, attr_stage_part
+
+; ====================================================== shared services ===
+; Reused unchanged from the accepted M0 foundation.
+
+.global reset_handler, nmi_handler, irq_handler
+.global frame_init, wait_frame, frame_begin
+.global ppu_init, ppu_render_off, ppu_render_on, ppu_load_palette
+.global ppu_set_addr, ppu_fill_vram, ppu_write_vram
+.global ppu_write_byte, ppu_read_byte
+.global ppu_clear_nametables, ppu_clear_oam
+.global queue_reset, queue_write_bytes, queue_write_fill, queue_flush
+.global palette_default
+.global apu_init, apu_silence, apu_tick
+.global input_init, input_poll
+.global mmc3_init, mmc3_default_banks, mmc3_set_prg_a, mmc3_set_prg_b
+.global mmc3_set_chr_reg, mmc3_set_mirroring, mmc3_set_chr_mode
+.global mmc3_prg_ram_on, mmc3_prg_ram_readonly, mmc3_prg_ram_off, mmc3_irq_off
+
+; The application entry point reset.s jumps to. Each ROM target defines its
+; own; this indirection is what lets the boot sequence be shared rather than
+; forked. See src/world/app_entry.s.
+.global app_main
+
+; ========================================================= world engine ===
+.global world_main
+.global world_load_map, world_render_view, world_set_view
+.global world_load_palettes, world_configure_banks
+
+; ---- player entity and movement (M1-B) ----
+.global player_init, player_update, player_draw, player_try_step
+.global player_screen_pos
+.global player_terrain_at, player_can_enter
+
+; ---- metasprite rendering (M1-B) ----
+.global ms_init, ms_begin, ms_draw_16x16, ms_draw_16x16_at, ms_end
+.global ms_load_sprite_palette
+.global ent_init, ent_update_all, ent_draw_all, ent_set_state
+.global ent_def_table, ent_bench_counts, ent_bench_layout
+
+; ---- camera (M1-C) ----
+.global camera_init, camera_update, camera_commit, camera_limits
+
+; ---- terrain streaming (M1-C) ----
+.global stream_init, stream_update, stream_prepare_scene
+.global stream_tile_addr, stream_attr_apply
+
+; ====================================================== compiled resources ===
+; Linked into PRG bank 0 at $8000 (tileset) and bank 1 at $A000 (maps), and
+; read through the mapped windows with no pointer fixup. See
+; docs/architecture/MAP_FORMAT.md.
+.global world_tileset_header, world_palettes
+.global mt_tile_tl, mt_tile_tr, mt_tile_bl, mt_tile_br, mt_flags
+.global world_map_table
+.global player_sprite_palette, player_frame_tile
+
+; ============================================================== constants ===
+
+; Resource banks. Window A holds the tileset, window B the maps, and neither
+; moves during M1-A, so a metatile lookup needs no bank switch.
+WORLD_BANK_TILESET  = 0
+WORLD_BANK_MAPS     = 1
+
+; CHR: background pattern table at PPU $0000-$0FFF comes from CHR units 0-3
+; through the MMC3's two 2 KiB registers. R0 selects units 0-1, R1 units 2-3.
+; The 2 KiB registers ignore bit 0, which is why these are 0 and 2.
+WORLD_CHR_BG_R0     = 0
+WORLD_CHR_BG_R1     = 2
+
+; Map header field offsets. See MAP_FORMAT.md.
+MAP_OFF_MAGIC       = 0
+MAP_OFF_VERSION     = 2
+MAP_OFF_ID          = 3
+MAP_OFF_WIDTH       = 4
+MAP_OFF_HEIGHT      = 5
+MAP_OFF_TILESET     = 6
+MAP_OFF_PALETTE     = 7
+MAP_OFF_VIEW_X      = 8
+MAP_OFF_VIEW_Y      = 9
+MAP_OFF_FLAGS       = 10
+MAP_OFF_ROWS        = 12
+MAP_OFF_SPAWN_X     = 14        ; map format 2
+MAP_OFF_SPAWN_Y     = 15
+MAP_HEADER_BYTES    = 16
+MAP_MAGIC0          = $4D   ; 'M'
+MAP_MAGIC1          = $50   ; 'P'
+
+; Metatile flags byte.
+MT_PALETTE_MASK     = %00000011
+MT_TERRAIN_MASK     = %00011100
+MT_TERRAIN_SHIFT    = 2
+MT_COLLISION_MASK   = %01100000
+MT_COLLISION_SHIFT  = 5
+
+; Nametable geometry.
+NT_BASE             = $2000
+NT_ATTR_BASE        = $23C0
+NT_TILES_W          = 32
+NT_ATTR_BYTES       = 64
+
+; ---- the stacked nametable arrangement (M1-C) --------------------------------
+;
+; MMC3 $A000 = 1 is what the NESdev wiki calls HORIZONTAL mirroring: the two
+; physical nametables are stacked VERTICALLY, giving a 32 x 60 tile virtual
+; map. $2000 and $2400 are the same memory; $2800 and $2C00 are the other.
+; docs/decisions/0003 derives why this is the only arrangement that permits
+; four-directional pixel scrolling on 2 KiB.
+;
+; The PPU's own wrapping does the rest, and the two thresholds are NOT the
+; same number: coarse X wraps at 31 and toggles address bit 10, which this
+; mirroring ignores, so horizontal wrap stays inside one nametable; coarse Y
+; wraps at 29 -- not 31 -- and toggles bit 11, which selects the other
+; nametable. https://www.nesdev.org/wiki/PPU_scrolling (read 2026-12-07).
+; A nametable has THIRTY usable tile rows; rows 30 and 31 are the attribute
+; table.
+NT_SECOND           = $2800
+NT_ATTR_SECOND      = $2BC0
+NT_ROWS             = 30            ; usable tile rows per nametable
+VNT_ROWS            = 60            ; the virtual map: two stacked nametables
+VNT_COLS            = 32
+VNT_PIXELS_Y         = 480          ; VNT_ROWS * 8
+NT_PIXELS_Y         = 240           ; NT_ROWS * 8
+
+; The screen, and the part of it the background actually occupies. The leftmost
+; 8 pixels are permanently blanked: PPUMASK bit 1 clear. That is the approved
+; presentation compromise (Assignment 007-A section 2) and the only thing that
+; hides the horizontal tile seam.
+SCREEN_PIXELS_X     = 256
+SCREEN_PIXELS_Y     = 240
+SCREEN_TILES_X      = 32
+SCREEN_TILES_Y      = 30
+BG_CLIP_PIXELS      = 8
+BG_VISIBLE_X        = 248           ; SCREEN_PIXELS_X - BG_CLIP_PIXELS
+
+; The camera centres the player when the map allows it. The player metasprite
+; is 16x16, so its centre is +8 from its top-left.
+CAM_CENTRE_X        = 120           ; 128 - 8
+CAM_CENTRE_Y        = 112           ; 120 - 8
+
+; Attribute scheduling phases. The 16-pixel cycle of horizontal travel, in
+; which the quadrant conflict exists for the first 8 and not the second 8.
+; Assignment 007-B section 3 selects: LATE at phase 0, EARLY afterwards.
+ATTR_PHASE_MASK     = 15
+
+; ---- the visibility-weighted attribute ownership boundary (007-D §4) ------
+; The contested quadrant serves two physical columns. With fine scroll s:
+;
+;   the ALIASED column is visible for s pixels   (x 256-s .. 255; its other
+;                                                 occurrence, x 0..7-s, is
+;                                                 entirely inside the mask)
+;   its PARTNER is visible for 8-s pixels        (x 8 .. 15-s)
+;
+; Favour whichever is wider, so the error is min(s, 8-s):
+;
+;   s      0  1  2  3  4  5  6  7
+;   owner  P  P  P  P  P  A  A  A
+;   error  0  1  2  3  4  3  2  1      max 4, integrated 16
+;   edge   -  R  R  R  R  L  L  L
+;
+; s = 4 is a tie and the policy is deterministic: the PARTNER takes it. That
+; keeps the left edge -- the one abutting the blank strip, where the eye is
+; already drawn -- correct for five of the eight affected phases, and puts the
+; single widest error at the right edge where the incoming column is arriving
+; anyway.
+ATTR_OWN_PARTNER_MAX = 4        ; s <= this: the partner owns the quadrant
+ATTR_LATE_PHASE     = 0
+
+; ---- player entity and movement (M1-B) --------------------------------------
+
+; Facings. The order is a contract with the compiled sprite set: the frame
+; index is facing * SPR_POSE_COUNT + pose, and the asset pipeline rejects a
+; sprite set whose facings are not declared in this order.
+DIR_DOWN            = 0
+DIR_UP              = 1
+DIR_LEFT            = 2
+DIR_RIGHT           = 3
+DIR_NONE            = $FF   ; also the empty value of player_buffer
+
+; Animation poses, in the compiled frame order.
+POSE_STAND          = 0
+POSE_STEP_A         = 1
+POSE_STEP_B         = 2
+
+; ---- THE MOVEMENT CONFIGURATION ------------------------------------------
+;
+; This block is the ONLY place walking speed is set. Four constants, and the
+; relationships between them are enforced at assembly time below rather than
+; left to a comment and a test, because a combination that does not satisfy
+; them produces a player that arrives between metatiles -- and every collision
+; query after that is against the wrong tile.
+;
+; A step crosses exactly one metatile:
+;
+;   MOVE_PX_PER_FRAME * MOVE_STEP_FRAMES == MT_PIXELS
+;
+; and the walk cycle divides the step into exactly two poses:
+;
+;   MOVE_STEP_FRAMES / WALK_FRAMES == 2
+;
+; SUPPORTED CONFIGURATIONS. Any pair whose product is MT_PIXELS works; these
+; are the ones that also give a whole number of frames per walk pose. Speeds
+; are at the NTSC frame rate of 60.0988 fps.
+;
+;   px/frame  frames/step  WALK_FRAMES  ms/metatile  metatiles/s
+;   --------  -----------  -----------  -----------  -----------
+;      1          16            8          266.2         3.75     <- DEFAULT
+;      2           8            4          133.1         7.51
+;      4           4            2           66.6        15.02
+;      8           2            1           33.3        30.05
+;
+;   16 px/frame in 1 frame is arithmetically legal and is NOT supported: a step
+;   would complete in the frame it began, so WALK_FRAMES could not divide it
+;   into two poses and the character would teleport a metatile at a time.
+;
+; THE DEFAULT IS 1 PIXEL PER FRAME, set by the project owner after playtesting
+; the 2 px/frame build and reporting it as too fast (Engineering Assignment
+; 006-A §1-2). It is the default for the reusable engine, not a property of the
+; demonstration: a game built on this engine changes these four numbers and
+; nothing else.
+;
+; WHY THE WALK CADENCE IS 8 AND NOT 4. The walk cycle is tied to DISTANCE, not
+; to time: 1 px/frame for 8 frames is 8 pixels per pose, which is exactly what
+; 2 px/frame for 4 frames was. The character's stride covers the same ground
+; per footfall as the accepted build and simply takes longer to get there,
+; which is what makes a slower walk look slower rather than look wrong.
+MT_PIXELS           = 16
+MOVE_PX_PER_FRAME   = 1
+MOVE_STEP_FRAMES    = 16
+WALK_FRAMES         = 8
+
+; Enforced at assembly time: a bad configuration fails the BUILD, which is
+; stronger than failing a test, because it cannot produce a ROM at all.
+.assert MOVE_PX_PER_FRAME * MOVE_STEP_FRAMES = MT_PIXELS, error, "movement: px/frame * frames/step must equal MT_PIXELS"
+.assert MOVE_STEP_FRAMES = WALK_FRAMES * 2, error, "movement: WALK_FRAMES must divide a step into exactly two poses"
+.assert MOVE_STEP_FRAMES > 1, error, "movement: a step must span more than one frame"
+
+; Collision classes, from mt_flags bits 6-5. Engine-owned vocabulary.
+COLL_OPEN           = 0
+COLL_SOLID          = 1
+COLL_WATER          = 2
+
+; ---- sprites and OAM --------------------------------------------------------
+; OAM holds 64 sprites of 4 bytes. The player's 16x16 metasprite is four of
+; them, drawn first so that it has the highest priority and is never the sprite
+; dropped by the hardware's 8-per-scanline limit.
+OAM_BYTES           = 256
+OAM_SPRITES         = 64
+OAM_ENTRY_BYTES     = 4
+OAM_OFF_Y           = 0     ; screen Y MINUS ONE; see metasprite.s
+OAM_OFF_TILE        = 1
+OAM_OFF_ATTR        = 2
+OAM_OFF_X           = 3
+OAM_Y_OFFSCREEN     = $FF   ; any Y >= 239 hides a sprite
+
+; Sprite attribute byte: palette in bits 1-0, priority bit 5, flips 6-7.
+OAM_ATTR_PAL0       = 0
+OAM_ATTR_BEHIND_BG  = $20
+OAM_ATTR_FLIP_H     = $40
+OAM_ATTR_FLIP_V     = $80
+
+; A palette is four entries, background or sprite.
+PALETTE_ENTRIES     = 4
+
+; ---- entities (M1-D.0 qualification) ---------------------------------------
+; A FIXED-CAPACITY table, sized once at assembly time. Assignment 008 section 7
+; asks for a compact fixed-capacity table and forbids a general-purpose
+; entity-component framework, and there is a hardware reason beyond taste: a
+; variable-length structure needs a pointer per access, and on a 6502 a pointer
+; dereference is `lda (ptr),y` where a fixed array is `lda arr,x` -- one
+; instruction against four, per field, per entity, per frame.
+;
+; ENT_MAX IS THE BENCHMARK CAPACITY, NOT A PRODUCTION LIMIT. Assignment 008
+; section 8 asks for populations up to twelve to be measured, so the table is
+; sized for twelve; what capacity the production engine should adopt is a
+; recommendation that follows from the measurements, in M1D0_REPORT.md.
+ENT_MAX             = 12
+ENT_FIELDS          = 11        ; parallel arrays; see ram_world.s
+ENT_FREE            = $FF       ; ent_def of an empty slot
+
+; ent_flags bits. ACTIVE and SOLID are owned by the simulation and persist;
+; VISIBLE and DRAWN are recomputed every frame by ent_draw_all and must never
+; be read as though they described anything but the last composed frame.
+ENT_F_ACTIVE        = $80
+ENT_F_SOLID         = $40
+ENT_F_VISIBLE       = $20
+ENT_F_DRAWN         = $10
+
+; Behaviour types. Synthetic, which section 8 explicitly permits: the purpose
+; is to cost the engine's per-entity work, not to act like a character.
+ENT_BEH_STILL       = 0         ; stands, no animation at all
+ENT_BEH_ANIM        = 1         ; stands and animates
+ENT_BEH_PACE        = 2         ; walks back and forth along one axis
+ENT_BEH_COUNT       = 3
+
+; A definition record in ROM. Assignment 008 section 7 asks that immutable
+; ROM-backed definitions be distinguished from mutable RAM-backed state; this
+; is the ROM half, and nothing in it is ever copied into RAM.
+ENT_DEF_BYTES       = 6
+ENT_DEF_MT_X        = 0
+ENT_DEF_MT_Y        = 1
+ENT_DEF_BEH         = 2
+ENT_DEF_FRAMES      = 3         ; index of the frame table; 0 is the player set
+ENT_DEF_FLAGS       = 4         ; the persistent ent_flags bits
+ENT_DEF_INTERACT    = 5         ; interaction id, reserved for M1-D.4
+
+; How far outside the screen an entity may be and still be worth drawing. A
+; 16x16 metasprite is visible while its left edge is in -15..255, so the
+; visibility test accepts a signed screen position in that range and lets
+; ms_draw_16x16_at clip the individual quadrants.
+ENT_MARGIN          = 16
+
+; The benchmark population cycle. Assignment 008 section 8 lists the workloads;
+; these are those plus the two crowded-scanline arrangements section 9 asks
+; for, in the order SELECT steps through them.
+ENT_BENCH_STATES    = 9     ; 8 cycling populations plus the 008-B
+                            ; eight-active/three-rendered resource fixture
+
+; ---- the shared VRAM update queue's command flags -------------------------
+; Declared here rather than included from engine.inc, which also declares the
+; diagnostic application's forty variables. Q_VERTICAL is what makes a tile
+; COLUMN affordable: PPUCTRL bit 2 switches the VRAM address increment from
+; +1 to +32, so a run of rows costs one address setup instead of thirty.
+Q_VERTICAL          = $80
+Q_FILL              = $40
+Q_BUDGET_BYTES      = 96        ; the M0 diagnostic budget. NOT used here.
+Q_CMD_HEADER        = 4         ; count, flags, address high, address low
+
+; ---- the RE-DERIVED production vertical-blank budget -----------------------
+; Assignment 007 section 13 requires this be re-derived by measurement rather
+; than inherited, because the M0 figure of 96 was derived against a vertical
+; blank with nothing else in it and OAM DMA now occupies part of one.
+;
+; WHAT WAS MEASURED, and what the first attempt at it got wrong. Timing the
+; WHOLE NMI gives 1,276 + 15.9 x queue_bytes cycles, which at 59 bytes is 2,217
+; of the 2,273 available and looks like a 56-cycle margin. That is the wrong
+; interval. The handler's last PPU register write is the second PPUSCROLL
+; store; input_poll, apu_tick and the frame counters come after it and touch no
+; PPU register, so they may legitimately run once rendering has resumed -- they
+; need only finish before the next NMI, 29,780 cycles later. Timing entry to
+; the final scroll write instead, over 697 frames of streaming in all four
+; directions on the 16-screen map:
+;
+;     vblank-critical cycles = 671 + 15.88 x queue_bytes      (10 points, R~1)
+;
+; The 671 is OAM DMA (513) plus 158 of register save, PPUMASK, PPUCTRL, the
+; $2006 latch reset and the two scroll writes. The 15.88 is per QUEUE byte,
+; header bytes included, which is the unit the budget is expressed in.
+;
+; THE CEILING. 2,273 cycles of NTSC vertical blank, less 13 for the interrupt
+; the measurement cannot see (7 for the NMI sequence, up to 6 for the in-flight
+; instruction to retire), less the 671 fixed, leaves 1,589 cycles -- exactly
+; 100 queue bytes at zero margin.
+;
+; THE BUDGET. 80, which is what the worst single crossing needs plus room.
+;
+; A streamed tile COLUMN is the expensive case, and it costs more than the
+; naive count:
+;   * COL_TILE_ROWS tile bytes, using the +32 increment;
+;   * but up to TWO commands, not one, because a column that straddles the
+;     physical nametable boundary at row 30 or the ring wrap at row 60 is cut
+;     into two runs -- 2 x Q_CMD_HEADER;
+;   * plus up to NINE attribute bytes -- not eight -- which are 8 apart in the
+;     attribute table and so cannot share a command. One command each:
+;     9 x (Q_CMD_HEADER + 1) = 45.
+; Total 84.
+;
+; WHY NINE AND NOT EIGHT. A column's 16 quadrant rows occupy 8 attribute bytes
+; only when the camera's top tile row is a multiple of four. The byte
+; boundaries are fixed in VRAM at every fourth tile row; the camera's top row
+; is wherever the player left it, so three times in four the 31 rows reach into
+; a ninth byte row. Assuming eight was a real defect, not a rounding error:
+; see the header comment on stream_attr_quadrants.
+;
+; A streamed ROW is cheaper at 48: one 36-byte command for 32 tiles -- a row
+; never straddles a boundary -- and its 8 attribute bytes ARE contiguous, so
+; they travel as a single 12-byte command. That figure is not derived, it is
+; the measured peak for downward travel, and it agrees exactly.
+;
+; Measured peak occupancy on the demonstration map is 59; the 84 is the bound,
+; reached only where all nine of a column's attribute bytes change at once.
+;
+;     84 bytes -> 671 + 13 + 1,334 = 2,018 cycles = 88.8% of vertical blank
+;     margin                       =   255 cycles = 11.2%
+;     59 bytes (measured peak)     = 1,608 cycles = 70.7%, margin 29.3%
+;
+; So the production budget is LOWER than M0's 96 -- not because 96 overran, but
+; because 96 would leave 65 cycles, and 65 cycles is not a margin anyone can
+; document. 84 admits every line the streamer can be asked to write, in one
+; frame, with a ninth of the vertical blank still unused at the bound and
+; nearly a third unused at the measured peak.
+;
+; ENFORCED by stream_queue_bytes, which refuses any command that would carry
+; ppubuf_len past this and counts the refusal in str_overflow. The queue's own
+; 256-byte capacity does not protect the budget.
+COL_TILE_ROWS       = 31        ; NT_ROWS + 1: a non-zero fine Y scroll exposes
+                                ; a partial 31st row at the bottom of the screen
+Q_BUDGET_WORLD      = 84
+COL_ATTR_BYTES      = 9         ; see above: 8 only when cam_trow mod 4 = 0
+Q_WORST_COLUMN      = COL_TILE_ROWS + 2 * Q_CMD_HEADER + COL_ATTR_BYTES * (Q_CMD_HEADER + 1)
+Q_WORST_ROW         = VNT_COLS + Q_CMD_HEADER + 8 + Q_CMD_HEADER
+.assert Q_WORST_COLUMN <= Q_BUDGET_WORLD, error, "a tile column no longer fits the production VRAM budget in one frame"
+.assert Q_WORST_ROW <= Q_BUDGET_WORLD, error, "a tile row no longer fits the production VRAM budget in one frame"
+.assert Q_BUDGET_WORLD <= 100, error, "production VRAM budget exceeds the measured vertical-blank ceiling"
+
+; CHR registers for the sprite pattern table. The MMC3's R2-R5 are 1 KiB each
+; and fill PPU $1000-$1FFF; the player set is in CHR unit SPR_CHR_UNIT, which
+; the asset pipeline generates.
+MMC3_CHR_SPR_R2     = 2
+MMC3_CHR_SPR_R3     = 3
+MMC3_CHR_SPR_R4     = 4
+MMC3_CHR_SPR_R5     = 5
+
+.endif

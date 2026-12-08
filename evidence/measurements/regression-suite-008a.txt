@@ -1,0 +1,766 @@
+python3 -I tools/gen_linker_cfg.py --config config/rom.json --out build/generated/mmc3_512k.cfg
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/boot/header.d \
+    -o build/obj/src/boot/header.o --listing build/obj/src/boot/header.lst src/boot/header.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/boot/prg_banks.d \
+    -o build/obj/src/boot/prg_banks.o --listing build/obj/src/boot/prg_banks.lst src/boot/prg_banks.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/boot/reset.d \
+    -o build/obj/src/boot/reset.o --listing build/obj/src/boot/reset.lst src/boot/reset.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/boot/vectors.d \
+    -o build/obj/src/boot/vectors.o --listing build/obj/src/boot/vectors.lst src/boot/vectors.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/runtime/ram.d \
+    -o build/obj/src/runtime/ram.o --listing build/obj/src/runtime/ram.lst src/runtime/ram.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/runtime/frame.d \
+    -o build/obj/src/runtime/frame.o --listing build/obj/src/runtime/frame.lst src/runtime/frame.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/runtime/text.d \
+    -o build/obj/src/runtime/text.o --listing build/obj/src/runtime/text.lst src/runtime/text.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/runtime/save.d \
+    -o build/obj/src/runtime/save.o --listing build/obj/src/runtime/save.lst src/runtime/save.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/hardware/ppu/ppu.d \
+    -o build/obj/src/hardware/ppu/ppu.o --listing build/obj/src/hardware/ppu/ppu.lst src/hardware/ppu/ppu.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/hardware/apu/apu.d \
+    -o build/obj/src/hardware/apu/apu.o --listing build/obj/src/hardware/apu/apu.lst src/hardware/apu/apu.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/hardware/input/input.d \
+    -o build/obj/src/hardware/input/input.o --listing build/obj/src/hardware/input/input.lst src/hardware/input/input.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/hardware/mapper/mmc3.d \
+    -o build/obj/src/hardware/mapper/mmc3.o --listing build/obj/src/hardware/mapper/mmc3.lst src/hardware/mapper/mmc3.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/app_entry.d \
+    -o build/obj/src/diagnostics/app_entry.o --listing build/obj/src/diagnostics/app_entry.lst src/diagnostics/app_entry.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/chr_data.d \
+    -o build/obj/src/diagnostics/chr_data.o --listing build/obj/src/diagnostics/chr_data.lst src/diagnostics/chr_data.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/diag.d \
+    -o build/obj/src/diagnostics/diag.o --listing build/obj/src/diagnostics/diag.lst src/diagnostics/diag.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/menu.d \
+    -o build/obj/src/diagnostics/menu.o --listing build/obj/src/diagnostics/menu.lst src/diagnostics/menu.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/status.d \
+    -o build/obj/src/diagnostics/status.o --listing build/obj/src/diagnostics/status.lst src/diagnostics/status.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/graphics.d \
+    -o build/obj/src/diagnostics/graphics.o --listing build/obj/src/diagnostics/graphics.lst src/diagnostics/graphics.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/controller.d \
+    -o build/obj/src/diagnostics/controller.o --listing build/obj/src/diagnostics/controller.lst src/diagnostics/controller.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/audio.d \
+    -o build/obj/src/diagnostics/audio.o --listing build/obj/src/diagnostics/audio.lst src/diagnostics/audio.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/prgbank.d \
+    -o build/obj/src/diagnostics/prgbank.o --listing build/obj/src/diagnostics/prgbank.lst src/diagnostics/prgbank.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/chrbank.d \
+    -o build/obj/src/diagnostics/chrbank.o --listing build/obj/src/diagnostics/chrbank.lst src/diagnostics/chrbank.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/mirror.d \
+    -o build/obj/src/diagnostics/mirror.o --listing build/obj/src/diagnostics/mirror.lst src/diagnostics/mirror.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/savemem.d \
+    -o build/obj/src/diagnostics/savemem.o --listing build/obj/src/diagnostics/savemem.lst src/diagnostics/savemem.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/timing.d \
+    -o build/obj/src/diagnostics/timing.o --listing build/obj/src/diagnostics/timing.lst src/diagnostics/timing.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/stress.d \
+    -o build/obj/src/diagnostics/stress.o --listing build/obj/src/diagnostics/stress.lst src/diagnostics/stress.s
+/home/paulcoh/.local/cc65-2.19/bin/ld65 -C build/generated/mmc3_512k.cfg -o build/m0-diagnostics.nes -m build/m0-diagnostics.map --dbgfile build/m0-diagnostics.dbg build/obj/src/boot/header.o build/obj/src/boot/prg_banks.o build/obj/src/boot/reset.o build/obj/src/boot/vectors.o build/obj/src/runtime/ram.o build/obj/src/runtime/frame.o build/obj/src/runtime/text.o build/obj/src/runtime/save.o build/obj/src/hardware/ppu/ppu.o build/obj/src/hardware/apu/apu.o build/obj/src/hardware/input/input.o build/obj/src/hardware/mapper/mmc3.o build/obj/src/diagnostics/app_entry.o build/obj/src/diagnostics/chr_data.o build/obj/src/diagnostics/diag.o build/obj/src/diagnostics/menu.o build/obj/src/diagnostics/status.o build/obj/src/diagnostics/graphics.o build/obj/src/diagnostics/controller.o build/obj/src/diagnostics/audio.o build/obj/src/diagnostics/prgbank.o build/obj/src/diagnostics/chrbank.o build/obj/src/diagnostics/mirror.o build/obj/src/diagnostics/savemem.o build/obj/src/diagnostics/timing.o build/obj/src/diagnostics/stress.o
+python3 -I tools/split_rom.py --config config/rom.json --rom build/m0-diagnostics.nes \
+    --prg build/m0-diagnostics.prg --chr build/m0-diagnostics.chr
+python3 -I tools/make_manifest.py --config config/rom.json --rom build/m0-diagnostics.nes \
+    --prg build/m0-diagnostics.prg --chr build/m0-diagnostics.chr --map build/m0-diagnostics.map --out build/m0-diagnostics-manifest.json \
+    --ca65 /home/paulcoh/.local/cc65-2.19/bin/ca65 --ld65 /home/paulcoh/.local/cc65-2.19/bin/ld65
+python3 -I -m unittest discover -s tests -t tests -v
+test_combined_test_enables_all_five_channels (test_emulated.EmulatedAudioTest.test_combined_test_enables_all_five_channels) ... ok
+test_dmc_uses_the_rom_sample_at_the_documented_address (test_emulated.EmulatedAudioTest.test_dmc_uses_the_rom_sample_at_the_documented_address) ... ok
+test_every_channel_can_be_selected_and_started (test_emulated.EmulatedAudioTest.test_every_channel_can_be_selected_and_started) ... ok
+test_leaving_the_screen_silences_the_apu (test_emulated.EmulatedAudioTest.test_leaving_the_screen_silences_the_apu) ... ok
+test_select_stops_playback (test_emulated.EmulatedAudioTest.test_select_stops_playback) ... ok
+test_sequence_ends_on_its_own (test_emulated.EmulatedAudioTest.test_sequence_ends_on_its_own) ... ok
+test_boot_is_identical_from_three_different_power_on_states (test_emulated.EmulatedBoot.test_boot_is_identical_from_three_different_power_on_states)
+The hardware contract forbids depending on undefined startup RAM or ... ok
+test_frame_counter_advances_and_no_deadline_is_missed (test_emulated.EmulatedBoot.test_frame_counter_advances_and_no_deadline_is_missed) ... ok
+test_internal_ram_mirrors_are_not_used_as_storage (test_emulated.EmulatedBoot.test_internal_ram_mirrors_are_not_used_as_storage)
+$0800-$1FFF aliases $0000-$07FF. Writing through a mirror would show ... ok
+test_ram_is_fully_cleared_by_reset (test_emulated.EmulatedBoot.test_ram_is_fully_cleared_by_reset) ... ok
+test_rendering_and_nmi_are_enabled_after_boot (test_emulated.EmulatedBoot.test_rendering_and_nmi_are_enabled_after_boot) ... ok
+test_reset_reaches_the_menu_and_renders_it (test_emulated.EmulatedBoot.test_reset_reaches_the_menu_and_renders_it) ... ok
+test_all_1152_checks_pass (test_emulated.EmulatedChrBankTest.test_all_1152_checks_pass)
+256 units through R2 + 256 through R5 + 3 checks per 2 KiB pair ... ok
+test_failures_are_reported_when_a_unit_is_aliased (test_emulated.EmulatedChrBankTest.test_failures_are_reported_when_a_unit_is_aliased) ... ok
+test_sweep_completes (test_emulated.EmulatedChrBankTest.test_sweep_completes) ... ok
+test_visible_demonstration_selects_the_requested_unit (test_emulated.EmulatedChrBankTest.test_visible_demonstration_selects_the_requested_unit) ... ok
+test_all_eight_buttons_are_listed (test_emulated.EmulatedControllerTest.test_all_eight_buttons_are_listed) ... ok
+test_b_is_testable_and_only_a_long_hold_exits (test_emulated.EmulatedControllerTest.test_b_is_testable_and_only_a_long_hold_exits) ... ok
+test_each_button_lights_its_own_indicator (test_emulated.EmulatedControllerTest.test_each_button_lights_its_own_indicator) ... ok
+test_newly_pressed_is_distinguished_from_held (test_emulated.EmulatedControllerTest.test_newly_pressed_is_distinguished_from_held) ... ok
+test_second_port_is_reported_independently (test_emulated.EmulatedControllerTest.test_second_port_is_reported_independently) ... ok
+test_simultaneous_presses_are_counted (test_emulated.EmulatedControllerTest.test_simultaneous_presses_are_counted) ... ok
+test_default_workload_fits_the_vblank_budget (test_emulated.EmulatedFrameTiming.test_default_workload_fits_the_vblank_budget) ... ok
+test_every_screen_respects_the_documented_vram_byte_budget (test_emulated.EmulatedFrameTiming.test_every_screen_respects_the_documented_vram_byte_budget)
+Q_BUDGET_BYTES = 96 is a rule; this makes it a checked rule. ... ok
+test_idle_measurement_is_reported_and_decreases_under_load (test_emulated.EmulatedFrameTiming.test_idle_measurement_is_reported_and_decreases_under_load) ... ok
+test_maximum_operator_selected_load_overruns_as_documented (test_emulated.EmulatedFrameTiming.test_maximum_operator_selected_load_overruns_as_documented)
+The test exists to be able to exceed the budget; this pins the ... ok
+test_menu_and_every_screen_stay_inside_the_vblank_budget (test_emulated.EmulatedFrameTiming.test_menu_and_every_screen_stay_inside_the_vblank_budget)
+Only the frame timing test is allowed to exceed the budget, and only ... ok
+test_oam_dma_happens_and_costs_the_documented_cycles (test_emulated.EmulatedFrameTiming.test_oam_dma_happens_and_costs_the_documented_cycles) ... ok
+test_timing_diagnostic_detects_a_real_timing_failure (test_emulated.EmulatedFrameTiming.test_timing_diagnostic_detects_a_real_timing_failure)
+The frame timing test must fail when timing actually fails. ... ok
+test_vblank_band_instrument_toggles (test_emulated.EmulatedFrameTiming.test_vblank_band_instrument_toggles) ... ok
+test_vblank_overrun_is_not_programmatically_detectable (test_emulated.EmulatedFrameTiming.test_vblank_overrun_is_not_programmatically_detectable)
+Documents a real limitation rather than papering over it. ... ok
+test_worst_case_idle_is_tracked (test_emulated.EmulatedFrameTiming.test_worst_case_idle_is_tracked) ... ok
+test_worst_case_load_with_dmc_dma_stays_inside_the_vblank_budget (test_emulated.EmulatedFrameTiming.test_worst_case_load_with_dmc_dma_stays_inside_the_vblank_budget)
+The heaviest workload the engine runs, with the DMC also fetching. ... ok
+test_all_six_pages_are_reachable_in_both_directions (test_emulated.EmulatedGraphicsTest.test_all_six_pages_are_reachable_in_both_directions) ... ok
+test_attribute_page_shows_all_four_palettes_per_attribute_byte (test_emulated.EmulatedGraphicsTest.test_attribute_page_shows_all_four_palettes_per_attribute_byte) ... ok
+test_oam_animation_page_moves_sprites_every_frame (test_emulated.EmulatedGraphicsTest.test_oam_animation_page_moves_sprites_every_frame) ... ok
+test_scanline_limit_page_is_labelled_and_rotates (test_emulated.EmulatedGraphicsTest.test_scanline_limit_page_is_labelled_and_rotates) ... ok
+test_scroll_page_changes_the_scroll_registers (test_emulated.EmulatedGraphicsTest.test_scroll_page_changes_the_scroll_registers) ... ok
+test_sprite_page_covers_all_four_flip_combinations (test_emulated.EmulatedGraphicsTest.test_sprite_page_covers_all_four_flip_combinations) ... ok
+test_sprite_page_shows_both_priorities (test_emulated.EmulatedGraphicsTest.test_sprite_page_shows_both_priorities) ... ok
+test_tile_page_uses_all_four_background_palettes (test_emulated.EmulatedGraphicsTest.test_tile_page_uses_all_four_background_palettes) ... ok
+test_cursor_wraps_both_ways (test_emulated.EmulatedMenu.test_cursor_wraps_both_ways) ... ok
+test_each_item_opens_its_screen_and_b_returns (test_emulated.EmulatedMenu.test_each_item_opens_its_screen_and_b_returns) ... ok
+test_navigation_and_selection (test_emulated.EmulatedMenu.test_navigation_and_selection) ... ok
+test_returning_to_the_menu_restores_the_default_banking (test_emulated.EmulatedMenu.test_returning_to_the_menu_restores_the_default_banking) ... ok
+test_all_four_alias_checks_pass (test_emulated.EmulatedMirroringTest.test_all_four_alias_checks_pass) ... ok
+test_checks_fail_when_mirroring_is_wired_backwards (test_emulated.EmulatedMirroringTest.test_checks_fail_when_mirroring_is_wired_backwards) ... ok
+test_mode_toggles_the_mapper_register (test_emulated.EmulatedMirroringTest.test_mode_toggles_the_mapper_register) ... ok
+test_scroll_control (test_emulated.EmulatedMirroringTest.test_scroll_control) ... ok
+test_second_nametable_is_distinguishable (test_emulated.EmulatedMirroringTest.test_second_nametable_is_distinguishable) ... ok
+test_all_64_banks_pass_through_both_windows (test_emulated.EmulatedPrgBankTest.test_all_64_banks_pass_through_both_windows) ... ok
+test_failures_are_reported_when_a_bank_is_aliased (test_emulated.EmulatedPrgBankTest.test_failures_are_reported_when_a_bank_is_aliased)
+Breaking the mapper's upper bank-select bit must be detected, which is ... ok
+test_restores_default_banking_on_completion (test_emulated.EmulatedPrgBankTest.test_restores_default_banking_on_completion) ... ok
+test_sweep_completes (test_emulated.EmulatedPrgBankTest.test_sweep_completes) ... ok
+test_apu_frame_irq_is_inhibited (test_emulated.EmulatedProhibitedDependencies.test_apu_frame_irq_is_inhibited) ... ok
+test_chr_sweep_and_mirroring_read_ppudata_with_the_dmc_off (test_emulated.EmulatedProhibitedDependencies.test_chr_sweep_and_mirroring_read_ppudata_with_the_dmc_off) ... ok
+test_dmc_irq_is_disabled (test_emulated.EmulatedProhibitedDependencies.test_dmc_irq_is_disabled)
+$4010 bit 7 enables the DMC interrupt; it must stay clear. ... ok
+test_mapper_irqs_are_never_enabled (test_emulated.EmulatedProhibitedDependencies.test_mapper_irqs_are_never_enabled) ... ok
+test_no_access_to_the_cpu_test_registers_or_expansion_region (test_emulated.EmulatedProhibitedDependencies.test_no_access_to_the_cpu_test_registers_or_expansion_region) ... ok
+test_no_chr_ram_is_assumed (test_emulated.EmulatedProhibitedDependencies.test_no_chr_ram_is_assumed)
+Writes into PPU $0000-$1FFF would be silently discarded on a CHR-ROM ... ok
+test_no_expansion_audio_registers_are_written (test_emulated.EmulatedProhibitedDependencies.test_no_expansion_audio_registers_are_written) ... ok
+test_no_undocumented_opcode_is_executed (test_emulated.EmulatedProhibitedDependencies.test_no_undocumented_opcode_is_executed)
+cpu.py raises IllegalOpcode on an undocumented opcode, so reaching ... ok
+test_ppudata_is_never_read_while_the_dmc_is_enabled (test_emulated.EmulatedProhibitedDependencies.test_ppudata_is_never_read_while_the_dmc_is_enabled)
+A documented hardware hazard the ROM has to avoid. ... ok
+test_checksum_is_the_documented_sum (test_emulated.EmulatedSaveMemoryTest.test_checksum_is_the_documented_sum) ... ok
+test_confirmed_destructive_test_detects_aliasing_and_erases (test_emulated.EmulatedSaveMemoryTest.test_confirmed_destructive_test_detects_aliasing_and_erases) ... ok
+test_corruption_is_detected (test_emulated.EmulatedSaveMemoryTest.test_corruption_is_detected) ... ok
+test_destructive_test_detects_an_aliased_address_line (test_emulated.EmulatedSaveMemoryTest.test_destructive_test_detects_an_aliased_address_line) ... ok
+test_destructive_test_requires_explicit_confirmation (test_emulated.EmulatedSaveMemoryTest.test_destructive_test_requires_explicit_confirmation) ... ok
+test_empty_nvram_reports_no_record (test_emulated.EmulatedSaveMemoryTest.test_empty_nvram_reports_no_record) ... ok
+test_nvram_is_left_write_protected (test_emulated.EmulatedSaveMemoryTest.test_nvram_is_left_write_protected) ... ok
+test_record_survives_a_reset (test_emulated.EmulatedSaveMemoryTest.test_record_survives_a_reset) ... ok
+test_record_survives_a_simulated_power_cycle (test_emulated.EmulatedSaveMemoryTest.test_record_survives_a_simulated_power_cycle)
+A power cycle is a fresh machine with the battery-backed contents ... ok
+test_safe_bit_scan_detects_a_stuck_byte (test_emulated.EmulatedSaveMemoryTest.test_safe_bit_scan_detects_a_stuck_byte) ... ok
+test_safe_bit_scan_passes_and_restores_every_byte (test_emulated.EmulatedSaveMemoryTest.test_safe_bit_scan_passes_and_restores_every_byte) ... ok
+test_sequence_number_increases_and_slots_alternate (test_emulated.EmulatedSaveMemoryTest.test_sequence_number_increases_and_slots_alternate) ... ok
+test_write_creates_a_valid_record (test_emulated.EmulatedSaveMemoryTest.test_write_creates_a_valid_record) ... ok
+test_write_protection_is_honoured (test_emulated.EmulatedSaveMemoryTest.test_write_protection_is_honoured) ... ok
+test_nvram_is_write_protected_from_boot (test_emulated.EmulatedStartupSaveSafety.test_nvram_is_write_protected_from_boot)
+The mapper can protect a player's save for free, so it should. ... ok
+test_startup_never_writes_prg_nvram (test_emulated.EmulatedStartupSaveSafety.test_startup_never_writes_prg_nvram)
+A player's save must survive power-on and reset untouched. ... ok
+test_stress_test_never_writes_nvram (test_emulated.EmulatedStartupSaveSafety.test_stress_test_never_writes_nvram) ... ok
+test_visiting_every_screen_except_save_never_writes_nvram (test_emulated.EmulatedStartupSaveSafety.test_visiting_every_screen_except_save_never_writes_nvram) ... ok
+test_configured_and_measured_blocks_are_separated (test_emulated.EmulatedStatus.test_configured_and_measured_blocks_are_separated) ... ok
+test_configured_values_are_shown (test_emulated.EmulatedStatus.test_configured_values_are_shown) ... ok
+test_measured_frame_counter_moves (test_emulated.EmulatedStatus.test_measured_frame_counter_moves) ... ok
+test_it_detects_a_broken_bank (test_emulated.EmulatedStressTest.test_it_detects_a_broken_bank) ... ok
+test_it_states_that_it_does_not_write_save_memory (test_emulated.EmulatedStressTest.test_it_states_that_it_does_not_write_save_memory) ... ok
+test_it_switches_prg_and_chr_banks_every_iteration (test_emulated.EmulatedStressTest.test_it_switches_prg_and_chr_banks_every_iteration) ... ok
+test_iterations_accumulate_without_errors (test_emulated.EmulatedStressTest.test_iterations_accumulate_without_errors) ... ok
+test_operator_can_exit (test_emulated.EmulatedStressTest.test_operator_can_exit) ... ok
+test_a_one_screen_map_does_not_scroll (test_emulated_world.EmulatedCameraTracking.test_a_one_screen_map_does_not_scroll)
+The village is exactly one screen, so cam_max is zero on both axes ... ok
+test_the_camera_clamps_and_never_exceeds_its_limits (test_emulated_world.EmulatedCameraTracking.test_the_camera_clamps_and_never_exceeds_its_limits)
+cam_max is map pixels minus the screen. The camera must never go ... ok
+test_the_camera_clamps_at_the_map_origin (test_emulated_world.EmulatedCameraTracking.test_the_camera_clamps_at_the_map_origin) ... ok
+test_the_camera_is_stable_when_idle (test_emulated_world.EmulatedCameraTracking.test_the_camera_is_stable_when_idle) ... ok
+test_the_camera_is_stable_when_movement_is_blocked (test_emulated_world.EmulatedCameraTracking.test_the_camera_is_stable_when_movement_is_blocked)
+A refused step does not move the player, so it must not move the ... ok
+test_the_camera_reverses_cleanly (test_emulated_world.EmulatedCameraTracking.test_the_camera_reverses_cleanly)
+No inertia, so a reversal is immediate and symmetric. ... ok
+test_the_player_crosses_the_old_viewport_boundary (test_emulated_world.EmulatedCameraTracking.test_the_player_crosses_the_old_viewport_boundary)
+The point of the milestone. The M1-B viewport was 16 metatiles ... ok
+test_the_player_spawns_where_the_map_says (test_emulated_world.EmulatedCameraTracking.test_the_player_spawns_where_the_map_says)
+M1-B centred the player in the viewport. The spawn is now a ... ok
+test_a_uniformly_wrong_row_cache_is_invisible_in_the_output (test_emulated_world.EmulatedCoordinateCacheNegativeControls.test_a_uniformly_wrong_row_cache_is_invisible_in_the_output)
+A LIMITATION, pinned on purpose rather than left to be discovered. ... ok
+test_a_wrong_cached_column_is_caught_by_the_palette_oracle (test_emulated_world.EmulatedCoordinateCacheNegativeControls.test_a_wrong_cached_column_is_caught_by_the_palette_oracle)
+END-TO-END DETECTION. Shift the cached column by seven tiles ... ok
+test_the_cache_versus_camera_check_detects_a_wrong_cache (test_emulated_world.EmulatedCoordinateCacheNegativeControls.test_the_cache_versus_camera_check_detects_a_wrong_cache)
+THE DIRECT DETECTOR, and the one that does not depend on map ... ok
+test_the_lifetime_check_notices_a_cache_left_valid (test_emulated_world.EmulatedCoordinateCacheNegativeControls.test_the_lifetime_check_notices_a_cache_left_valid)
+The lifetime invariant is only worth asserting if a violation is ... ok
+test_an_animating_entity_actually_changes_pose (test_emulated_world.EmulatedEntityAnimation.test_an_animating_entity_actually_changes_pose)
+A test that cannot fail is not a test. If the animation never ... ok
+test_no_entity_ever_holds_a_pose_that_is_not_a_pose (test_emulated_world.EmulatedEntityAnimation.test_no_entity_ever_holds_a_pose_that_is_not_a_pose)
+Every state, every direction, long enough for the animation timer ... ok
+test_no_frame_index_reaches_past_the_frame_table (test_emulated_world.EmulatedEntityAnimation.test_no_frame_index_reaches_past_the_frame_table)
+The table is SPR_DIR_COUNT * SPR_POSE_COUNT entries. An index at or ... ok
+test_a_population_beyond_the_qualified_one_is_known_to_overrun (test_emulated_world.EmulatedEntityFrameBudget.test_a_population_beyond_the_qualified_one_is_known_to_overrun)
+A NEGATIVE result, pinned deliberately -- and it has already earned ... ok
+test_four_and_six_entities_are_now_deadline_clean (test_emulated_world.EmulatedEntityFrameBudget.test_four_and_six_entities_are_now_deadline_clean)
+The positive half of the same boundary, and the measured result of ... ok
+test_the_qualified_population_misses_no_deadline_in_any_direction (test_emulated_world.EmulatedEntityFrameBudget.test_the_qualified_population_misses_no_deadline_in_any_direction) ... ok
+test_the_stack_margin_is_ample_at_every_population (test_emulated_world.EmulatedEntityFrameBudget.test_the_stack_margin_is_ample_at_every_population)
+The 6502 stack wraps silently, so the margin has to be observed ... ok
+test_the_vram_budget_is_untouched_by_entity_work (test_emulated_world.EmulatedEntityFrameBudget.test_the_vram_budget_is_untouched_by_entity_work)
+Entities write OAM, never the VRAM queue, so the 84-byte budget ... ok
+test_a_distributed_population_stays_inside_the_hardware_limit (test_emulated_world.EmulatedEntityNativeSpriteLimits.test_a_distributed_population_stays_inside_the_hardware_limit) ... ok
+test_oam_never_overflows_and_a_refusal_is_counted (test_emulated_world.EmulatedEntityNativeSpriteLimits.test_oam_never_overflows_and_a_refusal_is_counted)
+ms_draw_16x16_at refuses a metasprite whole rather than placing part ... ok
+test_the_crowded_population_exceeds_the_limit_on_purpose (test_emulated_world.EmulatedEntityNativeSpriteLimits.test_the_crowded_population_exceeds_the_limit_on_purpose)
+A test that cannot fail is not a test. If the crowded layout never ... ok
+test_the_count_oracle_notices_an_extra_sprite (test_emulated_world.EmulatedEntityOracleNegativeControls.test_the_count_oracle_notices_an_extra_sprite)
+The lost-sign defect would place a quadrant that should have been ... ok
+test_the_crowded_layout_really_is_crowded (test_emulated_world.EmulatedEntityOracleNegativeControls.test_the_crowded_layout_really_is_crowded)
+The dropout claims rest on the crowded layout exceeding eight ... ok
+test_the_population_counts_are_not_simply_echoing_each_other (test_emulated_world.EmulatedEntityOracleNegativeControls.test_the_population_counts_are_not_simply_echoing_each_other)
+If ent_visible were assigned from ent_count the four populations ... ok
+test_the_position_oracle_notices_a_displaced_quadrant (test_emulated_world.EmulatedEntityOracleNegativeControls.test_the_position_oracle_notices_a_displaced_quadrant)
+Move one quadrant one pixel. A one-pixel error is the smallest the ... ok
+test_an_entity_crossing_an_edge_places_only_its_visible_quadrants (test_emulated_world.EmulatedEntityRendering.test_an_entity_crossing_an_edge_places_only_its_visible_quadrants)
+THE DEFECT ms_draw_16x16_at EXISTS TO PREVENT. A metasprite whose ... ok
+test_every_rendered_entity_is_where_the_camera_says_it_should_be (test_emulated_world.EmulatedEntityRendering.test_every_rendered_entity_is_where_the_camera_says_it_should_be) ... ok
+test_no_sprite_ever_lands_outside_the_visible_picture (test_emulated_world.EmulatedEntityRendering.test_no_sprite_ever_lands_outside_the_visible_picture) ... ok
+test_the_player_always_holds_the_four_highest_priority_slots (test_emulated_world.EmulatedEntityRendering.test_the_player_always_holds_the_four_highest_priority_slots)
+Section 9 asks for a recommendation that does not permanently ... ok
+test_the_qualified_two_npc_workload_sustains_the_full_run (test_emulated_world.EmulatedEntityStability.test_the_qualified_two_npc_workload_sustains_the_full_run) ... ok
+test_a_map_change_empties_the_table_rather_than_relocating_npcs (test_emulated_world.EmulatedEntityTable.test_a_map_change_empties_the_table_rather_than_relocating_npcs)
+An entity's position is a position on THIS map. A slot that survived ... ok
+test_active_visible_and_rendered_are_three_different_numbers (test_emulated_world.EmulatedEntityTable.test_active_visible_and_rendered_are_three_different_numbers)
+The distributed layout puts three entities beyond the viewport on ... ok
+test_every_benchmark_state_activates_the_population_it_promises (test_emulated_world.EmulatedEntityTable.test_every_benchmark_state_activates_the_population_it_promises) ... ok
+test_every_entity_stands_on_a_metatile_inside_the_map (test_emulated_world.EmulatedEntityTable.test_every_entity_stands_on_a_metatile_inside_the_map) ... ok
+test_the_cycle_returns_to_the_control_state (test_emulated_world.EmulatedEntityTable.test_the_cycle_returns_to_the_control_state) ... ok
+test_the_per_frame_flags_agree_with_the_counts (test_emulated_world.EmulatedEntityTable.test_the_per_frame_flags_agree_with_the_counts) ... ok
+test_the_table_starts_empty_and_the_control_state_adds_nothing (test_emulated_world.EmulatedEntityTable.test_the_table_starts_empty_and_the_control_state_adds_nothing) ... ok
+test_a_fully_masked_column_is_still_exempt (test_emulated_world.EmulatedOracleNegativeControls.test_a_fully_masked_column_is_still_exempt)
+The other half: at fine scroll 0 the aliased column is entirely ... ok
+test_the_collision_helper_reads_the_collision_class (test_emulated_world.EmulatedOracleNegativeControls.test_the_collision_helper_reads_the_collision_class)
+A negative control on the long run's OWN helper. ... ok
+test_the_masked_column_exemption_is_only_the_masked_pixels (test_emulated_world.EmulatedOracleNegativeControls.test_the_masked_column_exemption_is_only_the_masked_pixels)
+007-E section 7. The aliased column appears TWICE -- hidden at ... ok
+test_the_palette_oracle_notices_a_corrupted_attribute_byte (test_emulated_world.EmulatedOracleNegativeControls.test_the_palette_oracle_notices_a_corrupted_attribute_byte) ... ok
+test_the_tile_oracle_does_not_excuse_an_error_as_the_left_seam (test_emulated_world.EmulatedOracleNegativeControls.test_the_tile_oracle_does_not_excuse_an_error_as_the_left_seam)
+The oracles skip the masked column by design. That exemption must be ... ok
+test_the_tile_oracle_notices_a_corrupted_nametable_byte (test_emulated_world.EmulatedOracleNegativeControls.test_the_tile_oracle_notices_a_corrupted_nametable_byte) ... ok
+test_each_direction_selects_its_own_artwork (test_emulated_world.EmulatedPlayerAnimation.test_each_direction_selects_its_own_artwork)
+facing * 3 + pose must land on a different frame per direction, and ... ok
+test_standing_still_uses_the_standing_pose (test_emulated_world.EmulatedPlayerAnimation.test_standing_still_uses_the_standing_pose) ... ok
+test_the_pose_returns_to_standing_when_movement_stops (test_emulated_world.EmulatedPlayerAnimation.test_the_pose_returns_to_standing_when_movement_stops) ... ok
+test_the_walk_cadence_matches_the_configuration (test_emulated_world.EmulatedPlayerAnimation.test_the_walk_cadence_matches_the_configuration)
+Assignment 006-A section 3: the animation cadence must stay visually ... ok
+test_walking_alternates_the_two_step_poses (test_emulated_world.EmulatedPlayerAnimation.test_walking_alternates_the_two_step_poses)
+Not merely "the pose changes": it must visit both walk poses and ... ok
+test_a_doorway_is_enterable (test_emulated_world.EmulatedPlayerCollision.test_a_doorway_is_enterable)
+`doorway` is its own terrain class and its collision class is open. ... ok
+test_a_solid_metatile_stops_the_player (test_emulated_world.EmulatedPlayerCollision.test_a_solid_metatile_stops_the_player) ... ok
+test_the_player_never_ends_inside_a_blocking_metatile (test_emulated_world.EmulatedPlayerCollision.test_the_player_never_ends_inside_a_blocking_metatile)
+The invariant that matters most: whatever route is walked, the ... ok
+test_water_stops_the_player (test_emulated_world.EmulatedPlayerCollision.test_water_stops_the_player)
+Water is a distinct collision class from solid, kept separate in the ... ok
+test_start_resets_the_blocked_counter (test_emulated_world.EmulatedPlayerCounters.test_start_resets_the_blocked_counter) ... ok
+test_walking_never_misses_a_frame_deadline (test_emulated_world.EmulatedPlayerCounters.test_walking_never_misses_a_frame_deadline) ... ok
+test_a_direction_pressed_mid_step_is_remembered (test_emulated_world.EmulatedPlayerInputBuffer.test_a_direction_pressed_mid_step_is_remembered) ... ok
+test_the_buffer_is_empty_when_idle (test_emulated_world.EmulatedPlayerInputBuffer.test_the_buffer_is_empty_when_idle) ... ok
+test_four_native_sprites_form_a_sixteen_by_sixteen_block (test_emulated_world.EmulatedPlayerMetasprite.test_four_native_sprites_form_a_sixteen_by_sixteen_block) ... ok
+test_the_four_tiles_are_consecutive (test_emulated_world.EmulatedPlayerMetasprite.test_the_four_tiles_are_consecutive) ... ok
+test_the_metasprite_is_where_the_logical_position_says (test_emulated_world.EmulatedPlayerMetasprite.test_the_metasprite_is_where_the_logical_position_says)
+The derived screen position, checked against OAM. OAM's Y is the ... ok
+test_the_other_sixty_sprites_are_parked_offscreen (test_emulated_world.EmulatedPlayerMetasprite.test_the_other_sixty_sprites_are_parked_offscreen)
+A forgotten sprite is a stray tile somewhere on screen. Parking the ... ok
+test_the_player_stays_within_two_sprites_per_scanline (test_emulated_world.EmulatedPlayerMetasprite.test_the_player_stays_within_two_sprites_per_scanline)
+The PPU drops the 9th sprite on a scanline. One 16x16 metasprite is ... ok
+test_the_sprite_pattern_table_is_selected (test_emulated_world.EmulatedPlayerMetasprite.test_the_sprite_pattern_table_is_selected)
+PPUCTRL bit 3. Without it the player would be drawn from background ... ok
+test_the_sprite_uses_sprite_palette_zero (test_emulated_world.EmulatedPlayerMetasprite.test_the_sprite_uses_sprite_palette_zero) ... ok
+test_no_sprite_is_ever_placed_at_a_hidden_y_while_on_screen (test_emulated_world.EmulatedPlayerMetaspriteClipping.test_no_sprite_is_ever_placed_at_a_hidden_y_while_on_screen)
+The inverse check: a quadrant that IS written must be visible. A ... ok
+test_the_top_viewport_row_is_drawn_one_pixel_low_not_dropped (test_emulated_world.EmulatedPlayerMetaspriteClipping.test_the_top_viewport_row_is_drawn_one_pixel_low_not_dropped)
+The top scanline is a position no NES sprite can occupy: OAM Y is ... ok
+test_the_whole_metasprite_survives_on_the_bottom_viewport_row (test_emulated_world.EmulatedPlayerMetaspriteClipping.test_the_whole_metasprite_survives_on_the_bottom_viewport_row) ... ok
+test_the_whole_metasprite_survives_on_the_other_three_edges (test_emulated_world.EmulatedPlayerMetaspriteClipping.test_the_whole_metasprite_survives_on_the_other_three_edges) ... ok
+test_a_brief_press_completes_exactly_one_step (test_emulated_world.EmulatedPlayerMovement.test_a_brief_press_completes_exactly_one_step)
+Assignment 006-A section 5: brief directional input. A tap must ... ok
+test_a_sustained_press_keeps_walking_until_released (test_emulated_world.EmulatedPlayerMovement.test_a_sustained_press_keeps_walking_until_released)
+Assignment 006-A section 5: sustained directional input. ... ok
+test_changing_direction_mid_walk_finishes_the_step_first (test_emulated_world.EmulatedPlayerMovement.test_changing_direction_mid_walk_finishes_the_step_first)
+Assignment 006-A section 5: direction changes. The engine is grid ... ok
+test_facing_changes_even_when_the_step_is_refused (test_emulated_world.EmulatedPlayerMovement.test_facing_changes_even_when_the_step_is_refused)
+Walking into a wall must still turn the character: it is the only ... ok
+test_holding_a_direction_walks_continuously (test_emulated_world.EmulatedPlayerMovement.test_holding_a_direction_walks_continuously)
+Without this, every metatile would need a fresh press. ... ok
+test_movement_begins_on_the_first_frame_of_input (test_emulated_world.EmulatedPlayerMovement.test_movement_begins_on_the_first_frame_of_input)
+Assignment 006-A section 3: immediate movement initiation when idle ... ok
+test_one_step_takes_the_configured_frames_and_moves_one_metatile (test_emulated_world.EmulatedPlayerMovement.test_one_step_takes_the_configured_frames_and_moves_one_metatile)
+The whole movement model in one assertion. Sampled every frame, so ... ok
+test_releasing_input_stops_at_the_next_metatile (test_emulated_world.EmulatedPlayerMovement.test_releasing_input_stops_at_the_next_metatile)
+Assignment 006-A section 5: stopping behaviour. Releasing mid-step ... ok
+test_the_player_does_not_move_diagonally (test_emulated_world.EmulatedPlayerMovement.test_the_player_does_not_move_diagonally)
+Both axes pressed together: exactly one of them must change. ... ok
+test_the_player_starts_where_the_map_header_says (test_emulated_world.EmulatedPlayerMovement.test_the_player_starts_where_the_map_header_says)
+M1-B derived the start from the view origin as `view + (8, 7)`, the ... ok
+test_the_starting_tile_is_enterable (test_emulated_world.EmulatedPlayerMovement.test_the_starting_tile_is_enterable)
+player_init does not search for a free tile, so the map has to put ... ok
+test_there_is_no_pause_between_steps (test_emulated_world.EmulatedPlayerMovement.test_there_is_no_pause_between_steps)
+Assignment 006-A section 3: continuous movement without pauses ... ok
+test_up_beats_down_and_left_beats_right (test_emulated_world.EmulatedPlayerMovement.test_up_beats_down_and_left_beats_right) ... ok
+test_vertical_wins_a_diagonal_press (test_emulated_world.EmulatedPlayerMovement.test_vertical_wins_a_diagonal_press)
+The documented priority is up, down, left, right. Any fixed order ... ok
+test_a_refused_command_is_counted_not_silently_dropped (test_emulated_world.EmulatedProductionVblankBudget.test_a_refused_command_is_counted_not_silently_dropped)
+Section 12 requires queue exhaustion be deterministic AND ... ok
+test_the_budget_gate_refuses_rather_than_exceeding_the_budget (test_emulated_world.EmulatedProductionVblankBudget.test_the_budget_gate_refuses_rather_than_exceeding_the_budget)
+The enforcement itself. Without this the budget would be a comment. ... ok
+test_the_measured_cost_model_still_predicts_the_budget (test_emulated_world.EmulatedProductionVblankBudget.test_the_measured_cost_model_still_predicts_the_budget)
+The derivation in world.inc is arithmetic on two measured numbers -- ... ok
+test_the_queue_never_exceeds_the_budget_while_exploring (test_emulated_world.EmulatedProductionVblankBudget.test_the_queue_never_exceeds_the_budget_while_exploring)
+str_qpeak is the high-water mark the main thread records before the ... ok
+test_the_vblank_critical_interval_fits_with_a_documented_margin (test_emulated_world.EmulatedProductionVblankBudget.test_the_vblank_critical_interval_fits_with_a_documented_margin)
+The acceptance measurement. Section 13 requires the budget be ... ok
+test_a_line_refused_part_way_leaves_the_cursor_and_the_mirror (test_emulated_world.EmulatedQueueRefusalIntegrity.test_a_line_refused_part_way_leaves_the_cursor_and_the_mirror)
+The cursor backstop, exercised by refusing a line MID-WAY. ... ok
+test_a_refused_attribute_byte_is_not_recorded_as_submitted (test_emulated_world.EmulatedQueueRefusalIntegrity.test_a_refused_attribute_byte_is_not_recorded_as_submitted)
+The negative control §5 asks for. Without it the integrity fix is ... ok
+test_a_starved_queue_makes_the_streamer_defer_rather_than_be_refused (test_emulated_world.EmulatedQueueRefusalIntegrity.test_a_starved_queue_makes_the_streamer_defer_rather_than_be_refused)
+The designed behaviour, and the reason a refusal is now unreachable ... ok
+test_an_accepted_attribute_byte_is_recorded_as_submitted (test_emulated_world.EmulatedQueueRefusalIntegrity.test_an_accepted_attribute_byte_is_recorded_as_submitted)
+The other half: if acceptance did not record the byte, every write ... ok
+test_a_scene_load_is_not_clobbered_by_an_ownership_rewrite (test_emulated_world.EmulatedRendererInvariants.test_a_scene_load_is_not_clobbered_by_an_ownership_rewrite)
+A freshly drawn scene must survive its first frames untouched. ... ok
+test_control_attribute_ownership_overwrite (test_emulated_world.EmulatedRendererInvariants.test_control_attribute_ownership_overwrite)
+§8's 'an attribute crossing overwriting correctly established ... ok
+test_control_bottom_edge_partial_row (test_emulated_world.EmulatedRendererInvariants.test_control_bottom_edge_partial_row) ... ok
+test_control_top_edge_partial_row (test_emulated_world.EmulatedRendererInvariants.test_control_top_edge_partial_row)
+A partially visible top row is still visible. Corrupting it must be ... ok
+test_control_wrong_physical_nametable (test_emulated_world.EmulatedRendererInvariants.test_control_wrong_physical_nametable)
+§8's 'incorrect physical nametable selection'. Corrupt the cell the ... ok
+test_every_axis_change_leaves_tiles_correct (test_emulated_world.EmulatedRendererInvariants.test_every_axis_change_leaves_tiles_correct)
+§8's 'stale tile data after a change of movement axis'. Eight ... ok
+test_the_007f_reproduction_route_is_clean (test_emulated_world.EmulatedRendererInvariants.test_the_007f_reproduction_route_is_clean)
+The exact route 007-F §3 specifies. It was reported as showing 8 ... ok
+test_both_vertical_directions_stream_the_right_world_row (test_emulated_world.EmulatedStreamingCoordinateCache.test_both_vertical_directions_stream_the_right_world_row)
+§12 asks for vertical streaming in both directions. The row a ... ok
+test_the_cache_does_not_survive_the_invocation (test_emulated_world.EmulatedStreamingCoordinateCache.test_the_cache_does_not_survive_the_invocation)
+§5 forbids a persistent cross-frame cached camera coordinate. ... ok
+test_the_cache_matches_the_camera_at_every_row_crossing (test_emulated_world.EmulatedStreamingCoordinateCache.test_the_cache_matches_the_camera_at_every_row_crossing)
+Checked at the moment priming completes, in both directions, over ... ok
+test_the_cache_survives_everything_the_crossing_calls (test_emulated_world.EmulatedStreamingCoordinateCache.test_the_cache_survives_everything_the_crossing_calls)
+The clobber claim. world_tile_at, world_palette_at, attr_index, ... ok
+test_the_camera_does_not_move_during_a_row_crossing (test_emulated_world.EmulatedStreamingCoordinateCache.test_the_camera_does_not_move_during_a_row_crossing)
+The invariance claim itself. If anything in the stream_row call tree ... ok
+test_a_deferred_line_is_streamed_on_a_later_frame (test_emulated_world.EmulatedStreamingScheduler.test_a_deferred_line_is_streamed_on_a_later_frame)
+Deferring must not lose the line. The cursors are compared, not ... ok
+test_no_frame_ever_streams_both_a_column_and_a_row (test_emulated_world.EmulatedStreamingScheduler.test_no_frame_ever_streams_both_a_column_and_a_row)
+84 + 48 = 132 queue bytes against a budget of 84, and about 30,000 ... ok
+test_streaming_defers_rather_than_appending_to_a_full_queue (test_emulated_world.EmulatedStreamingScheduler.test_streaming_defers_rather_than_appending_to_a_full_queue)
+The NMI gates queue_flush on nmi_ready, so a missed frame leaves a ... ok
+test_every_displayed_palette_region_matches_the_world (test_emulated_world.EmulatedWorldAttributePalettes.test_every_displayed_palette_region_matches_the_world) ... ok
+test_mixed_palette_regions_are_actually_present (test_emulated_world.EmulatedWorldAttributePalettes.test_mixed_palette_regions_are_actually_present)
+Guards the three tests above: on uniform terrain they would pass ... ok
+test_palettes_stay_correct_across_the_nametable_row_boundary (test_emulated_world.EmulatedWorldAttributePalettes.test_palettes_stay_correct_across_the_nametable_row_boundary)
+Walking down past world tile row 30 crosses from the first physical ... ok
+test_palettes_stay_correct_after_scrolling_in_all_directions (test_emulated_world.EmulatedWorldAttributePalettes.test_palettes_stay_correct_after_scrolling_in_all_directions)
+The regression that matters: streaming must leave the attribute ... ok
+test_every_displayed_tile_matches_the_map_on_every_map (test_emulated_world.EmulatedWorldNametableTiles.test_every_displayed_tile_matches_the_map_on_every_map)
+Including the maps whose camera cannot move. A one-screen map is ... ok
+test_the_leftmost_visible_metatile_has_the_right_palette (test_emulated_world.EmulatedWorldNametableTiles.test_the_leftmost_visible_metatile_has_the_right_palette)
+The regression test for the scene-preparation defect, stated as the ... ok
+test_tiles_stay_correct_while_scrolling_in_all_directions (test_emulated_world.EmulatedWorldNametableTiles.test_tiles_stay_correct_while_scrolling_in_all_directions) ... ok
+test_a_scene_load_fits_the_forced_blank_window (test_emulated_world.EmulatedWorldSceneLoadCost.test_a_scene_load_fits_the_forced_blank_window) ... ok
+test_the_scene_load_leaves_no_missed_frame (test_emulated_world.EmulatedWorldSceneLoadCost.test_the_scene_load_leaves_no_missed_frame)
+The forced-blank window is not a missed deadline -- the frame ... ok
+test_ten_minutes_of_streaming_leaves_every_invariant_intact (test_emulated_world.EmulatedWorldStability.test_ten_minutes_of_streaming_leaves_every_invariant_intact) ... ok
+test_every_tile_is_16_bytes_and_the_count_is_exact (test_host_assets.HostChrLayout.test_every_tile_is_16_bytes_and_the_count_is_exact) ... ok
+test_no_unit_is_entirely_zero (test_host_assets.HostChrLayout.test_no_unit_is_entirely_zero) ... ok
+test_tile_zero_is_blank (test_host_assets.HostChrLayout.test_tile_zero_is_blank)
+Tile 0 is the space character and the fill tile for cleared screens. ... ok
+test_unit_0_holds_the_font_in_ascii_order (test_host_assets.HostChrLayout.test_unit_0_holds_the_font_in_ascii_order) ... ok
+test_every_glyph_is_exactly_one_tile (test_host_assets.HostFont.test_every_glyph_is_exactly_one_tile) ... ok
+test_font_covers_ascii_32_to_94 (test_host_assets.HostFont.test_font_covers_ascii_32_to_94) ... ok
+test_font_definition_is_well_formed (test_host_assets.HostFont.test_font_definition_is_well_formed) ... ok
+test_glyphs_leave_spacing_columns_and_rows (test_host_assets.HostFont.test_glyphs_leave_spacing_columns_and_rows) ... ok
+test_glyphs_use_colour_index_one_only (test_host_assets.HostFont.test_glyphs_use_colour_index_one_only)
+Plane 1 must be empty so text colour is entirely a palette choice. ... ok
+test_underscore_is_absent_by_design (test_host_assets.HostFont.test_underscore_is_absent_by_design)
+Tile 63 of CHR unit 0 is the unit's signature, so ASCII 95 has no ... ok
+test_blacker_than_black_is_not_used (test_host_assets.HostPalette.test_blacker_than_black_is_not_used)
+$0D is below the legal black level; it misbehaves on some displays and ... ok
+test_every_entry_is_a_valid_colour_index (test_host_assets.HostPalette.test_every_entry_is_a_valid_colour_index) ... ok
+test_palette_is_32_bytes (test_host_assets.HostPalette.test_palette_is_32_bytes) ... ok
+test_text_palette_has_high_contrast (test_host_assets.HostPalette.test_text_palette_has_high_contrast)
+Background palette 0 colour 1 is the UI text colour. ... ok
+test_unused_mirror_entries_are_consistent (test_host_assets.HostPalette.test_unused_mirror_entries_are_consistent)
+$3F04/$3F08/$3F0C and the sprite equivalents are not displayed, but ... ok
+test_all_asciiz_literals_are_renderable (test_host_assets.HostStrings.test_all_asciiz_literals_are_renderable) ... ok
+test_all_asciiz_literals_fit_the_safe_area (test_host_assets.HostStrings.test_all_asciiz_literals_fit_the_safe_area)
+Columns 2..29 are the conservative CRT-safe area: 28 usable columns. ... ok
+test_chr_segment_is_the_full_256kib (test_host_memory_map.HostMemoryMap.test_chr_segment_is_the_full_256kib) ... ok
+test_dmc_sample_is_64_byte_aligned (test_host_memory_map.HostMemoryMap.test_dmc_sample_is_64_byte_aligned) ... ok
+test_every_bank_has_its_signature_block (test_host_memory_map.HostMemoryMap.test_every_bank_has_its_signature_block) ... ok
+test_every_expected_segment_exists (test_host_memory_map.HostMemoryMap.test_every_expected_segment_exists) ... ok
+test_fixed_banks_are_linked_at_their_hardwired_addresses (test_host_memory_map.HostMemoryMap.test_fixed_banks_are_linked_at_their_hardwired_addresses) ... ok
+test_no_bank_overflows (test_host_memory_map.HostMemoryMap.test_no_bank_overflows) ... ok
+test_nothing_is_placed_in_the_internal_ram_mirrors (test_host_memory_map.HostMemoryMap.test_nothing_is_placed_in_the_internal_ram_mirrors)
+$0800-$1FFF mirrors $0000-$07FF. Using it as extra storage would be a ... ok
+test_prg_nvram_reservation_is_exactly_8kib (test_host_memory_map.HostMemoryMap.test_prg_nvram_reservation_is_exactly_8kib) ... ok
+test_ram_segments_do_not_overlap (test_host_memory_map.HostMemoryMap.test_ram_segments_do_not_overlap) ... ok
+test_ram_segments_stay_inside_their_regions (test_host_memory_map.HostMemoryMap.test_ram_segments_stay_inside_their_regions) ... ok
+test_rom_segments_stay_inside_their_regions (test_host_memory_map.HostMemoryMap.test_rom_segments_stay_inside_their_regions) ... ok
+test_stack_page_is_not_used_as_storage (test_host_memory_map.HostMemoryMap.test_stack_page_is_not_used_as_storage)
+$0100-$01FF belongs to the CPU stack alone. ... ok
+test_switchable_banks_are_linked_at_8000 (test_host_memory_map.HostMemoryMap.test_switchable_banks_are_linked_at_8000) ... ok
+test_total_internal_ram_use_fits_2kib (test_host_memory_map.HostMemoryMap.test_total_internal_ram_use_fits_2kib) ... ok
+test_zero_page_fits (test_host_memory_map.HostMemoryMap.test_zero_page_fits) ... ok
+test_every_script_declares_an_execution_mode_before_running (test_host_reference_emulator.HostHarnessHygiene.test_every_script_declares_an_execution_mode_before_running)
+H.run installs no guard of its own; the mode call does. A script ... ok
+test_every_script_explains_its_mode_choice (test_host_reference_emulator.HostHarnessHygiene.test_every_script_explains_its_mode_choice)
+An execution mode chosen without a stated reason is how instrumented ... ok
+test_no_script_shadows_a_harness_local (test_host_reference_emulator.HostHarnessHygiene.test_no_script_shadows_a_harness_local)
+The driver concatenates the harness and the script into one Lua ... ok
+test_the_instrumented_scripts_are_named_in_the_documentation (test_host_reference_emulator.HostHarnessHygiene.test_the_instrumented_scripts_are_named_in_the_documentation)
+Anything that modifies emulated hardware has to be findable. ... ok
+test_the_orchestrator_runs_every_qualification_script (test_host_reference_emulator.HostHarnessHygiene.test_the_orchestrator_runs_every_qualification_script)
+A qualification script that nothing invokes is not qualification. ... ok
+test_there_are_harness_scripts_to_check (test_host_reference_emulator.HostHarnessHygiene.test_there_are_harness_scripts_to_check) ... ok
+test_every_pinned_setting_says_why (test_host_reference_emulator.HostReferenceContract.test_every_pinned_setting_says_why)
+A pinned setting with no stated reason cannot be reviewed, and will ... ok
+test_setting_keys_are_unique_and_dotted (test_host_reference_emulator.HostReferenceContract.test_setting_keys_are_unique_and_dotted) ... ok
+test_the_archive_hash_matches_the_image_build (test_host_reference_emulator.HostReferenceContract.test_the_archive_hash_matches_the_image_build)
+The Dockerfile and the shell wrapper must pin the same archive the ... ok
+test_the_container_wrappers_pass_a_timeout (test_host_reference_emulator.HostReferenceContract.test_the_container_wrappers_pass_a_timeout)
+mesen.sh runs Mesen directly, so it needs the switch too. ... ok
+test_the_contract_is_well_formed (test_host_reference_emulator.HostReferenceContract.test_the_contract_is_well_formed) ... ok
+test_the_contract_records_the_test_runner_timeout (test_host_reference_emulator.HostReferenceContract.test_the_contract_records_the_test_runner_timeout)
+Mesen's --testRunner times out after 100 wall-clock seconds unless ... ok
+test_the_driver_passes_the_test_runner_timeout (test_host_reference_emulator.HostReferenceContract.test_the_driver_passes_the_test_runner_timeout)
+The whole point of knowing the switch is that the driver uses it. ... ok
+test_the_topics_the_assignment_names_are_all_covered (test_host_reference_emulator.HostReferenceContract.test_the_topics_the_assignment_names_are_all_covered)
+Region, CPU timing, the overclocking knobs, the sprite limit, HD ... ok
+test_no_setting_is_pinned_in_the_file_that_the_contract_omits (test_host_reference_emulator.HostReferenceSettings.test_no_setting_is_pinned_in_the_file_that_the_contract_omits)
+An extra setting in the file is a change nobody reviewed. ... ok
+test_the_committed_settings_satisfy_the_contract (test_host_reference_emulator.HostReferenceSettings.test_the_committed_settings_satisfy_the_contract) ... ok
+test_the_settings_declare_the_pinned_schema_version (test_host_reference_emulator.HostReferenceSettings.test_the_settings_declare_the_pinned_schema_version) ... ok
+test_the_settings_file_is_exactly_what_the_generator_produces (test_host_reference_emulator.HostReferenceSettings.test_the_settings_file_is_exactly_what_the_generator_produces)
+The file is committed so a run needs no generation step. If it ever ... ok
+test_every_assembled_source_and_include_is_a_declared_input (test_host_rom.HostBuildIdentity.test_every_assembled_source_and_include_is_a_declared_input)
+From the ca65 `--create-full-dep` graph, which is the authority on ... ok
+test_the_identifier_is_the_last_revision_to_touch_an_input (test_host_rom.HostBuildIdentity.test_the_identifier_is_the_last_revision_to_touch_an_input) ... ok
+test_the_rom_input_generators_are_declared (test_host_rom.HostBuildIdentity.test_the_rom_input_generators_are_declared)
+A generator that runs before ld65 can change the ROM. One that runs ... ok
+test_verification_only_paths_are_not_inputs (test_host_rom.HostBuildIdentity.test_verification_only_paths_are_not_inputs)
+The property 007-C §2 actually wants: tests, documentation, ... ok
+test_build_id_is_eight_characters (test_host_rom.HostManifest.test_build_id_is_eight_characters) ... ok
+test_hashes_are_correct (test_host_rom.HostManifest.test_hashes_are_correct) ... ok
+test_internal_ram_reported_and_within_2kib (test_host_rom.HostManifest.test_internal_ram_reported_and_within_2kib) ... ok
+test_per_bank_usage_present_for_every_bank (test_host_rom.HostManifest.test_per_bank_usage_present_for_every_bank) ... ok
+test_required_fields (test_host_rom.HostManifest.test_required_fields) ... ok
+test_rom_configuration_matches_config_file (test_host_rom.HostManifest.test_rom_configuration_matches_config_file) ... ok
+test_artifacts_contain_no_nes_header (test_host_rom.HostRomImage.test_artifacts_contain_no_nes_header) ... ok
+test_debug_and_map_files_exist (test_host_rom.HostRomImage.test_debug_and_map_files_exist) ... ok
+test_header_battery_and_no_trainer (test_host_rom.HostRomImage.test_header_battery_and_no_trainer) ... ok
+test_header_is_nes20 (test_host_rom.HostRomImage.test_header_is_nes20) ... ok
+test_header_magic_and_sizes (test_host_rom.HostRomImage.test_header_magic_and_sizes) ... ok
+test_header_mapper_is_standard_mmc3 (test_host_rom.HostRomImage.test_header_mapper_is_standard_mmc3) ... ok
+test_header_matches_source_file (test_host_rom.HostRomImage.test_header_matches_source_file)
+src/boot/header.s is the authority the ROM is built from; this checks ... ok
+test_header_ntsc_timing_and_expansion (test_host_rom.HostRomImage.test_header_ntsc_timing_and_expansion) ... ok
+test_header_nvram_metadata (test_host_rom.HostRomImage.test_header_nvram_metadata) ... ok
+test_interrupt_vectors_are_in_the_fixed_bank (test_host_rom.HostRomImage.test_interrupt_vectors_are_in_the_fixed_bank) ... ok
+test_prg_and_chr_artifacts_match_the_rom (test_host_rom.HostRomImage.test_prg_and_chr_artifacts_match_the_rom) ... ok
+test_total_file_length (test_host_rom.HostRomImage.test_total_file_length) ... ok
+test_all_unit_signatures_are_distinct (test_host_signatures.HostChrSignatures.test_all_unit_signatures_are_distinct) ... ok
+test_chr_is_exactly_256_units (test_host_signatures.HostChrSignatures.test_chr_is_exactly_256_units) ... ok
+test_every_unit_has_the_expected_signature_tile (test_host_signatures.HostChrSignatures.test_every_unit_has_the_expected_signature_tile) ... ok
+test_signature_tile_is_the_last_tile_of_each_unit (test_host_signatures.HostChrSignatures.test_signature_tile_is_the_last_tile_of_each_unit) ... ok
+test_signature_units_render_their_own_number (test_host_signatures.HostChrSignatures.test_signature_units_render_their_own_number)
+Units 8..255 draw their decimal number in tiles 0..2, which is what ... ok
+test_all_bank_signatures_are_distinct (test_host_signatures.HostPrgSignatures.test_all_bank_signatures_are_distinct) ... ok
+test_every_bank_has_the_expected_identity_routine (test_host_signatures.HostPrgSignatures.test_every_bank_has_the_expected_identity_routine) ... ok
+test_every_bank_has_the_expected_signature_block (test_host_signatures.HostPrgSignatures.test_every_bank_has_the_expected_signature_block) ... ok
+test_signature_formula_matches_the_assembly_macro (test_host_signatures.HostPrgSignatures.test_signature_formula_matches_the_assembly_macro)
+romsig.py and src/hardware/mapper/bank_sig.inc must agree; the built ... ok
+test_only_the_embedded_build_identifier_differs (test_host_world.HostDiagnosticRomUnchanged.test_only_the_embedded_build_identifier_differs)
+The build id is derived from the git commit, so it necessarily moves ... ok
+test_the_chr_image_is_identical (test_host_world.HostDiagnosticRomUnchanged.test_the_chr_image_is_identical)
+The production ROM writes sprites into CHR unit 4. The diagnostic's ... ok
+test_the_header_and_vectors_are_identical (test_host_world.HostDiagnosticRomUnchanged.test_the_header_and_vectors_are_identical)
+Named separately because these are the bytes whose corruption would ... ok
+test_class_names_in_the_docs_resolve_to_real_test_classes (test_host_world.HostDocumentedTestsExist.test_class_names_in_the_docs_resolve_to_real_test_classes) ... ok
+test_compiled_resources_carry_a_format_version (test_host_world.HostEngineGameSeparation.test_compiled_resources_carry_a_format_version) ... ok
+test_map_identifiers_are_generated_not_handwritten (test_host_world.HostEngineGameSeparation.test_map_identifiers_are_generated_not_handwritten) ... ok
+test_no_engine_module_names_a_map_or_a_tile (test_host_world.HostEngineGameSeparation.test_no_engine_module_names_a_map_or_a_tile) ... ok
+test_the_resource_root_is_a_build_parameter (test_host_world.HostEngineGameSeparation.test_the_resource_root_is_a_build_parameter)
+The seam an external game repository will use. ... ok
+test_a_complete_frame_is_accepted (test_host_world.HostFrameBudgetTool.test_a_complete_frame_is_accepted) ... ok
+test_a_frame_that_never_reached_wait_frame_is_rejected (test_host_world.HostFrameBudgetTool.test_a_frame_that_never_reached_wait_frame_is_rejected)
+The main thread did not finish its work inside the frame, so its ... ok
+test_a_frame_with_a_missed_deadline_is_rejected (test_host_world.HostFrameBudgetTool.test_a_frame_with_a_missed_deadline_is_rejected)
+Once a deadline is missed the main loop and the NMI are no longer ... ok
+test_the_nominal_frame_constant_is_the_ntsc_figure (test_host_world.HostFrameBudgetTool.test_the_nominal_frame_constant_is_the_ntsc_figure)
+341 dots x 262 scanlines / 3 dots per CPU cycle = 29,780.67. ... ok
+test_the_tool_accounts_for_the_nmi_side_at_all (test_host_world.HostFrameBudgetTool.test_the_tool_accounts_for_the_nmi_side_at_all)
+The regression this tool exists to prevent. The old benchmark's ... ok
+test_the_tool_does_not_derive_headroom_by_subtraction (test_host_world.HostFrameBudgetTool.test_the_tool_does_not_derive_headroom_by_subtraction)
+The specific defect: headroom must be the MEASURED idle bucket, not ... ok
+test_a_metatile_never_disturbs_another_quadrant (test_host_world.HostWorldAttributeGeneration.test_a_metatile_never_disturbs_another_quadrant)
+The property that lets the byte be written whole with no PPU ... ok
+test_all_256_palette_combinations_compose_the_documented_byte (test_host_world.HostWorldAttributeGeneration.test_all_256_palette_combinations_compose_the_documented_byte)
+Every one of 4^4 assignments of four palettes to four metatiles, ... ok
+test_the_demonstration_maps_are_no_longer_constrained (test_host_world.HostWorldAttributeGeneration.test_the_demonstration_maps_are_no_longer_constrained)
+Every demonstration map still compiles, and the compiler no longer ... ok
+test_the_famous_byte_is_E4 (test_host_world.HostWorldAttributeGeneration.test_the_famous_byte_is_E4)
+Palettes 0,1,2,3 in reading order. Quoted in the erratum and in ... ok
+test_the_quadrant_follows_the_destination_row_and_column_parity (test_host_world.HostWorldAttributeGeneration.test_the_quadrant_follows_the_destination_row_and_column_parity)
+The renderer derives the field from where the metatile lands in the ... ok
+test_the_rom_tables_are_the_four_quadrant_masks_and_shifts (test_host_world.HostWorldAttributeGeneration.test_the_rom_tables_are_the_four_quadrant_masks_and_shifts)
+Hand-computed. attr_keep[q] preserves the three fields a metatile in ... ok
+test_writing_a_metatile_twice_is_idempotent (test_host_world.HostWorldAttributeGeneration.test_writing_a_metatile_twice_is_idempotent)
+M1-C re-decodes single rows into a dirty attr_buf without clearing ... ok
+test_a_known_tile_encodes_to_the_hardware_bitplane_layout (test_host_world.HostWorldChrEncoding.test_a_known_tile_encodes_to_the_hardware_bitplane_layout)
+Plane 0 holds bit 0 of all eight rows, then plane 1 holds bit 1. ... ok
+test_a_single_pixel_lands_in_the_right_bit (test_host_world.HostWorldChrEncoding.test_a_single_pixel_lands_in_the_right_bit)
+The leftmost pixel is bit 7, not bit 0. ... ok
+test_every_tile_encodes_to_sixteen_bytes (test_host_world.HostWorldChrEncoding.test_every_tile_encodes_to_sixteen_bytes) ... ok
+test_the_background_tiles_land_in_chr_units_zero_to_three (test_host_world.HostWorldChrEncoding.test_the_background_tiles_land_in_chr_units_zero_to_three)
+The MMC3 maps CHR units 0-3 to the background pattern table, so a ... ok
+test_the_chr_image_is_the_full_rom_size (test_host_world.HostWorldChrEncoding.test_the_chr_image_is_the_full_rom_size) ... ok
+test_conversion_is_deterministic (test_host_world.HostWorldDeterminism.test_conversion_is_deterministic)
+Identical inputs must produce identical bytes. The build's ... ok
+test_map_emission_is_deterministic (test_host_world.HostWorldDeterminism.test_map_emission_is_deterministic) ... ok
+test_no_generated_resource_carries_a_timestamp_or_path (test_host_world.HostWorldDeterminism.test_no_generated_resource_carries_a_timestamp_or_path)
+CLAUDE.md section 8: never put a timestamp, hostname, path or build ... ok
+test_internal_ram_still_has_documented_headroom (test_host_world.HostWorldMemoryAllocation.test_internal_ram_still_has_documented_headroom)
+Section 11: entity work must not consume every remaining byte. ... ok
+test_no_entity_state_is_reserved_outside_the_ram_module (test_host_world.HostWorldMemoryAllocation.test_no_entity_state_is_reserved_outside_the_ram_module)
+Invariant 1, in its per-ROM-target form. entity.s must declare no ... ok
+test_nothing_is_allocated_in_the_ram_mirrors (test_host_world.HostWorldMemoryAllocation.test_nothing_is_allocated_in_the_ram_mirrors)
+Invariant 2 of CLAUDE.md: $0800-$1FFF mirrors $0000-$07FF, so using ... ok
+test_the_entity_definitions_live_in_rom_not_ram (test_host_world.HostWorldMemoryAllocation.test_the_entity_definitions_live_in_rom_not_ram)
+Section 7 asks that immutable ROM-backed definitions be ... ok
+test_the_entity_table_is_a_fixed_capacity_allocation (test_host_world.HostWorldMemoryAllocation.test_the_entity_table_is_a_fixed_capacity_allocation)
+Assignment 008 section 7 asks for a compact fixed-capacity table. ... ok
+test_the_oam_buffer_is_page_aligned (test_host_world.HostWorldMemoryAllocation.test_the_oam_buffer_is_page_aligned)
+$4014 takes a page number, so an unaligned OAM source would DMA the ... ok
+test_the_production_engine_does_not_allocate_diagnostic_state (test_host_world.HostWorldMemoryAllocation.test_the_production_engine_does_not_allocate_diagnostic_state)
+Assignment 005 section 6: the production runtime must not reserve ... ok
+test_the_provisional_reservations_are_small (test_host_world.HostWorldMemoryAllocation.test_the_provisional_reservations_are_small)
+Section 7 forbids reserving most of RAM for speculative features. ... ok
+test_the_zero_page_does_not_overflow (test_host_world.HostWorldMemoryAllocation.test_the_zero_page_does_not_overflow) ... ok
+test_working_memory_does_not_overflow_internal_ram (test_host_world.HostWorldMemoryAllocation.test_working_memory_does_not_overflow_internal_ram) ... ok
+test_flags_pack_palette_terrain_and_collision (test_host_world.HostWorldMetatileEncoding.test_flags_pack_palette_terrain_and_collision) ... ok
+test_flags_round_trip_for_every_combination (test_host_world.HostWorldMetatileEncoding.test_flags_round_trip_for_every_combination) ... ok
+test_terrain_aliases_resolve (test_host_world.HostWorldMetatileEncoding.test_terrain_aliases_resolve)
+`stone` is a floor variant to the engine; the alias must not leak ... ok
+test_a_footfall_covers_half_a_metatile_at_any_supported_speed (test_host_world.HostWorldMovementConstants.test_a_footfall_covers_half_a_metatile_at_any_supported_speed)
+The invariant that keeps the walk looking right when the speed ... ok
+test_a_step_crosses_exactly_one_metatile (test_host_world.HostWorldMovementConstants.test_a_step_crosses_exactly_one_metatile)
+If these three disagree the player arrives BETWEEN metatiles, and ... ok
+test_every_documented_configuration_satisfies_the_invariants (test_host_world.HostWorldMovementConstants.test_every_documented_configuration_satisfies_the_invariants)
+world.inc documents a table of supported configurations. Each row is ... ok
+test_the_collision_constants_match_the_pipeline (test_host_world.HostWorldMovementConstants.test_the_collision_constants_match_the_pipeline) ... ok
+test_the_configured_speed_is_the_documented_speed (test_host_world.HostWorldMovementConstants.test_the_configured_speed_is_the_documented_speed)
+The arithmetic the owner approved, recomputed from the constants ... ok
+test_the_direction_constants_match_the_compiled_frame_order (test_host_world.HostWorldMovementConstants.test_the_direction_constants_match_the_compiled_frame_order) ... ok
+test_the_owner_approved_default_speed_is_what_is_built (test_host_world.HostWorldMovementConstants.test_the_owner_approved_default_speed_is_what_is_built)
+Assignment 006-A section 2 approves 1 px/frame, 16 frames a step, ... ok
+test_the_pose_constants_match_the_compiled_pose_order (test_host_world.HostWorldMovementConstants.test_the_pose_constants_match_the_compiled_pose_order) ... ok
+test_the_walk_cycle_divides_the_step (test_host_world.HostWorldMovementConstants.test_the_walk_cycle_divides_the_step)
+Two poses per step. If WALK_FRAMES did not divide the step length ... ok
+test_every_map_fits_inside_its_bank (test_host_world.HostWorldRom.test_every_map_fits_inside_its_bank)
+A resource that ran past its bank boundary would be read as ... ok
+test_the_background_tileset_is_in_chr_units_zero_to_three (test_host_world.HostWorldRom.test_the_background_tileset_is_in_chr_units_zero_to_three) ... ok
+test_the_header_matches_the_hardware_contract (test_host_world.HostWorldRom.test_the_header_matches_the_hardware_contract)
+The production ROM shares the accepted M0 hardware contract, so its ... ok
+test_the_map_resources_are_in_prg_bank_one (test_host_world.HostWorldRom.test_the_map_resources_are_in_prg_bank_one) ... ok
+test_the_nes_20_header_fields (test_host_world.HostWorldRom.test_the_nes_20_header_fields) ... ok
+test_the_rom_is_the_contracted_length (test_host_world.HostWorldRom.test_the_rom_is_the_contracted_length) ... ok
+test_the_tileset_resource_is_in_prg_bank_zero (test_host_world.HostWorldRom.test_the_tileset_resource_is_in_prg_bank_zero)
+Bank 0 is linked at $8000 and mapped into window A, so the engine ... ok
+test_the_vectors_point_into_the_fixed_bank (test_host_world.HostWorldRom.test_the_vectors_point_into_the_fixed_bank) ... ok
+test_a_frame_splits_into_four_tiles_in_quadrant_order (test_host_world.HostWorldSpriteEncoding.test_a_frame_splits_into_four_tiles_in_quadrant_order)
+Hand-built frame: each quadrant filled with a different colour, so a ... ok
+test_every_authored_frame_is_sixteen_by_sixteen (test_host_world.HostWorldSpriteEncoding.test_every_authored_frame_is_sixteen_by_sixteen) ... ok
+test_every_facing_uses_different_artwork (test_host_world.HostWorldSpriteEncoding.test_every_facing_uses_different_artwork)
+Four facings exist so that the character looks different in each ... ok
+test_the_background_pattern_table_is_untouched_by_sprites (test_host_world.HostWorldSpriteEncoding.test_the_background_pattern_table_is_untouched_by_sprites)
+The regression that matters: adding sprites must not move or ... ok
+test_the_bottom_left_quadrant_comes_from_the_bottom_rows (test_host_world.HostWorldSpriteEncoding.test_the_bottom_left_quadrant_comes_from_the_bottom_rows)
+Guards against the classic transposition: splitting into columns ... ok
+test_the_compiled_chr_holds_the_frames_at_the_declared_unit (test_host_world.HostWorldSpriteEncoding.test_the_compiled_chr_holds_the_frames_at_the_declared_unit) ... ok
+test_the_frame_order_is_facing_times_poses_plus_pose (test_host_world.HostWorldSpriteEncoding.test_the_frame_order_is_facing_times_poses_plus_pose)
+The engine computes the frame index arithmetically, so the compiled ... ok
+test_the_sprite_set_fits_one_chr_unit (test_host_world.HostWorldSpriteEncoding.test_the_sprite_set_fits_one_chr_unit) ... ok
+test_the_sprites_land_in_the_sprite_pattern_table (test_host_world.HostWorldSpriteEncoding.test_the_sprites_land_in_the_sprite_pattern_table)
+CHR units 0-3 are the BACKGROUND pattern table. A sprite set placed ... ok
+test_the_two_walk_poses_differ_from_standing_and_each_other (test_host_world.HostWorldSpriteEncoding.test_the_two_walk_poses_differ_from_standing_and_each_other)
+An animation whose frames are identical is not an animation. ... ok
+test_a_chr_unit_in_the_background_table_is_rejected (test_host_world.HostWorldSpriteRejects.test_a_chr_unit_in_the_background_table_is_rejected)
+The one that would be hardest to diagnose from the screen: the ... ok
+test_a_chr_unit_past_the_sprite_table_is_rejected (test_host_world.HostWorldSpriteRejects.test_a_chr_unit_past_the_sprite_table_is_rejected) ... ok
+test_a_colour_outside_the_nes_palette_is_rejected (test_host_world.HostWorldSpriteRejects.test_a_colour_outside_the_nes_palette_is_rejected) ... ok
+test_a_first_pose_that_is_not_standing_is_rejected (test_host_world.HostWorldSpriteRejects.test_a_first_pose_that_is_not_standing_is_rejected) ... ok
+test_a_frame_row_of_the_wrong_width_is_rejected (test_host_world.HostWorldSpriteRejects.test_a_frame_row_of_the_wrong_width_is_rejected) ... ok
+test_a_frame_with_the_wrong_row_count_is_rejected (test_host_world.HostWorldSpriteRejects.test_a_frame_with_the_wrong_row_count_is_rejected) ... ok
+test_a_missing_facing_is_rejected (test_host_world.HostWorldSpriteRejects.test_a_missing_facing_is_rejected) ... ok
+test_a_missing_frame_is_rejected (test_host_world.HostWorldSpriteRejects.test_a_missing_frame_is_rejected) ... ok
+test_a_wrong_palette_size_is_rejected (test_host_world.HostWorldSpriteRejects.test_a_wrong_palette_size_is_rejected) ... ok
+test_facings_in_the_wrong_order_are_rejected (test_host_world.HostWorldSpriteRejects.test_facings_in_the_wrong_order_are_rejected)
+The order is a contract with the engine's arithmetic. Reordering it ... ok
+test_the_authored_set_is_accepted (test_host_world.HostWorldSpriteRejects.test_the_authored_set_is_accepted) ... ok
+test_the_wrong_number_of_poses_is_rejected (test_host_world.HostWorldSpriteRejects.test_the_wrong_number_of_poses_is_rejected) ... ok
+test_a_short_row_is_rejected (test_host_world.HostWorldTileSheetValidation.test_a_short_row_is_rejected) ... ok
+test_a_truncated_final_tile_is_rejected (test_host_world.HostWorldTileSheetValidation.test_a_truncated_final_tile_is_rejected) ... ok
+test_an_unknown_pixel_character_is_rejected (test_host_world.HostWorldTileSheetValidation.test_an_unknown_pixel_character_is_rejected) ... ok
+test_a_colour_outside_the_nes_palette_is_rejected (test_host_world.HostWorldTilesetValidationRejects.test_a_colour_outside_the_nes_palette_is_rejected) ... ok
+test_a_duplicate_tile_listing_is_rejected (test_host_world.HostWorldTilesetValidationRejects.test_a_duplicate_tile_listing_is_rejected) ... ok
+test_a_future_format_version_is_rejected (test_host_world.HostWorldTilesetValidationRejects.test_a_future_format_version_is_rejected)
+A pinned-revision submodule makes version skew a real failure mode, ... ok
+test_a_metatile_referencing_an_unlisted_tile_is_rejected (test_host_world.HostWorldTilesetValidationRejects.test_a_metatile_referencing_an_unlisted_tile_is_rejected) ... ok
+test_a_metatile_with_the_wrong_quadrant_count_is_rejected (test_host_world.HostWorldTilesetValidationRejects.test_a_metatile_with_the_wrong_quadrant_count_is_rejected) ... ok
+test_a_mismatched_backdrop_is_rejected (test_host_world.HostWorldTilesetValidationRejects.test_a_mismatched_backdrop_is_rejected)
+Real hardware has ONE backdrop colour for the whole background, so ... ok
+test_a_wrong_palette_count_is_rejected (test_host_world.HostWorldTilesetValidationRejects.test_a_wrong_palette_count_is_rejected) ... ok
+test_an_unknown_collision_class_is_rejected (test_host_world.HostWorldTilesetValidationRejects.test_an_unknown_collision_class_is_rejected) ... ok
+test_an_unknown_terrain_class_is_rejected (test_host_world.HostWorldTilesetValidationRejects.test_an_unknown_terrain_class_is_rejected) ... ok
+test_the_real_tileset_is_accepted (test_host_world.HostWorldTilesetValidationRejects.test_the_real_tileset_is_accepted) ... ok
+test_a_character_missing_from_the_legend_is_rejected (test_host_world.HostWorldValidationRejects.test_a_character_missing_from_the_legend_is_rejected) ... ok
+test_a_legend_entry_naming_an_unknown_metatile_is_rejected (test_host_world.HostWorldValidationRejects.test_a_legend_entry_naming_an_unknown_metatile_is_rejected) ... ok
+test_a_map_over_the_byte_budget_is_rejected (test_host_world.HostWorldValidationRejects.test_a_map_over_the_byte_budget_is_rejected)
+A map must fit one PRG bank in M1-A. 200x200 is inside the ... ok
+test_a_map_over_the_dimension_limit_is_rejected (test_host_world.HostWorldValidationRejects.test_a_map_over_the_dimension_limit_is_rejected) ... ok
+test_a_map_with_no_spawn_is_rejected (test_host_world.HostWorldValidationRejects.test_a_map_with_no_spawn_is_rejected)
+Map format 2. M1-C's first build reused init_view as a spawn and ... ok
+test_a_row_of_the_wrong_length_is_rejected (test_host_world.HostWorldValidationRejects.test_a_row_of_the_wrong_length_is_rejected) ... ok
+test_a_spawn_on_a_blocking_metatile_is_rejected (test_host_world.HostWorldValidationRejects.test_a_spawn_on_a_blocking_metatile_is_rejected)
+The check that matters: a spawn the player cannot stand on makes the ... ok
+test_a_spawn_outside_the_map_is_rejected (test_host_world.HostWorldValidationRejects.test_a_spawn_outside_the_map_is_rejected) ... ok
+test_a_tileset_declaration_mismatch_is_rejected (test_host_world.HostWorldValidationRejects.test_a_tileset_declaration_mismatch_is_rejected) ... ok
+test_a_wrong_row_count_is_rejected (test_host_world.HostWorldValidationRejects.test_a_wrong_row_count_is_rejected) ... ok
+test_an_initial_view_outside_the_map_is_rejected (test_host_world.HostWorldValidationRejects.test_an_initial_view_outside_the_map_is_rejected) ... ok
+test_an_odd_initial_view_is_rejected (test_host_world.HostWorldValidationRejects.test_an_odd_initial_view_is_rejected)
+An odd origin shifts every attribute cell by half a cell and ... ok
+test_an_out_of_range_palette_is_rejected (test_host_world.HostWorldValidationRejects.test_an_out_of_range_palette_is_rejected) ... ok
+test_mixed_palettes_in_one_attribute_cell_are_ACCEPTED (test_host_world.HostWorldValidationRejects.test_mixed_palettes_in_one_attribute_cell_are_ACCEPTED)
+The inverse of an M1-A test, and deliberately shouty. ... ok
+test_no_rejection_message_claims_a_palette_must_be_shared (test_host_world.HostWorldValidationRejects.test_no_rejection_message_claims_a_palette_must_be_shared)
+The withdrawn restriction was enforced with an error message that ... ok
+test_the_baseline_map_is_accepted (test_host_world.HostWorldValidationRejects.test_the_baseline_map_is_accepted)
+Guards the negative tests: if the baseline were invalid they would ... ok
+test_adc_carry_and_overflow (test_tool_cpu.ToolCpuArithmetic.test_adc_carry_and_overflow) ... ok
+test_adc_uses_incoming_carry (test_tool_cpu.ToolCpuArithmetic.test_adc_uses_incoming_carry) ... ok
+test_cmp_sets_carry_when_greater_or_equal (test_tool_cpu.ToolCpuArithmetic.test_cmp_sets_carry_when_greater_or_equal) ... ok
+test_inc_dec_memory (test_tool_cpu.ToolCpuArithmetic.test_inc_dec_memory) ... ok
+test_sbc_borrow_semantics (test_tool_cpu.ToolCpuArithmetic.test_sbc_borrow_semantics) ... ok
+test_sbc_signed_overflow (test_tool_cpu.ToolCpuArithmetic.test_sbc_signed_overflow) ... ok
+test_backward_branch (test_tool_cpu.ToolCpuControlFlow.test_backward_branch) ... ok
+test_branch_not_taken_costs_two (test_tool_cpu.ToolCpuControlFlow.test_branch_not_taken_costs_two) ... ok
+test_branch_taken_across_page_costs_four (test_tool_cpu.ToolCpuControlFlow.test_branch_taken_across_page_costs_four) ... ok
+test_branch_taken_costs_three (test_tool_cpu.ToolCpuControlFlow.test_branch_taken_costs_three) ... ok
+test_indirect_jmp_page_boundary_bug (test_tool_cpu.ToolCpuControlFlow.test_indirect_jmp_page_boundary_bug) ... ok
+test_irq_is_blocked_by_the_interrupt_flag (test_tool_cpu.ToolCpuControlFlow.test_irq_is_blocked_by_the_interrupt_flag) ... ok
+test_jsr_rts_round_trip (test_tool_cpu.ToolCpuControlFlow.test_jsr_rts_round_trip) ... ok
+test_nmi_pushes_state_and_vectors (test_tool_cpu.ToolCpuControlFlow.test_nmi_pushes_state_and_vectors) ... ok
+test_rti_restores_pc_and_flags (test_tool_cpu.ToolCpuControlFlow.test_rti_restores_pc_and_flags) ... ok
+test_absolute_y_indexing (test_tool_cpu.ToolCpuLoadStore.test_absolute_y_indexing) ... ok
+test_indirect_x_pointer_wraps_in_page_zero (test_tool_cpu.ToolCpuLoadStore.test_indirect_x_pointer_wraps_in_page_zero) ... ok
+test_indirect_y_crossing_page (test_tool_cpu.ToolCpuLoadStore.test_indirect_y_crossing_page) ... ok
+test_lda_absolute_x_page_cross_costs_one_more (test_tool_cpu.ToolCpuLoadStore.test_lda_absolute_x_page_cross_costs_one_more) ... ok
+test_lda_immediate_sets_flags_and_cycles (test_tool_cpu.ToolCpuLoadStore.test_lda_immediate_sets_flags_and_cycles) ... ok
+test_sta_absolute_x_always_costs_five (test_tool_cpu.ToolCpuLoadStore.test_sta_absolute_x_always_costs_five) ... ok
+test_zero_page_indexed_wraps_within_page_zero (test_tool_cpu.ToolCpuLoadStore.test_zero_page_indexed_wraps_within_page_zero) ... ok
+test_all_documented_opcodes_present (test_tool_cpu.ToolCpuOpcodeTable.test_all_documented_opcodes_present) ... ok
+test_every_entry_has_a_handler (test_tool_cpu.ToolCpuOpcodeTable.test_every_entry_has_a_handler) ... ok
+test_undocumented_opcode_raises (test_tool_cpu.ToolCpuOpcodeTable.test_undocumented_opcode_raises) ... ok
+test_asl_accumulator (test_tool_cpu.ToolCpuShiftsAndLogic.test_asl_accumulator) ... ok
+test_bit_copies_bits_6_and_7 (test_tool_cpu.ToolCpuShiftsAndLogic.test_bit_copies_bits_6_and_7) ... ok
+test_eor_and_ora (test_tool_cpu.ToolCpuShiftsAndLogic.test_eor_and_ora) ... ok
+test_lsr_memory (test_tool_cpu.ToolCpuShiftsAndLogic.test_lsr_memory) ... ok
+test_rol_rotates_carry_in (test_tool_cpu.ToolCpuShiftsAndLogic.test_rol_rotates_carry_in) ... ok
+test_ror_rotates_carry_in (test_tool_cpu.ToolCpuShiftsAndLogic.test_ror_rotates_carry_in) ... ok
+test_pha_pla_sets_flags (test_tool_cpu.ToolCpuStackAndTransfers.test_pha_pla_sets_flags) ... ok
+test_php_plp_round_trip (test_tool_cpu.ToolCpuStackAndTransfers.test_php_plp_round_trip) ... ok
+test_stack_wraps_within_page_one (test_tool_cpu.ToolCpuStackAndTransfers.test_stack_wraps_within_page_one) ... ok
+test_transfers (test_tool_cpu.ToolCpuStackAndTransfers.test_transfers) ... ok
+test_txs_does_not_set_flags (test_tool_cpu.ToolCpuStackAndTransfers.test_txs_does_not_set_flags) ... ok
+test_cycles_are_stolen_while_the_dmc_is_playing (test_tool_model.ToolDmcDmaModel.test_cycles_are_stolen_while_the_dmc_is_playing) ... ok
+test_fetch_cost_is_the_pessimistic_documented_value (test_tool_model.ToolDmcDmaModel.test_fetch_cost_is_the_pessimistic_documented_value) ... ok
+test_model_is_off_by_default (test_tool_model.ToolDmcDmaModel.test_model_is_off_by_default) ... ok
+test_no_cycles_are_stolen_while_the_dmc_is_silent (test_tool_model.ToolDmcDmaModel.test_no_cycles_are_stolen_while_the_dmc_is_silent) ... ok
+test_ntsc_period_table_matches_the_documented_values (test_tool_model.ToolDmcDmaModel.test_ntsc_period_table_matches_the_documented_values) ... ok
+test_steal_rate_matches_the_rate_index (test_tool_model.ToolDmcDmaModel.test_steal_rate_matches_the_rate_index)
+One fetch per 8 timer periods, so the fastest rate steals the most. ... ok
+test_every_harness_exit_code_has_a_meaning (test_tool_transport.ToolExitCodeTable.test_every_harness_exit_code_has_a_meaning)
+The harness defines these codes in harness.lua; the driver has to be ... ok
+test_a_full_capacity_payload_round_trips (test_tool_transport.ToolSaveRamChannel.test_a_full_capacity_payload_round_trips) ... ok
+test_a_real_save_record_is_not_mistaken_for_a_report (test_tool_transport.ToolSaveRamChannel.test_a_real_save_record_is_not_mistaken_for_a_report)
+The ROM's save record starts with the magic 'N' 'J' 'D' '0' (see the ... ok
+test_a_short_file_is_rejected (test_tool_transport.ToolSaveRamChannel.test_a_short_file_is_rejected) ... ok
+test_a_text_payload_round_trips (test_tool_transport.ToolSaveRamChannel.test_a_text_payload_round_trips) ... ok
+test_an_unwritten_sav_is_not_mistaken_for_a_report (test_tool_transport.ToolSaveRamChannel.test_an_unwritten_sav_is_not_mistaken_for_a_report)
+A save file holding a real game save, or nothing at all, must not ... ok
+test_the_channel_magic_does_not_collide_with_the_save_magic (test_tool_transport.ToolSaveRamChannel.test_the_channel_magic_does_not_collide_with_the_save_magic) ... ok
+test_the_declared_length_bounds_the_payload (test_tool_transport.ToolSaveRamChannel.test_the_declared_length_bounds_the_payload)
+The header's length is authoritative: trailing bytes in save RAM ... ok
+test_a_high_byte_payload_survives_a_latin1_round_trip (test_tool_transport.ToolSaveRamEvidenceIsWrittenAsBytes.test_a_high_byte_payload_survives_a_latin1_round_trip) ... ok
+test_the_driver_writes_the_payload_as_bytes (test_tool_transport.ToolSaveRamEvidenceIsWrittenAsBytes.test_the_driver_writes_the_payload_as_bytes) ... ok
+test_a_blob_with_a_bad_crc_is_rejected (test_tool_transport.ToolTransportDecoder.test_a_blob_with_a_bad_crc_is_rejected) ... ok
+test_a_blob_with_a_wrong_declared_length_is_rejected (test_tool_transport.ToolTransportDecoder.test_a_blob_with_a_wrong_declared_length_is_rejected) ... ok
+test_a_data_line_with_no_header_is_reported (test_tool_transport.ToolTransportDecoder.test_a_data_line_with_no_header_is_reported) ... ok
+test_a_malformed_blob_header_is_reported (test_tool_transport.ToolTransportDecoder.test_a_malformed_blob_header_is_reported) ... ok
+test_a_malformed_exit_line_is_reported (test_tool_transport.ToolTransportDecoder.test_a_malformed_exit_line_is_reported) ... ok
+test_a_missing_exit_line_leaves_the_code_unknown (test_tool_transport.ToolTransportDecoder.test_a_missing_exit_line_leaves_the_code_unknown)
+A run whose process died has no @@X line. The driver must be able to ... ok
+test_a_truncated_blob_is_rejected_not_written (test_tool_transport.ToolTransportDecoder.test_a_truncated_blob_is_rejected_not_written)
+The whole point: a short payload must NOT become evidence. ... ok
+test_a_well_formed_blob_round_trips (test_tool_transport.ToolTransportDecoder.test_a_well_formed_blob_round_trips) ... ok
+test_mesen_own_output_is_ignored (test_tool_transport.ToolTransportDecoder.test_mesen_own_output_is_ignored)
+Mesen writes unprefixed lines to the same stream. None of them may ... ok
+test_non_base64_data_is_reported (test_tool_transport.ToolTransportDecoder.test_non_base64_data_is_reported) ... ok
+test_report_lines_and_metadata_are_separated (test_tool_transport.ToolTransportDecoder.test_report_lines_and_metadata_are_separated) ... ok
+test_several_blobs_in_one_run_are_all_recovered (test_tool_transport.ToolTransportDecoder.test_several_blobs_in_one_run_are_all_recovered) ... ok
+
+----------------------------------------------------------------------
+Ran 461 tests in 2242.500s
+
+OK
+
+    NPC-inclusive stability, 36232 frames (36232 exhaustive, 30 sampled):
+      population held                  2 active, 2 visible, 2 rendered
+      missed frame deadlines           0
+      VRAM updates refused             0
+      metasprites refused              0
+      engine errors                    0
+      queue high-water mark            59 of 84
+      tile columns / rows streamed     307 / 2256
+      frames with BOTH NPCs rendered   22675 of 36232 (62.6%)
+      tile lines streamed: rows / cols 2256 / 307
+      ROW crossings with BOTH NPCs rendered   1890
+      COLUMN crossings with BOTH NPCs rendered 280
+      idle proxy minimum (ADVISORY ONLY)      5600 cycles, at frame 28435
+      frames measured instruction-level       1200
+      --- MEASURED minimum complete-frame idle, by class ---
+      any measured frame                       5980 cycles  (frame 36005, 1200 measured, margin +1480)
+      both NPCs rendered                       5980 cycles  (frame 36005, 697 measured, margin +1480)
+      ROW crossing + both rendered             5980 cycles  (frame 36005, 66 measured, margin +1480)
+      COLUMN crossing + both rendered          7605 cycles  (frame 3625, 6 measured, margin +3105)
+      reservation violations (measured)       0  []
+      sampled frames showing the ACCEPTED seam  7 of 30  [(28800, 2), (30000, 2), (31200, 2)]
+      sampled frames with palette errors OFF the seam  0
+      camera, peak / final / limits    (152, 192) / (0,55) / (768,720)
+
+    scene load forced blank: 774,305 CPU cycles (26.00 NTSC frames), 249,212 instructions
+
+    stability, 36230 frames (36230 exhaustive, 30 sampled):
+      frames run                       36230
+      frame_count (ROM's own)          36266
+      direction changes                451
+      frames monitored EXHAUSTIVELY    36230
+      frames monitored SAMPLED         30
+      missed frame deadlines           0
+      VRAM updates refused             0
+      tile columns streamed            1693
+      tile rows streamed               1526
+      attribute bytes queued           14985
+      attribute writes skipped         20038
+      queue high-water mark            69
+      steps refused by terrain         9725
+      peak camera                      (488, 720)
+      final camera                     (408, 704)
+      camera limits                    (768, 720)
+EXIT=0

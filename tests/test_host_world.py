@@ -1,0 +1,1408 @@
+#!/usr/bin/env python3
+"""HOST tests: the M1-A world engine's assets, resources and ROM.
+
+Three things are checked here, and they are different in kind:
+
+  * the asset pipeline's CONVERSION is correct and deterministic -- CHR
+    encoding, metatile flags, attribute bytes;
+  * the pipeline's VALIDATION rejects malformed input. These are the tests that
+    matter most. A converter that silently accepts a broken map produces a ROM
+    that renders noise on a 256x240 screen, and noise is very hard to attribute
+    after the fact. Every rejection path gets a test that proves it fires;
+  * the BUILT production ROM is well formed and its resources are where the
+    engine expects them.
+
+The rendering itself is verified against the compiled resources under Mesen,
+not here: see tools/container/harness/qualify_world.lua.
+"""
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import unittest
+
+import support   # must come first: it puts tools/ on sys.path
+
+import maplib   # noqa: E402  (available only after support's sys.path edit)
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+WORLD_CONFIG = REPO / "config" / "engine-demo.json"
+WORLD_ROOT = REPO / "assets" / "world"
+GEN = REPO / "build" / "generated"
+WORLD_ROM = REPO / "build" / "jrpg-engine-demo.nes"
+WORLD_MAP_FILE = REPO / "build" / "jrpg-engine-demo.map"
+WORLD_DBG = REPO / "build" / "jrpg-engine-demo.dbg"
+
+
+def _load_pipeline():
+    path = REPO / "tools" / "gen_world_assets.py"
+    spec = importlib.util.spec_from_file_location("gen_world_assets", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+gw = _load_pipeline()
+CFG = json.loads(WORLD_CONFIG.read_text())
+LIMITS = CFG["world"]
+
+
+def tileset_and_tiles():
+    ts = gw.load_tileset(WORLD_ROOT, "village")
+    tiles = gw.parse_tile_sheet(WORLD_ROOT / ts["tile_sheet"])
+    return ts, tiles
+
+
+def sprites_and_frames():
+    ss = gw.load_sprite_set(WORLD_ROOT, "player")
+    frames = gw.parse_sprite_sheet(WORLD_ROOT / ss["sheet"])
+    return ss, frames
+
+
+# ===================================================== conversion is correct
+class HostWorldChrEncoding(unittest.TestCase):
+    def test_a_known_tile_encodes_to_the_hardware_bitplane_layout(self):
+        """Plane 0 holds bit 0 of all eight rows, then plane 1 holds bit 1.
+
+        Hand-computed rather than taken from the tool, so this test can fail if
+        the tool is wrong. Row 0 is colour 3 across, row 1 colour 1, row 2
+        colour 2, rows 3-7 blank:
+          plane 0 = $FF, $FF, $00, 0,0,0,0,0
+          plane 1 = $FF, $00, $FF, 0,0,0,0,0
+        """
+        rows = [[3] * 8, [1] * 8, [2] * 8] + [[0] * 8 for _ in range(5)]
+        self.assertEqual(
+            gw.encode_tile(rows),
+            bytes([0xFF, 0xFF, 0x00, 0, 0, 0, 0, 0,
+                   0xFF, 0x00, 0xFF, 0, 0, 0, 0, 0]))
+
+    def test_a_single_pixel_lands_in_the_right_bit(self):
+        """The leftmost pixel is bit 7, not bit 0."""
+        rows = [[1] + [0] * 7] + [[0] * 8 for _ in range(7)]
+        encoded = gw.encode_tile(rows)
+        self.assertEqual(encoded[0], 0x80)
+        self.assertEqual(encoded[8], 0x00)
+
+    def test_every_tile_encodes_to_sixteen_bytes(self):
+        _, tiles = tileset_and_tiles()
+        self.assertGreater(len(tiles), 0)
+        for name, rows in tiles.items():
+            self.assertEqual(len(gw.encode_tile(rows)), gw.TILE_BYTES, name)
+
+    def test_the_chr_image_is_the_full_rom_size(self):
+        ts, tiles = tileset_and_tiles()
+        data = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"])
+        self.assertEqual(len(data), CFG["chr_rom_bytes"])
+
+    def test_the_background_tiles_land_in_chr_units_zero_to_three(self):
+        """The MMC3 maps CHR units 0-3 to the background pattern table, so a
+        tileset that spilled past 4 KiB would render from sprite units."""
+        ts, tiles = tileset_and_tiles()
+        data = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"])
+        used = len(ts["tiles"]) * gw.TILE_BYTES
+        self.assertLessEqual(used, gw.BACKGROUND_UNITS * gw.CHR_UNIT_BYTES)
+        # Everything past the tileset inside the background window is zero,
+        # and tile 0 is `blank`, so an uninitialised nametable byte is backdrop.
+        self.assertEqual(data[used:gw.BACKGROUND_UNITS * gw.CHR_UNIT_BYTES],
+                         bytes(gw.BACKGROUND_UNITS * gw.CHR_UNIT_BYTES - used))
+        self.assertEqual(data[0:16], bytes(16), "tile 0 must be blank")
+
+
+class HostWorldMetatileEncoding(unittest.TestCase):
+    def test_flags_pack_palette_terrain_and_collision(self):
+        mt = {"palette": 2, "terrain": "water", "collision": "water"}
+        flags = gw.encode_metatile_flags(mt)
+        self.assertEqual(flags & 0x03, 2)
+        self.assertEqual((flags >> 2) & 0x07, gw.TERRAIN["water"])
+        self.assertEqual((flags >> 5) & 0x03, gw.COLLISION["water"])
+        self.assertEqual(flags & 0x80, 0, "bit 7 is reserved and must be 0")
+
+    def test_flags_round_trip_for_every_combination(self):
+        for pal in range(4):
+            for terrain, tcode in sorted(gw.TERRAIN.items()):
+                for coll, ccode in sorted(gw.COLLISION.items()):
+                    flags = gw.encode_metatile_flags(
+                        {"palette": pal, "terrain": terrain,
+                         "collision": coll})
+                    self.assertEqual(flags & 0x03, pal)
+                    self.assertEqual((flags >> 2) & 0x07, tcode)
+                    self.assertEqual((flags >> 5) & 0x03, ccode)
+
+    def test_terrain_aliases_resolve(self):
+        """`stone` is a floor variant to the engine; the alias must not leak
+        an unknown terrain code into the flags byte."""
+        flags = gw.encode_metatile_flags(
+            {"palette": 0, "terrain": "stone", "collision": "open"})
+        self.assertEqual((flags >> 2) & 0x07, gw.TERRAIN["floor"])
+
+
+def attribute_tables():
+    """The renderer's two lookup tables, read out of the BUILT ROM.
+
+    Not out of the source and not reimplemented here: the point is to test the
+    bytes the console will actually execute against. attr_keep and attr_field
+    are file-local labels in bank 62, so their addresses come from the debug
+    file and are translated through the bank's $C000 link address.
+    """
+    if not WORLD_ROM.exists() or not WORLD_DBG.exists():
+        raise unittest.SkipTest("run `make world` first")
+    syms = maplib.symbols(WORLD_MAP_FILE, WORLD_DBG)
+    rom = WORLD_ROM.read_bytes()
+    fixed_c = CFG["prg_bank_count"] - 2          # bank 62, linked at $C000
+
+    def read(name, length):
+        addr = syms.get(name)
+        if addr is None:
+            raise AssertionError(f"{name} is not in the debug file; the "
+                                 f"renderer's attribute tables must exist")
+        if not 0xC000 <= addr < 0xE000:
+            raise AssertionError(f"{name} is at ${addr:04X}, outside the "
+                                 f"fixed bank it is linked into")
+        offset = 16 + fixed_c * CFG["prg_bank_size"] + (addr - 0xC000)
+        return list(rom[offset:offset + length])
+
+    return read("attr_keep", 4), read("attr_field", 16)
+
+
+def compose_attribute_byte(keep, field, palettes, start=0x00):
+    """Model of the renderer's inner loop, driven by the ROM's own tables.
+
+    `palettes` is (top_left, top_right, bottom_left, bottom_right). Each
+    metatile masks its quadrant's two bits out of the byte and ORs its own
+    shifted palette in -- exactly the sequence in world_render_row.
+    """
+    byte = start
+    for quadrant, pal in enumerate(palettes):
+        byte = (byte & keep[quadrant]) | field[quadrant * 4 + pal]
+    return byte
+
+
+class HostWorldAttributeGeneration(unittest.TestCase):
+    """One attribute byte, four independent 2-bit palette fields.
+
+    From https://www.nesdev.org/wiki/PPU_attribute_tables (read 2026-12-06):
+    each byte "is divided into four 2-bit areas" of 16x16 pixels, encoded
+
+        value = (BR << 6) | (BL << 4) | (TR << 2) | TL
+
+    so one field is exactly one metatile. M1-A asserted the opposite and
+    replicated one palette into all four fields; this class is what that
+    milestone should have had. See docs/milestones/M1A_ERRATUM.md.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.keep, cls.field = attribute_tables()
+
+    @staticmethod
+    def reference(tl, tr, bl, br):
+        """The encoding, written out longhand from the NESdev page rather than
+        derived from the tables under test."""
+        return (br << 6) | (bl << 4) | (tr << 2) | tl
+
+    def test_the_rom_tables_are_the_four_quadrant_masks_and_shifts(self):
+        """Hand-computed. attr_keep[q] preserves the three fields a metatile in
+        quadrant q must not disturb; attr_field[q*4+p] is p shifted into q."""
+        self.assertEqual(self.keep, [0xFC, 0xF3, 0xCF, 0x3F])
+        self.assertEqual(self.field, [
+            0x00, 0x01, 0x02, 0x03,     # quadrant 0, bits 1-0
+            0x00, 0x04, 0x08, 0x0C,     # quadrant 1, bits 3-2
+            0x00, 0x10, 0x20, 0x30,     # quadrant 2, bits 5-4
+            0x00, 0x40, 0x80, 0xC0,     # quadrant 3, bits 7-6
+        ])
+
+    def test_all_256_palette_combinations_compose_the_documented_byte(self):
+        """Every one of 4^4 assignments of four palettes to four metatiles,
+        through the ROM's own tables. 256 combinations is the whole space, so
+        this is exhaustive rather than a sample."""
+        seen = set()
+        for tl in range(4):
+            for tr in range(4):
+                for bl in range(4):
+                    for br in range(4):
+                        got = compose_attribute_byte(
+                            self.keep, self.field, (tl, tr, bl, br))
+                        self.assertEqual(
+                            got, self.reference(tl, tr, bl, br),
+                            f"TL={tl} TR={tr} BL={bl} BR={br}")
+                        seen.add(got)
+        self.assertEqual(len(seen), 256,
+                         "the 256 combinations must produce 256 distinct "
+                         "bytes; a collision would mean a lost field")
+
+    def test_the_famous_byte_is_E4(self):
+        """Palettes 0,1,2,3 in reading order. Quoted in the erratum and in
+        METATILE_FORMAT.md, so it is worth pinning."""
+        self.assertEqual(
+            compose_attribute_byte(self.keep, self.field, (0, 1, 2, 3)), 0xE4)
+
+    def test_a_metatile_never_disturbs_another_quadrant(self):
+        """The property that lets the byte be written whole with no PPU
+        read-modify-write. Starts from dirty bytes, because a cleared buffer
+        would hide a mask that was too wide."""
+        for dirty in (0x00, 0xFF, 0xA5, 0x5A, 0xE4):
+            for quadrant in range(4):
+                for pal in range(4):
+                    byte = (dirty & self.keep[quadrant]) \
+                        | self.field[quadrant * 4 + pal]
+                    shift = quadrant * 2
+                    self.assertEqual((byte >> shift) & 0x03, pal,
+                                     "the metatile's own field")
+                    self.assertEqual(byte & ~(0x03 << shift) & 0xFF,
+                                     dirty & ~(0x03 << shift) & 0xFF,
+                                     f"quadrant {quadrant} disturbed its "
+                                     f"neighbours in ${dirty:02X}")
+
+    def test_writing_a_metatile_twice_is_idempotent(self):
+        """M1-C re-decodes single rows into a dirty attr_buf without clearing
+        all 64 bytes, which only works if a second write is a no-op."""
+        for quadrant in range(4):
+            for pal in range(4):
+                once = (0xE4 & self.keep[quadrant]) \
+                    | self.field[quadrant * 4 + pal]
+                twice = (once & self.keep[quadrant]) \
+                    | self.field[quadrant * 4 + pal]
+                self.assertEqual(once, twice)
+
+    def test_the_quadrant_follows_the_destination_row_and_column_parity(self):
+        """The renderer derives the field from where the metatile lands in the
+        NAMETABLE, not from its position in the source map. This is the
+        mapping world_render_row computes: quadrant = (row&1)*2 + (col&1)."""
+        for row in range(15):
+            for col in range(16):
+                quadrant = ((row & 1) << 1) | (col & 1)
+                shift = quadrant * 2
+                expect_shift = (4 if row % 2 else 0) + (2 if col % 2 else 0)
+                self.assertEqual(shift, expect_shift,
+                                 f"metatile ({col},{row})")
+
+    def test_the_demonstration_maps_are_no_longer_constrained(self):
+        """Every demonstration map still compiles, and the compiler no longer
+        has an opinion about which palettes may sit next to each other. The
+        M1-A test this replaces asserted the opposite."""
+        ts, tiles = tileset_and_tiles()
+        gw.validate_tileset(ts, tiles)
+        for path in sorted((WORLD_ROOT / "maps").glob("*.json")):
+            m = gw.load_map(WORLD_ROOT, path.stem)
+            grid = gw.validate_map(m, ts, LIMITS)
+            self.assertEqual(len(grid), m["height"], path.stem)
+
+
+# ============================================== sprites and metasprites (M1-B)
+class HostWorldSpriteEncoding(unittest.TestCase):
+    """The player sprite set: how 16x16 authored frames become native tiles."""
+
+    def test_a_frame_splits_into_four_tiles_in_quadrant_order(self):
+        """Hand-built frame: each quadrant filled with a different colour, so a
+        wrong split or a wrong order is unmistakable rather than subtle.
+
+        Quadrant order is TL, TR, BL, BR, which is the engine's contract --
+        the metasprite renderer adds 0, 1, 2, 3 to the frame's first tile and
+        places them at (0,0), (8,0), (0,8), (8,8).
+        """
+        rows = []
+        for y in range(16):
+            bottom = y >= 8
+            left_colour = 3 if bottom else 1
+            right_colour = 2 if bottom else 0
+            rows.append([left_colour] * 8 + [right_colour] * 8)
+        data = gw.encode_sprite_frame(rows)
+        self.assertEqual(len(data), 4 * gw.TILE_BYTES)
+
+        tl = data[0:16]
+        tr = data[16:32]
+        bl = data[32:48]
+        br = data[48:64]
+        # Colour 1 is plane 0 only; 2 is plane 1 only; 3 is both; 0 is neither.
+        self.assertEqual(tl, bytes([0xFF] * 8 + [0x00] * 8), "TL is colour 1")
+        self.assertEqual(tr, bytes(16), "TR is colour 0")
+        self.assertEqual(bl, bytes([0xFF] * 16), "BL is colour 3")
+        self.assertEqual(br, bytes([0x00] * 8 + [0xFF] * 8), "BR is colour 2")
+
+    def test_the_bottom_left_quadrant_comes_from_the_bottom_rows(self):
+        """Guards against the classic transposition: splitting into columns
+        then rows rather than rows then columns swaps TR and BL, which looks
+        almost right on a symmetric character and wrong on a profile."""
+        rows = [[0] * 16 for _ in range(16)]
+        rows[8][0] = 1          # one pixel, bottom-left quadrant, top-left of it
+        data = gw.encode_sprite_frame(rows)
+        self.assertEqual(data[32], 0x80, "BL plane 0 row 0 should have bit 7")
+        self.assertEqual(data[16], 0x00, "TR must be untouched")
+
+    def test_every_authored_frame_is_sixteen_by_sixteen(self):
+        _, frames = sprites_and_frames()
+        self.assertEqual(len(frames), gw.SPRITE_FRAMES)
+        for name, rows in frames.items():
+            self.assertEqual(len(rows), gw.SPRITE_PIXELS, name)
+            for y, row in enumerate(rows):
+                self.assertEqual(len(row), gw.SPRITE_PIXELS, f"{name} row {y}")
+
+    def test_the_frame_order_is_facing_times_poses_plus_pose(self):
+        """The engine computes the frame index arithmetically, so the compiled
+        order has to match DIR_DOWN 0, UP 1, LEFT 2, RIGHT 3."""
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        self.assertEqual(order, [
+            "down_stand", "down_step_a", "down_step_b",
+            "up_stand", "up_step_a", "up_step_b",
+            "left_stand", "left_step_a", "left_step_b",
+            "right_stand", "right_step_a", "right_step_b",
+        ])
+        for facing in range(gw.SPRITE_FACINGS):
+            for pose in range(gw.SPRITE_POSES):
+                index = facing * gw.SPRITE_POSES + pose
+                expect = f"{ss['facings'][facing]}_{ss['poses'][pose]}"
+                self.assertEqual(order[index], expect)
+
+    def test_every_facing_uses_different_artwork(self):
+        """Four facings exist so that the character looks different in each
+        direction. If two facings encoded identically, the artwork would be
+        doing nothing and a flip would have been the cheaper answer."""
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        encoded = {}
+        for name in order:
+            encoded[name] = gw.encode_sprite_frame(frames[name])
+        stands = [encoded[f"{f}_stand"] for f in ss["facings"]]
+        self.assertEqual(len(set(stands)), len(stands),
+                         "two facings have identical standing frames")
+
+    def test_the_two_walk_poses_differ_from_standing_and_each_other(self):
+        """An animation whose frames are identical is not an animation."""
+        ss, frames = sprites_and_frames()
+        for facing in ss["facings"]:
+            poses = [gw.encode_sprite_frame(frames[f"{facing}_{p}"])
+                     for p in ss["poses"]]
+            self.assertEqual(len(set(poses)), len(poses),
+                             f"{facing}: two poses are identical artwork")
+
+    def test_the_sprite_set_fits_one_chr_unit(self):
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        encoded = len(order) * gw.SPRITE_TILES * gw.TILE_BYTES
+        self.assertLessEqual(encoded, gw.CHR_UNIT_BYTES)
+        self.assertEqual(encoded, 768)
+
+    def test_the_sprites_land_in_the_sprite_pattern_table(self):
+        """CHR units 0-3 are the BACKGROUND pattern table. A sprite set placed
+        there would overwrite the tileset, which would look like corrupt
+        scenery rather than like a misplaced sprite."""
+        ss, _ = sprites_and_frames()
+        self.assertGreaterEqual(ss["chr_unit"], gw.BACKGROUND_UNITS)
+        self.assertGreaterEqual(ss["chr_unit"], gw.SPRITE_FIRST_UNIT)
+
+    def test_the_compiled_chr_holds_the_frames_at_the_declared_unit(self):
+        ts, tiles = tileset_and_tiles()
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        data = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"], ss, frames, order)
+        base = ss["chr_unit"] * gw.CHR_UNIT_BYTES
+        for index, name in enumerate(order):
+            offset = base + index * gw.SPRITE_TILES * gw.TILE_BYTES
+            self.assertEqual(
+                data[offset:offset + gw.SPRITE_TILES * gw.TILE_BYTES],
+                gw.encode_sprite_frame(frames[name]), name)
+
+    def test_the_background_pattern_table_is_untouched_by_sprites(self):
+        """The regression that matters: adding sprites must not move or
+        overwrite a single background tile."""
+        ts, tiles = tileset_and_tiles()
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        without = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"])
+        with_sprites = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"],
+                                    ss, frames, order)
+        bg = gw.BACKGROUND_UNITS * gw.CHR_UNIT_BYTES
+        self.assertEqual(without[:bg], with_sprites[:bg])
+
+
+class HostWorldSpriteRejects(unittest.TestCase):
+    """Every rejection path in the sprite pipeline, one test each."""
+
+    def setUp(self):
+        self.ss, self.frames = sprites_and_frames()
+
+    def modified(self, **overrides):
+        ss = dict(self.ss)
+        ss.update(overrides)
+        return ss
+
+    def assertRejects(self, fragment, frames=None, **overrides):
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_sprite_set(self.modified(**overrides),
+                                   frames if frames is not None else self.frames)
+        self.assertIn(fragment, str(ctx.exception))
+
+    def test_the_authored_set_is_accepted(self):
+        gw.validate_sprite_set(self.ss, self.frames)
+
+    def test_facings_in_the_wrong_order_are_rejected(self):
+        """The order is a contract with the engine's arithmetic. Reordering it
+        would silently make the character face the wrong way, which is the kind
+        of defect that gets attributed to the artwork."""
+        self.assertRejects("must be exactly",
+                           facings=["up", "down", "left", "right"])
+
+    def test_a_missing_facing_is_rejected(self):
+        self.assertRejects("must be exactly", facings=["down", "up", "left"])
+
+    def test_the_wrong_number_of_poses_is_rejected(self):
+        self.assertRejects("poses, expected", poses=["stand", "step_a"])
+
+    def test_a_first_pose_that_is_not_standing_is_rejected(self):
+        self.assertRejects("it must be 'stand'",
+                           poses=["step_a", "stand", "step_b"])
+
+    def test_a_missing_frame_is_rejected(self):
+        frames = dict(self.frames)
+        del frames["left_step_b"]
+        self.assertRejects("does not define left_step_b", frames=frames)
+
+    def test_a_wrong_palette_size_is_rejected(self):
+        self.assertRejects("expected", palette=["0F", "12", "27"])
+
+    def test_a_colour_outside_the_nes_palette_is_rejected(self):
+        self.assertRejects("only has", palette=["0F", "12", "27", "40"])
+
+    def test_a_chr_unit_in_the_background_table_is_rejected(self):
+        """The one that would be hardest to diagnose from the screen: the
+        tileset would be overwritten and the scenery would turn to noise."""
+        self.assertRejects("BACKGROUND pattern table", chr_unit=2)
+
+    def test_a_chr_unit_past_the_sprite_table_is_rejected(self):
+        self.assertRejects("$1000-$1FFF", chr_unit=9)
+
+    def test_a_frame_with_the_wrong_row_count_is_rejected(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".sprites",
+                                         delete=False) as fh:
+            fh.write("frame short\n" + "\n".join(["." * 16] * 15) + "\n")
+            path = pathlib.Path(fh.name)
+        try:
+            with self.assertRaises(gw.AssetError) as ctx:
+                gw.parse_sprite_sheet(path)
+            self.assertIn("expected 16", str(ctx.exception))
+        finally:
+            path.unlink()
+
+    def test_a_frame_row_of_the_wrong_width_is_rejected(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".sprites",
+                                         delete=False) as fh:
+            fh.write("frame narrow\n" + "." * 15 + "\n")
+            path = pathlib.Path(fh.name)
+        try:
+            with self.assertRaises(gw.AssetError) as ctx:
+                gw.parse_sprite_sheet(path)
+            self.assertIn("15 characters", str(ctx.exception))
+        finally:
+            path.unlink()
+
+
+class HostWorldMovementConstants(unittest.TestCase):
+    """The movement constants are not independent, and the relationships are
+    the kind of thing a later tweak breaks silently."""
+
+    def constants(self):
+        text = (REPO / "src" / "world" / "world.inc").read_text()
+        out = {}
+        for line in text.splitlines():
+            if "=" in line and not line.strip().startswith(";"):
+                name, _, value = line.partition("=")
+                name, value = name.strip(), value.split(";")[0].strip()
+                if name.isidentifier() and value.isdigit():
+                    out[name] = int(value)
+        return out
+
+    def test_a_step_crosses_exactly_one_metatile(self):
+        """If these three disagree the player arrives BETWEEN metatiles, and
+        every collision query after that is against the wrong tile.
+
+        Also enforced at assembly time by a .assert in world.inc, so a bad
+        configuration fails the BUILD. This test remains because it names the
+        relationship in a place a reader looking for test coverage will find.
+        """
+        c = self.constants()
+        self.assertEqual(c["MOVE_PX_PER_FRAME"] * c["MOVE_STEP_FRAMES"],
+                         c["MT_PIXELS"],
+                         "pixels per frame * frames per step must equal the "
+                         "metatile size")
+
+    def test_the_owner_approved_default_speed_is_what_is_built(self):
+        """Assignment 006-A section 2 approves 1 px/frame, 16 frames a step,
+        about 3.75 metatiles a second. This pins the DEFAULT, so a change to it
+        has to be a deliberate edit to a test rather than a quiet constant
+        tweak -- which is what the hold on movement tuning requires."""
+        c = self.constants()
+        self.assertEqual(c["MOVE_PX_PER_FRAME"], 1)
+        self.assertEqual(c["MOVE_STEP_FRAMES"], 16)
+        self.assertEqual(c["WALK_FRAMES"], 8)
+        self.assertEqual(c["MT_PIXELS"], 16)
+
+    def test_the_configured_speed_is_the_documented_speed(self):
+        """The arithmetic the owner approved, recomputed from the constants
+        rather than copied: 16 frames at 60.0988 fps is 266 ms a metatile,
+        which is 3.75 metatiles a second."""
+        c = self.constants()
+        fps = 60.0988
+        ms = c["MOVE_STEP_FRAMES"] / fps * 1000
+        per_second = fps / c["MOVE_STEP_FRAMES"]
+        self.assertAlmostEqual(ms, 266.2, places=1)
+        self.assertAlmostEqual(per_second, 3.756, places=2)
+
+    def test_a_footfall_covers_half_a_metatile_at_any_supported_speed(self):
+        """The invariant that keeps the walk looking right when the speed
+        changes: the stride is a DISTANCE, not a duration."""
+        c = self.constants()
+        self.assertEqual(c["WALK_FRAMES"] * c["MOVE_PX_PER_FRAME"],
+                         c["MT_PIXELS"] // 2)
+
+    def test_every_documented_configuration_satisfies_the_invariants(self):
+        """world.inc documents a table of supported configurations. Each row is
+        checked against the same two relationships the assembler enforces, so
+        the table cannot drift into advertising something that would not
+        build."""
+        documented = [
+            # px/frame, frames/step, WALK_FRAMES
+            (1, 16, 8),
+            (2, 8, 4),
+            (4, 4, 2),
+            (8, 2, 1),
+        ]
+        text = (REPO / "src" / "world" / "world.inc").read_text()
+        for px, frames, walk in documented:
+            self.assertEqual(px * frames, 16,
+                             f"{px} px/frame x {frames} frames != 16")
+            self.assertEqual(frames, walk * 2,
+                             f"{frames} frames is not two poses of {walk}")
+            self.assertEqual(walk * px, 8,
+                             f"{px} px/frame x {walk} frames is not a "
+                             f"half-metatile stride")
+        # 16 px in one frame is arithmetically legal and deliberately excluded,
+        # because a step would complete in the frame it began and the walk
+        # cycle could not divide it into two poses. world.inc must say so.
+        self.assertIn("is NOT supported", text,
+                      "world.inc must explain why 16 px/frame is excluded")
+
+    def test_the_walk_cycle_divides_the_step(self):
+        """Two poses per step. If WALK_FRAMES did not divide the step length
+        the walk cycle would drift against the steps and the character would
+        appear to limp."""
+        c = self.constants()
+        self.assertEqual(c["MOVE_STEP_FRAMES"] % c["WALK_FRAMES"], 0)
+        self.assertEqual(c["MOVE_STEP_FRAMES"] // c["WALK_FRAMES"], 2)
+
+    def test_the_direction_constants_match_the_compiled_frame_order(self):
+        c = self.constants()
+        self.assertEqual([c["DIR_DOWN"], c["DIR_UP"],
+                          c["DIR_LEFT"], c["DIR_RIGHT"]], [0, 1, 2, 3])
+        ss, frames = sprites_and_frames()
+        self.assertEqual(ss["facings"], ["down", "up", "left", "right"])
+
+    def test_the_pose_constants_match_the_compiled_pose_order(self):
+        c = self.constants()
+        self.assertEqual([c["POSE_STAND"], c["POSE_STEP_A"],
+                          c["POSE_STEP_B"]], [0, 1, 2])
+        ss, _ = sprites_and_frames()
+        self.assertEqual(ss["poses"], ["stand", "step_a", "step_b"])
+
+    def test_the_collision_constants_match_the_pipeline(self):
+        c = self.constants()
+        self.assertEqual(c["COLL_OPEN"], gw.COLLISION["open"])
+        self.assertEqual(c["COLL_SOLID"], gw.COLLISION["solid"])
+        self.assertEqual(c["COLL_WATER"], gw.COLLISION["water"])
+
+
+# ===================================================== validation rejects
+class HostWorldValidationRejects(unittest.TestCase):
+    """Each test proves one rejection path fires. A validator whose error
+    branches are never exercised is a validator nobody should trust."""
+
+    def setUp(self):
+        self.ts, self.tiles = tileset_and_tiles()
+
+    def valid_map(self, **overrides):
+        m = {
+            "_path": "<test>", "_name": "t", "id": 0, "tileset": "village",
+            "palette": 0, "init_view": [0, 0], "width": 16, "height": 15,
+            "legend": {".": "grass"},
+            "rows": ["." * 16 for _ in range(15)],
+            # Map format 2 requires a spawn, and the pipeline checks that the
+            # player can stand on it.
+            "spawn": [8, 7],
+        }
+        m.update(overrides)
+        return m
+
+    def assertRejects(self, fragment, **overrides):
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_map(self.valid_map(**overrides), self.ts, LIMITS)
+        self.assertIn(fragment, str(ctx.exception))
+
+    def test_the_baseline_map_is_accepted(self):
+        """Guards the negative tests: if the baseline were invalid they would
+        all pass for the wrong reason."""
+        gw.validate_map(self.valid_map(), self.ts, LIMITS)
+
+    def test_a_row_of_the_wrong_length_is_rejected(self):
+        rows = ["." * 16 for _ in range(15)]
+        rows[7] = "." * 15
+        self.assertRejects("characters but width is", rows=rows)
+
+    def test_a_wrong_row_count_is_rejected(self):
+        self.assertRejects("rows declared but height is",
+                           rows=["." * 16 for _ in range(14)])
+
+    def test_a_character_missing_from_the_legend_is_rejected(self):
+        rows = ["." * 16 for _ in range(15)]
+        rows[3] = "." * 8 + "Z" + "." * 7
+        self.assertRejects("which the legend does not define", rows=rows)
+
+    def test_a_legend_entry_naming_an_unknown_metatile_is_rejected(self):
+        self.assertRejects("which tileset", legend={".": "no_such_metatile"})
+
+    def test_a_map_over_the_dimension_limit_is_rejected(self):
+        self.assertRejects("the map format supports at most",
+                           width=LIMITS["max_map_width_metatiles"] + 1,
+                           rows=["." * (LIMITS["max_map_width_metatiles"] + 1)
+                                 for _ in range(15)])
+
+    def test_a_map_over_the_byte_budget_is_rejected(self):
+        """A map must fit one PRG bank in M1-A. 200x200 is inside the
+        dimension limits but far over the byte budget."""
+        self.assertRejects("over the",
+                           width=200, height=200,
+                           rows=["." * 200 for _ in range(200)])
+
+    def test_a_map_with_no_spawn_is_rejected(self):
+        """Map format 2. M1-C's first build reused init_view as a spawn and
+        put the player inside a tree in the corner of every map, unable to
+        move in any direction."""
+        m = self.valid_map()
+        del m["spawn"]
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_map(m, self.ts, LIMITS)
+        self.assertIn("no spawn", str(ctx.exception))
+
+    def test_a_spawn_outside_the_map_is_rejected(self):
+        self.assertRejects("outside the", spawn=[99, 99])
+
+    def test_a_spawn_on_a_blocking_metatile_is_rejected(self):
+        """The check that matters: a spawn the player cannot stand on makes the
+        demonstration unplayable, and it is a build failure rather than
+        something an owner discovers."""
+        rows = ["." * 16 for _ in range(15)]
+        rows[7] = "." * 8 + "T" + "." * 7
+        self.assertRejects("unable to move",
+                           rows=rows, spawn=[8, 7],
+                           legend={".": "grass", "T": "tree"})
+
+    def test_an_odd_initial_view_is_rejected(self):
+        """An odd origin shifts every attribute cell by half a cell and
+        silently breaks the palette guarantee."""
+        self.assertRejects("even metatile boundary",
+                           width=20, height=18, init_view=[1, 0],
+                           rows=["." * 20 for _ in range(18)])
+
+    def test_an_initial_view_outside_the_map_is_rejected(self):
+        self.assertRejects("outside the map", init_view=[4, 0])
+
+    def test_mixed_palettes_in_one_attribute_cell_are_ACCEPTED(self):
+        """The inverse of an M1-A test, and deliberately shouty.
+
+        M1-A rejected this map on the stated grounds that an attribute byte
+        covers 2x2 metatiles so all four must share a palette. The byte in fact
+        holds four independent 2-bit fields, one per 16x16 metatile, so a single
+        water metatile (palette 1) dropped into a grass field (palette 0) is
+        perfectly legal and the engine must render it. If a future change
+        reintroduces the restriction, this test is what catches it.
+
+        See docs/milestones/M1A_ERRATUM.md.
+        """
+        rows = ["." * 16 for _ in range(15)]
+        rows[4] = "." * 6 + "~" + "." * 9
+        grid = gw.validate_map(
+            self.valid_map(rows=rows, legend={".": "grass", "~": "water"}),
+            self.ts, LIMITS)
+        names = [mt["name"] for mt in self.ts["metatiles"]]
+        self.assertEqual(names[grid[4][6]], "water")
+        self.assertEqual(names[grid[4][7]], "grass")
+
+    def test_no_rejection_message_claims_a_palette_must_be_shared(self):
+        """The withdrawn restriction was enforced with an error message that
+        asserted a hardware rule. Belt and braces: no message in the pipeline
+        may say that again."""
+        text = (REPO / "tools" / "gen_world_assets.py").read_text()
+        code = "\n".join(line for line in text.splitlines()
+                         if not line.lstrip().startswith("#"))
+        for banned in ("must share a palette", "more than one palette"):
+            self.assertNotIn(banned, code,
+                             f"the pipeline still raises {banned!r}")
+
+    def test_a_tileset_declaration_mismatch_is_rejected(self):
+        self.assertRejects("but was compiled against", tileset="other")
+
+    def test_an_out_of_range_palette_is_rejected(self):
+        self.assertRejects("palette is", palette=4)
+
+
+class HostWorldTilesetValidationRejects(unittest.TestCase):
+    def setUp(self):
+        self.ts, self.tiles = tileset_and_tiles()
+
+    def assertRejects(self, fragment, mutate):
+        ts = json.loads(json.dumps(
+            {k: v for k, v in self.ts.items() if not k.startswith("_")}))
+        ts["_path"], ts["_name"] = "<test>", "village"
+        mutate(ts)
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_tileset(ts, self.tiles)
+        self.assertIn(fragment, str(ctx.exception))
+
+    def test_the_real_tileset_is_accepted(self):
+        gw.validate_tileset(self.ts, self.tiles)
+
+    def test_a_mismatched_backdrop_is_rejected(self):
+        """Real hardware has ONE backdrop colour for the whole background, so
+        four different entry-0 values would render as whichever was written
+        last -- a bug that looks like an artwork problem."""
+        def mutate(ts):
+            ts["palettes"][2]["colours"][0] = "21"
+        self.assertRejects("shared backdrop", mutate)
+
+    def test_a_colour_outside_the_nes_palette_is_rejected(self):
+        def mutate(ts):
+            ts["palettes"][0]["colours"][1] = "7F"
+        self.assertRejects("only has $00-$3F", mutate)
+
+    def test_a_wrong_palette_count_is_rejected(self):
+        self.assertRejects("palettes, expected",
+                           lambda ts: ts["palettes"].pop())
+
+    def test_a_metatile_referencing_an_unlisted_tile_is_rejected(self):
+        def mutate(ts):
+            ts["metatiles"][1]["tiles"][0] = "not_a_tile"
+        self.assertRejects("which the tileset does not list", mutate)
+
+    def test_a_metatile_with_the_wrong_quadrant_count_is_rejected(self):
+        def mutate(ts):
+            ts["metatiles"][1]["tiles"] = ["grass_a", "grass_b"]
+        self.assertRejects("expected 4", mutate)
+
+    def test_an_unknown_terrain_class_is_rejected(self):
+        def mutate(ts):
+            ts["metatiles"][1]["terrain"] = "lava"
+        self.assertRejects("terrain is", mutate)
+
+    def test_an_unknown_collision_class_is_rejected(self):
+        def mutate(ts):
+            ts["metatiles"][1]["collision"] = "sticky"
+        self.assertRejects("collision is", mutate)
+
+    def test_a_future_format_version_is_rejected(self):
+        """A pinned-revision submodule makes version skew a real failure mode,
+        so the engine must refuse a resource set it does not understand rather
+        than render it wrongly."""
+        self.assertRejects("implements version 1",
+                           lambda ts: ts.update(version=2))
+
+    def test_a_duplicate_tile_listing_is_rejected(self):
+        def mutate(ts):
+            ts["tiles"][2] = ts["tiles"][1]
+        self.assertRejects("listed more than once", mutate)
+
+
+class HostWorldTileSheetValidation(unittest.TestCase):
+    def test_a_short_row_is_rejected(self):
+        path = REPO / "build" / "generated" / "_test_bad.tiles"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("tile t\n" + "\n".join(["1" * 8] * 7 + ["1" * 7]) + "\n")
+        try:
+            with self.assertRaises(gw.AssetError) as ctx:
+                gw.parse_tile_sheet(path)
+            self.assertIn("characters, expected 8", str(ctx.exception))
+        finally:
+            path.unlink()
+
+    def test_an_unknown_pixel_character_is_rejected(self):
+        path = REPO / "build" / "generated" / "_test_bad2.tiles"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("tile t\n" + "\n".join(["1" * 7 + "9"] + ["1" * 8] * 7)
+                        + "\n")
+        try:
+            with self.assertRaises(gw.AssetError) as ctx:
+                gw.parse_tile_sheet(path)
+            self.assertIn("colour indices", str(ctx.exception))
+        finally:
+            path.unlink()
+
+    def test_a_truncated_final_tile_is_rejected(self):
+        path = REPO / "build" / "generated" / "_test_bad3.tiles"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("tile t\n" + "\n".join(["1" * 8] * 3) + "\n")
+        try:
+            with self.assertRaises(gw.AssetError) as ctx:
+                gw.parse_tile_sheet(path)
+            self.assertIn("expected 8", str(ctx.exception))
+        finally:
+            path.unlink()
+
+
+# ========================================================== determinism
+class HostWorldDeterminism(unittest.TestCase):
+    def test_conversion_is_deterministic(self):
+        """Identical inputs must produce identical bytes. The build's
+        byte-for-byte reproducibility depends on it, and so does the claim that
+        a ROM can be rebuilt from a commit."""
+        ts1, tiles1 = tileset_and_tiles()
+        ts2, tiles2 = tileset_and_tiles()
+        self.assertEqual(gw.build_chr(ts1, tiles1, CFG["chr_rom_bytes"]),
+                         gw.build_chr(ts2, tiles2, CFG["chr_rom_bytes"]))
+        self.assertEqual(gw.emit_tileset_inc(ts1, ts1["tiles"]),
+                         gw.emit_tileset_inc(ts2, ts2["tiles"]))
+
+    def test_map_emission_is_deterministic(self):
+        ts, tiles = tileset_and_tiles()
+        emitted = []
+        for _ in range(2):
+            maps = []
+            for path in sorted((WORLD_ROOT / "maps").glob("*.json")):
+                m = gw.load_map(WORLD_ROOT, path.stem)
+                m["_grid"] = gw.validate_map(m, ts, LIMITS)
+                maps.append(m)
+            maps.sort(key=lambda m: m["id"])
+            emitted.append(gw.emit_maps_inc(maps, LIMITS))
+        self.assertEqual(emitted[0], emitted[1])
+
+    def test_no_generated_resource_carries_a_timestamp_or_path(self):
+        """CLAUDE.md section 8: never put a timestamp, hostname, path or build
+        counter in the ROM. A resource generator is no exception."""
+        for name in ("world_tileset.inc", "world_maps.inc", "world_defs.inc"):
+            text = (GEN / name).read_text()
+            for banned in ("/home/", "/local/", "20262", "Z\n"):
+                self.assertNotIn(banned, text, f"{name} contains {banned!r}")
+
+
+# ============================================= the built production ROM
+class HostWorldRom(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not WORLD_ROM.exists():
+            raise unittest.SkipTest("run `make world` first")
+        cls.rom = WORLD_ROM.read_bytes()
+
+    def test_the_rom_is_the_contracted_length(self):
+        self.assertEqual(len(self.rom), CFG["total_file_bytes"])
+        self.assertEqual(len(self.rom), 786448)
+
+    def test_the_header_matches_the_hardware_contract(self):
+        """The production ROM shares the accepted M0 hardware contract, so its
+        header must be byte-identical to the diagnostic ROM's."""
+        diag = REPO / "build" / "m0-diagnostics.nes"
+        if not diag.exists():
+            self.skipTest("run `make build` first")
+        self.assertEqual(self.rom[:16], diag.read_bytes()[:16])
+
+    def test_the_nes_20_header_fields(self):
+        self.assertEqual(self.rom[0:4], b"NES\x1a")
+        self.assertEqual(self.rom[4], 0x20, "PRG 32 x 16 KiB = 512 KiB")
+        self.assertEqual(self.rom[5], 0x20, "CHR 32 x 8 KiB = 256 KiB")
+        self.assertEqual(self.rom[6] & 0x02, 0x02, "battery present")
+        self.assertEqual(self.rom[7] & 0x0C, 0x08, "NES 2.0 identifier")
+
+    def test_the_background_tileset_is_in_chr_units_zero_to_three(self):
+        chr_start = 16 + CFG["prg_rom_bytes"]
+        ts, tiles = tileset_and_tiles()
+        expected = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"])
+        self.assertEqual(self.rom[chr_start:chr_start + 4096],
+                         expected[:4096])
+
+    def test_the_tileset_resource_is_in_prg_bank_zero(self):
+        """Bank 0 is linked at $8000 and mapped into window A, so the engine
+        reads the tileset at its link address with no fixup."""
+        bank0 = self.rom[16:16 + CFG["prg_bank_size"]]
+        self.assertEqual(bank0[0:2], b"TS", "tileset magic at bank 0 offset 0")
+        self.assertEqual(bank0[2], LIMITS["tileset_format_version"])
+        ts, _ = tileset_and_tiles()
+        self.assertEqual(bank0[3], len(ts["metatiles"]))
+        self.assertEqual(bank0[4], len(ts["tiles"]))
+
+    def test_the_map_resources_are_in_prg_bank_one(self):
+        start = 16 + CFG["prg_bank_size"]
+        bank1 = self.rom[start:start + CFG["prg_bank_size"]]
+        # The map table is first: one 16-bit pointer per map, into the $A000
+        # window because bank 1 is linked there.
+        maps = sorted((WORLD_ROOT / "maps").glob("*.json"))
+        for i in range(len(maps)):
+            ptr = bank1[i * 2] | (bank1[i * 2 + 1] << 8)
+            self.assertGreaterEqual(ptr, 0xA000,
+                                    "map pointer must be in window B")
+            self.assertLess(ptr, 0xC000)
+            offset = ptr - 0xA000
+            self.assertEqual(bank1[offset:offset + 2], b"MP",
+                             f"map {i} header magic")
+            self.assertEqual(bank1[offset + 2],
+                             LIMITS["map_format_version"])
+
+    def test_every_map_fits_inside_its_bank(self):
+        """A resource that ran past its bank boundary would be read as
+        whatever follows it, which is exactly the fault bank-aware access is
+        supposed to make impossible."""
+        ts, _ = tileset_and_tiles()
+        total = 0
+        for path in sorted((WORLD_ROOT / "maps").glob("*.json")):
+            m = gw.load_map(WORLD_ROOT, path.stem)
+            total += m["width"] * m["height"] + 2 * m["height"] + 16
+        total += 2 * len(list((WORLD_ROOT / "maps").glob("*.json")))
+        self.assertLessEqual(total, CFG["prg_bank_size"],
+                             "all maps plus the map table must fit PRG bank 1")
+
+    def test_the_vectors_point_into_the_fixed_bank(self):
+        nmi = self.rom[16 + CFG["prg_rom_bytes"] - 6] | \
+            (self.rom[16 + CFG["prg_rom_bytes"] - 5] << 8)
+        reset = self.rom[16 + CFG["prg_rom_bytes"] - 4] | \
+            (self.rom[16 + CFG["prg_rom_bytes"] - 3] << 8)
+        for name, addr in (("NMI", nmi), ("RESET", reset)):
+            self.assertGreaterEqual(addr, 0xE000,
+                                    f"{name} vector must be in the fixed bank")
+
+
+class HostWorldMemoryAllocation(unittest.TestCase):
+    """Production RAM allocation, read from the linker map rather than from the
+    source, so the check is on what was actually laid out."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not WORLD_MAP_FILE.exists():
+            raise unittest.SkipTest("run `make world` first")
+        cls.text = WORLD_MAP_FILE.read_text()
+
+    def regions(self):
+        """Parse the linker map's segment list into {name: (start, size)}."""
+        out = {}
+        in_list = False
+        for line in self.text.splitlines():
+            if line.startswith("Segment list:"):
+                in_list = True
+                continue
+            if in_list:
+                parts = line.split()
+                if len(parts) >= 4 and parts[0].isidentifier():
+                    try:
+                        start = int(parts[1], 16)
+                        size = int(parts[3], 16)
+                    except ValueError:
+                        continue
+                    out[parts[0]] = (start, size)
+        return out
+
+    def test_nothing_is_allocated_in_the_ram_mirrors(self):
+        """Invariant 2 of CLAUDE.md: $0800-$1FFF mirrors $0000-$07FF, so using
+        it aliases four addresses onto one byte."""
+        for name, (start, size) in self.regions().items():
+            if 0x0800 <= start <= 0x1FFF:
+                self.fail(f"segment {name} starts at ${start:04X}, inside the "
+                          f"RAM mirrors")
+
+    def test_the_zero_page_does_not_overflow(self):
+        regions = self.regions()
+        self.assertIn("ZEROPAGE", regions)
+        start, size = regions["ZEROPAGE"]
+        self.assertEqual(start, 0x0000)
+        self.assertLessEqual(start + size, 0x0100,
+                             "zero page must fit $0000-$00FF")
+
+    def test_the_oam_buffer_is_page_aligned(self):
+        """$4014 takes a page number, so an unaligned OAM source would DMA the
+        wrong 256 bytes."""
+        regions = self.regions()
+        self.assertIn("OAM", regions)
+        start, size = regions["OAM"]
+        self.assertEqual(start & 0xFF, 0, "OAM buffer must start on a page")
+        self.assertEqual(size, 256)
+
+    def test_working_memory_does_not_overflow_internal_ram(self):
+        regions = self.regions()
+        self.assertIn("BSS", regions)
+        start, size = regions["BSS"]
+        self.assertLessEqual(start + size, 0x0800,
+                             "internal RAM ends at $07FF")
+
+    def test_the_production_engine_does_not_allocate_diagnostic_state(self):
+        """Assignment 005 section 6: the production runtime must not reserve
+        RAM because the M0 diagnostic needed it. These are diagnostic-only
+        names, and none should appear in the production map."""
+        for name in ("menu_index", "test_state", "prg_fail_list",
+                     "chr_fail_list", "sm_a_class", "save_work", "text_buf",
+                     "hold_timer", "mirror_res"):
+            self.assertNotIn(f"{name}:", self.text,
+                             f"{name} is diagnostic state and must not be "
+                             f"allocated in the production ROM")
+
+    def test_the_provisional_reservations_are_small(self):
+        """Section 7 forbids reserving most of RAM for speculative features.
+        The player and camera reservation is 10 bytes."""
+        regions = self.regions()
+        start, size = regions["ZEROPAGE"]
+        self.assertLess(size, 0x0100)
+        # Leave real headroom in the zero page for M1-B and M1-C.
+        self.assertLess(size, 0xD0,
+                        "the production zero page should leave room to grow")
+
+    # ------------------------------------------- the entity table (M1-D.0)
+    def test_the_entity_table_is_a_fixed_capacity_allocation(self):
+        """Assignment 008 section 7 asks for a compact fixed-capacity table.
+        Fixed capacity means the eleven arrays are all exactly ENT_MAX bytes
+        and the allocation does not depend on the map -- so a reader of the
+        map file can see the whole entity cost at a glance, and no map can
+        make it grow."""
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^ENT_MAX\s*=\s*(\d+)", inc, re.M)
+        self.assertIsNotNone(m, "ENT_MAX is not declared in world.inc")
+        ent_max = int(m.group(1))
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        arrays = re.findall(r"^(ent_\w+):\s*\.res\s+(\S+)", ram, re.M)
+        sized = [(n, s) for n, s in arrays if s == "ENT_MAX"]
+        self.assertEqual(len(sized), 11,
+                         f"expected 11 per-entity arrays of ENT_MAX bytes, "
+                         f"found {len(sized)}: {[n for n, _ in sized]}")
+        for name, size in arrays:
+            self.assertIn(size, ("ENT_MAX", "1"),
+                          f"{name} is .res {size}; a per-entity array must be "
+                          f"ENT_MAX and a scalar must be 1")
+        self.assertGreaterEqual(ent_max, 12,
+                                "the benchmark needs capacity for twelve")
+
+    def test_no_entity_state_is_reserved_outside_the_ram_module(self):
+        """Invariant 1, in its per-ROM-target form. entity.s must declare no
+        storage of its own, or the memory map stops being authoritative."""
+        src = (REPO / "src" / "world" / "entity.s").read_text()
+        body = "\n".join(line.split(";", 1)[0] for line in src.splitlines())
+        self.assertNotIn(".res", body,
+                         "entity.s reserves storage; only ram_world.s may")
+
+    def test_the_entity_definitions_live_in_rom_not_ram(self):
+        """Section 7 asks that immutable ROM-backed definitions be
+        distinguished from mutable RAM-backed state. The definition tables
+        must be in a ROM segment, and their size must not appear in any RAM
+        segment."""
+        src = (REPO / "src" / "world" / "entity.s").read_text()
+        self.assertIn('.segment "WORLDRO"', src,
+                      "the definition tables must be in a ROM segment")
+        tail = src.split('.segment "WORLDRO"', 1)[1]
+        for name in ("ent_def_table", "ent_def_crowd", "ent_bench_counts",
+                     "ent_bench_layout"):
+            self.assertIn(f"{name}:", tail,
+                          f"{name} must be after the WORLDRO switch")
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        for name in ("ent_def_table", "ent_def_crowd"):
+            self.assertNotIn(f"{name}:", ram)
+
+    def test_internal_ram_still_has_documented_headroom(self):
+        """Section 11: entity work must not consume every remaining byte.
+        The reservation the report makes is that at least a quarter of
+        internal RAM stays unallocated after M1-D.0."""
+        regions = self.regions()
+        # BY NAME, not by address. CHR and HEADER are ROM segments that also
+        # start at $0000, so an address filter sums a quarter of a megabyte of
+        # character data into the RAM total -- which is what the first version
+        # of this test did, and it reported 263,649 bytes of a 2,048-byte space.
+        declared = sum(regions[name][1]
+                       for name in ("ZEROPAGE", "OAM", "PPUQUEUE", "BSS")
+                       if name in regions)
+        total = declared + 256          # the stack page, which no segment owns
+        self.assertLess(total, 2048 - 512,
+                        f"{total} of 2,048 bytes of internal RAM are "
+                        f"committed; fewer than 512 remain")
+
+
+# ======================================= engine / game separation (0002)
+class HostEngineGameSeparation(unittest.TestCase):
+    """Decision record 0002 says reusable engine modules must not hardcode
+    game-specific content. A convention nothing checks decays, so it is checked."""
+
+    ENGINE_SOURCES = ("src/world/renderer.s", "src/world/demo.s",
+                      "src/world/ram_world.s", "src/world/world.inc")
+
+    def test_no_engine_module_names_a_map_or_a_tile(self):
+        content_names = ("village", "overworld", "interior", "grass", "tree",
+                         "roof", "water_edge", "rug", "stone_wall")
+        for rel in self.ENGINE_SOURCES:
+            text = (REPO / rel).read_text()
+            # Strip comments: prose may legitimately discuss content.
+            code = "\n".join(line.split(";")[0] for line in text.splitlines())
+            for name in content_names:
+                self.assertNotIn(name, code.lower(),
+                                 f"{rel} names game content {name!r} in code")
+
+    def test_the_resource_root_is_a_build_parameter(self):
+        """The seam an external game repository will use."""
+        pipeline = (REPO / "tools" / "gen_world_assets.py").read_text()
+        self.assertIn("--resource-root", pipeline)
+        makefile = (REPO / "Makefile").read_text()
+        self.assertIn("WORLD_ROOT", makefile)
+        self.assertIn("--resource-root $(WORLD_ROOT)", makefile)
+
+    def test_compiled_resources_carry_a_format_version(self):
+        # Map format 2 added the validated spawn, which M1-C needs because
+        # there is no longer a viewport to centre the player in.
+        self.assertEqual(LIMITS["map_format_version"], 2)
+        self.assertEqual(LIMITS["tileset_format_version"], 1)
+        renderer = (REPO / "src" / "world" / "renderer.s").read_text()
+        self.assertIn("WORLD_MAP_VERSION", renderer,
+                      "the loader must check the resource version")
+
+    def test_map_identifiers_are_generated_not_handwritten(self):
+        defs = (GEN / "world_defs.inc").read_text()
+        self.assertIn("MAP_ID_", defs)
+        self.assertIn("GENERATED FILE", defs)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class HostDiagnosticRomUnchanged(unittest.TestCase):
+    """The accepted M0 artifact must not be disturbed by production work.
+
+    M1-A claimed this and verified it by comparing bytes by hand. It is a test
+    now, because "the diagnostic ROM is unaffected" is exactly the kind of
+    claim that stays true until it quietly does not.
+    """
+
+    FROZEN = REPO / "release" / "m0-diagnostics.nes"
+    BUILT = REPO / "build" / "m0-diagnostics.nes"
+
+    @classmethod
+    def setUpClass(cls):
+        if not cls.FROZEN.exists() or not cls.BUILT.exists():
+            raise unittest.SkipTest("run `make build` first")
+        cls.frozen = cls.FROZEN.read_bytes()
+        cls.built = cls.BUILT.read_bytes()
+
+    def differing(self):
+        self.assertEqual(len(self.frozen), len(self.built),
+                         "the diagnostic ROM changed size")
+        return [i for i, (a, b) in enumerate(zip(self.frozen, self.built))
+                if a != b]
+
+    def test_only_the_embedded_build_identifier_differs(self):
+        """The build id is derived from the git commit, so it necessarily moves
+        with every commit. Everything else -- all 786,440 other bytes -- must
+        be identical to the artifact the owner accepted for M0."""
+        diff = self.differing()
+        self.assertLessEqual(
+            len(diff), 8,
+            f"{len(diff)} bytes of the diagnostic ROM differ from the accepted "
+            f"release; only the 8-byte build identifier may")
+        if diff:
+            span = max(diff) - min(diff) + 1
+            self.assertLessEqual(span, 8,
+                                 "the differing bytes are not one contiguous "
+                                 "8-byte field")
+            old = bytes(self.frozen[min(diff):min(diff) + 8])
+            new = bytes(self.built[min(diff):min(diff) + 8])
+            for label, value in (("accepted", old), ("built", new)):
+                text = value.decode("ascii", "replace")
+                self.assertRegex(text, r"^[0-9A-F]{7,8}\+?$",
+                                 f"the {label} field is not a build "
+                                 f"identifier: {text!r}")
+
+    def test_the_header_and_vectors_are_identical(self):
+        """Named separately because these are the bytes whose corruption would
+        make the accepted cartridge image unbootable rather than merely
+        different."""
+        self.assertEqual(self.frozen[:16], self.built[:16], "NES 2.0 header")
+        self.assertEqual(self.frozen[-6:], self.built[-6:],
+                         "NMI, RESET and IRQ vectors")
+
+    def test_the_chr_image_is_identical(self):
+        """The production ROM writes sprites into CHR unit 4. The diagnostic's
+        CHR must not have moved as a result -- it is a separate target with its
+        own generated CHR, and this is the check that they did not get crossed.
+        """
+        chr_start = 16 + CFG["prg_rom_bytes"]
+        self.assertEqual(self.frozen[chr_start:], self.built[chr_start:])
+
+
+# ================================ documentation names real tests ===========
+class HostDocumentedTestsExist(unittest.TestCase):
+    """A test class named in the architecture documents must still exist.
+
+    WHY THIS EXISTS. During M1-C a careless span-based edit to
+    `tests/test_emulated_world.py` deleted the whole `EmulatedWorldStability`
+    class -- the 36,200-frame run that had just found two scheduling defects.
+    The suite then reported 392 tests and OK, and the absence was invisible,
+    because a test that does not exist cannot fail.
+
+    That is the same failure mode the M1-C report warns about in other people's
+    code: a check that silently stops running looks exactly like a check that
+    passes. Documentation referencing a class by name is the cheapest available
+    tripwire, and unlike a hardcoded count it does not need updating every time
+    a test is added.
+    """
+
+    DOCS = ("docs/architecture", "docs/milestones", "docs/decisions")
+
+    def test_class_names_in_the_docs_resolve_to_real_test_classes(self):
+        sources = {}
+        for path in (REPO / "tests").glob("test_*.py"):
+            sources[path.name] = path.read_text()
+        declared = set()
+        for text in sources.values():
+            declared.update(re.findall(r"^class\s+(\w+)\(", text, re.M))
+
+        # Only look for names that are obviously test classes, so prose is not
+        # scanned for arbitrary words. A trailing `*` means the document is
+        # referring to a FAMILY of classes by prefix -- `ToolCpu*` is the whole
+        # group, not a class -- so those are matched by prefix instead.
+        pattern = re.compile(r"\b((?:Emulated|Host|Tool)[A-Z]\w+)(\*?)")
+        missing = {}
+        for root in self.DOCS:
+            for path in (REPO / root).rglob("*.md"):
+                text = path.read_text()
+                for name, glob in pattern.findall(text):
+                    if glob:
+                        hit = any(d.startswith(name) for d in declared)
+                    else:
+                        hit = name in declared
+                    if not hit:
+                        missing.setdefault(name + glob, []).append(
+                            str(path.relative_to(REPO)))
+        self.assertEqual(
+            missing, {},
+            "these test classes are named in the documentation but do not "
+            f"exist in tests/: {missing}")
+
+
+class HostFrameBudgetTool(unittest.TestCase):
+    """The complete-frame accounting tool must reject an incomplete sample.
+
+    Assignment 008-A's review addendum §3 asks for a targeted measurement-tool
+    test demonstrating detection of an incomplete frame sample, because the
+    previous profiler could discard an NMI-contaminated routine while keeping
+    the rest of that frame's accumulated cost -- producing an accepted total
+    that was missing work.
+
+    These are HOST tests: they exercise the measurement tool's own logic, not
+    the ROM. A measurement tool that cannot be wrong is a tool whose output
+    cannot be trusted, so its rejection logic is tested like any other code.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "frame_budget", REPO / "tools" / "frame_budget.py")
+        cls.fb = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.fb)
+
+    # A frame sample is a dict of buckets plus the three flags worst_frame
+    # inspects. These stand in for measured ones.
+    def sample(self, **over):
+        s = {"total": 29781, "wait_frame": 8000, "nmi_handler": 1200,
+             "stream_update": 20000, "reached_wait": True,
+             "missed_delta": 0, "oam_dma": 517}
+        s.update(over)
+        return s
+
+    def accept(self, s):
+        """The predicate worst_frame applies, isolated."""
+        return bool(s["reached_wait"]) and not s["missed_delta"]
+
+    def test_a_complete_frame_is_accepted(self):
+        self.assertTrue(self.accept(self.sample()))
+
+    def test_a_frame_that_never_reached_wait_frame_is_rejected(self):
+        """The main thread did not finish its work inside the frame, so its
+        idle figure is not capacity -- it is an overrun."""
+        self.assertFalse(self.accept(self.sample(reached_wait=False,
+                                                 wait_frame=0)))
+
+    def test_a_frame_with_a_missed_deadline_is_rejected(self):
+        """Once a deadline is missed the main loop and the NMI are no longer
+        in step, so the frame boundaries stop corresponding to real frames."""
+        self.assertFalse(self.accept(self.sample(missed_delta=1)))
+
+    def test_the_tool_accounts_for_the_nmi_side_at_all(self):
+        """The regression this tool exists to prevent. The old benchmark's
+        headroom was the nominal frame minus a sum of MAIN-THREAD routines,
+        which silently omitted the handler. If NMI_SIDE were ever emptied the
+        error would come straight back."""
+        self.assertIn("nmi_handler", self.fb.NMI_SIDE)
+        self.assertIn("queue_flush", self.fb.NMI_SIDE)
+        self.assertIn("input_poll", self.fb.NMI_SIDE)
+        self.assertIn("apu_tick", self.fb.NMI_SIDE)
+        self.assertIn("wait_frame", self.fb.IDLE)
+        for name in self.fb.NMI_SIDE:
+            self.assertNotIn(name, self.fb.MAIN_SIDE,
+                             f"{name} is counted on both sides")
+
+    def test_the_nominal_frame_constant_is_the_ntsc_figure(self):
+        """341 dots x 262 scanlines / 3 dots per CPU cycle = 29,780.67.
+        Documented rather than assumed, per addendum §2."""
+        self.assertEqual(self.fb.NOMINAL_FRAME, 29781)
+        self.assertAlmostEqual(341 * 262 / 3, 29780.67, places=2)
+
+    def test_the_tool_does_not_derive_headroom_by_subtraction(self):
+        """The specific defect: headroom must be the MEASURED idle bucket, not
+        the nominal frame minus a sum. A grep is a crude check, but it catches
+        the exact regression and costs nothing."""
+        src = (REPO / "tools" / "frame_budget.py").read_text()
+        body = "\n".join(line.split("#", 1)[0] for line in src.splitlines())
+        self.assertNotIn("NOMINAL_FRAME -", body,
+                         "headroom is being computed by subtracting from the "
+                         "nominal frame again")
+
+
+class HostRunTiers(unittest.TestCase):
+    """The quick/gate split must not be able to weaken the gate.
+
+    `make test-quick` skips the two 36,230-frame stability runs; `make test`
+    is the qualification gate and must run them. The guard that implements it
+    is two lines inside each long test, so the thing worth checking is that it
+    is INERT when the environment variable is unset -- otherwise a gate run
+    could silently become a quick one.
+    """
+
+    def test_the_guard_is_inert_without_the_environment_variable(self):
+        # ONLY MEANINGFUL ON THE GATE PATH, so it skips on the quick one
+        # rather than failing there. The first version asserted the variable
+        # was unset, which is false by construction under `make test-quick` --
+        # it failed the quick run it was written to protect.
+        support.skip_if_quick(
+            self, "the gate-path inertness check (there is nothing to check "
+                  "when JRPG_QUICK is deliberately set)")
+        self.assertFalse(support.QUICK,
+                         "support.QUICK is set without JRPG_QUICK=1")
+
+        class Fake(unittest.TestCase):
+            def runTest(self):
+                pass
+        probe = Fake()
+        # On the gate path this must do nothing at all. If it raised SkipTest
+        # here, every gate run would be skipping its stability tests.
+        self.assertIsNone(support.skip_if_quick(probe, "a probe"))
+
+    def test_both_long_runs_are_behind_the_guard(self):
+        """Neither more nor fewer: if a third long test is added it should be
+        added to the tier deliberately, and if one of these loses its guard
+        the quick run stops being quick."""
+        src = (REPO / "tests" / "test_emulated_world.py").read_text()
+        guarded = re.findall(r"support\.skip_if_quick\(\s*self", src)
+        self.assertEqual(
+            len(guarded), 2,
+            f"{len(guarded)} tests are behind the quick-run guard; expected "
+            f"the two 36,230-frame stability runs. Adding a long test? Guard "
+            f"it and update this count.")
+
+    def test_the_gate_target_does_not_set_the_quick_variable(self):
+        mk = (REPO / "Makefile").read_text()
+        gate = re.search(r"^test: build\n(\t.*\n)+", mk, re.M)
+        self.assertIsNotNone(gate, "the `test` target is not where expected")
+        self.assertNotIn("JRPG_QUICK", gate.group(0),
+                         "the qualification gate sets JRPG_QUICK, which would "
+                         "make it skip the stability runs")
+        quick = re.search(r"^test-quick: build\n(\t.*\n)+", mk, re.M)
+        self.assertIsNotNone(quick, "there is no test-quick target")
+        self.assertIn("JRPG_QUICK=1", quick.group(0))

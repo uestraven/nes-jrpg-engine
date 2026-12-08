@@ -1,0 +1,64 @@
+{
+  "script": "qualify_save.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [
+    "phase=reset",
+    "expect_seq=1"
+  ],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 2.2,
+  "timeouts": {
+    "mesen_seconds": 500,
+    "shell_seconds": 560,
+    "subprocess_seconds": 680
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/m0-diagnostics.nes",
+  "rom_sha256": "2a748cc4db5b8fbdfb97108f54de82048c6210cdc12ab1554107d9a5a6bbabde",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "30000",
+    "phase": "reset",
+    "after_reset_slot_a_class": "0",
+    "after_reset_slot_b_class": "2",
+    "after_reset_slot_a_seq": "1",
+    "after_reset_slot_b_seq": "0",
+    "after_reset_wp": "0",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "500",
+    "checks": "12",
+    "failures": "0"
+  },
+  "report_lines": [
+    "-- save phase: reset --",
+    "PASS booted into the menu (got 0, want 0)",
+    "INFO issuing a console reset at frame 151",
+    "PASS booted back into the menu after the reset (got 0, want 0)",
+    "PASS the menu is drawn after the reset",
+    "PASS entered the save memory screen",
+    "PASS opened the save screen after the reset",
+    "INFO after_reset: slot A VALID seq 1, slot B NO RECORD seq 0, wp 0, scan 0",
+    "PASS the record is still VALID after a reset",
+    "PASS the sequence number survived the reset (got 1, want 1)",
+    "INFO screenshot save-after-reset: 2463 bytes PNG",
+    "PASS returned to the menu before exit"
+  ],
+  "checks": 8,
+  "failures": [],
+  "blobs": {
+    "save-after-reset": {
+      "bytes": 2463,
+      "crc32": "72A5BAB2"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": "1a43503984f6688aec271831895cb842e84ac513cf29842fa1c8a32be52f3713",
+  "nvram_result_sha256": "1a43503984f6688aec271831895cb842e84ac513cf29842fa1c8a32be52f3713",
+  "sram_channel": null
+}
