@@ -445,8 +445,11 @@ the next candidate** — the larger remaining saving, at no RAM cost.
 
 1. **The 8/3 target still fails the reservation by 983 cycles** as built. It is
    **deadline-clean** — it is the reservation it fails, not the frame.
-2. Capacity retaining the reservation is **4** with 195 cycles of margin
-   (008-B). Build on 3.
+2. Capacity retaining the reservation is **4** with **133** cycles of margin.
+   Build on 3. *(Corrected under Assignment 008-C.2 §21: this line said 195,
+   which was 008-B's figure carried over. The corrected baseline measured
+   133 — §5b of this handoff has always given 133 in its table, so the two
+   disagreed. 008-C.2's figure is +844.)*
 3. **Entities do not collide with each other**, and two may occupy one
    metatile. Not in scope.
 4. **The selective park regresses at 51 or more entries vacated.**

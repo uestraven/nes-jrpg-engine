@@ -1,0 +1,48 @@
+state 9: 8 active on both builds
+route 280 frames, every frame measured instruction-level on BOTH builds
+
+frames sampled: baseline 280, candidate 280; shared 280; valid on both 280
+overrun or incomplete: baseline 0, candidate 0
+
+--- THE BINDING FRAME OF EACH BUILD (not the same frame) ---
+  baseline
+    worst valid frame            frame_count 146
+    reclaimable idle                3517  (margin -983)
+    crossing / rendered / moving row / 3 / 0
+    ent_update_all / ent_draw_all   2288 / 3795
+  candidate
+    worst valid frame            frame_count 116
+    reclaimable idle                4949  (margin +449)
+    crossing / rendered / moving row / 3 / 1
+    ent_update_all / ent_draw_all    853 / 3802
+
+  improvement in the WORKLOAD MINIMUM: +1432 cycles
+  (frame_count 146 against 116 -- DIFFERENT FRAMES, so this is a property of the workload, not a per-frame saving)
+  THE BINDING FRAME MOVED.
+  the baseline's binding frame, on the candidate: 4966 idle (+1449)
+  the candidate's binding frame, on the baseline: 3675 idle (+1274)
+
+--- FRAME-ALIGNED NET SAVING, same frame on both builds ---
+  frames compared              280
+  minimum                         +909
+  median (typical)               +1263
+  mean                           +1211
+  maximum                        +1460
+  the frame that saved the least frame_count 348: 20953 -> 21862 (+909), - crossing, 3 rendered, 3 moving
+  the frame that saved the most  frame_count 236: 20315 -> 21775 (+1460), - crossing, 3 rendered, 0 moving
+
+--- NET SAVING BY CONDITION ---
+  row crossing                            min   +924  median  +1265  max  +1449  (18 frames)
+  column crossing                         min   +910  median  +1101  max  +1362  (17 frames)
+  no crossing                             min   +909  median  +1264  max  +1460  (245 frames)
+  3 rendered                              min   +909  median  +1258  max  +1460  (264 frames)
+  no entity moving                        min  +1348  median  +1448  max  +1460  (52 frames)
+  at least one moving                     min   +909  median  +1104  max  +1362  (228 frames)
+
+--- ENTITY PATH COST, same frames ---
+  ent_update_all   baseline max   2434  candidate max   1264  delta -1170
+                   baseline mean  2094  candidate mean   878  delta -1216
+  ent_draw_all     baseline max   3799  candidate max   3804  delta +5
+                   baseline mean  3673  candidate mean  3678  delta +5
+
+written to /tmp/fa9.json

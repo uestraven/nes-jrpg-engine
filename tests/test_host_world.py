@@ -1054,10 +1054,27 @@ class HostWorldMemoryAllocation(unittest.TestCase):
     # ------------------------------------------- the entity table (M1-D.0)
     def test_the_entity_table_is_a_fixed_capacity_allocation(self):
         """Assignment 008 section 7 asks for a compact fixed-capacity table.
-        Fixed capacity means the eleven arrays are all exactly ENT_MAX bytes
+        Fixed capacity means every per-entity array is exactly ENT_MAX bytes
         and the allocation does not depend on the map -- so a reader of the
         map file can see the whole entity cost at a glance, and no map can
-        make it grow."""
+        make it grow.
+
+        THE ARRAYS ARE NAMED, not just counted. The count alone went from 11
+        to 12 when Assignment 008-C.2 added `ent_beh`, and a bare number
+        would have been satisfied by any twelfth array at all -- including one
+        added by accident. Adding a per-entity array is a deliberate RAM
+        decision: 12 bytes at the benchmark capacity, 8 in the proposed
+        production configuration, and it must be recorded in
+        PRODUCTION_MEMORY_MAP.md as well as here.
+        """
+        expected = [
+            "ent_def",      # ROM definition index; ENT_FREE = empty
+            "ent_mt_x", "ent_mt_y",
+            "ent_off_x", "ent_off_y",
+            "ent_dir", "ent_step", "ent_pose", "ent_walk",
+            "ent_flags", "ent_timer",
+            "ent_beh",      # 008-C.2: the cached behaviour classification
+        ]
         inc = (REPO / "src" / "world" / "world.inc").read_text()
         m = re.search(r"^ENT_MAX\s*=\s*(\d+)", inc, re.M)
         self.assertIsNotNone(m, "ENT_MAX is not declared in world.inc")
@@ -1065,9 +1082,13 @@ class HostWorldMemoryAllocation(unittest.TestCase):
         ram = (REPO / "src" / "world" / "ram_world.s").read_text()
         arrays = re.findall(r"^(ent_\w+):\s*\.res\s+(\S+)", ram, re.M)
         sized = [(n, s) for n, s in arrays if s == "ENT_MAX"]
-        self.assertEqual(len(sized), 11,
-                         f"expected 11 per-entity arrays of ENT_MAX bytes, "
-                         f"found {len(sized)}: {[n for n, _ in sized]}")
+        self.assertEqual(
+            [n for n, _ in sized], expected,
+            f"the per-entity arrays are not the expected set. Found "
+            f"{[n for n, _ in sized]}. Adding or removing one changes the "
+            f"RAM cost per entity -- update this list, "
+            f"PRODUCTION_MEMORY_MAP.md and the memory figures in the "
+            f"milestone report together.")
         for name, size in arrays:
             self.assertIn(size, ("ENT_MAX", "1"),
                           f"{name} is .res {size}; a per-entity array must be "

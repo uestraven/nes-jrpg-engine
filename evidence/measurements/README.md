@@ -131,3 +131,29 @@ and `frame_budget.py` crashed on state 9.** All three carried their own copy of
 the benchmark label list. The count now comes from `maplib.bench_labels()`,
 which reads `ENT_BENCH_STATES` from the assembly source. The fourth duplicated
 ROM constant in this project to produce a wrong result.
+
+### Added by Assignment 008-C.2 (Lever 4, behaviour-definition caching)
+
+| File | Produced by | What it establishes |
+|---|---|---|
+| `frame-budget-008c2.txt` | `frame_budget.py --states 2,3,4,5,6,7,8,9` | the re-measured population series; eight distributed and twelve crowded are deadline-clean, twelve distributed is not |
+| `frame-aligned-008c2.txt` / `.json` | `compare_frame_budget.py --state 9` | the two binding-frame identities and the frame-aligned net saving distribution — min +909, median +1,263, max +1,460 over 280 frames measured on BOTH builds |
+| `synchronized-008c2.txt` / `.json` | `measure_synchronized.py --state 9` | the representative co-occurrence frequencies, and the instrumented upper bounds including the one shortfall (eight simultaneous decisions on a row crossing, −567) |
+| `sustained-moving-008c2.txt` | `make test` / the targeted run of `EmulatedMovingEntityStability` | the 36,232-frame sustained qualification, verbatim, including the four four-rendered reservation violations |
+| `mesen-authentic-008c2.txt` | `tools/container/qualify.py` | 7 items, 382 authentic checks, 0 failed |
+
+**Two figures for the same workload, and which to cite.** Three
+independently measured representative routes give the worst three-rendered
+frame as **4,846 (+346)** (the 440-frame classified route), **4,846 (+346)**
+(`measure_synchronized`) and **4,571 (+71)** (the 36,232-frame sustained
+run's 343 measured three-rendered frames). All three are measured; the spread
+is how much of the map each route covers, not measurement noise. **Cite
++71** — the lowest, and the one to plan against.
+
+**Why the frame-aligned saving and the workload improvement differ.** The
+improvement in the workload minimum is +1,432 and is the difference between
+two DIFFERENT frames, because the binding frame moved when the cache landed.
+The frame-aligned net saving is measured on the same frame of the same route
+on both builds and has a distribution. Assignment 008-C.2's preliminary
+acceptance §1 requires the two be kept apart; `compare_frame_budget.py`
+reports both and names both binding frames.
