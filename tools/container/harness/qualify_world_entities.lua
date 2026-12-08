@@ -28,7 +28,14 @@
 
 -- Nine: the eight cycling populations plus 008-B's eight-active /
 -- three-rendered resource fixture (state 8).
-local ENT_BENCH_STATES = 9
+-- THE STATE COUNT IS DISCOVERED, NOT DECLARED. This script carried
+-- `ENT_BENCH_STATES = 9` as a literal, and when Assignment 008-C.1 added the
+-- moving fixture as state 9 the script simply never visited it: the loops are
+-- bounded by this number, the ROM-versus-script count check only compared the
+-- states the script knew about, and 360 authentic checks passed while saying
+-- nothing at all about the new population. It is counted by pressing SELECT
+-- until the state wraps, which is both authentic and self-correcting.
+local ENT_BENCH_STATES = nil            -- set by discoverStateCount()
 local ENT_MAX = 12
 local SPRITE_LIMIT = 8                  -- the PPU's eight sprite output units
 local ENT_F_ACTIVE, ENT_F_VISIBLE, ENT_F_DRAWN = 0x80, 0x20, 0x10
@@ -36,10 +43,14 @@ local ENT_F_ACTIVE, ENT_F_VISIBLE, ENT_F_DRAWN = 0x80, 0x20, 0x10
 -- The populations entity.s's ent_bench_counts declares, in SELECT order. Read
 -- from ROM below rather than trusted from here: a table in a script that
 -- disagreed with the ROM would silently qualify the wrong workload.
-local EXPECT_COUNTS = { 0, 2, 4, 6, 8, 12, 8, 12, 8 }
+local EXPECT_COUNTS = { 0, 2, 4, 6, 8, 12, 8, 12, 8, 8 }
 local LABELS = { "player only", "2 NPCs", "4 NPCs", "6 NPCs", "8 NPCs",
                  "12 NPCs", "8 crowded", "12 crowded",
-                 "8 active 3 rendered" }
+                 "8 active 3 rendered", "8 active 3 rendered moving" }
+-- The two resource fixtures, by SELECT index. State 8 must NOT move -- it is
+-- the historical comparison for every measurement taken before movement
+-- worked -- and state 9 must.
+local STATE_STATIONARY, STATE_MOVING = 8, 9
 
 -- ---------------------------------------------------------------- helpers
 
@@ -79,8 +90,19 @@ local function flagCounts()
   return active, visible, drawn
 end
 
+-- How many populations SELECT cycles through, found by cycling it.
+local function discoverStateCount()
+  local seen = 0
+  for _ = 1, 32 do
+    if not H.press("select") then return seen end
+    seen = seen + 1
+    if H.u8("ent_state") == 0 then return seen end
+  end
+  return seen
+end
+
 local function selectState(want)
-  for _ = 1, ENT_BENCH_STATES * 2 do
+  for _ = 1, (ENT_BENCH_STATES or 16) * 2 do
     if H.u8("ent_state") == want then return true end
     if not H.press("select") then return false end
   end
@@ -124,6 +146,17 @@ local function main()
   H.checkEq(H.u8("ent_state"), 0,
             "entities: the ROM starts in the control state, player only")
   H.checkEq(H.u8("ent_count"), 0, "entities: no entity is active at boot")
+
+  ENT_BENCH_STATES = discoverStateCount()
+  H.log("ENT populations discovered by cycling SELECT: " .. ENT_BENCH_STATES)
+  H.meta("bench_states", ENT_BENCH_STATES)
+  H.checkEq(ENT_BENCH_STATES, #EXPECT_COUNTS,
+            "entities: SELECT cycles through " .. #EXPECT_COUNTS
+            .. " populations, so this script visits all of them. If this "
+            .. "fails the ROM gained or lost a population and the script "
+            .. "would otherwise have skipped it in silence")
+  H.checkEq(H.u8("ent_state"), 0,
+            "entities: cycling SELECT returned to the control state")
 
   -- The population table, read out of ROM through the window the engine uses.
   -- Checking the script's expectations against the ROM rather than the other
@@ -251,6 +284,81 @@ local function main()
     -- sprite the PPU drops, so the player cannot be the one obscured.
     H.check(H.oam8(0) < 0xEF or H.u8("ent_drawn") == 0,
             "entities: the player still holds OAM slot 0 at state " .. state)
+  end
+
+  -- ------------------------------------------- the two resource fixtures
+  -- Assignment 008-C.1 §11 asks for an AUTHENTIC movement qualification.
+  -- Read-only throughout: the positions are sampled from RAM while the ROM
+  -- runs unmodified, with no memory write, no injected state and no cheat.
+  --
+  -- WHY THIS CHECK HAS TO EXIST. Through M1-D.0, 008-A and 008-B this script
+  -- reported pacing populations with every assertion passing, and not one
+  -- entity ever took a step -- `can_step` compared the raw mt_flags byte. A
+  -- qualification that cannot tell a moving NPC from a stationary one did not
+  -- qualify movement.
+  local function observeMovement(state, frames)
+    H.check(selectState(state), "entities: reached fixture state " .. state)
+    H.press("start")
+    local was, moved, stepped = {}, {}, 0
+    for i = 0, ENT_MAX - 1 do
+      was[i] = { H.u8("ent_mt_x", i), H.u8("ent_mt_y", i) }
+      moved[i] = 0
+    end
+    for _, button in ipairs({ "down", "up", "right", "left" }) do
+      for _ = 1, frames do
+        H.hold(button, 1)
+        for i = 0, H.u8("ent_count") - 1 do
+          if H.u8("ent_step", i) ~= 0 then stepped = stepped + 1 end
+          local x, y = H.u8("ent_mt_x", i), H.u8("ent_mt_y", i)
+          if x ~= was[i][1] or y ~= was[i][2] then
+            moved[i] = moved[i] + 1
+            was[i] = { x, y }
+          end
+        end
+      end
+      H.release(2)
+    end
+    local movers, steps = 0, 0
+    for i = 0, ENT_MAX - 1 do
+      if moved[i] > 0 then movers = movers + 1 end
+      steps = steps + moved[i]
+    end
+    H.log(string.format(
+      "ENT fixture state %d: %d entities changed metatile, %d completed "
+      .. "steps observed, %d frames with a step in progress",
+      state, movers, steps, stepped))
+    H.meta("state" .. state .. "_movers", movers)
+    H.meta("state" .. state .. "_completed_steps", steps)
+    H.meta("state" .. state .. "_stepping_frames", stepped)
+    return movers, steps, stepped
+  end
+
+  if ENT_BENCH_STATES > STATE_MOVING then
+    local mv, msteps, mframes = observeMovement(STATE_MOVING, 90)
+    H.check(mframes > 0,
+            "entities: state " .. STATE_MOVING .. " had a step in progress "
+            .. "on at least one frame. Zero means the collision-class "
+            .. "defect is back and no NPC can move")
+    H.check(msteps > 0,
+            "entities: " .. msteps .. " completed steps observed at state "
+            .. STATE_MOVING .. " -- an entity that starts a step must arrive")
+    H.check(mv >= 2,
+            "entities: " .. mv .. " entities changed metatile at state "
+            .. STATE_MOVING .. "; the moving fixture must move more than one")
+  end
+
+  if ENT_BENCH_STATES > STATE_STATIONARY then
+    local sv, ssteps, sframes = observeMovement(STATE_STATIONARY, 60)
+    H.checkEq(sframes, 0,
+              "entities: state " .. STATE_STATIONARY .. " is the STATIONARY "
+              .. "fixture and must stay comparable with every measurement "
+              .. "taken before movement worked; it had " .. sframes
+              .. " frames with a step in progress")
+    H.checkEq(ssteps, 0,
+              "entities: the stationary fixture changed metatile " .. ssteps
+              .. " times")
+    H.checkEq(sv, 0, "entities: the stationary fixture had " .. sv
+              .. " entities move")
   end
 
   -- ------------------------------------------------- the qualified workload

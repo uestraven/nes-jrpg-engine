@@ -162,8 +162,9 @@ a separate question answered by measurement in `M1D0_REPORT.md` §8.
 
 Three things are explicitly benchmark-only:
 
-* **Behaviour is synthetic** — stand, animate, pace. §8 permits this and forbids
-  production dialogue, story events and pathfinding.
+* **Behaviour is synthetic** — stand, animate, pace horizontally, pace
+  vertically. §8 permits this and forbids production dialogue, story events and
+  pathfinding.
 * **The NPC definitions are a static table in `WORLDRO`, not a section of the
   compiled map.** Adding an NPC table to the map format is M1-D.1's work and
   §15 gates it. A benchmark that changed the map format would commit the project
@@ -173,9 +174,23 @@ Three things are explicitly benchmark-only:
   sprite depicts is irrelevant — four OAM entries cost the same whatever is in
   them.
 
-`SELECT` cycles the population through eight states; the vertical-blank band
+`SELECT` cycles the population through **ten** states; the vertical-blank band
 instrument moved to **B held + SELECT**. `docs/hardware/DEMO_QUICK_START.md`
-documents both.
+documents both. Two of the ten are resource fixtures rather than population
+steps: **state 8 is eight active with three rendered and every entity
+stationary**, retained unchanged so the measurements taken before movement
+worked stay comparable, and **state 9 is the same population moving**. The
+count is read from the sources by the tests rather than hardcoded — a
+duplicated copy of it has already produced a false failure.
+
+**No benchmark NPC moved before Assignment 008-C.1.** `can_step` compared the
+raw `mt_flags` byte against `COLL_OPEN` instead of masking out the collision
+class in bits 5–6, and only one metatile in the whole tileset has a raw byte of
+zero, so 83 of 84 were refused. The root cause was `can_step`'s own header
+comment, which claimed `player_terrain_at` returns a decoded collision class;
+it returns the raw byte. Both paths now go through the `mt_collision` macro in
+`world.inc` so they cannot diverge again, and `HostCollisionClassification`
+asserts it.
 
 ---
 
@@ -187,7 +202,23 @@ documents both.
 | Per-entity CPU cost, fixed and marginal separated | **measured** — Python verification emulator, cycle counted |
 | OAM occupancy, sprites per scanline, dropout | **measured** — both the Python emulator and authentic Mesen 2.1.1, sprite limits intact |
 | Zero missed deadlines at two entities | **measured** — both mechanisms |
-| Four or more entities miss deadlines on a row crossing | **measured** — both mechanisms |
+| **Twelve** entities miss deadlines on a row crossing | **measured.** The boundary was four at M1-D.0, moved to eight by Lever 0 and to twelve by Lever 1. It is pinned from both sides and has objected twice when a capacity claim went stale |
+| Completed steps in all four directions, one pixel per frame, the logical metatile held until completion, no movement when refused | **measured** — `EmulatedEntityMovementCoverage`, instruction-level |
+| Spawn placement of every entity in every population | **measured against an independent oracle** — `EmulatedSpawnClamp`, 1,536 clamp inputs and 68 placements |
 | What a cheaper draw path or a split row crossing would allow | **calculated**, from measured components. Not implemented, not qualified |
 | Cost of music, dialogue or event systems | **estimated**, from the platform's conventions. Reservations, not qualification |
 | Behaviour of any of this on a real NES | **no evidence.** Optional M9 |
+
+**Every CPU figure published before Assignment 008-C.1 describes stationary
+entities**, because of the `can_step` defect above. The population, OAM,
+sprite-per-scanline and VRAM figures from that period stand — they do not
+depend on movement. The per-entity costs, capacities and deficits do, and the
+corrected baseline is in `M1D0C_REPORT.md`: the eight-active / three-rendered
+deficit is **983 cycles** on a moving fixture, not the 867 measured when
+nothing moved.
+
+**Movement turned out to be cheaper than refusing to move.** `step_advance` is
+48 cycles; a movement *decision* is about 247, and a mid-step entity skips
+`anim_advance`'s behaviour lookup entirely. So the binding frame is the one
+where entities are **idle and evaluating**, not the one where the most are
+moving.

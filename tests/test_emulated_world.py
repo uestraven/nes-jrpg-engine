@@ -3118,44 +3118,64 @@ class EmulatedEntityFrameBudget(unittest.TestCase):
         008-B's Lever 1 recovered another ~1,075 on every frame and eight
         became deadline-clean too, so it failed again; the pin is now TWELVE.
 
-        Measured on the 008-B build: four, six and eight entities overrun on
-        no condition; twelve overruns on every walking condition.
-        M1D0B_REPORT.md §7.
+        THEN IT MOVED A THIRD TIME, AND DOWNWARD. Assignment 008-C.1 fixed
+        `can_step`, so benchmark entities move for the first time. Movement is
+        not free, and eight entities had only 57 cycles of idle left on the
+        008-B build -- the thinnest margin in the series. It now overruns on a
+        southward walk, so the boundary came back to EIGHT.
 
-        Twice now this test has been the only thing that objected to a
+        That direction matters: the first two moves were optimizations making
+        more entities affordable. This one is the WORKLOAD getting more
+        honest, and the pin is the only thing in the suite that noticed.
+        M1D0C_REPORT.md §3c.
+
+        Measured on this build: four and six overrun on no condition; eight
+        overruns on a southward walk; twelve overruns on every walking
+        condition.
+
+        Three times now this test has been the only thing that objected to a
         capacity claim going stale. Nothing else in the suite cares what the
         boundary is, so when it fails the response is to re-measure the series
         and move it -- never to delete it.
         """
-        self.assertTrue(select_state(self.s, 5), "+12 NPCs")
+        self.assertTrue(select_state(self.s, 4), "+8 NPCs")
         self.s.press(BUTTON_START)
         self.walk(BUTTON_DOWN, 150)
         self.walk(BUTTON_UP, 150)
         self.assertGreater(self.s.u16("missed_count"), 0,
-            "twelve entities no longer miss a deadline. That is good news, "
+            "eight entities no longer miss a deadline. That is good news, "
             "but the capacity recommendation rests on where this boundary "
             "is -- re-measure the population series and move the pin, as "
-            "008-A did at four and 008-B did at eight.")
+            "008-A did at four, 008-B did at eight, and 008-C.1 did when "
+            "making the entities move brought it back to eight.")
 
-    def test_four_six_and_eight_entities_are_now_deadline_clean(self):
+    def test_four_and_six_entities_are_deadline_clean(self):
         """The positive half of the same boundary.
 
         M1-D.0: four missed 10 deadlines on a southward walk, six missed 19,
         eight missed 19. After Lever 0 four and six were clean and eight still
-        overran. After Lever 1 all three are clean. Pinned so a regression in
-        either the streaming or the sprite path shows up here as well as in
-        the timing measurements."""
-        for state, label in ((2, "+4 NPCs"), (3, "+6 NPCs"), (4, "+8 NPCs")):
+        overran. After Lever 1 all three were clean. After 008-C.1 made the
+        entities actually move, eight overruns again and **four and six are
+        the clean populations**. Pinned so a regression in either the
+        streaming or the sprite path shows up here as well as in the timing
+        measurements.
+
+        EIGHT IS DELIBERATELY NOT IN THIS LIST, and removing it was not a
+        convenience: it is pinned from the other side by
+        `test_a_population_beyond_the_qualified_one_is_known_to_overrun`, so
+        the boundary is still closed from both directions.
+        """
+        for state, label in ((2, "+4 NPCs"), (3, "+6 NPCs")):
             self.assertTrue(select_state(self.s, state), label)
             self.s.press(BUTTON_START)
             self.walk(BUTTON_DOWN, 150)
             self.walk(BUTTON_UP, 150)
             self.assertEqual(
                 self.s.u16("missed_count"), 0,
-                f"{label} missed {self.s.u16('missed_count')} deadlines. On "
-                f"the 008-B build four, six and eight entities are all "
-                f"deadline-clean -- this is a regression in the streaming "
-                f"path, the sprite path or entity cost.")
+                f"{label} missed {self.s.u16('missed_count')} deadlines. Four "
+                f"and six entities are deadline-clean on this build -- this "
+                f"is a regression in the streaming path, the sprite path or "
+                f"entity cost.")
 
     def test_the_stack_margin_is_ample_at_every_population(self):
         """The 6502 stack wraps silently, so the margin has to be observed

@@ -1,0 +1,65 @@
+{
+ "frames": 280,
+ "routines": {
+  "ent_update_all": {
+   "calls": 276,
+   "exclusive": 108652,
+   "per_call": 393.6666666666667,
+   "per_frame": 388.04285714285714
+  },
+  "behaviour": {
+   "calls": 1856,
+   "exclusive": 60690,
+   "per_call": 32.699353448275865,
+   "per_frame": 216.75
+  },
+  "step_advance": {
+   "calls": 369,
+   "exclusive": 17856,
+   "per_call": 48.390243902439025,
+   "per_frame": 63.77142857142857
+  },
+  "anim_advance": {
+   "calls": 2227,
+   "exclusive": 71998,
+   "per_call": 32.32959137853615,
+   "per_frame": 257.1357142857143
+  },
+  "def_byte_beh": {
+   "calls": 3713,
+   "exclusive": 319870,
+   "per_call": 86.148666846216,
+   "per_frame": 1142.392857142857
+  },
+  "can_step": {
+   "calls": 27,
+   "exclusive": 1666,
+   "per_call": 61.7037037037037,
+   "per_frame": 5.95
+  },
+  "player_terrain_at": {
+   "calls": 44,
+   "exclusive": 3036,
+   "per_call": 69.0,
+   "per_frame": 10.842857142857143
+  },
+  "ent_draw_all": {
+   "calls": 280,
+   "exclusive": 170264,
+   "per_call": 608.0857142857143,
+   "per_frame": 608.0857142857143
+  },
+  "ent_screen_pos": {
+   "calls": 2240,
+   "exclusive": 418858,
+   "per_call": 186.99017857142857,
+   "per_frame": 1495.9214285714286
+  },
+  "ms_draw_16x16_at": {
+   "calls": 1088,
+   "exclusive": 595220,
+   "per_call": 547.0772058823529,
+   "per_frame": 2125.785714285714
+  }
+ }
+}

@@ -1,0 +1,35 @@
+state 9: active 8, visible 3, rendered 3
+route: 440 frames, every one measured instruction-level
+
+valid frames 440   incomplete 0   overruns 0
+   deadline-clean: every frame of the route was complete and met its deadline
+   unmeasured inter-leg intervals: 8 (counters re-baselined after each; §7.1)
+
+population composition of the samples (active, visible, rendered):
+   (8, 3, 3)          424 frames  <-- the claimed workload
+   (8, 1, 1)           16 frames
+
+simultaneously-moving entities across the samples:
+   0 moving:    84 frames
+   1 moving:   154 frames
+   2 moving:   162 frames
+   3 moving:    40 frames
+
+minimum reclaimable idle, by class:
+   any valid frame                                  3517  (margin -983, 440 frames)
+   exactly 3 rendered                               3517  (margin -983, 424 frames)
+   ROW crossing + exactly 3 rendered                3517  (margin -983, 28 frames)
+   COLUMN crossing + exactly 3 rendered             5109  (margin +609, 28 frames)
+   MORE than 3 rendered                           NO SAMPLE
+   FEWER than 3 rendered                            6699  (margin +2199, 16 frames)
+   no entity moving                                 3517  (margin -983, 84 frames)
+   at least one entity moving                       3675  (margin -825, 356 frames)
+   exactly 3 rendered AND moving                    3675  (margin -825, 356 frames)
+   ROW crossing + 3 rendered + moving               3675  (margin -825, 21 frames)
+   COLUMN crossing + 3 rendered + moving            5109  (margin +609, 28 frames)
+
+crossings: 28 row (28 with exactly 3 rendered), 29 column (28 with exactly 3)
+frames below the 4500-cycle reservation: 13 of 440
+   worst: 3517 cycles, row, active 8 visible 3 rendered 3
+
+per-frame records written to /tmp/mixed9.json

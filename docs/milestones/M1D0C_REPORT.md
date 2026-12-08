@@ -263,11 +263,12 @@ interval**, over 280 frames of the state-9 route.
 
 | | |
 |---|--:|
-| Binding frames sampled (row crossing, exactly 3 rendered) | **20** |
-| Idle across them | 3,517 – 5,848 |
-| Lookup cost across them | 862 – 1,378 |
+| Valid frames measured (route of 280, zero overruns, zero incomplete) | **280** |
+| Binding frames (row crossing, exactly 3 rendered) | **18** |
+| Idle across the binding frames | **3,517 – 19,819** |
+| Lookup cost across them | **862 – 1,378** |
 | Calls per frame | 10 – 16 |
-| Callers | `behaviour` **1,864**, `anim_advance` **1,863** — two per active entity |
+| Callers, cycles over the whole route | `behaviour` **160,584**, `anim_advance` **160,498** — within 0.05% of each other, which is two lookups per active entity per frame |
 
 **The worst binding frame is also the most expensive to look up**, which is
 favourable and not a coincidence: a frame where no entity is mid-step is the
@@ -278,6 +279,7 @@ the maximum lookup cost are the same frame.
 | On the worst binding frame | Cycles |
 |---|--:|
 | Reclaimable idle, measured | **3,517** |
+| `ent_update_all` on that frame, measured | 2,288 |
 | **Gross lookup cost removed**, measured | **1,378** (16 calls) |
 | Replacement cost, calculated (16 × `lda ent_beh, x`) | **64** |
 | Additional bookkeeping, calculated (spawn only, not per frame) | ~11 per entity, once |
@@ -308,21 +310,40 @@ that matters.
 
 ## 3. Why the moving subset is cheaper than the worst frame — §5 of the prior assignment
 
-Measured exclusive costs over 1.2M instructions of the state-9 route:
+Exclusive per-routine costs over the 280-frame state-9 route, every
+instruction attributed to the innermost named routine
+(`tools/profile_entity_update.py --state 9`):
 
-| Routine | Calls | Exclusive | Per call |
-|---|--:|--:|--:|
-| `ent_screen_pos` | 1,088 | 204,439 | **187** |
-| **`def_byte_beh`** | **1,848** | **159,200** | **86** |
-| `anim_advance` | 1,092 | 35,326 | 32 |
-| `behaviour` | 924 | 30,168 | 32 |
-| `step_advance` | 168 | 8,108 | **48** |
-| `player_terrain_at` | 21 | 1,449 | 69 |
-| `can_step` | 13 | 784 | 60 |
+| Routine | Calls | Exclusive | Per call | Per frame |
+|---|--:|--:|--:|--:|
+| `ms_draw_16x16_at` | 1,088 | 595,220 | **547** | 2,126 |
+| `ent_screen_pos` | 2,240 | 418,858 | **187** | 1,496 |
+| **`def_byte_beh`** | **3,713** | **319,870** | **86** | **1,142** |
+| `ent_draw_all` (own code) | 280 | 170,264 | 608 | 608 |
+| `ent_update_all` (own code) | 276 | 108,652 | 394 | 388 |
+| `anim_advance` | 2,227 | 71,998 | 32 | 257 |
+| `behaviour` | 1,856 | 60,690 | 33 | 217 |
+| `step_advance` | 369 | 17,856 | **48** | 64 |
+| `player_terrain_at` | 44 | 3,036 | 69 | 11 |
+| `can_step` | 27 | 1,666 | 62 | 6 |
+
+**`def_byte_beh` is not the largest line item, and that must be said plainly.**
+`ms_draw_16x16_at` costs more (2,126 per frame) and `ent_screen_pos` costs more
+on average (1,496). The distinction is **removable** work:
+
+| Line item | Per frame | Removable | Why |
+|---|--:|--:|---|
+| `ms_draw_16x16_at` | 2,126 | **~0** | it writes the OAM bytes and clips the quadrants. There is no cheaper way to place a sprite |
+| `ent_screen_pos` | 1,496 | **990** (weighted, calculated) | the camera subtraction and the visibility test must happen every frame; only the `mt × 16 + off` derivation can go — Lever 2 |
+| **`def_byte_beh`** | 1,142 avg / **1,378** on the binding frame | **1,314** on the binding frame (projected) | **all of it**, bar a 4-cycle load. The result cannot change between spawns |
+
+So Lever 4 is not the biggest cost in the entity path. It is the biggest cost
+that **does not need to be paid at all**, which is a different and better
+property.
 
 **Movement is cheap and deciding not to move is expensive.** `step_advance` is
-48 cycles; a movement decision costs `behaviour` 32 + `def_byte_beh` 86 +
-`can_step` 60 + `player_terrain_at` 69 ≈ **247**. And a mid-step entity *skips*
+**48 cycles**; a movement *decision* costs `behaviour` 33 + `def_byte_beh` 86
++ `can_step` 62 + `player_terrain_at` 69 = **250**. And a mid-step entity *skips*
 `anim_advance`'s lookup entirely, saving a further 86.
 
 So a frame with three entities in motion is **cheaper** than a frame with
@@ -330,9 +351,86 @@ eight idle entities, and the binding condition is **idle entities evaluating
 movement**, not simultaneous movement. §5's instruction not to assume maximum
 simultaneous movement is the binding condition is confirmed by measurement.
 
-`ent_update_all` is **2,144 cycles** per frame at 8 active, of which
-`def_byte_beh` is **1,376** — roughly two-thirds of all entity update work is
-re-deriving an immutable ROM byte.
+**The whole update path is 2,085 cycles per frame averaged over the route, of
+which `def_byte_beh` is 1,142 — 55%.** On the binding frame specifically,
+`ent_update_all` costs **2,288** and `def_byte_beh` **1,378**, which is
+**60%**. Both pairs come from the same measured interval as each other
+(`tools/profile_entity_update.py` and `tools/measure_lever4.py`, both
+`--state 9`); neither mixes a cost from one frame with a total from another.
+
+---
+
+## 3b. The corrected baseline, and its two methods
+
+**Reconciled against the independent condition sweep.** `frame_budget.py`'s
+seven-condition sweep gives state 9's worst frame as **3,628** (walking south)
+and state 8's as **3,659** — the latter reproducing 008-B's figure exactly,
+which is the cross-check that the two methods agree. The 440-frame classified
+route is worse in both cases (3,517 and 3,633) and **the route figures are the
+ones cited**: the worse of two measurements of the same workload is the one a
+capacity claim must use.
+
+**The binding frame has NO entity moving**, which is the direct confirmation of
+the decomposition below:
+
+| Class, state 9, 440 classified frames | Min idle | Margin | Frames |
+|---|--:|--:|--:|
+| **no entity moving** | **3,517** | **−983** | 84 |
+| at least one entity moving | 3,675 | −825 | 356 |
+| **ROW crossing + 3 rendered** | **3,517** | **−983** | 28 |
+| ROW crossing + 3 rendered + moving | 3,675 | −825 | 21 |
+| COLUMN crossing + 3 rendered | 5,109 | +609 | 28 |
+| fewer than 3 rendered | 6,699 | +2,199 | 16 |
+
+Zero overruns and zero incomplete samples across all 440 frames. Simultaneous
+movement across the route: 0 moving in 84 frames, 1 in 154, 2 in 162, 3 in 40.
+
+---
+
+## 3c. The population boundary moved, and downward
+
+The corrected benchmark costs more than the stationary one, and it crossed a
+boundary. Complete-frame accounting, seven conditions per population:
+
+| Population | 008-B worst idle | **This build** | Overruns |
+|---|--:|--:|--:|
+| +4 NPCs | 4,695 | **4,633** | 0 |
+| +6 NPCs | 2,266 | **2,333** | 0 |
+| **+8 NPCs** | **57** | **314** (walk north) | **2 on walk south** |
+| +12 NPCs | — | — | yes |
+
+**Eight entities now miss a deadline.** On the 008-B build eight was
+deadline-clean with **57 cycles** of idle left — the thinnest margin anywhere
+in the series — and making the entities move was enough to cross it.
+
+**This is the workload getting more honest, not the engine getting slower.**
+Four and six moved by −62 and +67 cycles, which is route-to-route noise. The
++8 figure did not move much either; it had nowhere left to go.
+
+Consequences for the capacity table:
+
+| # | Capacity | 008-B | **This build** |
+|--:|---|--:|--:|
+| 1 | raw calculated CPU | 7 | 7 |
+| 2 | **raw measured clean** | **8** | **6** |
+| 3 | **retaining the 4,500 reservation** | 4 (margin 195) | **4 (margin 133)** |
+| 5 | native OAM | 15 | 15 |
+| 6 | **native scanline** | 4 metasprites total, player included | unchanged |
+| 7 | entity table | 8 | 8 |
+
+**Capacity 2 was 8 and is 6.** It was never production rendering capacity —
+capacities 1 and 2 are raw CPU and 008's architecture response is explicit
+that they must not be presented as rendering capacity — but it was quoted as
+a measured ceiling, and the ceiling has moved.
+
+**Capacity 3 is unchanged at 4 and its margin is now 133 cycles.** 133 is
+inside this project's route-to-route variation. **Build the production scene
+on 3 rendered NPCs**, which is the recommendation 008-B already made for a
+different reason.
+
+The pinned boundary test caught this, for the third time and the first time in
+this direction. The two pins were updated together so the boundary stays
+closed from both sides.
 
 ---
 
@@ -364,12 +462,17 @@ constant.
 
 Replace the shift loop with either an unrolled shift pair or a ROM table.
 
-| Variant | Per-axis derivation | Saving/axis | Saving/frame at 8 active | ROM |
-|---|--:|--:|--:|--:|
-| current | 73 | — | — | — |
-| unrolled `asl/rol` ×4 | 54 | 19 | 304 | 0 |
-| nibble split (`and #$0F`, 4×`asl` / 4×`lsr`) | 32 | 41 | 656 | 0 |
-| **64-entry `mt16_lo`/`mt16_hi` tables** | **18** | **55** | **880** | **128 B** |
+| Variant | Per-axis derivation | Saving/axis | Ceiling at 8 active, both axes | **Weighted, 3 visible + 5 X-rejected** | ROM |
+|---|--:|--:|--:|--:|--:|
+| current | 73 | — | — | — | — |
+| unrolled `asl/rol` ×4 | 54 | 19 | 304 | **209** | 0 |
+| nibble split (`and #$0F`, 4×`asl` / 4×`lsr`) | 32 | 41 | 656 | **451** | 0 |
+| **64-entry `mt16_lo`/`mt16_hi` tables** | **18** | **55** | 880 | **605** | **128 B** |
+
+**The weighted column is the one that matters**, for the reason §1.4
+establishes by measurement: an entity rejected on X never performs the Y
+conversion, so five of the eight pay for one axis, not two. The ceiling column
+is what a uniform "per active entity" estimate would wrongly predict.
 
 * **RAM: zero.** No representation change.
 * **Maintenance: zero.** No consumer changes, no new invariant, no new field.
@@ -393,9 +496,15 @@ Replace the shift loop with either an unrolled shift pair or a ROM table.
 
 | | |
 |---|--:|
-| Saving per axis against the current code | **96** |
-| Saving per axis against Architecture A with tables | **18** |
-| **Saving per frame at 8 active, against current** | **~1,536 ceiling** |
+| Saving per axis against the current code | **~90** (§1.4's measured decomposition) |
+| Saving per axis against Architecture A with tables | **~35** |
+| Ceiling at 8 active, both axes | ~1,440 |
+| **Weighted, 3 visible + 5 rejected on X** | **990** |
+
+**990 is the figure to use**, from §1.4: `3 × 180 + 5 × 90`. It is the same
+number the pre-implementation investigation arrived at before the benchmark
+was corrected, and the correction did not move it — the visible/rejected split
+at eight active is unchanged.
 
 * **RAM: net zero.** Four bytes per entity replace four bytes per entity. This
   is the finding that makes B attractive and it contradicts 008-B §20's
@@ -441,7 +550,8 @@ drifting out of step (`ENT_BENCH_STATES`, the collision-class confusion twice).
 
 | | **A** optimized arithmetic | **B** world pixel authoritative | **C** both |
 |---|--:|--:|--:|
-| Draw-path saving/frame at 8 active, calculated | **880** | **~1,536** | ~1,536 |
+| Draw-path saving/frame at 8 active, **weighted**, calculated | **605** | **990** | 990 |
+| the same, as a both-axes ceiling | 880 | ~1,440 | ~1,440 |
 | RAM per entity | **0** | **0** | **+4** |
 | RAM at `ENT_MAX = 12` | **0** | **0** | **+48** |
 | ROM | 128 B | 0 | 0 |
@@ -509,22 +619,24 @@ clarity is worth them; Option B exists for a future where it is not.
 | **Deficit on the binding frame, measured** (moving fixture, ROW crossing, 3 rendered) | **983** |
 | Lever 4 net recovery, projected from a measured gross | **1,314** |
 | **Residual with Lever 4 alone** | **+331 surplus** |
-| Lever 2 Architecture B ceiling, calculated | ~1,536 |
-| Lever 2 Architecture A ceiling, calculated | ~880 |
+| Lever 2 Architecture B, weighted, calculated | **990** → **+7** |
+| Lever 2 Architecture A, weighted, calculated | **605** → **−378** |
 
 ### 6.2 Recommendation: implement Lever 4, and defer Lever 2
 
 **Reasons, in the order they carry weight:**
 
-1. **Lever 4's target is bigger than Lever 2's entire ceiling.**
+1. **Lever 4's target is bigger than Lever 2's whole weighted saving.**
    `def_byte_beh` costs **1,376 cycles per frame** at 8 active — two-thirds of
-   all entity update work — and it is re-deriving a byte that **cannot change**
-   between spawns. Lever 2's best case is a faster computation of something
-   that genuinely has to be computed every frame.
-2. **Lever 4 alone clears the reservation; Lever 2 alone does not.** 1,314
-   against a 983 deficit is a surplus. Architecture A's 880 is not, and
-   Architecture B's ~1,536 is a calculated ceiling on a four-field
-   representation change.
+   all entity update work — against Architecture B's 990, and it is
+   re-deriving a byte that **cannot change** between spawns. Lever 2's best
+   case is a faster computation of something that genuinely has to be
+   recomputed every frame.
+2. **Lever 4 clears the reservation with margin; Lever 2 clears it by seven
+   cycles at best.** 1,314 against a 983 deficit is a **+331** surplus.
+   Architecture B's 990 is **+7** — a figure that is *calculated*, on a
+   four-field representation change, and well inside this project's
+   route-to-route variation. Architecture A's 605 does not clear it at all.
 3. **Lever 4 is the smaller change by every measure.** One byte per entity,
    three instructions in a spawn loop that already reads the record, and two
    call sites replaced by a load. No consumer changes, one initialization

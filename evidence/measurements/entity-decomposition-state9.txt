@@ -1,0 +1,27 @@
+state 9: active 8, visible 3, rendered 3
+280 frames, every instruction attributed
+
+  routine                  calls   exclusive  per call  per frame
+  ent_update_all             276     108,652       394      388.0
+  behaviour                 1856      60,690        33      216.8
+  step_advance               369      17,856        48       63.8
+  anim_advance              2227      71,998        32      257.1
+  def_byte_beh              3713     319,870        86     1142.4
+  can_step                    27       1,666        62        6.0
+  player_terrain_at           44       3,036        69       10.8
+  ent_draw_all               280     170,264       608      608.1
+  ent_screen_pos            2240     418,858       187     1495.9
+  ms_draw_16x16_at          1088     595,220       547     2125.8
+
+  the whole update path, exclusive sum        583,768   (2085 per frame)
+  of which def_byte_beh                       319,870   (1142 per frame)
+  share of the update path spent re-deriving an immutable ROM byte: 55%
+
+  MOVING versus DECIDING NOT TO MOVE
+    advancing a step in progress, per call        48
+    deciding whether to start one, per call      250
+  A mid-step entity also SKIPS anim_advance's behaviour lookup, so the
+  binding frame is the one where entities are idle and evaluating -- not
+  the one where the most are moving.
+
+per-routine records written to evidence/measurements/entity-decomposition-state9.json

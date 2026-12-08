@@ -244,8 +244,26 @@ The project's credibility rests on these.
 | **M1-B** | complete, owner-accepted, merged — `M1B_CLOSURE.md`, tag `m1b-complete` |
 | **M1-C** | **complete, owner-accepted, merged** — `M1C_CLOSURE.md`, tag `m1c-complete` at `9161f6c` |
 | **M1-D.0** | **complete, awaiting final architecture review** — `M1D0_REPORT.md`, `M1D0_HANDOFF.md`, `M1D0_STREAMING_ANALYSIS.md` |
-| next | **the loop-invariant coordinate hoist, alone**, measured before anything further is authorised |
+| **008-A** | complete — Lever 0, the loop-invariant coordinate hoist. `M1D0A_REPORT.md`, `M1D0A_HANDOFF.md` |
+| **008-B** | complete — Lever 1, selective OAM parking. `M1D0B_REPORT.md`, `M1D0B_HANDOFF.md` |
+| **008-C / 008-C.1** | complete — the coordinate investigation, the benchmark corrections and the corrected moving baseline. **Lever 2 was investigated and not implemented.** `M1D0C_REPORT.md`, `M1D0C_HANDOFF.md` |
+| next | **Lever 4 — behaviour-definition caching, alone**, if the architect accepts 008-C.1's recommendation. **Not yet authorised**; nothing in it is implemented |
 | M1-D.1 and later | **not authorised** |
+
+**Every CPU figure published before 008-C.1 describes stationary entities.**
+`can_step` compared the raw `mt_flags` byte against `COLL_OPEN` instead of
+masking bits 5–6, so 83 of 84 metatiles were refused and **no benchmark NPC
+ever moved** through M1-D.0, 008-A and 008-B. Populations, OAM,
+sprites-per-scanline and VRAM figures from that period stand; per-entity costs,
+capacities and deficits do not. **The 8-active / 3-rendered deficit is 983
+cycles**, from the moving fixture — not the 867 measured when nothing moved,
+and not 008-B's 841. Both earlier figures are superseded and must not be
+reverted to.
+
+**Use `maplib.bench_labels()` for benchmark population labels.** Three
+measurement tools each kept their own literal copy and all three were wrong at
+once when the moving fixture was added. `HostBenchmarkLabels` now forbids a
+second copy.
 
 **M1-D.0 is a measurement and proposal exercise.** A bounded benchmark
 implementation is authorised to measure it. What is *not* authorised: map

@@ -1569,3 +1569,74 @@ class HostTerrainLookupDescription(unittest.TestCase):
         self.assertIn("flags byte", head,
                       "player_terrain_at's header no longer says it returns "
                       "the flags byte")
+
+
+class HostBenchmarkLabels(unittest.TestCase):
+    """The population label list, which must not be duplicated again.
+
+    THREE TOOLS CARRIED THEIR OWN COPY and all three were wrong at once when
+    Assignment 008-C.1 added the moving fixture: `frame_budget.py --states 8,9`
+    printed a complete, correct state-8 table and then died with an
+    IndexError, and `measure_entities.py` was two populations short so its
+    last two states were simply never measured. That is the fourth time a
+    duplicated copy of a ROM constant has produced a wrong result or a false
+    failure in this project -- after the ENT_BENCH_STATES copy in the tests,
+    the sprite clipping threshold, and the M1-A attribute byte.
+    """
+
+    TOOLS = ("frame_budget.py", "benchmark_entities.py",
+             "measure_entities.py", "measure_lever4.py",
+             "profile_entity_update.py", "measure_mixed_capacity.py")
+
+    def test_the_count_comes_from_the_assembly_source(self):
+        n = maplib.bench_state_count()
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^ENT_BENCH_STATES\s*=\s*(\d+)", inc, re.MULTILINE)
+        self.assertIsNotNone(m, "ENT_BENCH_STATES is no longer in world.inc")
+        self.assertEqual(n, int(m.group(1)))
+
+    def test_there_is_one_label_per_population(self):
+        labels = maplib.bench_labels()
+        self.assertEqual(len(labels), maplib.bench_state_count())
+        self.assertEqual(len(set(labels)), len(labels),
+                         f"duplicate population labels: {labels}")
+        for label in labels:
+            self.assertTrue(label.strip(), "an empty population label")
+            self.assertNotIn("unlabelled", label,
+                             f"a population has no label: {labels}. Add it "
+                             f"to maplib.BENCH_LABELS -- the fallback exists "
+                             f"so a tool cannot crash, not so a state can go "
+                             f"unnamed")
+
+    def test_no_tool_keeps_its_own_copy_of_the_list(self):
+        """The regression itself: a literal label list anywhere but maplib."""
+        offenders = []
+        for name in self.TOOLS:
+            path = REPO / "tools" / name
+            if not path.exists():
+                continue
+            text = path.read_text()
+            for n, line in enumerate(text.splitlines(), 1):
+                if re.match(r"\s*BENCH_LABELS\s*=\s*\[", line):
+                    offenders.append(f"{name}:{n}: {line.strip()}")
+        self.assertEqual(
+            offenders, [],
+            "a tool defines its own literal population label list. Use "
+            "maplib.bench_labels(), which counts them from the assembly "
+            "source:\n  " + "\n  ".join(offenders))
+
+    def test_the_fallback_cannot_produce_an_index_error(self):
+        """A population added to the ROM before its label must still measure,
+        because the alternative is a tool that dies mid-run -- which is what
+        happened."""
+        inc = (REPO / "tools" / "maplib.py").read_text()
+        self.assertIn("while len(labels) < n:", inc,
+                      "the padding loop that keeps an unlabelled state from "
+                      "crashing a measurement tool is gone")
+        tmp = REPO / "build" / "bench-states-probe.inc"
+        tmp.write_text("ENT_BENCH_STATES = 99\n")
+        try:
+            labels = maplib.bench_labels(tmp)
+            self.assertEqual(len(labels), 99)
+        finally:
+            tmp.unlink()

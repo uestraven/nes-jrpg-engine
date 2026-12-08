@@ -147,26 +147,103 @@ an interrupt cannot satisfy early.
 **983 cycles is the baseline for everything that follows.** The stationary
 figure of 867 is superseded and must not be reverted to.
 
+**Reconciled against the independent condition sweep.** `frame_budget.py`'s
+seven-condition sweep gives state 9's worst frame as **3,628** (walking south)
+and state 8's as **3,659** — the latter reproducing 008-B's figure exactly,
+which is the cross-check that the two methods agree. The 440-frame classified
+route is worse in both cases (3,517 and 3,633) and **the route figures are the
+ones cited**: the worse of two measurements of the same workload is the one a
+capacity claim must use.
+
+**The binding frame has NO entity moving**, which is the direct confirmation of
+the decomposition below:
+
+| Class, state 9, 440 classified frames | Min idle | Margin | Frames |
+|---|--:|--:|--:|
+| **no entity moving** | **3,517** | **−983** | 84 |
+| at least one entity moving | 3,675 | −825 | 356 |
+| **ROW crossing + 3 rendered** | **3,517** | **−983** | 28 |
+| ROW crossing + 3 rendered + moving | 3,675 | −825 | 21 |
+| COLUMN crossing + 3 rendered | 5,109 | +609 | 28 |
+| fewer than 3 rendered | 6,699 | +2,199 | 16 |
+
+Zero overruns and zero incomplete samples across all 440 frames. Simultaneous
+movement across the route: 0 moving in 84 frames, 1 in 154, 2 in 162, 3 in 40.
+
 Across the binding frames (row crossing with exactly 3 rendered): idle
-**3,517 – 5,848**.
+**3,517 – 19,819** over 18 such frames in a 280-frame route with zero
+overruns and zero incomplete samples. The worst is the figure above.
+
+
+## 5b. The population boundary moved, and downward
+
+| Population | 008-B worst idle | **This build** | Overruns |
+|---|--:|--:|--:|
+| +4 NPCs | 4,695 | **4,633** | 0 |
+| +6 NPCs | 2,266 | **2,333** | 0 |
+| **+8 NPCs** | **57** | **314** (walk north) | **2 on walk south** |
+
+**Eight entities now miss a deadline.** Eight had 57 cycles of idle left on
+008-B — the thinnest margin in the series — and making the entities move was
+enough to cross it. Four and six moved by −62 and +67, which is noise. **The
+workload got more honest; the engine did not get slower.**
+
+| # | Capacity | 008-B | **This build** |
+|--:|---|--:|--:|
+| 1 | raw calculated CPU | 7 | 7 |
+| 2 | **raw measured clean** | **8** | **6** |
+| 3 | **retaining the 4,500 reservation** | 4 (margin 195) | **4 (margin 133)** |
+| 5 | native OAM | 15 | 15 |
+| 6 | **native scanline** | 4 metasprites total, player included | unchanged |
+| 7 | entity table | 8 | 8 |
+
+**Capacity 2 was 8 and is 6.** Capacities 1 and 2 are raw CPU and are not
+production rendering capacity, but capacity 2 was quoted as a measured ceiling
+and that ceiling has moved. **Capacity 3 is still 4, now with 133 cycles of
+margin** — inside this project's route-to-route variation. **Build on 3.**
+
+The pinned boundary test caught it, for the third time and the first time
+downward. Both pins were updated together so the boundary stays closed from
+both sides: `test_a_population_beyond_the_qualified_one_is_known_to_overrun`
+moved from twelve back to **eight**, and
+`test_four_six_and_eight_entities_are_now_deadline_clean` became
+`test_four_and_six_entities_are_deadline_clean`.
 
 ## 6. Why the moving subset is cheaper than the worst frame
 
-Measured exclusive costs, 1.2M instructions of the state-9 route:
+Exclusive per-routine costs over the 280-frame state-9 route
+(`tools/profile_entity_update.py --state 9`):
 
-| Routine | Calls | Exclusive | Per call |
-|---|--:|--:|--:|
-| `ent_screen_pos` | 1,088 | 204,439 | **187** |
-| **`def_byte_beh`** | **1,848** | **159,200** | **86** |
-| `anim_advance` | 1,092 | 35,326 | 32 |
-| `behaviour` | 924 | 30,168 | 32 |
-| `step_advance` | 168 | 8,108 | **48** |
-| `player_terrain_at` | 21 | 1,449 | 69 |
-| `can_step` | 13 | 784 | 60 |
+| Routine | Calls | Exclusive | Per call | Per frame |
+|---|--:|--:|--:|--:|
+| `ms_draw_16x16_at` | 1,088 | 595,220 | **547** | 2,126 |
+| `ent_screen_pos` | 2,240 | 418,858 | **187** | 1,496 |
+| **`def_byte_beh`** | **3,713** | **319,870** | **86** | **1,142** |
+| `ent_draw_all` (own code) | 280 | 170,264 | 608 | 608 |
+| `ent_update_all` (own code) | 276 | 108,652 | 394 | 388 |
+| `anim_advance` | 2,227 | 71,998 | 32 | 257 |
+| `behaviour` | 1,856 | 60,690 | 33 | 217 |
+| `step_advance` | 369 | 17,856 | **48** | 64 |
+| `player_terrain_at` | 44 | 3,036 | 69 | 11 |
+| `can_step` | 27 | 1,666 | 62 | 6 |
+
+**`def_byte_beh` is not the largest line item, and that must be said plainly.**
+`ms_draw_16x16_at` costs more (2,126 per frame) and `ent_screen_pos` costs more
+on average (1,496). The distinction is **removable** work:
+
+| Line item | Per frame | Removable | Why |
+|---|--:|--:|---|
+| `ms_draw_16x16_at` | 2,126 | **~0** | it writes the OAM bytes and clips the quadrants. There is no cheaper way to place a sprite |
+| `ent_screen_pos` | 1,496 | **990** (weighted, calculated) | the camera subtraction and the visibility test must happen every frame; only the `mt × 16 + off` derivation can go — Lever 2 |
+| **`def_byte_beh`** | 1,142 avg / **1,378** on the binding frame | **1,314** on the binding frame (projected) | **all of it**, bar a 4-cycle load. The result cannot change between spawns |
+
+So Lever 4 is not the biggest cost in the entity path. It is the biggest cost
+that **does not need to be paid at all**, which is a different and better
+property.
 
 **Movement is cheap; deciding not to move is expensive.** `step_advance` is 48
-cycles. A movement *decision* is `behaviour` 32 + `def_byte_beh` 86 +
-`can_step` 60 + `player_terrain_at` 69 ≈ **247** — and a mid-step entity skips
+cycles. A movement *decision* is `behaviour` 33 + `def_byte_beh` 86 +
+`can_step` 62 + `player_terrain_at` 69 = **250** — and a mid-step entity skips
 `anim_advance`'s lookup entirely, saving another 86.
 
 **So the binding condition is idle entities evaluating movement, not
@@ -174,9 +251,11 @@ simultaneous movement.** §5's instruction not to assume maximum simultaneous
 movement is the binding condition is confirmed by measurement, in the opposite
 direction to the intuition.
 
-`ent_update_all` is **2,144 cycles** per frame at 8 active, of which
-`def_byte_beh` is **1,376** — two-thirds of all entity update work is
-re-deriving an immutable ROM byte.
+The whole update path averages **2,085 cycles per frame** over the route, of
+which `def_byte_beh` is **1,142 — 55%**. On the binding frame specifically
+`ent_update_all` is **2,288** and `def_byte_beh` **1,378 — 60%**. Each pair is
+from one measured interval; no figure here pairs a cost from one frame with a
+total from another.
 
 ## 7. Per-condition decomposition and frequencies
 
@@ -249,13 +328,21 @@ margin 244.
 ## 10. Lever 2 — the three coordinate architectures
 
 `M1D0C_REPORT.md` §4 carries the per-instruction derivations. **All three
-figures are calculated**; the measured anchor is `ent_screen_pos` at 187
-cycles per call, 1,496 per frame at 8 active. The ×16 shift loop is **48% of
-the per-axis cost** and it is a multiply by a constant.
+savings are calculated**; the measured anchors are `ent_screen_pos` at 187
+cycles per call (1,496 per frame at 8 active) and §1.4's measured outcome
+split — **265 cycles visible, 138 rejected on X**. The ×16 shift loop is
+**48% of the per-axis cost** and it is a multiply by a constant.
+
+**The weighted figure is the one to use.** An entity rejected on X never
+performs the Y conversion, so at eight active with three rendered five of the
+eight pay for one axis, not two — `3 × 180 + 5 × 90 = 990` for Architecture B.
+A uniform "per active entity" estimate predicts ~1,440 and is wrong, exactly
+as 008-C §9 warns.
 
 | | **A** optimize the arithmetic | **B** world pixel authoritative | **C** both stored |
 |---|--:|--:|--:|
-| Draw saving/frame at 8 active | **880** | **~1,536** | ~1,536 |
+| Draw saving/frame at 8 active, **weighted** | **605** | **990** | 990 |
+| the same as a both-axes ceiling | 880 | ~1,440 | ~1,440 |
 | RAM per entity | **0** | **0** (4 replace 4) | **+4** |
 | ROM | 128 B table | 0 | 0 |
 | Step completion | unchanged | **simpler — the fixup disappears** | heavier |
@@ -302,9 +389,10 @@ figure — §6 forbids importing a larger lookup cost from elsewhere:
 | **Projected idle** | **4,831** |
 | **Projected surplus on the reservation** | **+331** |
 
-Across binding frames: idle 3,517–5,848, lookup 862–1,378, 10–16 calls.
-Callers split `behaviour` 1,864 / `anim_advance` 1,863 — two lookups per
-active entity per frame.
+Across the 18 binding frames: idle 3,517–19,819, lookup 862–1,378, 10–16
+calls. Over the whole 280-frame route the callers split `behaviour`
+**160,584** / `anim_advance` **160,498** — within 0.05%, which is two lookups
+per active entity per frame.
 
 **The worst binding frame is also the most expensive to look up**, and that is
 not a coincidence: a frame with no entity mid-step is the frame where
@@ -314,16 +402,17 @@ projection hold on the frame that matters.
 
 ## 12. Recommendation: implement Lever 4, defer Lever 2
 
-| | Cycles |
-|---|--:|
-| Deficit, measured | **983** |
-| Lever 4, projected net | **1,314** |
-| **Residual** | **+331 surplus** |
+| | Cycles | Residual on the 983 deficit |
+|---|--:|--:|
+| **Lever 4**, projected net, from a measured gross | **1,314** | **+331** |
+| Lever 2 Architecture B, weighted, calculated | 990 | **+7** |
+| Lever 2 Architecture A, weighted, calculated | 605 | **−378** |
 
-1. **Lever 4's target (1,376/frame) is larger than Lever 2's entire ceiling**,
-   and it is re-deriving a byte that cannot change between spawns.
-2. **Lever 4 alone clears the reservation; neither Lever 2 variant reliably
-   does.** A's 880 does not cover 983 at all.
+1. **Lever 4's target (1,376/frame) is larger than Lever 2's whole weighted
+   saving (990)**, and it is re-deriving a byte that cannot change between
+   spawns.
+2. **Lever 4 clears the reservation with margin; Lever 2 clears it by seven
+   calculated cycles at best**, and Architecture A does not clear it at all.
 3. **It is the smaller change by every measure** — one byte, three
    instructions in a loop that already reads the record, two call sites
    replaced by a load, no consumer changes, no invalidation point.
@@ -370,25 +459,89 @@ the next candidate** — the larger remaining saving, at no RAM cost.
 
 ## 15. Regression results
 
-See §17 below for the counts and the command.
+```
+Ran 510 tests in 1074.936s
+
+OK (skipped=3)
+```
+
+**510 tests, 0 failures, 0 errors, exit 0.** The three skips are the two
+36,230-frame stability runs and the gate-path inertness check, each of which
+says in its own message that it is a gate run and that `make test` must report
+zero skips. Verbatim in `evidence/measurements/regression-quick-008c1.txt`.
 
 **Iterated with `make test-quick`; the gate is reserved for a milestone
 qualification.** 008-C.1 is a baseline-correction and investigation
-assignment, not a qualification, and it changes no runtime behaviour beyond
-the two benchmark fixes.
+assignment, it changes no runtime behaviour beyond the two benchmark fixes,
+and CLAUDE.md §10 records why the gate's two long runs are wasteful as a
+development loop.
 
-## 16. Determinism and ROM identity
+**27 tests added since 008-B** (483 → 510):
 
-See §17.
+| Class | Tests | What |
+|---|--:|---|
+| `HostCollisionClassification` | 6 | the collision class is bits 5–6; comparing the raw byte would refuse 83 of 84 metatiles; both movement paths use the shared macro |
+| `HostTerrainLookupDescription` | 2 | no comment may claim `player_terrain_at` returns a decoded class — the sentence that caused the defect |
+| `EmulatedEntityMovementCoverage` | 10 | §3 in full; 3 of these predate this closure |
+| `EmulatedSpawnClamp` | 5 | §4, the oracle and the placements |
+| `HostBenchmarkLabels` | 4 | the duplicated population label list |
+| *renamed* | 0 | `test_four_six_and_eight_entities_are_now_deadline_clean` → `test_four_and_six_entities_are_deadline_clean` |
 
-## 17. Results of the final verification runs
+**The first run of this suite failed with one failure, and it was the pinned
+boundary doing its job for the third time** — §5b. The response was to
+re-measure the population series and move both pins, never to delete them.
+
+## 16. Authentic Mesen results
+
+| Item | Checks | Failed |
+|---|--:|--:|
+| `world` | 103 | 0 |
+| `world-player` | 72 | 0 |
+| `world-scroll` | 13 | 0 |
+| `world-seam` | 25 | 0 |
+| `world-entities` | **134** | 0 |
+| `world-timing` | 13 | 0 |
+| `world-stress` | 22 | 0 |
+| **total** | **382** | **0** |
+
+Pixel seam **max run 4 px** across 33 conditions — the accepted bound holds.
+Sprite limitations intact; no enhanced sprite capability used.
+
+**A FIFTH DUPLICATED CONSTANT, and this one was inside the qualification.**
+`qualify_world_entities.lua` carried `ENT_BENCH_STATES = 9` as a literal. Its
+loops are bounded by it and its ROM-versus-script count check only compared
+the states the script knew about, so **state 9 was never visited** and an
+earlier run of 360 checks passed while saying nothing at all about the moving
+fixture. The count is now **discovered** by cycling SELECT until the state
+wraps — authentic, read-only, self-correcting — and asserted equal to the
+number of labels, so a future population fails loudly instead of being
+skipped in silence.
+
+**The authentic movement qualification §11 asks for.** Read-only: no memory
+write, no injected state, no cheat, no save state.
+
+| Fixture | Entities that changed metatile | Completed steps | Frames with a step in progress |
+|---|--:|--:|--:|
+| **state 9, moving** | **7 of 8** | **34** | **516** |
+| **state 8, stationary** | **0** | **0** | **0** |
+
+This is the first authentic evidence that any benchmark NPC moves, and the
+confirmation that the stationary fixture is still stationary — without which
+every pre-movement measurement would stop being comparable.
+
+## 17. Determinism and ROM identity
 
 | | |
 |---|---|
-| Quick suite | *recorded below* |
-| Authentic Mesen | *recorded below* |
-| `make world-validate` | *recorded below* |
-| ROM SHA-256 | *recorded below* |
+| `make world-validate` | **both builds byte-identical** |
+| ROM SHA-256 | **`58eb9d9f5c1de7c47ea68c356736a969fd30b15eedcfcd290cde6159f502e669`** |
+| PRG SHA-256 | `c6c9b7554f33dfac7787b1886b90b61519452394b17d3e92cae4d02cc8879b36` |
+| CHR SHA-256 | `5f6b1f89bba0fc57367ae9a053fd3be2db6595a35ae6250a17953b3f2759ebbd` |
+
+**The ROM differs from 008-B's only in the benchmark fixtures**, not in any
+runtime service: the collision mask, the signed clamp, `ENT_BEH_PACE_V` and
+the moving layout. The Lua, Python and documentation changes of this closure
+do not enter the ROM at all.
 
 ## 18. Git identifiers
 
