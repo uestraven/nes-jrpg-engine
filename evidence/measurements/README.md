@@ -157,3 +157,26 @@ The frame-aligned net saving is measured on the same frame of the same route
 on both builds and has a distribution. Assignment 008-C.2's preliminary
 acceptance §1 requires the two be kept apart; `compare_frame_budget.py`
 reports both and names both binding frames.
+
+### Added by Assignment 008-C.3 (parallel qualification infrastructure)
+
+| File | Produced by | What it establishes |
+|---|---|---|
+| `gate-parallel-008c3.txt` | `make test-parallel` | the shipped configuration: 547 tests, 0 failures, 0 errors, 0 skips, inventory reconciled, artifacts unchanged, **1,060 s** against the serial gate's 3,201 s |
+| `gate-parallel-008c3-summary.json` | the same run | **every expected and executed test identifier**, the per-worker durations, and the before/after ROM hashes. This is the inventory-equivalence evidence; the text report is a summary of it |
+| `gate-parallel-008c3-weighted-summary.json` | the same tool with `STABILITY_WEIGHT` sizing the buckets | **the negative performance result**: 1,231 s, 16% slower than dealing by count |
+
+**Why the weighted partition is preserved.** It is a measurement that
+disproved a plausible design, and the reason generalises: the weight was
+derived from serial timings, and a short test costs about 60% more under
+four-way contention than it does serially. A cost model measured in one
+execution regime is not evidence about another — the same error class as
+timing the whole NMI handler to judge a vertical-blank cost
+(`FRAME_TIMING.md`) and as reading the latched spare-cycle counter for the
+previous interval (`M1D0A_REPORT.md` §7.1).
+
+**The serial reference is reused rather than re-run**, as 008-C.3 §9 permits:
+`regression-gate-008c2.txt` is the 529-test serial gate, and this
+assignment's own 18 tests were confirmed serially in 0.85 s. The 547-test
+serial figure of 3,201 s is those two added, and is labelled as such rather
+than presented as one run.

@@ -279,6 +279,31 @@ test: build
 test-quick: build
 	JRPG_QUICK=1 $(PYTHON) -I -m unittest discover -s tests -t tests -v
 
+# THE PARALLEL QUALIFICATION GATE. The same complete inventory as `test`,
+# across GATE_WORKERS processes. Assignment 008-C.3.
+#
+# IT DOES NOT REPLACE `test`. The serial gate stays authoritative and is the
+# diagnostic fallback -- when a parallel run fails, reproduce it serially
+# before believing anything about it. `HostGateTargets` asserts the serial
+# gate still runs the suite directly and does not delegate here.
+#
+# `unset JRPG_QUICK` for the same reason the serial gate has it: inheriting
+# the variable would skip the three 36,230-frame stability runs and report a
+# passing gate. The runner ALSO strips it per worker and fails if any worker
+# reports having seen it, so the protection is in two places independently.
+#
+# Fail-closed: a worker that crashes, exits non-zero, skips a test, leaves no
+# result file or leaves an incomplete one fails the gate, and so does any
+# inventory that does not reconcile exactly.
+GATE_WORKERS ?= 4
+test-parallel: build
+	unset JRPG_QUICK; $(PYTHON) -I tools/gate_runner.py \
+	    --workers $(GATE_WORKERS) --outdir $(BUILD)/gate-parallel
+
+# The canonical inventory the parallel gate partitions, for inspection.
+test-inventory:
+	$(PYTHON) -I tools/gate_runner.py --list
+
 validate: build
 	$(PYTHON) -I tools/validate_rom.py --config $(CONFIG) --rom $(ROM) \
 	    --map $(MAP) --manifest $(MANIFEST)
