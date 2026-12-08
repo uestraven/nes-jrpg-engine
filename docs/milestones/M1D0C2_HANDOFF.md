@@ -369,7 +369,55 @@ the eight-slot production proposal gives **590 free**.
 
 ## 15. Full regression results
 
-*Recorded in §19 below.*
+```
+Ran 529 tests in 3199.868s
+
+OK
+```
+
+**529 tests, 0 failures, 0 errors, 0 skips, exit 0** — the serial
+qualification gate, including all three 36,230-frame stability runs. Verbatim
+in `evidence/measurements/regression-gate-008c2.txt`.
+
+**THE GATE WAS RUN WITH `JRPG_QUICK=1` DELIBERATELY EXPORTED INTO IT**, so
+this single run is also the live proof of the §17 fix: before it, that
+environment would have made the gate skip both stability runs and report
+`OK (skipped=3)`. It reported a bare `OK`. (The two occurrences of the word
+"skipped" in the log are test *output* — `double updates 0, skipped 0` and
+`attribute writes skipped 20038` — not unittest skips.)
+
+**The first gate run of this assignment failed with two failures, and both
+were in my own new test code rather than the ROM:**
+
+1. **The tile oracle ran mid-VRAM-update.** `sync_to_dma` stops at
+   `queue_flush`'s *entry* — after the OAM DMA and **before** that frame's
+   VRAM queue is drained. That is the right point to read OAM and the wrong
+   point to read the nametable, so the oracle compared a camera that had
+   advanced against a nametable still missing that frame's queued tile
+   writes: 30 wrong tiles at frame 6,000 and 4 at frame 27,600. The
+   background oracles now run first on a settled frame with
+   **`ppubuf_len == 0` asserted**, and the OAM prefix check runs afterwards
+   at the DMA point. Not a streaming defect, and the assertion means the
+   error cannot recur silently.
+2. **`test_the_entity_table_is_a_fixed_capacity_allocation` counted eleven
+   per-entity arrays and found twelve.** Rather than bump the number it now
+   **names** all twelve: a bare count would be satisfied by any twelfth
+   array, including one added by accident, and a per-entity array is a
+   deliberate RAM decision recorded in three places.
+
+Tests added by this assignment (**494 → 529**, +35 since the 008-C.1
+closure's 510):
+
+| Class | Tests | What |
+|---|--:|---|
+| `EmulatedBehaviourCache` | **11** | §8 — the cache against the ROM records |
+| `EmulatedBehaviourCacheNegativeControls` | **4** | §9's detection capability, in-suite |
+| `EmulatedMovingEntityStability` | **1** | §15 — the 36,232-frame sustained run |
+| `HostRunTiers` | **+2** | the effective gate-integrity check and the named long runs |
+| `HostBenchmarkLabels` | 4 | carried from 008-C.1 |
+
+`HostRunTiers` now pins **three** long runs and names each one, so a guard
+moving to the wrong test fails as well as a count changing.
 
 ## 16. Authentic Mesen results
 
@@ -472,7 +520,8 @@ distribution.
 | Pre-implementation analysis | **`9ebcee9`** |
 | Implementation and oracle | **`ff155a3`** |
 | Qualification evidence | **`239c3f1`** |
-| Final | *recorded on commit* |
+| Qualification and handoff | **`39edf4e`** |
+| Final | **`__FINAL__`** |
 | **Candidate ROM SHA-256** | **`d2b6612da0758edb70d7ca420a713289e80aa291daffc1ccdf5221b3f2aac958`** |
 | Negative-control ROMs | `55ded346…`, `c85508c1…`, `b4b8894e…` — detached worktrees |
 | Pushed or merged | **no** |
