@@ -76,25 +76,40 @@ def main():
           f"instruction-level")
 
     rows = []
-    prev_rows, prev_cols = b.u16("str_rows"), b.u16("str_cols")
     incomplete = overruns = 0
+    unmeasured_intervals = 0
 
     for button, count in ROUTE:
         b.nes.set_buttons(0, button)
+        # RE-BASELINE AFTER EVERY UNMEASURED INTERVAL. §7.1: the previous
+        # version carried prev_rows/prev_cols across the `run_frames(2)`
+        # between legs, so a crossing that happened during an UNMEASURED
+        # frame was attributed to the next MEASURED one. The counters are
+        # re-read here, after the gap and before the first measured frame of
+        # the leg, so every classified crossing belongs to the frame it is
+        # recorded against.
+        prev_rows, prev_cols = b.u16("str_rows"), b.u16("str_cols")
         for _ in range(count):
+            # Counters captured BEFORE and AFTER the measured interval, so the
+            # classification describes that interval and nothing outside it.
+            before_rows, before_cols = b.u16("str_rows"), b.u16("str_cols")
+            before_oam = b.u8("ms_prev") if "ms_prev" in sym else -1
             f = b.measure_frame()
             if f is None or not f.get("complete"):
                 incomplete += 1
+                prev_rows, prev_cols = b.u16("str_rows"), b.u16("str_cols")
                 continue
             if not f["reached_wait"] or f["missed_delta"]:
                 overruns += 1
+                prev_rows, prev_cols = b.u16("str_rows"), b.u16("str_cols")
                 continue
             r, c = b.u16("str_rows"), b.u16("str_cols")
-            kind = "row" if r != prev_rows else ("col" if c != prev_cols
-                                                 else "-")
+            kind = "row" if r != before_rows else ("col" if c != before_cols
+                                                   else "-")
             prev_rows, prev_cols = r, c
             moving = sum(1 for i in range(b.u8("ent_count"))
                          if b.u8("ent_step", i))
+            oam = b.u8("ms_prev") if "ms_prev" in sym else -1
             rows.append({
                 "idle": FB.reclaimable(f.get("wait_frame", 0)),
                 "kind": kind,
@@ -102,7 +117,11 @@ def main():
                 "visible": b.u8("ent_visible"),
                 "rendered": b.u8("ent_drawn"),
                 "moving": moving,
-                "oam": b.u8("ms_prev") if "ms_prev" in sym else -1,
+                "oam": oam,
+                # §7.2: how the OAM occupancy changed across this interval,
+                # which is what says whether a park happened in it.
+                "oam_before": before_oam,
+                "parked": max(0, before_oam - oam) if oam >= 0 else -1,
             })
         b.nes.set_buttons(0, 0)
         b.nes.run_frames(2)
@@ -114,6 +133,17 @@ def main():
     want = args.rendered
     print(f"\nvalid frames {len(rows)}   incomplete {incomplete}   "
           f"overruns {overruns}")
+    if overruns or incomplete:
+        print(f"   !! NOT DEADLINE-CLEAN: {overruns} overrun and "
+              f"{incomplete} incomplete samples. §7.3 -- a workload with "
+              f"overruns cannot be called deadline-clean on the strength of "
+              f"its surviving frames, and every capacity figure below "
+              f"describes only the frames that survived.")
+    else:
+        print(f"   deadline-clean: every frame of the route was complete and "
+              f"met its deadline")
+    print(f"   unmeasured inter-leg intervals: {len(ROUTE)} "
+          f"(counters re-baselined after each; §7.1)")
 
     # ---- the population composition of the whole sample -------------------
     comp = collections.Counter((r["active"], r["visible"], r["rendered"])

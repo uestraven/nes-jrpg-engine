@@ -4466,3 +4466,734 @@ class EmulatedSelectiveParkingNegativeControls(unittest.TestCase):
             live_entries(self.s), set(range(occ)),
             "the prefix oracle cannot see a hidden entry inside the live "
             "prefix")
+
+
+# ===========================================================================
+# 008-C.1 -- movement coverage, and the fixtures that must actually move
+# ===========================================================================
+
+STATE_MIXED_STATIONARY = 8
+STATE_MIXED_MOVING = 9
+DIR_NAMES = ("DOWN", "UP", "LEFT", "RIGHT")
+
+
+class MovementProbe:
+    """Read-only instrumentation: counts what the movement path actually did.
+
+    Assignment 008-C.1 §6 asks that the benchmark's movement be measured and
+    forbids adding permanent production counters where read-only verification
+    is sufficient. So nothing was added to the ROM -- this watches the
+    program counter instead.
+    """
+
+    def __init__(self, session):
+        self.s = session
+        self.can_step = session.addr("can_step")
+        self.step_advance = session.addr("step_advance")
+        self.nmi = session.addr("nmi_handler")
+        # WHERE THE POSITION TRACE IS SAMPLED, and why it is not the NMI.
+        # The first version of the trace sampled at NMI entry and reported two
+        # three-pixel jumps in 136 frames. Neither was a movement defect: the
+        # NMI fires in the middle of `ent_update_all`, so a sample taken there
+        # is TORN -- some slots updated for this iteration, some not -- and a
+        # frame the main loop overruns contributes a second NMI with no update
+        # between. Tearing and an overrun together produced the three pixels.
+        # `ms_begin` runs once per main-loop iteration, after every entity has
+        # been updated and before anything is drawn, so a sample taken there
+        # describes one complete update and the interval between two samples
+        # is exactly one update.
+        self.ms_begin = session.addr("ms_begin")
+        self.reset()
+
+    def reset(self):
+        self.attempts = 0
+        self.accepted = 0
+        self.refused = 0
+        self.advances = 0
+        self.completed = 0
+        self.dirs_tried = {n: 0 for n in DIR_NAMES}
+        self.dirs_accepted = {n: 0 for n in DIR_NAMES}
+        self.max_simultaneous = 0
+        self.moving_visible = 0
+        self.moving_offscreen = 0
+        self._step_was = {}
+        # --- 008-C.1 continuation section 3 ----------------------------------
+        # Completed steps attributed by the OBSERVED metatile change, not by
+        # the direction field: `behaviour` may reverse an entity's facing in
+        # the same frame its step completed, so the field is not a safe
+        # witness for what the step actually did.
+        self.completed_dirs = {n: 0 for n in DIR_NAMES}
+        self.refused_moved = 0          # refusals that changed a position
+        self.refusals_checked = 0
+        self.steps = []                 # one record per completed step
+        self.px_discontinuities = []    # world-pixel jumps larger than a pixel
+        self.frames_traced = 0          # NMI entries
+        self.iterations = 0             # main-loop bodies, sampled at ms_begin
+        self.gaps = 0                   # unobserved intervals re-baselined
+        self._prev = {}                 # slot -> previous per-frame sample
+        self._inflight = {}             # slot -> phases of the step in progress
+
+    # The world pixel the renderer derives: metatile * 16 plus the SIGNED
+    # sub-metatile offset. The continuity requirement of section 3 is a
+    # property of THIS value, not of either field on its own.
+    @staticmethod
+    def _world_px(mt, off):
+        return mt * 16 + (off - 256 if off >= 128 else off)
+
+    def _sample(self, slot):
+        s = self.s
+        mx, my = s.u8("ent_mt_x", slot), s.u8("ent_mt_y", slot)
+        ox, oy = s.u8("ent_off_x", slot), s.u8("ent_off_y", slot)
+        return {
+            "mt": (mx, my),
+            "off": (ox, oy),
+            "px": (self._world_px(mx, ox), self._world_px(my, oy)),
+            "step": s.u8("ent_step", slot),
+            "dir": DIR_NAMES[s.u8("ent_dir", slot) & 3],
+            "pose": s.u8("ent_pose", slot),
+            "walk": s.u8("ent_walk", slot),
+        }
+
+    _DELTA_DIR = {(0, 1): "DOWN", (0, -1): "UP",
+                  (-1, 0): "LEFT", (1, 0): "RIGHT"}
+
+    def _trace(self, slot, now):
+        """Fold one frame of one slot into the step records."""
+        prev = self._prev.get(slot)
+        self._prev[slot] = now
+        if prev is None:
+            return
+        # Continuity: at one pixel per frame nothing may move more than a
+        # pixel on an axis, whatever the fields underneath did.
+        for axis, name in ((0, "x"), (1, "y")):
+            d = now["px"][axis] - prev["px"][axis]
+            if abs(d) > 1:
+                self.px_discontinuities.append(
+                    (slot, name, d, prev["px"], now["px"],
+                     prev["mt"], now["mt"], prev["off"], now["off"]))
+        if now["step"]:
+            self._inflight.setdefault(slot, []).append(now)
+        if prev["step"] == 1 and now["step"] == 0:
+            d = (now["mt"][0] - prev["mt"][0], now["mt"][1] - prev["mt"][1])
+            name = self._DELTA_DIR.get(d)
+            if name is not None:
+                self.completed_dirs[name] += 1
+            self.steps.append({
+                "slot": slot,
+                "observed": name,
+                "field_dir": prev["dir"],
+                "mt_delta": d,
+                "from_mt": prev["mt"],
+                "to_mt": now["mt"],
+                "end_off": now["off"],
+                "phases": self._inflight.pop(slot, []),
+                "px_from": prev["px"],
+                "px_to": now["px"],
+            })
+        elif now["step"] == 0:
+            self._inflight.pop(slot, None)
+
+    def run(self, button, instructions):
+        s = self.s
+        cpu = s.nes.cpu
+        # RE-BASELINE ACROSS THE UNOBSERVED GAP. The caller runs frames
+        # between legs with the probe not tracing, and the instruction budget
+        # ends mid-frame. Carrying the previous sample across that gap
+        # attributes several frames of movement to one update -- which is
+        # exactly what it did: two spurious three-pixel "discontinuities",
+        # both at the leg boundaries. The same error, and the same fix, as
+        # `measure_mixed_capacity.py` §7.1.
+        self.gaps += 1
+        self._prev.clear()
+        self._inflight.clear()
+        self._step_was.clear()
+        s.nes.set_buttons(0, button)
+        for _ in range(instructions):
+            pc = cpu.pc
+            if pc == self.step_advance:
+                self.advances += 1
+            if pc == self.can_step:
+                slot = s.u8("cnt1")
+                name = DIR_NAMES[s.u8("ent_dir", slot) & 3]
+                self.attempts += 1
+                self.dirs_tried[name] += 1
+                sp0 = cpu.sp
+                before = self._sample(slot)
+                while True:
+                    s.nes.step_instruction()
+                    if cpu.sp >= sp0 + 2:
+                        break
+                if cpu.p & 0x01:
+                    self.refused += 1
+                    # Section 3: a refused attempt must change no position.
+                    # Checked on the instruction after `can_step` returns, so
+                    # nothing else in the frame can mask or cause a change.
+                    self.refusals_checked += 1
+                    after = self._sample(slot)
+                    if (after["mt"], after["off"], after["step"]) != \
+                            (before["mt"], before["off"], before["step"]):
+                        self.refused_moved += 1
+                else:
+                    self.accepted += 1
+                    self.dirs_accepted[name] += 1
+                continue
+            if pc == self.ms_begin:
+                # One complete update, untorn. Step completion and the
+                # position trace both belong here.
+                self.iterations += 1
+                for i in range(s.u8("ent_count")):
+                    st = s.u8("ent_step", i)
+                    was = self._step_was.get(i, 0)
+                    if was == 1 and st == 0:
+                        self.completed += 1
+                    self._trace(i, self._sample(i))
+                    self._step_was[i] = st
+            if pc == self.nmi:
+                # Visibility is what the PREVIOUS frame's draw decided, so
+                # these population statistics are read here, where the flags
+                # are current, and not at ms_begin.
+                live = 0
+                self.frames_traced += 1
+                for i in range(s.u8("ent_count")):
+                    if s.u8("ent_step", i):
+                        live += 1
+                        flags = s.u8("ent_flags", i)
+                        if flags & ENT_F_VISIBLE:
+                            self.moving_visible += 1
+                        else:
+                            self.moving_offscreen += 1
+                self.max_simultaneous = max(self.max_simultaneous, live)
+            s.nes.step_instruction()
+        s.nes.set_buttons(0, 0)
+
+
+class EmulatedEntityMovementCoverage(unittest.TestCase):
+    """The moving fixture must actually move — §1 and §6.
+
+    THE TEST THAT DID NOT EXIST. Through M1-D.0, 008-A and 008-B the benchmark
+    reported eight active NPCs with pacing behaviour configured, and not one
+    of them ever took a step: `can_step` compared the raw `mt_flags` byte
+    against `COLL_OPEN`, and only one metatile in 84 has a raw byte of zero.
+    Every capacity figure from that period describes stationary entities.
+
+    §6 is explicit that a moving-entity test must FAIL if the movement paths
+    were never executed, and that configured pacing behaviour is not evidence
+    that movement occurred. These assert the paths, not the configuration.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        if ENT_BENCH_STATES < 10:
+            self.skipTest("this ROM has no moving mixed fixture")
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+    def test_the_moving_fixture_completes_steps_in_all_four_directions(self):
+        self.assertTrue(select_state(self.s, STATE_MIXED_MOVING))
+        self.s.nes.run_frames(8)
+        probe = MovementProbe(self.s)
+        for button in (BUTTON_DOWN, BUTTON_UP, BUTTON_RIGHT, BUTTON_LEFT):
+            probe.run(button, 260000)
+            self.s.nes.run_frames(2)
+
+        print(f"\n    state 9 movement coverage:"
+              f"\n      attempts {probe.attempts}, accepted {probe.accepted},"
+              f" refused {probe.refused}"
+              f"\n      step_advance calls {probe.advances},"
+              f" completed steps {probe.completed}"
+              f"\n      directions tried    {probe.dirs_tried}"
+              f"\n      directions accepted {probe.dirs_accepted}"
+              f"\n      max simultaneously moving {probe.max_simultaneous}"
+              f"\n      moving-frame samples: visible {probe.moving_visible},"
+              f" offscreen {probe.moving_offscreen}")
+
+        self.assertGreater(probe.attempts, 0,
+                           "no movement was even attempted")
+        self.assertGreater(probe.accepted, 0,
+                           "every movement attempt was refused -- this is the "
+                           "collision-classification defect returning")
+        self.assertGreater(
+            probe.advances, 100,
+            f"step_advance ran {probe.advances} times; the movement path is "
+            f"barely executing")
+        self.assertGreater(
+            probe.completed, 0,
+            "no step ever COMPLETED; entities start moving and never arrive")
+        accepted_dirs = {d for d, n in probe.dirs_accepted.items() if n > 0}
+        self.assertEqual(
+            accepted_dirs, set(DIR_NAMES),
+            f"movement was only accepted in {sorted(accepted_dirs)}. §1 "
+            f"requires repeated completed steps in all four directions; "
+            f"ENT_BEH_PACE alone can only ever move horizontally.")
+        self.assertGreater(
+            probe.refused, 0,
+            "no attempt was refused, so the blocked-movement path is not "
+            "exercised -- slot 7 is clamped to column 0 for this")
+        self.assertGreaterEqual(
+            probe.max_simultaneous, 2,
+            f"at most {probe.max_simultaneous} entity moved at once")
+        self.assertGreater(probe.moving_offscreen, 0,
+                           "no offscreen entity was ever observed moving")
+        self.assertGreater(probe.moving_visible, 0,
+                           "no visible entity was ever observed moving")
+
+    # ---- 008-C.1 continuation, section 3 --------------------------------
+    # One traced run, several independent claims. The trace is expensive
+    # (instruction-level over four legs), so the run is shared through a
+    # class attribute rather than repeated per test; each assertion still
+    # stands alone and names what it would catch.
+
+    _TRACE = None
+
+    def _traced(self):
+        if EmulatedEntityMovementCoverage._TRACE is None:
+            self.assertTrue(select_state(self.s, STATE_MIXED_MOVING))
+            self.s.nes.run_frames(8)
+            probe = MovementProbe(self.s)
+            for button in (BUTTON_DOWN, BUTTON_UP, BUTTON_RIGHT, BUTTON_LEFT):
+                probe.run(button, 300000)
+                self.s.nes.run_frames(2)
+            EmulatedEntityMovementCoverage._TRACE = probe
+            print(f"\n    movement trace: {probe.frames_traced} frames, "
+                  f"{len(probe.steps)} completed steps, "
+                  f"{probe.refusals_checked} refusals checked")
+            print(f"      completed steps by OBSERVED direction: "
+                  f"{probe.completed_dirs}")
+        return EmulatedEntityMovementCoverage._TRACE
+
+    def test_completed_steps_are_recorded_separately_by_direction(self):
+        """§3: repeated completed steps in each of the four directions,
+        attributed by the metatile change they produced -- not by the facing
+        field, which `behaviour` may already have reversed by the time the
+        step completes."""
+        p = self._traced()
+        self.assertGreater(len(p.steps), 0, "no step completed at all")
+        unattributed = [s for s in p.steps if s["observed"] is None]
+        self.assertEqual(
+            unattributed, [],
+            f"{len(unattributed)} completed steps changed no metatile, or "
+            f"changed both axes: {unattributed[:3]}")
+        thin = {k: v for k, v in p.completed_dirs.items() if v < 2}
+        self.assertEqual(
+            thin, {},
+            f"these directions did not record REPEATED completed steps: "
+            f"{thin} (all four counts: {p.completed_dirs})")
+
+    def test_a_completed_step_moves_exactly_one_metatile_on_one_axis(self):
+        """§3: the metatile at completion is the neighbour in the direction
+        travelled, the offset is back to zero, and the facing field agrees
+        with the movement wherever it was not reversed in the same frame."""
+        p = self._traced()
+        self.assertGreater(len(p.steps), 0)
+        for s in p.steps:
+            dx, dy = s["mt_delta"]
+            self.assertEqual(
+                abs(dx) + abs(dy), 1,
+                f"a completed step moved {s['mt_delta']} metatiles: {s}")
+            self.assertEqual(
+                s["end_off"], (0, 0),
+                f"a step completed with a non-zero offset {s['end_off']}: {s}")
+        agree = sum(1 for s in p.steps if s["observed"] == s["field_dir"])
+        self.assertGreater(
+            agree, len(p.steps) // 2,
+            f"only {agree} of {len(p.steps)} completed steps moved in the "
+            f"direction the facing field held; the fixup is reading the "
+            f"wrong field")
+
+    def test_every_intermediate_phase_advances_exactly_one_pixel(self):
+        """§3: one pixel per frame, every frame of the step, and the LOGICAL
+        metatile does not change until the step completes. A step that jumped
+        two pixels, or that moved its metatile early, is the defect this
+        catches -- and it is the property Lever 2 would have to preserve."""
+        p = self._traced()
+        full = [s for s in p.steps if len(s["phases"]) == STEP_FRAMES]
+        self.assertGreater(
+            len(full), 0,
+            f"no step was observed from its first frame to its last "
+            f"({len(p.steps)} completed, phase counts "
+            f"{sorted({len(s['phases']) for s in p.steps})})")
+        axis = {"LEFT": 0, "RIGHT": 0, "UP": 1, "DOWN": 1}
+        sign = {"RIGHT": 1, "DOWN": 1, "LEFT": -1, "UP": -1}
+        for s in full:
+            d, a = s["observed"], axis[s["observed"]]
+            origin = s["from_mt"]
+            for n, ph in enumerate(s["phases"]):
+                self.assertEqual(
+                    ph["mt"], origin,
+                    f"the logical metatile changed at phase {n} of a step, "
+                    f"before it completed: {ph['mt']} != {origin}")
+                expect = sign[d] * (STEP_FRAMES - ph["step"])
+                self.assertEqual(
+                    ph["px"][a] - origin[a] * 16, expect,
+                    f"phase {n} of a {d} step is {ph['px'][a]} with "
+                    f"step={ph['step']}; expected an offset of {expect} "
+                    f"pixels from the origin metatile")
+            self.assertEqual(
+                s["px_to"][a] - s["px_from"][a], sign[d],
+                "the completion frame did not advance exactly one pixel")
+
+    def test_the_world_pixel_position_is_continuous(self):
+        """§3: no frame moves an entity more than a pixel on an axis. The
+        offset-to-zero and metatile-plus-one happen in the same frame, so a
+        reversed order would show here as a 15- or 16-pixel jump."""
+        p = self._traced()
+        self.assertGreater(p.iterations, 100,
+                           f"only {p.iterations} updates were traced")
+        self.assertEqual(
+            p.px_discontinuities[:5], [],
+            f"{len(p.px_discontinuities)} world-pixel discontinuities over "
+            f"{p.iterations} updates; first few: "
+            f"{p.px_discontinuities[:5]}")
+
+    def test_one_update_per_frame_so_pixels_per_update_are_pixels_per_frame(
+            self):
+        """The trace samples once per main-loop iteration. That is only the
+        same thing as once per frame while the workload is deadline-clean, and
+        §3's claim is about pixels per FRAME -- so the two counts are compared
+        rather than assumed equal. A missed deadline shows here as fewer
+        updates than frames."""
+        p = self._traced()
+        self.assertGreater(p.frames_traced, 0)
+        self.assertLessEqual(
+            abs(p.frames_traced - p.iterations), 2,
+            f"{p.frames_traced} frames against {p.iterations} updates; the "
+            f"main loop is not running once per frame, so a per-update "
+            f"pixel count is not a per-frame pixel count")
+
+    def test_a_refused_attempt_changes_no_position(self):
+        """§3: a blocked entity must not move. Checked on the instruction
+        after `can_step` returns with carry set, so no later part of the frame
+        can hide a change."""
+        p = self._traced()
+        self.assertGreater(
+            p.refusals_checked, 0,
+            "no attempt was refused, so this assertion proved nothing -- "
+            "slot 7 is clamped against the map edge to guarantee refusals")
+        self.assertEqual(
+            p.refused_moved, 0,
+            f"{p.refused_moved} of {p.refusals_checked} refused attempts "
+            f"changed the entity's metatile, offset or step counter")
+
+    def test_the_walk_animation_progresses_across_a_step(self):
+        """§3: the pose alternates between the two walk frames, once every
+        WALK_FRAMES, and only the two poses the format defines are used."""
+        p = self._traced()
+        full = [s for s in p.steps if len(s["phases"]) == STEP_FRAMES]
+        self.assertGreater(len(full), 0)
+        changed = 0
+        for s in full:
+            poses = [ph["pose"] for ph in s["phases"]]
+            for q in poses:
+                self.assertIn(
+                    q, (0, 1, 2),
+                    f"pose {q} is outside the frame table; the pose toggle "
+                    f"has produced an out-of-range index again")
+            runs = 1 + sum(1 for a, b in zip(poses, poses[1:]) if a != b)
+            changed += runs - 1
+            self.assertLessEqual(
+                runs, 1 + STEP_FRAMES // WALK_FRAMES,
+                f"the pose changed {runs - 1} times in one step; at "
+                f"WALK_FRAMES={WALK_FRAMES} it may change at most "
+                f"{STEP_FRAMES // WALK_FRAMES} times: {poses}")
+        self.assertGreater(
+            changed, 0,
+            "the pose never changed during any complete step, so the walk "
+            "cycle is not animating while the entity walks")
+
+    def test_the_stationary_fixture_is_genuinely_stationary(self):
+        """State 8 is retained as the historical comparison, so it must NOT
+        move — otherwise it stops being comparable with the measurements taken
+        before movement worked."""
+        self.assertTrue(select_state(self.s, STATE_MIXED_STATIONARY))
+        self.s.nes.run_frames(8)
+        probe = MovementProbe(self.s)
+        probe.run(BUTTON_DOWN, 400000)
+        self.assertEqual(
+            probe.advances, 0,
+            f"the stationary fixture advanced a step {probe.advances} times; "
+            f"it is no longer comparable with the pre-movement measurements")
+        self.assertEqual(probe.attempts, 0,
+                         "the stationary fixture attempted to move")
+        self.assertEqual(self.s.u8("ent_count"), 8)
+
+    def test_the_mixed_moving_fixture_holds_its_population(self):
+        """§7: eight active and updated throughout, and three rendered on the
+        large majority of frames. A fixture that quietly loses NPCs from view
+        would make its capacity figure describe a lighter workload."""
+        self.assertTrue(select_state(self.s, STATE_MIXED_MOVING))
+        self.s.nes.run_frames(8)
+        rendered = {}
+        for button, n in ((BUTTON_DOWN, 90), (BUTTON_UP, 90),
+                          (BUTTON_RIGHT, 60), (BUTTON_LEFT, 60)):
+            self.s.nes.set_buttons(0, button)
+            for _ in range(n):
+                self.assertTrue(sync_to_dma(self.s))
+                self.assertEqual(self.s.u8("ent_count"), 8,
+                                 "the active population changed mid-run")
+                k = self.s.u8("ent_drawn")
+                rendered[k] = rendered.get(k, 0) + 1
+            self.s.nes.set_buttons(0, 0)
+            self.s.nes.run_frames(2)
+        total = sum(rendered.values())
+        three = rendered.get(3, 0)
+        print(f"\n    rendered-count distribution over {total} frames: "
+              f"{dict(sorted(rendered.items()))}")
+        self.assertGreater(
+            three, total // 2,
+            f"only {three} of {total} frames rendered three NPCs; the "
+            f"fixture is not sustaining the workload its capacity figure "
+            f"claims")
+
+
+# ===========================================================================
+# 008-C.1 section 4 -- the spawn clamp, against an independent oracle
+# ===========================================================================
+
+LAYOUT_TABLES = {
+    0: "ent_def_table",            # ENT_LAYOUT_DISTRIBUTED
+    1: "ent_def_crowd",            # ENT_LAYOUT_CONCENTRATED
+    2: "ent_def_sparse",           # ENT_LAYOUT_SPARSE
+    3: "ent_def_sparse_move",      # ENT_LAYOUT_SPARSE_MOVE
+}
+ENT_DEF_BYTES = 6
+ENT_DEF_MT_X = 0
+ENT_DEF_MT_Y = 1
+
+
+def clamp_oracle(offset_byte, spawn, dimension):
+    """What the clamp must produce, derived from the requirement and not from
+    the implementation: interpret the ROM byte as a SIGNED offset, add it to
+    the map's spawn coordinate in arithmetic wide enough not to wrap, and
+    clamp the result into 0 .. dimension-1."""
+    off = offset_byte - 256 if offset_byte >= 128 else offset_byte
+    total = spawn + off
+    if total < 0:
+        return 0
+    if total >= dimension:
+        return dimension - 1
+    return total
+
+
+def clamp_unsigned_predecessor(offset_byte, spawn, dimension):
+    """The algorithm that shipped through M1-D.0, 008-A and 008-B: add in
+    eight bits, discard the carry, compare unsigned. Present only so the
+    oracle can be shown to distinguish the two -- a test that cannot tell the
+    defect from the fix is not evidence that the fix works."""
+    total = (spawn + offset_byte) & 0xFF
+    return dimension - 1 if total >= dimension else total
+
+
+class EmulatedSpawnClamp(unittest.TestCase):
+    """Section 4: the clamp against an independent mathematical model.
+
+    INSTRUMENTED, DELIBERATELY. `clamp_signed` is called directly with
+    synthetic inputs written into `tmp5`/`tmp6`, which is state injection and
+    could never be cited as authentic gameplay. It is the only way to reach
+    the inputs the assignment enumerates -- a coordinate past eight bits, or a
+    negative one from a positive origin -- because no map's spawn point and no
+    ROM definition combine to produce them. The end-to-end placement check
+    below uses no injection at all, and the two together cover both halves of
+    section 4.
+
+    An NMI during the synthetic call is harmless and that is not luck:
+    invariant 3 forbids the handler from touching `tmp0`-`tmp7`, and it saves
+    and restores A, X and Y. The termination condition is the stack pointer
+    returning to its entry value, which an interrupt cannot satisfy early.
+    """
+
+    MAX_STEPS = 2000
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+    def call_clamp(self, offset_byte, spawn, dimension):
+        s, nes = self.s, self.s.nes
+        cpu = nes.cpu
+        nes.ram[s.addr("tmp5") & 0x07FF] = spawn
+        nes.ram[s.addr("tmp6") & 0x07FF] = dimension
+        cpu.y = offset_byte
+        # A synthetic return address. `rts` pops the address and adds one, so
+        # the pushed value is target-1; the target is never executed because
+        # the loop stops the instant the stack pointer comes back.
+        ret = 0x8000 - 1
+        sp0 = cpu.sp
+        nes.ram[0x0100 + cpu.sp] = (ret >> 8) & 0xFF
+        cpu.sp = (cpu.sp - 1) & 0xFF
+        nes.ram[0x0100 + cpu.sp] = ret & 0xFF
+        cpu.sp = (cpu.sp - 1) & 0xFF
+        cpu.pc = s.addr("clamp_signed")
+        for _ in range(self.MAX_STEPS):
+            nes.step_instruction()
+            if cpu.sp == sp0:
+                return cpu.a
+        raise AssertionError(
+            f"clamp_signed did not return within {self.MAX_STEPS} "
+            f"instructions for offset=${offset_byte:02X} spawn={spawn} "
+            f"dim={dimension}")
+
+    # ---- the enumerated categories, exhaustively ------------------------
+
+    CASES = (
+        # (spawn, dimension, what section 4 calls it)
+        (5, 64, "negative offsets crossing zero"),
+        (20, 64, "valid negatives from a positive origin"),
+        (62, 64, "the maximum valid coordinate, and beyond it"),
+        (200, 255, "positive sums past eight bits"),
+        (0, 64, "a spawn at the origin"),
+        (0, 1, "a one-metatile dimension"),
+    )
+
+    def test_the_clamp_matches_the_oracle_for_every_offset_byte(self):
+        """All 256 offset bytes against each of the enumerated origins, so the
+        four categories -- negative, valid, at or beyond the dimension, and
+        past eight bits -- are all covered without choosing representatives."""
+        checked = 0
+        for spawn, dimension, label in self.CASES:
+            for off in range(256):
+                got = self.call_clamp(off, spawn, dimension)
+                want = clamp_oracle(off, spawn, dimension)
+                self.assertEqual(
+                    got, want,
+                    f"{label}: offset ${off:02X} from spawn {spawn} in a "
+                    f"dimension of {dimension} gave {got}, oracle says "
+                    f"{want}")
+                self.assertLess(got, dimension,
+                                "the clamp returned a coordinate outside the "
+                                "map")
+                checked += 1
+        print(f"\n    clamp: {checked} input combinations, all matching the "
+              f"oracle")
+
+    def test_the_named_boundary_inputs_each_produce_their_documented_result(
+            self):
+        """The categories again, as named single cases, so a failure says
+        which boundary moved rather than only that one of 1,536 did."""
+        cases = (
+            # offset, spawn, dim, expected, why
+            (0xFF, 5, 64, 4, "offset -1 from a positive origin"),
+            (0xFB, 5, 64, 0, "offset -5 lands exactly on zero"),
+            (0xFA, 5, 64, 0, "offset -6 crosses zero and clamps to it"),
+            (0x80, 20, 64, 0, "offset -128, the most negative byte"),
+            (0x01, 62, 64, 63, "the maximum valid coordinate"),
+            (0x02, 62, 64, 63, "one past the dimension"),
+            (0x7F, 62, 64, 63, "offset +127, far past the dimension"),
+            (0x64, 200, 255, 254, "a sum of 300 -- past eight bits"),
+            (0x00, 0, 1, 0, "the only coordinate of a 1-wide map"),
+            (0xFF, 0, 1, 0, "negative in a 1-wide map"),
+        )
+        for off, spawn, dim, want, why in cases:
+            with self.subTest(why=why):
+                self.assertEqual(
+                    self.call_clamp(off, spawn, dim), want, why)
+                self.assertEqual(clamp_oracle(off, spawn, dim), want,
+                                 f"the ORACLE disagrees with the documented "
+                                 f"result for: {why}")
+
+    def test_the_oracle_distinguishes_the_defect_it_was_written_against(self):
+        """A negative control on the oracle itself. If the signed and unsigned
+        algorithms agreed on these inputs, agreement with the oracle would
+        prove nothing about the fix."""
+        differing = [
+            (off, spawn, dim)
+            for spawn, dim, _ in self.CASES
+            for off in range(256)
+            if clamp_oracle(off, spawn, dim)
+            != clamp_unsigned_predecessor(off, spawn, dim)
+        ]
+        self.assertGreater(
+            len(differing), 100,
+            f"the oracle differs from the unsigned predecessor on only "
+            f"{len(differing)} of 1,536 inputs")
+        # And on those inputs the ROM must follow the oracle, not the
+        # predecessor. Sampled across the list rather than all of it, because
+        # the exhaustive comparison above already covers every one.
+        for off, spawn, dim in differing[::17]:
+            got = self.call_clamp(off, spawn, dim)
+            self.assertEqual(got, clamp_oracle(off, spawn, dim))
+            self.assertNotEqual(
+                got, clamp_unsigned_predecessor(off, spawn, dim),
+                f"offset ${off:02X} from spawn {spawn}: the ROM produced the "
+                f"UNSIGNED result, so the defect is back")
+
+    # ---- placement against the ROM definitions, with no injection -------
+
+    def test_every_spawned_entity_sits_where_its_rom_record_says(self):
+        """Section 4's second half: the ACTUAL placement of every entity in
+        every benchmark population, checked against the ROM definition table
+        and the oracle. Both axes. No state is written -- the populations are
+        reached with SELECT, exactly as a player reaches them."""
+        s = self.s
+        spawn_x, spawn_y = s.u8("map_init_mt_x"), s.u8("map_init_mt_y")
+        width, height = s.u8("map_width"), s.u8("map_height")
+        counts = s.addr("ent_bench_counts")
+        layouts = s.addr("ent_bench_layout")
+        print(f"\n    map: spawn ({spawn_x},{spawn_y}) in {width}x{height}")
+        total = 0
+        for state in range(ENT_BENCH_STATES):
+            self.assertTrue(select_state(s, state),
+                            f"could not reach benchmark state {state}")
+            n = s.prg(counts + state)
+            layout = s.prg(layouts + state)
+            self.assertEqual(s.u8("ent_count"), n,
+                             f"state {state} spawned {s.u8('ent_count')} of "
+                             f"{n} declared entities")
+            if n == 0:
+                continue
+            base = s.addr(LAYOUT_TABLES[layout])
+            for slot in range(n):
+                rec = base + slot * ENT_DEF_BYTES
+                off_x = s.prg(rec + ENT_DEF_MT_X)
+                off_y = s.prg(rec + ENT_DEF_MT_Y)
+                want_x = clamp_oracle(off_x, spawn_x, width)
+                want_y = clamp_oracle(off_y, spawn_y, height)
+                self.assertEqual(
+                    (s.u8("ent_mt_x", slot), s.u8("ent_mt_y", slot)),
+                    (want_x, want_y),
+                    f"state {state} slot {slot}: record offsets "
+                    f"(${off_x:02X},${off_y:02X}) from spawn "
+                    f"({spawn_x},{spawn_y}) should place it at "
+                    f"({want_x},{want_y})")
+                total += 1
+        print(f"    {total} spawned placements verified against ROM records")
+        self.assertGreater(total, 40,
+                           f"only {total} placements were checked")
+
+    def test_the_spawn_clamp_no_longer_parks_entities_at_the_far_edge(self):
+        """The defect's own signature, pinned. Three slots across two layouts
+        stood at the EASTERN edge instead of west of the spawn, two of them at
+        map_width-1 where an eastward step is refused. The oracle says none of
+        the records asks for the far edge."""
+        s = self.s
+        spawn_x, width = s.u8("map_init_mt_x"), s.u8("map_width")
+        counts, layouts = s.addr("ent_bench_counts"), s.addr("ent_bench_layout")
+        wanted_far = parked_far = 0
+        for state in range(ENT_BENCH_STATES):
+            n = s.prg(counts + state)
+            if n == 0:
+                continue
+            base = s.addr(LAYOUT_TABLES[s.prg(layouts + state)])
+            for slot in range(n):
+                off_x = s.prg(base + slot * ENT_DEF_BYTES + ENT_DEF_MT_X)
+                if clamp_oracle(off_x, spawn_x, width) == width - 1:
+                    wanted_far += 1
+                if clamp_unsigned_predecessor(off_x, spawn_x, width) \
+                        == width - 1:
+                    parked_far += 1
+        self.assertEqual(
+            wanted_far, 0,
+            f"{wanted_far} ROM records legitimately ask for the eastern map "
+            f"edge, so the defect's signature is not distinguishable here")
+        self.assertGreater(
+            parked_far, 0,
+            "the unsigned algorithm would not have parked anything at the "
+            "far edge for these records, so this test pins nothing")
+        print(f"\n    the unsigned clamp would park {parked_far} entities at "
+              f"column {width - 1}; the signed clamp parks none")

@@ -252,11 +252,14 @@ done:
 ; read another row's data.
 ;
 ; THE CLAMP IS SIGNED, and the previous version was not. A spawn offset that
-; placed an entity west or north of the map underflowed to $FC-$FF, compared
+; placed an entity west or north of the map underflowed to $D8-$FF, compared
 ; as a large POSITIVE number against the map dimension, and clamped to the
-; FAR edge instead of to zero. Three slots across two layouts stood at the
-; eastern map edge instead of west of the spawn, two of them at map_width - 1
-; where an eastward step is refused by the bounds test.
+; FAR edge instead of to zero. SEVEN placements across four of the ten
+; benchmark populations stood at the eastern map edge instead of west of the
+; spawn -- three of them in the eight-active moving layout -- every one at
+; map_width - 1, where an eastward step is refused by the bounds test.
+; Enumerated by EmulatedSpawnClamp, which also checks all 256 offset bytes
+; against an independent oracle.
 ;
 ; Entry: Y = the signed offset from the ROM definition.
 ;        tmp5 = the map's spawn coordinate, tmp6 = the map dimension.
@@ -500,9 +503,18 @@ done:
 ;
 ; Carry CLEAR: yes. Carry SET: no, or the target is outside the map.
 ;
-; Reuses the player's terrain lookup rather than copying it. player_terrain_at
-; takes a metatile coordinate in tmp0/tmp1 and returns the collision class, so
-; the only entity-specific part is working out which metatile is being entered.
+; Reuses the player's terrain lookup rather than copying it.
+;
+; player_terrain_at takes a metatile coordinate in tmp0/tmp1 and returns the
+; RAW mt_flags BYTE -- not a decoded collision class. The class is bits 5-6
+; and must be extracted with the `mt_collision` macro before it is compared
+; against COLL_OPEN or any other class constant.
+;
+; THIS COMMENT USED TO SAY "returns the collision class", AND THAT SENTENCE IS
+; WHY NO NPC EVER MOVED. The code below was written against the comment rather
+; than against the routine, compared the whole byte, and refused 83 of the 84
+; metatiles in the tileset. The comment was the defect; the instruction was
+; only its consequence.
 ; -----------------------------------------------------------------------------
 .proc can_step
         ldx cnt1

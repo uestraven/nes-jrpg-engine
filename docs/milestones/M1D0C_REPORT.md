@@ -147,19 +147,29 @@ A spawn offset that would place an entity west or north of the map underflows
 to `$FC`-`$FF`, compares as a large *positive* number, and is clamped to the
 **far** edge instead of to 0.
 
-Measured, spawn `(10, 14)`:
+Enumerated against the oracle of §4 over **all ten populations**, spawn
+`(10, 14)` in a 64 × 60 map:
 
-| Layout | Slot | Table asks for | Lands at |
-|---|--:|---|---|
-| distributed | 10 | (−2, 5) | **(63, 5)** |
-| sparse | 4 | (−4, 4) | **(63, 4)** |
-| sparse | 6 | (−5, 25) | **(63, 25)** |
+| State | Layout | Slot | Offset byte | Table asks for column | Landed at |
+|--:|---|--:|---|--:|--:|
+| 5 | distributed | 10 | `$F4` (−12) | −2 → **0** | **63** |
+| 7 | concentrated | 11 | `$F4` (−12) | −2 → **0** | **63** |
+| 8 | sparse | 4 | `$F2` (−14) | −4 → **0** | **63** |
+| 8 | sparse | 6 | `$F1` (−15) | −5 → **0** | **63** |
+| 9 | sparse-moving | 4 | `$F2` (−14) | −4 → **0** | **63** |
+| 9 | sparse-moving | 6 | `$F1` (−15) | −5 → **0** | **63** |
+| 9 | sparse-moving | 7 | `$D8` (−40) | −30 → **0** | **63** |
 
-Three slots across two layouts stand at the eastern map edge instead of west
-of the spawn. They are still off screen, so the **populations** every previous
-measurement reported are correct — but their positions are not what the tables
-say, and two of them are at `map_width - 1`, where an eastward step is refused
-by the bounds check. That is part of why nothing moves.
+**Seven placements across four populations**, every one of them at the eastern
+map edge instead of the western one. An earlier edition of this section said
+"three slots across two layouts": that was counted before the moving layout
+existed and over the two eight-active fixtures only. The correct figures are
+**two in state 8, three in state 9**, and seven across all ten.
+
+They are still off screen, so the **populations** every previous measurement
+reported are correct — but their positions are not what the tables say, and
+every one of them is at `map_width - 1`, where an eastward step is refused by
+the bounds check. That is part of why nothing moves.
 
 ### 1.6 What this means for the design choice
 
@@ -177,3 +187,375 @@ The investigation changes the shape of the assignment:
 candidate was evaluated, and this is the same principle one level deeper: the
 baseline was measuring a workload in which the subject of the optimization
 never executed.
+
+---
+
+## 2. Lever 4 — behaviour-definition caching: pre-implementation investigation (§5)
+
+**No runtime change was made.** This is the bounded investigation 008-C.1 §5
+asks for, so that 008-C.2 can be assigned on evidence.
+
+### 2.1 Is the behaviour classification immutable for an entity's lifetime?
+
+**Yes, and the surface is two callers and one writer.**
+
+| | |
+|---|---|
+| Callers of `def_byte_beh` | **two** — `behaviour` (line 442) and `anim_advance` (line 591) |
+| Consumers of the classification | `behaviour`'s `PACE`/`PACE_V` dispatch; `anim_advance`'s `ANIM` test. Nothing else |
+| Writers of `ent_def` | **two, both in `entity.s`** — `ent_init` (sets `ENT_FREE`) and `ent_set_state`'s spawn loop (sets the record index) |
+| Writers of `ent_state` | **one** — `handle_input`, which calls `ent_set_state` on the very next instruction |
+
+`def_byte_beh` derives the behaviour from `ent_bench_layout[ent_state]` and the
+ROM record at `ent_def * ENT_DEF_BYTES`. Both inputs change **only** when
+`ent_set_state` runs, and `ent_set_state` respawns every slot when it does. So
+for any slot with `ent_def != ENT_FREE`, **the behaviour byte cannot change
+until that slot is respawned.**
+
+### 2.2 Every operation that would need the cache initialized or invalidated
+
+| Operation | Effect | Handled by |
+|---|---|---|
+| Entity initialization (`ent_init`) | frees every slot | no cache value is readable while `ent_def == ENT_FREE` |
+| Spawning (`ent_set_state`) | assigns `ent_def` | **the single initialization point** |
+| Population change (SELECT) | `handle_input` → `ent_set_state` | the same point |
+| Scene change / map selection | `load_scene` → `ent_set_state` | the same point |
+| Entity-slot reuse | only via `ent_set_state` | the same point |
+| Animation behaviour selection | reads only | no invalidation |
+
+**There is exactly one initialization point and no invalidation point.** That is
+the property that makes this cheap: a cached byte written at spawn is correct
+for the slot's whole life.
+
+### 2.3 Can it be copied while the record is already being read?
+
+**Yes.** `ent_set_state`'s spawn loop already reads `ENT_DEF_FLAGS` from the
+record through `ptr`. Adding the behaviour byte is three instructions beside
+it — `ldy #ENT_DEF_BEH / lda (ptr), y / sta <cache>, x` — about **11 cycles
+per entity, once per spawn.** No second pointer setup, no second layout
+selection.
+
+**ROM definitions remain authoritative.** The cache holds one field, copied at
+spawn; the record is not moved into RAM and nothing else about it is cached.
+
+### 2.4 The smallest justified representation
+
+| Option | RAM | Read cost | Notes |
+|---|--:|--:|---|
+| **A. dedicated byte `ent_beh`** | **+1/entity** (12 at `ENT_MAX=12`) | **4 cycles** (`lda ent_beh, x`) | simplest; what the projection below uses |
+| **B. packed into `ent_flags` bits 0–1** | **0** | 6 cycles (`lda ent_flags, x / and #$03`) | `ent_flags` uses only bits 4–7 (`$80` ACTIVE, `$40` SOLID, `$20` VISIBLE, `$10` DRAWN), so **bits 0–3 are free and the behaviour needs two of them** |
+
+§5 asks that an existing field be documented if suitable. **Option B is
+suitable and costs no RAM at all.** It costs 2 cycles more per read — 32 cycles
+per frame at 16 reads — and couples a persistent field to two per-frame
+recomputed bits, which is the kind of coupling that produced the
+`VISIBLE`/`DRAWN` confusion risk already noted in `ENTITY_SYSTEM.md`.
+
+**Recommendation: Option A.** 12 bytes against 554 free is not a constraint,
+and the clarity is worth 12 bytes. Option B is recorded as the fallback if RAM
+ever becomes binding.
+
+### 2.5 The binding-frame cost — §6, measured in the same interval
+
+§6 forbids substituting the largest lookup cost seen elsewhere, so the lookup
+cost and the reclaimable idle were measured **within one complete-frame
+interval**, over 280 frames of the state-9 route.
+
+| | |
+|---|--:|
+| Binding frames sampled (row crossing, exactly 3 rendered) | **20** |
+| Idle across them | 3,517 – 5,848 |
+| Lookup cost across them | 862 – 1,378 |
+| Calls per frame | 10 – 16 |
+| Callers | `behaviour` **1,864**, `anim_advance` **1,863** — two per active entity |
+
+**The worst binding frame is also the most expensive to look up**, which is
+favourable and not a coincidence: a frame where no entity is mid-step is the
+frame where `anim_advance` *also* performs its lookup (16 calls instead of 10)
+**and** where `behaviour` does the most decision work. The binding frame and
+the maximum lookup cost are the same frame.
+
+| On the worst binding frame | Cycles |
+|---|--:|
+| Reclaimable idle, measured | **3,517** |
+| **Gross lookup cost removed**, measured | **1,378** (16 calls) |
+| Replacement cost, calculated (16 × `lda ent_beh, x`) | **64** |
+| Additional bookkeeping, calculated (spawn only, not per frame) | ~11 per entity, once |
+| **Projected net recovery** | **1,314** |
+| **Projected idle** | **4,831** |
+| Reservation | 4,500 |
+| **Projected surplus** | **+331** |
+
+**This is a projection.** The gross figure is measured; the replacement cost is
+calculated from the instruction, because Lever 4 is not implemented. The
+`jsr`/`rts` pair at each call site (12 cycles) would also go, so the real
+recovery is likely slightly larger — not claimed.
+
+### 2.6 Why 10–16 calls rather than always 16
+
+`behaviour` looks up unconditionally — 8 calls at 8 active. `anim_advance`
+looks up **only on the non-walking path**: a mid-step entity branches to
+`walking` before the lookup. So the count is `8 + (8 − moving)`, and the
+cheapest frames are the ones with the most entities in motion.
+
+**This is the same mechanism that makes the moving subset cheaper than the
+worst frame** (§3 below), and it is why §2's warning not to assume independent
+maxima coincide cuts the *other* way here: the lookup maximum and the idle
+minimum do coincide, and that is what makes the projection hold on the frame
+that matters.
+
+---
+
+## 3. Why the moving subset is cheaper than the worst frame — §5 of the prior assignment
+
+Measured exclusive costs over 1.2M instructions of the state-9 route:
+
+| Routine | Calls | Exclusive | Per call |
+|---|--:|--:|--:|
+| `ent_screen_pos` | 1,088 | 204,439 | **187** |
+| **`def_byte_beh`** | **1,848** | **159,200** | **86** |
+| `anim_advance` | 1,092 | 35,326 | 32 |
+| `behaviour` | 924 | 30,168 | 32 |
+| `step_advance` | 168 | 8,108 | **48** |
+| `player_terrain_at` | 21 | 1,449 | 69 |
+| `can_step` | 13 | 784 | 60 |
+
+**Movement is cheap and deciding not to move is expensive.** `step_advance` is
+48 cycles; a movement decision costs `behaviour` 32 + `def_byte_beh` 86 +
+`can_step` 60 + `player_terrain_at` 69 ≈ **247**. And a mid-step entity *skips*
+`anim_advance`'s lookup entirely, saving a further 86.
+
+So a frame with three entities in motion is **cheaper** than a frame with
+eight idle entities, and the binding condition is **idle entities evaluating
+movement**, not simultaneous movement. §5's instruction not to assume maximum
+simultaneous movement is the binding condition is confirmed by measurement.
+
+`ent_update_all` is **2,144 cycles** per frame at 8 active, of which
+`def_byte_beh` is **1,376** — roughly two-thirds of all entity update work is
+re-deriving an immutable ROM byte.
+
+---
+
+## 4. Three coordinate architectures, compared — §4 of the reprioritization
+
+**Every figure in this section is CALCULATED from instruction timings, not
+measured**, because none of the three is implemented. The one measured anchor
+is `ent_screen_pos` at **187 cycles per call**, 8 calls per frame at 8 active —
+**1,496 cycles per frame**, the pool all three draw from. The average is below
+the on-screen cost because an entity rejected on the X axis never runs the Y
+axis.
+
+### 4.0 What the current representation costs, per axis
+
+| Step | Cycles |
+|---|--:|
+| `ldx cnt1` | 3 |
+| `lda ent_mt_x, x / sta tmp0 / lda #0 / sta tmp1 / ldy #4` | 14 |
+| **the ×16 shift loop**, 4 iterations of `asl / rol / dey / bne` | **59** |
+| `lda ent_off_x, x`, sign test, 16-bit add | 22 |
+| camera subtraction into `ms_px` | 20 |
+| visibility test (on-screen path) | 6 |
+| **per axis** | **124** |
+
+The ×16 shift loop is **48% of the per-axis cost**, and it is a multiply by a
+constant.
+
+### 4.1 Architecture A — keep `mt + off`, optimize the arithmetic
+
+Replace the shift loop with either an unrolled shift pair or a ROM table.
+
+| Variant | Per-axis derivation | Saving/axis | Saving/frame at 8 active | ROM |
+|---|--:|--:|--:|--:|
+| current | 73 | — | — | — |
+| unrolled `asl/rol` ×4 | 54 | 19 | 304 | 0 |
+| nibble split (`and #$0F`, 4×`asl` / 4×`lsr`) | 32 | 41 | 656 | 0 |
+| **64-entry `mt16_lo`/`mt16_hi` tables** | **18** | **55** | **880** | **128 B** |
+
+* **RAM: zero.** No representation change.
+* **Maintenance: zero.** No consumer changes, no new invariant, no new field.
+* **Step completion: unchanged** — `step_advance` keeps its `off → 0,
+  mt ± 1` fixup, ~40 cycles on the frame a step completes.
+* **Correctness risk: the lowest of the three.** The output is bit-identical by
+  construction; a table generated at build time from the same expression is
+  checkable by a host test.
+
+### 4.2 Architecture B — world pixel authoritative, replacing `mt + off`
+
+`ent_px_lo`/`ent_px_hi`/`ent_py_lo`/`ent_py_hi` replace
+`ent_mt_x`/`ent_off_x`/`ent_mt_y`/`ent_off_y`.
+
+| Step | Cycles |
+|---|--:|
+| `lda ent_px, x / sec / sbc cam_shown_x / sta ms_px` | 12 |
+| `lda ent_px_hi, x / sbc cam_shown_x+1 / sta ms_px_hi` | 10 |
+| visibility test | 6 |
+| **per axis** | **28** |
+
+| | |
+|---|--:|
+| Saving per axis against the current code | **96** |
+| Saving per axis against Architecture A with tables | **18** |
+| **Saving per frame at 8 active, against current** | **~1,536 ceiling** |
+
+* **RAM: net zero.** Four bytes per entity replace four bytes per entity. This
+  is the finding that makes B attractive and it contradicts 008-B §20's
+  assumption that Lever 2 "costs two bytes per entity"; that estimate assumed
+  world pixels were *added*.
+* **Step completion gets simpler, not harder.** `step_advance` becomes a 16-bit
+  increment (`lda / clc / adc / sta / bcc / inc hi` ≈ 15–20) and **the
+  completion fixup disappears entirely** — there is no offset to zero and no
+  metatile to carry. §1.3's "which metatile does a mid-step entity own"
+  question **ceases to exist**, because the position becomes single-valued.
+* **Maintenance: a derived metatile on demand.** Every consumer wanting a
+  logical metatile computes `px >> 4`: 4 × (`lsr hi` / `ror lo`) plus loads,
+  ~40 cycles. The consumers are the bounds check and the terrain lookup inside
+  a movement decision — **13 calls in 136 frames, measured**, so the aggregate
+  cost is negligible. Future interaction dispatch would join them.
+* **`px >> 4` flips at exactly the frame a 16-pixel step completes**, so the
+  logical metatile sequence is identical to today's. That is checkable: the §3
+  movement coverage tests assert the metatile at every intermediate phase, and
+  they would pass unchanged.
+* **Correctness risk: moderate but bounded.** The representation change touches
+  spawn, movement, collision and draw; the spawn clamp (§1.5.2) would have to
+  be rewritten in 16-bit terms, and that is the routine that has already
+  produced two defects.
+
+### 4.3 Architecture C — logical metatile *and* world pixel, both stored
+
+| | |
+|---|--:|
+| Derivation saving | **the same as B** — the draw path reads the world pixel either way |
+| RAM | **+4 bytes per entity**: 48 at `ENT_MAX = 12`, 32 at eight slots |
+| Step completion | both must be updated, so **more** work than either A or B |
+| Maintenance | **two representations that must agree at every mutation** |
+
+**C buys nothing over B and costs an invariant pair.** Its only argument is
+that collision keeps an O(1) metatile read; that saves ~40 cycles on the 13
+movement decisions per 136 frames — about **4 cycles per frame** — in exchange
+for a field that can silently disagree with the authoritative one. This
+project has already produced three false failures from a duplicated constant
+drifting out of step (`ENT_BENCH_STATES`, the collision-class confusion twice).
+**C is not recommended.**
+
+### 4.4 The comparison, side by side
+
+| | **A** optimized arithmetic | **B** world pixel authoritative | **C** both |
+|---|--:|--:|--:|
+| Draw-path saving/frame at 8 active, calculated | **880** | **~1,536** | ~1,536 |
+| RAM per entity | **0** | **0** | **+4** |
+| RAM at `ENT_MAX = 12` | **0** | **0** | **+48** |
+| ROM | 128 B | 0 | 0 |
+| Step-completion cost | unchanged | **lower** | higher |
+| Consumers that must change | **none** | spawn, collision, bounds, draw | the same, plus a sync contract |
+| New invariant to test | **none** | none (single-valued) | **one, pairwise** |
+| Mid-step metatile ownership question | open (§1.3) | **removed** | open |
+
+**If Lever 2 is implemented, B is the right architecture** — larger saving than
+A, no RAM cost, and it *deletes* the ambiguity §1.3 found rather than managing
+it. A is the right choice only if the scope must stay minimal. C should not be
+built.
+
+---
+
+## 5. Memory impact from the corrected baseline — §9
+
+**Measured** from the current build's own `ld65` map
+(`ZEROPAGE $9E`, `OAM $100`, `PPUQUEUE $100`, `BSS $239`, plus the 256-byte
+stack page):
+
+| | Bytes |
+|---|--:|
+| Zero page | **158** |
+| OAM shadow | 256 |
+| PPU queue | 256 |
+| Working memory (BSS) | **569** |
+| Stack page | 256 |
+| **Committed** | **1,495** of 2,048 |
+| **Free** | **553** |
+
+Unchanged from 008-B. The 008-C.1 benchmark corrections — the signed clamp,
+`ENT_BEH_PACE_V`, the moving layout — added **no RAM**: the clamp uses
+`tmp4`–`tmp6`, the behaviour constant is an assembly-time value, and the layout
+is a ROM table.
+
+**Projections. Computed, not linked — no such build exists:**
+
+| Configuration | Per-entity Δ | Committed | Free |
+|---|--:|--:|--:|
+| today, 12 slots | — | 1,495 | **553** |
+| **+ Lever 4 Option A** (`ent_beh`, 12 slots) | +1 | 1,507 | **541** |
+| **+ Lever 4 Option B** (`ent_flags` bits 0–1) | **0** | 1,495 | **553** |
+| eight-slot production proposal | −45 total | 1,450 | **598** |
+| eight-slot **+ Lever 4 Option A** | +1 | 1,458 | **590** |
+| eight-slot + Lever 2 Architecture B | **0** | 1,450 | **598** |
+| eight-slot + Lever 2 Architecture C | +4 | 1,482 | **566** |
+| eight-slot + Lever 4 A **and** Lever 2 B | +1 | 1,458 | **590** |
+
+The eight-slot figure drops `ent_state` (1 byte) and four slots across eleven
+`ENT_MAX`-sized arrays (44 bytes).
+
+**RAM is not a constraint on any of these.** The most expensive combination
+leaves 566 bytes free. The 12 bytes of Lever 4 Option A are affordable and the
+clarity is worth them; Option B exists for a future where it is not.
+
+---
+
+## 6. Lever 2 against Lever 4 — the recommendation, §10
+
+### 6.1 The arithmetic
+
+| | Cycles |
+|---|--:|
+| **Deficit on the binding frame, measured** (moving fixture, ROW crossing, 3 rendered) | **983** |
+| Lever 4 net recovery, projected from a measured gross | **1,314** |
+| **Residual with Lever 4 alone** | **+331 surplus** |
+| Lever 2 Architecture B ceiling, calculated | ~1,536 |
+| Lever 2 Architecture A ceiling, calculated | ~880 |
+
+### 6.2 Recommendation: implement Lever 4, and defer Lever 2
+
+**Reasons, in the order they carry weight:**
+
+1. **Lever 4's target is bigger than Lever 2's entire ceiling.**
+   `def_byte_beh` costs **1,376 cycles per frame** at 8 active — two-thirds of
+   all entity update work — and it is re-deriving a byte that **cannot change**
+   between spawns. Lever 2's best case is a faster computation of something
+   that genuinely has to be computed every frame.
+2. **Lever 4 alone clears the reservation; Lever 2 alone does not.** 1,314
+   against a 983 deficit is a surplus. Architecture A's 880 is not, and
+   Architecture B's ~1,536 is a calculated ceiling on a four-field
+   representation change.
+3. **Lever 4 is the smaller change by every measure.** One byte per entity,
+   three instructions in a spawn loop that already reads the record, and two
+   call sites replaced by a load. No consumer changes, one initialization
+   point, **no invalidation point**. Lever 2 Architecture B rewrites the
+   positional representation across spawn, movement, collision and draw —
+   including the clamp that has already produced two defects.
+4. **It is the demonstrated bottleneck.** The reprioritization assignment's
+   instruction is to optimize demonstrated bottlenecks rather than
+   predetermined implementation ideas. Lever 2 was predetermined in 008-A's
+   lever list from a model; Lever 4 was found by decomposing the corrected
+   baseline. The decomposition is in §3 and the per-call costs are measured.
+
+**Not both.** The assignment forbids recommending both merely because both
+would save cycles, and the evidence does not support it: with Lever 4 the
+binding frame has a surplus, and Lever 2 would then be optimizing a frame that
+already meets its reservation. **If the architect later raises the target
+population above 8 active / 3 rendered, Lever 2 Architecture B becomes the next
+candidate** — it is the larger remaining saving and costs no RAM.
+
+### 6.3 What the recommendation does not claim
+
+* **The 1,314 is a projection.** The gross 1,378 is measured in the binding
+  frame's own interval; the 64-cycle replacement is calculated from
+  `lda ent_beh, x`. Lever 0's first implementation delivered 61% of its
+  estimate. A Lever 4 implementation that, say, re-derived the behaviour on a
+  state change path would land in that range.
+* **+331 cycles of margin is thin.** It is below the ~500-cycle additional
+  margin the architect records as an engineering objective, and inside the
+  route-to-route variation this project has already seen. **Build the
+  production scene on 3 rendered NPCs**, not on the measured ceiling.
+* **This is CPU capacity, not flicker-free rendering capacity.** Four 16×16
+  metasprites per scanline including the player stands. Three NPCs plus the
+  player is *at* that limit. Nothing in this section changes it.
+* **The 4,500-cycle reservation is unchanged and was not reduced.**

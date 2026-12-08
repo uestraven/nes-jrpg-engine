@@ -1518,3 +1518,54 @@ class HostCollisionClassification(unittest.TestCase):
                          "MT_COLLISION_MASK is not bits 5-6")
         self.assertIn(".macro mt_collision", inc,
                       "the shared contract macro is gone")
+
+
+class HostTerrainLookupDescription(unittest.TestCase):
+    """No comment may describe `player_terrain_at` as returning a class.
+
+    Assignment 008-C.1 §4. The routine returns the RAW `mt_flags` byte. A
+    comment in `entity.s` said it "returns the collision class", `can_step`
+    was written against the comment rather than the routine, and no NPC moved
+    for three assignments.
+
+    The comment was the defect and the instruction was its consequence, so the
+    comment gets a tripwire too.
+    """
+
+    FILES = ("src/world/player.s", "src/world/entity.s",
+             "src/world/world.inc")
+
+    def test_no_comment_claims_a_decoded_collision_class(self):
+        bad = []
+        for rel in self.FILES:
+            text = (REPO / rel).read_text()
+            for n, line in enumerate(text.splitlines(), 1):
+                stripped = line.strip()
+                if not stripped.startswith(";"):
+                    continue
+                low = stripped.lower()
+                if "player_terrain_at" not in low:
+                    continue
+                # The claim we must never make again, in its likely phrasings.
+                for claim in ("returns the collision class",
+                              "returns a collision class",
+                              "returns the collision classification",
+                              "returns the class"):
+                    if claim in low:
+                        bad.append(f"{rel}:{n}: {stripped}")
+        self.assertEqual(
+            bad, [],
+            "a comment describes player_terrain_at as returning a decoded "
+            "collision class. It returns the RAW mt_flags byte; the class is "
+            "bits 5-6 and needs the mt_collision macro. This exact sentence "
+            "is why no NPC moved through M1-D.0, 008-A and 008-B:\n  "
+            + "\n  ".join(bad))
+
+    def test_the_routines_own_header_says_raw_byte(self):
+        """The authoritative description must be unambiguous at the source."""
+        src = (REPO / "src" / "world" / "player.s").read_text()
+        head = src.split(".proc player_terrain_at")[0].splitlines()[-14:]
+        head = "\n".join(head).lower()
+        self.assertIn("flags byte", head,
+                      "player_terrain_at's header no longer says it returns "
+                      "the flags byte")
