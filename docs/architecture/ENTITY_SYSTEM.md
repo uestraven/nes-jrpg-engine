@@ -21,7 +21,7 @@ four separate counts because each one costs something different.
 | Population | Where it lives | What it costs | Variable |
 |---|---|---|---|
 | **DEFINED** | ROM — 6 bytes per NPC | nothing per frame | — |
-| **ACTIVE** | the RAM table — 11 bytes per slot | behaviour, every frame | `ent_count` |
+| **ACTIVE** | the RAM table — **12** bytes per slot | behaviour, every frame | `ent_count` |
 | **VISIBLE** | recomputed, nothing stored | a camera-relative position and a range test | `ent_visible` |
 | **RENDERED** | OAM — up to 4 entries | the metasprite placement | `ent_drawn` |
 
@@ -59,22 +59,51 @@ read costs about 30 cycles through a computed pointer. §7 asks that map-wide NP
 tables not be loaded into internal RAM, and this is the same principle one level
 down.
 
-### 2b. The RAM state — 11 bytes per slot, parallel arrays
+### 2b. The RAM state — 12 bytes per slot, parallel arrays
 
 `ent_def`, `ent_mt_x`, `ent_mt_y`, `ent_off_x`, `ent_off_y`, `ent_dir`,
-`ent_step`, `ent_pose`, `ent_walk`, `ent_flags`, `ent_timer` — eleven arrays of
-`ENT_MAX` bytes in `src/world/ram_world.s`.
+`ent_step`, `ent_pose`, `ent_walk`, `ent_flags`, `ent_timer`, **`ent_beh`** —
+twelve arrays of `ENT_MAX` bytes in `src/world/ram_world.s`.
 
 **Parallel arrays, not an array of structures, and the reason is the
-instruction set.** Reaching field F of entity N in an 11-byte structure needs a
+instruction set.** Reaching field F of entity N in a 12-byte structure needs a
 multiply and a pointer: `lda (ptr),y` after computing `ptr`. In parallel arrays
-it is `lda ent_field,x` — one instruction, four cycles, no pointer. Over eleven
+it is `lda ent_field,x` — one instruction, four cycles, no pointer. Over twelve
 fields, twelve entities and sixty frames a second the difference is not a
 micro-optimisation.
 
 **`ent_def` is the slot's occupancy.** `ENT_FREE` ($FF) means empty; anything
 else indexes the ROM definition. One byte of RAM points at six of ROM, which is
 the whole of the ROM/RAM distinction §7 asks for.
+
+### 2b-i. `ent_beh` — the cached behaviour classification
+
+**The behaviour class is NOT derived per use any more.** Assignment 008-C.2
+added `ent_beh`, copied out of the ROM definition record by `ent_set_state`
+while that record is already open, and read with `lda ent_beh, x`. The routine
+that used to derive it — `def_byte_beh` — is **gone**.
+
+It cost **86 measured cycles** and ran **twice per active entity per frame**,
+from `behaviour` and from `anim_advance`: **1,378 cycles on the binding frame,
+55% of the entire entity update path**, to re-derive a byte that cannot change
+while the entity exists. Removing it recovered **about 1,300 cycles a frame**
+and is what closed the eight-active / three-rendered deficit.
+
+| | |
+|---|---|
+| Written with a real value | **`ent_set_state`'s spawn loop, and nowhere else** |
+| Cleared | `ent_init`, to `ENT_BEH_STILL` (= 0, which is what the removed routine returned for a free slot) |
+| **Invalidation points** | **none** — there is no per-frame refresh and no runtime check, deliberately: one would cost most of what the cache saves |
+
+**THE STANDING REQUIREMENT.** Any operation that changes an *instantiated*
+entity's behaviour classification **must write `ent_beh` at the same time** —
+a scripted NPC that stops pacing, a cutscene that takes control, an
+interaction that changes a villager into a merchant. Nothing will catch an
+omission at runtime. The protection is `EmulatedBehaviourCache`, which
+compares every active slot against its ROM record across every population.
+
+**Entire ROM definition records are still not cached.** One field is, because
+that field was on the hot path and the other five are not.
 
 ### 2c. What deliberately is NOT stored
 
@@ -202,12 +231,45 @@ asserts it.
 | Per-entity CPU cost, fixed and marginal separated | **measured** — Python verification emulator, cycle counted |
 | OAM occupancy, sprites per scanline, dropout | **measured** — both the Python emulator and authentic Mesen 2.1.1, sprite limits intact |
 | Zero missed deadlines at two entities | **measured** — both mechanisms |
-| **Twelve** entities miss deadlines on a row crossing | **measured.** The boundary was four at M1-D.0, moved to eight by Lever 0 and to twelve by Lever 1. It is pinned from both sides and has objected twice when a capacity claim went stale |
+| **Twelve distributed** entities miss deadlines on a row crossing | **measured.** The boundary was four at M1-D.0, eight after Lever 0, twelve after Lever 1, **back to eight** when 008-C.1 made the entities actually move, and **twelve again** after 008-C.2's behaviour cache — at which point the twelve-entity *crowded* layout became clean too. Pinned from both sides; it has objected **four** times when a capacity claim went stale |
 | Completed steps in all four directions, one pixel per frame, the logical metatile held until completion, no movement when refused | **measured** — `EmulatedEntityMovementCoverage`, instruction-level |
 | Spawn placement of every entity in every population | **measured against an independent oracle** — `EmulatedSpawnClamp`, 1,536 clamp inputs and 68 placements |
 | What a cheaper draw path or a split row crossing would allow | **calculated**, from measured components. Not implemented, not qualified |
 | Cost of music, dialogue or event systems | **estimated**, from the platform's conventions. Reservations, not qualification |
 | Behaviour of any of this on a real NES | **no evidence.** Optional M9 |
+
+## 7a. The accepted resource envelope — M1-D.0, closed
+
+| | |
+|---|--:|
+| Active NPCs | **8** |
+| **Rendered NPCs, recommended workload** | **3** |
+| Worst measured idle at 3 rendered, sustained 36,232 frames | **4,571** |
+| **Margin on the 4,500-cycle reservation** | **+71** |
+| Free internal RAM | 541 of 2,048 |
+
+**This is a qualified synthetic resource envelope, not an unconditional
+production capacity guarantee.** Four constraints bind any future entity
+system — `M1D0_CLOSURE.md` §2:
+
+1. **Four rendered NPCs can violate the reservation** (−511 to −161 measured,
+   all row crossings) and also exceed the four-metasprite scanline limit.
+   **Three rendered is binding on both axes.**
+2. **Eight synchronized movement decisions during row streaming violate it**
+   by **−567**. The benchmark is safe only because it phases the behaviour
+   timers (`ent_timer = slot * 8 + 8`).
+3. **A behaviour classification change must write `ent_beh` explicitly** —
+   §2b-i.
+4. **Sampled cycle measurements are not an exhaustive worst case.** 1,200 of
+   36,232 frames were measured instruction-level; the binding class 23 times.
+
+**The sustained run rendered more than three NPCs on 42.1% of its frames**,
+because the fixture's NPCs pace and nothing manages visibility. Its duration
+is **not** evidence that eight-active / three-rendered was maintained
+throughout. Production visibility and activation management is M1-D.2's
+subject.
+
+---
 
 **Every CPU figure published before Assignment 008-C.1 describes stationary
 entities**, because of the `can_step` defect above. The population, OAM,
