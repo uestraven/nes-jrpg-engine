@@ -120,6 +120,21 @@ entities rather than 3. It reduces the bottleneck; it does not remove it.
 
 ## 3. All four levers — item 4
 
+> **SUPERSEDED TWICE OVER — read `M1D0A_REPORT.md` §3 instead.**
+>
+> 1. **The arithmetic was wrong.** 288 + 948 = **1,236**, not 1,222. Every
+>    capacity derived by dividing a headroom figure by 1,222 is about 1% high.
+> 2. **The headroom figure itself was wrong, and by much more.** It came from
+>    summing selected main-thread routines and subtracting from the nominal
+>    frame, which excluded the NMI handler, interrupt entry and return, OAM
+>    DMA, queue consumption, input polling, the audio tick and the main loop's
+>    own control flow. Complete-frame accounting measures the baseline's worst
+>    headroom as **2,921 cycles, not 4,679** — the NMI side alone is
+>    1,275-1,909 cycles every frame.
+>
+> The tables below are kept because they are what was submitted and because
+> the correction is the point. **Do not cite a capacity from them.**
+
 Baseline: worst frame **25,102** cycles, headroom **4,679**, cost per visible
 entity **1,222**. Capacity figures are `headroom ÷ 1,222`, floored.
 

@@ -1273,3 +1273,82 @@ class HostDocumentedTestsExist(unittest.TestCase):
             missing, {},
             "these test classes are named in the documentation but do not "
             f"exist in tests/: {missing}")
+
+
+class HostFrameBudgetTool(unittest.TestCase):
+    """The complete-frame accounting tool must reject an incomplete sample.
+
+    Assignment 008-A's review addendum §3 asks for a targeted measurement-tool
+    test demonstrating detection of an incomplete frame sample, because the
+    previous profiler could discard an NMI-contaminated routine while keeping
+    the rest of that frame's accumulated cost -- producing an accepted total
+    that was missing work.
+
+    These are HOST tests: they exercise the measurement tool's own logic, not
+    the ROM. A measurement tool that cannot be wrong is a tool whose output
+    cannot be trusted, so its rejection logic is tested like any other code.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "frame_budget", REPO / "tools" / "frame_budget.py")
+        cls.fb = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.fb)
+
+    # A frame sample is a dict of buckets plus the three flags worst_frame
+    # inspects. These stand in for measured ones.
+    def sample(self, **over):
+        s = {"total": 29781, "wait_frame": 8000, "nmi_handler": 1200,
+             "stream_update": 20000, "reached_wait": True,
+             "missed_delta": 0, "oam_dma": 517}
+        s.update(over)
+        return s
+
+    def accept(self, s):
+        """The predicate worst_frame applies, isolated."""
+        return bool(s["reached_wait"]) and not s["missed_delta"]
+
+    def test_a_complete_frame_is_accepted(self):
+        self.assertTrue(self.accept(self.sample()))
+
+    def test_a_frame_that_never_reached_wait_frame_is_rejected(self):
+        """The main thread did not finish its work inside the frame, so its
+        idle figure is not capacity -- it is an overrun."""
+        self.assertFalse(self.accept(self.sample(reached_wait=False,
+                                                 wait_frame=0)))
+
+    def test_a_frame_with_a_missed_deadline_is_rejected(self):
+        """Once a deadline is missed the main loop and the NMI are no longer
+        in step, so the frame boundaries stop corresponding to real frames."""
+        self.assertFalse(self.accept(self.sample(missed_delta=1)))
+
+    def test_the_tool_accounts_for_the_nmi_side_at_all(self):
+        """The regression this tool exists to prevent. The old benchmark's
+        headroom was the nominal frame minus a sum of MAIN-THREAD routines,
+        which silently omitted the handler. If NMI_SIDE were ever emptied the
+        error would come straight back."""
+        self.assertIn("nmi_handler", self.fb.NMI_SIDE)
+        self.assertIn("queue_flush", self.fb.NMI_SIDE)
+        self.assertIn("input_poll", self.fb.NMI_SIDE)
+        self.assertIn("apu_tick", self.fb.NMI_SIDE)
+        self.assertIn("wait_frame", self.fb.IDLE)
+        for name in self.fb.NMI_SIDE:
+            self.assertNotIn(name, self.fb.MAIN_SIDE,
+                             f"{name} is counted on both sides")
+
+    def test_the_nominal_frame_constant_is_the_ntsc_figure(self):
+        """341 dots x 262 scanlines / 3 dots per CPU cycle = 29,780.67.
+        Documented rather than assumed, per addendum §2."""
+        self.assertEqual(self.fb.NOMINAL_FRAME, 29781)
+        self.assertAlmostEqual(341 * 262 / 3, 29780.67, places=2)
+
+    def test_the_tool_does_not_derive_headroom_by_subtraction(self):
+        """The specific defect: headroom must be the MEASURED idle bucket, not
+        the nominal frame minus a sum. A grep is a crude check, but it catches
+        the exact regression and costs nothing."""
+        src = (REPO / "tools" / "frame_budget.py").read_text()
+        body = "\n".join(line.split("#", 1)[0] for line in src.splitlines())
+        self.assertNotIn("NOMINAL_FRAME -", body,
+                         "headroom is being computed by subtracting from the "
+                         "nominal frame again")

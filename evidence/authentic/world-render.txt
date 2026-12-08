@@ -1,0 +1,286 @@
+-- resource banking --
+PASS PRG window A holds bank 0, the tileset (got 0, want 0)
+PASS PRG window B holds bank 1, the maps (got 1, want 1)
+PASS CHR R0 selects background units 0-1 (got 0, want 0)
+PASS CHR R1 selects background units 2-3 (got 2, want 2)
+PASS PRG RAM is enabled and write protected, as at boot (got 192, want 192)
+PASS tileset magic 'T' (got 84, want 84)
+PASS tileset magic 'S' (got 83, want 83)
+PASS tileset format version 1 (got 1, want 1)
+INFO tileset: 39 tiles, 19 metatiles
+-- map 0: village --
+PASS village: the selector is on map 0 (got 0, want 0)
+PASS village: the engine loaded map id 0 (got 0, want 0)
+PASS village: width matches the resource (got 16, want 16)
+PASS village: height matches the resource (got 15, want 15)
+INFO village: 16x15 metatiles, view at (0,0)
+PASS village: resource magic 'M' (got 77, want 77)
+PASS village: resource magic 'P' (got 80, want 80)
+PASS village: map format version 2 (got 2, want 2)
+PASS village: camera x 0 is within its limit 0
+PASS village: camera y 0 is within its limit 0
+INFO village: 29 distinct tiles on screen
+PASS village: the screen uses 29 distinct tiles, so it is a rendered scene rather than a uniform fill
+PASS village: all 930 displayed nametable bytes match the compiled metatiles, through the ring (got 0, want 0)
+PASS village: all four palette fields of every attribute byte match the compiled metatiles (got 0, want 0)
+INFO village: 4 of 64 attribute bytes carry more than one palette
+PASS village: PPU palettes match the tileset (got 0, want 0)
+PASS village: background rendering on
+PASS village: vblank NMI enabled
+PASS village: no missed frame (got 0, want 0)
+PASS village: no rejected engine operation (got 0, want 0)
+INFO screenshot world-village: 3648 bytes PNG
+SCREEN village 00| ,!"!"!"!"!"!"!#!"!"!"!"!"!"!"+,
+SCREEN village 01| ."!"!"!"!"!"!"!"!"!"!"!"!"!"!-.
+SCREEN village 02| "!"!"!#!"!"!"!"!"()!"!"!"!"!"!"
+SCREEN village 03| !"!"!"!"!"!"!"!"!)("!"!"!"!"!"!
+SCREEN village 04| "!"12121212!"!"!"!"12121212!"!"
+SCREEN village 05| !"!34343434"!"!"!"!34343434"!"!
+SCREEN village 06| "!"12121212!"!"!"!"12121212!"!"
+SCREEN village 07| !"!34343434"!"!"!"!34343434"!"!
+SCREEN village 08| "!"009:9:00!"!"!"!"009:9:00!"!"
+SCREEN village 09| !"!00;<;<00"!"!"!"!00;<;<00"!"!
+SCREEN village 10| "!"00005600!"!"!"!"00560000!"!"
+SCREEN village 11| !"!00007800"!"!"!"!00780000"!"!
+SCREEN village 12| "!"!"!"!"!"!"//!"!"!"!"!"!"!"!"
+SCREEN village 13| !"!"!"!"!"!"!//"!"!"!"!"!"!"!"!
+SCREEN village 14| >=>=>=>=>=>=>!"!"=>=>=>=>=>=>=>
+SCREEN village 15| "!"!"!"!"!"!""!"!!"!"!"!"!"!"!"
+SCREEN village 16| %$%$%$%$%$%$%$%$%$%$%$%$%$%$%$%
+SCREEN village 17| $%$%$%$%$%$%$%$%$%$%$%$%$%$%$%$
+SCREEN village 18| %$%$%$%$%$%$%$%$%$%$%$%$%$%$%$%
+SCREEN village 19| $%$%$%$%$%$%$%$%$%$%$%$%$%$%$%$
+SCREEN village 20| "!"!"!"********!"!"!"!"!"!"!"!"
+SCREEN village 21| !"!"!"!()()()()"!"!"!"!"!"!"!"!
+SCREEN village 22| "!"!"!"**()()**!"!"!"!"//!"!"!"
+SCREEN village 23| !"!"!"!())()(()"!"!"!"!//"!"!"!
+SCREEN village 24| "!"!#!"**()()**!"!"!"!"!"!"!"!"
+SCREEN village 25| !"!"!"!())()(()"!"!"!"!"!"!"!"!
+SCREEN village 26| "!"!"!"********!"!"!"()!"!"!"!"
+SCREEN village 27| !"!"!"!()()()()"!"!"!)("!"!"!"!
+SCREEN village 28| ,!"!"!"!"!"!"!"!"!"!"!"!"!"!"+,
+SCREEN village 29| ."!"!"!"!"!"!"!"!"!"!"!"!"!"!-.
+PASS selector advanced to the second map
+-- map 1: overworld --
+PASS overworld: the selector is on map 1 (got 1, want 1)
+PASS overworld: the engine loaded map id 1 (got 1, want 1)
+PASS overworld: width matches the resource (got 32, want 32)
+PASS overworld: height matches the resource (got 30, want 30)
+INFO overworld: 32x30 metatiles, view at (0,0)
+PASS overworld: resource magic 'M' (got 77, want 77)
+PASS overworld: resource magic 'P' (got 80, want 80)
+PASS overworld: map format version 2 (got 2, want 2)
+PASS overworld: camera x 8 is within its limit 256
+PASS overworld: camera y 16 is within its limit 240
+INFO overworld: 13 distinct tiles on screen
+PASS overworld: the screen uses 13 distinct tiles, so it is a rendered scene rather than a uniform fill
+PASS overworld: all 930 displayed nametable bytes match the compiled metatiles, through the ring (got 0, want 0)
+PASS overworld: all four palette fields of every attribute byte match the compiled metatiles (got 0, want 0)
+INFO overworld: 10 of 64 attribute bytes carry more than one palette
+PASS overworld: PPU palettes match the tileset (got 0, want 0)
+PASS overworld: background rendering on
+PASS overworld: vblank NMI enabled
+PASS overworld: no missed frame (got 0, want 0)
+PASS overworld: no rejected engine operation (got 0, want 0)
+INFO screenshot world-overworld: 3126 bytes PNG
+SCREEN overworld 02|()+,+,+,+,+,+,+,+,+,+,+,+,+,**()
+SCREEN overworld 03|)(-.-.-.-.-.-.-.-.-.-.-.-.-.())(
+SCREEN overworld 04|()!"!#!"!"!"!"()!"!"!"!"!"!"**()
+SCREEN overworld 05|)("!"!"!"!"!"!)("!"!"!"!"!"!())(
+SCREEN overworld 06|()!"!"!"!"!"!"!"!"!"!"!"!"!"**()
+SCREEN overworld 07|)("!"!"!"!"!"!"!"!"!"!"!"!"!())(
+SCREEN overworld 08|()!"!"+,+,!"!"!"!"!"!"!"!"!"**()
+SCREEN overworld 09|)("!"!-.-."!"!"!"!"!"!"!"!"!())(
+SCREEN overworld 10|()!"!"+,+,!"!"!"!"!"!"!"!"!"**()
+SCREEN overworld 11|)("!"!-.-."!"!"!"!"!"!"!"!"!())(
+SCREEN overworld 12|()!"!"!"!"!"!"!"!"!"!"!"!"!"**()
+SCREEN overworld 13|)("!"!"!"!"!"!"!"!"!"!"!"!"!())(
+SCREEN overworld 14|()!"!"!"!"!"!#!"!"!"!"!"!"!"**()
+SCREEN overworld 15|)("!"!"!"!"!"!"!"!"!"!"!"!"!())(
+SCREEN overworld 16|()!"!"!"!"!"!"!"!"!"!"!"!"!"**()
+SCREEN overworld 17|)("!"!"!"!"!"!"!"!"!"!"!"!"!())(
+SCREEN overworld 18|()!"+,+,+,+,!"!"!"!"!"!"!"!"**()
+SCREEN overworld 19|)("!-.-.-.-."!"!"!"!"!"!"!"!())(
+SCREEN overworld 20|()!"+,+,+,+,!"!"!"!"!"!"!"!"**()
+SCREEN overworld 21|)("!-.-.-.-."!"!"!"!"!"!"!"!())(
+SCREEN overworld 22|()!"!"!"!"!"!"!"!"!"!"!"!"!"**()
+SCREEN overworld 23|)("!"!"!"!"!"!"!"!"!"!"!"!"!())(
+SCREEN overworld 24|()!"!"!"!"!"!"!"!"!"!"!"!"!"**()
+SCREEN overworld 25|)("!"!"!"!"!"!"!"!"!"!"!"!"!())(
+SCREEN overworld 26|()!"!"!"!"!"!"!"!"!"!"!"!"!"**()
+SCREEN overworld 27|)("!"!"!"!"!"!"!"!"!"!"!"!"!())(
+SCREEN overworld 28|()$%$%$%$%$%$%$%$%$%$%$%$%$%**()
+SCREEN overworld 29|)(%$%$%$%$%$%$%$%$%$%$%$%$%$())(
+PASS selector advanced to the third map
+-- map 2: interior --
+PASS interior: the selector is on map 2 (got 2, want 2)
+PASS interior: the engine loaded map id 2 (got 2, want 2)
+PASS interior: width matches the resource (got 16, want 16)
+PASS interior: height matches the resource (got 15, want 15)
+INFO interior: 16x15 metatiles, view at (0,0)
+PASS interior: resource magic 'M' (got 77, want 77)
+PASS interior: resource magic 'P' (got 80, want 80)
+PASS interior: map format version 2 (got 2, want 2)
+PASS interior: camera x 0 is within its limit 0
+PASS interior: camera y 0 is within its limit 0
+INFO interior: 10 distinct tiles on screen
+PASS interior: the screen uses 10 distinct tiles, so it is a rendered scene rather than a uniform fill
+PASS interior: all 930 displayed nametable bytes match the compiled metatiles, through the ring (got 0, want 0)
+PASS interior: all four palette fields of every attribute byte match the compiled metatiles (got 0, want 0)
+INFO interior: 2 of 64 attribute bytes carry more than one palette
+PASS interior: PPU palettes match the tileset (got 0, want 0)
+PASS interior: background rendering on
+PASS interior: vblank NMI enabled
+PASS interior: no missed frame (got 0, want 0)
+PASS interior: no rejected engine operation (got 0, want 0)
+INFO screenshot world-interior: 2765 bytes PNG
+SCREEN interior 00| EFEFEFEFEFEFEFEFEFEFEFEFEFEFEFE
+SCREEN interior 01| FEFEFEFEFEFEFEFEFEFEFEFEFEFEFEF
+SCREEN interior 02| E?@?@?@?@?@?@?@?@?@?@?@?@?@?@FE
+SCREEN interior 03| F@?@?@?@?@?@?@?@?@?@?@?@?@?@?EF
+SCREEN interior 04| E?@?@?@?@?@?@//?@?@?@?@?@?@FEFE
+SCREEN interior 05| F@?@?@?@?@?@?//@?@?@?@?@?@?EFEF
+SCREEN interior 06| E?@?@?@?@?@?@?@?@?@?@?@?@?@?@FE
+SCREEN interior 07| F@?@?@?@?@?@?@?@?@?@?@?@?@?@?EF
+SCREEN interior 08| E?@?@?@?@?@?@?@?@?@?@?@?@?@?@FE
+SCREEN interior 09| F@?@?@?@?@?@?@?@?@?@?@?@?@?@?EF
+SCREEN interior 10| E?@?@?@?@?@ABAB?@?@?@?@?@?@?@FE
+SCREEN interior 11| F@?@?@?@?@?CDCD@?@?@?@?@?@?@?EF
+SCREEN interior 12| E?@?@?@?@?@ABAB?@?@?@?@?@?@?@FE
+SCREEN interior 13| F@?@?@?@?@?CDCD@?@?@?@?@?@?@?EF
+SCREEN interior 14| E?@?@?@?@?@?@?@?@?@?@?@?@?@?@FE
+SCREEN interior 15| F@?@?@?@?@?@?@?@?@?@?@?@?@?@?EF
+SCREEN interior 16| EFEFEFEFE?@?@?@?@?@FEFEFEFEFEFE
+SCREEN interior 17| FEFEFEFEF@?@?@?@?@?EFEFEFEFEFEF
+SCREEN interior 18| E?@?@EFEF?@?@?@?@?@?@EFEF?@?@FE
+SCREEN interior 19| F@?@?FEFE@?@?@?@?@?@?FEFE@?@?EF
+SCREEN interior 20| E?@?@EFEF?@?@?@?@?@?@EFEF?@?@FE
+SCREEN interior 21| F@?@?FEFE@?@?@?@?@?@?FEFE@?@?EF
+SCREEN interior 22| E?@?@?@?@?@?@?@?@?@?@?@?@?@?@FE
+SCREEN interior 23| F@?@?@?@?@?@?@?@?@?@?@?@?@?@?EF
+SCREEN interior 24| E?@?@?@?@?@?@?@//?@?@?@?@?@?@FE
+SCREEN interior 25| F@?@?@?@?@?@?@?//@?@?@?@?@?@?EF
+SCREEN interior 26| E?@?@?@?@?@?@?@?@?@?@?@?@?@?@FE
+SCREEN interior 27| F@?@?@?@?@?@?@?@?@?@?@?@?@?@?EF
+SCREEN interior 28| EFEFEFEFEFEFEFEFEFEFEFEFEFEFEFE
+SCREEN interior 29| FEFEFEFEFEFEFEFEFEFEFEFEFEFEFEF
+PASS selector advanced to the palette test pattern
+-- map 3: palette-demo --
+PASS palette-demo: the selector is on map 3 (got 3, want 3)
+PASS palette-demo: the engine loaded map id 3 (got 3, want 3)
+PASS palette-demo: width matches the resource (got 16, want 16)
+PASS palette-demo: height matches the resource (got 15, want 15)
+INFO palette-demo: 16x15 metatiles, view at (0,0)
+PASS palette-demo: resource magic 'M' (got 77, want 77)
+PASS palette-demo: resource magic 'P' (got 80, want 80)
+PASS palette-demo: map format version 2 (got 2, want 2)
+PASS palette-demo: camera x 0 is within its limit 0
+PASS palette-demo: camera y 0 is within its limit 0
+INFO palette-demo: 12 distinct tiles on screen
+PASS palette-demo: the screen uses 12 distinct tiles, so it is a rendered scene rather than a uniform fill
+PASS palette-demo: all 930 displayed nametable bytes match the compiled metatiles, through the ring (got 0, want 0)
+PASS palette-demo: all four palette fields of every attribute byte match the compiled metatiles (got 0, want 0)
+INFO palette-demo: 44 of 64 attribute bytes carry more than one palette
+PASS palette-demo: PPU palettes match the tileset (got 0, want 0)
+PASS palette-demo: background rendering on
+PASS palette-demo: vblank NMI enabled
+PASS palette-demo: no missed frame (got 0, want 0)
+PASS palette-demo: no rejected engine operation (got 0, want 0)
+INFO screenshot world-palette-demo: 2918 bytes PNG
+SCREEN palette-demo 00| ,!"!"!"!"!"!"!"!"!"!"!"!"!"!"+,
+SCREEN palette-demo 01| ."!"!"!"!"!"!"!"!"!"!"!"!"!"!-.
+SCREEN palette-demo 02| "!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"
+SCREEN palette-demo 03| !"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!
+SCREEN palette-demo 04| "()!"()!"()!"()!"()!"()!"()!"()
+SCREEN palette-demo 05| !)("!)("!)("!)("!)("!)("!)("!)(
+SCREEN palette-demo 06| /EF//EF//EF//EF//EF//EF//EF//EF
+SCREEN palette-demo 07| /FE//FE//FE//FE//FE//FE//FE//FE
+SCREEN palette-demo 08| "!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"
+SCREEN palette-demo 09| !"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!
+SCREEN palette-demo 10| )()()()()()()()!"!"!"!"!"!"!"!"
+SCREEN palette-demo 11| ()()()()()()()("!"!"!"!"!"!"!"!
+SCREEN palette-demo 12| )!"()!"()!"()!"()!"()!"()!"()!"
+SCREEN palette-demo 13| ("!)("!)("!)("!)("!)("!)("!)("!
+SCREEN palette-demo 14| "!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"
+SCREEN palette-demo 15| !"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!
+SCREEN palette-demo 16| ///////EFEFEFEF////////EFEFEFEF
+SCREEN palette-demo 17| ///////FEFEFEFE////////FEFEFEFE
+SCREEN palette-demo 18| /EFEF//EF////EF//EFEF//EF////EF
+SCREEN palette-demo 19| /FEFE//FE////FE//FEFE//FE////FE
+SCREEN palette-demo 20| "!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"
+SCREEN palette-demo 21| !"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!
+SCREEN palette-demo 22| "//!"EF!"()!"//!"EF!"()!"//!"EF
+SCREEN palette-demo 23| !//"!FE"!)("!//"!FE"!)("!//"!FE
+SCREEN palette-demo 24| F!"()!"//!"EF!"()!"//!"EF!"()!"
+SCREEN palette-demo 25| E"!)("!//"!FE"!)("!//"!FE"!)("!
+SCREEN palette-demo 26| "!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"
+SCREEN palette-demo 27| !"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!
+SCREEN palette-demo 28| ,!"!"!"!"!"!"!"!"!"!"!"!"!"!"+,
+SCREEN palette-demo 29| ."!"!"!"!"!"!"!"!"!"!"!"!"!"!-.
+-- the palette correction: four palettes per attribute byte --
+PASS the test pattern puts more than one palette in 44 attribute bytes, so the mixed case is genuinely exercised
+PASS all 8 attribute bytes of pattern rows 2-3 read $E4 in PPU memory: palettes 0,1,2,3 in four 16x16 quadrants of one byte (found 8)
+INFO 13 distinct attribute byte values on screen, 20 of 64 are a single palette replicated four times
+PASS the attribute table holds 13 distinct byte values
+PASS not every attribute byte is one palette four times, which is what the M1-A renderer was structurally incapable of
+INFO screenshot world-palette-demo-mixed: 2918 bytes PNG
+SCREEN palette-demo 00| ,!"!"!"!"!"!"!"!"!"!"!"!"!"!"+,
+SCREEN palette-demo 01| ."!"!"!"!"!"!"!"!"!"!"!"!"!"!-.
+SCREEN palette-demo 02| "!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"
+SCREEN palette-demo 03| !"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!
+SCREEN palette-demo 04| "()!"()!"()!"()!"()!"()!"()!"()
+SCREEN palette-demo 05| !)("!)("!)("!)("!)("!)("!)("!)(
+SCREEN palette-demo 06| /EF//EF//EF//EF//EF//EF//EF//EF
+SCREEN palette-demo 07| /FE//FE//FE//FE//FE//FE//FE//FE
+SCREEN palette-demo 08| "!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"
+SCREEN palette-demo 09| !"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!
+SCREEN palette-demo 10| )()()()()()()()!"!"!"!"!"!"!"!"
+SCREEN palette-demo 11| ()()()()()()()("!"!"!"!"!"!"!"!
+SCREEN palette-demo 12| )!"()!"()!"()!"()!"()!"()!"()!"
+SCREEN palette-demo 13| ("!)("!)("!)("!)("!)("!)("!)("!
+SCREEN palette-demo 14| "!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"
+SCREEN palette-demo 15| !"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!
+SCREEN palette-demo 16| ///////EFEFEFEF////////EFEFEFEF
+SCREEN palette-demo 17| ///////FEFEFEFE////////FEFEFEFE
+SCREEN palette-demo 18| /EFEF//EF////EF//EFEF//EF////EF
+SCREEN palette-demo 19| /FEFE//FE////FE//FEFE//FE////FE
+SCREEN palette-demo 20| "!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"
+SCREEN palette-demo 21| !"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!
+SCREEN palette-demo 22| "//!"EF!"()!"//!"EF!"()!"//!"EF
+SCREEN palette-demo 23| !//"!FE"!)("!//"!FE"!)("!//"!FE
+SCREEN palette-demo 24| F!"()!"//!"EF!"()!"//!"EF!"()!"
+SCREEN palette-demo 25| E"!)("!//"!FE"!)("!//"!FE"!)("!
+SCREEN palette-demo 26| "!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"
+SCREEN palette-demo 27| !"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!
+SCREEN palette-demo 28| ,!"!"!"!"!"!"!"!"!"!"!"!"!"!"+,
+SCREEN palette-demo 29| ."!"!"!"!"!"!"!"!"!"!"!"!"!"!-.
+PASS selector wrapped to the first map
+-- oversized map: multiple regions --
+PASS advanced the map selector
+PASS advanced the map selector
+PASS selected the oversized map (got 1, want 1)
+PASS the map is larger than one screen (32x30 metatiles against a 16x15 viewport)
+INFO region 0 at origin (0,0)
+PASS region (0,0): nametable matches the map (got 0, want 0)
+PASS region (0,0): attributes match the map (got 0, want 0)
+INFO screenshot world-overworld-region-0-0: 3126 bytes PNG
+PASS advanced the region selector
+INFO region 1 at origin (16,0)
+PASS region (16,0): nametable matches the map (got 0, want 0)
+PASS region (16,0): attributes match the map (got 0, want 0)
+INFO screenshot world-overworld-region-16-0: 3126 bytes PNG
+PASS advanced the region selector
+INFO region 2 at origin (0,14)
+PASS region (0,14): nametable matches the map (got 0, want 0)
+PASS region (0,14): attributes match the map (got 0, want 0)
+INFO screenshot world-overworld-region-0-14: 3126 bytes PNG
+PASS advanced the region selector
+INFO region 3 at origin (16,14)
+PASS region (16,14): nametable matches the map (got 0, want 0)
+PASS region (16,14): attributes match the map (got 0, want 0)
+INFO screenshot world-overworld-region-16-14: 3126 bytes PNG
+PASS advanced the region selector
+PASS advanced the region selector
+PASS advanced the region selector
+PASS rendered 4 DISTINCT regions of the oversized map
+INFO the engine holds no part of the map in RAM beyond the two 32-byte row buffers at $0400; the 960-byte map stays in PRG ROM

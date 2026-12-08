@@ -64,6 +64,7 @@ WORLD_INC = 1
 .globalzp str_usepart, str_switched, str_ownnow, str_stagedali
 .globalzp str_staged
 .globalzp str_mtrow, str_mtidx, str_mtpal
+.globalzp str_cam_col, str_cam_row, str_cam_valid
 .globalzp str_overflow, str_cols, str_rows, str_attrs, str_skipped
 .globalzp str_qpeak
 

@@ -268,6 +268,14 @@ hoist is separately assigned. `M1D0_STREAMING_ANALYSIS.md` §4 records why
 frame-splitting is the last resort: five invalidation conditions, and all four
 of M1-C's scheduling defects were of that shape.
 
+**Serialise builds against verification runs.** Never rebuild the ROM while a
+regression suite, a Mesen qualification or a long measurement is reading it —
+doing so invalidated two full suite runs during M1-D.0. For a comparison build,
+use `tools/isolated_build.sh`, which builds a named revision in its own
+detached worktree and aborts if anything is not as expected; never chain
+worktree steps with `;`, which is how a patch meant for a throwaway tree landed
+in the real one.
+
 **Never present raw CPU capacity as production rendering capacity.** The seven
 capacities of `M1D0_REPORT.md` §11e are different numbers with different
 binding constraints. The production figure retains the 4,500-cycle
@@ -289,6 +297,13 @@ Carry these constraints into any M1-D measurement:
 * **The accepted M1-C presentation limitations are closed subjects** —
   `M1C_CLOSURE.md` §6. Do not reopen the seam optimization.
 * **Only 1 px/frame scrolling is qualified.** Nothing may claim otherwise.
+* **Four 16×16 metasprites is the scanline limit, the player included.** Three
+  NPCs plus the player sits exactly at it; four NPCs plus the player exceeds
+  it. No population is "inherently flicker-free" — `M1D0A_REPORT.md` §6.3.
+* **The spare-loop counter is advisory.** It is latched for the previous
+  interval and produced three false reservation violations during 008-A. Any
+  capacity or headroom claim must come from the complete-frame accounting in
+  `tools/frame_budget.py`, which charges every cycle including the NMI.
 
 M1-C's six architecture prerequisites (`docs/decisions/0004`) are all resolved;
 that record is closed. Note that **leaving `Q_BUDGET_BYTES` at 96 for the

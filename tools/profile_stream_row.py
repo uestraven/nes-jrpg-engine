@@ -53,6 +53,7 @@ WATCH = [
     # staging: where a world tile comes from
     "world_tile_at", "world_palette_at", "column_metatile", "row_metatile",
     "cam_tile_col", "cam_tile_row", "cam_tiles", "vrow_reduce",
+    "cam_cache_prime", "cam_cache_col", "cam_cache_row",
     # attribute processing
     "stream_row_attrs", "stream_attr_quadrants", "stream_attr_column",
     "stream_attr_switch", "attr_track_owner", "attr_set_owner",
@@ -68,7 +69,8 @@ GROUPS = [
     ("row preparation (world -> row buffer)",
      ["world_tile_at", "world_palette_at", "column_metatile", "row_metatile"]),
     ("coordinate arithmetic",
-     ["cam_tile_col", "cam_tile_row", "cam_tiles", "vrow_reduce"]),
+     ["cam_tile_col", "cam_tile_row", "cam_tiles", "vrow_reduce",
+      "cam_cache_prime", "cam_cache_col", "cam_cache_row"]),
     ("attribute processing",
      ["stream_row_attrs", "stream_attr_quadrants", "stream_attr_column",
       "stream_attr_switch", "attr_track_owner", "attr_set_owner",
@@ -87,7 +89,12 @@ class Profiler:
         self.nes = NES(str(rom))
         self.nes.reset()
         self.nes.run_frames(10)
-        self.entries = {sym[n]: n for n in WATCH}
+        # Only the symbols this ROM actually has. The optimized build adds
+        # cam_cache_*; the baseline does not, and the same tool must profile
+        # both so the comparison is of equivalent workloads and not of two
+        # different measurement methods.
+        self.entries = {sym[n]: n for n in WATCH if n in sym}
+        self.absent = [n for n in WATCH if n not in sym]
         self.nmi = sym["nmi_handler"]
 
     def u8(self, name, offset=0):
@@ -200,6 +207,9 @@ def main():
 
     sym = maplib.symbols(pathlib.Path(args.map), pathlib.Path(args.dbg))
     p = Profiler(pathlib.Path(args.rom), sym)
+    if p.absent:
+        print(f"note: not present in this ROM, so not profiled: "
+              f"{', '.join(p.absent)}")
     if not p.select_large_map():
         print("!! could not select the large map", file=sys.stderr)
         return 1

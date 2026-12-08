@@ -28,7 +28,7 @@ reason for this exercise:
 | of which `stream_update` on a row crossing | 22,269 | 74.8% |
 | What is left for everything else, ever | **4,679** | **15.7%** |
 
-A visible entity costs **1,222 cycles** a frame. Four of them is **4,888** —
+A visible entity costs **1,236 cycles** a frame. Four of them is **4,944** —
 more than the 4,679 that exists — before any reservation for music or dialogue,
 and before anything else M1-D through M1-F needs. The arithmetic and the
 measurement agree: three would fit and four does not.
@@ -252,7 +252,7 @@ visibility test and the loop, and nothing else.
 | | 23 | `ent_draw_all`'s own loop, from the intercept |
 | **Per ACTIVE entity, update** | **288** | the slope, 2 → 8 entities |
 | **Per VISIBLE entity, draw** | **948** | the slope, three consecutive equal steps |
-| **Per visible entity, total** | **1,222** | the sum |
+| **Per visible entity, total** | **1,236** | the sum |
 | **Per ACTIVE but invisible entity** | **471** | 288 update + 183 draw-pass |
 
 **An earlier draft of this section divided the totals** and reported 274, 790
@@ -262,7 +262,7 @@ They are recorded here because the project's rule is that a corrected number
 says what it replaced.
 
 **The visibility test earns its place.** An off-screen entity costs 471 cycles
-where a visible one costs 1,222 — the cheap test first, as `ent_draw_all`'s
+where a visible one costs 1,236 — the cheap test first, as `ent_draw_all`'s
 header sets out. It is not free, because an active entity's behaviour runs
 whether or not it can be seen, which is the deliberate choice §1 of
 `ENTITY_SYSTEM.md` records.
@@ -472,6 +472,21 @@ nothing above 2 passes today at all.
 Each figure below is **calculated from measured components**, and none is
 implemented or qualified. They are here because a recommendation of "2" without
 them would be a dead end rather than a plan.
+
+> **SUPERSEDED TWICE OVER — read `M1D0A_REPORT.md` §3 instead.**
+>
+> 1. **The arithmetic was wrong.** 288 + 948 = **1,236**, not 1,222. Every
+>    capacity derived by dividing a headroom figure by 1,222 is about 1% high.
+> 2. **The headroom figure itself was wrong, and by much more.** It came from
+>    summing selected main-thread routines and subtracting from the nominal
+>    frame, which excluded the NMI handler, interrupt entry and return, OAM
+>    DMA, queue consumption, input polling, the audio tick and the main loop's
+>    own control flow. Complete-frame accounting measures the baseline's worst
+>    headroom as **2,921 cycles, not 4,679** — the NMI side alone is
+>    1,275-1,909 cycles every frame.
+>
+> The tables below are kept because they are what was submitted and because
+> the correction is the point. **Do not cite a capacity from them.**
 
 Starting point: 4,679 cycles of headroom, 1,222 per visible entity, so
 **three** entities fit arithmetically today (and two are measured clean).
@@ -844,6 +859,21 @@ distinguish seven things and forbids presenting raw CPU capacity as production
 rendering capacity. **The seven are different numbers and they have different
 binding constraints**, which is the whole reason the four populations are
 counted separately.
+
+> **SUPERSEDED TWICE OVER — read `M1D0A_REPORT.md` §3 instead.**
+>
+> 1. **The arithmetic was wrong.** 288 + 948 = **1,236**, not 1,222. Every
+>    capacity derived by dividing a headroom figure by 1,222 is about 1% high.
+> 2. **The headroom figure itself was wrong, and by much more.** It came from
+>    summing selected main-thread routines and subtracting from the nominal
+>    frame, which excluded the NMI handler, interrupt entry and return, OAM
+>    DMA, queue consumption, input polling, the audio tick and the main loop's
+>    own control flow. Complete-frame accounting measures the baseline's worst
+>    headroom as **2,921 cycles, not 4,679** — the NMI side alone is
+>    1,275-1,909 cycles every frame.
+>
+> The tables below are kept because they are what was submitted and because
+> the correction is the point. **Do not cite a capacity from them.**
 
 The cost model, from §4a and §11c:
 

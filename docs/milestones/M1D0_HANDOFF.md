@@ -128,7 +128,7 @@ cost precisely. `M1D0_REPORT.md` §4a has the series.
 | Fixed per frame — `ms_begin` parks 64 OAM entries | **1,101 cycles** | measured |
 | Per ACTIVE entity, behaviour and animation | **288 cycles** | measured, slope |
 | Per VISIBLE entity, position and placement | **948 cycles** | measured, slope |
-| **Per visible entity, total** | **1,222 cycles** (4.1% of a frame) | measured |
+| **Per visible entity, total** | **1,236 cycles** (4.2% of a frame) | measured — 288 + 948; an earlier edition said 1,222, which was an addition error |
 | Per ACTIVE but off-screen entity | **471 cycles** | measured, slope |
 | RAM per entity | **11 bytes** | linker map |
 | OAM per rendered entity | **4 entries**; 2 sprites per occupied scanline | measured |

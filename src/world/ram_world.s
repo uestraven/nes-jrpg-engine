@@ -187,6 +187,31 @@ player_walk:    .res 1      ; frames until the walk cycle advances
 player_buffer:  .res 1      ; direction buffered during a step; $FF = none
 player_blocked: .res 2      ; saturating count of refused moves, for tests
 
+; ---- the row path's hoisted camera coordinates (008-A, Lever 0) ----
+; c0 = cam_x >> 3 and r0 = cam_y >> 3, computed ONCE per stream_row invocation
+; and read by both staging loops instead of being recomputed 98 times.
+;
+; WHY THESE ARE NOT IN tmp0-tmp7 OR str_tmp0-str_tmp3. The comment above
+; cam_tile_col in stream.s already rules out tmp0-tmp7: stream_attr_apply
+; clobbers all eight on its way through the update queue. str_tmp0-str_tmp3 are
+; worse -- they are where cam_tile_col and cam_tile_row RETURN their results,
+; and both staging loops consume them in place, which is the whole reason the
+; recomputation existed. A cache has to live somewhere its readers do not
+; write.
+;
+; LIFETIME: one stream_row invocation, entirely inside one main-thread frame.
+; NOT a cross-frame cache -- Assignment 008-A section 5 forbids one, and the
+; values would be wrong by one pixel the moment camera_update ran again.
+; str_cam_valid is cleared on entry and set after the two computations, so a
+; path that reached a consumer without priming the cache fails a test rather
+; than reading a stale coordinate.
+;
+; The NMI cannot invalidate them: it uses nmi_tmp0-nmi_tmp3 only (invariant 3)
+; and writes neither cam_x nor cam_y.
+str_cam_col:    .res 2      ; c0 = cam_x >> 3, 16-bit, low byte first
+str_cam_row:    .res 2      ; r0 = cam_y >> 3, 16-bit
+str_cam_valid:  .res 1      ; non-zero: the two above describe this invocation
+
 ; ---- metasprite composition ----
 ; The OAM write cursor: how many native sprites the current frame has placed.
 ; Reset by ms_begin, incremented by ms_draw_16x16, read by nothing else. One

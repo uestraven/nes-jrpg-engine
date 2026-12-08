@@ -1,0 +1,55 @@
+=== EQUIVALENCE, population state 0 (player only) ===
+  A = /tmp/base008a/build/jrpg-engine-demo.nes
+  B = /local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes
+  entity population state 0
+  route: 1420 frames, 17 input phases
+
+frames compared                  1420
+missed deadlines (timing, not presentation)  A=0  B=0
+frames with differing graphics    0
+scalars that ever differed        0
+
+RESULT: EQUIVALENT -- the presented world is identical on every frame
+
+=== EQUIVALENCE, population state 1 (+2 NPCs) -- neither build overruns here ===
+  A = /tmp/base008a/build/jrpg-engine-demo.nes
+  B = /local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes
+  entity population state 1
+  route: 1420 frames, 17 input phases
+
+frames compared                  1420
+missed deadlines (timing, not presentation)  A=0  B=0
+frames with differing graphics    0
+scalars that ever differed        0
+
+RESULT: EQUIVALENT -- the presented world is identical on every frame
+
+=== EQUIVALENCE, population state 5 (12 NPCs) -- BOTH builds overrun here ===
+    missed_count is reported but excluded from the signature; see the report.
+  A = /tmp/base008a/build/jrpg-engine-demo.nes
+  B = /local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes
+  entity population state 5
+  route: 1420 frames, 17 input phases
+
+frames compared                  1420
+missed deadlines (timing, not presentation)  A=102  B=80
+frames with differing graphics    0
+scalars that ever differed        0
+
+RESULT: EQUIVALENT -- the presented world is identical on every frame
+
+=== NEGATIVE CONTROL: cached column off by one tile ===
+  B = /local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes
+  entity population state 0
+  route: 1420 frames, 17 input phases
+
+frames compared                  1420
+missed deadlines (timing, not presentation)  A=0  B=0
+frames with differing graphics    1279
+scalars that ever differed        0
+  frame 142: presented graphics differ (A 28fdb98933f5acff, B 9e70652c0ed53bb0)
+  frame 143: presented graphics differ (A 28fdb98933f5acff, B 9e70652c0ed53bb0)
+  frame 144: presented graphics differ (A 28fdb98933f5acff, B 9e70652c0ed53bb0)
+
+RESULT: NOT EQUIVALENT
+DONE

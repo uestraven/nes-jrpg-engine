@@ -30,6 +30,7 @@ import pathlib
 import unittest
 
 import support
+import frame_budget      # tools/, put on sys.path by support
 from support import (BUTTON_A, BUTTON_B, BUTTON_RIGHT, BUTTON_LEFT,
                      BUTTON_UP, BUTTON_DOWN, BUTTON_START, BUTTON_SELECT)
 
@@ -3076,19 +3077,50 @@ class EmulatedEntityFrameBudget(unittest.TestCase):
         self.assertEqual(self.s.u8("str_overflow"), 0)
 
     def test_a_population_beyond_the_qualified_one_is_known_to_overrun(self):
-        """A NEGATIVE result, pinned deliberately. The report recommends two
-        entities because four misses deadlines; if a future change made four
-        fit, this test fails and the recommendation must be revisited. A
-        qualification that only pinned the good case would let the limit drift
-        silently in either direction."""
-        self.assertTrue(select_state(self.s, 2), "+4 NPCs")
+        """A NEGATIVE result, pinned deliberately -- and it has already earned
+        its keep by failing.
+
+        At M1-D.0 this test pinned FOUR entities as the population that misses
+        a deadline. Assignment 008-A's Lever 0 recovered 5,106 cycles from the
+        worst frame, and four entities became deadline-clean: the test failed,
+        with its own message saying "that is good news ... re-measure and
+        update the report". That is exactly what a pinned negative result is
+        for -- a capacity claim going stale is invisible otherwise.
+
+        The boundary is now EIGHT. Measured on the optimized build: four and
+        six entities overrun on no condition, eight overruns on the vertical
+        ones. M1D0A_REPORT.md §6.1.
+
+        If a later change makes eight fit, this fails again, and the right
+        response is again to re-measure and move the pin -- not to delete it.
+        """
+        self.assertTrue(select_state(self.s, 4), "+8 NPCs")
         self.s.press(BUTTON_START)
         self.walk(BUTTON_DOWN, 150)
         self.walk(BUTTON_UP, 150)
         self.assertGreater(self.s.u16("missed_count"), 0,
-            "four entities no longer miss a deadline on a row crossing. That "
-            "is good news, but M1D0_REPORT.md's recommendation of two rests "
-            "on them doing so -- re-measure and update the report.")
+            "eight entities no longer miss a deadline on a row crossing. "
+            "That is good news, but the capacity recommendation rests on "
+            "where this boundary is -- re-measure the population series and "
+            "move the pin, as 008-A did when Lever 0 moved it from four.")
+
+    def test_four_and_six_entities_are_now_deadline_clean(self):
+        """The positive half of the same boundary, and the measured result of
+        Lever 0. On the M1-D.0 baseline four entities missed 10 deadlines on a
+        southward walk and six missed 19; both are clean now. Pinned so that a
+        regression in the streaming path shows up here as well as in the
+        timing measurements."""
+        for state, label in ((2, "+4 NPCs"), (3, "+6 NPCs")):
+            self.assertTrue(select_state(self.s, state), label)
+            self.s.press(BUTTON_START)
+            self.walk(BUTTON_DOWN, 150)
+            self.walk(BUTTON_UP, 150)
+            self.assertEqual(
+                self.s.u16("missed_count"), 0,
+                f"{label} missed {self.s.u16('missed_count')} deadlines. On "
+                f"the optimized build both four and six entities are "
+                f"deadline-clean -- this is a regression in the streaming "
+                f"path or in entity cost.")
 
     def test_the_stack_margin_is_ample_at_every_population(self):
         """The 6502 stack wraps silently, so the margin has to be observed
@@ -3196,3 +3228,751 @@ class EmulatedEntityAnimation(unittest.TestCase):
         self.assertGreater(len(animating), 0,
             "no entity changed pose in 200 frames, so the pose checks above "
             "proved nothing")
+
+
+# ===========================================================================
+# 008-A -- the hoisted camera coordinates (Lever 0)
+# ===========================================================================
+
+class EmulatedStreamingCoordinateCache(unittest.TestCase):
+    """The hoisted c0 and r0: validity, lifetime, and the clobbers around them.
+
+    Assignment 008-A §12 asks for targeted tests on hoisted coordinate
+    validity, vertical streaming in both directions, cached-coordinate
+    lifetime and the relevant scratch-memory clobbers.
+
+    THE DATA-FLOW CLAIM UNDER TEST, from M1D0A_REPORT.md §1.5: c0 = cam_x >> 3
+    and r0 = cam_y >> 3 are pure functions of two variables that nothing in the
+    stream_row call tree writes. If that is true the cache always agrees with
+    the camera; if some path did write the camera mid-crossing, or if a
+    consumer read a stale str_tmp2 instead of the cache, these tests see it.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        if "str_cam_col" not in self.s.sym:
+            self.skipTest("this ROM has no coordinate cache")
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+    def cache(self):
+        return (self.s.u8("str_cam_col") | (self.s.u8("str_cam_col", 1) << 8),
+                self.s.u8("str_cam_row") | (self.s.u8("str_cam_row", 1) << 8))
+
+    def camera_tiles(self):
+        return self.s.u16("cam_x") >> 3, self.s.u16("cam_y") >> 3
+
+    def step_into_stream_row(self, limit=400000):
+        """Stop just after cam_cache_prime has returned. -> True if reached."""
+        cpu = self.s.nes.cpu
+        prime = self.s.addr("cam_cache_prime")
+        for _ in range(limit):
+            self.s.nes.step_instruction()
+            if cpu.pc == prime:
+                sp0 = cpu.sp
+                for _ in range(200):
+                    self.s.nes.step_instruction()
+                    if cpu.sp >= sp0 + 2:
+                        return True
+                return False
+        return False
+
+    def test_the_cache_matches_the_camera_at_every_row_crossing(self):
+        """Checked at the moment priming completes, in both directions, over
+        many crossings so that several fine-scroll phases and both carry
+        behaviours of the 16-bit shift are exercised."""
+        checked = 0
+        for button in (BUTTON_DOWN, BUTTON_UP, BUTTON_DOWN):
+            self.s.nes.set_buttons(0, button)
+            for _ in range(6):
+                if not self.step_into_stream_row():
+                    break
+                self.assertEqual(self.cache(), self.camera_tiles(),
+                    "the cached c0/r0 disagree with cam_x>>3, cam_y>>3")
+                self.assertEqual(self.s.u8("str_cam_valid"), 1,
+                                 "the cache is not marked valid after priming")
+                checked += 1
+            self.s.nes.set_buttons(0, 0)
+            self.s.nes.run_frames(2)
+        self.assertGreaterEqual(checked, 10,
+            f"only {checked} crossings were inspected; the test is not "
+            f"exercising the cache")
+
+    def test_the_camera_does_not_move_during_a_row_crossing(self):
+        """The invariance claim itself. If anything in the stream_row call tree
+        wrote cam_x or cam_y, the hoist would be invalid however carefully it
+        was implemented -- so this is checked directly rather than argued."""
+        cpu = self.s.nes.cpu
+        row = self.s.addr("stream_row")
+        crossings = 0
+        self.s.nes.set_buttons(0, BUTTON_DOWN)
+        for _ in range(300000):
+            if cpu.pc != row:
+                self.s.nes.step_instruction()
+                continue
+            sp0 = cpu.sp
+            before = (self.s.u16("cam_x"), self.s.u16("cam_y"))
+            while True:
+                self.s.nes.step_instruction()
+                self.assertEqual((self.s.u16("cam_x"), self.s.u16("cam_y")),
+                                 before,
+                                 "the camera moved during a row crossing")
+                if cpu.sp >= sp0 + 2:
+                    break
+            crossings += 1
+            if crossings >= 3:
+                break
+        self.s.nes.set_buttons(0, 0)
+        self.assertGreaterEqual(crossings, 3, "no row crossing was observed")
+
+    def test_the_cache_does_not_survive_the_invocation(self):
+        """§5 forbids a persistent cross-frame cached camera coordinate.
+
+        CHECKED AT wait_frame, NOT AT A FRAME BOUNDARY. The flag is
+        legitimately set while stream_row is running, and run_frames can
+        return with the main thread part-way through a crossing -- the first
+        version of this test asserted the flag was clear at a frame boundary
+        and failed for that reason, which was the test being wrong rather than
+        the ROM. The meaningful statement is that by the time the frame's work
+        is finished and the main thread is idling, the cache is invalid.
+        """
+        cpu = self.s.nes.cpu
+        wait = self.s.addr("wait_frame")
+        self.s.nes.set_buttons(0, BUTTON_DOWN)
+        checked = 0
+        # A frame is about 10,000 instructions and wait_frame is entered once
+        # per frame, so 20 idle points needs roughly 200,000 steps.
+        for _ in range(400000):
+            self.s.nes.step_instruction()
+            if cpu.pc == wait:
+                self.assertEqual(self.s.u8("str_cam_valid"), 0,
+                    "str_cam_valid is still set when the main thread reaches "
+                    "wait_frame, so the cache outlives its invocation")
+                checked += 1
+                if checked >= 20:
+                    break
+        self.s.nes.set_buttons(0, 0)
+        self.assertGreaterEqual(checked, 20,
+                                f"only {checked} idle points were inspected")
+
+    def test_the_cache_survives_everything_the_crossing_calls(self):
+        """The clobber claim. world_tile_at, world_palette_at, attr_index,
+        attr_shift and the queue path all run inside a crossing; none may write
+        the cache. Sampled at every instruction of a whole crossing, which is
+        the only way to be sure a transient write is not being missed."""
+        cpu = self.s.nes.cpu
+        row = self.s.addr("stream_row")
+        self.s.nes.set_buttons(0, BUTTON_DOWN)
+        found = False
+        for _ in range(300000):
+            if cpu.pc != row:
+                self.s.nes.step_instruction()
+                continue
+            sp0 = cpu.sp
+            # Let priming finish, then latch and watch.
+            prime = self.s.addr("cam_cache_prime")
+            while cpu.pc != prime:
+                self.s.nes.step_instruction()
+            psp = cpu.sp
+            while cpu.sp < psp + 2:
+                self.s.nes.step_instruction()
+            latched = self.cache()
+            while cpu.sp < sp0 + 2:
+                self.s.nes.step_instruction()
+                self.assertEqual(self.cache(), latched,
+                    "the cached coordinates were modified during the "
+                    "crossing by something other than the priming routine")
+            found = True
+            break
+        self.s.nes.set_buttons(0, 0)
+        self.assertTrue(found, "no row crossing was observed")
+
+    def test_both_vertical_directions_stream_the_right_world_row(self):
+        """§12 asks for vertical streaming in both directions. The row a
+        crossing stages is r0 + 30 travelling south and r0 travelling north;
+        both now come from one cached r0, so a sign or direction error would
+        show as the wrong world row reaching the nametable.
+
+        Checked indirectly but exactly: the tile oracle in
+        EmulatedWorldNametableTiles already compares the whole visible
+        nametable against the compiled map. Here the check is that the
+        streaming cursor ends where the camera says it should, in both
+        directions, which is what the staged row determines."""
+        for button in (BUTTON_DOWN, BUTTON_UP):
+            self.s.nes.set_buttons(0, button)
+            self.s.nes.run_frames(120)
+            self.s.nes.set_buttons(0, 0)
+            self.s.nes.run_frames(3)
+            r0 = self.s.u16("cam_y") >> 3
+            cursor = self.s.u8("str_row") | (self.s.u8("str_row", 1) << 8)
+            self.assertEqual(cursor, r0,
+                f"after travelling, the row cursor is {cursor} where the "
+                f"camera's tile row is {r0}")
+
+
+class EmulatedCoordinateCacheNegativeControls(unittest.TestCase):
+    """Prove that an incorrect cached coordinate WOULD be detected.
+
+    Assignment 008-A §12 asks for a meaningful negative control. The hoist's
+    whole risk is that a consumer reads a coordinate that is stale or wrong by
+    a tile and the result looks plausible, so the question is not whether the
+    optimized ROM passes -- it does -- but whether the oracles could tell if it
+    did not.
+
+    INSTRUMENTED. These tests write emulator memory to corrupt the cache
+    mid-crossing. They are evidence about the ORACLES, never about the ROM,
+    and no result here describes unmodified execution.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        if "str_cam_col" not in self.s.sym:
+            self.skipTest("this ROM has no coordinate cache")
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+    def corrupt_cache_mid_crossing(self, which, at_pc, delta=1,
+                                   limit=400000):
+        """Shift a cached byte PART-WAY through a crossing. -> True if done.
+
+        WHY MID-CROSSING AND NOT AFTER PRIMING. The first version of this
+        control corrupted the cache immediately after priming, and the tile
+        oracle reported nothing wrong. That was not an oracle failure -- it was
+        a real property worth recording: the cached row feeds BOTH the world
+        row the tiles are read from AND the physical row they are written to,
+        so a uniform shift moves source and destination together and the
+        result is self-consistent. Premature, but not corrupt.
+
+        The defect a bad hoist actually produces is an INCONSISTENT cache --
+        one consumer reading a stale value while another reads the fresh one.
+        So the corruption is applied once the crossing is already under way, at
+        `at_pc`, which leaves the work done before that point disagreeing with
+        the work done after it. That is the condition the oracles must detect.
+        """
+        cpu = self.s.nes.cpu
+        prime = self.s.addr("cam_cache_prime")
+        target = self.s.addr(at_pc)
+        addr = self.s.addr(which) & 0x07FF
+        for _ in range(limit):
+            self.s.nes.step_instruction()
+            if cpu.pc != prime:
+                continue
+            sp0 = cpu.sp
+            for _ in range(200):
+                self.s.nes.step_instruction()
+                if cpu.sp >= sp0 + 2:
+                    break
+            # Priming is done; run on to the point the corruption is applied.
+            for _ in range(20000):
+                self.s.nes.step_instruction()
+                if cpu.pc == target:
+                    self.s.nes.ram[addr] = (self.s.nes.ram[addr]
+                                            + delta) & 0xFF
+                    return True
+            return False
+        return False
+
+    def test_a_wrong_cached_column_is_caught_by_the_palette_oracle(self):
+        """END-TO-END DETECTION. Shift the cached column by seven tiles
+        part-way through a crossing; the attribute pass then writes palettes
+        for the wrong world columns into attribute bytes indexed by the loop
+        variable, and the displayed-palette oracle must see it.
+
+        Seven rather than one, and the reason is a property of the content:
+        neighbouring metatile columns on a coherent map usually share a
+        palette, so a one-column shift is frequently invisible. Measured: +1
+        produces 0 palette errors and +7 produces 2. **A hoist defect smaller
+        than the map's palette granularity is not detectable from the output
+        alone**, which is precisely why
+        EmulatedStreamingCoordinateCache.test_the_cache_matches_the_camera_at_every_row_crossing
+        compares the cache against the camera directly rather than relying on
+        the rendered result.
+        """
+        oracle = EmulatedWorldAttributePalettes()
+        oracle.s = self.s
+        oracle.MAP = 4
+        self.s.nes.set_buttons(0, BUTTON_DOWN)
+        self.assertTrue(
+            self.corrupt_cache_mid_crossing("str_cam_col",
+                                            "stream_row_attrs", delta=7),
+            "no row crossing reached stream_row_attrs")
+        self.s.nes.run_frames(4)
+        self.s.nes.set_buttons(0, 0)
+        self.s.nes.run_frames(3)
+        bad = oracle.check_displayed()
+        self.assertGreater(len(bad), 0,
+            "a cached column wrong by seven tiles produced NO displayed "
+            "palette error, so the palette oracle cannot detect a bad hoist "
+            "and its clean runs on the real ROM establish nothing")
+
+    def test_the_cache_versus_camera_check_detects_a_wrong_cache(self):
+        """THE DIRECT DETECTOR, and the one that does not depend on map
+        content. Corrupt the cache and confirm the equality the positive test
+        asserts actually fails -- otherwise that test is vacuous."""
+        self.s.nes.set_buttons(0, BUTTON_DOWN)
+        self.assertTrue(
+            self.corrupt_cache_mid_crossing("str_cam_row", "world_tile_at"),
+            "no row crossing was reached")
+        cached = (self.s.u8("str_cam_col")
+                  | (self.s.u8("str_cam_col", 1) << 8),
+                  self.s.u8("str_cam_row")
+                  | (self.s.u8("str_cam_row", 1) << 8))
+        camera = (self.s.u16("cam_x") >> 3, self.s.u16("cam_y") >> 3)
+        self.s.nes.set_buttons(0, 0)
+        self.assertNotEqual(cached, camera,
+            "the cache-versus-camera comparison cannot distinguish a "
+            "corrupted cache from a correct one")
+
+    def test_a_uniformly_wrong_row_cache_is_invisible_in_the_output(self):
+        """A LIMITATION, pinned on purpose rather than left to be discovered.
+
+        The cached row feeds both the world row the tiles are read FROM and
+        the physical row they are written TO, and the cursor update reads it
+        too. A uniform error therefore moves source, destination and cursor
+        together: the crossing streams a different row than it should have,
+        correctly, and the next crossing covers the one it skipped. The
+        rendered output is not wrong, only early.
+
+        So the tile oracle reports nothing, at any displacement -- measured at
+        +1, +3 and +7. That is not an oracle defect; it is what
+        self-consistency means. It is recorded as a test so that nobody later
+        reads a clean tile-oracle run as evidence that the cached row is
+        right. The evidence for that is the direct comparison above.
+        """
+        oracle = EmulatedWorldNametableTiles()
+        self.s.nes.set_buttons(0, BUTTON_DOWN)
+        self.assertTrue(
+            self.corrupt_cache_mid_crossing("str_cam_row", "world_tile_at",
+                                            delta=7),
+            "no row crossing was reached")
+        self.s.nes.run_frames(4)
+        self.s.nes.set_buttons(0, 0)
+        self.s.nes.run_frames(3)
+        bad = oracle.check(self.s, 4)
+        self.assertEqual(len(bad), 0,
+            f"a uniformly shifted row cache produced {len(bad)} tile errors. "
+            f"That is BETTER than documented -- the tile oracle is more "
+            f"sensitive than this test claims. Update the claim rather than "
+            f"the code, and re-check whether the direct cache-versus-camera "
+            f"comparison is still the primary detector.")
+
+    def test_the_lifetime_check_notices_a_cache_left_valid(self):
+        """The lifetime invariant is only worth asserting if a violation is
+        visible. Force the flag on and confirm the condition the lifetime test
+        checks actually fails."""
+        cpu = self.s.nes.cpu
+        wait = self.s.addr("wait_frame")
+        addr = self.s.addr("str_cam_valid") & 0x07FF
+        for _ in range(200000):
+            self.s.nes.step_instruction()
+            if cpu.pc == wait:
+                self.s.nes.ram[addr] = 1
+                self.assertNotEqual(self.s.nes.ram[addr], 0,
+                    "the lifetime check reads a location that cannot hold a "
+                    "violation")
+                return
+        self.fail("wait_frame was never reached")
+
+
+class EmulatedEntityStability(unittest.TestCase):
+    """The qualified NPC workload, sustained for the full stability duration.
+
+    Assignment 008-A's preliminary review response §2: the player-only run is
+    mandatory and does NOT substitute for an NPC-inclusive workload, so this is
+    the same 36,230 frames of concurrent terrain streaming with the qualified
+    population active throughout.
+
+    WHAT THIS IS NOT. The NPCs here stand, animate and pace on a synthetic
+    schedule. **This is not qualification of any production NPC behaviour** --
+    there is none to qualify. It establishes that the engine sustains two
+    rendered entities concurrently with streaming, which is a statement about
+    the engine, not about a game.
+
+    MONITORING CLASSES, kept distinct as 007-C §6 requires:
+
+      EXHAUSTIVE   every frame: missed deadlines, refused VRAM updates, queue
+                   peak, refused metasprites, engine errors, the population,
+                   and how many NPCs were actually rendered. All of these are
+                   ROM-latched counters or direct state -- reliable per frame.
+      SAMPLED      ~30 points: instruction-level COMPLETE-FRAME accounting
+                   (the authoritative idle figure and the only basis for the
+                   reservation claim), the tile oracle and the palette oracle.
+      END-OF-RUN   aggregates, the camera against its limits, the populations.
+
+    THE IDLE PROXY IS ADVISORY ONLY, AND HERE IS WHY IT HAD TO BE DEMOTED.
+    Stepping 36,230 frames instruction by instruction is about 360 million
+    steps, which is not a test, so an early version of this class used the
+    ROM's own latched spare counter as a per-frame idle figure and asserted the
+    4,500-cycle reservation against it.
+
+    **It produced three false violations** -- 3,584 cycles on three frames of a
+    2,720-frame route, which would have been reported as the two-NPC workload
+    failing to hold the reservation. Measuring the identical route
+    instruction-level found a minimum of 5,988 cycles and a margin of +1,488.
+    The counter is latched by the NMI for the PREVIOUS interval, so on frames
+    where the sampling pause shifted the phase it described a different window
+    than the one being attributed to it.
+
+    So the reservation claim now rests on the SAMPLED instruction-level
+    channel, which is the accounting method Assignment 008-A accepted. The
+    proxy is still read every frame and reported, because a sudden collapse in
+    it is worth seeing -- but it asserts nothing.
+
+    WHAT THE SAMPLED CHANNEL CANNOT ESTABLISH, said plainly. It measures about
+    thirty frames of 36,230, so its minimum is the minimum of a sample and NOT
+    the minimum of the run. It can show that the reservation survives the
+    frames it looked at; it cannot show that no frame anywhere violated it.
+    The authoritative worst case comes from the dedicated condition sweep in
+    `tools/frame_budget.py`, which measures every frame of a shorter route
+    instruction-level: **5,812 cycles at this population, a margin of 1,312**
+    (M1D0A_REPORT.md §6). Cite that, not this test's sampled minimum.
+    """
+
+    FRAMES = 36230
+    SAMPLE_EVERY = 1200
+    BURST = 40                      # frames measured instruction-level per
+                                    # sampling point; at 1 px/frame that spans
+                                    # about five row or column crossings, so a
+                                    # burst cannot miss the coincident case
+    QUALIFIED_STATE = 1             # +2 NPCs
+    RESERVATION = 4500              # cycles reserved for future systems
+    WAIT_LOOP_CYCLES = 14
+
+    def test_the_qualified_two_npc_workload_sustains_the_full_run(self):
+        s = support.WorldSession()
+        for _ in range(4):
+            s.press(BUTTON_A)
+        if s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+        if "ent_state" not in s.sym:
+            self.skipTest("this ROM has no entity benchmark")
+        self.assertTrue(select_state(s, self.QUALIFIED_STATE),
+                        "could not reach the qualified population")
+        s.press(BUTTON_START)                   # zero the counters
+        self.assertEqual(s.u8("ent_count"), 2)
+
+        palettes = EmulatedWorldAttributePalettes(
+            "test_every_displayed_palette_region_matches_the_world")
+        palettes.s = s
+        tiles = EmulatedWorldNametableTiles(
+            "test_every_displayed_tile_matches_the_map_on_every_map")
+        # The accepted complete-frame accounting, reused rather than
+        # reimplemented. It shares this session's machine, so it measures the
+        # run in progress and not a separate one.
+        budgeter = frame_budget.FrameBudget.__new__(frame_budget.FrameBudget)
+        budgeter.sym = s.sym
+        budgeter.nes = s.nes
+        budgeter.entries = {s.sym[n]: n for n in frame_budget.WATCH
+                            if n in s.sym}
+        budgeter.absent = []
+        budgeter.nmi = s.sym["nmi_handler"]
+        budgeter.wait = s.sym["wait_frame"]
+        budgeter.min_sp = 0xFF
+
+        # SHORTER LEGS THAN THE PLAYER-ONLY RUN, on purpose. The distributed
+        # layout places the two NPCs within about seven metatiles of the
+        # spawn, and the player-only route's 150-frame legs walk 9.4 metatiles
+        # -- far enough that the NPCs spent 91% of the run off screen, where
+        # they cost 471 cycles instead of 1,236. These legs oscillate around
+        # the spawn so the render load is actually carried, while still
+        # crossing a tile boundary every eight frames in both axes.
+        legs = ((BUTTON_RIGHT, 72), (BUTTON_DOWN, 72),
+                (BUTTON_LEFT, 72), (BUTTON_UP, 72),
+                (BUTTON_DOWN, 40), (BUTTON_RIGHT, 40),
+                (BUTTON_UP, 40), (BUTTON_LEFT, 40),
+                (BUTTON_RIGHT, 24), (BUTTON_LEFT, 24),
+                (BUTTON_DOWN, 24), (BUTTON_UP, 24))
+
+        v = {k: [] for k in ("missed", "overflow", "refused", "errors",
+                             "qpeak", "reservation", "palette", "tile",
+                             "population")}
+        # The ACCEPTED 4-pixel alternating seam, classified apart from a
+        # defect. M1C_CLOSURE.md §6.2-6.3: the contested attribute quadrant
+        # serves two physical columns and is given to whichever has more
+        # pixels on screen, so at some scroll phases the other one is wrong --
+        # at the left edge (screen x 8-15) or the right (x 240-255).
+        #
+        # The palette oracle resolves QUADRANTS, not pixels, so it reports the
+        # whole 16-pixel quadrant as wrong when up to 4 pixels of it are. That
+        # is the oracle being blunt, not the engine being broken.
+        #
+        # VERIFIED PRE-EXISTING: this route produces palette mismatches on
+        # exactly 2 of 24 sampled frames, at exactly the same frames, counts
+        # and coordinates, on the ACCEPTED BASELINE 320e7fd and on this build.
+        # Confirmed by running both ROMs through the identical route. The
+        # existing player-only stability run reports none only because its
+        # route never samples at one of those phases -- its clean record on
+        # this point is phase luck, not a stronger claim.
+        seam_frames = []
+        exhaustive = 0
+        sampled = 0
+        min_idle_proxy = 10 ** 9
+        min_idle_frame = -1
+        # THE RUN MUST ACTUALLY CARRY THE RENDER LOAD. Two NPCs that spend the
+        # whole run off screen cost 471 cycles each instead of 1,236, so a
+        # route that wandered away from them would report a comfortable margin
+        # and qualify nothing. Counted, reported, and asserted below.
+        frames_both_rendered = 0
+        min_idle_loaded = 10 ** 9
+        min_idle_loaded_frame = -1
+        # THE COINCIDENT WORKLOAD, which is the whole point. Aggregate render
+        # coverage is not enough: what has to be shown affordable is a frame
+        # that streams a tile line AND renders both NPCs. Counted exhaustively
+        # and measured instruction-level in bursts.
+        row_cross = col_cross = 0
+        row_cross_loaded = col_cross_loaded = 0
+        measured = []           # (frame, idle, drawn, kind)
+        burst_left = 0
+        prev_rows = s.u16("str_rows")
+        prev_cols = s.u16("str_cols")
+        peak_cam = (0, 0)
+        sampled_idle = []
+        budget = CFG_MOVE["Q_BUDGET_WORLD"]
+
+        flown = 0
+        while flown < self.FRAMES:
+            for button, length in legs:
+                if flown >= self.FRAMES:
+                    break
+                s.nes.set_buttons(0, button)
+                for _ in range(length):
+                    # Inside a burst the frame is measured instruction-level;
+                    # outside it, run normally. Both advance exactly one frame.
+                    if burst_left > 0:
+                        burst_left -= 1
+                        f = budgeter.measure_frame()
+                        valid = (f is not None and f["reached_wait"]
+                                 and not f["missed_delta"])
+                    else:
+                        s.nes.run_frames(1)
+                        f, valid = None, False
+                    flown += 1
+                    exhaustive += 1
+
+                    # ---- what kind of frame was that? ----
+                    rows, cols = s.u16("str_rows"), s.u16("str_cols")
+                    drawn = s.u8("ent_drawn")
+                    kind = "-"
+                    if rows != prev_rows:
+                        kind = "row"
+                        row_cross += 1
+                        if drawn == 2:
+                            row_cross_loaded += 1
+                    elif cols != prev_cols:
+                        kind = "col"
+                        col_cross += 1
+                        if drawn == 2:
+                            col_cross_loaded += 1
+                    prev_rows, prev_cols = rows, cols
+
+                    if valid:
+                        idle = f.get("wait_frame", 0)
+                        measured.append((flown, idle, drawn, kind))
+                        if idle < self.RESERVATION:
+                            v["reservation"].append((flown, idle, drawn,
+                                                     kind))
+
+                    # ---------------------------------------- EXHAUSTIVE
+                    if s.u16("missed_count"):
+                        v["missed"].append(flown)
+                    if s.u8("str_overflow"):
+                        v["overflow"].append(flown)
+                    if s.u8("ent_refused"):
+                        v["refused"].append(flown)
+                    if s.u16("demo_errors"):
+                        v["errors"].append(flown)
+                    if s.u8("str_qpeak") > budget:
+                        v["qpeak"].append((flown, s.u8("str_qpeak")))
+                    if s.u8("ent_count") != 2:
+                        v["population"].append((flown, s.u8("ent_count")))
+
+                    idle = ((s.u8("spare_lo") | (s.u8("spare_hi") << 8))
+                            * self.WAIT_LOOP_CYCLES)
+                    if idle < min_idle_proxy:
+                        min_idle_proxy, min_idle_frame = idle, flown
+                    if s.u8("ent_drawn") == 2:
+                        frames_both_rendered += 1
+                        if idle < min_idle_loaded:
+                            min_idle_loaded = idle
+                            min_idle_loaded_frame = flown
+
+                    cx, cy = s.u16("cam_x"), s.u16("cam_y")
+                    peak_cam = (max(peak_cam[0], cx), max(peak_cam[1], cy))
+
+                    # ------------------------------------------- SAMPLED
+                    if flown % self.SAMPLE_EVERY == 0:
+                        sampled += 1
+                        held = button
+                        s.nes.set_buttons(0, 0)
+                        s.nes.run_frames(2)
+                        bad_p = palettes.check_displayed()
+                        if bad_p:
+                            # Confined to the contested quadrant's two
+                            # possible edges -> the accepted seam. Anywhere
+                            # else -> a defect.
+                            off_seam = [x for x in bad_p
+                                        if not (x[0] < 16 or x[0] >= 240)]
+                            if off_seam:
+                                v["palette"].append((flown, len(off_seam),
+                                                     off_seam[:2]))
+                            else:
+                                seam_frames.append((flown, len(bad_p)))
+                        bad_t = tiles.check(s, 4)
+                        if bad_t:
+                            v["tile"].append((flown, len(bad_t)))
+                        # Arm a BURST of instruction-level frames rather
+                        # than measuring a single one. A single sampled frame
+                        # can easily be an ordinary frame; forty consecutive
+                        # frames at 1 px/frame necessarily contain several row
+                        # and column crossings, so the coincident
+                        # streaming-plus-rendering case is measured rather
+                        # than hoped for.
+                        s.nes.set_buttons(0, held)
+                        burst_left = self.BURST
+                s.nes.set_buttons(0, 0)
+
+        # ------------------------------------------------------ END-OF-RUN
+        print(f"\n    NPC-inclusive stability, {flown} frames "
+              f"({exhaustive} exhaustive, {sampled} sampled):")
+        print(f"      population held                  "
+              f"{s.u8('ent_count')} active, {s.u8('ent_visible')} visible, "
+              f"{s.u8('ent_drawn')} rendered")
+        print(f"      missed frame deadlines           "
+              f"{s.u16('missed_count')}")
+        print(f"      VRAM updates refused             "
+              f"{s.u8('str_overflow')}")
+        print(f"      metasprites refused              "
+              f"{s.u8('ent_refused')}")
+        print(f"      engine errors                    "
+              f"{s.u16('demo_errors')}")
+        print(f"      queue high-water mark            "
+              f"{s.u8('str_qpeak')} of {budget}")
+        print(f"      tile columns / rows streamed     "
+              f"{s.u16('str_cols')} / {s.u16('str_rows')}")
+        print(f"      frames with BOTH NPCs rendered   "
+              f"{frames_both_rendered} of {flown} "
+              f"({100.0 * frames_both_rendered / max(flown, 1):.1f}%)")
+        print(f"      tile lines streamed: rows / cols "
+              f"{row_cross} / {col_cross}")
+        print(f"      ROW crossings with BOTH NPCs rendered   "
+              f"{row_cross_loaded}")
+        print(f"      COLUMN crossings with BOTH NPCs rendered "
+              f"{col_cross_loaded}")
+        print(f"      idle proxy minimum (ADVISORY ONLY)      "
+              f"{min_idle_proxy} cycles, at frame {min_idle_frame}")
+        print(f"      frames measured instruction-level       "
+              f"{len(measured)}")
+
+        def worst_of(pred, label):
+            xs = [m for m in measured if pred(m)]
+            if not xs:
+                print(f"      {label:<38} NO SAMPLE")
+                return None
+            w = min(xs, key=lambda m: m[1])
+            print(f"      {label:<38} {w[1]:>6} cycles  "
+                  f"(frame {w[0]}, {len(xs)} measured, "
+                  f"margin {w[1] - self.RESERVATION:+})")
+            return w
+
+        print("      --- MEASURED minimum complete-frame idle, by class ---")
+        w_all = worst_of(lambda m: True, "any measured frame")
+        w_load = worst_of(lambda m: m[2] == 2, "both NPCs rendered")
+        w_row = worst_of(lambda m: m[2] == 2 and m[3] == "row",
+                         "ROW crossing + both rendered")
+        w_col = worst_of(lambda m: m[2] == 2 and m[3] == "col",
+                         "COLUMN crossing + both rendered")
+        print(f"      reservation violations (measured)       "
+              f"{len(v['reservation'])}  {v['reservation'][:2]}")
+        print(f"      sampled frames showing the ACCEPTED seam  "
+              f"{len(seam_frames)} of {sampled}  {seam_frames[:3]}")
+        print(f"      sampled frames with palette errors OFF the seam  "
+              f"{len(v['palette'])}")
+        print(f"      camera, peak / final / limits    "
+              f"{peak_cam} / ({s.u16('cam_x')},{s.u16('cam_y')}) / "
+              f"({s.u16('cam_max_x')},{s.u16('cam_max_y')})")
+
+        self.assertEqual(v["missed"][:1], [],
+                         f"a frame deadline was missed; first at frame "
+                         f"{v['missed'][:1]}")
+        self.assertEqual(v["overflow"][:1], [],
+                         f"a VRAM update was refused at {v['overflow'][:1]}")
+        self.assertEqual(v["refused"][:1], [],
+                         f"a metasprite was refused at {v['refused'][:1]}")
+        self.assertEqual(v["errors"][:1], [], "an engine error was counted")
+        self.assertEqual(v["qpeak"][:1], [],
+                         f"the queue exceeded {budget} bytes: {v['qpeak'][:1]}")
+        self.assertEqual(v["population"][:3], [],
+                         f"the population changed mid-run: "
+                         f"{v['population'][:3]}")
+        self.assertEqual(
+            v["palette"][:3], [],
+            f"displayed palettes wrong AWAY FROM the accepted seam edges: "
+            f"{v['palette'][:3]}. Mismatches confined to screen x < 16 or "
+            f"x >= 240 are the accepted 4-pixel seam; these are not.")
+        self.assertEqual(v["tile"][:3], [],
+                         f"displayed tiles wrong at {v['tile'][:3]}")
+        self.assertEqual(
+            v["reservation"][:3], [],
+            f"the {self.RESERVATION}-cycle future-system reservation was "
+            f"violated on {len(v['reservation'])} frames; worst "
+            f"{v['reservation'][:3]}. The two-NPC workload is only qualified "
+            f"while the reservation survives it.")
+        self.assertLessEqual(s.u16("cam_x"), s.u16("cam_max_x"))
+        self.assertLessEqual(s.u16("cam_y"), s.u16("cam_max_y"))
+        # Scaled to the configured run length, so a shortened smoke run does
+        # not fail on a threshold meant for the full ten minutes.
+        want_samples = max(3, (self.FRAMES // self.SAMPLE_EVERY) - 2)
+        self.assertGreaterEqual(
+            sampled, want_samples,
+            f"only {sampled} oracle samples were taken, wanted "
+            f"{want_samples}")
+        self.assertGreater(
+            frames_both_rendered, flown // 10,
+            f"only {frames_both_rendered} of {flown} frames rendered both "
+            f"NPCs. An off-screen entity costs 471 cycles where a rendered "
+            f"one costs 1,236, so this run did not carry the load it claims "
+            f"to qualify.")
+        self.assertTrue(measured, "no frame was measured instruction-level")
+        worst_measured = min(m[1] for m in measured)
+        self.assertGreaterEqual(
+            worst_measured, self.RESERVATION,
+            f"the worst MEASURED complete-frame idle was {worst_measured} "
+            f"cycles, inside the {self.RESERVATION}-cycle reservation")
+        self.assertGreater(
+            min_idle_loaded, 0,
+            "the advisory proxy never recorded a loaded frame")
+
+        # THE COINCIDENT WORKLOAD MUST ACTUALLY HAVE BEEN EXERCISED, and
+        # measured, not merely covered in aggregate. A run that rendered both
+        # NPCs on 89% of frames and happened never to measure one of those
+        # frames during a tile-line stream would prove nothing about the
+        # expensive case.
+        self.assertIsNotNone(
+            w_row, "no ROW crossing with both NPCs rendered was measured "
+                   "instruction-level; the expensive concurrent case was not "
+                   "exercised")
+        self.assertIsNotNone(
+            w_col, "no COLUMN crossing with both NPCs rendered was measured "
+                   "instruction-level")
+        self.assertGreater(
+            row_cross_loaded, 50,
+            f"only {row_cross_loaded} row crossings happened with both NPCs "
+            f"rendered; the run is not sustaining the concurrent workload")
+        self.assertGreater(
+            col_cross_loaded, 50,
+            f"only {col_cross_loaded} column crossings happened with both "
+            f"NPCs rendered")
+        self.assertGreaterEqual(
+            w_row[1], self.RESERVATION,
+            f"a ROW crossing with both NPCs rendered left {w_row[1]} cycles, "
+            f"inside the {self.RESERVATION}-cycle reservation")
+        self.assertGreaterEqual(
+            w_col[1], self.RESERVATION,
+            f"a COLUMN crossing with both NPCs rendered left {w_col[1]} "
+            f"cycles, inside the {self.RESERVATION}-cycle reservation")

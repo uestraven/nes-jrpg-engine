@@ -36,8 +36,8 @@ PASS entities: every rendered metasprite put at least one quadrant in OAM, state
 PASS entities: OAM is not overrun at state 2
 ENT state 2 (4 NPCs): active 4 visible 4 rendered 4 | OAM 20/64 peak 2/line over-limit lines 0 sprites dropped 0
 INFO screenshot entities-02-4-NPCs: 3756 bytes PNG
-ENT state 2 walking: OAM peak 20/64, peak 4 sprites on a scanline, 0 lines over the limit, 0 sprites dropped, visible peak 4, rendered peak 4, 5 missed deadlines
-INFO screenshot entities-02-4-NPCs-walking: 3783 bytes PNG
+ENT state 2 walking: OAM peak 20/64, peak 4 sprites on a scanline, 0 lines over the limit, 0 sprites dropped, visible peak 4, rendered peak 4, 0 missed deadlines
+INFO screenshot entities-02-4-NPCs-walking: 3963 bytes PNG
 PASS entities: the distributed layout at state 2 peaked at 4 sprites on a scanline
 PASS entities: the player still holds OAM slot 0 at state 2
 PASS entities: reached state 3 (6 NPCs)
@@ -50,24 +50,24 @@ PASS entities: 28 live sprites is within the four per 7 rendered metasprites, st
 PASS entities: every rendered metasprite put at least one quadrant in OAM, state 3
 PASS entities: OAM is not overrun at state 3
 ENT state 3 (6 NPCs): active 6 visible 6 rendered 6 | OAM 28/64 peak 2/line over-limit lines 0 sprites dropped 0
-INFO screenshot entities-03-6-NPCs: 4204 bytes PNG
-ENT state 3 walking: OAM peak 28/64, peak 4 sprites on a scanline, 0 lines over the limit, 0 sprites dropped, visible peak 6, rendered peak 6, 8 missed deadlines
-INFO screenshot entities-03-6-NPCs-walking: 4207 bytes PNG
+INFO screenshot entities-03-6-NPCs: 4411 bytes PNG
+ENT state 3 walking: OAM peak 28/64, peak 4 sprites on a scanline, 0 lines over the limit, 0 sprites dropped, visible peak 6, rendered peak 6, 0 missed deadlines
+INFO screenshot entities-03-6-NPCs-walking: 4832 bytes PNG
 PASS entities: the distributed layout at state 3 peaked at 4 sprites on a scanline
 PASS entities: the player still holds OAM slot 0 at state 3
 PASS entities: reached state 4 (8 NPCs)
 PASS entities: state 4 activates 8 entities (got 8, want 8)
 PASS entities: the ACTIVE flag count matches ent_count at state 4 (got 8, want 8)
-PASS entities: the VISIBLE flag count matches ent_visible at state 4 (got 7, want 7)
-PASS entities: the RENDERED flag count matches ent_drawn at state 4 (got 7, want 7)
+PASS entities: the VISIBLE flag count matches ent_visible at state 4 (got 6, want 6)
+PASS entities: the RENDERED flag count matches ent_drawn at state 4 (got 6, want 6)
 PASS entities: nothing is rendered that is not visible, state 4
-PASS entities: 30 live sprites is within the four per 8 rendered metasprites, state 4
+PASS entities: 28 live sprites is within the four per 7 rendered metasprites, state 4
 PASS entities: every rendered metasprite put at least one quadrant in OAM, state 4
 PASS entities: OAM is not overrun at state 4
-ENT state 4 (8 NPCs): active 8 visible 7 rendered 7 | OAM 30/64 peak 4/line over-limit lines 0 sprites dropped 0
-INFO screenshot entities-04-8-NPCs: 4781 bytes PNG
-ENT state 4 walking: OAM peak 36/64, peak 4 sprites on a scanline, 0 lines over the limit, 0 sprites dropped, visible peak 8, rendered peak 8, 8 missed deadlines
-INFO screenshot entities-04-8-NPCs-walking: 4808 bytes PNG
+ENT state 4 (8 NPCs): active 8 visible 6 rendered 6 | OAM 28/64 peak 2/line over-limit lines 0 sprites dropped 0
+INFO screenshot entities-04-8-NPCs: 4835 bytes PNG
+ENT state 4 walking: OAM peak 36/64, peak 4 sprites on a scanline, 0 lines over the limit, 0 sprites dropped, visible peak 8, rendered peak 8, 2 missed deadlines
+INFO screenshot entities-04-8-NPCs-walking: 4309 bytes PNG
 PASS entities: the distributed layout at state 4 peaked at 4 sprites on a scanline
 PASS entities: the player still holds OAM slot 0 at state 4
 PASS entities: reached state 5 (12 NPCs)
@@ -76,13 +76,13 @@ PASS entities: the ACTIVE flag count matches ent_count at state 5 (got 12, want 
 PASS entities: the VISIBLE flag count matches ent_visible at state 5 (got 8, want 8)
 PASS entities: the RENDERED flag count matches ent_drawn at state 5 (got 8, want 8)
 PASS entities: nothing is rendered that is not visible, state 5
-PASS entities: 32 live sprites is within the four per 9 rendered metasprites, state 5
+PASS entities: 36 live sprites is within the four per 9 rendered metasprites, state 5
 PASS entities: every rendered metasprite put at least one quadrant in OAM, state 5
 PASS entities: OAM is not overrun at state 5
-ENT state 5 (12 NPCs): active 12 visible 8 rendered 8 | OAM 32/64 peak 2/line over-limit lines 0 sprites dropped 0
-INFO screenshot entities-05-12-NPCs: 4873 bytes PNG
-ENT state 5 walking: OAM peak 40/64, peak 4 sprites on a scanline, 0 lines over the limit, 0 sprites dropped, visible peak 9, rendered peak 9, 15 missed deadlines
-INFO screenshot entities-05-12-NPCs-walking: 4900 bytes PNG
+ENT state 5 (12 NPCs): active 12 visible 8 rendered 8 | OAM 36/64 peak 4/line over-limit lines 0 sprites dropped 0
+INFO screenshot entities-05-12-NPCs: 4713 bytes PNG
+ENT state 5 walking: OAM peak 40/64, peak 4 sprites on a scanline, 0 lines over the limit, 0 sprites dropped, visible peak 9, rendered peak 9, 19 missed deadlines
+INFO screenshot entities-05-12-NPCs-walking: 4413 bytes PNG
 PASS entities: the distributed layout at state 5 peaked at 4 sprites on a scanline
 PASS entities: the player still holds OAM slot 0 at state 5
 PASS entities: reached state 6 (8 crowded)
@@ -91,14 +91,14 @@ PASS entities: the ACTIVE flag count matches ent_count at state 6 (got 8, want 8
 PASS entities: the VISIBLE flag count matches ent_visible at state 6 (got 7, want 7)
 PASS entities: the RENDERED flag count matches ent_drawn at state 6 (got 7, want 7)
 PASS entities: nothing is rendered that is not visible, state 6
-PASS entities: 28 live sprites is within the four per 8 rendered metasprites, state 6
+PASS entities: 32 live sprites is within the four per 8 rendered metasprites, state 6
 PASS entities: every rendered metasprite put at least one quadrant in OAM, state 6
 PASS entities: OAM is not overrun at state 6
-ENT state 6 (8 crowded): active 8 visible 7 rendered 7 | OAM 28/64 peak 12/line over-limit lines 16 sprites dropped 64
-INFO screenshot entities-06-8-crowded: 4759 bytes PNG
-ENT state 6 walking: OAM peak 32/64, peak 14 sprites on a scanline, 16 lines over the limit, 96 sprites dropped, visible peak 8, rendered peak 8, 8 missed deadlines
-INFO screenshot entities-06-8-crowded-walking: 4789 bytes PNG
-PASS entities: the crowded layout at state 6 exceeds eight sprites on a scanline ON PURPOSE, peaking at 14 -- the dropout that follows is the hardware behaving correctly
+ENT state 6 (8 crowded): active 8 visible 7 rendered 7 | OAM 32/64 peak 16/line over-limit lines 16 sprites dropped 128
+INFO screenshot entities-06-8-crowded: 4279 bytes PNG
+ENT state 6 walking: OAM peak 32/64, peak 16 sprites on a scanline, 16 lines over the limit, 128 sprites dropped, visible peak 8, rendered peak 8, 1 missed deadlines
+INFO screenshot entities-06-8-crowded-walking: 4676 bytes PNG
+PASS entities: the crowded layout at state 6 exceeds eight sprites on a scanline ON PURPOSE, peaking at 16 -- the dropout that follows is the hardware behaving correctly
 PASS entities: sprites are dropped at state 6, which is what the eight-per-line limit means
 PASS entities: the player still holds OAM slot 0 at state 6
 PASS entities: reached state 7 (12 crowded)
@@ -110,10 +110,10 @@ PASS entities: nothing is rendered that is not visible, state 7
 PASS entities: 32 live sprites is within the four per 8 rendered metasprites, state 7
 PASS entities: every rendered metasprite put at least one quadrant in OAM, state 7
 PASS entities: OAM is not overrun at state 7
-ENT state 7 (12 crowded): active 12 visible 7 rendered 7 | OAM 32/64 peak 14/line over-limit lines 16 sprites dropped 96
-INFO screenshot entities-07-12-crowded: 4737 bytes PNG
-ENT state 7 walking: OAM peak 32/64, peak 16 sprites on a scanline, 16 lines over the limit, 126 sprites dropped, visible peak 8, rendered peak 8, 12 missed deadlines
-INFO screenshot entities-07-12-crowded-walking: 4732 bytes PNG
+ENT state 7 (12 crowded): active 12 visible 7 rendered 7 | OAM 32/64 peak 16/line over-limit lines 16 sprites dropped 128
+INFO screenshot entities-07-12-crowded: 4660 bytes PNG
+ENT state 7 walking: OAM peak 32/64, peak 16 sprites on a scanline, 16 lines over the limit, 128 sprites dropped, visible peak 8, rendered peak 8, 12 missed deadlines
+INFO screenshot entities-07-12-crowded-walking: 4668 bytes PNG
 PASS entities: the crowded layout at state 7 exceeds eight sprites on a scanline ON PURPOSE, peaking at 16 -- the dropout that follows is the hardware behaving correctly
 PASS entities: sprites are dropped at state 7, which is what the eight-per-line limit means
 PASS entities: the player still holds OAM slot 0 at state 7
@@ -123,7 +123,7 @@ PASS entities: no metasprite was refused for want of OAM (got 0, want 0)
 PASS entities: no VRAM update was refused (got 0, want 0)
 PASS entities: no engine error was counted (got 0, want 0)
 PASS entities: the VRAM queue peaked at 48 of the 84-byte production budget, which entity work does not touch
-INFO screenshot entities-qualified-two-npcs: 4375 bytes PNG
+INFO screenshot entities-qualified-two-npcs: 3092 bytes PNG
 PASS entities: horizontal mirroring is still selected (got 1, want 1)
 PASS entities: ppu_mask read
 PASS entities: the approved 8-pixel background mask is still in force (PPUMASK bit 1 clear) (got 0, want 0)

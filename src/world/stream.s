@@ -1741,6 +1741,72 @@ column_accepted:
 ; cam_tile_col clobbers only str_tmp0, str_tmp2; cam_tile_row only str_tmp1,
 ; str_tmp3. Neither touches A's callers' scratch beyond that.
 ; -----------------------------------------------------------------------------
+; -----------------------------------------------------------------------------
+; cam_cache_prime -- compute c0 and r0 ONCE for this row-streaming invocation.
+;
+; Assignment 008-A, Lever 0. The row path called cam_tile_col 48 times and
+; cam_tile_row 50 times per crossing -- 98 calls for two values that cannot
+; change while it runs, because cam_x and cam_y are written only by
+; camera_update, which has already returned. 4,723 measured cycles, 15.8% of a
+; frame, recomputing two constants.
+;
+; The data-flow argument is in docs/milestones/M1D0A_REPORT.md section 1.5.
+; The short form: each staging-loop iteration consumes str_tmp0-str_tmp3 in
+; place, so the values are destroyed by their own consumers -- which is why the
+; cache has to live somewhere the loops do not write, and does.
+;
+; Clobbers A, str_tmp0-str_tmp3 (via the two routines it calls).
+; -----------------------------------------------------------------------------
+.proc cam_cache_prime
+        jsr cam_tile_col            ; str_tmp0:str_tmp2 = c0
+        lda str_tmp0
+        sta str_cam_col
+        lda str_tmp2
+        sta str_cam_col + 1
+
+        jsr cam_tile_row            ; str_tmp1:str_tmp3 = r0
+        lda str_tmp1
+        sta str_cam_row
+        lda str_tmp3
+        sta str_cam_row + 1
+
+        lda #1
+        sta str_cam_valid
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; cam_cache_col / cam_cache_row -- restore a cached coordinate into the inputs
+; world_tile_at and world_palette_at expect.
+;
+; These exist so that the call sites keep reading str_tmp0-str_tmp3 exactly as
+; before. The alternative -- rewriting every consumer to load from the cache
+; directly -- would save a further handful of cycles per site and touch far
+; more of a qualified routine. Four loads and four stores against a 48-cycle
+; recomputation is the smallest justified implementation, which section 5 asks
+; for.
+;
+; cam_cache_col clobbers A, str_tmp0, str_tmp2 -- exactly cam_tile_col's
+; contract. cam_cache_row clobbers A, str_tmp1, str_tmp3 -- exactly
+; cam_tile_row's. Dropping them in as replacements therefore changes no
+; caller's clobber assumptions.
+; -----------------------------------------------------------------------------
+.proc cam_cache_col
+        lda str_cam_col
+        sta str_tmp0
+        lda str_cam_col + 1
+        sta str_tmp2
+        rts
+.endproc
+
+.proc cam_cache_row
+        lda str_cam_row
+        sta str_tmp1
+        lda str_cam_row + 1
+        sta str_tmp3
+        rts
+.endproc
+
 .proc cam_tile_col
         lda cam_x
         sta str_tmp0
@@ -2256,6 +2322,14 @@ unchanged:
 ; Clobbers A, X, Y, ptr, all tmp, str_tmp*, str_i.
 ; -----------------------------------------------------------------------------
 .proc stream_row
+        ; ---- the camera's tile position, ONCE for this whole invocation ----
+        ; Lever 0, Assignment 008-A. c0 and r0 cannot change while this routine
+        ; runs: cam_x and cam_y are written only by camera_update, which the
+        ; main loop has already run. Every one of the 98 call sites this
+        ; replaced wanted the same two values.
+        ; docs/milestones/M1D0A_REPORT.md section 1.
+        jsr cam_cache_prime
+
         ; ---- direction, from the cursor ----
         lda cam_trow
         cmp str_row
@@ -2274,36 +2348,39 @@ stage:
         lda #0
         sta str_i
 stage_loop:
-        jsr cam_tile_col            ; c0
-        lda str_tmp0
+        ; ---- world column = c0 + 1 + str_i, read straight from the cache ----
+        ; The two additions are folded: (c0 + 1) + str_i is one 16-bit add of
+        ; (str_i + 1) to the cached c0. Identical result, and it removes the
+        ; intermediate store the two-step version needed.
+        lda str_i
         clc
         adc #1                      ; the window starts at c0 + 1
+        clc
+        adc str_cam_col
         sta str_tmp0
-        lda str_tmp2
+        lda str_cam_col + 1
         adc #0
         sta str_tmp2
-        lda str_tmp0
-        clc
-        adc str_i
-        sta str_tmp0
-        bcc :+
-        inc str_tmp2
-:
         lda str_tmp0
         and #31
         sta str_vcol                ; physical column for this world column
 
-        jsr cam_tile_row
+        ; ---- world row: r0 + 30 travelling south, r0 itself travelling north
         lda str_dir
         bne up_row
-        lda str_tmp1                ; down: r0 + 30
+        lda str_cam_row             ; down: r0 + 30
         clc
         adc #SCREEN_TILES_Y
         sta str_tmp1
-        bcc :+
-        inc str_tmp3
-:       jmp row_ready
-up_row:                             ; up: r0 itself
+        lda str_cam_row + 1
+        adc #0
+        sta str_tmp3
+        jmp row_ready
+up_row:
+        lda str_cam_row             ; up: r0 itself
+        sta str_tmp1
+        lda str_cam_row + 1
+        sta str_tmp3
 row_ready:
         jsr world_tile_at
         ldx str_vcol
@@ -2317,7 +2394,7 @@ row_ready:
 staged:
 
         ; ---- the physical row, modulo 60 ----
-        jsr cam_tile_row
+        jsr cam_cache_row
         lda str_dir
         bne up_addr
         lda str_tmp1
@@ -2367,9 +2444,9 @@ tiles_ok:
         ; ---- the cursor, on the same contract as the column ----
         lda str_failed
         beq row_accepted
-        rts                         ; refused: leave the cursor, retry
+        jmp row_done                ; refused: leave the cursor, retry
 row_accepted:
-        jsr cam_tile_row
+        jsr cam_cache_row
         lda str_tmp1
         sta str_row
         lda str_tmp3
@@ -2377,7 +2454,17 @@ row_accepted:
         inc str_rows
         bne :+
         inc str_rows + 1
-:       rts
+:
+row_done:
+        ; The cache's lifetime ENDS HERE. Assignment 008-A section 5 forbids a
+        ; persistent cross-frame cached camera coordinate, and one would be
+        ; wrong by a pixel the moment camera_update ran again. Clearing the
+        ; flag on both exits means a reader outside this invocation is
+        ; detectable rather than silently served a stale coordinate --
+        ; EmulatedStreamingCoordinateCache is the test that looks.
+        lda #0
+        sta str_cam_valid
+        rts
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -2408,8 +2495,11 @@ build:
         ; the first's result -- so the column was off by one whenever the
         ; first subtraction borrowed, and a streamed row applied its palettes
         ; one column over for part of its width.
-        jsr cam_tile_col            ; str_tmp0:str_tmp2 = c0
-        lda str_tmp0
+        ; c0 comes from the cache primed by stream_row. str_winbase is the low
+        ; byte of c0 + 1, which is invariant too -- but it is one add from the
+        ; cached value, and keeping it per-iteration leaves the subtraction
+        ; below byte-for-byte as it was.
+        lda str_cam_col
         clc
         adc #1
         sta str_winbase             ; low byte of c0 + 1
@@ -2456,20 +2546,32 @@ row_member_resolved:
         clc
         adc str_winbase
         sta str_tmp0
-        lda str_tmp2
+        ; The high byte comes from the CACHE, not from str_tmp2. The old code
+        ; read str_tmp2 because cam_tile_col had just written c0's high byte
+        ; there; with the call hoisted, str_tmp2 holds whatever the previous
+        ; iteration left, so it has to be reloaded from the cache. This is
+        ; exactly the kind of place a hoist goes wrong, and
+        ; EmulatedStreamingCoordinateCache's negative control is pointed at it.
+        lda str_cam_col + 1
         adc #0
         sta str_tmp2
 
-        jsr cam_tile_row
         lda str_dir
         bne u
-        lda str_tmp1
+        lda str_cam_row
         clc
         adc #SCREEN_TILES_Y
         sta str_tmp1
-        bcc u
-        inc str_tmp3
+        lda str_cam_row + 1
+        adc #0
+        sta str_tmp3
+        jmp pal
 u:
+        lda str_cam_row
+        sta str_tmp1
+        lda str_cam_row + 1
+        sta str_tmp3
+pal:
         jsr world_palette_at
         sta str_sel_pal
 
