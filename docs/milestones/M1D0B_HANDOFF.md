@@ -358,6 +358,6 @@ rendered with 8 active simulated — already measured and only 841 short.
 | Branch | **`m1d-oam-optimization`**, from `522ec8f` |
 | Investigation commit | **`c5dcc93`** |
 | Implementation commit | **`4ac3b28`** |
-| Final commit | see the branch head |
+| Final commit | **`343a9f6`** |
 | **008-B ROM SHA-256** | **`28c22def7d3a7d9158c2dbe28337e7e3714e1beea1b9778ffa910289ac6fe64f`** |
 | Pushed or merged | **no** |
