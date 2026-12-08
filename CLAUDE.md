@@ -248,7 +248,7 @@ The project's credibility rests on these.
 | **008-B** | complete — Lever 1, selective OAM parking. `M1D0B_REPORT.md`, `M1D0B_HANDOFF.md` |
 | **008-C / 008-C.1** | complete — the coordinate investigation, the benchmark corrections and the corrected moving baseline. **Lever 2 was investigated and not implemented.** `M1D0C_REPORT.md`, `M1D0C_HANDOFF.md` |
 | **008-C.2** | complete, accepted under **Outcome B** — Lever 4, behaviour-definition caching. `ent_beh` is copied from the ROM record at spawn and read with `lda ent_beh, x`; `def_byte_beh` is gone. `M1D0C2_REPORT.md`, `M1D0C2_HANDOFF.md` |
-| **008-C.3** | **authorised** — parallel qualification infrastructure. **Verification tooling only; the runtime must not change and the ROM must stay byte-identical to `d2b6612d…`** |
+| **008-C.3** | complete — the parallel qualification gate. `make test-parallel`, **547 tests in 1,060 s against the serial gate's 3,201 s**. `M1D0C3_REPORT.md`, `M1D0C3_HANDOFF.md` |
 | next | **no runtime work is authorised.** Lever 2 and Lever 3 are deferred permanently as far as M1-D.0 is concerned, M1-D.1 is not authorised |
 | M1-D.1 and later | **not authorised** |
 
@@ -341,7 +341,18 @@ can never be mistaken for a gate run — a gate run reports zero skips.
 `HostRunTiers` pins the count at three and names all three, and **the gate
 recipe begins `unset JRPG_QUICK`**: before 008-C.2 it merely did not *set* the
 variable, so `JRPG_QUICK=1 make test` ran the gate with both stability runs
-skipped and reported `OK (skipped=3)`. During M1-D.0 the full
+skipped and reported `OK (skipped=3)`.
+
+**`make test-parallel` runs the same complete inventory in about a third of
+the time** — 547 tests in 1,060 s against the serial 3,201 s — and is suitable
+as the ordinary qualification path. **The serial `make test` is preserved
+permanently as the reference and fallback**; it does not delegate to the
+runner, and `HostGateTargets` asserts that. **Reproduce any parallel failure
+serially before believing it**: no real regression has yet travelled the
+parallel path, so its equivalence is established against passing runs only.
+The runner reconciles the inventory as set algebra over test identifiers —
+missing, duplicated and unexpected are each fatal — because a count alone
+would pass while running one test twice and omitting another. During M1-D.0 the full
 suite was run five times to find stale assertions that a quick run would have
 caught just as well; that cost most of a day. The gate's long runs are
 mandatory for a milestone qualification and wasteful as a development loop.

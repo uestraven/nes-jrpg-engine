@@ -197,5 +197,6 @@ runs with `cwd=REPO`.
 | **Accepted 008-C.2 runtime baseline** | **`012b318`**, ROM `d2b6612d…` |
 | M1-D.0 acceptance record | `74e54c1` |
 | Branch | **`m1d-behaviour-cache`** — local |
-| 008-C.3 implementation | *recorded on commit* |
+| 008-C.3 implementation | **`0e8f07d`** |
+| 008-C.3 handoff | **`__H__`** |
 | Pushed or merged | **no** |
