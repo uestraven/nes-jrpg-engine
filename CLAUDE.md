@@ -243,12 +243,13 @@ The project's credibility rests on these.
 | **M1-A** | complete, fully accepted — `M1A_CLOSURE.md`, tag `m1a-complete` |
 | **M1-B** | complete, owner-accepted, merged — `M1B_CLOSURE.md`, tag `m1b-complete` |
 | **M1-C** | **complete, owner-accepted, merged** — `M1C_CLOSURE.md`, tag `m1c-complete` at `9161f6c` |
-| **M1-D.0** | **complete, awaiting final architecture review** — `M1D0_REPORT.md`, `M1D0_HANDOFF.md`, `M1D0_STREAMING_ANALYSIS.md` |
+| **M1-D.0** | **complete, architecturally accepted** — `M1D0_CLOSURE.md` at `012b318`, ROM `d2b6612d…`. Runtime engineering is finished |
 | **008-A** | complete — Lever 0, the loop-invariant coordinate hoist. `M1D0A_REPORT.md`, `M1D0A_HANDOFF.md` |
 | **008-B** | complete — Lever 1, selective OAM parking. `M1D0B_REPORT.md`, `M1D0B_HANDOFF.md` |
 | **008-C / 008-C.1** | complete — the coordinate investigation, the benchmark corrections and the corrected moving baseline. **Lever 2 was investigated and not implemented.** `M1D0C_REPORT.md`, `M1D0C_HANDOFF.md` |
-| **008-C.2** | Lever 4, behaviour-definition caching. `ent_beh` is copied from the ROM record at spawn and read with `lda ent_beh, x`; `def_byte_beh` is gone. `M1D0C2_REPORT.md`, `M1D0C2_HANDOFF.md` |
-| next | **nothing is authorised.** Lever 2 and Lever 3 are deferred, M1-D.1 is not authorised, and the architecture review gate stands |
+| **008-C.2** | complete, accepted under **Outcome B** — Lever 4, behaviour-definition caching. `ent_beh` is copied from the ROM record at spawn and read with `lda ent_beh, x`; `def_byte_beh` is gone. `M1D0C2_REPORT.md`, `M1D0C2_HANDOFF.md` |
+| **008-C.3** | **authorised** — parallel qualification infrastructure. **Verification tooling only; the runtime must not change and the ROM must stay byte-identical to `d2b6612d…`** |
+| next | **no runtime work is authorised.** Lever 2 and Lever 3 are deferred permanently as far as M1-D.0 is concerned, M1-D.1 is not authorised |
 | M1-D.1 and later | **not authorised** |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
@@ -261,26 +262,55 @@ cycles** on the 008-C.1 baseline, from the moving fixture — not the 867
 measured when nothing moved, and not 008-B's 841. Both earlier figures are
 superseded and must not be reverted to.
 
-**008-C.2's behaviour cache closed it.** The worst representative
-eight-active / three-rendered frame now leaves **4,846 cycles** of reclaimable
-idle, a margin of **+346** on the 4,500-cycle reservation, and the binding
-frame moved: before the cache the worst frame had *no* entity moving, because
-an idle entity pays ~250 cycles for a movement decision where a moving one
-pays 48 for the advance and skips a class read. Cite 4,846 — the worst of
-every representative route measured — not the 4,860 of any single one.
+**008-C.2's behaviour cache closed it.** The accepted figure is the worst
+measured three-rendered frame of the 36,232-frame sustained run: **4,571
+cycles**, a margin of **+71**. Three representative routes give +346, +346 and
++71; the spread is how much of the map each covers, not measurement noise, so
+**+71 is the figure to plan against.** The binding frame also moved: before
+the cache the worst frame had *no* entity moving, because an idle entity pays
+~250 cycles for a movement decision where a moving one pays 48 for the advance
+and skips a class read.
 
-**One instrumented bound still falls short and that is recorded, not hidden.**
-Forcing all eight entities to evaluate movement on a row-crossing frame leaves
-3,933 cycles, a margin of **−567**. It is an upper bound reached by writing
-entity RAM, not a reachable workload: the representative route produces at
-most two decisions in a frame and **no** frame with a decision and a row
-crossing. A production behaviour system must keep its timers phased;
-`M1D0C2_REPORT.md` §13 is the record.
+**Four constraints bind any future entity system** — `M1D0_CLOSURE.md` §2,
+the architect's acceptance conditions:
+
+1. **Four rendered NPCs can violate the reservation** (−511 to −161 measured,
+   all row crossings) and also exceed the four-metasprite scanline limit.
+   **Three rendered is binding on both axes**, and the envelope must not be
+   generalised to four.
+2. **Eight synchronized movement decisions during row streaming violate it**
+   by **−567**. The benchmark is safe only because it phases the behaviour
+   timers (`ent_timer = slot * 8 + 8`); a production behaviour system
+   inherits that constraint.
+3. **A behaviour classification change must write `ent_beh` explicitly.** The
+   cache has one initialization point, no invalidation point and no runtime
+   check, deliberately.
+4. **Sampled cycle measurements are not an exhaustive worst case.** 1,200 of
+   36,232 frames were measured instruction-level; the binding class 23 times.
+
+**The eight-active / three-rendered envelope is a qualified synthetic
+resource envelope, not an unconditional production capacity guarantee.** No
+production NPC behaviour, visibility management or activation policy exists;
+42.1% of sustained frames rendered more than three NPCs because nothing stops
+the fixture's NPCs wandering into view. That is M1-D.2's subject.
 
 **Use `maplib.bench_labels()` for benchmark population labels.** Three
 measurement tools each kept their own literal copy and all three were wrong at
 once when the moving fixture was added. `HostBenchmarkLabels` now forbids a
 second copy.
+
+## 10a. Project scope, as revised after M1-D.0
+
+The owner has approved a revised NES scope:
+
+* the NES project delivers a **complete reusable native JRPG engine** and a
+  **polished 30–60 minute demonstration game**;
+* the original 15–25 hour JRPG targets a **separate future SNES engine**;
+* **all essential NES engine functionality and every verification standard are
+  retained**;
+* **no speculative optimization**, and no late-generation graphical ambition
+  beyond demonstrated requirements;
+* the remaining milestone specifications are reassessed after M1 closes.
 
 **M1-D.0 is a measurement and proposal exercise.** A bounded benchmark
 implementation is authorised to measure it. What is *not* authorised: map
