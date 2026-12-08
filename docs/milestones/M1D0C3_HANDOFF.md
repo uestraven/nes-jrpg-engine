@@ -198,5 +198,5 @@ runs with `cwd=REPO`.
 | M1-D.0 acceptance record | `74e54c1` |
 | Branch | **`m1d-behaviour-cache`** — local |
 | 008-C.3 implementation | **`0e8f07d`** |
-| 008-C.3 handoff | **`__H__`** |
+| 008-C.3 handoff | **`a09678e`** |
 | Pushed or merged | **no** |
