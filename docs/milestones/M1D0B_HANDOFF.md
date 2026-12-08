@@ -144,11 +144,13 @@ population. `M1D0B_REPORT.md` §6.2.
 | bookkeeping added | — | **+26** |
 | **net saving, steady state** | — | **≈1,089** |
 
-`ms_end` = **26 + 21 × entries parked**, measured at every magnitude.
-**Best 1,075 · typical 1,075 · worst −277.**
+`ms_end` = **26 with no shrink, 34 + 21 × n for a shrink of n**, measured at
+every magnitude. (An earlier edition gave a single `26 + 21n`, 8 cycles low on
+every shrink; corrected under 008-C §13.) **Best 1,075 · typical 1,075 ·
+worst −277.**
 
-**The tradeoff:** the selective park costs more than the unconditional one
-above **51 entries vacated**. The largest shrink a reachable workload produces
+**The tradeoff:** the selective park costs more than the unconditional one at
+**51 or more entries vacated** (1,105 against 1,101). The largest shrink a reachable workload produces
 is 52→4 at **1,042 — still cheaper**. The regression needs a 16-metasprite
 composition collapsing in one frame, which the benchmark cannot build.
 Recorded because a production game with 16 metasprites could reach it.
@@ -307,7 +309,8 @@ ROM SHA-256 **`28c22def7d3a7d9158c2dbe28337e7e3714e1beea1b9778ffa910289ac6fe64f`
 3. **Four metasprites per scanline, player included.** Three NPCs plus the
    player is *at* the limit, not below it; four NPCs plus the player exceeds
    it. **No population at or below four NPCs is inherently flicker-free.**
-4. **The selective park regresses above 51 entries vacated** (−277 at 64→0).
+4. **The selective park regresses at 51 or more entries vacated** (−277 at
+   64→0).
    Unreachable today; reachable if `ENT_MAX` rises past 15.
 5. **Only 1 px/frame scrolling is qualified.**
 6. **Behaviour is synthetic**, and state 8 implements no production activation

@@ -351,7 +351,19 @@ reject:
 ; squeezed. That ordering is the M0 frame handler's, unchanged. The DMA is
 ; still a full 256-byte page; Lever 1 reduces composition work, not transfer.
 ;
-; Clobbers A, X.
+; COST, measured at every magnitude (008-C section 13 corrected this):
+;   no shrink      26 cycles
+;   shrink of n    34 + 21n cycles
+; The 8-cycle difference is the `txa / asl / asl / tay` that computes the
+; first byte offset, which only runs on the shrink path. An earlier edition
+; of this comment gave a single `26 + 21n`, which fitted the no-shrink case
+; and was 8 cycles low on every other one.
+;
+; So it costs more than the unconditional 1,101-cycle park it replaced at
+; n >= 51 (34 + 21*51 = 1,105). The largest shrink a reachable workload
+; produces is 48 entries, at 1,042.
+;
+; Clobbers A, X, Y.  -- Y carries the byte offset through the park loop.
 ; -----------------------------------------------------------------------------
 .proc ms_end
         ldx ms_count

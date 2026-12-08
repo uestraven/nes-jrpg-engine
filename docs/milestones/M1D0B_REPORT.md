@@ -473,7 +473,16 @@ samples discarded.
 
 ### 7.2 `ms_end`'s cost model, measured
 
-**26 + 21 × (entries parked)**, measured directly at every magnitude:
+**26 cycles with no shrink; 34 + 21 × n when n entries are vacated.**
+
+> **CORRECTED by Assignment 008-C §13.** This section first gave a single
+> `26 + 21n`. That fitted the no-shrink case and was **8 cycles low on every
+> shrink** — the `txa / asl / asl / tay` that computes the first byte offset
+> runs only on the shrink path, so the intercept differs between the two
+> branches. The architect caught it against the raw table below, every row of
+> which the corrected model reproduces exactly.
+
+Measured directly at every magnitude:
 
 | previous | current | parked | cycles | vs the old 1,101 |
 |--:|--:|--:|--:|--:|
@@ -483,6 +492,7 @@ samples discarded.
 | 20 | 4 | 16 | 370 | −731 |
 | 40 | 4 | 36 | 790 | −311 |
 | **52 → 4** (the largest a reachable workload produces) | | **48** | **1,042** | **−59** |
+| *crossover* | | *51* | *1,105* | *+4* |
 | 64 | 4 | 60 | 1,294 | **+193** |
 | **64 → 0** (the theoretical worst) | | **64** | **1,378** | **+277** |
 
@@ -490,8 +500,11 @@ samples discarded.
 
 ### 7.3 The tradeoff, disclosed — §18
 
-**The selective park costs more than the unconditional one when it vacates
-more than 51 entries**, the crossover being `(1101 − 26) / 21`.
+**The selective park costs more than the unconditional one when it vacates 51
+or more entries** — `34 + 21 × 51 = 1,105` against 1,101.
+
+An earlier edition said "more than 51", which put the crossover one entry too
+high; it followed from the wrong intercept above.
 
 The largest shrink any reachable workload produces is **52 → 4**, which costs
 1,042 and is still 59 cycles cheaper. Reaching the regression needs a
@@ -738,3 +751,120 @@ in the configuration it was meant to guard.
 
 The gate figure of 480 predates `HostRunTiers`; the three tier tests were added
 after it and are verified on both paths.
+
+---
+
+## 11. Baseline evidence corrections — Assignment 008-C §13
+
+Four bounded corrections to this report, made before 008-C's candidate was
+evaluated. **Lever 1 itself was not reopened** and no runtime behaviour
+changed; one source comment and three figures did.
+
+### 11.1 The `ms_end` cost model was wrong on every shrink
+
+| entries parked | measured | this report's first model, `26 + 21n` | corrected, `34 + 21n` |
+|--:|--:|--:|--:|
+| 0 | 26 | 26 | 26 (no-shrink path) |
+| 8 | 202 | 194 ✗ | **202** ✓ |
+| 16 | 370 | 362 ✗ | **370** ✓ |
+| 36 | 790 | 782 ✗ | **790** ✓ |
+| 48 | 1,042 | 1,034 ✗ | **1,042** ✓ |
+| 64 | 1,378 | 1,370 ✗ | **1,378** ✓ |
+
+**No shrink: 26 cycles. A shrink of n: 34 + 21n.** The 8-cycle difference is
+the `txa / asl / asl / tay` that computes the first byte offset, which runs
+only on the shrink path — so the two branches have different intercepts and a
+single affine model cannot describe both.
+
+I fitted the intercept on the no-shrink case and applied it to the shrink
+case. It was 8 cycles low on **every** shrink measurement in my own table,
+and the table was printed immediately below the model.
+
+**The crossover moves with it.** `34 + 21 × 51 = 1,105` against the
+unconditional park's 1,101, so the selective park costs more at **51 or more**
+entries vacated — not "more than 51". The largest reachable shrink is 48
+entries at 1,042, so the conclusion is unchanged.
+
+### 11.2 `ms_end`'s clobber list omitted Y
+
+It read `Clobbers A, X.` The park loop carries the byte offset in **Y**.
+Corrected in the source. No caller was affected — `world_main` holds nothing
+in Y across the call — but a clobber list that is wrong is worse than none.
+
+### 11.3 The mixed-population samples, with their exact populations
+
+§13 asks which workload actually produced the 8/3 capacity figure. Every frame
+of a 440-frame route measured instruction-level, on the accepted 008-B ROM:
+
+| | |
+|---|--:|
+| Valid frames | **440** (0 incomplete, 0 overruns) |
+| Samples at (active 8, visible 3, rendered 3) | **424** |
+| Samples at (8, 2, 2) | 16 |
+| Samples with **more** than 3 rendered | **none** |
+| Row crossings, 28 of them with exactly 3 rendered | 28 |
+| Column crossings, 28 with exactly 3 rendered | 29 |
+
+| Class | Min reclaimable idle | Margin on 4,500 |
+|---|--:|--:|
+| **ROW crossing + exactly 3 rendered** | **3,633** | **−867** |
+| COLUMN crossing + exactly 3 rendered | 4,991 | +491 |
+| exactly 3 rendered, any frame | 3,633 | −867 |
+| **fewer** than 3 rendered (16 frames) | 5,957 | +1,457 |
+| frames below the reservation | **11 of 440** | — |
+
+**The capacity figure is not being flattered by NPCs drifting out of view** —
+§16's concern. The 16 frames with fewer rendered are the *most* idle in the
+sample, and there is no frame with more than three rendered.
+
+**The authoritative 008-B deficit at 8/3 is 867 cycles**, on the row-crossing
+class with exactly three rendered. The 841 reported in `M1D0B_HANDOFF.md`
+came from `frame_budget.py`'s condition sweep on a different route and without
+the `WAIT_FIXED_CYCLES` deduction; **cite 867.**
+
+### 11.4 The concurrent shrink: not reachable, and why
+
+§13 asks that a large occupancy decrease be aligned with an expensive
+streaming frame. **It cannot be, through the controller**, and the reason is
+structural rather than a limitation of the route:
+
+> Changing the population requires pressing SELECT. Pressing SELECT requires
+> releasing the D-pad. While the D-pad is released the camera does not move,
+> so no tile line is streamed. **A population-driven occupancy decrease and a
+> crossing frame are mutually exclusive by construction.**
+
+Measured over 1,274 instruction-level frames oscillating between two
+deadline-clean populations (state 6, 32 entries ↔ state 1, 12 entries), twenty
+times, walking vertically throughout:
+
+| | |
+|---|---|
+| Shrink frames captured | **37** |
+| Largest shrink | **24 entries** (32 → 8) — on a **non-crossing** frame, idle 19,735 |
+| Shrinks that coincided with a crossing | **9**, all **clipping-induced, 1–4 entries** |
+| Worst of those | 2 entries on a row crossing at state 6, idle **17** cycles |
+| Missed deadlines / VRAM refusals / metasprites refused | 6 / **0** / **0** |
+
+So the **controller-reachable** answer is: a shrink on a crossing frame is
+always small, because the only shrinks that can happen while the camera moves
+are clipping-induced.
+
+**The bound for a large shrink is calculated from two measured quantities**,
+and labelled as such: a shrink of n costs `8 + 21n` cycles more than the
+no-shrink path, and the state-8 worst row crossing leaves 3,633 reclaimable
+cycles. So
+
+| vacated | extra cycles | idle left | margin |
+|--:|--:|--:|--:|
+| 4 | 92 | 3,541 | −959 |
+| 16 | 344 | 3,289 | −1,211 |
+| 24 | 512 | 3,121 | −1,379 |
+| **48** (the largest reachable) | **1,016** | **2,617** | **−1,883** |
+
+**An instrumented attempt to measure this directly was discarded**, because it
+inflated the occupancy and then called `measure_frame`, which advances to the
+*next* NMI — so it measured the frame after the park rather than the one
+containing it, and returned ~20,000-cycle idle figures that were plainly
+stationary-camera frames. Recorded rather than quietly dropped: a measurement
+that disagrees with its own premise by a factor of five is worth saying out
+loud.
