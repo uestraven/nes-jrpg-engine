@@ -330,7 +330,7 @@ population and check the vacated slots.
 | M1-D.0 qualification baseline | **`320e7fd`** |
 | Branch | **`m1d-streaming-optimization`**, from `320e7fd` |
 | Pre-implementation investigation | **`cff4825`** |
-| Implementation and qualification | see the final commit on this branch |
+| Implementation and qualification | **`7b0a0e4`** |
 | Optimized ROM SHA-256 | `962721a815779d06353ac2a280e80a146eb2def945584a6cbf6e2f90e57dd9d2` |
 | Baseline ROM SHA-256 | `ee9050751bab3ac8317f9e87b5702bac3778ef285f1efd59ccc9a32792400ad7` |
 | Determinism | `make world-validate` — both builds byte-identical |
