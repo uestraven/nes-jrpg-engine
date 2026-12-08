@@ -52,6 +52,7 @@ WORLD_INC = 1
 .globalzp ent_count, ent_visible, ent_drawn, ent_state, ent_refused
 .global ent_def, ent_mt_x, ent_mt_y, ent_off_x, ent_off_y
 .global ent_dir, ent_step, ent_pose, ent_walk, ent_flags, ent_timer
+.global ent_beh
 
 ; ---- camera and terrain streaming (M1-C) ----
 .globalzp cam_x, cam_y, cam_shown_x, cam_shown_y, cam_max_x, cam_max_y

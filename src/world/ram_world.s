@@ -526,6 +526,34 @@ ent_walk:       .res ENT_MAX    ; frames until the walk cycle advances
 ent_flags:      .res ENT_MAX    ; ENT_F_*; VISIBLE and DRAWN are per-frame
 ent_timer:      .res ENT_MAX    ; behaviour timer
 
+; THE BEHAVIOUR CLASSIFICATION, CACHED FROM THE ROM DEFINITION.
+;
+; ENT_BEH_* for this slot, copied out of the ROM definition record by
+; ent_set_state while that record is already open. It is NOT a second source
+; of truth: the ROM record remains authoritative and this is a copy of one
+; field of it, made once, at spawn.
+;
+; WHY A COPY IS SAFE HERE AND WOULD NOT BE FOR MOST FIELDS. The
+; classification is a pure function of ent_def and ent_state, and both change
+; only in ent_set_state, which respawns every slot when it runs. There is one
+; initialization point and NO invalidation point, which is what makes a cache
+; with no refresh logic correct rather than merely convenient.
+;
+; WHY IT EXISTS. Deriving it per use cost 86 cycles and happened twice per
+; active entity per frame -- 1,378 cycles on the binding frame, 55% of the
+; whole entity update path, to re-derive a byte that cannot have changed.
+; Assignment 008-C.2; M1D0C_REPORT.md section 2 is the investigation.
+;
+; A FREE SLOT READS AS ENT_BEH_STILL, which is 0, so ent_init's clear is
+; exactly what the removed def_byte_beh returned for ent_def == ENT_FREE.
+; test_a_free_slot_caches_the_still_classification pins the coincidence.
+;
+; FUTURE REQUIREMENT. Any production operation that changes an INSTANTIATED
+; entity's behaviour classification -- a scripted NPC that stops pacing, a
+; cutscene that takes control -- must write this byte at the same time. There
+; is deliberately no per-frame invalidation to catch it.
+ent_beh:        .res ENT_MAX    ; cached ENT_BEH_*; see above
+
 ; ---- shared-service symbol satisfied without reserving memory ----
 ; src/hardware/ppu/ppu.s contains ppu_read_vram_tile, which reads pattern
 ; memory back through $2007 into a 16-byte buffer. Only the CHR bank

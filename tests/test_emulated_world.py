@@ -2464,7 +2464,29 @@ class EmulatedRendererInvariants(unittest.TestCase):
 # ===========================================================================
 
 ENT_F_ACTIVE, ENT_F_SOLID, ENT_F_VISIBLE, ENT_F_DRAWN = 0x80, 0x40, 0x20, 0x10
-ENT_MAX = 12
+
+
+def _world_const(name):
+    """An assembly-time constant, read from world.inc rather than copied.
+
+    Five wrong results in this project have come from a duplicated copy of a
+    ROM constant going stale -- ENT_BENCH_STATES in these tests, the sprite
+    clipping threshold, the M1-A attribute byte, three measurement tools'
+    population labels, and the Mesen entity script's own state count. ENT_MAX
+    was the last hardcoded one here.
+    """
+    inc = (support.REPO / "src" / "world" / "world.inc").read_text()
+    m = re.search(rf"^{name}\s*=\s*(\$?[0-9A-Fa-f]+)", inc, re.M)
+    assert m, f"{name} is not declared in world.inc"
+    raw = m.group(1)
+    return int(raw[1:], 16) if raw.startswith("$") else int(raw)
+
+
+ENT_MAX = _world_const("ENT_MAX")
+ENT_FREE = _world_const("ENT_FREE")
+ENT_BEH_STILL = _world_const("ENT_BEH_STILL")
+ENT_BEH_COUNT = _world_const("ENT_BEH_COUNT")
+REPO_ROOT = support.REPO
 
 
 def _bench_config():
@@ -3121,61 +3143,70 @@ class EmulatedEntityFrameBudget(unittest.TestCase):
         THEN IT MOVED A THIRD TIME, AND DOWNWARD. Assignment 008-C.1 fixed
         `can_step`, so benchmark entities move for the first time. Movement is
         not free, and eight entities had only 57 cycles of idle left on the
-        008-B build -- the thinnest margin in the series. It now overruns on a
+        008-B build -- the thinnest margin in the series. It overran on a
         southward walk, so the boundary came back to EIGHT.
 
-        That direction matters: the first two moves were optimizations making
-        more entities affordable. This one is the WORKLOAD getting more
-        honest, and the pin is the only thing in the suite that noticed.
+        That direction mattered: the first two moves were optimizations making
+        more entities affordable. That one was the WORKLOAD getting more
+        honest, and the pin was the only thing in the suite that noticed.
         M1D0C_REPORT.md §3c.
 
-        Measured on this build: four and six overrun on no condition; eight
-        overruns on a southward walk; twelve overruns on every walking
-        condition.
+        A FOURTH MOVE, back up to TWELVE. Assignment 008-C.2's behaviour
+        cache recovered about 1,300 cycles a frame, so eight is deadline-clean
+        again -- and so is the TWELVE-entity CROWDED layout, which was not
+        before. Only state 5, twelve distributed entities, still overruns, so
+        that is the population this pins.
 
-        Three times now this test has been the only thing that objected to a
+        Measured on this build (seven conditions each, complete-frame
+        accounting): +4 clean at 5,344 worst idle; +6 clean at 3,218; +8 clean
+        at 1,367; +8 crowded clean at 1,482; +12 crowded clean at 334;
+        **+12 distributed overruns**, 2 missed deadlines on a southward walk.
+
+        Four times now this test has been the only thing that objected to a
         capacity claim going stale. Nothing else in the suite cares what the
         boundary is, so when it fails the response is to re-measure the series
         and move it -- never to delete it.
         """
-        self.assertTrue(select_state(self.s, 4), "+8 NPCs")
+        self.assertTrue(select_state(self.s, 5), "+12 NPCs")
         self.s.press(BUTTON_START)
         self.walk(BUTTON_DOWN, 150)
         self.walk(BUTTON_UP, 150)
         self.assertGreater(self.s.u16("missed_count"), 0,
-            "eight entities no longer miss a deadline. That is good news, "
-            "but the capacity recommendation rests on where this boundary "
-            "is -- re-measure the population series and move the pin, as "
-            "008-A did at four, 008-B did at eight, and 008-C.1 did when "
-            "making the entities move brought it back to eight.")
+            "twelve distributed entities no longer miss a deadline. That is "
+            "good news, but the capacity recommendation rests on where this "
+            "boundary is -- re-measure the population series and move the "
+            "pin, as 008-A did at four, 008-B at eight, 008-C.1 back to "
+            "eight when the entities started moving, and 008-C.2 to twelve.")
 
-    def test_four_and_six_entities_are_deadline_clean(self):
+    def test_four_six_and_eight_entities_are_deadline_clean(self):
         """The positive half of the same boundary.
 
         M1-D.0: four missed 10 deadlines on a southward walk, six missed 19,
         eight missed 19. After Lever 0 four and six were clean and eight still
         overran. After Lever 1 all three were clean. After 008-C.1 made the
-        entities actually move, eight overruns again and **four and six are
-        the clean populations**. Pinned so a regression in either the
-        streaming or the sprite path shows up here as well as in the timing
-        measurements.
+        entities actually move, eight overran again. After 008-C.2's behaviour
+        cache, **four, six and eight are all clean once more, and so is the
+        twelve-entity crowded layout**.
 
-        EIGHT IS DELIBERATELY NOT IN THIS LIST, and removing it was not a
-        convenience: it is pinned from the other side by
-        `test_a_population_beyond_the_qualified_one_is_known_to_overrun`, so
-        the boundary is still closed from both directions.
+        Pinned so a regression in the streaming path, the sprite path, the
+        entity path or the cache shows up here as well as in the timing
+        measurements. The boundary stays closed from both directions:
+        `test_a_population_beyond_the_qualified_one_is_known_to_overrun`
+        holds the other side at twelve distributed entities.
         """
-        for state, label in ((2, "+4 NPCs"), (3, "+6 NPCs")):
+        for state, label in ((2, "+4 NPCs"), (3, "+6 NPCs"), (4, "+8 NPCs"),
+                             (6, "+8 crowded"), (7, "+12 crowded")):
             self.assertTrue(select_state(self.s, state), label)
             self.s.press(BUTTON_START)
             self.walk(BUTTON_DOWN, 150)
             self.walk(BUTTON_UP, 150)
             self.assertEqual(
                 self.s.u16("missed_count"), 0,
-                f"{label} missed {self.s.u16('missed_count')} deadlines. Four "
-                f"and six entities are deadline-clean on this build -- this "
-                f"is a regression in the streaming path, the sprite path or "
-                f"entity cost.")
+                f"{label} missed {self.s.u16('missed_count')} deadlines. "
+                f"Four, six and eight entities and the twelve-entity crowded "
+                f"layout are all deadline-clean on this build -- this is a "
+                f"regression in the streaming path, the sprite path, entity "
+                f"cost or the behaviour cache.")
 
     def test_the_stack_margin_is_ample_at_every_population(self):
         """The 6502 stack wraps silently, so the margin has to be observed
@@ -4550,6 +4581,17 @@ class MovementProbe:
         self.frames_traced = 0          # NMI entries
         self.iterations = 0             # main-loop bodies, sampled at ms_begin
         self.gaps = 0                   # unobserved intervals re-baselined
+        # --- 008-C.2 section 4: per-interval update accounting -------------
+        # The leg-boundary tolerance on frames-versus-iterations must not be
+        # able to hide a duplicate or missing entity update INSIDE a fully
+        # observed interval. These count exactly that, per NMI-to-NMI
+        # interval, and are unaffected by what happens at a leg boundary
+        # because the first partial interval of each leg is excluded.
+        self.double_updates = 0         # >1 ms_begin between two NMIs
+        self.skipped_updates = 0        # 0 ms_begin between two NMIs
+        self.bounded_intervals = 0      # intervals with an NMI at both ends
+        self._updates_this_interval = 0
+        self._nmis_this_leg = 0
         self._prev = {}                 # slot -> previous per-frame sample
         self._inflight = {}             # slot -> phases of the step in progress
 
@@ -4627,6 +4669,8 @@ class MovementProbe:
         self._prev.clear()
         self._inflight.clear()
         self._step_was.clear()
+        self._nmis_this_leg = 0
+        self._updates_this_interval = 0
         s.nes.set_buttons(0, button)
         for _ in range(instructions):
             pc = cpu.pc
@@ -4661,6 +4705,7 @@ class MovementProbe:
                 # One complete update, untorn. Step completion and the
                 # position trace both belong here.
                 self.iterations += 1
+                self._updates_this_interval += 1
                 for i in range(s.u8("ent_count")):
                     st = s.u8("ent_step", i)
                     was = self._step_was.get(i, 0)
@@ -4669,6 +4714,20 @@ class MovementProbe:
                     self._trace(i, self._sample(i))
                     self._step_was[i] = st
             if pc == self.nmi:
+                # SECTION 4: the interval that just ended had an NMI at both
+                # ends only if a previous NMI has been seen in this leg. The
+                # first partial interval of a leg is excluded, which is
+                # precisely the interval the leg-boundary tolerance covers --
+                # so these two counters say nothing about leg boundaries and
+                # everything about the intervals in between.
+                if self._nmis_this_leg:
+                    self.bounded_intervals += 1
+                    if self._updates_this_interval > 1:
+                        self.double_updates += 1
+                    elif self._updates_this_interval == 0:
+                        self.skipped_updates += 1
+                self._nmis_this_leg += 1
+                self._updates_this_interval = 0
                 # Visibility is what the PREVIOUS frame's draw decided, so
                 # these population statistics are read here, where the flags
                 # are current, and not at ms_begin.
@@ -4877,11 +4936,41 @@ class EmulatedEntityMovementCoverage(unittest.TestCase):
         updates than frames."""
         p = self._traced()
         self.assertGreater(p.frames_traced, 0)
+        # THE TOLERANCE IS ONE PER UNOBSERVED GAP, NOT A MAGIC NUMBER.
+        # Each leg's instruction budget ends wherever it ends, so a leg can
+        # finish having seen an `ms_begin` but not yet the NMI that follows
+        # it, or the other way round -- at most one discrepancy per boundary.
+        # A fixed tolerance of 2 passed at 136/137 before the behaviour cache
+        # and failed at 136/139 after it, purely because faster code fits
+        # more of the route into the same instruction budget. The ROM cannot
+        # run two updates in one frame: `wait_frame` gates the loop on the
+        # NMI, so anything beyond the gap count would be a real finding.
         self.assertLessEqual(
-            abs(p.frames_traced - p.iterations), 2,
-            f"{p.frames_traced} frames against {p.iterations} updates; the "
-            f"main loop is not running once per frame, so a per-update "
-            f"pixel count is not a per-frame pixel count")
+            abs(p.frames_traced - p.iterations), max(1, p.gaps),
+            f"{p.frames_traced} frames against {p.iterations} updates across "
+            f"{p.gaps} unobserved leg boundaries; more than one discrepancy "
+            f"per boundary means the main loop is not running once per "
+            f"frame, so a per-update pixel count is not a per-frame one")
+        # SECTION 4: AND the tolerance must not be able to hide anything.
+        # These are per-interval facts about intervals the tolerance does not
+        # cover, so they are asserted exactly rather than within a margin.
+        print(f"    bounded NMI-to-NMI intervals {p.bounded_intervals}, "
+              f"double updates {p.double_updates}, skipped "
+              f"{p.skipped_updates}")
+        self.assertGreater(
+            p.bounded_intervals, 100,
+            f"only {p.bounded_intervals} intervals had an NMI at both ends, "
+            f"so almost nothing was checked exactly")
+        self.assertEqual(
+            p.double_updates, 0,
+            f"{p.double_updates} fully observed frames ran the entity update "
+            f"MORE than once. The leg-boundary tolerance does not cover "
+            f"these, and a per-update pixel count would understate movement")
+        self.assertEqual(
+            p.skipped_updates, 0,
+            f"{p.skipped_updates} fully observed frames ran no entity update "
+            f"at all. On a deadline-clean workload that cannot happen; it "
+            f"means the main loop overran")
 
     def test_a_refused_attempt_changes_no_position(self):
         """§3: a blocked entity must not move. Checked on the instruction
@@ -5217,3 +5306,274 @@ class EmulatedSpawnClamp(unittest.TestCase):
             "far edge for these records, so this test pins nothing")
         print(f"\n    the unsigned clamp would park {parked_far} entities at "
               f"column {width - 1}; the signed clamp parks none")
+
+
+# ===========================================================================
+# 008-C.2 -- the behaviour-definition cache, against the ROM it was copied from
+# ===========================================================================
+
+ENT_DEF_BEH = 2
+BEH_NAMES = {0: "STILL", 1: "ANIM", 2: "PACE_H", 3: "PACE_V"}
+
+
+class CacheOracle:
+    """What `ent_beh` must contain, read from the ROM definition records.
+
+    INDEPENDENT OF THE IMPLEMENTATION BY CONSTRUCTION. §8 requires an oracle
+    that reads the actual records rather than reproducing the initialization
+    code, so this walks `ent_bench_counts` and `ent_bench_layout` through the
+    CPU bus -- the same window the engine reads them through -- and takes the
+    behaviour field of each record. It knows nothing about ent_set_state.
+    """
+
+    def __init__(self, session):
+        self.s = session
+
+    def expected(self, state):
+        """-> {slot: behaviour byte} for benchmark population `state`."""
+        s = self.s
+        n = s.prg(s.addr("ent_bench_counts") + state)
+        if n == 0:
+            return {}
+        layout = s.prg(s.addr("ent_bench_layout") + state)
+        base = s.addr(LAYOUT_TABLES[layout])
+        return {slot: s.prg(base + slot * ENT_DEF_BYTES + ENT_DEF_BEH)
+                for slot in range(n)}
+
+    def actual(self, state=None):
+        n = self.s.u8("ent_count")
+        return {slot: self.s.u8("ent_beh", slot) for slot in range(n)}
+
+    def disagreements(self, state):
+        want, got = self.expected(state), self.actual(state)
+        return {slot: (got.get(slot), v) for slot, v in want.items()
+                if got.get(slot) != v}
+
+
+class EmulatedBehaviourCache(unittest.TestCase):
+    """§8: every active cached classification equals its ROM definition.
+
+    WHY A CACHE NEEDS ITS OWN ORACLE. The cache has one initialization point
+    and no invalidation point, which is what makes it correct -- but it also
+    means a missed initialization is permanent and silent. Nothing in the
+    rendered output distinguishes an entity whose behaviour byte says STILL
+    from one that is simply not moving yet.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        self.oracle = CacheOracle(self.s)
+        for _ in range(4):
+            self.s.press(BUTTON_A)
+        if self.s.u8("demo_map") != 4:
+            self.skipTest("could not select the large map")
+
+    def assertCacheMatchesRom(self, state, why=""):
+        bad = self.oracle.disagreements(state)
+        self.assertEqual(
+            bad, {},
+            f"state {state}{' -- ' + why if why else ''}: "
+            f"cached behaviour disagrees with the ROM definition at "
+            + ", ".join(f"slot {k}: cache "
+                        f"{BEH_NAMES.get(v[0], v[0])} vs ROM "
+                        f"{BEH_NAMES.get(v[1], v[1])}"
+                        for k, v in sorted(bad.items())))
+
+    def test_every_population_caches_what_its_rom_records_say(self):
+        """All ten populations, every active slot, both layouts families."""
+        checked = 0
+        for state in range(ENT_BENCH_STATES):
+            self.assertTrue(select_state(self.s, state),
+                            f"could not reach state {state}")
+            self.assertCacheMatchesRom(state)
+            checked += len(self.oracle.expected(state))
+        print(f"\n    {checked} cached classifications verified against ROM "
+              f"records across {ENT_BENCH_STATES} populations")
+        self.assertGreater(checked, 40, f"only {checked} slots were checked")
+
+    def test_all_four_behaviour_classifications_are_exercised(self):
+        """§7 and §8: the corrected baseline has four classes, and a test
+        that only ever saw STILL would prove almost nothing."""
+        seen = set()
+        for state in range(ENT_BENCH_STATES):
+            self.assertTrue(select_state(self.s, state))
+            seen.update(self.oracle.actual(state).values())
+        print(f"\n    classifications observed in the cache: "
+              f"{sorted(BEH_NAMES.get(b, b) for b in seen)}")
+        self.assertEqual(
+            seen, set(range(ENT_BEH_COUNT)),
+            f"only {sorted(seen)} of the {ENT_BEH_COUNT} behaviour classes "
+            f"appear in any population's cache")
+
+    def test_switching_between_distributed_and_crowded_layouts(self):
+        """§8: the layout selection used to happen on every lookup; now it
+        happens once per spawn, so a layout change is a cache-invalidating
+        event that must be covered."""
+        for state in (5, 7, 5, 6, 2, 7):
+            self.assertTrue(select_state(self.s, state))
+            self.assertCacheMatchesRom(state, "distributed/crowded switch")
+
+    def test_switching_between_stationary_and_moving_mixed_layouts(self):
+        """States 8 and 9 are the same population from different layouts, and
+        seven of their eight slots have DIFFERENT classifications -- the
+        hardest case for a stale cache to survive."""
+        if ENT_BENCH_STATES < 10:
+            self.skipTest("this ROM has no moving mixed fixture")
+        differ = sum(1 for slot, v in self.oracle.expected(9).items()
+                     if self.oracle.expected(8).get(slot) != v)
+        self.assertGreaterEqual(
+            differ, 5,
+            f"only {differ} slots differ between states 8 and 9, so this "
+            f"test is a weak probe for a stale cache")
+        for state in (8, 9, 8, 9):
+            self.assertTrue(select_state(self.s, state))
+            self.assertCacheMatchesRom(state, "stationary/moving switch")
+
+    def test_a_slot_reused_with_a_different_class_is_not_stale(self):
+        """§8 and §9.3: the same slot index, a different classification. This
+        is the shape a cache gets wrong."""
+        if ENT_BENCH_STATES < 10:
+            self.skipTest("this ROM has no moving mixed fixture")
+        self.assertTrue(select_state(self.s, 8))
+        before = dict(self.oracle.actual(8))
+        self.assertTrue(select_state(self.s, 9))
+        after = dict(self.oracle.actual(9))
+        changed = [k for k in before if before.get(k) != after.get(k)]
+        print(f"\n    slots whose cached class changed on reuse: "
+              f"{[(k, BEH_NAMES.get(before[k]), BEH_NAMES.get(after[k])) for k in changed]}")
+        self.assertGreaterEqual(
+            len(changed), 5,
+            f"only {len(changed)} slots changed classification; a stale "
+            f"cache would be indistinguishable here")
+        self.assertCacheMatchesRom(9, "after slot reuse")
+
+    def test_population_shrink_then_growth(self):
+        """§8: 12 down to 2 and back up. The slots vacated by the shrink are
+        the ones a growth could repopulate from stale bytes."""
+        for state in (5, 1, 5, 1, 7, 2, 5):
+            self.assertTrue(select_state(self.s, state))
+            self.assertCacheMatchesRom(state, "shrink/growth sequence")
+
+    def test_a_scene_change_respawns_the_cache(self):
+        """§8: load_scene calls ent_set_state, so a map change is a spawn."""
+        self.assertTrue(select_state(self.s, 5))
+        self.assertCacheMatchesRom(5, "before the map change")
+        for _ in range(3):
+            self.s.press(BUTTON_A)
+        self.assertCacheMatchesRom(self.s.u8("ent_state"),
+                                   "after cycling the map")
+        for _ in range(6):
+            if self.s.u8("demo_map") == 4:
+                break
+            self.s.press(BUTTON_A)
+        self.assertEqual(self.s.u8("demo_map"), 4)
+        self.assertCacheMatchesRom(self.s.u8("ent_state"),
+                                   "back on the large map")
+
+    def test_the_cache_is_correct_before_the_first_entity_update(self):
+        """§8, emphasised: 'Require cache correctness before the first entity
+        update following instantiation.'
+
+        Checked at `ent_update_all`'s entry on the first frame after
+        `ent_set_state` returns, so a cache initialized one frame late would
+        fail here even though it would look correct a frame afterwards.
+        """
+        s = self.s
+        self.assertTrue(select_state(s, 1))
+        set_state = s.addr("ent_set_state")
+        update = s.addr("ent_update_all")
+        cpu = s.nes.cpu
+        # Press SELECT to reach state 2, stepping instruction by instruction
+        # so the exact moment can be caught.
+        s.nes.set_buttons(0, BUTTON_SELECT)
+        spawned = False
+        for _ in range(400000):
+            pc = cpu.pc
+            if pc == set_state:
+                spawned = True
+            elif spawned and pc == update:
+                state = s.u8("ent_state")
+                bad = self.oracle.disagreements(state)
+                print(f"\n    checked at ent_update_all entry, state "
+                      f"{state}, {len(self.oracle.expected(state))} slots")
+                self.assertEqual(
+                    bad, {},
+                    f"the cache was wrong at the FIRST entity update after "
+                    f"instantiation, state {state}: {bad}")
+                self.assertGreater(s.u8("ent_count"), 0,
+                                   "nothing was spawned, so nothing was "
+                                   "checked")
+                s.nes.set_buttons(0, 0)
+                return
+            s.nes.step_instruction()
+        s.nes.set_buttons(0, 0)
+        self.fail("ent_set_state was never followed by an entity update")
+
+    def test_extended_movement_and_animation_leaves_the_cache_untouched(self):
+        """§8: the whole point of the design is that there is no per-frame
+        write. 600 frames of walking must not change a single byte."""
+        if ENT_BENCH_STATES < 10:
+            self.skipTest("this ROM has no moving mixed fixture")
+        s = self.s
+        self.assertTrue(select_state(s, 9))
+        before = dict(self.oracle.actual(9))
+        for button, n in ((BUTTON_DOWN, 150), (BUTTON_UP, 150),
+                          (BUTTON_RIGHT, 150), (BUTTON_LEFT, 150)):
+            s.nes.set_buttons(0, button)
+            s.nes.run_frames(n)
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(2)
+            self.assertEqual(
+                dict(self.oracle.actual(9)), before,
+                "the cache changed during ordinary movement; there is no "
+                "code that should write it outside ent_set_state")
+        self.assertCacheMatchesRom(9, "after 600 frames of movement")
+
+    def test_a_free_slot_caches_the_still_classification(self):
+        """§5 and §1.4 of the report: the removed `def_byte_beh` returned
+        ENT_BEH_STILL for a slot whose ent_def was ENT_FREE, and ent_init's
+        zero fill is equivalent only because ENT_BEH_STILL is 0. Pinned, so
+        renumbering the constant cannot quietly change what a free slot
+        means."""
+        self.assertEqual(
+            ENT_BEH_STILL, 0,
+            "ENT_BEH_STILL is no longer 0, so ent_init's zero fill no longer "
+            "reproduces what def_byte_beh returned for a free slot. Either "
+            "restore 0 or make ent_init write ENT_BEH_STILL explicitly")
+        self.assertTrue(select_state(self.s, 0))
+        self.assertEqual(self.s.u8("ent_count"), 0)
+        stale = [i for i in range(ENT_MAX)
+                 if self.s.u8("ent_beh", i) != ENT_BEH_STILL]
+        self.assertEqual(
+            stale, [],
+            f"slots {stale} hold a non-STILL cached class while free. "
+            f"ent_update_all cannot reach them today, but equivalence must "
+            f"not depend on that staying true")
+        self.assertTrue(
+            all(self.s.u8("ent_def", i) == ENT_FREE for i in range(ENT_MAX)),
+            "the control state left a slot's definition index occupied")
+
+    def test_the_obsolete_derivation_routine_is_gone(self):
+        """§6: 'If def_byte_beh has no remaining runtime consumers, remove the
+        obsolete routine and declarations.' A dead 107-byte routine that still
+        assembles is a routine someone will call again."""
+        raw = (REPO_ROOT / "src" / "world" / "entity.s").read_text()
+        # COMMENTS STRIPPED FIRST. The replacement sites say
+        # "was: jsr def_byte_beh" so a reader knows what the load replaced,
+        # and the first version of this test failed on its own documentation.
+        code = "\n".join(line.split(";", 1)[0]
+                         for line in raw.splitlines())
+        self.assertNotIn(
+            ".proc def_byte_beh", code,
+            "def_byte_beh is still defined; it has no runtime consumers")
+        self.assertNotIn(
+            "jsr def_byte_beh", code,
+            "something still calls def_byte_beh")
+        self.assertIn(
+            "def_byte_beh IS GONE", raw,
+            "the comment explaining why the routine was removed, and what "
+            "its old header was right about, is gone too")
+        self.assertNotIn(
+            "def_byte_beh", self.s.sym,
+            "def_byte_beh is still in the linked symbol table")

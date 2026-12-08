@@ -20,6 +20,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import unittest
 
 import support   # must come first: it puts tools/ on sys.path
@@ -1396,16 +1397,75 @@ class HostRunTiers(unittest.TestCase):
             f"the two 36,230-frame stability runs. Adding a long test? Guard "
             f"it and update this count.")
 
-    def test_the_gate_target_does_not_set_the_quick_variable(self):
+    def test_the_quick_flag_state_is_reported(self):
+        """A PROBE, not a check. It prints whether the quick flag is in
+        effect inside this process and asserts nothing about it, so it passes
+        on both tiers. `test_the_gate_recipe_clears_an_inherited_quick_flag`
+        runs this one test through the REAL `make test` recipe with
+        JRPG_QUICK=1 in the parent environment and reads the printed line --
+        which is how the gate's EFFECTIVE behaviour gets checked instead of
+        its text."""
+        print(f"\n    JRPG_QUICK_EFFECTIVE={support.QUICK}")
+        self.assertIn(support.QUICK, (True, False))
+
+    @staticmethod
+    def _gate_recipe():
+        """The gate's recipe, as make itself expands it."""
+        out = subprocess.run(
+            ["make", "-n", "test"], cwd=REPO, capture_output=True, text=True,
+            env={**os.environ, "JRPG_QUICK": "1"})
+        lines = [l for l in out.stdout.splitlines()
+                 if "unittest discover" in l and "JRPG_QUICK=1" not in l]
+        return lines
+
+    def test_the_gate_recipe_clears_an_inherited_quick_flag(self):
+        """§17 of Assignment 008-C.2, and a real hole.
+
+        The gate did not SET JRPG_QUICK, which the old version of this test
+        checked -- but it inherited whatever the surrounding environment had.
+        `JRPG_QUICK=1 make test` therefore ran the qualification gate with
+        both 36,230-frame stability runs skipped and reported
+        `OK (skipped=3)`. A gate that silently skips its two most expensive
+        tests is worse than no gate, because it looks like one.
+
+        This runs the gate's own recipe -- one cheap test selected -- with
+        JRPG_QUICK=1 deliberately exported, and requires the flag to be
+        INEFFECTIVE inside it.
+        """
+        lines = self._gate_recipe()
+        self.assertEqual(
+            len(lines), 1,
+            f"expected exactly one unittest invocation in the gate recipe, "
+            f"found {len(lines)}: {lines}")
+        probe = subprocess.run(
+            ["sh", "-c", lines[0] + " -k test_the_quick_flag_state_is_reported"],
+            cwd=REPO, capture_output=True, text=True,
+            env={**os.environ, "JRPG_QUICK": "1"})
+        combined = probe.stdout + probe.stderr
+        self.assertIn(
+            "JRPG_QUICK_EFFECTIVE=False", combined,
+            "the gate recipe ran with JRPG_QUICK=1 inherited and the quick "
+            "flag was STILL in effect, so the gate would skip its stability "
+            "runs:\n" + combined[-2000:])
+        self.assertNotIn(
+            "skipped", combined,
+            "the gate recipe skipped a test with JRPG_QUICK=1 inherited:\n"
+            + combined[-2000:])
+        self.assertEqual(probe.returncode, 0, combined[-2000:])
+
+    def test_the_quick_target_still_sets_the_flag(self):
+        """The other half: test-quick must actually be quick."""
         mk = (REPO / "Makefile").read_text()
-        gate = re.search(r"^test: build\n(\t.*\n)+", mk, re.M)
-        self.assertIsNotNone(gate, "the `test` target is not where expected")
-        self.assertNotIn("JRPG_QUICK", gate.group(0),
-                         "the qualification gate sets JRPG_QUICK, which would "
-                         "make it skip the stability runs")
         quick = re.search(r"^test-quick: build\n(\t.*\n)+", mk, re.M)
         self.assertIsNotNone(quick, "there is no test-quick target")
         self.assertIn("JRPG_QUICK=1", quick.group(0))
+        out = subprocess.run(["make", "-n", "test-quick"], cwd=REPO,
+                             capture_output=True, text=True,
+                             env={k: v for k, v in os.environ.items()
+                                  if k != "JRPG_QUICK"})
+        self.assertIn("JRPG_QUICK=1", out.stdout,
+                      "test-quick no longer sets the flag, so the quick tier "
+                      "would run the full 39-minute gate")
 
 
 class HostCollisionClassification(unittest.TestCase):

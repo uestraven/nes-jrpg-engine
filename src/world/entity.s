@@ -96,9 +96,18 @@ ENT_LAYOUT_SPARSE_MOVE = 3
         dex
         bpl :-
 
+        ; A FREE SLOT'S CACHED BEHAVIOUR IS ENT_BEH_STILL, WHICH IS 0.
+        ; That is not a convenience: the def_byte_beh this cache replaced
+        ; returned ENT_BEH_STILL for a slot whose ent_def was ENT_FREE, so
+        ; clearing here is exactly equivalent. ent_update_all never reaches an
+        ; inactive slot, so the value is unreachable in practice -- it is
+        ; written so that equivalence does not depend on that staying true,
+        ; and a test pins ENT_BEH_STILL = 0 so renumbering it cannot quietly
+        ; change what a free slot means.
         lda #0
         ldx #(ENT_MAX - 1)
 :       sta ent_flags, x
+        sta ent_beh, x
         dex
         bpl :-
 
@@ -216,6 +225,16 @@ spawn_loop:
         lda (ptr), y
         ora #ENT_F_ACTIVE
         sta ent_flags, x
+
+        ; ---- the cached behaviour classification ----
+        ; THE ONLY PLACE ent_beh IS EVER WRITTEN WITH A REAL VALUE, and the
+        ; record is already open through ptr with X already the slot index.
+        ; The ROM definition stays authoritative; this is a copy of one field
+        ; of it, made once per spawn. 12 cycles per entity: ldy 2, lda (ptr),y
+        ; 5, sta abs,x 5 -- a store always pays the indexed penalty.
+        ldy #ENT_DEF_BEH
+        lda (ptr), y
+        sta ent_beh, x
 
         txa                         ; ent_def is the record index, which for
         sta ent_def, x              ; the benchmark is the slot index
@@ -442,7 +461,12 @@ done:
 ; notice, and the lookup is part of the per-entity cost section 6 asks for.
 ; -----------------------------------------------------------------------------
 .proc behaviour
-        jsr def_byte_beh
+        ; X IS THE SLOT INDEX ON ENTRY. ent_update_all sets it with ldx cnt1
+        ; and nothing between that and the jsr writes X -- the instructions
+        ; are lda abs,x, and #, beq, lda abs,x, beq. Documented because this
+        ; routine now DEPENDS on it: it used to call def_byte_beh, which
+        ; reloaded cnt1 itself.
+        lda ent_beh, x              ; was: jsr def_byte_beh, 86 cycles
         cmp #ENT_BEH_PACE
         beq pace_h
         cmp #ENT_BEH_PACE_V
@@ -450,7 +474,9 @@ done:
         jmp done
 
 pace_v:
-        ldx cnt1
+        ; No ldx cnt1 here any more: lda/cmp/beq do not write X, so X is
+        ; still the slot. The reload existed only because def_byte_beh
+        ; destroyed X.
         dec ent_timer, x
         beq :+
         jmp done
@@ -466,8 +492,7 @@ face_up:
         jmp set_dir
 
 pace_h:
-        ldx cnt1
-        dec ent_timer, x
+        dec ent_timer, x            ; X is still the slot; see pace_v
         beq :+
         jmp done
         ; Reverse horizontally. LEFT is 2 and RIGHT is 3, so flipping bit 0
@@ -588,20 +613,27 @@ blocked:
 ; a figure averaged over entities that do not animate would understate it.
 ; -----------------------------------------------------------------------------
 .proc anim_advance
+        ; X IS THE SLOT INDEX ON ENTRY, set by ent_update_all's `animate:`
+        ; label on the instruction before the jsr. The reload is kept THERE
+        ; rather than removed, because `animate:` is also reached through
+        ; step_advance and relying on that routine's internals to preserve X
+        ; would make this precondition somebody else's business.
         lda ent_step, x
         bne walking
 
-        jsr def_byte_beh
+        lda ent_beh, x              ; was: jsr def_byte_beh, 86 cycles
         cmp #ENT_BEH_ANIM
         beq walking                 ; animates while standing
 
-        ldx cnt1
+        ; No ldx cnt1: X was never clobbered. It was, by def_byte_beh.
         lda #POSE_STAND
         sta ent_pose, x
         rts
 
 walking:
-        ldx cnt1
+        ; Reached from `bne walking` above with X = the caller's slot index,
+        ; or from `beq walking` after a load that does not write X. Both
+        ; paths carry the slot, so the reload is gone.
         dec ent_walk, x
         bne done
         lda #WALK_FRAMES
@@ -629,81 +661,31 @@ done:
 .endproc
 
 ; -----------------------------------------------------------------------------
-; def_byte_beh -- A = the behaviour byte of entity cnt1's ROM definition.
+; def_byte_beh IS GONE -- Assignment 008-C.2, Lever 4.
 ;
-; THE DEFINITION IS READ FROM ROM EVERY TIME IT IS NEEDED, not cached in RAM.
-; Six bytes per NPC cached would be 72 bytes at the benchmark's twelve, for a
-; field read a few times a frame; the read costs about 30 cycles. Section 7
-; asks that map-wide NPC tables not be loaded into internal RAM, and this is
-; the same principle one level down.
+; It derived the behaviour classification from the ROM definition on every
+; use: index * 6, a layout selection, a 16-bit pointer build and an indirect
+; read, 86 measured cycles. It was called TWICE per active entity per frame,
+; from behaviour and from anim_advance -- 1,378 cycles on the binding frame,
+; 55% of the entire entity update path, to re-derive a byte that cannot
+; change while the entity exists.
 ;
-; Clobbers A, X, Y, ptr.
+; The classification is now copied into ent_beh by ent_set_state while the
+; record is already open, and read with `lda ent_beh, x`. One initialization
+; point, no invalidation point.
+;
+; THE OLD HEADER'S ARGUMENT WAS NOT WRONG, IT WAS ANSWERING A DIFFERENT
+; QUESTION. It said caching the six-byte record would cost 72 bytes for a
+; field read a few times a frame. That is still true and is still refused:
+; ENTIRE ROM DEFINITION RECORDS ARE NOT CACHED. One byte of the record is,
+; because that byte is on the hot path and the other five are not. The
+; estimate of "about 30 cycles" in that header was also low by a factor of
+; nearly three -- measured, it was 86.
+;
+; The ROM definition remains the authoritative source. ent_def is retained:
+; it identifies the record, and nothing about this change makes a definition
+; index unnecessary.
 ; -----------------------------------------------------------------------------
-.proc def_byte_beh
-        ldx cnt1
-        lda ent_def, x
-        cmp #ENT_FREE
-        bne have
-        lda #ENT_BEH_STILL
-        rts
-have:
-        ; record = base + index * 6
-        sta tmp0
-        asl a
-        sta tmp1
-        asl a
-        clc
-        adc tmp1                    ; index * 6
-        sta tmp1
-
-        lda ent_state
-        tax
-        lda ent_bench_layout, x
-        cmp #ENT_LAYOUT_CONCENTRATED
-        beq crowd
-        cmp #ENT_LAYOUT_SPARSE
-        beq sparse
-        cmp #ENT_LAYOUT_SPARSE_MOVE
-        beq sparse_move
-        lda #<ent_def_table
-        clc
-        adc tmp1
-        sta ptr
-        lda #>ent_def_table
-        adc #0
-        sta ptr + 1
-        jmp fetch
-sparse_move:
-        lda #<ent_def_sparse_move
-        clc
-        adc tmp1
-        sta ptr
-        lda #>ent_def_sparse_move
-        adc #0
-        sta ptr + 1
-        jmp fetch
-crowd:
-        lda #<ent_def_crowd
-        clc
-        adc tmp1
-        sta ptr
-        lda #>ent_def_crowd
-        adc #0
-        sta ptr + 1
-        jmp fetch
-sparse:
-        lda #<ent_def_sparse
-        clc
-        adc tmp1
-        sta ptr
-        lda #>ent_def_sparse
-        adc #0
-        sta ptr + 1
-fetch:
-        ldy #ENT_DEF_BEH
-        lda (ptr), y
-        rts
-.endproc
 
 ; -----------------------------------------------------------------------------
 ; ent_draw_all -- compose every VISIBLE entity's metasprite.

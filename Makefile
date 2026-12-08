@@ -257,8 +257,19 @@ world-validate: world
 # --------------------------------------------------------------------- test ---
 # THE QUALIFICATION GATE. Everything, including both 36,230-frame stability
 # runs. About 39 minutes. Must report zero failures, errors AND skips.
+#
+# JRPG_QUICK IS EXPLICITLY UNSET, not merely left unmentioned. Assignment
+# 008-C.2 §17: the gate did not SET the variable, but it inherited whatever
+# the surrounding environment had, so `JRPG_QUICK=1 make test` ran the gate
+# with both stability runs skipped and reported `OK (skipped=3)` -- a gate
+# that silently skips its two most expensive tests is worse than no gate,
+# because it looks like one. `unset` rather than `JRPG_QUICK=` because an
+# empty assignment still exports the name, and the guard should be robust to
+# tests/support.py ever widening its test from `== "1"` to "is set". The
+# effective behaviour is checked by HostRunTiers, which runs THIS recipe with
+# JRPG_QUICK=1 in its parent environment -- not by grepping this file.
 test: build
-	$(PYTHON) -I -m unittest discover -s tests -t tests -v
+	unset JRPG_QUICK; $(PYTHON) -I -m unittest discover -s tests -t tests -v
 
 # THE ITERATION LOOP. Everything except the two stability runs, which are 25 of
 # the gate's 39 minutes for 2 of its ~480 tests. About 14 minutes.
