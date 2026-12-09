@@ -80,7 +80,7 @@ class Probe:
         for _ in range(12):
             if self.u8("demo_map") == want:
                 return True
-            self.nes.set_buttons(0, BUTTON_A)
+            self.nes.set_buttons(0, maplib.world_map_select_mask())
             self.nes.run_frames(6)
             self.nes.set_buttons(0, 0)
             self.nes.run_frames(60)

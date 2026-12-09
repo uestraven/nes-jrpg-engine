@@ -24,9 +24,11 @@ and rebuilds; no assembly is involved.
 ```
 
 **Not authored, and deliberately so:** pathfinding, dialogue, interaction
-dispatch, quests, scripts or any persistent state. `interact` is carried into
-the ROM and **ignored**; it exists so a later milestone does not need a format
-change.
+dispatch, quests, scripts or any persistent state. **`interact` is no longer ignored.** M1-D.4 resolves it on a deliberate A
+press and publishes it for a future gameplay system; **zero is the reserved
+no-interaction value**, and references are deliberately not unique. See
+`INTERACTION.md`. What is still absent is anything that *interprets* a
+reference — no dialogue, scripts, shops or quests.
 
 **`solid` became load bearing in M1-D.3.** It was carried and unread before
 that. It is now the *only* input to whether an NPC obstructs movement —
@@ -352,8 +354,9 @@ from per-routine attribution.
   most 32 definitions, once per frame, on one map.
 * **No off-screen simulation and no persistence** — §5.
 * **No behaviour beyond the four classifications that already existed.**
-* **No pathfinding, dialogue, interaction, shop, quest, script or combat.**
-  All still excluded.
+* **No dialogue, shop, quest, script, pathfinding or combat.** Still
+  excluded. **Interaction DISPATCH exists** as of M1-D.4 —
+  `INTERACTION.md` — but nothing interprets a reference.
 * **Collision is no longer absent** — M1-D.3 added it, and it is described in
   `ENTITY_COLLISION.md` rather than here. What belongs here is that the
   compiler now also refuses a population that could obstruct a spawn tile, a

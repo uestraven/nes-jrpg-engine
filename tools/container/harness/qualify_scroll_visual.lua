@@ -15,7 +15,7 @@ local function main()
   H.wait(40)
   -- map 4 is the 64x60 streaming fixture: 16 screens
   for _ = 1, 4 do
-    H.check(H.press("a"), "advanced the map selector")
+    H.check(H.selectMap(), "advanced the map selector")
     H.wait(40)
   end
   H.checkEq(H.u8("demo_map"), 4, "selected the large streaming map")

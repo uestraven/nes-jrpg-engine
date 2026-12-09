@@ -191,7 +191,7 @@ local function main()
     -- banks, reloads the palettes and rebuilds the whole nametable in forced
     -- blank. That is the heaviest path in the engine and it runs continuously
     -- here rather than once.
-    H.press("a")
+    H.selectMap()
     sceneLoads = sceneLoads + 1
     H.wait(30)
     H.press("b")

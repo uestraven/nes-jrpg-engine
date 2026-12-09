@@ -147,7 +147,7 @@ class EmulatedWorldAttributePalettes(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(self.MAP):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != self.MAP:
             self.skipTest("could not select the large map")
 
@@ -272,7 +272,10 @@ class EmulatedWorldSceneLoadCost(unittest.TestCase):
     def test_a_scene_load_fits_the_forced_blank_window(self):
         support.require_world_build()
         session = support.WorldSession()
-        session.nes.set_buttons(0, BUTTON_A)
+        # B HELD + A, because M1-D.4 moved the map selector there. Holding
+        # A alone now requests an interaction, which loads no scene at all,
+        # and this test would have measured an empty window.
+        session.nes.set_buttons(0, support.WorldSession.MAP_SELECT)
         cycles, instructions = session.measure_forced_blank()
         session.nes.set_buttons(0, 0)
 
@@ -293,7 +296,7 @@ class EmulatedWorldSceneLoadCost(unittest.TestCase):
         session = support.WorldSession()
         self.assertEqual(session.u16("missed_count"), 0)
         for _ in range(3):
-            session.press(BUTTON_A)
+            session.cycle_map()
         session.frames(30)
         self.assertEqual(session.u16("missed_count"), 0,
                          "scene loads must not miss a frame deadline")
@@ -657,7 +660,7 @@ class EmulatedCameraTracking(unittest.TestCase):
         # reach the old viewport boundary -- correct engine behaviour, wrong
         # fixture for a camera test.
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -765,7 +768,7 @@ class EmulatedCameraTracking(unittest.TestCase):
         """
         s = support.WorldSession()
         for _ in range(MAP_ID_PALETTE_DEMO):
-            s.press(BUTTON_A)
+            s.cycle_map()
         self.assertEqual(s.u8("demo_map"), MAP_ID_PALETTE_DEMO)
         self.assertEqual(s.u8("map_trans_count"), 0,
                          "this test needs a map with no transitions, or "
@@ -1234,7 +1237,7 @@ class EmulatedProductionVblankBudget(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -1472,7 +1475,7 @@ class EmulatedStreamingScheduler(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -1670,7 +1673,7 @@ class EmulatedWorldNametableTiles(unittest.TestCase):
         for map_id in range(4):
             limit = 8
             while s.u8("demo_map") != map_id and limit:
-                s.press(BUTTON_A)
+                s.cycle_map()
                 limit -= 1
             if s.u8("demo_map") != map_id:
                 self.skipTest(f"could not select map {map_id}")
@@ -1683,7 +1686,7 @@ class EmulatedWorldNametableTiles(unittest.TestCase):
     def test_tiles_stay_correct_while_scrolling_in_all_directions(self):
         s = support.WorldSession()
         for _ in range(4):
-            s.press(BUTTON_A)
+            s.cycle_map()
         if s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
         for button, frames in ((BUTTON_RIGHT, 200), (BUTTON_DOWN, 200),
@@ -1704,7 +1707,7 @@ class EmulatedWorldNametableTiles(unittest.TestCase):
         for map_id in range(4):
             limit = 8
             while s.u8("demo_map") != map_id and limit:
-                s.press(BUTTON_A)
+                s.cycle_map()
                 limit -= 1
             if s.u8("demo_map") != map_id or s.u16("cam_x") != 0:
                 continue                    # only meaningful at cam_x = 0
@@ -1766,7 +1769,7 @@ class EmulatedWorldStability(unittest.TestCase):
         support.skip_if_quick(self, "the 36,230-frame player-only stability run")
         s = support.WorldSession()
         for _ in range(4):
-            s.press(BUTTON_A)
+            s.cycle_map()
         if s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -1940,7 +1943,7 @@ class EmulatedQueueRefusalIntegrity(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -2157,7 +2160,7 @@ class EmulatedOracleNegativeControls(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -2338,7 +2341,7 @@ class EmulatedRendererInvariants(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
         self.tiles = EmulatedWorldNametableTiles(
@@ -2425,7 +2428,7 @@ class EmulatedRendererInvariants(unittest.TestCase):
             s.release()
             limit = 8
             while s.u8("demo_map") != map_id and limit:
-                s.press(BUTTON_A)
+                s.cycle_map()
                 limit -= 1
             if s.u8("demo_map") != map_id:
                 continue
@@ -2804,7 +2807,7 @@ class EmulatedEntityTable(unittest.TestCase):
         rather than the assertion relaxed, which is what this is.
         """
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
         self.assertTrue(select_state(self.s, 8),
@@ -2826,7 +2829,7 @@ class EmulatedEntityTable(unittest.TestCase):
 
     def test_the_per_frame_flags_agree_with_the_counts(self):
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         self.assertTrue(select_state(self.s, 5))
         # At the DMA: the per-frame flags and the counters are written as
         # ent_draw_all walks the table, so any other sampling point can catch
@@ -2853,7 +2856,7 @@ class EmulatedEntityTable(unittest.TestCase):
         before = [(self.s.u8("ent_mt_x", i), self.s.u8("ent_mt_y", i))
                   for i in range(self.s.u8("ent_count"))]
         self.assertTrue(before)
-        self.s.press(BUTTON_A)
+        self.s.cycle_map()
         self.s.nes.run_frames(6)
         self.assertEqual(self.s.u8("ent_count"), 8,
                          "the chosen population should follow the reviewer "
@@ -2887,7 +2890,7 @@ class EmulatedEntityRendering(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -3071,7 +3074,7 @@ class EmulatedEntityNativeSpriteLimits(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -3174,7 +3177,7 @@ class EmulatedEntityOracleNegativeControls(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
         self.assertTrue(select_state(self.s, 5), "12 distributed")
@@ -3300,7 +3303,7 @@ class EmulatedEntityFrameBudget(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -3588,7 +3591,7 @@ class EmulatedStreamingCoordinateCache(unittest.TestCase):
         if "str_cam_col" not in self.s.sym:
             self.skipTest("this ROM has no coordinate cache")
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -3767,7 +3770,7 @@ class EmulatedCoordinateCacheNegativeControls(unittest.TestCase):
         if "str_cam_col" not in self.s.sym:
             self.skipTest("this ROM has no coordinate cache")
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -3983,7 +3986,7 @@ class EmulatedEntityStability(unittest.TestCase):
             self, "the 36,232-frame NPC-inclusive stability run")
         s = support.WorldSession()
         for _ in range(4):
-            s.press(BUTTON_A)
+            s.cycle_map()
         if s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
         if "ent_state" not in s.sym:
@@ -4355,7 +4358,7 @@ class EmulatedSelectiveParking(unittest.TestCase):
         if "ms_prev" not in self.s.sym:
             self.skipTest("this ROM has no selective parking")
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -4439,7 +4442,7 @@ class EmulatedSelectiveParking(unittest.TestCase):
         self.assertTrue(select_state(self.s, 7), "12 crowded")
         self.s.nes.run_frames(8)
         self.assert_consistent("crowded, before the scene change")
-        self.s.press(BUTTON_A)              # next map: a full scene load
+        self.s.cycle_map()              # next map: a full scene load
         self.s.nes.run_frames(10)
         self.assert_consistent("after the scene change")
 
@@ -4494,7 +4497,7 @@ class EmulatedSelectiveParkingClipping(unittest.TestCase):
         if "ms_prev" not in self.s.sym:
             self.skipTest("this ROM has no selective parking")
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -5014,7 +5017,7 @@ class EmulatedEntityMovementCoverage(unittest.TestCase):
         if ENT_BENCH_STATES < 10:
             self.skipTest("this ROM has no moving mixed fixture")
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -5367,7 +5370,7 @@ class EmulatedSpawnClamp(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -5624,7 +5627,7 @@ class EmulatedBehaviourCache(unittest.TestCase):
         self.s = support.WorldSession()
         self.oracle = CacheOracle(self.s)
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -5719,13 +5722,13 @@ class EmulatedBehaviourCache(unittest.TestCase):
         self.assertTrue(select_state(self.s, 5))
         self.assertCacheMatchesRom(5, "before the map change")
         for _ in range(3):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         self.assertCacheMatchesRom(self.s.u8("ent_state"),
                                    "after cycling the map")
         for _ in range(6):
             if self.s.u8("demo_map") == 4:
                 break
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         self.assertEqual(self.s.u8("demo_map"), 4)
         self.assertCacheMatchesRom(self.s.u8("ent_state"),
                                    "back on the large map")
@@ -5863,7 +5866,7 @@ class EmulatedBehaviourCacheNegativeControls(unittest.TestCase):
         self.s = support.WorldSession()
         self.oracle = CacheOracle(self.s)
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
         if ENT_BENCH_STATES < 10:
@@ -6087,7 +6090,7 @@ class EmulatedMovingEntityStability(unittest.TestCase):
         if ENT_BENCH_STATES < 10:
             self.skipTest("this ROM has no moving mixed fixture")
         for _ in range(4):
-            s.press(BUTTON_A)
+            s.cycle_map()
         if s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
         self.assertTrue(select_state(s, self.STATE),
@@ -7763,7 +7766,7 @@ class EmulatedProductionNpcs(unittest.TestCase):
         for _ in range(10):
             if s.u8("demo_map") == want:
                 break
-            s.press(BUTTON_A)
+            s.cycle_map()
         self.assertEqual(
             s.u8("demo_map"), want,
             f"could not select {wname!r} (map {want}), the map whose "
@@ -7798,7 +7801,7 @@ class EmulatedProductionNpcs(unittest.TestCase):
         for _ in range(10):
             if s.u8("demo_map") == want:
                 break
-            s.press(BUTTON_A)
+            s.cycle_map()
         self.assertEqual(
             s.u8("demo_map"), want,
             f"could not select {wname!r} (map {want}), the map whose "
@@ -7850,7 +7853,7 @@ class EmulatedProductionNpcs(unittest.TestCase):
         for _ in range(10):
             if s.u8("demo_map") == want:
                 break
-            s.press(BUTTON_A)
+            s.cycle_map()
         self.assertEqual(
             s.u8("demo_map"), want,
             f"could not select {wname!r} (map {want}), the map whose "
@@ -7902,7 +7905,7 @@ class EmulatedProductionNpcs(unittest.TestCase):
         for _ in range(10):
             if s.u8("demo_map") == want:
                 break
-            s.press(BUTTON_A)
+            s.cycle_map()
         self.assertEqual(
             s.u8("demo_map"), want,
             f"could not select {wname!r} (map {want}), the map whose "
@@ -8252,7 +8255,7 @@ class EmulatedEntityCollision(unittest.TestCase):
         for _ in range(12):
             if s.u8("demo_map") == m["id"]:
                 break
-            s.press(BUTTON_A)
+            s.cycle_map()
         self.assertEqual(s.u8("demo_map"), m["id"],
                          f"could not reach {name}")
         goal = tuple(npc["at"])
@@ -8573,3 +8576,608 @@ class EmulatedBlockedNpcAnimation(unittest.TestCase):
             f"standing-pose rule above is being applied too widely")
         print(f"\n    authored anim NPCs cycled poses {sorted(poses)} while "
               f"standing")
+
+
+# ===========================================================================
+# M1-D.4 interaction dispatch. Assignment 012 §9 and §13.
+# ===========================================================================
+ACT_NONE, ACT_NO_REF, ACT_RESOLVED = 0, 1, 2
+ACT_FLASH_NO_REF, ACT_FLASH_RESOLVED = 6, 18
+
+
+def _act(s):
+    return (s.u8("act_result"), s.u8("act_def"), s.u8("act_id"),
+            s.u8("act_map"))
+
+
+def _tap_a(s, hold=1, watch=12):
+    """Press A for `hold` frames and return the ONE frame it published.
+
+    -> (result, def, id, map) for the first frame act_result is non-zero, or
+    None if nothing was published, plus the number of frames that published.
+
+    SAMPLED EVERY FRAME, because act_result is a ONE-FRAME publication:
+    interact_update clears it at the top of every frame and sets it only on
+    the frame a press resolves. A test that pressed and then looked would see
+    zero and conclude nothing happened.
+    """
+    seen, published = None, 0
+    s.nes.set_buttons(0, BUTTON_A)
+    for i in range(watch):
+        s.nes.run_frames(1)
+        if i + 1 >= hold:
+            s.nes.set_buttons(0, 0)
+        if s.u8("act_result") != ACT_NONE:
+            published += 1
+            if seen is None:
+                seen = _act(s)
+    s.nes.set_buttons(0, 0)
+    s.nes.run_frames(2)
+    return seen, published
+
+
+def _face(s, btn):
+    """Face a direction, whether or not the step is possible.
+
+    `player_try_step` assigns player_dir BEFORE any check, so a refused step
+    still turns the player -- which is exactly how a player comes to be
+    facing a solid NPC.
+    """
+    tap_step(s, btn)
+
+
+class EmulatedInteractionDispatch(unittest.TestCase):
+    """Interaction targeting, resolution and publication.
+
+    The oracle for identity and reference is the AUTHORED JSON. Asking the
+    ROM which NPC it picked and then checking its reference against the same
+    ROM would pass whatever the ROM did.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+
+    # -- reaching a named NPC -------------------------------------------
+    def stand_facing(self, want=lambda n: True):
+        """Stand next to an authored NPC matching `want` and face it.
+
+        -> (map dict, authored index, npc dict, button faced) or None.
+
+        ARRIVES FACING THE NPC rather than bumping into it. Bumping works for
+        a SOLID NPC -- `player_try_step` assigns `player_dir` before any
+        check, so a refused step turns the player -- but a NON-SOLID NPC does
+        not refuse anything, so the step succeeds and the player ends up
+        standing ON it, targeting the tile beyond. The first version of this
+        helper did that and reported the cat as uninteractable.
+
+        So the route goes to the tile one further back and takes a single
+        step inward: the player arrives on the adjacent tile already facing
+        the NPC, with the step complete, which is what a real player does.
+        """
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        parked = _parked(npcs)
+        want_dir = {BUTTON_DOWN: 0, BUTTON_UP: 1,
+                    BUTTON_LEFT: 2, BUTTON_RIGHT: 3}
+        for i, npc in enumerate(npcs):
+            if not want(npc):
+                continue
+            tx, ty = npc["at"]
+            for (dx, dy), btn in _NAV_BUTTON.items():
+                # (dx, dy) is the direction of travel; the NPC is at
+                # stand + (dx, dy), so stand = npc - (dx, dy) and the tile to
+                # approach from is stand - (dx, dy).
+                stand = (tx - dx, ty - dy)
+                approach = (stand[0] - dx, stand[1] - dy)
+                here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+                if _tile_path(m, walkable, here, approach, parked) is None:
+                    continue
+                if not _navigate(s, m, walkable, approach, avoid=parked):
+                    continue
+                tap_step(s, btn)
+                if (s.u8("player_mt_x"), s.u8("player_mt_y")) != stand:
+                    continue
+                if s.u8("player_dir") != want_dir[btn]:
+                    continue
+                if s.u8("player_step") != 0:
+                    continue
+                return m, i, npc, btn
+        return None
+
+    # ---------------------------------------------------------------- §13
+    def test_a_press_facing_an_npc_resolves_its_authored_reference(self):
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found, "no reachable stationary NPC with a "
+                                    "non-zero authored reference")
+        m, idx, npc, btn = found
+        seen, published = _tap_a(s)
+        self.assertIsNotNone(seen, "a deliberate press facing an NPC "
+                                   "published nothing")
+        result, who, ref, mapid = seen
+        self.assertEqual(result, ACT_RESOLVED)
+        self.assertEqual(who, idx,
+                         f"published identity {who}, authored index is "
+                         f"{idx}")
+        self.assertEqual(ref, npc["interact"],
+                         f"published reference {ref}, the authored record "
+                         f"says {npc['interact']}")
+        self.assertEqual(mapid, m["id"], "published the wrong map id")
+        self.assertEqual(published, 1,
+                         f"one press published on {published} frames; the "
+                         f"contract is exactly one")
+        print(f"\n    faced {npc.get('name')!r} (authored {idx}) and "
+              f"resolved reference {ref} on map {mapid}")
+
+    def test_a_press_facing_empty_space_publishes_no_target(self):
+        s = self.s
+        # Walk to the spawn's neighbourhood and face a direction with nothing
+        # in it, confirmed against the authored list.
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        occupied = {tuple(n["at"]) for n in npcs}
+        here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        chosen = None
+        for (dx, dy), btn in _NAV_BUTTON.items():
+            target = (here[0] + dx, here[1] + dy)
+            if target in occupied:
+                continue
+            chosen = (btn, target)
+            break
+        self.assertIsNotNone(chosen)
+        btn, target = chosen
+        _face(s, btn)
+        seen, published = _tap_a(s)
+        self.assertIsNone(seen,
+                          f"facing {target}, which no NPC occupies, "
+                          f"published {seen}")
+        self.assertEqual(published, 0)
+        self.assertEqual(s.u8("act_flash"), 0,
+                          "no target must produce no feedback flash")
+
+    def test_a_held_button_dispatches_exactly_once(self):
+        """§9: A held across multiple frames."""
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim"))
+        self.assertIsNotNone(found)
+        published = 0
+        s.nes.set_buttons(0, BUTTON_A)
+        for _ in range(60):
+            s.nes.run_frames(1)
+            if s.u8("act_result") != ACT_NONE:
+                published += 1
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(2)
+        self.assertEqual(
+            published, 1,
+            f"A held for 60 frames published {published} times. pad1_new is "
+            f"edge-triggered, so holding must dispatch exactly once")
+
+    def test_release_and_re_press_dispatches_again(self):
+        """§9: a deliberate re-press is a second interaction."""
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim"))
+        self.assertIsNotNone(found)
+        _m, idx, _npc, _btn = found
+        firsts = []
+        for _ in range(3):
+            seen, published = _tap_a(s)
+            firsts.append((seen, published))
+        for n, (seen, published) in enumerate(firsts):
+            self.assertIsNotNone(seen, f"press {n + 1} published nothing")
+            self.assertEqual(published, 1, f"press {n + 1} published "
+                                           f"{published} times")
+            self.assertEqual(seen[1], idx, f"press {n + 1} picked a "
+                                           f"different NPC")
+
+    def test_a_press_during_a_step_is_dropped(self):
+        """§2: require player_step == 0; drop mid-step presses."""
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim"))
+        self.assertIsNotNone(found)
+        m, idx, npc, btn = found
+        # Step AWAY, so a step is genuinely in flight, then press A during it.
+        away = {BUTTON_UP: BUTTON_DOWN, BUTTON_DOWN: BUTTON_UP,
+                BUTTON_LEFT: BUTTON_RIGHT, BUTTON_RIGHT: BUTTON_LEFT}[btn]
+        # HOLD UNTIL THE ROM SAYS A STEP IS IN FLIGHT. A fixed two-frame
+        # press assumed one would have started; it had not, and the test
+        # then measured nothing.
+        s.nes.set_buttons(0, away)
+        started = False
+        for _ in range(STEP_FRAMES + 4):
+            s.nes.run_frames(1)
+            if s.u8("player_step") != 0:
+                started = True
+                break
+        self.assertTrue(started,
+                        f"no step started walking away from the NPC; "
+                        f"player at ({s.u8('player_mt_x')},"
+                        f"{s.u8('player_mt_y')})")
+        published, mid_step_frames = 0, 0
+        s.nes.set_buttons(0, BUTTON_A)
+        for _ in range(6):
+            s.nes.run_frames(1)
+            if s.u8("player_step") != 0:
+                mid_step_frames += 1
+                if s.u8("act_result") != ACT_NONE:
+                    published += 1
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(2)
+        self.assertGreater(mid_step_frames, 0)
+        self.assertEqual(
+            published, 0,
+            f"A published on {published} frames while player_step was "
+            f"non-zero; mid-step presses are dropped, not buffered")
+
+    def test_simultaneous_direction_and_a_suppresses_the_interaction(self):
+        """§2: when directional input starts a step, the standing-player
+        requirement suppresses the interaction."""
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim"))
+        self.assertIsNotNone(found)
+        m, idx, npc, btn = found
+        away = {BUTTON_UP: BUTTON_DOWN, BUTTON_DOWN: BUTTON_UP,
+                BUTTON_LEFT: BUTTON_RIGHT, BUTTON_RIGHT: BUTTON_LEFT}[btn]
+        published = 0
+        s.nes.set_buttons(0, BUTTON_A | away)
+        for _ in range(8):
+            s.nes.run_frames(1)
+            if s.u8("act_result") != ACT_NONE:
+                published += 1
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(STEP_FRAMES)
+        self.assertEqual(
+            published, 0,
+            "A pressed on the same frame as a direction that started a step "
+            "must be suppressed: player_update runs first, so player_step is "
+            "no longer zero when the interaction is considered")
+
+    def test_facing_is_used_not_the_latched_movement_direction(self):
+        """§3 and §9: player_dir, not player_move_dir.
+
+        The player walks in one direction, then turns to face the NPC while
+        standing. If the engine read player_move_dir it would still be
+        looking the way it last travelled.
+        """
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        m, idx, npc, btn = found
+        # Facing the NPC after a refused step: player_move_dir still holds
+        # whatever the last COMPLETED step travelled.
+        want = {BUTTON_DOWN: 0, BUTTON_UP: 1,
+                BUTTON_LEFT: 2, BUTTON_RIGHT: 3}[btn]
+        self.assertEqual(s.u8("player_dir"), want)
+        seen, _ = _tap_a(s)
+        self.assertIsNotNone(
+            seen,
+            f"facing dir {want} at the NPC published nothing; "
+            f"player_move_dir is {s.u8('player_move_dir')}, which is what a "
+            f"wrong read would have used")
+        self.assertEqual(seen[1], idx)
+
+    # -------------------------------------------------- non-solid, same tile
+    def test_a_non_solid_npc_is_interactable_from_an_adjacent_tile(self):
+        """§3: solidity and interactability are independent."""
+        s = self.s
+        maps, walkable = _collision_world()
+        target = None
+        for mname, m in maps.items():
+            for i, npc in enumerate(m.get("npcs") or []):
+                if "solid" not in (npc.get("flags") or []):
+                    target = (mname, m, i, npc)
+                    break
+            if target:
+                break
+        self.assertIsNotNone(target, "no non-solid NPC is authored")
+        mname, m, idx, npc = target
+        for _ in range(12):
+            if s.u8("demo_map") == m["id"]:
+                break
+            s.cycle_map()
+        self.assertEqual(s.u8("demo_map"), m["id"])
+        found = self.stand_facing(
+            lambda n: "solid" not in (n.get("flags") or []))
+        self.assertIsNotNone(found, f"could not stand facing the non-solid "
+                                    f"NPC in {mname}")
+        _m, got_idx, got_npc, _btn = found
+        seen, published = _tap_a(s)
+        self.assertIsNotNone(seen, "a non-solid NPC published nothing; it is "
+                                   "being treated as uninteractable")
+        self.assertEqual(seen[1], got_idx)
+        self.assertEqual(published, 1)
+        print(f"\n    non-solid {got_npc.get('name')!r} interactable from "
+              f"an adjacent tile, reference {seen[2]}")
+
+    def test_standing_on_a_non_solid_npc_does_not_target_it(self):
+        """§3: "Do not add same-tile interaction." Standing ON an NPC and
+        pressing A targets the tile AHEAD, not the one underfoot."""
+        s = self.s
+        maps, walkable = _collision_world()
+        target = None
+        for mname, m in maps.items():
+            for i, npc in enumerate(m.get("npcs") or []):
+                if "solid" not in (npc.get("flags") or []):
+                    target = (m, i, npc)
+                    break
+            if target:
+                break
+        self.assertIsNotNone(target)
+        m, idx, npc = target
+        for _ in range(12):
+            if s.u8("demo_map") == m["id"]:
+                break
+            s.cycle_map()
+        goal = tuple(npc["at"])
+        self.assertTrue(
+            _navigate(s, m, walkable, goal, avoid=_parked(m["npcs"])),
+            f"could not stand on the non-solid NPC at {goal}")
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), goal)
+        seen, _ = _tap_a(s)
+        if seen is not None:
+            self.assertNotEqual(
+                seen[1], idx,
+                f"standing ON the non-solid NPC targeted it; interaction is "
+                f"adjacent-only and the tile underfoot is not a target")
+
+    # ------------------------------------------------------- reference zero
+    def test_an_npc_with_reference_zero_reports_a_target_without_one(self):
+        """§5 and §9: zero is the reserved no-interaction value, and it is a
+        DIFFERENT outcome from having no target at all."""
+        s = self.s
+        maps, walkable = _collision_world()
+        target = None
+        for mname, m in maps.items():
+            for i, npc in enumerate(m.get("npcs") or []):
+                if npc.get("interact", 0) == 0:
+                    target = (m, i, npc)
+                    break
+            if target:
+                break
+        self.assertIsNotNone(
+            target, "no authored NPC has interact 0, so the "
+                    "target-without-a-reference outcome is not demonstrable")
+        m, idx, npc = target
+        for _ in range(12):
+            if s.u8("demo_map") == m["id"]:
+                break
+            s.cycle_map()
+        self.assertEqual(s.u8("demo_map"), m["id"])
+        found = self.stand_facing(lambda n: n.get("interact", 0) == 0)
+        self.assertIsNotNone(found, f"could not face the interact-0 NPC at "
+                                    f"{npc['at']}")
+        _m, got_idx, got_npc, _btn = found
+        seen, published = _tap_a(s)
+        self.assertIsNotNone(seen, "an NPC with reference 0 published "
+                                   "nothing at all; it is still a TARGET")
+        self.assertEqual(seen[0], ACT_NO_REF,
+                         f"expected ACT_NO_REF, got result {seen[0]}")
+        self.assertEqual(seen[1], got_idx)
+        self.assertEqual(seen[2], 0, "the reference must be reported as 0")
+        print(f"\n    {got_npc.get('name')!r} (authored {got_idx}) reported "
+              f"a target with no reference")
+
+    def test_shared_references_belong_to_different_identities(self):
+        """§5: references are deliberately not unique."""
+        maps, _walkable = _collision_world()
+        seen = {}
+        shared = []
+        for mname, m in maps.items():
+            for i, npc in enumerate(m.get("npcs") or []):
+                ref = npc.get("interact", 0)
+                if ref == 0:
+                    continue
+                key = ref
+                if key in seen:
+                    shared.append((seen[key], (mname, i, npc.get("name"))))
+                seen[key] = (mname, i, npc.get("name"))
+        self.assertTrue(
+            shared,
+            "no two authored NPCs share an interaction reference, so §5's "
+            "'multiple NPCs may reference the same handler' is not "
+            "demonstrable by shipped content")
+        print(f"\n    shared references: {shared}")
+
+    # --------------------------------------------------- benchmark isolation
+    def test_a_benchmark_population_dispatches_nothing(self):
+        """§4: synthetic entities must not be read as authored identities.
+
+        A benchmark entity stores its SLOT INDEX in ent_def, so without the
+        guard a fixture in slot 3 would resolve authored record 3 of whatever
+        map is loaded -- an unrelated NPC.
+        """
+        s = self.s
+        self.assertEqual(s.u8("ent_state"), 0, "state 0 is the production "
+                                               "population")
+        # Switch to a synthetic population.
+        s.press(BUTTON_SELECT)
+        self.assertNotEqual(s.u8("ent_state"), 0,
+                            "SELECT should have changed the population")
+        published = 0
+        for btn in (BUTTON_UP, BUTTON_DOWN, BUTTON_LEFT, BUTTON_RIGHT):
+            _face(s, btn)
+            _seen, n = _tap_a(s)
+            published += n
+        self.assertEqual(
+            published, 0,
+            f"a synthetic benchmark population published {published} "
+            f"interactions; authored-reference dispatch must be suppressed "
+            f"while a fixture replaces the authored NPCs")
+        self.assertEqual(s.u8("act_flash"), 0,
+                         "no feedback may fire under a benchmark population")
+
+    def test_returning_to_the_production_population_restores_dispatch(self):
+        """THE CONTROL for the test above: without it, a guard that
+        suppressed dispatch permanently would pass."""
+        s = self.s
+        for _ in range(ENT_BENCH_STATES + 1):
+            if s.u8("ent_state") == 0:
+                break
+            s.press(BUTTON_SELECT)
+        self.assertEqual(s.u8("ent_state"), 0)
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        seen, published = _tap_a(s)
+        self.assertIsNotNone(seen, "dispatch did not come back with the "
+                                   "authored population")
+        self.assertEqual(published, 1)
+
+    # ------------------------------------------------- diagnostic suppression
+    def test_the_map_selector_gesture_dispatches_no_interaction(self):
+        """§1: "A diagnostic gesture must never dispatch an ordinary
+        interaction." """
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        before_map = s.u8("demo_map")
+        published = 0
+        s.nes.set_buttons(0, BUTTON_A | BUTTON_B)
+        for _ in range(10):
+            s.nes.run_frames(1)
+            if s.u8("act_result") != ACT_NONE:
+                published += 1
+        s.nes.set_buttons(0, 0)
+        s.wait_ready()
+        self.assertEqual(
+            published, 0,
+            "B held + A is the diagnostic map selector and must not also "
+            "dispatch an interaction")
+        self.assertNotEqual(s.u8("demo_map"), before_map,
+                            "the gesture did not actually select a map, so "
+                            "this test proved nothing")
+
+    def test_the_sequential_modifier_gesture_also_selects_a_map(self):
+        """§1: "Qualify simultaneous and sequential modifier presses.
+        Account for the possibility that pressing B before A initiates a
+        region reload." """
+        s = self.s
+        before_map = s.u8("demo_map")
+        s.cycle_map_sequential()
+        self.assertNotEqual(
+            s.u8("demo_map"), before_map,
+            "B pressed and held, then A, must still select a map")
+        self.assertEqual(
+            s.u8("demo_region"), 0,
+            "a map change resets the region, so B's own region advance is "
+            "erased by the action it modified")
+
+    # --------------------------------------------------- scene isolation
+    def test_a_dispatch_does_not_survive_a_scene_change(self):
+        """§6 and §10: nothing may be read as a new request after a load,
+        and no identity may be attributed to the wrong map."""
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        seen, _ = _tap_a(s)
+        self.assertIsNotNone(seen)
+        before_map = seen[3]
+        s.cycle_map()
+        self.assertNotEqual(s.u8("demo_map"), before_map)
+        self.assertEqual(s.u8("act_result"), ACT_NONE,
+                         "a result survived a scene load")
+        self.assertEqual(s.u8("act_def"), 0xFF,
+                         "an authored identity survived a scene load")
+        self.assertEqual(s.u8("act_id"), 0, "a reference survived a load")
+        self.assertEqual(s.u8("act_map"), 0, "a map id survived a load")
+        self.assertEqual(s.u8("act_flash"), 0,
+                         "a feedback flash survived a scene load")
+
+    # ------------------------------------------------------------- feedback
+    def test_the_feedback_flash_runs_its_approved_duration_and_restores(self):
+        """§7: approved durations, and EXACT restoration of the mask."""
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        base = s.u8("ppu_mask")
+        self.assertEqual(base & 0x40, 0, "green emphasis should start clear")
+        seen, _ = _tap_a(s, watch=2)
+        self.assertIsNotNone(seen)
+        self.assertEqual(seen[0], ACT_RESOLVED)
+        lit = 0
+        for _ in range(ACT_FLASH_RESOLVED + 8):
+            if s.u8("ppu_mask") & 0x40:
+                lit += 1
+            s.nes.run_frames(1)
+        self.assertGreaterEqual(
+            lit, ACT_FLASH_RESOLVED - 4,
+            f"the resolved flash lit the screen for {lit} frames, well under "
+            f"the approved {ACT_FLASH_RESOLVED}")
+        self.assertEqual(
+            s.u8("ppu_mask"), base,
+            f"the mask was not restored exactly: ${s.u8('ppu_mask'):02X} "
+            f"against ${base:02X}")
+        self.assertEqual(s.u8("act_flash"), 0)
+        print(f"\n    resolved flash lit {lit} frames, mask restored to "
+              f"${base:02X} exactly")
+
+    def test_the_two_outcomes_flash_for_different_durations(self):
+        """§7: six frames without a reference, eighteen with one. The two
+        must be distinguishable, or the demonstration cannot tell them
+        apart."""
+        self.assertLess(ACT_FLASH_NO_REF, ACT_FLASH_RESOLVED)
+        s = self.s
+        maps, walkable = _collision_world()
+        target = None
+        for mname, m in maps.items():
+            for i, npc in enumerate(m.get("npcs") or []):
+                if npc.get("interact", 0) == 0:
+                    target = m
+                    break
+            if target:
+                break
+        self.assertIsNotNone(target)
+        for _ in range(12):
+            if s.u8("demo_map") == target["id"]:
+                break
+            s.cycle_map()
+        found = self.stand_facing(lambda n: n.get("interact", 0) == 0)
+        self.assertIsNotNone(found)
+        seen, _ = _tap_a(s, watch=2)
+        self.assertIsNotNone(seen)
+        self.assertEqual(seen[0], ACT_NO_REF)
+        self.assertLessEqual(
+            s.u8("act_flash"), ACT_FLASH_NO_REF,
+            f"a reference-less target started a flash of "
+            f"{s.u8('act_flash')} frames, over the approved "
+            f"{ACT_FLASH_NO_REF}")
+
+    # ------------------------------------------------- slots and identity
+    def test_only_active_slots_with_valid_identities_are_targets(self):
+        """§3: reject inactive slots and invalid authored identities.
+
+        Checked structurally: every slot the engine would consider must hold
+        an ACTIVE flag and an ent_def below the map's authored count.
+        """
+        s = self.s
+        _name, m, npcs = _here(s)
+        count = s.u8("map_npc_count")
+        self.assertEqual(count, len(npcs),
+                         "the ROM's authored count disagrees with the JSON")
+        for i in range(ENT_MAX):
+            flags = s.u8("ent_flags", i)
+            d = s.u8("ent_def", i)
+            if not (flags & ENT_F_ACTIVE):
+                continue
+            self.assertLess(
+                d, count,
+                f"active slot {i} holds authored identity {d}, which is not "
+                f"below the map's {count} authored NPCs -- npc_field would "
+                f"read past the record list")

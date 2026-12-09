@@ -1070,7 +1070,8 @@ class HostNpcItineraryCopies(unittest.TestCase):
 
     HARNESS = support.REPO / "tools" / "container" / "harness"
     COPIES = ("qualify_world_npcs_data.lua",
-              "qualify_world_collision_data.lua")
+              "qualify_world_collision_data.lua",
+              "qualify_world_interact_data.lua")
 
     def paths(self):
         return [self.HARNESS / n for n in self.COPIES]
@@ -1080,7 +1081,8 @@ class HostNpcItineraryCopies(unittest.TestCase):
             self.assertTrue(
                 path.exists(),
                 f"{path.name} is missing; regenerate with "
-                f"tools/gen_npc_itinerary.py --out ... --also ...")
+                f"tools/gen_npc_itinerary.py --out <npcs> --also "
+                f"<collision> --also <interact>")
 
     def test_the_copies_are_byte_identical(self):
         first, rest = self.paths()[0], self.paths()[1:]
@@ -1113,7 +1115,9 @@ class HostNpcItineraryCopies(unittest.TestCase):
                 "the committed Mesen plan does not match the authored maps. "
                 "Regenerate it: tools/gen_npc_itinerary.py --out "
                 "tools/container/harness/qualify_world_npcs_data.lua --also "
-                "tools/container/harness/qualify_world_collision_data.lua")
+                "tools/container/harness/qualify_world_collision_data.lua "
+                "--also tools/container/harness/qualify_world_interact_data"
+                ".lua")
 
     def test_the_plan_carries_solidity_for_every_authored_npc(self):
         """The collision qualification's oracle. Without it the harness would
@@ -1123,6 +1127,10 @@ class HostNpcItineraryCopies(unittest.TestCase):
         self.assertIn("solid = {", text)
         self.assertIn("solid_count = ", text)
         self.assertIn("collision = {", text)
+        self.assertIn("interact = {", text,
+                      "the plan carries no authored interaction references, "
+                      "so the Mesen interaction qualification has no oracle "
+                      "to check the ROM against")
         import world_routes as WR
         maps, _ts, _walkable = WR.load()
         nonsolid = [(n, npc) for n, m in maps.items()

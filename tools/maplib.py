@@ -159,3 +159,32 @@ def bench_labels(inc_path=None) -> list:
     while len(labels) < n:
         labels.append(f"state {len(labels)} (unlabelled)")
     return labels
+
+
+# ---------------------------------------------------------------------------
+# M1-D.4: the diagnostic map selector is `B held + A`.
+#
+# A alone became the production interaction button, so every world-ROM tool
+# that cycles `demo_map` has to use the modifier. ONE definition, here --
+# assignment 012 §1 requires it centralised, and there were about seventy
+# call sites across tests, harnesses and measurement tools.
+#
+# BOTH BITS GO DOWN TOGETHER on purpose. `handle_input` tests A first and
+# returns, so a simultaneous press cycles the map and never reaches B's
+# region handler: one scene reload, and no region advance to be undone.
+#
+# THIS IS THE WORLD ROM ONLY. The M0 diagnostic ROM's controller contract is
+# untouched -- A is still its menu button -- and tools/measure_timing.py
+# drives that ROM, so it must keep using BUTTON_A alone.
+# ---------------------------------------------------------------------------
+WORLD_MAP_SELECT = 0xC0         # BUTTON_A | BUTTON_B
+
+
+def world_map_select_mask():
+    """The button mask that advances `demo_map` in the production ROM."""
+    from nesemu.nes import BUTTON_A, BUTTON_B
+    mask = BUTTON_A | BUTTON_B
+    assert mask == WORLD_MAP_SELECT, (
+        f"the pad bit values moved: BUTTON_A|BUTTON_B is 0x{mask:02X} but "
+        f"WORLD_MAP_SELECT is 0x{WORLD_MAP_SELECT:02X}")
+    return mask

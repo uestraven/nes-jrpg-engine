@@ -133,7 +133,7 @@ end
 local function selectLargeMap()
   for _ = 1, 6 do
     if H.u8("demo_map") == 4 then return true end
-    if not H.press("a") then return false end
+    if not H.selectMap() then return false end
   end
   return H.u8("demo_map") == 4
 end

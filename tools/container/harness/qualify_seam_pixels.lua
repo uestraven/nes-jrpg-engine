@@ -349,7 +349,7 @@ end
 -- =========================================================================
 local function main()
   H.log("-- navigating to the large streaming map --")
-  for _ = 1, 4 do H.press("a") end
+  for _ = 1, 4 do H.selectMap() end
   H.wait(30)
   H.checkEq(H.u8("demo_map"), MAP_EXPANSE, "selected the large streaming map")
 

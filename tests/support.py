@@ -256,6 +256,46 @@ class WorldSession(Session):
         if self.u8("demo_redraw") != 0:
             self.wait_ready()
 
+    # THE DIAGNOSTIC MAP SELECTOR HAS ONE DEFINITION, HERE.
+    #
+    # M1-D.4 gave A to the production interaction button, so cycling the map
+    # is now `B held + A` -- the gesture shape `B held + SELECT` already
+    # established for the vblank timing band. Assignment 012 §1 requires this
+    # to be centralised rather than spelled out at every call site: there were
+    # about seventy, and three private copies of a route finder already cost a
+    # day during M1-D.3.
+    #
+    # BOTH BUTTONS GO DOWN ON THE SAME FRAME, which matters. `handle_input`
+    # checks A first and returns, so a simultaneous press cycles the map and
+    # never reaches B's region handler -- one scene reload, no region churn.
+    # Pressing B first works too, but costs an extra reload and a region
+    # advance that the map change then erases; `cycle_map_sequential` does
+    # that deliberately, for the test that qualifies it.
+    MAP_SELECT = BUTTON_A | BUTTON_B
+
+    def cycle_map(self, settle=60):
+        """Advance `demo_map` by one, the way a reviewer does."""
+        self.press(self.MAP_SELECT, settle)
+
+    def cycle_map_sequential(self, settle=60):
+        """The same, but with B pressed and held BEFORE A goes down.
+
+        Qualifies assignment 012 §1's "simultaneous and sequential modifier
+        presses", including that pressing B first initiates a region reload.
+        """
+        self.nes.set_buttons(0, BUTTON_B)
+        self._wait_pad(BUTTON_B, settle)
+        self.nes.run_frames(3)
+        if self.u8("demo_redraw") != 0:
+            self.wait_ready()
+        self.nes.set_buttons(0, BUTTON_B | BUTTON_A)
+        self._wait_pad(BUTTON_B | BUTTON_A, settle)
+        self.nes.run_frames(3)
+        self.nes.set_buttons(0, 0)
+        self._wait_pad(0, settle)
+        if self.u8("demo_redraw") != 0:
+            self.wait_ready()
+
     def prg(self, addr):
         """Read one byte through the CPU bus, so banking applies."""
         return self.nes.mapper.prg_read(addr)

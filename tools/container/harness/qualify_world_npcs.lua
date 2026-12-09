@@ -203,6 +203,28 @@ function walkAndWatch(dir, frames, label)
   -- the moment the frame is drawn from, which is what
   -- EmulatedTransitionSpriteComposition does at VBLANK_END under the Python
   -- emulator. Neither check replaces owner playtesting.
+  -- WAIT UNTIL THE SCENE IS VISIBLE, not merely loaded.
+  --
+  -- `demo_redraw` clearing means load_scene finished; it does NOT mean the
+  -- scene is on screen. load_scene writes DARK palettes, and there is a
+  -- window afterwards with rendering ENABLED, demo_redraw ZERO, fade_level
+  -- ZERO and a FULLY BLACK screen -- the real palettes have not been applied
+  -- yet. Counting that as a flat fill blames the renderer for a frame that is
+  -- working exactly as designed.
+  --
+  -- THIS IS ASSERTED, NOT SKIPPED. The scene must become visible, and only
+  -- then is a flat frame a defect. A guard that merely ignored early frames
+  -- could hide a renderer that never came back at all.
+  local became = false
+  for _ = 1, 180 do
+    if H.u8("demo_redraw") == 0 and not screenIsFlat() then
+      became = true
+      break
+    end
+    H.wait(1)
+  end
+  H.check(became, "npcs: " .. label .. " became visible before sampling")
+
   local flat, staleShape, activations, deactivations = 0, 0, 0, 0
   local prev = {}
   for _, d in ipairs(identities()) do prev[d] = true end
@@ -312,7 +334,7 @@ local function main()
   -- axes, with no flat-fill frames and a structurally intact OAM.
   for _ = 1, 10 do
     if MAP_NAMES[H.u8("demo_map")] == PLAN.bounded_map then break end
-    H.press("a")
+    H.selectMap()
     settle()
   end
   H.checkEq(MAP_NAMES[H.u8("demo_map")], PLAN.bounded_map,
@@ -333,7 +355,7 @@ local function main()
     else
       for _ = 1, 10 do
         if MAP_NAMES[H.u8("demo_map")] == PLAN.bounded_map then break end
-        H.press("a")
+        H.selectMap()
         settle()
       end
     end

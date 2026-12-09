@@ -129,7 +129,7 @@ class FrameBudget:
         for _ in range(10):
             if self.u8("demo_map") == want:
                 return True
-            self.press(BUTTON_A)
+            self.press(maplib.world_map_select_mask())   # B held + A
         return self.u8("demo_map") == want
 
     def set_state(self, want):

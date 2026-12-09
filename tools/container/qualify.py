@@ -247,7 +247,7 @@ def main() -> int:
                          "transport, guard, determinism, world, "
                          "world-player, world-scroll, world-seam, "
                          "world-entities, world-transitions, world-npcs, "
-                         "world-collision, "
+                         "world-collision, world-interact, "
                          "capture-transition, world-timing, "
                          "world-stress")
     ap.add_argument("--quiet", action="store_true")
@@ -421,6 +421,22 @@ def main() -> int:
                             "composed, are taken from ACTUAL VIDEO and OAM "
                             "rather than a shadow buffer -- the Python "
                             "emulator cannot see either.")
+
+    if want("world-interact"):
+        suite.run_item("qualify_world_interact.lua", "authentic",
+                       name="world-interact", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-D.4 interaction dispatch on an independent "
+                            "emulator: the player walks up to an authored "
+                            "NPC by a generated route, faces it, presses A, "
+                            "and the published identity and reference are "
+                            "checked against the AUTHORED JSON rather than "
+                            "against the ROM's own state read twice. The "
+                            "demonstration flash is confirmed to have "
+                            "changed the ACTUAL FRAMEBUFFER and then "
+                            "restored the presentation exactly -- neither of "
+                            "which the Python emulator can see, because it "
+                            "models PPU memory but not video.")
 
     if want("capture-transition"):
         suite.run_item("capture_transition.lua", "authentic",

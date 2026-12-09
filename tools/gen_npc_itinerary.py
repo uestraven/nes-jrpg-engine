@@ -94,11 +94,20 @@ def main():
         at = ", ".join(
             f"[{lua_str(i)}] = {{{n['at'][0]}, {n['at'][1]}}}"
             for i, n in enumerate(npcs))
+        # THE AUTHORED INTERACTION REFERENCE, carried for M1-D.4. The
+        # collision and interaction qualifications check the ROM's published
+        # reference against THIS, the authored source -- asking the ROM what
+        # it resolved and then checking it against the ROM would pass
+        # whatever the ROM did. Zero is the reserved no-interaction value.
+        inter = ", ".join(
+            f"[{lua_str(i)}] = {n.get('interact', 0)}"
+            for i, n in enumerate(npcs))
         n_solid = sum(1 for n in npcs if "solid" in (n.get("flags") or []))
         lines.append(
             f"    [{lua_str(name)}] = {{ name = {lua_str(name)}, "
             f"count = {len(npcs)}, solid_count = {n_solid}, "
-            f"beh = {{{beh}}}, solid = {{{solid}}}, at = {{{at}}} }},")
+            f"beh = {{{beh}}}, solid = {{{solid}}}, at = {{{at}}}, "
+            f"interact = {{{inter}}} }},")
     lines.append("  },")
 
     # ---- collision approach routes, from each map's SPAWN ----------------

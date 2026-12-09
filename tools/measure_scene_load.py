@@ -76,7 +76,7 @@ class Probe:
         nmi = self.sym["nmi_handler"]
 
         # Hold A until the ROM has observed it, the way Session.press does.
-        self.nes.set_buttons(0, BUTTON_A)
+        self.nes.set_buttons(0, maplib.world_map_select_mask())
 
         entered = None
         start_cycles = None

@@ -113,7 +113,8 @@
       "flags": [
         "solid"
       ],
-      "interact": 32
+      "interact": 0,
+      "$comment": "INTERACT 0 ON PURPOSE. Zero is the reserved no-interaction reference and before M1-D.4 no authored NPC used it, so a target with nothing to dispatch was not demonstrable. Assignment 012 section 5 approved putting it on o3 -- but o3 sits at (29,14), in a region of the overworld with NO reachable adjacent tile, so the player can never stand next to it and the case would have been undemonstrable. o2 at (13,2) is the nearest equivalent the player can actually reach."
     },
     {
       "name": "o3",

@@ -61,6 +61,35 @@ WORLD_INC = 1
 .globalzp map_npc_ptr, map_npc_count
 .global npc_refused, npc_tier2
 
+; ---- interaction dispatch (M1-D.4) ----
+.global interact_update, interact_clear
+.global act_result, act_def, act_id, act_map, act_flash
+
+; act_result -- THE ONE-FRAME PUBLICATION. Set only on the frame a deliberate
+; press resolves, cleared at the top of every interaction step. A non-zero
+; value therefore means "an interaction event happened THIS frame"; it is
+; never a standing request, and a retained value can never be mistaken for a
+; new one because there is no retained value.
+ACT_NONE            = 0         ; no target this frame
+ACT_NO_REF          = 1         ; a target, but its interaction reference is 0
+ACT_RESOLVED        = 2         ; a target with a non-zero reference
+
+; ZERO IS THE RESERVED NO-INTERACTION REFERENCE. The asset compiler defaults
+; the field to 0 when it is absent and no authored NPC used 0 before M1-D.4,
+; so adopting it cost nothing. References are deliberately NOT unique --
+; the interior's patron and sweeper both carry 6.
+ACT_NO_INTERACTION  = 0
+
+; Demonstration feedback, in rendered frames. Approved durations, assignment
+; 012's architecture approval section 7.
+ACT_FLASH_NO_REF    = 6
+ACT_FLASH_RESOLVED  = 18
+
+; THE FEEDBACK BIT IS GREEN, NOT RED. The vblank timing band owns
+; PPUMASK_EMPH_R and its behaviour is preserved untouched, so the two
+; instruments stay distinguishable when both are active.
+ACT_FLASH_BIT       = PPUMASK_EMPH_G
+
 ; ---- entity occupancy (M1-D.3) ----
 .global tile_occupied, player_tile_free, npc_tile_free
 .global occ_queries, occ_src_refuse, occ_dst_refuse

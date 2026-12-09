@@ -23,12 +23,12 @@ WORLD_NPC_PLAN = {
     ["5"] = "storeroom",
   },
   maps = {
-    ["village"] = { name = "village", count = 5, solid_count = 4, beh = {["0"] = 0, ["1"] = 1, ["2"] = 2, ["3"] = 0, ["4"] = 1}, solid = {["0"] = true, ["1"] = true, ["2"] = true, ["3"] = true, ["4"] = false}, at = {["0"] = {3, 1}, ["1"] = {14, 5}, ["2"] = {7, 2}, ["3"] = {13, 13}, ["4"] = {9, 11}} },
-    ["overworld"] = { name = "overworld", count = 6, solid_count = 6, beh = {["0"] = 0, ["1"] = 2, ["2"] = 1, ["3"] = 0, ["4"] = 2, ["5"] = 1}, solid = {["0"] = true, ["1"] = true, ["2"] = true, ["3"] = true, ["4"] = true, ["5"] = true}, at = {["0"] = {2, 2}, ["1"] = {3, 27}, ["2"] = {13, 2}, ["3"] = {29, 14}, ["4"] = {8, 20}, ["5"] = {28, 3}} },
-    ["interior"] = { name = "interior", count = 3, solid_count = 3, beh = {["0"] = 0, ["1"] = 1, ["2"] = 3}, solid = {["0"] = true, ["1"] = true, ["2"] = true}, at = {["0"] = {2, 2}, ["1"] = {9, 8}, ["2"] = {14, 3}} },
-    ["palette_demo"] = { name = "palette_demo", count = 0, solid_count = 0, beh = {}, solid = {}, at = {} },
-    ["expanse"] = { name = "expanse", count = 0, solid_count = 0, beh = {}, solid = {}, at = {} },
-    ["storeroom"] = { name = "storeroom", count = 1, solid_count = 1, beh = {["0"] = 2}, solid = {["0"] = true}, at = {["0"] = {3, 5}} },
+    ["village"] = { name = "village", count = 5, solid_count = 4, beh = {["0"] = 0, ["1"] = 1, ["2"] = 2, ["3"] = 0, ["4"] = 1}, solid = {["0"] = true, ["1"] = true, ["2"] = true, ["3"] = true, ["4"] = false}, at = {["0"] = {3, 1}, ["1"] = {14, 5}, ["2"] = {7, 2}, ["3"] = {13, 13}, ["4"] = {9, 11}}, interact = {["0"] = 1, ["1"] = 2, ["2"] = 3, ["3"] = 4, ["4"] = 5} },
+    ["overworld"] = { name = "overworld", count = 6, solid_count = 6, beh = {["0"] = 0, ["1"] = 2, ["2"] = 1, ["3"] = 0, ["4"] = 2, ["5"] = 1}, solid = {["0"] = true, ["1"] = true, ["2"] = true, ["3"] = true, ["4"] = true, ["5"] = true}, at = {["0"] = {2, 2}, ["1"] = {3, 27}, ["2"] = {13, 2}, ["3"] = {29, 14}, ["4"] = {8, 20}, ["5"] = {28, 3}}, interact = {["0"] = 30, ["1"] = 31, ["2"] = 0, ["3"] = 33, ["4"] = 34, ["5"] = 35} },
+    ["interior"] = { name = "interior", count = 3, solid_count = 3, beh = {["0"] = 0, ["1"] = 1, ["2"] = 3}, solid = {["0"] = true, ["1"] = true, ["2"] = true}, at = {["0"] = {2, 2}, ["1"] = {9, 8}, ["2"] = {14, 3}}, interact = {["0"] = 5, ["1"] = 6, ["2"] = 6} },
+    ["palette_demo"] = { name = "palette_demo", count = 0, solid_count = 0, beh = {}, solid = {}, at = {}, interact = {} },
+    ["expanse"] = { name = "expanse", count = 0, solid_count = 0, beh = {}, solid = {}, at = {}, interact = {} },
+    ["storeroom"] = { name = "storeroom", count = 1, solid_count = 1, beh = {["0"] = 2}, solid = {["0"] = true}, at = {["0"] = {3, 5}}, interact = {["0"] = 7} },
   },
   collision = {
     ["village"] = { solid = { npc = 0, at = {3, 1}, stand = {3, 0}, push = "down", path = {{8, 6}, {8, 5}, {8, 4}, {8, 3}, {8, 2}, {8, 1}, {8, 0}, {7, 0}, {6, 0}, {5, 0}, {4, 0}, {3, 0}}, escape = "left", escape_to = {2, 0} }, nonsolid = { npc = 4, at = {9, 11}, path = {{8, 8}, {8, 9}, {8, 10}, {8, 11}, {9, 11}} } },

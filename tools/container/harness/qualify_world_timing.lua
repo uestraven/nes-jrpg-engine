@@ -128,7 +128,7 @@ local function main()
   -- wrote VRAM with rendering still on.
   H.log("-- scene load, forced blank --")
   watch.reset()
-  H.check(H.press("a"), "selector advanced, triggering a scene load")
+  H.check(H.selectMap(), "selector advanced, triggering a scene load")
   H.wait(30)
   H.log("PPU scene_load: " .. watch.summary())
   H.log("PPU scene_load by register: " .. watch.regSummary())
@@ -174,7 +174,7 @@ local function main()
   watch.reset()
   local m0 = H.u16("missed_count")
   for i = 1, 6 do
-    H.press("a")
+    H.selectMap()
     H.wait(20)
   end
   H.log("PPU repeated_loads: " .. watch.summary())

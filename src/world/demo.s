@@ -160,6 +160,13 @@ steady:
         ; frame is updated and drawn on that same frame instead of appearing
         ; one frame late. On a map whose population fits the table this is a
         ; single branch that returns immediately.
+        ; AFTER player_update AND its trans_pending early-out, BEFORE the
+        ; NPC updates. A pending transition has already abandoned the frame
+        ; by here, so an interaction can never dispatch across a scene
+        ; change; and the player's logical metatile is current, because
+        ; advance_step has run and committed it if the step completed.
+        jsr interact_update
+
         jsr npc_tick
         jsr ent_update_all
         jsr camera_update
@@ -236,6 +243,16 @@ map_ok:
         ; about the other. At the production default -- benchmark state 0,
         ; player only -- authored NPCs get the whole table.
         jsr npc_load
+
+        ; ---- NO INTERACTION SURVIVES A SCENE LOAD ----
+        ; §10: an interaction must not dispatch against the previous map's
+        ; identity or reference. Two independent things prevent it: the frame
+        ; ordering (a pending transition abandons the frame before
+        ; interact_update runs) and this clear, which also cancels any
+        ; feedback flash still counting down -- ppu_render_on rewrites
+        ; ppu_mask wholesale, so a countdown crossing a load would be
+        ; counting a bit that is no longer set.
+        jsr interact_clear
 
         ; Both physical nametables are filled here, in forced blank. Assignment
         ; 007 section 9 permits rendering-disabled bulk initialisation at scene
@@ -455,9 +472,28 @@ t_loop:
 ; handle_input -- one frame's worth of controller handling.
 ; -----------------------------------------------------------------------------
 .proc handle_input
+        ; A ALONE IS THE PRODUCTION INTERACTION BUTTON and is not handled
+        ; here at all -- interact_update reads pad1_new itself, after
+        ; player_update, so that a pending transition takes priority over an
+        ; interaction. See src/world/interact.s.
+        ;
+        ; THE DIAGNOSTIC MAP SELECTOR IS NOW `B HELD + A`, which is the
+        ; gesture shape `B held + SELECT` already established for the vblank
+        ; timing band: B is a press-action, so holding it does nothing on its
+        ; own and the combination is unambiguous.
+        ;
+        ; PRESSING B FIRST DOES CYCLE THE REGION, because B's own new-press
+        ; fires on the frame it goes down. That is harmless HERE and nowhere
+        ; else: the map change below resets demo_region to zero, so the
+        ; region advance is erased by the action that modified it. The
+        ; pre-existing `B held + SELECT` gesture has the same shape without
+        ; the cancellation.
         lda pad1_new
         and #PAD_A
         beq try_b
+        lda pad1
+        and #PAD_B
+        beq done_a                  ; A without B is an interaction, not this
         lda demo_map
         clc
         adc #1
@@ -470,6 +506,7 @@ store_map:
         sta demo_region             ; a new map starts at its first region
         lda #1
         sta demo_redraw
+done_a:
         rts
 
 try_b:
@@ -528,6 +565,10 @@ store_state:
         ; NPCs have to be re-instantiated or cycling populations would
         ; silently empty the map until the next scene load.
         jsr npc_load
+        ; POPULATION REPLACEMENT INVALIDATES ANY PUBLISHED INTERACTION: the
+        ; identity it named may no longer be in the table, and a synthetic
+        ; entity's ent_def is a slot index rather than an authored identity.
+        jsr interact_clear
         rts
 
 try_start:

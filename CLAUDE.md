@@ -27,6 +27,7 @@ a change and a bug that is invisible until it runs on real hardware.
 | map transitions, the fade, the OAM flush | `docs/architecture/MAP_TRANSITIONS.md` |
 | NPCs, authored populations, activation | `docs/architecture/NPC_MANAGEMENT.md` |
 | entity collision, occupancy, solidity | `docs/architecture/ENTITY_COLLISION.md` |
+| interaction, the A button, dispatch | `docs/architecture/INTERACTION.md` |
 
 **Before writing any constant that encodes a hardware behaviour — a threshold,
 a register value, a limit — open the reference page and quote it.** Two defects
@@ -255,7 +256,7 @@ The project's credibility rests on these.
 | **M1-D.1** | **complete, architecturally accepted** — connected environments and map transitions, owner-approved Candidate B2 presentation. Accepted at `0102d85`, production ROM `97597124…`. `M1D1_REPORT.md`, `M1D1_HANDOFF.md`, `M1D1_TRANSITION_REVIEW.md` (closed). The living description is `docs/architecture/MAP_TRANSITIONS.md` |
 | **M1-D.2** | **complete, pending architectural review** — production NPC management. Map format 4, `ENT_MAX = 8`, map-authored NPCs, instantiate-all activation. **The bounded activation tier is implemented and NOT SHIPPED: it misses frame deadlines during row streaming.** `M1D2_REPORT.md` §6, `M1D2_HANDOFF.md` §3, `M1D2_INVESTIGATION.md`. Living description: `docs/architecture/NPC_MANAGEMENT.md` |
 | **M1-D.3** | **complete, architecturally AND owner-accepted** — `M1D3_CLOSURE.md` at `f8d7ad1`, ROM `2f493433…`. All eight owner validation items PASS. Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. The architect **revised the synthetic reservation from 4,500 to 3,750**, allocating 750 cycles/frame to collision; production keeps 4,500 and is well inside it. Authoring safety now derives a pacer's bound from **terrain**, not a radius. `M1D3_INVESTIGATION.md` (approved `38b9eea`), `M1D3_REPORT.md`, `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
-| **M1-D.4** | **investigation authorised only** — interaction dispatch. Assignment 012: administrative closure and pre-implementation investigation, then **stop at the architectural investigation checkpoint**. |
+| **M1-D.4** | **complete, pending architectural review** — interaction dispatch. `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes, one-frame publication, colour-emphasis demonstration feedback. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
 | M1-D.5 and later | **not authorised** |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
@@ -480,6 +481,34 @@ halves. The owner noticed it during M1-D.3 validation and it is recorded as a
 reads as walking on the spot; the cause is missing idle frames, not the
 animation logic. **Dedicated idle animation is deferred to later artwork
 work and is explicitly excluded from Assignment 012.**
+
+**A IS THE INTERACTION BUTTON; THE MAP SELECTOR IS `B HELD + A`.** M1-D.4
+moved it, and there were about seventy call sites. **Use the one definition
+in each language** — `support.WorldSession.cycle_map()`,
+`maplib.world_map_select_mask()`, `H.selectMap()` — and never spell the
+gesture out again. **The M0 diagnostic ROM's contract is untouched:** its A is
+still the menu button, so `tools/measure_timing.py` and the `qualify_diag` /
+`qualify_save` / `qualify_session` harnesses keep pressing A alone.
+
+**`act_result` IS A ONE-FRAME PUBLICATION AND A READER MUST SAMPLE EVERY
+FRAME.** `interact_update` clears all four `act_*` bytes at the top of every
+frame and sets them only on the frame a press resolves — so a non-zero result
+always means "an event happened *this* frame" and can never be misread as a
+standing request. A test that presses A and then looks sees zero. **The Mesen
+harness got this wrong first**: `H.hold("a", 1)` burned the publishing frame
+before sampling, and reported every dispatch as nothing while the emulated
+tests passed. When the two disagree about a dispatch, suspect the sampling.
+
+**Interaction reads `player_dir`; collision reads `player_move_dir`.** That
+is not an inconsistency. Collision needs the direction a step is *travelling*
+(latched for its duration); interaction needs the direction the player is
+*facing*. Swapping either one is a defect.
+
+**A synthetic benchmark entity's `ent_def` is its SLOT INDEX, not an authored
+identity.** Anything that resolves an authored record from `ent_def` must gate
+on `ent_state == 0` and bound the index against `map_npc_count` — both, and
+for different reasons. Without the gate a fixture in slot 3 resolves authored
+record 3 of whatever map is loaded.
 
 **Four things are settled and must not be reopened** (Assignment 008's revised
 architecture response): the accepted M1-C presentation architecture and its

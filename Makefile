@@ -115,6 +115,7 @@ WORLD_OWN := \
   src/world/player.s \
   src/world/entity.s \
   src/world/occupancy.s \
+  src/world/interact.s \
   src/world/npc.s \
   src/world/fade.s \
   src/world/demo.s \

@@ -532,6 +532,35 @@ occ_npc_blk:    .res 2      ; NPC movement decisions refused by occupancy
                             ; alone. The denominator for section 6's blocked
                             ; turn frequency
 
+; -----------------------------------------------------------------------------
+; Interaction dispatch (M1-D.4). FIVE BYTES.
+;
+; THE FOUR RESULT BYTES ARE THE DISPATCH INTERFACE, not a cache: a future
+; gameplay system reads them, and the production ROM has no text renderer, so
+; a figure a test must see has to be a named variable the Mesen symbol
+; profile exports. Nothing here is per-slot, so nothing scales with ENT_MAX.
+;
+; ONE-FRAME PUBLICATION. interact_update clears all four at its top and sets
+; them only on the frame a deliberate press resolves. There is therefore no
+; standing request for a later frame to misread, which is what assignment
+; 012's approval section 6 asks for in preference to event machinery.
+;
+; act_map IS WHAT MAKES SCENE ISOLATION ENFORCEABLE. An authored identity is
+; map-local and means nothing without the map it belongs to -- M1-D.2 lost a
+; day to a test that compared one across a transition.
+act_result:     .res 1      ; ACT_NONE / ACT_NO_REF / ACT_RESOLVED
+act_def:        .res 1      ; authored identity of the target; ENT_FREE = none
+act_id:         .res 1      ; the interaction reference; 0 = none
+act_map:        .res 1      ; demo_map AT THE MOMENT OF DISPATCH
+
+; THE DEMONSTRATION FEEDBACK COUNTDOWN, IN FRAMES, AND THE MAIN THREAD IS ITS
+; ONLY WRITER. The NMI never touches it: the flash works by ORing
+; ACT_FLASH_BIT into `ppu_mask`, the shadow the main thread already owns and
+; the NMI merely publishes. So there is no interrupt/main-thread race to
+; prevent, the NMI costs nothing extra, and src/runtime/frame.s -- which is
+; SHARED WITH THE DIAGNOSTIC ROM -- needs no change at all.
+act_flash:      .res 1
+
 ; ---- the attribute shadow (M1-C) ----
 ; 64 bytes per physical nametable, 128 total, exactly as Assignment 007 section
 ; 11 proposes. This is the READ SOURCE for a partial attribute update, so a

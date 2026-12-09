@@ -84,6 +84,14 @@ WORLD_NEEDED = (
     # it refused -- and a Mesen script raises on a symbol absent here.
     "occ_queries", "occ_src_refuse", "occ_dst_refuse",
     "occ_mover_seen", "occ_player_blk", "occ_npc_blk",
+    # M1-D.4 interaction dispatch. The four result bytes ARE the interface a
+    # future gameplay system reads, and the production ROM has no text
+    # renderer -- so a Mesen script can only see a dispatch through these.
+    # act_flash is the demonstration feedback countdown.
+    "act_result", "act_def", "act_id", "act_map", "act_flash",
+    # ent_state and map_npc_count are what distinguish an authored
+    # population from a synthetic one, and bound a valid authored identity.
+    # Both are already exported below with the entity table.
     # ent_dir, ent_step, ent_mt_* and ent_flags -- what the contract derives a
     # reservation from -- are already exported below with the rest of the
     # entity table, so collision needs no entity symbols of its own.

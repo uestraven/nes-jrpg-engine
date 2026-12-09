@@ -437,6 +437,77 @@ function H.holdMany(buttons, frames, port)
   H.wait(frames)
 end
 
+-- THE WORLD ROM'S DIAGNOSTIC MAP SELECTOR, in one place.
+--
+-- M1-D.4 gave A to the production interaction button, so cycling demo_map is
+-- now `B held + A`. Assignment 012 section 1 requires this centralised; it
+-- was spelled out in nine world harnesses.
+--
+-- BOTH BUTTONS GO DOWN TOGETHER. handle_input tests A first and returns, so a
+-- simultaneous press cycles the map and never reaches B's region handler --
+-- one scene reload, and no region advance for the map change to undo.
+--
+-- THE M0 DIAGNOSTIC ROM IS UNAFFECTED: its A is still the menu button, and
+-- qualify_diag / qualify_save / qualify_session keep using H.press("a").
+function H.selectMap(limit)
+  limit = limit or 180
+  local tracking = H.has("demo_map")
+  local before = tracking and H.u8("demo_map") or nil
+
+  -- B GOES DOWN ONCE AND STAYS DOWN; only A is pulsed.
+  --
+  -- B's own new-press cycles the region, which is harmless exactly once --
+  -- the map change resets demo_region to zero, so the action being modified
+  -- erases the side effect. But a RETRY that pressed B again would cycle the
+  -- region again without a matching map change, and the harness would end up
+  -- in a region it never asked for. That is not theoretical: it drifted the
+  -- overworld far enough to make a legitimately uniform area look like a
+  -- flat-fill rendering failure.
+  --
+  -- A IS PULSED RATHER THAN HELD because the ROM needs pad1_new's A bit, and
+  -- the advance is confirmed against demo_map rather than assumed from the
+  -- press being seen -- a press landing during a forced-blank scene load is
+  -- not sampled at all.
+  held1 = { b = true }
+  local seen = false
+  for _ = 1, limit do
+    H.wait(1)
+    if H.u8("pad1") ~= 0 then seen = true; break end
+  end
+  if not seen then held1 = {}; return false end
+  -- Let B's own region reload finish before asking for the map.
+  if H.has("demo_redraw") then
+    for _ = 1, limit do
+      if H.u8("demo_redraw") == 0 then break end
+      H.wait(1)
+    end
+  end
+
+  local ok = false
+  for _ = 1, 3 do
+    held1 = { b = true, a = true }
+    H.wait(4)
+    held1 = { b = true }
+    if not tracking then ok = true; break end
+    for _ = 1, limit do
+      if H.u8("demo_map") ~= before then ok = true; break end
+      H.wait(1)
+    end
+    if ok then break end
+    H.wait(4)
+  end
+
+  held1 = {}
+  H.wait(2)
+  if H.has("demo_redraw") then
+    for _ = 1, limit do
+      if H.u8("demo_redraw") == 0 then break end
+      H.wait(1)
+    end
+  end
+  return ok
+end
+
 function H.release(frames, port)
   if port == 1 then held2 = {} else held1 = {} end
   H.wait(frames or 2)
