@@ -9030,29 +9030,75 @@ class EmulatedInteractionDispatch(unittest.TestCase):
     def test_a_benchmark_population_dispatches_nothing(self):
         """§4: synthetic entities must not be read as authored identities.
 
-        A benchmark entity stores its SLOT INDEX in ent_def, so without the
-        guard a fixture in slot 3 would resolve authored record 3 of whatever
-        map is loaded -- an unrelated NPC.
+        A benchmark entity stores its SLOT INDEX in ent_def, so a fixture in
+        slot 3 would resolve authored record 3 of whatever map is loaded --
+        an unrelated NPC with an unrelated reference.
+
+        THE PLAYER IS WALKED UP TO ONE, which is what makes this
+        discriminating. An earlier version switched population and pressed A
+        in four directions from the spawn; no benchmark layout places an
+        entity adjacent to the spawn -- `ent_def_crowd` deliberately skips
+        offset 0 -- so nothing was adjacent and nothing dispatched whether
+        the guard existed or not. `break_act_benchmark_guard.py` passed
+        against it.
         """
         s = self.s
-        self.assertEqual(s.u8("ent_state"), 0, "state 0 is the production "
-                                               "population")
-        # Switch to a synthetic population.
+        maps, walkable = _collision_world()
+        name, m, _npcs = _here(s)
+        self.assertEqual(s.u8("ent_state"), 0, "state 0 is production")
+
         s.press(BUTTON_SELECT)
         self.assertNotEqual(s.u8("ent_state"), 0,
                             "SELECT should have changed the population")
-        published = 0
-        for btn in (BUTTON_UP, BUTTON_DOWN, BUTTON_LEFT, BUTTON_RIGHT):
-            _face(s, btn)
-            _seen, n = _tap_a(s)
-            published += n
+        count = s.u8("map_npc_count")
+
+        # A fixture entity whose ent_def would pass the validity bound, and
+        # which the player can actually reach.
+        target = None
+        for i in range(ENT_MAX):
+            if not (s.u8("ent_flags", i) & ENT_F_ACTIVE):
+                continue
+            d = s.u8("ent_def", i)
+            if d >= count:
+                continue        # the bound check alone would reject it
+            at = (s.u8("ent_mt_x", i), s.u8("ent_mt_y", i))
+            for (dx, dy), btn in _NAV_BUTTON.items():
+                stand = (at[0] - dx, at[1] - dy)
+                here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+                if _tile_path(m, walkable, here, stand) is None:
+                    continue
+                if _navigate(s, m, walkable, stand):
+                    target = (i, d, at, btn)
+                    break
+            if target:
+                break
+
+        self.assertIsNotNone(
+            target,
+            f"no reachable fixture entity on {name} has an ent_def below "
+            f"the map's {count} authored NPCs, so this test cannot "
+            f"distinguish the guard from its absence")
+        slot, d, at, btn = target
+        _face(s, btn)
+        self.assertEqual(
+            (s.u8("player_mt_x") + {0: 0, 1: 0, 2: -1, 3: 1}[s.u8(
+                "player_dir")],
+             s.u8("player_mt_y") + {0: 1, 1: -1, 2: 0, 3: 0}[s.u8(
+                 "player_dir")]),
+            at,
+            "the player is not actually facing the fixture entity")
+
+        seen, published = _tap_a(s)
         self.assertEqual(
             published, 0,
-            f"a synthetic benchmark population published {published} "
-            f"interactions; authored-reference dispatch must be suppressed "
-            f"while a fixture replaces the authored NPCs")
+            f"a synthetic fixture in slot {slot} (ent_def {d}, which is a "
+            f"valid authored index on this map) published {seen}. Authored-"
+            f"reference dispatch must be suppressed while a benchmark "
+            f"population replaces the authored NPCs")
         self.assertEqual(s.u8("act_flash"), 0,
                          "no feedback may fire under a benchmark population")
+        print(f"\n    faced fixture slot {slot} (ent_def {d}, valid index "
+              f"on a {count}-NPC map) at {at}: 0 dispatches")
 
     def test_returning_to_the_production_population_restores_dispatch(self):
         """THE CONTROL for the test above: without it, a guard that
