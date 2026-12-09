@@ -250,9 +250,9 @@ The project's credibility rests on these.
 | **008-C / 008-C.1** | complete — the coordinate investigation, the benchmark corrections and the corrected moving baseline. **Lever 2 was investigated and not implemented.** `M1D0C_REPORT.md`, `M1D0C_HANDOFF.md` |
 | **008-C.2** | complete, accepted under **Outcome B** — Lever 4, behaviour-definition caching. `ent_beh` is copied from the ROM record at spawn and read with `lda ent_beh, x`; `def_byte_beh` is gone. `M1D0C2_REPORT.md`, `M1D0C2_HANDOFF.md` |
 | **008-C.3** | complete — the parallel qualification gate. `make test-parallel`, **547 tests in 1,060 s against the serial gate's 3,201 s**. `M1D0C3_REPORT.md`, `M1D0C3_HANDOFF.md` |
-| **M1-D.1** | **complete, owner-approved presentation, pending architectural review** — connected environments and map transitions. `M1D1_REPORT.md`, `M1D1_HANDOFF.md`, `M1D1_TRANSITION_REVIEW.md` (closed). The living description is `docs/architecture/MAP_TRANSITIONS.md` |
-| next | **no runtime work is authorised.** Lever 2 and Lever 3 are deferred permanently as far as M1-D.0 is concerned |
-| M1-D.2 and later | **not authorised** |
+| **M1-D.1** | **complete, architecturally accepted** — connected environments and map transitions, owner-approved Candidate B2 presentation. Accepted at `0102d85`, production ROM `97597124…`. `M1D1_REPORT.md`, `M1D1_HANDOFF.md`, `M1D1_TRANSITION_REVIEW.md` (closed). The living description is `docs/architecture/MAP_TRANSITIONS.md` |
+| **M1-D.2** | **authorised, in progress** — production NPC management, assignment 010, branch `m1d-npc-management`. `M1D2_INVESTIGATION.md` is the pre-implementation proposal and the current review checkpoint |
+| M1-D.3 and later | **not authorised** |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
 `can_step` compared the raw `mt_flags` byte against `COLL_OPEN` instead of
@@ -333,6 +333,13 @@ player's position, production art or music, a desktop editor, story, PAL
 support, or custom mapper hardware. Do not create the production game
 repository. Assignment 008 §15 sets an architecture review gate: **stop after
 qualification**.
+
+**The accepted M1-D.1 artifacts must be preserved.** The production ROM
+`97597124923ca473f0d6d23f2c1df355e70b7a7a44a2b6630d2d2eb9ecd8238c` at
+`0102d85`, the owner-validated ROMs in `evidence/owner-validation/`, the
+release packages in `release/` and `release-demo/`, and the committed
+qualification evidence in `evidence/` are all accepted records. Do not
+overwrite or regenerate them.
 
 **The map-transition presentation is owner-approved and locked.** The owner
 selected Candidate B2, the twelve-frame palette fade, by hands-on validation.
