@@ -246,7 +246,9 @@ def main() -> int:
                          "timing, config, integration, save, stress, session, "
                          "transport, guard, determinism, world, "
                          "world-player, world-scroll, world-seam, "
-                         "world-entities, world-timing, world-stress")
+                         "world-entities, world-transitions, "
+                         "world-transitions-fade, world-timing, "
+                         "world-stress")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
@@ -367,6 +369,28 @@ def main() -> int:
                             "the four populations, and the deadline record of "
                             "the qualified workload -- all from real OAM with "
                             "Mesen's sprite limitations intact")
+
+    if want("world-transitions"):
+        suite.run_item("qualify_world_transitions.lua", "authentic",
+                       name="world-transitions", timeout=1800,
+                       args=["style=0"],
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-D.1 map transitions on an independent "
+                            "emulator: every connection walked in both "
+                            "directions in both presentation styles, with "
+                            "the blackness and colored-flash checks taken "
+                            "from ACTUAL VIDEO rather than the PPUMASK "
+                            "shadow, which the Python emulator cannot see")
+
+    if want("world-transitions-fade"):
+        suite.run_item("qualify_world_transitions.lua", "authentic",
+                       name="world-transitions-fade", timeout=1800,
+                       args=["style=1"],
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="the same itinerary with Candidate B selected "
+                            "through the controller. A separate run because "
+                            "the routes are chained from a fresh boot and "
+                            "emu.reset is absent in authentic mode")
 
     if want("world-timing"):
         suite.run_item("qualify_world_timing.lua", "authentic",

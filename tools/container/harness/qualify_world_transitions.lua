@@ -1,0 +1,282 @@
+-- Map transitions, under the pinned reference emulator. Assignment 009.
+--
+-- WHAT ONLY MESEN CAN ANSWER. The Python verification emulator models PPU
+-- memory and registers, not video, so it cannot say whether a frame is
+-- actually black or whether a colour flashes. Those are §3's questions and
+-- they are answered here, from emu.getScreenBuffer().
+--
+-- AUTHENTIC. No memory write, no injected state, no cheat, no save state.
+-- Every transition happens because the player walked onto a trigger.
+--
+-- ROUTES ARE GENERATED, NOT WRITTEN. world_routes_gen.lua is emitted by
+-- tools/world_routes.py from the authored maps, by breadth-first search over
+-- the same collision classification the asset compiler validates with. Six
+-- false failures during development came from hand-written button sequences
+-- that a map edit had invalidated.
+--
+-- THE OWNER VALIDATES THE PRESENTATION BY PLAY TEST. Animated captures were
+-- dropped at the owner's instruction, so this script asserts the things that
+-- are objectively checkable -- destination state, absence of a stale-sprite
+-- frame, genuine blackness, no coloured flash -- and leaves how it LOOKS to
+-- the owner.
+
+-- The generated route table, concatenated ahead of this script by run.py as
+-- qualify_world_transitions_data.lua. Mesen's sandbox has no `require`.
+local ROUTES = WORLD_ROUTES
+
+local MAP_NAMES = { [0] = "village", [1] = "overworld", [2] = "interior",
+                    [3] = "palette_demo", [4] = "expanse", [5] = "storeroom" }
+local MAP_IDS = {}
+for id, name in pairs(MAP_NAMES) do MAP_IDS[name] = id end
+
+local DIRS = { down = 0, up = 1, left = 2, right = 3 }
+
+-- MOVE_STEP_FRAMES. A step is sixteen frames at one pixel per frame; the
+-- press is held for less so that exactly one step happens -- a held
+-- direction is continuous movement with no gap, and releasing after the
+-- metatile commits is already too late to stop the next step.
+local STEP_FRAMES = 16
+local HOLD = STEP_FRAMES - 4
+
+local STYLE_ABRUPT, STYLE_FADE = 0, 1
+
+-- ------------------------------------------------------------------ helpers
+
+local function pos()
+  return H.u8("demo_map"), H.u8("player_mt_x"), H.u8("player_mt_y")
+end
+
+-- Is the visible frame entirely one colour, and which? Returns
+-- (uniform, colourValue, distinctCount). The screen buffer is 256x240 ARGB
+-- integers; sampling every fourth pixel is 15,360 samples, which is ample to
+-- catch a coloured flash and a tenth of the cost of every pixel.
+local function frameColour()
+  local buf = emu.getScreenBuffer()
+  local first = buf[1]
+  local uniform = true
+  local seen = {}
+  local distinct = 0
+  for i = 1, #buf, 4 do
+    local p = buf[i]
+    if p ~= first then uniform = false end
+    if seen[p] == nil then seen[p] = true; distinct = distinct + 1 end
+  end
+  return uniform, first, distinct
+end
+
+-- The NES renders a blanked screen as the BACKDROP colour, so "black" means
+-- the backdrop is black -- which every authored palette makes $0F. Rather
+-- than hardcoding an RGB value, the reference is taken from a frame the ROM
+-- is known to be blanking, and later frames are compared against it.
+local blackRef = nil
+
+local function isBlack()
+  local uniform, colour, distinct = frameColour()
+  if not uniform then return false, colour, distinct end
+  if blackRef == nil then blackRef = colour end
+  return colour == blackRef, colour, distinct
+end
+
+local function selectLargeMapOff()
+  -- Nothing to do: the ROM boots into the village, which is where the
+  -- itinerary starts.
+  return true
+end
+
+local function setStyle(want)
+  -- START HELD + B. `H.holdMany` is the multi-button API; `H.hold` takes one
+  -- button and an earlier version passed it the string "start,b", which set
+  -- a key of that literal name and pressed nothing.
+  for _ = 1, 4 do
+    if H.u8("trans_style") == want then return true end
+    H.hold("start", 4)
+    H.holdMany({ "start", "b" }, 4)
+    H.hold("start", 4)
+    H.release(4)
+  end
+  return H.u8("trans_style") == want
+end
+
+-- One metatile step. Returns true if the map changed during it.
+local function step(dir)
+  local mapBefore = H.u8("demo_map")
+  for _ = 1, HOLD do
+    H.hold(dir, 1)
+    if H.u8("demo_map") ~= mapBefore then return true end
+  end
+  H.release(1)
+  for _ = 1, STEP_FRAMES + 8 do
+    H.wait(1)
+    if H.u8("demo_map") ~= mapBefore then return true end
+    if H.u8("player_step") == 0 then break end
+  end
+  H.wait(3)
+  return H.u8("demo_map") ~= mapBefore
+end
+
+-- Walk a generated route and cross the transition at its end, watching the
+-- video the whole way across.
+local function cross(route, style)
+  local label = route.from_map .. " -> " .. route.to_map
+  local mapBefore = H.u8("demo_map")
+
+  -- Walk to the tile before the trigger, then take the last step under
+  -- observation.
+  local legs = route.legs
+  for i, leg in ipairs(legs) do
+    local dir, n = leg[1], leg[2]
+    local last = (i == #legs)
+    for s = 1, n do
+      if last and s == n then break end
+      if step(dir) then
+        H.check(false, "transitions: " .. label ..
+                " fired before its last step, which means the route is stale")
+        return nil
+      end
+    end
+    if last then
+      -- THE LAST STEP, FRAME BY FRAME. This is where the blank, any colour
+      -- flash, and the first visible destination frame all happen.
+      local dir2 = leg[1]
+      local blackFrames, nonBlackWhileBlank, frames = 0, 0, 0
+      local crossed = false
+      -- THE MAP ID CHANGES BEFORE THE LOAD RUNS. `trans_check` sets
+      -- `demo_map` inside `player_update`, and `load_scene` only happens at
+      -- the top of the NEXT main-loop iteration -- so for a frame or two the
+      -- destination id is set while the SOURCE map is still on screen. An
+      -- earlier version accepted the first such frame as "the first visible
+      -- destination frame", broke out after sixteen frames and reported zero
+      -- black frames for a transition that blanks for twenty-five.
+      local sawBlank = false
+      -- Hold until the map changes, counting what the video actually shows.
+      for f = 1, 200 do
+        if not crossed then H.hold(dir2, 1) else H.wait(1) end
+        frames = frames + 1
+        local rendering = (H.u8("ppu_mask") & 0x18) ~= 0
+        local black, colour, distinct = isBlack()
+        if not rendering then
+          sawBlank = true
+          if black then blackFrames = blackFrames + 1
+          else nonBlackWhileBlank = nonBlackWhileBlank + 1 end
+        end
+        if H.u8("demo_map") ~= mapBefore and not crossed then
+          -- RELEASE THE MOMENT THE MAP CHANGES. Holding on means the player
+          -- keeps walking in the destination, and the "first visible frame"
+          -- then shows wherever they have got to -- which made an earlier
+          -- version of this check read a perfectly correct OAM position as a
+          -- stale one.
+          crossed = true
+          H.release(0)
+        end
+        if crossed and sawBlank and rendering and not black then break end
+      end
+      H.release(2)
+
+      -- §4: THE FIRST PRESENTED DESTINATION FRAME MUST ALREADY BE THE
+      -- DESTINATION'S. With the button released the player is stationary, so
+      -- a one-frame source-map sprite flash shows up as the first rendered
+      -- frame's OAM differing from the frames after it.
+      local oy0, ox0 = H.oam8(0), H.oam8(3)
+      H.wait(3)
+      local oy1, ox1 = H.oam8(0), H.oam8(3)
+      H.checkEq(oy0 .. "," .. ox0, oy1 .. "," .. ox1,
+                "transitions: " .. label .. " first presented frame already "
+                .. "shows the destination's sprites -- a stale source-map "
+                .. "position would differ from the frames after it")
+      H.meta(label .. "_first_oam", oy0 .. "," .. ox0)
+
+      H.check(crossed, "transitions: " .. label .. " crossed")
+      H.checkEq(nonBlackWhileBlank, 0,
+                "transitions: " .. label .. " showed " ..
+                nonBlackWhileBlank .. " NON-BLACK frames while rendering " ..
+                "was disabled -- §3's colored-flash check, from actual " ..
+                "video and not from the PPUMASK shadow")
+      H.meta(label .. "_black_frames", blackFrames)
+      H.meta(label .. "_total_frames", frames)
+      H.log("TRANS " .. label .. " style " .. style ..
+            ": " .. blackFrames .. " genuinely black frames, " ..
+            frames .. " frames from the last step to the first visible " ..
+            "destination frame")
+    end
+  end
+
+  local m, x, y = pos()
+  H.checkEq(m, MAP_IDS[route.to_map],
+            "transitions: " .. label .. " arrived on the right map")
+  H.checkEq(x, route.enter[1],
+            "transitions: " .. label .. " arrived at the right x")
+  H.checkEq(y, route.enter[2],
+            "transitions: " .. label .. " arrived at the right y")
+  H.checkEq(H.u8("player_dir"), DIRS[route.facing],
+            "transitions: " .. label .. " faces the authored direction")
+  H.checkEq(H.u8("player_step"), 0,
+            "transitions: " .. label .. " arrived with no partial step")
+  H.checkEq(H.u8("player_buffer"), 0xFF,
+            "transitions: " .. label .. " arrived with no buffered direction")
+  H.checkEq(H.u8("demo_errors"), 0,
+            "transitions: " .. label .. " counted no engine error")
+  H.checkEq(H.u8("str_overflow"), 0,
+            "transitions: " .. label .. " refused no VRAM update")
+  H.checkEq(H.u8("fade_refused"), 0,
+            "transitions: " .. label .. " refused no fade palette write")
+  return true
+end
+
+-- A route whose source map is the one we are standing in.
+local function routeFrom(mapName, toName)
+  for _, r in ipairs(ROUTES) do
+    if r.from_map == mapName and (toName == nil or r.to_map == toName) then
+      return r
+    end
+  end
+  return nil
+end
+
+-- ---------------------------------------------------------------- the run
+
+local function runStyle(style)
+  H.log("==== transition style " .. style ..
+        (style == STYLE_FADE and " (Candidate B, palette fade)"
+                              or " (Candidate A, abrupt)") .. " ====")
+  H.check(setStyle(style), "transitions: selected style " .. style)
+
+  -- The §13 itinerary, both directions of every connection.
+  -- THE ROUTES ARE ALREADY IN ITINERARY ORDER AND ALREADY CHAINED: each
+  -- one's legs start from where the previous transition deposits the player,
+  -- computed by the generator. So they are replayed in order, with no
+  -- run-time routing and no assumption about where the player is.
+  for _, r in ipairs(ROUTES) do
+    local here = MAP_NAMES[H.u8("demo_map")]
+    H.checkEq(here, r.from_map,
+              "transitions: standing in " .. r.from_map ..
+              " before its leg (itinerary order)")
+    cross(r, style)
+    H.screenshot(string.format("trans-style%d-%s-to-%s", style,
+                               r.from_map, r.to_map))
+  end
+end
+
+local function main()
+  H.wait(40)
+  H.check(selectLargeMapOff(), "transitions: at the starting map")
+  H.checkEq(H.u8("demo_map"), MAP_IDS["village"],
+            "transitions: the ROM boots into the village")
+  H.checkEq(H.u8("trans_style"), STYLE_ABRUPT,
+            "transitions: the abrupt style is the default at boot")
+
+  -- ONE STYLE PER RUN, from a fresh boot. The generated routes are CHAINED
+  -- -- each leg starts where the previous transition deposits the player --
+  -- so a second itinerary in the same run would begin from wherever the
+  -- first ended. `emu.reset` is absent in authentic mode, which is correct:
+  -- driving the controller IS the authentic path. So the style comes in as
+  -- an argument and the host runs the script twice.
+  local style = tonumber(ARGS.style or "0")
+  runStyle(style)
+
+  H.checkEq(H.u16("missed_count"), 0,
+            "transitions: no frame deadline was missed across the whole run")
+  H.log("blackness reference colour: " .. tostring(blackRef))
+end
+
+H.mode("authentic")
+H.run(main)

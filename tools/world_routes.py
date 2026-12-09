@@ -149,6 +149,8 @@ def connections(maps):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", default="")
+    ap.add_argument("--lua", default="",
+                    help="emit a Lua route table for the Mesen harness")
     args = ap.parse_args()
 
     step_frames = engine_const("MOVE_STEP_FRAMES")
@@ -194,6 +196,61 @@ def main():
     if args.json:
         pathlib.Path(args.json).write_text(json.dumps(out, indent=1))
         print(f"\nwritten to {args.json}")
+    if args.lua:
+        # THE ITINERARY, CHAINED. Each leg is routed from where the PREVIOUS
+        # transition actually deposits the player, so the Mesen script can
+        # replay the legs in order without routing at run time. Emitting one
+        # route per connection with a fixed start is not enough: the script
+        # would replay legs from the wrong place, which is exactly the fault
+        # that produced six false failures in the Python harness.
+        plan = [("village", "overworld"), ("overworld", "village"),
+                ("village", "interior"), ("interior", "village"),
+                ("village", "storeroom"), ("storeroom", "village")]
+        by_pair = {(c["from"], c["to"]): c for c in conns}
+        chained, at = [], (maps["village"]["spawn"][0],
+                           maps["village"]["spawn"][1])
+        cur = "village"
+        for src, dst in plan:
+            if cur != src:
+                raise SystemExit(f"itinerary: at {cur}, expected {src}")
+            c = by_pair.get((src, dst))
+            if c is None:
+                raise SystemExit(f"itinerary: no connection {src} -> {dst}")
+            legs = route(maps[src], walkable, tuple(at), c["at"])
+            if legs is None:
+                raise SystemExit(f"itinerary: {src} {at} -> {c['at']} "
+                                 f"is unroutable")
+            chained.append({**c, "start": list(at),
+                            "legs": [[d, n] for d, n in legs]})
+            at, cur = c["enter"], dst
+        out = chained
+        # A GENERATED LUA TABLE, so the Mesen script carries no hand-written
+        # button sequences. Six false failures came from hand-written ones.
+        lines = [
+            "-- GENERATED FILE -- do not edit.",
+            "-- Produced by tools/world_routes.py --lua.",
+            "--",
+            "-- Shortest walkable routes to every authored transition "
+            "trigger, computed",
+            "-- by breadth-first search over the same collision "
+            "classification the asset",
+            "-- compiler validates with. The Mesen transition qualification "
+            "replays these",
+            "-- rather than carrying button sequences a map edit would "
+            "silently invalidate.",
+            "WORLD_ROUTES = {",
+        ]
+        for r in out:
+            legs = ", ".join(f'{{"{d}", {n}}}' for d, n in r["legs"])
+            lines.append(
+                f'  {{ from_map = "{r["from"]}", to_map = "{r["to"]}", '
+                f'start = {{{r["start"][0]}, {r["start"][1]}}}, '
+                f'trigger = {{{r["at"][0]}, {r["at"][1]}}}, '
+                f'enter = {{{r["enter"][0]}, {r["enter"][1]}}}, '
+                f'facing = "{r["facing"]}", legs = {{{legs}}} }},')
+        lines.append("}")
+        pathlib.Path(args.lua).write_text("\n".join(lines) + "\n")
+        print(f"written to {args.lua}")
     return 0
 
 

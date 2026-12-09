@@ -1,0 +1,97 @@
+PASS transitions: at the starting map
+PASS transitions: the ROM boots into the village (got 0, want 0)
+PASS transitions: the abrupt style is the default at boot (got 0, want 0)
+==== transition style 0 (Candidate A, abrupt) ====
+PASS transitions: selected style 0
+PASS transitions: standing in village before its leg (itinerary order) (got village, want village)
+PASS transitions: village -> overworld first presented frame already shows the destination's sprites -- a stale source-map position would differ from the frames after it (got 111,120, want 111,120)
+PASS transitions: village -> overworld crossed
+PASS transitions: village -> overworld showed 0 NON-BLACK frames while rendering was disabled -- §3's colored-flash check, from actual video and not from the PPUMASK shadow (got 0, want 0)
+TRANS village -> overworld style 0: 25 genuinely black frames, 43 frames from the last step to the first visible destination frame
+PASS transitions: village -> overworld arrived on the right map (got 1, want 1)
+PASS transitions: village -> overworld arrived at the right x (got 8, want 8)
+PASS transitions: village -> overworld arrived at the right y (got 15, want 15)
+PASS transitions: village -> overworld faces the authored direction (got 0, want 0)
+PASS transitions: village -> overworld arrived with no partial step (got 0, want 0)
+PASS transitions: village -> overworld arrived with no buffered direction (got 255, want 255)
+PASS transitions: village -> overworld counted no engine error (got 0, want 0)
+PASS transitions: village -> overworld refused no VRAM update (got 0, want 0)
+PASS transitions: village -> overworld refused no fade palette write (got 0, want 0)
+INFO screenshot trans-style0-village-to-overworld: 3059 bytes PNG
+PASS transitions: standing in overworld before its leg (itinerary order) (got overworld, want overworld)
+PASS transitions: overworld -> village first presented frame already shows the destination's sprites -- a stale source-map position would differ from the frames after it (got 143,128, want 143,128)
+PASS transitions: overworld -> village crossed
+PASS transitions: overworld -> village showed 0 NON-BLACK frames while rendering was disabled -- §3's colored-flash check, from actual video and not from the PPUMASK shadow (got 0, want 0)
+TRANS overworld -> village style 0: 24 genuinely black frames, 42 frames from the last step to the first visible destination frame
+PASS transitions: overworld -> village arrived on the right map (got 0, want 0)
+PASS transitions: overworld -> village arrived at the right x (got 8, want 8)
+PASS transitions: overworld -> village arrived at the right y (got 9, want 9)
+PASS transitions: overworld -> village faces the authored direction (got 1, want 1)
+PASS transitions: overworld -> village arrived with no partial step (got 0, want 0)
+PASS transitions: overworld -> village arrived with no buffered direction (got 255, want 255)
+PASS transitions: overworld -> village counted no engine error (got 0, want 0)
+PASS transitions: overworld -> village refused no VRAM update (got 0, want 0)
+PASS transitions: overworld -> village refused no fade palette write (got 0, want 0)
+INFO screenshot trans-style0-overworld-to-village: 3629 bytes PNG
+PASS transitions: standing in village before its leg (itinerary order) (got village, want village)
+PASS transitions: village -> interior first presented frame already shows the destination's sprites -- a stale source-map position would differ from the frames after it (got 191,96, want 191,96)
+PASS transitions: village -> interior crossed
+PASS transitions: village -> interior showed 0 NON-BLACK frames while rendering was disabled -- §3's colored-flash check, from actual video and not from the PPUMASK shadow (got 0, want 0)
+TRANS village -> interior style 0: 24 genuinely black frames, 42 frames from the last step to the first visible destination frame
+PASS transitions: village -> interior arrived on the right map (got 2, want 2)
+PASS transitions: village -> interior arrived at the right x (got 6, want 6)
+PASS transitions: village -> interior arrived at the right y (got 12, want 12)
+PASS transitions: village -> interior faces the authored direction (got 1, want 1)
+PASS transitions: village -> interior arrived with no partial step (got 0, want 0)
+PASS transitions: village -> interior arrived with no buffered direction (got 255, want 255)
+PASS transitions: village -> interior counted no engine error (got 0, want 0)
+PASS transitions: village -> interior refused no VRAM update (got 0, want 0)
+PASS transitions: village -> interior refused no fade palette write (got 0, want 0)
+INFO screenshot trans-style0-village-to-interior: 2730 bytes PNG
+PASS transitions: standing in interior before its leg (itinerary order) (got interior, want interior)
+PASS transitions: interior -> village first presented frame already shows the destination's sprites -- a stale source-map position would differ from the frames after it (got 95,64, want 95,64)
+PASS transitions: interior -> village crossed
+PASS transitions: interior -> village showed 0 NON-BLACK frames while rendering was disabled -- §3's colored-flash check, from actual video and not from the PPUMASK shadow (got 0, want 0)
+TRANS interior -> village style 0: 24 genuinely black frames, 42 frames from the last step to the first visible destination frame
+PASS transitions: interior -> village arrived on the right map (got 0, want 0)
+PASS transitions: interior -> village arrived at the right x (got 4, want 4)
+PASS transitions: interior -> village arrived at the right y (got 6, want 6)
+PASS transitions: interior -> village faces the authored direction (got 0, want 0)
+PASS transitions: interior -> village arrived with no partial step (got 0, want 0)
+PASS transitions: interior -> village arrived with no buffered direction (got 255, want 255)
+PASS transitions: interior -> village counted no engine error (got 0, want 0)
+PASS transitions: interior -> village refused no VRAM update (got 0, want 0)
+PASS transitions: interior -> village refused no fade palette write (got 0, want 0)
+INFO screenshot trans-style0-interior-to-village: 3654 bytes PNG
+PASS transitions: standing in village before its leg (itinerary order) (got village, want village)
+PASS transitions: village -> storeroom first presented frame already shows the destination's sprites -- a stale source-map position would differ from the frames after it (got 191,112, want 191,112)
+PASS transitions: village -> storeroom crossed
+PASS transitions: village -> storeroom showed 0 NON-BLACK frames while rendering was disabled -- §3's colored-flash check, from actual video and not from the PPUMASK shadow (got 0, want 0)
+TRANS village -> storeroom style 0: 24 genuinely black frames, 42 frames from the last step to the first visible destination frame
+PASS transitions: village -> storeroom arrived on the right map (got 5, want 5)
+PASS transitions: village -> storeroom arrived at the right x (got 7, want 7)
+PASS transitions: village -> storeroom arrived at the right y (got 12, want 12)
+PASS transitions: village -> storeroom faces the authored direction (got 1, want 1)
+PASS transitions: village -> storeroom arrived with no partial step (got 0, want 0)
+PASS transitions: village -> storeroom arrived with no buffered direction (got 255, want 255)
+PASS transitions: village -> storeroom counted no engine error (got 0, want 0)
+PASS transitions: village -> storeroom refused no VRAM update (got 0, want 0)
+PASS transitions: village -> storeroom refused no fade palette write (got 0, want 0)
+INFO screenshot trans-style0-village-to-storeroom: 2887 bytes PNG
+PASS transitions: standing in storeroom before its leg (itinerary order) (got storeroom, want storeroom)
+PASS transitions: storeroom -> village first presented frame already shows the destination's sprites -- a stale source-map position would differ from the frames after it (got 95,176, want 95,176)
+PASS transitions: storeroom -> village crossed
+PASS transitions: storeroom -> village showed 0 NON-BLACK frames while rendering was disabled -- §3's colored-flash check, from actual video and not from the PPUMASK shadow (got 0, want 0)
+TRANS storeroom -> village style 0: 24 genuinely black frames, 42 frames from the last step to the first visible destination frame
+PASS transitions: storeroom -> village arrived on the right map (got 0, want 0)
+PASS transitions: storeroom -> village arrived at the right x (got 11, want 11)
+PASS transitions: storeroom -> village arrived at the right y (got 6, want 6)
+PASS transitions: storeroom -> village faces the authored direction (got 0, want 0)
+PASS transitions: storeroom -> village arrived with no partial step (got 0, want 0)
+PASS transitions: storeroom -> village arrived with no buffered direction (got 255, want 255)
+PASS transitions: storeroom -> village counted no engine error (got 0, want 0)
+PASS transitions: storeroom -> village refused no VRAM update (got 0, want 0)
+PASS transitions: storeroom -> village refused no fade palette write (got 0, want 0)
+INFO screenshot trans-style0-storeroom-to-village: 3651 bytes PNG
+PASS transitions: no frame deadline was missed across the whole run (got 0, want 0)
+blackness reference colour: 0
