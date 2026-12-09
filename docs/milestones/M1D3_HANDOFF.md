@@ -55,10 +55,26 @@ direction alternates whether or not the step succeeds. A refusal therefore
 `PACE_ENVELOPE_METATILES` is the measured excursion of an *unobstructed*
 pacer; it is not a displacement proof.
 
-**The compiler's checks turn on permanence, not on a radius**, for exactly
-this reason: only `still` and `anim` NPCs can obstruct forever, so only those
-are permanent obstacles for route connectivity. **Do not reintroduce a
-radius-based connectivity check.**
+**SUPERSEDED, AND CORRECTED HERE.** An earlier version of this section said
+the compiler's checks "turn on permanence, not on a radius", and that only
+`still` and `anim` NPCs count as permanent obstacles. **The final
+architectural review rejected that reasoning** — "Moving NPCs cannot be
+assumed to vacate a tile merely because their behavior classification is PACE
+or PACE_V."
+
+**What the compiler actually does now:**
+
+* a pacer's bound is its **terrain-reachable segment** — the maximal
+  contiguous run of open metatiles along its movement axis, since `can_step`
+  tests terrain first and a pacer can never cross a non-open tile;
+* **every tile of a solid pacer's segment counts as possibly occupied**, for
+  essential-tile protection and route connectivity alike, because a pacer
+  pinned between the player and a wall has no legal step either way;
+* route connectivity removes the **union** of all solid NPCs' segments;
+* `_npc_envelope` **raises** if asked without the map and tileset rather than
+  falling back to a radius.
+
+**Do not reintroduce a radius-based check of either kind.**
 
 ---
 
@@ -177,17 +193,18 @@ Four, one per rule, each breaking exactly one thing. Apply with
 
 ## 6. Loose ends and known limits
 
-0. **THE SYNTHETIC EIGHT-ACTIVE / THREE-RENDERED ENVELOPE NO LONGER HOLDS
-   THE 4,500-CYCLE RESERVATION**, and this is awaiting an architectural
-   decision. One frame of 36,232 — frame 32427, 4,081 idle, **margin −419**,
-   3 rendered, row crossing, 2 moving. 008-C.2's accepted figure for the same
-   frame class was 4,571 (+71); collision costs ~490 there, so it consumed
-   the margin and went past it.
-   **`EmulatedMovingEntityStability.test_the_moving_eight_active_workload_sustains_the_full_run`
-   fails, and must not be "fixed"**: adjusting it would present a breached
-   contract as met, and reducing the fixture is forbidden by the approval's
-   §5. Production is unaffected (+836, zero overruns, zero missed
-   deadlines). `M1D3_REPORT.md` §6a.
+0. **RESOLVED, NOT OUTSTANDING.** An earlier version of this list said the
+   eight-active / three-rendered envelope "no longer holds the 4,500-cycle
+   reservation" and was "awaiting an architectural decision", and told the
+   reader the stability test "must not be fixed". **That decision has been
+   taken.** The architect revised the synthetic reservation to **3,750**,
+   allocating 750 cycles per frame to collision; the test asserts 3,750, and
+   the full run measures **+331 with zero violations**. §3 above has the
+   figures. It was a budget revision, not a pass: the former 4,500 was missed
+   by 419 cycles, and that is recorded rather than smoothed over.
+   The same passage also claimed "collision costs ~490 there" — **withdrawn**,
+   because that difference is cumulative across transition detection, NPC
+   management and collision, and nothing apportions it.
 1. **The 4,717 discrepancy is unexplained** — §3 above.
 2. **A pacer can be pinned** against the map edge with the player on the other
    side: no legal step either way until the player moves. Benign and visible.
@@ -230,8 +247,16 @@ Four, one per rule, each breaking exactly one thing. Apply with
 
 ## 8. Owner playtesting instructions
 
-**ROM:** `release-demo/` (or `build/jrpg-engine-demo.nes`). NTSC, MMC3,
-controller 1 only. Nothing here needs a debugger — every behaviour below is
+**ROM: `build/jrpg-engine-demo.nes`**, SHA-256
+`2f49343374c01fce77b4fbcbc09d55f6acc4049871ec552d02d91dfae83d6816`.
+
+**NOT `release-demo/`.** An earlier version of this section named that
+directory, which was wrong: it holds the preserved **M1-D.1** artifact
+(`56bb22b5…`), a build with **no collision at all** — so every check below
+would have appeared to fail. `release-demo/` and `release/` are accepted
+historical records and must not be overwritten or regenerated.
+
+NTSC, MMC3, controller 1 only. Nothing here needs a debugger — every behaviour below is
 visible on screen.
 
 ### What to look for first, in the village

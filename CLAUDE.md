@@ -254,8 +254,9 @@ The project's credibility rests on these.
 | **008-C.3** | complete — the parallel qualification gate. `make test-parallel`, **547 tests in 1,060 s against the serial gate's 3,201 s**. `M1D0C3_REPORT.md`, `M1D0C3_HANDOFF.md` |
 | **M1-D.1** | **complete, architecturally accepted** — connected environments and map transitions, owner-approved Candidate B2 presentation. Accepted at `0102d85`, production ROM `97597124…`. `M1D1_REPORT.md`, `M1D1_HANDOFF.md`, `M1D1_TRANSITION_REVIEW.md` (closed). The living description is `docs/architecture/MAP_TRANSITIONS.md` |
 | **M1-D.2** | **complete, pending architectural review** — production NPC management. Map format 4, `ENT_MAX = 8`, map-authored NPCs, instantiate-all activation. **The bounded activation tier is implemented and NOT SHIPPED: it misses frame deadlines during row streaming.** `M1D2_REPORT.md` §6, `M1D2_HANDOFF.md` §3, `M1D2_INVESTIGATION.md`. Living description: `docs/architecture/NPC_MANAGEMENT.md` |
-| **M1-D.3** | **complete, collision architecture accepted.** Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. The architect **revised the synthetic reservation from 4,500 to 3,750**, allocating 750 cycles/frame to collision; production keeps 4,500 and is well inside it. Authoring safety now derives a pacer's bound from **terrain**, not a radius. `M1D3_INVESTIGATION.md` (approved `38b9eea`), `M1D3_REPORT.md`, `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
-| M1-D.4 and later | **not authorised** |
+| **M1-D.3** | **complete, architecturally AND owner-accepted** — `M1D3_CLOSURE.md` at `f8d7ad1`, ROM `2f493433…`. All eight owner validation items PASS. Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. The architect **revised the synthetic reservation from 4,500 to 3,750**, allocating 750 cycles/frame to collision; production keeps 4,500 and is well inside it. Authoring safety now derives a pacer's bound from **terrain**, not a radius. `M1D3_INVESTIGATION.md` (approved `38b9eea`), `M1D3_REPORT.md`, `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
+| **M1-D.4** | **investigation authorised only** — interaction dispatch. Assignment 012: administrative closure and pre-implementation investigation, then **stop at the architectural investigation checkpoint**. |
+| M1-D.5 and later | **not authorised** |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
 `can_step` compared the raw `mt_flags` byte against `COLL_OPEN` instead of
@@ -468,6 +469,17 @@ opposite and the village merchant was authored on the full-width path row,
 whose segment covered the arrival tile the player lands on from the overworld,
 **six metatiles away — twice the old radius, so the old check accepted it.**
 Do not restore a radius-based check of either kind.
+
+**`ENT_BEH_ANIM` ANIMATES A STATIONARY NPC ON PURPOSE, using the existing
+WALKING frames**, because no idle artwork exists. `anim_advance` forces
+`POSE_STAND` when `ent_step` is zero *unless* the behaviour is
+`ENT_BEH_ANIM`, which keeps cycling in place — that is the whole difference
+between `anim` and `still`, and `EmulatedBlockedNpcAnimation` asserts both
+halves. The owner noticed it during M1-D.3 validation and it is recorded as a
+**known presentation limitation, not a defect** (`M1D3_CLOSURE.md` §2). It
+reads as walking on the spot; the cause is missing idle frames, not the
+animation logic. **Dedicated idle animation is deferred to later artwork
+work and is explicitly excluded from Assignment 012.**
 
 **Four things are settled and must not be reopened** (Assignment 008's revised
 architecture response): the accepted M1-C presentation architecture and its
