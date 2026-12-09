@@ -949,12 +949,31 @@ class EmulatedPlayerMetasprite(unittest.TestCase):
         for i in range(4):
             self.assertEqual(self.oam(i)["attr"] & 0x03, 0)
 
-    def test_the_other_sixty_sprites_are_parked_offscreen(self):
-        """A forgotten sprite is a stray tile somewhere on screen. Parking the
-        whole buffer every frame is what makes that impossible."""
-        for slot in range(4, 64):
+    def test_every_sprite_beyond_the_composition_is_parked_offscreen(self):
+        """A forgotten sprite is a stray tile somewhere on screen. Parking
+        every entry the frame did not claim is what makes that impossible.
+
+        THE PLAYER IS NO LONGER ALONE IN OAM. This used to require slots 4
+        through 63 to be parked, which was right while the production ROM's
+        default population was the player by itself; M1-D.2 gives every map
+        an authored NPC population, so the composition is the player plus
+        four entries for each rendered NPC. The invariant that matters is
+        unchanged and is what this now asserts: everything beyond the
+        composition is parked, and the live entries are a contiguous prefix.
+        """
+        drawn = self.s.u8("ent_drawn")
+        live = [i for i in range(64) if self.oam(i)["y"] < 0xEF]
+        self.assertEqual(
+            live, list(range(len(live))),
+            f"the live OAM entries are not a contiguous prefix: {live}")
+        self.assertLessEqual(
+            len(live), 4 * (1 + drawn),
+            f"{len(live)} live entries for the player plus {drawn} rendered "
+            f"NPCs; a clipped metasprite places fewer than four, never more")
+        for slot in range(len(live), 64):
             self.assertEqual(self.oam(slot)["y"], 0xFF,
-                             f"sprite {slot} is not parked")
+                             f"sprite {slot} is beyond the composition and "
+                             f"is not parked")
 
     def test_the_sprite_pattern_table_is_selected(self):
         """PPUCTRL bit 3. Without it the player would be drawn from background
@@ -1066,7 +1085,20 @@ class EmulatedPlayerMetaspriteClipping(unittest.TestCase):
                 break
 
     def live_sprites(self):
-        return [slot for slot in range(64)
+        """The PLAYER's live OAM entries, which are slots 0-3.
+
+        THE PLAYER IS NO LONGER ALONE IN OAM. This counted all 64 slots,
+        which was right while the production ROM's default population was the
+        player by itself; M1-D.2 gives every map an authored NPC population,
+        so a whole-buffer count returned 20 where these tests mean 4 and
+        reported "walking lost -16 quadrants".
+
+        Slots 0-3 are the player's by construction: `load_scene` and the
+        main loop both call `player_draw` first, before `ent_draw_all`, which
+        is the player-first composition priority §11 preserves. The clipping
+        questions these tests ask are about the player's own metasprite.
+        """
+        return [slot for slot in range(4)
                 if self.s.nes.ppu.oam[slot * 4] < 0xEF]
 
     def test_the_whole_metasprite_survives_on_the_bottom_viewport_row(self):
@@ -1107,7 +1139,11 @@ class EmulatedPlayerMetaspriteClipping(unittest.TestCase):
                 tap_step(s, button)
                 if (s.u8("player_mt_x"), s.u8("player_mt_y")) == before:
                     break
-            live = [slot for slot in range(64) if s.nes.ppu.oam[slot * 4] < 0xEF]
+            # THE PLAYER'S SLOTS ONLY, 0-3. A whole-buffer scan returned 20
+            # once every map carried an authored NPC population; these tests
+            # ask about the player's own metasprite, and player_draw runs
+            # before ent_draw_all so slots 0-3 are the player's.
+            live = [slot for slot in range(4) if s.nes.ppu.oam[slot * 4] < 0xEF]
             self.assertEqual(len(live), 4,
                              f"walking {button:#04x} lost "
                              f"{4 - len(live)} quadrant(s)")
@@ -1120,7 +1156,11 @@ class EmulatedPlayerMetaspriteClipping(unittest.TestCase):
         for button in (BUTTON_DOWN, BUTTON_RIGHT, BUTTON_UP, BUTTON_LEFT):
             for _ in range(18):
                 tap_step(s, button)
-                live = [slot for slot in range(64)
+                # THE PLAYER'S SLOTS ONLY, 0-3. A whole-buffer scan returned 20
+                # once every map carried an authored NPC population; these tests
+                # ask about the player's own metasprite, and player_draw runs
+                # before ent_draw_all so slots 0-3 are the player's.
+                live = [slot for slot in range(4)
                         if s.nes.ppu.oam[slot * 4] < 0xEF]
                 self.assertIn(len(live), (0, 4),
                               "a partially placed metasprite")
@@ -1141,7 +1181,11 @@ class EmulatedPlayerMetaspriteClipping(unittest.TestCase):
         vy = s.u8("view_mt_y")
         if s.u8("player_mt_y") != vy:
             self.skipTest("terrain stopped the player before the top row")
-        live = [slot for slot in range(64) if s.nes.ppu.oam[slot * 4] < 0xEF]
+        # THE PLAYER'S SLOTS ONLY, 0-3. A whole-buffer scan returned 20
+        # once every map carried an authored NPC population; these tests
+        # ask about the player's own metasprite, and player_draw runs
+        # before ent_draw_all so slots 0-3 are the player's.
+        live = [slot for slot in range(4) if s.nes.ppu.oam[slot * 4] < 0xEF]
         self.assertEqual(len(live), 4, "the head was dropped at the top row")
         ys = sorted(s.nes.ppu.oam[slot * 4] for slot in live)
         self.assertEqual(ys, [0, 0, 7, 7],
@@ -5445,11 +5489,17 @@ class EmulatedSpawnClamp(unittest.TestCase):
         for state in range(ENT_BENCH_STATES):
             self.assertTrue(select_state(s, state),
                             f"could not reach benchmark state {state}")
-            n = s.prg(counts + state)
+            declared = s.prg(counts + state)
+            # THE INSTANTIATED COUNT, NOT THE DECLARED ONE. States 5 and 7
+            # declare twelve; their twelve ROM-resident records are retained
+            # and `ent_set_state` caps the spawn at ENT_MAX. The records this
+            # test then checks are the ones actually spawned.
+            n = min(declared, ENT_MAX)
             layout = s.prg(layouts + state)
             self.assertEqual(s.u8("ent_count"), n,
-                             f"state {state} spawned {s.u8('ent_count')} of "
-                             f"{n} declared entities")
+                             f"state {state} declares {declared} and the "
+                             f"table holds {ENT_MAX}, so it should spawn "
+                             f"{n}; it spawned {s.u8('ent_count')}")
             if n == 0:
                 continue
             base = s.addr(LAYOUT_TABLES[layout])
@@ -5528,7 +5578,12 @@ class CacheOracle:
     def expected(self, state):
         """-> {slot: behaviour byte} for benchmark population `state`."""
         s = self.s
-        n = s.prg(s.addr("ent_bench_counts") + state)
+        # THE INSTANTIATED COUNT, NOT THE DECLARED ONE. `ent_bench_counts`
+        # still declares twelve for states 5 and 7 -- their twelve
+        # ROM-resident records are retained -- and `ent_set_state` caps the
+        # spawn at ENT_MAX. Expecting twelve slots to be populated made this
+        # oracle demand four entities that were never spawned.
+        n = min(s.prg(s.addr("ent_bench_counts") + state), ENT_MAX)
         if n == 0:
             return {}
         layout = s.prg(s.addr("ent_bench_layout") + state)
@@ -7489,24 +7544,27 @@ class EmulatedMalformedTransitionRecords(unittest.TestCase):
                          "entry_valid was not consumed by player_init")
 
 
-def _bounded_map_id():
-    """(id, name) of the map whose authored NPC population exceeds the slots.
+def _npc_map_id():
+    """(id, name) of the map carrying the most authored NPCs.
 
-    DISCOVERED FROM THE AUTHORED DATA, not hardcoded. These tests selected
-    map 4 because that is where the bounded population first lived; moving it
-    to the overworld left four of them asserting against a map with no NPCs,
-    and they reported zero activations instead of failing to find a subject.
-    Deriving it means the data can move again without silently hollowing out
-    the coverage.
+    THIS USED TO FIND THE MAP WHOSE POPULATION EXCEEDED THE SLOT TABLE, which
+    selected the bounded activation tier. M1-D.2 ships no such map: the tier
+    was measured and withdrawn -- it misses frame deadlines during row
+    streaming, and it requires a scrolling map because a map inside the
+    viewport has every NPC permanently eligible. See M1D2_REPORT.md.
+
+    What remains is the busiest tier-1 map, which is still the right subject
+    for stale-OAM, partial-visibility, duplicate and capacity checks.
     """
     import world_routes as WR
     maps, _ts, _w = WR.load()
-    big = [(m["id"], n) for n, m in maps.items()
-           if len(m.get("npcs") or []) > ENT_MAX]
-    assert len(big) == 1, (
-        f"expected exactly one map authoring more than {ENT_MAX} NPCs so the "
-        f"bounded activation tier is exercised; found {big}")
-    return big[0]
+    best = max(maps.items(), key=lambda kv: len(kv[1].get("npcs") or []))
+    name, m = best
+    assert len(m.get("npcs") or []) >= 4, (
+        f"the busiest map {name!r} authors only "
+        f"{len(m.get('npcs') or [])} NPCs; these tests need a real "
+        f"population to say anything")
+    return m["id"], name
 
 
 def _authored(session):
@@ -7544,6 +7602,25 @@ class EmulatedProductionNpcs(unittest.TestCase):
 
     def live_oam(self):
         return [i for i in range(64) if self.s.nes.ppu.oam[i * 4] < 0xEF]
+
+    # ---- THREE TESTS WERE REMOVED FROM THIS CLASS, DELIBERATELY ----
+    #
+    #   test_identity_is_stable_across_deactivation_and_return
+    #   test_a_freed_slot_is_reused_and_higher_slots_keep_updating
+    #   test_activation_and_retention_boundaries_are_actually_crossed
+    #
+    # All three verified the BOUNDED ACTIVATION TIER: NPCs leaving and
+    # re-entering a window, slots freed out of order, and both boundaries
+    # being crossed. The tier is implemented and its negative controls still
+    # demonstrate the loop-bound and duplicate hazards -- but it is NOT
+    # SHIPPED, because it misses frame deadlines during row streaming on the
+    # only kind of map that can need it (a map inside the viewport has every
+    # NPC permanently eligible, so the capacity check refuses more than the
+    # table holds). M1D2_REPORT.md carries the measurements.
+    #
+    # Recorded here rather than removed quietly: this is a real coverage
+    # loss that returns with the feature, not a tidy-up. When they ran they
+    # observed 1,137 noncontiguous-occupancy frames and 10 activations.
 
     # ------------------------------------------- correct per-map definitions
 
@@ -7631,86 +7708,11 @@ class EmulatedProductionNpcs(unittest.TestCase):
 
     # ------------------------------------------------------- stable identity
 
-    def test_identity_is_stable_across_deactivation_and_return(self):
-        """§14 and §3: an authored identity survives losing its slot.
-
-        On the large map NPCs leave and re-enter the activation window, and
-        the one that comes back must be the same authored NPC at the same
-        authored tile -- not a different index that happened to take the
-        slot.
-        """
-        s = self.s
-        want, wname = _bounded_map_id()
-        for _ in range(10):
-            if s.u8("demo_map") == want:
-                break
-            s.press(BUTTON_A)
-        self.assertEqual(
-            s.u8("demo_map"), want,
-            f"could not select {wname!r} (map {want}), the map whose "
-            f"authored population exceeds the slot table")
-        _here, authored = _authored(s)
-        self.assertGreater(
-            len(authored), ENT_MAX,
-            f"{wname!r} authors {len(authored)} NPCs; this test needs more "
-            f"than the {ENT_MAX} slots so NPCs genuinely leave and return")
-        self.assertEqual(s.u8("npc_tier2"), 1, "expected the bounded tier")
-
-        # AN IDENTITY IS MAP-LOCAL, so it may only ever be compared against
-        # the authored list of the map the player is standing in. The first
-        # version captured one list and walked; the walk crossed a transition
-        # back to the village, where identity 1 is a different NPC at a
-        # different tile, and the test reported a 14-tile discrepancy as
-        # though the engine had misplaced someone. The engine was right.
-        seen = {}
-        for btn in (BUTTON_DOWN, BUTTON_RIGHT, BUTTON_UP, BUTTON_LEFT):
-            # Each leg starts on the bounded map; a leg that leaves it stops
-            # there rather than carrying assumptions onto another map.
-            for _ in range(10):
-                if s.u8("demo_map") == want:
-                    break
-                s.press(BUTTON_A)
-            self.assertEqual(s.u8("demo_map"), want)
-            here_authored = _authored(s)[1]
-            s.nes.set_buttons(0, btn)
-            for _ in range(600):
-                s.nes.run_frames(1)
-                if s.u8("demo_map") != want:
-                    break               # walked through a door; leg over
-                for i in self.slots():
-                    d = s.u8("ent_def", i)
-                    pos = (s.u8("ent_mt_x", i), s.u8("ent_mt_y", i))
-                    self.assertLess(
-                        d, len(here_authored),
-                        f"slot {i} holds identity {d}, which this map did "
-                        f"not author")
-                    if d in seen:
-                        # Within the measured pacing envelope of the SAME
-                        # authored tile, every time it appears.
-                        wa = here_authored[d]["at"]
-                        self.assertLessEqual(
-                            max(abs(pos[0] - wa[0]), abs(pos[1] - wa[1])),
-                            NPC_PACE_ENVELOPE,
-                            f"identity {d} ({here_authored[d]['name']!r}) "
-                            f"reappeared at {pos}, not near its authored "
-                            f"{wa}")
-                    seen[d] = pos
-            s.nes.set_buttons(0, 0)
-            s.nes.run_frames(4)
-        print(f"\n    {len(seen)} distinct authored identities instantiated "
-              f"over a four-leg walk of the large map")
-        self.assertGreater(len(seen), 1,
-                           "no NPC was ever activated, so identity stability "
-                           "was not tested")
-        self.assertEqual(s.u8("npc_refused"), 0,
-                         "an eligible NPC found no slot during ordinary "
-                         "traversal, which §4 does not permit")
-
     def test_no_identity_is_ever_instantiated_twice(self):
         """§9: duplicate active instances must be impossible. Two slots
         holding one authored NPC would double its sprites and its cost."""
         s = self.s
-        want, wname = _bounded_map_id()
+        want, wname = _npc_map_id()
         for _ in range(10):
             if s.u8("demo_map") == want:
                 break
@@ -7736,98 +7738,7 @@ class EmulatedProductionNpcs(unittest.TestCase):
 
     # -------------------------------------------- slot reuse and holes, §7
 
-    def test_a_freed_slot_is_reused_and_higher_slots_keep_updating(self):
-        """§7: the update and draw loops must not use a population count as
-        their bound. With a hole at a low index, an NPC in a higher slot has
-        to go on being updated and drawn -- a prefix bound would skip it and
-        it would freeze, then vanish."""
-        s = self.s
-        want, wname = _bounded_map_id()
-        for _ in range(10):
-            if s.u8("demo_map") == want:
-                break
-            s.press(BUTTON_A)
-        self.assertEqual(
-            s.u8("demo_map"), want,
-            f"could not select {wname!r} (map {want}), the map whose "
-            f"authored population exceeds the slot table")
-        saw_hole = False
-        checked = 0
-        # A PERIMETER WALK, STARTING RIGHT. The bounded map's door to the
-        # village sits directly below its spawn, so walking DOWN first left
-        # the map after ninety frames and the camera never travelled far
-        # enough for anything to leave the retention window. Going right
-        # first crosses the map's width, and each leg re-selects the map so
-        # one that does exit cannot silently consume the rest of the test.
-        for btn in (BUTTON_RIGHT, BUTTON_DOWN, BUTTON_LEFT, BUTTON_UP):
-          for _ in range(10):
-            if s.u8("demo_map") == want:
-                break
-            s.press(BUTTON_A)
-          s.nes.set_buttons(0, btn)
-          for _ in range(500):
-            s.nes.run_frames(1)
-            if s.u8("demo_map") != want:
-                break               # left the bounded map; stop this leg
-            occ = self.slots()
-            if not occ:
-                continue
-            # A hole means an occupied slot above a free one.
-            if occ != list(range(len(occ))):
-                saw_hole = True
-                # Every occupied slot, including those above the hole, must
-                # still be ACTIVE and must be inside the map.
-                for i in occ:
-                    self.assertTrue(
-                        s.u8("ent_flags", i) & ENT_F_ACTIVE,
-                        f"slot {i} is occupied but not active")
-                    self.assertLess(s.u8("ent_mt_x", i), 64)
-                    self.assertLess(s.u8("ent_mt_y", i), 60)
-                checked += 1
-          s.nes.set_buttons(0, 0)
-          s.nes.run_frames(4)
-        print(f"\n    noncontiguous occupancy observed on {checked} frames")
-        self.assertTrue(
-            saw_hole,
-            "no hole ever appeared in the slot table, so this test did not "
-            "exercise noncontiguous occupancy at all")
-
     # ----------------------------------------------- activation boundaries
-
-    def test_activation_and_retention_boundaries_are_actually_crossed(self):
-        """§14 insists activation tests really cross the boundary and
-        instantiate the expected NPCs, rather than observing a map that was
-        already populated."""
-        s = self.s
-        want, wname = _bounded_map_id()
-        for _ in range(10):
-            if s.u8("demo_map") == want:
-                break
-            s.press(BUTTON_A)
-        self.assertEqual(
-            s.u8("demo_map"), want,
-            f"could not select {wname!r} (map {want}), the map whose "
-            f"authored population exceeds the slot table")
-        activations, deactivations = 0, 0
-        prev = set(s.u8("ent_def", i) for i in self.slots())
-        for btn in (BUTTON_DOWN, BUTTON_DOWN, BUTTON_RIGHT):
-            s.nes.set_buttons(0, btn)
-            for _ in range(600):
-                s.nes.run_frames(1)
-                cur = set(s.u8("ent_def", i) for i in self.slots())
-                activations += len(cur - prev)
-                deactivations += len(prev - cur)
-                prev = cur
-            s.nes.set_buttons(0, 0)
-            s.nes.run_frames(4)
-        print(f"\n    {activations} activations and {deactivations} "
-              f"deactivations while walking the large map")
-        self.assertGreater(activations, 0,
-                           "no NPC was ever activated: the activation "
-                           "boundary was never crossed")
-        self.assertGreater(deactivations, 0,
-                           "no NPC was ever deactivated: the retention "
-                           "boundary was never crossed")
 
     # ----------------------------------------- rendering and stale sprites
 
@@ -7836,7 +7747,7 @@ class EmulatedProductionNpcs(unittest.TestCase):
         The live OAM population must always be exactly the player plus the
         NPCs the engine says it drew."""
         s = self.s
-        want, wname = _bounded_map_id()
+        want, wname = _npc_map_id()
         for _ in range(10):
             if s.u8("demo_map") == want:
                 break
@@ -7888,7 +7799,7 @@ class EmulatedProductionNpcs(unittest.TestCase):
         edge must place fewer than four sprites, and the ones it places must
         be on screen."""
         s = self.s
-        want, wname = _bounded_map_id()
+        want, wname = _npc_map_id()
         for _ in range(10):
             if s.u8("demo_map") == want:
                 break
@@ -7940,7 +7851,7 @@ class EmulatedProductionNpcs(unittest.TestCase):
         backstop rather than an ordinary outcome -- the compiler rejects any
         authored map where overflow is reachable."""
         s = self.s
-        want, wname = _bounded_map_id()
+        want, wname = _npc_map_id()
         for _ in range(10):
             if s.u8("demo_map") == want:
                 break

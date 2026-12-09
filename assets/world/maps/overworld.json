@@ -153,58 +153,6 @@
         "solid"
       ],
       "interact": 35
-    },
-    {
-      "name": "o6",
-      "at": [
-        29,
-        26
-      ],
-      "facing": "up",
-      "behaviour": "still",
-      "flags": [
-        "solid"
-      ],
-      "interact": 36
-    },
-    {
-      "name": "o7",
-      "at": [
-        2,
-        14
-      ],
-      "facing": "left",
-      "behaviour": "pace_h",
-      "flags": [
-        "solid"
-      ],
-      "interact": 37
-    },
-    {
-      "name": "o8",
-      "at": [
-        13,
-        27
-      ],
-      "facing": "up",
-      "behaviour": "anim",
-      "flags": [
-        "solid"
-      ],
-      "interact": 38
-    },
-    {
-      "name": "o9",
-      "at": [
-        22,
-        9
-      ],
-      "facing": "left",
-      "behaviour": "still",
-      "flags": [
-        "solid"
-      ],
-      "interact": 39
     }
   ]
 }

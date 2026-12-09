@@ -18,7 +18,7 @@ WORLD_NPC_PLAN = {
   },
   maps = {
     ["village"] = { name = "village", count = 4, beh = {["0"] = 0, ["1"] = 1, ["2"] = 2, ["3"] = 0} },
-    ["overworld"] = { name = "overworld", count = 10, beh = {["0"] = 0, ["1"] = 2, ["2"] = 1, ["3"] = 0, ["4"] = 2, ["5"] = 1, ["6"] = 0, ["7"] = 2, ["8"] = 1, ["9"] = 0} },
+    ["overworld"] = { name = "overworld", count = 6, beh = {["0"] = 0, ["1"] = 2, ["2"] = 1, ["3"] = 0, ["4"] = 2, ["5"] = 1} },
     ["interior"] = { name = "interior", count = 2, beh = {["0"] = 0, ["1"] = 1} },
     ["palette_demo"] = { name = "palette_demo", count = 0, beh = {} },
     ["expanse"] = { name = "expanse", count = 0, beh = {} },

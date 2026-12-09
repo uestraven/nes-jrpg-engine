@@ -41,13 +41,19 @@ def main():
 
     # The map whose authored population exceeds the slot table -- the one
     # that exercises bounded activation. Chosen from the data, not named.
-    bounded = [n for n, m in maps.items()
-               if len(m.get("npcs") or []) > ent_max]
-    if len(bounded) != 1:
+    # THE BUSIEST MAP, not a bounded one. M1-D.2 ships no map whose
+    # population exceeds the slot table: the bounded activation tier was
+    # measured and withdrawn because it misses frame deadlines during row
+    # streaming. The harness walks the busiest tier-1 map instead, which is
+    # where the camera genuinely moves past NPCs.
+    busiest = max(maps.items(),
+                  key=lambda kv: len(kv[1].get("npcs") or []))[0]
+    bounded = [busiest]
+    over = [n for n, m in maps.items() if len(m.get("npcs") or []) > ent_max]
+    if over:
         raise SystemExit(
-            f"expected exactly one map with more than {ent_max} authored "
-            f"NPCs so the harness knows which one is the bounded case; "
-            f"found {bounded}")
+            f"map(s) {over} author more NPCs than the {ent_max}-slot table, "
+            f"which would select the withdrawn bounded activation tier")
 
     lines = [
         "-- GENERATED FILE -- do not edit.",
@@ -94,7 +100,7 @@ def main():
     out = pathlib.Path(args.out)
     out.write_text("\n".join(lines) + "\n")
     print(f"written to {out}")
-    print(f"  ent_max {ent_max}, bounded map {bounded[0]!r}, "
+    print(f"  ent_max {ent_max}, busiest map {bounded[0]!r}, "
           f"{len(itinerary)} itinerary legs")
     for name, m in sorted(maps.items(), key=lambda kv: kv[1]["id"]):
         n = len(m.get("npcs") or [])

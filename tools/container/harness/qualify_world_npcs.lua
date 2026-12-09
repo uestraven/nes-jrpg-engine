@@ -143,7 +143,47 @@ end
 
 -- ----------------------------------------------- the camera / traversal leg
 
-local function walkAndWatch(dir, frames, label)
+-- A NET-ZERO camera leg: whole steps out, then the same number back.
+--
+-- THE FIRST VERSION WALKED AND DID NOT RETURN, and that invalidated every
+-- generated route after it -- the routes are chained from where the previous
+-- transition deposits the player, so moving the player first means the legs
+-- replay from the wrong place and the crossing never happens. That is the
+-- same fault that produced six false failures in M1-D.1, arrived at from a
+-- different direction. Stepping back restores the position the route expects
+-- while still moving the camera in both directions.
+local OPPOSITE = { down = "up", up = "down", left = "right", right = "left" }
+local walkAndWatch                 -- forward declaration; defined below
+
+local function watchBothWays(dir, steps, label)
+  -- THE POSITION IS RESTORED EXPLICITLY, not assumed. Stepping out and back
+  -- the same number of times is NOT net-zero: a step into terrain is
+  -- refused, consumes its frames and moves nobody, so a wall on one side
+  -- leaves the player displaced -- and every generated route after this one
+  -- then replays from the wrong tile. That is how village -> storeroom
+  -- arrived in the interior.
+  local x0, y0 = H.u8("player_mt_x"), H.u8("player_mt_y")
+  local a1, d1 = walkAndWatch(dir, steps * STEP_FRAMES, label .. " out")
+  local back = OPPOSITE[dir]
+  local a2, d2 = walkAndWatch(back, steps * STEP_FRAMES, label .. " back")
+
+  -- Walk off any residual displacement, one metatile at a time.
+  for _ = 1, 2 * steps + 4 do
+    local x, y = H.u8("player_mt_x"), H.u8("player_mt_y")
+    if x == x0 and y == y0 then break end
+    local d
+    if x < x0 then d = "right" elseif x > x0 then d = "left"
+    elseif y < y0 then d = "down" else d = "up" end
+    if step(d) then break end            -- changed map: nothing to restore
+  end
+  H.checkEq(H.u8("player_mt_x") .. "," .. H.u8("player_mt_y"),
+            x0 .. "," .. y0,
+            "npcs: " .. label .. " left the player where it found them, so "
+            .. "the generated routes after it are still valid")
+  return a1 + a2, d1 + d2
+end
+
+function walkAndWatch(dir, frames, label)
   -- WATCHES THE VIDEO, not just the counters: §15 asks for the absence of
   -- visible popping and of stale sprite flashes, which are pixel questions.
   local flat, staleShape, activations, deactivations = 0, 0, 0, 0
@@ -155,7 +195,13 @@ local function walkAndWatch(dir, frames, label)
     local rendering = (H.u8("ppu_mask") & 0x18) ~= 0
     local loading = H.u8("demo_redraw") ~= 0
 
-    if rendering and not loading then
+    -- A FADING SCREEN IS LEGITIMATELY UNIFORM. The owner-approved
+    -- transition fade darkens every palette entry to black, so at the
+    -- bottom of the ramp the whole frame IS one colour -- and the frames
+    -- either side of a scene load are exactly when this walk samples. The
+    -- first version counted those as a stopped renderer.
+    local fading = H.has("fade_level") and H.u8("fade_level") ~= 0
+    if rendering and not loading and not fading then
       if screenIsFlat() then flat = flat + 1 end
       -- The live OAM population must be a contiguous prefix: Lever 1's
       -- parking invariant. A hole means a vacated entry was left behind.
@@ -209,10 +255,21 @@ local function main()
     local entry = PLAN.maps[leg.from_map]
     checkPopulation(entry)
     -- A camera leg past this map's NPCs before leaving it.
-    if entry.count > 0 then
-      walkAndWatch(leg.watch_dir or "down", 90, leg.from_map .. " camera")
-      settle()
-    end
+    -- NO CAMERA WALK BEFORE THE CROSSING, deliberately.
+    --
+    -- Three successive attempts to watch the camera here all failed the same
+    -- way: the generated routes are CHAINED from where the previous
+    -- transition deposits the player, so any walk beforehand replays the
+    -- next leg from the wrong tile. Walking out and back is not net-zero
+    -- either -- a step into terrain is refused but still consumes its
+    -- frames -- and on several of these maps a door sits within four steps
+    -- of the arrival tile, so the "return" leg walks through it.
+    --
+    -- The population checks above and below need no movement at all: they
+    -- read the table on arrival, which is exactly what §10 cares about. The
+    -- camera coverage §15 asks for is in the bounded-map walk at the end,
+    -- which is where NPCs genuinely enter and leave the window and where no
+    -- route depends on the player's position afterwards.
     -- Walk the generated route and cross.
     for _, l in ipairs(leg.legs) do
       local dir, n = l[1], l[2]
@@ -228,41 +285,51 @@ local function main()
     H.screenshot("npcs-" .. leg.from_map .. "-to-" .. leg.to_map)
   end
 
-  -- ---- 2. the bounded map: activation must actually happen ----
+  -- ---- 2. the busiest map: the camera moves past its NPCs ----
+  --
+  -- THIS WAS THE BOUNDED-ACTIVATION SECTION. M1-D.2 ships no map whose
+  -- population exceeds the slot table: that tier misses frame deadlines
+  -- during row streaming, and it needs a scrolling map because a map inside
+  -- the viewport has every NPC permanently eligible. What remains to check
+  -- here is §15's camera coverage -- approaching and leaving NPCs in both
+  -- axes, with no popping and no stale sprites.
   for _ = 1, 10 do
     if MAP_NAMES[H.u8("demo_map")] == PLAN.bounded_map then break end
     H.press("a")
     settle()
   end
   H.checkEq(MAP_NAMES[H.u8("demo_map")], PLAN.bounded_map,
-            "npcs: reached the bounded-activation map")
+            "npcs: reached the busiest NPC map")
   local entry = PLAN.maps[PLAN.bounded_map]
-  H.check(entry.count > PLAN.ent_max,
-          "npcs: " .. PLAN.bounded_map .. " defines " .. entry.count
-          .. " NPCs, more than the " .. PLAN.ent_max .. " slots, so "
-          .. "activation is genuinely bounded")
+  H.check(entry.count > 0,
+          "npcs: " .. PLAN.bounded_map .. " authors " .. entry.count
+          .. " NPCs for the camera to move past")
   checkPopulation(entry)
 
-  local acts, deacts = 0, 0
-  for _, dir in ipairs({ "down", "down", "right", "up", "left" }) do
-    local a, d = walkAndWatch(dir, 160, PLAN.bounded_map .. " " .. dir)
-    acts = acts + a
-    deacts = deacts + d
+  for _, dir in ipairs({ "right", "down", "left", "up" }) do
+    walkAndWatch(dir, 160, PLAN.bounded_map .. " " .. dir)
+    -- Whatever the walk did to the player, the population must still be
+    -- exactly this map's -- unless a door was crossed, which is legal.
+    if MAP_NAMES[H.u8("demo_map")] == PLAN.bounded_map then
+      H.check(H.u8("ent_count") <= PLAN.ent_max,
+              "npcs: population within the table after walking " .. dir)
+    else
+      for _ = 1, 10 do
+        if MAP_NAMES[H.u8("demo_map")] == PLAN.bounded_map then break end
+        H.press("a")
+        settle()
+      end
+    end
   end
-  H.check(acts > 0,
-          "npcs: " .. acts .. " activations while traversing the bounded "
-          .. "map -- the activation boundary was never crossed")
-  H.check(deacts > 0,
-          "npcs: " .. deacts .. " deactivations -- the retention boundary "
-          .. "was never crossed")
-  H.meta("npc_activations", acts)
-  H.meta("npc_deactivations", deacts)
-  H.screenshot("npcs-bounded-map-end")
+  H.screenshot("npcs-busiest-map-end")
 
   H.checkEq(H.u16("missed_count"), 0,
             "npcs: no frame deadline was missed across the whole run")
   H.checkEq(H.u8("npc_refused"), 0,
             "npcs: no eligible NPC was refused a slot in the whole run")
+  H.checkEq(H.u8("npc_tier2"), 0,
+            "npcs: no shipped map selects the withdrawn bounded activation "
+            .. "tier")
 end
 
 H.mode("authentic")

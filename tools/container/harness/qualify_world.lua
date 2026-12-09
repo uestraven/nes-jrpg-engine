@@ -252,7 +252,10 @@ local function qualifyMap(id, tag)
   -- header. The pipeline refuses a spawn on a non-enterable metatile; M1-B
   -- derived the start position instead and put the player inside a tree.
   -- Bumped to 3 by M1-D.1, which added the transition list and grew the
-  -- header to 20 bytes.
+  -- header to 20 bytes, and to 4 by M1-D.2, which added the NPC list and
+  -- grew it to 23. THIS LITERAL HAS NOW GONE STALE TWICE -- once at each
+  -- bump -- so HostHarnessFormatVersion compares it against the build
+  -- config, and it is what caught this one.
   --
   -- THIS LITERAL WENT STALE ONCE. M1-D.1 moved the format to 3 and left this
   -- check asserting 2, so the authentic qualification failed on four maps for
@@ -260,7 +263,7 @@ local function qualifyMap(id, tag)
   -- read the build config, so the number has to be written here --
   -- `HostHarnessFormatVersion` compares it against
   -- config/engine-demo.json so the next bump cannot be silent.
-  H.checkEq(mapField(id, 2), 3, tag .. ": map format version 3")
+  H.checkEq(mapField(id, 2), 4, tag .. ": map format version 4")
 
   -- THE CAMERA, NOT A VIEW ORIGIN. M1-B asserted the view origin sat on an
   -- even metatile boundary and fitted the map, because it stepped by whole

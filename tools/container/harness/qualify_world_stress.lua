@@ -328,13 +328,23 @@ local function main()
     facings[facing] = true
     positions[px .. "," .. py] = true
 
-    -- OAM: exactly four live sprites, the player's 16x16 metasprite, and the
-    -- other sixty parked. An accumulating buffer would show as stray tiles.
+    -- OAM: the player's four native sprites PLUS four for each NPC the
+    -- engine says it rendered, and everything else parked. An accumulating
+    -- buffer would show as stray tiles.
+    --
+    -- THIS USED TO EXPECT EXACTLY FOUR. That was right while the production
+    -- ROM's default population was the player alone; M1-D.2 gives every map
+    -- an authored NPC population, so four is now only correct on a map with
+    -- no NPCs and the check failed on 19 samples. `ent_drawn` is the
+    -- engine's own count of rendered NPCs, and a clipped metasprite places
+    -- fewer than four sprites, so the live total is bounded rather than
+    -- exact.
     local live = 0
     for slot = 0, 63 do
       if H.oam8(slot * 4) < 239 then live = live + 1 end
     end
-    if live ~= 4 and live ~= 0 then
+    local drawn = H.has("ent_drawn") and H.u8("ent_drawn") or 0
+    if live > 4 * (1 + drawn) then
       oamWrong = oamWrong + 1
       H.log("OAM has " .. live .. " live sprites at frame " .. elapsed
             .. ", expected 4")
@@ -471,7 +481,7 @@ local function main()
   H.checkEq(poseWrong, 0,
             "the player's pose and facing stayed in range")
   H.checkEq(oamWrong, 0,
-            "OAM held exactly the player's four native sprites at every sample")
+            "OAM never held more sprites than the player and the rendered NPCs admit")
   H.check(positionChanges > 50,
           "the player's logical position changed " .. positionChanges
           .. " times between samples, so it walked continuously rather than "

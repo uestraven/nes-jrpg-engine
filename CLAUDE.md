@@ -25,6 +25,7 @@ a change and a bug that is invisible until it runs on real hardware.
 | the production ROM's per-frame CPU and VRAM budget | `docs/architecture/PRODUCTION_FRAME_TIMING.md` §4 |
 | entities, NPCs, the entity table, OAM budget | `docs/architecture/ENTITY_SYSTEM.md`, `docs/milestones/M1D0_REPORT.md` |
 | map transitions, the fade, the OAM flush | `docs/architecture/MAP_TRANSITIONS.md` |
+| NPCs, authored populations, activation | `docs/architecture/NPC_MANAGEMENT.md` |
 
 **Before writing any constant that encodes a hardware behaviour — a threshold,
 a register value, a limit — open the reference page and quote it.** Two defects
@@ -251,7 +252,7 @@ The project's credibility rests on these.
 | **008-C.2** | complete, accepted under **Outcome B** — Lever 4, behaviour-definition caching. `ent_beh` is copied from the ROM record at spawn and read with `lda ent_beh, x`; `def_byte_beh` is gone. `M1D0C2_REPORT.md`, `M1D0C2_HANDOFF.md` |
 | **008-C.3** | complete — the parallel qualification gate. `make test-parallel`, **547 tests in 1,060 s against the serial gate's 3,201 s**. `M1D0C3_REPORT.md`, `M1D0C3_HANDOFF.md` |
 | **M1-D.1** | **complete, architecturally accepted** — connected environments and map transitions, owner-approved Candidate B2 presentation. Accepted at `0102d85`, production ROM `97597124…`. `M1D1_REPORT.md`, `M1D1_HANDOFF.md`, `M1D1_TRANSITION_REVIEW.md` (closed). The living description is `docs/architecture/MAP_TRANSITIONS.md` |
-| **M1-D.2** | **authorised, in progress** — production NPC management, assignment 010, branch `m1d-npc-management`. `M1D2_INVESTIGATION.md` is the pre-implementation proposal and the current review checkpoint |
+| **M1-D.2** | **complete, pending architectural review** — production NPC management. Map format 4, `ENT_MAX = 8`, map-authored NPCs, instantiate-all activation. **The bounded activation tier is implemented and NOT SHIPPED: it misses frame deadlines during row streaming.** `M1D2_REPORT.md` §6, `M1D2_HANDOFF.md` §3, `M1D2_INVESTIGATION.md`. Living description: `docs/architecture/NPC_MANAGEMENT.md` |
 | M1-D.3 and later | **not authorised** |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
@@ -333,6 +334,26 @@ player's position, production art or music, a desktop editor, story, PAL
 support, or custom mapper hardware. Do not create the production game
 repository. Assignment 008 §15 sets an architecture review gate: **stop after
 qualification**.
+
+**`ENT_MAX` is 8, and RAM decided it.** Twelve parallel entity arrays mean a
+slot costs twelve bytes; at twelve slots the build left a ten-byte margin over
+the 512-byte reservation, so one new per-slot byte would have breached it. Do
+not raise the table without redoing that arithmetic. `ent_def` carries the
+authored NPC identity — it was write-only before M1-D.2 — and `ENT_FREE` is
+reserved exclusively for an empty slot.
+
+**`ent_count` is a population count and NOTHING may iterate on it.** Both
+`ent_update_all` and `ent_draw_all` iterate the whole table and skip
+unoccupied slots. A prefix bound skips every occupied slot above a hole, and
+the NPC freezes and then vanishes; `break_npc_prefix_bound` is the control.
+
+**The bounded NPC activation tier is implemented and deliberately not
+shipped.** It misses frame deadlines during row streaming — measured, 124
+cycles of idle on the only kind of map that can need it — and it cannot avoid
+a scrolling map, because a map inside the viewport has every NPC permanently
+eligible. A scan cadence is not a fix: it cuts the mean and leaves the worst
+frame unchanged. Do not enable it on authored data without re-measuring, and
+do not treat the loop-invariant hoist as authorised. `M1D2_REPORT.md` §6.
 
 **The accepted M1-D.1 artifacts must be preserved.** The production ROM
 `97597124923ca473f0d6d23f2c1df355e70b7a7a44a2b6630d2d2eb9ecd8238c` at

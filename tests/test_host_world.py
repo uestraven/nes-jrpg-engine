@@ -1094,8 +1094,23 @@ class HostWorldMemoryAllocation(unittest.TestCase):
             self.assertIn(size, ("ENT_MAX", "1"),
                           f"{name} is .res {size}; a per-entity array must be "
                           f"ENT_MAX and a scalar must be 1")
-        self.assertGreaterEqual(ent_max, 12,
-                                "the benchmark needs capacity for twelve")
+        # THE TABLE IS EIGHT SINCE M1-D.2, and this used to require twelve
+        # "because the benchmark needs capacity for twelve". It does not: the
+        # twelve ROM-resident records are retained and `ent_set_state` caps
+        # the spawn at ENT_MAX. Twelve slots would have cost twelve bytes of
+        # RAM per slot and breached the 512-byte reservation the moment any
+        # per-slot state was added -- M1D2_REPORT.md §1.
+        #
+        # What still matters is that the table is a FIXED allocation, which
+        # the per-array check above enforces, and that it can hold the
+        # qualified eight-active workload.
+        self.assertGreaterEqual(
+            ent_max, 8,
+            "the qualified eight-active workload needs eight slots")
+        self.assertLessEqual(
+            ent_max * 12, 2048 - 512,
+            f"{ent_max} slots x 12 parallel arrays would not leave the "
+            f"512-byte reservation any room")
 
     def test_no_entity_state_is_reserved_outside_the_ram_module(self):
         """Invariant 1, in its per-ROM-target form. entity.s must declare no
@@ -1173,7 +1188,8 @@ class HostEngineGameSeparation(unittest.TestCase):
         # added the transition list, and the header grew from the eighteen
         # bytes format 2 actually emitted to a declared twenty -- see
         # HostMapFormat for why "actually emitted" needed saying.
-        self.assertEqual(LIMITS["map_format_version"], 3)
+        # Format 4 added the NPC list and grew the header from 20 to 23.
+        self.assertEqual(LIMITS["map_format_version"], 4)
         self.assertEqual(LIMITS["tileset_format_version"], 1)
         renderer = (REPO / "src" / "world" / "renderer.s").read_text()
         self.assertIn("WORLD_MAP_VERSION", renderer,
@@ -2229,3 +2245,67 @@ class HostHarnessFormatVersion(unittest.TestCase):
             f"config/engine-demo.json declares {want}. The authentic "
             f"qualification would fail on every map for a reason unrelated "
             f"to the ROM.")
+
+
+class HostMesenEntityConstants(unittest.TestCase):
+    """The Mesen entity harness's literals must match the runtime's.
+
+    Mesen's Lua sandbox cannot read world.inc, so the slot-table size and the
+    benchmark populations are written into the harness as literals. BOTH WENT
+    STALE when M1-D.2 reduced the table from twelve slots to eight, and the
+    failure was not clean: reading twelve slots of an eight-element array
+    walks off the end into the next parallel array, so the harness reported
+    plausible nonsense -- "the RENDERED flag count matches ent_drawn (got 5,
+    want 2)" -- rather than an obvious out-of-range error.
+
+    This is the same tripwire as HostHarnessFormatVersion, for the same
+    reason: a literal the sandbox forces us to duplicate needs something
+    outside the sandbox checking it.
+    """
+
+    HARNESS = ("tools", "container", "harness", "qualify_world_entities.lua")
+
+    def harness_src(self):
+        return (support.REPO.joinpath(*self.HARNESS)).read_text()
+
+    def test_the_harness_slot_count_matches_the_runtime(self):
+        inc = (support.REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^ENT_MAX\s*=\s*(\d+)", inc, re.M)
+        self.assertIsNotNone(m, "ENT_MAX is not declared in world.inc")
+        h = re.search(r"^local ENT_MAX = (\d+)", self.harness_src(), re.M)
+        self.assertIsNotNone(
+            h, "the entity harness no longer declares ENT_MAX where this "
+               "test looks; update the tripwire deliberately")
+        self.assertEqual(
+            int(h.group(1)), int(m.group(1)),
+            f"the Mesen entity harness reads {h.group(1)} slots but the "
+            f"runtime table holds {m.group(1)}. Reading past the end of a "
+            f"parallel array returns the next array's bytes, which look like "
+            f"flags and counts.")
+
+    def test_the_harness_populations_match_the_runtime_capped(self):
+        """A benchmark state that declares more than the table instantiates
+        the table, so the harness must expect the capped figure."""
+        src = (support.REPO / "src" / "world" / "entity.s").read_text()
+        m = re.search(r"^ent_bench_counts:\s*\n\s*\.byte\s+([0-9,\s]+)",
+                      src, re.M)
+        self.assertIsNotNone(m, "ent_bench_counts is not where this looks")
+        declared = [int(v) for v in m.group(1).split(",")]
+        inc = (support.REPO / "src" / "world" / "world.inc").read_text()
+        ent_max = int(re.search(r"^ENT_MAX\s*=\s*(\d+)", inc, re.M).group(1))
+        want = [min(c, ent_max) for c in declared]
+
+        # The harness holds the DECLARED table and derives the capped one,
+        # because they are different quantities: the ROM's table still
+        # declares twelve for states 5 and 7 while the spawn caps at ENT_MAX.
+        h = re.search(r"^local DECLARED_COUNTS = \{([0-9,\s]+)\}",
+                      self.harness_src(), re.M)
+        self.assertIsNotNone(h, "DECLARED_COUNTS is not where this looks")
+        got = [int(v) for v in h.group(1).split(",")]
+        self.assertEqual(
+            got, declared,
+            f"the Mesen entity harness declares populations {got} but the "
+            f"ROM's ent_bench_counts holds {declared}")
+        self.assertEqual(
+            [min(c, ent_max) for c in got], want,
+            "the harness's capped expectation disagrees with ENT_MAX")

@@ -107,6 +107,11 @@ WORLD_NEEDED = (
     "ent_count", "ent_visible", "ent_drawn", "ent_refused", "ent_state",
     "ent_def", "ent_mt_x", "ent_mt_y", "ent_off_x", "ent_off_y",
     "ent_dir", "ent_step", "ent_pose", "ent_walk", "ent_flags", "ent_timer",
+    # ent_beh is the 008-C.2 behaviour cache. M1-D.2 reads it from Mesen
+    # to prove each production NPC carries its AUTHORED classification,
+    # which is the one thing a missed cache write would not show in the
+    # rendered output.
+    "ent_beh",
     "ent_init", "ent_set_state", "ent_update_all", "ent_draw_all",
     "ent_screen_pos", "ent_def_table", "ent_def_crowd",
     "ent_bench_counts", "ent_bench_layout",

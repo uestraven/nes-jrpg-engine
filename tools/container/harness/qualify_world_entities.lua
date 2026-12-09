@@ -36,14 +36,35 @@
 -- nothing at all about the new population. It is counted by pressing SELECT
 -- until the state wraps, which is both authentic and self-correcting.
 local ENT_BENCH_STATES = nil            -- set by discoverStateCount()
-local ENT_MAX = 12
+-- THE PRODUCTION SLOT TABLE. M1-D.2 reduced it from twelve to eight so that
+-- production NPC state could fit the RAM reservation.
+--
+-- THIS WAS STILL 12 AFTER THAT CHANGE, and the effect was not a clean
+-- failure: reading twelve slots of an eight-element array walks off the end
+-- into the NEXT parallel array, so flag counts came back as plausible
+-- nonsense -- "the RENDERED flag count matches ent_drawn (got 5, want 2)".
+-- HostMesenEntityConstants now compares this against world.inc.
+local ENT_MAX = 8
 local SPRITE_LIMIT = 8                  -- the PPU's eight sprite output units
 local ENT_F_ACTIVE, ENT_F_VISIBLE, ENT_F_DRAWN = 0x80, 0x20, 0x10
 
--- The populations entity.s's ent_bench_counts declares, in SELECT order. Read
--- from ROM below rather than trusted from here: a table in a script that
--- disagreed with the ROM would silently qualify the wrong workload.
-local EXPECT_COUNTS = { 0, 2, 4, 6, 8, 12, 8, 12, 8, 8 }
+-- TWO DIFFERENT QUANTITIES, and collapsing them is what failed here.
+--
+-- DECLARED_COUNTS is what entity.s's ent_bench_counts table holds, and the
+-- check below reads it from ROM: a script table that disagreed with the ROM
+-- would silently qualify the wrong workload.
+--
+-- ACTIVE_COUNTS is what gets INSTANTIATED. Since M1-D.2 reduced the slot
+-- table to eight, states 5 and 7 still DECLARE twelve -- their twelve
+-- ROM-resident records are retained -- and `ent_set_state` caps the spawn at
+-- ENT_MAX. Expecting the capped figure from the ROM table made the declared
+-- check fail with "state 5 declares 8 NPCs (got 12, want 8)"; the ROM was
+-- right and the expectation had conflated the two.
+local DECLARED_COUNTS = { 0, 2, 4, 6, 8, 12, 8, 12, 8, 8 }
+local EXPECT_COUNTS = {}
+for i, n in ipairs(DECLARED_COUNTS) do
+  EXPECT_COUNTS[i] = (n > ENT_MAX) and ENT_MAX or n
+end
 local LABELS = { "player only", "2 NPCs", "4 NPCs", "6 NPCs", "8 NPCs",
                  "12 NPCs", "8 crowded", "12 crowded",
                  "8 active 3 rendered", "8 active 3 rendered moving" }
@@ -164,9 +185,12 @@ local function main()
   -- does not have.
   for i = 0, ENT_BENCH_STATES - 1 do
     local got = H.cpu8(H.addr("ent_bench_counts") + i)
-    H.checkEq(got, EXPECT_COUNTS[i + 1],
+    H.checkEq(got, DECLARED_COUNTS[i + 1],
               "entities: ROM state " .. i .. " declares "
-              .. EXPECT_COUNTS[i + 1] .. " NPCs")
+              .. DECLARED_COUNTS[i + 1] .. " NPCs")
+    H.check(EXPECT_COUNTS[i + 1] <= ENT_MAX,
+            "entities: state " .. i .. " instantiates at most the "
+            .. ENT_MAX .. " slots the table holds")
   end
 
   H.screenshot("entities-00-player-only")
