@@ -392,6 +392,17 @@ def main() -> int:
                             "the routes are chained from a fresh boot and "
                             "emu.reset is absent in authentic mode")
 
+    for _style, _name in ((0, "capture-abrupt"), (1, "capture-fade")):
+        if want(_name):
+            suite.run_item("capture_transition.lua", "authentic",
+                           name=_name, timeout=1800,
+                           args=[f"style={_style}", "frames=72"],
+                           rom_name="jrpg-engine-demo", symbols="world",
+                           note="a per-frame PNG sequence of one transition "
+                                "for the owner's artistic review. Mesen's Lua "
+                                "API has no video recorder, so the sequence "
+                                "is assembled host-side at the NTSC rate")
+
     if want("world-timing"):
         suite.run_item("qualify_world_timing.lua", "authentic",
                        name="world-timing", timeout=900,

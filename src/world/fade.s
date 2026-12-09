@@ -104,9 +104,26 @@ black:
 ; fade_apply -- write both palettes at the current fade_level, through the
 ; VRAM queue.
 ;
-; Twenty bytes queued: sixteen background at $3F00 and three sprite entries at
-; $3F11. Against Q_BUDGET_WORLD's 84 that is comfortable, and during a fade the
-; player is frozen and the streamer is idle, so the whole budget is free.
+; NINETEEN PALETTE BYTES IN FIVE COMMANDS: sixteen background bytes as four
+; commands of four at $3F00, $3F04, $3F08 and $3F0C, plus three sprite entries
+; at $3F11.
+;
+; TWO DIFFERENT COSTS, AND THEY ARE NOT THE SAME NUMBER:
+;   * queue OCCUPANCY is 39 bytes -- 4 header bytes per command (`queue_write_
+;     bytes` writes length, flags, address high, address low) plus the 19 of
+;     data, plus one shared terminator.
+;   * what the ADMISSION TEST CHARGES is 44, because that routine requires
+;     `len + 5` bytes free per command: the 4 header bytes and a terminator
+;     for each, so a command can always be terminated wherever it lands.
+; 44 is the figure to compare against Q_BUDGET_WORLD's 84, since admission is
+; what refuses a command. That is 52% of the budget.
+;
+; This header used to read "twenty bytes queued ... comfortable", which was
+; the single-command version's figure and outlived the split below. It is
+; still comfortable -- during a fade the player is frozen and the streamer is
+; idle, so the whole budget is free -- but a reader sizing a future per-frame
+; effect against the old comment would have been told a quarter of the budget
+; where the real answer is over half.
 ;
 ; A REFUSED COMMAND IS NOT RETRIED AND NOT IGNORED. `queue_write_bytes`
 ; returns carry set when the queue is full and refuses the command whole --
