@@ -1,20 +1,22 @@
 {
   "$comment": "Temporary engineering map for the M1-A world engine demonstration. ORIGINAL WORK. Game-owned content per decision record 0002. Establishes no setting, geography or narrative.",
-
   "name": "interior",
   "id": 2,
   "tileset": "village",
   "palette": 3,
-  "init_view": [0, 0],
+  "init_view": [
+    0,
+    0
+  ],
   "$spawn_comment": "Where the player starts, in metatiles. The asset pipeline refuses a map whose spawn metatile is not enterable, because a player that starts inside a wall cannot move and the demonstration is unplayable.",
-  "spawn": [4, 4],
-
+  "spawn": [
+    4,
+    4
+  ],
   "$size_comment": "16 x 15 metatiles, exactly one viewport. A stone room with a floor, a rug and two pillars.",
   "width": 16,
   "height": 15,
-
   "$movement_comment": "M1-B movement geometry. Two stone pillars at (7,2) and (8,12) and an interior wall across row 8 with a five-metatile doorway at columns 5-9 divide the room into two halves, so the player has to find the opening. Stone is collision class floor and OPEN -- it is a floor variant, not an obstacle -- so the two 2x2 stone patches on rows 9-10 can be walked across; the pillars and the walls are collision class structure and block. The two single pillars at (7,2) and (8,12) are `wall` rather than `stone_wall`, which matters for more than appearance: wall is palette 2 and the floor is palette 3, so each pillar puts a second palette inside an attribute byte at an odd column. M1-A could not compile that. A pillar built from stone_wall would have been palette 3 like the floor and would have proved nothing.",
-
   "legend": {
     "S": "stone_wall",
     "f": "floor",
@@ -22,7 +24,6 @@
     "s": "stone",
     "B": "wall"
   },
-
   "rows": [
     "SSSSSSSSSSSSSSSS",
     "SffffffffffffffS",
@@ -39,5 +40,21 @@
     "SfffffffBffffffS",
     "SffffffffffffffS",
     "SSSSSSSSSSSSSSSS"
+  ],
+  "$transitions_comment": "Map format 3. Each record is a trigger metatile in THIS map, a destination map, the metatile the player arrives on there, and the direction they face. The compiler validates every field across the whole map set: the destination must exist, the arrival metatile must be inside it and walkable, and two transitions may not share a trigger.",
+  "transitions": [
+    {
+      "at": [
+        6,
+        13
+      ],
+      "to": "village",
+      "enter": [
+        4,
+        6
+      ],
+      "facing": "down",
+      "note": "out of the west house, onto the grass below its door"
+    }
   ]
 }

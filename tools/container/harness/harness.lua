@@ -320,6 +320,14 @@ function H.addr(name)
   return a
 end
 
+-- IS a symbol in the prelude at all? H.addr raises on an unknown name, which
+-- is the right default -- a typo should stop the test rather than silently
+-- read address zero -- but it makes "this symbol should NOT exist" impossible
+-- to assert. A test that a variable was REMOVED from the runtime needs this.
+function H.has(name)
+  return SYM[name] ~= nil
+end
+
 function H.u8(name, offset)
   return emu.read(H.addr(name) + (offset or 0), CPU)
 end

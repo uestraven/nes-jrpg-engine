@@ -1,0 +1,133 @@
+python3 -I tools/gen_linker_cfg.py --config config/rom.json --out build/generated/mmc3_512k.cfg
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/boot/header.d \
+    -o build/obj/src/boot/header.o --listing build/obj/src/boot/header.lst src/boot/header.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/boot/prg_banks.d \
+    -o build/obj/src/boot/prg_banks.o --listing build/obj/src/boot/prg_banks.lst src/boot/prg_banks.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/boot/reset.d \
+    -o build/obj/src/boot/reset.o --listing build/obj/src/boot/reset.lst src/boot/reset.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/boot/vectors.d \
+    -o build/obj/src/boot/vectors.o --listing build/obj/src/boot/vectors.lst src/boot/vectors.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/runtime/ram.d \
+    -o build/obj/src/runtime/ram.o --listing build/obj/src/runtime/ram.lst src/runtime/ram.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/runtime/frame.d \
+    -o build/obj/src/runtime/frame.o --listing build/obj/src/runtime/frame.lst src/runtime/frame.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/runtime/text.d \
+    -o build/obj/src/runtime/text.o --listing build/obj/src/runtime/text.lst src/runtime/text.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/runtime/save.d \
+    -o build/obj/src/runtime/save.o --listing build/obj/src/runtime/save.lst src/runtime/save.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/hardware/ppu/ppu.d \
+    -o build/obj/src/hardware/ppu/ppu.o --listing build/obj/src/hardware/ppu/ppu.lst src/hardware/ppu/ppu.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/hardware/apu/apu.d \
+    -o build/obj/src/hardware/apu/apu.o --listing build/obj/src/hardware/apu/apu.lst src/hardware/apu/apu.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/hardware/input/input.d \
+    -o build/obj/src/hardware/input/input.o --listing build/obj/src/hardware/input/input.lst src/hardware/input/input.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/hardware/mapper/mmc3.d \
+    -o build/obj/src/hardware/mapper/mmc3.o --listing build/obj/src/hardware/mapper/mmc3.lst src/hardware/mapper/mmc3.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/app_entry.d \
+    -o build/obj/src/diagnostics/app_entry.o --listing build/obj/src/diagnostics/app_entry.lst src/diagnostics/app_entry.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/chr_data.d \
+    -o build/obj/src/diagnostics/chr_data.o --listing build/obj/src/diagnostics/chr_data.lst src/diagnostics/chr_data.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/diag.d \
+    -o build/obj/src/diagnostics/diag.o --listing build/obj/src/diagnostics/diag.lst src/diagnostics/diag.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/menu.d \
+    -o build/obj/src/diagnostics/menu.o --listing build/obj/src/diagnostics/menu.lst src/diagnostics/menu.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/status.d \
+    -o build/obj/src/diagnostics/status.o --listing build/obj/src/diagnostics/status.lst src/diagnostics/status.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/graphics.d \
+    -o build/obj/src/diagnostics/graphics.o --listing build/obj/src/diagnostics/graphics.lst src/diagnostics/graphics.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/controller.d \
+    -o build/obj/src/diagnostics/controller.o --listing build/obj/src/diagnostics/controller.lst src/diagnostics/controller.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/audio.d \
+    -o build/obj/src/diagnostics/audio.o --listing build/obj/src/diagnostics/audio.lst src/diagnostics/audio.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/prgbank.d \
+    -o build/obj/src/diagnostics/prgbank.o --listing build/obj/src/diagnostics/prgbank.lst src/diagnostics/prgbank.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/chrbank.d \
+    -o build/obj/src/diagnostics/chrbank.o --listing build/obj/src/diagnostics/chrbank.lst src/diagnostics/chrbank.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/mirror.d \
+    -o build/obj/src/diagnostics/mirror.o --listing build/obj/src/diagnostics/mirror.lst src/diagnostics/mirror.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/savemem.d \
+    -o build/obj/src/diagnostics/savemem.o --listing build/obj/src/diagnostics/savemem.lst src/diagnostics/savemem.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/timing.d \
+    -o build/obj/src/diagnostics/timing.o --listing build/obj/src/diagnostics/timing.lst src/diagnostics/timing.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/diagnostics -I build/generated --bin-include-dir build/generated --create-full-dep build/obj/src/diagnostics/stress.d \
+    -o build/obj/src/diagnostics/stress.o --listing build/obj/src/diagnostics/stress.lst src/diagnostics/stress.s
+/home/paulcoh/.local/cc65-2.19/bin/ld65 -C build/generated/mmc3_512k.cfg -o build/m0-diagnostics.nes -m build/m0-diagnostics.map --dbgfile build/m0-diagnostics.dbg build/obj/src/boot/header.o build/obj/src/boot/prg_banks.o build/obj/src/boot/reset.o build/obj/src/boot/vectors.o build/obj/src/runtime/ram.o build/obj/src/runtime/frame.o build/obj/src/runtime/text.o build/obj/src/runtime/save.o build/obj/src/hardware/ppu/ppu.o build/obj/src/hardware/apu/apu.o build/obj/src/hardware/input/input.o build/obj/src/hardware/mapper/mmc3.o build/obj/src/diagnostics/app_entry.o build/obj/src/diagnostics/chr_data.o build/obj/src/diagnostics/diag.o build/obj/src/diagnostics/menu.o build/obj/src/diagnostics/status.o build/obj/src/diagnostics/graphics.o build/obj/src/diagnostics/controller.o build/obj/src/diagnostics/audio.o build/obj/src/diagnostics/prgbank.o build/obj/src/diagnostics/chrbank.o build/obj/src/diagnostics/mirror.o build/obj/src/diagnostics/savemem.o build/obj/src/diagnostics/timing.o build/obj/src/diagnostics/stress.o
+python3 -I tools/split_rom.py --config config/rom.json --rom build/m0-diagnostics.nes \
+    --prg build/m0-diagnostics.prg --chr build/m0-diagnostics.chr
+python3 -I tools/make_manifest.py --config config/rom.json --rom build/m0-diagnostics.nes \
+    --prg build/m0-diagnostics.prg --chr build/m0-diagnostics.chr --map build/m0-diagnostics.map --out build/m0-diagnostics-manifest.json \
+    --ca65 /home/paulcoh/.local/cc65-2.19/bin/ca65 --ld65 /home/paulcoh/.local/cc65-2.19/bin/ld65
+unset JRPG_QUICK; python3 -I tools/gate_runner.py \
+    --workers 4 --outdir build/gate-parallel
+==============================================================================
+PARALLEL QUALIFICATION GATE
+==============================================================================
+ROM SHA-256 before : d2b6612da0758edb70d7ca420a713289e80aa291daffc1ccdf5221b3f2aac958
+inventory          : 547 tests, discovered
+long runs          : 6 (one per worker, from the skip_if_quick guard)
+                     test_emulated_world.EmulatedWorldStability.test_ten_minutes_of_streaming_leaves_every_invariant_intact
+                     test_emulated_world.EmulatedEntityStability.test_the_qualified_two_npc_workload_sustains_the_full_run
+                     test_emulated_world.EmulatedMovingEntityStability.test_the_moving_eight_active_workload_sustains_the_full_run
+                     test_host_world.HostRunTiers.test_the_guard_is_inert_without_the_environment_variable
+                     test_host_world.HostRunTiers.test_every_long_run_is_behind_the_guard
+                     test_host_world.HostRunTiers.test_the_named_long_runs_all_exist
+workers            : 4 on 8 available CPUs
+  worker 0:  137 tests, including 2 long run(s)
+  worker 1:  137 tests, including 2 long run(s)
+  worker 2:  136 tests, including 1 long run(s)
+  worker 3:  137 tests, including 1 long run(s)
+
+==============================================================================
+WORKER RESULTS
+==============================================================================
+  worker  exit  tests   pass  fail  err  skip   seconds  result
+  (seconds is each worker's OWN measurement, from its result file)
+       0     0    137    137     0    0     0    1060.1  ok
+       1     0    137    137     0    0     0     973.5  ok
+       2     0    136    136     0    0     0    1014.6  ok
+       3     0    137    137     0    0     0     307.6  ok
+
+==============================================================================
+INVENTORY RECONCILIATION
+==============================================================================
+  expected (discovered)      547
+  executed (distinct)        547
+  executions (with repeats)  547
+  missing                    0  []
+  duplicated                 0  []
+  unexpected                 0  []
+
+==============================================================================
+ARTIFACT IDENTITY
+==============================================================================
+  jrpg-engine-demo.nes         unchanged
+  jrpg-engine-demo.map         unchanged
+  jrpg-engine-demo.dbg         unchanged
+  m0-diagnostics.nes           unchanged
+  m0-diagnostics.map           unchanged
+  m0-diagnostics.dbg           unchanged
+  ROM SHA-256 after  : d2b6612da0758edb70d7ca420a713289e80aa291daffc1ccdf5221b3f2aac958
+
+==============================================================================
+QUALIFICATION REPORT
+==============================================================================
+  tests expected / executed  547 / 547
+  passed                     547
+  failed                     0
+  errored                    0
+  skipped                    0
+  workers                    4
+  available CPUs             8
+  slowest worker             1060.1 s
+  fastest worker             307.6 s
+  worker time spread         752.5 s   (71% idle on the least loaded)
+  sum of worker time         3355.8 s
+  TOTAL WALL CLOCK           1060.3 s
+  parallel efficiency        0.79  (sum of worker time / wall x workers)
+  peak child RSS             63 MiB (sum over workers, as the kernel reports it)
+  ROM SHA-256                d2b6612da0758edb70d7ca420a713289e80aa291daffc1ccdf5221b3f2aac958
+  worker logs                build/gate-parallel/worker-*.log
+
+==============================================================================
+VERDICT: PASS -- 547 tests, 0 failures, 0 errors, 0 skips, inventory reconciled, artifacts unchanged
+==============================================================================

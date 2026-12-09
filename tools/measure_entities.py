@@ -62,8 +62,9 @@ MAIN_LOOP = [
 
 # The benchmark populations SELECT cycles through, in order. Labels only; the
 # ROM owns the counts (ent_bench_counts in entity.s).
-BENCH_LABELS = ["player only", "+2", "+4", "+6", "+8", "+12",
-                "+8 crowded", "+12 crowded"]
+# Counted from the source, not hardcoded -- see maplib.bench_labels. This
+# copy was TWO populations short, so the last two were simply never measured.
+BENCH_LABELS = maplib.bench_labels()
 
 DIRECTIONS = [("right", BUTTON_RIGHT), ("down", BUTTON_DOWN),
               ("left", BUTTON_LEFT), ("up", BUTTON_UP)]

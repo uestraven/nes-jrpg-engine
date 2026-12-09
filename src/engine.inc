@@ -149,4 +149,6 @@ SAVESTAT_VALID     = $01
 SAVESTAT_CKSUM_BAD = $04
 SAVESTAT_MAGIC_BAD = $08
 
+.include "oamdma.inc"
+
 .endif

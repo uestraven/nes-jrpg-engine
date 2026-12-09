@@ -24,6 +24,7 @@ a change and a bug that is invisible until it runs on real hardware.
 | background palettes while scrolling, the attribute seam | `docs/architecture/ATTRIBUTE_STREAMING.md`, `docs/decisions/0003` |
 | the production ROM's per-frame CPU and VRAM budget | `docs/architecture/PRODUCTION_FRAME_TIMING.md` §4 |
 | entities, NPCs, the entity table, OAM budget | `docs/architecture/ENTITY_SYSTEM.md`, `docs/milestones/M1D0_REPORT.md` |
+| map transitions, the fade, the OAM flush | `docs/architecture/MAP_TRANSITIONS.md` |
 
 **Before writing any constant that encodes a hardware behaviour — a threshold,
 a register value, a limit — open the reference page and quote it.** Two defects
@@ -243,9 +244,85 @@ The project's credibility rests on these.
 | **M1-A** | complete, fully accepted — `M1A_CLOSURE.md`, tag `m1a-complete` |
 | **M1-B** | complete, owner-accepted, merged — `M1B_CLOSURE.md`, tag `m1b-complete` |
 | **M1-C** | **complete, owner-accepted, merged** — `M1C_CLOSURE.md`, tag `m1c-complete` at `9161f6c` |
-| **M1-D.0** | **complete, awaiting final architecture review** — `M1D0_REPORT.md`, `M1D0_HANDOFF.md`, `M1D0_STREAMING_ANALYSIS.md` |
-| next | **the loop-invariant coordinate hoist, alone**, measured before anything further is authorised |
-| M1-D.1 and later | **not authorised** |
+| **M1-D.0** | **complete, architecturally accepted** — `M1D0_CLOSURE.md` at `012b318`, ROM `d2b6612d…`. Runtime engineering is finished |
+| **008-A** | complete — Lever 0, the loop-invariant coordinate hoist. `M1D0A_REPORT.md`, `M1D0A_HANDOFF.md` |
+| **008-B** | complete — Lever 1, selective OAM parking. `M1D0B_REPORT.md`, `M1D0B_HANDOFF.md` |
+| **008-C / 008-C.1** | complete — the coordinate investigation, the benchmark corrections and the corrected moving baseline. **Lever 2 was investigated and not implemented.** `M1D0C_REPORT.md`, `M1D0C_HANDOFF.md` |
+| **008-C.2** | complete, accepted under **Outcome B** — Lever 4, behaviour-definition caching. `ent_beh` is copied from the ROM record at spawn and read with `lda ent_beh, x`; `def_byte_beh` is gone. `M1D0C2_REPORT.md`, `M1D0C2_HANDOFF.md` |
+| **008-C.3** | complete — the parallel qualification gate. `make test-parallel`, **547 tests in 1,060 s against the serial gate's 3,201 s**. `M1D0C3_REPORT.md`, `M1D0C3_HANDOFF.md` |
+| **M1-D.1** | **complete, owner-approved presentation, pending architectural review** — connected environments and map transitions. `M1D1_REPORT.md`, `M1D1_HANDOFF.md`, `M1D1_TRANSITION_REVIEW.md` (closed). The living description is `docs/architecture/MAP_TRANSITIONS.md` |
+| next | **no runtime work is authorised.** Lever 2 and Lever 3 are deferred permanently as far as M1-D.0 is concerned |
+| M1-D.2 and later | **not authorised** |
+
+**Every CPU figure published before 008-C.1 describes stationary entities.**
+`can_step` compared the raw `mt_flags` byte against `COLL_OPEN` instead of
+masking bits 5–6, so 83 of 84 metatiles were refused and **no benchmark NPC
+ever moved** through M1-D.0, 008-A and 008-B. Populations, OAM,
+sprites-per-scanline and VRAM figures from that period stand; per-entity costs,
+capacities and deficits do not. **The 8-active / 3-rendered deficit was 983
+cycles** on the 008-C.1 baseline, from the moving fixture — not the 867
+measured when nothing moved, and not 008-B's 841. Both earlier figures are
+superseded and must not be reverted to.
+
+**008-C.2's behaviour cache closed it.** The accepted figure was the worst
+measured three-rendered frame of the 36,232-frame sustained run: **4,571
+cycles**, a margin of **+71**. Three representative routes give +346, +346 and
++71; the spread is how much of the map each covers, not measurement noise. The
+binding frame also moved: before the cache the worst frame had *no* entity
+moving, because an idle entity pays ~250 cycles for a movement decision where
+a moving one pays 48 for the advance and skips a class read.
+
+**+71 IS A HISTORICAL M1-D.0 FIGURE AND DESCRIBES A BUILD THAT HAD NO
+TRANSITION SYSTEM AND NO FADE.** It has not been re-measured since, and it
+must not be cited as the integrated runtime's headroom. What the integrated
+runtime measures is **4,829 cycles idle, 16.2%, on its worst measured
+condition** — state 9 moving, complete-frame accounting,
+`M1D1_REPORT.md` §6a — which is **+329** against the 4,500-cycle reservation,
+and about **+180** once the 166-cycle step-completion cost of transition
+detection on a three-record map is composed in. Both of those carry smaller
+samples than the 36,232-frame figure, and neither is an exhaustive worst case.
+**Cite the figure whose build you mean, and say which sample it came from.**
+
+**Four constraints bind any future entity system** — `M1D0_CLOSURE.md` §2,
+the architect's acceptance conditions:
+
+1. **Four rendered NPCs can violate the reservation** (−511 to −161 measured,
+   all row crossings) and also exceed the four-metasprite scanline limit.
+   **Three rendered is binding on both axes**, and the envelope must not be
+   generalised to four.
+2. **Eight synchronized movement decisions during row streaming violate it**
+   by **−567**. The benchmark is safe only because it phases the behaviour
+   timers (`ent_timer = slot * 8 + 8`); a production behaviour system
+   inherits that constraint.
+3. **A behaviour classification change must write `ent_beh` explicitly.** The
+   cache has one initialization point, no invalidation point and no runtime
+   check, deliberately.
+4. **Sampled cycle measurements are not an exhaustive worst case.** 1,200 of
+   36,232 frames were measured instruction-level; the binding class 23 times.
+
+**The eight-active / three-rendered envelope is a qualified synthetic
+resource envelope, not an unconditional production capacity guarantee.** No
+production NPC behaviour, visibility management or activation policy exists;
+42.1% of sustained frames rendered more than three NPCs because nothing stops
+the fixture's NPCs wandering into view. That is M1-D.2's subject.
+
+**Use `maplib.bench_labels()` for benchmark population labels.** Three
+measurement tools each kept their own literal copy and all three were wrong at
+once when the moving fixture was added. `HostBenchmarkLabels` now forbids a
+second copy.
+
+## 10a. Project scope, as revised after M1-D.0
+
+The owner has approved a revised NES scope:
+
+* the NES project delivers a **complete reusable native JRPG engine** and a
+  **polished 30–60 minute demonstration game**;
+* the original 15–25 hour JRPG targets a **separate future SNES engine**;
+* **all essential NES engine functionality and every verification standard are
+  retained**;
+* **no speculative optimization**, and no late-generation graphical ambition
+  beyond demonstrated requirements;
+* the remaining milestone specifications are reassessed after M1 closes.
 
 **M1-D.0 is a measurement and proposal exercise.** A bounded benchmark
 implementation is authorised to measure it. What is *not* authorised: map
@@ -256,6 +333,22 @@ player's position, production art or music, a desktop editor, story, PAL
 support, or custom mapper hardware. Do not create the production game
 repository. Assignment 008 §15 sets an architecture review gate: **stop after
 qualification**.
+
+**The map-transition presentation is owner-approved and locked.** The owner
+selected Candidate B2, the twelve-frame palette fade, by hands-on validation.
+The ramp `1,1,1,1,2,2,2,2,3,3,4,4` must not be refined, shortened or
+lengthened; `HostApprovedFadeRamp` holds it as a literal and the ROM the owner
+actually played is preserved at `evidence/owner-validation/`. The candidate
+comparison machinery — `trans_style`, the START + B gesture, the six-frame
+Candidate B ramp — is deliberately **removed** from the runtime, and
+reintroducing a configurable transition-effects framework is out of scope.
+
+**`load_scene` must flush OAM before unblanking.** `OAM_DMA_NOW` in
+`src/oamdma.inc` is the one definition of that sequence and the NMI handler
+shares it. Removing the forced-blank flush reintroduces a one-frame flash of
+the previous map's sprites on every transition — a defect the owner found by
+playing and that an entire round of automated qualification passed over,
+because the check sampled OAM one DMA too late.
 
 **Four things are settled and must not be reopened** (Assignment 008's revised
 architecture response): the accepted M1-C presentation architecture and its
@@ -268,10 +361,26 @@ hoist is separately assigned. `M1D0_STREAMING_ANALYSIS.md` §4 records why
 frame-splitting is the last resort: five invalidation conditions, and all four
 of M1-C's scheduling defects were of that shape.
 
-**Iterate with `make test-quick`; gate with `make test`, once.** The two
-36,230-frame stability runs are 25 of the gate's 39 minutes for 2 of its ~480
-tests. `test-quick` skips them and says so in its output, so it can never be
-mistaken for a gate run — a gate run reports zero skips. During M1-D.0 the full
+**Iterate with `make test-quick`; gate with `make test`, once.** The **three**
+36,230-frame stability runs — player-only, two-NPC, and the moving
+eight-active workload 008-C.2 added — are most of the gate's running time for
+3 of its ~530 tests. `test-quick` skips them and says so in its output, so it
+can never be mistaken for a gate run — a gate run reports zero skips.
+`HostRunTiers` pins the count at three and names all three, and **the gate
+recipe begins `unset JRPG_QUICK`**: before 008-C.2 it merely did not *set* the
+variable, so `JRPG_QUICK=1 make test` ran the gate with both stability runs
+skipped and reported `OK (skipped=3)`.
+
+**`make test-parallel` runs the same complete inventory in about a third of
+the time** — 547 tests in 1,060 s against the serial 3,201 s — and is suitable
+as the ordinary qualification path. **The serial `make test` is preserved
+permanently as the reference and fallback**; it does not delegate to the
+runner, and `HostGateTargets` asserts that. **Reproduce any parallel failure
+serially before believing it**: no real regression has yet travelled the
+parallel path, so its equivalence is established against passing runs only.
+The runner reconciles the inventory as set algebra over test identifiers —
+missing, duplicated and unexpected are each fatal — because a count alone
+would pass while running one test twice and omitting another. During M1-D.0 the full
 suite was run five times to find stale assertions that a quick run would have
 caught just as well; that cost most of a day. The gate's long runs are
 mandatory for a milestone qualification and wasteful as a development loop.

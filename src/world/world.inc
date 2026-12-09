@@ -21,6 +21,7 @@ WORLD_INC = 1
 
 .include "nes.inc"
 .include "world_defs.inc"
+.include "oamdma.inc"
 
 ; ============================================================ RAM symbols ===
 ; Allocated in src/world/ram_world.s, the single production RAM module.
@@ -52,6 +53,51 @@ WORLD_INC = 1
 .globalzp ent_count, ent_visible, ent_drawn, ent_state, ent_refused
 .global ent_def, ent_mt_x, ent_mt_y, ent_off_x, ent_off_y
 .global ent_dir, ent_step, ent_pose, ent_walk, ent_flags, ent_timer
+.global ent_beh
+.global entry_valid, entry_mt_x, entry_mt_y, entry_dir
+.global trans_sup_valid, trans_sup_x, trans_sup_y
+.global trans_pending, player_arrived, trans_was_walk
+.globalzp map_trans_ptr, map_trans_count
+.global trans_check, trans_validate
+; Shared with trans_check, which refuses a malformed destination and
+; counts it the same way every other rejected engine operation is counted.
+.global count_error
+.global fade_level, fade_buf, fade_refused
+.global fade_apply, fade_out, fade_in, fade_colour
+
+; ---- transition presentation (Assignment 009, owner-approved) ----
+; THE OWNER SELECTED CANDIDATE B2 and the artistic decision is final
+; (assignment 009 final approval, §1-§2). There is now ONE presentation for an
+; ordinary map transition: the twelve-frame palette fade below. The comparison
+; machinery that carried three candidates -- `trans_style`, the boot-style
+; define, the six-frame Candidate B ramp and the START+B gesture -- is gone
+; from the runtime, because a shipped engine should not carry a decision the
+; owner has already made. §3 is explicit that this must NOT become a
+; configurable transition-effects framework.
+;
+; The superseded candidates survive as EVIDENCE, not as code: their
+; measurements are in docs/milestones/M1D1_TRANSITION_REVIEW.md and the two
+; ROMs the owner actually validated are preserved byte-for-byte in
+; evidence/owner-validation/.
+
+; Four distinct darkness levels reach black from any authored colour: the
+; brightest the tileset uses is row 3 ($31, $30), so four subtractions of $10
+; exhaust it.
+FADE_MAX_LEVEL      = 4
+
+; THE APPROVED RAMP IS TWELVE FRAMES EACH WAY, and the length is not a free
+; parameter: §2 says preserve it exactly and do not shorten or lengthen it.
+; `fade_seq` in src/world/fade.s holds the approved shape and this must equal
+; its length -- HostFadeRamp asserts that rather than trusting the two to stay
+; in step.
+FADE_FRAMES         = 12
+
+; The NES palette's unsafe entry. The architect confirmed through NESdev's
+; Errata and PPU palettes pages that $0D can cause video instability on some
+; televisions, so no fade output may be it; $0F is this project's black and
+; every authored palette already uses it as the backdrop.
+COLOUR_BLACK        = $0F
+COLOUR_UNSAFE       = $0D
 
 ; ---- camera and terrain streaming (M1-C) ----
 .globalzp cam_x, cam_y, cam_shown_x, cam_shown_y, cam_max_x, cam_max_y
@@ -155,7 +201,29 @@ MAP_OFF_FLAGS       = 10
 MAP_OFF_ROWS        = 12
 MAP_OFF_SPAWN_X     = 14        ; map format 2
 MAP_OFF_SPAWN_Y     = 15
-MAP_HEADER_BYTES    = 16
+; ---- map format 3: connected environments ----
+; THE HEADER IS TWENTY BYTES. Format 2 emitted eighteen while its own
+; validator and comment said sixteen -- two padding bytes nothing accounted
+; for. Format 3 uses them for the transition list and declares the size;
+; HostMapFormat asserts these offsets against the generator's own constants
+; rather than trusting either copy.
+MAP_OFF_TRANS_PTR   = 16        ; pointer to this map's transition list
+MAP_OFF_TRANS_COUNT = 18        ; how many records it holds; 0 = none
+; A transition record, six bytes, one field each. No bit packing: a packed
+; facing would save one byte per connection against a handful per map.
+TRANS_OFF_AT_X      = 0
+TRANS_OFF_AT_Y      = 1
+TRANS_OFF_TO_MAP    = 2
+TRANS_OFF_TO_X      = 3
+TRANS_OFF_TO_Y      = 4
+TRANS_OFF_TO_DIR    = 5
+; MAP_HEADER_BYTES IS NOT DECLARED HERE. It comes from world_defs.inc,
+; which the generator emits from its own MAP_HEADER_BYTES -- the single
+; source of truth. This line used to read `MAP_HEADER_BYTES = 16` and was
+; the THIRD copy of the header size in the project, alongside the asset
+; validator's `+ 16` and an emitter that actually wrote 18 bytes. Two of the
+; three were wrong. Sixth duplicated-constant defect here; HostMapFormat now
+; asserts the offsets against the generated size.
 MAP_MAGIC0          = $4D   ; 'M'
 MAP_MAGIC1          = $50   ; 'P'
 
@@ -164,6 +232,38 @@ MT_PALETTE_MASK     = %00000011
 MT_TERRAIN_MASK     = %00011100
 MT_TERRAIN_SHIFT    = 2
 MT_COLLISION_MASK   = %01100000
+
+; -----------------------------------------------------------------------------
+; mt_collision -- extract the collision class from a raw mt_flags byte in A.
+;
+; ON ENTRY  A = the byte player_terrain_at returned.
+; ON EXIT   A = the collision class, shifted down to 0..3.
+;           Z is set if and only if the class is COLL_OPEN.
+;
+; USE THIS, NEVER A BARE COMPARISON AGAINST THE RAW BYTE. The collision class
+; is bits 5-6. Bits 2-4 are the TERRAIN class and bits 0-1 are unused, and the
+; terrain class is non-zero for nearly every metatile: of the 84 in the
+; shipped tileset, exactly ONE has a raw flags byte of zero, and NINETEEN are
+; COLL_OPEN with a non-zero raw byte.
+;
+; So `cmp #COLL_OPEN` against the raw byte accepts 1 metatile in 84 and
+; refuses all nineteen walkable ones. THAT MISTAKE HAS BEEN MADE THREE TIMES
+; IN THIS PROJECT:
+;
+;   M1-C   the stability test's collision helper read bits 2-4 and reported
+;          the player as standing in blocking terrain on all thirty samples.
+;   M1-D.0 can_step compared the raw byte, so no benchmark NPC ever moved --
+;          900,000 instructions with zero calls to step_advance.
+;   (the third was the same M1-D.0 defect surviving 008-A and 008-B unnoticed,
+;    because nothing measured movement.)
+;
+; Assignment 008-C.1 section 3 asks for a shared compile-time contract. This
+; is it: one macro, used by both the player and the entity movement paths, at
+; the same runtime cost as the correct open-coded form -- a single `and`.
+; -----------------------------------------------------------------------------
+.macro mt_collision
+        and #MT_COLLISION_MASK
+.endmacro
 MT_COLLISION_SHIFT  = 5
 
 ; Nametable geometry.
@@ -363,8 +463,14 @@ ENT_F_DRAWN         = $10
 ; is to cost the engine's per-entity work, not to act like a character.
 ENT_BEH_STILL       = 0         ; stands, no animation at all
 ENT_BEH_ANIM        = 1         ; stands and animates
-ENT_BEH_PACE        = 2         ; walks back and forth along one axis
-ENT_BEH_COUNT       = 3
+ENT_BEH_PACE        = 2         ; walks back and forth, HORIZONTALLY
+ENT_BEH_PACE_V      = 3         ; walks back and forth, VERTICALLY
+ENT_BEH_COUNT       = 4
+
+; 008-C.1 added ENT_BEH_PACE_V because ENT_BEH_PACE can only ever move
+; horizontally: it forces the first step to DIR_LEFT and thereafter flips bit
+; 0, which keeps a facing in {LEFT, RIGHT} forever. So no benchmark entity
+; could move north or south, and section 5 requires all four directions.
 
 ; A definition record in ROM. Assignment 008 section 7 asks that immutable
 ; ROM-backed definitions be distinguished from mutable RAM-backed state; this
@@ -386,8 +492,10 @@ ENT_MARGIN          = 16
 ; The benchmark population cycle. Assignment 008 section 8 lists the workloads;
 ; these are those plus the two crowded-scanline arrangements section 9 asks
 ; for, in the order SELECT steps through them.
-ENT_BENCH_STATES    = 9     ; 8 cycling populations plus the 008-B
-                            ; eight-active/three-rendered resource fixture
+ENT_BENCH_STATES    = 10    ; 8 cycling populations, the 008-B
+                            ; eight-active/three-rendered STATIONARY
+                            ; resource fixture, and 008-C.1's MOVING
+                            ; equivalent
 
 ; ---- the shared VRAM update queue's command flags -------------------------
 ; Declared here rather than included from engine.inc, which also declares the

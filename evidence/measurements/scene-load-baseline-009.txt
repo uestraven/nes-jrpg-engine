@@ -1,0 +1,28 @@
+SCENE LOAD BASELINE -- Assignment 009 §6 and the presentation amendment §1
+nominal frame 29,781 cycles
+
+  TWO DIFFERENT NUMBERS, measured separately:
+    load cycles   -- the work: nametables, attributes, palettes,
+                     entities. Cannot be removed, only moved.
+    blank cycles  -- what the PLAYER SEES as a black screen, from
+                     the ROM's own PPUMASK shadow going dark to it
+                     coming back.
+
+   map   load cycles  blank cycles  blank frames   NMIs  flushes
+   0->1        791,007       764,354         25.67      0        0
+   1->2        747,903       721,243         24.22      0        0
+   2->3        747,953       721,265         24.22      0        0
+   3->4        797,875       771,229         25.90      0        0
+   4->5        747,955       721,281         24.22      0        0
+   5->0        747,977       721,303         24.22      0        0
+
+  worst scene load               797,875 cycles  (map 3 -> 4)
+  worst visible blank            771,229 cycles  = 25.90 frames
+  NMIs serviced while blank            0
+
+  WHAT THIS MEANS FOR THE PRESENTATION CANDIDATES.
+  The blank interval above is HARDWARE-REQUIRED: it is the scene
+  load itself. Any fade adds frames on top of it, and those are
+  DELIBERATE PRESENTATION TIME. The two must be reported
+  separately -- amendment §1 -- because reducing the first is an
+  optimization and reducing the second is an artistic choice.

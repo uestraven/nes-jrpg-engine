@@ -125,22 +125,60 @@
 ; Clobbers A.
 ; -----------------------------------------------------------------------------
 .proc player_init
+        ; ---- where, and facing which way ----
+        ; THE MAP'S AUTHORED SPAWN unless a transition asked for somewhere
+        ; else. `entry_valid` is consumed here, so it affects exactly one
+        ; scene load: a later diagnostic map change gets the authored spawn
+        ; again rather than inheriting a destination from a transition that
+        ; happened minutes ago.
+        lda entry_valid
+        beq use_spawn
+
+        lda entry_mt_x
+        sta player_mt_x
+        lda entry_mt_y
+        sta player_mt_y
+        lda entry_dir
+        and #$03                    ; DIR_* is two bits; a corrupt record
+        sta player_dir              ; cannot select outside the frame table
+        sta player_move_dir
+        lda #0
+        sta entry_valid             ; consumed
+        jmp common
+
+use_spawn:
         lda map_init_mt_x
         sta player_mt_x
         lda map_init_mt_y
         sta player_mt_y
+        lda #DIR_DOWN               ; facing the viewer, the conventional
+        sta player_dir              ; resting pose for a four-way character
+        sta player_move_dir
 
+common:
+        ; EVERYTHING BELOW IS WHAT SECTION 10 ASKS FOR, and it was already
+        ; here: no partial step, no stale buffered direction, a known pose.
         lda #0
         sta player_off_x
         sta player_off_y
         sta player_step
         sta player_pose
         sta player_walk
-        lda #DIR_DOWN               ; facing the viewer, the conventional
-        sta player_dir              ; resting pose for a four-way character
-        sta player_move_dir
         lda #DIR_NONE
         sta player_buffer
+
+        ; SUPPRESS A TRIGGER AT THE ARRIVAL METATILE, and only there. The
+        ; player may be standing on the reciprocal trigger of the transition
+        ; that brought them here -- the normal case for a two-way door -- and
+        ; firing it would bounce them straight back. Suppressing the one tile
+        ; rather than disarming triggers wholesale is what lets the player
+        ; walk directly onto an exit that happens to be adjacent.
+        lda player_mt_x
+        sta trans_sup_x
+        lda player_mt_y
+        sta trans_sup_y
+        lda #1
+        sta trans_sup_valid
         rts
 .endproc
 
@@ -156,9 +194,31 @@
 ; Clobbers A, X, Y and tmp0-tmp6.
 ; -----------------------------------------------------------------------------
 .proc player_update
+        lda #0
+        sta player_arrived
+
         jsr advance_step
+
+        ; ---- the transition trigger, at the logical movement boundary ----
+        ; Only on the frame a step COMPLETED: offset zero, metatile
+        ; committed, and no new step begun yet. A check that ran every frame
+        ; would fire while the player stood still, and one that ran before
+        ; `advance_step` would fire partway through a step.
+        lda player_arrived
+        beq no_arrival
+        jsr trans_check
+no_arrival:
+
+        ; A pending transition abandons the rest of the frame. There is no
+        ; point starting a step, animating, or -- in world_main -- composing
+        ; OAM and queueing terrain for a map the player has just left.
+        lda trans_pending
+        bne leaving
+
         jsr start_step_if_idle
         jmp advance_animation
+leaving:
+        rts
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -219,6 +279,14 @@ up:
 tick:
         dec player_step
         bne done                    ; still travelling
+
+        ; THE STEP COMPLETED. `player_arrived` is set so the caller can
+        ; evaluate a transition trigger at a point where the position is
+        ; integral -- offset zero, metatile committed. It is the only
+        ; well-defined movement boundary there is, and section 8 requires the
+        ; trigger be evaluated at one.
+        lda #1
+        sta player_arrived
 
         ; ---- the step has completed: commit the metatile coordinate ----
         ; The offset returns to zero and the logical position moves by one
@@ -457,7 +525,7 @@ off_map:
 ; -----------------------------------------------------------------------------
 .proc player_can_enter
         jsr player_terrain_at
-        and #MT_COLLISION_MASK
+        mt_collision                ; world.inc -- the shared contract
         beq open                    ; COLL_OPEN is 0, so this is the fast path
         ; Everything else blocks in M1-B, including COLL_WATER. The class is
         ; kept distinct in the map data for a later milestone; see the header.
@@ -697,5 +765,290 @@ outside:
         jsr ms_draw_16x16
 
 offscreen:
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; trans_check -- is the player standing on a transition trigger?
+;
+; Called from player_update on the frame a step COMPLETED, so player_mt_x and
+; player_mt_y are the new logical metatile and player_off_x/y are zero.
+;
+; On a match: fills entry_mt_x, entry_mt_y, entry_dir, sets demo_map to the
+; destination, sets demo_redraw and trans_pending, and clears trans_armed.
+; The actual scene change is performed by world_main at the top of the next
+; iteration, through the scene loader that already exists.
+;
+; THE SCAN IS LINEAR over this map's own list, which is what Assignment 009
+; section 7 asks for: a handful of connections per map, tested once per
+; completed step. No index, no RAM copy, no map-specific branching. Section 15
+; measures what it costs; an index would need measurement to justify.
+;
+; THE RE-ARM RULE lives here too, and it is the whole of the reciprocal-loop
+; protection:
+;
+;   * a trigger fires only while trans_armed is set;
+;   * firing clears it;
+;   * completing a step onto a metatile that is NOT a trigger sets it.
+;
+; So the player arrives disarmed -- typically standing on the door they came
+; through -- and must step off it before any trigger can fire. Holding the
+; direction button through a transition is therefore safe: the first step on
+; the destination is ordinary, and it re-arms only if it lands somewhere that
+; is not itself a trigger.
+;
+; Clobbers A, X, Y, tmp0, tmp1, ptr.
+; -----------------------------------------------------------------------------
+.proc trans_check
+        ; ---- clear the suppression once the player is somewhere else ----
+        ; Done first, and unconditionally, so a trigger reached on the same
+        ; frame the player leaves the suppressed tile is evaluated normally.
+        lda trans_sup_valid
+        beq have_scan
+        lda player_mt_x
+        cmp trans_sup_x
+        bne moved_off
+        lda player_mt_y
+        cmp trans_sup_y
+        beq have_scan               ; still standing on it
+moved_off:
+        lda #0
+        sta trans_sup_valid
+
+have_scan:
+        lda map_trans_count
+        beq done                    ; this map has no connections at all
+
+        ; ptr = the transition list, in window B.
+        lda map_trans_ptr
+        sta ptr
+        lda map_trans_ptr + 1
+        sta ptr + 1
+
+        ; tmp0 is the BASE OFFSET of the record under test; Y only ever
+        ; indexes within that record. The first version kept the running
+        ; offset in Y and undid the compare's `iny` with an `and #$FE`, which
+        ; is obscure and wrong for odd record sizes.
+        lda #0
+        sta tmp0
+        ldx #0                      ; record index
+
+scan:
+        ldy tmp0
+        lda (ptr), y                ; TRANS_OFF_AT_X
+        cmp player_mt_x
+        bne next
+        iny                         ; TRANS_OFF_AT_Y
+        lda (ptr), y
+        cmp player_mt_y
+        beq found
+next:
+        lda tmp0
+        clc
+        adc #TRANSITION_BYTES
+        sta tmp0
+        inx
+        cpx map_trans_count
+        bcc scan
+done:
+        rts
+
+found:
+        ; A trigger, and tmp0 is its base offset. If the suppression is still
+        ; live the player has not left the tile they arrived on, so this is
+        ; the door they came through and it does nothing.
+        lda trans_sup_valid
+        bne done
+
+        ; ---- READ THE DESTINATION INTO SCRATCH, COMMIT NOTHING YET ----
+        ; The four destination fields are copied out of the record FIRST, so
+        ; that validation can clobber `ptr` -- which it must, to reach the
+        ; destination map's own header -- without losing the record walk.
+        ; Nothing observable is written until the destination is known good.
+        ldy tmp0
+        iny
+        iny                         ; TRANS_OFF_TO_MAP
+        lda (ptr), y
+        sta tmp2
+        iny                         ; TRANS_OFF_TO_X
+        lda (ptr), y
+        sta tmp3
+        iny                         ; TRANS_OFF_TO_Y
+        lda (ptr), y
+        sta tmp4
+        iny                         ; TRANS_OFF_TO_DIR
+        lda (ptr), y
+        sta tmp5
+
+        jsr trans_validate
+        bcc commit
+
+        ; ---- REJECTED: CHANGE NOTHING ----
+        ; The source map, the player, the camera and the presentation are all
+        ; untouched, so the player simply stands on the trigger. The refusal
+        ; is counted because a malformed resource is an engine fault, not a
+        ; gameplay event, and a silent refusal would be indistinguishable
+        ; from a door that does nothing.
+        jsr count_error
+        rts
+
+commit:
+        lda tmp2
+        sta demo_map
+
+        ; ---- A NEW MAP STARTS AT ITS FIRST REGION ----
+        ; The diagnostic A button already does this and says the same thing;
+        ; a walked transition did not, and that was a real defect found by the
+        ; 18,100-frame authentic stress run rather than by any targeted test.
+        ;
+        ; `demo_region` is an index into the destination's aligned viewport
+        ; grid, and the stress run cycles it with B. Arriving in a map with
+        ; FEWER regions than the index left over from the previous map made
+        ; `apply_region` compute an origin outside the destination, so
+        ; `world_set_view` rejected it: one engine error and a blank middle
+        ; row, 4,200 frames in.
+        lda #0
+        sta demo_region
+
+        lda tmp3
+        sta entry_mt_x
+        lda tmp4
+        sta entry_mt_y
+        lda tmp5
+        sta entry_dir
+
+        lda #1
+        sta entry_valid
+        sta demo_redraw
+        sta trans_pending
+        sta trans_was_walk          ; a walked transition, so it gets the
+        rts                         ; approved presentation
+.endproc
+
+; -----------------------------------------------------------------------------
+; trans_validate -- is the destination in tmp2 (map id), tmp3 (entry x),
+;                   tmp4 (entry y), tmp5 (facing) one this engine can enter?
+;
+; Returns carry CLEAR if the destination is good, SET to refuse it.
+; Clobbers A, X, Y, ptr, tmp0, tmp1. tmp2-tmp5 are READ ONLY.
+;
+; WHY THIS EXISTS. `trans_check` used to write `demo_map`, `entry_*` and
+; `entry_valid` straight out of the record. `world_load_map` does validate --
+; it refuses an unknown id, a bad magic or an unsupported version, and commits
+; no state when it refuses -- and `load_scene` then redraws the map that is
+; still loaded, which is coherent on its own.
+;
+; What was NOT coherent is the player. `entry_valid` had already been set, so
+; `player_init` consumed the record's entry coordinates and placed the player
+; at them IN THE MAP THAT WAS STILL LOADED -- a position never checked against
+; that map's bounds or its collision data. A malformed destination therefore
+; applied its player placement to the source scene: the destination partially
+; applied, which is exactly what the validation contract forbids. The fade ran
+; too, presenting a transition that had not happened.
+;
+; So the fix is to check the destination BEFORE anything is committed, and the
+; checks are the ones the contract names: map identity, supported format,
+; entry coordinates, facing, and walkability of the entry metatile.
+;
+; REUSES THE EXISTING MECHANISMS rather than inventing parallel ones: the same
+; `world_map_table`, the same MAP_OFF_* header offsets and magic/version
+; constants `world_load_map` checks, the same `mt_flags` table and the same
+; `mt_collision` macro the player's own collision query uses. It is not a
+; transactional loader and it does not checksum anything -- a deliberately
+; corrupted ROM can still defeat it, which section 1 excludes from scope.
+;
+; NO NEW PERSISTENT RAM: tmp0-tmp5 and ptr are main-thread scratch, and
+; `trans_check` owns them for the duration of the call.
+; -----------------------------------------------------------------------------
+.proc trans_validate
+        ; ---- 1. the map id must name a map that exists ----
+        lda tmp2
+        cmp #WORLD_MAP_COUNT
+        bcs refuse
+
+        ; ---- ptr = world_map_table[id] ----
+        asl a                       ; 16-bit entries
+        tax
+        lda world_map_table, x
+        sta ptr
+        lda world_map_table + 1, x
+        sta ptr + 1
+
+        ; ---- 2. it must be a map, of a format this engine implements ----
+        ; The same three checks `world_load_map` makes, and in the same order:
+        ; believe no other field until the header identifies itself.
+        ldy #MAP_OFF_MAGIC
+        lda (ptr), y
+        cmp #MAP_MAGIC0
+        bne refuse
+        iny
+        lda (ptr), y
+        cmp #MAP_MAGIC1
+        bne refuse
+        ldy #MAP_OFF_VERSION
+        lda (ptr), y
+        cmp #WORLD_MAP_VERSION
+        bne refuse
+
+        ; ---- 3. the entry coordinate must be inside THAT map ----
+        ldy #MAP_OFF_WIDTH
+        lda (ptr), y
+        sta tmp0                    ; destination width, in metatiles
+        cmp tmp3
+        beq refuse                  ; x == width is outside
+        bcc refuse                  ; x > width
+        ldy #MAP_OFF_HEIGHT
+        lda (ptr), y
+        sta tmp1                    ; destination height
+        cmp tmp4
+        beq refuse
+        bcc refuse
+
+        ; ---- 4. the facing must be a direction ----
+        lda tmp5
+        cmp #(DIR_RIGHT + 1)
+        bcs refuse
+
+        ; ---- 5. the entry metatile must be one the player can stand on ----
+        ; The destination's row table, then the row, then the metatile index,
+        ; then its collision class -- the same decode `player_terrain_at`
+        ; performs, against the destination's header rather than the loaded
+        ; map's `map_rows_ptr`, because the destination is not loaded yet.
+        ldy #MAP_OFF_ROWS
+        lda (ptr), y
+        sta tmp0
+        iny
+        lda (ptr), y
+        sta tmp1
+        lda tmp0
+        sta ptr
+        lda tmp1
+        sta ptr + 1
+
+        ; row pointer = rows[y], 16-bit entries
+        lda tmp4
+        asl a
+        tay
+        lda (ptr), y
+        sta tmp0
+        iny
+        lda (ptr), y
+        sta tmp1
+        lda tmp0
+        sta ptr
+        lda tmp1
+        sta ptr + 1
+
+        ; metatile index = row[x], then its flags
+        ldy tmp3
+        lda (ptr), y
+        tay
+        lda mt_flags, y
+        mt_collision                ; world.inc -- the shared contract
+        bne refuse                  ; COLL_OPEN is 0; anything else blocks
+        clc
+        rts
+refuse:
+        sec
         rts
 .endproc

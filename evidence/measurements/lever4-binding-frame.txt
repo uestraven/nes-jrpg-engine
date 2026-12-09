@@ -1,0 +1,30 @@
+state 9: active 8, visible 3, rendered 3
+route 280 frames, every one measured instruction-level
+
+valid frames 280   overruns 0   incomplete 0   calls discarded in flight 0
+
+caller attribution over the whole route (cycles inside def_byte_beh):
+   behaviour+3                   160584
+   anim_advance+8                160498
+
+bands, each frame's idle and lookup from the SAME interval:
+   any valid frame                           idle   3517-21979  lookup   862-1378  calls 10-16  (280 frames)
+   exactly 3 rendered                        idle   3517-21401  lookup   862-1378  calls 10-16  (264 frames)
+   ROW crossing + exactly 3 rendered         idle   3517-19819  lookup   862-1378  calls 10-16  (18 frames)
+
+THE BINDING FRAME (row crossing, 3 rendered, least idle):
+   reclaimable idle                    3517   MEASURED
+   ent_update_all                      2288   MEASURED
+   def_byte_beh, 16 calls                1378   MEASURED
+   replacement, 16 x lda abs,x             64   CALCULATED
+   projected net recovery              1314   PROJECTION
+   projected idle                      4831   PROJECTION
+   reservation                         4500
+   projected margin                    +331   PROJECTION
+
+The replacement figure is CALCULATED from the instruction that would
+replace the call. Nothing here is a measurement of a cache, because no
+cache exists. The jsr/rts pair would also go, so the real recovery is
+likely slightly larger -- not claimed.
+
+per-frame records written to evidence/measurements/lever4-binding-frame.json

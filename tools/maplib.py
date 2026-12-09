@@ -117,3 +117,45 @@ def symbols(map_path, dbg_path=None) -> dict:
         for name, value in parse_dbg_symbols(dbg_path).items():
             table.setdefault(name, value)
     return table
+
+
+# ---------------------------------------------------------------------------
+# Benchmark population labels.
+#
+# THERE WERE THREE COPIES OF THIS LIST, in frame_budget.py,
+# benchmark_entities.py and measure_entities.py, and all three went stale when
+# Assignment 008-C.1 added the moving fixture: `frame_budget.py --states 8,9`
+# died with an IndexError after printing a complete and correct state-8 table.
+# That is the fourth time in this project a duplicated copy of a ROM constant
+# has produced a wrong result or a false failure, so the count now comes from
+# the source and the labels are checked against it.
+BENCH_LABELS = [
+    "player only", "+2 NPCs", "+4 NPCs", "+6 NPCs", "+8 NPCs", "+12 NPCs",
+    "+8 crowded", "+12 crowded", "8 active / 3 rendered",
+    "8 active / 3 rendered, moving",
+]
+
+WORLD_INC = pathlib.Path(__file__).resolve().parent.parent / "src" / "world" \
+    / "world.inc"
+
+
+def bench_state_count(inc_path=None) -> int:
+    """ENT_BENCH_STATES, read from the assembly source that defines it."""
+    text = pathlib.Path(inc_path or WORLD_INC).read_text()
+    m = re.search(r"^ENT_BENCH_STATES\s*=\s*(\d+)", text, re.MULTILINE)
+    if not m:
+        raise ValueError(f"ENT_BENCH_STATES not found in {inc_path or WORLD_INC}")
+    return int(m.group(1))
+
+
+def bench_labels(inc_path=None) -> list:
+    """One label per benchmark population, as many as the ROM actually has.
+
+    A state beyond the labelled ones is named rather than crashing, so adding
+    a population to the ROM can never again stop a measurement tool dead.
+    """
+    n = bench_state_count(inc_path)
+    labels = list(BENCH_LABELS[:n])
+    while len(labels) < n:
+        labels.append(f"state {len(labels)} (unlabelled)")
+    return labels

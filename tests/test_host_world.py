@@ -15,11 +15,13 @@ Three things are checked here, and they are different in kind:
 The rendering itself is verified against the compiled resources under Mesen,
 not here: see tools/container/harness/qualify_world.lua.
 """
+import hashlib
 import importlib.util
 import json
 import os
 import pathlib
 import re
+import subprocess
 import unittest
 
 import support   # must come first: it puts tools/ on sys.path
@@ -1053,10 +1055,27 @@ class HostWorldMemoryAllocation(unittest.TestCase):
     # ------------------------------------------- the entity table (M1-D.0)
     def test_the_entity_table_is_a_fixed_capacity_allocation(self):
         """Assignment 008 section 7 asks for a compact fixed-capacity table.
-        Fixed capacity means the eleven arrays are all exactly ENT_MAX bytes
+        Fixed capacity means every per-entity array is exactly ENT_MAX bytes
         and the allocation does not depend on the map -- so a reader of the
         map file can see the whole entity cost at a glance, and no map can
-        make it grow."""
+        make it grow.
+
+        THE ARRAYS ARE NAMED, not just counted. The count alone went from 11
+        to 12 when Assignment 008-C.2 added `ent_beh`, and a bare number
+        would have been satisfied by any twelfth array at all -- including one
+        added by accident. Adding a per-entity array is a deliberate RAM
+        decision: 12 bytes at the benchmark capacity, 8 in the proposed
+        production configuration, and it must be recorded in
+        PRODUCTION_MEMORY_MAP.md as well as here.
+        """
+        expected = [
+            "ent_def",      # ROM definition index; ENT_FREE = empty
+            "ent_mt_x", "ent_mt_y",
+            "ent_off_x", "ent_off_y",
+            "ent_dir", "ent_step", "ent_pose", "ent_walk",
+            "ent_flags", "ent_timer",
+            "ent_beh",      # 008-C.2: the cached behaviour classification
+        ]
         inc = (REPO / "src" / "world" / "world.inc").read_text()
         m = re.search(r"^ENT_MAX\s*=\s*(\d+)", inc, re.M)
         self.assertIsNotNone(m, "ENT_MAX is not declared in world.inc")
@@ -1064,9 +1083,13 @@ class HostWorldMemoryAllocation(unittest.TestCase):
         ram = (REPO / "src" / "world" / "ram_world.s").read_text()
         arrays = re.findall(r"^(ent_\w+):\s*\.res\s+(\S+)", ram, re.M)
         sized = [(n, s) for n, s in arrays if s == "ENT_MAX"]
-        self.assertEqual(len(sized), 11,
-                         f"expected 11 per-entity arrays of ENT_MAX bytes, "
-                         f"found {len(sized)}: {[n for n, _ in sized]}")
+        self.assertEqual(
+            [n for n, _ in sized], expected,
+            f"the per-entity arrays are not the expected set. Found "
+            f"{[n for n, _ in sized]}. Adding or removing one changes the "
+            f"RAM cost per entity -- update this list, "
+            f"PRODUCTION_MEMORY_MAP.md and the memory figures in the "
+            f"milestone report together.")
         for name, size in arrays:
             self.assertIn(size, ("ENT_MAX", "1"),
                           f"{name} is .res {size}; a per-entity array must be "
@@ -1146,8 +1169,11 @@ class HostEngineGameSeparation(unittest.TestCase):
 
     def test_compiled_resources_carry_a_format_version(self):
         # Map format 2 added the validated spawn, which M1-C needs because
-        # there is no longer a viewport to centre the player in.
-        self.assertEqual(LIMITS["map_format_version"], 2)
+        # there is no longer a viewport to centre the player in. Format 3
+        # added the transition list, and the header grew from the eighteen
+        # bytes format 2 actually emitted to a declared twenty -- see
+        # HostMapFormat for why "actually emitted" needed saying.
+        self.assertEqual(LIMITS["map_format_version"], 3)
         self.assertEqual(LIMITS["tileset_format_version"], 1)
         renderer = (REPO / "src" / "world" / "renderer.s").read_text()
         self.assertIn("WORLD_MAP_VERSION", renderer,
@@ -1384,25 +1410,822 @@ class HostRunTiers(unittest.TestCase):
         # here, every gate run would be skipping its stability tests.
         self.assertIsNone(support.skip_if_quick(probe, "a probe"))
 
-    def test_both_long_runs_are_behind_the_guard(self):
-        """Neither more nor fewer: if a third long test is added it should be
-        added to the tier deliberately, and if one of these loses its guard
-        the quick run stops being quick."""
+    LONG_RUNS = 3       # player-only, two-NPC, and moving eight-active
+
+    def test_every_long_run_is_behind_the_guard(self):
+        """Neither more nor fewer. Adding a long test means adding it to the
+        tier deliberately; losing a guard means the quick run stops being
+        quick. Assignment 008-C.2 §17 requires a mixed-population stability
+        run to be included in the quick-tier contract explicitly, which is
+        why this count went from two to three."""
         src = (REPO / "tests" / "test_emulated_world.py").read_text()
         guarded = re.findall(r"support\.skip_if_quick\(\s*self", src)
         self.assertEqual(
-            len(guarded), 2,
+            len(guarded), self.LONG_RUNS,
             f"{len(guarded)} tests are behind the quick-run guard; expected "
-            f"the two 36,230-frame stability runs. Adding a long test? Guard "
-            f"it and update this count.")
+            f"{self.LONG_RUNS} -- the player-only, two-NPC and moving "
+            f"eight-active 36,230-frame runs. Adding a long test? Guard it "
+            f"and update this count.")
 
-    def test_the_gate_target_does_not_set_the_quick_variable(self):
+    def test_the_named_long_runs_all_exist(self):
+        """The count alone would pass if a guard moved to the wrong test."""
+        src = (REPO / "tests" / "test_emulated_world.py").read_text()
+        for name in ("test_ten_minutes_of_streaming_leaves_every_invariant_intact",
+                     "test_the_qualified_two_npc_workload_sustains_the_full_run",
+                     "test_the_moving_eight_active_workload_sustains_the_full_run"):
+            self.assertIn(f"def {name}(", src,
+                          f"{name} is gone; the quick-tier contract names it")
+            body = src.split(f"def {name}(", 1)[1][:600]
+            self.assertIn("skip_if_quick", body,
+                          f"{name} is no longer behind the quick-run guard, "
+                          f"so `make test-quick` would run it")
+
+    def test_the_quick_flag_state_is_reported(self):
+        """A PROBE, not a check. It prints whether the quick flag is in
+        effect inside this process and asserts nothing about it, so it passes
+        on both tiers. `test_the_gate_recipe_clears_an_inherited_quick_flag`
+        runs this one test through the REAL `make test` recipe with
+        JRPG_QUICK=1 in the parent environment and reads the printed line --
+        which is how the gate's EFFECTIVE behaviour gets checked instead of
+        its text."""
+        print(f"\n    JRPG_QUICK_EFFECTIVE={support.QUICK}")
+        self.assertIn(support.QUICK, (True, False))
+
+    @staticmethod
+    def _gate_recipe():
+        """The gate's recipe, as make itself expands it."""
+        out = subprocess.run(
+            ["make", "-n", "test"], cwd=REPO, capture_output=True, text=True,
+            env={**os.environ, "JRPG_QUICK": "1"})
+        lines = [l for l in out.stdout.splitlines()
+                 if "unittest discover" in l and "JRPG_QUICK=1" not in l]
+        return lines
+
+    def test_the_gate_recipe_clears_an_inherited_quick_flag(self):
+        """§17 of Assignment 008-C.2, and a real hole.
+
+        The gate did not SET JRPG_QUICK, which the old version of this test
+        checked -- but it inherited whatever the surrounding environment had.
+        `JRPG_QUICK=1 make test` therefore ran the qualification gate with
+        both 36,230-frame stability runs skipped and reported
+        `OK (skipped=3)`. A gate that silently skips its two most expensive
+        tests is worse than no gate, because it looks like one.
+
+        This runs the gate's own recipe -- one cheap test selected -- with
+        JRPG_QUICK=1 deliberately exported, and requires the flag to be
+        INEFFECTIVE inside it.
+        """
+        lines = self._gate_recipe()
+        self.assertEqual(
+            len(lines), 1,
+            f"expected exactly one unittest invocation in the gate recipe, "
+            f"found {len(lines)}: {lines}")
+        probe = subprocess.run(
+            ["sh", "-c", lines[0] + " -k test_the_quick_flag_state_is_reported"],
+            cwd=REPO, capture_output=True, text=True,
+            env={**os.environ, "JRPG_QUICK": "1"})
+        combined = probe.stdout + probe.stderr
+        self.assertIn(
+            "JRPG_QUICK_EFFECTIVE=False", combined,
+            "the gate recipe ran with JRPG_QUICK=1 inherited and the quick "
+            "flag was STILL in effect, so the gate would skip its stability "
+            "runs:\n" + combined[-2000:])
+        self.assertNotIn(
+            "skipped", combined,
+            "the gate recipe skipped a test with JRPG_QUICK=1 inherited:\n"
+            + combined[-2000:])
+        self.assertEqual(probe.returncode, 0, combined[-2000:])
+
+    def test_the_quick_target_still_sets_the_flag(self):
+        """The other half: test-quick must actually be quick."""
         mk = (REPO / "Makefile").read_text()
-        gate = re.search(r"^test: build\n(\t.*\n)+", mk, re.M)
-        self.assertIsNotNone(gate, "the `test` target is not where expected")
-        self.assertNotIn("JRPG_QUICK", gate.group(0),
-                         "the qualification gate sets JRPG_QUICK, which would "
-                         "make it skip the stability runs")
         quick = re.search(r"^test-quick: build\n(\t.*\n)+", mk, re.M)
         self.assertIsNotNone(quick, "there is no test-quick target")
         self.assertIn("JRPG_QUICK=1", quick.group(0))
+        out = subprocess.run(["make", "-n", "test-quick"], cwd=REPO,
+                             capture_output=True, text=True,
+                             env={k: v for k, v in os.environ.items()
+                                  if k != "JRPG_QUICK"})
+        self.assertIn("JRPG_QUICK=1", out.stdout,
+                      "test-quick no longer sets the flag, so the quick tier "
+                      "would run the full 39-minute gate")
+
+
+class HostCollisionClassification(unittest.TestCase):
+    """The collision class is bits 5-6 and NOTHING ELSE may be consulted.
+
+    Assignment 008-C.1 §3. This confusion has occurred three times: M1-C's
+    stability helper read the terrain bits and reported the player inside
+    blocking terrain on all thirty samples, and M1-D.0's `can_step` compared
+    the whole raw byte, which stopped every benchmark NPC from ever moving.
+
+    These are HOST tests over the real compiled tileset, so they are fast and
+    they fail on the data rather than on a route that happens to touch the
+    wrong metatile.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        support.require_world_build()
+        cls.s = support.WorldSession()
+        hdr = cls.s.addr("world_tileset_header")
+        cls.count = cls.s.prg(hdr)
+        base = cls.s.addr("mt_flags")
+        cls.flags = [cls.s.prg(base + i) for i in range(cls.count)]
+
+    @staticmethod
+    def collision(raw):
+        return (raw >> 5) & 0x03
+
+    @staticmethod
+    def terrain(raw):
+        return (raw >> 2) & 0x07
+
+    def test_the_tileset_has_walkable_metatiles_with_terrain_bits_set(self):
+        """The precondition that makes the whole class meaningful. If every
+        open metatile had a zero raw byte, comparing the raw byte would be
+        harmless and these tests would prove nothing."""
+        open_nonzero = [f for f in self.flags
+                        if self.collision(f) == 0 and f != 0]
+        self.assertGreater(
+            len(open_nonzero), 0,
+            "no metatile is COLL_OPEN with a non-zero raw flags byte, so the "
+            "raw-byte comparison would be harmless and this class is vacuous")
+        # Recorded as a figure so a tileset change that weakens it is visible.
+        self.assertGreaterEqual(len(open_nonzero), 10,
+                                f"only {len(open_nonzero)} walkable metatiles "
+                                f"carry terrain bits")
+
+    def test_comparing_the_raw_byte_would_refuse_almost_everything(self):
+        """The defect, quantified. Exactly one metatile in the tileset has a
+        raw byte of zero, so `cmp #COLL_OPEN` on the raw value accepts one
+        metatile in 84 and refuses every other walkable one."""
+        raw_zero = [f for f in self.flags if f == 0]
+        open_class = [f for f in self.flags if self.collision(f) == 0]
+        self.assertEqual(
+            len(raw_zero), 1,
+            f"{len(raw_zero)} metatiles have a raw byte of zero; the figure "
+            f"this project's history rests on is one")
+        self.assertGreater(
+            len(open_class), len(raw_zero),
+            "the raw-byte test and the collision-class test agree on this "
+            "tileset, so nothing here is being verified")
+
+    def test_every_collision_class_the_format_defines_is_distinguished(self):
+        """All four two-bit values appear, and each is classified by the mask
+        and not by the raw byte."""
+        seen = {self.collision(f) for f in self.flags}
+        self.assertIn(0, seen, "no COLL_OPEN metatile")
+        self.assertIn(1, seen, "no COLL_SOLID metatile")
+        for f in self.flags:
+            self.assertEqual(f & 0x60, self.collision(f) << 5,
+                             f"${f:02X}: the mask and the shift disagree")
+
+    def test_blocking_metatiles_span_several_terrain_classes(self):
+        """§3 asks for blocking classification with DIFFERENT terrain
+        classifications, so that a test cannot pass by accident on a tileset
+        where blocking and terrain happen to correlate."""
+        terrains = {self.terrain(f) for f in self.flags
+                    if self.collision(f) != 0}
+        self.assertGreaterEqual(
+            len(terrains), 2,
+            f"blocking metatiles carry only terrain class(es) {terrains}; "
+            f"the test cannot distinguish the two fields")
+
+    def test_both_movement_paths_use_the_shared_contract(self):
+        """§3's compile-time contract. Player and NPC movement must extract
+        the class the same way, and neither may compare a raw
+        player_terrain_at result."""
+        for name in ("player.s", "entity.s"):
+            src = (REPO / "src" / "world" / name).read_text()
+            body = "\n".join(line.split(";", 1)[0]
+                             for line in src.splitlines())
+            self.assertIn(
+                "mt_collision", body,
+                f"{name} does not use the shared mt_collision contract")
+            # The dangerous shape: comparing the terrain result directly.
+            for bad in ("cmp #COLL_OPEN", "cmp #COLL_SOLID",
+                        "cmp #COLL_WATER"):
+                self.assertNotIn(
+                    bad, body,
+                    f"{name} contains `{bad}`. A collision class must be "
+                    f"extracted with mt_collision first -- comparing a raw "
+                    f"mt_flags byte against a class constant is the defect "
+                    f"that stopped every NPC from moving.")
+
+    def test_the_mask_is_the_documented_field(self):
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^MT_COLLISION_MASK\s*=\s*%([01]+)", inc, re.M)
+        self.assertIsNotNone(m)
+        self.assertEqual(int(m.group(1), 2), 0x60,
+                         "MT_COLLISION_MASK is not bits 5-6")
+        self.assertIn(".macro mt_collision", inc,
+                      "the shared contract macro is gone")
+
+
+class HostTerrainLookupDescription(unittest.TestCase):
+    """No comment may describe `player_terrain_at` as returning a class.
+
+    Assignment 008-C.1 §4. The routine returns the RAW `mt_flags` byte. A
+    comment in `entity.s` said it "returns the collision class", `can_step`
+    was written against the comment rather than the routine, and no NPC moved
+    for three assignments.
+
+    The comment was the defect and the instruction was its consequence, so the
+    comment gets a tripwire too.
+    """
+
+    FILES = ("src/world/player.s", "src/world/entity.s",
+             "src/world/world.inc")
+
+    def test_no_comment_claims_a_decoded_collision_class(self):
+        bad = []
+        for rel in self.FILES:
+            text = (REPO / rel).read_text()
+            for n, line in enumerate(text.splitlines(), 1):
+                stripped = line.strip()
+                if not stripped.startswith(";"):
+                    continue
+                low = stripped.lower()
+                if "player_terrain_at" not in low:
+                    continue
+                # The claim we must never make again, in its likely phrasings.
+                for claim in ("returns the collision class",
+                              "returns a collision class",
+                              "returns the collision classification",
+                              "returns the class"):
+                    if claim in low:
+                        bad.append(f"{rel}:{n}: {stripped}")
+        self.assertEqual(
+            bad, [],
+            "a comment describes player_terrain_at as returning a decoded "
+            "collision class. It returns the RAW mt_flags byte; the class is "
+            "bits 5-6 and needs the mt_collision macro. This exact sentence "
+            "is why no NPC moved through M1-D.0, 008-A and 008-B:\n  "
+            + "\n  ".join(bad))
+
+    def test_the_routines_own_header_says_raw_byte(self):
+        """The authoritative description must be unambiguous at the source."""
+        src = (REPO / "src" / "world" / "player.s").read_text()
+        head = src.split(".proc player_terrain_at")[0].splitlines()[-14:]
+        head = "\n".join(head).lower()
+        self.assertIn("flags byte", head,
+                      "player_terrain_at's header no longer says it returns "
+                      "the flags byte")
+
+
+class HostBenchmarkLabels(unittest.TestCase):
+    """The population label list, which must not be duplicated again.
+
+    THREE TOOLS CARRIED THEIR OWN COPY and all three were wrong at once when
+    Assignment 008-C.1 added the moving fixture: `frame_budget.py --states 8,9`
+    printed a complete, correct state-8 table and then died with an
+    IndexError, and `measure_entities.py` was two populations short so its
+    last two states were simply never measured. That is the fourth time a
+    duplicated copy of a ROM constant has produced a wrong result or a false
+    failure in this project -- after the ENT_BENCH_STATES copy in the tests,
+    the sprite clipping threshold, and the M1-A attribute byte.
+    """
+
+    TOOLS = ("frame_budget.py", "benchmark_entities.py",
+             "measure_entities.py", "measure_lever4.py",
+             "profile_entity_update.py", "measure_mixed_capacity.py")
+
+    def test_the_count_comes_from_the_assembly_source(self):
+        n = maplib.bench_state_count()
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^ENT_BENCH_STATES\s*=\s*(\d+)", inc, re.MULTILINE)
+        self.assertIsNotNone(m, "ENT_BENCH_STATES is no longer in world.inc")
+        self.assertEqual(n, int(m.group(1)))
+
+    def test_there_is_one_label_per_population(self):
+        labels = maplib.bench_labels()
+        self.assertEqual(len(labels), maplib.bench_state_count())
+        self.assertEqual(len(set(labels)), len(labels),
+                         f"duplicate population labels: {labels}")
+        for label in labels:
+            self.assertTrue(label.strip(), "an empty population label")
+            self.assertNotIn("unlabelled", label,
+                             f"a population has no label: {labels}. Add it "
+                             f"to maplib.BENCH_LABELS -- the fallback exists "
+                             f"so a tool cannot crash, not so a state can go "
+                             f"unnamed")
+
+    def test_no_tool_keeps_its_own_copy_of_the_list(self):
+        """The regression itself: a literal label list anywhere but maplib."""
+        offenders = []
+        for name in self.TOOLS:
+            path = REPO / "tools" / name
+            if not path.exists():
+                continue
+            text = path.read_text()
+            for n, line in enumerate(text.splitlines(), 1):
+                if re.match(r"\s*BENCH_LABELS\s*=\s*\[", line):
+                    offenders.append(f"{name}:{n}: {line.strip()}")
+        self.assertEqual(
+            offenders, [],
+            "a tool defines its own literal population label list. Use "
+            "maplib.bench_labels(), which counts them from the assembly "
+            "source:\n  " + "\n  ".join(offenders))
+
+    def test_the_fallback_cannot_produce_an_index_error(self):
+        """A population added to the ROM before its label must still measure,
+        because the alternative is a tool that dies mid-run -- which is what
+        happened."""
+        inc = (REPO / "tools" / "maplib.py").read_text()
+        self.assertIn("while len(labels) < n:", inc,
+                      "the padding loop that keeps an unlabelled state from "
+                      "crashing a measurement tool is gone")
+        tmp = REPO / "build" / "bench-states-probe.inc"
+        tmp.write_text("ENT_BENCH_STATES = 99\n")
+        try:
+            labels = maplib.bench_labels(tmp)
+            self.assertEqual(len(labels), 99)
+        finally:
+            tmp.unlink()
+
+
+class HostFadePalettes(unittest.TestCase):
+    """The faded palette values, derived from the AUTHORED data.
+
+    Assignment 009's pre-artistic-review correction §2. The expected values
+    come from `assets/world/tilesets/village.json` and the generated sprite
+    palette, not from the engine's own arithmetic -- otherwise the test would
+    agree with whatever the engine does, including being wrong.
+
+    WHY THIS CLASS EXISTS. The first implementation of `fade_apply` held its
+    ROM offset in X and called `fade_colour`, which counted down in X. Entries
+    2 and 3 of every background palette were therefore staged from the wrong
+    address and came out as copies of entry 1 -- and an entire round of
+    qualification missed it, because the fade still LOOKED like a fade and the
+    checks were about blackness and sprite positions. A palette is only
+    verifiable against the data it was authored from.
+    """
+
+    BLACK = 0x0F
+    UNSAFE = 0x0D
+
+    @classmethod
+    def setUpClass(cls):
+        ts = json.loads((WORLD_ROOT / "tilesets" / "village.json").read_text())
+        cls.bg = [int(c, 16) for pal in ts["palettes"]
+                  for c in pal["colours"]]
+        spr = (GEN / "world_sprites.inc").read_text()
+        m = re.search(r"^player_sprite_palette:\s*\n\s*\.byte\s+([^\n]+)",
+                      spr, re.M)
+        assert m, "player_sprite_palette is not a single .byte row"
+        cls.spr = [int(v.strip().lstrip("$"), 16)
+                   for v in m.group(1).split(",")]
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        cls.max_level = int(re.search(r"^FADE_MAX_LEVEL\s*=\s*(\d+)",
+                                      inc, re.M).group(1))
+
+    def fade(self, colour, level):
+        """The darkening rule, stated independently of the engine.
+
+        Subtract $10 per level; a colour already in the darkest row becomes
+        black; and never emit the unsafe entry.
+        """
+        for _ in range(level):
+            if colour < 0x10:
+                return self.BLACK
+            colour -= 0x10
+        return self.BLACK if colour == self.UNSAFE else colour
+
+    def test_the_authored_data_is_shaped_as_expected(self):
+        """If this fails the rest of the class is testing nothing."""
+        self.assertEqual(len(self.bg), 16,
+                         f"expected four palettes of four, got {self.bg}")
+        self.assertEqual(len(self.spr), 4)
+        for c in self.bg + self.spr:
+            self.assertLessEqual(c, 0x3F, f"${c:02X} is not a palette entry")
+            self.assertNotEqual(
+                c & 0x0F, 0x0D,
+                f"${c:02X} has low nibble $D, so darkening it could reach "
+                f"$0D -- the entry NESdev's Errata says can destabilise some "
+                f"televisions")
+
+    def test_every_background_entry_at_every_level(self):
+        """§2: every background palette entry at every fade level."""
+        for level in range(self.max_level + 2):
+            for i, base in enumerate(self.bg):
+                want = self.fade(base, level)
+                self.assertLessEqual(want, 0x3F)
+                self.assertNotEqual(
+                    want, self.UNSAFE,
+                    f"entry {i} (${base:02X}) at level {level} darkens to "
+                    f"the unsafe ${want:02X}")
+
+    def test_every_sprite_entry_at_every_level(self):
+        for level in range(self.max_level + 2):
+            for i, base in enumerate(self.spr):
+                want = self.fade(base, level)
+                self.assertNotEqual(want, self.UNSAFE)
+                self.assertLessEqual(want, 0x3F)
+
+    def test_the_maximum_level_is_completely_dark(self):
+        """§2: complete darkness at maximum fade level. The brightest
+        authored colour is row 3, so FADE_MAX_LEVEL subtractions must exhaust
+        every one of them."""
+        for base in self.bg + self.spr:
+            self.assertEqual(
+                self.fade(base, self.max_level), self.BLACK,
+                f"${base:02X} is not black after {self.max_level} levels, so "
+                f"the fade never reaches full darkness and the destination "
+                f"load would not be dark either")
+
+    def test_level_zero_is_the_identity(self):
+        """Candidate A must be unaffected: at level 0 the fade is a no-op, so
+        the abrupt style writes exactly the authored palettes."""
+        for base in self.bg + self.spr:
+            self.assertEqual(self.fade(base, 0), base,
+                             f"${base:02X} changed at fade level 0")
+
+    def test_the_engine_applies_the_level_in_both_blank_loaders(self):
+        """§2's 'no unintended full-brightness intermediate frame': the
+        forced-blank palette writes must apply the level too, or the
+        destination appears at full brightness for the frames before the
+        fade-in starts."""
+        for f in ("src/world/renderer.s", "src/world/metasprite.s"):
+            src = (REPO / f).read_text()
+            self.assertIn("jsr fade_colour", src,
+                          f"{f} writes palettes in forced blank without "
+                          f"applying fade_level, so the destination would "
+                          f"flash at full brightness")
+
+    def test_the_sprite_write_respects_palette_mirroring(self):
+        """§2: $3F10 mirrors $3F00, so the fade's sprite command must start
+        at $3F11 and cover three entries -- writing $3F10 would set the
+        backdrop a second time from a different base."""
+        src = (REPO / "src" / "world" / "fade.s").read_text()
+        self.assertIn("#$11", src,
+                      "the sprite palette write does not start at $3F11")
+        self.assertIn("PALETTE_ENTRIES - 1", src,
+                      "the sprite palette write does not skip the mirrored "
+                      "entry")
+
+    def test_fade_colour_owns_no_index_register(self):
+        """THE DEFECT, pinned. Every caller of fade_colour is a palette loop
+        indexing with X or Y, so the routine may own neither."""
+        src = (REPO / "src" / "world" / "fade.s").read_text()
+        body = src[src.index(".proc fade_colour"):]
+        body = body[:body.index(".endproc")]
+        code = "\n".join(l.split(";", 1)[0] for l in body.splitlines())
+        for bad in ("ldx ", "ldy ", "dex", "dey", "inx", "iny", "tax", "tay"):
+            self.assertNotIn(
+                bad, code,
+                f"fade_colour contains '{bad.strip()}', so it owns an index "
+                f"register. Its callers hold palette offsets in X and Y: "
+                f"fade_apply in X, world_load_palettes and "
+                f"ms_load_sprite_palette in Y. This is the defect the "
+                f"architect found in revision 212e619.")
+
+    def test_every_caller_is_checked_against_the_clobber_contract(self):
+        """§1: 'Verify all callers of fade_colour against its documented
+        clobber contract.' The contract is A and tmp7; this enumerates the
+        callers so a new one cannot be added without appearing here."""
+        callers = {}
+        for f in ("src/world/fade.s", "src/world/renderer.s",
+                  "src/world/metasprite.s"):
+            src = (REPO / f).read_text()
+            n = len([l for l in src.splitlines()
+                     if "jsr fade_colour" in l.split(";", 1)[0]])
+            if n:
+                callers[f] = n
+        self.assertEqual(
+            callers,
+            {"src/world/fade.s": 2,            # background and sprite staging
+             "src/world/renderer.s": 1,        # world_load_palettes
+             "src/world/metasprite.s": 1},     # ms_load_sprite_palette
+            f"the set of fade_colour callers changed: {callers}. Each must be "
+            f"checked against the contract -- A and tmp7 clobbered, X and Y "
+            f"preserved -- and this list updated deliberately.")
+        # And tmp7 must not be live across any of them.
+        fade = (REPO / "src" / "world" / "fade.s").read_text()
+        apply_body = fade[fade.index(".proc fade_apply"):]
+        apply_body = apply_body[:apply_body.index(".endproc")]
+        self.assertNotIn("tmp7", apply_body.replace("fade_colour", ""),
+                         "fade_apply uses tmp7, which fade_colour clobbers")
+
+
+class HostApprovedFadeRamp(unittest.TestCase):
+    """THE OWNER-APPROVED RAMP IS LOCKED, and this class is the lock.
+
+    Assignment 009's final approval §2: "Preserve the exact approved ramp
+    1,1,1,1,2,2,2,2,3,3,4,4 ... Do not refine, shorten or lengthen the ramp."
+
+    The ramp is the thing the owner actually validated by hand, after a first
+    playtest in which the six-frame Candidate B was imperceptible. It is one
+    line of data, which makes it exactly the kind of thing that gets "tidied"
+    by someone who has not read the measurement behind it -- so the approved
+    values are written out here as a literal and compared against the source.
+
+    The expected values are DELIBERATELY DUPLICATED from fade.s rather than
+    parsed into a shared constant. Normally this project forbids that, and six
+    defects justify the rule. Here the duplication IS the test: a shared
+    definition would move with the code it is meant to pin, and this must
+    fail when fade_seq changes for any reason at all.
+    """
+
+    APPROVED = [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 4, 4]
+    APPROVED_ROM_SHA256 = (
+        "529f0d269ab8f05fc988b1d4d78046f02a3405af0999b76cd40e5d5c52174e88")
+
+    def fade_source(self):
+        return (support.REPO / "src" / "world" / "fade.s").read_text()
+
+    def parsed_ramp(self):
+        src = self.fade_source()
+        m = re.search(r"^fade_seq:\s*\n\s*\.byte\s+([0-9,\s]+)$",
+                      src, re.M)
+        self.assertIsNotNone(
+            m, "fade_seq is not a single .byte line in src/world/fade.s; "
+               "this test parses it and must be updated deliberately")
+        return [int(v) for v in m.group(1).split(",")]
+
+    def test_the_ramp_is_exactly_the_approved_sequence(self):
+        self.assertEqual(
+            self.parsed_ramp(), self.APPROVED,
+            "fade_seq is not the owner-approved ramp. The owner validated "
+            f"{self.APPROVED} by hand and assignment 009's final approval "
+            "forbids refining, shortening or lengthening it. Changing this "
+            "needs the owner, not a code review.")
+
+    def test_the_ramp_length_matches_the_declared_frame_count(self):
+        """FADE_FRAMES drives both loops, so a table edited without the
+        constant would walk off the end of the ramp into whatever data
+        follows it. fade.s has a .assert for this too; this is the host-side
+        half, so the failure names the cause rather than aborting ca65."""
+        inc = (support.REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^FADE_FRAMES\s*=\s*(\d+)", inc, re.M)
+        self.assertIsNotNone(m, "FADE_FRAMES is not declared in world.inc")
+        self.assertEqual(
+            int(m.group(1)), len(self.APPROVED),
+            "FADE_FRAMES disagrees with the approved ramp's length")
+
+    def test_the_fade_in_is_the_reverse_of_the_fade_out(self):
+        """§2 also preserves the approved reverse fade-in. Both loops index
+        the one table -- fade_out upward from 0, fade_in downward from
+        FADE_FRAMES -- so the reversal is structural rather than a second
+        table that could drift. This asserts that structure is still there.
+        """
+        src = self.fade_source()
+        out = src[src.index(".proc fade_out"):src.index(".proc fade_in")]
+        fin = src[src.index(".proc fade_in"):]
+        fin = fin[:fin.index(".endproc")]
+        for name, body, direction in (("fade_out", out, "inc cnt0"),
+                                      ("fade_in", fin, "dec cnt0")):
+            self.assertIn("lda fade_seq, x", body,
+                          f"{name} no longer reads the approved ramp table")
+            self.assertIn(direction, body,
+                          f"{name} no longer walks the ramp {direction}")
+
+    def test_the_comparison_machinery_is_gone_from_the_runtime(self):
+        """§3: the candidate-selection gesture and the superseded six-frame
+        Candidate B ramp must not survive in the production runtime, and §3
+        also forbids replacing them with a configurable effects framework."""
+        for path in ("src/world/fade.s", "src/world/demo.s",
+                     "src/world/world.inc", "src/world/ram_world.s"):
+            src = (support.REPO / path).read_text()
+            code = "\n".join(line.split(";")[0]
+                             for line in src.splitlines())
+            for gone in ("trans_style", "fade_seq_slow", "TRANS_STYLE_",
+                         "FADE_FRAMES_SLOW", "fade_seq_at", "TRANS_STYLE_BOOT"):
+                self.assertNotIn(
+                    gone, code,
+                    f"{path} still carries {gone} in executable code; the "
+                    f"comparison machinery was to be removed from the "
+                    f"runtime (comments recording the history are fine)")
+
+    def test_the_owner_validated_rom_is_preserved(self):
+        """§2: "Preserve this artifact and its identity as owner-validation
+        evidence." A hash in a document is a claim; the bytes are the
+        evidence, so the ROM the owner actually played is committed."""
+        rom = (support.REPO / "evidence" / "owner-validation"
+               / "candidate-b2-slow-fade.nes")
+        self.assertTrue(
+            rom.is_file(),
+            "the owner-validated Candidate B2 ROM is not preserved at "
+            f"{rom.relative_to(support.REPO)}")
+        got = hashlib.sha256(rom.read_bytes()).hexdigest()
+        self.assertEqual(
+            got, self.APPROVED_ROM_SHA256,
+            "the preserved Candidate B2 ROM is not the artifact the owner "
+            "approved")
+
+
+class HostTransitionCompilerValidation(unittest.TestCase):
+    """EVERY WAY A TRANSITION CAN BE WRONG MUST BE A BUILD FAILURE.
+
+    Assignment 009 §5 asks for map format and compiler validation, destination
+    validation and invalid transition handling to be verified. The compiler
+    had the checks; nothing exercised them, which means nothing proved they
+    still fire. A validator with a broken branch is worse than no validator,
+    because the build goes green either way.
+
+    Each case below starts from the REAL authored map set and breaks exactly
+    one thing, so a rejection cannot be an accident of some other field being
+    absent. The authored set is reloaded per test and never written back.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.G = importlib.import_module("gen_world_assets")
+
+    def fresh(self):
+        """The authored maps and tileset, prepared exactly as the generator
+        prepares them before it validates transitions.
+
+        This mirrors the generator's own sequence rather than calling a
+        convenience wrapper, because there is no wrapper: the ordering
+        matters (every grid must exist before any cross-map check runs) and a
+        test that validated in a different order would not be testing the
+        build.
+        """
+        G = self.G
+        root = support.REPO / "assets" / "world"
+        cfg = json.loads((support.REPO / "config" / "engine-demo.json")
+                         .read_text())
+        limits = cfg["world"]
+        ts_names = sorted(p.stem for p in (root / "tilesets").glob("*.json"))
+        ts = G.load_tileset(root, ts_names[0])
+        tiles = G.parse_tile_sheet(root / ts["tile_sheet"])
+        G.validate_tileset(ts, tiles)
+        names = sorted(p.stem for p in (root / "maps").glob("*.json"))
+        maps = [G.load_map(root, n) for n in names]
+        maps.sort(key=lambda m: m["id"])
+        for m in maps:
+            m["_grid"] = G.validate_map(m, ts, limits)
+        return maps, ts, limits
+
+    def village(self, maps):
+        return next(m for m in maps if m["_name"] == "village")
+
+    def expect_rejected(self, maps, ts, limits, because):
+        with self.assertRaises(self.G.AssetError, msg=because) as caught:
+            self.G.validate_transitions(maps, ts, limits)
+        return str(caught.exception)
+
+    def test_the_authored_map_set_is_accepted_as_it_stands(self):
+        """The control. If this fails, every rejection below is meaningless
+        because the baseline was already invalid."""
+        maps, ts, limits = self.fresh()
+        self.G.validate_transitions(maps, ts, limits)
+        total = sum(len(m["_transitions"]) for m in maps)
+        self.assertGreaterEqual(
+            total, 6, "the demonstration topology should carry at least the "
+                      "six connections §13 asks for")
+
+    def test_a_destination_map_that_does_not_exist_is_rejected(self):
+        maps, ts, limits = self.fresh()
+        self.village(maps)["transitions"][0]["to"] = "atlantis"
+        msg = self.expect_rejected(maps, ts, limits,
+                                   "a nonexistent destination name")
+        self.assertIn("does not exist", msg)
+
+    def test_a_destination_id_that_does_not_exist_is_rejected(self):
+        maps, ts, limits = self.fresh()
+        self.village(maps)["transitions"][0]["to"] = 99
+        msg = self.expect_rejected(maps, ts, limits,
+                                   "a nonexistent destination id")
+        self.assertIn("id 99", msg)
+
+    def test_a_trigger_outside_the_map_is_rejected(self):
+        maps, ts, limits = self.fresh()
+        v = self.village(maps)
+        v["transitions"][0]["at"] = [v["width"] + 5, 0]
+        msg = self.expect_rejected(maps, ts, limits, "a trigger off the map")
+        self.assertIn("outside", msg)
+
+    def test_a_trigger_the_player_cannot_walk_onto_is_rejected(self):
+        """A transition on a wall could never fire, so it is a silent dead
+        connection -- the exact class of defect the compiler caught in my own
+        authoring when interior (12, 8) turned out to be wall."""
+        maps, ts, limits = self.fresh()
+        v = self.village(maps)
+        solid = None
+        for y, row in enumerate(v["_grid"]):
+            for x, _mt in enumerate(row):
+                if self.G._collision_of(ts, v["_grid"], x, y) \
+                        != self.G.COLLISION["open"]:
+                    solid = [x, y]
+                    break
+            if solid:
+                break
+        self.assertIsNotNone(solid, "the village has no unwalkable metatile")
+        v["transitions"][0]["at"] = solid
+        msg = self.expect_rejected(maps, ts, limits,
+                                   "a trigger on an unwalkable metatile")
+        self.assertIn("cannot walk onto", msg)
+
+    def test_an_entry_point_inside_a_wall_is_rejected(self):
+        """DESTINATION VALIDATION, which §5 names separately: arriving inside
+        a wall strands the player exactly as a bad spawn does."""
+        maps, ts, limits = self.fresh()
+        v = self.village(maps)
+        dest_name = v["transitions"][0]["to"]
+        dest = next(m for m in maps
+                    if m["_name"] == dest_name or m["id"] == dest_name)
+        blocked = None
+        for y, row in enumerate(dest["_grid"]):
+            for x, _mt in enumerate(row):
+                if self.G._collision_of(ts, dest["_grid"], x, y) \
+                        != self.G.COLLISION["open"]:
+                    blocked = [x, y]
+                    break
+            if blocked:
+                break
+        self.assertIsNotNone(blocked, f"{dest['_name']} is entirely open")
+        v["transitions"][0]["enter"] = blocked
+        msg = self.expect_rejected(maps, ts, limits,
+                                   "an entry point inside a wall")
+        self.assertIn("not open", msg)
+
+    def test_an_entry_point_outside_the_destination_is_rejected(self):
+        maps, ts, limits = self.fresh()
+        self.village(maps)["transitions"][0]["enter"] = [250, 250]
+        msg = self.expect_rejected(maps, ts, limits,
+                                   "an entry point off the destination map")
+        self.assertIn("outside the destination", msg)
+
+    def test_two_transitions_on_one_metatile_are_rejected(self):
+        """Ambiguity, not a preference: the runtime scan takes the first and
+        the second is dead code that reads as a working connection."""
+        maps, ts, limits = self.fresh()
+        v = self.village(maps)
+        first = v["transitions"][0]
+        v["transitions"].append(dict(first))
+        msg = self.expect_rejected(maps, ts, limits, "a duplicated trigger")
+        self.assertIn("already used", msg)
+
+    def test_an_unknown_facing_is_rejected(self):
+        maps, ts, limits = self.fresh()
+        self.village(maps)["transitions"][0]["facing"] = "widdershins"
+        msg = self.expect_rejected(maps, ts, limits, "a bogus facing")
+        self.assertIn("facing", msg)
+
+    def test_a_misspelled_field_is_rejected_rather_than_ignored(self):
+        """A silently ignored field is a transition that does not do what the
+        author wrote down."""
+        maps, ts, limits = self.fresh()
+        self.village(maps)["transitions"][0]["entre"] = [1, 1]
+        msg = self.expect_rejected(maps, ts, limits, "a misspelled field")
+        self.assertIn("unknown field", msg)
+
+    def test_more_transitions_than_the_format_allows_are_rejected(self):
+        """The count byte and the runtime bound both cap the list; exceeding
+        it must fail the build rather than truncate silently."""
+        maps, ts, limits = self.fresh()
+        v = self.village(maps)
+        base = dict(v["transitions"][0])
+        # Distinct open triggers, so the cap is what fails and not a duplicate.
+        opens = [[x, y] for y, row in enumerate(v["_grid"])
+                 for x, _mt in enumerate(row)
+                 if self.G._collision_of(ts, v["_grid"], x, y)
+                 == self.G.COLLISION["open"]]
+        cap = self.G.MAX_TRANSITIONS_PER_MAP
+        self.assertGreater(len(opens), cap, "not enough open tiles to overfill")
+        v["transitions"] = [dict(base, at=o) for o in opens[:cap + 1]]
+        msg = self.expect_rejected(maps, ts, limits,
+                                   f"more than {cap} transitions")
+        self.assertIn("over the", msg)
+
+    def test_the_format_constants_are_declared_once(self):
+        """The map header size was once declared in three places with two
+        different values. The runtime's view and the emitter's must agree."""
+        inc = (support.REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^MAP_TRANS_MAX\s*=\s*(\d+)", inc, re.M)
+        if m:
+            self.assertEqual(
+                int(m.group(1)), self.G.MAX_TRANSITIONS_PER_MAP,
+                "the runtime's transition cap disagrees with the compiler's")
+
+
+class HostHarnessFormatVersion(unittest.TestCase):
+    """The Mesen harness's map-format literal must match the build config.
+
+    Mesen's Lua sandbox has no access to the build configuration, so the
+    expected map format version has to be written into the harness as a
+    literal. That literal went stale exactly once: M1-D.1 moved the format to
+    3 and the harness went on asserting 2, so the authentic qualification
+    failed on four maps for a reason that had nothing to do with the ROM's
+    behaviour. This is the tripwire for the next bump.
+    """
+
+    def test_the_harness_expects_the_configured_map_format_version(self):
+        cfg = json.loads((support.REPO / "config" / "engine-demo.json")
+                         .read_text())
+        want = cfg["world"]["map_format_version"]
+        src = (support.REPO / "tools" / "container" / "harness"
+               / "qualify_world.lua").read_text()
+        m = re.search(r"H\.checkEq\(mapField\(id, 2\),\s*(\d+)", src)
+        self.assertIsNotNone(
+            m, "the map-format-version check is not where this test looks; "
+               "qualify_world.lua changed shape and this tripwire needs "
+               "updating deliberately")
+        self.assertEqual(
+            int(m.group(1)), want,
+            f"qualify_world.lua asserts map format version {m.group(1)} but "
+            f"config/engine-demo.json declares {want}. The authentic "
+            f"qualification would fail on every map for a reason unrelated "
+            f"to the ROM.")

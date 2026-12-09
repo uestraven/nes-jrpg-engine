@@ -114,6 +114,7 @@ WORLD_OWN := \
   src/world/stream.s \
   src/world/player.s \
   src/world/entity.s \
+  src/world/fade.s \
   src/world/demo.s \
   src/world/resources.s \
   src/world/chr_data.s
@@ -257,8 +258,19 @@ world-validate: world
 # --------------------------------------------------------------------- test ---
 # THE QUALIFICATION GATE. Everything, including both 36,230-frame stability
 # runs. About 39 minutes. Must report zero failures, errors AND skips.
+#
+# JRPG_QUICK IS EXPLICITLY UNSET, not merely left unmentioned. Assignment
+# 008-C.2 §17: the gate did not SET the variable, but it inherited whatever
+# the surrounding environment had, so `JRPG_QUICK=1 make test` ran the gate
+# with both stability runs skipped and reported `OK (skipped=3)` -- a gate
+# that silently skips its two most expensive tests is worse than no gate,
+# because it looks like one. `unset` rather than `JRPG_QUICK=` because an
+# empty assignment still exports the name, and the guard should be robust to
+# tests/support.py ever widening its test from `== "1"` to "is set". The
+# effective behaviour is checked by HostRunTiers, which runs THIS recipe with
+# JRPG_QUICK=1 in its parent environment -- not by grepping this file.
 test: build
-	$(PYTHON) -I -m unittest discover -s tests -t tests -v
+	unset JRPG_QUICK; $(PYTHON) -I -m unittest discover -s tests -t tests -v
 
 # THE ITERATION LOOP. Everything except the two stability runs, which are 25 of
 # the gate's 39 minutes for 2 of its ~480 tests. About 14 minutes.
@@ -267,6 +279,31 @@ test: build
 # changing code; run `make test` once, at the end, for the gate.
 test-quick: build
 	JRPG_QUICK=1 $(PYTHON) -I -m unittest discover -s tests -t tests -v
+
+# THE PARALLEL QUALIFICATION GATE. The same complete inventory as `test`,
+# across GATE_WORKERS processes. Assignment 008-C.3.
+#
+# IT DOES NOT REPLACE `test`. The serial gate stays authoritative and is the
+# diagnostic fallback -- when a parallel run fails, reproduce it serially
+# before believing anything about it. `HostGateTargets` asserts the serial
+# gate still runs the suite directly and does not delegate here.
+#
+# `unset JRPG_QUICK` for the same reason the serial gate has it: inheriting
+# the variable would skip the three 36,230-frame stability runs and report a
+# passing gate. The runner ALSO strips it per worker and fails if any worker
+# reports having seen it, so the protection is in two places independently.
+#
+# Fail-closed: a worker that crashes, exits non-zero, skips a test, leaves no
+# result file or leaves an incomplete one fails the gate, and so does any
+# inventory that does not reconcile exactly.
+GATE_WORKERS ?= 4
+test-parallel: build
+	unset JRPG_QUICK; $(PYTHON) -I tools/gate_runner.py \
+	    --workers $(GATE_WORKERS) --outdir $(BUILD)/gate-parallel
+
+# The canonical inventory the parallel gate partitions, for inspection.
+test-inventory:
+	$(PYTHON) -I tools/gate_runner.py --list
 
 validate: build
 	$(PYTHON) -I tools/validate_rom.py --config $(CONFIG) --rom $(ROM) \

@@ -54,13 +54,68 @@
         sta demo_errors + 1
         sta player_blocked
         sta player_blocked + 1
+
+        ; ---- THE TRANSITION AND FADE STATE MUST BE INITIALIZED HERE ----
+        ; Not initializing it HUNG THE ROM AT BOOT, and the mechanism is
+        ; worth writing down because it is now the ONLY thing standing between
+        ; a power-on and that hang. Internal RAM holds arbitrary values at
+        ; power-on, so `trans_was_walk` could be non-zero on the very first
+        ; pass through main_loop -- which calls `fade_out` BEFORE the first
+        ; `load_scene`, so before rendering has ever been enabled. `fade_out`
+        ; waits for a frame, the NMI is still off, and nothing ever releases
+        ; the wait: invariant 6, reached through a new code path rather than
+        ; by writing `wait_frame` between render_off and render_on. The
+        ; symptom was a frozen pad1 and no input polling at all, which looks
+        ; nothing like a missing initializer.
+        ;
+        ; The hazard got NARROWER when Candidate B2 was locked in, not wider:
+        ; `trans_style` used to be a second way to reach it and is gone. But
+        ; `trans_was_walk` alone is still sufficient, so this store stays.
+        sta trans_was_walk
+        sta trans_pending
+        sta fade_level              ; full brightness
+        sta fade_refused
+        sta trans_sup_valid
+        sta entry_valid
+
         lda #1
         sta demo_redraw
 
 main_loop:
         lda demo_redraw
         beq steady
+        lda #0
+        sta trans_pending           ; the request is about to be served
+
+        ; ---- THE APPROVED FADE: out before the load ----
+        ; ONLY FOR A WALKED TRANSITION. A diagnostic map change through the A
+        ; button, the first scene at boot, and a region change all load
+        ; directly with no fade -- §3 retains direct scene loading for
+        ; initialization, diagnostics and internal engine operations, and
+        ; `trans_was_walk` is the one flag that distinguishes them. Fading the
+        ; debug selector would also mean the first boot scene faded in from a
+        ; black screen the player never saw go dark.
+        lda trans_was_walk
+        beq no_fade_out
+        jsr fade_out                ; leaves fade_level at its darkest, so
+                                    ; load_scene writes dark palettes
+no_fade_out:
+
         jsr load_scene
+
+        ; ---- THE APPROVED FADE: in after it ----
+        lda trans_was_walk
+        beq no_fade_in
+        jsr fade_in
+        jmp faded
+no_fade_in:
+        ; A direct load -- boot, a diagnostic map change, a region change.
+        ; Make sure nothing is left dark from a previous faded transition.
+        lda #0
+        sta fade_level
+faded:
+        lda #0
+        sta trans_was_walk
 
 steady:
         ; ORDERING MATTERS, and Assignment 007 sections 8 and 12 are explicit
@@ -91,6 +146,16 @@ steady:
         jsr wait_frame
         jsr handle_input
         jsr player_update
+
+        ; A TRANSITION ABANDONS THE REST OF THE FRAME. player_update sets
+        ; trans_pending when a trigger fired; from here on everything would
+        ; be work for the map the player has just left -- entity behaviour,
+        ; camera follow, queued terrain, composed OAM. Not producing it is a
+        ; cheaper and more certain way to satisfy section 9 item 9 than
+        ; producing it and then discarding it.
+        lda trans_pending
+        bne main_loop
+
         jsr ent_update_all
         jsr camera_update
         jsr stream_update
@@ -182,6 +247,54 @@ map_ok:
         ; scroll the previous scene left. Section 9 requires a valid scroll
         ; state before rendering resumes.
         jsr camera_commit
+
+        ; ---- COMPOSE THE DESTINATION'S SPRITES BEFORE UNBLANKING ----
+        ; MEASURED STALE-OAM DEFECT, Assignment 009 §4. `ppu_render_on` sets
+        ; `oam_dirty` so the shadow is pushed on the first frame -- but at
+        ; that moment the shadow still holds the SOURCE map's composition,
+        ; because `world_main` has not reached `player_draw` yet. The first
+        ; DMA after a transition carried the player sprite at the source
+        ; map's screen position: OAM slot 0 at (128, 206) on the first DMA
+        ; against (120, 111) on every DMA after it, with the player at the
+        ; same metatile throughout. One frame of the player standing where
+        ; they used to be, in the new map.
+        ;
+        ; Composing here fixes it with the routines that already exist and
+        ; the handshake that already exists: no second DMA path, no change to
+        ; the publication contract. The committed camera is correct by this
+        ; point -- `camera_commit` is the line above -- so the composition is
+        ; the destination's.
+        jsr ms_begin
+        jsr player_draw
+        jsr ent_draw_all
+        jsr ms_end
+
+        ; ---- AND PUT THEM IN THE PPU's OAM, NOT JUST IN THE SHADOW ----
+        ; THE COMPOSITION ABOVE WAS NOT ENOUGH, and the owner found that by
+        ; playtesting: a correct shadow that has not been DMA'd is not on
+        ; screen. `ppu_render_on` re-arms `oam_dirty`, but the NMI's DMA is
+        ; gated on `nmi_ready` as well, which `ppu_render_off` zeroed and only
+        ; `wait_frame` sets -- a whole frame AFTER rendering resumes. So the
+        ; first visible frame of every scene load was still drawn from the
+        ; PREVIOUS map's OAM: 12 live sprite entries displayed where 8 had
+        ; been composed, the player at (176, 80) where (112, 191) was
+        ; composed. One frame, 16.6 ms, on every transition.
+        ;
+        ; Flushing here, still inside forced blank, is safe: sprite rendering
+        ; is off, so there is no OAM-corruption hazard, and the DMA's 513
+        ; cycles cost nothing in a window that is not timing-critical.
+        ;
+        ; NOT A SECOND OAM PATH. OAM_DMA_NOW is the same macro the NMI
+        ; handler expands, moving the same shadow `ms_end` just composed and
+        ; consuming the same `oam_dirty` flag that is its publication
+        ; interface. CLAUDE.md section 6b forbids a second way of getting
+        ; sprites on screen, not a second moment at which the one way runs.
+        ;
+        ; Measured: 12 stale frames across six connections walked both ways
+        ; over two laps before this, zero after --
+        ; tools/investigate_sprite_flash.py, and
+        ; EmulatedTransitionSpriteComposition asserts it.
+        OAM_DMA_NOW
 
         ; ---- THE APPROVED PRESENTATION COMPROMISE ----
         ; PPUMASK_BG_LEFT is deliberately NOT set: the leftmost 8 pixels of the
@@ -345,6 +458,14 @@ try_b:
         lda pad1_new
         and #PAD_B
         beq try_select
+
+        ; THE CANDIDATE-SELECTION GESTURE IS GONE. START held + B used to
+        ; cycle A -> B -> B2 so the owner could compare presentations in one
+        ; ROM. The owner selected Candidate B2 and the artistic decision is
+        ; final, so assignment 009's final approval §3 removes the temporary
+        ; comparison machinery from normal gameplay. B now does only what it
+        ; always did: cycle the region.
+cycle_region:
         jsr region_counts           ; tmp3 = total regions
         lda demo_region
         clc
@@ -391,6 +512,7 @@ try_start:
         lda pad1_new
         and #PAD_START
         beq done
+
         lda #0
         sta missed_count
         sta missed_count + 1

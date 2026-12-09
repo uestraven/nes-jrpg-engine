@@ -275,6 +275,55 @@ table:
 | 16 | 176 | 1,533 | 515 |
 | 24 | 264 | 1,621 | 427 |
 
+### Through M1-D.0 and M1-D.1
+
+The table above is the state at the entity table's introduction. Measured from
+each later build's own linker map:
+
+| | with the entity table | after 008-C.2 | **after M1-D.1** | Δ overall |
+|---|--:|--:|--:|--:|
+| Zero page | 152 | **158** | **161** | +9 |
+| Working memory | 569 | **581** | **598** | +29 |
+| **Total committed** | 1,489 | **1,507** | **1,527** of 2,048 | +38 |
+| **Unallocated** | 559 | **541** | **521** | −38 |
+
+**008-C.2, +12 bytes:** `ent_beh`, one per entity — the cached behaviour
+classification that removed `def_byte_beh`. `ENTITY_SYSTEM.md` §2b-i.
+
+**M1-D.1, +20 bytes:** the map-transition system.
+
+| | bytes | |
+|---|--:|---|
+| zero page | 3 | `map_trans_ptr` (2), `map_trans_count` |
+| destination entry | 4 | `entry_valid`, `entry_mt_x`, `entry_mt_y`, `entry_dir` |
+| trigger re-arm | 3 | `trans_sup_valid`, `trans_sup_x`, `trans_sup_y` |
+| lifecycle | 3 | `trans_pending`, `trans_was_walk`, `player_arrived` |
+| **the approved fade** | **6** | `fade_buf` (4), `fade_level`, `fade_refused` |
+
+**`fade_buf` is four bytes, not sixteen, and that was forced by the
+reservation.** A sixteen-byte staging buffer put the total at 1,539 — 509
+unallocated — which breaks the M1-D.0 promise that at least a quarter of
+internal RAM stays free, enforced by
+`test_internal_ram_still_has_documented_headroom`. Staging one palette at a
+time instead costs four queue commands per fade frame rather than one, 44
+bytes of the 84-byte VRAM budget rather than 21, and twelve bytes less RAM.
+That is the right trade while the VRAM budget is idle during a fade and the
+RAM reservation is not.
+
+**`trans_style` is gone, and that is the final state.** It was the
+presentation selector — one byte holding which of three candidates the
+START + B gesture had chosen. The owner selected **Candidate B2**, the
+twelve-frame palette fade; assignment 009's final approval §3 removed the
+comparison machinery from the runtime rather than leaving a configurable
+effects framework behind, so the byte returned to the unallocated pool.
+**M1-D.1's total is 19 bytes, not 20**, and the final linked figure is
+**1,526 committed, 522 unallocated (25.5%)**.
+
+**The reservation holds by 10 bytes.** 522 against the 512 the
+quarter-of-RAM promise requires. That is the tightest this project has been
+and it is a real constraint on M1-D.2, not a comfortable margin: three more
+bytes of per-entity state across twelve slots would breach it.
+
 **Two free-space figures are in circulation and both are right.** 559 is this
 build, measured, with twelve slots. **604** is the proposed eight-slot
 production table — the 603 above plus one byte for `ent_state`, the benchmark

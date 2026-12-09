@@ -69,6 +69,14 @@ WORLD_NEEDED = (
     "demo_map", "demo_region", "demo_redraw", "demo_errors",
     # player entity and metasprite state (M1-B)
     "player_mt_x", "player_mt_y", "player_off_x", "player_off_y",
+    # M1-D.1 map transitions. A Mesen script raises on a symbol that is not
+    # in this prelude, so a new variable a qualification needs must be added
+    # here deliberately -- CLAUDE.md §6b.
+    "ms_prev", "ent_drawn",
+    "trans_pending", "trans_was_walk", "trans_sup_valid",
+    "trans_sup_x", "trans_sup_y", "entry_valid", "entry_mt_x", "entry_mt_y",
+    "entry_dir", "player_arrived", "fade_level", "fade_refused",
+    "map_trans_count",
     "player_dir", "player_step", "player_move_dir",
     "player_pose", "player_walk", "player_buffer", "player_blocked",
     "ms_count",

@@ -117,14 +117,13 @@ loop:
         sta nmi_ready
 
         ; ---- OAM DMA: 513 or 514 CPU cycles, must be first ----
+        ; The macro expands to exactly the instructions that used to be
+        ; written out here, so the vertical-blank cost is unchanged. It is
+        ; shared with `ppu_render_on`, which must flush the same shadow while
+        ; still in forced blank -- see OAM_DMA_NOW in engine.inc.
         lda oam_dirty
         beq skip_oam
-        lda #0
-        sta OAMADDR
-        lda #>oam_buffer            ; page $02
-        sta OAMDMA
-        lda #0
-        sta oam_dirty               ; consumed; the main thread re-arms it
+        OAM_DMA_NOW                 ; the main thread re-arms oam_dirty
 skip_oam:
 
         ; ---- queued VRAM writes ----

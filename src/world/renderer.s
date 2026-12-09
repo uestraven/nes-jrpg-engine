@@ -179,6 +179,38 @@ in_range:
         lda (ptr), y
         sta map_init_mt_y
 
+        ; ---- the transition list (map format 3) ----
+        ; A pointer and a count, both read here so the per-step scan costs
+        ; nothing but the scan. The COUNT is clamped: a resource claiming more
+        ; records than MAX_TRANSITIONS would make the scan read past the list
+        ; into whatever follows it in the bank, and a clamp is cheaper than
+        ; rejecting the whole map for a field the engine can bound safely.
+        ldy #MAP_OFF_TRANS_PTR
+        lda (ptr), y
+        sta map_trans_ptr
+        iny
+        lda (ptr), y
+        sta map_trans_ptr + 1
+        ldy #MAP_OFF_TRANS_COUNT
+        lda (ptr), y
+        cmp #(MAX_TRANSITIONS + 1)
+        bcc count_ok
+        lda #MAX_TRANSITIONS
+count_ok:
+        sta map_trans_count
+
+        ; A NULL POINTER WITH A NON-ZERO COUNT IS A CORRUPT RESOURCE, and the
+        ; scan must never dereference it. Forcing the count to zero makes the
+        ; map load and behave as one with no connections, which is a
+        ; debuggable outcome; the alternative is reading the bottom of the
+        ; bank as transition records.
+        lda map_trans_ptr
+        ora map_trans_ptr + 1
+        bne ptr_ok
+        lda #0
+        sta map_trans_count
+ptr_ok:
+
         ldy #MAP_OFF_VIEW_X
         lda (ptr), y
         tax
@@ -257,7 +289,7 @@ reject:
 ; writing a palette for a layer that does not exist would be the speculative
 ; work the project's rules forbid.
 ;
-; Clobbers A, X, Y, tmp0, tmp1.
+; Clobbers A, X, Y, tmp0, tmp1, and tmp7 through fade_colour.
 ; -----------------------------------------------------------------------------
 .proc world_load_palettes
         ; Reading PPUSTATUS clears the address latch, so the two PPUADDR writes
@@ -269,9 +301,17 @@ reject:
         sta PPUADDR
         ; PPUDATA auto-increments, so sixteen sequential writes fill
         ; $3F00-$3F0F: the four background palettes, four entries each.
+        ; THE CURRENT FADE LEVEL IS APPLIED HERE TOO, which is what makes a
+        ; faded transition arrive already dark. Assignment 009's amendment §2
+        ; requires the destination to begin at the intended dark state
+        ; "without an intervening full-brightness frame" -- and this is the
+        ; write that would otherwise be that frame, because it happens in
+        ; forced blank before rendering resumes. At fade_level 0 it is the
+        ; identity, so Candidate A is unaffected.
         ldy #0
 loop:
         lda world_palettes, y
+        jsr fade_colour
         sta PPUDATA
         iny
         cpy #16

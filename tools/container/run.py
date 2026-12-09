@@ -269,10 +269,24 @@ def main() -> int:
         print(f"error: no such script {script_src}", file=sys.stderr)
         return 6
 
+    # AN OPTIONAL GENERATED DATA FILE, concatenated before the script.
+    # Mesen's Lua sandbox has no `require` and no `package`, so a script
+    # cannot pull in a sibling file -- and the transition qualification needs
+    # route tables that are GENERATED from the authored maps rather than
+    # hand-written, because hand-written button sequences go stale silently
+    # when a map is edited. `<script>_data.lua` is picked up automatically if
+    # it exists and defines globals the script then reads.
+    data_src = script_src.with_name(script_src.stem + "_data.lua")
+    data_lua = (data_src.read_text() + "\n") if data_src.exists() else ""
+    if data_lua:
+        print(f"note: including generated data {data_src.name} "
+              f"({len(data_lua)} bytes)")
+
     (work / "test.lua").write_text(
         (work / "symbols.lua").read_text()
         + "\n" + "\n".join(args_lua) + "\n"
         + (HERE / "harness" / "harness.lua").read_text()
+        + "\n" + data_lua
         + "\n" + script_src.read_text())
 
     # --- run it

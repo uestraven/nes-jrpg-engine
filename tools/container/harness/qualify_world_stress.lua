@@ -155,6 +155,7 @@ local function main()
   local samples, sceneLoads = 0, 0
   local ppuWindows, ppuViolations = 0, 0
   local bankDrift, scrollDrift, blankScreens = 0, 0, 0
+  local uniformChecks, uniformSkipped = 0, 0
   local walkFrames = 0
   local positionChanges = 0
   local playerOutside, playerStuck, oamWrong, poseWrong = 0, 0, 0, 0
@@ -250,18 +251,48 @@ local function main()
         H.u8("scroll_x"), H.u8("scroll_y"), csx, wantY))
     end
 
-    -- The screen must be a rendered scene, not a uniform fill. A renderer that
-    -- silently stopped working would still produce a screenshot.
-    local distinct = 0
-    local seen = {}
-    for col = 0, 31 do
-      local t = H.ppu8(NT_BASE + 15 * 32 + col)
-      if not seen[t] then seen[t] = true; distinct = distinct + 1 end
-    end
-    if distinct < 2 then
-      blankScreens = blankScreens + 1
-      H.log("UNIFORM ROW at frame " .. elapsed
-            .. ": the middle row uses one tile, so the scene may be blank")
+    -- THE SCREEN MUST BE A RENDERED SCENE, NOT A UNIFORM FILL -- and this
+    -- asks the PPU's output, not the nametable.
+    --
+    -- THIS CHECK USED TO READ A FIXED NAMETABLE ADDRESS, $2000 + 15*32, as
+    -- "the middle row". That was true in M1-B, where the view stepped by
+    -- whole regions and a fixed address really was the screen's centre.
+    -- M1-C made the view SCROLL through a two-nametable ring, and ever since
+    -- that address has been whatever the ring happens to hold -- off-screen
+    -- space, blank, tile 0. Measured: on the overworld, 660 of 825 fully
+    -- rendered samples read a uniform row of tile 0 while the screen was
+    -- displaying a perfectly good scene. The check only ever passed because
+    -- the sampling happened to catch the camera near the top of a map.
+    --
+    -- Reconstructing the ring address instead was tried and is also wrong:
+    -- the vertical wrap modulus depends on the map's mirroring, so the
+    -- harness would have to reimplement M1-C's ring arithmetic and could be
+    -- wrong about it in exactly the way this check was.
+    --
+    -- emu.getScreenBuffer() is what the PPU actually put on screen. A
+    -- renderer that silently stopped working produces a uniform SCREEN, and
+    -- that is the thing worth asserting -- no ring arithmetic, no assumption
+    -- about which nametable holds what.
+    local rendering = (H.u8("ppu_mask") & 0x18) ~= 0
+    if (H.u8("demo_redraw") ~= 0) or (not rendering) then
+      -- Forced blank is legitimately uniform: it IS the backdrop colour.
+      uniformSkipped = uniformSkipped + 1
+    else
+      local buf = emu.getScreenBuffer()
+      local seen, distinct = {}, 0
+      -- Every 16th pixel is 3,840 samples across the whole frame, which is
+      -- ample to tell a scene from a flat fill at a fraction of the cost.
+      for i = 1, #buf, 16 do
+        local px = buf[i]
+        if not seen[px] then seen[px] = true; distinct = distinct + 1 end
+      end
+      uniformChecks = uniformChecks + 1
+      if distinct < 2 then
+        blankScreens = blankScreens + 1
+        H.log("UNIFORM SCREEN at frame " .. elapsed
+              .. ": every sampled pixel is one colour with rendering "
+              .. "enabled, so the renderer may have stopped")
+      end
     end
 
     -- ---- player integrity, checked every interval ----
@@ -353,6 +384,8 @@ local function main()
   H.meta("bank_drift_events", bankDrift)
   H.meta("scroll_drift_events", scrollDrift)
   H.meta("uniform_screen_events", blankScreens)
+  H.meta("uniform_checks_taken", uniformChecks)
+  H.meta("uniform_checks_skipped_mid_load", uniformSkipped)
   H.meta("distinct_screen_fingerprints", distinctScenes)
   H.meta("final_missed_count", H.u16("missed_count"))
   H.meta("final_demo_errors", H.u16("demo_errors"))
@@ -402,7 +435,18 @@ local function main()
   H.checkEq(scrollDrift, 0,
             "the scroll registers agreed with the committed camera at every "
             .. "sample, including after every scene load")
-  H.checkEq(blankScreens, 0, "the screen was never a uniform fill")
+  H.checkEq(blankScreens, 0,
+            "the screen was never a uniform fill while fully rendered")
+  -- THE GUARD MUST NOT HAVE SWALLOWED THE CHECK. If almost every sample
+  -- landed mid-load there would be nothing left asserting the renderer
+  -- works, and the check above would pass by never looking.
+  H.check(uniformChecks >= 10,
+          "only " .. uniformChecks .. " of " ..
+          (uniformChecks + uniformSkipped) .. " screen samples were taken "
+          .. "with the scene fully rendered; the mid-load guard has "
+          .. "swallowed this check")
+  H.log("SCREEN SAMPLES: " .. uniformChecks .. " taken, " .. uniformSkipped
+        .. " skipped because a scene load was in progress")
   H.check(sceneLoads > 30,
           "the run performed " .. sceneLoads .. " scene loads, so scene "
           .. "initialisation and resource bank changes were exercised "

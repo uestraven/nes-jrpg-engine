@@ -1,0 +1,67 @@
+[world-render] authentic: exit 0 (all assertions passed), 103 checks, 0 failed, 2.6s
+   blob world-interior: 2765 bytes crc32=2615F43A
+   blob world-overworld: 3126 bytes crc32=7F3B1F1F
+   blob world-overworld-region-0-0: 3126 bytes crc32=7F3B1F1F
+   blob world-overworld-region-0-14: 3126 bytes crc32=7F3B1F1F
+   blob world-overworld-region-16-0: 3126 bytes crc32=7F3B1F1F
+   blob world-overworld-region-16-14: 3126 bytes crc32=7F3B1F1F
+   blob world-palette-demo: 2918 bytes crc32=F4B7C169
+   blob world-palette-demo-mixed: 2918 bytes crc32=F4B7C169
+   blob world-village: 3648 bytes crc32=9F80B24E
+[world-player] authentic: exit 0 (all assertions passed), 72 checks, 0 failed, 8.0s
+   blob world-player-walking: 3118 bytes crc32=55E16244
+[world-scroll] authentic: exit 0 (all assertions passed), 13 checks, 0 failed, 6.9s
+   blob scroll-00-start: 3441 bytes crc32=15125F88
+   blob scroll-01-down: 2487 bytes crc32=C188A09C
+   blob scroll-01-right: 3099 bytes crc32=9A857027
+   blob scroll-02-down: 2859 bytes crc32=A27A3024
+   blob scroll-02-right: 2980 bytes crc32=D438B161
+   blob scroll-03-down: 3099 bytes crc32=0591D3ED
+   blob scroll-03-right: 2187 bytes crc32=F66DC5A8
+   blob scroll-04-down: 3382 bytes crc32=8E1D4105
+   blob scroll-04-right: 2251 bytes crc32=57F41C68
+   blob scroll-05-down: 3607 bytes crc32=944776AE
+   blob scroll-05-right: 2212 bytes crc32=2870AFFB
+   blob scroll-06-down: 3662 bytes crc32=9A6CB45E
+   blob scroll-06-right: 2380 bytes crc32=8D584287
+   blob scroll-07-down: 3584 bytes crc32=330777D4
+   blob scroll-07-right: 2331 bytes crc32=021F5A66
+   blob scroll-08-down: 3548 bytes crc32=419CDE89
+   blob scroll-08-right: 2193 bytes crc32=85157661
+   blob scroll-09-down: 3419 bytes crc32=7DC4AE03
+   blob scroll-10-down: 3406 bytes crc32=61321D23
+   blob scroll-corner-southeast: 3110 bytes crc32=B95D7B3D
+[world-seam] authentic: exit 0 (all assertions passed), 25 checks, 0 failed, 16.1s
+   blob seam-adversarial: 3655 bytes crc32=21EEE455
+[world-entities] authentic: exit 0 (all assertions passed), 134 checks, 0 failed, 11.5s
+   blob entities-00-player-only: 3441 bytes crc32=15125F88
+   blob entities-01-2-NPCs: 3610 bytes crc32=8CB93393
+   blob entities-01-2-NPCs-walking: 3642 bytes crc32=7F7DD667
+   blob entities-02-4-NPCs: 3756 bytes crc32=136679E9
+   blob entities-02-4-NPCs-walking: 3963 bytes crc32=98154C4F
+   blob entities-03-6-NPCs: 4411 bytes crc32=B9168FBC
+   blob entities-03-6-NPCs-walking: 4835 bytes crc32=131B1D3C
+   blob entities-04-8-NPCs: 4835 bytes crc32=ED98B26B
+   blob entities-04-8-NPCs-walking: 4269 bytes crc32=F11D0D94
+   blob entities-05-12-NPCs: 4731 bytes crc32=A190037E
+   blob entities-05-12-NPCs-walking: 4433 bytes crc32=EFEF7B82
+   blob entities-06-8-crowded: 4451 bytes crc32=66311A09
+   blob entities-06-8-crowded-walking: 4675 bytes crc32=6CF8F63C
+   blob entities-07-12-crowded: 4673 bytes crc32=18337280
+   blob entities-07-12-crowded-walking: 4676 bytes crc32=506244A3
+   blob entities-08-8-active-3-rendered: 4754 bytes crc32=B5A8A2D3
+   blob entities-08-8-active-3-rendered-walking: 4766 bytes crc32=BF02196A
+   blob entities-09-8-active-3-rendered-moving: 4775 bytes crc32=F782B937
+   blob entities-09-8-active-3-rendered-moving-walking: 4823 bytes crc32=8D678121
+   blob entities-qualified-two-npcs: 4375 bytes crc32=CD63FFD0
+[world-timing] authentic: exit 0 (all assertions passed), 13 checks, 0 failed, 5.6s
+[world-stress] authentic: exit 0 (all assertions passed), 22 checks, 0 failed, 109.4s
+   blob world-stress-end: 3126 bytes crc32=7F3B1F1F
+   blob world-stress-map0: 3623 bytes crc32=9ACEAB63
+   blob world-stress-map1: 3106 bytes crc32=A297B86D
+   blob world-stress-map2: 2721 bytes crc32=10E38D2C
+   blob world-stress-map3: 2918 bytes crc32=F4B7C169
+   blob world-stress-map4: 4491 bytes crc32=B00EE066
+
+7 items, 382 checks, 0 items failed
+summary written to build/evidence-008c1/qualification-summary.json

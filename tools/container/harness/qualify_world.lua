@@ -251,7 +251,16 @@ local function qualifyMap(id, tag)
   -- Bumped to 2 by M1-C, which added the validated `spawn` field to the map
   -- header. The pipeline refuses a spawn on a non-enterable metatile; M1-B
   -- derived the start position instead and put the player inside a tree.
-  H.checkEq(mapField(id, 2), 2, tag .. ": map format version 2")
+  -- Bumped to 3 by M1-D.1, which added the transition list and grew the
+  -- header to 20 bytes.
+  --
+  -- THIS LITERAL WENT STALE ONCE. M1-D.1 moved the format to 3 and left this
+  -- check asserting 2, so the authentic qualification failed on four maps for
+  -- a reason that had nothing to do with the hardware. Mesen's sandbox cannot
+  -- read the build config, so the number has to be written here --
+  -- `HostHarnessFormatVersion` compares it against
+  -- config/engine-demo.json so the next bump cannot be silent.
+  H.checkEq(mapField(id, 2), 3, tag .. ": map format version 3")
 
   -- THE CAMERA, NOT A VIEW ORIGIN. M1-B asserted the view origin sat on an
   -- even metatile boundary and fitted the map, because it stepped by whole

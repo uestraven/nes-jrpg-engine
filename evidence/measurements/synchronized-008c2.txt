@@ -1,0 +1,45 @@
+state 9: 8 active, 3 visible, 3 rendered
+
+==============================================================================
+REPRESENTATIVE -- the controller-reachable route, nothing written
+==============================================================================
+valid frames 460, overruns 0, incomplete 0
+
+frequency of each expensive co-occurrence, over the route:
+   1 movement decisions                               31 frames
+   OAM occupancy fell (clipping or shrink)             6 frames
+   2 movement decisions                                5 frames
+   2 accepted in one frame                             5 frames
+   a col crossing WITH a movement decision             2 frames
+
+worst reclaimable idle, by condition:
+  any valid frame                                        4846  (margin   +346,  460 frames)
+  ROW crossing + 3 rendered                              4846  (margin   +346,   31 frames)
+  COLUMN crossing + 3 rendered                           6223  (margin  +1723,   22 frames)
+  a movement decision in the frame                       6223  (margin  +1723,   36 frames)
+  a movement decision AND a row crossing               NO SAMPLE
+  a movement decision AND a column crossing              6223  (margin  +1723,    2 frames)
+  a step ADVANCING (mid-step) in the frame               4846  (margin   +346,  360 frames)
+  a step advancing AND a row crossing                    4846  (margin   +346,   24 frames)
+  a refused decision in the frame                       21803  (margin +17303,    3 frames)
+  OAM occupancy fell in the frame                        5859  (margin  +1359,    6 frames)
+
+reservation violations: 0 of 460
+
+==============================================================================
+INSTRUMENTED BOUNDS -- entity RAM is WRITTEN to force every slot
+into the expensive case. NOT a gameplay measurement, and no
+frequency may be inferred from it.
+==============================================================================
+  all 8 entities DECIDE                    row  idle   3933  margin   -567  (7 decisions, 0 advances, 19 frames)
+  all 8 entities DECIDE                    col  idle   5154  margin   +654  (7 decisions, 0 advances, 19 frames)
+  all 8 entities COMPLETE a step           row  idle   6579  margin  +2079  (0 decisions, 8 advances, 19 frames)
+  all 8 entities COMPLETE a step           col  idle   7406  margin  +2906  (0 decisions, 8 advances, 19 frames)
+  all 8 entities MID-STEP                  row  idle   4801  margin   +301  (0 decisions, 8 advances, 19 frames)
+  all 8 entities MID-STEP                  col  idle   6167  margin  +1667  (0 decisions, 8 advances, 19 frames)
+
+instrumented bounds below the 4500-cycle reservation: ['decide/row']
+These are upper bounds on cost, not reachable workloads. A shortfall here
+is a statement about the engine's worst case, not about the recommended one.
+
+written to /tmp/sync9.json

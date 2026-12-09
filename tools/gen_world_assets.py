@@ -425,6 +425,46 @@ def encode_metatile_flags(mt: dict) -> int:
 
 
 # ----------------------------------------------------------------------- maps
+# ---------------------------------------------------------- map format 3
+#
+# THE HEADER IS 20 BYTES AND IS DECLARED HERE RATHER THAN COUNTED BY HAND.
+# Format 2 emitted 18 bytes while its validator and its own comment said 16;
+# the two trailing padding bytes existed and nothing knew about them.
+# Format 3 uses them, declares the size, and the engine's MAP_OFF_* constants
+# are asserted against these in tests/test_host_world.py.
+#
+#   0,1  magic 'M','P'        10    flags
+#   2    format version       11    reserved
+#   3    map id               12,13 row table pointer
+#   4    width                14    spawn metatile x
+#   5    height               15    spawn metatile y
+#   6    tileset id           16,17 TRANSITION LIST POINTER  (format 3)
+#   7    palette id           18    TRANSITION COUNT         (format 3)
+#   8    initial view x       19    reserved
+#   9    initial view y
+MAP_HEADER_BYTES = 20
+
+# A TRANSITION IS SIX BYTES, ONE FIELD EACH, NO BIT PACKING. §5 forbids
+# packing merely to preserve a previous size, and a packed facing would save
+# one byte per connection against a handful of connections per map.
+#
+#   0 trigger metatile x      3 destination metatile x
+#   1 trigger metatile y      4 destination metatile y
+#   2 destination map id      5 destination facing (DIR_*)
+TRANSITION_BYTES = 6
+
+# THE LENGTH CONTRACT IS A COUNT, NOT A TERMINATOR. §5 requires it be
+# explicit and validated. A count is checked once before the scan rather than
+# on every record, and a corrupt count is bounded by this maximum instead of
+# running off the end of the bank. A terminator sentinel would have to be a
+# coordinate value no trigger could use, and every coordinate is usable.
+MAX_TRANSITIONS_PER_MAP = 16
+
+# Facing names, as authored. These must agree with DIR_* in world.inc, which
+# a host test asserts rather than trusting this comment.
+FACINGS = {"down": 0, "up": 1, "left": 2, "right": 3}
+
+
 def load_map(root: pathlib.Path, name: str) -> dict:
     path = root / "maps" / f"{name}.json"
     if not path.exists():
@@ -555,14 +595,169 @@ def validate_map(m: dict, ts: dict, limits: dict) -> list:
                          f"metatile boundary; see WORLD_RENDERER.md on "
                          f"attribute alignment")
 
-    encoded = width * height + 2 * height + 16
+    # MAP_HEADER_BYTES, not a literal. This arithmetic said 16 while the
+    # emitter wrote 18 -- offsets 0..15 and then a `.byte 0, 0` nothing
+    # accounted for -- so every map's encoded size was understated by two
+    # bytes. Harmless in practice, because the row table is reached through
+    # the pointer at offset 12 rather than by header size, but the budget
+    # check was wrong and the comment next to it was wrong. Found while
+    # resolving Assignment 009 §5.
+    encoded = (width * height + 2 * height + MAP_HEADER_BYTES
+               + len(m.get("transitions") or []) * TRANSITION_BYTES)
     if encoded > limits["max_map_encoded_bytes"]:
         raise AssetError(
-            f"{where}: encodes to {encoded} bytes (header 16 + row table "
-            f"{2 * height} + data {width * height}), over the "
-            f"{limits['max_map_encoded_bytes']}-byte budget for one PRG bank")
+            f"{where}: encodes to {encoded} bytes (header "
+            f"{MAP_HEADER_BYTES} + row table {2 * height} + data "
+            f"{width * height} + transitions "
+            f"{len(m.get('transitions') or []) * TRANSITION_BYTES}), over "
+            f"the {limits['max_map_encoded_bytes']}-byte budget for one PRG "
+            f"bank")
     return grid
 
+
+
+
+def _collision_of(ts: dict, grid, x: int, y: int) -> int:
+    """The collision class of the metatile at (x, y) in `grid`."""
+    mt = ts["metatiles"][grid[y][x]]
+    name = TERRAIN_ALIASES.get(mt["collision"], mt["collision"])
+    return COLLISION[name]
+
+
+def validate_transitions(maps: list, ts: dict, limits: dict) -> None:
+    """Every §11 check, across the whole map set.
+
+    A transition that is wrong in any of these ways is a BUILD FAILURE, not a
+    runtime surprise: the engine cannot recover sensibly from a destination
+    that does not exist or that puts the player inside a wall, and the whole
+    point of a compiled resource is that the check happens once, here.
+    """
+    by_id = {m["id"]: m for m in maps}
+    mt_names = [mt["name"] for mt in ts["metatiles"]]
+
+    for m in maps:
+        where = m["_path"]
+        trans = m.get("transitions")
+        if trans is None:
+            m["_transitions"] = []
+            continue
+        if not isinstance(trans, list):
+            raise AssetError(f"{where}: transitions is {trans!r}, expected a "
+                             f"list")
+        if len(trans) > MAX_TRANSITIONS_PER_MAP:
+            raise AssetError(
+                f"{where}: {len(trans)} transitions, over the "
+                f"{MAX_TRANSITIONS_PER_MAP} the runtime count byte and its "
+                f"bound allow")
+
+        seen_triggers = {}
+        out = []
+        for n, tr in enumerate(trans):
+            at = f"{where}: transitions[{n}]"
+            if not isinstance(tr, dict):
+                raise AssetError(f"{at}: expected an object, found {tr!r}")
+            unknown = set(tr) - {"at", "to", "enter", "facing", "note",
+                                 "$comment"}
+            if unknown:
+                raise AssetError(
+                    f"{at}: unknown field(s) {sorted(unknown)}. A misspelled "
+                    f"field would otherwise be silently ignored and the "
+                    f"transition would not do what it says")
+
+            # ---- the trigger, in THIS map ----
+            trig = tr.get("at")
+            if (not isinstance(trig, list) or len(trig) != 2
+                    or not all(isinstance(v, int) for v in trig)):
+                raise AssetError(f"{at}: \"at\" is {trig!r}, expected "
+                                 f"[x, y] in metatiles")
+            tx, ty = trig
+            if not 0 <= tx < m["width"] or not 0 <= ty < m["height"]:
+                raise AssetError(
+                    f"{at}: trigger {trig} is outside the "
+                    f"{m['width']}x{m['height']} map {m['_name']!r}")
+            if _collision_of(ts, m["_grid"], tx, ty) != COLLISION["open"]:
+                raise AssetError(
+                    f"{at}: trigger {trig} is metatile "
+                    f"{mt_names[m['_grid'][ty][tx]]!r}, which the player "
+                    f"cannot walk onto -- so the transition could never fire")
+            if tuple(trig) in seen_triggers:
+                raise AssetError(
+                    f"{at}: trigger {trig} is already used by "
+                    f"transitions[{seen_triggers[tuple(trig)]}]. Two "
+                    f"transitions on one metatile are ambiguous: the runtime "
+                    f"scan would always take the first and the second would "
+                    f"be dead")
+            seen_triggers[tuple(trig)] = n
+
+            # ---- the destination map ----
+            to = tr.get("to")
+            if isinstance(to, str):
+                match = [mm for mm in maps if mm["_name"] == to]
+                if not match:
+                    raise AssetError(
+                        f"{at}: destination map {to!r} does not exist. "
+                        f"Known: {sorted(mm['_name'] for mm in maps)}")
+                dest = match[0]
+            elif isinstance(to, int):
+                if to not in by_id:
+                    raise AssetError(
+                        f"{at}: destination map id {to} does not exist. "
+                        f"Known ids: {sorted(by_id)}")
+                dest = by_id[to]
+            else:
+                raise AssetError(f"{at}: \"to\" is {to!r}, expected a map "
+                                 f"name or id")
+
+            # ---- the destination coordinate, in THAT map ----
+            ent = tr.get("enter")
+            if (not isinstance(ent, list) or len(ent) != 2
+                    or not all(isinstance(v, int) for v in ent)):
+                raise AssetError(f"{at}: \"enter\" is {ent!r}, expected "
+                                 f"[x, y] in metatiles")
+            ex, ey = ent
+            if not 0 <= ex < dest["width"] or not 0 <= ey < dest["height"]:
+                raise AssetError(
+                    f"{at}: entry {ent} is outside the destination map "
+                    f"{dest['_name']!r}, which is "
+                    f"{dest['width']}x{dest['height']}")
+            if _collision_of(ts, dest["_grid"], ex, ey) != COLLISION["open"]:
+                raise AssetError(
+                    f"{at}: entry {ent} in {dest['_name']!r} is metatile "
+                    f"{mt_names[dest['_grid'][ey][ex]]!r}, whose collision "
+                    f"class is not open. The player would arrive inside it "
+                    f"and be unable to move -- the same failure a bad spawn "
+                    f"causes, and the reason spawns are validated too")
+
+            # ---- the facing ----
+            face = tr.get("facing", "down")
+            if face not in FACINGS:
+                raise AssetError(
+                    f"{at}: facing {face!r} is not one of "
+                    f"{sorted(FACINGS)}")
+
+            out.append({"at": [tx, ty], "to_id": dest["id"],
+                        "to_name": dest["_name"], "enter": [ex, ey],
+                        "facing": face, "note": tr.get("note", "")})
+        m["_transitions"] = out
+
+    # A connection the author believes is two-way but is not is the single
+    # most likely authoring mistake, so it is REPORTED rather than enforced:
+    # one-way connections are legitimate (a cliff edge, a trapdoor) and the
+    # pipeline must not refuse them.
+    oneway = []
+    for m in maps:
+        for tr in m["_transitions"]:
+            dest = by_id[tr["to_id"]]
+            back = [b for b in dest["_transitions"]
+                    if b["to_id"] == m["id"]]
+            if not back:
+                oneway.append(f"{m['_name']} {tr['at']} -> "
+                              f"{tr['to_name']} {tr['enter']}")
+    if oneway:
+        print(f"note: {len(oneway)} one-way transition(s), which is legal "
+              f"but worth checking:", file=sys.stderr)
+        for line in oneway:
+            print(f"  {line}", file=sys.stderr)
 
 # ------------------------------------------------------------------- emission
 def asm_bytes(values, per_line=16) -> list:
@@ -680,7 +875,19 @@ def emit_maps_inc(maps: list, limits: dict) -> str:
             f"        .addr map_{name}_rows        ; row pointer table",
             f"        .byte {m['spawn'][0]}                      ; spawn metatile x",
             f"        .byte {m['spawn'][1]}                      ; spawn metatile y",
-            "        .byte 0, 0                   ; reserved -> 16-byte header",
+        ]
+        trans = m.get("_transitions") or []
+        if trans:
+            lines.append(f"        .addr map_{name}_trans       "
+                         f"; transition list")
+        else:
+            lines.append("        .addr 0                      "
+                         "; no transitions")
+        lines += [
+            f"        .byte {len(trans)}                      "
+            f"; transition count",
+            "        .byte 0                      "
+            "; reserved -> 20-byte header",
             "",
             f"map_{name}_rows:",
         ]
@@ -691,6 +898,24 @@ def emit_maps_inc(maps: list, limits: dict) -> str:
             lines.append(f"map_{name}_r{y}:")
             lines += asm_bytes(grid[y])
         lines.append("")
+        if trans:
+            lines += [
+                f"; ---- {name}: {len(trans)} transition(s), "
+                f"{TRANSITION_BYTES} bytes each ----",
+                "; trigger x, trigger y, destination map, destination x,",
+                "; destination y, destination facing. The count is in the",
+                "; header at offset 18; there is no terminator.",
+                f"map_{name}_trans:",
+            ]
+            for tr in trans:
+                note = f"  ; {tr['note']}" if tr["note"] else ""
+                lines.append(
+                    f"        .byte {tr['at'][0]}, {tr['at'][1]}, "
+                    f"{tr['to_id']}, {tr['enter'][0]}, {tr['enter'][1]}, "
+                    f"{FACINGS[tr['facing']]}"
+                    f"   ; -> {tr['to_name']} {tr['enter']} "
+                    f"facing {tr['facing']}{note}")
+            lines.append("")
     return "\n".join(lines) + "\n"
 
 
@@ -710,6 +935,9 @@ def emit_defs_inc(ts: dict, maps: list, limits: dict,
         f"WORLD_TILE_COUNT      = {len(ts['tiles'])}",
         f"WORLD_TILESET_VERSION = {ts['version']}",
         f"WORLD_MAP_VERSION     = {limits['map_format_version']}",
+        f"MAP_HEADER_BYTES      = {MAP_HEADER_BYTES}",
+        f"TRANSITION_BYTES      = {TRANSITION_BYTES}",
+        f"MAX_TRANSITIONS       = {MAX_TRANSITIONS_PER_MAP}",
         f"VIEW_MT_W             = {limits['viewport_metatiles_x']}",
         f"VIEW_MT_H             = {limits['viewport_metatiles_y']}",
         "",
@@ -876,6 +1104,12 @@ def main() -> int:
                     f"{m['id']}")
         for m in maps:
             m["_grid"] = validate_map(m, ts, limits)
+        # TRANSITIONS ARE VALIDATED ACROSS THE WHOLE MAP SET, after every
+        # grid exists, because every interesting check is a cross-map one:
+        # whether the destination id exists, whether the destination
+        # coordinate is inside THAT map, and whether the metatile there is
+        # walkable in THAT map's grid.
+        validate_transitions(maps, ts, limits)
 
         # Sprites (M1-B). Exactly one set, like the tileset: a second would
         # need a runtime selector nothing asks for yet.

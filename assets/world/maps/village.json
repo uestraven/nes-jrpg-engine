@@ -1,22 +1,23 @@
 {
   "$comment": "Temporary engineering map for the M1-A world engine demonstration. ORIGINAL WORK. Game-owned content per decision record 0002. Establishes no setting, geography or narrative.",
-
   "name": "village",
   "id": 0,
   "tileset": "village",
   "palette": 0,
-  "init_view": [0, 0],
+  "init_view": [
+    0,
+    0
+  ],
   "$spawn_comment": "Where the player starts, in metatiles. The asset pipeline refuses a map whose spawn metatile is not enterable, because a player that starts inside a wall cannot move and the demonstration is unplayable.",
-  "spawn": [8, 7],
-
+  "spawn": [
+    8,
+    7
+  ],
   "$size_comment": "16 x 15 metatiles is exactly one viewport: 16*16 = 256 px wide, 15*16 = 240 px tall. This map demonstrates the renderer with no region selection involved.",
-
   "$movement_comment": "M1-B movement geometry. The fence on row 7 spans the map with a two-metatile gap at columns 7-8, and a single wall block sits at (7,6) directly above the LEFT half of that gap -- so crossing from the upper field to the path means going through column 8, which is a real navigation test rather than an open field. The player starts at the centre of the viewport, (8,7), which is deliberately IN the gap: player_init does not search for an enterable tile, so the map has to put one where it places the player. The pond on rows 10-13 is collision class `water`, which M1-B treats as impassable, so walking south from the path stops at its edge. The doorways at (4,5) and (11,5) are collision class `doorway`, which is OPEN: the player can stand in a door. That distinction only matters because the metatile flags carry terrain and collision separately.",
   "width": 16,
   "height": 15,
-
   "$palette_note": "The buildings and the pond are still even-aligned, because that is how blocky NES scenery is drawn and the layout the owner reviewed is worth keeping. What is NEW in M1-B is four details that are not aligned and could not have been compiled before the palette correction: a puddle at (9,1) and another at (11,13), both collision class water in open grass; and single wall blocks at (7,6) and (12,11). Each puts a second palette inside an attribute byte at an odd column, which M1-A rejected on the false grounds that one byte means one palette. See docs/milestones/M1A_ERRATUM.md.",
-
   "legend": {
     ".": "grass",
     ",": "grass_tuft",
@@ -31,7 +32,6 @@
     "D": "door",
     "N": "window"
   },
-
   "rows": [
     "T......,.......T",
     "...,.....~......",
@@ -48,5 +48,47 @@
     "..,.W~~W........",
     "....WWWW...~....",
     "T..............T"
+  ],
+  "$transitions_comment": "Map format 3. Each record is a trigger metatile in THIS map, a destination map, the metatile the player arrives on there, and the direction they face. The compiler validates every field across the whole map set: the destination must exist, the arrival metatile must be inside it and walkable, and two transitions may not share a trigger.",
+  "transitions": [
+    {
+      "at": [
+        8,
+        13
+      ],
+      "to": "overworld",
+      "enter": [
+        8,
+        15
+      ],
+      "facing": "down",
+      "note": "back out to the overworld path, beside where you came in"
+    },
+    {
+      "at": [
+        4,
+        5
+      ],
+      "to": "interior",
+      "enter": [
+        6,
+        12
+      ],
+      "facing": "up",
+      "note": "the west house door"
+    },
+    {
+      "at": [
+        11,
+        5
+      ],
+      "to": "storeroom",
+      "enter": [
+        7,
+        12
+      ],
+      "facing": "up",
+      "note": "the east house door"
+    }
   ]
 }

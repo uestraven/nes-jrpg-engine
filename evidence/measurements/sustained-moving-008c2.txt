@@ -1,0 +1,41 @@
+test_the_moving_eight_active_workload_sustains_the_full_run (test_emulated_world.EmulatedMovingEntityStability.test_the_moving_eight_active_workload_sustains_the_full_run) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 679.382s
+
+OK
+
+    MOVING eight-active stability, 36232 frames (36232 exhaustive, 30 sampled):
+      population held                  8 active, 4 visible, 4 rendered
+      missed frame deadlines           0
+      VRAM updates refused             0
+      metasprites refused              0
+      engine errors                    0
+      queue high-water mark            59 of 84
+      rendered-count distribution      {1: 499, 2: 9440, 3: 11054, 4: 13026, 5: 2213}
+      frames with exactly 3 rendered     11054 of 36232 (30.5%)
+      moving-population distribution   {0: 7572, 1: 10710, 2: 14732, 3: 3218}
+      completed steps by direction     {'DOWN': 681, 'LEFT': 906, 'RIGHT': 908, 'UP': 680}
+      tile lines streamed: rows / cols 1745 / 2045
+      ROW crossings with 3 rendered      553  (of which with movement 443)
+      COLUMN crossings with 3 rendered   864
+      frames measured instruction-level 1200
+      --- MEASURED minimum complete-frame idle, by class ---
+      any measured frame                           3986 cycles  (frame 20424, 1200 measured, margin -514)
+      3 rendered                                   4571 cycles  (frame 32427, 343 measured, margin +71)
+      ROW crossing + 3 rendered                    4571 cycles  (frame 32427, 24 measured, margin +71)
+      COLUMN crossing + 3 rendered                 6128 cycles  (frame 25211, 26 measured, margin +1628)
+      ROW crossing + rendered + MOVING             4571 cycles  (frame 32427, 23 measured, margin +71)
+      no entity moving                             4011 cycles  (frame 26407, 214 measured, margin -489)
+      reservation violations within the RECOMMENDED workload (<= 3 rendered): 0  []
+      frames rendering MORE than 3 NPCs that violated the reservation: 4
+        frame 14440: 3989 idle (margin -511), 4 rendered, row crossing, 1 moving
+        frame 20424: 3986 idle (margin -514), 4 rendered, row crossing, 1 moving
+        frame 26407: 4011 idle (margin -489), 4 rendered, row crossing, 0 moving
+        frame 31225: 4339 idle (margin -161), 4 rendered, row crossing, 3 moving
+      frames rendering more than 3 NPCs 15239 of 36232 (42.1%) -- beyond the qualified population on BOTH the CPU reservation and the native four-metasprite scanline limit
+      sampled frames showing the ACCEPTED seam  3 of 30
+      sampled frames with palette errors OFF the seam  0
+      sampled frames with a stale or missing OAM entry  0
+      camera, peak / final / limits    (136, 256) / (0,249) / (768,720)
+      frames rendering at least 3 NPCs 26293 of 36232 (72.6%)

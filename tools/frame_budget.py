@@ -77,9 +77,10 @@ CONDITIONS = [
                      (BUTTON_LEFT, 30), (BUTTON_UP, 30)]),
 ]
 
-BENCH_LABELS = ["player only", "+2 NPCs", "+4 NPCs", "+6 NPCs", "+8 NPCs",
-                "+12 NPCs", "+8 crowded", "+12 crowded",
-                "8 active / 3 rendered"]
+# One label per benchmark population, counted from the source. A hardcoded
+# copy of this list died with an IndexError when 008-C.1 added the moving
+# fixture; maplib owns it now.
+BENCH_LABELS = maplib.bench_labels()
 
 
 class FrameBudget:

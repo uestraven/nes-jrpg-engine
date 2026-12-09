@@ -62,9 +62,8 @@ MAIN_LOOP = ["handle_input", "player_update", "ent_update_all",
 
 ENTITY_ROUTINES = ["ent_update_all", "ent_draw_all"]
 
-BENCH_LABELS = ["player only", "+2 NPCs", "+4 NPCs", "+6 NPCs", "+8 NPCs",
-                "+12 NPCs", "+8 crowded", "+12 crowded",
-                "8 active / 3 rendered"]
+# Counted from the source, not hardcoded -- see maplib.bench_labels.
+BENCH_LABELS = maplib.bench_labels()
 
 # (label, [(button, frames), ...]) -- a condition is a script of held inputs.
 CONDITIONS = [
