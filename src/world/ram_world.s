@@ -114,6 +114,13 @@ map_width:      .res 1      ; metatiles
 map_height:     .res 1      ; metatiles
 map_palette:    .res 1
 map_rows_ptr:   .res 2      ; -> row pointer table, in window B ($A000 range)
+map_trans_ptr:  .res 2      ; -> this map's transition list, window B.
+                            ; Zero when the map has no connections, which is
+                            ; why the COUNT is what the scan tests: a null
+                            ; pointer with a non-zero count would be a
+                            ; corrupt resource, and the runtime refuses it
+                            ; rather than dereferencing it.
+map_trans_count: .res 1     ; records in that list, 0..MAX_TRANSITIONS
 
 ; ---- viewport origin, in metatiles ----
 ; RETAINED for the static renderer and the diagnostic selector. With a camera
@@ -553,6 +560,62 @@ ent_timer:      .res ENT_MAX    ; behaviour timer
 ; cutscene that takes control -- must write this byte at the same time. There
 ; is deliberately no per-frame invalidation to catch it.
 ent_beh:        .res ENT_MAX    ; cached ENT_BEH_*; see above
+
+; ============================================ map transitions (M1-D.1) ===
+;
+; WHERE THE PLAYER ENTERS THE NEXT MAP. `player_init` reads the map's own
+; authored spawn unless `entry_valid` says otherwise, which is the whole of
+; the change destination-specific entry needs: a transition sets these three
+; and the existing scene loader does the rest.
+;
+; `entry_valid` is a flag rather than a sentinel coordinate because every
+; coordinate value is a legitimate place to stand -- the same reason the
+; transition list has a count and not a terminator.
+entry_valid:    .res 1      ; non-zero: use entry_mt_* and entry_dir
+entry_mt_x:     .res 1      ; destination metatile, honoured once
+entry_mt_y:     .res 1
+entry_dir:      .res 1      ; DIR_* the player faces on arrival
+
+; THE RE-ARM RULE: ONE SUPPRESSED METATILE, NOT A BARE FLAG.
+;
+; A trigger is ignored while the player is standing on the metatile they
+; ARRIVED on, and only that one. The suppression is set to the entry
+; coordinate by every scene load and cleared the moment the player completes
+; a step anywhere else.
+;
+; WHY NOT A SINGLE ARMED FLAG, which is what this was first. A bare flag
+; cleared on arrival and set again by stepping onto a non-trigger looked
+; smaller, and it made the interiors IMPOSSIBLE TO LEAVE. The player arrives
+; one tile inside the room, steps down onto the doorway -- which is the exit
+; trigger -- and the flag was still clear, so nothing happened; they then had
+; to step off it and back on. Found by walking the compiled routes, not by
+; reading the code.
+;
+; Keyed on position, every case section 8 lists works out:
+;
+;   arriving ON a reciprocal trigger   suppressed, so no loop
+;   arriving BESIDE the exit           the first step onto it fires
+;   holding the button through         the held step lands elsewhere, which
+;                                      clears the suppression
+;   stepping off and back on           fires again, every time
+;
+; It is still an entry/re-arm rule and still has no timer and no cooldown.
+trans_sup_valid: .res 1     ; non-zero: ignore a trigger at the coords below
+trans_sup_x:    .res 1
+trans_sup_y:    .res 1
+
+; Set by `player_update` when a trigger fired, read and cleared by
+; `world_main`. The main loop abandons the rest of the frame when it is set:
+; nothing should compose OAM or queue terrain for a map the player has just
+; left. Section 9 item 9 -- eliminating stale source-map work -- is mostly
+; achieved by not producing it.
+trans_pending:  .res 1
+
+; Set by `advance_step` on the frame a step completed, cleared by
+; `player_update` at the top of every frame. One byte, and it exists because
+; the trigger must be evaluated at the logical movement boundary and nothing
+; else in the engine needed to know when a step ended.
+player_arrived: .res 1
 
 ; ---- shared-service symbol satisfied without reserving memory ----
 ; src/hardware/ppu/ppu.s contains ppu_read_vram_tile, which reads pattern

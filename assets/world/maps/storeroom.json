@@ -1,0 +1,60 @@
+{
+  "$comment": "Temporary engineering map for the M1-D.1 connected-environment demonstration. ORIGINAL WORK. Game-owned content per decision record 0002. Establishes no setting, geography or narrative. Authored from the EXISTING village tileset -- Assignment 009 \u00a75 says reuse existing art and commission nothing elaborate, so this is a second room built from metatiles that already exist.",
+  "name": "storeroom",
+  "id": 5,
+  "tileset": "village",
+  "palette": 3,
+  "$spawn_comment": "The authored spawn, used only when this map is reached through the diagnostic map selector. Ordinary play arrives through a transition, which overrides it.",
+  "spawn": [
+    7,
+    12
+  ],
+  "init_view": [
+    0,
+    0
+  ],
+  "$size_comment": "16 x 15 metatiles, exactly one viewport, like the other interior. A narrow store room: stone blocks down both sides leaving a central aisle, so it reads as a different building from the first interior rather than a recoloured copy.",
+  "width": 16,
+  "height": 15,
+  "legend": {
+    "S": "stone_wall",
+    "f": "floor",
+    "g": "rug",
+    "s": "stone",
+    "B": "wall"
+  },
+  "$row_comment": "Row 13 column 7 is the exit, directly below the aisle, and is plain floor: a trigger must be walkable or it could never fire, and the compiler refuses one that is not.",
+  "rows": [
+    "SSSSSSSSSSSSSSSS",
+    "SssffffffffffssS",
+    "SssffffffffffssS",
+    "SffffffffffffffS",
+    "SssffffffffffssS",
+    "SssffffffffffssS",
+    "SffffffffffffffS",
+    "SssffffggffffssS",
+    "SssffffggffffssS",
+    "SffffffffffffffS",
+    "SssffffffffffssS",
+    "SssffffffffffssS",
+    "SffffffffffffffS",
+    "SffffffffffffffS",
+    "SSSSSSSSSSSSSSSS"
+  ],
+  "$transitions_comment": "Map format 3. Each record is a trigger metatile in THIS map, a destination map, the metatile the player arrives on there, and the direction they face. The compiler validates every field across the whole map set: the destination must exist, the arrival metatile must be inside it and walkable, and two transitions may not share a trigger.",
+  "transitions": [
+    {
+      "at": [
+        7,
+        13
+      ],
+      "to": "village",
+      "enter": [
+        11,
+        6
+      ],
+      "facing": "down",
+      "note": "out of the east house, onto the grass below its door"
+    }
+  ]
+}

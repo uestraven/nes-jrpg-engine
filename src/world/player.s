@@ -125,22 +125,60 @@
 ; Clobbers A.
 ; -----------------------------------------------------------------------------
 .proc player_init
+        ; ---- where, and facing which way ----
+        ; THE MAP'S AUTHORED SPAWN unless a transition asked for somewhere
+        ; else. `entry_valid` is consumed here, so it affects exactly one
+        ; scene load: a later diagnostic map change gets the authored spawn
+        ; again rather than inheriting a destination from a transition that
+        ; happened minutes ago.
+        lda entry_valid
+        beq use_spawn
+
+        lda entry_mt_x
+        sta player_mt_x
+        lda entry_mt_y
+        sta player_mt_y
+        lda entry_dir
+        and #$03                    ; DIR_* is two bits; a corrupt record
+        sta player_dir              ; cannot select outside the frame table
+        sta player_move_dir
+        lda #0
+        sta entry_valid             ; consumed
+        jmp common
+
+use_spawn:
         lda map_init_mt_x
         sta player_mt_x
         lda map_init_mt_y
         sta player_mt_y
+        lda #DIR_DOWN               ; facing the viewer, the conventional
+        sta player_dir              ; resting pose for a four-way character
+        sta player_move_dir
 
+common:
+        ; EVERYTHING BELOW IS WHAT SECTION 10 ASKS FOR, and it was already
+        ; here: no partial step, no stale buffered direction, a known pose.
         lda #0
         sta player_off_x
         sta player_off_y
         sta player_step
         sta player_pose
         sta player_walk
-        lda #DIR_DOWN               ; facing the viewer, the conventional
-        sta player_dir              ; resting pose for a four-way character
-        sta player_move_dir
         lda #DIR_NONE
         sta player_buffer
+
+        ; SUPPRESS A TRIGGER AT THE ARRIVAL METATILE, and only there. The
+        ; player may be standing on the reciprocal trigger of the transition
+        ; that brought them here -- the normal case for a two-way door -- and
+        ; firing it would bounce them straight back. Suppressing the one tile
+        ; rather than disarming triggers wholesale is what lets the player
+        ; walk directly onto an exit that happens to be adjacent.
+        lda player_mt_x
+        sta trans_sup_x
+        lda player_mt_y
+        sta trans_sup_y
+        lda #1
+        sta trans_sup_valid
         rts
 .endproc
 
@@ -156,9 +194,31 @@
 ; Clobbers A, X, Y and tmp0-tmp6.
 ; -----------------------------------------------------------------------------
 .proc player_update
+        lda #0
+        sta player_arrived
+
         jsr advance_step
+
+        ; ---- the transition trigger, at the logical movement boundary ----
+        ; Only on the frame a step COMPLETED: offset zero, metatile
+        ; committed, and no new step begun yet. A check that ran every frame
+        ; would fire while the player stood still, and one that ran before
+        ; `advance_step` would fire partway through a step.
+        lda player_arrived
+        beq no_arrival
+        jsr trans_check
+no_arrival:
+
+        ; A pending transition abandons the rest of the frame. There is no
+        ; point starting a step, animating, or -- in world_main -- composing
+        ; OAM and queueing terrain for a map the player has just left.
+        lda trans_pending
+        bne leaving
+
         jsr start_step_if_idle
         jmp advance_animation
+leaving:
+        rts
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -219,6 +279,14 @@ up:
 tick:
         dec player_step
         bne done                    ; still travelling
+
+        ; THE STEP COMPLETED. `player_arrived` is set so the caller can
+        ; evaluate a transition trigger at a point where the position is
+        ; integral -- offset zero, metatile committed. It is the only
+        ; well-defined movement boundary there is, and section 8 requires the
+        ; trigger be evaluated at one.
+        lda #1
+        sta player_arrived
 
         ; ---- the step has completed: commit the metatile coordinate ----
         ; The offset returns to zero and the logical position moves by one
@@ -697,5 +765,119 @@ outside:
         jsr ms_draw_16x16
 
 offscreen:
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; trans_check -- is the player standing on a transition trigger?
+;
+; Called from player_update on the frame a step COMPLETED, so player_mt_x and
+; player_mt_y are the new logical metatile and player_off_x/y are zero.
+;
+; On a match: fills entry_mt_x, entry_mt_y, entry_dir, sets demo_map to the
+; destination, sets demo_redraw and trans_pending, and clears trans_armed.
+; The actual scene change is performed by world_main at the top of the next
+; iteration, through the scene loader that already exists.
+;
+; THE SCAN IS LINEAR over this map's own list, which is what Assignment 009
+; section 7 asks for: a handful of connections per map, tested once per
+; completed step. No index, no RAM copy, no map-specific branching. Section 15
+; measures what it costs; an index would need measurement to justify.
+;
+; THE RE-ARM RULE lives here too, and it is the whole of the reciprocal-loop
+; protection:
+;
+;   * a trigger fires only while trans_armed is set;
+;   * firing clears it;
+;   * completing a step onto a metatile that is NOT a trigger sets it.
+;
+; So the player arrives disarmed -- typically standing on the door they came
+; through -- and must step off it before any trigger can fire. Holding the
+; direction button through a transition is therefore safe: the first step on
+; the destination is ordinary, and it re-arms only if it lands somewhere that
+; is not itself a trigger.
+;
+; Clobbers A, X, Y, tmp0, tmp1, ptr.
+; -----------------------------------------------------------------------------
+.proc trans_check
+        ; ---- clear the suppression once the player is somewhere else ----
+        ; Done first, and unconditionally, so a trigger reached on the same
+        ; frame the player leaves the suppressed tile is evaluated normally.
+        lda trans_sup_valid
+        beq have_scan
+        lda player_mt_x
+        cmp trans_sup_x
+        bne moved_off
+        lda player_mt_y
+        cmp trans_sup_y
+        beq have_scan               ; still standing on it
+moved_off:
+        lda #0
+        sta trans_sup_valid
+
+have_scan:
+        lda map_trans_count
+        beq done                    ; this map has no connections at all
+
+        ; ptr = the transition list, in window B.
+        lda map_trans_ptr
+        sta ptr
+        lda map_trans_ptr + 1
+        sta ptr + 1
+
+        ; tmp0 is the BASE OFFSET of the record under test; Y only ever
+        ; indexes within that record. The first version kept the running
+        ; offset in Y and undid the compare's `iny` with an `and #$FE`, which
+        ; is obscure and wrong for odd record sizes.
+        lda #0
+        sta tmp0
+        ldx #0                      ; record index
+
+scan:
+        ldy tmp0
+        lda (ptr), y                ; TRANS_OFF_AT_X
+        cmp player_mt_x
+        bne next
+        iny                         ; TRANS_OFF_AT_Y
+        lda (ptr), y
+        cmp player_mt_y
+        beq found
+next:
+        lda tmp0
+        clc
+        adc #TRANSITION_BYTES
+        sta tmp0
+        inx
+        cpx map_trans_count
+        bcc scan
+done:
+        rts
+
+found:
+        ; A trigger, and tmp0 is its base offset. If the suppression is still
+        ; live the player has not left the tile they arrived on, so this is
+        ; the door they came through and it does nothing.
+        lda trans_sup_valid
+        bne done
+
+        ldy tmp0
+        iny
+        iny                         ; TRANS_OFF_TO_MAP
+        lda (ptr), y
+        sta demo_map
+        iny                         ; TRANS_OFF_TO_X
+        lda (ptr), y
+        sta entry_mt_x
+        iny                         ; TRANS_OFF_TO_Y
+        lda (ptr), y
+        sta entry_mt_y
+        iny                         ; TRANS_OFF_TO_DIR
+        lda (ptr), y
+        sta entry_dir
+
+        lda #1
+        sta entry_valid
+        sta demo_redraw
+        sta trans_pending
         rts
 .endproc

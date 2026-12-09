@@ -60,6 +60,8 @@
 main_loop:
         lda demo_redraw
         beq steady
+        lda #0
+        sta trans_pending           ; the request is about to be served
         jsr load_scene
 
 steady:
@@ -91,6 +93,16 @@ steady:
         jsr wait_frame
         jsr handle_input
         jsr player_update
+
+        ; A TRANSITION ABANDONS THE REST OF THE FRAME. player_update sets
+        ; trans_pending when a trigger fired; from here on everything would
+        ; be work for the map the player has just left -- entity behaviour,
+        ; camera follow, queued terrain, composed OAM. Not producing it is a
+        ; cheaper and more certain way to satisfy section 9 item 9 than
+        ; producing it and then discarding it.
+        lda trans_pending
+        bne main_loop
+
         jsr ent_update_all
         jsr camera_update
         jsr stream_update

@@ -1,0 +1,56 @@
+[
+ {
+  "load_cycles": 791084,
+  "blank_cycles": 764396,
+  "blank_frames_equivalent": 25.66723750041973,
+  "nmi_during_blank": 0,
+  "queue_flushes_during_blank": 0,
+  "from_map": 0,
+  "to_map": 1
+ },
+ {
+  "load_cycles": 748099,
+  "blank_cycles": 721411,
+  "blank_frames_equivalent": 24.22386756656929,
+  "nmi_during_blank": 0,
+  "queue_flushes_during_blank": 0,
+  "from_map": 1,
+  "to_map": 2
+ },
+ {
+  "load_cycles": 748177,
+  "blank_cycles": 721454,
+  "blank_frames_equivalent": 24.22531144017998,
+  "nmi_during_blank": 0,
+  "queue_flushes_during_blank": 0,
+  "from_map": 2,
+  "to_map": 3
+ },
+ {
+  "load_cycles": 797830,
+  "blank_cycles": 771156,
+  "blank_frames_equivalent": 25.89422786340284,
+  "nmi_during_blank": 0,
+  "queue_flushes_during_blank": 0,
+  "from_map": 3,
+  "to_map": 4
+ },
+ {
+  "load_cycles": 748162,
+  "blank_cycles": 721460,
+  "blank_frames_equivalent": 24.225512910916358,
+  "nmi_during_blank": 0,
+  "queue_flushes_during_blank": 0,
+  "from_map": 4,
+  "to_map": 0
+ },
+ {
+  "load_cycles": 791070,
+  "blank_cycles": 764396,
+  "blank_frames_equivalent": 25.66723750041973,
+  "nmi_during_blank": 0,
+  "queue_flushes_during_blank": 0,
+  "from_map": 0,
+  "to_map": 1
+ }
+]

@@ -53,6 +53,11 @@ WORLD_INC = 1
 .global ent_def, ent_mt_x, ent_mt_y, ent_off_x, ent_off_y
 .global ent_dir, ent_step, ent_pose, ent_walk, ent_flags, ent_timer
 .global ent_beh
+.global entry_valid, entry_mt_x, entry_mt_y, entry_dir
+.global trans_sup_valid, trans_sup_x, trans_sup_y
+.global trans_pending, player_arrived
+.globalzp map_trans_ptr, map_trans_count
+.global world_enter_map, trans_check
 
 ; ---- camera and terrain streaming (M1-C) ----
 .globalzp cam_x, cam_y, cam_shown_x, cam_shown_y, cam_max_x, cam_max_y
@@ -156,7 +161,29 @@ MAP_OFF_FLAGS       = 10
 MAP_OFF_ROWS        = 12
 MAP_OFF_SPAWN_X     = 14        ; map format 2
 MAP_OFF_SPAWN_Y     = 15
-MAP_HEADER_BYTES    = 16
+; ---- map format 3: connected environments ----
+; THE HEADER IS TWENTY BYTES. Format 2 emitted eighteen while its own
+; validator and comment said sixteen -- two padding bytes nothing accounted
+; for. Format 3 uses them for the transition list and declares the size;
+; HostMapFormat asserts these offsets against the generator's own constants
+; rather than trusting either copy.
+MAP_OFF_TRANS_PTR   = 16        ; pointer to this map's transition list
+MAP_OFF_TRANS_COUNT = 18        ; how many records it holds; 0 = none
+; A transition record, six bytes, one field each. No bit packing: a packed
+; facing would save one byte per connection against a handful per map.
+TRANS_OFF_AT_X      = 0
+TRANS_OFF_AT_Y      = 1
+TRANS_OFF_TO_MAP    = 2
+TRANS_OFF_TO_X      = 3
+TRANS_OFF_TO_Y      = 4
+TRANS_OFF_TO_DIR    = 5
+; MAP_HEADER_BYTES IS NOT DECLARED HERE. It comes from world_defs.inc,
+; which the generator emits from its own MAP_HEADER_BYTES -- the single
+; source of truth. This line used to read `MAP_HEADER_BYTES = 16` and was
+; the THIRD copy of the header size in the project, alongside the asset
+; validator's `+ 16` and an emitter that actually wrote 18 bytes. Two of the
+; three were wrong. Sixth duplicated-constant defect here; HostMapFormat now
+; asserts the offsets against the generated size.
 MAP_MAGIC0          = $4D   ; 'M'
 MAP_MAGIC1          = $50   ; 'P'
 
