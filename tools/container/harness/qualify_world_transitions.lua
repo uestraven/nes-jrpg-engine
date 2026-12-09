@@ -76,6 +76,11 @@ end
 -- is known to be blanking, and later frames are compared against it.
 local blackRef = nil
 
+-- How many first-visible frames carried at least one rendered NPC. §3 wants
+-- the composition compared "including relevant NPCs", so a run where none
+-- was ever rendered has not checked that and says so at the end.
+local npcFramesSeen = 0
+
 local function isBlack()
   local uniform, colour, distinct = frameColour()
   if not uniform then return false, colour, distinct end
@@ -178,18 +183,55 @@ local function cross(route, style)
       end
       H.release(2)
 
-      -- §4: THE FIRST PRESENTED DESTINATION FRAME MUST ALREADY BE THE
-      -- DESTINATION'S. With the button released the player is stationary, so
-      -- a one-frame source-map sprite flash shows up as the first rendered
-      -- frame's OAM differing from the frames after it.
-      local oy0, ox0 = H.oam8(0), H.oam8(3)
-      H.wait(3)
-      local oy1, ox1 = H.oam8(0), H.oam8(3)
-      H.checkEq(oy0 .. "," .. ox0, oy1 .. "," .. ox1,
-                "transitions: " .. label .. " first presented frame already "
-                .. "shows the destination's sprites -- a stale source-map "
-                .. "position would differ from the frames after it")
-      H.meta(label .. "_first_oam", oy0 .. "," .. ox0)
+      -- §4 and §3: THE FIRST PRESENTED DESTINATION FRAME, SAMPLED BEFORE
+      -- ANYTHING ELSE ADVANCES. The loop above breaks ON that frame, so
+      -- everything below is read from it -- an earlier version advanced
+      -- three frames first and compared the player's sprite position for
+      -- stability, which §3 correctly objects to: a stale frame followed by
+      -- a stale frame would have agreed with itself.
+      --
+      -- The comparison is against the WHOLE EXPECTED COMPOSITION, not just
+      -- slot 0. `ms_prev` is the occupancy the engine published and
+      -- `ent_drawn` is how many NPCs it placed, so the destination's
+      -- composition is four entries for the player plus four per rendered
+      -- NPC, occupying a contiguous prefix -- Lever 1's invariant.
+      local occ = H.u8("ms_prev")
+      local drawn = H.u8("ent_drawn")
+      local live, hole = 0, false
+      for slot = 0, 63 do
+        local y = H.oam8(slot * 4)
+        if y < 0xEF then
+          live = live + 1
+          if slot >= occ then hole = true end      -- live beyond the prefix
+        elseif slot < occ then
+          hole = true                              -- hidden inside it
+        end
+      end
+      H.meta(label .. "_first_frame_oam",
+             H.oam8(0) .. "," .. H.oam8(3))
+      H.meta(label .. "_first_frame_live", live)
+      H.meta(label .. "_first_frame_drawn", drawn)
+      H.log("TRANS " .. label .. " FIRST VISIBLE FRAME: player slot 0 at ("
+            .. H.oam8(3) .. "," .. H.oam8(0) .. "), " .. live
+            .. " live entries, ms_prev " .. occ .. ", " .. drawn
+            .. " NPCs rendered")
+
+      H.checkEq(live, 4 * (1 + drawn),
+                "transitions: " .. label .. " first visible frame holds "
+                .. live .. " live OAM entries for the player plus " .. drawn
+                .. " rendered NPCs, which should be " .. (4 * (1 + drawn))
+                .. " -- a stale source-map composition would carry a "
+                .. "different population")
+      H.check(not hole,
+              "transitions: " .. label .. " first visible frame's live "
+              .. "entries are exactly the prefix 0.." .. (occ - 1)
+              .. " -- a stale tail or a hole means the composition is not "
+              .. "the destination's")
+      H.checkEq(H.u8("player_step"), 0,
+                "transitions: " .. label .. " first visible frame has the "
+                .. "player at rest, so its sprite position is the arrival "
+                .. "position and not a frame of movement")
+      npcFramesSeen = npcFramesSeen + (drawn > 0 and 1 or 0)
 
       H.check(crossed, "transitions: " .. label .. " crossed")
       H.checkEq(nonBlackWhileBlank, 0,
@@ -247,6 +289,23 @@ local function runStyle(style)
   H.check(setStyle(style), "transitions: selected style " .. style)
 
   -- The §13 itinerary, both directions of every connection.
+  -- A POPULATION WITH NPCs IN IT, so §3's "including relevant NPCs" is
+  -- actually exercised. At boot the benchmark population is zero and every
+  -- first-visible-frame check would compare a composition of the player
+  -- alone -- which is the easy case and not the one that could carry a
+  -- stale NPC from the source map. SELECT cycles the population; state 1 is
+  -- two NPCs.
+  for _ = 1, 4 do
+    if H.u8("ent_state") == 1 then break end
+    H.press("select")
+  end
+  H.checkEq(H.u8("ent_state"), 1,
+            "transitions: selected the two-NPC population, so the "
+            .. "first-visible-frame composition check covers NPCs")
+  H.log("TRANS population: ent_state " .. H.u8("ent_state") .. ", "
+        .. H.u8("ent_count") .. " active, " .. H.u8("ent_drawn")
+        .. " rendered")
+
   -- THE ROUTES ARE ALREADY IN ITINERARY ORDER AND ALREADY CHAINED: each
   -- one's legs start from where the previous transition deposits the player,
   -- computed by the generator. So they are replayed in order, with no
@@ -278,6 +337,13 @@ local function main()
   -- an argument and the host runs the script twice.
   local style = tonumber(ARGS.style or "0")
   runStyle(style)
+
+  H.check(npcFramesSeen > 0,
+          "transitions: " .. npcFramesSeen .. " first-visible frames carried "
+          .. "a rendered NPC. With none, the composition check only ever "
+          .. "compared the player and §3's 'including relevant NPCs' was "
+          .. "not exercised")
+  H.meta("npc_first_frames", npcFramesSeen)
 
   H.checkEq(H.u16("missed_count"), 0,
             "transitions: no frame deadline was missed across the whole run")

@@ -72,6 +72,7 @@ WORLD_NEEDED = (
     # M1-D.1 map transitions. A Mesen script raises on a symbol that is not
     # in this prelude, so a new variable a qualification needs must be added
     # here deliberately -- CLAUDE.md §6b.
+    "ms_prev", "ent_drawn",
     "trans_style", "trans_pending", "trans_was_walk", "trans_sup_valid",
     "trans_sup_x", "trans_sup_y", "entry_valid", "entry_mt_x", "entry_mt_y",
     "entry_dir", "player_arrived", "fade_level", "fade_refused",
