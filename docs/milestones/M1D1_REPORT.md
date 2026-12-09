@@ -80,15 +80,16 @@ replayed from the player's **live** position.
 | `HostApprovedFadeRamp` | 5 tests: the approved ramp locked as a literal, the reverse fade-in, the comparison machinery's absence, the preserved owner ROM |
 | `EmulatedTransitionLifecycle` | 7 tests: placement and facing, multiple entrances, suppression, repeated traversal, camera and terrain rebuild, entity cache reinitialization, OAM lifecycle |
 | `EmulatedTransitionSpriteComposition` | 3 tests: the sprite flash, released and held input, a population-changing connection |
+| `EmulatedMalformedTransitionRecords` | 6 tests: five malformed destinations refused coherently, plus a negative control that walks the unmodified record |
 | `EmulatedFadePalettes` | 14 tests: every fade level against independently derived authored values |
 | authentic Mesen | **33 items, 1,305 checks, 0 items failed**; `world-transitions` is 97 of them, every connection both ways from actual video in the approved presentation |
 
-**The authoritative gate passed: 624 tests, 624 executed, zero failures,
+**The authoritative gate passed: 630 tests, 630 executed, zero failures,
 zero errors, zero skips**, inventory reconciled, ROM and symbol artifacts
-unchanged across the run (`make test-parallel`, 1,052 s). `make validate` and
+unchanged across the run (`make test-parallel`, 1,122 s). `make validate` and
 `make world-validate` both rebuilt completely and compared byte-identical.
 
-### 4a. Seven defects that passed verification before being found
+### 4a. Eight defects that passed verification before being found
 
 These are the useful part of this report.
 
@@ -148,6 +149,18 @@ These are the useful part of this report.
    vertical wrap modulus depends on the map's mirroring — so the check now
    asks `emu.getScreenBuffer()`, the pixels the PPU actually produced. No
    ring arithmetic, and closer to the stated intent.
+
+8. **A malformed runtime transition destination was partially applied.**
+   Found by the architect reading the code at `4794715`. `trans_check` wrote
+   `demo_map` and `entry_valid` straight out of the record; `world_load_map`
+   then correctly refused an unknown id and `load_scene` correctly redrew the
+   still-loaded map — but `entry_valid` was already set, so `player_init`
+   placed the player at the record's **unvalidated** entry coordinates in the
+   map that was still loaded, and the fade ran, presenting a transition that
+   had not happened. `trans_validate` now checks map identity, format, entry
+   bounds, facing and entry walkability **before** anything is committed,
+   reusing the existing table, header constants, `mt_flags` and
+   `mt_collision`. No new persistent RAM.
 
 The pattern across 1, 2 and 3: **an assertion about the right quantity
 sampled at the wrong moment, or about a quantity that was not the one that
@@ -249,8 +262,54 @@ the streamer idle. Zero steady-state cost outside a transition.
 * **Four 16×16 metasprites per scanline including the player** stands.
 * **The synthetic entity resource envelope and its limitations stand**
   unchanged: eight active / three rendered is a *qualified synthetic resource
-  envelope*, not a production capacity guarantee, and the +71-cycle margin
-  from 008-C.2 is still the figure to plan against.
+  envelope*, not a production capacity guarantee.
+
+### 6a. The historical margin and the current headroom are different numbers
+
+**The +71-cycle margin is HISTORICAL and has not been re-measured.** It comes
+from 008-C.2: the worst three-rendered frame of a 36,232-frame sustained run,
+4,571 cycles against a 4,642-cycle allowance, with 1,200 frames sampled at
+instruction level. That was measured on a build with **no transition system
+and no fade**. It remains the record of what M1-D.0 achieved and **must not be
+cited as describing the integrated runtime.**
+
+**What the integrated runtime measures today**, from `tools/frame_budget.py`
+— complete-frame accounting, every cycle charged:
+
+| state 9, 8 active / 3 rendered, moving | frame | NMI | main | idle | idle % |
+|---|--:|--:|--:|--:|--:|
+| stationary | 29,781 | 1,274 | 6,618 | 21,789 | 73.2% |
+| walk east | 29,780 | 1,275 | 22,125 | 6,277 | 21.1% |
+| walk west | 29,779 | 1,275 | 22,256 | 6,156 | 20.7% |
+| **walk south — the worst** | 29,779 | 1,275 | **23,580** | **4,829** | **16.2%** |
+| walk north | 29,781 | 1,279 | 23,181 | 5,221 | 17.5% |
+| reversing | 29,781 | 1,274 | 22,138 | 6,274 | 21.1% |
+| mixed route | 29,784 | 1,275 | 23,003 | 5,414 | 18.2% |
+
+Zero overruns and zero unaccounted cycles in every condition.
+
+**Against the 4,500-cycle future-system reservation: 4,829 idle leaves +329**
+on the worst measured condition.
+
+**Two qualifications on that figure, both load-bearing:**
+
+1. **It is a smaller sample than the historical one** — seven routed
+   conditions, not a 36,232-frame sustained run with 1,200 instruction-level
+   samples. It is a complete-frame measurement of each condition, not an
+   exhaustive worst case, and M1-D.0's fourth acceptance condition applies
+   here too.
+2. **It does not include transition detection.** These routes run on the
+   benchmark map, which carries **zero** transition records, so `trans_check`
+   takes its early exit. On a map with three records a step-completion frame
+   costs **166 cycles** (§5c), so composing the two leaves roughly **+180**
+   against the reservation rather than +329. That composition is arithmetic
+   over two separate measurements and is labelled as such — it is not a single
+   measured frame.
+
+**Transition detection is charged against the future-system allocation**, not
+taken from it silently: 166 of 4,500 cycles, 3.7%.
+
+No optimization work was undertaken and none is proposed.
 * **The 4,500-cycle future-system reservation is unchanged**, and the
   transition system's 166 worst-case cycles are accounted against it rather
   than taken from it silently.

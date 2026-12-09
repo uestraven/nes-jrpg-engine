@@ -264,14 +264,24 @@ cycles** on the 008-C.1 baseline, from the moving fixture — not the 867
 measured when nothing moved, and not 008-B's 841. Both earlier figures are
 superseded and must not be reverted to.
 
-**008-C.2's behaviour cache closed it.** The accepted figure is the worst
+**008-C.2's behaviour cache closed it.** The accepted figure was the worst
 measured three-rendered frame of the 36,232-frame sustained run: **4,571
 cycles**, a margin of **+71**. Three representative routes give +346, +346 and
-+71; the spread is how much of the map each covers, not measurement noise, so
-**+71 is the figure to plan against.** The binding frame also moved: before
-the cache the worst frame had *no* entity moving, because an idle entity pays
-~250 cycles for a movement decision where a moving one pays 48 for the advance
-and skips a class read.
++71; the spread is how much of the map each covers, not measurement noise. The
+binding frame also moved: before the cache the worst frame had *no* entity
+moving, because an idle entity pays ~250 cycles for a movement decision where
+a moving one pays 48 for the advance and skips a class read.
+
+**+71 IS A HISTORICAL M1-D.0 FIGURE AND DESCRIBES A BUILD THAT HAD NO
+TRANSITION SYSTEM AND NO FADE.** It has not been re-measured since, and it
+must not be cited as the integrated runtime's headroom. What the integrated
+runtime measures is **4,829 cycles idle, 16.2%, on its worst measured
+condition** — state 9 moving, complete-frame accounting,
+`M1D1_REPORT.md` §6a — which is **+329** against the 4,500-cycle reservation,
+and about **+180** once the 166-cycle step-completion cost of transition
+detection on a three-record map is composed in. Both of those carry smaller
+samples than the 36,232-frame figure, and neither is an exhaustive worst case.
+**Cite the figure whose build you mean, and say which sample it came from.**
 
 **Four constraints bind any future entity system** — `M1D0_CLOSURE.md` §2,
 the architect's acceptance conditions:

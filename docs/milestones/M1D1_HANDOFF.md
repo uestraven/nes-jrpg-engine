@@ -68,6 +68,47 @@ final approval forbids replacing them with a configurable effects framework.
 
 ---
 
+## 3a. Runtime destination validation
+
+`trans_check` reads the record's destination fields into scratch and calls
+**`trans_validate`** before committing anything. Carry set refuses the
+transition: nothing is written, the refusal is counted through `count_error`,
+and the source map, player state and presentation are left untouched.
+
+It validates **map identity, supported format, entry coordinates, facing and
+entry walkability** — the five the contract names — reusing
+`world_map_table`, the `MAP_OFF_*` header constants and magic/version checks
+`world_load_map` uses, and the `mt_flags` table with the `mt_collision` macro
+the player's own collision query uses. Scratch only: `tmp0`–`tmp5` and `ptr`.
+**No new persistent RAM**, and the 512-byte reservation is unchanged at 522
+bytes free.
+
+**What it does not do:** no checksumming, no transactional resource loader, no
+arbitrary-ROM-corruption protection. A deliberately corrupted ROM can still
+defeat it. The asset compiler refuses all five conditions at build time, so
+this is a runtime backstop for a malformed resource, not a replacement for
+`HostTransitionCompilerValidation`.
+
+**Why it was needed although `world_load_map` already validated.** That
+routine refuses an unknown id, bad magic or an unsupported version and commits
+no state, and `load_scene` then redraws the still-loaded map — coherent, and
+deliberate. The player was not: `entry_valid` had already been set, so
+`player_init` placed the player at the record's unvalidated entry coordinates
+*in the map that was still loaded*, and the fade ran. That is the partial
+application the contract forbids.
+
+**Evidence.** `EmulatedMalformedTransitionRecords` injects each malformed case
+into the emulated cartridge's PRG — the compiler makes them unauthorable —
+locating the record by a unique six-byte search rather than a computed offset.
+Six tests: five refusals plus a **negative control** that walks the unmodified
+record through the identical harness, without which all five refusals would
+pass against a transition system that never fired. Against a build with
+`trans_validate` bypassed: **five fail, the control passes.** These tests are
+instrumented by construction and are deliberately not promoted to an
+authentic claim.
+
+---
+
 ## 4. The sprite-flash correction
 
 `load_scene` performs the OAM DMA itself, in forced blank, before unblanking,
@@ -183,9 +224,42 @@ Owner-accepted; no optimization attempted.
 
 `Q_BUDGET_WORLD` = **84**, unchanged. Four-pixel maximum palette seam,
 unchanged. 1 px/frame scrolling only. Four 16×16 metasprites per scanline
-including the player. The synthetic eight-active / three-rendered envelope and
-its **+71-cycle** margin stand unchanged, and remain a *qualified synthetic
-resource envelope* rather than a production capacity guarantee.
+including the player. The synthetic eight-active / three-rendered envelope
+stands, and remains a *qualified synthetic resource envelope* rather than a
+production capacity guarantee.
+
+### The historical margin is not a current measurement
+
+**+71 cycles is a HISTORICAL figure and has not been re-measured.** It is
+008-C.2's worst three-rendered frame of a 36,232-frame run — 4,571 against
+4,642 — taken on a build with **no transition system and no fade**. Earlier
+drafts of this handoff said that margin "stands unchanged", which was a claim
+without evidence behind it. Corrected.
+
+**The integrated runtime's headroom, measured** (`tools/frame_budget.py`,
+complete-frame accounting, state 9 — eight active, three rendered, moving):
+
+| | cycles |
+|---|--:|
+| worst measured condition (walk south), main side | 23,580 |
+| **idle on that frame** | **4,829 (16.2%)** |
+| overruns / unaccounted cycles, every condition | **0 / 0** |
+| **against the 4,500-cycle reservation** | **+329** |
+
+Two qualifications, both load-bearing:
+
+1. **Smaller sample than the historical figure** — seven routed conditions,
+   not 36,232 frames with 1,200 instruction-level samples. Not an exhaustive
+   worst case.
+2. **It excludes transition detection**: these routes run on the benchmark
+   map, which carries zero transition records, so `trans_check` early-exits.
+   Composing it with the 166-cycle step-completion cost on a three-record map
+   leaves roughly **+180**, and that composition is arithmetic over two
+   measurements rather than one measured frame.
+
+**Transition detection is charged against the future-system allocation**: 166
+of 4,500 cycles, 3.7%. No optimization work was undertaken and none is
+proposed.
 
 ---
 
@@ -194,18 +268,18 @@ resource envelope* rather than a production capacity guarantee.
 ### The authoritative gate — one run, `make test-parallel`
 
 ```
-  tests expected / executed  624 / 624
-  passed                     624
+  tests expected / executed  630 / 630
+  passed                     630
   failed                       0
   errored                      0
   skipped                      0
   expected failures            0
   unexpected successes         0
-  TOTAL WALL CLOCK          1051.7 s
+  TOTAL WALL CLOCK          1122.4 s
   parallel efficiency         0.82
-  ROM SHA-256               4674e57e...  (unchanged across the run)
+  ROM SHA-256               97597124...  (identical before and after)
 
-  VERDICT: PASS -- 624 tests, every one with a terminal outcome of pass,
+  VERDICT: PASS -- 630 tests, every one with a terminal outcome of pass,
            inventory reconciled, artifacts unchanged
 ```
 
@@ -270,6 +344,8 @@ after every targeted transition test had passed.
 |---|--:|
 | `HostTransitionCompilerValidation` | 12 |
 | `HostApprovedFadeRamp` | 5 |
+| `EmulatedMalformedTransitionRecords` | 6 |
+| `HostHarnessFormatVersion` | 1 |
 | `EmulatedTransitionLifecycle` | 7 |
 | `EmulatedTransitionSpriteComposition` | 3 |
 
@@ -358,8 +434,8 @@ not video.
 
 | artifact | sha256 |
 |---|---|
-| **`build/jrpg-engine-demo.nes`** (production) | `4674e57e05f71d01bdda86d0d404728cc6e2d7eab29efeb1a52dbb45a0490853` |
-| `build/m0-diagnostics.nes` | `73ba591fd143ce5ecfa3389896f1535f21f366fdde6a265f0fd7ed46e7de84ad` |
+| **`build/jrpg-engine-demo.nes`** (production) | `97597124923ca473f0d6d23f2c1df355e70b7a7a44a2b6630d2d2eb9ecd8238c` |
+| `build/m0-diagnostics.nes` | **commit-dependent — see below.** `make build` at the revision; content pinned by `HostDiagnosticRomUnchanged` |
 | `evidence/owner-validation/candidate-b2-slow-fade.nes` | `529f0d269ab8f05fc988b1d4d78046f02a3405af0999b76cd40e5d5c52174e88` |
 | `evidence/owner-validation/candidate-a-abrupt.nes` | `d1a05292ed0b42635fd212c635cfc9e9dc715157e66b67354d2d0d692c60b935` |
 
@@ -367,16 +443,61 @@ not video.
 `make world-validate` each performed a complete second build and compared the
 ROM, PRG and CHR byte for byte.
 
+### Why the diagnostic ROM's hash moved, and which value is authoritative
+
+An earlier version of this handoff recorded the diagnostic ROM as
+`73ba591f…`, and the closing message reported `22816cba…`. Both were real
+builds; the discrepancy is structural, not a transcription error.
+
+**The diagnostic ROM embeds an 8-byte build identifier derived from the git
+commit** (`src/diagnostics/status.s` and `menu.s` display it). So its hash is
+a function of the commit that contains it, and **cannot be recorded inside
+that commit** — writing the hash changes the tree, which changes the commit,
+which changes the hash. `73ba591f…` was built from the working tree *before*
+the closure commit; `22816cba…` was built after it, at revision `4794715`.
+
+**The production ROM does not embed the build identifier**, which is why its
+hash at revision `4794715` — `4674e57e…` — was identical before and after that
+commit, and can therefore be recorded in the commit that produces it. That
+asymmetry is the whole explanation. (The production hash in the table above is
+`97597124…`, which is a *different revision*: `trans_validate` changed runtime
+bytes. Both are correct for their own revision, which is exactly why every ROM
+hash in this project must be quoted with the revision it belongs to.)
+
+**Authoritative rule, replacing both recorded values:** the production ROM
+hash is quoted directly because it is reproducible from the committed tree.
+The diagnostic ROM's hash is **not quoted as a fixed value**; it is obtained
+by `make build` at the revision in question, and
+`HostDiagnosticRomUnchanged` is what pins its *content* — it asserts the ROM
+differs from the accepted release only in those 8 identifier bytes, which is a
+stronger and stable claim than any single hash.
+
 **Preserved, as §7 requires:** `release/` and `release-demo/` — the accepted
 M1-C release packages — are untouched, and the diagnostic ROM differs from its
 accepted release only in its 8-byte build identifier
 (`HostDiagnosticRomUnchanged`).
 
+### Branch and push status, corrected
+
 | | |
 |---|---|
 | Owner-approved comparison revision | `2b750ee` |
-| This handoff | see the commit that adds this file |
-| Branch | `m1d-map-transitions` — **not merged, not pushed, no tags altered** |
+| Branch | `m1d-map-transitions` |
+| Merged | **no** — `main` is still at `9161f6c` |
+| Tags | **none altered** |
+| Pushed to `origin` | **yes** — `https://github.com/uestraven/jrpg-engine.git` |
+
+**This corrects an earlier statement.** Previous messages said "nothing
+pushed". I never executed `git push`, and that is what those statements
+actually described — but they asserted repository state, and the repository
+state is that the branch IS on `origin`. The remote-tracking reflog records
+`update by push` for `4794715`, `2b750ee`, `ffa7f7a` and earlier commits, and
+`git branch -vv` shows the local branch level with `origin`, not ahead of it.
+
+The pushes were therefore performed outside this session. I cannot attribute
+them further than that, and I am not treating their existence as authorisation
+for anything: **no merge has happened and none will be initiated without
+explicit owner instruction.**
 
 ---
 
@@ -384,6 +505,8 @@ accepted release only in its 8-byte build identifier
 
 * The approved ramp and the twelve-frame presentation.
 * The forced-blank OAM flush.
+* `trans_validate`, and the rule that a transition commits nothing until it
+  passes.
 * The steady-state NMI DMA sequence.
 * `Q_BUDGET_WORLD` = 84 and the queue-refusal contract.
 * The accepted four-pixel seam boundary, camera synchronisation, the movement

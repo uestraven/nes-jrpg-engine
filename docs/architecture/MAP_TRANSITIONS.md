@@ -106,6 +106,54 @@ the state machine directly for exactly that reason — a test that crossed a
 door and observed "no bounce" would pass with the suppression deleted — and
 it asserts the topology fact, so authoring an overlap makes it say so.
 
+### 3b-i. Destination validation, before anything is committed
+
+`trans_check` reads the record's four destination fields into scratch and
+calls **`trans_validate`** before writing any observable state. It refuses:
+
+* a map id that is not below `WORLD_MAP_COUNT`;
+* a header whose magic is not `MP` or whose version is not
+  `WORLD_MAP_VERSION`;
+* an entry coordinate outside the **destination's** width or height;
+* a facing that is not one of the four directions;
+* an entry metatile whose collision class is not `COLL_OPEN`.
+
+Carry set means refuse: nothing is committed, the refusal is counted through
+`count_error`, and the player simply stands on the trigger with the source
+map, their own position and the presentation all untouched.
+
+**Why this is needed when `world_load_map` already validates.**
+`world_load_map` does check the id, the magic and the version, and it commits
+no state when it refuses — and `load_scene` then redraws the map that is still
+loaded, which is coherent on its own and deliberate. **The player was the
+incoherent part.** `trans_check` had already set `entry_valid`, so
+`player_init` consumed the record's entry coordinates and placed the player at
+them *in the map that was still loaded*, at a position never checked against
+that map's bounds or collision data — and the fade ran, presenting a
+transition that had not happened. A malformed destination applied its player
+placement to the source scene. That is a partially applied destination, which
+the validation contract forbids.
+
+**It reuses the existing mechanisms** rather than inventing parallel ones: the
+same `world_map_table`, the same `MAP_OFF_*` offsets and magic/version
+constants `world_load_map` checks, the same `mt_flags` table and the same
+`mt_collision` macro the player's own collision query uses. It uses
+`tmp0`–`tmp5` and `ptr` only — **no new persistent RAM**.
+
+**What it is not.** Not a transactional resource loader, and it checksums
+nothing. A deliberately corrupted ROM can still defeat it; that is excluded
+from scope. The asset compiler refuses every one of these conditions at build
+time, so `trans_validate` is a runtime backstop for a malformed *resource*,
+not a substitute for the compiler.
+
+`EmulatedMalformedTransitionRecords` injects each malformed case into the
+emulated cartridge's PRG — the compiler makes them unauthorable — and asserts
+the refusal is coherent. It carries a negative control that walks the
+**unmodified** record through the identical harness, because without it all
+five refusal tests would pass against a transition system that simply never
+fired. Against a build with `trans_validate` bypassed, **five fail and the
+control still passes.**
+
 ### 3c. Application
 
 `trans_check` sets `demo_map` to the destination, stores the entry

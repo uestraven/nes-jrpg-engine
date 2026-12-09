@@ -58,7 +58,10 @@ WORLD_INC = 1
 .global trans_sup_valid, trans_sup_x, trans_sup_y
 .global trans_pending, player_arrived, trans_was_walk
 .globalzp map_trans_ptr, map_trans_count
-.global trans_check
+.global trans_check, trans_validate
+; Shared with trans_check, which refuses a malformed destination and
+; counts it the same way every other rejected engine operation is counted.
+.global count_error
 .global fade_level, fade_buf, fade_refused
 .global fade_apply, fade_out, fade_in, fade_colour
 

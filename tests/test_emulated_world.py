@@ -7148,3 +7148,182 @@ class EmulatedTransitionLifecycle(unittest.TestCase):
                 live, list(range(len(live))),
                 f"after {src} -> {dst} the live OAM entries are not a "
                 f"contiguous prefix: {live}")
+
+
+class EmulatedMalformedTransitionRecords(unittest.TestCase):
+    """A MALFORMED RUNTIME DESTINATION MUST BE REFUSED WHOLE.
+
+    Assignment 009's final architectural review, §1. The validation contract
+    requires that a malformed transition destination be rejected without
+    partially applying a destination scene.
+
+    THE FAILURE PATH, AS IT WAS. `trans_check` wrote `demo_map`, `entry_mt_x`,
+    `entry_mt_y`, `entry_dir` and `entry_valid` straight out of the record.
+    `world_load_map` does validate -- unknown id, bad magic, unsupported
+    version -- and commits no state when it refuses, and `load_scene` then
+    redraws the map that is still loaded, which on its own is coherent and
+    deliberate.
+
+    The player was not. `entry_valid` had already been set, so `player_init`
+    consumed the record's entry coordinates and placed the player at them IN
+    THE MAP THAT WAS STILL LOADED, at a position never checked against that
+    map's bounds or collision data. A malformed destination applied its player
+    placement to the source scene, and the fade ran, presenting a transition
+    that had not happened. That is a partially applied destination.
+
+    HOW THE RECORDS ARE MALFORMED HERE. The asset compiler refuses every one
+    of these at build time -- `HostTransitionCompilerValidation` proves that --
+    so a malformed record cannot be authored and has to be injected. These
+    tests patch the compiled record in the emulated cartridge's PRG image,
+    which this suite already does elsewhere to prove a check can fail. That
+    makes them instrumented by construction and they are deliberately NOT
+    promoted to an authentic claim.
+
+    The record is located by searching PRG for its exact six bytes and
+    asserting the match is unique, rather than by a computed offset that a
+    resource-layout change would silently invalidate.
+    """
+
+    # village -> overworld: trigger (8,13), map 1, enter (8,15), facing down.
+    RECORD = bytes([8, 13, 1, 8, 15, 0])
+    TRIGGER = (8, 13)
+
+    @classmethod
+    def setUpClass(cls):
+        support.require_world_build()
+
+    def session_with(self, patch):
+        """A booted ROM whose village->overworld record has been patched.
+
+        `patch` is a 6-byte replacement. Returns the session.
+        """
+        s = support.WorldSession()
+        prg = bytearray(s.nes.cart.prg)
+        hits = [i for i in range(len(prg) - 6)
+                if prg[i:i + 6] == self.RECORD]
+        self.assertEqual(
+            len(hits), 1,
+            f"the village->overworld record {self.RECORD.hex(' ')} appears "
+            f"{len(hits)} times in PRG; this test needs exactly one so it "
+            f"patches the record and not something that looks like it")
+        prg[hits[0]:hits[0] + 6] = patch
+        s.nes.cart.prg = bytes(prg)
+        return s
+
+    def walk_onto_the_trigger(self, s):
+        """Walk to the trigger and give the engine time to react."""
+        for _ in range(5):
+            tap_step(s, BUTTON_DOWN)
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), (8, 12),
+                         "did not reach the tile above the village's exit")
+        before = (s.u8("demo_map"), s.u8("player_mt_x"), s.u8("player_mt_y"))
+        s.nes.set_buttons(0, BUTTON_DOWN)
+        for _ in range(STEP_FRAMES * 2):
+            s.nes.run_frames(1)
+        s.nes.set_buttons(0, 0)
+        for _ in range(240):
+            s.nes.run_frames(1)
+            if s.u8("demo_redraw") == 0 and s.u8("fade_level") == 0:
+                break
+        return before
+
+    def assertRefusedCoherently(self, s, why):
+        """Nothing of the destination may have been applied."""
+        self.assertEqual(
+            s.u8("demo_map"), MAP_ID_VILLAGE,
+            f"{why}: the map changed, so the malformed destination was "
+            f"committed")
+        self.assertEqual(
+            s.u8("entry_valid"), 0,
+            f"{why}: entry_valid is set, so player_init will place the "
+            f"player at the unvalidated entry coordinates")
+        self.assertEqual(
+            s.u8("trans_pending"), 0,
+            f"{why}: a transition is still pending")
+        self.assertEqual(
+            s.u8("fade_level"), 0,
+            f"{why}: the presentation is left faded, showing a transition "
+            f"that did not happen")
+        self.assertGreater(
+            s.u16("demo_errors"), 0,
+            f"{why}: the refusal was not counted, so a malformed resource "
+            f"is indistinguishable from a door that does nothing")
+        # THE PLAYER MUST STILL BE SOMEWHERE LEGAL IN THE SOURCE MAP.
+        x, y = s.u8("player_mt_x"), s.u8("player_mt_y")
+        self.assertLess(x, 16, f"{why}: player x {x} is outside the village")
+        self.assertLess(y, 15, f"{why}: player y {y} is outside the village")
+        self.assertEqual(s.u8("player_step"), 0,
+                         f"{why}: the player was left mid-step")
+
+    # ------------------------------------------------------------- the cases
+
+    def test_a_destination_map_id_that_does_not_exist_is_refused(self):
+        s = self.session_with(bytes([8, 13, 99, 8, 15, 0]))
+        self.walk_onto_the_trigger(s)
+        self.assertRefusedCoherently(s, "destination map id 99")
+
+    def test_an_entry_x_outside_the_destination_is_refused(self):
+        """The overworld is 32 metatiles wide, so 200 is off the map. Without
+        the check the player is placed there and the camera follows."""
+        s = self.session_with(bytes([8, 13, 1, 200, 15, 0]))
+        self.walk_onto_the_trigger(s)
+        self.assertRefusedCoherently(s, "entry x 200")
+
+    def test_an_entry_y_outside_the_destination_is_refused(self):
+        s = self.session_with(bytes([8, 13, 1, 8, 200, 0]))
+        self.walk_onto_the_trigger(s)
+        self.assertRefusedCoherently(s, "entry y 200")
+
+    def test_an_unknown_facing_is_refused(self):
+        """Four directions exist; 7 indexes past every direction-keyed table
+        the player and the metasprite renderer use."""
+        s = self.session_with(bytes([8, 13, 1, 8, 15, 7]))
+        self.walk_onto_the_trigger(s)
+        self.assertRefusedCoherently(s, "facing 7")
+
+    def test_an_entry_on_an_unwalkable_metatile_is_refused(self):
+        """DESTINATION WALKABILITY, which §1 names. The overworld's water
+        column is at metatile x 15; arriving there would strand the player
+        inside terrain they cannot leave -- the same failure a bad spawn
+        causes, which is why spawns are validated too."""
+        import world_routes as WR
+        maps, ts, walkable = WR.load()
+        ow = maps["overworld"]
+        blocked = None
+        for yy, row in enumerate(ow["rows"]):
+            for xx, ch in enumerate(row):
+                if ow["legend"][ch] not in walkable:
+                    blocked = (xx, yy)
+                    break
+            if blocked:
+                break
+        self.assertIsNotNone(blocked, "the overworld is entirely walkable")
+        s = self.session_with(bytes([8, 13, 1, blocked[0], blocked[1], 0]))
+        self.walk_onto_the_trigger(s)
+        self.assertRefusedCoherently(
+            s, f"entry on the unwalkable metatile {blocked}")
+
+    # --------------------------------------------------- the negative control
+
+    def test_the_unpatched_record_still_works(self):
+        """THE CONTROL, and it is the whole reason the five tests above mean
+        anything. The same harness, the same walk, the same settling
+        conditions -- with the record left exactly as the compiler emitted it.
+
+        If this failed, every assertion above would be satisfied by a
+        transition system that simply never fires, and the suite would report
+        five passes for a completely broken engine.
+        """
+        s = self.session_with(self.RECORD)       # patched to itself
+        self.walk_onto_the_trigger(s)
+        self.assertEqual(
+            s.u8("demo_map"), MAP_ID_OVERWORLD,
+            "the unmodified record did not produce a transition, so the "
+            "refusal tests above prove nothing")
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), (8, 15),
+                         "arrived at the wrong entry coordinate")
+        self.assertEqual(s.u8("player_dir"), 0, "arrived facing the wrong way")
+        self.assertEqual(s.u16("demo_errors"), 0,
+                         "a valid transition counted an engine error")
+        self.assertEqual(s.u8("entry_valid"), 0,
+                         "entry_valid was not consumed by player_init")

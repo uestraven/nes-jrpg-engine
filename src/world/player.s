@@ -860,10 +860,40 @@ found:
         lda trans_sup_valid
         bne done
 
+        ; ---- READ THE DESTINATION INTO SCRATCH, COMMIT NOTHING YET ----
+        ; The four destination fields are copied out of the record FIRST, so
+        ; that validation can clobber `ptr` -- which it must, to reach the
+        ; destination map's own header -- without losing the record walk.
+        ; Nothing observable is written until the destination is known good.
         ldy tmp0
         iny
         iny                         ; TRANS_OFF_TO_MAP
         lda (ptr), y
+        sta tmp2
+        iny                         ; TRANS_OFF_TO_X
+        lda (ptr), y
+        sta tmp3
+        iny                         ; TRANS_OFF_TO_Y
+        lda (ptr), y
+        sta tmp4
+        iny                         ; TRANS_OFF_TO_DIR
+        lda (ptr), y
+        sta tmp5
+
+        jsr trans_validate
+        bcc commit
+
+        ; ---- REJECTED: CHANGE NOTHING ----
+        ; The source map, the player, the camera and the presentation are all
+        ; untouched, so the player simply stands on the trigger. The refusal
+        ; is counted because a malformed resource is an engine fault, not a
+        ; gameplay event, and a silent refusal would be indistinguishable
+        ; from a door that does nothing.
+        jsr count_error
+        rts
+
+commit:
+        lda tmp2
         sta demo_map
 
         ; ---- A NEW MAP STARTS AT ITS FIRST REGION ----
@@ -876,23 +906,15 @@ found:
         ; FEWER regions than the index left over from the previous map made
         ; `apply_region` compute an origin outside the destination, so
         ; `world_set_view` rejected it: one engine error and a blank middle
-        ; row, 4,200 frames in. Every targeted transition test missed it
-        ; because none of them touched the region selector first -- the two
-        ; features are independent until the moment a transition inherits a
-        ; stale index.
-        ; Y is untouched by this: `demo_region` is zero page, so the record
-        ; walk below continues from where it was.
+        ; row, 4,200 frames in.
         lda #0
         sta demo_region
 
-        iny                         ; TRANS_OFF_TO_X
-        lda (ptr), y
+        lda tmp3
         sta entry_mt_x
-        iny                         ; TRANS_OFF_TO_Y
-        lda (ptr), y
+        lda tmp4
         sta entry_mt_y
-        iny                         ; TRANS_OFF_TO_DIR
-        lda (ptr), y
+        lda tmp5
         sta entry_dir
 
         lda #1
@@ -900,5 +922,133 @@ found:
         sta demo_redraw
         sta trans_pending
         sta trans_was_walk          ; a walked transition, so it gets the
-        rts                         ; chosen presentation style
+        rts                         ; approved presentation
+.endproc
+
+; -----------------------------------------------------------------------------
+; trans_validate -- is the destination in tmp2 (map id), tmp3 (entry x),
+;                   tmp4 (entry y), tmp5 (facing) one this engine can enter?
+;
+; Returns carry CLEAR if the destination is good, SET to refuse it.
+; Clobbers A, X, Y, ptr, tmp0, tmp1. tmp2-tmp5 are READ ONLY.
+;
+; WHY THIS EXISTS. `trans_check` used to write `demo_map`, `entry_*` and
+; `entry_valid` straight out of the record. `world_load_map` does validate --
+; it refuses an unknown id, a bad magic or an unsupported version, and commits
+; no state when it refuses -- and `load_scene` then redraws the map that is
+; still loaded, which is coherent on its own.
+;
+; What was NOT coherent is the player. `entry_valid` had already been set, so
+; `player_init` consumed the record's entry coordinates and placed the player
+; at them IN THE MAP THAT WAS STILL LOADED -- a position never checked against
+; that map's bounds or its collision data. A malformed destination therefore
+; applied its player placement to the source scene: the destination partially
+; applied, which is exactly what the validation contract forbids. The fade ran
+; too, presenting a transition that had not happened.
+;
+; So the fix is to check the destination BEFORE anything is committed, and the
+; checks are the ones the contract names: map identity, supported format,
+; entry coordinates, facing, and walkability of the entry metatile.
+;
+; REUSES THE EXISTING MECHANISMS rather than inventing parallel ones: the same
+; `world_map_table`, the same MAP_OFF_* header offsets and magic/version
+; constants `world_load_map` checks, the same `mt_flags` table and the same
+; `mt_collision` macro the player's own collision query uses. It is not a
+; transactional loader and it does not checksum anything -- a deliberately
+; corrupted ROM can still defeat it, which section 1 excludes from scope.
+;
+; NO NEW PERSISTENT RAM: tmp0-tmp5 and ptr are main-thread scratch, and
+; `trans_check` owns them for the duration of the call.
+; -----------------------------------------------------------------------------
+.proc trans_validate
+        ; ---- 1. the map id must name a map that exists ----
+        lda tmp2
+        cmp #WORLD_MAP_COUNT
+        bcs refuse
+
+        ; ---- ptr = world_map_table[id] ----
+        asl a                       ; 16-bit entries
+        tax
+        lda world_map_table, x
+        sta ptr
+        lda world_map_table + 1, x
+        sta ptr + 1
+
+        ; ---- 2. it must be a map, of a format this engine implements ----
+        ; The same three checks `world_load_map` makes, and in the same order:
+        ; believe no other field until the header identifies itself.
+        ldy #MAP_OFF_MAGIC
+        lda (ptr), y
+        cmp #MAP_MAGIC0
+        bne refuse
+        iny
+        lda (ptr), y
+        cmp #MAP_MAGIC1
+        bne refuse
+        ldy #MAP_OFF_VERSION
+        lda (ptr), y
+        cmp #WORLD_MAP_VERSION
+        bne refuse
+
+        ; ---- 3. the entry coordinate must be inside THAT map ----
+        ldy #MAP_OFF_WIDTH
+        lda (ptr), y
+        sta tmp0                    ; destination width, in metatiles
+        cmp tmp3
+        beq refuse                  ; x == width is outside
+        bcc refuse                  ; x > width
+        ldy #MAP_OFF_HEIGHT
+        lda (ptr), y
+        sta tmp1                    ; destination height
+        cmp tmp4
+        beq refuse
+        bcc refuse
+
+        ; ---- 4. the facing must be a direction ----
+        lda tmp5
+        cmp #(DIR_RIGHT + 1)
+        bcs refuse
+
+        ; ---- 5. the entry metatile must be one the player can stand on ----
+        ; The destination's row table, then the row, then the metatile index,
+        ; then its collision class -- the same decode `player_terrain_at`
+        ; performs, against the destination's header rather than the loaded
+        ; map's `map_rows_ptr`, because the destination is not loaded yet.
+        ldy #MAP_OFF_ROWS
+        lda (ptr), y
+        sta tmp0
+        iny
+        lda (ptr), y
+        sta tmp1
+        lda tmp0
+        sta ptr
+        lda tmp1
+        sta ptr + 1
+
+        ; row pointer = rows[y], 16-bit entries
+        lda tmp4
+        asl a
+        tay
+        lda (ptr), y
+        sta tmp0
+        iny
+        lda (ptr), y
+        sta tmp1
+        lda tmp0
+        sta ptr
+        lda tmp1
+        sta ptr + 1
+
+        ; metatile index = row[x], then its flags
+        ldy tmp3
+        lda (ptr), y
+        tay
+        lda mt_flags, y
+        mt_collision                ; world.inc -- the shared contract
+        bne refuse                  ; COLL_OPEN is 0; anything else blocks
+        clc
+        rts
+refuse:
+        sec
+        rts
 .endproc
