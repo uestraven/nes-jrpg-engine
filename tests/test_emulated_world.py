@@ -37,6 +37,10 @@ from support import (BUTTON_A, BUTTON_B, BUTTON_RIGHT, BUTTON_LEFT,
                      BUTTON_UP, BUTTON_DOWN, BUTTON_START, BUTTON_SELECT)
 
 MAP_PALETTE_DEMO = 3
+# Map ids, as the generated world_defs.inc defines them.
+MAP_ID_VILLAGE, MAP_ID_OVERWORLD = 0, 1
+MAP_ID_INTERIOR, MAP_ID_PALETTE_DEMO = 2, 3
+MAP_ID_EXPANSE, MAP_ID_STOREROOM = 4, 5
 VIEW_W, VIEW_H = 16, 15
 
 
@@ -746,11 +750,25 @@ class EmulatedCameraTracking(unittest.TestCase):
         self.assertLess(back, there, "the camera came back")
 
     def test_a_one_screen_map_does_not_scroll(self):
-        """The village is exactly one screen, so cam_max is zero on both axes
-        and the camera must never move -- Assignment 007 section 7's
-        'maps equal to the visible playfield'."""
-        s = support.WorldSession()          # map 0: the 16x15 village
-        self.assertEqual(s.u8("demo_map"), 0)
+        """A one-screen map has cam_max zero on both axes, so the camera must
+        never move -- Assignment 007 section 7's 'maps equal to the visible
+        playfield'.
+
+        ON palette_demo, NOT THE VILLAGE, since M1-D.1. The village is still
+        one screen, but it now has three transitions: walking south from the
+        spawn crosses one and lands the player on the 32x30 overworld, where
+        the camera scrolls and this assertion is about a different map. The
+        test reported cam (8,174) for that reason -- a correct camera on the
+        wrong map. palette_demo is also 16x15 and has no connections, so it
+        tests what this test is for.
+        """
+        s = support.WorldSession()
+        for _ in range(MAP_ID_PALETTE_DEMO):
+            s.press(BUTTON_A)
+        self.assertEqual(s.u8("demo_map"), MAP_ID_PALETTE_DEMO)
+        self.assertEqual(s.u8("map_trans_count"), 0,
+                         "this test needs a map with no transitions, or "
+                         "walking off its edge changes the subject")
         self.assertEqual(s.u16("cam_max_x"), 0)
         self.assertEqual(s.u16("cam_max_y"), 0)
         for button in (BUTTON_RIGHT, BUTTON_DOWN, BUTTON_LEFT, BUTTON_UP):
@@ -1051,7 +1069,23 @@ class EmulatedPlayerMetaspriteClipping(unittest.TestCase):
                 if self.s.nes.ppu.oam[slot * 4] < 0xEF]
 
     def test_the_whole_metasprite_survives_on_the_bottom_viewport_row(self):
+        # A DETOUR AROUND THE VILLAGE'S NEW EXIT. Since M1-D.1 the metatile
+        # at (8,13) -- straight down the spawn column -- is the transition to
+        # the overworld, so walking down from the spawn leaves the map before
+        # reaching its last row and the assertion below was about a different
+        # map. Column 2 reaches row 14 with no trigger on the way, and the
+        # route to it goes along the path at row 9 because row 7 is a fence
+        # with a gap only at columns 7 and 8.
+        for _ in range(2):
+            tap_step(self.s, BUTTON_DOWN)       # onto the path
+        for _ in range(6):
+            tap_step(self.s, BUTTON_LEFT)       # west along it
+        self.assertEqual(self.s.u8("player_mt_x"), 2,
+                         "the detour did not reach column 2")
         self.walk_to_edge(BUTTON_DOWN)
+        self.assertEqual(self.s.u8("demo_map"), MAP_ID_VILLAGE,
+                         "the walk left the village, so this is no longer a "
+                         "test about the bottom row of this viewport")
         vy = self.s.u8("view_mt_y")
         self.assertEqual(self.s.u8("player_mt_y"), vy + VIEW_H - 1,
                          "the player should have reached the last row")

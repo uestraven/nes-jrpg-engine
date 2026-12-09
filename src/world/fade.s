@@ -96,23 +96,43 @@ done:
 ; Clobbers A, X, Y, tmp0-tmp3, ptr.
 ; -----------------------------------------------------------------------------
 .proc fade_apply
-        ; ---- the four background palettes, $3F00-$3F0F ----
+        ; ---- the four background palettes, one queue command each ----
+        ; FOUR BYTES OF STAGING, NOT SIXTEEN, and the reason is the M1-D.0
+        ; RAM reservation. A 16-byte buffer put internal RAM at 1,539 of
+        ; 2,048 committed, which breaks the documented promise that at least
+        ; a quarter stays unallocated after M1-D.0 -- so the staging is one
+        ; palette wide and the loop runs four times. It costs four queue
+        ; commands instead of one (44 bytes of the 84-byte budget rather than
+        ; 21) and twelve bytes of RAM less, which is the right trade while
+        ; the budget is idle and the reservation is not.
+        lda #0
+        sta cnt1                    ; palette index 0..3
+pal_loop:
+        ; stage this palette's four entries
+        lda cnt1
+        asl a
+        asl a
+        tax                         ; X = palette * 4, the ROM offset
         ldy #0
-bg_loop:
-        lda world_palettes, y
+stage:
+        lda world_palettes, x
         jsr fade_colour
         sta fade_buf, y
+        inx
         iny
-        cpy #16
-        bne bg_loop
+        cpy #PALETTE_ENTRIES
+        bne stage
 
+        ; VRAM address = $3F00 + palette * 4
         lda #$3F
         sta tmp0
-        lda #$00
+        lda cnt1
+        asl a
+        asl a
         sta tmp1
         lda #0
         sta tmp2
-        lda #16
+        lda #PALETTE_ENTRIES
         sta tmp3
         lda #<fade_buf
         sta ptr
@@ -121,14 +141,20 @@ bg_loop:
         jsr queue_write_bytes
         bcs refused
 
+        inc cnt1
+        lda cnt1
+        cmp #4
+        bcc pal_loop
+
         ; ---- the sprite palette, $3F11-$3F13 ----
         ; Entry 0 is skipped: $3F10 mirrors $3F00 and the background write
-        ; above already set the backdrop.
+        ; above already set the backdrop. Writing it here would set the same
+        ; physical byte a second time from a different base.
         ldy #1
 spr_loop:
         lda player_sprite_palette, y
         jsr fade_colour
-        sta fade_buf - 1, y         ; pack to the start of the buffer
+        sta fade_buf - 1, y
         iny
         cpy #PALETTE_ENTRIES
         bne spr_loop

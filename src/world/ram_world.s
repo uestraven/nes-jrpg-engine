@@ -638,7 +638,7 @@ fade_level:     .res 1
 ; THE BASE COLOURS STAY IN ROM. This is not a palette shadow -- nothing
 ; durable is kept here, and world_palettes and player_sprite_palette remain
 ; the only copy of the authored values. Each fade step recomputes from them.
-fade_buf:       .res 16
+fade_buf:       .res PALETTE_ENTRIES
 
 ; Saturating count of fade palette writes the VRAM queue refused. Should be
 ; zero: twenty bytes against an 84-byte budget with the streamer idle. A test

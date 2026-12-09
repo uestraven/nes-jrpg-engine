@@ -169,8 +169,38 @@ class HostReferenceSettings(unittest.TestCase):
 
 
 class HostHarnessHygiene(unittest.TestCase):
+    # GENERATED DATA FILES ARE NOT SCRIPTS. Mesen's Lua sandbox has no
+    # `require`, so run.py concatenates an optional `<script>_data.lua` ahead
+    # of the script it belongs to -- which is how the transition
+    # qualification gets route tables generated from the authored maps
+    # instead of hand-written button sequences. Such a file declares no
+    # execution mode and is run by no orchestrator entry, correctly: it is
+    # data, and the script it is concatenated into is what carries the mode.
+    DATA_SUFFIX = "_data.lua"
+
     def scripts(self):
-        return sorted(p for p in HARNESS.glob("*.lua") if p.name != "harness.lua")
+        return sorted(p for p in HARNESS.glob("*.lua")
+                      if p.name != "harness.lua"
+                      and not p.name.endswith(self.DATA_SUFFIX))
+
+    def data_files(self):
+        return sorted(HARNESS.glob("*" + self.DATA_SUFFIX))
+
+    def test_every_data_file_belongs_to_a_script(self):
+        """A data file whose script was renamed would be concatenated into
+        nothing and silently ignored, and the script that needed it would
+        read a nil global."""
+        for path in self.data_files():
+            owner = path.name[:-len(self.DATA_SUFFIX)] + ".lua"
+            self.assertTrue(
+                (HARNESS / owner).exists(),
+                f"{path.name} is data for {owner}, which does not exist")
+
+    def test_the_driver_concatenates_data_files(self):
+        src = (REPO / "tools" / "container" / "run.py").read_text()
+        self.assertIn('script_src.stem + "_data.lua"', src,
+                      "run.py no longer picks up generated data files, so a "
+                      "script that reads one would see a nil global")
 
     def test_there_are_harness_scripts_to_check(self):
         self.assertGreater(len(self.scripts()), 5)

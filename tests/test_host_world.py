@@ -1168,8 +1168,11 @@ class HostEngineGameSeparation(unittest.TestCase):
 
     def test_compiled_resources_carry_a_format_version(self):
         # Map format 2 added the validated spawn, which M1-C needs because
-        # there is no longer a viewport to centre the player in.
-        self.assertEqual(LIMITS["map_format_version"], 2)
+        # there is no longer a viewport to centre the player in. Format 3
+        # added the transition list, and the header grew from the eighteen
+        # bytes format 2 actually emitted to a declared twenty -- see
+        # HostMapFormat for why "actually emitted" needed saying.
+        self.assertEqual(LIMITS["map_format_version"], 3)
         self.assertEqual(LIMITS["tileset_format_version"], 1)
         renderer = (REPO / "src" / "world" / "renderer.s").read_text()
         self.assertIn("WORLD_MAP_VERSION", renderer,

@@ -5,8 +5,14 @@
 -- actually black or whether a colour flashes. Those are §3's questions and
 -- they are answered here, from emu.getScreenBuffer().
 --
--- AUTHENTIC. No memory write, no injected state, no cheat, no save state.
--- Every transition happens because the player walked onto a trigger.
+-- EXECUTION MODE: AUTHENTIC, and the choice is forced rather than preferred.
+-- Assignment 009 §13 requires that ordinary gameplay traversal need no
+-- diagnostic controls, so a qualification that injected a destination or
+-- poked a map id would be testing something the player cannot do. Every
+-- transition here happens because the player walked onto a trigger: no
+-- memory write, no injected state, no cheat, no save state. The
+-- presentation figures below would be worthless in instrumented mode, since
+-- the thing being measured is what the hardware actually displays.
 --
 -- ROUTES ARE GENERATED, NOT WRITTEN. world_routes_gen.lua is emitted by
 -- tools/world_routes.py from the authored maps, by breadth-first search over
