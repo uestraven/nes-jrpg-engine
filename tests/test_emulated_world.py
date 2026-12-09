@@ -8777,31 +8777,65 @@ class EmulatedInteractionDispatch(unittest.TestCase):
                                            f"different NPC")
 
     def test_a_press_during_a_step_is_dropped(self):
-        """§2: require player_step == 0; drop mid-step presses."""
+        """§2: require player_step == 0; drop mid-step presses.
+
+        THE TARGET MUST BE A NON-SOLID NPC, and that is what makes this test
+        discriminating. An earlier version stepped AWAY from a solid NPC and
+        pressed A mid-step -- but mid-step the target is the tile the player
+        is moving INTO, and collision guarantees that tile is free, so there
+        was nothing to dispatch whether the guard existed or not. The
+        negative control `break_act_standing.py` passed against it.
+
+        A non-solid NPC does not block, so the player can step ONTO it: mid
+        step, the tile ahead genuinely holds an interactable NPC. With the
+        standing requirement the press is dropped; without it, it dispatches.
+        """
         s = self.s
-        found = self.stand_facing(
-            lambda n: n.get("behaviour") in ("still", "anim"))
-        self.assertIsNotNone(found)
-        m, idx, npc, btn = found
-        # Step AWAY, so a step is genuinely in flight, then press A during it.
-        away = {BUTTON_UP: BUTTON_DOWN, BUTTON_DOWN: BUTTON_UP,
-                BUTTON_LEFT: BUTTON_RIGHT, BUTTON_RIGHT: BUTTON_LEFT}[btn]
-        # HOLD UNTIL THE ROM SAYS A STEP IS IN FLIGHT. A fixed two-frame
-        # press assumed one would have started; it had not, and the test
-        # then measured nothing.
-        s.nes.set_buttons(0, away)
+        maps, walkable = _collision_world()
+        target = None
+        for mname, m in maps.items():
+            for i, npc in enumerate(m.get("npcs") or []):
+                if "solid" not in (npc.get("flags") or []):
+                    target = (m, i, npc)
+                    break
+            if target:
+                break
+        self.assertIsNotNone(target, "no non-solid NPC is authored")
+        m, idx, npc = target
+        for _ in range(12):
+            if s.u8("demo_map") == m["id"]:
+                break
+            s.cycle_map()
+        self.assertEqual(s.u8("demo_map"), m["id"])
+
+        # Stand one tile from the cat, facing it, having arrived that way.
+        goal = tuple(npc["at"])
+        parked = _parked(m["npcs"])
+        approach = None
+        for (dx, dy), btn in _NAV_BUTTON.items():
+            stand = (goal[0] - dx, goal[1] - dy)
+            if _tile_path(m, walkable, (s.u8("player_mt_x"),
+                                       s.u8("player_mt_y")),
+                          stand, parked) is None:
+                continue
+            if _navigate(s, m, walkable, stand, avoid=parked):
+                approach = (stand, btn)
+                break
+        self.assertIsNotNone(approach, f"could not stand next to {goal}")
+        stand, btn = approach
+
+        # Start the step ONTO the cat and press A while it is in flight.
+        s.nes.set_buttons(0, btn)
         started = False
         for _ in range(STEP_FRAMES + 4):
             s.nes.run_frames(1)
             if s.u8("player_step") != 0:
                 started = True
                 break
-        self.assertTrue(started,
-                        f"no step started walking away from the NPC; "
-                        f"player at ({s.u8('player_mt_x')},"
-                        f"{s.u8('player_mt_y')})")
+        self.assertTrue(started, "no step onto the non-solid NPC started")
+
         published, mid_step_frames = 0, 0
-        s.nes.set_buttons(0, BUTTON_A)
+        s.nes.set_buttons(0, btn | BUTTON_A)
         for _ in range(6):
             s.nes.run_frames(1)
             if s.u8("player_step") != 0:
@@ -8809,12 +8843,16 @@ class EmulatedInteractionDispatch(unittest.TestCase):
                 if s.u8("act_result") != ACT_NONE:
                     published += 1
         s.nes.set_buttons(0, 0)
-        s.nes.run_frames(2)
-        self.assertGreater(mid_step_frames, 0)
+        s.nes.run_frames(STEP_FRAMES)
+        self.assertGreater(mid_step_frames, 0,
+                           "the step completed before A was pressed")
         self.assertEqual(
             published, 0,
             f"A published on {published} frames while player_step was "
-            f"non-zero; mid-step presses are dropped, not buffered")
+            f"non-zero, stepping onto the non-solid NPC at {goal}. Mid-step "
+            f"presses are dropped, not buffered")
+        print(f"\n    {mid_step_frames} mid-step frames pressing A toward "
+              f"the non-solid NPC at {goal}: 0 dispatches")
 
     def test_simultaneous_direction_and_a_suppresses_the_interaction(self):
         """§2: when directional input starts a step, the standing-player
