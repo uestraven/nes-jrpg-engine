@@ -1742,3 +1742,166 @@ class HostBenchmarkLabels(unittest.TestCase):
             self.assertEqual(len(labels), 99)
         finally:
             tmp.unlink()
+
+
+class HostFadePalettes(unittest.TestCase):
+    """The faded palette values, derived from the AUTHORED data.
+
+    Assignment 009's pre-artistic-review correction §2. The expected values
+    come from `assets/world/tilesets/village.json` and the generated sprite
+    palette, not from the engine's own arithmetic -- otherwise the test would
+    agree with whatever the engine does, including being wrong.
+
+    WHY THIS CLASS EXISTS. The first implementation of `fade_apply` held its
+    ROM offset in X and called `fade_colour`, which counted down in X. Entries
+    2 and 3 of every background palette were therefore staged from the wrong
+    address and came out as copies of entry 1 -- and an entire round of
+    qualification missed it, because the fade still LOOKED like a fade and the
+    checks were about blackness and sprite positions. A palette is only
+    verifiable against the data it was authored from.
+    """
+
+    BLACK = 0x0F
+    UNSAFE = 0x0D
+
+    @classmethod
+    def setUpClass(cls):
+        ts = json.loads((WORLD_ROOT / "tilesets" / "village.json").read_text())
+        cls.bg = [int(c, 16) for pal in ts["palettes"]
+                  for c in pal["colours"]]
+        spr = (GEN / "world_sprites.inc").read_text()
+        m = re.search(r"^player_sprite_palette:\s*\n\s*\.byte\s+([^\n]+)",
+                      spr, re.M)
+        assert m, "player_sprite_palette is not a single .byte row"
+        cls.spr = [int(v.strip().lstrip("$"), 16)
+                   for v in m.group(1).split(",")]
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        cls.max_level = int(re.search(r"^FADE_MAX_LEVEL\s*=\s*(\d+)",
+                                      inc, re.M).group(1))
+
+    def fade(self, colour, level):
+        """The darkening rule, stated independently of the engine.
+
+        Subtract $10 per level; a colour already in the darkest row becomes
+        black; and never emit the unsafe entry.
+        """
+        for _ in range(level):
+            if colour < 0x10:
+                return self.BLACK
+            colour -= 0x10
+        return self.BLACK if colour == self.UNSAFE else colour
+
+    def test_the_authored_data_is_shaped_as_expected(self):
+        """If this fails the rest of the class is testing nothing."""
+        self.assertEqual(len(self.bg), 16,
+                         f"expected four palettes of four, got {self.bg}")
+        self.assertEqual(len(self.spr), 4)
+        for c in self.bg + self.spr:
+            self.assertLessEqual(c, 0x3F, f"${c:02X} is not a palette entry")
+            self.assertNotEqual(
+                c & 0x0F, 0x0D,
+                f"${c:02X} has low nibble $D, so darkening it could reach "
+                f"$0D -- the entry NESdev's Errata says can destabilise some "
+                f"televisions")
+
+    def test_every_background_entry_at_every_level(self):
+        """§2: every background palette entry at every fade level."""
+        for level in range(self.max_level + 2):
+            for i, base in enumerate(self.bg):
+                want = self.fade(base, level)
+                self.assertLessEqual(want, 0x3F)
+                self.assertNotEqual(
+                    want, self.UNSAFE,
+                    f"entry {i} (${base:02X}) at level {level} darkens to "
+                    f"the unsafe ${want:02X}")
+
+    def test_every_sprite_entry_at_every_level(self):
+        for level in range(self.max_level + 2):
+            for i, base in enumerate(self.spr):
+                want = self.fade(base, level)
+                self.assertNotEqual(want, self.UNSAFE)
+                self.assertLessEqual(want, 0x3F)
+
+    def test_the_maximum_level_is_completely_dark(self):
+        """§2: complete darkness at maximum fade level. The brightest
+        authored colour is row 3, so FADE_MAX_LEVEL subtractions must exhaust
+        every one of them."""
+        for base in self.bg + self.spr:
+            self.assertEqual(
+                self.fade(base, self.max_level), self.BLACK,
+                f"${base:02X} is not black after {self.max_level} levels, so "
+                f"the fade never reaches full darkness and the destination "
+                f"load would not be dark either")
+
+    def test_level_zero_is_the_identity(self):
+        """Candidate A must be unaffected: at level 0 the fade is a no-op, so
+        the abrupt style writes exactly the authored palettes."""
+        for base in self.bg + self.spr:
+            self.assertEqual(self.fade(base, 0), base,
+                             f"${base:02X} changed at fade level 0")
+
+    def test_the_engine_applies_the_level_in_both_blank_loaders(self):
+        """§2's 'no unintended full-brightness intermediate frame': the
+        forced-blank palette writes must apply the level too, or the
+        destination appears at full brightness for the frames before the
+        fade-in starts."""
+        for f in ("src/world/renderer.s", "src/world/metasprite.s"):
+            src = (REPO / f).read_text()
+            self.assertIn("jsr fade_colour", src,
+                          f"{f} writes palettes in forced blank without "
+                          f"applying fade_level, so the destination would "
+                          f"flash at full brightness")
+
+    def test_the_sprite_write_respects_palette_mirroring(self):
+        """§2: $3F10 mirrors $3F00, so the fade's sprite command must start
+        at $3F11 and cover three entries -- writing $3F10 would set the
+        backdrop a second time from a different base."""
+        src = (REPO / "src" / "world" / "fade.s").read_text()
+        self.assertIn("#$11", src,
+                      "the sprite palette write does not start at $3F11")
+        self.assertIn("PALETTE_ENTRIES - 1", src,
+                      "the sprite palette write does not skip the mirrored "
+                      "entry")
+
+    def test_fade_colour_owns_no_index_register(self):
+        """THE DEFECT, pinned. Every caller of fade_colour is a palette loop
+        indexing with X or Y, so the routine may own neither."""
+        src = (REPO / "src" / "world" / "fade.s").read_text()
+        body = src[src.index(".proc fade_colour"):]
+        body = body[:body.index(".endproc")]
+        code = "\n".join(l.split(";", 1)[0] for l in body.splitlines())
+        for bad in ("ldx ", "ldy ", "dex", "dey", "inx", "iny", "tax", "tay"):
+            self.assertNotIn(
+                bad, code,
+                f"fade_colour contains '{bad.strip()}', so it owns an index "
+                f"register. Its callers hold palette offsets in X and Y: "
+                f"fade_apply in X, world_load_palettes and "
+                f"ms_load_sprite_palette in Y. This is the defect the "
+                f"architect found in revision 212e619.")
+
+    def test_every_caller_is_checked_against_the_clobber_contract(self):
+        """§1: 'Verify all callers of fade_colour against its documented
+        clobber contract.' The contract is A and tmp7; this enumerates the
+        callers so a new one cannot be added without appearing here."""
+        callers = {}
+        for f in ("src/world/fade.s", "src/world/renderer.s",
+                  "src/world/metasprite.s"):
+            src = (REPO / f).read_text()
+            n = len([l for l in src.splitlines()
+                     if "jsr fade_colour" in l.split(";", 1)[0]])
+            if n:
+                callers[f] = n
+        self.assertEqual(
+            callers,
+            {"src/world/fade.s": 2,            # background and sprite staging
+             "src/world/renderer.s": 1,        # world_load_palettes
+             "src/world/metasprite.s": 1},     # ms_load_sprite_palette
+            f"the set of fade_colour callers changed: {callers}. Each must be "
+            f"checked against the contract -- A and tmp7 clobbered, X and Y "
+            f"preserved -- and this list updated deliberately.")
+        # And tmp7 must not be live across any of them.
+        fade = (REPO / "src" / "world" / "fade.s").read_text()
+        apply_body = fade[fade.index(".proc fade_apply"):]
+        apply_body = apply_body[:apply_body.index(".endproc")]
+        self.assertNotIn("tmp7", apply_body.replace("fade_colour", ""),
+                         "fade_apply uses tmp7, which fade_colour clobbers")

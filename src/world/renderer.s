@@ -289,7 +289,7 @@ reject:
 ; writing a palette for a layer that does not exist would be the speculative
 ; work the project's rules forbid.
 ;
-; Clobbers A, X, Y, tmp0, tmp1.
+; Clobbers A, X, Y, tmp0, tmp1, and tmp7 through fade_colour.
 ; -----------------------------------------------------------------------------
 .proc world_load_palettes
         ; Reading PPUSTATUS clears the address latch, so the two PPUADDR writes

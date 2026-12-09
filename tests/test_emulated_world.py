@@ -27,6 +27,7 @@ See docs/milestones/M1A_ERRATUM.md for why the attribute tests exist, and
 docs/architecture/PLAYER_ENTITY.md for the movement model.
 """
 import collections
+import json
 import pathlib
 import re
 import unittest
@@ -6218,3 +6219,220 @@ class EmulatedMovingEntityStability(unittest.TestCase):
                 w[1], self.RESERVATION,
                 f"{label} left {w[1]} cycles, inside the "
                 f"{self.RESERVATION}-cycle reservation")
+
+
+# ===========================================================================
+# 009 -- the fade's palettes, read out of PPU memory
+# ===========================================================================
+
+def _authored_palettes():
+    """(background 16, sprite 4) as AUTHORED, from the asset sources.
+
+    Independent of the engine's arithmetic by construction: these are the
+    numbers a human wrote in the tileset and the generated sprite table.
+    """
+    ts = json.loads((support.REPO / "assets" / "world" / "tilesets"
+                     / "village.json").read_text())
+    bg = [int(c, 16) for pal in ts["palettes"] for c in pal["colours"]]
+    spr_src = (support.REPO / "build" / "generated"
+               / "world_sprites.inc").read_text()
+    m = re.search(r"^player_sprite_palette:\s*\n\s*\.byte\s+([^\n]+)",
+                  spr_src, re.M)
+    spr = [int(v.strip().lstrip("$"), 16) for v in m.group(1).split(",")]
+    return bg, spr
+
+
+def _fade_model(colour, level):
+    """The darkening rule, stated independently of the ROM."""
+    for _ in range(level):
+        if colour < 0x10:
+            return 0x0F
+        colour -= 0x10
+    return 0x0F if colour == 0x0D else colour
+
+
+class EmulatedFadePalettes(unittest.TestCase):
+    """What is actually in PPU palette memory, at every fade level.
+
+    THE CHECK THAT WOULD HAVE CAUGHT THE DEFECT. `fade_apply` held its ROM
+    offset in X and called `fade_colour`, which counted down in X; entries 2
+    and 3 of every background palette were staged from the wrong address. A
+    whole qualification round passed because its checks were about blackness
+    and sprite positions -- the fade still looked like a fade. Palette
+    contents are the only thing that distinguishes a correct fade from a
+    plausible one.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+        self.bg, self.spr = _authored_palettes()
+        if "fade_level" not in self.s.sym:
+            self.skipTest("this ROM has no fade")
+
+    def palette_ram(self):
+        """The 32 bytes of PPU palette memory, as the hardware holds them."""
+        return [self.s.nes.ppu.vram_read(0x3F00 + i) for i in range(32)]
+
+    def expect(self, level):
+        """What the 32 bytes should be at `level`, from the authored data.
+
+        $3F10 MIRRORS $3F00, so the sprite palette's entry 0 is the shared
+        backdrop and is expected to equal the background's, not the authored
+        sprite entry 0.
+        """
+        bg = [_fade_model(c, level) for c in self.bg]
+        spr = [_fade_model(c, level) for c in self.spr]
+        spr[0] = bg[0]
+        return bg + spr + [0] * 12      # $3F20.. is unused by this engine
+
+    def assertPalettesMatch(self, level, why=""):
+        got = self.palette_ram()[:20]
+        want = self.expect(level)[:20]
+        bad = [(i, hex(g), hex(w))
+               for i, (g, w) in enumerate(zip(got, want)) if g != w]
+        self.assertEqual(
+            bad, [],
+            f"palette memory disagrees with the authored data at fade level "
+            f"{level}{' -- ' + why if why else ''}. "
+            f"(index, in PPU, expected): {bad}")
+
+    def toggle_to_fade(self):
+        for _ in range(4):
+            if self.s.u8("trans_style") == 1:
+                return True
+            self.s.nes.set_buttons(0, BUTTON_START)
+            self.s.nes.run_frames(5)
+            self.s.nes.set_buttons(0, BUTTON_START | BUTTON_B)
+            self.s.nes.run_frames(5)
+            self.s.nes.set_buttons(0, BUTTON_START)
+            self.s.nes.run_frames(5)
+            self.s.nes.set_buttons(0, 0)
+            self.s.nes.run_frames(5)
+        return self.s.u8("trans_style") == 1
+
+    def test_the_abrupt_style_writes_exactly_the_authored_palettes(self):
+        """Candidate A must be untouched by the fade's existence."""
+        self.assertEqual(self.s.u8("fade_level"), 0)
+        self.assertPalettesMatch(0, "the abrupt style at boot")
+
+    def test_every_level_of_a_fade_matches_the_authored_data(self):
+        """§2: every background and sprite entry at every fade level, read
+        from PPU memory during a real transition."""
+        s = self.s
+        self.assertTrue(self.toggle_to_fade(), "could not select the fade")
+        # Walk to one step short of the village's exit at (8,13).
+        for _ in range(5):
+            tap_step(s, BUTTON_DOWN)
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), (8, 12))
+
+        seen = {}
+        s.nes.set_buttons(0, BUTTON_DOWN)
+        for _ in range(140):
+            s.nes.run_frames(1)
+            lvl = s.u8("fade_level")
+            # THE QUEUE MAKES THE PALETTE ONE FRAME BEHIND fade_level: the
+            # main thread stages and queues, the NMI writes. So a sample is
+            # accepted if it matches the model at the level recorded now OR
+            # at the one recorded on the previous frame -- which is a real
+            # property of the publication path, not a tolerance.
+            seen.setdefault(lvl, []).append(self.palette_ram()[:20])
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(30)
+
+        self.assertGreaterEqual(
+            len(seen), 3,
+            f"only fade levels {sorted(seen)} were observed; the ramp is not "
+            f"being exercised")
+        print(f"\n    fade levels observed in PPU memory: {sorted(seen)}")
+        for lvl, samples in sorted(seen.items()):
+            ok = any(s == self.expect(lvl)[:20] for s in samples)
+            neighbours = [lvl - 1, lvl + 1]
+            ok = ok or any(s == self.expect(n)[:20]
+                           for n in neighbours if n >= 0
+                           for s in samples)
+            self.assertTrue(
+                ok,
+                f"no sample at fade level {lvl} matched the authored data at "
+                f"level {lvl} or either neighbour. First sample: "
+                f"{[hex(v) for v in samples[0]]}, expected "
+                f"{[hex(v) for v in self.expect(lvl)[:20]]}")
+
+    def test_the_fade_restores_the_authored_palettes_exactly(self):
+        """§2: exact restoration after fade-in -- not merely 'bright again'."""
+        s = self.s
+        self.assertTrue(self.toggle_to_fade())
+        for _ in range(5):
+            tap_step(s, BUTTON_DOWN)
+        s.nes.set_buttons(0, BUTTON_DOWN)
+        s.nes.run_frames(120)
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(40)
+        self.assertEqual(s.u8("demo_map"), MAP_ID_OVERWORLD,
+                         "the transition did not happen")
+        self.assertEqual(s.u8("fade_level"), 0,
+                         "the fade did not return to full brightness")
+        self.assertPalettesMatch(0, "after a completed fade-in")
+
+    def test_repeated_transitions_do_not_accumulate_corruption(self):
+        """§2: repeated transitions without accumulated palette corruption.
+        A fade that lost a bit per crossing would look fine once."""
+        s = self.s
+        self.assertTrue(self.toggle_to_fade())
+        for crossing in range(4):
+            target = (8, 13) if s.u8("demo_map") == MAP_ID_VILLAGE else (8, 14)
+            direction = BUTTON_DOWN if target == (8, 13) else BUTTON_UP
+            before = s.u8("demo_map")
+            s.nes.set_buttons(0, direction)
+            for _ in range(200):
+                s.nes.run_frames(1)
+                if s.u8("demo_map") != before:
+                    break
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(40)
+            self.assertNotEqual(s.u8("demo_map"), before,
+                                f"crossing {crossing} did not happen")
+            self.assertEqual(s.u8("fade_level"), 0)
+            self.assertPalettesMatch(0, f"after crossing {crossing + 1}")
+        self.assertEqual(s.u8("fade_refused"), 0,
+                         "a fade palette write was refused by the queue")
+
+    def test_no_full_brightness_frame_between_the_load_and_the_fade_in(self):
+        """§2: the destination must not flash at full brightness. The
+        forced-blank palette write happens at the darkest level, so no frame
+        between the load and the fade-in carries the authored values."""
+        s = self.s
+        self.assertTrue(self.toggle_to_fade())
+        for _ in range(5):
+            tap_step(s, BUTTON_DOWN)
+        before = s.u8("demo_map")
+        bright = 0
+        crossed = False
+        # ONLY THE DESTINATION'S FRAMES COUNT, which is what §2 is about.
+        # Counting from the moment `demo_map` changes also counts the
+        # FADE-OUT, whose first frame legitimately still shows the lit world:
+        # `fade_level` is already 1 but the queue writes a frame later, so the
+        # player is looking at full brightness as it begins to darken. That is
+        # the fade starting, not the destination flashing. The destination's
+        # frames are the ones after the blank, so the blank gates the count.
+        sawBlank = False
+        s.nes.set_buttons(0, BUTTON_DOWN)
+        for _ in range(140):
+            s.nes.run_frames(1)
+            if s.u8("demo_map") != before:
+                crossed = True
+            rendering = bool(s.u8("ppu_mask") & 0x18)
+            if crossed and not rendering:
+                sawBlank = True
+            if crossed and sawBlank and rendering:
+                if s.u8("fade_level") == 0:
+                    break               # the fade-in has finished
+                if self.palette_ram()[:16] == self.bg:
+                    bright += 1
+        s.nes.set_buttons(0, 0)
+        self.assertTrue(crossed, "the transition did not happen")
+        self.assertTrue(sawBlank, "no forced-blank interval was observed")
+        self.assertEqual(
+            bright, 0,
+            f"{bright} frames between the load and the end of the fade-in "
+            f"carried the full-brightness authored palettes")

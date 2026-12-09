@@ -56,25 +56,47 @@
 ; that runs twenty times per fade frame, and a palette entry that reached the
 ; PPU would be a visible hardware fault rather than a wrong pixel.
 ;
-; Clobbers X.
+; CLOBBERS A AND tmp7 ONLY. X AND Y ARE BOTH PRESERVED, deliberately:
+; every caller is a palette loop and indexes with one of them.
+;
+; THIS ROUTINE USED TO COUNT DOWN IN X, and that was a defect the architect
+; found: every caller indexes a palette, and the only register a palette
+; index can live in is X or Y. `fade_apply` held the ROM offset in X, called
+; this, and then did `inx` on a register this routine had just loaded with
+; `fade_level` -- so entries 2 and 3 of every background palette were staged
+; from the wrong address and came out as copies of entry 1. The fade still
+; LOOKED like a fade, which is why blackness and OAM checks did not catch it.
+;
+; Counting in a zero-page temp instead means no caller has to know, and the
+; two callers that index with Y were never affected either way.
 ; -----------------------------------------------------------------------------
 .proc fade_colour
-        ldx fade_level
-        beq done                    ; full brightness: nothing to do
+        ; NEITHER INDEX REGISTER IS TOUCHED. The level is copied to a temp
+        ; around the colour, which lives in A, and the countdown is `dec` on
+        ; the temp. A first attempt at this fix counted in Y instead of X,
+        ; which merely moved the defect: `fade_apply` indexes with X, and
+        ; `world_load_palettes` and `ms_load_sprite_palette` both index with
+        ; Y. A routine every palette loop calls can own neither.
+        pha                         ; the colour
+        lda fade_level
+        sta tmp7
+        pla                         ; the colour, back in A
 loop:
+        dec tmp7
+        bmi finish                  ; every level applied (or there were none)
         cmp #$10
         bcc black                   ; already in the darkest row
         sec
         sbc #$10
-        dex
-        bne loop
-        ; Fell through with a darkened colour. Guard the unsafe entry.
+        jmp loop
+finish:
+        ; Guard the unsafe entry on the way out, which also covers an
+        ; authored $0D at fade_level 0.
         cmp #COLOUR_UNSAFE
         beq black
         rts
 black:
         lda #COLOUR_BLACK
-done:
         rts
 .endproc
 
