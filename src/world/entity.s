@@ -634,6 +634,26 @@ test:
         mt_collision                ; world.inc -- the shared contract, and
                                     ; the same instruction the player uses
         bne blocked                 ; COLL_OPEN is 0, so this is the fast path
+
+        ; ---- entity occupancy (M1-D.3) ----
+        ; AFTER terrain, for the same reason the player asks in that order: a
+        ; pacer turning at a wall never pays for the entity scan.
+        ;
+        ; The existing `blocked` exit is reused unchanged, and that is what
+        ; keeps the entity coherent. behaviour has already committed the
+        ; reversed facing and reset the timer by the time it calls here, so a
+        ; refusal leaves a standing entity that will try the other way at the
+        ; next expiry -- exactly what a terrain refusal has always done. No
+        ; step is started, no position changes, and no step already in
+        ; progress is cancelled: this routine is only ever reached from the
+        ; `idle` branch of ent_update_all.
+        jsr npc_tile_free           ; tmp0/tmp1 target, cnt1 asker, X clobbered
+        bcc open
+        OCC_COUNT occ_npc_blk       ; occupancy alone, not terrain: the
+                                    ; denominator for the blocked turn rate
+        sec
+        rts
+open:
         clc
         rts
 blocked:

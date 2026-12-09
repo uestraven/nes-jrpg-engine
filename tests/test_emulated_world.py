@@ -1102,19 +1102,27 @@ class EmulatedPlayerMetaspriteClipping(unittest.TestCase):
                 if self.s.nes.ppu.oam[slot * 4] < 0xEF]
 
     def test_the_whole_metasprite_survives_on_the_bottom_viewport_row(self):
-        # A DETOUR AROUND THE VILLAGE'S NEW EXIT. Since M1-D.1 the metatile
-        # at (8,13) -- straight down the spawn column -- is the transition to
-        # the overworld, so walking down from the spawn leaves the map before
-        # reaching its last row and the assertion below was about a different
-        # map. Column 2 reaches row 14 with no trigger on the way, and the
-        # route to it goes along the path at row 9 because row 7 is a fence
-        # with a gap only at columns 7 and 8.
+        # A DETOUR AROUND THE VILLAGE'S EXIT AND ITS PACER. Since M1-D.1 the
+        # metatile at (8,13) -- straight down the spawn column -- is the
+        # transition to the overworld, so walking down from the spawn leaves
+        # the map before reaching its last row and the assertion below would
+        # be about a different map. The route therefore goes west along the
+        # path at row 9, because row 7 is a fence with a gap only at columns
+        # 7 and 8, and then south.
+        #
+        # COLUMN 3, NOT COLUMN 2, SINCE M1-D.3. The village's solid pacer is
+        # authored at (2,9) and `behaviour` reverses its facing before its
+        # first step, so it oscillates over (1,9)-(2,9) -- measured range,
+        # not assumed. Column 2 on row 9 is therefore occupied about half the
+        # time and this walk stopped dead against it. Column 3 is clear of
+        # that range and reaches row 14 with no trigger on the way, so the
+        # test's own claim is unchanged: only the route moved one metatile.
         for _ in range(2):
             tap_step(self.s, BUTTON_DOWN)       # onto the path
-        for _ in range(6):
+        for _ in range(5):
             tap_step(self.s, BUTTON_LEFT)       # west along it
-        self.assertEqual(self.s.u8("player_mt_x"), 2,
-                         "the detour did not reach column 2")
+        self.assertEqual(self.s.u8("player_mt_x"), 3,
+                         "the detour did not reach column 3")
         self.walk_to_edge(BUTTON_DOWN)
         self.assertEqual(self.s.u8("demo_map"), MAP_ID_VILLAGE,
                          "the walk left the village, so this is no longer a "
@@ -7931,3 +7939,598 @@ class EmulatedProductionNpcs(unittest.TestCase):
                 f"slot {i} holds identity {s.u8('ent_def', i)}, which the "
                 f"interior did not author -- a source-map NPC survived the "
                 f"transition")
+
+
+# ===========================================================================
+# M1-D.3 entity collision. Assignment 011, approval §8.
+# ===========================================================================
+def _collision_world():
+    """(maps by name, walkable metatile names) from the AUTHORED source.
+
+    The oracle for solidity is the authored JSON, never other runtime state:
+    asking the engine which of its entities are solid and then checking that
+    those are the ones that blocked would pass whatever the engine did.
+    """
+    import world_routes as WR
+    maps, _ts, walkable = WR.load()
+    return maps, walkable
+
+
+def _tile_path(m, walkable, start, goal, avoid=()):
+    """The shared router, in tools/world_routes.
+
+    `avoid` defaults to empty because a test that always routed around NPCs
+    could never walk into one. Pass `_parked(...)` when the point is merely
+    to GET somewhere: a route through a stationary solid NPC can never be
+    completed, and recomputing it after each refusal does not help.
+    """
+    import world_routes as WR
+    return WR.tile_path(m, walkable, start, goal, avoid)
+
+
+_NAV_BUTTON = {(0, -1): BUTTON_UP, (0, 1): BUTTON_DOWN,
+               (-1, 0): BUTTON_LEFT, (1, 0): BUTTON_RIGHT}
+
+
+def _navigate(s, m, walkable, goal, tries=16, avoid=()):
+    """Closed-loop navigation to `goal`. -> True if the player arrived.
+
+    Every step is tapped and then confirmed against the player's own
+    metatile. An open-loop walk desynchronises permanently the first time a
+    step is refused, which is exactly what collision now makes possible.
+    """
+    for _ in range(tries):
+        here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        if here == goal:
+            return True
+        path = _tile_path(m, walkable, here, goal, avoid)
+        if not path:
+            return False
+        for nxt in path:
+            cur = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+            btn = _NAV_BUTTON.get((nxt[0] - cur[0], nxt[1] - cur[1]))
+            if btn is None:
+                break
+            tap_step(s, btn)
+            if (s.u8("player_mt_x"), s.u8("player_mt_y")) != nxt:
+                break
+        else:
+            return (s.u8("player_mt_x"), s.u8("player_mt_y")) == goal
+    return (s.u8("player_mt_x"), s.u8("player_mt_y")) == goal
+
+
+def _here(s):
+    """(map name, authored NPC list) for the map the session is on."""
+    maps, _walkable = _collision_world()
+    name = next(n for n, m in maps.items() if m["id"] == s.u8("demo_map"))
+    return name, maps[name], (maps[name].get("npcs") or [])
+
+
+def _parked(npcs):
+    """Tiles held for the life of the scene by a stationary solid NPC."""
+    import world_routes as WR
+    return WR.parked_tiles(npcs)
+
+
+def _solid_slots(s):
+    """Runtime slots holding an ACTIVE SOLID entity -> {slot: (x, y)}."""
+    out = {}
+    for i in range(ENT_MAX):
+        f = s.u8("ent_flags", i)
+        if (f & ENT_F_ACTIVE) and (f & ENT_F_SOLID):
+            out[i] = (s.u8("ent_mt_x", i), s.u8("ent_mt_y", i))
+    return out
+
+
+_DIR_DELTA = {0: (0, 1), 1: (0, -1), 2: (-1, 0), 3: (1, 0)}
+
+
+def _reservations(s):
+    """Destination each solid mover has reserved -> {who: (x, y)}.
+
+    Derived the same way the engine derives it -- metatile plus the facing's
+    delta while a step is in progress -- because that is the contract being
+    checked. The player is included under the key "player".
+    """
+    out = {}
+    if s.u8("player_step"):
+        dx, dy = _DIR_DELTA[s.u8("player_move_dir")]
+        out["player"] = (s.u8("player_mt_x") + dx, s.u8("player_mt_y") + dy)
+    for i in range(ENT_MAX):
+        f = s.u8("ent_flags", i)
+        if not ((f & ENT_F_ACTIVE) and (f & ENT_F_SOLID)):
+            continue
+        if not s.u8("ent_step", i):
+            continue
+        dx, dy = _DIR_DELTA[s.u8("ent_dir", i)]
+        out[i] = (s.u8("ent_mt_x", i) + dx, s.u8("ent_mt_y", i) + dy)
+    return out
+
+
+class EmulatedEntityCollision(unittest.TestCase):
+    """Entity-to-entity and player-to-entity collision. Approval §8.
+
+    Solidity is read from the AUTHORED JSON. Positions are read from the
+    engine. The two are never derived from each other.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+
+    # -- the player against a solid NPC ---------------------------------
+    def _stationary_solid(self, s):
+        """An authored stationary solid NPC and a reachable tile beside it."""
+        name, m, npcs = _here(s)
+        maps, walkable = _collision_world()
+        for npc in npcs:
+            if "solid" not in (npc.get("flags") or []):
+                continue
+            if npc.get("behaviour") not in ("still", "anim"):
+                continue        # a pacer would walk off the tile mid-test
+            tx, ty = npc["at"]
+            for (dx, dy), btn in _NAV_BUTTON.items():
+                stand = (tx - dx, ty - dy)
+                here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+                if _tile_path(m, walkable, here, stand,
+                              _parked(npcs)) is not None:
+                    return m, walkable, npc, stand, btn
+        return None
+
+    def test_the_player_cannot_enter_a_solid_npcs_tile(self):
+        s = self.s
+        found = self._stationary_solid(s)
+        self.assertIsNotNone(found, "no reachable stationary solid NPC")
+        m, walkable, npc, stand, btn = found
+        self.assertTrue(
+            _navigate(s, m, walkable, stand, avoid=_parked(_here(s)[2])),
+            f"could not reach {stand}, beside the NPC at {npc['at']}")
+        before = s.u16("occ_player_blk")
+        for _ in range(6):
+            tap_step(s, btn)
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), stand,
+                         f"the player entered the tile of the solid NPC at "
+                         f"{npc['at']}")
+        self.assertGreater(
+            s.u16("occ_player_blk"), before,
+            "the step was refused but not counted as an OCCUPANCY refusal, "
+            "so terrain must have refused it instead -- the test is not "
+            "measuring what it claims")
+        print(f"\n    player held against the solid NPC at {npc['at']} from "
+              f"{stand}: {s.u16('occ_player_blk') - before} occupancy "
+              f"refusals, player did not move")
+
+    def test_a_refused_step_leaves_no_partial_movement(self):
+        """§2: a valid step in progress is never cancelled, and a refused one
+        never starts. So a blocked player has step 0 and offset 0 -- never a
+        half-committed metatile."""
+        s = self.s
+        found = self._stationary_solid(s)
+        self.assertIsNotNone(found)
+        m, walkable, npc, stand, btn = found
+        self.assertTrue(_navigate(s, m, walkable, stand,
+                                  avoid=_parked(_here(s)[2])))
+        bad = []
+        s.nes.set_buttons(0, btn)
+        for _ in range(90):
+            s.nes.run_frames(1)
+            if (s.u8("player_mt_x"), s.u8("player_mt_y")) != stand:
+                bad.append(("moved", s.u8("player_mt_x"),
+                            s.u8("player_mt_y")))
+                break
+            if s.u8("player_step") or s.u8("player_off_x") \
+                    or s.u8("player_off_y"):
+                bad.append(("partial", s.u8("player_step"),
+                            s.u8("player_off_x"), s.u8("player_off_y")))
+                break
+        s.nes.set_buttons(0, 0)
+        self.assertEqual(bad, [], f"a refused step left partial state: {bad}")
+
+    def test_the_player_faces_the_npc_that_blocked_it(self):
+        """§3 asks that responsiveness be preserved. player_try_step assigns
+        player_dir before any check, so the player turns to face a direction
+        it cannot walk in -- the acknowledgement that the press was seen."""
+        s = self.s
+        found = self._stationary_solid(s)
+        self.assertIsNotNone(found)
+        m, walkable, npc, stand, btn = found
+        self.assertTrue(_navigate(s, m, walkable, stand,
+                                  avoid=_parked(_here(s)[2])))
+        want = {BUTTON_DOWN: 0, BUTTON_UP: 1,
+                BUTTON_LEFT: 2, BUTTON_RIGHT: 3}[btn]
+        for _ in range(3):
+            tap_step(s, btn)
+        self.assertEqual(s.u8("player_dir"), want,
+                         "the player must face the direction it was refused "
+                         "in, not the direction it last walked")
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), stand)
+
+    def test_held_input_resumes_movement_without_a_re_press(self):
+        """§3: "Held directional input must resume movement automatically
+        when occupancy permits."
+
+        Blocked by the NPC, then turned away WITHOUT releasing -- the step
+        must start on the first idle frame that allows it, because
+        start_step_if_idle re-enters player_try_step every idle frame.
+        """
+        s = self.s
+        found = self._stationary_solid(s)
+        self.assertIsNotNone(found)
+        m, walkable, npc, stand, btn = found
+        self.assertTrue(_navigate(s, m, walkable, stand,
+                                  avoid=_parked(_here(s)[2])))
+        # Hold into the NPC long enough that a frame-count-based test would
+        # have given up, then hold the opposite way with no neutral frame.
+        s.nes.set_buttons(0, btn)
+        s.nes.run_frames(60)
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), stand,
+                         "still expected to be blocked")
+        # THE ESCAPE DIRECTION MUST BE WALKABLE. The first version just took
+        # the opposite of the blocked direction, which on the village put the
+        # player at (3,0) pressing UP off the top of the map -- a terrain
+        # refusal, so the test reported the input path as stuck when it was
+        # the fixture that was wrong.
+        import world_routes as WR
+        free = WR.grid_of(m, walkable)
+        parked = _parked(_here(s)[2])
+        escape = None
+        for (dx, dy), cand_btn in _NAV_BUTTON.items():
+            cand = (stand[0] + dx, stand[1] + dy)
+            if cand in free and cand not in parked \
+                    and cand != tuple(npc["at"]):
+                escape = (cand, cand_btn)
+                break
+        self.assertIsNotNone(
+            escape,
+            f"{stand} has no walkable unoccupied neighbour other than the "
+            f"NPC at {npc['at']}, so this test cannot run here")
+        cand, cand_btn = escape
+        s.nes.set_buttons(0, cand_btn)   # no release between the two
+        s.nes.run_frames(STEP_FRAMES + 4)
+        s.nes.set_buttons(0, 0)
+        self.assertEqual(
+            (s.u8("player_mt_x"), s.u8("player_mt_y")), cand,
+            f"the player did not reach {cand} after the direction changed "
+            f"under a HELD button, so a refusal left the input path stuck")
+
+    # -- non-solid NPCs --------------------------------------------------
+    def test_a_non_solid_npc_obstructs_nothing(self):
+        """§2 and §7: a non-solid NPC obstructs no entity and must never be
+        treated as a solid obstacle. The village authors exactly one."""
+        s = self.s
+        maps, walkable = _collision_world()
+        cand = []
+        for name, m in maps.items():
+            for npc in (m.get("npcs") or []):
+                if "solid" not in (npc.get("flags") or []):
+                    cand.append((name, m, npc))
+        self.assertTrue(cand,
+                        "no non-solid NPC is authored anywhere, so the "
+                        "non-solid contract is not exercised by any data "
+                        "the ROM loads")
+        name, m, npc = cand[0]
+        # Reach that map.
+        for _ in range(12):
+            if s.u8("demo_map") == m["id"]:
+                break
+            s.press(BUTTON_A)
+        self.assertEqual(s.u8("demo_map"), m["id"],
+                         f"could not reach {name}")
+        goal = tuple(npc["at"])
+        before = s.u16("occ_player_blk")
+        self.assertTrue(
+            _navigate(s, m, walkable, goal,
+                      avoid=_parked(m.get("npcs") or [])),
+            f"the player could not stand on the non-solid NPC at {goal}; "
+            f"it is being treated as a solid obstacle")
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), goal)
+        self.assertEqual(
+            s.u16("occ_player_blk"), before,
+            "walking onto a non-solid NPC produced an occupancy refusal")
+        print(f"\n    player stood on the non-solid NPC {npc.get('name')!r} "
+              f"at {goal} in {name}, 0 occupancy refusals")
+
+    # -- entity against entity -------------------------------------------
+    def test_no_two_solid_entities_ever_share_a_metatile(self):
+        """The core invariant, sampled every frame of a long walk.
+
+        Includes the player, which is always solid and has no slot. A
+        population that merely starts disjoint proves nothing -- the
+        interesting failure is two movers committing to the same tile.
+        """
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        clash = []
+        frames = 0
+        seq = [BUTTON_DOWN, BUTTON_RIGHT, BUTTON_UP, BUTTON_LEFT]
+        for lap in range(8):
+            s.nes.set_buttons(0, seq[lap % 4])
+            for _ in range(150):
+                s.nes.run_frames(1)
+                frames += 1
+                occ = _solid_slots(s)
+                pos = list(occ.values())
+                pos.append((s.u8("player_mt_x"), s.u8("player_mt_y")))
+                if len(set(pos)) != len(pos):
+                    dup = [q for q in set(pos) if pos.count(q) > 1]
+                    clash.append((frames, dup, dict(occ)))
+                    if len(clash) > 3:
+                        break
+            if clash:
+                break
+        s.nes.set_buttons(0, 0)
+        self.assertEqual(clash, [],
+                         f"solid entities shared a metatile: {clash[:3]}")
+        print(f"\n    {frames} frames on {name}: no two solid entities "
+              f"(player included) ever shared a metatile")
+
+    def test_no_two_solid_movers_reserve_the_same_destination(self):
+        """§5 asks that contradictory reservations be ruled out.
+
+        Two movers whose derived destinations coincide would mean both were
+        allowed to claim one tile, which is the failure the reservation half
+        of the query exists to prevent.
+        """
+        s = self.s
+        bad = []
+        frames = 0
+        seq = [BUTTON_RIGHT, BUTTON_DOWN, BUTTON_LEFT, BUTTON_UP]
+        for lap in range(8):
+            s.nes.set_buttons(0, seq[lap % 4])
+            for _ in range(150):
+                s.nes.run_frames(1)
+                frames += 1
+                res = _reservations(s)
+                vals = list(res.values())
+                if len(set(vals)) != len(vals):
+                    bad.append((frames, res))
+                    break
+                # A reservation must also never land on an occupied tile.
+                occ = set(_solid_slots(s).values())
+                occ.add((s.u8("player_mt_x"), s.u8("player_mt_y")))
+                for who, dest in res.items():
+                    src = ((s.u8("player_mt_x"), s.u8("player_mt_y"))
+                           if who == "player"
+                           else (s.u8("ent_mt_x", who),
+                                 s.u8("ent_mt_y", who)))
+                    if dest in occ - {src}:
+                        bad.append((frames, "reserved an occupied tile",
+                                    who, dest))
+                        break
+            if bad:
+                break
+        s.nes.set_buttons(0, 0)
+        self.assertEqual(bad, [], f"contradictory reservations: {bad[:3]}")
+        print(f"\n    {frames} frames: no two solid movers ever reserved one "
+              f"destination, and no reservation landed on an occupied tile")
+
+    def test_an_npc_step_into_the_player_is_refused_and_counted(self):
+        """§5: a solid NPC may not enter the player's tile.
+
+        The player parks on a pacer's axis and presses nothing. The pacer
+        alternates toward and away from it, so the toward attempts must be
+        refused -- and counted as occupancy refusals, not terrain ones.
+        """
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        # APPROACH TILE AND PUSH DIRECTION ARE BOTH TRIED, not computed and
+        # committed to. A pacer can be pushed against the map edge and pinned
+        # there -- blocked by the edge on one side and by the player on the
+        # other -- and it then permanently occupies the tile the test wanted
+        # to stand on. The first version asserted on reaching (0,9) and
+        # failed for exactly that reason, which is a finding about
+        # displacement rather than a defect.
+        pacer = None
+        tried = []
+        for npc in npcs:
+            if npc.get("behaviour") != "pace_h":
+                continue
+            if "solid" not in (npc.get("flags") or []):
+                continue
+            hx, hy = npc["at"]
+            for off, push in ((-2, BUTTON_RIGHT), (2, BUTTON_LEFT),
+                              (-3, BUTTON_RIGHT), (3, BUTTON_LEFT),
+                              (-4, BUTTON_RIGHT), (4, BUTTON_LEFT)):
+                stand = (hx + off, hy)
+                here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+                if _tile_path(m, walkable, here, stand,
+                              _parked(npcs)) is None:
+                    continue
+                if _navigate(s, m, walkable, stand, avoid=_parked(npcs)):
+                    pacer = (npc, stand, push)
+                    break
+                tried.append((stand, (s.u8("player_mt_x"),
+                                      s.u8("player_mt_y"))))
+            if pacer:
+                break
+        self.assertIsNotNone(
+            pacer,
+            f"could not reach any approach tile on a solid pacer's row in "
+            f"{name}; attempted {tried}")
+        before = s.u16("occ_npc_blk")
+        shared = []
+        # BODY-BLOCK, DO NOT PARK. A pacer commits its reversed facing before
+        # its first step, so an NPC authored at x facing RIGHT actually
+        # oscillates over x-1..x and never attempts x+1. Parking on x+1 --
+        # which the first version of this test did -- blocks nothing, and the
+        # test correctly reported that it had exercised no NPC-side collision
+        # at all rather than passing vacuously.
+        #
+        # Holding the direction INTO the pacer's range instead lets the player
+        # step in whenever the pacer is at the far end, and then the pacer's
+        # next step toward the player is refused. That is also the adversarial
+        # case §6 warns about, so it is the right thing to measure.
+        s.nes.set_buttons(0, push)
+        for _ in range(1200):
+            s.nes.run_frames(1)
+            me = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+            for q in _solid_slots(s).values():
+                if q == me:
+                    shared.append((me, q))
+        s.nes.set_buttons(0, 0)
+        got = s.u16("occ_npc_blk") - before
+        self.assertEqual(shared, [],
+                         f"a solid NPC stood on the player's metatile: "
+                         f"{shared[:3]}")
+        self.assertGreater(
+            got, 0,
+            f"no NPC step was refused by occupancy in 1200 frames with the "
+            f"player pushing into the range of the pacer authored at "
+            f"{npc['at']}, so this test did not exercise NPC-side collision "
+            f"at all")
+        print(f"\n    player body-blocking the pacer authored at "
+              f"{npc['at']} from {stand}: {got} NPC steps refused by "
+              f"occupancy, 0 frames sharing a tile")
+
+    def test_occupancy_refusals_are_counted_apart_from_terrain(self):
+        """The counters must distinguish the two, because `player_blocked`
+        has always counted terrain refusals and conflating them would hide
+        whichever is smaller."""
+        s = self.s
+        # Walking into the map edge is terrain, never occupancy.
+        before_occ = s.u16("occ_player_blk")
+        before_all = s.u16("player_blocked")
+        s.nes.set_buttons(0, BUTTON_UP)
+        s.nes.run_frames(STEP_FRAMES * 14)
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(4)
+        self.assertGreater(s.u16("player_blocked"), before_all,
+                           "walking north off the map should refuse steps")
+        self.assertEqual(
+            s.u16("occ_player_blk"), before_occ,
+            "a TERRAIN refusal incremented the occupancy counter, so the "
+            "two kinds of refusal are not distinguishable")
+
+    def test_every_counter_is_consistent_with_its_parts(self):
+        """occ_queries must account for every refusal, and the two refusal
+        kinds must sum to no more than the queries that produced them."""
+        s = self.s
+        s.nes.set_buttons(0, BUTTON_DOWN)
+        s.nes.run_frames(400)
+        s.nes.set_buttons(0, 0)
+        q = s.u16("occ_queries")
+        src = s.u16("occ_src_refuse")
+        dst = s.u16("occ_dst_refuse")
+        pblk = s.u16("occ_player_blk")
+        nblk = s.u16("occ_npc_blk")
+        self.assertGreater(q, 0, "no occupancy query ran at all")
+        self.assertLessEqual(src + dst, q,
+                             f"{src + dst} refusals from {q} queries")
+        self.assertEqual(
+            src + dst, pblk + nblk,
+            f"every refusal belongs to exactly one asker: "
+            f"{src} source + {dst} reservation = {src + dst}, but "
+            f"{pblk} player + {nblk} NPC = {pblk + nblk}")
+        print(f"\n    {q} queries, {src} source + {dst} reservation "
+              f"refusals = {pblk} player + {nblk} NPC")
+
+
+class EmulatedBlockedNpcAnimation(unittest.TestCase):
+    """§6: "Measure blocked turn frequency and verify coherent standing and
+    walking animation."
+
+    A blocked NPC must not keep playing a walk cycle while standing still --
+    that is the classic "running on the spot" artefact. `anim_advance`
+    already prevents it: with `ent_step` zero and a behaviour other than
+    `ENT_BEH_ANIM`, it writes POSE_STAND unconditionally. This pins that,
+    because the pose is now reachable far more often than it was.
+
+    The oracle is the AUTHORED behaviour class, read from the map JSON, not
+    the engine's cached `ent_beh`.
+    """
+
+    POSE_STAND = 0
+    BEH_ANIM = 1
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+
+    def test_a_blocked_pacer_stands_rather_than_walking_on_the_spot(self):
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        authored = {i: n for i, n in enumerate(npcs)}
+
+        pacer = None
+        for i, n in authored.items():
+            if n.get("behaviour") != "pace_h":
+                continue
+            if "solid" not in (n.get("flags") or []):
+                continue
+            hx, hy = n["at"]
+            for off, push in ((-2, BUTTON_RIGHT), (2, BUTTON_LEFT),
+                              (-3, BUTTON_RIGHT), (3, BUTTON_LEFT)):
+                stand = (hx + off, hy)
+                if _tile_path(m, walkable,
+                              (s.u8("player_mt_x"), s.u8("player_mt_y")),
+                              stand, _parked(npcs)) is None:
+                    continue
+                if _navigate(s, m, walkable, stand, avoid=_parked(npcs)):
+                    pacer = (i, n, stand, push)
+                    break
+            if pacer:
+                break
+        self.assertIsNotNone(pacer,
+                             f"no reachable approach tile on a solid "
+                             f"pacer's row in {name}")
+        idx, npc, stand, push = pacer
+
+        bad = []
+        idle_frames = 0
+        s.nes.set_buttons(0, push)
+        for _ in range(900):
+            s.nes.run_frames(1)
+            slot = next((j for j in range(ENT_MAX)
+                         if (s.u8("ent_flags", j) & ENT_F_ACTIVE)
+                         and s.u8("ent_def", j) == idx), None)
+            if slot is None:
+                break                       # left the map; stop sampling
+            if s.u8("ent_step", slot):
+                continue                    # genuinely walking
+            idle_frames += 1
+            pose = s.u8("ent_pose", slot)
+            if pose != self.POSE_STAND:
+                bad.append((pose, s.u8("ent_mt_x", slot),
+                            s.u8("ent_mt_y", slot)))
+        s.nes.set_buttons(0, 0)
+
+        self.assertGreater(idle_frames, 100,
+                           f"only {idle_frames} idle frames observed; this "
+                           f"test did not watch a standing NPC")
+        self.assertEqual(
+            bad[:5], [],
+            f"the pacer authored at {npc['at']} held a WALK pose while "
+            f"standing still on {len(bad)} of {idle_frames} idle frames: "
+            f"{bad[:5]}. A blocked NPC walking on the spot is the artefact "
+            f"§6 asks to be ruled out")
+        print(f"\n    {idle_frames} idle frames watched on the pacer "
+              f"authored at {npc['at']}: POSE_STAND on every one")
+
+    def test_an_anim_npc_still_animates_while_standing(self):
+        """THE DISCRIMINATING CASE. `anim` is *supposed* to animate in place,
+        so a test that only demanded POSE_STAND while idle would be
+        satisfied by an engine that had stopped animating altogether."""
+        s = self.s
+        name, m, npcs = _here(s)
+        targets = [i for i, n in enumerate(npcs)
+                   if n.get("behaviour") == "anim"]
+        self.assertTrue(targets, f"{name} authors no anim NPC")
+        poses = set()
+        for _ in range(240):
+            s.nes.run_frames(1)
+            for i in targets:
+                slot = next((j for j in range(ENT_MAX)
+                             if (s.u8("ent_flags", j) & ENT_F_ACTIVE)
+                             and s.u8("ent_def", j) == i), None)
+                if slot is not None and s.u8("ent_step", slot) == 0:
+                    poses.add(s.u8("ent_pose", slot))
+        self.assertGreater(
+            len(poses), 1,
+            f"an authored `anim` NPC held one pose ({poses}) for 240 frames "
+            f"while standing. It is supposed to animate in place, so the "
+            f"standing-pose rule above is being applied too widely")
+        print(f"\n    authored anim NPCs cycled poses {sorted(poses)} while "
+              f"standing")

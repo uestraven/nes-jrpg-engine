@@ -277,3 +277,64 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ---------------------------------------------------------------------------
+# M1-D.3: routing that knows entities exist.
+#
+# ONE implementation, used by tools/measure_collision.py,
+# tools/measure_pace_envelope.py and tests/test_emulated_world.py. Three
+# private copies existed for about an hour and two of them were already wrong
+# in the same way -- they routed straight through the tile a stationary solid
+# NPC stands on, could never complete the step, and reported the goal behind
+# it as unreachable. `HostRouteHelperSingleSource` forbids a second copy, for
+# the same reason `HostBenchmarkLabels` forbids a second label table.
+# ---------------------------------------------------------------------------
+def parked_tiles(npcs) -> set:
+    """Tiles held for the whole life of a scene by a stationary solid NPC.
+
+    Only `still` and `anim` qualify. A pacer vacates every tile it enters, so
+    it can delay a route but never deny it, and treating one as a permanent
+    obstacle would refuse routes that are in fact always walkable.
+    """
+    return {tuple(n["at"]) for n in (npcs or [])
+            if "solid" in (n.get("flags") or [])
+            and n.get("behaviour") in ("still", "anim")}
+
+
+def tile_path(m, walkable, start, goal, avoid=()):
+    """Shortest route from `start` to `goal` as a TILE SEQUENCE.
+
+    Not compressed into legs: a closed-loop walker has to confirm arrival at
+    each metatile, because one refused step desynchronises an open-loop walk
+    permanently and collision now makes refusals ordinary.
+
+    `avoid` is excluded from the graph -- pass `parked_tiles(...)` to get
+    somewhere, and pass nothing when the point is to walk INTO an entity.
+    `start` is always admissible even if it is in `avoid`, so a walker that
+    has somehow ended up on an excluded tile can still route off it.
+    """
+    ok = grid_of(m, walkable) - set(avoid)
+    ok.add(tuple(start))
+    start, goal = tuple(start), tuple(goal)
+    if goal not in ok:
+        return None
+    prev = {start: None}
+    q = collections.deque([start])
+    while q:
+        cur = q.popleft()
+        if cur == goal:
+            break
+        for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+            n = (cur[0] + dx, cur[1] + dy)
+            if n in ok and n not in prev:
+                prev[n] = cur
+                q.append(n)
+    if goal not in prev:
+        return None
+    out, cur = [], goal
+    while cur is not None:
+        out.append(cur)
+        cur = prev[cur]
+    out.reverse()
+    return out[1:]

@@ -247,6 +247,7 @@ def main() -> int:
                          "transport, guard, determinism, world, "
                          "world-player, world-scroll, world-seam, "
                          "world-entities, world-transitions, world-npcs, "
+                         "world-collision, "
                          "capture-transition, world-timing, "
                          "world-stress")
     ap.add_argument("--quiet", action="store_true")
@@ -403,6 +404,23 @@ def main() -> int:
                             "and stale OAM taken from ACTUAL VIDEO rather "
                             "than a shadow buffer, which §15 requires be "
                             "distinguished")
+
+    if want("world-collision"):
+        suite.run_item("qualify_world_collision.lua", "authentic",
+                       name="world-collision", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-D.3 entity collision on an independent "
+                            "emulator: the player refused by a solid NPC and "
+                            "passing freely through the non-solid one, both "
+                            "by ordinary controller traversal on generated "
+                            "routes, with solidity taken from the AUTHORED "
+                            "JSON rather than from the ROM's own flags read "
+                            "twice. The absence of flat-fill frames while "
+                            "blocked, and the fact that the blocked player "
+                            "and the NPC that blocked it are BOTH still "
+                            "composed, are taken from ACTUAL VIDEO and OAM "
+                            "rather than a shadow buffer -- the Python "
+                            "emulator cannot see either.")
 
     if want("capture-transition"):
         suite.run_item("capture_transition.lua", "authentic",

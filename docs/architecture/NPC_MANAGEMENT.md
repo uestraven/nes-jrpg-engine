@@ -23,10 +23,16 @@ and rebuilds; no assembly is involved.
 ]
 ```
 
-**Not authored, and deliberately so:** NPC-to-NPC or NPC-to-player collision
-behaviour, pathfinding, dialogue, interaction dispatch, quests, scripts or any
-persistent state. `interact` is carried into the ROM and **ignored** by this
-milestone; it exists so a later one does not need a format change.
+**Not authored, and deliberately so:** pathfinding, dialogue, interaction
+dispatch, quests, scripts or any persistent state. `interact` is carried into
+the ROM and **ignored**; it exists so a later milestone does not need a format
+change.
+
+**`solid` became load bearing in M1-D.3.** It was carried and unread before
+that. It is now the *only* input to whether an NPC obstructs movement —
+never appearance, behaviour class, visibility or OAM composition — and the
+semantics are symmetric: a non-solid NPC obstructs no entity and is obstructed
+by none, while still obeying terrain collision. See `ENTITY_COLLISION.md`.
 
 **`name` is a build-time convenience.** It must be unique within its map and
 is resolved away by the compiler: nothing in the ROM knows it.
@@ -266,6 +272,16 @@ silently truncating an authored population:
 * two NPCs on one metatile, which overlap exactly;
 * an unsupported flag — `ACTIVE`, `VISIBLE` and `DRAWN` are runtime bits the
   engine owns per frame and are not authorable;
+* **a solid stationary NPC on the spawn tile, a transition trigger or a
+  destination entry tile** — it would block that tile for the life of the
+  scene (M1-D.3);
+* **a solid pacer whose envelope covers one of those tiles** — it vacates, so
+  passage is never denied, but a door that works only sometimes is refused
+  too, with a message that says which hazard it is;
+* **solid stationary NPCs that cut the only route between those tiles**;
+* **a non-solid NPC exactly on one of those tiles** — refused as a
+  presentation defect, explicitly *not* as an obstruction, because a
+  non-solid NPC obstructs nothing;
 * a malformed field or encoding, including a misspelled field name;
 * more records than the format supports.
 
@@ -317,7 +333,12 @@ from per-routine attribution.
   most 32 definitions, once per frame, on one map.
 * **No off-screen simulation and no persistence** — §5.
 * **No behaviour beyond the four classifications that already existed.**
-* **No collision change, pathfinding, dialogue, interaction, shop, quest,
-  script or combat.** All excluded by assignment 010 §16.
+* **No pathfinding, dialogue, interaction, shop, quest, script or combat.**
+  All still excluded.
+* **Collision is no longer absent** — M1-D.3 added it, and it is described in
+  `ENTITY_COLLISION.md` rather than here. What belongs here is that the
+  compiler now also refuses a population that could obstruct a spawn tile, a
+  transition trigger, a destination entry tile or the only route between
+  them; see §7.
 * **No claim that eight active NPCs render without flicker.** Eight is an
   *activation* capacity; three overlapping bands is the rendering limit.

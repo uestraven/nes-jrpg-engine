@@ -143,6 +143,18 @@
         "solid"
       ],
       "interact": 4
+    },
+    {
+      "$comment": "THE ONLY NON-SOLID NPC IN THE DEMONSTRATION, and it exists so that the symmetric non-solid contract is demonstrable rather than merely implemented. Approval section 2 requires a non-solid NPC to obstruct no entity, be obstructed by no entity, and still obey terrain collision; section 7 requires that it never be treated as a solid obstacle. Before this record every authored NPC and every benchmark entity was ENT_F_SOLID, so not one of those three rules was exercised by any data the ROM loads. Placed at (9,11): not the spawn, not a transition trigger, not an entry tile, and its 176-191 scanline band overlaps no other NPC's.",
+      "name": "stray cat",
+      "at": [
+        9,
+        11
+      ],
+      "facing": "left",
+      "behaviour": "anim",
+      "flags": [],
+      "interact": 5
     }
   ]
 }

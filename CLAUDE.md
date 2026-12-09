@@ -26,6 +26,7 @@ a change and a bug that is invisible until it runs on real hardware.
 | entities, NPCs, the entity table, OAM budget | `docs/architecture/ENTITY_SYSTEM.md`, `docs/milestones/M1D0_REPORT.md` |
 | map transitions, the fade, the OAM flush | `docs/architecture/MAP_TRANSITIONS.md` |
 | NPCs, authored populations, activation | `docs/architecture/NPC_MANAGEMENT.md` |
+| entity collision, occupancy, solidity | `docs/architecture/ENTITY_COLLISION.md` |
 
 **Before writing any constant that encodes a hardware behaviour — a threshold,
 a register value, a limit — open the reference page and quote it.** Two defects
@@ -253,7 +254,8 @@ The project's credibility rests on these.
 | **008-C.3** | complete — the parallel qualification gate. `make test-parallel`, **547 tests in 1,060 s against the serial gate's 3,201 s**. `M1D0C3_REPORT.md`, `M1D0C3_HANDOFF.md` |
 | **M1-D.1** | **complete, architecturally accepted** — connected environments and map transitions, owner-approved Candidate B2 presentation. Accepted at `0102d85`, production ROM `97597124…`. `M1D1_REPORT.md`, `M1D1_HANDOFF.md`, `M1D1_TRANSITION_REVIEW.md` (closed). The living description is `docs/architecture/MAP_TRANSITIONS.md` |
 | **M1-D.2** | **complete, pending architectural review** — production NPC management. Map format 4, `ENT_MAX = 8`, map-authored NPCs, instantiate-all activation. **The bounded activation tier is implemented and NOT SHIPPED: it misses frame deadlines during row streaming.** `M1D2_REPORT.md` §6, `M1D2_HANDOFF.md` §3, `M1D2_INVESTIGATION.md`. Living description: `docs/architecture/NPC_MANAGEMENT.md` |
-| M1-D.3 and later | **not authorised** |
+| **M1-D.3** | **implemented, STOPPED FOR ARCHITECTURAL REVIEW on one unmet resource contract.** Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. Production is clean (+836, zero overruns). **The synthetic eight-active / three-rendered envelope is breached by 419 cycles on 1 of 36,232 frames** — `M1D3_REPORT.md` §6a. `M1D3_INVESTIGATION.md` (approved at `38b9eea`), `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
+| M1-D.4 and later | **not authorised** |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
 `can_step` compared the raw `mt_flags` byte against `COLL_OPEN` instead of
@@ -267,7 +269,10 @@ superseded and must not be reverted to.
 
 **008-C.2's behaviour cache closed it.** The accepted figure was the worst
 measured three-rendered frame of the 36,232-frame sustained run: **4,571
-cycles**, a margin of **+71**. Three representative routes give +346, +346 and
+cycles**, a margin of **+71**. **M1-D.3's entity collision costs about 490
+cycles on that exact frame class and takes it to 4,081, a margin of −419** —
+the +71 figure is now historical for a build without collision, and
+`M1D3_REPORT.md` §6a is the open architectural question. Three representative routes give +346, +346 and
 +71; the spread is how much of the map each covers, not measurement noise. The
 binding frame also moved: before the cache the worst frame had *no* entity
 moving, because an idle entity pays ~250 cycles for a movement decision where
@@ -311,6 +316,21 @@ the fixture's NPCs wandering into view. That is M1-D.2's subject.
 measurement tools each kept their own literal copy and all three were wrong at
 once when the moving fixture was added. `HostBenchmarkLabels` now forbids a
 second copy.
+
+**Use `world_routes.tile_path()` and `world_routes.parked_tiles()` for
+route-finding — there is exactly one of each.** M1-D.3 briefly had three
+private copies of `tile_path`, and two routed straight through the tile a
+stationary solid NPC stands on: the walk could never complete the step, the
+goal behind the NPC was reported unreachable, and one 3,669-frame measurement
+became a measurement of the tool. `HostRouteHelperSingleSource` forbids a
+second copy. **A route that merely needs to arrive somewhere must exclude
+parked tiles and transition triggers**; pass nothing only when the point is to
+walk *into* an entity.
+
+**In a Mesen harness, tap a step — never hold until the target appears.** A
+held direction starts the next step in the same frame the current one
+completes, so the player overshoots by one metatile and every later leg of a
+generated route is wrong. It reports as "stuck at (x,y) heading for (x,y)".
 
 ## 10a. Project scope, as revised after M1-D.0
 
@@ -387,6 +407,27 @@ shares it. Removing the forced-blank flush reintroduces a one-frame flash of
 the previous map's sprites on every transition — a defect the owner found by
 playing and that an entire round of automated qualification passed over,
 because the check sampled OAM one DMA too late.
+
+**Entity collision rests on commit-at-step-completion, and that is not an
+implementation detail.** Both `advance_step` and `step_advance` move the
+metatile only when the step finishes, so a mover occupies its source for all
+sixteen frames and its destination is `metatile + delta(facing)`. The facing
+is stable across a step — `ent_dir` is written only at spawn, at activation
+and in `behaviour`'s `set_dir`, and `behaviour` runs only when `ent_step` is
+zero. The player's equivalent is **`player_move_dir`**, latched when the step
+starts; **`player_dir` is what the player faces and may change mid-step, so
+reading it in the query would be a defect.** Changing when a metatile is
+committed breaks collision, not just animation.
+
+**Alternation does not bound a pacer's displacement once steps can be
+refused.** `behaviour` commits the reversed facing *before* `can_step`, so the
+attempted direction alternates whether or not the step succeeds — a refusal
+therefore shifts the oscillation window by one metatile instead of cancelling
+out. `PACE_ENVELOPE_METATILES` is the measured excursion of an *unobstructed*
+pacer and is **not** a displacement proof under adversarial blocking. This is
+why the authoring checks in `_validate_npc_placement` turn on **permanence**
+(only `still` and `anim` NPCs can obstruct forever) wherever they can, rather
+than on a radius. Do not restore a radius-based connectivity check.
 
 **Four things are settled and must not be reopened** (Assignment 008's revised
 architecture response): the accepted M1-C presentation architecture and its

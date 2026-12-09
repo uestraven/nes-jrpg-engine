@@ -2309,3 +2309,77 @@ class HostMesenEntityConstants(unittest.TestCase):
         self.assertEqual(
             [min(c, ent_max) for c in got], want,
             "the harness's capped expectation disagrees with ENT_MAX")
+
+
+class HostMesenFlagLiteralsAcrossHarnesses(unittest.TestCase):
+    """EVERY Mesen harness that declares an ENT_F_* literal must agree with
+    world.inc -- not just the one file an earlier tripwire happened to name.
+
+    Mesen's Lua sandbox has no `require`, so each harness duplicates the
+    flag values. The existing tripwire checks `qualify_world_entities.lua`
+    only, which was fine while that was the only harness holding them. M1-D.3
+    added `qualify_world_collision.lua`, whose entire subject is reading
+    ENT_F_SOLID out of ent_flags -- so a stale literal there would not crash,
+    it would silently classify every entity's solidity wrongly and then
+    confirm whatever the ROM did.
+
+    Scans the directory rather than naming files, so the next harness is
+    covered without anyone remembering to add it.
+    """
+
+    HARNESS_DIR = support.REPO / "tools" / "container" / "harness"
+    FLAGS = ("ENT_F_ACTIVE", "ENT_F_SOLID", "ENT_F_VISIBLE", "ENT_F_DRAWN",
+             "ENT_FREE")
+
+    def runtime_values(self):
+        inc = (support.REPO / "src" / "world" / "world.inc").read_text()
+        out = {}
+        for name in self.FLAGS:
+            m = re.search(rf"^{name}\s*=\s*\$([0-9A-Fa-f]+)", inc, re.M)
+            self.assertIsNotNone(m, f"{name} is not declared in world.inc")
+            out[name] = int(m.group(1), 16)
+        return out
+
+    def test_every_harness_flag_literal_matches_world_inc(self):
+        want = self.runtime_values()
+        checked = 0
+        for path in sorted(self.HARNESS_DIR.glob("*.lua")):
+            text = path.read_text()
+            for name, value in want.items():
+                for m in re.finditer(
+                        rf"\b{name}\s*(?:,\s*\w+\s*)*=\s*(.+)$",
+                        text, re.M):
+                    # Pull every hex literal off the assignment line and
+                    # require the one in this name's position to match.
+                    nums = re.findall(r"0x([0-9A-Fa-f]+)", m.group(1))
+                    names = re.findall(r"\b(ENT_F_\w+|ENT_FREE)\b",
+                                       m.group(0).split("=")[0])
+                    if not nums or len(nums) != len(names):
+                        continue
+                    got = int(nums[names.index(name)], 16)
+                    checked += 1
+                    self.assertEqual(
+                        got, value,
+                        f"{path.name} declares {name} = 0x{got:02X} but "
+                        f"world.inc says 0x{value:02X}. A stale flag literal "
+                        f"does not crash a harness -- it misreads ent_flags "
+                        f"and then agrees with whatever the ROM did")
+        self.assertGreater(
+            checked, 0,
+            "no harness flag literal was found to check, so this tripwire is "
+            "not actually guarding anything; the declaration style changed")
+
+    def test_the_collision_harness_reads_solidity_from_the_flag(self):
+        """The collision harness's oracle must be ENT_F_SOLID and the
+        authored plan -- never behaviour, visibility or OAM."""
+        src = (self.HARNESS_DIR / "qualify_world_collision.lua").read_text()
+        self.assertIn("ENT_F_SOLID", src)
+        self.assertIn("entry.solid", src,
+                      "the harness must compare against the AUTHORED "
+                      "solidity carried in the generated plan")
+        for forbidden in ("ent_beh", "ENT_BEH_"):
+            self.assertNotIn(
+                forbidden, src,
+                f"the collision harness references {forbidden}, which would "
+                f"mean inferring solidity from behaviour class -- the "
+                f"assignment forbids exactly that")

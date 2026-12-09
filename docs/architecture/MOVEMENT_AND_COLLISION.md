@@ -6,6 +6,17 @@ collision read from the compiled metatile flags. M1-B.
 `src/world/player.s`. The position model it rests on is
 `PLAYER_ENTITY.md` §3.
 
+**This page is TERRAIN collision only.** Whether another entity is standing
+in the way is a separate question, asked separately and answered in
+`ENTITY_COLLISION.md` (M1-D.3). `player_try_step` asks terrain first and
+occupancy second, so a step into a wall never pays for the entity scan.
+
+**`player_move_dir` is load bearing beyond animation.** It is the direction
+the step in progress is *travelling*, latched when the step starts;
+`player_dir` is what the player is *facing* and may change mid-step. The
+occupancy query derives the player's destination reservation from
+`player_move_dir`, so the distinction is now a correctness one.
+
 ---
 
 ## 1. The movement model

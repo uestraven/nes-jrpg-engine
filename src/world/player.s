@@ -378,6 +378,29 @@ nothing:
         jsr player_can_enter         ; tmp0, tmp1 -> carry clear if enterable
         bcs refuse
 
+        ; ---- entity occupancy (M1-D.3) ----
+        ; AFTER terrain, deliberately. Terrain is a static map lookup; this is
+        ; a scan of the entity table, so asking it second means a step into a
+        ; wall never pays for it.
+        ;
+        ; This refusal joins the existing one below, which is the point of
+        ; hooking here: player_dir was already assigned at the top of the
+        ; routine, so the player faces what blocked them, and the refusal path
+        ; starts no step and leaves no partial state to unwind. Nothing about
+        ; the accepted movement or input contract changes -- a held direction
+        ; re-enters this routine from start_step_if_idle on every idle frame,
+        ; so movement resumes automatically on the frame the tile is released,
+        ; with no need to release and re-press.
+        jsr player_tile_free
+        bcc clear
+        OCC_COUNT occ_player_blk    ; occupancy ALONE. player_blocked below has
+                                    ; always counted terrain refusals too, and
+                                    ; conflating the two would make walking
+                                    ; into a wall indistinguishable from
+                                    ; walking into an NPC
+        jmp refuse
+clear:
+
         lda player_dir
         sta player_move_dir
         lda #MOVE_STEP_FRAMES

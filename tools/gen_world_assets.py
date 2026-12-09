@@ -924,6 +924,192 @@ def validate_npcs(maps: list, ts: dict, limits: dict,
     # It stays reachable so an isolated development test can exercise it,
     # and in production it can no longer be the binding constraint: the
     # safeguard refuses anything over NPC_MAX_ACTIVE before it runs.
+    _validate_npc_placement(maps, ts)
+
+
+def _protected_tiles(m: dict, maps: list) -> dict:
+    """The tiles on `m` that movement must never be permanently denied.
+
+    -> {(x, y): "what it is"}. Assignment 011's approval §7 names them: the
+    player's spawn tile, every transition trigger on this map, and every
+    DESTINATION ENTRY tile -- which belongs to this map but is authored in
+    whichever map points here, so it has to be gathered across all maps
+    rather than read off this one.
+    """
+    out = {tuple(m["spawn"]): "the player's spawn tile"}
+    for tr in m.get("_transitions") or []:
+        out.setdefault(tuple(tr["at"]), f"a transition trigger to "
+                                        f"{tr['to_name']!r}")
+    for other in maps:
+        for tr in other.get("_transitions") or []:
+            if tr["to_id"] == m["id"]:
+                out.setdefault(tuple(tr["enter"]),
+                               f"the entry tile arrived at from "
+                               f"{other['_name']!r}")
+    return out
+
+
+def _npc_is_solid(npc: dict) -> bool:
+    return bool(npc["flag_bits"] & NPC_FLAGS["solid"])
+
+
+def _npc_moves(npc: dict) -> bool:
+    return BEHAVIOUR_MOVES[npc["behaviour"]] is not None
+
+
+def _validate_npc_placement(maps: list, ts: dict) -> None:
+    """Refuse an authored population that could obstruct an essential tile
+    or disconnect an essential route. Approval §7.
+
+    TWO KINDS OF OBSTRUCTION, and they are not the same hazard:
+
+      PERMANENT -- a solid NPC whose behaviour never moves it (`still`,
+        `anim`) occupies its tile for the whole life of the scene. If that
+        tile is a door, the door is dead and the map is unfinishable.
+
+      TRANSIENT -- a solid NPC that paces vacates every tile it enters, so
+        it can delay the player but never deny passage. Standing on a door
+        intermittently is still bad authoring, so it is refused too, but it
+        is refused for being annoying rather than for being fatal.
+
+    CONNECTIVITY IS CHECKED AGAINST PERMANENT OBSTACLES ONLY, and that is
+    deliberate rather than lenient: removing a pacer's whole envelope from
+    the walkable set would refuse maps that are in fact always traversable,
+    and the envelope is not a sound bound on where a pacer can end up anyway
+    (see the note on displacement below).
+
+    NON-SOLID NPCs ARE NOT OBSTACLES. §7 is explicit that they must not be
+    treated as solid ones. They are still refused if authored exactly ON a
+    protected tile, because a figure standing in a doorway the player walks
+    straight through is a presentation defect, not a movement one -- a
+    separate rejection for a separate reason.
+
+    WHAT THE PACING ENVELOPE DOES AND DOES NOT BOUND. PACE_ENVELOPE_METATILES
+    is the measured excursion of a pacer left to itself. It is NOT a bound on
+    displacement once steps can be refused: the facing reverses before
+    can_step is called, so the attempted direction alternates whether or not
+    the step succeeds, and a refusal therefore shifts the oscillation window
+    by one metatile instead of cancelling out. §6 of the approval warns
+    against assuming otherwise, which is why the checks here depend on
+    permanence rather than on a displacement radius wherever they can. The
+    transient check below uses the envelope as a CONSERVATIVE authored-intent
+    radius, and the report states that limitation plainly.
+    """
+    for m in maps:
+        npcs = m.get("_npcs") or []
+        if not npcs:
+            continue
+        where, name = m["_path"], m["_name"]
+        protected = _protected_tiles(m, maps)
+
+        # ---- 1. obstruction of a protected tile ----
+        for npc in npcs:
+            x0, y0, x1, y1 = _npc_envelope(npc)
+            label = (f"npcs[{npc['index']}]"
+                     f"{' ' + repr(npc['name']) if npc['name'] else ''}")
+            if not _npc_is_solid(npc):
+                hit = protected.get(tuple(npc["at"]))
+                if hit:
+                    raise AssetError(
+                        f"{where}: {label} is non-solid but is authored on "
+                        f"{npc['at']}, which is {hit}. It would NOT block "
+                        f"movement -- a non-solid NPC obstructs nothing -- "
+                        f"but the player would walk through a figure "
+                        f"standing in the doorway. Move it one metatile; "
+                        f"this is a presentation rejection, not a collision "
+                        f"one")
+                continue
+            for tile, what in sorted(protected.items()):
+                tx, ty = tile
+                if not (x0 <= tx <= x1 and y0 <= ty <= y1):
+                    continue
+                if not _npc_moves(npc):
+                    raise AssetError(
+                        f"{where}: {label} is a SOLID {npc['behaviour']} NPC "
+                        f"on {npc['at']}, which is {what}. It never moves, "
+                        f"so it would block that tile for the whole life of "
+                        f"the scene -- the player could not spawn there, or "
+                        f"could not reach the door, or would arrive on top "
+                        f"of it. Move the NPC or move the tile")
+                raise AssetError(
+                    f"{where}: {label} is a SOLID {npc['behaviour']} NPC "
+                    f"whose movement envelope "
+                    f"({x0},{y0})..({x1},{y1}) covers {tile}, which is "
+                    f"{what}. A pacer vacates every tile it enters, so this "
+                    f"would not deny passage permanently -- but it would "
+                    f"intermittently block an essential tile, and the player "
+                    f"would find the door working only sometimes. Move it at "
+                    f"least {PACE_ENVELOPE_METATILES + 1} metatiles clear "
+                    f"along its axis")
+
+        # ---- 2. essential-route connectivity ----
+        # Every protected tile must still reach every other one once the
+        # permanently-obstructed tiles are removed. Checked by flood fill
+        # from the spawn, which is the tile the player actually starts on.
+        blocked = {tuple(npc["at"]) for npc in npcs
+                   if _npc_is_solid(npc) and not _npc_moves(npc)}
+        if not blocked:
+            continue
+        grid = m["_grid"]
+        open_tiles = {
+            (x, y)
+            for y in range(m["height"]) for x in range(m["width"])
+            if _collision_of(ts, grid, x, y) == COLLISION["open"]
+        }
+        origin = tuple(m["spawn"])
+        if origin not in open_tiles - blocked:
+            continue            # already refused above; belt and braces
+        after = _flood(open_tiles - blocked, origin)
+        before = _flood(open_tiles, origin)
+        for tile, what in sorted(protected.items()):
+            if tile in after or tile not in open_tiles:
+                continue
+            if tile not in before:
+                continue        # the MAP disconnects it, not the NPCs
+            who = ", ".join(
+                f"npcs[{n['index']}] at {n['at']} ({n['behaviour']})"
+                for n in npcs
+                if _npc_is_solid(n) and not _npc_moves(n)
+                and tuple(n["at"]) in _cut_tiles(open_tiles, origin, tile))
+            raise AssetError(
+                f"{where}: {what} at {tile} is reachable on {name!r}'s "
+                f"terrain but NOT once the solid stationary NPCs are placed. "
+                f"They cut the only route: {who or 'see the solid still/anim '
+                                                   'NPCs on this map'}. An "
+                f"essential route must stay open -- a player who cannot "
+                f"reach a door cannot finish the map")
+
+
+def _flood(free: set, origin: tuple) -> set:
+    """Tiles reachable from `origin` within `free`."""
+    if origin not in free:
+        return set()
+    seen = {origin}
+    stack = [origin]
+    while stack:
+        cx, cy = stack.pop()
+        for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+            n = (cx + dx, cy + dy)
+            if n in free and n not in seen:
+                seen.add(n)
+                stack.append(n)
+    return seen
+
+
+def _cut_tiles(open_tiles: set, origin: tuple, goal: tuple) -> set:
+    """Tiles whose individual removal disconnects `goal` from `origin`.
+
+    Used only to name the culprit in an error message, so a quadratic sweep
+    over a map of at most 32x30 is the right trade: the author gets told
+    which NPC to move instead of being handed a list of every solid one.
+    """
+    out = set()
+    for t in sorted(open_tiles):
+        if t in (origin, goal):
+            continue
+        if goal not in _flood(open_tiles - {t}, origin):
+            out.add(t)
+    return out
 
 
 def _validate_npc_capacity(maps: list, limits: dict) -> None:

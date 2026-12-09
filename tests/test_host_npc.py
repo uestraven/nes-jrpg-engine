@@ -10,6 +10,7 @@ Each case starts from the REAL authored map set and breaks exactly one thing,
 so a rejection cannot be an accident of some other field being absent.
 """
 import json
+import sys
 import pathlib
 import re
 import unittest
@@ -415,3 +416,503 @@ class HostNpcProductionCapacity(unittest.TestCase):
             int(m.group(1)), self.G.NPC_MAX_ACTIVE,
             "the production capacity must be the runtime slot table, which is "
             "the authoritative existing constant")
+
+
+class HostNpcPlacementProtection(unittest.TestCase):
+    """§7: an authored population may not obstruct an essential tile or
+    disconnect an essential route.
+
+    TWO HAZARDS, kept apart because they are not equally bad. A solid NPC
+    whose behaviour never moves it holds its tile for the life of the scene,
+    so a door under one is permanently dead. A solid pacer vacates every tile
+    it enters, so it can only delay the player -- still refused, but for
+    being annoying rather than for being fatal.
+    """
+
+    def setUp(self):
+        self.maps, self.ts, self.limits, self.sprites = fresh()
+        self.village = next(m for m in self.maps if m["_name"] == "village")
+        self.overworld = next(m for m in self.maps if m["_name"] == "overworld")
+
+    def run_validator(self):
+        G.validate_npcs(self.maps, self.ts, self.limits, self.sprites)
+
+    def expect_rejected(self, because):
+        with self.assertRaises(G.AssetError, msg=because) as caught:
+            self.run_validator()
+        return str(caught.exception)
+
+    def npc(self, at, behaviour="still", solid=True, name="probe"):
+        return {"name": name, "at": list(at), "facing": "down",
+                "behaviour": behaviour,
+                "flags": ["solid"] if solid else [], "interact": 0}
+
+    # ------------------------------------------------------------- the control
+
+    def test_the_shipped_maps_all_pass_the_placement_checks(self):
+        """THE CONTROL. Without it every rejection below would be satisfied
+        by a validator that refuses every population."""
+        self.run_validator()
+        prot = G._protected_tiles(self.village, self.maps)
+        self.assertIn(tuple(self.village["spawn"]), prot)
+        self.assertGreaterEqual(
+            len(prot), 4,
+            f"the village should have a spawn, three triggers and the entry "
+            f"tiles pointing back at it; found {sorted(prot)}")
+
+    def test_protected_tiles_include_entries_authored_in_other_maps(self):
+        """An entry tile BELONGS to this map but is authored in whichever map
+        points here, so gathering them from this map alone would miss every
+        one of them."""
+        prot = G._protected_tiles(self.village, self.maps)
+        entries = [t for t, what in prot.items() if "entry" in what]
+        self.assertTrue(
+            entries,
+            "no entry tile was attributed to the village, so an NPC could be "
+            "authored exactly where the player arrives")
+        for t in entries:
+            self.assertNotIn(
+                t, [tuple(tr["at"]) for tr in self.village["_transitions"]],
+                f"{t} was classified as an entry but is this map's own "
+                f"trigger")
+
+    # --------------------------------------------- permanent obstruction
+
+    def test_a_solid_still_npc_on_the_spawn_tile_is_rejected(self):
+        self.village["npcs"].append(self.npc(self.village["spawn"]))
+        msg = self.expect_rejected("a still NPC standing on the spawn")
+        self.assertIn("spawn", msg)
+        self.assertIn("never moves", msg)
+
+    def test_a_solid_still_npc_on_a_transition_trigger_is_rejected(self):
+        trig = self.village["_transitions"][0]["at"]
+        self.village["npcs"].append(self.npc(trig))
+        msg = self.expect_rejected("a still NPC standing on a door")
+        self.assertIn("trigger", msg)
+
+    def test_a_solid_still_npc_on_a_destination_entry_tile_is_rejected(self):
+        """The tile the player ARRIVES on, authored in the other map. A
+        stationary NPC there means arriving on top of it."""
+        prot = G._protected_tiles(self.village, self.maps)
+        entry = next(t for t, what in prot.items() if "entry" in what)
+        self.village["npcs"].append(self.npc(entry))
+        msg = self.expect_rejected("a still NPC on an arrival tile")
+        self.assertIn("entry tile", msg)
+
+    def test_an_anim_npc_counts_as_stationary(self):
+        """`anim` animates but never moves, so it obstructs permanently --
+        the hazard is movement, not animation."""
+        trig = self.village["_transitions"][1]["at"]
+        self.village["npcs"].append(self.npc(trig, behaviour="anim"))
+        msg = self.expect_rejected("an anim NPC standing on a door")
+        self.assertIn("never moves", msg)
+
+    # --------------------------------------------- transient obstruction
+
+    def test_a_pacers_envelope_over_a_trigger_is_rejected(self):
+        """A pacer vacates, so this is not fatal -- but a door that works
+        only sometimes is still refused, and the message must say which kind
+        of hazard it is so the author is not misled.
+
+        The probe tile is SEARCHED FOR rather than computed as
+        trigger + envelope: the first version of this test put it three
+        metatiles east of the village's south door and landed in the pond,
+        so the validator refused it for standing in water and the assertion
+        about the envelope message passed over a rejection that had nothing
+        to do with placement.
+        """
+        v = self.village
+        prot = G._protected_tiles(v, self.maps)
+        r = G.PACE_ENVELOPE_METATILES
+        found = None
+        for trig, what in sorted(prot.items()):
+            if "trigger" not in what:
+                continue
+            for off in list(range(-r, 0)) + list(range(1, r + 1)):
+                cand = (trig[0] + off, trig[1])
+                if not (0 <= cand[0] < v["width"]):
+                    continue
+                if cand in prot:
+                    continue
+                if G._collision_of(self.ts, v["_grid"],
+                                   cand[0], cand[1]) != G.COLLISION["open"]:
+                    continue
+                found = (trig, cand)
+                break
+            if found:
+                break
+        self.assertIsNotNone(
+            found, "no walkable tile within a pacer's envelope of any "
+                   "village trigger; this test cannot run on this geometry")
+        trig, cand = found
+        v["npcs"].append(self.npc(cand, behaviour="pace_h"))
+        msg = self.expect_rejected(
+            f"a pacer at {cand} whose envelope covers the trigger at {trig}")
+        self.assertIn("envelope", msg)
+        self.assertIn("vacates", msg)
+        self.assertNotIn("never moves", msg)
+
+    def test_a_pacer_clear_of_every_protected_tile_is_accepted(self):
+        """THE PERMISSIVE-SIDE CONTROL for the rejection above.
+
+        Searches every map for one placement a solid pacer may legitimately
+        take and asserts that at least one exists. Written as a search rather
+        than a fixed coordinate because a fixed one skipped on the village's
+        geometry, and a skipped control is no control -- the authoritative
+        gate requires zero skips for exactly this reason.
+        """
+        placed = None
+        for m in self.maps:
+            prot = G._protected_tiles(m, self.maps)
+            r = G.PACE_ENVELOPE_METATILES
+            for y in range(m["height"]):
+                for x in range(m["width"]):
+                    if (x, y) in prot:
+                        continue
+                    if G._collision_of(self.ts, m["_grid"], x, y) \
+                            != G.COLLISION["open"]:
+                        continue
+                    span = {(x + d, y) for d in range(-r, r + 1)}
+                    if span & set(prot):
+                        continue
+                    maps, ts, limits, sprites = fresh()
+                    mm = next(q for q in maps if q["_name"] == m["_name"])
+                    mm["npcs"].append(self.npc((x, y), behaviour="pace_h"))
+                    try:
+                        G.validate_npcs(maps, ts, limits, sprites)
+                    except G.AssetError:
+                        continue
+                    placed = (m["_name"], (x, y))
+                    break
+                if placed:
+                    break
+            if placed:
+                break
+        self.assertIsNotNone(
+            placed,
+            "no map admits a single additional solid pacer anywhere, so the "
+            "placement rules refuse every pacer and the rejections above "
+            "prove nothing")
+
+    # ----------------------------------------------------- non-solid NPCs
+
+    def test_a_non_solid_npc_on_a_trigger_is_rejected_as_presentation(self):
+        """§7: a non-solid NPC must NOT be treated as a solid obstacle. It is
+        still refused on a door -- the player would walk through a figure
+        standing in it -- but for a different reason, and the message has to
+        say so or the author will move the wrong thing."""
+        trig = self.village["_transitions"][0]["at"]
+        self.village["npcs"].append(self.npc(trig, solid=False))
+        msg = self.expect_rejected("a non-solid NPC in a doorway")
+        self.assertIn("non-solid", msg)
+        self.assertIn("presentation", msg)
+        self.assertNotIn("never moves", msg)
+
+    def test_a_non_solid_npc_beside_a_trigger_is_accepted(self):
+        """THE DISCRIMINATING CASE: a non-solid NPC adjacent to a door is
+        fine, because it obstructs nothing. A validator that treated it as
+        solid would refuse this, and the rejection test above would still
+        pass -- so this is what separates the two rules.
+
+        Searched, not fixed, so it can never skip.
+        """
+        placed = None
+        for m in self.maps:
+            prot = G._protected_tiles(m, self.maps)
+            trigs = sorted(t for t, w in prot.items() if "trigger" in w)
+            for trig in trigs:
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    cand = (trig[0] + dx, trig[1] + dy)
+                    if not (0 <= cand[0] < m["width"]
+                            and 0 <= cand[1] < m["height"]):
+                        continue
+                    if cand in prot:
+                        continue
+                    if G._collision_of(self.ts, m["_grid"],
+                                       cand[0], cand[1]) \
+                            != G.COLLISION["open"]:
+                        continue
+                    maps, ts, limits, sprites = fresh()
+                    mm = next(q for q in maps if q["_name"] == m["_name"])
+                    mm["npcs"].append(
+                        self.npc(cand, solid=False, behaviour="anim"))
+                    try:
+                        G.validate_npcs(maps, ts, limits, sprites)
+                    except G.AssetError:
+                        continue
+                    placed = (m["_name"], trig, cand)
+                    break
+                if placed:
+                    break
+            if placed:
+                break
+        self.assertIsNotNone(
+            placed,
+            "no non-solid NPC may be authored adjacent to any trigger on any "
+            "map, which means non-solid NPCs ARE being treated as solid "
+            "obstacles -- the opposite of what §7 requires")
+
+    def test_a_non_solid_npc_may_share_a_row_with_anything(self):
+        """Solidity is read from the flag and from nothing else -- never
+        inferred from behaviour, appearance or position."""
+        self.assertFalse(
+            G._npc_is_solid({"flag_bits": 0, "behaviour": "still"}))
+        self.assertTrue(
+            G._npc_is_solid({"flag_bits": G.NPC_FLAGS["solid"],
+                             "behaviour": "still"}))
+        self.assertFalse(G._npc_moves({"behaviour": "anim"}))
+        self.assertTrue(G._npc_moves({"behaviour": "pace_h"}))
+
+    # ------------------------------------------------- route connectivity
+
+    def test_stationary_npcs_that_cut_the_only_route_are_rejected(self):
+        """§7: "Verify that solid stationary NPC placement does not
+        disconnect essential routes."
+
+        THE CHOKEPOINT IS SEARCHED FOR, across every map, rather than
+        assumed. The first version plugged the village's row-7 fence gap --
+        which contains the spawn tile, so the population was refused by the
+        permanent-obstruction rule before connectivity was ever consulted,
+        and the test would have passed with the connectivity check deleted.
+
+        A usable chokepoint is a walkable tile that is NOT itself protected
+        and whose removal cuts a protected tile off from the spawn.
+        """
+        target = None
+        for m in self.maps:
+            prot = G._protected_tiles(m, self.maps)
+            origin = tuple(m["spawn"])
+            open_tiles = {
+                (x, y)
+                for y in range(m["height"]) for x in range(m["width"])
+                if G._collision_of(self.ts, m["_grid"], x, y)
+                == G.COLLISION["open"]
+            }
+            before = G._flood(open_tiles, origin)
+            goals = [t for t in prot if t in before and t != origin]
+            if not goals:
+                continue
+            for goal in sorted(goals):
+                for cut in sorted(G._cut_tiles(open_tiles, origin, goal)):
+                    if cut in prot:
+                        continue    # refused by the permanent rule first
+                    target = (m, cut, goal)
+                    break
+                if target:
+                    break
+            if target:
+                break
+
+        self.assertIsNotNone(
+            target,
+            "no map has a single unprotected chokepoint on an essential "
+            "route, so this check cannot be exercised by the authored "
+            "geometry -- the connectivity rule is UNVERIFIED")
+        m, cut, goal = target
+        m["npcs"] = [n for n in (m.get("npcs") or [])]
+        m["npcs"].append(self.npc(cut, name="plug"))
+        msg = self.expect_rejected(
+            f"a still NPC at {cut}, the only route to {goal} in "
+            f"{m['_name']!r}")
+        self.assertIn("essential route", msg)
+        self.assertIn(str(goal), msg)
+
+    def test_the_connectivity_check_ignores_pacers_on_purpose(self):
+        """Connectivity is checked against PERMANENT obstacles only.
+
+        A pacer always vacates, so it cannot disconnect anything, and
+        removing its whole envelope from the walkable set would refuse maps
+        that are in fact always traversable. This pins the decision so it
+        cannot drift into "any solid NPC cuts a route".
+        """
+        v = self.village
+        origin = tuple(v["spawn"])
+        open_tiles = {
+            (x, y)
+            for y in range(v["height"]) for x in range(v["width"])
+            if G._collision_of(self.ts, v["_grid"], x, y)
+            == G.COLLISION["open"]
+        }
+        pacers = [n for n in v["npcs"]
+                  if n.get("behaviour") in ("pace_h", "pace_v")]
+        self.assertTrue(pacers, "the village should author a pacer")
+        # The validator's own notion of a permanent obstacle must exclude
+        # them, whatever their envelope covers.
+        G.validate_npcs(self.maps, self.ts, self.limits, self.sprites)
+        blocked = {tuple(n["at"]) for n in v["_npcs"]
+                   if G._npc_is_solid(n) and not G._npc_moves(n)}
+        for n in v["_npcs"]:
+            if G._npc_moves(n):
+                self.assertNotIn(
+                    tuple(n["at"]), blocked,
+                    f"the pacer at {n['at']} was treated as a permanent "
+                    f"obstacle")
+        self.assertIn(origin, G._flood(open_tiles - blocked, origin))
+
+
+class HostRouteHelperSingleSource(unittest.TestCase):
+    """There is ONE route finder, in tools/world_routes.
+
+    Three private copies of `tile_path` existed for about an hour during
+    M1-D.3 and two of them were already wrong in the same way: they routed
+    straight through the tile a stationary solid NPC stands on, so the walk
+    could never complete the step and the goal behind the NPC was reported
+    unreachable. One of them silently turned a 3,669-frame measurement into
+    a measurement of a tool defect.
+
+    This is the same guard `HostBenchmarkLabels` applies to the benchmark
+    label tables, and for the same reason: the failure is not a crash, it is
+    agreement between two wrong copies.
+    """
+
+    OWNER = support.REPO / "tools" / "world_routes.py"
+    SEARCH = (
+        support.REPO / "tools",
+        support.REPO / "tests",
+    )
+
+    def test_world_routes_owns_the_router(self):
+        src = self.OWNER.read_text()
+        self.assertIn("def tile_path(", src)
+        self.assertIn("def parked_tiles(", src)
+
+    def test_nothing_else_defines_a_router(self):
+        offenders = []
+        for root in self.SEARCH:
+            for path in sorted(root.rglob("*.py")):
+                if path == self.OWNER:
+                    continue
+                text = path.read_text()
+                for pattern in (r"^def tile_path\(", r"^def parked_tiles\(",
+                                r"^def _parked_tiles\("):
+                    if re.search(pattern, text, re.M):
+                        offenders.append(f"{path.name}: {pattern}")
+        self.assertEqual(
+            offenders, [],
+            f"a second route finder exists: {offenders}. Import "
+            f"world_routes.tile_path instead -- two copies drift, and the "
+            f"drift is invisible because both still return a route")
+
+    def test_the_shared_router_avoids_what_it_is_told_to(self):
+        """The behaviour the private copies got wrong."""
+        import world_routes as WR
+        maps, _ts, walkable = WR.load()
+        m = maps["overworld"]
+        parked = WR.parked_tiles(m["npcs"])
+        self.assertTrue(parked, "the overworld should park some NPCs")
+        blocked = sorted(parked)[0]
+        direct = WR.tile_path(m, walkable, tuple(m["spawn"]), blocked)
+        self.assertIsNotNone(
+            direct,
+            "with no avoid set, a route onto an NPC's own tile must still be "
+            "found -- that is how a test walks INTO one")
+        avoided = WR.tile_path(m, walkable, tuple(m["spawn"]), blocked,
+                               parked)
+        self.assertIsNone(
+            avoided,
+            f"{blocked} is in the avoid set, so no route to it may be "
+            f"returned")
+
+    def test_a_pacer_is_not_a_permanent_obstacle(self):
+        """`parked_tiles` must include only still and anim NPCs. A pacer
+        vacates, so excluding its tile would refuse routes that are in fact
+        always walkable."""
+        import world_routes as WR
+        maps, _ts, _walkable = WR.load()
+        for name, m in maps.items():
+            parked = WR.parked_tiles(m.get("npcs") or [])
+            for npc in (m.get("npcs") or []):
+                if npc.get("behaviour") in ("pace_h", "pace_v"):
+                    self.assertNotIn(
+                        tuple(npc["at"]), parked,
+                        f"{name}: the pacer at {npc['at']} was treated as a "
+                        f"permanent obstacle")
+                if "solid" not in (npc.get("flags") or []):
+                    self.assertNotIn(
+                        tuple(npc["at"]), parked,
+                        f"{name}: the NON-SOLID NPC at {npc['at']} was "
+                        f"treated as an obstacle at all")
+
+
+class HostNpcItineraryCopies(unittest.TestCase):
+    """The generated Mesen plan exists twice and must stay identical.
+
+    Mesen's Lua sandbox has no `require`, so tools/container/run.py
+    concatenates `<script>_data.lua` before each harness. Two harnesses read
+    the same plan, so the plan needs two files with two name stems. They are
+    written from ONE pass of tools/gen_npc_itinerary.py.
+
+    WHY A TEST. The generated plan has gone stale twice already -- the map
+    format version at both bumps, and the entity harness's ENT_MAX. A stale
+    plan does not crash: it asserts the wrong population and passes, or it
+    fails in a way that looks like an engine regression. Two copies double
+    that risk, so both the equality and the freshness are pinned here.
+    """
+
+    HARNESS = support.REPO / "tools" / "container" / "harness"
+    COPIES = ("qualify_world_npcs_data.lua",
+              "qualify_world_collision_data.lua")
+
+    def paths(self):
+        return [self.HARNESS / n for n in self.COPIES]
+
+    def test_both_copies_exist(self):
+        for path in self.paths():
+            self.assertTrue(
+                path.exists(),
+                f"{path.name} is missing; regenerate with "
+                f"tools/gen_npc_itinerary.py --out ... --also ...")
+
+    def test_the_copies_are_byte_identical(self):
+        first, rest = self.paths()[0], self.paths()[1:]
+        want = first.read_bytes()
+        for path in rest:
+            self.assertEqual(
+                path.read_bytes(), want,
+                f"{path.name} differs from {first.name}. They are written "
+                f"from one pass of the generator, so a difference means one "
+                f"was regenerated and the other was not -- and the Mesen "
+                f"harness reading the stale one would assert the wrong "
+                f"population without crashing")
+
+    def test_the_plan_is_current_with_the_authored_maps(self):
+        """Regenerating must change nothing. A stale plan is the failure
+        mode that looks like an engine regression."""
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp) / "plan.lua"
+            r = subprocess.run(
+                [sys.executable, "-I",
+                 str(support.REPO / "tools" / "gen_npc_itinerary.py"),
+                 "--out", str(out)],
+                capture_output=True, text=True, cwd=str(support.REPO))
+            self.assertEqual(r.returncode, 0,
+                             f"the generator failed: {r.stderr}")
+            self.assertEqual(
+                out.read_text(), self.paths()[0].read_text(),
+                "the committed Mesen plan does not match the authored maps. "
+                "Regenerate it: tools/gen_npc_itinerary.py --out "
+                "tools/container/harness/qualify_world_npcs_data.lua --also "
+                "tools/container/harness/qualify_world_collision_data.lua")
+
+    def test_the_plan_carries_solidity_for_every_authored_npc(self):
+        """The collision qualification's oracle. Without it the harness would
+        have to ask the ROM which entities are solid and then check that
+        those were the ones that blocked, which proves nothing."""
+        text = self.paths()[0].read_text()
+        self.assertIn("solid = {", text)
+        self.assertIn("solid_count = ", text)
+        self.assertIn("collision = {", text)
+        import world_routes as WR
+        maps, _ts, _walkable = WR.load()
+        nonsolid = [(n, npc) for n, m in maps.items()
+                    for npc in (m.get("npcs") or [])
+                    if "solid" not in (npc.get("flags") or [])]
+        self.assertTrue(
+            nonsolid,
+            "no non-solid NPC is authored anywhere, so the plan cannot "
+            "exercise the non-solid contract on any emulator")
+        self.assertIn("nonsolid = {", text,
+                      "a non-solid NPC is authored but the plan carries no "
+                      "route to walk through it")

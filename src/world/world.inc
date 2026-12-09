@@ -60,6 +60,12 @@ WORLD_INC = 1
 .globalzp map_trans_ptr, map_trans_count
 .globalzp map_npc_ptr, map_npc_count
 .global npc_refused, npc_tier2
+
+; ---- entity occupancy (M1-D.3) ----
+.global tile_occupied, player_tile_free, npc_tile_free
+.global occ_queries, occ_src_refuse, occ_dst_refuse
+.global occ_mover_seen, occ_player_blk, occ_npc_blk
+
 .global npc_load, npc_tick, npc_activate, npc_deactivate
 .global npc_read_header
 .global npc_eligible, npc_field, npc_slot_of, npc_free_slot
@@ -317,6 +323,31 @@ MT_COLLISION_MASK   = %01100000
 .endmacro
 MT_COLLISION_SHIFT  = 5
 
+; -----------------------------------------------------------------------------
+; OCC_COUNT -- saturating 16-bit increment of an occupancy counter (M1-D.3).
+;
+; CLOBBERS A. Every use sits on a path where A is already dead; a macro that
+; only sometimes clobbered A would be a trap, so it always does.
+;
+; Holds at $FFFF instead of wrapping. A counter that wraps reports a small
+; number and reads like a quiet run, which is the dangerous failure; a
+; saturated counter reads as obviously useless, which is the honest one.
+;
+; Lives here rather than in occupancy.s because player.s and entity.s both
+; count their own refusals, and three copies of a saturating increment is how
+; the three benchmark label tables came to disagree (HostBenchmarkLabels).
+; -----------------------------------------------------------------------------
+.macro OCC_COUNT ctr
+        inc ctr
+        bne :+
+        inc ctr + 1
+        bne :+
+        lda #$FF
+        sta ctr
+        sta ctr + 1
+:
+.endmacro
+
 ; Nametable geometry.
 NT_BASE             = $2000
 NT_ATTR_BASE        = $23C0
@@ -515,6 +546,18 @@ ENT_MAX             = 8
 ENT_BENCH_RECORDS   = 12
 ENT_FIELDS          = 11        ; parallel arrays; see ram_world.s
 ENT_FREE            = $FF       ; ent_def of an empty slot
+
+; WHO IS ASKING tile_occupied, when the asker is the player.
+;
+; The query excludes its caller so that an entity is not blocked by itself,
+; and the caller is named by slot index. The player has no slot -- it is
+; deliberately not in the entity table -- so it needs a sentinel, and it must
+; be a value no real slot can take.
+;
+; $FE, NOT $FF. ENT_FREE is reserved exclusively for an empty slot
+; (CLAUDE.md section 10a) and reusing it here would make "no slot is excluded"
+; and "the player is excluded" the same value, which are different questions.
+ENT_SELF_PLAYER     = $FE
 
 ; ent_flags bits. ACTIVE and SOLID are owned by the simulation and persist;
 ; VISIBLE and DRAWN are recomputed every frame by ent_draw_all and must never

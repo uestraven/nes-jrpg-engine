@@ -498,6 +498,40 @@ attr_buf:       .res 64
 ; ---- scene load scratch ----
 scene_tmp:      .res 16
 
+; -----------------------------------------------------------------------------
+; Entity occupancy instrumentation (M1-D.3).
+;
+; TWELVE BYTES, and each one answers a measurement Assignment 011's approval
+; section 4 and section 6 name explicitly. The approval authorises no
+; additional persistent RAM "unless a concrete implementation requirement
+; emerges"; the requirement is that the production ROM has no text renderer,
+; so a figure a test must read has to be a named variable the Mesen symbol
+; profile exports (CLAUDE.md section 6b). None of these is per-slot, so none
+; of them scales with ENT_MAX.
+;
+; ALL SIX ARE 16-BIT AND SATURATE AT $FFFF rather than wrapping. Eight bits
+; would wrap roughly every 255 queries, which over a 36,230-frame stability
+; run would silently report a small number; a saturated counter is at least
+; visibly saturated. A walked route issues of the order of a few thousand
+; queries, so sixteen bits is the right width, not a precaution.
+;
+; Little-endian, low byte first, as the OCC_COUNT macro in occupancy.s and
+; the harness's 16-bit reads both assume.
+occ_queries:    .res 2      ; every call to tile_occupied
+occ_src_refuse: .res 2      ; refused because an entity STANDS on the tile
+occ_dst_refuse: .res 2      ; refused because a mover RESERVED the tile
+occ_mover_seen: .res 2      ; queries that evaluated at least one step in
+                            ; progress. Counts what was EXAMINED, not what
+                            ; exists: a query refused by a source test exits
+                            ; before reaching any later slot's reservation
+occ_player_blk: .res 2      ; player steps refused by occupancy ALONE. Kept
+                            ; apart from player_blocked, which has always
+                            ; counted terrain refusals too and would conflate
+                            ; walking into a wall with walking into an NPC
+occ_npc_blk:    .res 2      ; NPC movement decisions refused by occupancy
+                            ; alone. The denominator for section 6's blocked
+                            ; turn frequency
+
 ; ---- the attribute shadow (M1-C) ----
 ; 64 bytes per physical nametable, 128 total, exactly as Assignment 007 section
 ; 11 proposes. This is the READ SOURCE for a partial attribute update, so a

@@ -78,6 +78,15 @@ WORLD_NEEDED = (
     # is not in the prelude, so these must be exported for the NPC
     # qualification to read them at all.
     "npc_refused", "npc_tier2", "map_npc_count",
+    # M1-D.3 entity collision. Six 16-bit saturating counters, read low byte
+    # first. The production ROM has no text renderer, so these are the only
+    # way a qualification can see how often the occupancy query ran and why
+    # it refused -- and a Mesen script raises on a symbol absent here.
+    "occ_queries", "occ_src_refuse", "occ_dst_refuse",
+    "occ_mover_seen", "occ_player_blk", "occ_npc_blk",
+    # ent_dir, ent_step, ent_mt_* and ent_flags -- what the contract derives a
+    # reservation from -- are already exported below with the rest of the
+    # entity table, so collision needs no entity symbols of its own.
     "trans_sup_x", "trans_sup_y", "entry_valid", "entry_mt_x", "entry_mt_y",
     "entry_dir", "player_arrived", "fade_level", "fade_refused",
     "map_trans_count",

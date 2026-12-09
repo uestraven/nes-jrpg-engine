@@ -33,6 +33,9 @@ def lua_str(s):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
+    ap.add_argument("--also", action="append", default=[],
+                    help="additional identical outputs; see the note in "
+                         "main() about Mesen's missing `require`")
     args = ap.parse_args()
 
     maps, _ts, walkable = WR.load()
@@ -60,9 +63,15 @@ def main():
         "-- Produced by tools/gen_npc_itinerary.py from the authored maps.",
         "--",
         "-- Carries, for every map: its authored NPC count, each NPC's",
-        "-- behaviour classification, and a walkable chained route to the",
-        "-- next map. The Mesen NPC qualification replays these rather than",
-        "-- holding button sequences a map edit would silently invalidate.",
+        "-- behaviour classification, SOLIDITY and authored metatile, and a",
+        "-- walkable chained route to the next map. The Mesen NPC and",
+        "-- collision qualifications replay these rather than holding button",
+        "-- sequences a map edit would silently invalidate.",
+        "--",
+        "-- SOLIDITY IS CARRIED FROM THE AUTHORED JSON because the collision",
+        "-- qualification's whole subject is which NPCs obstruct. Asking the",
+        "-- ROM which of its entities are solid and then checking that those",
+        "-- were the ones that blocked would pass whatever the ROM did.",
         "WORLD_NPC_PLAN = {",
         f"  ent_max = {ent_max},",
         f"  bounded_map = {lua_str(bounded[0])},",
@@ -78,9 +87,110 @@ def main():
         beh = ", ".join(
             f"[{lua_str(i)}] = {G.BEHAVIOURS[n.get('behaviour', 'still')]}"
             for i, n in enumerate(npcs))
+        solid = ", ".join(
+            f"[{lua_str(i)}] = "
+            f"{'true' if 'solid' in (n.get('flags') or []) else 'false'}"
+            for i, n in enumerate(npcs))
+        at = ", ".join(
+            f"[{lua_str(i)}] = {{{n['at'][0]}, {n['at'][1]}}}"
+            for i, n in enumerate(npcs))
+        n_solid = sum(1 for n in npcs if "solid" in (n.get("flags") or []))
         lines.append(
             f"    [{lua_str(name)}] = {{ name = {lua_str(name)}, "
-            f"count = {len(npcs)}, beh = {{{beh}}} }},")
+            f"count = {len(npcs)}, solid_count = {n_solid}, "
+            f"beh = {{{beh}}}, solid = {{{solid}}}, at = {{{at}}} }},")
+    lines.append("  },")
+
+    # ---- collision approach routes, from each map's SPAWN ----------------
+    #
+    # VALID BECAUSE CYCLING MAPS WITH A RELOADS THE SCENE, and load_scene
+    # calls player_init, which places the player on the authored spawn. So a
+    # route generated from the spawn is exactly what the Mesen harness can
+    # replay after it selects a map -- unlike a route from wherever a
+    # transition happened to deposit the player.
+    #
+    # For each map: one SOLID stationary NPC to walk into and be refused by,
+    # and the NON-SOLID NPC to walk through. The solid approach tile is a
+    # walkable neighbour of the NPC, and `push` is the direction from it onto
+    # the NPC -- the step that must be refused.
+    lines.append("  collision = {")
+    for name, m in sorted(maps.items(), key=lambda kv: kv[1]["id"]):
+        npcs = m.get("npcs") or []
+        if not npcs:
+            continue
+        spawn = tuple(m["spawn"])
+        parked = WR.parked_tiles(npcs)
+        grid = WR.grid_of(m, walkable)
+        parts = []
+
+        solid_entry = None
+        for i, n in enumerate(npcs):
+            if "solid" not in (n.get("flags") or []):
+                continue
+            if n.get("behaviour") not in ("still", "anim"):
+                continue        # a pacer leaves the tile; not a stable test
+            tx, ty = n["at"]
+            for (dx, dy), d in (((0, -1), "down"), ((0, 1), "up"),
+                                ((-1, 0), "right"), ((1, 0), "left")):
+                stand = (tx + dx, ty + dy)
+                if stand not in grid or stand in parked:
+                    continue
+                legs = WR.tile_path(m, walkable, spawn, stand,
+                                    parked - {stand})
+                if legs is None:
+                    continue
+                solid_entry = (i, n["at"], stand, d, legs)
+                break
+            if solid_entry:
+                break
+        if solid_entry:
+            i, at, stand, push, legs = solid_entry
+            steps = ", ".join(f'{{{x}, {y}}}' for x, y in legs)
+            # AN ESCAPE DIRECTION THAT IS ACTUALLY WALKABLE.
+            #
+            # The harness checks that movement resumes under a still-HELD
+            # button once the direction changes. Taking the opposite of
+            # `push` fails on the village, where the player stands at (3,0)
+            # and "up" is off the top of the map: a TERRAIN refusal, reported
+            # as the input path being stuck. The same mistake was made in the
+            # Python test first and fixed the same way.
+            escape = None
+            for (dx, dy), d in (((0, -1), "up"), ((0, 1), "down"),
+                                ((-1, 0), "left"), ((1, 0), "right")):
+                cand = (stand[0] + dx, stand[1] + dy)
+                if cand == tuple(at) or cand in parked:
+                    continue
+                if cand in grid:
+                    escape = (d, cand)
+                    break
+            esc = (f', escape = {lua_str(escape[0])}, '
+                   f'escape_to = {{{escape[1][0]}, {escape[1][1]}}}'
+                   if escape else "")
+            parts.append(
+                f'solid = {{ npc = {i}, at = {{{at[0]}, {at[1]}}}, '
+                f'stand = {{{stand[0]}, {stand[1]}}}, '
+                f'push = {lua_str(push)}, path = {{{steps}}}{esc} }}')
+
+        soft = None
+        for i, n in enumerate(npcs):
+            if "solid" in (n.get("flags") or []):
+                continue
+            goal = tuple(n["at"])
+            legs = WR.tile_path(m, walkable, spawn, goal, parked)
+            if legs is None:
+                continue
+            soft = (i, goal, legs)
+            break
+        if soft:
+            i, goal, legs = soft
+            steps = ", ".join(f'{{{x}, {y}}}' for x, y in legs)
+            parts.append(
+                f'nonsolid = {{ npc = {i}, at = {{{goal[0]}, {goal[1]}}}, '
+                f'path = {{{steps}}} }}')
+
+        if parts:
+            lines.append(f'    [{lua_str(name)}] = {{ '
+                         + ", ".join(parts) + " },")
     lines.append("  },")
 
     lines.append("  itinerary = {")
@@ -97,9 +207,20 @@ def main():
     lines.append("  },")
     lines.append("}")
 
-    out = pathlib.Path(args.out)
-    out.write_text("\n".join(lines) + "\n")
-    print(f"written to {out}")
+    # ONE PASS, SEVERAL OUTPUTS. Mesen's Lua sandbox has no `require`, so
+    # tools/container/run.py concatenates `<script>_data.lua` before each
+    # harness -- which means a second harness reading the same plan needs a
+    # second file with the same name stem. Writing both from one pass keeps
+    # them one source of truth; HostNpcItineraryCopies asserts they are
+    # byte-identical, so a regeneration that updated only one is a failure
+    # rather than a silent divergence.
+    body = "\n".join(lines) + "\n"
+    targets = [pathlib.Path(args.out)] + [pathlib.Path(x)
+                                          for x in (args.also or [])]
+    for out in targets:
+        out.write_text(body)
+        print(f"written to {out}")
+    out = targets[0]
     print(f"  ent_max {ent_max}, busiest map {bounded[0]!r}, "
           f"{len(itinerary)} itinerary legs")
     for name, m in sorted(maps.items(), key=lambda kv: kv[1]["id"]):

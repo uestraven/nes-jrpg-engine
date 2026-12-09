@@ -114,6 +114,7 @@ WORLD_OWN := \
   src/world/stream.s \
   src/world/player.s \
   src/world/entity.s \
+  src/world/occupancy.s \
   src/world/npc.s \
   src/world/fade.s \
   src/world/demo.s \
