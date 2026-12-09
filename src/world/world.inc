@@ -58,6 +58,11 @@ WORLD_INC = 1
 .global trans_sup_valid, trans_sup_x, trans_sup_y
 .global trans_pending, player_arrived, trans_was_walk
 .globalzp map_trans_ptr, map_trans_count
+.globalzp map_npc_ptr, map_npc_count
+.global npc_refused, npc_tier2
+.global npc_load, npc_tick, npc_activate, npc_deactivate
+.global npc_read_header
+.global npc_eligible, npc_field, npc_slot_of, npc_free_slot
 .global trans_check, trans_validate
 ; Shared with trans_check, which refuses a malformed destination and
 ; counts it the same way every other rejected engine operation is counted.
@@ -224,6 +229,52 @@ TRANS_OFF_TO_DIR    = 5
 ; validator's `+ 16` and an emitter that actually wrote 18 bytes. Two of the
 ; three were wrong. Sixth duplicated-constant defect here; HostMapFormat now
 ; asserts the offsets against the generated size.
+; ---- map format 4: map-authored production NPCs ----
+; Three more bytes; format 3 had no spare left. The header is TWENTY-THREE and
+; its size still comes from world_defs.inc, which the generator emits from its
+; own MAP_HEADER_BYTES -- one authoritative definition, for the reason the
+; comment above records.
+MAP_OFF_NPC_PTR     = 20        ; pointer to this map's NPC list
+MAP_OFF_NPC_COUNT   = 22        ; how many records it holds; 0 = none
+
+; An NPC record, SEVEN bytes, one field each. No bit packing: the free low
+; bits of the flags byte would have saved one byte per NPC against a few dozen
+; across the whole demonstration, and the approval forbids packing for its own
+; sake.
+;
+; X AND Y ARE ABSOLUTE MAP-LOCAL METATILES. This is the whole reason the
+; record is distinct from ENT_DEF_*, whose X and Y are SIGNED OFFSETS FROM THE
+; MAP'S SPAWN so that one synthetic population can follow the benchmark
+; selector onto any map. One field meaning "absolute" to one consumer and
+; "offset" to another would be worse than two record types.
+NPC_OFF_MT_X        = 0
+NPC_OFF_MT_Y        = 1
+NPC_OFF_DIR         = 2
+NPC_OFF_FRAMES      = 3
+NPC_OFF_BEH         = 4
+NPC_OFF_FLAGS       = 5
+NPC_OFF_INTERACT    = 6         ; reserved; carried and ignored this milestone
+NPC_BYTES           = 7
+; ONE AUTHORITATIVE DEFINITION, ASSERTED NOT ASSUMED. The generator emits its
+; own NPC_BYTES_GEN, NPC_MAX_ACTIVE_GEN and NPC_SCANLINE_NPCS_GEN into
+; world_defs.inc; these assertions fail the BUILD if the compiler and the
+; runtime ever disagree about the record width or the table size. That is the
+; lesson of the sixth duplicated-constant defect, applied in advance.
+.assert NPC_BYTES = NPC_BYTES_GEN, error, "NPC record width disagrees with the asset compiler"
+.assert ENT_MAX = NPC_MAX_ACTIVE_GEN, error, "ENT_MAX disagrees with the compiler's NPC_MAX_ACTIVE"
+
+
+; THE ACTIVATION WINDOW, in metatiles beyond the viewport.
+; The two differ deliberately: a single boundary would let the camera hovering
+; on it activate and deactivate a slot every frame. Two metatiles of
+; hysteresis is 32 pixels, which at one pixel per frame is 32 frames of camera
+; travel -- far more than ordinary movement can oscillate.
+NPC_ACTIVATE_MARGIN = 2         ; instantiate before it becomes visible
+NPC_RETAIN_MARGIN   = 4         ; never deactivate while it is still visible
+.assert NPC_ACTIVATE_MARGIN = NPC_ACT_MARGIN_GEN, error, "activation margin disagrees with the asset compiler"
+.assert NPC_RETAIN_MARGIN = NPC_RET_MARGIN_GEN, error, "retention margin disagrees with the asset compiler"
+.assert NPC_ACTIVATE_MARGIN < NPC_RETAIN_MARGIN, error, "activation and retention margins must differ, or the camera can churn a slot every frame"
+
 MAP_MAGIC0          = $4D   ; 'M'
 MAP_MAGIC1          = $50   ; 'P'
 
@@ -447,7 +498,21 @@ PALETTE_ENTRIES     = 4
 ; section 8 asks for populations up to twelve to be measured, so the table is
 ; sized for twelve; what capacity the production engine should adopt is a
 ; recommendation that follows from the measurements, in M1D0_REPORT.md.
-ENT_MAX             = 12
+; THE PRODUCTION SLOT TABLE IS EIGHT, and RAM decided it rather than taste.
+; There are TWELVE parallel arrays, so a slot costs twelve bytes. At twelve
+; slots the build left 522 bytes free against the 512-byte reservation -- a
+; ten-byte margin -- so a single new per-slot byte would have breached it.
+; Eight frees 48 bytes (12 arrays x 4 slots, confirmed by the linker) and
+; costs nothing in capability, because eight ACTIVE slots already exceed the
+; three that can be RENDERED on one scanline. Assignment 010's architecture
+; approval §1 approves this; M1D2_INVESTIGATION.md §2 has the arithmetic.
+;
+; ENT_BENCH_RECORDS stays at twelve: the benchmark layout tables keep their
+; twelve ROM-resident records, which cost no RAM, and states that declare
+; twelve instantiate ENT_MAX of them. The historical twelve-active
+; measurements stand as M1-D.0 evidence and are not re-measured.
+ENT_MAX             = 8
+ENT_BENCH_RECORDS   = 12
 ENT_FIELDS          = 11        ; parallel arrays; see ram_world.s
 ENT_FREE            = $FF       ; ent_def of an empty slot
 

@@ -211,6 +211,14 @@ count_ok:
         sta map_trans_count
 ptr_ok:
 
+        ; ---- map format 4: this map's NPC list ----
+        ; A CALL, NOT INLINE CODE, and the reason is mechanical: reading the
+        ; two fields here added about twenty-five bytes and pushed three of
+        ; this routine's existing relative branches past their 127-byte
+        ; range. `ptr` already points at the map header, so npc_read_header
+        ; needs nothing passed to it.
+        jsr npc_read_header
+
         ldy #MAP_OFF_VIEW_X
         lda (ptr), y
         tax

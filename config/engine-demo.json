@@ -104,7 +104,7 @@
     "max_map_width_metatiles": 255,
     "max_map_height_metatiles": 255,
     "max_map_encoded_bytes": 8000,
-    "map_format_version": 3,
+    "map_format_version": 4,
     "tileset_format_version": 1,
     "resource_root": "assets/world",
     "resource_root_note": "A build parameter, not a fixed path. Decision record 0002 requires resource loading to be able to consume content from an external game repository; --resource-root is how that happens without the engine changing."

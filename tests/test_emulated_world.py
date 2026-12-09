@@ -2518,8 +2518,32 @@ def _world_const(name):
     return int(raw[1:], 16) if raw.startswith("$") else int(raw)
 
 
+def _gen_const(name):
+    """A constant the asset compiler emits into world_defs.inc.
+
+    Separate from _world_const because these live in the GENERATED include:
+    the compiler owns them and the runtime asserts against them, so the test
+    must read the compiler's value rather than a copy.
+    """
+    inc = (support.REPO / "build" / "generated" / "world_defs.inc").read_text()
+    m = re.search(rf"^{name}\s*=\s*(\$?[0-9A-Fa-f]+)", inc, re.M)
+    assert m, f"{name} is not in the generated world_defs.inc"
+    raw = m.group(1)
+    return int(raw[1:], 16) if raw.startswith("$") else int(raw)
+
+
+def _authored_count(session):
+    """How many NPCs the map the session is on has authored."""
+    import world_routes as WR
+    maps, _ts, _w = WR.load()
+    here = next(n for n, m in maps.items()
+                if m["id"] == session.u8("demo_map"))
+    return len(maps[here].get("npcs") or [])
+
+
 ENT_MAX = _world_const("ENT_MAX")
 ENT_FREE = _world_const("ENT_FREE")
+NPC_PACE_ENVELOPE = _gen_const("NPC_PACE_ENVELOPE")
 ENT_BEH_STILL = _world_const("ENT_BEH_STILL")
 ENT_BEH_COUNT = _world_const("ENT_BEH_COUNT")
 REPO_ROOT = support.REPO
@@ -2616,21 +2640,82 @@ class EmulatedEntityTable(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
 
-    def test_the_table_starts_empty_and_the_control_state_adds_nothing(self):
-        self.assertEqual(self.s.u8("ent_state"), 0)
-        self.assertEqual(self.s.u8("ent_count"), 0,
-                         "state 0 is the control: the player and nothing else")
-        self.assertEqual(self.s.u8("ent_visible"), 0)
-        self.assertEqual(self.s.u8("ent_drawn"), 0)
+    def test_the_control_state_adds_no_benchmark_entities(self):
+        """STATE 0 IS NOW PRODUCTION, and the control's purpose survives.
+
+        Before M1-D.2 state 0 meant an empty table: the player and nothing
+        else. The table is no longer empty at boot because the PRODUCTION
+        population lives there -- the village's authored NPCs -- and
+        assignment 010 §2 makes that the normal gameplay population.
+
+        The original purpose was that the benchmark control contributes
+        nothing, and that is still exactly checkable: every entity present
+        must be an AUTHORED NPC, at its authored tile, and none may be a
+        benchmark entity. That is a stronger statement than "the count is
+        zero", because it also proves the two systems are the mutually
+        exclusive pair §2 requires rather than both loading at once.
+        """
+        s = self.s
+        self.assertEqual(s.u8("ent_state"), 0, "the ROM boots into state 0")
+
+        import world_routes as WR
+        maps, _ts, _w = WR.load()
+        here = next(n for n, m in maps.items()
+                    if m["id"] == s.u8("demo_map"))
+        authored = maps[here].get("npcs") or []
+
+        self.assertEqual(
+            s.u8("ent_count"), len(authored),
+            f"state 0 is production: the table should hold exactly the "
+            f"{len(authored)} NPCs authored for {here!r} and no benchmark "
+            f"entities")
+        # Every occupied slot must match an authored definition, which a
+        # benchmark entity could not: its position is a spawn-relative
+        # offset and its identity is its slot index.
+        for i in range(ENT_MAX):
+            d = s.u8("ent_def", i)
+            if d == ENT_FREE:
+                continue
+            self.assertLess(
+                d, len(authored),
+                f"slot {i} holds identity {d}, which is not an authored NPC "
+                f"of {here!r} -- a benchmark entity is in the production "
+                f"table")
+            want = authored[d]
+            got = (s.u8("ent_mt_x", i), s.u8("ent_mt_y", i))
+            # A pacer may have moved by its measured envelope.
+            dx = abs(got[0] - want["at"][0])
+            dy = abs(got[1] - want["at"][1])
+            self.assertLessEqual(
+                max(dx, dy), NPC_PACE_ENVELOPE,
+                f"slot {i} holds {want['name']!r} at {got}, more than the "
+                f"{NPC_PACE_ENVELOPE}-metatile pacing envelope from its "
+                f"authored {want['at']}")
 
     def test_every_benchmark_state_activates_the_population_it_promises(self):
         for want, count in enumerate(BENCH_COUNTS):
             self.assertTrue(select_state(self.s, want),
                             f"could not reach benchmark state {want}")
             self.s.nes.run_frames(4)
-            self.assertEqual(self.s.u8("ent_count"), count,
-                             f"state {want} should activate {count} entities")
-            self.assertLessEqual(count, ENT_MAX)
+            # CAPPED AT THE PRODUCTION TABLE. States 5 and 7 declare twelve
+            # -- the table size before M1-D.2 reduced it to eight so that
+            # production NPC state could fit the RAM reservation -- and now
+            # instantiate ENT_MAX of their twelve ROM-resident records.
+            # Approval §1 approves the cap. The test still checks that each
+            # state activates what it promises; what it promises is now the
+            # declared count OR the table, whichever is smaller.
+            # STATE 0 IS PRODUCTION, not an empty control: it holds the
+            # map's authored NPCs. Every other state is a benchmark fixture
+            # and holds exactly its declared count, capped at the table.
+            if want == 0:
+                expected = _authored_count(self.s)
+                why = "state 0 is production and holds the authored NPCs"
+            else:
+                expected = min(count, ENT_MAX)
+                why = (f"state {want} declares {count} and the table holds "
+                       f"{ENT_MAX}")
+            self.assertEqual(self.s.u8("ent_count"), expected,
+                             f"{why}, so it should activate {expected}")
 
     def test_the_cycle_returns_to_the_control_state(self):
         for _ in range(ENT_BENCH_STATES):
@@ -2638,23 +2723,48 @@ class EmulatedEntityTable(unittest.TestCase):
         self.assertEqual(self.s.u8("ent_state"), 0,
                          "SELECT must wrap, or a reviewer who overshoots is "
                          "stuck in the crowded state")
-        self.assertEqual(self.s.u8("ent_count"), 0)
+        # Wrapping to state 0 returns to PRODUCTION, so the authored
+        # population comes back rather than the table being left empty.
+        # That the benchmark entities are gone is what this asserts.
+        import world_routes as WR
+        maps, _ts, _w = WR.load()
+        here = next(n for n, m in maps.items()
+                    if m["id"] == self.s.u8("demo_map"))
+        authored = len(maps[here].get("npcs") or [])
+        self.assertEqual(
+            self.s.u8("ent_count"), authored,
+            f"wrapping to state 0 should restore {here!r}'s {authored} "
+            f"authored NPCs and no benchmark entities")
 
     def test_active_visible_and_rendered_are_three_different_numbers(self):
-        """The distributed layout puts three entities beyond the viewport on
-        the large map. If VISIBLE equalled ACTIVE the visibility test would be
-        doing nothing, and the per-entity draw cost would be charged for
-        entities that are not drawn."""
+        """If VISIBLE equalled ACTIVE the visibility test would be doing
+        nothing, and the per-entity draw cost would be charged for entities
+        that are not drawn.
+
+        THE FIXTURE CHANGED WITH THE CAPACITY, and the purpose did not. This
+        used to use state 5, the twelve distributed entities, whose records
+        9, 10 and 11 are the ones placed "far off screen: ACTIVE but never
+        VISIBLE". Capping the table at eight removes exactly those three, so
+        state 5 now reports active 8, visible 8, drawn 8 and proves nothing.
+        State 8 is the eight-active / three-rendered resource fixture, built
+        for precisely this distinction: it reports active 8, visible 3,
+        drawn 3. Approval §1 requires the verification purpose be retained
+        rather than the assertion relaxed, which is what this is.
+        """
         for _ in range(4):
             self.s.press(BUTTON_A)
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
-        self.assertTrue(select_state(self.s, 5), "12 distributed")
+        self.assertTrue(select_state(self.s, 8),
+                        "the eight-active / three-rendered fixture")
         self.assertTrue(sync_to_dma(self.s))
         active = self.s.u8("ent_count")
         visible = self.s.u8("ent_visible")
         drawn = self.s.u8("ent_drawn")
-        self.assertEqual(active, 12)
+        self.assertEqual(
+            active, ENT_MAX,
+            f"the fixture should fill the table; it holds {ENT_MAX} since "
+            f"M1-D.2 reduced it from twelve")
         self.assertLess(visible, active,
                         f"all {active} entities reported visible; the "
                         f"off-screen population is not being excluded")
@@ -2737,7 +2847,12 @@ class EmulatedEntityRendering(unittest.TestCase):
         s = self.s
         cam_x, cam_y = s.u16("cam_shown_x"), s.u16("cam_shown_y")
         out = []
-        for i in range(s.u8("ent_count")):
+        # THE WHOLE TABLE, NOT range(ent_count). `ent_count` is a POPULATION
+        # count since M1-D.2, and the activation policy leaves holes, so a
+        # prefix bound silently omits an occupied higher slot -- which would
+        # make this oracle expect fewer sprites than the engine correctly
+        # placed. The same mistake the runtime's own loops had.
+        for i in range(ENT_MAX):
             if not (s.u8("ent_flags", i) & ENT_F_ACTIVE):
                 continue
             off_x, off_y = s.u8("ent_off_x", i), s.u8("ent_off_y", i)
@@ -3068,11 +3183,25 @@ class EmulatedEntityOracleNegativeControls(unittest.TestCase):
     def test_the_population_counts_are_not_simply_echoing_each_other(self):
         """If ent_visible were assigned from ent_count the four populations
         would be indistinguishable and every per-entity cost would be charged
-        against the wrong number. The distributed layout on the large map must
-        produce visible < active."""
+        against the wrong number. A fixture with off-screen entities must
+        produce visible < active.
+
+        THE FIXTURE CHANGED, NOT THE PURPOSE. The class selects state 5 --
+        twelve distributed -- whose off-screen entities are records 9, 10 and
+        11. M1-D.2's eight-slot table removes exactly those, so state 5 now
+        has every entity on screen and visible == active would pass a broken
+        engine. State 8 is the eight-active / three-rendered fixture and
+        reports visible 3 against active 8, which is the distinction this
+        test exists to defend.
+        """
+        self.assertTrue(select_state(self.s, 8),
+                        "the eight-active / three-rendered fixture")
         self.assertTrue(sync_to_dma(self.s))
-        self.assertEqual(self.s.u8("ent_count"), 12)
-        self.assertLess(self.s.u8("ent_visible"), self.s.u8("ent_count"))
+        self.assertEqual(self.s.u8("ent_count"), ENT_MAX)
+        self.assertLess(
+            self.s.u8("ent_visible"), self.s.u8("ent_count"),
+            "every active entity reported visible, so the visibility test "
+            "is not excluding the off-screen population")
 
     def test_the_crowded_layout_really_is_crowded(self):
         """The dropout claims rest on the crowded layout exceeding eight
@@ -3198,21 +3327,52 @@ class EmulatedEntityFrameBudget(unittest.TestCase):
         at 1,367; +8 crowded clean at 1,482; +12 crowded clean at 334;
         **+12 distributed overruns**, 2 missed deadlines on a southward walk.
 
-        Four times now this test has been the only thing that objected to a
-        capacity claim going stale. Nothing else in the suite cares what the
-        boundary is, so when it fails the response is to re-measure the series
-        and move it -- never to delete it.
+        Four times this test was the only thing that objected to a capacity
+        claim going stale, and it was never to be deleted when it failed --
+        the response was to re-measure and move the pin.
+
+        A FIFTH MOVE, AND A CHANGE OF KIND. M1-D.2 reduced the table from
+        twelve slots to eight, because twelve parallel arrays at twelve slots
+        left a ten-byte margin over the 512-byte RAM reservation and a single
+        new per-slot byte would have breached it. So the overrunning
+        population IS NO LONGER REACHABLE: state 5 still declares twelve
+        records but the table instantiates eight of them, and eight is
+        deadline-clean.
+
+        The honest consequence is that this stops being an overload
+        measurement and becomes a CAPACITY-ENFORCEMENT one. It now asserts
+        what is actually true and actually checkable: a state that declares
+        more than the table holds gets the table, and the qualified maximum
+        does not miss a deadline. Pretending to measure an overrun the ROM
+        can no longer produce would be worse than either.
+
+        THE TWELVE-ENTITY OVERRUN IS PRESERVED AS M1-D.0 EVIDENCE, which is
+        what assignment 010's approval §1 directs: the figures above were
+        measured on that build and stand. The remaining LIVE overload
+        coverage is the sprite-scanline kind -- the crowded layout still puts
+        two sprites per metasprite on one row and still causes real dropout,
+        which EmulatedEntityNativeSpriteLimits exercises.
         """
-        self.assertTrue(select_state(self.s, 5), "+12 NPCs")
+        # A state that DECLARES more than the table holds.
+        declared = BENCH_COUNTS[5]
+        self.assertGreater(
+            declared, ENT_MAX,
+            f"state 5 declares {declared} and the table holds {ENT_MAX}; "
+            f"this test needs a state that asks for more than fits")
+        self.assertTrue(select_state(self.s, 5), "+12 declared")
+        self.assertEqual(
+            self.s.u8("ent_count"), ENT_MAX,
+            f"state 5 declares {declared} but the table holds {ENT_MAX}, so "
+            f"the cap must be what is instantiated -- not a truncation that "
+            f"happens to fall out of a loop bound")
         self.s.press(BUTTON_START)
         self.walk(BUTTON_DOWN, 150)
         self.walk(BUTTON_UP, 150)
-        self.assertGreater(self.s.u16("missed_count"), 0,
-            "twelve distributed entities no longer miss a deadline. That is "
-            "good news, but the capacity recommendation rests on where this "
-            "boundary is -- re-measure the population series and move the "
-            "pin, as 008-A did at four, 008-B at eight, 008-C.1 back to "
-            "eight when the entities started moving, and 008-C.2 to twelve.")
+        self.assertEqual(
+            self.s.u16("missed_count"), 0,
+            f"the qualified maximum of {ENT_MAX} missed a deadline. The "
+            f"capacity recommendation rests on this being clean; re-measure "
+            f"the population series before changing the table size.")
 
     def test_four_six_and_eight_entities_are_deadline_clean(self):
         """The positive half of the same boundary.
@@ -7327,3 +7487,536 @@ class EmulatedMalformedTransitionRecords(unittest.TestCase):
                          "a valid transition counted an engine error")
         self.assertEqual(s.u8("entry_valid"), 0,
                          "entry_valid was not consumed by player_init")
+
+
+def _bounded_map_id():
+    """(id, name) of the map whose authored NPC population exceeds the slots.
+
+    DISCOVERED FROM THE AUTHORED DATA, not hardcoded. These tests selected
+    map 4 because that is where the bounded population first lived; moving it
+    to the overworld left four of them asserting against a map with no NPCs,
+    and they reported zero activations instead of failing to find a subject.
+    Deriving it means the data can move again without silently hollowing out
+    the coverage.
+    """
+    import world_routes as WR
+    maps, _ts, _w = WR.load()
+    big = [(m["id"], n) for n, m in maps.items()
+           if len(m.get("npcs") or []) > ENT_MAX]
+    assert len(big) == 1, (
+        f"expected exactly one map authoring more than {ENT_MAX} NPCs so the "
+        f"bounded activation tier is exercised; found {big}")
+    return big[0]
+
+
+def _authored(session):
+    """(map name, authored NPC list) for the map the session is on.
+
+    THE ORACLE IS THE AUTHORED JSON, not other runtime state. §14 forbids
+    tests that compare engine state with an equivalent derivation from that
+    same state -- comparing `ent_mt_x` against the record the engine just
+    read would pass whatever the engine did with it.
+    """
+    import world_routes as WR
+    maps, _ts, _w = WR.load()
+    here = next(n for n, m in maps.items() if m["id"] == session.u8("demo_map"))
+    return here, (maps[here].get("npcs") or [])
+
+
+class EmulatedProductionNpcs(unittest.TestCase):
+    """Map-authored production NPCs. Assignment 010 §14.
+
+    Everything here is checked against `assets/world/maps/*.json` -- the
+    authored source -- so a wrong record read, a wrong field order or a
+    skipped initialization shows up rather than agreeing with itself.
+    """
+
+    BEH = {"still": 0, "anim": 1, "pace_h": 2, "pace_v": 3}
+    DIRS = {"down": 0, "up": 1, "left": 2, "right": 3}
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+
+    def slots(self):
+        return [i for i in range(ENT_MAX)
+                if self.s.u8("ent_def", i) != ENT_FREE]
+
+    def live_oam(self):
+        return [i for i in range(64) if self.s.nes.ppu.oam[i * 4] < 0xEF]
+
+    # ------------------------------------------- correct per-map definitions
+
+    def test_each_map_instantiates_its_own_authored_population(self):
+        """§14: correct map-specific NPC definitions. Walking to another map
+        must bring that map's NPCs, not the previous map's."""
+        import world_routes as WR
+        maps, _ts, walkable = WR.load()
+        buttons = {"up": BUTTON_UP, "down": BUTTON_DOWN,
+                   "left": BUTTON_LEFT, "right": BUTTON_RIGHT}
+        checked = []
+        for src, dst in WR.ITINERARY:
+            here, authored = _authored(self.s)
+            self.assertEqual(here, src, f"expected {src}, in {here}")
+            # Only tier-1 maps are checked for an exact match; a tier-2 map
+            # instantiates a subset by design and is covered separately.
+            if len(authored) <= ENT_MAX:
+                self.assertEqual(
+                    self.s.u8("ent_count"), len(authored),
+                    f"{src!r} authored {len(authored)} NPCs but "
+                    f"{self.s.u8('ent_count')} are active")
+                for i in self.slots():
+                    d = self.s.u8("ent_def", i)
+                    self.assertLess(d, len(authored),
+                                    f"{src!r} slot {i} holds identity {d}, "
+                                    f"which it did not author")
+                checked.append(src)
+            conn = next(c for c in WR.connections(maps)
+                        if c["from"] == src and c["to"] == dst)
+            legs = WR.route(maps[src], walkable,
+                            (self.s.u8("player_mt_x"),
+                             self.s.u8("player_mt_y")), conn["at"])
+            self.assertTrue(legs, f"{conn['at']} unroutable in {src}")
+            total = sum(n for _d, n in legs)
+            taken, last = 0, None
+            for direction, n in legs:
+                for _ in range(n):
+                    taken += 1
+                    last = direction
+                    if taken == total:
+                        break
+                    tap_step(self.s, buttons[direction])
+                if taken == total:
+                    break
+            self.s.nes.set_buttons(0, buttons[last])
+            for _ in range(STEP_FRAMES * 2):
+                self.s.nes.run_frames(1)
+            self.s.nes.set_buttons(0, 0)
+            for _ in range(240):
+                self.s.nes.run_frames(1)
+                if (self.s.u8("demo_redraw") == 0
+                        and self.s.u8("fade_level") == 0):
+                    break
+        print(f"\n    per-map populations verified against the authored "
+              f"JSON on: {', '.join(checked)}")
+        self.assertGreaterEqual(len(checked), 4)
+
+    def test_every_field_of_every_authored_npc_reaches_its_slot(self):
+        """§9 and §14: position, facing, behaviour and flags all come from
+        the record. A field read at the wrong offset would still produce a
+        plausible NPC."""
+        here, authored = _authored(self.s)
+        self.assertTrue(authored, f"{here!r} authors no NPCs")
+        self.s.nes.run_frames(2)        # before any pacer has moved
+        by_id = {self.s.u8("ent_def", i): i for i in self.slots()}
+        for n, a in enumerate(authored):
+            self.assertIn(n, by_id, f"authored NPC {n} ({a['name']!r}) was "
+                                    f"not instantiated at all")
+            i = by_id[n]
+            self.assertEqual(
+                (self.s.u8("ent_mt_x", i), self.s.u8("ent_mt_y", i)),
+                tuple(a["at"]),
+                f"{a['name']!r} is not at its authored tile -- note these "
+                f"are ABSOLUTE map coordinates, not offsets from the spawn")
+            self.assertEqual(self.s.u8("ent_dir", i), self.DIRS[a["facing"]],
+                             f"{a['name']!r} faces the wrong way")
+            self.assertEqual(
+                self.s.u8("ent_beh", i), self.BEH[a["behaviour"]],
+                f"{a['name']!r}: the behaviour cache does not hold its "
+                f"authored classification")
+            flags = self.s.u8("ent_flags", i)
+            self.assertTrue(flags & ENT_F_ACTIVE, "slot is not active")
+            if "solid" in (a.get("flags") or []):
+                self.assertTrue(flags & 0x40, f"{a['name']!r} lost SOLID")
+
+    # ------------------------------------------------------- stable identity
+
+    def test_identity_is_stable_across_deactivation_and_return(self):
+        """§14 and §3: an authored identity survives losing its slot.
+
+        On the large map NPCs leave and re-enter the activation window, and
+        the one that comes back must be the same authored NPC at the same
+        authored tile -- not a different index that happened to take the
+        slot.
+        """
+        s = self.s
+        want, wname = _bounded_map_id()
+        for _ in range(10):
+            if s.u8("demo_map") == want:
+                break
+            s.press(BUTTON_A)
+        self.assertEqual(
+            s.u8("demo_map"), want,
+            f"could not select {wname!r} (map {want}), the map whose "
+            f"authored population exceeds the slot table")
+        _here, authored = _authored(s)
+        self.assertGreater(
+            len(authored), ENT_MAX,
+            f"{wname!r} authors {len(authored)} NPCs; this test needs more "
+            f"than the {ENT_MAX} slots so NPCs genuinely leave and return")
+        self.assertEqual(s.u8("npc_tier2"), 1, "expected the bounded tier")
+
+        # AN IDENTITY IS MAP-LOCAL, so it may only ever be compared against
+        # the authored list of the map the player is standing in. The first
+        # version captured one list and walked; the walk crossed a transition
+        # back to the village, where identity 1 is a different NPC at a
+        # different tile, and the test reported a 14-tile discrepancy as
+        # though the engine had misplaced someone. The engine was right.
+        seen = {}
+        for btn in (BUTTON_DOWN, BUTTON_RIGHT, BUTTON_UP, BUTTON_LEFT):
+            # Each leg starts on the bounded map; a leg that leaves it stops
+            # there rather than carrying assumptions onto another map.
+            for _ in range(10):
+                if s.u8("demo_map") == want:
+                    break
+                s.press(BUTTON_A)
+            self.assertEqual(s.u8("demo_map"), want)
+            here_authored = _authored(s)[1]
+            s.nes.set_buttons(0, btn)
+            for _ in range(600):
+                s.nes.run_frames(1)
+                if s.u8("demo_map") != want:
+                    break               # walked through a door; leg over
+                for i in self.slots():
+                    d = s.u8("ent_def", i)
+                    pos = (s.u8("ent_mt_x", i), s.u8("ent_mt_y", i))
+                    self.assertLess(
+                        d, len(here_authored),
+                        f"slot {i} holds identity {d}, which this map did "
+                        f"not author")
+                    if d in seen:
+                        # Within the measured pacing envelope of the SAME
+                        # authored tile, every time it appears.
+                        wa = here_authored[d]["at"]
+                        self.assertLessEqual(
+                            max(abs(pos[0] - wa[0]), abs(pos[1] - wa[1])),
+                            NPC_PACE_ENVELOPE,
+                            f"identity {d} ({here_authored[d]['name']!r}) "
+                            f"reappeared at {pos}, not near its authored "
+                            f"{wa}")
+                    seen[d] = pos
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(4)
+        print(f"\n    {len(seen)} distinct authored identities instantiated "
+              f"over a four-leg walk of the large map")
+        self.assertGreater(len(seen), 1,
+                           "no NPC was ever activated, so identity stability "
+                           "was not tested")
+        self.assertEqual(s.u8("npc_refused"), 0,
+                         "an eligible NPC found no slot during ordinary "
+                         "traversal, which §4 does not permit")
+
+    def test_no_identity_is_ever_instantiated_twice(self):
+        """§9: duplicate active instances must be impossible. Two slots
+        holding one authored NPC would double its sprites and its cost."""
+        s = self.s
+        want, wname = _bounded_map_id()
+        for _ in range(10):
+            if s.u8("demo_map") == want:
+                break
+            s.press(BUTTON_A)
+        self.assertEqual(
+            s.u8("demo_map"), want,
+            f"could not select {wname!r} (map {want}), the map whose "
+            f"authored population exceeds the slot table")
+        worst = 0
+        for btn in (BUTTON_DOWN, BUTTON_RIGHT):
+            s.nes.set_buttons(0, btn)
+            for _ in range(700):
+                s.nes.run_frames(1)
+                ids = [s.u8("ent_def", i) for i in self.slots()]
+                worst = max(worst, len(ids))
+                self.assertEqual(
+                    len(ids), len(set(ids)),
+                    f"identity duplicated across slots: {ids}")
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(4)
+        print(f"\n    no duplicate identity across 1,400 frames; peak "
+              f"occupancy {worst} of {ENT_MAX}")
+
+    # -------------------------------------------- slot reuse and holes, §7
+
+    def test_a_freed_slot_is_reused_and_higher_slots_keep_updating(self):
+        """§7: the update and draw loops must not use a population count as
+        their bound. With a hole at a low index, an NPC in a higher slot has
+        to go on being updated and drawn -- a prefix bound would skip it and
+        it would freeze, then vanish."""
+        s = self.s
+        want, wname = _bounded_map_id()
+        for _ in range(10):
+            if s.u8("demo_map") == want:
+                break
+            s.press(BUTTON_A)
+        self.assertEqual(
+            s.u8("demo_map"), want,
+            f"could not select {wname!r} (map {want}), the map whose "
+            f"authored population exceeds the slot table")
+        saw_hole = False
+        checked = 0
+        # A PERIMETER WALK, STARTING RIGHT. The bounded map's door to the
+        # village sits directly below its spawn, so walking DOWN first left
+        # the map after ninety frames and the camera never travelled far
+        # enough for anything to leave the retention window. Going right
+        # first crosses the map's width, and each leg re-selects the map so
+        # one that does exit cannot silently consume the rest of the test.
+        for btn in (BUTTON_RIGHT, BUTTON_DOWN, BUTTON_LEFT, BUTTON_UP):
+          for _ in range(10):
+            if s.u8("demo_map") == want:
+                break
+            s.press(BUTTON_A)
+          s.nes.set_buttons(0, btn)
+          for _ in range(500):
+            s.nes.run_frames(1)
+            if s.u8("demo_map") != want:
+                break               # left the bounded map; stop this leg
+            occ = self.slots()
+            if not occ:
+                continue
+            # A hole means an occupied slot above a free one.
+            if occ != list(range(len(occ))):
+                saw_hole = True
+                # Every occupied slot, including those above the hole, must
+                # still be ACTIVE and must be inside the map.
+                for i in occ:
+                    self.assertTrue(
+                        s.u8("ent_flags", i) & ENT_F_ACTIVE,
+                        f"slot {i} is occupied but not active")
+                    self.assertLess(s.u8("ent_mt_x", i), 64)
+                    self.assertLess(s.u8("ent_mt_y", i), 60)
+                checked += 1
+          s.nes.set_buttons(0, 0)
+          s.nes.run_frames(4)
+        print(f"\n    noncontiguous occupancy observed on {checked} frames")
+        self.assertTrue(
+            saw_hole,
+            "no hole ever appeared in the slot table, so this test did not "
+            "exercise noncontiguous occupancy at all")
+
+    # ----------------------------------------------- activation boundaries
+
+    def test_activation_and_retention_boundaries_are_actually_crossed(self):
+        """§14 insists activation tests really cross the boundary and
+        instantiate the expected NPCs, rather than observing a map that was
+        already populated."""
+        s = self.s
+        want, wname = _bounded_map_id()
+        for _ in range(10):
+            if s.u8("demo_map") == want:
+                break
+            s.press(BUTTON_A)
+        self.assertEqual(
+            s.u8("demo_map"), want,
+            f"could not select {wname!r} (map {want}), the map whose "
+            f"authored population exceeds the slot table")
+        activations, deactivations = 0, 0
+        prev = set(s.u8("ent_def", i) for i in self.slots())
+        for btn in (BUTTON_DOWN, BUTTON_DOWN, BUTTON_RIGHT):
+            s.nes.set_buttons(0, btn)
+            for _ in range(600):
+                s.nes.run_frames(1)
+                cur = set(s.u8("ent_def", i) for i in self.slots())
+                activations += len(cur - prev)
+                deactivations += len(prev - cur)
+                prev = cur
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(4)
+        print(f"\n    {activations} activations and {deactivations} "
+              f"deactivations while walking the large map")
+        self.assertGreater(activations, 0,
+                           "no NPC was ever activated: the activation "
+                           "boundary was never crossed")
+        self.assertGreater(deactivations, 0,
+                           "no NPC was ever deactivated: the retention "
+                           "boundary was never crossed")
+
+    # ----------------------------------------- rendering and stale sprites
+
+    def test_oam_never_retains_a_deactivated_npc(self):
+        """§9 and §11: no stale sprites after a slot is removed or reused.
+        The live OAM population must always be exactly the player plus the
+        NPCs the engine says it drew."""
+        s = self.s
+        want, wname = _bounded_map_id()
+        for _ in range(10):
+            if s.u8("demo_map") == want:
+                break
+            s.press(BUTTON_A)
+        self.assertEqual(
+            s.u8("demo_map"), want,
+            f"could not select {wname!r} (map {want}), the map whose "
+            f"authored population exceeds the slot table")
+        samples = 0
+        s.nes.set_buttons(0, BUTTON_DOWN)
+        for _ in range(700):
+            s.nes.run_frames(1)
+            if not sync_to_dma(s):
+                continue
+            # THE ORACLE IS THE POSITIONS, NOT 4 x (1 + drawn).
+            # A metasprite straddling a screen edge legitimately places
+            # FEWER than four sprites -- that is what ms_draw_16x16_at
+            # exists to do -- so an equality against four-per-entity is
+            # wrong the moment anything is clipped. It passed here only
+            # because nothing was clipped in the sampled frames, which is
+            # exactly the kind of assertion that fails later for a good
+            # reason. Counting the quadrants each position admits catches a
+            # stale sprite AND survives clipping.
+            r = EmulatedEntityRendering()
+            r.s = s
+            (px, py), ents = r.snapshot()
+            expect = len(r.quadrants(px, py))
+            for _i, ex, ey in ents:
+                expect += len(r.quadrants(ex, ey))
+            live = self.live_oam()
+            self.assertEqual(
+                len(live), expect,
+                f"{len(live)} live OAM entries where the player and "
+                f"{len(ents)} active NPCs admit {expect} visible quadrants; "
+                f"a deactivated NPC's sprites were left behind")
+            self.assertEqual(
+                live, list(range(len(live))),
+                f"live OAM entries are not a contiguous prefix: {live}")
+            samples += 1
+            if samples >= 40:
+                break
+        s.nes.set_buttons(0, 0)
+        print(f"\n    OAM population matched the rendered count on "
+              f"{samples} sampled frames")
+        self.assertGreater(samples, 10, "too few frames sampled")
+
+    def test_a_partially_visible_npc_places_only_its_on_screen_quadrants(self):
+        """§14: partially visible sprites. An NPC straddling the viewport
+        edge must place fewer than four sprites, and the ones it places must
+        be on screen."""
+        s = self.s
+        want, wname = _bounded_map_id()
+        for _ in range(10):
+            if s.u8("demo_map") == want:
+                break
+            s.press(BUTTON_A)
+        self.assertEqual(
+            s.u8("demo_map"), want,
+            f"could not select {wname!r} (map {want}), the map whose "
+            f"authored population exceeds the slot table")
+        r = EmulatedEntityRendering()
+        r.s = s
+        straddled = 0
+        for btn in (BUTTON_DOWN, BUTTON_RIGHT, BUTTON_UP, BUTTON_LEFT):
+            s.nes.set_buttons(0, btn)
+            for _ in range(400):
+                s.nes.run_frames(1)
+                if not sync_to_dma(s):
+                    continue
+                (px, py), ents = r.snapshot()
+                expect = len(r.quadrants(px, py))
+                saw = False
+                for _i, ex, ey in ents:
+                    q = r.quadrants(ex, ey)
+                    expect += len(q)
+                    if 0 < len(q) < 4:
+                        saw = True          # genuinely straddling an edge
+                if saw:
+                    straddled += 1
+                # The placed sprites must be exactly what the positions
+                # admit, straddlers included.
+                self.assertEqual(
+                    len(self.live_oam()), expect,
+                    "a clipped NPC placed the wrong number of quadrants")
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(4)
+        print(f"\n    frames with a genuinely straddling NPC: {straddled}")
+        # A VACUOUS PASS IS THE FAILURE MODE HERE. The first version of this
+        # test counted `ent_visible > ent_drawn`, found zero frames, and
+        # asserted nothing -- it would have passed with the clipping logic
+        # deleted.
+        self.assertGreater(
+            straddled, 0,
+            "no NPC ever straddled a screen edge, so partial visibility was "
+            "not exercised; the walk does not take the camera past an NPC")
+
+    # ------------------------------------------------- capacity behaviour
+
+    def test_the_table_is_never_overfilled_and_nothing_is_refused(self):
+        """§7 and §4: a bounded policy, and `npc_refused` is a diagnostic
+        backstop rather than an ordinary outcome -- the compiler rejects any
+        authored map where overflow is reachable."""
+        s = self.s
+        want, wname = _bounded_map_id()
+        for _ in range(10):
+            if s.u8("demo_map") == want:
+                break
+            s.press(BUTTON_A)
+        self.assertEqual(
+            s.u8("demo_map"), want,
+            f"could not select {wname!r} (map {want}), the map whose "
+            f"authored population exceeds the slot table")
+        peak = 0
+        for btn in (BUTTON_DOWN, BUTTON_RIGHT, BUTTON_UP):
+            s.nes.set_buttons(0, btn)
+            for _ in range(500):
+                s.nes.run_frames(1)
+                peak = max(peak, s.u8("ent_count"))
+                self.assertLessEqual(
+                    s.u8("ent_count"), ENT_MAX,
+                    "more entities active than the table holds")
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(4)
+        print(f"\n    peak active population {peak} of {ENT_MAX}; "
+              f"npc_refused {s.u8('npc_refused')}")
+        self.assertEqual(
+            s.u8("npc_refused"), 0,
+            "an eligible NPC was refused a slot during ordinary traversal")
+        self.assertEqual(s.u8("demo_errors"), 0, "an engine error was counted")
+
+    # --------------------------------------- transitions, §10 and §14
+
+    def test_the_first_visible_destination_frame_has_the_destination_npcs(self):
+        """§10: the source map's population is replaced during the scene
+        load, so the first frame the player sees already carries coherent
+        destination NPCs -- not the previous map's."""
+        import world_routes as WR
+        maps, _ts, walkable = WR.load()
+        conn = next(c for c in WR.connections(maps)
+                    if c["from"] == "village" and c["to"] == "interior")
+        dest_authored = len(maps["interior"].get("npcs") or [])
+        s = self.s
+        legs = WR.route(maps["village"], walkable,
+                        (s.u8("player_mt_x"), s.u8("player_mt_y")), conn["at"])
+        buttons = {"up": BUTTON_UP, "down": BUTTON_DOWN,
+                   "left": BUTTON_LEFT, "right": BUTTON_RIGHT}
+        total = sum(n for _d, n in legs)
+        taken, last = 0, None
+        for direction, n in legs:
+            for _ in range(n):
+                taken += 1
+                last = direction
+                if taken == total:
+                    break
+                tap_step(s, buttons[direction])
+            if taken == total:
+                break
+        m0 = s.u8("demo_map")
+        saw_blank, first = False, None
+        s.nes.set_buttons(0, buttons[last])
+        for _ in range(200):
+            s.nes.run_frames(1)
+            rendering = bool(s.nes.ppu.mask & 0x18)
+            if not rendering:
+                saw_blank = True
+            if s.u8("demo_map") != m0:
+                s.nes.set_buttons(0, 0)
+            if saw_blank and rendering and s.u8("demo_map") != m0:
+                first = True
+                break
+        s.nes.set_buttons(0, 0)
+        self.assertTrue(first, "never reached a visible destination frame")
+        self.assertEqual(s.u8("demo_map"), maps["interior"]["id"])
+        self.assertEqual(
+            s.u8("ent_count"), dest_authored,
+            f"the first visible interior frame holds {s.u8('ent_count')} "
+            f"NPCs; the interior authors {dest_authored}")
+        for i in self.slots():
+            self.assertLess(
+                s.u8("ent_def", i), dest_authored,
+                f"slot {i} holds identity {s.u8('ent_def', i)}, which the "
+                f"interior did not author -- a source-map NPC survived the "
+                f"transition")

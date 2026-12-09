@@ -116,10 +116,21 @@ class FrameBudget:
                 break
         self.nes.run_frames(2)
 
-    def select_large_map(self):
-        for _ in range(4):
+    def select_large_map(self, want=4):
+        """Cycle the diagnostic map selector to `want`.
+
+        DEFAULTS TO THE LARGE MAP, which is where every published figure was
+        measured -- it is the heaviest streaming load, so it is the right
+        worst case for the entity benchmarks. M1-D.2 added a `--map` option
+        because production NPCs live on the DEMONSTRATION maps, and a figure
+        measured on the stress map does not describe what the demonstration
+        ships.
+        """
+        for _ in range(10):
+            if self.u8("demo_map") == want:
+                return True
             self.press(BUTTON_A)
-        return self.u8("demo_map") == 4
+        return self.u8("demo_map") == want
 
     def set_state(self, want):
         if "ent_state" not in self.sym:
@@ -273,6 +284,11 @@ def main():
     ap.add_argument("--map", default=str(REPO / "build" / "jrpg-engine-demo.map"))
     ap.add_argument("--dbg", default=str(REPO / "build" / "jrpg-engine-demo.dbg"))
     ap.add_argument("--states", default="")
+    ap.add_argument("--on-map", type=int, default=4,
+                    help="which demo map to measure on; 4 is the large "
+                         "streaming map every published entity figure "
+                         "used. Production NPCs live on the demonstration "
+                         "maps, so a figure from 4 does not describe them.")
     ap.add_argument("--json", default="")
     args = ap.parse_args()
 
@@ -285,14 +301,15 @@ def main():
         b = FrameBudget(pathlib.Path(args.rom), sym)
         if b.absent:
             print(f"note: absent from this ROM: {', '.join(b.absent)}")
-        if not b.select_large_map():
-            print("!! could not select the large map", file=sys.stderr)
+        if not b.select_large_map(args.on_map):
+            print(f"!! could not select map {args.on_map}", file=sys.stderr)
             return 1
         if not b.set_state(st):
             print(f"!! could not reach state {st}", file=sys.stderr)
             return 1
         print(f"\n{'=' * 86}")
-        print(f"COMPLETE-FRAME ACCOUNTING  state {st}: {BENCH_LABELS[st]}"
+        print(f"COMPLETE-FRAME ACCOUNTING  map {b.u8('demo_map')}, "
+              f"state {st}: {BENCH_LABELS[st]}"
               f"   ({b.u8('ent_count') if 'ent_count' in sym else 0} active)")
         print(f"nominal frame {NOMINAL_FRAME:,} cycles; every cycle charged, "
               f"nothing subtracted from a constant")

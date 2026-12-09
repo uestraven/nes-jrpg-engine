@@ -56,5 +56,33 @@
       "facing": "down",
       "note": "out of the west house, onto the grass below its door"
     }
+  ],
+  "npcs": [
+    {
+      "name": "innkeeper",
+      "at": [
+        2,
+        2
+      ],
+      "facing": "down",
+      "behaviour": "still",
+      "flags": [
+        "solid"
+      ],
+      "interact": 5
+    },
+    {
+      "name": "patron",
+      "at": [
+        9,
+        8
+      ],
+      "facing": "left",
+      "behaviour": "anim",
+      "flags": [
+        "solid"
+      ],
+      "interact": 6
+    }
   ]
 }

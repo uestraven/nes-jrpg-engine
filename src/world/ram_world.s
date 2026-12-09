@@ -122,6 +122,13 @@ map_trans_ptr:  .res 2      ; -> this map's transition list, window B.
                             ; rather than dereferencing it.
 map_trans_count: .res 1     ; records in that list, 0..MAX_TRANSITIONS
 
+; ---- map format 4: this map's NPC list ----
+; A POINTER AND A COUNT, NOT A COPY. §5 forbids duplicating NPC definition
+; tables in internal RAM; the records stay in ROM and are read through
+; window B exactly as the transition list is.
+map_npc_ptr:    .res 2      ; window-B pointer to this map's NPC records
+map_npc_count:  .res 1      ; how many it holds; 0 = this map has no NPCs
+
 ; ---- viewport origin, in metatiles ----
 ; RETAINED for the static renderer and the diagnostic selector. With a camera
 ; the viewport is derived from cam_x/cam_y every frame and these are only the
@@ -291,6 +298,18 @@ ent_visible:    .res 1      ; recomputed by ent_draw_all: inside the viewport
 ent_drawn:      .res 1      ; recomputed by ent_draw_all: given OAM slots
 ent_refused:    .res 1      ; saturating: metasprites refused for want of OAM
 ent_state:      .res 1      ; benchmark population state, 0..ENT_BENCH_STATES-1
+
+; SATURATING: an eligible NPC that found no free slot. A DIAGNOSTIC BACKSTOP
+; AND NOT AN ORDINARY OUTCOME -- the asset compiler rejects any authored map
+; where overflow is reachable for any camera position, so a non-zero value in
+; the demonstration is a defect rather than a designed-for condition.
+npc_refused:    .res 1
+
+; WHICH ACTIVATION TIER THIS MAP USES, computed once per scene load. 0 = the
+; population fits the table, so it was instantiated whole and npc_tick does
+; nothing at all; 1 = a bounded activation window is maintained per frame.
+; One byte to keep the common case a single branch.
+npc_tier2:      .res 1
 
 ; -----------------------------------------------------------------------------
 ; Part 4: the camera and the terrain streamer (M1-C).

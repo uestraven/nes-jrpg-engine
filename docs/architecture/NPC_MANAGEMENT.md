@@ -1,0 +1,263 @@
+# Production NPC management
+
+How NPCs get from authored resource data into entity slots and onto the
+screen. This is the living description of the M1-D.2 implementation; the
+pre-implementation proposal and the decisions behind it are in
+`docs/milestones/M1D2_INVESTIGATION.md`.
+
+Read with `ENTITY_SYSTEM.md` for the slot arrays and the behaviour cache,
+`METASPRITE_RENDERER.md` for composition and clipping, and
+`MAP_TRANSITIONS.md` for the scene-load lifecycle this hooks into.
+
+---
+
+## 1. What is authored, and what is not
+
+An NPC is **map-authored resource data**. The game author edits a map's JSON
+and rebuilds; no assembly is involved.
+
+```json
+"npcs": [
+  { "name": "elder", "at": [3, 1], "facing": "down",
+    "behaviour": "still", "flags": ["solid"], "interact": 1 }
+]
+```
+
+**Not authored, and deliberately so:** NPC-to-NPC or NPC-to-player collision
+behaviour, pathfinding, dialogue, interaction dispatch, quests, scripts or any
+persistent state. `interact` is carried into the ROM and **ignored** by this
+milestone; it exists so a later one does not need a format change.
+
+**`name` is a build-time convenience.** It must be unique within its map and
+is resolved away by the compiler: nothing in the ROM knows it.
+
+---
+
+## 2. The data format
+
+Map format **4**. The header is **23 bytes** — format 3's 20 plus a two-byte
+NPC list pointer at offset 20 and a count at 22. `MAP_HEADER_BYTES` has one
+authoritative definition, in `tools/gen_world_assets.py`, and is emitted into
+`world_defs.inc`; `world.inc` deliberately does not declare it.
+
+An NPC record is **7 bytes**, one field each, no bit packing:
+
+| offset | field |
+|--:|---|
+| 0 | metatile X, **absolute** |
+| 1 | metatile Y, **absolute** |
+| 2 | initial facing, `DIR_*` |
+| 3 | appearance — frame-set index |
+| 4 | behaviour, `ENT_BEH_*` |
+| 5 | persistent `ENT_F_*` flags |
+| 6 | interaction id — reserved, unused |
+
+**Absolute placement is why this is a separate record type from
+`ENT_DEF_*`.** The benchmark's six-byte record stores a *signed offset from
+the map's spawn*, so one synthetic population can follow the selector onto any
+map. Production NPCs belong to one map at one place. A single field meaning
+"absolute" to one consumer and "offset from spawn" to another would be worse
+than two record types, so both formats exist and each has one definition.
+`world.inc` carries build-time assertions that the runtime's `NPC_BYTES` and
+`ENT_MAX` match the compiler's.
+
+Limits: **32 records per map** (`MAX_NPCS_PER_MAP`), **8 active slots**
+(`ENT_MAX`). A map may define more than it can instantiate; see §4.
+
+---
+
+## 3. Identity
+
+| | |
+|---|---|
+| **Authored identity** | the record's index in its map's list, `0..count-1` |
+| **Runtime slot** | `0..ENT_MAX-1`, temporary, reused freely |
+| **The binding** | `ent_def[slot]` = authored identity; `ENT_FREE` ($FF) = empty |
+
+`ent_def` existed before this milestone but was written and never read —
+008-C.2's behaviour cache removed the need to re-reach the ROM record. It now
+*means* something, at **zero RAM cost**, and that is what makes "is this NPC
+already instantiated?" answerable without a second table.
+
+**Stability has a boundary worth stating.** An identity is stable within one
+compiled resource revision and across activation, deactivation and slot
+reuse. It is **not** stable across re-authoring: inserting an NPC earlier in a
+map's list renumbers everything after it. Nothing here persists an identity
+across a build, so that is sufficient — but a future feature that remembers an
+NPC must not assume the index survives editing.
+
+`ENT_FREE` is reserved exclusively for an unoccupied slot and is never a valid
+identity.
+
+---
+
+## 4. Activation
+
+Two tiers, chosen per map by its authored count. The cheap one is the common
+one.
+
+### Tier 1 — the population fits the table
+
+Every NPC is instantiated during `load_scene` and **never deactivated**.
+`npc_tick` returns on its first branch, so there is **no per-frame activation
+work at all**. This covers the village, both interiors and the overworld.
+
+### Tier 2 — the population exceeds the table
+
+`npc_tick` maintains a bounded window each frame:
+
+| | boundary |
+|---|---|
+| **Activate** | the NPC's metatile is within the viewport **+ 2 metatiles** |
+| **Retain** | until it is outside the viewport **+ 4 metatiles** |
+
+**The two margins differ deliberately.** With one boundary a camera resting on
+it would activate and deactivate the same NPC on alternate frames; two
+metatiles of hysteresis is 32 pixels, which at one pixel per frame is 32
+frames of camera travel. `world.inc` asserts at build time that the retention
+margin is the wider of the two.
+
+`npc_tick` **releases before it acquires**, so a camera moving steadily does
+not refuse an NPC merely because the slot it needs has not been freed yet.
+
+### Overflow is deterministic, and should never happen
+
+Eligible definitions are considered in **ascending authored identity** and
+take only **free** slots. **Nothing is ever evicted** — an already-active NPC
+keeps its slot, in particular a visible one — because there is no eviction
+path in the code at all. An eligible NPC that finds no free slot is not
+activated and increments the saturating `npc_refused`.
+
+`npc_refused` is a **diagnostic backstop, not an operating mode**: the asset
+compiler rejects any map where more definitions can be inside the *retention*
+window than there are slots, for any camera position. A non-zero counter in
+authored content is a defect.
+
+---
+
+## 5. What deactivation discards
+
+**Everything.** Position, animation pose, walk phase, step progress and
+behaviour timer are all dropped when a slot is freed. Returning
+re-instantiates the NPC **from its authored definition**, at its authored
+metatile and facing.
+
+**So a pacing NPC appears to return home if you walk away and come back.**
+That is a real, visible consequence, stated here rather than hidden: there is
+**no off-screen simulation** and no persistent NPC state. Tier-1 maps never
+deactivate, which is another reason to prefer a population that fits.
+
+---
+
+## 6. Slot integrity
+
+* **Every required field is initialized on activation**, including on reuse: a
+  slot that kept a previous NPC's pose, walk phase or timer would animate
+  wrongly or move on a stale schedule.
+* **`ent_beh` is written explicitly from the record.** 008-C.2's third
+  acceptance condition: the cache has one initialization point, no
+  invalidation point and no runtime check, so a missed write is permanent and
+  silent. `npc_activate` is that point for a production NPC.
+* **Phased scheduling is preserved.** `ent_timer = slot * 8 + 8`, applied at
+  every activation. M1-D.0's second condition is that eight synchronized
+  movement decisions during row streaming overrun the frame by 567 cycles;
+  phasing by slot index means a batch of NPCs activating together as the
+  camera enters a populated region get phases 8, 16, 24 … and decide across 64
+  frames instead of on one.
+* **Duplicates are impossible**: `npc_activate` asks `npc_slot_of` whether the
+  identity is already present and does nothing if it is.
+* **No OAM is left behind.** `ms_end` parks every entry the frame did not
+  claim, so a slot that stops being drawn is cleaned by the existing
+  publication handshake. There is no sprite cleanup in the NPC code.
+
+### `ent_count` is a population count, and nothing iterates on it
+
+This matters enough to state plainly. `ent_update_all` and `ent_draw_all`
+**iterate the whole table** and skip unoccupied slots with the `ENT_F_ACTIVE`
+test they already performed.
+
+They used to loop while `cnt1 < ent_count`, which was correct only because
+spawning filled slots contiguously and nothing ever deactivated — so
+`ent_count` was an occupied-prefix extent that happened to equal the
+population. Once activation frees slots the two meanings diverge: deactivate
+slot 0 of eight and a prefix bound scans 0..6, leaving the NPC in slot 7 never
+updated and never drawn. **It would freeze, then vanish.**
+
+Compaction was rejected: moving an NPC between slots would change its runtime
+slot, churn OAM assignment and complicate every duplicate-instance and
+stale-sprite argument, for no benefit at a table of eight. Noncontiguous
+occupancy is normal and is exercised — 255 frames of it in one walk of the
+bounded map.
+
+---
+
+## 7. Compiler validation
+
+Every one of these is a **build failure**, and §6 of the assignment forbids
+silently truncating an authored population:
+
+* a duplicate authored identity within a map;
+* an unknown appearance reference;
+* a behaviour the runtime does not implement;
+* an invalid facing;
+* a position outside the map;
+* a position on unwalkable terrain — the NPC would be stranded, the same
+  failure a bad spawn causes;
+* two NPCs on one metatile, which overlap exactly;
+* an unsupported flag — `ACTIVE`, `VISIBLE` and `DRAWN` are runtime bits the
+  engine owns per frame and are not authorable;
+* a malformed field or encoding, including a misspelled field name;
+* more records than the format supports.
+
+### The two production authoring constraints
+
+**Capacity.** For every camera position the map admits, the number of
+definitions whose movement envelope intersects the **retention** window must
+not exceed `ENT_MAX`. The retention margin is used, not the activation one,
+because a retained NPC lingers out to the wider boundary — counting only what
+is newly eligible would under-count exactly the case that overflows.
+
+**Scanline coverage.** No more than **three** NPC metasprite bands may cover
+one scanline. A 16×16 metasprite puts two sprites on each of its sixteen
+scanlines, so four metasprites reach the hardware's eight-per-scanline limit —
+**and the player is one of them.**
+
+This is a constraint on *scanline coverage*, **not** a cap on the total
+rendered population: the hardware renders more than three NPCs happily when
+their bands do not overlap.
+
+### The pacing envelope is measured, not reasoned
+
+A pacer's band is its authored row widened by `PACE_ENVELOPE_METATILES` (3).
+
+That constant exists because the first estimate was wrong. The pacing timer is
+`MOVE_STEP_FRAMES * 4` = 64 frames, which read as four metatiles of travel at
+one pixel per frame. **It is not.** `behaviour` runs only for an *idle*
+entity, so the timer is an idle **wait between single steps**: on expiry the
+entity reverses and starts **one** step, and the direction strictly alternates,
+so a pacer oscillates locally. Measured excursion over 24,000 frames is **2
+metatiles**, stable against a 6,000-frame sample; the constant is set one
+above it. The behaviour routine was not changed to match the wrong reading.
+
+---
+
+## 8. Cost
+
+`npc_tick` costs nothing on a tier-1 map — one branch. On a tier-2 map it
+scans the slot table and the definition list once per frame. Current measured
+figures are in `M1D2_REPORT.md`; headroom claims come from
+`tools/frame_budget.py`, which charges every cycle including the NMI, never
+from per-routine attribution.
+
+---
+
+## 9. What this is not
+
+* **No spatial index, entity streaming or scheduler.** A linear scan of at
+  most 32 definitions, once per frame, on one map.
+* **No off-screen simulation and no persistence** — §5.
+* **No behaviour beyond the four classifications that already existed.**
+* **No collision change, pathfinding, dialogue, interaction, shop, quest,
+  script or combat.** All excluded by assignment 010 §16.
+* **No claim that eight active NPCs render without flicker.** Eight is an
+  *activation* capacity; three overlapping bands is the rendering limit.

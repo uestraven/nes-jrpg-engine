@@ -56,5 +56,20 @@
       "facing": "down",
       "note": "out of the east house, onto the grass below its door"
     }
+  ],
+  "npcs": [
+    {
+      "name": "porter",
+      "at": [
+        3,
+        5
+      ],
+      "facing": "right",
+      "behaviour": "pace_h",
+      "flags": [
+        "solid"
+      ],
+      "interact": 7
+    }
   ]
 }

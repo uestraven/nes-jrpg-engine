@@ -323,3 +323,182 @@ before implementing**, because it changes existing test expectations.
 Nothing in §1–§8 of this document requires a decision to proceed; items 2 and
 3 are reversible. Only item 1 changes existing expectations, which is why it
 is flagged.
+
+---
+
+# Addendum — architecture approved at `186d051`, and two corrections
+
+Assignment 010's architecture approval. Option A approved, `ENT_MAX = 8`,
+format 4, the 23-byte header and the 7-byte record all approved. This addendum
+records the decisions that the approval *changed* or *sharpened*, so the
+implementation is working from one document.
+
+## 12. The pacing envelope — my §5 figure was wrong
+
+**I claimed a pacer travels four metatiles each way. It does not.** The
+architect caught the error and it was mine: I read the 64-frame timer as 64
+frames of continuous movement at one pixel per frame.
+
+`behaviour` is called **only for an idle entity** — `ent_update_all` calls
+`step_advance` when `ent_step` is non-zero and `behaviour` only on the `idle`
+branch. So the timer is an **idle wait between single steps**, not a travel
+time. When it expires the entity reverses and starts **one**
+`MOVE_STEP_FRAMES` step. Direction strictly alternates on every expiry — the
+code flips bit 0 of the facing, or picks `LEFT`/`UP` from a perpendicular
+facing — so **a pacer oscillates locally rather than traversing.**
+
+Measured, not reasoned (state 9, the moving eight-active fixture):
+
+| | |
+|---|---|
+| sample | 24,000 frames, ~400 s emulated |
+| max excursion, either axis | **2 metatiles** |
+| `PACE_ENVELOPE_METATILES` | **3** — one above measured |
+
+Per slot, over 399 emulated seconds:
+
+| slot | behaviour | authored | X range | ΔX | Y range | ΔY |
+|--:|---|---|---|--:|---|--:|
+| 0 | `PACE_H` | (5,5) | 4..5 | 1 | 5..5 | 0 |
+| 1 | `PACE_V` | (11,9) | 11..11 | 0 | 8..9 | 1 |
+| 2 | `ANIM` | (4,11) | 4..4 | 0 | 11..11 | 0 |
+| 3 | `PACE_H` | (15,14) | 13..15 | **2** | 14..14 | 0 |
+| 4 | `PACE_H` | (0,0) | 0..2 | **2** | 0..0 | 0 |
+| 5 | `PACE_V` | (15,0) | 15..15 | 0 | 0..2 | **2** |
+| 6 | `PACE_V` | (0,14) | 0..0 | 0 | 12..14 | **2** |
+| 7 | `PACE_H` | (0,13) | 0..1 | 1 | 13..13 | 0 |
+
+**The envelope has converged**: a 6,000-frame sample gave the same maximum of
+2, so this is the behaviour's actual bound rather than a sample that had not
+yet seen the worst case. The slots that reach 2 are the ones against a map
+edge — slots 3, 4, 5 and 6 all start on row or column 0, 14 or 15 — which is
+the blocked-step drift described above, and exactly why this was measured
+instead of derived. An unobstructed pacer moves 1.
+
+A blocked step still reverses and resets the timer, which is how an entity
+beside an obstacle or a map edge can drift slightly further than a single
+tile — so the envelope is not exactly ±1 and must be measured rather than
+derived.
+
+**`PACE_ENVELOPE_METATILES` is set conservatively above the measured maximum**
+and is the single constant the compiler's capacity and scanline checks use.
+The behaviour routine itself is **not changed** — §5 is explicit that NPC
+behaviour must not be altered to match a wrong reading of its timing.
+
+### Consequence for the scanline rule
+
+The vertical span of a `PACE_V` NPC is therefore far smaller than I first
+proposed. The conservative spans the compiler will use:
+
+| behaviour | vertical metatile span | scanlines |
+|---|---|---|
+| `STILL`, `ANIM`, `PACE` (horizontal — Y never changes) | 1 | 16 |
+| `PACE_V` | 1 + 2 × `PACE_ENVELOPE_METATILES` | correspondingly larger |
+
+My original proposal reserved a 144-scanline band for a vertical pacer, which
+would have made them nearly unusable. That restriction is withdrawn as
+unfounded.
+
+## 13. `ent_count` — the §7 hazard, confirmed
+
+**Both loops currently use `ent_count` as their iteration bound.**
+`ent_update_all` and `ent_draw_all` each set `cnt1 = 0` and loop while
+`cnt1 < ent_count`. That is correct **only** because spawning fills slots
+0..n−1 contiguously and nothing ever deactivates — so `ent_count` is today an
+**occupied-prefix extent** that happens to equal the population.
+
+With deactivation creating holes the two meanings diverge, and treating a
+population count as a bound would **skip active NPCs in higher slots**:
+deactivate slot 0 of eight and the loops scan 0..6, so slot 7 stops being
+updated and stops being drawn — a visible NPC freezes and then disappears.
+
+**Decision, per §7's "use the simplest correct implementation":**
+
+* **`ent_count` is a population count** — how many slots are occupied. It is
+  informational: tests and reports read it, and **nothing iterates on it.**
+* **Both loops iterate the whole table, 0..`ENT_MAX`−1**, and skip unoccupied
+  slots with the `ENT_F_ACTIVE` test *both loops already perform*. No new
+  branch, no compaction, no high-water mark.
+
+Compaction was rejected: moving an NPC between slots changes its runtime slot
+identity, churns OAM assignment and would complicate every duplicate-instance
+and stale-sprite argument, for no benefit at a table of eight.
+
+The cost is iterating empty slots — about fifteen cycles each for the flag
+test and loop overhead — on maps whose population is below eight. At
+`ENT_MAX = 8` the worst case is unchanged, and the integrated measurement
+required by §12 will charge it.
+
+## 14. Overflow priority — §4's clarification
+
+**Retained NPCs keep their slots. Nothing is ever evicted.**
+
+* An already-active NPC is never displaced, and in particular never a visible
+  one — §4 forbids evicting a visible entity to prioritise a lower authored
+  index.
+* Newly eligible definitions compete only for **free** slots, in ascending
+  authored identity, which is deterministic and independent of scan history.
+* An eligible NPC that finds no free slot is **not activated** and increments
+  the saturating `npc_refused` counter.
+
+`npc_refused` is a **diagnostic backstop and not an ordinary outcome**, as §4
+requires: the compiler rejects any authored map where overflow is reachable,
+so a non-zero counter in the demonstration is a defect rather than a
+designed-for condition.
+
+## 15. The compiler's capacity check uses the RETENTION window
+
+§4: validation must account for retained NPCs as well as newly eligible ones.
+A retained NPC lingers out to the **retention** boundary, so counting only
+what is newly eligible would under-count.
+
+The check therefore asks: for every camera position the map admits, how many
+definitions have a movement envelope intersecting **viewport + 4 metatiles**
+(the retention margin, not the 2-metatile activation margin)? That count must
+not exceed `ENT_MAX`. Movement envelope means the authored tile expanded by
+`PACE_ENVELOPE_METATILES` in the pacing axis, so actual NPC movement and
+partially visible metasprites are both accounted for.
+
+## 16. Identity stability — §3's distinction, recorded
+
+An authored identity is the definition's **index within one compiled map**.
+It is stable **within a compiled resource revision** and across activation,
+deactivation and reuse. It is **not** stable across reordering of the authored
+definitions: moving an NPC earlier in a map's `npcs` list changes its index
+and therefore its identity.
+
+Nothing in this milestone persists an identity across a build, so that is
+sufficient. Any future feature that stores an identity — a quest flag, a
+remembered conversation — must not assume the index survives re-authoring.
+`ENT_FREE` ($FF) is reserved exclusively for an unoccupied slot and is never
+a valid identity, which caps `MAX_NPCS_PER_MAP` below 255 regardless of other
+limits.
+
+## 17. Phased scheduling — preserved at activation and reuse
+
+M1-D.0's second acceptance condition: eight synchronized movement decisions
+during row streaming violate the frame budget by −567 cycles, and the
+benchmark is safe only because it phases the behaviour timers.
+
+The existing initialization is `ent_timer = slot * 8 + 8`, derived from the
+**slot index**. That is kept, and applied **at every slot initialization
+including reuse**, so a batch of NPCs activating on the same frame as the
+camera enters a populated region receive phases 8, 16, 24 … 64 and their
+first movement decisions are staggered across 64 frames rather than landing
+together.
+
+## 18. Rendered population — what will and will not be claimed
+
+§6 of the approval is explicit, and it corrects a second thing I would have
+got wrong. The three-NPC-spans-per-scanline rule is an **authoring constraint
+on scanline coverage**, not a cap on the total rendered population: **the
+hardware will render more than three NPC metasprites when their scanline
+coverage is distributed**, because the eight-sprite limit is per scanline.
+
+So:
+
+* the authoring rule limits how many NPCs may *overlap one scanline*;
+* the previously qualified eight-active / three-rendered workload stays a
+  **CPU planning reference, not an unconditional guarantee**;
+* no claim about a higher supported rendered population will be made until
+  the integrated production runtime is measured.

@@ -143,7 +143,29 @@ ENT_LAYOUT_SPARSE_MOVE = 3
         stx ent_state
 state_ok:
         lda ent_bench_counts, x
+        ; ---- CAP AT THE PRODUCTION TABLE ----
+        ; States 5 and 7 declare twelve, which was the table size before
+        ; M1-D.2 reduced it to eight so production NPC state could fit the RAM
+        ; reservation. The twelve ROM-resident records are retained -- they
+        ; cost no RAM -- and the cap is EXPLICIT here rather than emergent
+        ; from a loop bound, because silently spawning a different number than
+        ; the table declares is how a benchmark stops measuring what its name
+        ; says. Approval §1 approves the cap; the historical twelve-active
+        ; figures stand as M1-D.0 evidence and are not re-measured.
+        cmp #ENT_MAX
+        bcc count_ok
+        lda #ENT_MAX
+count_ok:
         sta cnt0                    ; NPCs to spawn
+        ; RE-TEST THE COUNT EXPLICITLY. `sta` does not touch the flags, so
+        ; before the cap above was inserted this `bne` read the Z the
+        ; `lda ent_bench_counts, x` had set -- exactly what was wanted. The
+        ; inserted `cmp #ENT_MAX` then became the last flag-setting
+        ; instruction, so at state 0 the test compared 0 against 8, found
+        ; them unequal and SPAWNED THE BENCHMARK POPULATION over the
+        ; production NPCs. It cost an afternoon to find and the symptom was
+        ; one slot holding a spawn-relative benchmark position.
+        lda cnt0
         bne have_count
         jmp done                    ; state 0 is the control: player only
 have_count:
@@ -342,8 +364,23 @@ clamp_y:
 ; Clobbers A, X, Y, tmp0, tmp1, cnt1.
 ; -----------------------------------------------------------------------------
 .proc ent_update_all
-        lda ent_count
-        beq done
+        ; ITERATES THE WHOLE TABLE, NOT ent_count.
+        ;
+        ; This loop used to run while cnt1 < ent_count, which was correct only
+        ; because spawning filled slots 0..n-1 contiguously and nothing ever
+        ; deactivated -- so ent_count was an occupied-prefix extent that
+        ; happened to equal the population. M1-D.2's activation policy frees
+        ; slots, so the two meanings diverge: deactivate slot 0 of eight and a
+        ; population-count bound would scan 0..6, leaving the NPC in slot 7
+        ; never updated and never drawn -- it would freeze, then vanish.
+        ;
+        ; `ent_count` IS NOW A POPULATION COUNT and nothing iterates on it.
+        ; The bound is the table, and unoccupied slots are skipped by the
+        ; ENT_F_ACTIVE test this loop already performed: no new branch, no
+        ; compaction, no high-water mark. Compaction was rejected because
+        ; moving an NPC between slots would change its runtime slot, churn OAM
+        ; assignment and complicate every duplicate-instance and stale-sprite
+        ; argument, for no benefit at a table of eight.
         lda #0
         sta cnt1                    ; slot index; X is needed for indexing
 
@@ -370,7 +407,7 @@ animate:
 next:
         inc cnt1
         lda cnt1
-        cmp ent_count
+        cmp #ENT_MAX                ; the table, not the population
         bcc slot_loop
 done:
         rts
@@ -715,9 +752,23 @@ done:
         lda #0
         sta ent_visible
         sta ent_drawn
-        lda ent_count
-        beq done
-
+        ; ITERATES THE WHOLE TABLE, NOT ent_count.
+        ;
+        ; This loop used to run while cnt1 < ent_count, which was correct only
+        ; because spawning filled slots 0..n-1 contiguously and nothing ever
+        ; deactivated -- so ent_count was an occupied-prefix extent that
+        ; happened to equal the population. M1-D.2's activation policy frees
+        ; slots, so the two meanings diverge: deactivate slot 0 of eight and a
+        ; population-count bound would scan 0..6, leaving the NPC in slot 7
+        ; never updated and never drawn -- it would freeze, then vanish.
+        ;
+        ; `ent_count` IS NOW A POPULATION COUNT and nothing iterates on it.
+        ; The bound is the table, and unoccupied slots are skipped by the
+        ; ENT_F_ACTIVE test this loop already performed: no new branch, no
+        ; compaction, no high-water mark. Compaction was rejected because
+        ; moving an NPC between slots would change its runtime slot, churn OAM
+        ; assignment and complicate every duplicate-instance and stale-sprite
+        ; argument, for no benefit at a table of eight.
         lda #0
         sta cnt1
 slot_loop:
@@ -774,7 +825,7 @@ placed:
 next:
         inc cnt1
         lda cnt1
-        cmp ent_count
+        cmp #ENT_MAX                ; the table, not the population
         bcc slot_loop
 done:
         rts
@@ -955,7 +1006,7 @@ ent_def_table:
         .byte  12,   9, ENT_BEH_STILL, 0, ENT_F_SOLID, 9
         .byte <(-12),  <(-9), ENT_BEH_PACE,  0, ENT_F_SOLID, 10
         .byte  14,  <(-9), ENT_BEH_ANIM,  0, ENT_F_SOLID, 11
-.assert * - ent_def_table = ENT_MAX * ENT_DEF_BYTES, error, "the distributed layout does not hold ENT_MAX records"
+.assert * - ent_def_table = ENT_BENCH_RECORDS * ENT_DEF_BYTES, error, "the distributed layout does not hold ENT_BENCH_RECORDS records"
 
 ; -----------------------------------------------------------------------------
 ; ent_def_crowd -- the CONCENTRATED layout. Every record on ONE metatile row.
@@ -983,7 +1034,7 @@ ent_def_crowd:
         .byte  12,   0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 9
         .byte  <(-10),  0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 10
         .byte  <(-12),  0, ENT_BEH_ANIM,  0, ENT_F_SOLID, 11
-.assert * - ent_def_crowd = ENT_MAX * ENT_DEF_BYTES, error, "the concentrated layout does not hold ENT_MAX records"
+.assert * - ent_def_crowd = ENT_BENCH_RECORDS * ENT_DEF_BYTES, error, "the concentrated layout does not hold ENT_BENCH_RECORDS records"
 ; -----------------------------------------------------------------------------
 ; ent_def_sparse -- the EIGHT-ACTIVE / THREE-RENDERED resource fixture.
 ;
@@ -1018,7 +1069,7 @@ ent_def_sparse:
         .byte      30,      30, ENT_BEH_STILL, 0, ENT_F_SOLID, 9
         .byte      30,      30, ENT_BEH_STILL, 0, ENT_F_SOLID, 10
         .byte      30,      30, ENT_BEH_STILL, 0, ENT_F_SOLID, 11
-.assert * - ent_def_sparse = ENT_MAX * ENT_DEF_BYTES, error, "the sparse layout does not hold ENT_MAX records"
+.assert * - ent_def_sparse = ENT_BENCH_RECORDS * ENT_DEF_BYTES, error, "the sparse layout does not hold ENT_BENCH_RECORDS records"
 
 ; -----------------------------------------------------------------------------
 ; ent_def_sparse_move -- the MOVING eight-active / three-rendered fixture.
@@ -1062,6 +1113,6 @@ ent_def_sparse_move:
         .byte      30,      30, ENT_BEH_STILL , 0, ENT_F_SOLID, 9
         .byte      30,      30, ENT_BEH_STILL , 0, ENT_F_SOLID, 10
         .byte      30,      30, ENT_BEH_STILL , 0, ENT_F_SOLID, 11
-.assert * - ent_def_sparse_move = ENT_MAX * ENT_DEF_BYTES, error, "the moving sparse layout does not hold ENT_MAX records"
+.assert * - ent_def_sparse_move = ENT_BENCH_RECORDS * ENT_DEF_BYTES, error, "the moving sparse layout does not hold ENT_BENCH_RECORDS records"
 
 

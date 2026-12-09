@@ -90,5 +90,59 @@
       "facing": "up",
       "note": "the east house door"
     }
+  ],
+  "npcs": [
+    {
+      "name": "elder",
+      "at": [
+        3,
+        1
+      ],
+      "facing": "down",
+      "behaviour": "still",
+      "flags": [
+        "solid"
+      ],
+      "interact": 1
+    },
+    {
+      "name": "child",
+      "at": [
+        14,
+        5
+      ],
+      "facing": "left",
+      "behaviour": "anim",
+      "flags": [
+        "solid"
+      ],
+      "interact": 2
+    },
+    {
+      "name": "merchant",
+      "at": [
+        2,
+        9
+      ],
+      "facing": "right",
+      "behaviour": "pace_h",
+      "flags": [
+        "solid"
+      ],
+      "interact": 3
+    },
+    {
+      "name": "guard",
+      "at": [
+        13,
+        13
+      ],
+      "facing": "up",
+      "behaviour": "still",
+      "flags": [
+        "solid"
+      ],
+      "interact": 4
+    }
   ]
 }

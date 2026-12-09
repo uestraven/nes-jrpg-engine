@@ -74,5 +74,137 @@
       "facing": "up",
       "note": "the path south of the village"
     }
+  ],
+  "npcs": [
+    {
+      "name": "o0",
+      "at": [
+        2,
+        2
+      ],
+      "facing": "down",
+      "behaviour": "still",
+      "flags": [
+        "solid"
+      ],
+      "interact": 30
+    },
+    {
+      "name": "o1",
+      "at": [
+        3,
+        27
+      ],
+      "facing": "right",
+      "behaviour": "pace_h",
+      "flags": [
+        "solid"
+      ],
+      "interact": 31
+    },
+    {
+      "name": "o2",
+      "at": [
+        13,
+        2
+      ],
+      "facing": "down",
+      "behaviour": "anim",
+      "flags": [
+        "solid"
+      ],
+      "interact": 32
+    },
+    {
+      "name": "o3",
+      "at": [
+        29,
+        14
+      ],
+      "facing": "right",
+      "behaviour": "still",
+      "flags": [
+        "solid"
+      ],
+      "interact": 33
+    },
+    {
+      "name": "o4",
+      "at": [
+        8,
+        20
+      ],
+      "facing": "down",
+      "behaviour": "pace_h",
+      "flags": [
+        "solid"
+      ],
+      "interact": 34
+    },
+    {
+      "name": "o5",
+      "at": [
+        28,
+        3
+      ],
+      "facing": "left",
+      "behaviour": "anim",
+      "flags": [
+        "solid"
+      ],
+      "interact": 35
+    },
+    {
+      "name": "o6",
+      "at": [
+        29,
+        26
+      ],
+      "facing": "up",
+      "behaviour": "still",
+      "flags": [
+        "solid"
+      ],
+      "interact": 36
+    },
+    {
+      "name": "o7",
+      "at": [
+        2,
+        14
+      ],
+      "facing": "left",
+      "behaviour": "pace_h",
+      "flags": [
+        "solid"
+      ],
+      "interact": 37
+    },
+    {
+      "name": "o8",
+      "at": [
+        13,
+        27
+      ],
+      "facing": "up",
+      "behaviour": "anim",
+      "flags": [
+        "solid"
+      ],
+      "interact": 38
+    },
+    {
+      "name": "o9",
+      "at": [
+        22,
+        9
+      ],
+      "facing": "left",
+      "behaviour": "still",
+      "flags": [
+        "solid"
+      ],
+      "interact": 39
+    }
   ]
 }

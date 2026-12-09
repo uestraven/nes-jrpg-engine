@@ -246,7 +246,7 @@ def main() -> int:
                          "timing, config, integration, save, stress, session, "
                          "transport, guard, determinism, world, "
                          "world-player, world-scroll, world-seam, "
-                         "world-entities, world-transitions, "
+                         "world-entities, world-transitions, world-npcs, "
                          "capture-transition, world-timing, "
                          "world-stress")
     ap.add_argument("--quiet", action="store_true")
@@ -388,6 +388,21 @@ def main() -> int:
                             "comparison configurations: the two style-"
                             "parameterised runs this replaced can no longer "
                             "be expressed, because there is no style to pass")
+
+    if want("world-npcs"):
+        suite.run_item("qualify_world_npcs.lua", "authentic",
+                       name="world-npcs", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-D.2 production NPC management on an "
+                            "independent emulator: every connected "
+                            "environment's authored population verified by "
+                            "ordinary controller traversal, the bounded "
+                            "activation map walked until the activation and "
+                            "retention boundaries are both genuinely "
+                            "crossed, and the absence of flat-fill frames "
+                            "and stale OAM taken from ACTUAL VIDEO rather "
+                            "than a shadow buffer, which §15 requires be "
+                            "distinguished")
 
     if want("capture-transition"):
         suite.run_item("capture_transition.lua", "authentic",

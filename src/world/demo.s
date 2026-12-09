@@ -156,6 +156,11 @@ steady:
         lda trans_pending
         bne main_loop
 
+        ; Activation maintenance BEFORE the update, so an NPC activated this
+        ; frame is updated and drawn on that same frame instead of appearing
+        ; one frame late. On a map whose population fits the table this is a
+        ; single branch that returns immediately.
+        jsr npc_tick
         jsr ent_update_all
         jsr camera_update
         jsr stream_update
@@ -218,6 +223,19 @@ map_ok:
         ; ent_set_state re-reads ent_state, so the reviewer's chosen population
         ; follows them from map to map.
         jsr ent_set_state
+        ; ---- THEN THE DESTINATION'S OWN AUTHORED NPCs ----
+        ; §10: the source map's population is replaced with the destination's
+        ; during the existing scene load, so the FIRST VISIBLE destination
+        ; frame already carries coherent destination NPCs. This runs before
+        ; the composition below, which is what makes that true.
+        ;
+        ; ent_set_state still owns the BENCHMARK populations and still runs
+        ; first: it clears the table through ent_init and spawns whatever the
+        ; selector asks for. npc_load then fills the remaining free slots
+        ; with this map's authored NPCs, so neither system needs to know
+        ; about the other. At the production default -- benchmark state 0,
+        ; player only -- authored NPCs get the whole table.
+        jsr npc_load
 
         ; Both physical nametables are filled here, in forced blank. Assignment
         ; 007 section 9 permits rendering-disabled bulk initialisation at scene
@@ -506,6 +524,10 @@ cycle_population:
 store_state:
         sta ent_state
         jsr ent_set_state
+        ; The benchmark selector clears the whole table, so the authored
+        ; NPCs have to be re-instantiated or cycling populations would
+        ; silently empty the map until the next scene load.
+        jsr npc_load
         rts
 
 try_start:

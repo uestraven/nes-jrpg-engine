@@ -74,6 +74,10 @@ WORLD_NEEDED = (
     # here deliberately -- CLAUDE.md §6b.
     "ms_prev", "ent_drawn",
     "trans_pending", "trans_was_walk", "trans_sup_valid",
+    # M1-D.2 production NPCs. A Mesen script raises on a symbol that
+    # is not in the prelude, so these must be exported for the NPC
+    # qualification to read them at all.
+    "npc_refused", "npc_tier2", "map_npc_count",
     "trans_sup_x", "trans_sup_y", "entry_valid", "entry_mt_x", "entry_mt_y",
     "entry_dir", "player_arrived", "fade_level", "fade_refused",
     "map_trans_count",

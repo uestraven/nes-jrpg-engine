@@ -441,8 +441,16 @@ def encode_metatile_flags(mt: dict) -> int:
 #   6    tileset id           16,17 TRANSITION LIST POINTER  (format 3)
 #   7    palette id           18    TRANSITION COUNT         (format 3)
 #   8    initial view x       19    reserved
-#   9    initial view y
-MAP_HEADER_BYTES = 20
+#   9    initial view y       20,21 NPC LIST POINTER         (format 4)
+#                             22    NPC COUNT                (format 4)
+#
+# FORMAT 4 ADDS THREE BYTES AND THE HEADER IS TWENTY-THREE. Format 3 had no
+# spare left -- byte 19 is the last of the two bytes format 2 emitted without
+# accounting for them, and the transition list already claimed 16-18. There is
+# one authoritative definition of this size, here, and world_defs.inc is
+# emitted from it; `world.inc` deliberately does NOT declare it, because that
+# was the sixth duplicated-constant defect in this project.
+MAP_HEADER_BYTES = 23
 
 # A TRANSITION IS SIX BYTES, ONE FIELD EACH, NO BIT PACKING. §5 forbids
 # packing merely to preserve a previous size, and a packed facing would save
@@ -459,6 +467,88 @@ TRANSITION_BYTES = 6
 # running off the end of the bank. A terminator sentinel would have to be a
 # coordinate value no trigger could use, and every coordinate is usable.
 MAX_TRANSITIONS_PER_MAP = 16
+
+# ---- map format 4: map-authored production NPCs ----
+#
+# A SEVEN-BYTE RECORD, ONE FIELD EACH, NO BIT PACKING. Assignment 010's
+# architecture approval §2 approves this width and forbids unnecessary
+# packing; the free low bits of the flags byte would have saved one byte per
+# NPC against a few dozen in the whole demonstration, and ROM is at about
+# 14.6 KiB of 512.
+#
+#   0 metatile x (ABSOLUTE)   4 behaviour classification (ENT_BEH_*)
+#   1 metatile y (ABSOLUTE)   5 persistent entity flags (ENT_F_*)
+#   2 initial facing (DIR_*)  6 interaction id, RESERVED and unused
+#   3 appearance / frame set
+#
+# ABSOLUTE, NOT SPAWN-RELATIVE, and that is the point of a separate record
+# type. The benchmark's ENT_DEF_* record stores a SIGNED OFFSET FROM THE MAP'S
+# SPAWN so that one synthetic population can follow the selector onto any map.
+# Production NPCs belong to one map at one place. Making one field mean
+# "absolute" to one consumer and "offset" to another would be worse than
+# having two record types, so the two formats stay distinct and each has one
+# authoritative definition.
+NPC_BYTES = 7
+
+# The production slot table. ENT_MAX in world.inc must equal this; a host test
+# asserts it rather than trusting the comment.
+NPC_MAX_ACTIVE = 8
+
+# An authored map may DEFINE more NPCs than can be active at once -- that is
+# the large-map case the demonstration exercises -- but not more than a count
+# byte can express, and not so many that the activation window could overflow.
+MAX_NPCS_PER_MAP = 32
+
+# THE VERIFIED PACING ENVELOPE, in metatiles, measured rather than reasoned.
+#
+# A first estimate read the pacing timer as continuous movement: the timer is
+# MOVE_STEP_FRAMES * 4 = 64 frames, which at one pixel per frame looked like
+# four metatiles. THAT WAS WRONG, and the architect caught it. `behaviour`
+# runs only for an IDLE entity, so the timer is an idle WAIT between single
+# steps: when it expires the entity reverses and starts ONE
+# MOVE_STEP_FRAMES step. Direction strictly alternates on every expiry -- the
+# code flips bit 0 of the facing, or picks LEFT/UP from a perpendicular facing
+# -- so a pacer oscillates locally instead of traversing.
+#
+# Measured excursion is recorded in M1D2_INVESTIGATION.md §12 and this
+# constant is set conservatively above it. A blocked step still resets the
+# timer, which is how an entity beside an obstacle can drift slightly further
+# than a single tile.
+PACE_ENVELOPE_METATILES = 3
+
+# How many NPC metasprite bands may overlap ONE scanline. The NES draws
+# eight sprites per scanline; a 16x16 metasprite contributes two to each
+# of its sixteen lines, so four metasprites reach the limit and THE PLAYER
+# IS ONE OF THEM. This is a constraint on scanline COVERAGE, not a cap on
+# the total rendered population: the hardware renders more than three NPCs
+# happily when their bands do not overlap.
+NPC_SCANLINE_NPCS = 3
+
+# THE ACTIVATION WINDOW, in metatiles beyond the viewport. These must match
+# NPC_ACTIVATE_MARGIN and NPC_RETAIN_MARGIN in world.inc, which the runtime
+# asserts against the generated copies rather than trusting this comment.
+#
+# THE CAPACITY CHECK USES THE RETENTION MARGIN, NOT THE ACTIVATION MARGIN: a
+# retained NPC keeps its slot out to the wider boundary, so counting only what
+# is newly eligible would under-count exactly the case that overflows.
+NPC_ACTIVATE_MARGIN = 2
+NPC_RETAIN_MARGIN = 4
+
+# Behaviour names, as authored, and their ENT_BEH_* values. ONLY THE
+# CLASSIFICATIONS THE RUNTIME ALREADY IMPLEMENTS: assignment 010 §16 excludes
+# advanced behaviour, so an authored map cannot ask for one that does not
+# exist. A host test asserts these against world.inc.
+BEHAVIOURS = {"still": 0, "anim": 1, "pace_h": 2, "pace_v": 3}
+
+# Which behaviours move, and along which axis. The compiler needs this to
+# expand an NPC's authored tile into the envelope its metasprite can occupy.
+BEHAVIOUR_MOVES = {"still": None, "anim": None, "pace_h": "x", "pace_v": "y"}
+
+# Authored entity flags and their ENT_F_* bits. ACTIVE, VISIBLE and DRAWN are
+# RUNTIME bits the engine owns per frame and are deliberately NOT authorable:
+# authoring ENT_F_ACTIVE would let a map claim a slot the activation policy
+# is responsible for.
+NPC_FLAGS = {"solid": 0x40}
 
 # Facing names, as authored. These must agree with DIR_* in world.inc, which
 # a host test asserts rather than trusting this comment.
@@ -622,6 +712,236 @@ def _collision_of(ts: dict, grid, x: int, y: int) -> int:
     mt = ts["metatiles"][grid[y][x]]
     name = TERRAIN_ALIASES.get(mt["collision"], mt["collision"])
     return COLLISION[name]
+
+
+def _npc_envelope(npc: dict) -> tuple:
+    """The metatile rectangle an NPC's body can occupy, inclusive.
+
+    The authored tile expanded by the VERIFIED pacing envelope along the axis
+    the behaviour moves on. The envelope constant is measured, not derived --
+    see PACE_ENVELOPE_METATILES.
+    """
+    x, y = npc["at"]
+    axis = BEHAVIOUR_MOVES[npc["behaviour"]]
+    r = PACE_ENVELOPE_METATILES
+    if axis == "x":
+        return (x - r, y, x + r, y)
+    if axis == "y":
+        return (x, y - r, x, y + r)
+    return (x, y, x, y)
+
+
+def _npc_scanlines(npc: dict) -> tuple:
+    """(first, last) screen scanline an NPC's metasprite can cover.
+
+    A metasprite is 16 pixels tall, so an NPC on metatile row y covers
+    y*16 .. y*16+15, widened by the pacing envelope when it paces vertically.
+    Map-relative, which is what matters: two NPCs can only contend for a
+    scanline if their map-relative bands overlap, whatever the camera does.
+    """
+    _x0, y0, _x1, y1 = _npc_envelope(npc)
+    return (y0 * 16, y1 * 16 + 15)
+
+
+def validate_npcs(maps: list, ts: dict, limits: dict,
+                  sprite_names: list) -> None:
+    """Every §6 check for map-authored NPC definitions.
+
+    A malformed NPC is a BUILD FAILURE. The runtime has no way to recover
+    from an NPC inside a wall or a behaviour classification that does not
+    exist, and §6 forbids silently truncating an authored population.
+    """
+    mt_names = [mt["name"] for mt in ts["metatiles"]]
+    known_fields = {"at", "facing", "appearance", "behaviour", "flags",
+                    "interact", "name", "note", "$comment"}
+
+    for m in maps:
+        where = m["_path"]
+        npcs = m.get("npcs")
+        if npcs is None:
+            m["_npcs"] = []
+            continue
+        if not isinstance(npcs, list):
+            raise AssetError(f"{where}: npcs is {npcs!r}, expected a list")
+        if len(npcs) > MAX_NPCS_PER_MAP:
+            raise AssetError(
+                f"{where}: {len(npcs)} NPC definitions, over the "
+                f"{MAX_NPCS_PER_MAP} this format supports. The population is "
+                f"NOT truncated: that would ship a map missing NPCs its "
+                f"author wrote down")
+
+        seen_names, seen_tiles, out = {}, {}, []
+        for n, npc in enumerate(npcs):
+            at = f"{where}: npcs[{n}]"
+            if not isinstance(npc, dict):
+                raise AssetError(f"{at}: expected an object, found {npc!r}")
+            unknown = set(npc) - known_fields
+            if unknown:
+                raise AssetError(
+                    f"{at}: unknown field(s) {sorted(unknown)}. A misspelled "
+                    f"field would be silently ignored and the NPC would not "
+                    f"be what it says")
+
+            # ---- position ----
+            pos = npc.get("at")
+            if (not isinstance(pos, list) or len(pos) != 2
+                    or not all(isinstance(v, int) for v in pos)):
+                raise AssetError(f"{at}: \"at\" is {pos!r}, expected "
+                                 f"[x, y] in metatiles")
+            px, py = pos
+            if not 0 <= px < m["width"] or not 0 <= py < m["height"]:
+                raise AssetError(
+                    f"{at}: position {pos} is outside the "
+                    f"{m['width']}x{m['height']} map {m['_name']!r}")
+            if _collision_of(ts, m["_grid"], px, py) != COLLISION["open"]:
+                raise AssetError(
+                    f"{at}: position {pos} is metatile "
+                    f"{mt_names[m['_grid'][py][px]]!r}, whose collision class "
+                    f"is not open. The NPC would stand inside terrain it "
+                    f"cannot leave -- the same failure a bad spawn causes")
+            if tuple(pos) in seen_tiles:
+                raise AssetError(
+                    f"{at}: position {pos} is already used by "
+                    f"npcs[{seen_tiles[tuple(pos)]}]. Two NPCs on one "
+                    f"metatile overlap exactly and one is invisible")
+            seen_tiles[tuple(pos)] = n
+
+            # ---- symbolic identity, if authored ----
+            # §3: resolved at build time; the COMPILED identity is the index.
+            label = npc.get("name")
+            if label is not None:
+                if not isinstance(label, str) or not label:
+                    raise AssetError(f"{at}: \"name\" is {label!r}, "
+                                     f"expected a non-empty string")
+                if label in seen_names:
+                    raise AssetError(
+                        f"{at}: name {label!r} is already used by "
+                        f"npcs[{seen_names[label]}] in this map. An authored "
+                        f"identity must be unique within its map")
+                seen_names[label] = n
+
+            # ---- facing ----
+            face = npc.get("facing", "down")
+            if face not in FACINGS:
+                raise AssetError(f"{at}: facing {face!r} is not one of "
+                                 f"{sorted(FACINGS)}")
+
+            # ---- appearance, resolved to a frame-set index ----
+            look = npc.get("appearance", sprite_names[0])
+            if look not in sprite_names:
+                raise AssetError(
+                    f"{at}: appearance {look!r} is not a compiled sprite "
+                    f"set. Known: {sorted(sprite_names)}")
+
+            # ---- behaviour ----
+            beh = npc.get("behaviour", "still")
+            if beh not in BEHAVIOURS:
+                raise AssetError(
+                    f"{at}: behaviour {beh!r} is not one the runtime "
+                    f"implements. Supported: {sorted(BEHAVIOURS)}")
+
+            # ---- flags ----
+            flags = npc.get("flags") or []
+            if not isinstance(flags, list):
+                raise AssetError(f"{at}: flags is {flags!r}, expected a list")
+            bits = 0
+            for f in flags:
+                if f not in NPC_FLAGS:
+                    raise AssetError(
+                        f"{at}: flag {f!r} is not authorable. Supported: "
+                        f"{sorted(NPC_FLAGS)}. ACTIVE, VISIBLE and DRAWN are "
+                        f"runtime bits the engine owns per frame")
+                bits |= NPC_FLAGS[f]
+
+            # ---- reserved interaction id ----
+            inter = npc.get("interact", 0)
+            if not isinstance(inter, int) or not 0 <= inter <= 255:
+                raise AssetError(
+                    f"{at}: interact is {inter!r}, expected 0..255. It is "
+                    f"reserved and carried but unused this milestone")
+
+            out.append({
+                "index": n, "name": label, "at": [px, py],
+                "facing": face, "appearance": look,
+                "appearance_id": sprite_names.index(look),
+                "behaviour": beh, "flag_bits": bits, "interact": inter,
+                "note": npc.get("note", ""),
+            })
+        m["_npcs"] = out
+
+    _validate_npc_capacity(maps, limits)
+
+
+def _validate_npc_capacity(maps: list, limits: dict) -> None:
+    """Refuse a map whose activation window could overflow, or whose NPCs
+    could contend for one scanline.
+
+    §4 and §6: the activation policy must never have to refuse an ordinary
+    authored NPC, and the author must not be able to create a scene the
+    hardware cannot draw. Both are checked here, at build time, so
+    `npc_refused` stays a diagnostic backstop rather than a normal outcome.
+    """
+    vw = limits["viewport_metatiles_x"]
+    vh = limits["viewport_metatiles_y"]
+
+    for m in maps:
+        npcs = m["_npcs"]
+        if not npcs:
+            continue
+        where, name = m["_path"], m["_name"]
+
+        # ---- 1. the activation window, swept over every camera position ----
+        # THE RETENTION MARGIN, NOT THE ACTIVATION MARGIN. A retained NPC
+        # keeps its slot out to the wider boundary, so counting only what is
+        # newly eligible would under-count exactly the case that overflows.
+        r = NPC_RETAIN_MARGIN
+        worst, worst_at = 0, None
+        for cy in range(0, max(1, m["height"] - vh + 1)):
+            for cx in range(0, max(1, m["width"] - vw + 1)):
+                lo_x, hi_x = cx - r, cx + vw - 1 + r
+                lo_y, hi_y = cy - r, cy + vh - 1 + r
+                n = 0
+                for npc in npcs:
+                    x0, y0, x1, y1 = _npc_envelope(npc)
+                    if x1 >= lo_x and x0 <= hi_x and y1 >= lo_y and y0 <= hi_y:
+                        n += 1
+                if n > worst:
+                    worst, worst_at = n, (cx, cy)
+        if worst > NPC_MAX_ACTIVE:
+            raise AssetError(
+                f"{where}: with the camera at metatile {worst_at}, {worst} "
+                f"NPC definitions are inside the retention window "
+                f"(viewport + {r} metatiles) but only {NPC_MAX_ACTIVE} slots "
+                f"exist. The activation policy would have to refuse an "
+                f"ordinary NPC, which §4 does not permit as a gameplay "
+                f"outcome. Spread them out or remove one")
+        m["_npc_worst_window"] = worst
+
+        # ---- 2. scanline contention ----
+        # A 16x16 metasprite puts TWO sprites on each of its sixteen
+        # scanlines, so four metasprites reach the hardware's eight-per-line
+        # limit -- and the player is one of them. Three NPC bands may overlap
+        # a line; a fourth could drop out.
+        spans = [(_npc_scanlines(npc), npc) for npc in npcs]
+        edges = sorted({e for (lo, hi), _ in spans for e in (lo, hi + 1)})
+        worst_line, worst_set = 0, []
+        for e in edges:
+            here = [npc for (lo, hi), npc in spans if lo <= e <= hi]
+            if len(here) > worst_line:
+                worst_line, worst_set = len(here), here
+        if worst_line > NPC_SCANLINE_NPCS:
+            who = ", ".join(
+                f"npcs[{n['index']}]{' ' + repr(n['name']) if n['name'] else ''}"
+                f" at {n['at']} ({n['behaviour']})" for n in worst_set)
+            raise AssetError(
+                f"{where}: {worst_line} NPCs in {name!r} can cover one "
+                f"scanline, over the {NPC_SCANLINE_NPCS} the hardware leaves "
+                f"once the player is counted -- a 16x16 metasprite puts two "
+                f"sprites on each of its sixteen scanlines and the limit is "
+                f"eight per line. Sprites would drop out. The NPCs are: "
+                f"{who}. A vertically pacing NPC covers a wider band because "
+                f"its envelope is {PACE_ENVELOPE_METATILES} metatiles")
+        m["_npc_worst_scanline"] = worst_line
 
 
 def validate_transitions(maps: list, ts: dict, limits: dict) -> None:
@@ -883,11 +1203,22 @@ def emit_maps_inc(maps: list, limits: dict) -> str:
         else:
             lines.append("        .addr 0                      "
                          "; no transitions")
+        npcs = m.get("_npcs") or []
         lines += [
             f"        .byte {len(trans)}                      "
             f"; transition count",
             "        .byte 0                      "
-            "; reserved -> 20-byte header",
+            "; reserved",
+        ]
+        if npcs:
+            lines.append(f"        .addr map_{name}_npcs        "
+                         f"; NPC list (format 4)")
+        else:
+            lines.append("        .addr 0                      "
+                         "; no NPCs")
+        lines += [
+            f"        .byte {len(npcs)}                      "
+            f"; NPC count -> 23-byte header",
             "",
             f"map_{name}_rows:",
         ]
@@ -916,6 +1247,32 @@ def emit_maps_inc(maps: list, limits: dict) -> str:
                     f"   ; -> {tr['to_name']} {tr['enter']} "
                     f"facing {tr['facing']}{note}")
             lines.append("")
+        if npcs:
+            lines += [
+                f"; ---- {name}: {len(npcs)} NPC(s), {NPC_BYTES} bytes each "
+                f"----",
+                "; x, y, facing, appearance, behaviour, flags, interaction.",
+                "; X AND Y ARE ABSOLUTE map-local metatiles -- unlike the",
+                "; benchmark's ENT_DEF_* records, whose coordinates are signed",
+                "; offsets from the map's spawn. The count is in the header at",
+                "; offset 22; there is no terminator.",
+                ";",
+                "; THE RECORD'S INDEX IS THE NPC'S IDENTITY: stable within",
+                "; this compiled map and across activation, deactivation and",
+                "; slot reuse. Reordering this list renumbers them.",
+                f"map_{name}_npcs:",
+            ]
+            for npc in npcs:
+                label = f" {npc['name']!r}" if npc["name"] else ""
+                note = f"  ; {npc['note']}" if npc["note"] else ""
+                lines.append(
+                    f"        .byte {npc['at'][0]}, {npc['at'][1]}, "
+                    f"{FACINGS[npc['facing']]}, {npc['appearance_id']}, "
+                    f"{BEHAVIOURS[npc['behaviour']]}, "
+                    f"${npc['flag_bits']:02X}, {npc['interact']}"
+                    f"   ; [{npc['index']}]{label} at {npc['at']} "
+                    f"{npc['behaviour']} facing {npc['facing']}{note}")
+            lines.append("")
     return "\n".join(lines) + "\n"
 
 
@@ -936,6 +1293,13 @@ def emit_defs_inc(ts: dict, maps: list, limits: dict,
         f"WORLD_TILESET_VERSION = {ts['version']}",
         f"WORLD_MAP_VERSION     = {limits['map_format_version']}",
         f"MAP_HEADER_BYTES      = {MAP_HEADER_BYTES}",
+        f"NPC_BYTES_GEN         = {NPC_BYTES}",
+        f"NPC_MAX_ACTIVE_GEN    = {NPC_MAX_ACTIVE}",
+        f"MAX_NPCS_PER_MAP      = {MAX_NPCS_PER_MAP}",
+        f"NPC_PACE_ENVELOPE     = {PACE_ENVELOPE_METATILES}",
+        f"NPC_SCANLINE_NPCS_GEN = {NPC_SCANLINE_NPCS}",
+        f"NPC_ACT_MARGIN_GEN    = {NPC_ACTIVATE_MARGIN}",
+        f"NPC_RET_MARGIN_GEN    = {NPC_RETAIN_MARGIN}",
         f"TRANSITION_BYTES      = {TRANSITION_BYTES}",
         f"MAX_TRANSITIONS       = {MAX_TRANSITIONS_PER_MAP}",
         f"VIEW_MT_W             = {limits['viewport_metatiles_x']}",
@@ -1123,6 +1487,13 @@ def main() -> int:
         ss = load_sprite_set(root, sprite_names[0])
         sprite_frames = parse_sprite_sheet(root / ss["sheet"])
         sprite_order = validate_sprite_set(ss, sprite_frames)
+
+        # NPCs LAST OF THE VALIDATORS. Every grid must exist before a terrain
+        # check can run, and the sprite set must be loaded before an authored
+        # appearance can be resolved to a frame-set index -- §3 requires
+        # symbolic references be resolved at build time, which means the
+        # thing they name has to exist by now.
+        validate_npcs(maps, ts, limits, sprite_names)
 
         chr_data = build_chr(ts, tiles, cfg["chr_rom_bytes"],
                              ss, sprite_frames, sprite_order)
