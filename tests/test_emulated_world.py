@@ -9047,31 +9047,47 @@ class EmulatedInteractionDispatch(unittest.TestCase):
         name, m, _npcs = _here(s)
         self.assertEqual(s.u8("ent_state"), 0, "state 0 is production")
 
-        s.press(BUTTON_SELECT)
-        self.assertNotEqual(s.u8("ent_state"), 0,
-                            "SELECT should have changed the population")
-        count = s.u8("map_npc_count")
+        # THE FIXTURE MUST STAND ON OPEN TERRAIN, and several benchmark
+        # states are tried to find one. ent_set_state clamps a fixture to the
+        # map but does NOT require walkable terrain, so a fixture can sit
+        # inside a wall -- and then `player_can_enter` refuses the target
+        # before the ent_state gate is ever consulted. The second version of
+        # this test picked exactly such a fixture, at (5,5) on a village
+        # wall, and `break_act_benchmark_guard.py` passed again.
+        import world_routes as WR
+        open_tiles = WR.grid_of(m, walkable)
 
-        # A fixture entity whose ent_def would pass the validity bound, and
-        # which the player can actually reach.
-        target = None
-        for i in range(ENT_MAX):
-            if not (s.u8("ent_flags", i) & ENT_F_ACTIVE):
+        target, count = None, 0
+        for _ in range(ENT_BENCH_STATES):
+            s.press(BUTTON_SELECT)
+            if s.u8("ent_state") == 0:
                 continue
-            d = s.u8("ent_def", i)
-            if d >= count:
-                continue        # the bound check alone would reject it
-            at = (s.u8("ent_mt_x", i), s.u8("ent_mt_y", i))
-            for (dx, dy), btn in _NAV_BUTTON.items():
-                stand = (at[0] - dx, at[1] - dy)
-                here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
-                if _tile_path(m, walkable, here, stand) is None:
+            count = s.u8("map_npc_count")
+            for i in range(ENT_MAX):
+                if not (s.u8("ent_flags", i) & ENT_F_ACTIVE):
                     continue
-                if _navigate(s, m, walkable, stand):
-                    target = (i, d, at, btn)
+                d = s.u8("ent_def", i)
+                if d >= count:
+                    continue    # the bound check alone would reject it
+                at = (s.u8("ent_mt_x", i), s.u8("ent_mt_y", i))
+                if at not in open_tiles:
+                    continue    # terrain would refuse before the gate
+                for (dx, dy), btn in _NAV_BUTTON.items():
+                    stand = (at[0] - dx, at[1] - dy)
+                    if stand not in open_tiles:
+                        continue
+                    here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+                    if _tile_path(m, walkable, here, stand) is None:
+                        continue
+                    if _navigate(s, m, walkable, stand):
+                        target = (i, d, at, btn)
+                        break
+                if target:
                     break
             if target:
                 break
+        self.assertNotEqual(s.u8("ent_state"), 0,
+                            "a synthetic population should be selected")
 
         self.assertIsNotNone(
             target,
