@@ -6039,7 +6039,46 @@ class EmulatedMovingEntityStability(unittest.TestCase):
     BURST = 40
     STATE = 9                       # 8 active / 3 rendered, moving
     RENDERED = 3
-    RESERVATION = 4500
+
+    # THE SYNTHETIC RESERVATION WAS REVISED FROM 4,500 TO 3,750 BY THE
+    # ARCHITECT, in assignment 011's final architectural review §1 and §2.
+    #
+    # THIS IS A BUDGET REVISION AND NOT A CLAIM THAT 4,500 PASSED. The review
+    # says so in those words. What happened:
+    #
+    #   historical measured minimum   4,571 cycles   (008-C.2, no collision)
+    #   current measured minimum      4,081 cycles   (frame 32427 of 36,232)
+    #   deficit against the old 4,500   -419 cycles
+    #   margin against the new 3,750    +331 cycles
+    #   actual missed deadlines            0
+    #
+    # 750 cycles per frame are now allocated to collision processing out of
+    # the original 4,500-cycle future-system allocation, leaving 3,750 as the
+    # minimum remaining reserve for THIS synthetic workload.
+    #
+    # THE 490-CYCLE DIFFERENCE BETWEEN THE TWO MINIMA IS NOT AN ISOLATED
+    # COLLISION COST, and §1 forbids describing it as one without a
+    # demonstration. 4,571 was measured on a build with no map-transition
+    # service, no production NPC management and no collision; the current
+    # figure carries all three. The accounting is CUMULATIVE across them.
+    #
+    # THIS IS THE SYNTHETIC STRESS CONTRACT, NOT THE PRODUCTION ONE.
+    # Production qualification keeps 4,500 -- see EmulatedProductionVblank-
+    # Budget and tools/frame_budget.py -- and the authored overworld measures
+    # well inside it. Do not quote this number as a production figure.
+    RESERVATION = 3750
+    SUPERSEDED_RESERVATION = 4500
+
+    def test_the_revised_synthetic_reservation_is_the_approved_one(self):
+        """The revision is an architectural decision with a specific value,
+        so it is pinned rather than left as a bare literal. A later edit that
+        drifts this number is changing an approved contract."""
+        self.assertEqual(self.RESERVATION, 3750)
+        self.assertEqual(self.SUPERSEDED_RESERVATION, 4500)
+        self.assertEqual(
+            self.SUPERSEDED_RESERVATION - self.RESERVATION, 750,
+            "the approved allocation to collision processing is 750 cycles "
+            "per frame out of the original 4,500")
 
     def test_the_moving_eight_active_workload_sustains_the_full_run(self):
         support.skip_if_quick(

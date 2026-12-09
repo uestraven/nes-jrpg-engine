@@ -62,35 +62,82 @@ radius-based connectivity check.**
 
 ---
 
-## 3. Measured figures, and which to quote
+## 3. The resource contract, and which figure to quote
+
+### Two contracts, kept apart
+
+| | reservation | measured | status |
+|---|--:|--:|---|
+| **Production qualification** | **4,500**, unchanged | overworld worst idle 5,336 | **+836**, 0 overruns, 0 missed deadlines |
+| **Synthetic stress**, 8 active / 3 rendered moving | **3,750**, REVISED | 4,081 (frame 32427 of 36,232) | **+331**, 0 missed deadlines |
+| Synthetic stress, 2-NPC workload | **4,500**, unchanged | — | still passes; **not** revised |
+
+**The synthetic reservation was revised from 4,500 to 3,750 by the architect**
+(final review §1), allocating a provisional **750 cycles per frame** to
+collision out of the original 4,500-cycle future-system allocation. **It was a
+budget revision, not a pass:** the former 4,500 was missed by **419** cycles.
+`EmulatedMovingEntityStability` holds `RESERVATION = 3750` and
+`SUPERSEDED_RESERVATION = 4500`, with a test pinning both.
+
+### Linked, cumulative allocation out of the original 4,500
 
 | | |
 |---|--:|
-| `tile_occupied`, worst single call | **387 cycles** |
-| mean | 292 |
+| Historical minimum, 008-C.2 (no transitions, no NPCs, no collision) | 4,571 |
+| Current minimum, same workload, all three present | **4,081** |
+| Cumulative difference | **490** |
+
+**That 490 is NOT an isolated collision cost** and must not be described as
+one — final review §1. It spans **transition detection, production NPC
+management and collision processing together**, and nothing here apportions
+it between them. An earlier draft of the report did claim it as collision's
+own cost; that is withdrawn.
+
+**The remaining 3,750 is a reserve, not spare capacity.** It has already been
+reduced once.
+
+### What IS isolated
+
+| | cycles |
+|---|--:|
+| `tile_occupied`, worst call, 6 authored NPCs | 387 |
+| **`tile_occupied`, worst call, 8 active** | **435** |
+| mean | 292–303 |
 | minimum (early-out on the player) | 71 |
-| worst frame query total | **693 cycles** |
-| most queries in one frame | 2 |
+| **worst total in one frame** (2 queries) | **762** |
 | queries per frame, walking | 0.41 |
 | **queries per frame, blocked and holding** | **1.02** |
 
-**Collision costs 11 cycles on the binding frame** — overworld mixed route,
-baseline 5,347 idle against 5,336 with collision, measured back-to-back on
-two ROMs with one tool. It costs 326–387 on walking frames, which have
-7,000+ cycles of idle.
+**Collision costs 11 cycles on the binding production frame** — 5,347 → 5,336,
+measured back-to-back on two ROMs with one tool — and 326–387 on walking
+frames, which have 7,000+ idle. Quote **that** delta, not an absolute: it is
+the only figure with both sides from the same run.
 
-**Quote the delta, not an absolute.** `M1D2_REPORT.md`'s 4,717-cycle /
-+217 figure **is not reproduced** by `frame_budget.py` on the baseline build,
-which gives 5,347 twice over; the gap is unexplained and
-`M1D3_REPORT.md` §3 records it rather than resolving it by preference.
-Subtracting a cost measured here from an absolute measured elsewhere would
-have reported a reservation breach the controlled comparison does not show.
+**M1-D.2's published 4,717 / +217 is NOT reproduced.** `frame_budget.py` on
+the baseline rebuilt from `e2d5acb` (hash-verified `3785232d…`, tool unchanged
+since before that commit) gives **5,347 twice over**. Unexplained. Do not
+subtract a cost measured on one build from an absolute measured on another.
 
 | | |
 |---|--:|
 | internal RAM free | **553** (was 565) |
 | reservation margin | **41 bytes** — held |
 | new per-entity bytes | **0** |
+| diagnostic instrumentation | **12 bytes**, six 16-bit counters, **not gameplay state** |
+
+The twelve instrumentation bytes are accepted for this milestone and are
+reported separately from persistent gameplay state, which gained **nothing**.
+
+## 3a. Qualification record
+
+| | |
+|---|--:|
+| `make test-parallel` | **705 / 705**, 0 failed, 0 errored, **0 skipped**, 1,114.8 s |
+| inventory | 705 discovered; 0 missing, 0 duplicated, 0 unexpected |
+| artifacts during the run | ROM hash identical before and after |
+| authentic Mesen | **35 items, 1,651 checks, 0 failed** |
+| determinism | both ROMs byte-identical |
+| **production ROM** | `2f49343374c01fce77b4fbcbc09d55f6acc4049871ec552d02d91dfae83d6816` |
 
 ---
 
@@ -178,3 +225,52 @@ Four, one per rule, each breaking exactly one thing. Apply with
 * **In a Mesen harness, tap a step — do not hold until arrival.** A held
   direction chains the next step before the release, so the player overshoots
   by one tile and every later leg is wrong.
+
+---
+
+## 8. Owner playtesting instructions
+
+**ROM:** `release-demo/` (or `build/jrpg-engine-demo.nes`). NTSC, MMC3,
+controller 1 only. Nothing here needs a debugger — every behaviour below is
+visible on screen.
+
+### What to look for first, in the village
+
+You start in the fence gap at the centre.
+
+1. **Walk into someone.** The elder is north-west, up past the fence gap and
+   left along the top. Walk into them and hold the direction. **You stop, you
+   face them, and you keep facing them** — the press is acknowledged even
+   though you cannot move. Release nothing; just push a different direction
+   and you walk off immediately.
+2. **Walk through the cat.** South of the path, below the pond's east side at
+   (9,11), there is a **non-solid** NPC. You walk straight over it and stand
+   on the same tile. That is correct and deliberate: it is the only non-solid
+   figure in the demonstration, and it exists so the rule is visible.
+3. **Watch the merchant pace** between the two houses on the top row. Stand
+   in its way: it stops, turns, and goes the other way at its own pace. It
+   will not walk through you and you will not walk through it.
+
+### The other maps
+
+* **Overworld** — south through the village gate. Six NPCs, two of them
+  pacing. The widest map, so this is where streaming and collision coincide.
+* **Interior** — the west house door. Carries the demonstration's **vertical**
+  pacer, in the right-hand aisle; it paces up and down between the wall and
+  the stone band.
+* **Storeroom** — the east house door. One pacer.
+
+### Two things that are correct, not bugs
+
+* **A pacer can get stuck against a wall** if you corner it: with you on one
+  side and a wall on the other it has no legal move and stands still until you
+  step away. Measured and expected.
+* **You cannot follow immediately behind a moving NPC.** It holds the tile it
+  is leaving for the whole sixteen frames of its step, so you wait a moment.
+  That is what stops the two of you occupying one tile.
+
+### What is NOT in this build
+
+No talking, no dialogue, no interaction when you press A at an NPC — `interact`
+is carried in the map data and deliberately ignored. No combat, no inventory,
+no saving your position. NPCs do not follow you, wander, or have schedules.

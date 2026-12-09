@@ -275,10 +275,15 @@ silently truncating an authored population:
 * **a solid stationary NPC on the spawn tile, a transition trigger or a
   destination entry tile** — it would block that tile for the life of the
   scene (M1-D.3);
-* **a solid pacer whose envelope covers one of those tiles** — it vacates, so
-  passage is never denied, but a door that works only sometimes is refused
-  too, with a message that says which hazard it is;
-* **solid stationary NPCs that cut the only route between those tiles**;
+* **a solid pacer whose TERRAIN-REACHABLE SEGMENT contains one of those
+  tiles** — a pacer is **not** assumed to vacate: a refused step shifts its
+  oscillation window, and a pacer pinned between the player and a wall has no
+  legal step either way. The segment is the maximal contiguous open run along
+  its movement axis, **not** the authored tile widened by
+  `PACE_ENVELOPE_METATILES`, which is a measured excursion and bounds nothing
+  once steps can be refused;
+* **solid NPCs that cut the only route between those tiles**, pacer segments
+  included;
 * **a non-solid NPC exactly on one of those tiles** — refused as a
   presentation defect, explicitly *not* as an obstruction, because a
   non-solid NPC obstructs nothing;
@@ -294,7 +299,10 @@ because a retained NPC lingers out to the wider boundary — counting only what
 is newly eligible would under-count exactly the case that overflows.
 
 **Scanline coverage.** No more than **three** NPC metasprite bands may cover
-one scanline. A 16×16 metasprite puts two sprites on each of its sixteen
+one scanline, and **every rendered NPC counts, non-solid ones included** — a
+non-solid NPC obstructs nothing but is drawn exactly like a solid one. A
+`pace_v` NPC's band is its whole terrain-reachable column run; a `pace_h`
+NPC's stays 16 scanlines, because it never changes row. A 16×16 metasprite puts two sprites on each of its sixteen
 scanlines, so four metasprites reach the hardware's eight-per-scanline limit —
 **and the player is one of them.**
 
@@ -302,9 +310,20 @@ This is a constraint on *scanline coverage*, **not** a cap on the total
 rendered population: the hardware renders more than three NPCs happily when
 their bands do not overlap.
 
-### The pacing envelope is measured, not reasoned
+### The pacing envelope is measured, and it is NOT a displacement bound
 
-A pacer's band is its authored row widened by `PACE_ENVELOPE_METATILES` (3).
+**`PACE_ENVELOPE_METATILES` no longer bounds anything in the authoring
+checks.** M1-D.3 measured a pacer's excursion growing from 1 to 2 metatiles
+under sustained blocking, and the three-metatile figure survived only because
+that pacer ran out of map. A pacer's reachable set is now derived from
+terrain — see `ENTITY_COLLISION.md` §8 — and `_npc_envelope` raises rather
+than fall back to the radius.
+
+The constant is retained for the historical record and for the scanline
+comparison in the tests. What follows describes how it was measured and why
+the first estimate of it was wrong; it is not a bound.
+
+A pacer's band was its authored row widened by `PACE_ENVELOPE_METATILES` (3).
 
 That constant exists because the first estimate was wrong. The pacing timer is
 `MOVE_STEP_FRAMES * 4` = 64 frames, which read as four metatiles of travel at

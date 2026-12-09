@@ -226,16 +226,45 @@ class HostNpcCompilerValidation(unittest.TestCase):
         self.assertIn("scanline", msg)
 
     def test_a_vertical_pacer_reserves_a_wider_band_than_a_still_npc(self):
-        """The envelope is behaviour-dependent and MEASURED, not assumed: a
-        vertical pacer's metasprite can cover rows its authored tile does not,
-        so the scanline check must widen its band by the verified pacing
-        envelope."""
-        still = {"at": [3, 5], "facing": "down", "behaviour": "still"}
-        pacer = {"at": [3, 5], "facing": "down", "behaviour": "pace_v"}
-        lo_s, hi_s = G._npc_scanlines(
-            dict(still, behaviour="still", index=0, name=None))
-        lo_p, hi_p = G._npc_scanlines(
-            dict(pacer, behaviour="pace_v", index=0, name=None))
+        """A vertical pacer's metasprite can cover rows its authored tile
+        does not, so the scanline check must widen its band.
+
+        REWRITTEN FOR THE TERRAIN-DERIVED ENVELOPE. This used to assert the
+        band equalled `16 * (1 + 2 * PACE_ENVELOPE_METATILES)` -- the
+        authored row widened by a fixed radius. That radius bounds nothing
+        once steps can be refused (M1-D.3 measured a pacer's excursion
+        growing under blocking), so the band is now the TERRAIN-REACHABLE
+        column run, and the assertion is about that instead.
+        """
+        v = self.village
+        # A column with a genuinely bounded open run, found rather than
+        # assumed, so the test does not depend on one map's geometry.
+        found = None
+        for x in range(v["width"]):
+            for y in range(v["height"]):
+                if G._collision_of(self.ts, v["_grid"], x, y) \
+                        != G.COLLISION["open"]:
+                    continue
+                e = G._npc_envelope({"at": [x, y], "behaviour": "pace_v"},
+                                    v, self.ts)
+                run = e[3] - e[1] + 1
+                if 2 <= run <= 8:
+                    found = ((x, y), run)
+                    break
+            if found:
+                break
+        self.assertIsNotNone(
+            found, "the village has no column with a bounded open run, so "
+                   "this test cannot say anything about widening")
+        (x, y), run = found
+
+        still = {"at": [x, y], "behaviour": "still", "index": 0,
+                 "name": None}
+        pacer = {"at": [x, y], "behaviour": "pace_v", "index": 0,
+                 "name": None}
+        lo_s, hi_s = G._npc_scanlines(still, v, self.ts)
+        lo_p, hi_p = G._npc_scanlines(pacer, v, self.ts)
+
         self.assertEqual(hi_s - lo_s + 1, 16,
                          "a stationary NPC covers exactly its 16 scanlines")
         self.assertGreater(
@@ -243,9 +272,49 @@ class HostNpcCompilerValidation(unittest.TestCase):
             "a vertical pacer must reserve a wider scanline band than a "
             "stationary NPC, or the check would under-count it")
         self.assertEqual(
-            hi_p - lo_p + 1, 16 * (1 + 2 * G.PACE_ENVELOPE_METATILES),
-            "the band should be the authored row widened by the envelope "
-            "in both directions")
+            hi_p - lo_p + 1, 16 * run,
+            f"the band should be the whole terrain-reachable run of "
+            f"{run} metatiles at column {x}, which is what actually bounds "
+            f"the pacer")
+
+    def test_a_horizontal_pacer_does_not_widen_its_scanline_band(self):
+        """THE DISCRIMINATING CASE. A pace_h NPC never changes row, so its
+        band is 16 scanlines however long its segment is. A check that
+        widened every pacer would over-reserve and refuse valid maps."""
+        v = self.village
+        found = None
+        for x in range(v["width"]):
+            for y in range(v["height"]):
+                if G._collision_of(self.ts, v["_grid"], x, y) \
+                        != G.COLLISION["open"]:
+                    continue
+                e = G._npc_envelope({"at": [x, y], "behaviour": "pace_h"},
+                                    v, self.ts)
+                if e[2] - e[0] + 1 >= 2:
+                    found = (x, y)
+                    break
+            if found:
+                break
+        self.assertIsNotNone(found, "no row with a multi-tile open run")
+        x, y = found
+        lo, hi = G._npc_scanlines(
+            {"at": [x, y], "behaviour": "pace_h", "index": 0, "name": None},
+            v, self.ts)
+        self.assertEqual(hi - lo + 1, 16,
+                         "a horizontal pacer stays on one metatile row, so "
+                         "its scanline band must not widen")
+
+    def test_the_envelope_refuses_to_guess_without_terrain(self):
+        """A pacer's envelope cannot be derived from the record alone, and
+        the function must say so rather than fall back to a radius -- a
+        silent fallback is how the unsound bound would come back."""
+        with self.assertRaises(G.AssetError) as caught:
+            G._npc_envelope({"at": [3, 5], "behaviour": "pace_h"})
+        self.assertIn("not a bound", str(caught.exception))
+        # A stationary NPC needs no terrain and must still work.
+        self.assertEqual(
+            G._npc_envelope({"at": [3, 5], "behaviour": "still"}),
+            (3, 5, 3, 5))
 
     # --------------------------------------------------- format authority, §5
 
@@ -509,48 +578,60 @@ class HostNpcPlacementProtection(unittest.TestCase):
 
     # --------------------------------------------- transient obstruction
 
-    def test_a_pacers_envelope_over_a_trigger_is_rejected(self):
-        """A pacer vacates, so this is not fatal -- but a door that works
-        only sometimes is still refused, and the message must say which kind
-        of hazard it is so the author is not misled.
+    def test_a_pacers_terrain_segment_over_a_protected_tile_is_rejected(self):
+        """§4: a pacer whose TERRAIN-REACHABLE SEGMENT can reach a protected
+        tile is refused, because a pacer cannot be assumed to vacate.
 
-        The probe tile is SEARCHED FOR rather than computed as
-        trigger + envelope: the first version of this test put it three
-        metatiles east of the village's south door and landed in the pond,
-        so the validator refused it for standing in water and the assertion
-        about the envelope message passed over a rejection that had nothing
-        to do with placement.
+        THE PROBE IS SEARCHED FOR BY SEGMENT, NOT BY DISTANCE. The earlier
+        version placed a pacer `PACE_ENVELOPE_METATILES` away from a trigger
+        and expected a rejection; under the terrain rule that placement is
+        correctly ACCEPTED when a wall stands between the two. On the village
+        a pacer at (1,5) is confined to (0,5)-(1,5) by the house wall at
+        column 2 and cannot reach the door at (4,5) at all -- so the old
+        test's premise was simply false once the bound became sound.
         """
-        v = self.village
-        prot = G._protected_tiles(v, self.maps)
-        r = G.PACE_ENVELOPE_METATILES
         found = None
-        for trig, what in sorted(prot.items()):
-            if "trigger" not in what:
-                continue
-            for off in list(range(-r, 0)) + list(range(1, r + 1)):
-                cand = (trig[0] + off, trig[1])
-                if not (0 <= cand[0] < v["width"]):
-                    continue
-                if cand in prot:
-                    continue
-                if G._collision_of(self.ts, v["_grid"],
-                                   cand[0], cand[1]) != G.COLLISION["open"]:
-                    continue
-                found = (trig, cand)
-                break
+        for m in self.maps:
+            prot = G._protected_tiles(m, self.maps)
+            for y in range(m["height"]):
+                for x in range(m["width"]):
+                    if (x, y) in prot:
+                        continue
+                    if G._collision_of(self.ts, m["_grid"], x, y) \
+                            != G.COLLISION["open"]:
+                        continue
+                    for beh in ("pace_h", "pace_v"):
+                        e = G._npc_envelope({"at": [x, y], "behaviour": beh},
+                                            m, self.ts)
+                        seg = {(a, b)
+                               for a in range(e[0], e[2] + 1)
+                               for b in range(e[1], e[3] + 1)}
+                        hit = seg & set(prot)
+                        if hit:
+                            found = (m, (x, y), beh, sorted(hit)[0], e)
+                            break
+                    if found:
+                        break
+                if found:
+                    break
             if found:
                 break
+
         self.assertIsNotNone(
-            found, "no walkable tile within a pacer's envelope of any "
-                   "village trigger; this test cannot run on this geometry")
-        trig, cand = found
-        v["npcs"].append(self.npc(cand, behaviour="pace_h"))
+            found,
+            "no tile on any map has a pacer segment reaching a protected "
+            "tile, so this rejection cannot be exercised by the authored "
+            "geometry and the rule is UNVERIFIED")
+        m, at, beh, tile, env = found
+        m["npcs"].append(self.npc(at, behaviour=beh))
         msg = self.expect_rejected(
-            f"a pacer at {cand} whose envelope covers the trigger at {trig}")
-        self.assertIn("envelope", msg)
-        self.assertIn("vacates", msg)
-        self.assertNotIn("never moves", msg)
+            f"a {beh} NPC at {at}, segment {env}, reaching {tile}")
+        self.assertIn("TERRAIN-REACHABLE SEGMENT", msg)
+        self.assertIn("CANNOT BE ASSUMED TO VACATE", msg)
+        self.assertNotIn(
+            "vacates every tile", msg,
+            "the message still claims a pacer vacates, which §4 "
+            "specifically rejects")
 
     def test_a_pacer_clear_of_every_protected_tile_is_accepted(self):
         """THE PERMISSIVE-SIDE CONTROL for the rejection above.
@@ -717,37 +798,175 @@ class HostNpcPlacementProtection(unittest.TestCase):
         self.assertIn("essential route", msg)
         self.assertIn(str(goal), msg)
 
-    def test_the_connectivity_check_ignores_pacers_on_purpose(self):
-        """Connectivity is checked against PERMANENT obstacles only.
+    def test_a_pacer_is_a_permanent_obstacle_for_connectivity(self):
+        """THE REVERSED DECISION, pinned so it cannot drift back.
 
-        A pacer always vacates, so it cannot disconnect anything, and
-        removing its whole envelope from the walkable set would refuse maps
-        that are in fact always traversable. This pins the decision so it
-        cannot drift into "any solid NPC cuts a route".
+        An earlier version of this file asserted the opposite -- that the
+        connectivity check *ignores* pacers, on the reasoning that a pacer
+        always vacates. The final review's §4 rejects that reasoning
+        outright: "Moving NPCs cannot be assumed to vacate a tile merely
+        because their behavior classification is PACE or PACE_V." A pacer
+        pinned between the player and a wall has no legal step either way.
+
+        So every tile of a solid pacer's terrain-reachable segment counts as
+        possibly occupied.
         """
         v = self.village
-        origin = tuple(v["spawn"])
-        open_tiles = {
-            (x, y)
-            for y in range(v["height"]) for x in range(v["width"])
-            if G._collision_of(self.ts, v["_grid"], x, y)
-            == G.COLLISION["open"]
-        }
-        pacers = [n for n in v["npcs"]
-                  if n.get("behaviour") in ("pace_h", "pace_v")]
-        self.assertTrue(pacers, "the village should author a pacer")
-        # The validator's own notion of a permanent obstacle must exclude
-        # them, whatever their envelope covers.
         G.validate_npcs(self.maps, self.ts, self.limits, self.sprites)
-        blocked = {tuple(n["at"]) for n in v["_npcs"]
-                   if G._npc_is_solid(n) and not G._npc_moves(n)}
-        for n in v["_npcs"]:
-            if G._npc_moves(n):
-                self.assertNotIn(
-                    tuple(n["at"]), blocked,
-                    f"the pacer at {n['at']} was treated as a permanent "
-                    f"obstacle")
-        self.assertIn(origin, G._flood(open_tiles - blocked, origin))
+        pacers = [n for n in v["_npcs"]
+                  if G._npc_is_solid(n) and G._npc_moves(n)]
+        self.assertTrue(pacers, "the village should author a solid pacer")
+        for n in pacers:
+            seg = G._segment_of(n, v, self.ts)
+            self.assertGreater(
+                len(seg), 1,
+                f"the pacer at {n['at']} has a single-tile segment, so this "
+                f"test cannot distinguish the two policies")
+            self.assertIn(tuple(n["at"]), seg)
+
+    def test_a_moving_solid_npc_that_cuts_an_essential_passage_is_rejected(
+            self):
+        """§5: "A moving solid NPC could obstruct an essential passage."
+
+        CHECKED AS TWO CLAIMS, because the authored geometry will not
+        isolate it as one. Every chokepoint on every shipped map that a
+        pacer could occupy ALSO has its segment reaching a protected tile,
+        so the protected-tile rule always fires first and no placement
+        exists that would exercise the connectivity message alone. Saying
+        so is better than building a synthetic map to make a message
+        appear.
+
+        So: (1) a pacer in a chokepoint is refused, whichever rule catches
+        it; and (2) the connectivity machinery does classify that pacer's
+        segment as cutting the route, which is the substantive claim.
+        """
+        target = None
+        for m in self.maps:
+            prot = G._protected_tiles(m, self.maps)
+            origin = tuple(m["spawn"])
+            open_tiles = {
+                (x, y)
+                for y in range(m["height"]) for x in range(m["width"])
+                if G._collision_of(self.ts, m["_grid"], x, y)
+                == G.COLLISION["open"]
+            }
+            before = G._flood(open_tiles, origin)
+            goals = [t for t in prot if t in before and t != origin]
+            cuts = set()
+            for goal in goals:
+                cuts |= G._cut_tiles(open_tiles, origin, goal)
+            for cut in sorted(cuts - set(prot)):
+                target = (m, cut, open_tiles, origin, goals)
+                break
+            if target:
+                break
+
+        self.assertIsNotNone(
+            target, "no map has an unprotected chokepoint on an essential "
+                    "route at all")
+        m, cut, open_tiles, origin, goals = target
+
+        # ---- claim 2 first: the segment genuinely cuts the route ----
+        beh = "pace_h"
+        seg = G._segment_of({"at": list(cut), "behaviour": beh},
+                            m, self.ts)
+        after = G._flood(open_tiles - seg, origin)
+        cut_off = [g for g in goals if g in G._flood(open_tiles, origin)
+                   and g not in after and g not in seg]
+        self.assertTrue(
+            cut_off or any(g in seg for g in goals),
+            f"a {beh} NPC at {cut} -- a chokepoint on an essential route -- "
+            f"has segment {sorted(seg)} which neither contains nor cuts off "
+            f"any protected tile, so the connectivity rule would not "
+            f"classify it as obstructing")
+
+        # ---- claim 1: it is refused ----
+        m["npcs"].append(self.npc(cut, behaviour=beh))
+        msg = self.expect_rejected(f"a {beh} NPC in the chokepoint at {cut}")
+        self.assertTrue(
+            "essential route" in msg or "TERRAIN-REACHABLE SEGMENT" in msg,
+            f"the rejection cited neither the route nor the segment: {msg}")
+
+    def test_the_new_rule_catches_what_the_old_radius_missed(self):
+        """§5: "A pacer could reach a protected tile beyond the old measured
+        radius."
+
+        THE REGRESSION CASE, and it is the shipped village's own history.
+        The merchant was authored at (2,9) on the full-width path row, whose
+        open run is (0,9)-(15,9). The village's arrival tile from the
+        overworld is (8,9) -- SIX metatiles away, twice
+        PACE_ENVELOPE_METATILES, so the old radius check accepted it. The
+        pacer could have been standing on the tile the player arrives on.
+        """
+        v = self.village
+        merchant = next(n for n in v["npcs"] if n.get("name") == "merchant")
+        prot = G._protected_tiles(v, self.maps)
+        entry = next(t for t, w in prot.items() if "entry" in w)
+
+        # Put it back where it was and confirm the rule now refuses it.
+        merchant["at"] = [2, 9]
+        e = G._npc_envelope({"at": [2, 9], "behaviour": "pace_h"},
+                            v, self.ts)
+        distance = abs(entry[0] - 2)
+        self.assertGreater(
+            distance, G.PACE_ENVELOPE_METATILES,
+            f"{entry} is only {distance} metatiles from (2,9), within the "
+            f"old radius of {G.PACE_ENVELOPE_METATILES}, so this is not a "
+            f"case the old check would have missed")
+        self.assertTrue(
+            e[0] <= entry[0] <= e[2] and e[1] <= entry[1] <= e[3],
+            f"the terrain segment {e} does not reach {entry}, so the "
+            f"premise of this test is wrong")
+        msg = self.expect_rejected(
+            f"the historical merchant placement, {distance} metatiles from "
+            f"the arrival tile")
+        self.assertIn("TERRAIN-REACHABLE SEGMENT", msg)
+
+    def test_a_drifting_vertical_pacer_is_counted_for_scanlines(self):
+        """§5: "A drifting vertical pacer could invalidate the previous
+        scanline estimate."
+
+        A pace_v NPC's band is its whole terrain-reachable column run, so a
+        long run can contend for scanlines the old radius-based band never
+        reached. Placed with enough company to cross the three-band limit.
+        """
+        found = None
+        for m in self.maps:
+            prot = set(G._protected_tiles(m, self.maps))
+            for x in range(m["width"]):
+                for y in range(m["height"]):
+                    if (x, y) in prot:
+                        continue
+                    if G._collision_of(self.ts, m["_grid"], x, y) \
+                            != G.COLLISION["open"]:
+                        continue
+                    e = G._npc_envelope({"at": [x, y], "behaviour": "pace_v"},
+                                        m, self.ts)
+                    run = e[3] - e[1] + 1
+                    if run > 1 + 2 * G.PACE_ENVELOPE_METATILES:
+                        found = (m, (x, y), run)
+                        break
+                if found:
+                    break
+            if found:
+                break
+        self.assertIsNotNone(
+            found,
+            f"no column anywhere has an open run longer than the old "
+            f"radius-based band of {1 + 2 * G.PACE_ENVELOPE_METATILES} "
+            f"metatiles, so a drifting vertical pacer could not invalidate "
+            f"the old estimate and this case is moot")
+        m, at, run = found
+        lo, hi = G._npc_scanlines(
+            {"at": list(at), "behaviour": "pace_v", "index": 0,
+             "name": None}, m, self.ts)
+        old_band = 16 * (1 + 2 * G.PACE_ENVELOPE_METATILES)
+        self.assertGreater(
+            hi - lo + 1, old_band,
+            f"a pace_v NPC at {at} spans {run} metatiles of terrain but its "
+            f"band is only {hi - lo + 1} scanlines, which is not more than "
+            f"the {old_band} the old radius reserved -- the scanline check "
+            f"is still using the unsound bound")
 
 
 class HostRouteHelperSingleSource(unittest.TestCase):

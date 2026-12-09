@@ -47,20 +47,18 @@ a measured result". It is now measured, on the **shipped six-NPC overworld**,
 before any authored population was touched, by stack-depth timing in
 `tools/measure_collision.py`.
 
-| `tile_occupied`, one call | cycles |
-|---|--:|
-| minimum | **71** |
-| mean | **292** |
-| **worst single call** | **387** |
+| `tile_occupied`, one call | 6 authored NPCs | **8 active (state 9)** |
+|---|--:|--:|
+| minimum | 71 | 71 |
+| mean | 292 | 303 |
+| **worst single call** | 387 | **435** |
+| **worst total in one frame** | 693 | **762** |
+| peak queries in one frame | 2 | 2 |
 
-| | cycles |
-|---|--:|
-| **worst frame total** (2 queries) | **693** |
-| most queries observed in one frame | **2** |
-
-**The estimate was low at the top end: 387 against an estimated ceiling of
-350.** The minimum of 71 is the early-out when the player itself is the
-blocker, which is the common case for a blocked player.
+**The worst query is 435 cycles, not 387.** The 387 figure came from the
+six-NPC overworld; the eight-active benchmark fixture scans more occupied
+solid slots and costs more. **The larger number is the one to plan with**,
+and my checkpoint estimate of a 250–350 ceiling was low by about a quarter.
 
 ### Query frequency, and §3's sustained case
 
@@ -75,6 +73,33 @@ re-enters `player_try_step` on *every* idle frame instead of once per sixteen
 — a 16× increase in query rate, sustained for as long as the player leans on
 the pad. Measured directly: 180 held frames against the solid NPC at `(2,2)`
 produced 184 queries and 180 occupancy refusals, mean 324 cycles, worst 387.
+
+### §3's targeted measurements, completed
+
+The final review's §3 asked these to be completed rather than left partial.
+
+| condition | observed | worst query |
+|---|---|--:|
+| collision decision + ROW streaming | **yes**, 4 frames | 425 |
+| collision decision + COLUMN streaming | **yes**, 4 frames | 387 |
+| ROW / COLUMN streaming alone | yes | 394 |
+| held blocked input, sustained | **yes**, 180 frames | 387 |
+| player step completion + decision | yes | 307 |
+| **two queries in one frame** | **yes**, 5 frames of 1,760 | **762 total** |
+| **two NPC movement decisions in one frame** | **STILL NOT OBSERVED** | — |
+
+**Two or more NPCs deciding on the same frame was hunted and not found**, over
+1,760 additional instrumented frames on the eight-active fixture with the
+player driving contention. That is the phasing working as designed —
+`ent_timer = slot * 8 + 8` over a 64-frame period means eight slots decide
+one at a time — and M1-D.0's second acceptance condition is precisely that
+eight synchronised decisions overran the frame by 567 cycles.
+
+**It is not proven impossible.** A refused step resets a timer, so two NPCs
+refused on the same frame would be synchronised from then on; this hunt
+produced 0 NPC refusals in that phase, so it did not test that path. The
+frames that did carry two queries were **player + one NPC**, and the worst
+cost 762 cycles.
 
 ### Which frame classes the sampling actually produced
 
@@ -318,70 +343,97 @@ other NPC's. The demonstration is 14 authored NPCs across four maps.
 
 ---
 
-## 6a. THE ONE RESOURCE CONTRACT COLLISION DOES NOT MEET
+## 6a. The synthetic CPU reservation, revised by the architect
 
-**The synthetic eight-active / three-rendered envelope no longer holds the
-4,500-cycle reservation.** This is the finding that needs an architectural
-decision, and it is not adjustable by anything I am authorised to change.
+The architect accepted the collision implementation and **revised the
+historical synthetic reservation contract**. Assignment 011's final review §1
+and §2.
 
-`EmulatedMovingEntityStability.test_the_moving_eight_active_workload_sustains_the_full_run`
-**fails**, on one frame of 36,232:
+| | cycles |
+|---|--:|
+| Historical measured minimum (008-C.2) | **4,571** |
+| Current measured minimum | **4,081** |
+| Deficit against the former 4,500 reservation | **−419** |
+| **Revised reservation** (4,500 − 750 allocated to collision) | **3,750** |
+| **Revised margin** | **+331** |
+| Actual missed deadlines | **0** |
 
-```
-frame 32427:  4,081 cycles idle,  margin -419
-              3 rendered, ROW crossing, 2 entities moving
-```
+**This is an architectural budget revision, not a claim that the former
+4,500-cycle requirement passed.** It did not: frame 32427 of 36,232 leaves
+4,081 cycles, which is 419 short of 4,500. The review allocates a provisional
+**750 cycles per frame to collision processing** out of the original
+4,500-cycle future-system allocation, and the minimum remaining reserve for
+this workload becomes 3,750.
 
-| class, minimum complete-frame idle | cycles | margin |
+`EmulatedMovingEntityStability.RESERVATION` is now **3750**, with
+`SUPERSEDED_RESERVATION = 4500` kept beside it and a test pinning both — so a
+later edit that drifts the number is visibly changing an approved contract.
+
+### The 490-cycle difference is NOT an isolated collision cost
+
+§1 is explicit: "Do not characterize the difference between historical and
+current minima as an exact same-frame incremental cost unless demonstrated."
+**An earlier draft of this report did exactly that**, saying collision "costs
+about 490 there". That was wrong and is withdrawn.
+
+**4,571 was measured on a build with no map-transition service, no production
+NPC management and no collision.** The current 4,081 carries all three. The
+accounting is **cumulative** across transition detection, NPC management and
+collision processing, and this report does not apportion it between them —
+no measurement here isolates the three on that single frame.
+
+What *is* isolated and demonstrated is §3's back-to-back comparison on the
+production maps: **−11 cycles on the binding production frame, −326 to −387
+on walking frames.**
+
+### Remaining cycles are not uncommitted capacity
+
+§1: "Do not treat all remaining cycles as uncommitted capacity." The 3,750
+cycles are a **reserve for future systems**, already reduced once by this
+milestone. The +331 margin is margin against that reserve, not spare room.
+
+### This is the synthetic stress contract, not the production one
+
+| | reservation | status |
+|---|--:|---|
+| **Production qualification** | **4,500**, unchanged | overworld and village both well inside it, 0 overruns, 0 missed deadlines |
+| **Synthetic stress** (8 active / 3 rendered, moving) | **3,750**, revised | +331 |
+| Synthetic stress (2 NPC workload) | **4,500**, unchanged | still passes; not revised |
+
+Only the eight-active / three-rendered contract was revised. The two-NPC
+stability workload keeps 4,500 and still meets it.
+
+### Verified against the revised threshold
+
+`EmulatedMovingEntityStability`, full 36,230-frame run, re-measured after the
+revision:
+
+| class, minimum complete-frame idle | cycles | margin vs 3,750 |
 |---|--:|--:|
-| 3 rendered (155 frames measured) | **4,081** | **−419** |
-| ROW crossing + 3 rendered (9 measured) | 4,081 | −419 |
-| ROW crossing + 3 rendered + moving (9 measured) | 4,081 | −419 |
-| COLUMN crossing + 3 rendered (9 measured) | 5,249 | +749 |
+| **3 rendered** (155 measured) | **4,081** | **+331** |
+| ROW crossing + 3 rendered (9 measured) | 4,081 | +331 |
+| ROW crossing + 3 rendered + moving (9 measured) | 4,081 | +331 |
+| COLUMN crossing + 3 rendered (9 measured) | 5,249 | +1,499 |
+| no entity moving (107 measured) | 5,050 | +1,300 |
+| **any measured frame** (1,200 measured) | **3,773** | **+23** |
 
-**The arithmetic is exactly the risk I raised at the checkpoint.** CLAUDE.md
-records 008-C.2's accepted figure as the worst measured three-rendered frame
-of this same run: **4,571 cycles, margin +71**. It is now 4,081 — a drop of
-**490 cycles**, which is one worst-case query (387) plus its surroundings,
-landing on a row-crossing frame. **Collision consumed the +71 margin and went
-419 cycles past it.**
+Reservation violations within the recommended ≤3-rendered workload: **0**.
+Violations at more than three rendered: **0**. Missed deadlines: **0**.
 
-At the investigation checkpoint I wrote that the margin was "+217 cycles and
-one query is of the same order". For this synthetic envelope the margin was
-not +217 but **+71**, and the query is larger than I estimated.
+**The +331 figure matches the architect's arithmetic exactly.** The tightest
+number in the table is not that one, though: the worst of *any* measured
+frame leaves **+23**, at frame 31225 with **four** rendered — beyond the
+qualified population on both the CPU reservation and the four-metasprite
+scanline limit. 43.4% of frames render more than three NPCs, because nothing
+in the fixture stops its entities wandering into view.
 
-### What is NOT affected
+### The 8 frames above three rendered
 
-* **Production is not affected.** The overworld, six authored NPCs, measures
-  **+836 against the reservation, zero overruns, zero missed deadlines** —
-  §3. The village likewise.
-* **No frame deadline was missed** in the stability run either. The frame did
-  not overrun; it left less than the 4,500 cycles reserved for future
-  systems.
-* The 8 frames at **more than** three rendered that also violate are
-  **pre-existing and not asserted against**: M1-D.0's first acceptance
-  condition already records four rendered as able to violate, −511 to −161.
-  The envelope was never generalised to four.
-
-### Why I have not "fixed" it
-
-Each available route is forbidden:
-
-* **Adjusting the test's expectation** would be presenting a breached
-  contract as met.
-* **Reducing the benchmark population** is forbidden by §5 — "Do not
-  silently reduce their workload or replace an overloaded moving population
-  with stationary entities merely to restore passing performance results."
-* **Reducing the authored overworld population**, the approval's preferred
-  mitigation, would not touch this: the failing workload is the *synthetic
-  fixture*, not authored content.
-* **Optimising the query** is unrelated-subsystem optimization, which §16
-  excludes, and I have no authorisation to initiate it.
-
-Assignment 011 §14 says: "If the proposed collision system cannot meet the
-established resource contracts, stop for architectural review with measured
-evidence." **That is this.** The evidence is above; the decision is the
-architect's.
+Under the former 4,500 threshold eight frames above three rendered violated
+it. Under 3,750 **none do** — the worst is 3,773, which clears it by 23.
+They remain unasserted either way: M1-D.0's first acceptance condition
+records four rendered as able to violate, −511 to −161. **The envelope was
+never generalised to four**, and is not now.
 
 ---
 
@@ -529,46 +581,67 @@ Five screenshots retained, including `collision-village-nonsolid-passthrough`
 
 | | |
 |---|--:|
-| `make test-parallel` | **699 / 699 executed**, 698 passed, **1 failed**, 0 errored, **0 skipped**, 1,112 s |
-| inventory reconciliation | 699 discovered, 0 missing, 0 duplicated, 0 unexpected |
-| the one failure | `EmulatedMovingEntityStability.test_the_moving_eight_active_workload_sustains_the_full_run` — §6a |
-| authentic Mesen `world-collision` | 77 checks, 0 failed |
+| `make test-parallel` | **705 / 705 passed**, 0 failed, 0 errored, **0 skipped**, 1,114.8 s |
+| inventory reconciliation | 705 discovered; **0 missing, 0 duplicated, 0 unexpected** |
+| expected failures / unexpected successes | 0 / 0 |
+| build artifacts during the run | ROM SHA-256 **identical before and after** — immutable |
+| authentic Mesen, all items | **35 items, 1,651 checks, 0 items failed** |
+| — `world-collision` | 78 checks |
+| — `world-npcs` | 258 checks |
+| — `world-transitions` | 97 checks |
+| — `world-stress`, 109,000 frames | 23 checks |
 | determinism, production ROM | byte-identical on a complete second build |
-| determinism, diagnostic ROM | byte-identical; unchanged by this work |
-| production ROM | `fbacc23a64facc19881b45ff06be117609b9e3e06496f9467a8ff2f2485b4746` |
+| determinism, diagnostic ROM | byte-identical |
+| **production ROM** | `2f49343374c01fce77b4fbcbc09d55f6acc4049871ec552d02d91dfae83d6816` |
+| diagnostic ROM | `a51eafd22f46321de44f502df7ee54a5967228a14a6b86154f01dec67988d49e` |
 
-**The gate verdict is FAIL, and that is the correct outcome to report.** Two
-independent full runs produced the identical failing frame — 32427, 4,081
-cycles, −419 — so the result is deterministic rather than a sampling artefact.
-A passing gate was available only by changing something §5 or §16 forbids.
+**The diagnostic ROM's hash moved** from the figure quoted earlier in this
+milestone purely because the build identifier comes from the git commit, and
+work was committed in between. Its sources are untouched by this milestone and
+`HostDiagnosticRomUnchanged` passes.
 
-**The first of those two runs also failed a second test**, the metasprite
-clipping route that walked into the village pacer (§7). That one was mine and
-is fixed; the second run isolates the resource contract as the only
-outstanding item.
+**Two earlier gate runs are superseded.** The first failed 2 of 695 and the
+second 1 of 699; both are described in §6a and §7, and neither is the
+qualification record. This is.
+
+**Preserved historical artifacts:** the accepted M1-D.1 production ROM
+`97597124…`, the M1-D.2 production ROM `3785232d…` (reproduced exactly from
+`e2d5acb` during §3's baseline comparison), `evidence/owner-validation/`,
+`release/` and `release-demo/` are all untouched.
 
 ---
 
 ## 9. Limitations
 
-1. **The historical 4,717-cycle / +217 figure is not reproduced** by this
-   tool on the baseline build — §3. The defensible statement is the measured
-   delta, not either absolute.
-2. **A pacer's displacement is not bounded by the pacing envelope** under
-   adversarial blocking — §4. No compiler check depends on it being bounded,
-   and nothing in the runtime clamps it.
-3. **A pacer can be pinned.** Pushed against the map edge with the player on
-   the other side, a pacer has no legal step in either direction and stands
-   still until the player moves. Benign, visible, and not a defect — but it
-   is a thing a player can do.
-4. **Sampled, not exhaustive.** M1-D.0's fourth acceptance condition applies:
-   the query cost comes from instrumented frames on routed conditions, not
-   from every reachable state.
-5. **No interaction, dialogue or dispatch.** `interact` is still carried and
+1. **The synthetic reservation was revised downward to accommodate this
+   work**, from 4,500 to 3,750 — §6a. The former requirement was missed by
+   419 cycles; the revision is the architect's decision, not a pass. The
+   remaining 3,750 is a reserve that has now been reduced once.
+2. **The tightest measured frame leaves +23**, not +331: frame 31225 at four
+   rendered. Four rendered is beyond the qualified population on both the CPU
+   and scanline axes, and 43.4% of the fixture's frames exceed three
+   rendered.
+3. **The 490-cycle difference from 008-C.2's 4,571 is cumulative** across
+   transition detection, NPC management and collision, and is **not**
+   apportioned. No measurement here isolates the three on that frame.
+4. **M1-D.2's published 4,717 / +217 is not reproduced** by the same tool on
+   the same baseline ROM, which gives 5,347 twice. Unexplained — §3.
+5. **A pacer's displacement is not bounded by any runtime mechanism.** The
+   compiler bounds it from terrain, which is sound for authoring, but nothing
+   clamps it at run time and nothing needs to.
+6. **A pacer can be pinned** against a wall with the player on the other
+   side: no legal step either way until the player moves. Benign, visible,
+   and now relied upon by the authoring checks rather than wished away.
+7. **Two NPC movement decisions in one frame remain unobserved**, not proven
+   impossible — §3. The hunt produced 0 NPC refusals, so it did not exercise
+   the timer re-phasing path that could cause it.
+8. **Sampled, not exhaustive.** M1-D.0's fourth acceptance condition applies
+   throughout.
+9. **No interaction, dialogue or dispatch.** `interact` is still carried and
    ignored.
-6. **Nothing is physically verified.** Every claim here is host- or
-   emulation-verified.
-7. **Two pre-existing `ld65` address-size warnings** for `npc_refused` and
+10. **Nothing is physically verified.** Every claim here is host- or
+    emulation-verified.
+11. **Two pre-existing `ld65` address-size warnings** for `npc_refused` and
    `npc_tier2` — both live in zero page and are declared `.global`. Present
    in the accepted M1-D.2 build; not touched, because fixing them would
    change ROM bytes for no behavioural gain.

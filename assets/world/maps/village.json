@@ -121,15 +121,16 @@
     {
       "name": "merchant",
       "at": [
-        2,
-        9
+        7,
+        2
       ],
       "facing": "right",
       "behaviour": "pace_h",
       "flags": [
         "solid"
       ],
-      "interact": 3
+      "interact": 3,
+      "$comment": "MOVED FOR M1-D.3. This pacer was authored at (2,9), on the full-width path row. Its TERRAIN-REACHABLE segment there was (0,9)-(15,9) -- the whole row -- which covers (8,9), the tile the player arrives on from the overworld. A pacer cannot be assumed to vacate a tile, so it could have been standing on the arrival tile. At (7,2) the two roofs bound it to (6,2)-(9,2), four metatiles, clear of every protected tile."
     },
     {
       "name": "guard",

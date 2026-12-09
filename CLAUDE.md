@@ -254,7 +254,7 @@ The project's credibility rests on these.
 | **008-C.3** | complete — the parallel qualification gate. `make test-parallel`, **547 tests in 1,060 s against the serial gate's 3,201 s**. `M1D0C3_REPORT.md`, `M1D0C3_HANDOFF.md` |
 | **M1-D.1** | **complete, architecturally accepted** — connected environments and map transitions, owner-approved Candidate B2 presentation. Accepted at `0102d85`, production ROM `97597124…`. `M1D1_REPORT.md`, `M1D1_HANDOFF.md`, `M1D1_TRANSITION_REVIEW.md` (closed). The living description is `docs/architecture/MAP_TRANSITIONS.md` |
 | **M1-D.2** | **complete, pending architectural review** — production NPC management. Map format 4, `ENT_MAX = 8`, map-authored NPCs, instantiate-all activation. **The bounded activation tier is implemented and NOT SHIPPED: it misses frame deadlines during row streaming.** `M1D2_REPORT.md` §6, `M1D2_HANDOFF.md` §3, `M1D2_INVESTIGATION.md`. Living description: `docs/architecture/NPC_MANAGEMENT.md` |
-| **M1-D.3** | **implemented, STOPPED FOR ARCHITECTURAL REVIEW on one unmet resource contract.** Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. Production is clean (+836, zero overruns). **The synthetic eight-active / three-rendered envelope is breached by 419 cycles on 1 of 36,232 frames** — `M1D3_REPORT.md` §6a. `M1D3_INVESTIGATION.md` (approved at `38b9eea`), `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
+| **M1-D.3** | **complete, collision architecture accepted.** Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. The architect **revised the synthetic reservation from 4,500 to 3,750**, allocating 750 cycles/frame to collision; production keeps 4,500 and is well inside it. Authoring safety now derives a pacer's bound from **terrain**, not a radius. `M1D3_INVESTIGATION.md` (approved `38b9eea`), `M1D3_REPORT.md`, `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
 | M1-D.4 and later | **not authorised** |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
@@ -269,10 +269,36 @@ superseded and must not be reverted to.
 
 **008-C.2's behaviour cache closed it.** The accepted figure was the worst
 measured three-rendered frame of the 36,232-frame sustained run: **4,571
-cycles**, a margin of **+71**. **M1-D.3's entity collision costs about 490
-cycles on that exact frame class and takes it to 4,081, a margin of −419** —
-the +71 figure is now historical for a build without collision, and
-`M1D3_REPORT.md` §6a is the open architectural question. Three representative routes give +346, +346 and
+cycles**, a margin of **+71**.
+
+**THAT FIGURE IS HISTORICAL AND DESCRIBES A BUILD WITH NO TRANSITION SERVICE,
+NO PRODUCTION NPC MANAGEMENT AND NO COLLISION.** The current minimum for the
+same workload is **4,081**, and the 490-cycle difference is **cumulative
+across all three subsystems** — it must not be described as an isolated
+collision cost, because nothing measures the three separately on that frame.
+
+**THE SYNTHETIC RESERVATION FOR THAT WORKLOAD IS NOW 3,750, NOT 4,500.** The
+architect revised it in assignment 011's final review §1, allocating a
+provisional **750 cycles per frame to collision processing** out of the
+original 4,500-cycle future-system allocation. Current margin **+331**, actual
+missed deadlines **zero**. **This was a budget revision, not a pass:** the
+former 4,500 requirement was missed by 419 cycles, and that is recorded rather
+than smoothed over. `EmulatedMovingEntityStability` holds both numbers and a
+test pins them.
+
+**PRODUCTION QUALIFICATION KEEPS 4,500 and is a different contract.** Keep
+them apart: the overworld and village both measure well inside 4,500 with zero
+overruns and zero missed deadlines. The two-NPC synthetic workload also keeps
+4,500 and still meets it — **only** the eight-active / three-rendered contract
+was revised. Never quote the synthetic figure as a production one.
+
+**M1-D.2's published 4,717-cycle / +217 overworld figure IS NOT REPRODUCED.**
+`frame_budget.py` on the M1-D.2 baseline rebuilt from `e2d5acb` — hash-verified
+`3785232d…`, and the tool unchanged since before that commit — gives **5,347
+(18.0%), twice over**. The gap is unexplained. Cite the measured delta rather
+than either absolute, and do not subtract a cost measured on one build from an
+absolute measured on another: doing so reports a breach the controlled
+comparison does not show. Three representative routes give +346, +346 and
 +71; the spread is how much of the map each covers, not measurement noise. The
 binding frame also moved: before the cache the worst frame had *no* entity
 moving, because an idle entity pays ~250 cycles for a movement decision where
@@ -420,14 +446,28 @@ reading it in the query would be a defect.** Changing when a metatile is
 committed breaks collision, not just animation.
 
 **Alternation does not bound a pacer's displacement once steps can be
-refused.** `behaviour` commits the reversed facing *before* `can_step`, so the
-attempted direction alternates whether or not the step succeeds — a refusal
-therefore shifts the oscillation window by one metatile instead of cancelling
-out. `PACE_ENVELOPE_METATILES` is the measured excursion of an *unobstructed*
-pacer and is **not** a displacement proof under adversarial blocking. This is
-why the authoring checks in `_validate_npc_placement` turn on **permanence**
-(only `still` and `anim` NPCs can obstruct forever) wherever they can, rather
-than on a radius. Do not restore a radius-based connectivity check.
+refused, and `PACE_ENVELOPE_METATILES` IS NOT A DISPLACEMENT BOUND.**
+`behaviour` commits the reversed facing *before* `can_step`, so the attempted
+direction alternates whether or not the step succeeds — a refusal shifts the
+oscillation window by one metatile instead of cancelling out. Measured: a
+pacer's excursion grew from 1 to 2 under sustained blocking, and a pacer can
+be **pinned** against a wall with the player on the other side, with no legal
+step either way.
+
+**A PACER'S BOUND COMES FROM TERRAIN.** `can_step` tests terrain first, so a
+pacer can never cross a metatile whose collision class is not open: its
+reachable set along its axis is the maximal contiguous open run containing its
+authored tile. `_npc_envelope` derives exactly that and **requires the map and
+tileset** — it raises rather than fall back to a radius, because a silent
+fallback is how the unsound bound would return.
+
+**A PACER IS NOT ASSUMED TO VACATE ANYTHING.** Every tile of a solid pacer's
+terrain segment counts as possibly occupied, for essential-tile protection and
+for route connectivity alike. An earlier version of the validator said the
+opposite and the village merchant was authored on the full-width path row,
+whose segment covered the arrival tile the player lands on from the overworld,
+**six metatiles away — twice the old radius, so the old check accepted it.**
+Do not restore a radius-based check of either kind.
 
 **Four things are settled and must not be reopened** (Assignment 008's revised
 architecture response): the accepted M1-C presentation architecture and its

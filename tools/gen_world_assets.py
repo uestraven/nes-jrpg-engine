@@ -729,32 +729,80 @@ def _collision_of(ts: dict, grid, x: int, y: int) -> int:
     return COLLISION[name]
 
 
-def _npc_envelope(npc: dict) -> tuple:
+def _npc_envelope(npc: dict, m: dict = None, ts: dict = None) -> tuple:
     """The metatile rectangle an NPC's body can occupy, inclusive.
 
-    The authored tile expanded by the VERIFIED pacing envelope along the axis
-    the behaviour moves on. The envelope constant is measured, not derived --
-    see PACE_ENVELOPE_METATILES.
+    DERIVED FROM TERRAIN, NOT FROM A SAMPLED RADIUS. Assignment 011's final
+    review §4: "The measured three-metatile pacing radius must not be relied
+    upon as a guaranteed displacement bound... Use static terrain boundaries
+    rather than sampled excursion to establish a safe displacement envelope."
+
+    WHY THE OLD RADIUS WAS UNSOUND. `behaviour` commits the reversed facing
+    before calling `can_step`, so the attempted direction alternates whether
+    or not the step succeeds. A refused step leaves the position unchanged
+    while the direction still flips, so the pair of attempts that would have
+    cancelled out instead nets one metatile: a refusal SHIFTS the oscillation
+    window. PACE_ENVELOPE_METATILES is the measured excursion of an
+    unobstructed pacer -- M1-D.3 measured it going from 1 to 2 under
+    sustained blocking -- and it bounds nothing once steps can be refused.
+
+    WHAT DOES BOUND IT, soundly and statically: `can_step` tests terrain
+    before anything else, so a pacer can NEVER enter a metatile whose
+    collision class is not open. Its reachable set along its movement axis is
+    therefore the maximal contiguous run of open metatiles containing its
+    authored tile. Other solid entities only ever reduce that set, so
+    ignoring them is conservative in the safe direction.
+
+    With `m` and `ts` omitted this falls back to the authored tile alone,
+    which is correct for `still` and `anim` and deliberately refuses to guess
+    for a pacer.
     """
     x, y = npc["at"]
     axis = BEHAVIOUR_MOVES[npc["behaviour"]]
-    r = PACE_ENVELOPE_METATILES
+    if axis is None:
+        return (x, y, x, y)
+    if m is None or ts is None:
+        raise AssetError(
+            f"_npc_envelope was asked for a {npc['behaviour']} NPC's "
+            f"envelope without the map and tileset needed to derive it from "
+            f"terrain. A radius-based guess is not a bound; see §4 of "
+            f"assignment 011's final review")
+
+    grid = m["_grid"]
+
+    def open_at(px, py):
+        if not (0 <= px < m["width"] and 0 <= py < m["height"]):
+            return False
+        return _collision_of(ts, grid, px, py) == COLLISION["open"]
+
     if axis == "x":
-        return (x - r, y, x + r, y)
-    if axis == "y":
-        return (x, y - r, x, y + r)
-    return (x, y, x, y)
+        lo = hi = x
+        while open_at(lo - 1, y):
+            lo -= 1
+        while open_at(hi + 1, y):
+            hi += 1
+        return (lo, y, hi, y)
+
+    lo = hi = y
+    while open_at(x, lo - 1):
+        lo -= 1
+    while open_at(x, hi + 1):
+        hi += 1
+    return (x, lo, x, hi)
 
 
-def _npc_scanlines(npc: dict) -> tuple:
+def _npc_scanlines(npc: dict, m: dict = None, ts: dict = None) -> tuple:
     """(first, last) screen scanline an NPC's metasprite can cover.
 
     A metasprite is 16 pixels tall, so an NPC on metatile row y covers
-    y*16 .. y*16+15, widened by the pacing envelope when it paces vertically.
+    y*16 .. y*16+15, widened by the TERRAIN-REACHABLE SEGMENT when it paces
+    vertically -- §4 requires that a drifting vertical pacer not invalidate
+    the scanline estimate, and the old radius could be exceeded.
+
     Map-relative, which is what matters: two NPCs can only contend for a
     scanline if their map-relative bands overlap, whatever the camera does.
     """
-    _x0, y0, _x1, y1 = _npc_envelope(npc)
+    _x0, y0, _x1, y1 = _npc_envelope(npc, m, ts)
     return (y0 * 16, y1 * 16 + 15)
 
 
@@ -919,7 +967,7 @@ def validate_npcs(maps: list, ts: dict, limits: dict,
             })
         m["_npcs"] = out
 
-    _validate_npc_capacity(maps, limits)
+    _validate_npc_capacity(maps, limits, ts)
     # The retention-window sweep above is the EXPERIMENTAL tier's check.
     # It stays reachable so an isolated development test can exercise it,
     # and in production it can no longer be the binding constraint: the
@@ -959,41 +1007,40 @@ def _npc_moves(npc: dict) -> bool:
 
 def _validate_npc_placement(maps: list, ts: dict) -> None:
     """Refuse an authored population that could obstruct an essential tile
-    or disconnect an essential route. Approval §7.
+    or disconnect an essential route. Approval §7, revised by the final
+    review's §4.
 
-    TWO KINDS OF OBSTRUCTION, and they are not the same hazard:
+    TWO KINDS OF SOLID OBSTACLE, and the difference is WHERE rather than
+    WHETHER:
 
-      PERMANENT -- a solid NPC whose behaviour never moves it (`still`,
-        `anim`) occupies its tile for the whole life of the scene. If that
-        tile is a door, the door is dead and the map is unfinishable.
+      A `still` or `anim` NPC never moves, so it occupies exactly its
+        authored tile, for the whole life of the scene.
 
-      TRANSIENT -- a solid NPC that paces vacates every tile it enters, so
-        it can delay the player but never deny passage. Standing on a door
-        intermittently is still bad authoring, so it is refused too, but it
-        is refused for being annoying rather than for being fatal.
+      A PACER OCCUPIES ONE TILE OF ITS TERRAIN-REACHABLE SEGMENT, and which
+        one is not predictable. `behaviour` commits the reversed facing
+        before testing can_step, so a refused step shifts its oscillation
+        window instead of cancelling out; and a pacer pinned between the
+        player and a wall has no legal step either way and stands still
+        until the player moves. M1-D.3 measured both effects.
 
-    CONNECTIVITY IS CHECKED AGAINST PERMANENT OBSTACLES ONLY, and that is
-    deliberate rather than lenient: removing a pacer's whole envelope from
-    the walkable set would refuse maps that are in fact always traversable,
-    and the envelope is not a sound bound on where a pacer can end up anyway
-    (see the note on displacement below).
+    SO A PACER IS NOT ASSUMED TO VACATE ANYTHING -- the final review's §4 is
+    explicit about that, and an earlier version of this validator said the
+    opposite. Every tile of a solid pacer's segment is treated as possibly
+    occupied, for essential-tile protection and for route connectivity
+    alike.
 
-    NON-SOLID NPCs ARE NOT OBSTACLES. §7 is explicit that they must not be
-    treated as solid ones. They are still refused if authored exactly ON a
-    protected tile, because a figure standing in a doorway the player walks
-    straight through is a presentation defect, not a movement one -- a
-    separate rejection for a separate reason.
+    THE SEGMENT COMES FROM TERRAIN, NOT FROM A RADIUS. `can_step` tests
+    terrain first, so a pacer can never cross a metatile whose collision
+    class is not open: its reachable set along its axis is the maximal
+    contiguous open run containing its authored tile. That is a static,
+    sound bound. `PACE_ENVELOPE_METATILES` is a measured excursion and is
+    deliberately no longer consulted here.
 
-    WHAT THE PACING ENVELOPE DOES AND DOES NOT BOUND. PACE_ENVELOPE_METATILES
-    is the measured excursion of a pacer left to itself. It is NOT a bound on
-    displacement once steps can be refused: the facing reverses before
-    can_step is called, so the attempted direction alternates whether or not
-    the step succeeds, and a refusal therefore shifts the oscillation window
-    by one metatile instead of cancelling out. §6 of the approval warns
-    against assuming otherwise, which is why the checks here depend on
-    permanence rather than on a displacement radius wherever they can. The
-    transient check below uses the envelope as a CONSERVATIVE authored-intent
-    radius, and the report states that limitation plainly.
+    NON-SOLID NPCs ARE NOT OBSTACLES. §7 and §4 both say so. They are still
+    refused if authored exactly ON a protected tile, because a figure
+    standing in a doorway the player walks straight through is a
+    presentation defect -- a separate rejection, with a separate message,
+    for a separate reason.
     """
     for m in maps:
         npcs = m.get("_npcs") or []
@@ -1004,7 +1051,7 @@ def _validate_npc_placement(maps: list, ts: dict) -> None:
 
         # ---- 1. obstruction of a protected tile ----
         for npc in npcs:
-            x0, y0, x1, y1 = _npc_envelope(npc)
+            x0, y0, x1, y1 = _npc_envelope(npc, m, ts)
             label = (f"npcs[{npc['index']}]"
                      f"{' ' + repr(npc['name']) if npc['name'] else ''}")
             if not _npc_is_solid(npc):
@@ -1033,21 +1080,52 @@ def _validate_npc_placement(maps: list, ts: dict) -> None:
                         f"of it. Move the NPC or move the tile")
                 raise AssetError(
                     f"{where}: {label} is a SOLID {npc['behaviour']} NPC "
-                    f"whose movement envelope "
+                    f"whose TERRAIN-REACHABLE SEGMENT "
                     f"({x0},{y0})..({x1},{y1}) covers {tile}, which is "
-                    f"{what}. A pacer vacates every tile it enters, so this "
-                    f"would not deny passage permanently -- but it would "
-                    f"intermittently block an essential tile, and the player "
-                    f"would find the door working only sometimes. Move it at "
-                    f"least {PACE_ENVELOPE_METATILES + 1} metatiles clear "
-                    f"along its axis")
+                    f"{what}.\n"
+                    f"\n"
+                    f"  A PACER CANNOT BE ASSUMED TO VACATE. `behaviour` "
+                    f"commits the reversed facing before testing can_step, "
+                    f"so a refused step shifts its oscillation window "
+                    f"instead of cancelling out -- and a pacer pinned "
+                    f"between the player and a wall has no legal step in "
+                    f"either direction and stays put. It could therefore be "
+                    f"standing on that tile when the player needs it.\n"
+                    f"\n"
+                    f"  THE SEGMENT IS BOUNDED BY TERRAIN, NOT BY "
+                    f"PACE_ENVELOPE_METATILES ({PACE_ENVELOPE_METATILES}), "
+                    f"which is a measured excursion and bounds nothing once "
+                    f"steps can be refused. Move this NPC to a row or "
+                    f"column where terrain confines it clear of every spawn "
+                    f"tile, transition trigger and destination entry tile.")
 
         # ---- 2. essential-route connectivity ----
-        # Every protected tile must still reach every other one once the
-        # permanently-obstructed tiles are removed. Checked by flood fill
-        # from the spawn, which is the tile the player actually starts on.
-        blocked = {tuple(npc["at"]) for npc in npcs
-                   if _npc_is_solid(npc) and not _npc_moves(npc)}
+        #
+        # A PACER CANNOT BE ASSUMED TO VACATE. §4 of assignment 011's final
+        # review is explicit: "Moving NPCs cannot be assumed to vacate a tile
+        # merely because their behavior classification is PACE or PACE_V."
+        # M1-D.3 measured why -- a pacer pushed against the map edge with the
+        # player on the other side has no legal step in either direction and
+        # stands there until the player moves. A pinned pacer is a permanent
+        # obstacle wherever in its segment it happens to be.
+        #
+        # So the obstacle set is the union of:
+        #   * every solid still/anim NPC's tile, which never moves; and
+        #   * every solid pacer's whole TERRAIN-REACHABLE SEGMENT.
+        #
+        # Removing the whole segment rather than one tile at a time is both
+        # simpler AND sounder: a single pacer in a one-wide corridor blocks it
+        # wherever it sits, so the answers agree there, and the union also
+        # covers two pacers pinned at once, which a one-at-a-time check would
+        # miss. §4 says a conservative restriction is acceptable.
+        blocked = set()
+        for npc in npcs:
+            if not _npc_is_solid(npc):
+                continue
+            x0, y0, x1, y1 = _npc_envelope(npc, m, ts)
+            for bx in range(x0, x1 + 1):
+                for by in range(y0, y1 + 1):
+                    blocked.add((bx, by))
         if not blocked:
             continue
         grid = m["_grid"]
@@ -1057,27 +1135,59 @@ def _validate_npc_placement(maps: list, ts: dict) -> None:
             if _collision_of(ts, grid, x, y) == COLLISION["open"]
         }
         origin = tuple(m["spawn"])
-        if origin not in open_tiles - blocked:
-            continue            # already refused above; belt and braces
-        after = _flood(open_tiles - blocked, origin)
         before = _flood(open_tiles, origin)
+        after = _flood(open_tiles - blocked, origin)
         for tile, what in sorted(protected.items()):
             if tile in after or tile not in open_tiles:
                 continue
             if tile not in before:
                 continue        # the MAP disconnects it, not the NPCs
-            who = ", ".join(
-                f"npcs[{n['index']}] at {n['at']} ({n['behaviour']})"
-                for n in npcs
-                if _npc_is_solid(n) and not _npc_moves(n)
-                and tuple(n["at"]) in _cut_tiles(open_tiles, origin, tile))
+            culprits = []
+            for npc in npcs:
+                if not _npc_is_solid(npc):
+                    continue
+                x0, y0, x1, y1 = _npc_envelope(npc, m, ts)
+                seg = {(bx, by)
+                       for bx in range(x0, x1 + 1)
+                       for by in range(y0, y1 + 1)}
+                if tile in _flood(open_tiles - (blocked - seg), origin):
+                    culprits.append(
+                        f"npcs[{npc['index']}] at {npc['at']} "
+                        f"({npc['behaviour']}, reachable "
+                        f"({x0},{y0})..({x1},{y1}))")
             raise AssetError(
                 f"{where}: {what} at {tile} is reachable on {name!r}'s "
-                f"terrain but NOT once the solid stationary NPCs are placed. "
-                f"They cut the only route: {who or 'see the solid still/anim '
-                                                   'NPCs on this map'}. An "
+                f"terrain but NOT once the solid NPCs are placed. An "
                 f"essential route must stay open -- a player who cannot "
-                f"reach a door cannot finish the map")
+                f"reach a door cannot finish the map.\n"
+                f"\n"
+                f"  A PACER COUNTS AS A PERMANENT OBSTACLE ANYWHERE IN ITS "
+                f"TERRAIN-REACHABLE SEGMENT, because a pacer pinned between "
+                f"the player and a wall has no legal step and stays put. "
+                f"The segment is bounded by terrain, not by "
+                f"PACE_ENVELOPE_METATILES, which bounds nothing once steps "
+                f"can be refused.\n"
+                f"\n"
+                f"  Removing any one of these would reopen the route: "
+                f"{', '.join(culprits) or 'see the solid NPCs on this map'}")
+
+        if origin in blocked:
+            offenders = [f"npcs[{n['index']}] at {n['at']} ({n['behaviour']})"
+                         for n in npcs if _npc_is_solid(n)
+                         and origin in _segment_of(n, m, ts)]
+            raise AssetError(
+                f"{where}: the spawn tile {origin} is inside the "
+                f"terrain-reachable segment of a solid NPC, so a drifting "
+                f"pacer could be standing on it when the scene loads. "
+                f"Offender(s): {', '.join(offenders)}")
+
+
+def _segment_of(npc: dict, m: dict, ts: dict) -> set:
+    """Every metatile a solid NPC could occupy, from terrain alone."""
+    x0, y0, x1, y1 = _npc_envelope(npc, m, ts)
+    return {(x, y)
+            for x in range(x0, x1 + 1)
+            for y in range(y0, y1 + 1)}
 
 
 def _flood(free: set, origin: tuple) -> set:
@@ -1112,7 +1222,7 @@ def _cut_tiles(open_tiles: set, origin: tuple, goal: tuple) -> set:
     return out
 
 
-def _validate_npc_capacity(maps: list, limits: dict) -> None:
+def _validate_npc_capacity(maps: list, limits: dict, ts: dict) -> None:
     """Refuse a map whose activation window could overflow, or whose NPCs
     could contend for one scanline.
 
@@ -1142,7 +1252,7 @@ def _validate_npc_capacity(maps: list, limits: dict) -> None:
                 lo_y, hi_y = cy - r, cy + vh - 1 + r
                 n = 0
                 for npc in npcs:
-                    x0, y0, x1, y1 = _npc_envelope(npc)
+                    x0, y0, x1, y1 = _npc_envelope(npc, m, ts)
                     if x1 >= lo_x and x0 <= hi_x and y1 >= lo_y and y0 <= hi_y:
                         n += 1
                 if n > worst:
@@ -1162,7 +1272,7 @@ def _validate_npc_capacity(maps: list, limits: dict) -> None:
         # scanlines, so four metasprites reach the hardware's eight-per-line
         # limit -- and the player is one of them. Three NPC bands may overlap
         # a line; a fourth could drop out.
-        spans = [(_npc_scanlines(npc), npc) for npc in npcs]
+        spans = [(_npc_scanlines(npc, m, ts), npc) for npc in npcs]
         edges = sorted({e for (lo, hi), _ in spans for e in (lo, hi + 1)})
         worst_line, worst_set = 0, []
         for e in edges:
@@ -1179,8 +1289,17 @@ def _validate_npc_capacity(maps: list, limits: dict) -> None:
                 f"once the player is counted -- a 16x16 metasprite puts two "
                 f"sprites on each of its sixteen scanlines and the limit is "
                 f"eight per line. Sprites would drop out. The NPCs are: "
-                f"{who}. A vertically pacing NPC covers a wider band because "
-                f"its envelope is {PACE_ENVELOPE_METATILES} metatiles")
+                f"{who}.\n"
+                f"\n"
+                f"  A VERTICALLY PACING NPC COVERS ITS WHOLE "
+                f"TERRAIN-REACHABLE COLUMN RUN, not a fixed radius -- "
+                f"PACE_ENVELOPE_METATILES is a measured excursion and bounds "
+                f"nothing once steps can be refused. A horizontally pacing "
+                f"NPC stays on one row, so its band is always 16 scanlines.\n"
+                f"\n"
+                f"  EVERY RENDERED NPC COUNTS HERE, non-solid ones included: "
+                f"a non-solid NPC obstructs nothing but is drawn exactly "
+                f"like a solid one.")
         m["_npc_worst_scanline"] = worst_line
 
 
@@ -1536,7 +1655,12 @@ def emit_defs_inc(ts: dict, maps: list, limits: dict,
         f"NPC_BYTES_GEN         = {NPC_BYTES}",
         f"NPC_MAX_ACTIVE_GEN    = {NPC_MAX_ACTIVE}",
         f"MAX_NPCS_PER_MAP      = {MAX_NPCS_PER_MAP}",
-        f"NPC_PACE_ENVELOPE     = {PACE_ENVELOPE_METATILES}",
+        # A RECORDED MEASUREMENT, NOT A BOUND, and nothing in the runtime
+        # or the authoring checks consults it any more: a pacer's reachable
+        # set is derived from terrain (_npc_envelope). Emitted so the figure
+        # stays visible next to the data it was measured against.
+        f"NPC_PACE_ENVELOPE     = {PACE_ENVELOPE_METATILES}"
+        f"   ; measured excursion, NOT a displacement bound",
         f"NPC_SCANLINE_NPCS_GEN = {NPC_SCANLINE_NPCS}",
         f"NPC_ACT_MARGIN_GEN    = {NPC_ACTIVATE_MARGIN}",
         f"NPC_RET_MARGIN_GEN    = {NPC_RETAIN_MARGIN}",

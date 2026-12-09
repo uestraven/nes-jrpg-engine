@@ -175,12 +175,19 @@ attempts that would have cancelled out instead nets one metatile: **a refusal
 shifts the oscillation window rather than pausing it.**
 
 `PACE_ENVELOPE_METATILES` (3) is the measured excursion of a pacer left to
-itself. It is **not** a proof of displacement under adversarial blocking — a
-player who deliberately body-blocks a pacer every time it decides can walk it
-along its axis. `M1D3_REPORT.md` records what was measured.
+itself. It is **not** a proof of displacement under blocking: measured, a
+pacer's excursion grew from 1 to 2 with the player oscillating across its
+range, and it stayed inside 3 only because it ran out of map and was
+**pinned** against column 0 — no legal step either way until the player
+moved.
 
-**This is why §7's compiler checks depend on permanence wherever they can,
-rather than on a displacement radius.**
+**So the compiler bounds a pacer by TERRAIN instead.** `can_step` tests
+terrain before anything else, so a pacer can never cross a metatile whose
+collision class is not open: its reachable set along its axis is the maximal
+contiguous open run containing its authored tile. That is static and sound.
+`_npc_envelope` derives it and **requires the map and tileset** — it raises
+rather than guess, because a silent fallback to a radius is how the unsound
+bound would come back. §8.
 
 ---
 
@@ -224,15 +231,22 @@ to this map but is authored in whichever map points here.
 
 | hazard | who causes it | outcome |
 |---|---|---|
-| **Permanent obstruction** | a solid NPC whose behaviour never moves it (`still`, `anim`) | **refused**: a door under one is dead for the life of the scene |
-| **Transient obstruction** | a solid pacer whose authored envelope covers a protected tile | **refused**: it vacates, so passage is never denied, but a door that works only sometimes is still bad authoring |
-| **Route disconnection** | solid stationary NPCs cutting the only route between protected tiles | **refused** |
-| **Visual overlap** | a **non-solid** NPC exactly on a protected tile | **refused, for a different reason** and with a different message: it obstructs nothing, but the player would walk through a figure standing in the doorway |
+| **A `still`/`anim` solid NPC on a protected tile** | it never moves, so the tile is dead for the life of the scene | **refused** |
+| **A solid pacer whose TERRAIN SEGMENT contains a protected tile** | it could be standing anywhere in that segment, including pinned there | **refused** |
+| **Solid NPCs cutting the only route between protected tiles** | segments included | **refused** |
+| **A non-solid NPC exactly on a protected tile** | it obstructs nothing, but the player would walk through a figure standing in the doorway | **refused for presentation**, with a different message, explicitly *not* as an obstruction |
 
-**Connectivity is checked against permanent obstacles only**, deliberately: a
-pacer always vacates, so it cannot disconnect anything, and removing its whole
-envelope from the walkable set would refuse maps that are in fact always
-traversable.
+**A PACER IS NOT ASSUMED TO VACATE.** Every tile of a solid pacer's terrain
+segment counts as possibly occupied, for essential-tile protection and for
+route connectivity alike. Connectivity removes the **union** of all solid
+NPCs' segments, which is both simpler and sounder than removing one tile at a
+time: a single pacer in a one-wide corridor blocks it wherever it sits, and
+the union also covers two pacers pinned at once.
+
+**Scanline coverage counts every rendered NPC, non-solid included**, and a
+`pace_v` NPC's band is its whole terrain-reachable column run — a long run can
+contend for scanlines a radius-based band never reached. A `pace_h` NPC never
+changes row, so its band stays 16 scanlines however long its segment.
 
 **No runtime arrival check exists and none is wanted.** The compiler
 guarantees the entry tile is clear, so there is nothing for the loader to

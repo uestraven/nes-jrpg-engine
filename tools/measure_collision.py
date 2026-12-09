@@ -50,7 +50,7 @@ sys.path.insert(0, str(HERE))
 import maplib  # noqa: E402
 import world_routes as WR  # noqa: E402
 from nesemu.nes import (BUTTON_A, BUTTON_DOWN, BUTTON_LEFT,  # noqa: E402
-                        BUTTON_RIGHT, BUTTON_UP, NES)
+                        BUTTON_RIGHT, BUTTON_SELECT, BUTTON_UP, NES)
 
 REPO = HERE.parent
 ROM = REPO / "build" / "jrpg-engine-demo.nes"
@@ -173,6 +173,21 @@ class Probe:
         self.nes.set_buttons(0, 0)
         self.nes.run_frames(n)
 
+    def press(self, mask, settle=40):
+        self.nes.set_buttons(0, mask)
+        self.nes.run_frames(6)
+        self.nes.set_buttons(0, 0)
+        self.nes.run_frames(settle)
+
+    def set_state(self, want):
+        if "ent_state" not in self.sym:
+            return want == 0
+        for _ in range(16):
+            if self.u8("ent_state") == want:
+                return True
+            self.press(BUTTON_SELECT)
+        return self.u8("ent_state") == want
+
 
 # --------------------------------------------------------------------------
 def reachable(m, walkable, start):
@@ -257,6 +272,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--map", default="overworld")
     ap.add_argument("--hold", type=int, default=180)
+    ap.add_argument("--hunt", type=int, default=220,
+                    help="frames per leg when hunting multiple decisions")
     a = ap.parse_args()
 
     maps, _ts, walkable = WR.load()
@@ -383,6 +400,55 @@ def main():
             p.frame(BUTTON[AWAY[d]])
         print(f"   after releasing and walking {AWAY[d]!r}: player at "
               f"{p.at()} ({'moved' if p.at() != after else 'STUCK'})")
+    print()
+
+    # ---- phase 3: MULTIPLE MOVEMENT DECISIONS IN ONE FRAME --------------
+    #
+    # The final review's §3 asks for this explicitly, and the first run of
+    # this tool did NOT produce it: `ent_timer = slot * 8 + 8` phases the
+    # decisions and the period is MOVE_STEP_FRAMES * 4 = 64, so eight slots
+    # phased eight apart decide one at a time, by construction.
+    #
+    # WHAT CAN RE-PHASE THEM IS COLLISION ITSELF. A refused step resets the
+    # timer at the moment of refusal, so two NPCs refused on the same frame
+    # become synchronised from then on. That is the condition worth hunting,
+    # because M1-D.0's second acceptance condition is that eight synchronised
+    # decisions during row streaming overran the frame by 567 cycles.
+    #
+    # Hunted on benchmark state 9 -- eight active, three rendered, moving --
+    # which is the only population large enough for the effect.
+    print("-- phase 3: multiple movement decisions in one frame --")
+    if not p.set_state(9):
+        print("   benchmark state 9 is not reachable in this ROM; "
+              "not measured")
+    else:
+        print(f"   benchmark state {p.u8('ent_state')}, "
+              f"{p.u8('ent_count')} active")
+        c3 = p.counters()
+        f3 = len(p.frames)
+        seq = [BUTTON_RIGHT, BUTTON_DOWN, BUTTON_LEFT, BUTTON_UP]
+        for lap in range(8):
+            btn = seq[lap % 4]
+            for _ in range(a.hunt):
+                p.frame(btn)
+        d3 = delta(c3, p.counters())
+        hunted = p.frames[f3:]
+        multi = [f for f in hunted if f["queries"] >= 2]
+        worst = max((sum(f["calls"]) for f in hunted), default=0)
+        peak = max((f["queries"] for f in hunted), default=0)
+        print(f"   {len(hunted)} frames, {d3['occ_queries']} queries, "
+              f"{d3['occ_npc_blk']} NPC refusals")
+        print(f"   frames issuing 2+ queries: {len(multi)}; "
+              f"peak queries in one frame: {peak}")
+        print(f"   worst frame query total:   {worst} cycles")
+        classes = collections.Counter(
+            "+".join(f["class"]) for f in hunted if f["queries"])
+        for k, n in classes.most_common(8):
+            print(f"      {k:46s} {n} frames")
+        if peak < 2:
+            print("   NO FRAME ISSUED TWO QUERIES on this hunt, so the "
+                  "multiple-decision case remains UNOBSERVED rather than "
+                  "bounded.")
     print()
 
     # ---- report ---------------------------------------------------------
