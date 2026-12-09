@@ -490,13 +490,28 @@ MAX_TRANSITIONS_PER_MAP = 16
 # authoritative definition.
 NPC_BYTES = 7
 
-# The production slot table. ENT_MAX in world.inc must equal this; a host test
-# asserts it rather than trusting the comment.
+# THE SUPPORTED PRODUCTION CAPACITY: how many NPCs one map may author.
+# ENT_MAX in world.inc must equal this, and a host test asserts it rather
+# than trusting the comment.
+#
+# This is a POLICY limit, not a format limit, and the two are deliberately
+# different numbers -- see MAX_NPCS_PER_MAP below. The supported production
+# activation policy is instantiate-all: every authored NPC is resident for
+# the life of the scene. A map authoring more than the table holds would need
+# the BOUNDED ACTIVATION TIER, which is implemented but NOT production
+# qualified -- it misses frame deadlines during row streaming
+# (M1D2_REPORT.md §6) -- so the compiler refuses such a map outright.
 NPC_MAX_ACTIVE = 8
 
-# An authored map may DEFINE more NPCs than can be active at once -- that is
-# the large-map case the demonstration exercises -- but not more than a count
-# byte can express, and not so many that the activation window could overflow.
+# THE FORMAT'S REPRESENTATIONAL CAPACITY: how many records the resource can
+# express and the runtime can safely bound a scan over. DISTINCT FROM THE
+# SUPPORTED PRODUCTION CAPACITY above, and kept distinct on purpose.
+#
+# Nothing authorable reaches this today -- the production safeguard refuses
+# anything over NPC_MAX_ACTIVE first -- but the format keeps the headroom so
+# that qualifying bounded activation later needs no format change, and so the
+# runtime's count guard in npc_read_header has a meaningful bound to clamp a
+# corrupt count against.
 MAX_NPCS_PER_MAP = 32
 
 # THE VERIFIED PACING ENVELOPE, in metatiles, measured rather than reasoned.
@@ -744,7 +759,7 @@ def _npc_scanlines(npc: dict) -> tuple:
 
 
 def validate_npcs(maps: list, ts: dict, limits: dict,
-                  sprite_names: list) -> None:
+                  sprite_names: list, allow_bounded: bool = False) -> None:
     """Every §6 check for map-authored NPC definitions.
 
     A malformed NPC is a BUILD FAILURE. The runtime has no way to recover
@@ -769,6 +784,41 @@ def validate_npcs(maps: list, ts: dict, limits: dict,
                 f"{MAX_NPCS_PER_MAP} this format supports. The population is "
                 f"NOT truncated: that would ship a map missing NPCs its "
                 f"author wrote down")
+
+        # ---- THE PRODUCTION SAFEGUARD ----
+        # The supported production activation policy is INSTANTIATE-ALL: every
+        # authored NPC is resident for the life of the scene, which is why a
+        # map may not author more than the slot table holds.
+        #
+        # A larger population would need the bounded activation tier. That
+        # tier is implemented and NOT PRODUCTION QUALIFIED: it misses frame
+        # deadlines during row streaming. Refusing the map here is what keeps
+        # an author from reaching it by accident, and it is a refusal rather
+        # than a truncation because shipping a map missing NPCs its author
+        # wrote down would be worse.
+        if len(npcs) > NPC_MAX_ACTIVE and not allow_bounded:
+            raise AssetError(
+                f"{where}: {len(npcs)} authored NPCs, over the "
+                f"{NPC_MAX_ACTIVE} this engine supports per map.\n"
+                f"\n"
+                f"  The supported production policy instantiates every "
+                f"authored NPC for the life of the scene, so a map may author "
+                f"at most {NPC_MAX_ACTIVE}.\n"
+                f"\n"
+                f"  A larger population would need BOUNDED ACTIVATION, which "
+                f"this engine implements but has NOT QUALIFIED: it misses "
+                f"frame deadlines during row streaming. See "
+                f"docs/milestones/M1D2_REPORT.md section 6.\n"
+                f"\n"
+                f"  Remove {len(npcs) - NPC_MAX_ACTIVE} NPC(s) from this map, "
+                f"or move some to a connected map. The population is NOT "
+                f"truncated automatically: a map silently missing NPCs you "
+                f"wrote down would be worse than this error.\n"
+                f"\n"
+                f"  (The resource FORMAT can represent up to "
+                f"{MAX_NPCS_PER_MAP} records per map; that is a different "
+                f"limit, kept so qualifying bounded activation later needs no "
+                f"format change.)")
 
         seen_names, seen_tiles, out = {}, {}, []
         for n, npc in enumerate(npcs):
@@ -870,6 +920,10 @@ def validate_npcs(maps: list, ts: dict, limits: dict,
         m["_npcs"] = out
 
     _validate_npc_capacity(maps, limits)
+    # The retention-window sweep above is the EXPERIMENTAL tier's check.
+    # It stays reachable so an isolated development test can exercise it,
+    # and in production it can no longer be the binding constraint: the
+    # safeguard refuses anything over NPC_MAX_ACTIVE before it runs.
 
 
 def _validate_npc_capacity(maps: list, limits: dict) -> None:

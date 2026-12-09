@@ -159,7 +159,15 @@ alone in OAM. `M1D2_HANDOFF.md` §11 itemises them.
 | **unallocated** | **565 (27.6%)** |
 
 **The reservation is held with a 53-byte margin**, against the ten bytes
-M1-D.1 left. The milestone that adds a feature also repays headroom, because
+M1-D.1 left. Recorded as the final review §5 asks: **565 bytes of internal
+RAM remain unallocated and the reservation margin is 53 bytes**, both read
+from the build's own `ld65` map rather than summed by hand.
+
+**The +217-cycle CPU figure is a SAMPLED production result, not an
+exhaustive guarantee** — seven routed conditions on the busiest map. M1-D.0's
+fourth acceptance condition applies, and this milestone demonstrated it
+again: the Mesen traversal found a missed deadline that `frame_budget`'s
+seven conditions did not. The milestone that adds a feature also repays headroom, because
 dropping four slots returned 48 bytes.
 
 New RAM: `map_npc_ptr` (2, zero page), `map_npc_count` (1), `npc_refused` (1),
@@ -167,7 +175,19 @@ New RAM: `map_npc_ptr` (2, zero page), `map_npc_count` (1), `npc_refused` (1),
 
 ---
 
-## 6. The bounded activation tier: measured, and withdrawn
+## 6. The bounded activation tier: measured, withdrawn, and now DEFERRED
+
+**The architect has deferred bounded NPC activation from the current NES
+project scope.** The coordinate hoist is explicitly not authorised and no
+further activation optimization is to be investigated. The supported
+production policy is **instantiate-all, at most eight authored NPCs per map**,
+and the asset compiler now **refuses** a map that exceeds it rather than
+letting an author reach the unqualified tier by accident.
+
+The experimental implementation, the measurements below and the negative
+controls are preserved for potential future use.
+
+### The measurements that produced that decision
 
 This is the substantive negative result of the milestone and the part most
 worth reading.
@@ -273,8 +293,9 @@ the restriction is withdrawn as unfounded.
 
 ## 9. Limitations
 
-1. **The bounded activation tier is not qualified** — §6. Large populations on
-   scrolling maps are not supported.
+1. **Bounded activation is deferred from project scope** — §6. Large
+   populations on scrolling maps are not supported, and the compiler refuses
+   to build one: **at most eight authored NPCs per map.**
 2. **Every shipped map's population fits the eight-slot table**, so no NPC
    ever deactivates in the demonstration.
 3. **An NPC keeps nothing across deactivation.** Where the tier is used, a

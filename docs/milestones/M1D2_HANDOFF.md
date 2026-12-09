@@ -65,7 +65,40 @@ the wrong reading.
 
 ---
 
-## 3. Activation policy — and what was withdrawn
+## 3. Activation policy — and what was deferred
+
+**Bounded NPC activation is DEFERRED from the current NES project scope** by
+the architect's final review. The coordinate hoist is **not authorised** and
+no further activation optimization is to be investigated. The supported
+production policy is **instantiate-all with at most eight authored NPCs per
+map**, and the asset compiler **refuses** a map that exceeds it.
+
+The experimental implementation, its measurements and its negative controls
+are preserved for potential future use.
+
+### The authoring safeguard
+
+A map authoring more than `NPC_MAX_ACTIVE` NPCs fails the build with an
+author-facing error naming the limit, explaining that the supported policy
+instantiates every NPC for the life of the scene, stating that a larger
+population needs the unqualified bounded tier, pointing at
+`M1D2_REPORT.md` §6, and saying how many to remove. **A refusal, not a
+truncation.**
+
+It uses `NPC_MAX_ACTIVE`, which `world.inc` asserts equals the runtime's
+`ENT_MAX` — the authoritative existing constant. The **format's**
+representational capacity stays at 32 records, deliberately distinct, so
+qualifying bounded activation later needs no format change.
+`validate_npcs(..., allow_bounded=True)` is the isolated development path
+that still exercises the retention-window validation; nothing in the build
+uses it. No second build configuration and no toggle framework.
+
+`HostNpcProductionCapacity` demonstrates that **nine spatially distributed
+NPCs are refused even though the retention-window sweep accepts them** — with
+a control proving the sweep alone would have let that map through, so the test
+cannot pass on the old check — and that eight remain authorable.
+
+### What the deferral cost
 
 ### Shipped: instantiate-all
 
@@ -279,6 +312,26 @@ The hole test now asserts NPCs above a hole are still drawn.
 
 ## 11. Regression results
 
+### Inventory after the authoring safeguard — reported separately
+
+The final review's authoring restriction is **validation only**: it emits
+nothing, and the production ROM rebuilt **byte-identical** to
+`3785232d8e5a97f842b1db4d30af2615239ca2c93e64d0284e3ed533c9a0c802`. §6
+therefore directs that the full emulator qualification and the stability runs
+**not** be repeated for it, and they were not.
+
+| | tests | status |
+|---|--:|---|
+| The authoritative gate, executed earlier | **659** | **PASS**, 0 failed / 0 errored / 0 skipped |
+| `HostNpcProductionCapacity`, added after it | **+5** | **PASS**, run on its own |
+| All NPC tests re-run after the change | 32 | PASS |
+| `world-npcs` authentic Mesen, re-run after the doc/harness correction | 234 checks | 0 failed |
+| **Discovered inventory now** | **664** | — |
+
+The 659-test figure is **not** restated as 664-passing: 664 is what the
+runner now discovers, and 659 is what the authoritative gate actually
+executed. Conflating them would claim a gate run that did not happen.
+
 ### The authoritative gate — one run, `make test-parallel`
 
 ```
@@ -331,9 +384,25 @@ Tests updated for the new capacity, purpose preserved rather than relaxed:
 
 **34 items, 1,549 checks, 0 items failed.** `world-npcs` is **234** of them:
 every environment's population verified by controller traversal, the busiest
-map walked in both axes, and the absence of flat-fill frames and stale OAM
-taken from **actual video** rather than a shadow buffer — §15 requires that
-distinction.
+map walked in both axes, no flat-fill frames and a structurally intact OAM
+prefix.
+
+**Four kinds of evidence, which must not be conflated** — the final review
+§4 asks for this distinction explicitly, and an earlier draft of this document
+blurred two of them:
+
+| evidence | what it is | what it establishes |
+|---|---|---|
+| **Framebuffer** | `emu.getScreenBuffer()`, the pixels the PPU produced | a uniform frame while rendering means the renderer stopped. Only Mesen can answer this; the Python emulator models no video |
+| **OAM structural** | sprite memory read, live entries must be a contiguous prefix | an entry the frame did not claim was left live. **It does NOT establish the absence of a stale-content flash** |
+| **Synchronized composition** | `EmulatedTransitionSpriteComposition`, sampled at `VBLANK_END` | the OAM the frame is actually drawn from matches what the engine composed |
+| **Owner playtesting** | hands on the ROM | everything above missed the M1-D.1 sprite flash; the owner found it |
+
+**Why the second does not imply the third.** A structurally perfect OAM can
+still hold the wrong content for one frame — that is precisely the M1-D.1
+transition flash, where the prefix was intact and carried the *previous
+map's* sprites while every automated check passed. Catching that needs a
+sample taken at the instant the frame is drawn from.
 
 `mode-guard` reports two failed checks **by design**: it is the negative
 control that violates an execution-mode rule and exits 95.

@@ -184,8 +184,25 @@ local function watchBothWays(dir, steps, label)
 end
 
 function walkAndWatch(dir, frames, label)
-  -- WATCHES THE VIDEO, not just the counters: §15 asks for the absence of
-  -- visible popping and of stale sprite flashes, which are pixel questions.
+  -- TWO DIFFERENT KINDS OF EVIDENCE, and they must not be conflated.
+  --
+  --   * `flat` is FRAMEBUFFER evidence: emu.getScreenBuffer() is what the
+  --     PPU actually put on screen, so a uniform frame while rendering with
+  --     no load and no fade in progress means the renderer stopped.
+  --
+  --   * `staleShape` is an OAM STRUCTURAL check: it reads sprite memory and
+  --     asserts the live entries form a contiguous prefix, which is Lever
+  --     1's parking invariant. A hole means an entry the frame did not claim
+  --     was left live.
+  --
+  -- THE SECOND DOES NOT ESTABLISH THE ABSENCE OF STALE SPRITE FLASHES, and
+  -- an earlier version of this comment implied it did. A structurally
+  -- perfect OAM can still be the WRONG CONTENT for one frame -- that is
+  -- exactly the M1-D.1 transition flash, where the prefix was intact and
+  -- held the previous map's sprites. Catching that needs a sample taken at
+  -- the moment the frame is drawn from, which is what
+  -- EmulatedTransitionSpriteComposition does at VBLANK_END under the Python
+  -- emulator. Neither check replaces owner playtesting.
   local flat, staleShape, activations, deactivations = 0, 0, 0, 0
   local prev = {}
   for _, d in ipairs(identities()) do prev[d] = true end
@@ -233,7 +250,7 @@ function walkAndWatch(dir, frames, label)
             .. "while rendering with no scene load in progress")
   H.checkEq(staleShape, 0,
             "npcs: " .. label .. " left a hole in the live OAM prefix on "
-            .. staleShape .. " frames, which is a stale sprite")
+            .. staleShape .. " frames -- an OAM entry the frame did not claim was left live. This is a STRUCTURAL check and does not by itself establish the absence of a stale-content flash")
   H.log("NPC WALK " .. label .. ": " .. activations .. " activations, "
         .. deactivations .. " deactivations, population "
         .. H.u8("ent_count"))
@@ -292,7 +309,7 @@ local function main()
   -- during row streaming, and it needs a scrolling map because a map inside
   -- the viewport has every NPC permanently eligible. What remains to check
   -- here is §15's camera coverage -- approaching and leaving NPCs in both
-  -- axes, with no popping and no stale sprites.
+  -- axes, with no flat-fill frames and a structurally intact OAM.
   for _ = 1, 10 do
     if MAP_NAMES[H.u8("demo_map")] == PLAN.bounded_map then break end
     H.press("a")

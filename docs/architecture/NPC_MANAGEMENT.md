@@ -91,6 +91,32 @@ identity.
 
 ---
 
+## 3a. Five capacities, which are five different numbers
+
+The final architectural review asks that these be kept apart, because they
+constrain different things and the smallest of them is not the interesting
+one.
+
+| | value | what it limits | enforced by |
+|---|--:|---|---|
+| **Supported production capacity** | **8 per map** | how many NPCs a map may author at all. The supported policy instantiates every one for the life of the scene | the asset compiler, **refuses the build** |
+| **Runtime slot table** | **8** | how many NPCs can be active at once. Equal to the above by construction, which is what makes instantiate-all total | `ENT_MAX`; `world.inc` asserts it equals the compiler's |
+| **Format representational capacity** | **32 per map** | how many records the resource can express and the runtime can bound a scan over | `MAX_NPCS_PER_MAP`; the runtime clamps a corrupt count to it |
+| **Hardware scanline capacity** | **3 NPC bands** | how many NPC metasprites may *overlap one scanline*. Not a cap on the rendered population — the hardware draws more when their bands do not overlap | the asset compiler |
+| **Sampled CPU qualification** | **+217 cycles** | what remains of the 4,500-cycle future-system reservation on the busiest measured condition | measurement, **not a guarantee** |
+
+**The first two are equal on purpose and the third is deliberately larger.**
+Capping the format at eight would force a format change to qualify bounded
+activation later; letting the production safeguard drift up to the format's
+limit would let an author reach the unqualified tier by accident.
+
+**The +217 figure is a sampled result, not an exhaustive worst case.** Seven
+routed conditions on the busiest map; M1-D.0's fourth acceptance condition
+applies, and the Mesen traversal has already found a frame that
+`frame_budget`'s conditions did not.
+
+---
+
 ## 4. Activation
 
 Two tiers, chosen per map by its authored count. The cheap one is the common
@@ -102,7 +128,32 @@ Every NPC is instantiated during `load_scene` and **never deactivated**.
 `npc_tick` returns on its first branch, so there is **no per-frame activation
 work at all**. This covers the village, both interiors and the overworld.
 
-### Tier 2 — the population exceeds the table
+### Tier 2 — EXPERIMENTAL AND NOT PRODUCTION QUALIFIED
+
+**This tier cannot be reached by authored content.** The asset compiler
+refuses any map authoring more than `NPC_MAX_ACTIVE` NPCs, with an error
+explaining why. What follows describes an implementation that is preserved
+for potential future use, not a supported feature.
+
+**Why it is deferred** (assignment 010's final review §1, and
+`M1D2_REPORT.md` §6): it misses frame deadlines during row streaming — 124
+cycles of idle and two missed deadlines measured on the only kind of map that
+can need it. `npc_tick` costs 1,175 mean and 1,414 worst there. It cannot
+avoid a scrolling map, because a map inside the viewport has every NPC
+permanently eligible and the capacity check correctly refuses more
+definitions than slots. A scan cadence is not a fix: it cuts the mean and
+leaves the worst frame unchanged.
+
+**Bounded activation is deferred from the current NES project scope.** The
+coordinate hoist is explicitly **not** authorised, and no further activation
+optimization is to be investigated.
+
+The experimental implementation, its measurements and its negative controls
+are retained deliberately. `validate_npcs(..., allow_bounded=True)` is the
+isolated development path that still exercises the retention-window
+validation; nothing in the build uses it.
+
+#### How it worked, for the record
 
 `npc_tick` maintains a bounded window each frame:
 
@@ -192,6 +243,15 @@ bounded map.
 ---
 
 ## 7. Compiler validation
+
+**The production safeguard comes first.** A map authoring more than
+`NPC_MAX_ACTIVE` NPCs is refused with an author-facing error that names the
+limit, explains that the supported policy instantiates everything, says that
+a larger population would need the unqualified bounded tier, points at
+`M1D2_REPORT.md` §6, and states how many NPCs to remove. **It is a refusal,
+not a truncation** — a map silently missing NPCs its author wrote down would
+be worse than a failed build.
+
 
 Every one of these is a **build failure**, and §6 of the assignment forbids
 silently truncating an authored population:
