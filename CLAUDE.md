@@ -347,8 +347,18 @@ reserved exclusively for an empty slot.
 unoccupied slots. A prefix bound skips every occupied slot above a hole, and
 the NPC freezes and then vanishes; `break_npc_prefix_bound` is the control.
 
-**The bounded NPC activation tier is implemented and deliberately not
-shipped.** It misses frame deadlines during row streaming — measured, 124
+**Bounded NPC activation is DEFERRED from the current NES project scope**, and
+the asset compiler enforces it: a map authoring more than `NPC_MAX_ACTIVE`
+NPCs fails the build with an author-facing error. The supported production
+policy is instantiate-all, at most eight authored NPCs per map. **The
+coordinate hoist is not authorised and no further activation optimization is
+to be investigated.** `NPC_MAX_ACTIVE` (8, production) and
+`MAX_NPCS_PER_MAP` (32, the format) are deliberately different numbers; do
+not collapse them. `validate_npcs(..., allow_bounded=True)` is the isolated
+development path for the experimental validation and nothing in the build uses
+it.
+
+**The experimental tier is preserved, not shipped.** It misses frame deadlines during row streaming — measured, 124
 cycles of idle on the only kind of map that can need it — and it cannot avoid
 a scrolling map, because a map inside the viewport has every NPC permanently
 eligible. A scan cadence is not a fix: it cuts the mean and leaves the worst
