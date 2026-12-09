@@ -301,9 +301,17 @@ reject:
         sta PPUADDR
         ; PPUDATA auto-increments, so sixteen sequential writes fill
         ; $3F00-$3F0F: the four background palettes, four entries each.
+        ; THE CURRENT FADE LEVEL IS APPLIED HERE TOO, which is what makes a
+        ; faded transition arrive already dark. Assignment 009's amendment §2
+        ; requires the destination to begin at the intended dark state
+        ; "without an intervening full-brightness frame" -- and this is the
+        ; write that would otherwise be that frame, because it happens in
+        ; forced blank before rendering resumes. At fade_level 0 it is the
+        ; identity, so Candidate A is unaffected.
         ldy #0
 loop:
         lda world_palettes, y
+        jsr fade_colour
         sta PPUDATA
         iny
         cpy #16

@@ -55,9 +55,30 @@ WORLD_INC = 1
 .global ent_beh
 .global entry_valid, entry_mt_x, entry_mt_y, entry_dir
 .global trans_sup_valid, trans_sup_x, trans_sup_y
-.global trans_pending, player_arrived
+.global trans_pending, player_arrived, trans_was_walk
 .globalzp map_trans_ptr, map_trans_count
-.global world_enter_map, trans_check
+.global trans_check
+.global trans_style, fade_level, fade_buf, fade_refused
+.global fade_apply, fade_out, fade_in, fade_colour
+
+; ---- transition presentation (Assignment 009 and its amendment) ----
+TRANS_STYLE_ABRUPT  = 0
+TRANS_STYLE_FADE    = 1
+
+; Four distinct darkness levels reach black from any authored colour: the
+; brightest the tileset uses is row 3 ($31, $30), so four subtractions of $10
+; exhaust it. FADE_FRAMES is how long the ramp is SHOWN -- the sequence table
+; repeats levels to stretch four steps over six frames, which is the
+; architect's provisional preference.
+FADE_MAX_LEVEL      = 4
+FADE_FRAMES         = 6
+
+; The NES palette's unsafe entry. The architect confirmed through NESdev's
+; Errata and PPU palettes pages that $0D can cause video instability on some
+; televisions, so no fade output may be it; $0F is this project's black and
+; every authored palette already uses it as the backdrop.
+COLOUR_BLACK        = $0F
+COLOUR_UNSAFE       = $0D
 
 ; ---- camera and terrain streaming (M1-C) ----
 .globalzp cam_x, cam_y, cam_shown_x, cam_shown_y, cam_max_x, cam_max_y

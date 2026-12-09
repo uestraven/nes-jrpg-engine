@@ -617,6 +617,40 @@ trans_pending:  .res 1
 ; else in the engine needed to know when a step ended.
 player_arrived: .res 1
 
+; ---------------------------------------- transition presentation (009) ---
+;
+; 0 = Candidate A, the abrupt forced-blank load. 1 = Candidate B, the palette
+; fade. Toggled by B HELD + START, following the gesture B+SELECT already
+; established for the vertical-blank band: B is a press-action, so holding it
+; does nothing on its own.
+trans_style:    .res 1
+
+; HOW DARK, 0 = full brightness. Applied by world_load_palettes and
+; ms_load_sprite_palette as well as by the fade itself, which is what makes
+; the destination appear already dark instead of flashing at full brightness
+; for a frame before the fade-in starts.
+fade_level:     .res 1
+
+; STAGING FOR THE QUEUED PALETTE BYTES. queue_write_bytes copies from a source
+; ADDRESS, so the darkened values need somewhere addressable; they cannot be
+; computed into the queue.
+;
+; THE BASE COLOURS STAY IN ROM. This is not a palette shadow -- nothing
+; durable is kept here, and world_palettes and player_sprite_palette remain
+; the only copy of the authored values. Each fade step recomputes from them.
+fade_buf:       .res 16
+
+; Saturating count of fade palette writes the VRAM queue refused. Should be
+; zero: twenty bytes against an 84-byte budget with the streamer idle. A test
+; asserts it.
+fade_refused:   .res 1
+
+; Non-zero when the pending scene load came from WALKING onto a trigger
+; rather than from the diagnostic map selector. Only a walked transition is
+; presented with a fade: the comparison the owner is making is about doors,
+; and fading the debug selector would confuse it.
+trans_was_walk: .res 1
+
 ; ---- shared-service symbol satisfied without reserving memory ----
 ; src/hardware/ppu/ppu.s contains ppu_read_vram_tile, which reads pattern
 ; memory back through $2007 into a 16-byte buffer. Only the CHR bank

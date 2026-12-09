@@ -1,0 +1,215 @@
+; =============================================================================
+; fade.s -- Candidate B: the palette fade for map transitions.
+;
+; Assignment 009's presentation amendment. ONE SHAPE IS POSSIBLE AND THE
+; HARDWARE CHOOSES IT:
+;
+;     rendering ON    fade out    palette writes through the VRAM queue
+;     rendering OFF   the load    about 26 frames of hard black, unavoidable
+;     rendering ON    fade in     palette writes through the VRAM queue
+;
+; The fade CANNOT animate inside the load. `ppu_render_off` clears the PPUCTRL
+; NMI bit and zeroes `nmi_ready`, and the measurement in M1D1_INVESTIGATION.md
+; §2 confirms ZERO NMIs serviced across every scene load -- so the queue is
+; not drained while the screen is blank. The fade brackets the blank instead
+; of hiding it.
+;
+; NO NEW PPU PATH AND NO NEW PUBLICATION PATH. Writes go through
+; `queue_write_bytes`, which the main thread fills and the NMI drains, so
+; invariant 4 holds: the main thread never writes a PPU register while
+; rendering is enabled. There is no second OAM DMA path and no change to
+; interrupt or PPU ownership.
+;
+; THE BASE COLOURS STAY IN ROM. `world_palettes` and `player_sprite_palette`
+; remain the only copy of the authored values; each step recomputes the
+; darkened bytes from them into `fade_buf`. That is not a palette shadow --
+; nothing durable is held in RAM -- and it is what the amendment §2 asks for
+; when it says to consider reusing the ROM-resident sprite palette rather
+; than duplicating immutable data.
+;
+; BOTH LAYERS FADE. §2 is explicit that the player and NPCs must not stay
+; brightly visible while the environment darkens, so the sprite palette is
+; faded with the background.
+;
+; PALETTE MIRRORING IS RESPECTED. $3F10 mirrors $3F00 -- the shared backdrop
+; -- so the sprite write starts at $3F11 and covers three entries. Writing
+; $3F10 would write the backdrop a second time, with a value computed from a
+; different base, and the two could disagree.
+; =============================================================================
+
+.include "world.inc"
+
+.segment "WORLD2"
+
+; -----------------------------------------------------------------------------
+; fade_colour -- A = an authored colour, fade_level = how dark. -> A darkened.
+;
+; Each level subtracts $10, which steps down one brightness row: the tileset's
+; own notes record $01/$11/$31 as "dark blue, blue, pale blue" and $06/$16/$30
+; as "dark red, red, white", so a lower high nibble is darker at the same hue.
+; A colour that cannot be darkened further becomes COLOUR_BLACK.
+;
+; COLOUR_UNSAFE IS REFUSED HERE AS WELL AS AT BUILD TIME. The architect
+; confirmed through NESdev's Errata that $0D can cause video instability on
+; some televisions. No authored colour has low nibble $D, so a build-time
+; check already makes this unreachable -- but it costs four cycles on a path
+; that runs twenty times per fade frame, and a palette entry that reached the
+; PPU would be a visible hardware fault rather than a wrong pixel.
+;
+; Clobbers X.
+; -----------------------------------------------------------------------------
+.proc fade_colour
+        ldx fade_level
+        beq done                    ; full brightness: nothing to do
+loop:
+        cmp #$10
+        bcc black                   ; already in the darkest row
+        sec
+        sbc #$10
+        dex
+        bne loop
+        ; Fell through with a darkened colour. Guard the unsafe entry.
+        cmp #COLOUR_UNSAFE
+        beq black
+        rts
+black:
+        lda #COLOUR_BLACK
+done:
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; fade_apply -- write both palettes at the current fade_level, through the
+; VRAM queue.
+;
+; Twenty bytes queued: sixteen background at $3F00 and three sprite entries at
+; $3F11. Against Q_BUDGET_WORLD's 84 that is comfortable, and during a fade the
+; player is frozen and the streamer is idle, so the whole budget is free.
+;
+; A REFUSED COMMAND IS NOT RETRIED AND NOT IGNORED. `queue_write_bytes`
+; returns carry set when the queue is full and refuses the command whole --
+; the integrity contract M1-C established. A refusal during a fade would show
+; as one frame at the previous brightness, which is a cosmetic hiccup rather
+; than a corrupt screen, and it is counted so a test can assert it never
+; happens.
+;
+; Clobbers A, X, Y, tmp0-tmp3, ptr.
+; -----------------------------------------------------------------------------
+.proc fade_apply
+        ; ---- the four background palettes, $3F00-$3F0F ----
+        ldy #0
+bg_loop:
+        lda world_palettes, y
+        jsr fade_colour
+        sta fade_buf, y
+        iny
+        cpy #16
+        bne bg_loop
+
+        lda #$3F
+        sta tmp0
+        lda #$00
+        sta tmp1
+        lda #0
+        sta tmp2
+        lda #16
+        sta tmp3
+        lda #<fade_buf
+        sta ptr
+        lda #>fade_buf
+        sta ptr + 1
+        jsr queue_write_bytes
+        bcs refused
+
+        ; ---- the sprite palette, $3F11-$3F13 ----
+        ; Entry 0 is skipped: $3F10 mirrors $3F00 and the background write
+        ; above already set the backdrop.
+        ldy #1
+spr_loop:
+        lda player_sprite_palette, y
+        jsr fade_colour
+        sta fade_buf - 1, y         ; pack to the start of the buffer
+        iny
+        cpy #PALETTE_ENTRIES
+        bne spr_loop
+
+        lda #$3F
+        sta tmp0
+        lda #$11
+        sta tmp1
+        lda #0
+        sta tmp2
+        lda #(PALETTE_ENTRIES - 1)
+        sta tmp3
+        lda #<fade_buf
+        sta ptr
+        lda #>fade_buf
+        sta ptr + 1
+        jsr queue_write_bytes
+        bcs refused
+        rts
+refused:
+        inc fade_refused
+        bne :+
+        dec fade_refused            ; saturate rather than wrap
+:       rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; The darkness shown on each frame of the ramp. Four distinct levels stretched
+; over FADE_FRAMES so the fade reads as a short ramp rather than four abrupt
+; jumps; the repeats cost one queued write each and nothing else.
+; -----------------------------------------------------------------------------
+fade_seq:
+        .byte 1, 1, 2, 3, 4, 4
+
+; -----------------------------------------------------------------------------
+; fade_out / fade_in -- walk the ramp, one frame per entry.
+;
+; `wait_frame` IS LEGAL HERE and that is not incidental: rendering is enabled
+; and the NMI is on, so the wait completes. Invariant 6 forbids `wait_frame`
+; between `ppu_render_off` and `ppu_render_on`, which is exactly why the fade
+; brackets the blank rather than running inside it.
+;
+; Clobbers A, X, Y, tmp0-tmp3, ptr, cnt0.
+; -----------------------------------------------------------------------------
+.proc fade_out
+        lda #0
+        sta cnt0
+loop:
+        ldx cnt0
+        lda fade_seq, x
+        sta fade_level
+        jsr fade_apply
+        jsr wait_frame
+        inc cnt0
+        lda cnt0
+        cmp #FADE_FRAMES
+        bcc loop
+        ; Leave fade_level at its darkest so the scene load writes the
+        ; destination's palettes already dark -- §2's "without an intervening
+        ; full-brightness frame".
+        lda #FADE_MAX_LEVEL
+        sta fade_level
+        rts
+.endproc
+
+.proc fade_in
+        lda #FADE_FRAMES
+        sta cnt0
+loop:
+        dec cnt0
+        ldx cnt0
+        lda fade_seq, x
+        sta fade_level
+        jsr fade_apply
+        jsr wait_frame
+        lda cnt0
+        bne loop
+        ; Full brightness, and written through the queue like every other
+        ; step so the last frame of the fade is not a special case.
+        lda #0
+        sta fade_level
+        jsr fade_apply
+        rts
+.endproc

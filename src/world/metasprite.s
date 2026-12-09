@@ -423,8 +423,11 @@ no_shrink:
         sta PPUADDR
         lda #$10
         sta PPUADDR
+        ; Faded with the background, for the same reason and at the same
+        ; level: §2 forbids the player staying bright while the world darkens.
         ldy #0
 :       lda player_sprite_palette, y
+        jsr fade_colour
         sta PPUDATA
         iny
         cpy #PALETTE_ENTRIES

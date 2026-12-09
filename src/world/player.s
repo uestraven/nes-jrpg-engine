@@ -879,5 +879,6 @@ found:
         sta entry_valid
         sta demo_redraw
         sta trans_pending
-        rts
+        sta trans_was_walk          ; a walked transition, so it gets the
+        rts                         ; chosen presentation style
 .endproc
