@@ -24,6 +24,7 @@ a change and a bug that is invisible until it runs on real hardware.
 | background palettes while scrolling, the attribute seam | `docs/architecture/ATTRIBUTE_STREAMING.md`, `docs/decisions/0003` |
 | the production ROM's per-frame CPU and VRAM budget | `docs/architecture/PRODUCTION_FRAME_TIMING.md` §4 |
 | entities, NPCs, the entity table, OAM budget | `docs/architecture/ENTITY_SYSTEM.md`, `docs/milestones/M1D0_REPORT.md` |
+| map transitions, the fade, the OAM flush | `docs/architecture/MAP_TRANSITIONS.md` |
 
 **Before writing any constant that encodes a hardware behaviour — a threshold,
 a register value, a limit — open the reference page and quote it.** Two defects
@@ -249,8 +250,9 @@ The project's credibility rests on these.
 | **008-C / 008-C.1** | complete — the coordinate investigation, the benchmark corrections and the corrected moving baseline. **Lever 2 was investigated and not implemented.** `M1D0C_REPORT.md`, `M1D0C_HANDOFF.md` |
 | **008-C.2** | complete, accepted under **Outcome B** — Lever 4, behaviour-definition caching. `ent_beh` is copied from the ROM record at spawn and read with `lda ent_beh, x`; `def_byte_beh` is gone. `M1D0C2_REPORT.md`, `M1D0C2_HANDOFF.md` |
 | **008-C.3** | complete — the parallel qualification gate. `make test-parallel`, **547 tests in 1,060 s against the serial gate's 3,201 s**. `M1D0C3_REPORT.md`, `M1D0C3_HANDOFF.md` |
-| next | **no runtime work is authorised.** Lever 2 and Lever 3 are deferred permanently as far as M1-D.0 is concerned, M1-D.1 is not authorised |
-| M1-D.1 and later | **not authorised** |
+| **M1-D.1** | **complete, owner-approved presentation, pending architectural review** — connected environments and map transitions. `M1D1_REPORT.md`, `M1D1_HANDOFF.md`, `M1D1_TRANSITION_REVIEW.md` (closed). The living description is `docs/architecture/MAP_TRANSITIONS.md` |
+| next | **no runtime work is authorised.** Lever 2 and Lever 3 are deferred permanently as far as M1-D.0 is concerned |
+| M1-D.2 and later | **not authorised** |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
 `can_step` compared the raw `mt_flags` byte against `COLL_OPEN` instead of
@@ -321,6 +323,22 @@ player's position, production art or music, a desktop editor, story, PAL
 support, or custom mapper hardware. Do not create the production game
 repository. Assignment 008 §15 sets an architecture review gate: **stop after
 qualification**.
+
+**The map-transition presentation is owner-approved and locked.** The owner
+selected Candidate B2, the twelve-frame palette fade, by hands-on validation.
+The ramp `1,1,1,1,2,2,2,2,3,3,4,4` must not be refined, shortened or
+lengthened; `HostApprovedFadeRamp` holds it as a literal and the ROM the owner
+actually played is preserved at `evidence/owner-validation/`. The candidate
+comparison machinery — `trans_style`, the START + B gesture, the six-frame
+Candidate B ramp — is deliberately **removed** from the runtime, and
+reintroducing a configurable transition-effects framework is out of scope.
+
+**`load_scene` must flush OAM before unblanking.** `OAM_DMA_NOW` in
+`src/oamdma.inc` is the one definition of that sequence and the NMI handler
+shares it. Removing the forced-blank flush reintroduces a one-frame flash of
+the previous map's sprites on every transition — a defect the owner found by
+playing and that an entire round of automated qualification passed over,
+because the check sampled OAM one DMA too late.
 
 **Four things are settled and must not be reopened** (Assignment 008's revised
 architecture response): the accepted M1-C presentation architecture and its

@@ -247,7 +247,7 @@ def main() -> int:
                          "transport, guard, determinism, world, "
                          "world-player, world-scroll, world-seam, "
                          "world-entities, world-transitions, "
-                         "world-transitions-fade, world-timing, "
+                         "capture-transition, world-timing, "
                          "world-stress")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
@@ -373,36 +373,33 @@ def main() -> int:
     if want("world-transitions"):
         suite.run_item("qualify_world_transitions.lua", "authentic",
                        name="world-transitions", timeout=1800,
-                       args=["style=0"],
                        rom_name="jrpg-engine-demo", symbols="world",
                        note="M1-D.1 map transitions on an independent "
                             "emulator: every connection walked in both "
-                            "directions in both presentation styles, with "
-                            "the blackness and colored-flash checks taken "
-                            "from ACTUAL VIDEO rather than the PPUMASK "
-                            "shadow, which the Python emulator cannot see")
+                            "directions in THE APPROVED PRESENTATION -- the "
+                            "owner-selected twelve-frame fade, which is now "
+                            "the only one the ROM has. The blackness and "
+                            "colored-flash checks are taken from ACTUAL "
+                            "VIDEO rather than the PPUMASK shadow, which the "
+                            "Python emulator cannot see. Assignment 009's "
+                            "final approval section 4 requires that final "
+                            "qualification exercise the approved production "
+                            "presentation rather than the obsolete "
+                            "comparison configurations: the two style-"
+                            "parameterised runs this replaced can no longer "
+                            "be expressed, because there is no style to pass")
 
-    if want("world-transitions-fade"):
-        suite.run_item("qualify_world_transitions.lua", "authentic",
-                       name="world-transitions-fade", timeout=1800,
-                       args=["style=1"],
+    if want("capture-transition"):
+        suite.run_item("capture_transition.lua", "authentic",
+                       name="capture-transition", timeout=1800,
+                       args=["frames=72"],
                        rom_name="jrpg-engine-demo", symbols="world",
-                       note="the same itinerary with Candidate B selected "
-                            "through the controller. A separate run because "
-                            "the routes are chained from a fresh boot and "
-                            "emu.reset is absent in authentic mode")
-
-    for _style, _name in ((0, "capture-abrupt"), (1, "capture-fade"),
-                          (2, "capture-fade-slow")):
-        if want(_name):
-            suite.run_item("capture_transition.lua", "authentic",
-                           name=_name, timeout=1800,
-                           args=[f"style={_style}", "frames=72"],
-                           rom_name="jrpg-engine-demo", symbols="world",
-                           note="a per-frame PNG sequence of one transition "
-                                "for the owner's artistic review. Mesen's Lua "
-                                "API has no video recorder, so the sequence "
-                                "is assembled host-side at the NTSC rate")
+                       note="a per-frame PNG sequence of one transition in "
+                            "the approved presentation. Mesen's Lua API has "
+                            "no video recorder, so the sequence is assembled "
+                            "host-side at the NTSC rate; it is also what "
+                            "tools/frame_luminance.py measures the ramp's "
+                            "brightness from")
 
     if want("world-timing"):
         suite.run_item("qualify_world_timing.lua", "authentic",

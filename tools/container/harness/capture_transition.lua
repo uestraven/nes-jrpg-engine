@@ -12,21 +12,14 @@
 -- animated evidence available, and tools/make_transition_capture.py
 -- assembles it at the NTSC frame rate.
 --
--- ARGS.style selects the candidate; ARGS.frames how many to capture.
+-- ARGS.frames is how many frames to capture.
 
 local STEP_FRAMES = 16
 local HOLD = STEP_FRAMES - 4
 
-local function selectStyle(want)  -- cycles A -> B -> B2 -> A
-  for _ = 1, 6 do        -- more than the cycle length
-    if H.u8("trans_style") == want then return true end
-    H.hold("start", 4)
-    H.holdMany({ "start", "b" }, 4)
-    H.hold("start", 4)
-    H.release(4)
-  end
-  return H.u8("trans_style") == want
-end
+-- NO STYLE TO SELECT. The owner selected the twelve-frame fade and the
+-- candidate-selection gesture is gone from the runtime, so this captures THE
+-- presentation rather than one of three.
 
 local function step(dir)
   local m = H.u8("demo_map")
@@ -46,9 +39,10 @@ end
 
 local function main()
   H.wait(40)
-  local style = tonumber(ARGS.style or "0")
   local want = tonumber(ARGS.frames or "48")
-  H.check(selectStyle(style), "capture: selected style " .. style)
+  H.check(not H.has("trans_style"),
+          "capture: capturing the approved presentation, with no "
+          .. "candidate-selection machinery left to choose it")
   H.checkEq(H.u8("demo_map"), 0, "capture: starting in the village")
 
   -- Walk to one step short of the village's exit at (8,13).
@@ -71,10 +65,10 @@ local function main()
       crossed = true
       H.release(0)
     end
-    H.screenshot(string.format("cap-style%d-f%03d", style, f))
+    H.screenshot(string.format("cap-f%03d", f))
   end
   H.check(crossed, "capture: the transition happened")
-  H.log("CAPTURE style " .. style .. ": " .. want .. " frames")
+  H.log("CAPTURE: " .. want .. " frames of the approved fade")
 end
 
 H.mode("authentic")

@@ -221,12 +221,13 @@ refused:
 .endproc
 
 ; -----------------------------------------------------------------------------
-; The darkness shown on each frame of the ramp. Four distinct levels stretched
-; over FADE_FRAMES so the fade reads as a short ramp rather than four abrupt
-; jumps; the repeats cost one queued write each and nothing else.
+; THE OWNER-APPROVED RAMP. Twelve frames each way, locked by assignment 009's
+; final approval §2: "Preserve the exact approved ramp ... Do not refine,
+; shorten or lengthen."
 ;
-; MEASURED BRIGHTNESS OF EACH LEVEL, from tools/frame_luminance.py against the
-; village (mean of every R, G and B sample; unfaded is 61.5):
+; WHY THESE TWELVE VALUES AND NOT TWELVE EVEN ONES. Measured mean screen
+; brightness per level, from tools/frame_luminance.py against the village
+; (every R, G and B sample; unfaded is 61.5):
 ;
 ;       level 0   61.5      full brightness
 ;       level 1   27.5      already less than half
@@ -234,62 +235,27 @@ refused:
 ;       level 3    4.5      very nearly black
 ;       level 4    0.0      black, indistinguishable from the forced blank
 ;
-; So levels 3 and 4 do almost no visible work, and a ramp that spends frames
-; there spends them on nothing. That is why Candidate B reads as no fade at
-; all: of its six frames only about four are visible, 66 ms.
+; The steps are nowhere near even, so levels 3 and 4 do almost no visible
+; work. The superseded six-frame Candidate B spent three of its six frames
+; there and the owner could not perceive it as a fade at all. This ramp spends
+; EIGHT of its twelve in levels 1 and 2 -- where the eye can actually see the
+; change -- and reaches black before the forced blank begins, so the
+; destination is never shown at full brightness.
+;
+; Measured visible ramp: ten frames, 166 ms, against Candidate B's four and
+; 66 ms. That difference is what the owner validated.
+;
+; Read by index in both directions: fade_out walks 0 upward, fade_in walks
+; down from the end, so the fade-in is the exact reverse of the fade-out.
 ; -----------------------------------------------------------------------------
 fade_seq:
-        .byte 1, 1, 2, 3, 4, 4
-
-; -----------------------------------------------------------------------------
-; CANDIDATE B2's ramp: twelve frames, weighted into the levels the eye can
-; actually see. Eight of the twelve sit at level 1 or 2 -- where B spent two of
-; six -- and only four at the two near-black levels, which still reach black
-; before the forced blank begins so the destination is never shown bright.
-;
-; A DIAGNOSTIC, NOT A PRODUCTION TIMING. Assignment 009's playtest correction
-; section 4 asks for a deliberately slower fade to find out whether the effect
-; is perceptible at all; it is not an approved transition duration, and it
-; costs 12 frames each way against Candidate B's 6.
-;
-; The algorithm is UNCHANGED -- same `fade_colour`, same `fade_apply`, same
-; queue path, same five levels. Only the table is new, which is what section 4
-; asks for.
-; -----------------------------------------------------------------------------
-fade_seq_slow:
         .byte 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 4, 4
+FADE_SEQ_LEN = * - fade_seq
 
-; -----------------------------------------------------------------------------
-; fade_seq_at -- X = ramp index. -> A = the darkness level for that frame,
-;                for whichever candidate is selected.
-; fade_frames -- -> A = how many frames the selected candidate's ramp lasts.
-;
-; TABLE SELECTION IN A ROUTINE RATHER THAN A POINTER, because `fade_apply`
-; clobbers `ptr` -- it uses it for the source address of each queued palette --
-; so a table pointer could not survive the loop that calls it. `lda abs, x`
-; preserves X, so the ramp index stays in the caller's counter.
-;
-; Clobbers A only. X is preserved.
-; -----------------------------------------------------------------------------
-.proc fade_seq_at
-        lda trans_style
-        cmp #TRANS_STYLE_FADE_SLOW
-        beq slow
-        lda fade_seq, x
-        rts
-slow:   lda fade_seq_slow, x
-        rts
-.endproc
-
-.proc fade_frames
-        lda trans_style
-        cmp #TRANS_STYLE_FADE_SLOW
-        beq slow
-        lda #FADE_FRAMES
-        rts
-slow:   lda #FADE_FRAMES_SLOW
-        rts
-.endproc
+; THE TABLE AND THE CONSTANT MUST AGREE. FADE_FRAMES is used by the loops
+; below and by the tests; this catches a table edited without the constant --
+; which would walk off the end of the ramp into whatever follows it.
+.assert FADE_SEQ_LEN = FADE_FRAMES, error, "fade_seq is not FADE_FRAMES long"
 
 ; -----------------------------------------------------------------------------
 ; fade_out / fade_in -- walk the ramp, one frame per entry.
@@ -306,14 +272,14 @@ slow:   lda #FADE_FRAMES_SLOW
         sta cnt0
 loop:
         ldx cnt0
-        jsr fade_seq_at             ; the selected candidate's ramp
+        lda fade_seq, x
         sta fade_level
         jsr fade_apply
         jsr wait_frame
         inc cnt0
-        jsr fade_frames             ; A = this candidate's ramp length
-        cmp cnt0
-        bne loop
+        lda cnt0
+        cmp #FADE_FRAMES
+        bcc loop
         ; Leave fade_level at its darkest so the scene load writes the
         ; destination's palettes already dark -- §2's "without an intervening
         ; full-brightness frame".
@@ -323,12 +289,12 @@ loop:
 .endproc
 
 .proc fade_in
-        jsr fade_frames
+        lda #FADE_FRAMES
         sta cnt0
 loop:
         dec cnt0
         ldx cnt0
-        jsr fade_seq_at
+        lda fade_seq, x
         sta fade_level
         jsr fade_apply
         jsr wait_frame

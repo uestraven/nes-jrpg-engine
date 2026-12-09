@@ -619,11 +619,12 @@ player_arrived: .res 1
 
 ; ---------------------------------------- transition presentation (009) ---
 ;
-; 0 = Candidate A, the abrupt forced-blank load. 1 = Candidate B, the palette
-; fade. Toggled by B HELD + START, following the gesture B+SELECT already
-; established for the vertical-blank band: B is a press-action, so holding it
-; does nothing on its own.
-trans_style:    .res 1
+; `trans_style` USED TO LIVE HERE and is deliberately gone: one byte holding
+; which of three transition candidates was selected, cycled by START held + B.
+; The owner selected Candidate B2, the artistic decision is final, and
+; assignment 009's final approval §3 removes the comparison machinery from the
+; runtime rather than leaving a configurable effects framework behind. The byte
+; is returned to the unallocated pool.
 
 ; HOW DARK, 0 = full brightness. Applied by world_load_palettes and
 ; ms_load_sprite_palette as well as by the fade itself, which is what makes

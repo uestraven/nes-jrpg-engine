@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mean screen brightness of captured frames, as a number.
 
-    python3 -I tools/frame_luminance.py --style 1 --from 14 --to 24
+    python3 -I tools/frame_luminance.py --from 14 --to 32
 
 WHY A NUMBER AND NOT AN EYE. Looking at a captured fade frame, I read it as
 full brightness; its mean was 27.5 against the unfaded 61.5. A palette fade
@@ -22,9 +22,7 @@ import zlib
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 FPS = 60.0988
-PREFIX = {0: "capture-abrupt-cap-style0",
-          1: "capture-fade-cap-style1",
-          2: "capture-fade-slow-cap-style2"}
+PREFIX = {2: "capture-transition-cap"}
 
 
 def mean_rgb(path):
@@ -85,6 +83,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default=str(REPO / "build" / "capture"
                                         / "authentic"))
+    # Retained as a no-op selector: there is one presentation now, and the
+    # key 2 is kept because the capture directory and the superseded
+    # candidates''' measurements in the review document both use it.
     ap.add_argument("--style", type=int, action="append", default=None)
     ap.add_argument("--from", dest="lo", type=int, default=1)
     ap.add_argument("--to", dest="hi", type=int, default=72)

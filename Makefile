@@ -124,7 +124,7 @@ WORLD_OBJECTS := $(patsubst %.s,$(OBJ)/world/%.o,$(WORLD_SOURCES))
 
 WORLD_INCDIRS := src src/hardware src/hardware/mapper src/runtime src/world $(GEN)
 WORLD_CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(WORLD_INCDIRS)) \
-                   --bin-include-dir $(GEN) $(WORLD_CA65EXTRA)
+                   --bin-include-dir $(GEN)
 
 INCDIRS := src src/hardware src/hardware/mapper src/runtime src/diagnostics $(GEN)
 CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
@@ -134,7 +134,7 @@ CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
         generated toolchain-version timing \
         crosscheck mesen-verify mesen-capture release-package \
         reference-config mesen-qualify mesen-qualify-quick preserve-evidence \
-        world-package comparison-roms
+        world-package
 
 all: build world
 
@@ -243,40 +243,6 @@ world-assets:
 # artifact: the two must not be confused, and overwriting release/ with a
 # demonstration build would destroy an accepted deliverable.
 WORLD_RELEASE ?= release-demo
-# -----------------------------------------------------------------------------
-# comparison-roms -- one ROM per transition candidate, identified by filename.
-#
-# Assignment 009's playtest correction section 3: the owner must not have to
-# infer which candidate is selected from an effect they cannot distinguish.
-# Each ROM here boots hard-wired to one candidate, so the FILENAME is the
-# confirmation. The in-game START+B toggle still cycles all three in every
-# build, including these.
-#
-# EACH VARIANT BUILDS IN ITS OWN DIRECTORY. BUILD is already parameterised and
-# GEN and the object tree both hang off it, so the three builds cannot share a
-# stale object -- which is the whole reason the dependency tracking in section
-# 7 of CLAUDE.md exists. The canonical build/ tree is NOT touched, so `make
-# validate` and the committed ROM hash are unaffected.
-#
-# These are DIAGNOSTIC artifacts for an artistic review, not release
-# artifacts: they are not packaged, not hashed into the manifest comparison
-# and not part of any gate.
-# -----------------------------------------------------------------------------
-comparison-roms:
-	@mkdir -p build/comparison
-	@set -e; for v in "0 candidate-a-abrupt" "1 candidate-b-fade" \
-	                  "2 candidate-b2-slow-fade"; do \
-	    s=$${v%% *}; n=$${v##* }; \
-	    echo "=== building $$n (TRANS_STYLE_BOOT=$$s) ==="; \
-	    $(MAKE) --no-print-directory BUILD=build/cmp-$$s \
-	        WORLD_CA65EXTRA="-D TRANS_STYLE_BOOT=$$s" world; \
-	    cp build/cmp-$$s/$(WORLD_NAME).nes build/comparison/$$n.nes; \
-	done
-	@echo
-	@echo "COMPARISON ROMS -- the filename is the candidate:"
-	@cd build/comparison && sha256sum *.nes
-
-
 world-package: world world-validate
 	$(PYTHON) -I tools/make_release.py --config $(WORLD_CONFIG) \
 	    --build $(BUILD) --out $(WORLD_RELEASE) --name $(WORLD_NAME) \

@@ -15,6 +15,7 @@ Three things are checked here, and they are different in kind:
 The rendering itself is verified against the compiled resources under Mesen,
 not here: see tools/container/harness/qualify_world.lua.
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -1905,3 +1906,326 @@ class HostFadePalettes(unittest.TestCase):
         apply_body = apply_body[:apply_body.index(".endproc")]
         self.assertNotIn("tmp7", apply_body.replace("fade_colour", ""),
                          "fade_apply uses tmp7, which fade_colour clobbers")
+
+
+class HostApprovedFadeRamp(unittest.TestCase):
+    """THE OWNER-APPROVED RAMP IS LOCKED, and this class is the lock.
+
+    Assignment 009's final approval §2: "Preserve the exact approved ramp
+    1,1,1,1,2,2,2,2,3,3,4,4 ... Do not refine, shorten or lengthen the ramp."
+
+    The ramp is the thing the owner actually validated by hand, after a first
+    playtest in which the six-frame Candidate B was imperceptible. It is one
+    line of data, which makes it exactly the kind of thing that gets "tidied"
+    by someone who has not read the measurement behind it -- so the approved
+    values are written out here as a literal and compared against the source.
+
+    The expected values are DELIBERATELY DUPLICATED from fade.s rather than
+    parsed into a shared constant. Normally this project forbids that, and six
+    defects justify the rule. Here the duplication IS the test: a shared
+    definition would move with the code it is meant to pin, and this must
+    fail when fade_seq changes for any reason at all.
+    """
+
+    APPROVED = [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 4, 4]
+    APPROVED_ROM_SHA256 = (
+        "529f0d269ab8f05fc988b1d4d78046f02a3405af0999b76cd40e5d5c52174e88")
+
+    def fade_source(self):
+        return (support.REPO / "src" / "world" / "fade.s").read_text()
+
+    def parsed_ramp(self):
+        src = self.fade_source()
+        m = re.search(r"^fade_seq:\s*\n\s*\.byte\s+([0-9,\s]+)$",
+                      src, re.M)
+        self.assertIsNotNone(
+            m, "fade_seq is not a single .byte line in src/world/fade.s; "
+               "this test parses it and must be updated deliberately")
+        return [int(v) for v in m.group(1).split(",")]
+
+    def test_the_ramp_is_exactly_the_approved_sequence(self):
+        self.assertEqual(
+            self.parsed_ramp(), self.APPROVED,
+            "fade_seq is not the owner-approved ramp. The owner validated "
+            f"{self.APPROVED} by hand and assignment 009's final approval "
+            "forbids refining, shortening or lengthening it. Changing this "
+            "needs the owner, not a code review.")
+
+    def test_the_ramp_length_matches_the_declared_frame_count(self):
+        """FADE_FRAMES drives both loops, so a table edited without the
+        constant would walk off the end of the ramp into whatever data
+        follows it. fade.s has a .assert for this too; this is the host-side
+        half, so the failure names the cause rather than aborting ca65."""
+        inc = (support.REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^FADE_FRAMES\s*=\s*(\d+)", inc, re.M)
+        self.assertIsNotNone(m, "FADE_FRAMES is not declared in world.inc")
+        self.assertEqual(
+            int(m.group(1)), len(self.APPROVED),
+            "FADE_FRAMES disagrees with the approved ramp's length")
+
+    def test_the_fade_in_is_the_reverse_of_the_fade_out(self):
+        """§2 also preserves the approved reverse fade-in. Both loops index
+        the one table -- fade_out upward from 0, fade_in downward from
+        FADE_FRAMES -- so the reversal is structural rather than a second
+        table that could drift. This asserts that structure is still there.
+        """
+        src = self.fade_source()
+        out = src[src.index(".proc fade_out"):src.index(".proc fade_in")]
+        fin = src[src.index(".proc fade_in"):]
+        fin = fin[:fin.index(".endproc")]
+        for name, body, direction in (("fade_out", out, "inc cnt0"),
+                                      ("fade_in", fin, "dec cnt0")):
+            self.assertIn("lda fade_seq, x", body,
+                          f"{name} no longer reads the approved ramp table")
+            self.assertIn(direction, body,
+                          f"{name} no longer walks the ramp {direction}")
+
+    def test_the_comparison_machinery_is_gone_from_the_runtime(self):
+        """§3: the candidate-selection gesture and the superseded six-frame
+        Candidate B ramp must not survive in the production runtime, and §3
+        also forbids replacing them with a configurable effects framework."""
+        for path in ("src/world/fade.s", "src/world/demo.s",
+                     "src/world/world.inc", "src/world/ram_world.s"):
+            src = (support.REPO / path).read_text()
+            code = "\n".join(line.split(";")[0]
+                             for line in src.splitlines())
+            for gone in ("trans_style", "fade_seq_slow", "TRANS_STYLE_",
+                         "FADE_FRAMES_SLOW", "fade_seq_at", "TRANS_STYLE_BOOT"):
+                self.assertNotIn(
+                    gone, code,
+                    f"{path} still carries {gone} in executable code; the "
+                    f"comparison machinery was to be removed from the "
+                    f"runtime (comments recording the history are fine)")
+
+    def test_the_owner_validated_rom_is_preserved(self):
+        """§2: "Preserve this artifact and its identity as owner-validation
+        evidence." A hash in a document is a claim; the bytes are the
+        evidence, so the ROM the owner actually played is committed."""
+        rom = (support.REPO / "evidence" / "owner-validation"
+               / "candidate-b2-slow-fade.nes")
+        self.assertTrue(
+            rom.is_file(),
+            "the owner-validated Candidate B2 ROM is not preserved at "
+            f"{rom.relative_to(support.REPO)}")
+        got = hashlib.sha256(rom.read_bytes()).hexdigest()
+        self.assertEqual(
+            got, self.APPROVED_ROM_SHA256,
+            "the preserved Candidate B2 ROM is not the artifact the owner "
+            "approved")
+
+
+class HostTransitionCompilerValidation(unittest.TestCase):
+    """EVERY WAY A TRANSITION CAN BE WRONG MUST BE A BUILD FAILURE.
+
+    Assignment 009 §5 asks for map format and compiler validation, destination
+    validation and invalid transition handling to be verified. The compiler
+    had the checks; nothing exercised them, which means nothing proved they
+    still fire. A validator with a broken branch is worse than no validator,
+    because the build goes green either way.
+
+    Each case below starts from the REAL authored map set and breaks exactly
+    one thing, so a rejection cannot be an accident of some other field being
+    absent. The authored set is reloaded per test and never written back.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.G = importlib.import_module("gen_world_assets")
+
+    def fresh(self):
+        """The authored maps and tileset, prepared exactly as the generator
+        prepares them before it validates transitions.
+
+        This mirrors the generator's own sequence rather than calling a
+        convenience wrapper, because there is no wrapper: the ordering
+        matters (every grid must exist before any cross-map check runs) and a
+        test that validated in a different order would not be testing the
+        build.
+        """
+        G = self.G
+        root = support.REPO / "assets" / "world"
+        cfg = json.loads((support.REPO / "config" / "engine-demo.json")
+                         .read_text())
+        limits = cfg["world"]
+        ts_names = sorted(p.stem for p in (root / "tilesets").glob("*.json"))
+        ts = G.load_tileset(root, ts_names[0])
+        tiles = G.parse_tile_sheet(root / ts["tile_sheet"])
+        G.validate_tileset(ts, tiles)
+        names = sorted(p.stem for p in (root / "maps").glob("*.json"))
+        maps = [G.load_map(root, n) for n in names]
+        maps.sort(key=lambda m: m["id"])
+        for m in maps:
+            m["_grid"] = G.validate_map(m, ts, limits)
+        return maps, ts, limits
+
+    def village(self, maps):
+        return next(m for m in maps if m["_name"] == "village")
+
+    def expect_rejected(self, maps, ts, limits, because):
+        with self.assertRaises(self.G.AssetError, msg=because) as caught:
+            self.G.validate_transitions(maps, ts, limits)
+        return str(caught.exception)
+
+    def test_the_authored_map_set_is_accepted_as_it_stands(self):
+        """The control. If this fails, every rejection below is meaningless
+        because the baseline was already invalid."""
+        maps, ts, limits = self.fresh()
+        self.G.validate_transitions(maps, ts, limits)
+        total = sum(len(m["_transitions"]) for m in maps)
+        self.assertGreaterEqual(
+            total, 6, "the demonstration topology should carry at least the "
+                      "six connections §13 asks for")
+
+    def test_a_destination_map_that_does_not_exist_is_rejected(self):
+        maps, ts, limits = self.fresh()
+        self.village(maps)["transitions"][0]["to"] = "atlantis"
+        msg = self.expect_rejected(maps, ts, limits,
+                                   "a nonexistent destination name")
+        self.assertIn("does not exist", msg)
+
+    def test_a_destination_id_that_does_not_exist_is_rejected(self):
+        maps, ts, limits = self.fresh()
+        self.village(maps)["transitions"][0]["to"] = 99
+        msg = self.expect_rejected(maps, ts, limits,
+                                   "a nonexistent destination id")
+        self.assertIn("id 99", msg)
+
+    def test_a_trigger_outside_the_map_is_rejected(self):
+        maps, ts, limits = self.fresh()
+        v = self.village(maps)
+        v["transitions"][0]["at"] = [v["width"] + 5, 0]
+        msg = self.expect_rejected(maps, ts, limits, "a trigger off the map")
+        self.assertIn("outside", msg)
+
+    def test_a_trigger_the_player_cannot_walk_onto_is_rejected(self):
+        """A transition on a wall could never fire, so it is a silent dead
+        connection -- the exact class of defect the compiler caught in my own
+        authoring when interior (12, 8) turned out to be wall."""
+        maps, ts, limits = self.fresh()
+        v = self.village(maps)
+        solid = None
+        for y, row in enumerate(v["_grid"]):
+            for x, _mt in enumerate(row):
+                if self.G._collision_of(ts, v["_grid"], x, y) \
+                        != self.G.COLLISION["open"]:
+                    solid = [x, y]
+                    break
+            if solid:
+                break
+        self.assertIsNotNone(solid, "the village has no unwalkable metatile")
+        v["transitions"][0]["at"] = solid
+        msg = self.expect_rejected(maps, ts, limits,
+                                   "a trigger on an unwalkable metatile")
+        self.assertIn("cannot walk onto", msg)
+
+    def test_an_entry_point_inside_a_wall_is_rejected(self):
+        """DESTINATION VALIDATION, which §5 names separately: arriving inside
+        a wall strands the player exactly as a bad spawn does."""
+        maps, ts, limits = self.fresh()
+        v = self.village(maps)
+        dest_name = v["transitions"][0]["to"]
+        dest = next(m for m in maps
+                    if m["_name"] == dest_name or m["id"] == dest_name)
+        blocked = None
+        for y, row in enumerate(dest["_grid"]):
+            for x, _mt in enumerate(row):
+                if self.G._collision_of(ts, dest["_grid"], x, y) \
+                        != self.G.COLLISION["open"]:
+                    blocked = [x, y]
+                    break
+            if blocked:
+                break
+        self.assertIsNotNone(blocked, f"{dest['_name']} is entirely open")
+        v["transitions"][0]["enter"] = blocked
+        msg = self.expect_rejected(maps, ts, limits,
+                                   "an entry point inside a wall")
+        self.assertIn("not open", msg)
+
+    def test_an_entry_point_outside_the_destination_is_rejected(self):
+        maps, ts, limits = self.fresh()
+        self.village(maps)["transitions"][0]["enter"] = [250, 250]
+        msg = self.expect_rejected(maps, ts, limits,
+                                   "an entry point off the destination map")
+        self.assertIn("outside the destination", msg)
+
+    def test_two_transitions_on_one_metatile_are_rejected(self):
+        """Ambiguity, not a preference: the runtime scan takes the first and
+        the second is dead code that reads as a working connection."""
+        maps, ts, limits = self.fresh()
+        v = self.village(maps)
+        first = v["transitions"][0]
+        v["transitions"].append(dict(first))
+        msg = self.expect_rejected(maps, ts, limits, "a duplicated trigger")
+        self.assertIn("already used", msg)
+
+    def test_an_unknown_facing_is_rejected(self):
+        maps, ts, limits = self.fresh()
+        self.village(maps)["transitions"][0]["facing"] = "widdershins"
+        msg = self.expect_rejected(maps, ts, limits, "a bogus facing")
+        self.assertIn("facing", msg)
+
+    def test_a_misspelled_field_is_rejected_rather_than_ignored(self):
+        """A silently ignored field is a transition that does not do what the
+        author wrote down."""
+        maps, ts, limits = self.fresh()
+        self.village(maps)["transitions"][0]["entre"] = [1, 1]
+        msg = self.expect_rejected(maps, ts, limits, "a misspelled field")
+        self.assertIn("unknown field", msg)
+
+    def test_more_transitions_than_the_format_allows_are_rejected(self):
+        """The count byte and the runtime bound both cap the list; exceeding
+        it must fail the build rather than truncate silently."""
+        maps, ts, limits = self.fresh()
+        v = self.village(maps)
+        base = dict(v["transitions"][0])
+        # Distinct open triggers, so the cap is what fails and not a duplicate.
+        opens = [[x, y] for y, row in enumerate(v["_grid"])
+                 for x, _mt in enumerate(row)
+                 if self.G._collision_of(ts, v["_grid"], x, y)
+                 == self.G.COLLISION["open"]]
+        cap = self.G.MAX_TRANSITIONS_PER_MAP
+        self.assertGreater(len(opens), cap, "not enough open tiles to overfill")
+        v["transitions"] = [dict(base, at=o) for o in opens[:cap + 1]]
+        msg = self.expect_rejected(maps, ts, limits,
+                                   f"more than {cap} transitions")
+        self.assertIn("over the", msg)
+
+    def test_the_format_constants_are_declared_once(self):
+        """The map header size was once declared in three places with two
+        different values. The runtime's view and the emitter's must agree."""
+        inc = (support.REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^MAP_TRANS_MAX\s*=\s*(\d+)", inc, re.M)
+        if m:
+            self.assertEqual(
+                int(m.group(1)), self.G.MAX_TRANSITIONS_PER_MAP,
+                "the runtime's transition cap disagrees with the compiler's")
+
+
+class HostHarnessFormatVersion(unittest.TestCase):
+    """The Mesen harness's map-format literal must match the build config.
+
+    Mesen's Lua sandbox has no access to the build configuration, so the
+    expected map format version has to be written into the harness as a
+    literal. That literal went stale exactly once: M1-D.1 moved the format to
+    3 and the harness went on asserting 2, so the authentic qualification
+    failed on four maps for a reason that had nothing to do with the ROM's
+    behaviour. This is the tripwire for the next bump.
+    """
+
+    def test_the_harness_expects_the_configured_map_format_version(self):
+        cfg = json.loads((support.REPO / "config" / "engine-demo.json")
+                         .read_text())
+        want = cfg["world"]["map_format_version"]
+        src = (support.REPO / "tools" / "container" / "harness"
+               / "qualify_world.lua").read_text()
+        m = re.search(r"H\.checkEq\(mapField\(id, 2\),\s*(\d+)", src)
+        self.assertIsNotNone(
+            m, "the map-format-version check is not where this test looks; "
+               "qualify_world.lua changed shape and this tripwire needs "
+               "updating deliberately")
+        self.assertEqual(
+            int(m.group(1)), want,
+            f"qualify_world.lua asserts map format version {m.group(1)} but "
+            f"config/engine-demo.json declares {want}. The authentic "
+            f"qualification would fail on every map for a reason unrelated "
+            f"to the ROM.")

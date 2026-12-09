@@ -44,9 +44,11 @@ local DIRS = { down = 0, up = 1, left = 2, right = 3 }
 local STEP_FRAMES = 16
 local HOLD = STEP_FRAMES - 4
 
--- Three candidates now; the toggle CYCLES A -> B -> B2 -> A rather than
--- flipping two, so setStyle below may need more than one gesture.
-local STYLE_ABRUPT, STYLE_FADE, STYLE_FADE_SLOW = 0, 1, 2
+-- ONE PRESENTATION. The owner selected the twelve-frame fade and
+-- assignment 009's final approval removed the candidate-selection gesture and
+-- the `trans_style` byte from the runtime, so there is nothing to select here
+-- and no style argument to pass. This script now qualifies THE approved
+-- production presentation, which section 4 requires of final qualification.
 
 -- ------------------------------------------------------------------ helpers
 
@@ -96,20 +98,16 @@ local function selectLargeMapOff()
   return true
 end
 
-local function setStyle(want)
-  -- START HELD + B. `H.holdMany` is the multi-button API; `H.hold` takes one
-  -- button and an earlier version passed it the string "start,b", which set
-  -- a key of that literal name and pressed nothing.
-  -- Bounded by more than the cycle length, so reaching B2 (two gestures) and
-  -- wrapping back to A (one more) both fit.
-  for _ = 1, 6 do
-    if H.u8("trans_style") == want then return true end
-    H.hold("start", 4)
-    H.holdMany({ "start", "b" }, 4)
-    H.hold("start", 4)
-    H.release(4)
-  end
-  return H.u8("trans_style") == want
+-- A WALKED TRANSITION ALWAYS FADES, and a direct load never does. The old
+-- setStyle() cycled START + B until `trans_style` matched; both are gone.
+-- `assertApprovedPresentation` replaces it: rather than selecting a style it
+-- CHECKS that the comparison machinery really is absent, so this file cannot
+-- silently go on qualifying a configuration the ROM no longer has.
+local function assertApprovedPresentation()
+  H.check(not H.has("trans_style"),
+          "transitions: trans_style is not linked -- the candidate-selection "
+          .. "machinery is gone from the runtime")
+  return true
 end
 
 -- One metatile step. Returns true if the map changed during it.
@@ -131,7 +129,7 @@ end
 
 -- Walk a generated route and cross the transition at its end, watching the
 -- video the whole way across.
-local function cross(route, style)
+local function cross(route)
   local label = route.from_map .. " -> " .. route.to_map
   local mapBefore = H.u8("demo_map")
 
@@ -265,7 +263,7 @@ local function cross(route, style)
                 "video and not from the PPUMASK shadow")
       H.meta(label .. "_black_frames", blackFrames)
       H.meta(label .. "_total_frames", frames)
-      H.log("TRANS " .. label .. " style " .. style ..
+      H.log("TRANS " .. label ..
             ": " .. blackFrames .. " genuinely black frames, " ..
             frames .. " frames from the last step to the first visible " ..
             "destination frame")
@@ -306,11 +304,10 @@ end
 
 -- ---------------------------------------------------------------- the run
 
-local function runStyle(style)
-  H.log("==== transition style " .. style ..
-        (style == STYLE_FADE and " (Candidate B, palette fade)"
-                              or " (Candidate A, abrupt)") .. " ====")
-  H.check(setStyle(style), "transitions: selected style " .. style)
+local function runItinerary()
+  H.log("==== the approved presentation: the twelve-frame palette fade ====")
+  H.check(assertApprovedPresentation(),
+          "transitions: qualifying the approved production presentation")
 
   -- The §13 itinerary, both directions of every connection.
   -- A POPULATION WITH NPCs IN IT, so §3's "including relevant NPCs" is
@@ -339,8 +336,8 @@ local function runStyle(style)
     H.checkEq(here, r.from_map,
               "transitions: standing in " .. r.from_map ..
               " before its leg (itinerary order)")
-    cross(r, style)
-    H.screenshot(string.format("trans-style%d-%s-to-%s", style,
+    cross(r)
+    H.screenshot(string.format("trans-%s-to-%s",
                                r.from_map, r.to_map))
   end
 end
@@ -350,17 +347,14 @@ local function main()
   H.check(selectLargeMapOff(), "transitions: at the starting map")
   H.checkEq(H.u8("demo_map"), MAP_IDS["village"],
             "transitions: the ROM boots into the village")
-  H.checkEq(H.u8("trans_style"), STYLE_ABRUPT,
-            "transitions: the abrupt style is the default at boot")
 
-  -- ONE STYLE PER RUN, from a fresh boot. The generated routes are CHAINED
-  -- -- each leg starts where the previous transition deposits the player --
-  -- so a second itinerary in the same run would begin from wherever the
-  -- first ended. `emu.reset` is absent in authentic mode, which is correct:
-  -- driving the controller IS the authentic path. So the style comes in as
-  -- an argument and the host runs the script twice.
-  local style = tonumber(ARGS.style or "0")
-  runStyle(style)
+  -- ONE RUN FROM A FRESH BOOT. The generated routes are CHAINED -- each leg
+  -- starts where the previous transition deposits the player -- so a second
+  -- itinerary in the same run would begin from wherever the first ended.
+  -- `emu.reset` is absent in authentic mode, which is correct: driving the
+  -- controller IS the authentic path. There used to be a style argument and
+  -- the host ran this script twice; the ROM now has one presentation.
+  runItinerary()
 
   H.check(npcFramesSeen > 0,
           "transitions: " .. npcFramesSeen .. " first-visible frames carried "

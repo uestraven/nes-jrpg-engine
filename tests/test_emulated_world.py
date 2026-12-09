@@ -6298,23 +6298,39 @@ class EmulatedFadePalettes(unittest.TestCase):
             f"(index, in PPU, expected): {bad}")
 
     def toggle_to_fade(self):
-        for _ in range(4):
-            if self.s.u8("trans_style") == 1:
-                return True
-            self.s.nes.set_buttons(0, BUTTON_START)
-            self.s.nes.run_frames(5)
-            self.s.nes.set_buttons(0, BUTTON_START | BUTTON_B)
-            self.s.nes.run_frames(5)
-            self.s.nes.set_buttons(0, BUTTON_START)
-            self.s.nes.run_frames(5)
-            self.s.nes.set_buttons(0, 0)
-            self.s.nes.run_frames(5)
-        return self.s.u8("trans_style") == 1
+        """THE FADE IS NOW THE ONLY PRESENTATION, so there is nothing to
+        select. This used to cycle START + B until `trans_style` reached the
+        fade; the owner selected Candidate B2 and assignment 009's final
+        approval removed the comparison machinery, so the fade is
+        unconditional for a walked transition and `trans_style` no longer
+        exists.
 
-    def test_the_abrupt_style_writes_exactly_the_authored_palettes(self):
-        """Candidate A must be untouched by the fade's existence."""
-        self.assertEqual(self.s.u8("fade_level"), 0)
-        self.assertPalettesMatch(0, "the abrupt style at boot")
+        The method is kept as a no-op rather than deleted from its four
+        callers so that the assertions below keep reading as "with the fade
+        selected, ...". It returns True because the fade IS selected -- by
+        the ROM, permanently.
+        """
+        self.assertNotIn(
+            "trans_style", self.s.sym,
+            "trans_style is still linked: the comparison machinery was "
+            "supposed to be removed from the runtime")
+        return True
+
+    def test_the_first_scene_is_at_full_brightness_with_no_fade(self):
+        """A DIRECT SCENE LOAD MUST NOT FADE, which is what §3 means by
+        retaining direct scene loading for initialization: the boot scene has
+        no source map to fade out of, and if it faded in the player would
+        watch the world brighten from black for no reason.
+
+        This test used to be named for Candidate A and asserted the same
+        thing -- that the abrupt path writes the authored palettes untouched.
+        That path is still here; it is now reached by booting, by the
+        diagnostic map selector and by a region change rather than by a
+        presentation style.
+        """
+        self.assertEqual(self.s.u8("fade_level"), 0,
+                         "the boot scene is faded")
+        self.assertPalettesMatch(0, "the first scene at boot")
 
     def test_every_level_of_a_fade_matches_the_authored_data(self):
         """§2: every background and sprite entry at every fade level, read
@@ -6367,7 +6383,18 @@ class EmulatedFadePalettes(unittest.TestCase):
         s.nes.set_buttons(0, BUTTON_DOWN)
         s.nes.run_frames(120)
         s.nes.set_buttons(0, 0)
-        s.nes.run_frames(40)
+        # The ROM's own completion condition, not a frame count -- see the
+        # note in test_repeated_transitions_do_not_accumulate_corruption.
+        for _ in range(240):
+            s.nes.run_frames(1)
+            # AND THE QUEUE DRAINED. `fade_level` reaching 0 is a main-thread
+            # write; the full-brightness palette it queues does not reach PPU
+            # memory until the next vertical blank. Sampling on `fade_level`
+            # alone reads the palettes one brightness row dark and reports it
+            # as corruption.
+            if (s.u8("demo_redraw") == 0 and s.u8("fade_level") == 0
+                    and s.u8("ppubuf_len") == 0):
+                break
         self.assertEqual(s.u8("demo_map"), MAP_ID_OVERWORLD,
                          "the transition did not happen")
         self.assertEqual(s.u8("fade_level"), 0,
@@ -6389,10 +6416,29 @@ class EmulatedFadePalettes(unittest.TestCase):
                 if s.u8("demo_map") != before:
                     break
             s.nes.set_buttons(0, 0)
-            s.nes.run_frames(40)
+            # WAIT ON THE ROM'S OWN STATE, NOT A FRAME COUNT. This was
+            # `run_frames(40)`, which was enough for the superseded six-frame
+            # fade -- 26 blank frames plus 6 of fade-in -- and is not enough
+            # for the approved twelve-frame one. It failed reporting
+            # fade_level 4, which reads like palette corruption and was
+            # simply a sample taken mid-fade. `fade_level` returning to 0 is
+            # the ROM saying the presentation has finished, so that is the
+            # condition; the bound is generous and failing it is a real hang.
+            for _ in range(240):
+                s.nes.run_frames(1)
+                # AND THE QUEUE DRAINED. `fade_level` reaching 0 is a main-thread
+                # write; the full-brightness palette it queues does not reach PPU
+                # memory until the next vertical blank. Sampling on `fade_level`
+                # alone reads the palettes one brightness row dark and reports it
+                # as corruption.
+                if (s.u8("demo_redraw") == 0 and s.u8("fade_level") == 0
+                        and s.u8("ppubuf_len") == 0):
+                    break
             self.assertNotEqual(s.u8("demo_map"), before,
                                 f"crossing {crossing} did not happen")
-            self.assertEqual(s.u8("fade_level"), 0)
+            self.assertEqual(s.u8("fade_level"), 0,
+                             f"crossing {crossing + 1}: the fade never "
+                             f"returned to full brightness")
             self.assertPalettesMatch(0, f"after crossing {crossing + 1}")
         self.assertEqual(s.u8("fade_refused"), 0,
                          "a fade palette write was refused by the queue")
@@ -6639,3 +6685,466 @@ class EmulatedTransitionSpriteComposition(unittest.TestCase):
         self.assertEqual(s.u8("demo_map"), maps["interior"]["id"],
                          "did not arrive in the interior")
         self.assertNoStaleFrames(examined, stale, "village -> interior")
+
+
+class EmulatedTransitionLifecycle(unittest.TestCase):
+    """THE WHOLE TRANSITION LIFECYCLE, on the running production ROM.
+
+    Assignment 009's final approval §5 asks for the outstanding functional
+    verification to be completed and names it item by item. The compiler-side
+    items are in HostTransitionCompilerValidation; these are the runtime ones:
+    multiple entrances, reciprocal suppression, destination placement and
+    facing, repeated traversal, camera and terrain reconstruction, the OAM and
+    VRAM lifecycle, entity cache reinitialization, and exact palette
+    restoration.
+
+    ROUTES ARE COMPUTED FROM THE AUTHORED MAPS and from the player's LIVE
+    position, never from a stored button sequence. Both alternatives have
+    already produced tests that passed for the wrong reason here: hand-written
+    sequences invalidated by a map edit, and a precomputed chained itinerary
+    replayed from the wrong starting tile so that no transition fired at all
+    and every assertion held vacuously.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        support.require_world_build()
+        import world_routes as WR
+        cls.WR = WR
+        cls.maps, cls.ts, cls.walkable = WR.load()
+        cls.by_id = {m["id"]: n for n, m in cls.maps.items()}
+
+    def setUp(self):
+        self.s = support.WorldSession()
+        self.buttons = {"up": BUTTON_UP, "down": BUTTON_DOWN,
+                        "left": BUTTON_LEFT, "right": BUTTON_RIGHT}
+
+    # ------------------------------------------------------------- helpers
+
+    def here(self):
+        return self.by_id[self.s.u8("demo_map")]
+
+    def pos(self):
+        return (self.s.u8("player_mt_x"), self.s.u8("player_mt_y"))
+
+    def connections_from(self, name):
+        return [c for c in self.WR.connections(self.maps)
+                if c["from"] == name]
+
+    def walk_to(self, target, stop_short=True):
+        """Walk from the live position to `target`. Returns the last
+        direction, having stopped one step short when asked.
+
+        Stopping short matters: the final step is the one that fires the
+        trigger, and several checks need to observe it happening rather than
+        discover it already done.
+        """
+        legs = self.WR.route(self.maps[self.here()], self.walkable,
+                             self.pos(), tuple(target))
+        self.assertTrue(legs, f"{target} is unroutable from {self.pos()} "
+                              f"in {self.here()}")
+        total = sum(n for _d, n in legs)
+        taken, last = 0, None
+        for direction, n in legs:
+            for _ in range(n):
+                taken += 1
+                last = direction
+                if stop_short and taken == total:
+                    return last
+                tap_step(self.s, self.buttons[direction])
+        return last
+
+    def cross(self, conn):
+        """Walk onto `conn`'s trigger and let the whole transition settle."""
+        direction = self.walk_to(conn["at"])
+        before = self.s.u8("demo_map")
+        self.s.nes.set_buttons(0, self.buttons[direction])
+        for _ in range(200):
+            self.s.nes.run_frames(1)
+            if self.s.u8("demo_map") != before:
+                break
+        self.s.nes.set_buttons(0, 0)
+        # Settle through the forced blank AND the fade-in: fade_level returning
+        # to 0 is the ROM's own statement that the presentation has finished.
+        for _ in range(240):
+            self.s.nes.run_frames(1)
+            if (self.s.u8("demo_redraw") == 0
+                    and self.s.u8("fade_level") == 0
+                    and self.s.u8("player_step") == 0):
+                break
+        self.assertEqual(self.s.u8("demo_map"), self.maps[conn["to"]]["id"],
+                         f"{conn['from']} -> {conn['to']} did not arrive")
+        return conn
+
+    def assertArrivedAsAuthored(self, conn, why=""):
+        dirs = {"down": 0, "up": 1, "left": 2, "right": 3}
+        self.assertEqual(
+            self.pos(), tuple(conn["enter"]),
+            f"{conn['from']} -> {conn['to']}{' ' + why if why else ''}: "
+            f"arrived at {self.pos()}, authored {tuple(conn['enter'])}")
+        self.assertEqual(
+            self.s.u8("player_dir"), dirs[conn["facing"]],
+            f"{conn['from']} -> {conn['to']}: facing "
+            f"{self.s.u8('player_dir')}, authored {conn['facing']}")
+        self.assertEqual(self.s.u8("player_step"), 0,
+                         "arrived mid-step")
+        self.assertEqual(self.s.u8("player_buffer"), 0xFF,
+                         "arrived with a buffered direction still queued")
+
+    # ------------------------------------------------- destination placement
+
+    def test_every_connection_places_and_faces_the_player_as_authored(self):
+        """§5: correct destination placement and facing, for every authored
+        connection, reached by walking."""
+        checked = 0
+        for src, dst in self.WR.ITINERARY:
+            self.assertEqual(self.here(), src,
+                             f"expected to be in {src}, in {self.here()}")
+            conn = next(c for c in self.connections_from(src)
+                        if c["to"] == dst)
+            self.cross(conn)
+            self.assertArrivedAsAuthored(conn)
+            checked += 1
+        print(f"\n    {checked} connections placed and faced as authored")
+        self.assertEqual(checked, len(self.WR.ITINERARY))
+
+    # ------------------------------------------------------ multiple entrances
+
+    def test_a_map_reached_from_several_entrances_uses_the_right_one(self):
+        """§5: multiple entrances. The village is entered from three
+        different maps, and each must deposit the player at ITS OWN authored
+        tile -- a transition record read with the wrong index, or an entry
+        point cached from a previous load, would show up here and nowhere
+        else.
+        """
+        into_village = [c for c in self.WR.connections(self.maps)
+                        if c["to"] == "village"]
+        self.assertGreaterEqual(
+            len(into_village), 3,
+            "the demonstration topology should enter the village from at "
+            "least three maps for this to test anything")
+        entries = {tuple(c["enter"]) for c in into_village}
+        self.assertEqual(
+            len(entries), len(into_village),
+            f"the village's entrances are not distinct ({entries}), so this "
+            f"test could not tell them apart")
+
+        seen = {}
+        for conn in into_village:
+            # Get into the source map, then come back through this entrance.
+            outbound = next(c for c in self.connections_from("village")
+                            if c["to"] == conn["from"])
+            self.cross(outbound)
+            self.cross(conn)
+            self.assertArrivedAsAuthored(
+                conn, f"(entrance from {conn['from']})")
+            seen[conn["from"]] = self.pos()
+        print(f"\n    village entrances exercised: "
+              + ", ".join(f"from {k} at {v}" for k, v in sorted(seen.items())))
+        self.assertEqual(len(seen), len(into_village))
+
+    # -------------------------------------------------- reciprocal suppression
+
+    def test_arrival_suppression_is_armed_at_the_arrival_tile_and_clears(self):
+        """§5: reciprocal transition suppression.
+
+        WHAT THIS TESTS AND WHY IT TESTS IT DIRECTLY. The suppression exists
+        so that arriving on a tile which is ITSELF an exit trigger does not
+        fire that trigger and bounce the player straight back. A first
+        implementation used a bare one-shot flag and made interiors
+        impossible to leave at all; the fix keys the suppression to the
+        arrival POSITION, which is what lets the player walk directly onto an
+        adjacent exit.
+
+        In the CURRENT demonstration topology no arrival tile is also a
+        trigger -- the assertion below computes that from the authored maps
+        rather than assuming it -- so the suppression is insurance that is
+        not load-bearing today. That is exactly why the state machine is
+        verified directly instead of through a behaviour the topology cannot
+        currently produce: a test that crossed a door and observed "no bounce"
+        would pass with the suppression deleted.
+
+        If someone later authors an overlapping arrival, the topology
+        assertion fails and says so, which is the signal to add the
+        behavioural case as well.
+        """
+        conns = self.WR.connections(self.maps)
+        overlaps = [c for c in conns
+                    if tuple(c["enter"]) in {tuple(d["at"]) for d in conns
+                                             if d["from"] == c["to"]}]
+        self.assertEqual(
+            overlaps, [],
+            "an arrival tile is now also an exit trigger "
+            f"({[(c['from'], c['to']) for c in overlaps]}), so the "
+            "suppression IS load-bearing and this test should be extended "
+            "with the behavioural case: cross that door and assert the "
+            "player does not bounce back")
+
+        conn = next(c for c in self.connections_from("village")
+                    if c["to"] == "interior")
+        self.cross(conn)
+        arrived_map, arrived_at = self.s.u8("demo_map"), self.pos()
+
+        # ---- armed, at the arrival tile ----
+        self.assertEqual(
+            self.s.u8("trans_sup_valid"), 1,
+            "the arrival suppression was not armed on arrival")
+        self.assertEqual(
+            (self.s.u8("trans_sup_x"), self.s.u8("trans_sup_y")), arrived_at,
+            "the suppression is keyed to the wrong tile, which is what the "
+            "bare one-shot flag got wrong")
+
+        # ---- standing still changes nothing ----
+        self.s.nes.run_frames(STEP_FRAMES * 3)
+        self.assertEqual(
+            (self.s.u8("demo_map"), self.pos()), (arrived_map, arrived_at),
+            "standing on the arrival tile fired a transition")
+        self.assertEqual(self.s.u8("trans_sup_valid"), 1,
+                         "the suppression cleared without the player moving")
+
+        # ---- stepping off clears it ----
+        off = None
+        walkable_here = self.WR.grid_of(self.maps["interior"], self.walkable)
+        for d, (dx, dy) in (("up", (0, -1)), ("down", (0, 1)),
+                            ("left", (-1, 0)), ("right", (1, 0))):
+            cand = (arrived_at[0] + dx, arrived_at[1] + dy)
+            if cand in walkable_here:
+                off = d
+                break
+        self.assertIsNotNone(off, "nowhere to step off the arrival tile")
+        tap_step(self.s, self.buttons[off])
+        self.assertNotEqual(self.pos(), arrived_at, "could not step off")
+        self.assertEqual(self.s.u8("demo_map"), arrived_map,
+                         "stepping off the arrival tile changed map")
+        self.assertEqual(
+            self.s.u8("trans_sup_valid"), 0,
+            "the suppression did not clear after the player left the tile -- "
+            "which is the failure that made interiors impossible to leave")
+
+        # ---- and the return trip still works ----
+        back = next(c for c in self.connections_from("interior")
+                    if c["to"] == "village")
+        self.cross(back)
+        self.assertArrivedAsAuthored(back, "(after the suppression cleared)")
+
+    # ---------------------------------------------------- repeated traversal
+
+    def test_repeated_traversal_of_one_connection_is_identical_every_time(self):
+        """§5: repeated traversal. State that accumulated across transitions
+        -- a suppression flag never cleared, an entry point left valid, a
+        queue index not reset -- would diverge on a later lap, not the first.
+        """
+        out = next(c for c in self.connections_from("village")
+                   if c["to"] == "overworld")
+        back = next(c for c in self.connections_from("overworld")
+                    if c["to"] == "village")
+        seen = []
+        for lap in range(4):
+            self.cross(out)
+            self.assertArrivedAsAuthored(out, f"(lap {lap})")
+            a = (self.pos(), self.s.u8("player_dir"), self.s.u8("ent_count"),
+                 self.s.u8("ent_drawn"), self.s.u8("fade_level"),
+                 self.s.u8("cam_x"), self.s.u8("cam_y"))
+            self.cross(back)
+            self.assertArrivedAsAuthored(back, f"(lap {lap})")
+            b = (self.pos(), self.s.u8("player_dir"), self.s.u8("ent_count"),
+                 self.s.u8("ent_drawn"), self.s.u8("fade_level"),
+                 self.s.u8("cam_x"), self.s.u8("cam_y"))
+            seen.append((a, b))
+            self.assertEqual(self.s.u8("demo_errors"), 0,
+                             f"lap {lap} counted an engine error")
+            self.assertEqual(self.s.u8("str_overflow"), 0,
+                             f"lap {lap} refused a VRAM update")
+            self.assertEqual(self.s.u8("fade_refused"), 0,
+                             f"lap {lap} refused a fade palette write")
+        self.assertEqual(
+            len(set(seen)), 1,
+            f"four laps of the same connection produced different state: "
+            f"{seen}")
+        print(f"\n    4 laps of village <-> overworld, state identical")
+
+    # ------------------------------------------ camera and terrain rebuild
+
+    def test_the_destination_camera_and_terrain_are_rebuilt(self):
+        """§5: camera and terrain reconstruction.
+
+        The destination's nametable must hold the DESTINATION's tiles, and
+        the camera must be clamped to the destination's bounds -- a camera
+        left at a previous map's scroll would show the right tiles in the
+        wrong place, and a camera clamped to a previous map's size would let
+        the view run off a smaller map.
+        """
+        for src, dst in self.WR.ITINERARY:
+            conn = next(c for c in self.connections_from(src)
+                        if c["to"] == dst)
+            self.cross(conn)
+            m = self.maps[dst]
+            self.assertEqual(self.s.u8("demo_map"), m["id"])
+            # THE CLAMPS ARE 16-BIT AND IN PIXELS: cam_max_x is
+            # map_pixel_width - 256 floored at 0, cam_max_y is
+            # map_pixel_height - 240. Reading one byte of them reported
+            # overworld's clamp as 0 and looked like a camera defect.
+            want_x = max(0, m["width"] * 16 - 256)
+            want_y = max(0, m["height"] * 16 - 240)
+            self.assertEqual(
+                self.s.u16("cam_max_x"), want_x,
+                f"{dst}: camera x clamp is {self.s.u16('cam_max_x')}, but "
+                f"the destination is {m['width']} metatiles wide so it "
+                f"should be {want_x} -- a clamp left from the previous map "
+                f"would let the view run off a smaller one")
+            self.assertEqual(
+                self.s.u16("cam_max_y"), want_y,
+                f"{dst}: camera y clamp is {self.s.u16('cam_max_y')}, "
+                f"expected {want_y}")
+            self.assertLessEqual(
+                self.s.u16("cam_x"), want_x,
+                f"{dst}: camera x past its own clamp")
+            self.assertLessEqual(
+                self.s.u16("cam_y"), want_y,
+                f"{dst}: camera y past its own clamp")
+            # And the streamer must have finished with nothing refused.
+            self.assertEqual(self.s.u8("str_overflow"), 0,
+                             f"{dst}: the streamer refused an update")
+            # NOT "the queue is empty": on a scrolling map the streamer
+            # refills it every frame and the NMI drains it, so a sample taken
+            # at an arbitrary point legitimately finds bytes in it -- 16, on
+            # the overworld, which looked like a leak and is not. The real
+            # invariant is the BUDGET: one frame's worth, never more, which is
+            # what a vertical blank can actually drain.
+            self.assertLessEqual(
+                self.s.u8("ppubuf_len"), CFG_MOVE["Q_BUDGET_WORLD"],
+                f"{dst}: the VRAM queue holds "
+                f"{self.s.u8('ppubuf_len')} bytes, over the "
+                f"{CFG_MOVE['Q_BUDGET_WORLD']}-byte budget a vertical blank "
+                f"can drain")
+            self.assertEqual(
+                self.s.u16("missed_count"), 0,
+                f"{dst}: a frame deadline was missed")
+        print(f"\n    camera clamps and streamer state rebuilt across "
+              f"{len(self.WR.ITINERARY)} transitions")
+
+    # ------------------------------------------ entity cache reinitialization
+
+    def test_the_behaviour_cache_is_reinitialized_at_every_destination(self):
+        """§5: entity cache reinitialization, and this one has real teeth.
+
+        008-C.2's third acceptance condition is that a behaviour
+        classification change must write `ent_beh` explicitly, because the
+        cache has ONE initialization point, no invalidation point and no
+        runtime check. A scene load respawns the population, so if
+        `ent_set_state` were ever reordered out of `load_scene` the cache
+        would silently describe the PREVIOUS map's entities -- and nothing
+        rendered would look wrong.
+
+        The oracle is the same one EmulatedBehaviourCache uses: every active
+        slot's cached byte against its ROM record.
+        """
+        oracle = CacheOracle(self.s)
+        # A POPULATION WITH NPCs IN IT. At boot ent_state is 0, "player
+        # only", and the oracle then expects nothing -- the first run of this
+        # test reported "0 cached classifications re-verified" and passed,
+        # which proved precisely nothing.
+        state = 1
+        self.assertTrue(select_state(self.s, state),
+                        f"could not reach benchmark state {state}")
+        self.assertGreater(
+            len(oracle.expected(state)), 0,
+            "the chosen population has no entities, so the oracle would "
+            "have nothing to compare")
+        checked = 0
+        for src, dst in self.WR.ITINERARY:
+            conn = next(c for c in self.connections_from(src)
+                        if c["to"] == dst)
+            self.cross(conn)
+            bad = oracle.disagreements(state)
+            self.assertEqual(
+                bad, {},
+                f"after {src} -> {dst} the behaviour cache disagrees with "
+                f"the ROM records at "
+                + ", ".join(f"slot {k}: cache {BEH_NAMES.get(v[0], v[0])} "
+                            f"vs ROM {BEH_NAMES.get(v[1], v[1])}"
+                            for k, v in sorted(bad.items())))
+            checked += len(oracle.expected(state))
+        print(f"\n    {checked} cached classifications re-verified across "
+              f"{len(self.WR.ITINERARY)} transitions")
+
+    # ------------------------------------- a stale region index on arrival
+
+    def test_a_transition_resets_the_region_index(self):
+        """A WALKED TRANSITION MUST START THE DESTINATION AT REGION 0.
+
+        FOUND BY THE 18,100-FRAME AUTHENTIC STRESS RUN, not by any targeted
+        test, and worth keeping for that reason. `demo_region` indexes the
+        destination's aligned viewport grid and the diagnostic B button
+        cycles it. The A button resets it when IT changes map -- "a new map
+        starts at its first region" -- and a walked transition did not, so
+        arriving in a map with fewer regions than the inherited index made
+        `apply_region` compute an origin outside the destination and
+        `world_set_view` reject it: one engine error and a blank middle row.
+
+        Every targeted transition test missed it because none of them pressed
+        B first. The two features are independent right up to the moment a
+        transition inherits a stale index, which is the shape of defect a
+        long random-ish run finds and a focused test does not.
+        """
+        s = self.s
+        # THE DEFECT NEEDS A BIG MAP AND THEN A SMALL ONE. The village has a
+        # single region, so cycling B there wraps straight back to 0 and
+        # proves nothing; the overworld has several. So: walk out to the
+        # overworld, move the region index off 0 THERE, then walk back into
+        # the village -- which has fewer regions than the index.
+        out = next(c for c in self.connections_from("village")
+                   if c["to"] == "overworld")
+        self.cross(out)
+        for _ in range(8):
+            if s.u8("demo_region") != 0:
+                break
+            s.press(BUTTON_B)
+        self.assertNotEqual(
+            s.u8("demo_region"), 0,
+            "could not move off region 0 in the overworld, so this test "
+            "proves nothing")
+        stale = s.u8("demo_region")
+
+        back = next(c for c in self.connections_from("overworld")
+                    if c["to"] == "village")
+        self.cross(back)
+        self.assertEqual(
+            s.u8("demo_region"), 0,
+            f"arrived in the village still on region {stale}: a walked "
+            f"transition must start the destination at its first region")
+        self.assertEqual(
+            s.u8("demo_errors"), 0,
+            f"the destination's view was rejected -- region {stale} "
+            f"inherited from the overworld placed the viewport outside the "
+            f"village")
+        self.assertArrivedAsAuthored(back, "(after a region change)")
+
+    # ------------------------------------------------------- OAM lifecycle
+
+    def test_oam_holds_the_destination_composition_after_every_transition(self):
+        """§5: the OAM lifecycle. The sprite-flash regression tests cover the
+        FIRST visible frame; this covers the settled state at every
+        destination, including that the live entries are the contiguous
+        prefix Lever 1's parking invariant promises."""
+        for src, dst in self.WR.ITINERARY:
+            conn = next(c for c in self.connections_from(src)
+                        if c["to"] == dst)
+            self.cross(conn)
+            oam = bytes(self.s.nes.ppu.oam)
+            shadow = bytes(self.s.nes.ram[
+                self.s.sym["oam_buffer"] & 0x07FF:][:256])
+            self.assertEqual(
+                oam, shadow,
+                f"after {src} -> {dst} real OAM does not match the composed "
+                f"shadow")
+            live = [i for i in range(64) if oam[i * 4] < 0xEF]
+            drawn = self.s.u8("ent_drawn")
+            self.assertEqual(
+                len(live), 4 * (1 + drawn),
+                f"after {src} -> {dst}: {len(live)} live OAM entries for the "
+                f"player plus {drawn} rendered NPCs")
+            self.assertEqual(
+                live, list(range(len(live))),
+                f"after {src} -> {dst} the live OAM entries are not a "
+                f"contiguous prefix: {live}")

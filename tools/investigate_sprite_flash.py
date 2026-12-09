@@ -2,7 +2,7 @@
 """What sprites does the PPU actually DISPLAY on each frame of a transition?
 
     python3 -I tools/investigate_sprite_flash.py
-    python3 -I tools/investigate_sprite_flash.py --style 1 --route 2
+    python3 -I tools/investigate_sprite_flash.py --population 9 --hold
 
 Assignment 009's owner playtest reported sprite flashes after transitions.
 Automated verification had passed, so the first job is to find out why the
@@ -79,16 +79,6 @@ class Probe:
 
     def rendering(self):
         return bool(self.nes.ppu.mask & RENDER_BITS)
-
-    def select_style(self, want):
-        for _ in range(6):
-            if self.u8("trans_style") == want:
-                return True
-            for btn, n in ((BUTTON_START, 5), (BUTTON_START | BUTTON_B, 5),
-                           (BUTTON_START, 5), (0, 5)):
-                self.nes.set_buttons(0, btn)
-                self.nes.run_frames(n)
-        return self.u8("trans_style") == want
 
     def step(self, direction):
         m = self.u8("demo_map")
@@ -179,7 +169,6 @@ def main():
     ap.add_argument("--rom", default=str(b / "jrpg-engine-demo.nes"))
     ap.add_argument("--map", default=str(b / "jrpg-engine-demo.map"))
     ap.add_argument("--dbg", default=str(b / "jrpg-engine-demo.dbg"))
-    ap.add_argument("--style", type=int, default=None)
     ap.add_argument("--hold", action="store_true",
                     help="keep the direction held across the crossing")
     ap.add_argument("--population", type=int, default=1,
@@ -189,7 +178,9 @@ def main():
     sym = maplib.symbols(pathlib.Path(args.map), pathlib.Path(args.dbg))
     maps, ts, walkable = WR.load()
     step_frames = WR.engine_const("MOVE_STEP_FRAMES")
-    styles = [args.style] if args.style is not None else [0, 1]
+    # ONE PRESENTATION: the approved fade. The styles this used to
+    # sweep no longer exist in the runtime.
+    styles = [None]
     # DERIVED FROM THE AUTHORED MAPS, not a hand-copied table:
     # each map JSON carries its own id, so a new map or a
     # renumbering cannot leave this tool reporting the wrong
@@ -208,9 +199,6 @@ def main():
     for style in styles:
         for hold in ((False, True) if args.hold is None else (args.hold,)):
             p = Probe(pathlib.Path(args.rom), sym, step_frames)
-            if not p.select_style(style):
-                print(f"!! could not select style {style}", file=sys.stderr)
-                return 1
             # BOUNDED BY MORE THAN THE NUMBER OF POPULATIONS. This loop
             # used to stop after five presses while the ROM has ten states,
             # so asking for state 8 or 9 silently ran state 5 -- and the
@@ -229,7 +217,7 @@ def main():
                 print(f"!! could not select ent_state {args.population} "
                       f"(stuck at {p.u8('ent_state')})", file=sys.stderr)
                 return 1
-            label = (f"style {style} ({'fade' if style else 'abrupt'}), "
+            label = (f"the approved fade, "
                      f"{'held' if hold else 'released'} input, "
                      f"ent_state {p.u8('ent_state')}")
             print(f"  ---- {label} ----")

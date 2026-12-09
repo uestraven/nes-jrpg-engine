@@ -57,22 +57,20 @@
 
         ; ---- THE TRANSITION AND FADE STATE MUST BE INITIALIZED HERE ----
         ; Not initializing it HUNG THE ROM AT BOOT, and the mechanism is
-        ; worth writing down. Internal RAM holds arbitrary values at power-on,
-        ; so `trans_style` and `trans_was_walk` could both be non-zero on the
-        ; very first pass through main_loop -- which calls `fade_out` BEFORE
-        ; the first `load_scene`, so before rendering has ever been enabled.
-        ; `fade_out` waits for a frame, the NMI is still off, and nothing ever
-        ; releases the wait: invariant 6, reached through a new code path
-        ; rather than by writing `wait_frame` between render_off and
-        ; render_on. The symptom was a frozen pad1 and no input polling at
-        ; all, which looks nothing like a missing initializer.
-        ; THE BOOT CANDIDATE IS A BUILD-TIME CONSTANT so the comparison
-        ; ROMs can each be hard-wired to one candidate and identified by
-        ; filename. A ROM built without the define boots into Candidate A
-        ; exactly as before.
-        ldx #TRANS_STYLE_BOOT
-        stx trans_style
-        lda #0                      ; restore A = 0 for the stores below
+        ; worth writing down because it is now the ONLY thing standing between
+        ; a power-on and that hang. Internal RAM holds arbitrary values at
+        ; power-on, so `trans_was_walk` could be non-zero on the very first
+        ; pass through main_loop -- which calls `fade_out` BEFORE the first
+        ; `load_scene`, so before rendering has ever been enabled. `fade_out`
+        ; waits for a frame, the NMI is still off, and nothing ever releases
+        ; the wait: invariant 6, reached through a new code path rather than
+        ; by writing `wait_frame` between render_off and render_on. The
+        ; symptom was a frozen pad1 and no input polling at all, which looks
+        ; nothing like a missing initializer.
+        ;
+        ; The hazard got NARROWER when Candidate B2 was locked in, not wider:
+        ; `trans_style` used to be a second way to reach it and is gone. But
+        ; `trans_was_walk` alone is still sufficient, so this store stays.
         sta trans_was_walk
         sta trans_pending
         sta fade_level              ; full brightness
@@ -89,14 +87,14 @@ main_loop:
         lda #0
         sta trans_pending           ; the request is about to be served
 
-        ; ---- CANDIDATE B: fade out before the load ----
-        ; Only for a TRANSITION, and only in fade style. A diagnostic map
-        ; change through the A button is still abrupt: the comparison the
-        ; owner is being asked to make is about walking through a door, and
-        ; fading the debug selector would muddle it.
-        lda trans_style
-        cmp #TRANS_STYLE_FADE
-        bcc no_fade_out             ; abrupt only; B and B2 both fade
+        ; ---- THE APPROVED FADE: out before the load ----
+        ; ONLY FOR A WALKED TRANSITION. A diagnostic map change through the A
+        ; button, the first scene at boot, and a region change all load
+        ; directly with no fade -- §3 retains direct scene loading for
+        ; initialization, diagnostics and internal engine operations, and
+        ; `trans_was_walk` is the one flag that distinguishes them. Fading the
+        ; debug selector would also mean the first boot scene faded in from a
+        ; black screen the player never saw go dark.
         lda trans_was_walk
         beq no_fade_out
         jsr fade_out                ; leaves fade_level at its darkest, so
@@ -105,17 +103,14 @@ no_fade_out:
 
         jsr load_scene
 
-        ; ---- CANDIDATE B: fade in after it ----
-        lda trans_style
-        cmp #TRANS_STYLE_FADE
-        bcc no_fade_in              ; abrupt only; B and B2 both fade
+        ; ---- THE APPROVED FADE: in after it ----
         lda trans_was_walk
         beq no_fade_in
         jsr fade_in
         jmp faded
 no_fade_in:
-        ; Abrupt style, or a diagnostic map change: make sure nothing is left
-        ; dark from a previous faded transition.
+        ; A direct load -- boot, a diagnostic map change, a region change.
+        ; Make sure nothing is left dark from a previous faded transition.
         lda #0
         sta fade_level
 faded:
@@ -464,30 +459,12 @@ try_b:
         and #PAD_B
         beq try_select
 
-        ; ---- START HELD + B toggles the transition presentation style ----
-        ; What the amendment §4 needs: one ROM in which the owner compares
-        ; both candidates through ordinary play.
-        ;
-        ; THE MODIFIER IS START, NOT B, AND THE ORDER MATTERS. B HELD + START
-        ; was tried first and lands a gesture late: B's own new press cycles
-        ; the region, that schedules a scene load, and the ~26 frames of
-        ; forced blank run with the NMI off -- so `input_poll` never samples
-        ; the START press as new and the gesture is swallowed. START is
-        ; cheap: held on its own it does nothing until released.
-        lda pad1
-        and #PAD_START
-        beq cycle_region
-        ; CYCLE ALL THREE CANDIDATES: A -> B -> B2 -> A. This was `eor #$01`,
-        ; which flips between two and would have skipped B2 entirely.
-        lda trans_style
-        clc
-        adc #1
-        cmp #TRANS_STYLE_COUNT
-        bcc :+
-        lda #TRANS_STYLE_ABRUPT
-:       sta trans_style
-        rts
-
+        ; THE CANDIDATE-SELECTION GESTURE IS GONE. START held + B used to
+        ; cycle A -> B -> B2 so the owner could compare presentations in one
+        ; ROM. The owner selected Candidate B2 and the artistic decision is
+        ; final, so assignment 009's final approval §3 removes the temporary
+        ; comparison machinery from normal gameplay. B now does only what it
+        ; always did: cycle the region.
 cycle_region:
         jsr region_counts           ; tmp3 = total regions
         lda demo_region

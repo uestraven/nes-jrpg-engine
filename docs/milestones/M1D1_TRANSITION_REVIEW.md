@@ -1,8 +1,37 @@
 # Assignment 009 — transition presentation: the artistic review
 
-**This is the approval gate.** Three candidates are implemented, measured and
-qualified under the reference emulator. **None is locked in.** The owner
-selects one, or asks for refinement.
+> ## CLOSED — the owner selected Candidate B2
+>
+> The owner completed hands-on validation of Candidates A and B2 and
+> **explicitly selected Candidate B2**, the twelve-frame palette fade. All
+> four criteria passed for both candidates: sprite flashes eliminated,
+> transition duration appropriate, visual presentation polished, movement
+> resumes naturally. Additional observations: none. **The artistic decision
+> is final.**
+>
+> | | |
+> |---|---|
+> | Approved comparison revision | `2b750ee` |
+> | Owner-validated ROM sha256 | `529f0d269ab8f05fc988b1d4d78046f02a3405af0999b76cd40e5d5c52174e88` |
+> | Preserved at | `evidence/owner-validation/candidate-b2-slow-fade.nes` |
+> | Approved ramp | `1,1,1,1,2,2,2,2,3,3,4,4` — locked, not to be refined, shortened or lengthened |
+>
+> **This document is now history, not a decision.** It records how the
+> presentation was chosen, including two defects that every automated check
+> had passed and one candidate that measured correct and proved
+> imperceptible. The living description of what the engine actually does is
+> `docs/architecture/MAP_TRANSITIONS.md`.
+>
+> Candidate B — the six-frame fade — is **superseded and removed from the
+> runtime**. Its measurements are kept below because they are the evidence
+> that a measurably-correct fade can still be invisible, which is the whole
+> reason B2 exists.
+
+---
+
+**This was the approval gate.** Three candidates were implemented, measured
+and qualified under the reference emulator, and none was locked in until the
+owner chose.
 
 ---
 

@@ -865,6 +865,26 @@ found:
         iny                         ; TRANS_OFF_TO_MAP
         lda (ptr), y
         sta demo_map
+
+        ; ---- A NEW MAP STARTS AT ITS FIRST REGION ----
+        ; The diagnostic A button already does this and says the same thing;
+        ; a walked transition did not, and that was a real defect found by the
+        ; 18,100-frame authentic stress run rather than by any targeted test.
+        ;
+        ; `demo_region` is an index into the destination's aligned viewport
+        ; grid, and the stress run cycles it with B. Arriving in a map with
+        ; FEWER regions than the index left over from the previous map made
+        ; `apply_region` compute an origin outside the destination, so
+        ; `world_set_view` rejected it: one engine error and a blank middle
+        ; row, 4,200 frames in. Every targeted transition test missed it
+        ; because none of them touched the region selector first -- the two
+        ; features are independent until the moment a transition inherits a
+        ; stale index.
+        ; Y is untouched by this: `demo_region` is zero page, so the record
+        ; walk below continues from where it was.
+        lda #0
+        sta demo_region
+
         iny                         ; TRANS_OFF_TO_X
         lda (ptr), y
         sta entry_mt_x
