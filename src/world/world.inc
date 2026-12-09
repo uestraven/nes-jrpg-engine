@@ -21,6 +21,7 @@ WORLD_INC = 1
 
 .include "nes.inc"
 .include "world_defs.inc"
+.include "oamdma.inc"
 
 ; ============================================================ RAM symbols ===
 ; Allocated in src/world/ram_world.s, the single production RAM module.
@@ -60,10 +61,17 @@ WORLD_INC = 1
 .global trans_check
 .global trans_style, fade_level, fade_buf, fade_refused
 .global fade_apply, fade_out, fade_in, fade_colour
+.global fade_seq_at, fade_frames
 
 ; ---- transition presentation (Assignment 009 and its amendment) ----
-TRANS_STYLE_ABRUPT  = 0
-TRANS_STYLE_FADE    = 1
+; THREE CANDIDATES. Any style numbered at or above TRANS_STYLE_FADE performs a
+; fade, so the tests for "does this style fade" are `bcs`/`bcc` rather than
+; equality -- adding B2 as an equality case in four places is how a fourth
+; style would get silently missed in one of them.
+TRANS_STYLE_ABRUPT    = 0
+TRANS_STYLE_FADE      = 1
+TRANS_STYLE_FADE_SLOW = 2       ; Candidate B2, the diagnostic slow fade
+TRANS_STYLE_COUNT     = 3
 
 ; Four distinct darkness levels reach black from any authored colour: the
 ; brightest the tileset uses is row 3 ($31, $30), so four subtractions of $10
@@ -72,6 +80,24 @@ TRANS_STYLE_FADE    = 1
 ; architect's provisional preference.
 FADE_MAX_LEVEL      = 4
 FADE_FRAMES         = 6
+
+; CANDIDATE B2: twelve frames each way, an artistic DIAGNOSTIC and not an
+; approved production timing. The owner could not perceive Candidate B at all,
+; and the brightness measurement in M1D1_TRANSITION_REVIEW.md section 2b says
+; why: of B's six frames, levels 3 and 4 are indistinguishable from the
+; forced blank, so only about four frames each way do any visible work -- 66
+; ms, below what a player can register as a ramp. B2 doubles the frames AND
+; spends eight of its twelve in the two levels that are actually visible.
+FADE_FRAMES_SLOW    = 12
+
+; WHICH CANDIDATE THE ROM BOOTS INTO. Overridable with `ca65 -D` so the
+; comparison ROMs can each be hard-wired to one candidate and identified by
+; filename -- assignment 009's playtest correction section 3 requires that the
+; owner not have to infer the style from an effect they cannot distinguish.
+; The in-game toggle still cycles all three in every build.
+.ifndef TRANS_STYLE_BOOT
+TRANS_STYLE_BOOT    = TRANS_STYLE_ABRUPT
+.endif
 
 ; The NES palette's unsafe entry. The architect confirmed through NESdev's
 ; Errata and PPU palettes pages that $0D can cause video instability on some

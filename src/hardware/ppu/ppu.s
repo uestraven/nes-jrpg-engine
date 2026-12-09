@@ -70,8 +70,24 @@
 .proc ppu_render_on
         sta ppu_mask
         jsr queue_reset
+        ; Re-arm the OAM shadow for the NEXT NMI. This does NOT put the
+        ; shadow on screen for the first frame after the unblank, and a
+        ; comment here used to claim it did: the NMI's DMA is gated on
+        ; `nmi_ready` too, `ppu_render_off` zeroed it, and only `wait_frame`
+        ; sets it again -- a whole frame after rendering resumes. So the
+        ; first visible frame is drawn from whatever the PPU's internal OAM
+        ; already held.
+        ;
+        ; A caller that composes new sprites during forced blank must
+        ; therefore flush them ITSELF before calling this. `load_scene` in
+        ; src/world/demo.s does, with OAM_DMA_NOW; see the comment there for
+        ; the defect that proved it necessary. The fix is deliberately NOT
+        ; here: this file is shared with the diagnostic ROM, which is an
+        ; accepted release artifact that a production-only defect must not
+        ; change.
         lda #1
-        sta oam_dirty               ; push the prepared OAM shadow on frame 1
+        sta oam_dirty
+
         lda pad1
         sta pad1_prev
         lda pad2

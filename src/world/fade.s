@@ -224,9 +224,72 @@ refused:
 ; The darkness shown on each frame of the ramp. Four distinct levels stretched
 ; over FADE_FRAMES so the fade reads as a short ramp rather than four abrupt
 ; jumps; the repeats cost one queued write each and nothing else.
+;
+; MEASURED BRIGHTNESS OF EACH LEVEL, from tools/frame_luminance.py against the
+; village (mean of every R, G and B sample; unfaded is 61.5):
+;
+;       level 0   61.5      full brightness
+;       level 1   27.5      already less than half
+;       level 2   12.7
+;       level 3    4.5      very nearly black
+;       level 4    0.0      black, indistinguishable from the forced blank
+;
+; So levels 3 and 4 do almost no visible work, and a ramp that spends frames
+; there spends them on nothing. That is why Candidate B reads as no fade at
+; all: of its six frames only about four are visible, 66 ms.
 ; -----------------------------------------------------------------------------
 fade_seq:
         .byte 1, 1, 2, 3, 4, 4
+
+; -----------------------------------------------------------------------------
+; CANDIDATE B2's ramp: twelve frames, weighted into the levels the eye can
+; actually see. Eight of the twelve sit at level 1 or 2 -- where B spent two of
+; six -- and only four at the two near-black levels, which still reach black
+; before the forced blank begins so the destination is never shown bright.
+;
+; A DIAGNOSTIC, NOT A PRODUCTION TIMING. Assignment 009's playtest correction
+; section 4 asks for a deliberately slower fade to find out whether the effect
+; is perceptible at all; it is not an approved transition duration, and it
+; costs 12 frames each way against Candidate B's 6.
+;
+; The algorithm is UNCHANGED -- same `fade_colour`, same `fade_apply`, same
+; queue path, same five levels. Only the table is new, which is what section 4
+; asks for.
+; -----------------------------------------------------------------------------
+fade_seq_slow:
+        .byte 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 4, 4
+
+; -----------------------------------------------------------------------------
+; fade_seq_at -- X = ramp index. -> A = the darkness level for that frame,
+;                for whichever candidate is selected.
+; fade_frames -- -> A = how many frames the selected candidate's ramp lasts.
+;
+; TABLE SELECTION IN A ROUTINE RATHER THAN A POINTER, because `fade_apply`
+; clobbers `ptr` -- it uses it for the source address of each queued palette --
+; so a table pointer could not survive the loop that calls it. `lda abs, x`
+; preserves X, so the ramp index stays in the caller's counter.
+;
+; Clobbers A only. X is preserved.
+; -----------------------------------------------------------------------------
+.proc fade_seq_at
+        lda trans_style
+        cmp #TRANS_STYLE_FADE_SLOW
+        beq slow
+        lda fade_seq, x
+        rts
+slow:   lda fade_seq_slow, x
+        rts
+.endproc
+
+.proc fade_frames
+        lda trans_style
+        cmp #TRANS_STYLE_FADE_SLOW
+        beq slow
+        lda #FADE_FRAMES
+        rts
+slow:   lda #FADE_FRAMES_SLOW
+        rts
+.endproc
 
 ; -----------------------------------------------------------------------------
 ; fade_out / fade_in -- walk the ramp, one frame per entry.
@@ -243,14 +306,14 @@ fade_seq:
         sta cnt0
 loop:
         ldx cnt0
-        lda fade_seq, x
+        jsr fade_seq_at             ; the selected candidate's ramp
         sta fade_level
         jsr fade_apply
         jsr wait_frame
         inc cnt0
-        lda cnt0
-        cmp #FADE_FRAMES
-        bcc loop
+        jsr fade_frames             ; A = this candidate's ramp length
+        cmp cnt0
+        bne loop
         ; Leave fade_level at its darkest so the scene load writes the
         ; destination's palettes already dark -- §2's "without an intervening
         ; full-brightness frame".
@@ -260,12 +323,12 @@ loop:
 .endproc
 
 .proc fade_in
-        lda #FADE_FRAMES
+        jsr fade_frames
         sta cnt0
 loop:
         dec cnt0
         ldx cnt0
-        lda fade_seq, x
+        jsr fade_seq_at
         sta fade_level
         jsr fade_apply
         jsr wait_frame

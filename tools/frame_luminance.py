@@ -22,7 +22,9 @@ import zlib
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 FPS = 60.0988
-PREFIX = {0: "capture-abrupt-cap-style0", 1: "capture-fade-cap-style1"}
+PREFIX = {0: "capture-abrupt-cap-style0",
+          1: "capture-fade-cap-style1",
+          2: "capture-fade-slow-cap-style2"}
 
 
 def mean_rgb(path):

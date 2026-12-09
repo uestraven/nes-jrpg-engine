@@ -146,6 +146,47 @@ def connections(maps):
     return out
 
 
+#: The demonstration itinerary: both directions of every connection, in an
+#: order that leaves the player where the next leg starts. Assignment 009 §13.
+ITINERARY = [("village", "overworld"), ("overworld", "village"),
+             ("village", "interior"), ("interior", "village"),
+             ("village", "storeroom"), ("storeroom", "village")]
+
+
+def chained_itinerary(maps, walkable, plan=None):
+    """The itinerary as routes that chain: each leg starts where the previous
+    transition deposits the player.
+
+    ONE DEFINITION, TWO CONSUMERS. The Mesen harness's generated route table
+    and tools/investigate_sprite_flash.py both need this, and emitting one
+    route per connection with a fixed start is NOT equivalent -- a consumer
+    would replay legs from the wrong place, which is the fault that produced
+    six false failures in the Python harness. It lived inside the --lua
+    branch until the sprite-flash investigation needed it too; copying it
+    would have been this project's seventh duplicated-definition defect.
+    """
+    plan = plan or ITINERARY
+    conns = connections(maps)
+    by_pair = {(c["from"], c["to"]): c for c in conns}
+    chained = []
+    at = (maps["village"]["spawn"][0], maps["village"]["spawn"][1])
+    cur = "village"
+    for src, dst in plan:
+        if cur != src:
+            raise SystemExit(f"itinerary: at {cur}, expected {src}")
+        c = by_pair.get((src, dst))
+        if c is None:
+            raise SystemExit(f"itinerary: no connection {src} -> {dst}")
+        legs = route(maps[src], walkable, tuple(at), c["at"])
+        if legs is None:
+            raise SystemExit(f"itinerary: {src} {at} -> {c['at']} "
+                             f"is unroutable")
+        chained.append({**c, "start": list(at),
+                        "legs": [[d, n] for d, n in legs]})
+        at, cur = c["enter"], dst
+    return chained
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", default="")
@@ -203,27 +244,7 @@ def main():
         # route per connection with a fixed start is not enough: the script
         # would replay legs from the wrong place, which is exactly the fault
         # that produced six false failures in the Python harness.
-        plan = [("village", "overworld"), ("overworld", "village"),
-                ("village", "interior"), ("interior", "village"),
-                ("village", "storeroom"), ("storeroom", "village")]
-        by_pair = {(c["from"], c["to"]): c for c in conns}
-        chained, at = [], (maps["village"]["spawn"][0],
-                           maps["village"]["spawn"][1])
-        cur = "village"
-        for src, dst in plan:
-            if cur != src:
-                raise SystemExit(f"itinerary: at {cur}, expected {src}")
-            c = by_pair.get((src, dst))
-            if c is None:
-                raise SystemExit(f"itinerary: no connection {src} -> {dst}")
-            legs = route(maps[src], walkable, tuple(at), c["at"])
-            if legs is None:
-                raise SystemExit(f"itinerary: {src} {at} -> {c['at']} "
-                                 f"is unroutable")
-            chained.append({**c, "start": list(at),
-                            "legs": [[d, n] for d, n in legs]})
-            at, cur = c["enter"], dst
-        out = chained
+        out = chained_itinerary(maps, walkable)
         # A GENERATED LUA TABLE, so the Mesen script carries no hand-written
         # button sequences. Six false failures came from hand-written ones.
         lines = [

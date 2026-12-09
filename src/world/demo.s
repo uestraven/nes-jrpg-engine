@@ -66,7 +66,13 @@
         ; rather than by writing `wait_frame` between render_off and
         ; render_on. The symptom was a frozen pad1 and no input polling at
         ; all, which looks nothing like a missing initializer.
-        sta trans_style             ; Candidate A until the owner asks for B
+        ; THE BOOT CANDIDATE IS A BUILD-TIME CONSTANT so the comparison
+        ; ROMs can each be hard-wired to one candidate and identified by
+        ; filename. A ROM built without the define boots into Candidate A
+        ; exactly as before.
+        ldx #TRANS_STYLE_BOOT
+        stx trans_style
+        lda #0                      ; restore A = 0 for the stores below
         sta trans_was_walk
         sta trans_pending
         sta fade_level              ; full brightness
@@ -90,7 +96,7 @@ main_loop:
         ; fading the debug selector would muddle it.
         lda trans_style
         cmp #TRANS_STYLE_FADE
-        bne no_fade_out
+        bcc no_fade_out             ; abrupt only; B and B2 both fade
         lda trans_was_walk
         beq no_fade_out
         jsr fade_out                ; leaves fade_level at its darkest, so
@@ -102,7 +108,7 @@ no_fade_out:
         ; ---- CANDIDATE B: fade in after it ----
         lda trans_style
         cmp #TRANS_STYLE_FADE
-        bne no_fade_in
+        bcc no_fade_in              ; abrupt only; B and B2 both fade
         lda trans_was_walk
         beq no_fade_in
         jsr fade_in
@@ -267,6 +273,33 @@ map_ok:
         jsr player_draw
         jsr ent_draw_all
         jsr ms_end
+
+        ; ---- AND PUT THEM IN THE PPU's OAM, NOT JUST IN THE SHADOW ----
+        ; THE COMPOSITION ABOVE WAS NOT ENOUGH, and the owner found that by
+        ; playtesting: a correct shadow that has not been DMA'd is not on
+        ; screen. `ppu_render_on` re-arms `oam_dirty`, but the NMI's DMA is
+        ; gated on `nmi_ready` as well, which `ppu_render_off` zeroed and only
+        ; `wait_frame` sets -- a whole frame AFTER rendering resumes. So the
+        ; first visible frame of every scene load was still drawn from the
+        ; PREVIOUS map's OAM: 12 live sprite entries displayed where 8 had
+        ; been composed, the player at (176, 80) where (112, 191) was
+        ; composed. One frame, 16.6 ms, on every transition.
+        ;
+        ; Flushing here, still inside forced blank, is safe: sprite rendering
+        ; is off, so there is no OAM-corruption hazard, and the DMA's 513
+        ; cycles cost nothing in a window that is not timing-critical.
+        ;
+        ; NOT A SECOND OAM PATH. OAM_DMA_NOW is the same macro the NMI
+        ; handler expands, moving the same shadow `ms_end` just composed and
+        ; consuming the same `oam_dirty` flag that is its publication
+        ; interface. CLAUDE.md section 6b forbids a second way of getting
+        ; sprites on screen, not a second moment at which the one way runs.
+        ;
+        ; Measured: 12 stale frames across six connections walked both ways
+        ; over two laps before this, zero after --
+        ; tools/investigate_sprite_flash.py, and
+        ; EmulatedTransitionSpriteComposition asserts it.
+        OAM_DMA_NOW
 
         ; ---- THE APPROVED PRESENTATION COMPROMISE ----
         ; PPUMASK_BG_LEFT is deliberately NOT set: the leftmost 8 pixels of the
@@ -444,9 +477,15 @@ try_b:
         lda pad1
         and #PAD_START
         beq cycle_region
+        ; CYCLE ALL THREE CANDIDATES: A -> B -> B2 -> A. This was `eor #$01`,
+        ; which flips between two and would have skipped B2 entirely.
         lda trans_style
-        eor #$01
-        sta trans_style
+        clc
+        adc #1
+        cmp #TRANS_STYLE_COUNT
+        bcc :+
+        lda #TRANS_STYLE_ABRUPT
+:       sta trans_style
         rts
 
 cycle_region:

@@ -6436,3 +6436,206 @@ class EmulatedFadePalettes(unittest.TestCase):
             bright, 0,
             f"{bright} frames between the load and the end of the fade-in "
             f"carried the full-brightness authored palettes")
+
+
+class EmulatedTransitionSpriteComposition(unittest.TestCase):
+    """What the PPU DISPLAYS on the first visible frame of a scene load.
+
+    THE OWNER SAW A SPRITE FLASH THAT EVERY AUTOMATED CHECK HAD PASSED, and
+    the reason the checks missed it is the thing this class exists to fix.
+
+    The Mesen qualification read real sprite RAM, which was right, but it read
+    it at the FRAME BOUNDARY -- after that frame's NMI had already run its OAM
+    DMA -- and compared it against the screen buffer of the frame just
+    rendered, which was drawn from OAM as it stood BEFORE that DMA. So it
+    compared a frame of video against the sprite state of the frame after it,
+    and a single stale frame fell straight through the gap.
+
+    THE DEFECT. `ppu_render_on` set `oam_dirty` and called that "push the
+    prepared OAM shadow on frame 1". It was not pushed: the NMI's DMA is
+    gated on `nmi_ready` as well, `ppu_render_off` zeroes `nmi_ready`, and
+    only `wait_frame` sets it -- a whole frame after rendering resumes. Every
+    scene load therefore displayed one frame, 16.6 ms, drawn from the PREVIOUS
+    map's OAM: the player and NPCs at their source-map positions, sometimes in
+    a different population, over the destination's background.
+
+    THE SAMPLING POINT IS THE WHOLE POINT. This samples at VBLANK_END, the
+    moment visible rendering begins, because that is the OAM content the frame
+    is actually drawn from. Sampling anywhere else is what hid the defect.
+
+    Measured before the fix: 12 stale frames across six connections walked in
+    both directions over two laps, one per crossing, every single transition.
+    After: zero. The negative control below pins that down.
+    """
+
+    VBLANK_END_CYCLE = 29670        # scanline 261 dot 1; nesemu.nes
+
+    @classmethod
+    def setUpClass(cls):
+        support.require_world_build()
+
+    def setUp(self):
+        self.s = support.WorldSession()
+        self.oam_base = self.s.sym["oam_buffer"] & 0x07FF
+
+    def shadow(self):
+        b = self.oam_base
+        return bytes(self.s.nes.ram[b:b + 256])
+
+    def hardware_oam(self):
+        return bytes(self.s.nes.ppu.oam)
+
+    def rendering(self):
+        return bool(self.s.nes.ppu.mask & 0x18)
+
+    def advance_to_visible_start(self, limit=400000):
+        """Step instructions until visible rendering is about to begin."""
+        s = self.s
+        # Leave the current visible-start window first, so the next hit is a
+        # new frame rather than this one over again.
+        for _ in range(limit):
+            if s.nes.frame_cycle < self.VBLANK_END_CYCLE:
+                break
+            s.nes.step_instruction()
+        for _ in range(limit):
+            if s.nes.frame_cycle >= self.VBLANK_END_CYCLE:
+                return True
+            s.nes.step_instruction()
+        return False
+
+    def cross_and_watch(self, button, frames=120, after_visible=10):
+        """Cross a transition, sampling OAM at each frame's visible start.
+
+        Returns (examined, stale), where `examined` counts rendering frames
+        after the blank and `stale` lists the ones whose hardware OAM did not
+        match the composed shadow.
+        """
+        s = self.s
+        m0 = s.u8("demo_map")
+        crossed = saw_blank = False
+        first_visible = None
+        examined, stale = 0, []
+        s.nes.set_buttons(0, button)
+        for f in range(1, frames + 1):
+            if not self.advance_to_visible_start():
+                break
+            rendering = self.rendering()
+            if not rendering:
+                saw_blank = True
+            if not crossed and s.u8("demo_map") != m0:
+                crossed = True
+                s.nes.set_buttons(0, 0)
+            if crossed and saw_blank and rendering:
+                if first_visible is None:
+                    first_visible = f
+                examined += 1
+                hw, sh = self.hardware_oam(), self.shadow()
+                if hw != sh:
+                    stale.append((f, hw, sh))
+            if first_visible is not None and f >= first_visible + after_visible:
+                break
+        s.nes.set_buttons(0, 0)
+        self.assertTrue(crossed, "the transition did not happen")
+        self.assertTrue(saw_blank, "no forced-blank interval was observed")
+        return examined, stale
+
+    @staticmethod
+    def live(buf):
+        return [i for i in range(64) if buf[i * 4] < 0xEF]
+
+    def assertNoStaleFrames(self, examined, stale, why):
+        # A VACUOUS PASS WOULD BE WORSE THAN A FAILURE: if the walk never
+        # reached a rendering frame after the blank there is nothing to
+        # compare, and an empty `stale` list would look like success.
+        self.assertGreater(
+            examined, 0,
+            f"no visible destination frame was examined for {why}, so this "
+            f"assertion proved nothing")
+        if stale:
+            f, hw, sh = stale[0]
+            detail = (
+                f"frame {f}: the PPU displayed "
+                f"{len(self.live(hw))} live sprites starting at "
+                f"({hw[3]},{hw[0]}) while the engine had composed "
+                f"{len(self.live(sh))} starting at ({sh[3]},{sh[0]})")
+            self.fail(
+                f"{len(stale)} of {examined} visible destination frames for "
+                f"{why} displayed sprites the engine did not compose -- a "
+                f"stale-OAM flash. {detail}")
+
+    def walk_to_village_exit(self):
+        s = self.s
+        self.assertEqual(s.u8("demo_map"), 0, "the ROM boots into the village")
+        for _ in range(5):
+            tap_step(s, BUTTON_DOWN)
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), (8, 12),
+                         "did not reach the tile above the village's exit")
+
+    def test_the_first_visible_frame_of_a_scene_load_shows_the_new_sprites(self):
+        """§2: the owner-reported sprite flash, as an assertion."""
+        self.walk_to_village_exit()
+        examined, stale = self.cross_and_watch(BUTTON_DOWN)
+        self.assertNoStaleFrames(examined, stale,
+                                 "village -> overworld, released input")
+
+    def test_a_scene_load_shows_the_new_sprites_with_the_direction_held(self):
+        """§2 asks for held input as well as released: the flash is in the
+        unblank path, so it must not depend on what the player is doing."""
+        self.walk_to_village_exit()
+        s = self.s
+        m0 = s.u8("demo_map")
+        saw_blank = False
+        first_visible = None
+        examined, stale = 0, []
+        s.nes.set_buttons(0, BUTTON_DOWN)       # never released
+        for f in range(1, 120):
+            if not self.advance_to_visible_start():
+                break
+            rendering = self.rendering()
+            if not rendering:
+                saw_blank = True
+            if saw_blank and rendering and s.u8("demo_map") != m0:
+                if first_visible is None:
+                    first_visible = f
+                examined += 1
+                hw, sh = self.hardware_oam(), self.shadow()
+                if hw != sh:
+                    stale.append((f, hw, sh))
+            if first_visible is not None and f >= first_visible + 10:
+                break
+        s.nes.set_buttons(0, 0)
+        self.assertNoStaleFrames(examined, stale,
+                                 "village -> overworld, direction held")
+
+    def test_entering_an_interior_shows_the_interior_sprites(self):
+        """A connection with a different population on each side, which is
+        where the stale frame was most visible: 12 live entries displayed
+        where 8 were composed."""
+        s = self.s
+        # The village's interior door, routed by the same BFS the harness
+        # uses rather than by a hand-counted button sequence.
+        import world_routes as WR
+        maps, _ts, walkable = WR.load()
+        conn = next(c for c in WR.connections(maps)
+                    if c["from"] == "village" and c["to"] == "interior")
+        legs = WR.route(maps["village"], walkable,
+                        (s.u8("player_mt_x"), s.u8("player_mt_y")), conn["at"])
+        self.assertTrue(legs, "the interior door is unroutable from the spawn")
+        buttons = {"up": BUTTON_UP, "down": BUTTON_DOWN,
+                   "left": BUTTON_LEFT, "right": BUTTON_RIGHT}
+        total = sum(n for _d, n in legs)
+        taken = 0
+        last = None
+        for direction, n in legs:
+            for _ in range(n):
+                taken += 1
+                last = direction
+                if taken == total:
+                    break           # leave the final step for the watch
+                tap_step(s, buttons[direction])
+            if taken == total:
+                break
+        examined, stale = self.cross_and_watch(buttons[last])
+        self.assertEqual(s.u8("demo_map"), maps["interior"]["id"],
+                         "did not arrive in the interior")
+        self.assertNoStaleFrames(examined, stale, "village -> interior")

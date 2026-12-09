@@ -1,12 +1,100 @@
 # Assignment 009 — transition presentation: the artistic review
 
-**This is the approval gate.** Both candidates are implemented, measured and
-qualified under the reference emulator. **Neither is locked in.** The owner
+**This is the approval gate.** Three candidates are implemented, measured and
+qualified under the reference emulator. **None is locked in.** The owner
 selects one, or asks for refinement.
 
-**How to try them:** the comparison ROM is `build/jrpg-engine-demo.nes` —
-there is only one ROM, and **START held + B** toggles the style at any time
-during play. Candidate A is the default at boot.
+---
+
+## 0. What the owner's playtest changed
+
+The first playtest reported: no perceptible difference between A and B, no
+recognizable fade, transition duration fine, movement fine, **and sprite
+flashes after transitions**. Duration and movement are accepted. Two things
+came out of the rest.
+
+### 0a. The sprite flash was real, and every automated check had missed it
+
+**Root cause.** `ppu_render_on` set `oam_dirty` and a comment claimed that
+would "push the prepared OAM shadow on frame 1". It did not. The NMI's OAM
+DMA is gated on `nmi_ready` *as well as* `oam_dirty`; `ppu_render_off` zeroes
+`nmi_ready`; and only `wait_frame` sets it again — which happens a whole frame
+**after** rendering resumes. So the first visible frame of every scene load
+was drawn from the PPU's internal OAM, still holding the **previous map's**
+sprites.
+
+| | |
+|---|---|
+| Duration | **exactly one frame, 16.6 ms**, per transition |
+| What was shown | the player and NPCs at their **source-map** positions over the destination's background |
+| Example | village → storeroom displayed sprites at `(176,80)` while the engine had composed `(112,191)` |
+| Population could differ too | 12 live OAM entries displayed where 8 were composed |
+| Affected | **every transition** — 12 of 12 crossings, both styles, held and released input |
+
+**Why the checks passed.** The Mesen qualification read *real* sprite RAM,
+which was right, but it read it at the **frame boundary** — after that frame's
+NMI had already run its DMA — and compared it against the screen buffer of the
+frame just *rendered*, which was drawn from OAM as it stood *before* that DMA.
+It compared one frame's video against the next frame's sprite state, and a
+single stale frame fell straight through the gap. My earlier "compose before
+the unblank" fix made the *shadow* correct and left this half in place: **a
+correct shadow that has not been DMA'd is not on screen.**
+
+**Correction.** `load_scene` now flushes the composed shadow into the PPU's
+OAM itself, while still in forced blank, via a new `OAM_DMA_NOW` macro in
+`src/oamdma.inc` shared with the NMI handler. A macro rather than a routine so
+the vertical blank pays no `jsr`/`rts`; one definition so the two sites cannot
+drift. This is not a second OAM path: both expansions move the same shadow
+`src/world/metasprite.s` composes and consume the same `oam_dirty` flag.
+
+**The fix is in the production ROM, not in the shared `ppu_render_on`**, and
+that placement was forced by a test rather than chosen. Putting it in
+`ppu_render_on` worked, but that file is shared with the diagnostic ROM, and
+`HostDiagnosticRomUnchanged` caught the result: **4,093 bytes of an accepted
+release artifact changed** because six extra instructions shifted the bank.
+The defect is production-only, so the flush belongs there. The diagnostic ROM
+is byte-identical apart from its build identifier.
+
+**Verification.** `tools/investigate_sprite_flash.py` samples hardware OAM
+against the composed shadow at `VBLANK_END` — the instant that determines what
+the frame shows, which is the sampling point the old check got wrong.
+`EmulatedTransitionSpriteComposition` holds three targeted regression tests.
+Against the pre-fix ROM rebuilt in an isolated worktree, **all three fail and
+the tool reports 12 stale frames; against the fix, all three pass and it
+reports 0.**
+
+### 0b. "No recognizable fade" was also real, and measurable
+
+Candidate B's ramp is six frames, but §2b's brightness measurement shows
+**levels 3 and 4 are indistinguishable from the forced blank** — so only about
+**four frames, 66 ms**, do any visible work. That is below what a player
+registers as a ramp. **Candidate B2** is the diagnostic response: twelve frames
+each way, with eight of them in the two levels that are actually visible.
+
+| | visible ramp frames | visible ramp duration |
+|---|--:|--:|
+| **B** | ~4 | 66 ms |
+| **B2** | **10** | **166 ms** |
+
+**How to try them — one ROM per candidate, so there is nothing to infer.**
+`make comparison-roms` writes three ROMs whose **filename is the candidate**:
+
+| ROM | boots into | sha256 |
+|---|---|---|
+| `build/comparison/candidate-a-abrupt.nes` | **A**, abrupt | `d1a05292ed0b4263…` |
+| `build/comparison/candidate-b-fade.nes` | **B**, 6-frame fade | `f70f20aff3061b8e…` |
+| `build/comparison/candidate-b2-slow-fade.nes` | **B2**, 12-frame fade (diagnostic) | `529f0d269ab8f05f…` |
+
+§3 of the correction asks that the owner not have to infer the selected style
+from an effect they cannot distinguish, and the previous single ROM required
+exactly that. Each ROM boots hard-wired to its candidate — verified by reading
+`trans_style` after boot, not assumed — and `candidate-a-abrupt.nes` is
+**byte-identical to the canonical `build/jrpg-engine-demo.nes`**
+(`d1a05292ed0b4263…`), so the build-time default changes nothing.
+
+**START held + B** still cycles **A → B → B2 → A** in every build, including
+these, if you want to compare without swapping ROMs. (It used to be `eor #$01`,
+which flips between two and would have skipped B2 entirely.)
 
 **Real-time clips, if you want them before the play test:**
 
@@ -53,17 +141,23 @@ So the choice is not *nothing* versus *a fade*. It is:
 for each candidate.** The fade brackets it; it does not extend it. That is
 measured, from video and from the rendering state, not argued.
 
-**One correction you should know about before looking at anything.**
-`fade_colour` counted its level down in **X**, and every caller indexes a
-palette with X or Y — so `fade_apply` had its ROM offset destroyed and entries
-2 and 3 of every background palette were staged from the wrong address.
-**Candidate B's faded palettes were wrong from the first implementation until
-`1519af2`.** It still looked like a fade, which is why the blackness, OAM and
-deadline checks all passed over it. It is fixed, the colours are now verified
-against the authored data by a test that derives the expected bytes
-independently, and that test is backed by a negative control which fails when
-the defect is reintroduced. The clips and the brightness tables in this
-document are all from the corrected build.
+**Two defects were found and fixed before this review, and both had passed
+every check that existed at the time.**
+
+1. **`fade_colour` counted its level down in X**, and every caller indexes a
+   palette with X or Y — so `fade_apply` had its ROM offset destroyed and
+   entries 2 and 3 of every background palette were staged from the wrong
+   address. Candidate B's faded palettes were wrong from the first
+   implementation until `1519af2`. It still *looked* like a fade, which is why
+   the blackness, OAM and deadline checks all passed over it. Palette values
+   are now derived independently from the authored data by a test, backed by a
+   negative control.
+2. **The one-frame stale-OAM sprite flash** — §0a above, the one the owner
+   found. Why the suite could not see it is recorded there, because that is
+   the more useful half of the finding.
+
+The clips, brightness tables and timings in this document are all from the
+corrected build.
 
 ---
 
@@ -78,9 +172,17 @@ both directions by ordinary controller input.
 | Frames, last step → first visible destination frame | **42–43** | **51–54** |
 | Added over A | — | **~9–11 frames, ~150–180 ms** |
 | Non-black frames while rendering disabled | **0** | **0** |
-| Stale source-map frame | **none** | **none** |
+| Stale source-map frame | ~~none~~ **see below** | ~~none~~ **see below** |
 | VRAM queue refusals | **0** | **0** |
 | Missed frame deadlines | **0** | **0** |
+
+**The "stale source-map frame: none" row was wrong**, and it is struck through
+rather than quietly edited because it is the claim the owner's playtest
+overturned. There *was* one stale frame per transition — §0a — and this row
+read "none" because the check behind it sampled OAM one DMA too late. The
+background was never stale; the sprites were, on every transition. After the
+fix the row reads **0 stale frames out of 12 crossings**, measured at the
+sampling point that can actually see them.
 
 **§3's two distinctions, kept:**
 
@@ -107,13 +209,16 @@ correction asks to stop. `tools/measure_transition.py`, the village's south
 door, the Python verification emulator (register-level, so these are
 rendering-state and `fade_level` transitions, not pixels):
 
-| | **A, abrupt** | **B, fade** |
-|---|--:|--:|
-| **Final movement step** — press to trigger | 16 f, 266 ms | 16 f, 266 ms |
-| **Activation → first visible destination** | **27 f, 449 ms** | **33 f, 549 ms** |
-| **Fully black interval** (rendering off) | **26 f, 433 ms** | **26 f, 433 ms** |
-| **Activation → palettes fully restored** | 27 f, 449 ms | **39 f, 649 ms** |
-| **Control moves the player again** | 16 f | 16 f |
+| | **A, abrupt** | **B, fade** | **B2, slow** |
+|---|--:|--:|--:|
+| **Final movement step** — press to trigger | 16 f, 266 ms | 16 f, 266 ms | 16 f, 266 ms |
+| **Activation → first visible destination** | **27 f, 449 ms** | **33 f, 549 ms** | **39 f, 649 ms** |
+| **Fully black interval** (rendering off) | **26 f, 433 ms** | **26 f, 433 ms** | **26 f, 433 ms** |
+| **Activation → palettes fully restored** | 27 f, 449 ms | **39 f, 649 ms** | **51 f, 849 ms** |
+| **Control moves the player again** | 16 f | 16 f | 16 f |
+
+**The black interval is 26 frames in all three.** The fade brackets the
+loader; it never extends it. B costs 12 frames over A, B2 costs 24.
 
 Reading them:
 
@@ -158,13 +263,23 @@ interior is 54.5.
    in one frame. If anything in the fade reads as a pop rather than a ramp,
    that is where it is.
 
-Both are properties of the `fade_seq` table, which is one line of data. A ramp
-that spent its frames where the eye can see them — more time near full
-brightness, less at the bottom — would use the same twelve frames to better
-effect. **I am not changing it**: the ramp length and shape are the
-architect's provisional preference and §5 of the correction says not to.
-It is reported so the artistic decision is made against what the fade actually
-does rather than against what four evenly spaced levels sound like.
+Both are properties of the `fade_seq` table, which is one line of data.
+
+**The owner's playtest confirmed the consequence**: Candidate B is not
+perceptible as a fade. **Candidate B2 is the diagnostic answer** — it keeps
+the algorithm, the five levels and the queue path untouched and changes only
+the table:
+
+| | ramp table | frames at level 1 (27.5) | at level 2 (12.7) | at near-black (4.5 / 0) |
+|---|---|--:|--:|--:|
+| **B** | `1,1,2,3,4,4` | 2 | 1 | 3 |
+| **B2** | `1,1,1,1,2,2,2,2,3,3,4,4` | **4** | **4** | 4 |
+
+Measured fade-out for B2, same tool: **61.5 → 27.5 ×4 → 12.7 ×4 → 4.5 ×2 →
+black**. Ten frames of visible ramp, 166 ms, against B's four and 66 ms.
+
+**B2 is an artistic diagnostic, not a proposed production timing** — §4 of the
+correction is explicit, and it costs 24 frames per transition against A.
 
 *The measured interval and the brightness table are taken at different points
 and will differ by a frame: `fade_level` reaching 0 is a main-thread write,
@@ -243,6 +358,8 @@ is 0 and `fade_colour` returns on its first branch.
 | transition machinery | `entry_valid`, `entry_mt_x/y`, `entry_dir`, `trans_sup_valid`, `trans_sup_x/y`, `trans_pending`, `trans_was_walk`, `player_arrived` — **10** |
 | zero page | `map_trans_ptr` (2), `map_trans_count` (1) — **3** |
 | Candidate B | `fade_buf` (4), `fade_level`, `fade_refused`, `trans_style` — **7** |
+| Candidate B2 | **0** — a second ramp table in ROM, no new RAM |
+| The sprite-flash fix | **0** — a macro in the existing unblank path |
 | **total added by assignment 009** | **20** |
 
 ### Linked RAM, from the build's own linker map
@@ -306,6 +423,16 @@ exist.
   They are authentic-mode frames at the true frame rate, so the durations in
   them are real — but they show one door, with the two-NPC population, and a
   video file on a desktop is not a CRT. The ROM is the artifact to judge from.
+  The clips predate Candidate B2 and the sprite-flash fix; §5 of the playtest
+  correction says no further video exports are required, so they were not
+  regenerated. **Judge from the three ROMs, not the clips.**
+* **B2's twelve frames are a diagnostic, not a proposal.** §4 is explicit. If
+  a fade is wanted, its production length is a separate decision and a
+  one-line table.
+* **I am not claiming the sprite flash was the only thing the owner saw.** It
+  is the one I could reproduce, root-cause and fix, and it matches the
+  description. If something still flashes in the three ROMs above, that is new
+  information and worth reporting.
 * **The diagnostic map selector stays abrupt in both styles.** The comparison
   being asked for is about walking through a door, and fading the debug
   selector would muddle it.
@@ -315,16 +442,24 @@ exist.
 ## 6. The decision in front of the owner
 
 1. **Candidate A** — ship the bare black flash. Nothing more to build, and it
-   returns 7 bytes of RAM.
-2. **Candidate B** — ship the fade as it stands. **~200 ms** slower per
-   transition (12 frames, 6 each side), 7 bytes of RAM, zero steady-state
-   cost, and the uneven ramp §2b measures.
-3. **Refine B** — change the ramp's shape so its frames land where the eye can
-   see them, rather than spending two of six at indistinguishable black. One
-   data table, no architectural consequence. **This is the option §2b points
-   at**, and it is cheap.
+   returns 7 bytes of RAM. The owner found its duration acceptable, and after
+   the sprite-flash fix it is a clean cut.
+2. **Candidate B** — ship the 6-frame fade. **~200 ms** slower per transition,
+   7 bytes of RAM, zero steady-state cost — but the playtest says it is **not
+   perceptible**, so this buys 200 ms for an effect the owner cannot see. I do
+   not recommend it.
+3. **Candidate B2** — ship the 12-frame fade, or a timing between B and B2.
+   **~400 ms** slower per transition, same 7 bytes, same zero steady-state
+   cost, and a ramp that is actually visible (166 ms against 66). **If a fade
+   is wanted at all, this is the one to judge it by.** Its exact length is a
+   one-line table.
 4. **Something else** — but not a screen wipe, which §7 leaves unauthorized
    and §4 above argues against on structural grounds.
+
+**My reading, offered not assumed:** the real choice is now between **A** and
+**B2**. B is dominated — it costs duration and delivers nothing the owner can
+perceive. Whether B2's 400 ms is worth a visible softening is exactly the
+judgement the play test exists to make, and it is yours.
 
 **Nothing is locked.** The final full qualification gate is deliberately **not
 run yet**, per §7 of the acceptance: the artistic selection comes first, and

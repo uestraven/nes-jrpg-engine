@@ -17,8 +17,8 @@
 local STEP_FRAMES = 16
 local HOLD = STEP_FRAMES - 4
 
-local function selectStyle(want)
-  for _ = 1, 4 do
+local function selectStyle(want)  -- cycles A -> B -> B2 -> A
+  for _ = 1, 6 do        -- more than the cycle length
     if H.u8("trans_style") == want then return true end
     H.hold("start", 4)
     H.holdMany({ "start", "b" }, 4)

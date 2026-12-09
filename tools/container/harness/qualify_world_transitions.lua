@@ -44,7 +44,9 @@ local DIRS = { down = 0, up = 1, left = 2, right = 3 }
 local STEP_FRAMES = 16
 local HOLD = STEP_FRAMES - 4
 
-local STYLE_ABRUPT, STYLE_FADE = 0, 1
+-- Three candidates now; the toggle CYCLES A -> B -> B2 -> A rather than
+-- flipping two, so setStyle below may need more than one gesture.
+local STYLE_ABRUPT, STYLE_FADE, STYLE_FADE_SLOW = 0, 1, 2
 
 -- ------------------------------------------------------------------ helpers
 
@@ -98,7 +100,9 @@ local function setStyle(want)
   -- START HELD + B. `H.holdMany` is the multi-button API; `H.hold` takes one
   -- button and an earlier version passed it the string "start,b", which set
   -- a key of that literal name and pressed nothing.
-  for _ = 1, 4 do
+  -- Bounded by more than the cycle length, so reaching B2 (two gestures) and
+  -- wrapping back to A (one more) both fit.
+  for _ = 1, 6 do
     if H.u8("trans_style") == want then return true end
     H.hold("start", 4)
     H.holdMany({ "start", "b" }, 4)
@@ -189,6 +193,26 @@ local function cross(route, style)
       -- three frames first and compared the player's sprite position for
       -- stability, which §3 correctly objects to: a stale frame followed by
       -- a stale frame would have agreed with itself.
+      --
+      -- WHAT THIS CHECK CANNOT SEE, AND IT MISSED A REAL DEFECT THIS WAY.
+      -- H.oam8 reads real sprite RAM, which is right, but this loop reads it
+      -- at a FRAME BOUNDARY -- after that frame's NMI has already run its OAM
+      -- DMA -- while emu.getScreenBuffer() returns the frame just RENDERED,
+      -- drawn from OAM as it stood BEFORE that DMA. So video and sprite state
+      -- here are one frame apart, and a composition that is stale for exactly
+      -- one frame agrees with itself across the gap.
+      --
+      -- That is how the owner-reported sprite flash passed this file: every
+      -- scene load displayed one frame drawn from the PREVIOUS map's OAM and
+      -- these assertions all held. The defect is fixed (an OAM DMA before the
+      -- unblank, see ppu_render_on) and the check that CAN see it is
+      -- EmulatedTransitionSpriteComposition in tests/test_emulated_world.py,
+      -- which samples at VBLANK_END under the Python emulator -- the instant
+      -- that determines what the frame is drawn from. Mesen's Lua API offers
+      -- no mid-frame sampling point here, so the assertions below are kept
+      -- for what they DO prove -- arrival state, population size, no partial
+      -- step -- and the one-frame question is answered by the other emulator
+      -- rather than claimed here.
       --
       -- The comparison is against the WHOLE EXPECTED COMPOSITION, not just
       -- slot 0. `ms_prev` is the occupancy the engine published and

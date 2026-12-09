@@ -392,7 +392,8 @@ def main() -> int:
                             "the routes are chained from a fresh boot and "
                             "emu.reset is absent in authentic mode")
 
-    for _style, _name in ((0, "capture-abrupt"), (1, "capture-fade")):
+    for _style, _name in ((0, "capture-abrupt"), (1, "capture-fade"),
+                          (2, "capture-fade-slow")):
         if want(_name):
             suite.run_item("capture_transition.lua", "authentic",
                            name=_name, timeout=1800,

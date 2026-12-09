@@ -72,15 +72,22 @@ class Probe:
     def rendering(self):
         return bool(self.u8("ppu_mask") & RENDER_BITS)
 
-    def select_fade(self):
-        for _ in range(4):
-            if self.u8("trans_style") == 1:
-                return True
-            for btn, n in ((BUTTON_START, 5), (BUTTON_START | BUTTON_B, 5),
+    def select_style(self, want):
+        """Cycle START+B until `want` is selected. Returns the gesture count.
+
+        The toggle now CYCLES three candidates rather than flipping two, so
+        reaching B2 takes two gestures and reaching A from B2 takes one. A
+        bounded loop that returns the count is also the toggle's own test:
+        if the cycle did not advance, this never reaches `want`.
+        """
+        for n in range(8):
+            if self.u8("trans_style") == want:
+                return n
+            for btn, f in ((BUTTON_START, 5), (BUTTON_START | BUTTON_B, 5),
                            (BUTTON_START, 5), (0, 5)):
                 self.nes.set_buttons(0, btn)
-                self.nes.run_frames(n)
-        return self.u8("trans_style") == 1
+                self.nes.run_frames(f)
+        return None
 
     def step(self, direction):
         """One metatile step, releasing before it completes."""
@@ -185,11 +192,15 @@ def main():
     # The village's exit is the longest walk and the most representative.
     route = {"legs": [("down", 6)]}
     out = {}
-    for style, name in ((0, "A, abrupt"), (1, "B, fade")):
+    for style, name in ((0, "A, abrupt"), (1, "B, fade"),
+                        (2, "B2, slow fade (diagnostic)")):
         p = Probe(pathlib.Path(args.rom), sym, step_frames)
-        if style and not p.select_fade():
-            print("!! could not select the fade", file=sys.stderr)
+        gestures = p.select_style(style)
+        if gestures is None:
+            print(f"!! could not select style {style}", file=sys.stderr)
             return 1
+        print(f"  [selected style {style} after {gestures} START+B "
+              f"gesture(s)]")
         t = p.measure(route, authored_bg)
         if t is None:
             print(f"!! {name}: the transition did not complete",
