@@ -28,7 +28,7 @@ results. They are not reported anywhere below. Every figure here is from
 | …**with the caller's `jsr`** | **20 cycles** |
 | `water_tick`, **animation** frame, entry to return | **92 cycles** |
 | …**with the caller's `jsr`** | **98 cycles** |
-| amortised over 400 consecutive frames | **18.9 cycles** |
+| amortised over 400 consecutive frames | **18.9 cycles excluding the caller's `jsr`, ≈ 24.9 including it** |
 | animation frames observed | **25 of 400 — 1 in 16.0**, against `WATER_PERIOD` 16 |
 | `water_init`, entry to return | **80 cycles** |
 | …with the caller's `jsr` | **86 cycles** |

@@ -112,18 +112,20 @@ loaded. §3 asks for authentic and instrumented work to be distinguished, and
 
 | | |
 |---|--:|
-| **worst alignment — the figure of record** | **4,644 cycles, +144** |
+| **worst alignment — the minimum across the measured phase-sweep workloads** | **4,644 cycles, +144** |
 | best alignment | 4,835, +335 |
 | spread across the period | **191 cycles** |
 | overruns, in all sixteen runs | **0** |
 | missed deadlines, in all sixteen runs | **0** |
 
-**The 98-cycle gap between the single-run 4,742 and the swept 4,644 is the
-measured animation-frame cost**, which is what one expects if the update
-genuinely landed on the binding frame at offset 10. That is consistent rather
-than proven: the two figures come from different frames of different runs, and
-§3 forbids reporting a difference between frames as an incremental cost. **The
-operative number is 4,644.**
+**The gap between the single-run 4,742 and the swept 4,644 is 98 cycles,
+and that is all that is claimed.** It is *consistent with* the separately
+measured animation-frame cost, but **the precise incremental animation cost of
+that frame has NOT been established** — the two figures are minima from
+different runs over different frames, and 014-C §4 is explicit that comparing
+minima across runs does not establish one. **4,644 is the minimum across the
+measured phase-sweep workloads**, which is what it is being preserved as; it is
+not an exhaustive worst case and it is not an animation delta.
 
 ### A second route covering §3's remaining items
 
@@ -376,7 +378,7 @@ pass — the discriminating half.
 |---|--:|
 | `water_tick`, ordinary frame, entry to return | **14** (20 with the caller's `jsr`) |
 | `water_tick`, animation frame | **92** (98 with the `jsr`) |
-| amortised over 400 consecutive frames | **18.9** |
+| amortised over 400 consecutive frames | **18.9 excluding the caller's `jsr`, ≈ 24.9 including it** |
 | `water_init`, once per scene load, in forced blank | **80** (86 with the `jsr`) |
 | `stream_column`, skipped boundary crossing | **284** |
 | `stream_column`, in-map horizontal crossing | 15,442 mean |
@@ -396,7 +398,7 @@ pass — the discriminating half.
 | **authentic Mesen qualification** | **41 items, 1,801 checks, 0 items failed** |
 | M1-E items | water **22**, visibility **24**, tear **9**, clamp **21**, stress **24** |
 | **sustained stability runs** | the three 36,230-frame runs, inside the gate, **passed** |
-| `world-stress` | 109,000 frames ≈ 30 emulated minutes, **24 checks, 0 failed** |
+| `world-stress` | 109,000 frames ≈ 30 emulated minutes, **24 checks, 0 failed**. Its bank observations are **sampled** — periodic shadow samples plus the end-of-run state — and are **not** an exhaustive record of every mapper write |
 | **production ROM validation** | passed |
 | **diagnostic ROM validation** | passed |
 | **determinism, production** | `nes`, `prg`, `chr` **byte-identical** |
@@ -422,7 +424,7 @@ changes R0 by design — §2 locks the sequence.
 | | contract |
 |---|---|
 | R1 – R7 | **must never drift at all** — the resource and sprite banks, which is the fault this check exists to catch |
-| R0 | must be one of the banks the **asset compiler** approved, read from the generated `WATER_PLAN` rather than written into the harness |
+| R0 | must be one of the banks the **asset compiler** approved, read from the generated `WATER_PLAN` rather than written into the harness. **Sampled**, like the drift count: the harness samples the shadow periodically and at the end of the run, so it bounds observed states rather than certifying every write |
 | static build | `WATER_PLAN.banks` is empty, so the only permitted value is the initial one — **exactly the original check** |
 
 23 checks with 2 failures became **24 checks with none**. The plan file is

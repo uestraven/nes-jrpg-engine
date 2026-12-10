@@ -42,7 +42,7 @@ condition is met and no further owner playtest is required.
 |---|--:|
 | per-frame cost, ordinary frame | **14 cycles** (20 with the `jsr`) |
 | per-frame cost, animation frame | **92** (98 with the `jsr`) |
-| amortised | **18.9 cycles** |
+| amortised | **18.9 cycles excluding the caller's `jsr`, ≈ 24.9 including it** |
 | scene initialization, once per load in forced blank | 80 (86) |
 | **new persistent RAM** | **0 bytes** |
 | **VRAM queue bytes** | **0** |
@@ -60,7 +60,7 @@ is stored. **Invariant 3 is intact: the NMI still writes no MMC3 register.**
 
 | contract | measured |
 |---|--:|
-| production, 4,500 cycles | **4,644 (+144)**, worst of 16 forced phase alignments |
+| production, 4,500 cycles | **4,644 (+144)** — the minimum across the measured phase-sweep workloads, not an exhaustive worst case |
 | 8-active / 3-rendered synthetic, 3,750 | **4,602 (+852)** |
 | two-NPC synthetic, 4,500 | **7,381 (+2,881)** |
 | 512-byte protected internal RAM | **547 free, 35-byte margin** |
