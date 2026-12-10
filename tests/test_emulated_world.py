@@ -118,6 +118,61 @@ def compiled_map_palettes(session, map_id):
     return grid, width, height
 
 
+def displayed_palette_mismatches(session, map_id):
+    """Every DISPLAYED attribute quadrant against the compiled map.
+
+    THERE IS EXACTLY ONE OF THESE, and the reason is the same one that forced
+    `world_routes.tile_path` to be consolidated: this project has twice found
+    a defect in a privately copied helper. The body lived in
+    `EmulatedWorldAttributePalettes.check_displayed` and was then copied into
+    `EmulatedClampedCameraPalettes._bad` for M1-E-A, and M1-F's single-axis
+    fixtures needed a third. `HostPaletteOracleSingleSource` forbids one.
+
+    Returns a list of (screen x, screen y, world tile x, world tile y, got,
+    want). Empty means every displayed quadrant agrees.
+
+    SAMPLED, NOT EXHAUSTIVE OVER PIXELS: this checks every displayed attribute
+    quadrant -- all 16 x 15 of them -- by reading the attribute byte the ring
+    maps it to. It does not compare rendered pixels; the Mesen qualification
+    does that.
+
+    THE COMMITTED CAMERA, not the proposed one. `cam_x` is what the main
+    thread has just computed for the NEXT frame; `cam_shown` is what the NMI
+    last gave the PPU, and therefore what the picture on screen actually
+    shows. Using `cam_x` evaluates a viewport one pixel ahead of the display,
+    and with it, sampling in the single frame between a camera crossing a tile
+    boundary and the streamer servicing it reported 8 tile columns of
+    corruption at the top of the screen -- on both this build and the
+    owner-tested baseline. There was no corruption. See
+    M1C_SEAM_OPTIMIZATION.md §F2.
+
+    Displayed background starts at x = 8: the leftmost 8 pixels are blanked,
+    so the metatile there is not shown.
+    """
+    grid, mw, mh = compiled_map_palettes(session, map_id)
+    cam_x, cam_y = session.u16("cam_shown_x"), session.u16("cam_shown_y")
+    bad = []
+    for sy in range(0, 240, 8):
+        for sx in range(8, 256, 8):
+            wtx = (cam_x + sx) // 8          # world tile
+            wty = (cam_y + sy) // 8
+            mtx, mty = wtx // 2, wty // 2
+            if not (0 <= mtx < mw and 0 <= mty < mh):
+                continue
+            vcol, vrow = wtx % 32, wty % 60
+            half = 0 if vrow < 30 else 64
+            r = vrow if vrow < 30 else vrow - 30
+            index = half + (r // 4) * 8 + (vcol // 4)
+            shift = (((r % 4) // 2) * 2 + ((vcol % 4) // 2)) * 2
+            base = 0x23C0 if vrow < 30 else 0x2BC0
+            byte = session.nes.ppu.vram_read(base + (index & 63))
+            got = (byte >> shift) & 0x03
+            want = grid[(mtx, mty)]
+            if got != want:
+                bad.append((sx, sy, wtx, wty, got, want))
+    return bad
+
+
 class EmulatedWorldAttributePalettes(unittest.TestCase):
     """Every DISPLAYED palette region, against the compiled world.
 
@@ -160,49 +215,11 @@ class EmulatedWorldAttributePalettes(unittest.TestCase):
     def check_displayed(self):
         """Compare every displayed metatile's palette. Returns the mismatches.
 
-        SAMPLED, NOT EXHAUSTIVE over pixels: this checks every displayed
-        attribute QUADRANT -- all of them, 16 x 15 of them -- by reading the
-        attribute byte the ring maps it to. It does not compare rendered
-        pixels; the Mesen qualification does that. Addendum item 6 asks for the
-        distinction to be explicit, so it is stated here rather than implied.
+        ONE LINE, DELIBERATELY. The body moved to the module-level
+        `displayed_palette_mismatches` when M1-F needed a third caller; see
+        that function for what it checks and what it does not.
         """
-        s = self.s
-        grid, mw, mh = compiled_map_palettes(s, self.MAP)
-        # THE COMMITTED CAMERA, not the proposed one. cam_x is what the main
-        # thread has just computed for the NEXT frame; cam_shown is what the
-        # NMI last gave the PPU, and therefore what the picture on screen
-        # actually shows. Using cam_x evaluates a viewport one pixel ahead of
-        # the display.
-        #
-        # This mattered: with cam_x, sampling in the single frame between a
-        # camera crossing a tile boundary and the streamer servicing it
-        # reported 8 tile columns of corruption at the top of the screen, on
-        # both this build and the owner-tested baseline. There was no
-        # corruption -- the oracle was looking at a row the display had not
-        # reached. See M1C_SEAM_OPTIMIZATION.md §F2.
-        cam_x, cam_y = s.u16("cam_shown_x"), s.u16("cam_shown_y")
-        bad = []
-        # Displayed background starts at x = 8: the leftmost 8 pixels are
-        # blanked, so the metatile there is not shown.
-        for sy in range(0, 240, 8):
-            for sx in range(8, 256, 8):
-                wtx = (cam_x + sx) // 8          # world tile
-                wty = (cam_y + sy) // 8
-                mtx, mty = wtx // 2, wty // 2
-                if not (0 <= mtx < mw and 0 <= mty < mh):
-                    continue
-                vcol, vrow = wtx % 32, wty % 60
-                half = 0 if vrow < 30 else 64
-                r = vrow if vrow < 30 else vrow - 30
-                index = half + (r // 4) * 8 + (vcol // 4)
-                shift = (((r % 4) // 2) * 2 + ((vcol % 4) // 2)) * 2
-                base = 0x23C0 if vrow < 30 else 0x2BC0
-                byte = s.nes.ppu.vram_read(base + (index & 63))
-                got = (byte >> shift) & 0x03
-                want = grid[(mtx, mty)]
-                if got != want:
-                    bad.append((sx, sy, wtx, wty, got, want))
-        return bad
+        return displayed_palette_mismatches(self.s, self.MAP)
 
     def test_every_displayed_palette_region_matches_the_world(self):
         bad = self.check_displayed()
@@ -10291,27 +10308,14 @@ class EmulatedClampedCameraPalettes(unittest.TestCase):
         return s
 
     def _bad(self, s):
-        """Every displayed attribute quadrant against the compiled map."""
-        grid, mw, mh = compiled_map_palettes(s, self.MAP)
-        cam_x, cam_y = s.u16("cam_shown_x"), s.u16("cam_shown_y")
-        bad = []
-        for sy in range(0, 240, 8):
-            for sx in range(8, 256, 8):
-                wtx, wty = (cam_x + sx) // 8, (cam_y + sy) // 8
-                mtx, mty = wtx // 2, wty // 2
-                if not (0 <= mtx < mw and 0 <= mty < mh):
-                    continue
-                vcol, vrow = wtx % 32, wty % 60
-                r = vrow if vrow < 30 else vrow - 30
-                half = 0 if vrow < 30 else 64
-                index = half + (r // 4) * 8 + (vcol // 4)
-                shift = (((r % 4) // 2) * 2 + ((vcol % 4) // 2)) * 2
-                base = 0x23C0 if vrow < 30 else 0x2BC0
-                byte = s.nes.ppu.vram_read(base + (index & 63))
-                got = (byte >> shift) & 0x03
-                if got != grid[(mtx, mty)]:
-                    bad.append((sx, sy, wtx, wty, got, grid[(mtx, mty)]))
-        return bad
+        """Every displayed attribute quadrant against the compiled map.
+
+        WAS A PRIVATE COPY of `EmulatedWorldAttributePalettes.check_displayed`
+        and is now the shared `displayed_palette_mismatches`. The two had
+        drifted in nothing, which is luck rather than design: M1-F's fixtures
+        would have made a third copy.
+        """
+        return displayed_palette_mismatches(s, self.MAP)
 
     @staticmethod
     def _hold(s, button, frames):
@@ -10427,3 +10431,186 @@ class EmulatedClampedCameraPalettes(unittest.TestCase):
         self.assertEqual(bad[:4], [],
                          f"{len(bad)} displayed tiles wrong at the clamp: "
                          f"{bad[:4]}")
+
+
+class EmulatedOverworldClampCoverage(unittest.TestCase):
+    """ALL FOUR CLAMPS AND ALL FOUR CORNERS, on the production overworld.
+
+    ASSIGNMENT 015-A SECTION 3, closing M1-F gap G2. `M1F_ASSESSMENT.md` §2
+    found that only the EASTERN clamp had a committed displayed-palette test:
+    `EmulatedClampedCameraPalettes` is entirely eastern, and the three other
+    edges and all four corners had never been examined on any build.
+
+    A CORNER IS NOT THE CONJUNCTION OF TWO EDGES, which is why they are listed
+    separately. At a corner both streaming cursors are parked at once, and the
+    contested attribute quadrant at the left edge is owned under a rule that
+    `attr_set_owner` evaluates per crossing -- so a corner is the one state in
+    which neither axis can produce a crossing to repair the other's work.
+
+    WHAT DISCRIMINATES AND WHAT DOES NOT, measured on this map's own terrain
+    and stated because M1-E-A is what happens when it is not:
+
+      * the X clamps DISCRIMINATE a stale blank palette. At cam_x = 256 the
+        leftmost visible metatile column is 16, which is the river -- palette
+        1. At cam_x = 0 the rightmost visible column is 15, also the river.
+      * the Y clamps DO NOT. At cam_y = 0 the bottom-most visible metatile row
+        is 14 and at cam_y = 240 the topmost is 15; rows 14 and 15 are the
+        bridge, path, palette 0 across the whole width. A stale blank palette
+        there is indistinguishable from the correct value, exactly as it was
+        on map 4's eastern clamp.
+
+    SO THESE TESTS ARE COVERAGE OF THE VERTICAL CLAMPS, NOT A DISCRIMINATING
+    ORACLE FOR THEM, and §7 forbids papering over the difference by requiring
+    production maps to use particular palettes. The discriminating vertical
+    case is `test_emulated_axis.EmulatedSingleAxisVerticalScroll`, whose
+    fixture is water off its walkable spine. `test_the_x_clamps_discriminate`
+    and `test_the_y_clamps_do_not_discriminate` below assert both halves of
+    that statement, so it cannot quietly stop being true.
+    """
+
+    MAP = 1          # the production overworld
+
+    # (name, button sequence, expected (cam_x, cam_y)). The sequences are
+    # DELIBERATELY not "push every edge": a blind probe walks through the
+    # trigger at (8,14) back into the village and then compares the village's
+    # VRAM against the overworld's compiled data, which reports 324 false
+    # palette mismatches. Every route below is checked against demo_map.
+    STATES = (
+        ("east clamp",   ((BUTTON_RIGHT, 420),),                  (256, 128)),
+        ("west clamp",   ((BUTTON_LEFT, 420),),                   (0, 128)),
+        ("north clamp",  ((BUTTON_RIGHT, 200), (BUTTON_UP, 500)), (216, 0)),
+        ("south clamp",  ((BUTTON_RIGHT, 200), (BUTTON_DOWN, 500)), (216, 240)),
+        ("NE corner",    ((BUTTON_RIGHT, 420), (BUTTON_UP, 500)), (256, 0)),
+        ("SE corner",    ((BUTTON_RIGHT, 420), (BUTTON_DOWN, 500)), (256, 240)),
+        ("NW corner",    ((BUTTON_LEFT, 420), (BUTTON_UP, 500)),  (0, 0)),
+        ("SW corner",    ((BUTTON_LEFT, 420), (BUTTON_DOWN, 500)), (0, 240)),
+    )
+
+    def setUp(self):
+        support.require_world_build()
+
+    def _to_overworld(self):
+        """The same arrival the player gets: through the village's exit."""
+        import world_routes as WR
+        s = support.WorldSession()
+        maps, _ts, walkable = WR.load()
+        trigger = next(tuple(t["at"])
+                       for t in maps["village"]["transitions"]
+                       if t["to"] == "overworld")
+        self.assertTrue(
+            _navigate(s, maps["village"], walkable, trigger,
+                      avoid=WR.route_obstacles(maps["village"],
+                                               keep=trigger)),
+            "could not reach the village's overworld exit")
+        tap_step(s, BUTTON_DOWN)
+        s.wait_ready()
+        self.assertEqual(s.u8("demo_map"), self.MAP)
+        return s
+
+    def _walk(self, s, seq):
+        for button, frames in seq:
+            s.nes.set_buttons(0, button)
+            s.nes.run_frames(frames)
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(4)
+            # A ROUTE THAT LEAVES THE MAP INVALIDATES THE COMPARISON, and it
+            # does so silently: the oracle would read the destination map's
+            # VRAM against this map's compiled data. Caught here, not later.
+            self.assertEqual(
+                s.u8("demo_map"), self.MAP,
+                f"the route left the map (demo_map={s.u8('demo_map')}); it "
+                f"walked onto a transition trigger")
+
+    def _at(self, name):
+        seq, want = next((sq, w) for n, sq, w in self.STATES if n == name)
+        s = self._to_overworld()
+        self._walk(s, seq)
+        got = (s.u16("cam_shown_x"), s.u16("cam_shown_y"))
+        self.assertEqual(
+            got, want,
+            f"the {name} route did not reach the camera state it exists to "
+            f"test: at {got}, wanted {want} (player metatile "
+            f"{s.u8('player_mt_x')},{s.u8('player_mt_y')})")
+        return s
+
+    def _assert_clean(self, s, name):
+        pal = displayed_palette_mismatches(s, self.MAP)
+        tiles = EmulatedWorldNametableTiles("check").check(s, self.MAP)
+        self.assertEqual(pal[:6], [],
+                         f"{len(pal)} displayed palette regions wrong at the "
+                         f"{name}: {pal[:6]}")
+        self.assertEqual(tiles[:4], [],
+                         f"{len(tiles)} displayed tiles wrong at the {name}: "
+                         f"{tiles[:4]}")
+
+    # ------------------------------------------------------- the eight states
+    def test_east_clamp(self):
+        self._assert_clean(self._at("east clamp"), "east clamp")
+
+    def test_west_clamp(self):
+        self._assert_clean(self._at("west clamp"), "west clamp")
+
+    def test_north_clamp(self):
+        self._assert_clean(self._at("north clamp"), "north clamp")
+
+    def test_south_clamp(self):
+        self._assert_clean(self._at("south clamp"), "south clamp")
+
+    def test_north_east_corner(self):
+        self._assert_clean(self._at("NE corner"), "NE corner")
+
+    def test_south_east_corner(self):
+        self._assert_clean(self._at("SE corner"), "SE corner")
+
+    def test_north_west_corner(self):
+        self._assert_clean(self._at("NW corner"), "NW corner")
+
+    def test_south_west_corner(self):
+        self._assert_clean(self._at("SW corner"), "SW corner")
+
+    # ------------------------------------------------- the coverage statement
+    def test_every_clamp_and_corner_is_actually_reached(self):
+        """The camera maxima, so the eight expectations above are not
+        arithmetic nobody checked against the engine."""
+        s = self._to_overworld()
+        self.assertEqual((s.u16("cam_max_x"), s.u16("cam_max_y")), (256, 240),
+                         "the overworld's camera maxima changed; the eight "
+                         "expected camera states are stale")
+        corners = {(0, 0), (256, 0), (0, 240), (256, 240)}
+        self.assertTrue(
+            corners.issubset({w for _n, _s, w in self.STATES}),
+            "the state list no longer covers all four corners")
+
+    def test_the_x_clamps_discriminate(self):
+        """The X half of the precondition in this class's docstring."""
+        s = self._to_overworld()
+        grid, _mw, mh = compiled_map_palettes(s, self.MAP)
+        for cam_x, label in ((256, "eastern"), (0, "western")):
+            # The metatile column whose quadrant the aliased off-map column
+            # shares: leftmost visible at the east clamp, rightmost at the west.
+            col = 16 if cam_x else 15
+            values = {grid[(col, r)] for r in range(mh)}
+            self.assertNotEqual(
+                values, {0},
+                f"metatile column {col} is entirely palette 0, so the "
+                f"{label} clamp no longer discriminates a stale blank "
+                f"palette and EmulatedClampedCameraPalettes has become "
+                f"vacuous")
+
+    def test_the_y_clamps_do_not_discriminate(self):
+        """THE HONEST HALF, asserted so it cannot be forgotten.
+
+        If this ever fails it is GOOD NEWS -- the overworld's rows 14 and 15
+        have stopped being uniform palette 0 and the vertical clamps have
+        become discriminating. Delete it, and say so in the coverage record.
+        Until then the vertical discriminating case is the axis fixture's.
+        """
+        s = self._to_overworld()
+        grid, mw, _mh = compiled_map_palettes(s, self.MAP)
+        for row in (14, 15):
+            values = {grid[(c, row)] for c in range(mw)}
+            self.assertEqual(
+                values, {0},
+                f"metatile row {row} is {sorted(values)}, no longer uniform "
+                f"palette 0; the vertical clamps may now discriminate and "
+                f"this class's coverage statement needs rewriting")

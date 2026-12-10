@@ -635,6 +635,59 @@ MAX_TRANSITIONS_PER_MAP = 16
 # authoritative definition.
 NPC_BYTES = 7
 
+# Two bytes per map in `world_map_table`, which lives in the same bank as the
+# maps themselves and is therefore part of the bank's budget. It was missing
+# from every size figure this tool produced before M1-F.
+MAP_TABLE_ENTRY_BYTES = 2
+
+
+def map_encoded_bytes(m: dict) -> dict:
+    """What one compiled map occupies in the RESMAP bank, part by part.
+
+    THE ONE DEFINITION. Assignment 015-A §6 asks for the encoded-size
+    accounting to be reconciled against what the emitter actually writes, and
+    there were THREE disagreeing arithmetics before this function existed:
+
+      * `validate_map`'s budget check counted header + row table + tile data
+        + transitions, and NOT NPC records -- so a map could pass the budget
+        check and then overflow the bank by seven bytes per authored NPC;
+      * the console report in `main` used a literal 16 for the header, which
+        has been 23 since map format 4. Every reported figure was seven bytes
+        low, and the village's was 42 low once its six NPC records are
+        counted;
+      * `emit_maps_inc`'s header comment said "a 16-byte header" for the same
+        stale reason.
+
+    Nothing was BROKEN by that: the engine reaches the row table through the
+    pointer at offset 12 rather than by header size, and the real bank
+    occupancy is whatever `ld65` lays out. What was broken was the REPORTING,
+    and a budget check that understates a size is a check that can pass a map
+    the bank cannot hold.
+
+    `_npcs` is the validated list and is absent until `validate_npcs` has run,
+    so the authored `npcs` key is the fallback -- the count is the same.
+    """
+    w, h = m["width"], m["height"]
+    npcs = m.get("_npcs")
+    if npcs is None:
+        npcs = m.get("npcs") or []
+    parts = {
+        "header": MAP_HEADER_BYTES,
+        "row_table": 2 * h,
+        "tile_data": w * h,
+        "transitions": len(m.get("transitions") or []) * TRANSITION_BYTES,
+        "npcs": len(npcs) * NPC_BYTES,
+    }
+    parts["total"] = sum(parts.values())
+    return parts
+
+
+def encoded_breakdown(parts: dict) -> str:
+    """The breakdown as one line, for an error message or a report."""
+    return (f"header {parts['header']} + row table {parts['row_table']} + "
+            f"tile data {parts['tile_data']} + transitions "
+            f"{parts['transitions']} + NPC records {parts['npcs']}")
+
 # THE SUPPORTED PRODUCTION CAPACITY: how many NPCs one map may author.
 # ENT_MAX in world.inc must equal this, and a host test asserts it rather
 # than trusting the comment.
@@ -732,14 +785,42 @@ def validate_map(m: dict, ts: dict, limits: dict) -> list:
     mt_index = {n: i for i, n in enumerate(mt_names)}
 
     width, height = m.get("width"), m.get("height")
-    for label, value, cap in (("width", width, limits["max_map_width_metatiles"]),
-                              ("height", height, limits["max_map_height_metatiles"])):
+    vw = limits["viewport_metatiles_x"]
+    vh = limits["viewport_metatiles_y"]
+    for label, value, cap, floor in (
+            ("width", width, limits["max_map_width_metatiles"], vw),
+            ("height", height, limits["max_map_height_metatiles"], vh)):
         if not isinstance(value, int) or value < 1:
             raise AssetError(f"{where}: {label} is {value!r}, expected a "
                              f"positive integer")
+        # ---- THE MINIMUM IS THE VIEWPORT. Assignment 015-A §5. -----------
+        # A map smaller than the screen is not supported: `camera_limits`
+        # floors cam_max at zero, so the viewport would extend past the map
+        # and the renderer would fill the remainder from `column_metatile`'s
+        # blank path -- which is also how the M1-E-A boundary defect got its
+        # palette. The engine does no padding, centering or special
+        # sub-viewport rendering and none is authorised, so the compiler
+        # refuses the map instead of letting it render undefined.
+        if value < floor:
+            raise AssetError(
+                f"{where}: {label} is {value} metatiles, below the viewport's "
+                f"{floor}. THE MINIMUM SUPPORTED MAP IS {vw} x {vh} "
+                f"METATILES -- exactly one screen. A smaller map would leave "
+                f"the viewport extending past the map edge, which the engine "
+                f"does not pad, center or otherwise handle. Author the map at "
+                f"least {vw} x {vh}.")
         if value > cap:
-            raise AssetError(f"{where}: {label} is {value}, the map format "
-                             f"supports at most {cap}")
+            raise AssetError(
+                f"{where}: {label} is {value}, the engine supports at most "
+                f"{cap}."
+                + (" Every map-row lookup indexes the row-pointer table with "
+                   "`asl a` on the 8-bit accumulator and reads `(ptr), y`, so "
+                   "only 128 two-byte entries are reachable: row 128 would "
+                   "alias row 0. The bounds check against map_height does not "
+                   "prevent that -- it only rejects rows past the end of the "
+                   "map. See config/engine-demo.json's "
+                   "$max_map_height_note."
+                   if label == "height" else ""))
 
     rows = m.get("rows") or []
     if len(rows) != height:
@@ -845,23 +926,23 @@ def validate_map(m: dict, ts: dict, limits: dict) -> list:
                          f"metatile boundary; see WORLD_RENDERER.md on "
                          f"attribute alignment")
 
-    # MAP_HEADER_BYTES, not a literal. This arithmetic said 16 while the
-    # emitter wrote 18 -- offsets 0..15 and then a `.byte 0, 0` nothing
-    # accounted for -- so every map's encoded size was understated by two
-    # bytes. Harmless in practice, because the row table is reached through
-    # the pointer at offset 12 rather than by header size, but the budget
-    # check was wrong and the comment next to it was wrong. Found while
-    # resolving Assignment 009 §5.
-    encoded = (width * height + 2 * height + MAP_HEADER_BYTES
-               + len(m.get("transitions") or []) * TRANSITION_BYTES)
-    if encoded > limits["max_map_encoded_bytes"]:
+    # THROUGH `map_encoded_bytes`, which is the one definition and is the
+    # only arithmetic that counts NPC records. Two earlier versions of this
+    # check were wrong: the first used a literal 16 for a header the emitter
+    # wrote 18 bytes of, and the second counted a 23-byte header but no NPC
+    # records at all -- so a map could pass here and overflow the bank by
+    # seven bytes per authored NPC.
+    parts = map_encoded_bytes(m)
+    if parts["total"] > limits["max_map_encoded_bytes"]:
         raise AssetError(
-            f"{where}: encodes to {encoded} bytes (header "
-            f"{MAP_HEADER_BYTES} + row table {2 * height} + data "
-            f"{width * height} + transitions "
-            f"{len(m.get('transitions') or []) * TRANSITION_BYTES}), over "
-            f"the {limits['max_map_encoded_bytes']}-byte budget for one PRG "
-            f"bank")
+            f"{where}: encodes to {parts['total']} bytes "
+            f"({encoded_breakdown(parts)}), over the "
+            f"{limits['max_map_encoded_bytes']}-byte budget for ONE map. "
+            f"THIS IS THE PER-MAP LIMIT, not the bank's: the whole map set "
+            f"plus the map table must also fit one "
+            f"PRG bank, which is checked separately once every map is "
+            f"validated. Reduce the map's dimensions, or split it into "
+            f"connected maps joined by transitions.")
     return grid
 
 
@@ -1448,6 +1529,46 @@ def _validate_npc_capacity(maps: list, limits: dict, ts: dict) -> None:
         m["_npc_worst_scanline"] = worst_line
 
 
+def validate_map_bank(maps: list, limits: dict, bank_bytes: int) -> None:
+    """THE AGGREGATE LIMIT: every map plus the map table in ONE PRG bank.
+
+    Assignment 015-A §6 asks for rejection diagnostics for individual-map AND
+    aggregate-bank overflow. Only the per-map limit existed. A set of maps
+    each comfortably inside the 8,000-byte per-map budget could still overflow
+    the 8,192-byte bank between them, and the failure would be an `ld65`
+    segment-overflow message naming a segment -- which says nothing about
+    which map to shrink.
+
+    `world_map_table` lives in RESMAP with the maps, so its two bytes per map
+    are part of the budget. They were in no size figure this tool produced
+    before M1-F.
+
+    THIS IS THE AUTHORED-DATA CHECK, NOT THE LINK. `ld65` remains the
+    authority on what fits, and its layout includes alignment and any other
+    RESMAP contributor. This check exists to fail with an author-facing
+    message BEFORE the link does, and to be conservative rather than exact:
+    it never claims a set fits that the linker would refuse.
+    """
+    table = len(maps) * MAP_TABLE_ENTRY_BYTES
+    rows = [(m["_name"], map_encoded_bytes(m)) for m in maps]
+    total = table + sum(p["total"] for _n, p in rows)
+    if total <= bank_bytes:
+        return
+    worst = max(rows, key=lambda r: r[1]["total"])
+    detail = ", ".join(f"{n} {p['total']}" for n, p in
+                       sorted(rows, key=lambda r: -r[1]["total"]))
+    raise AssetError(
+        f"the compiled map set needs {total} bytes and one PRG bank holds "
+        f"{bank_bytes}. Map table {table} ({MAP_TABLE_ENTRY_BYTES} bytes x "
+        f"{len(maps)} maps); per map, largest first: {detail}. The largest is "
+        f"{worst[0]} at {worst[1]['total']} ({encoded_breakdown(worst[1])}). "
+        f"Every individual map is inside the "
+        f"{limits['max_map_encoded_bytes']}-byte per-map budget -- it is the "
+        f"TOTAL that does not fit. Remove a map, shrink one, or introduce a "
+        f"second resource bank (which needs a runtime change: "
+        f"world_map_table carries no bank number).")
+
+
 def validate_transitions(maps: list, ts: dict, limits: dict) -> None:
     """Every §11 check, across the whole map set.
 
@@ -1653,8 +1774,14 @@ def emit_maps_inc(maps: list, limits: dict) -> str:
         "; Linked into PRG bank 1 at $A000. The engine maps bank 1 into window B,",
         "; so these labels are real $A000-range addresses.",
         ";",
-        "; Each map is a 16-byte header, a row pointer table, then one byte per",
-        "; metatile row by row. Random access to metatile (x, y) is:",
+        f"; Each map is a {MAP_HEADER_BYTES}-byte header (map format "
+        f"{limits['map_format_version']}), a row pointer table, then one byte",
+        "; per metatile row by row. THE HEADER SIZE IS NOT 16: it was under",
+        "; format 1 and this comment still said so three formats later, which",
+        "; is the same stale literal that made every reported encoded size",
+        "; seven bytes low. tools/gen_world_assets.py's map_encoded_bytes is",
+        "; the one definition of what a compiled map occupies.",
+        "; Random access to metatile (x, y) is:",
         ";     ptr = row_table[y]  (two indexed loads)",
         ";     index = ptr[x]      (one indexed load)",
         "; No multiply, and no part of the map is ever copied into RAM. The row",
@@ -2107,6 +2234,10 @@ def main() -> int:
         # thing they name has to exist by now.
         validate_npcs(maps, ts, limits, sprite_names)
 
+        # AFTER validate_npcs, because NPC records are part of the bank's
+        # occupancy and `_npcs` does not exist until then.
+        validate_map_bank(maps, limits, cfg["prg_bank_size"])
+
         # M1-E water animation, optional. Absent -> the static baseline.
         anim = load_water_animation(ts, tiles)
 
@@ -2136,14 +2267,26 @@ def main() -> int:
               f"{SPRITE_PIXELS}x{SPRITE_PIXELS} "
               f"({len(sprite_order) * SPRITE_TILES} native tiles, "
               f"{sprite_bytes} bytes of CHR unit {ss['chr_unit']})")
+        bank = cfg["prg_bank_size"]
+        table = len(maps) * MAP_TABLE_ENTRY_BYTES
+        total = table
         for m in maps:
-            encoded = m["width"] * m["height"] + 2 * m["height"] + 16
+            parts = map_encoded_bytes(m)
+            total += parts["total"]
             screens = (m["width"] / limits["viewport_metatiles_x"]) * \
                       (m["height"] / limits["viewport_metatiles_y"])
             print(f"  map {m['id']} {m['_name']}: "
                   f"{m['width']}x{m['height']} metatiles, "
                   f"{m['width'] * 16}x{m['height'] * 16} px, "
-                  f"{encoded} bytes, {screens:.2f} screens")
+                  f"{parts['total']} bytes, {screens:.2f} screens")
+            print(f"      {encoded_breakdown(parts)}")
+        # THE AGGREGATE, which no report gave before M1-F. The per-map
+        # figures are each inside an 8,000-byte budget and say nothing about
+        # whether the SET fits the 8,192-byte bank.
+        print(f"  map bank: {total} of {bank} bytes "
+              f"({100.0 * total / bank:.1f}%), "
+              f"{bank - total} free -- {len(maps)} maps plus a "
+              f"{table}-byte map table")
     return 0
 
 

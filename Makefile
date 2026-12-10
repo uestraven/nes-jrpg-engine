@@ -138,9 +138,9 @@ CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
         generated toolchain-version timing \
         crosscheck mesen-verify mesen-capture release-package \
         reference-config mesen-qualify mesen-qualify-quick preserve-evidence \
-        world-package
+        world-package axis-fixture capacity-fixture test-fixtures
 
-all: build world
+all: build world test-fixtures
 
 build: $(ROM) $(PRG) $(CHR) $(MANIFEST)
 
@@ -206,7 +206,7 @@ $(WORLD_CFG): tools/gen_linker_cfg.py $(WORLD_CONFIG)
 # external game repository, and this is where that happens.
 $(WORLD_CHRBIN) $(WORLD_TSINC) $(WORLD_SPRINC) $(WORLD_MAPINC) $(WORLD_DEFINC): \
     tools/gen_world_assets.py $(WORLD_CONFIG) \
-    $(shell find $(WORLD_ROOT) -type f 2>/dev/null)
+    $(shell find -L $(WORLD_ROOT) -type f 2>/dev/null)
 	@mkdir -p $(GEN)
 	$(PYTHON) -I tools/gen_world_assets.py --config $(WORLD_CONFIG) \
 	    --resource-root $(WORLD_ROOT) --out $(GEN)
@@ -253,6 +253,52 @@ world-package: world world-validate
 	    --docs docs/hardware/DEMO_QUICK_START.md:DEMO_QUICK_START.md \
 	    --docs docs/hardware/EMULATOR_VALIDATION.md:EMULATOR_VALIDATION.md \
 	    --tree config/reference-emulator:reference-emulator
+
+# ------------------------------------------- isolated test-only ROM build ---
+# ASSIGNMENT 015-A SECTION 2: "Test fixtures must be compiled through a
+# separate resource tree or isolated test build. Merely making a fixture
+# unreachable through ordinary gameplay is insufficient."
+#
+# This is the isolated build. It is a recursive $(MAKE) with four overrides --
+# the resource root, the artifact name, the generated-asset directory and the
+# object directory -- so it shares EVERY line of engine source with the
+# production ROM and shares NOTHING else. Nothing it produces can reach
+# build/jrpg-engine-demo.*, and `make world` does not depend on it.
+#
+# What the fixtures are for: no authored map scrolls on one axis only, and no
+# authored transition arrives at a clamped camera on a scrolling map, so
+# stream_column's boundary guard and stream_row's unguarded equivalent have
+# never run in those states. M1F_ASSESSMENT.md gaps G1 and G3.
+AXIS_ROOT  ?= tests/fixtures/axis-world
+AXIS_NAME  := jrpg-axis-fixture
+AXIS_GEN   := $(BUILD)/generated-axis
+AXIS_OBJ   := $(BUILD)/obj-axis
+AXIS_ROM   := $(BUILD)/$(AXIS_NAME).nes
+
+axis-fixture:
+	$(MAKE) --no-print-directory world \
+	    WORLD_ROOT=$(AXIS_ROOT) WORLD_NAME=$(AXIS_NAME) \
+	    GEN=$(AXIS_GEN) OBJ=$(AXIS_OBJ)
+
+# The capacity fixture: ONE map at the engine's row-addressing limit, 60 x 128
+# metatiles. A SECOND tree rather than a third map in the axis tree, because
+# 7,961 bytes of an 8,192-byte bank leaves no room for the other two -- which
+# is the aggregate limit `validate_map_bank` now reports. It qualifies the
+# 128-row cap and the 16-bit coordinate paths; see §6 of assignment 015-A.
+CAP_ROOT   ?= tests/fixtures/capacity-world
+CAP_NAME   := jrpg-capacity-fixture
+CAP_GEN    := $(BUILD)/generated-capacity
+CAP_OBJ    := $(BUILD)/obj-capacity
+CAP_ROM    := $(BUILD)/$(CAP_NAME).nes
+
+capacity-fixture:
+	$(MAKE) --no-print-directory world \
+	    WORLD_ROOT=$(CAP_ROOT) WORLD_NAME=$(CAP_NAME) \
+	    GEN=$(CAP_GEN) OBJ=$(CAP_OBJ)
+
+# Both isolated test builds. `make all` builds them so that a gate run, which
+# must report zero skips, finds them present.
+test-fixtures: axis-fixture capacity-fixture
 
 world-validate: world
 	$(PYTHON) -I tools/validate_rom.py --config $(WORLD_CONFIG) \

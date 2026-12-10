@@ -201,10 +201,18 @@ class WorldSession(Session):
     reading a compiled map reads it through the same window the engine does.
     """
 
+    # The artifact set this session type boots. A SUBCLASS OVERRIDES THESE
+    # rather than the constructor, so there is one boot sequence and one
+    # readiness definition for every build of the production engine -- see
+    # AxisSession below.
+    ARTIFACTS = staticmethod(lambda: (WORLD_ROM, WORLD_MAP, WORLD_DBG))
+    REQUIRE = staticmethod(lambda: require_world_build())
+
     def __init__(self, boot_frames=10, **kwargs):
-        require_world_build()
-        self.sym = world_symbols()
-        self.nes = NES(str(WORLD_ROM), **kwargs)
+        self.REQUIRE()
+        rom, mapfile, dbg = self.ARTIFACTS()
+        self.sym = maplib.symbols(mapfile, dbg)
+        self.nes = NES(str(rom), **kwargs)
         self.nes.reset()
         if boot_frames:
             self.nes.run_frames(boot_frames)
@@ -332,3 +340,100 @@ class WorldSession(Session):
                 return self.nes.cpu.cycles - start, instructions
         raise AssertionError(
             f"no forced-blank window completed within {limit_frames} frames")
+
+
+# ------------------------------------------------- the isolated test build ---
+# ASSIGNMENT 015-A SECTION 2. The single-axis scrolling environments and the
+# clamped-arrival transition are TEST FIXTURES, and §2 is explicit that making
+# a fixture merely unreachable through ordinary gameplay is not enough: it must
+# be compiled through a separate resource tree or an isolated test build.
+#
+# `make axis-fixture` is that build. Same engine sources, same
+# config/engine-demo.json, a resource root under tests/fixtures and its own
+# generated-asset and object directories, so nothing it produces can reach the
+# production artifact. The production ROM is unchanged and byte-identical
+# across this whole addition.
+#
+# WHAT THE FIXTURE PROVES AND WHAT IT DOES NOT. An observation on this ROM is
+# evidence about the ENGINE in a camera state no authored map can reach. It is
+# NOT evidence about the shipped game's content, and a figure measured here
+# must never be quoted as a production measurement.
+# The generated-asset directories of the two builds. The fixture build's
+# overrides are what keep them apart.
+WORLD_GEN = BUILD / "generated"
+AXIS_GEN = BUILD / "generated-axis"
+
+
+def world_defs(gen=WORLD_GEN):
+    """The assembly-time constants the asset compiler generated, as ints.
+
+    Read from the file rather than kept as a literal: `WORLD_MAP_COUNT` is a
+    property of the compiled resource set, and the fixture build has a
+    different one.
+    """
+    import re
+    out = {}
+    for line in (gen / "world_defs.inc").read_text().splitlines():
+        m = re.match(r"^\s*([A-Z0-9_]+)\s*=\s*(\$?[0-9A-Fa-f]+)\s*$", line)
+        if m:
+            text = m.group(2)
+            out[m.group(1)] = int(text[1:], 16) if text.startswith("$") \
+                else int(text)
+    return out
+
+
+AXIS_ROM = BUILD / "jrpg-axis-fixture.nes"
+AXIS_MAP = BUILD / "jrpg-axis-fixture.map"
+AXIS_DBG = BUILD / "jrpg-axis-fixture.dbg"
+
+# Map ids in the fixture resource tree, which is a two-map set of its own and
+# shares no id space with the authored game.
+AXIS_CORRIDOR = 0       # 32 x 15 -- scrolls in X only
+AXIS_SHAFT = 1          # 16 x 30 -- scrolls in Y only
+
+
+def require_axis_build():
+    missing = [str(p) for p in (AXIS_ROM, AXIS_MAP, AXIS_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make axis-fixture` first; missing: "
+                                + ", ".join(missing))
+
+
+CAP_ROM = BUILD / "jrpg-capacity-fixture.nes"
+CAP_MAP = BUILD / "jrpg-capacity-fixture.map"
+CAP_DBG = BUILD / "jrpg-capacity-fixture.dbg"
+CAP_GEN = BUILD / "generated-capacity"
+CAP_MAP_ID = 0          # the one-map capacity set
+
+
+def require_capacity_build():
+    missing = [str(p) for p in (CAP_ROM, CAP_MAP, CAP_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make capacity-fixture` first; missing: "
+                                + ", ".join(missing))
+
+
+class AxisSession(WorldSession):
+    """A booted isolated test build. Identical engine, fixture resources.
+
+    Everything WorldSession provides applies unchanged, because the only
+    difference between the two ROMs is which resource tree was compiled into
+    them.
+    """
+
+    ARTIFACTS = staticmethod(lambda: (AXIS_ROM, AXIS_MAP, AXIS_DBG))
+    REQUIRE = staticmethod(lambda: require_axis_build())
+
+
+class CapacitySession(WorldSession):
+    """A booted capacity fixture: one 60 x 128 map, at the row-addressing
+    limit and well past 8-bit world pixel coordinates.
+
+    A SECOND isolated build rather than a third map in the axis tree: 7,961
+    bytes of an 8,192-byte PRG bank leaves no room beside the other two.
+    """
+
+    ARTIFACTS = staticmethod(lambda: (CAP_ROM, CAP_MAP, CAP_DBG))
+    REQUIRE = staticmethod(lambda: require_capacity_build())

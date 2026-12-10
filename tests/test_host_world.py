@@ -666,17 +666,34 @@ class HostWorldValidationRejects(unittest.TestCase):
         self.assertRejects("which tileset", legend={".": "no_such_metatile"})
 
     def test_a_map_over_the_dimension_limit_is_rejected(self):
-        self.assertRejects("the map format supports at most",
+        """THE WORDING CHANGED IN M1-F AND SO DID THE REASON.
+
+        It used to say "the map format supports at most"; the cap is now the
+        ENGINE's, not the format's -- assignment 015-A §6 established that
+        every map-row lookup indexes the row-pointer table with an 8-bit
+        `asl a`, so only 128 rows are addressable whatever the format could
+        carry. `HostSupportedMapDimensions` holds the full contract.
+        """
+        self.assertRejects("the engine supports at most",
                            width=LIMITS["max_map_width_metatiles"] + 1,
                            rows=["." * (LIMITS["max_map_width_metatiles"] + 1)
                                  for _ in range(15)])
 
     def test_a_map_over_the_byte_budget_is_rejected(self):
-        """A map must fit one PRG bank in M1-A. 200x200 is inside the
-        dimension limits but far over the byte budget."""
+        """A map must fit one PRG bank.
+
+        THE FIXTURE CHANGED IN M1-F. It used to be 200x200, which was inside
+        the dimension limits when the height cap was 255 -- with the cap now
+        128 that map is rejected on its HEIGHT and would never reach the byte
+        check, so the test would have passed while checking the wrong rule.
+        255 x 128 is at both caps and still encodes far over the 8,000-byte
+        budget.
+        """
+        w = LIMITS["max_map_width_metatiles"]
+        h = LIMITS["max_map_height_metatiles"]
         self.assertRejects("over the",
-                           width=200, height=200,
-                           rows=["." * 200 for _ in range(200)])
+                           width=w, height=h,
+                           rows=["." * w for _ in range(h)])
 
     def test_a_map_with_no_spawn_is_rejected(self):
         """Map format 2. M1-C's first build reused init_view as a spawn and
@@ -2596,3 +2613,694 @@ class HostWaterAnimation(unittest.TestCase):
             f"a generated water plan is stale. Regenerate both: "
             f"tools/gen_water_plan.py --out <water> --also <tear>\n"
             f"{proc.stderr}")
+
+
+class HostSupportedMapDimensions(unittest.TestCase):
+    """The supported map contract, and the runtime facts behind it.
+
+    Assignment 015-A §5 and §6. Two limits, from two different causes:
+
+    **MINIMUM 16 x 15** -- exactly one viewport. `camera_limits` floors
+    `cam_max` at zero, so on a smaller map the viewport would extend past the
+    map edge and the renderer would fill the remainder from
+    `column_metatile`'s blank path. The engine does no padding, centering or
+    special sub-viewport rendering and none is authorised, so the compiler
+    refuses the map.
+
+    **MAXIMUM HEIGHT 128, NOT 255, AND THE RUNTIME DECIDES IT.** Every
+    map-row lookup computes the byte offset into the row-pointer table as
+    `lda <row>` / `asl a` / `tay` and then reads `(ptr), y`. The shift is on
+    the 8-bit accumulator and `(ptr), y` reaches only 256 bytes, so at two
+    bytes per row exactly 128 rows are addressable: **row 128 would alias row
+    0.** Each site bounds-checks the row against `map_height` first, but that
+    only rejects rows past the end of the map -- it does nothing about the
+    aliasing, so a 200-row map would render and collide rows 128-199 as rows
+    0-71.
+    """
+
+    def setUp(self):
+        self.ts, self.tiles = tileset_and_tiles()
+        cfg = json.loads(WORLD_CONFIG.read_text())
+        self.limits = cfg["world"]
+
+    def rect_map(self, w, h):
+        """A minimal valid map of the given size, all grass."""
+        return {
+            "_path": "<test>", "_name": "fixture",
+            "name": "fixture", "id": 9, "tileset": "village", "palette": 0,
+            "init_view": [0, 0], "spawn": [0, 0],
+            "width": w, "height": h,
+            "legend": {".": "grass"},
+            "rows": ["." * w for _ in range(h)],
+        }
+
+    def accepts(self, w, h):
+        gw.validate_map(self.rect_map(w, h), self.ts, self.limits)
+
+    def rejects(self, w, h, fragment):
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_map(self.rect_map(w, h), self.ts, self.limits)
+        self.assertIn(fragment, str(ctx.exception))
+        return str(ctx.exception)
+
+    # ------------------------------------------------------------ minimum
+    def test_the_exact_minimum_is_accepted(self):
+        self.accepts(self.limits["viewport_metatiles_x"],
+                     self.limits["viewport_metatiles_y"])
+
+    def test_a_width_below_the_viewport_is_rejected(self):
+        msg = self.rejects(15, 15, "below the viewport")
+        self.assertIn("MINIMUM SUPPORTED MAP IS 16 x 15", msg)
+
+    def test_a_height_below_the_viewport_is_rejected(self):
+        self.rejects(16, 14, "below the viewport")
+
+    def test_both_dimensions_below_the_viewport_are_rejected(self):
+        self.rejects(8, 8, "below the viewport")
+
+    def test_every_authored_map_is_still_accepted(self):
+        """THE CONTROL FOR THE TWO REJECTIONS ABOVE. A minimum that also
+        refused the shipped content would be a regression, not a contract."""
+        root = support.REPO / "assets" / "world"
+        names = sorted(p.stem for p in (root / "maps").glob("*.json"))
+        self.assertGreaterEqual(len(names), 6)
+        for n in names:
+            with self.subTest(map=n):
+                m = gw.load_map(root, n)
+                gw.validate_map(m, self.ts, self.limits)
+
+    # ------------------------------------------------------------ maximum
+    def test_the_height_cap_is_the_addressable_row_count(self):
+        """128 two-byte entries is what `(ptr), y` can reach."""
+        self.assertEqual(self.limits["max_map_height_metatiles"], 128,
+                         "the height cap must equal the number of row-pointer "
+                         "entries an 8-bit indexed read can reach")
+
+    def test_the_maximum_height_is_accepted(self):
+        self.accepts(16, 128)
+
+    def test_one_row_past_the_maximum_is_rejected(self):
+        msg = self.rejects(16, 129, "the engine supports at most 128")
+        self.assertIn("alias row 0", msg)
+
+    def test_the_width_cap_is_unchanged(self):
+        """Width is indexed INTO a row, not into the pointer table, so the
+        8-bit limit falls at 256 and the format's 255 is already inside it."""
+        self.assertEqual(self.limits["max_map_width_metatiles"], 255)
+        self.accepts(255, 16)
+
+    # ------------------------------------------- the reason, pinned in source
+    def test_every_row_lookup_still_uses_an_eight_bit_offset(self):
+        """THE CAP'S JUSTIFICATION, ASSERTED AGAINST THE SOURCE.
+
+        If someone widens these lookups to a 16-bit offset the cap could be
+        raised -- and this test is what will tell them, by failing. It is the
+        difference between a limit with a reason and a magic number.
+
+        Each site is `lda <row>` then `asl a` then `tay`, with no `rol` or
+        high-byte handling between the shift and the index.
+        """
+        sites = [
+            ("src/world/renderer.s", "world_render_row"),
+            ("src/world/player.s", "player_terrain_at"),
+        ]
+        found = 0
+        pattern = re.compile(
+            r"asl a[^\n]*\n(?:\s*;[^\n]*\n)*\s*tay\b", re.M)
+        for rel, proc in sites:
+            src = (support.REPO / rel).read_text()
+            body = src[src.index(f".proc {proc}"):]
+            body = body[:body.index(".endproc")]
+            self.assertRegex(
+                body, pattern,
+                f"{proc} no longer computes the row-pointer offset with an "
+                f"8-bit `asl a` followed by `tay`. If it now uses a 16-bit "
+                f"offset, max_map_height_metatiles can be raised above 128 "
+                f"and this test and config/engine-demo.json's "
+                f"$max_map_height_note must be updated together.")
+            found += 1
+        # The streaming paths carry the same pattern; count them so a site
+        # that is rewritten in isolation is noticed.
+        stream = (support.REPO / "src/world/stream.s").read_text()
+        # COUNT SITES, NOT LOADS. Each site loads BOTH halves of the pointer
+        # -- `lda map_rows_ptr` and `lda map_rows_ptr + 1` -- so a naive count
+        # gives eight for four sites, which is how this assertion first
+        # failed.
+        n = len(re.findall(r"lda map_rows_ptr\s*$", stream, re.M))
+        self.assertEqual(
+            n, 4,
+            f"stream.s has {n} row-pointer lookup sites, expected 4. A new "
+            f"one must use the same 8-bit offset as the others, or the height "
+            f"cap is no longer justified by all of them.")
+        # And every one of them must still shift in 8 bits.
+        shifts = len(re.findall(
+            r"asl a[^\n]*\n(?:\s*;[^\n]*\n)*\s*tay\b", stream, re.M))
+        self.assertGreaterEqual(
+            shifts, 4,
+            f"only {shifts} of stream.s's row lookups compute the offset with "
+            f"an 8-bit `asl a` followed by `tay`; if one now uses a 16-bit "
+            f"offset the cap must be revisited")
+        self.assertEqual(found, 2)
+
+
+# ---------------------------------------------------------------------------
+# THE ISOLATED TEST BUILD. Assignment 015-A §2.
+# ---------------------------------------------------------------------------
+AXIS_ROOT = REPO / "tests" / "fixtures" / "axis-world"
+
+
+def _axis_maps():
+    """The fixture maps, loaded through the production asset compiler.
+
+    THROUGH THE SAME COMPILER, deliberately. A fixture validated by a
+    hand-written parser would not be evidence that the engine can load it.
+    """
+    names = sorted(p.stem for p in (AXIS_ROOT / "maps").glob("*.json"))
+    return {n: gw.load_map(AXIS_ROOT, n) for n in names}
+
+
+class HostAxisFixtureIsolation(unittest.TestCase):
+    """The fixture tree is a TEST artifact and cannot reach the production ROM.
+
+    §2 is explicit that unreachability through gameplay is not enough, so the
+    fixtures are compiled by a separate build and these tests assert the
+    separation is structural rather than conventional.
+    """
+
+    def test_the_fixture_tree_is_under_tests_and_not_under_assets(self):
+        self.assertTrue((AXIS_ROOT / "maps").is_dir(),
+                        "the fixture resource tree is missing")
+        self.assertFalse((REPO / "assets" / "world" / "maps"
+                          / "corridor.json").exists(),
+                         "a fixture map was authored into the GAME's resource "
+                         "tree, where the production build would compile it")
+        self.assertFalse((REPO / "assets" / "world" / "maps"
+                          / "shaft.json").exists())
+
+    def test_the_shared_assets_are_links_not_copies(self):
+        """The tileset, tile sheet and sprite set are SHARED, not duplicated.
+
+        A copied tile sheet would drift, and then the fixture would be
+        exercising a tileset the engine does not ship. Symlinks make the
+        fixture use the production artwork by construction.
+        """
+        for rel in ("tilesets/village.json", "tiles/village.tiles",
+                    "sprites/player.json", "sprites/player.sprites"):
+            path = AXIS_ROOT / rel
+            self.assertTrue(path.is_symlink(),
+                            f"{rel} is a copy, not a link to the authored one")
+            self.assertEqual(path.resolve(),
+                             (REPO / "assets" / "world" / rel).resolve(),
+                             f"{rel} does not point at the authored asset")
+
+    def test_the_make_target_overrides_all_four_variables(self):
+        """Resource root, artifact name, generated dir and object dir.
+
+        Missing any one of them would let the fixture build overwrite a
+        production artifact: the ROM (name), the compiled resources (GEN) or
+        the objects the production link consumes (OBJ).
+        """
+        mk = (REPO / "Makefile").read_text()
+        body = re.search(r"^axis-fixture:\n(\t.*\n)+", mk, re.M)
+        self.assertIsNotNone(body, "the axis-fixture target is gone")
+        text = body.group(0)
+        for var in ("WORLD_ROOT=", "WORLD_NAME=", "GEN=", "OBJ="):
+            self.assertIn(var, text,
+                          f"the isolated build does not override {var}; it "
+                          f"would collide with the production build")
+        self.assertIn("tests/fixtures", mk,
+                      "the fixture root is no longer under tests/fixtures")
+
+    def test_no_production_rule_builds_the_fixture(self):
+        mk = (REPO / "Makefile").read_text()
+        for target in ("world:", "world-package:", "world-validate:"):
+            rule = re.search(rf"^{re.escape(target)}.*\n(\t.*\n)*", mk, re.M)
+            if rule:
+                self.assertNotIn("axis", rule.group(0),
+                                 f"{target} now depends on the test fixture")
+        self.assertIn("WORLD_ROOT   ?= assets/world", mk,
+                      "the production resource root changed")
+
+    # ------------------------------------------------- what the fixtures are
+    def test_each_fixture_scrolls_on_exactly_one_axis(self):
+        """G1's premise, from the authored dimensions.
+
+        cam_max is max(0, pixels - viewport) on each axis, which is what
+        camera_init computes.
+        """
+        maps = _axis_maps()
+        self.assertEqual(sorted(maps), ["corridor", "shaft"])
+        axes = {}
+        for name, m in maps.items():
+            sx = max(0, m["width"] * 16 - 256)
+            sy = max(0, m["height"] * 16 - 240)
+            self.assertNotEqual(
+                (sx > 0), (sy > 0),
+                f"{name} is {m['width']}x{m['height']}, which scrolls on "
+                f"{'both axes' if sx and sy else 'neither axis'}; the point "
+                f"of these fixtures is one axis each")
+            axes[name] = ("x" if sx else "y")
+        self.assertEqual(set(axes.values()), {"x", "y"},
+                         f"both fixtures scroll on the same axis: {axes}")
+
+    def test_the_fixtures_are_at_or_above_the_supported_minimum(self):
+        """§5: the minimum supported authored map is 16 x 15 metatiles.
+
+        A fixture below it would be testing an unsupported configuration and
+        the compiler would reject it anyway -- this says so before the build
+        does.
+        """
+        for name, m in _axis_maps().items():
+            self.assertGreaterEqual(m["width"],
+                                    LIMITS["viewport_metatiles_x"], name)
+            self.assertGreaterEqual(m["height"],
+                                    LIMITS["viewport_metatiles_y"], name)
+
+    def test_each_fixture_transition_arrives_at_a_clamped_camera(self):
+        """G3, from the authored coordinates.
+
+        cam = clamp(player_pixel_centre - CAM_CENTRE, 0, cam_max), with
+        CAM_CENTRE 120 and 112 -- src/world/world.inc. An arrival is clamped
+        when the unclamped target is outside [0, cam_max] on the axis the
+        destination map scrolls.
+        """
+        maps = _axis_maps()
+        clamped_axes = set()
+        for name, m in maps.items():
+            self.assertTrue(m.get("transitions"),
+                            f"{name} authors no transition; G3 needs one")
+            for t in m["transitions"]:
+                dest = maps[t["to"]]
+                ex, ey = t["enter"]
+                cmx = max(0, dest["width"] * 16 - 256)
+                cmy = max(0, dest["height"] * 16 - 240)
+                tx = ex * 16 + 8 - 120
+                ty = ey * 16 + 8 - 112
+                axis = "x" if cmx else "y"
+                target, cmax = ((tx, cmx) if axis == "x" else (ty, cmy))
+                self.assertTrue(
+                    target <= 0 or target >= cmax,
+                    f"{name} -> {t['to']} arrives at an UNCLAMPED camera on "
+                    f"the axis {dest['_name']} scrolls: target {target} is "
+                    f"strictly inside (0, {cmax}). That is the case M1-D.1 "
+                    f"already qualified")
+                clamped_axes.add(axis)
+        self.assertEqual(
+            clamped_axes, {"x", "y"},
+            f"the fixture transitions clamp only {sorted(clamped_axes)}; G3 "
+            f"is about both axes")
+
+    def test_the_fixture_tree_compiles(self):
+        """End to end through the production compiler, with the production
+        config. If this fails the fixture is not a valid resource set and no
+        emulated result from it means anything."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            r = subprocess.run(
+                [sys.executable, "-I",
+                 str(REPO / "tools" / "gen_world_assets.py"),
+                 "--config", str(WORLD_CONFIG),
+                 "--resource-root", str(AXIS_ROOT),
+                 "--out", tmp, "--quiet"],
+                capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0,
+                             f"the fixture tree does not compile:\n"
+                             f"{r.stdout}\n{r.stderr}")
+            for f in ("world_chr.bin", "world_tileset.inc", "world_maps.inc",
+                      "world_defs.inc", "world_sprites.inc"):
+                self.assertTrue((pathlib.Path(tmp) / f).exists(),
+                                f"the fixture build produced no {f}")
+            defs = (pathlib.Path(tmp) / "world_defs.inc").read_text()
+            self.assertIn("WORLD_MAP_COUNT       = 2", defs,
+                          "the fixture set is no longer two maps")
+
+
+class HostProductionMapAxisPremise(unittest.TestCase):
+    """NO AUTHORED MAP SCROLLS ON ONE AXIS ONLY -- the finding that made the
+    fixtures necessary, asserted on the authored data.
+
+    `M1F_ASSESSMENT.md` §2. If an authored map ever becomes single-axis this
+    fails, and the right response is to extend the production coverage rather
+    than to relax this test: the fixture's qualification would then be
+    describing a state the shipped game can reach.
+    """
+
+    def test_every_authored_map_scrolls_on_both_axes_or_neither(self):
+        names = sorted(p.stem for p in (WORLD_ROOT / "maps").glob("*.json"))
+        self.assertTrue(names)
+        single = []
+        for name in names:
+            m = gw.load_map(WORLD_ROOT, name)
+            sx = max(0, m["width"] * 16 - 256)
+            sy = max(0, m["height"] * 16 - 240)
+            if (sx > 0) != (sy > 0):
+                single.append((name, m["width"], m["height"]))
+        self.assertEqual(
+            single, [],
+            f"{single} now scrolls on one axis only; M1-F's gap G1 and the "
+            f"axis fixtures are predicated on there being no such map")
+
+
+class HostPaletteOracleSingleSource(unittest.TestCase):
+    """ONE displayed-palette oracle, in test_emulated_world.
+
+    The body lived in `EmulatedWorldAttributePalettes.check_displayed`, was
+    copied into `EmulatedClampedCameraPalettes._bad` for M1-E-A, and M1-F's
+    axis fixtures wanted a third. The two copies had not yet drifted, which is
+    luck: the same shape of duplication put three wrong copies of `tile_path`
+    in the tree during M1-D.3 and turned a 3,669-frame measurement into a
+    measurement of the tool.
+
+    The oracle decides whether a palette defect is seen at all, so a second
+    copy is the one place a wrong answer would be invisible.
+    """
+
+    OWNER = REPO / "tests" / "test_emulated_world.py"
+
+    def test_the_oracle_is_defined_once(self):
+        src = self.OWNER.read_text()
+        self.assertEqual(
+            len(re.findall(r"^def displayed_palette_mismatches\(",
+                           src, re.M)), 1)
+
+    def test_nothing_reimplements_the_attribute_quadrant_arithmetic(self):
+        """The signature of a private copy: the quadrant shift expression.
+
+        It is distinctive and it is the part that is easy to get subtly
+        wrong, so a copy is recognisable by it.
+
+        THE NEEDLE IS ASSEMBLED AT RUN TIME rather than written out, because
+        this file is one of the files searched: a literal copy of the
+        expression here would make the test report itself.
+        """
+        shift = ("((r % " + "4) // 2) * 2 + "
+                 "((vcol % " + "4) // 2)")
+        offenders = []
+        for root in (REPO / "tools", REPO / "tests"):
+            for path in sorted(root.rglob("*.py")):
+                text = path.read_text()
+                n = text.count(shift)
+                if path == self.OWNER:
+                    if n != 1:
+                        offenders.append((path.name, n))
+                elif n:
+                    offenders.append((path.name, n))
+        self.assertEqual(
+            offenders, [],
+            f"the attribute-quadrant arithmetic appears outside its one "
+            f"definition, or more than once inside it: {offenders}")
+
+
+class HostEncodedSizeReconciliation(unittest.TestCase):
+    """THE SIZE ACCOUNTING AGREES WITH THE LINKER. Assignment 015-A §6.
+
+    §6 asks for the encoded-size accounting to be reconciled part by part --
+    header, row table, tile data, transitions, NPC records, map-table entries
+    -- and for inaccurate size reporting to be corrected. Three disagreeing
+    arithmetics existed:
+
+      * `validate_map`'s budget check: header + row table + tile data +
+        transitions, and NO NPC records. A map could pass the per-map budget
+        and then overflow the bank by seven bytes per authored NPC;
+      * the console report: a literal 16 for a header that has been 23 bytes
+        since map format 4, and no NPC records either. Every figure the build
+        printed was low -- the village's by 42;
+      * `emit_maps_inc`'s header comment, which said "a 16-byte header" three
+        formats after that stopped being true.
+
+    Nothing was broken by it: the engine reaches the row table through the
+    pointer at header offset 12, not by header size, and the real occupancy is
+    whatever `ld65` lays out. What was broken was the REPORTING -- and a
+    budget check that understates a size can pass a map the bank cannot hold.
+
+    THE TEST THAT MATTERS IS THE LAST ONE: the total `map_encoded_bytes`
+    computes for the authored set must equal the RESMAP segment size in the
+    linker map. That is an independent authority, and it is exact.
+    """
+
+    def setUp(self):
+        self.maps = [gw.load_map(WORLD_ROOT, n) for n in
+                     sorted(p.stem for p in (WORLD_ROOT / "maps")
+                            .glob("*.json"))]
+        self.ts, _tiles = tileset_and_tiles()
+
+    def test_the_parts_sum_to_the_total(self):
+        for m in self.maps:
+            parts = gw.map_encoded_bytes(m)
+            self.assertEqual(
+                parts["total"],
+                parts["header"] + parts["row_table"] + parts["tile_data"]
+                + parts["transitions"] + parts["npcs"], m["_name"])
+
+    def test_the_header_size_is_the_emitted_one(self):
+        """23 bytes, and the emitter's own comment must say so.
+
+        A stale literal in a generated file's comment is how the 16 survived
+        three format revisions.
+        """
+        self.assertEqual(gw.MAP_HEADER_BYTES, 23)
+        inc = (GEN / "world_maps.inc").read_text()
+        self.assertIn(f"{gw.MAP_HEADER_BYTES}-byte header", inc)
+        self.assertNotIn("16-byte header", inc,
+                         "the generated map file still advertises a 16-byte "
+                         "header")
+
+    def test_npc_records_are_counted(self):
+        """The part the budget check used to omit entirely."""
+        populated = [m for m in self.maps if (m.get("npcs") or [])]
+        self.assertTrue(populated, "no authored map has NPCs, so this test "
+                                   "cannot detect their omission")
+        for m in populated:
+            parts = gw.map_encoded_bytes(m)
+            self.assertEqual(parts["npcs"],
+                             len(m["npcs"]) * gw.NPC_BYTES, m["_name"])
+            self.assertGreater(parts["npcs"], 0)
+
+    def test_the_map_table_entry_is_two_bytes_per_map(self):
+        self.assertEqual(gw.MAP_TABLE_ENTRY_BYTES, 2)
+        inc = (GEN / "world_maps.inc").read_text()
+        # EVERY `.addr map_` IN THE FILE, decomposed. The row tables are the
+        # bulk of them -- one per ROW, which is what makes the row table two
+        # bytes per row -- and getting that wrong is how this assertion first
+        # failed with 170 against an expected 20.
+        expected = (
+            len(self.maps)                                   # the map table
+            + len(self.maps)                                 # row-table ptrs
+            + sum(m["height"] for m in self.maps)            # row entries
+            + sum(1 for m in self.maps if m.get("transitions"))
+            + sum(1 for m in self.maps if m.get("npcs")))
+        self.assertEqual(
+            inc.count(".addr map_"), expected,
+            "the emitted `.addr map_` count no longer matches one map-table "
+            "entry and one row-table pointer per map, one entry per row, and "
+            "one transition/NPC pointer per map that has them")
+        # And the row table really is MAP_TABLE_ENTRY_BYTES per row.
+        for m in self.maps:
+            self.assertEqual(
+                gw.map_encoded_bytes(m)["row_table"],
+                m["height"] * gw.MAP_TABLE_ENTRY_BYTES, m["_name"])
+
+    def test_the_total_equals_the_linked_resmap_segment(self):
+        """THE RECONCILIATION, against `ld65`'s own layout.
+
+        RESMAP holds `world_map_table` and every compiled map and nothing
+        else, so the accounting and the linker must agree exactly. They do:
+        6,351 bytes at the time this was written.
+        """
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        text = WORLD_MAP_FILE.read_text()
+        m = re.search(r"^RESMAP\s+\w+\s+\w+\s+([0-9A-Fa-f]+)", text, re.M)
+        self.assertIsNotNone(m, "no RESMAP line in the linker map")
+        linked = int(m.group(1), 16)
+        accounted = (len(self.maps) * gw.MAP_TABLE_ENTRY_BYTES
+                     + sum(gw.map_encoded_bytes(x)["total"]
+                           for x in self.maps))
+        self.assertEqual(
+            accounted, linked,
+            f"the size accounting says {accounted} bytes and ld65 laid out "
+            f"{linked}. One of them is wrong, and the linker is not the one "
+            f"that can be.")
+
+    def test_the_build_report_no_longer_uses_a_stale_header_literal(self):
+        src = (REPO / "tools" / "gen_world_assets.py").read_text()
+        self.assertNotIn("+ 2 * m[\"height\"] + 16", src,
+                         "the console report still uses a literal 16 for the "
+                         "map header")
+        self.assertEqual(
+            len(re.findall(r"^def map_encoded_bytes\(", src, re.M)), 1,
+            "there must be exactly one definition of the encoded size")
+
+
+class HostMapBankCapacity(unittest.TestCase):
+    """THE AGGREGATE LIMIT, and its author-facing diagnostic. §6.
+
+    Only a per-map limit existed. A set of maps each inside the 8,000-byte
+    per-map budget can still overflow the 8,192-byte PRG bank between them,
+    and the failure would have been an `ld65` segment-overflow message naming
+    a segment -- which tells an author nothing about which map to shrink.
+    """
+
+    BANK = 8192
+
+    def setUp(self):
+        self.ts, _tiles = tileset_and_tiles()
+        self.maps = [gw.load_map(WORLD_ROOT, n) for n in
+                     sorted(p.stem for p in (WORLD_ROOT / "maps")
+                            .glob("*.json"))]
+        for m in self.maps:
+            m["_grid"] = gw.validate_map(m, self.ts, LIMITS)
+
+    def test_the_bank_size_comes_from_the_config(self):
+        self.assertEqual(CFG["prg_bank_size"], self.BANK)
+
+    def test_the_authored_set_fits(self):
+        """THE CONTROL. A limit that refused the shipped content would be a
+        regression, not a contract."""
+        gw.validate_map_bank(self.maps, LIMITS, self.BANK)
+
+    def test_an_aggregate_overflow_is_rejected_even_though_each_map_fits(self):
+        """THE CASE THAT HAD NO CHECK, and the discriminating part is that
+        every individual map passes the per-map budget."""
+        big = []
+        for i in range(3):
+            m = dict(self.maps[0])
+            m = {"_path": "<test>", "_name": f"big{i}", "name": f"big{i}",
+                 "id": i, "tileset": "village", "palette": 0,
+                 "init_view": [0, 0], "spawn": [0, 0],
+                 "width": 60, "height": 60,
+                 "legend": {".": "grass"},
+                 "rows": ["." * 60 for _ in range(60)]}
+            # Each one is inside the per-map budget...
+            gw.validate_map(m, self.ts, LIMITS)
+            big.append(m)
+        total = sum(gw.map_encoded_bytes(m)["total"] for m in big)
+        self.assertLess(max(gw.map_encoded_bytes(m)["total"] for m in big),
+                        LIMITS["max_map_encoded_bytes"],
+                        "the fixture is meant to be three maps that each fit")
+        self.assertGreater(total, self.BANK,
+                           "the fixture is meant to overflow the bank")
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_map_bank(big, LIMITS, self.BANK)
+        msg = str(ctx.exception)
+        for want in ("one PRG bank holds", "Map table", "largest first",
+                     "it is the", "TOTAL that does not fit"):
+            self.assertIn(want, msg,
+                          f"the aggregate diagnostic does not say {want!r}; "
+                          f"an author needs to know it is the total")
+        self.assertIn("big0", msg, "the diagnostic does not name the maps")
+
+    def test_the_per_map_diagnostic_says_it_is_the_per_map_limit(self):
+        """The two rejections must not be confusable. An author who shrinks
+        the wrong thing has been told the wrong thing."""
+        m = {"_path": "<test>", "_name": "huge", "name": "huge", "id": 0,
+             "tileset": "village", "palette": 0, "init_view": [0, 0],
+             "spawn": [0, 0], "width": 100, "height": 100,
+             "legend": {".": "grass"},
+             "rows": ["." * 100 for _ in range(100)]}
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_map(m, self.ts, LIMITS)
+        msg = str(ctx.exception)
+        self.assertIn("THIS IS THE PER-MAP LIMIT", msg)
+        self.assertIn("header 23", msg,
+                      "the per-map diagnostic should break the size down")
+        self.assertIn("split it into", msg,
+                      "the per-map diagnostic should say what to do about it")
+
+    def test_the_largest_single_map_that_fits_is_the_byte_budget_not_the_dimension_cap(self):
+        """M1F_ASSESSMENT.md §2: the BINDING maximum is the 8,000-byte encoded
+        cap, about 7,900 metatiles, NOT the 255 x 128 dimension cap.
+
+        255 x 128 would be 32,640 metatiles and is rejected on size, so the
+        dimension caps are not reachable together and never have been.
+        """
+        budget = LIMITS["max_map_encoded_bytes"]
+        at_dimension_cap = {
+            "_path": "<test>", "_name": "d", "name": "d", "id": 0,
+            "tileset": "village", "palette": 0, "init_view": [0, 0],
+            "spawn": [0, 0],
+            "width": LIMITS["max_map_width_metatiles"],
+            "height": LIMITS["max_map_height_metatiles"],
+            "legend": {".": "grass"},
+            "rows": ["." * LIMITS["max_map_width_metatiles"]
+                     for _ in range(LIMITS["max_map_height_metatiles"])]}
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_map(at_dimension_cap, self.ts, LIMITS)
+        self.assertIn("over the", str(ctx.exception))
+        # And the largest square that does fit.
+        self.assertLessEqual(88 * 88 + 2 * 88 + gw.MAP_HEADER_BYTES, budget)
+        self.assertGreater(89 * 89 + 2 * 89 + gw.MAP_HEADER_BYTES, budget)
+
+
+class HostCapacityFixture(unittest.TestCase):
+    """The 60 x 128 capacity fixture, as authored data. §6.
+
+    What makes it the right fixture is arithmetic, so it is checked here and
+    the rendering is checked by `test_emulated_axis.EmulatedCapacityLimits`.
+    """
+
+    ROOT = REPO / "tests" / "fixtures" / "capacity-world"
+
+    def setUp(self):
+        self.ts, _tiles = tileset_and_tiles()
+        self.m = gw.load_map(self.ROOT, "capacity")
+
+    def test_it_sits_on_the_row_addressing_limit(self):
+        self.assertEqual(self.m["height"],
+                         LIMITS["max_map_height_metatiles"],
+                         "the fixture must be AT the cap; one row below it "
+                         "would not exercise row 127's offsets 254 and 255")
+
+    def test_its_coordinates_exceed_eight_bits_on_both_axes(self):
+        """§6's second half. Every authored map is inside 255 on at least one
+        axis, so nothing had exercised the 16-bit paths on both."""
+        px, py = self.m["width"] * 16, self.m["height"] * 16
+        self.assertGreater(px, 255)
+        self.assertGreater(py, 255)
+        self.assertGreater(max(0, px - 256), 255, "cam_max_x is 8-bit")
+        self.assertGreater(max(0, py - 240), 255, "cam_max_y is 8-bit")
+
+    def test_it_is_near_the_byte_budget_and_inside_it(self):
+        parts = gw.map_encoded_bytes(self.m)
+        budget = LIMITS["max_map_encoded_bytes"]
+        self.assertLessEqual(parts["total"], budget)
+        self.assertGreater(parts["total"], budget * 0.95,
+                           f"{parts['total']} of {budget} is not near the "
+                           f"limit; the fixture exists to be near it")
+
+    def test_it_is_a_one_map_set_because_the_bank_cannot_hold_more(self):
+        names = sorted(p.stem for p in (self.ROOT / "maps").glob("*.json"))
+        self.assertEqual(names, ["capacity"])
+        total = (gw.MAP_TABLE_ENTRY_BYTES
+                 + gw.map_encoded_bytes(self.m)["total"])
+        self.assertLessEqual(total, CFG["prg_bank_size"])
+        self.assertGreater(
+            total + gw.MAP_HEADER_BYTES + 2 * 15 + 16 * 15,
+            CFG["prg_bank_size"],
+            "a second minimum-size map would now fit beside it, so the "
+            "one-map explanation in the fixture's $encoded_size note is stale")
+
+    def test_the_first_and_last_rows_differ_in_palette(self):
+        """THE FIXTURE'S DISCRIMINATION, from the authored data.
+
+        Row 128 would alias onto row 0. If rows 0 and 127 were the same
+        material the emulated aliasing test could not fail.
+        """
+        grid = gw.validate_map(self.m, self.ts, LIMITS)
+        pal = [[self.ts["metatiles"][grid[y][x]]["palette"]
+                for x in range(self.m["width"])]
+               for y in (0, self.m["height"] - 1)]
+        self.assertNotEqual(set(pal[0]), set(pal[1]),
+                            "rows 0 and 127 are the same palettes; an aliased "
+                            "row lookup would be invisible")
+
+    def test_the_fixture_is_not_in_the_game_resource_tree(self):
+        self.assertFalse((WORLD_ROOT / "maps" / "capacity.json").exists())
+
+    def test_the_make_target_is_isolated(self):
+        mk = (REPO / "Makefile").read_text()
+        body = re.search(r"^capacity-fixture:\n(\t.*\n)+", mk, re.M)
+        self.assertIsNotNone(body, "the capacity-fixture target is gone")
+        for var in ("WORLD_ROOT=", "WORLD_NAME=", "GEN=", "OBJ="):
+            self.assertIn(var, body.group(0),
+                          f"the capacity build does not override {var}")

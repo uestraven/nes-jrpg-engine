@@ -1,0 +1,74 @@
+{
+  "$comment": "TEST-ONLY FIXTURE. Not part of the authored game and NOT compiled into the production ROM. ORIGINAL WORK.",
+  "$purpose": "M1-F gap G1, the other axis. 16 x 30 metatiles: cam_max_x is max(0, 16*16 - 256) = 0 and cam_max_y is 240, so the camera scrolls vertically and CANNOT move horizontally. stream_row crosses; stream_column never does.",
+  "$palette_precondition": "Everything off the two-metatile walkable spine is water, palette 1. Whichever nametable row the boundary case aliases onto, its correct palette is 1 on fourteen of sixteen columns, so a stale palette 0 is visible. Stated because a fixture whose edge is already palette 0 passes vacuously -- see M1EA_INVESTIGATION.md section 3.",
+  "name": "shaft",
+  "id": 1,
+  "tileset": "village",
+  "palette": 0,
+  "init_view": [
+    0,
+    0
+  ],
+  "$spawn_comment": "Mid-map on the spine: cam_y = 14*16 + 8 - 112 = 120, neither clamp.",
+  "spawn": [
+    8,
+    14
+  ],
+  "width": 16,
+  "height": 30,
+  "$terrain": "A two-metatile walkable spine at columns 7-8 running the full height, including rows 0 and 29, so the player can reach BOTH vertical clamps on foot. Columns 6 and 9 are water_edge and everything beyond is water.",
+  "legend": {
+    "#": "path",
+    "~": "water",
+    "W": "water_edge"
+  },
+  "$transitions_comment": "Arrives at corridor (28,7), where cam_x = 28*16 + 8 - 120 = 336, clamped to cam_max_x = 256 -- the EASTERN clamp, on arrival. The trigger is on column 7 so a route along column 8 can pass it.",
+  "transitions": [
+    {
+      "at": [
+        7,
+        2
+      ],
+      "to": "corridor",
+      "enter": [
+        28,
+        7
+      ],
+      "facing": "right",
+      "note": "arrives at the corridor's eastern clamp"
+    }
+  ],
+  "rows": [
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~",
+    "~~~~~~W##W~~~~~~"
+  ]
+}
