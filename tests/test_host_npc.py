@@ -991,7 +991,15 @@ class HostWorldAccessibility(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.maps, cls.ts, cls.limits, _ = fresh()
+        cls.maps, cls.ts, cls.limits, sprites = fresh()
+        # VALIDATE THE NPCs, which `fresh()` does NOT do. This is what
+        # populates `_npcs`, `flag_bits` and the derived envelopes; without
+        # it `m.get("_npcs")` is absent and every NPC loop below iterates
+        # NOTHING. The approachability test passed vacuously until the river
+        # negative control failed to break it -- "do not believe a control
+        # that passes" caught this one, which is the fifth vacuous test this
+        # project has found that way.
+        G.validate_npcs(cls.maps, cls.ts, cls.limits, sprites)
         cls.by_name = {m["_name"]: m for m in cls.maps}
 
     # ------------------------------------------------------------------ helpers
@@ -1019,22 +1027,31 @@ class HostWorldAccessibility(unittest.TestCase):
         return out
 
     def blocked_by_npcs(self, m):
-        """Every tile a SOLID authored NPC could be standing on.
+        """Every tile a solid authored NPC holds for the LIFE of the scene.
 
-        Conservative on purpose, and the project has a scar from the other
-        choice: a pacer is NOT assumed to vacate anything, so the whole of a
-        solid pacer's terrain-derived segment counts. A stationary solid NPC
-        contributes its own tile.
+        STATIONARY SOLID NPCs ONLY, and the reason is a measurement rather
+        than a preference. A pacer's terrain-derived segment is the right
+        bound for essential-TILE protection -- a pacer is never assumed to
+        vacate anything, which is what makes the compiler's
+        `_validate_npc_placement` sound -- but it is the WRONG bound for
+        CONNECTIVITY, because a pacer occupies exactly one tile at a time and
+        vacates every tile it enters. It can DELAY a route; it cannot deny
+        one.
+
+        Blocking whole segments here said o1 at (3,27) was unapproachable.
+        It is not: o4 is a `pace_h` NPC at (8,20) whose terrain segment is
+        the maximal open run on row 20, which is the ENTIRE WIDTH of the
+        western half -- so treating it as a wall severed everything below
+        row 20 from both entries. The integrated traversal confirms the
+        opposite by walking past the village merchant, with twelve refused
+        steps recorded as the delay they are.
+
+        So this is exactly `world_routes.parked_tiles`' rule, derived here
+        from the compiled population rather than the raw JSON because that is
+        what carries `flag_bits`.
         """
-        out = set()
-        for npc in m.get("_npcs") or []:
-            if not G._npc_is_solid(npc):
-                continue
-            if G._npc_moves(npc):
-                out |= G._segment_of(npc, m, self.ts)
-            else:
-                out.add(tuple(npc["at"]))
-        return out
+        return {tuple(npc["at"]) for npc in m.get("_npcs") or []
+                if G._npc_is_solid(npc) and not G._npc_moves(npc)}
 
     def approach_tiles(self, m, npc, free):
         return [t for t in ((npc["at"][0], npc["at"][1] - 1),
@@ -1074,10 +1091,12 @@ class HostWorldAccessibility(unittest.TestCase):
         """§7: ACTUAL approachability, not merely terrain connectivity.
 
         Two things beyond the previous check. First, the route is found in a
-        grid with every solid NPC's possible tiles REMOVED, so an NPC walled
-        in by its neighbours fails even though the terrain around it is open.
-        Second, it starts from the map's entries rather than from anywhere,
-        so an approach tile in a stranded pocket does not count.
+        grid with every STATIONARY solid NPC's tile removed, so an NPC walled
+        in by its neighbours fails even though the terrain around it is open
+        -- see `blocked_by_npcs` for why a pacer's segment is deliberately
+        not removed. Second, it starts from the map's entries rather than
+        from anywhere, so an approach tile in a stranded pocket does not
+        count.
         """
         bad = {}
         for name in self.WORLD:
@@ -1089,7 +1108,12 @@ class HostWorldAccessibility(unittest.TestCase):
                 # An entry tile may itself be inside nothing; it is protected
                 # terrain, so it is in `free` by construction.
                 seen |= G._flood(walkable_free | {e}, e)
-            for npc in m.get("_npcs") or []:
+            population = m.get("_npcs")
+            self.assertTrue(
+                population,
+                f"{name} has no prepared NPC population, so this test would "
+                f"check nothing; validate_npcs must run in setUpClass")
+            for npc in population:
                 near = self.approach_tiles(m, npc, free)
                 ok = [t for t in near if t in seen]
                 if not ok:

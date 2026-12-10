@@ -10089,3 +10089,150 @@ class EmulatedDiagnosticSceneVisibility(unittest.TestCase):
         self.assertNotEqual(f["oam0_y"], 0xFF,
                             "the player sprite is parked on the first "
                             "rendered frame")
+
+
+class EmulatedDispatchDuringRowStreaming(unittest.TestCase):
+    """A resolved dispatch at the arrival boundary, with the terrain streaming.
+
+    Assignment 013 §5: "Verify that the coincidence actually occurs."
+
+    M1-D.4-A COULD NOT SAMPLE THIS, and the reason was content rather than
+    architecture: a row crossing needs vertical camera movement, and every
+    reachable overworld NPC was on row 2 or row 27 where the vertical camera
+    is clamped, was a `pace_h` NPC that steps aside, or was unreachable
+    because half the map was.
+
+    `o3` at (29,14) is the production fixture the river crossing created. It
+    is `still`, so it never steps aside; it is solid; its reference is
+    non-zero so the dispatch RESOLVES; and the approach down column 29 runs
+    with `cam_max_y` at 240 and the camera target around 96 -- well inside
+    the clamp in both directions, so the camera moves and row boundaries are
+    crossed.
+
+    WHAT THIS TEST DOES *NOT* CLAIM, and the distinction is load bearing.
+    `run_frames(1)` returns at a PPU frame boundary, which is NOT the end of
+    the main loop's work -- `camera_update` and `stream_update` run after
+    `player_update`, so a frame-boundary read of `str_row` can fall before
+    the streamer has run for that iteration. Measured on this very approach:
+    rows stream at frames 8, 16 and 23 of the walk while the arrival lands at
+    frame 30, with the next row at 31. Whether a frame-granular sample sees
+    the two together is therefore a matter of phase, not of fact -- which is
+    the same trap `EmulatedBlockedNpcAnimation` fell into.
+
+    So the SAME-FRAME coincidence is established by
+    `tools/measure_interact_coincidence.py`, which brackets whole frames with
+    complete-frame accounting and found it: one frame of
+    step-complete + DISPATCH + camera-moved + ROW-stream at **6,674 cycles
+    idle, +2,174** against the 4,500-cycle production reservation. A headroom
+    claim needs that accounting and a test could not make one anyway.
+
+    What this test establishes is what frame-granular sampling can honestly
+    see: the dispatch resolves at the arrival boundary against `o3`'s
+    authored reference, the camera is moving on that frame, and the terrain
+    streams a row within one frame of it. If any of that stops being true,
+    the tool's row-streaming workload has gone away.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+
+    def test_a_resolved_dispatch_lands_on_a_streaming_arrival(self):
+        import world_routes as WR
+        maps, _ts, walkable = WR.load()
+        ow = maps["overworld"]
+        o3 = next(n for n in ow["npcs"] if n["name"] == "o3")
+        self.assertEqual(tuple(o3["at"]), (29, 14))
+        self.assertEqual(o3["behaviour"], "still",
+                         "o3 must not step aside; that is why it is the "
+                         "fixture")
+        self.assertNotEqual(o3["interact"], 0,
+                            "the dispatch has to RESOLVE, so the reference "
+                            "must be non-zero")
+
+        s = support.WorldSession()
+        # Through ordinary play: the village's overworld door, then walk.
+        trigger = next(tuple(t["at"]) for t in maps["village"]["transitions"]
+                       if t["to"] == "overworld")
+        self.assertTrue(
+            _navigate(s, maps["village"], walkable, trigger,
+                      avoid=WR.route_obstacles(maps["village"],
+                                               keep=trigger)),
+            "could not reach the village's overworld exit")
+        tap_step(s, BUTTON_DOWN)
+        s.wait_ready()
+        self.assertEqual(s.u8("demo_map"), ow["id"])
+
+        # COLUMN 29 IS BLOCKED BY TREES AT ROWS 9-10, so (29,11) is as far
+        # north as a straight southward approach can start. Discovering that
+        # the hard way is why this comment exists.
+        avoid = WR.route_obstacles(ow)
+        self.assertTrue(
+            _navigate(s, ow, walkable, (29, 11), tries=64, avoid=avoid),
+            f"could not reach (29,11); the player is at "
+            f"{(s.u8('player_mt_x'), s.u8('player_mt_y'))}")
+
+        # HOLD DOWN AND PRESS A MID-STEP, ON EVERY STEP.
+        #
+        # ONE PRESS IS NOT ENOUGH, and that is the contract working rather
+        # than failing. From (29,11) it takes two steps to stand beside o3,
+        # and a request made during the FIRST step expires at the arrival on
+        # (29,12), where the tile ahead is empty -- so it publishes nothing
+        # and is gone. "The request does not survive a step" is exactly what
+        # INTERACTION.md §11 says, and a player walking in presses A more
+        # than once.
+        rows = 0
+        camera_moved = False
+        published = None
+        gap = None            # frames since the dispatch; 0 once a row joins
+        for _ in range(6):
+            s.nes.set_buttons(0, BUTTON_DOWN)
+            for _ in range(20):
+                s.nes.run_frames(1)
+                if s.u8("player_step") != 0:
+                    break
+            s.nes.set_buttons(0, BUTTON_DOWN | BUTTON_A)
+            s.nes.run_frames(1)
+            s.nes.set_buttons(0, BUTTON_DOWN)
+            for _ in range(24):
+                before_row = s.u8("str_row")
+                before_cam = s.u16("cam_y")
+                s.nes.run_frames(1)
+                streamed = s.u8("str_row") != before_row
+                if streamed:
+                    rows += 1
+                if s.u8("act_result") == ACT_RESOLVED and published is None:
+                    published = _act(s)
+                    camera_moved = s.u16("cam_y") != before_cam
+                    gap = 0 if streamed else 1
+                elif gap == 1:
+                    gap = 0 if streamed else 2
+                if gap == 0 or gap == 2:
+                    break
+            if gap is not None and gap != 1:
+                break
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(2)
+
+        self.assertIsNotNone(
+            published,
+            "no dispatch was published walking down onto o3's approach tile")
+        result, def_id, ref, mp = published
+        self.assertEqual(result, ACT_RESOLVED)
+        self.assertEqual(ref, o3["interact"])
+        self.assertEqual(def_id, ow["npcs"].index(o3))
+        self.assertEqual(mp, ow["id"])
+        self.assertEqual(
+            (s.u8("player_mt_x"), s.u8("player_mt_y")), (29, 13),
+            "the dispatch should resolve against the metatile the step just "
+            "committed")
+        self.assertTrue(
+            camera_moved,
+            "the camera did not move on the dispatch frame, so this is not "
+            "the condition the assignment asks about")
+        self.assertEqual(
+            gap, 0,
+            f"no row streamed on or within one frame of the dispatch "
+            f"({rows} rows streamed during the approach). If the approach no "
+            f"longer crosses a row boundary, fix the approach rather than "
+            f"this assertion -- the measurement tool's row-streaming "
+            f"workload depends on it")
