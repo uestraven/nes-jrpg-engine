@@ -232,6 +232,68 @@ local function main()
             .. "BETWEEN step frames, which means a partial-frame pattern "
             .. "change -- the bank write did not land in vertical blank")
 
+  -- SURFACE-CHANGE COUNT -- A TRUE PROPERTY, BUT **NOT** A TEAR TEST.
+  --
+  -- READ THIS BEFORE TRUSTING THIS SCRIPT FOR §9's "no partial-frame
+  -- animation or tearing". THREE VERSIONS OF A TEAR TEST WERE WRITTEN AND
+  -- ALL THREE PASSED ON `tools/break_water_timing.py`, which moves the bank
+  -- write to before `wait_frame` where it lands in the VISIBLE region --
+  -- measured at frame cycle 10,409 to 25,938, so between scanline 33 and
+  -- 169, and at a different scanline every frame. The three were: whether
+  -- the water changed between step frames; whether a step frame disagreed
+  -- with its successor; and this count. The control's rendered output is
+  -- indistinguishable from a correct build's by every one of them.
+  --
+  -- SO THE MISTIMED WRITE IS CAUGHT BY MEASUREMENT, NOT BY VIDEO.
+  -- `tools/measure_water.py` reports 0 of 25 writes inside vertical blank on
+  -- that build and 25 of 25 on a correct one, which is decisive -- but it is
+  -- cycle evidence, and §9 asks for rendered evidence. That gap is recorded
+  -- in M1E_REPORT.md rather than papered over, and this comment exists so
+  -- nobody reads a pass here as a tear-free guarantee.
+  --
+  -- What the count below DOES establish: over one full animation cycle the
+  -- water surface changes exactly once per bank change, because every
+  -- adjacent pair of banks carries a different pattern. That rules out a
+  -- missed step, a duplicated step, and a bank that never changes.
+  --
+  -- A TEAR IS SPATIAL, NOT TEMPORAL. `tools/break_water_timing.py` moves the
+  -- bank write to before `wait_frame`, where it lands in the VISIBLE region --
+  -- measured at frame cycle 10,409 to 25,938, so somewhere between scanline
+  -- 33 and 169, and at a DIFFERENT scanline every frame. Two earlier versions
+  -- of this check passed on that build: one asked whether the water changed
+  -- between step frames (it does not -- each frame is internally torn but
+  -- stable), and one compared the step frame with its successor using a
+  -- `frame_count` alignment that the moved call site shifts by a frame.
+  --
+  -- COUNT THE CHANGES INSTEAD, and do not align to anything. Over one full
+  -- animation cycle the water surface must change EXACTLY ONCE PER BANK
+  -- CHANGE: every adjacent pair of banks in the sequence carries a different
+  -- pattern, so that is `frames` changes in `period * frames` frames. A frame
+  -- that is torn disagrees with BOTH its neighbours, so it contributes two
+  -- changes instead of one and the count goes up. Nothing else on screen can
+  -- contribute, because `water` was discovered as the pixels that change at
+  -- two successive step boundaries.
+  local prev = snapshot()
+  local surfaceChanges = 0
+  for _ = 1, period * frames do
+    H.wait(1)
+    local now = snapshot()
+    for i in pairs(water) do
+      if now[i] ~= prev[i] then
+        surfaceChanges = surfaceChanges + 1
+        break
+      end
+    end
+    prev = now
+  end
+  H.checkEq(surfaceChanges, frames,
+            "water: the water surface changed " .. surfaceChanges .. " time(s) "
+            .. "over one " .. (period * frames) .. "-frame cycle; a correct "
+            .. "build changes exactly once per bank change (" .. frames
+            .. "). A different count means a step was missed, duplicated, "
+            .. "or never happened. It does NOT prove the absence of a tear -- "
+            .. "see the comment above")
+
   ----------------------------------------------------------- 3. moving camera
   -- §9 asks for a moving-camera workload. The pattern table must still cycle
   -- and the renderer must not produce a flat frame.
