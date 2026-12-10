@@ -2573,15 +2573,24 @@ class HostWaterAnimation(unittest.TestCase):
         the Mesen qualification assert against the wrong frame count or the
         wrong tile indices, and it would pass while checking nothing useful.
         """
-        out = REPO / "tools" / "container" / "harness" / \
-            "qualify_world_water_data.lua"
-        self.assertTrue(out.exists(), f"{out} is missing")
+        # BOTH CONSUMERS, from ONE generator pass. Two harnesses with
+        # separately generated copies could disagree about the frame count or
+        # the animated tile indices, and the one that was stale would assert
+        # against the wrong thing while still passing.
+        harness = REPO / "tools" / "container" / "harness"
+        copies = ("qualify_world_water_data.lua",
+                  "qualify_world_tear_data.lua")
+        for name in copies:
+            self.assertTrue((harness / name).exists(),
+                            f"{name} is missing")
         proc = subprocess.run(
             [sys.executable, "-I",
              str(REPO / "tools" / "gen_water_plan.py"),
-             "--out", str(out), "--check"],
+             "--out", str(harness / copies[0]),
+             "--also", str(harness / copies[1]), "--check"],
             capture_output=True, text=True)
         self.assertEqual(
             proc.returncode, 0,
-            f"{out.name} is stale. Regenerate it: tools/gen_water_plan.py "
-            f"--out {out}\n{proc.stderr}")
+            f"a generated water plan is stale. Regenerate both: "
+            f"tools/gen_water_plan.py --out <water> --also <tear>\n"
+            f"{proc.stderr}")

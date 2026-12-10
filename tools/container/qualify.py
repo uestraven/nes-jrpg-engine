@@ -248,7 +248,8 @@ def main() -> int:
                          "world-player, world-scroll, world-seam, "
                          "world-entities, world-transitions, world-npcs, "
                          "world-collision, world-interact, "
-                         "world-visibility, world-water, world-clamp, clamp-capture, "
+                         "world-visibility, world-water, world-tear, world-clamp, "
+                         "clamp-capture, "
                          "capture-transition, world-timing, "
                          "world-stress")
     ap.add_argument("--quiet", action="store_true")
@@ -473,6 +474,21 @@ def main() -> int:
                             "at frame granularity it can coincide at most "
                             "once. The Python emulator cannot see video at "
                             "all, which is why this half has to live here.")
+
+    if want("world-tear"):
+        suite.run_item("qualify_world_tear.lua", "authentic",
+                       name="world-tear", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-E final: SPATIAL frame-consistency for "
+                            "animated water. A torn frame is stable from one "
+                            "frame to the next, so a temporal cadence check "
+                            "cannot see one -- three such checks all passed "
+                            "on the deliberately mistimed build. This "
+                            "captures settled reference images of the water "
+                            "region, one per bank, and requires every frame "
+                            "of a full cycle to match EXACTLY ONE of them. A "
+                            "frame drawn partly from the old bank and partly "
+                            "from the new matches none.")
 
     if want("world-clamp"):
         suite.run_item("qualify_world_clamp.lua", "authentic",

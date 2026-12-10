@@ -81,18 +81,25 @@ def build() -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
+    ap.add_argument("--also", action="append", default=[],
+                    help="a second consumer that needs the same plan; written "
+                         "from ONE pass, so two harnesses cannot disagree")
     ap.add_argument("--check", action="store_true",
                     help="exit non-zero if the file on disk is stale")
     a = ap.parse_args()
     text = build()
-    out = pathlib.Path(a.out)
+    targets = [pathlib.Path(a.out)] + [pathlib.Path(x) for x in a.also]
     if a.check:
-        if not out.exists() or out.read_text() != text:
-            print(f"{out} is stale; regenerate it", file=sys.stderr)
+        stale = [t for t in targets
+                 if not t.exists() or t.read_text() != text]
+        if stale:
+            print(f"stale; regenerate: {', '.join(str(t) for t in stale)}",
+                  file=sys.stderr)
             return 1
         return 0
-    out.write_text(text)
-    print(f"written to {out}")
+    for t in targets:
+        t.write_text(text)
+        print(f"written to {t}")
     return 0
 
 
