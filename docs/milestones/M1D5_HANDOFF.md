@@ -148,6 +148,33 @@ fixture is needed.
 
 ---
 
+## 6b. The negative control, and the two traps it found
+
+`tools/isolated_build.sh <rev> <worktree> tools/break_river_barrier.py`
+restores `W~~W` on rows 14-15. It must produce **8 failing results across 6 of
+the 7 new test classes**, and it must **leave passing**:
+
+* `test_the_crossing_shares_no_attribute_cell_with_the_river` — river tiles are
+  uniformly palette 1, so the palette rule was never what the crossing was for;
+* all five `EmulatedDiagnosticSceneVisibility` tests — independent of the map;
+* **the asset compiler**, whose validators ask only whether *essential* tiles
+  stay connected to the spawn. They always did, and that is why this went
+  unnoticed for four milestones.
+
+**Do not believe a control that passes.** On its first run this one left
+`test_every_authored_npc_is_approachable_through_the_connected_world` passing:
+`fresh()` in `test_host_npc.py` does **not** call `validate_npcs`, so
+`m["_npcs"]` was absent and the NPC loop iterated nothing. The test had been
+passing on the real build while checking nothing.
+
+**And a pacer's segment is the wrong obstacle set for connectivity.** Making
+the test non-vacuous reported `o1` at (3,27) unapproachable, because `o4`'s
+terrain segment is the maximal open run on row 20 — the whole width of the
+western half. A pacer delays a route; it cannot deny one. Use `parked_tiles`'
+rule.
+
+---
+
 ## 7. Owner playtesting instructions
 
 **ROM: `build/jrpg-engine-demo.nes`.** NTSC, MMC3, controller 1.

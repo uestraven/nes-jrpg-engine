@@ -293,6 +293,7 @@ all untouched. Bounded NPC activation remains deferred.
 | `EmulatedIntegratedTraversal` | **2 tests** |
 | `EmulatedEasternOverworldInteraction` | **1 test** |
 | `EmulatedDiagnosticSceneVisibility` | **5 tests** |
+| `EmulatedDispatchDuringRowStreaming` | **1 test** |
 | negative control | **`tools/break_river_barrier.py`** |
 | Mesen item | **`world-visibility`**, rendered-frame evidence |
 | measurement tools | `measure_scene_visibility.py`, `measure_east_overworld.py` |
@@ -302,20 +303,59 @@ is map arithmetic: five tests, eight milliseconds, no emulator. **They would
 have caught the split river at any point in the last four milestones.** That
 is the lesson of this milestone more than the bridge is.
 
-### The negative control, and what it must NOT break
+### The negative control, and the vacuous test it caught
 
-`tools/break_river_barrier.py` restores `W~~W` on rows 14–15.
+`tools/break_river_barrier.py` restores `W~~W` on rows 14–15. Run in an
+isolated worktree at `b511eaf`: **8 failing results across 6 of the 7 new test
+classes.**
 
-| | |
+| broken | |
 |---|---|
-| must fail | the two connectivity tests, the crossing test, the integrated traversal, the eastern interaction |
-| **must still pass** | the attribute-cell test — river tiles are uniformly palette 1, so the palette rule was never what the bridge was for |
-| **must still pass** | the asset compiler, whose validators only ask whether *essential* tiles stay connected to the spawn, and they always did |
+| `test_every_world_map_is_one_connected_component_from_its_entries` | FAIL |
+| `test_every_authored_npc_is_approachable_through_the_connected_world` | FAIL |
+| `test_the_river_crossing_is_what_connects_the_two_overworld_halves` | FAIL |
+| `test_the_integrated_route_is_walkable_end_to_end` | ERROR — the plan stops being routable |
+| `test_the_river_crossing_is_traversed_in_both_directions` | ERROR |
+| `test_both_eastern_npcs_resolve_their_authored_reference` | FAIL for **both** o3 and o5 |
+| `test_a_resolved_dispatch_lands_on_a_streaming_arrival` | FAIL |
 
-**That last row is the discriminating part.** A control that broke everything
-would not show which tests carry the new claim — and it is also the precise
-reason the compiler never caught this: it asked a narrower question, and got
-the right answer to it.
+| **still passing, and this is the discriminating part** | |
+|---|---|
+| `test_the_crossing_shares_no_attribute_cell_with_the_river` | river tiles are uniformly palette 1, so the palette rule was never what the crossing was for |
+| all five `EmulatedDiagnosticSceneVisibility` tests | independent of the map |
+| **the asset compiler itself** | its validators ask whether *essential* tiles stay connected to the spawn, and they always did |
+
+**That last row is also the precise reason this went unnoticed for four
+milestones.** The compiler asked a narrower question and got the right answer
+to it.
+
+### THE CONTROL CAUGHT A VACUOUS TEST OF MINE
+
+**On its first run the control broke five of the six accessibility tests and
+NOT `test_every_authored_npc_is_approachable_through_the_connected_world`.**
+"Do not believe a control that passes" is in CLAUDE.md for exactly this.
+
+`fresh()` in `test_host_npc.py` does not call `validate_npcs`, so `m["_npcs"]`
+was **absent** and every NPC loop iterated **nothing**. The test had been
+passing on the real build while checking nothing at all. `setUpClass` now
+validates the populations and the test refuses to run against an empty one.
+
+**Making it non-vacuous then showed my obstacle model was wrong.** It reported
+`o1` at (3,27) unapproachable — because `o4` is a `pace_h` NPC at (8,20) whose
+terrain segment is the maximal open run on row 20, **the entire width of the
+western half**, so treating a pacer's segment as a wall severed everything
+below row 20 from both entries.
+
+**A pacer's segment is the right bound for essential-TILE protection and the
+wrong bound for CONNECTIVITY.** A pacer occupies one tile at a time and
+vacates every tile it enters: it can **delay** a route and cannot deny one.
+That is `world_routes.parked_tiles`' existing rule, and the integrated
+traversal demonstrates the delay directly — **12 refused steps** against the
+village merchant, counted as the input frames they are rather than smoothed
+away.
+
+This is the fifth vacuous test this project has found by disbelieving a
+passing control.
 
 ### Scene visibility is qualified from two independent kinds of evidence
 
@@ -346,3 +386,32 @@ began, at `22d5e2b`, and for an unrelated reason.
 6. **The 27-frame diagnostic blank is unchanged**, deliberately: it is a
    consequence of filling both nametables, and §7 forbids loader optimization.
 7. **Nothing is physically verified.**
+
+---
+
+## 8. Final qualification
+
+| | |
+|---|---|
+| **production ROM** | `e21ebecf4df77916d2b2e62ec90501d93eeeef9a3b36e9e20b5abb22e95a39c3` |
+| **gate** | `make test-parallel` — **747 / 747 passed** |
+| failures / errors / skips | **0 / 0 / 0** |
+| inventory | reconciled — 0 missing, 0 duplicated, 0 unexpected |
+| expected failures / unexpected successes | 0 / 0 |
+| wall clock | 1,286 s, 4 workers, efficiency 0.82 |
+| artifacts after the run | **unchanged** |
+| **authentic Mesen qualification** | **37 items, 1,740 checks, 0 items failed** |
+| of which the new `world-visibility` item | **18 checks, 0 failed** |
+| **determinism, production ROM** | `nes`, `prg` and `chr` all **byte-identical** across a complete second build |
+| **determinism, diagnostic ROM** | `41ca6a47…`, **byte-identical** |
+| negative control | **8 failing results across 6 of 7 new classes** |
+| internal RAM available | **547 bytes**, margin **35** |
+| worst complete-frame idle | **4,770 cycles, +270** |
+| overruns / missed deadlines / refused VRAM ops | **0 / 0 / 0** |
+
+**Historical artifacts are preserved.** `evidence/owner-validation/`,
+`release/`, `release-demo/` and the committed `evidence/` tree are untouched;
+the M1-D.1 ROM `97597124…` and the M1-D.4 ROM `9b64132f…` remain as accepted
+records. No tag was created, moved or deleted.
+
+Owner playtesting instructions are in `M1D5_HANDOFF.md` §7.

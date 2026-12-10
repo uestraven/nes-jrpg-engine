@@ -356,6 +356,25 @@ second copy. **A route that merely needs to arrive somewhere must exclude
 parked tiles and transition triggers**; pass nothing only when the point is to
 walk *into* an entity.
 
+**`fresh()` IN `test_host_npc.py` DOES NOT PREPARE NPCs — CALL
+`validate_npcs` YOURSELF.** It runs `validate_map` and `validate_transitions`
+only, so `m["_npcs"]` is **absent** and `npc["flag_bits"]` does not exist. A
+test that loops over `m.get("_npcs") or []` therefore iterates **nothing** and
+passes whatever the data says. M1-D.5's accessibility test did exactly that
+until the river negative control failed to break it — **the fifth vacuous test
+this project has found by disbelieving a passing control.** If a test depends
+on a population, assert the population is non-empty before looping over it.
+
+**A PACER'S SEGMENT IS THE RIGHT BOUND FOR ESSENTIAL-TILE PROTECTION AND THE
+WRONG BOUND FOR CONNECTIVITY.** A pacer is never assumed to vacate anything,
+which is what makes `_validate_npc_placement` sound — but it occupies exactly
+one tile at a time, so for *reachability* it can **delay** a route and cannot
+deny one. Blocking whole segments reported `o1` at (3,27) unapproachable,
+because `o4` is a `pace_h` NPC at (8,20) whose terrain segment is the maximal
+open run on row 20 — **the entire width of the western half** — so treating it
+as a wall severed everything below row 20 from both entries. Use
+`parked_tiles`' rule for connectivity: stationary solid NPCs only.
+
 **`route_obstacles` IS THE ONE DEFINITION OF WHAT A ROUTE MUST NOT STEP ON,
 AND TRANSITION TRIGGERS ARE HALF OF IT.** The overworld's trigger back to the
 village sits at **(8,14), ON the path row the river crossing uses** — so a
