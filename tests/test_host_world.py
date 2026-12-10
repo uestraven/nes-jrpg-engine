@@ -2579,7 +2579,8 @@ class HostWaterAnimation(unittest.TestCase):
         # against the wrong thing while still passing.
         harness = REPO / "tools" / "container" / "harness"
         copies = ("qualify_world_water_data.lua",
-                  "qualify_world_tear_data.lua")
+                  "qualify_world_tear_data.lua",
+                  "qualify_world_stress_data.lua")
         for name in copies:
             self.assertTrue((harness / name).exists(),
                             f"{name} is missing")
@@ -2587,7 +2588,8 @@ class HostWaterAnimation(unittest.TestCase):
             [sys.executable, "-I",
              str(REPO / "tools" / "gen_water_plan.py"),
              "--out", str(harness / copies[0]),
-             "--also", str(harness / copies[1]), "--check"],
+             "--also", str(harness / copies[1]),
+             "--also", str(harness / copies[2]), "--check"],
             capture_output=True, text=True)
         self.assertEqual(
             proc.returncode, 0,
