@@ -259,7 +259,7 @@ The project's credibility rests on these.
 | **M1-D.4** | **complete, architecturally AND owner-accepted** — `M1D4_CLOSURE.md` at `22d5e2b`, ROM `9b64132f…`. All five owner validation items PASS; the Executive recorded "I am very satisfied with the current build". Interaction dispatch, **buffered** (012-A). `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes plus `act_pending`, one-frame publication, colour-emphasis demonstration feedback — **and distinguishing its two durations is NOT an outstanding acceptance requirement**. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4A_REPORT.md`, `M1D4_HANDOFF.md`, `M1D4A_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
 | **M1-D.5** | **complete, architecturally AND owner-accepted** — `M1D5_CLOSURE.md` at `8bab1d8`, ROM `e21ebecf…`. **All eight owner validation items PASS, no Executive observations.** The integrated world: **eight metatiles of map data** — `W~~W` → `####` at columns 14–17, rows 14–15 — turned the overworld from **two connected components of 343 and 338** walkable metatiles into **one of 689, 100% reachable**. No runtime change, no new RAM, no NPC moved. 747/747, 37 Mesen items, 1,740 checks. `M1D5_REPORT.md`, `M1D5_HANDOFF.md`, `M1D5_INVESTIGATION.md` |
 | **M1-E** | **technical prototype complete, pending architectural AND artistic review** — animated water. `M1E_REPORT.md`, `M1E_INVESTIGATION.md` (Outcome B accepted at `358debf`). **One write to MMC3 R0 per animation step: zero VRAM queue bytes, zero new persistent RAM, 6 KiB of CHR.** Measured: **14 cycles entry-to-return on an ordinary frame (20 with the `jsr`), 92 (98) on an animation frame**, `water_init` 80 (86) once per scene load. The binding production workload is **4,748 idle, +248** against 4,500 with animation running — **22 cycles** on that frame — and the dispatch + row-streaming qualification is preserved (6,660 against 6,674). Four candidate ROMs in `evidence/m1e-candidates/`; **the artistic choice is the Executive's and I have not made it** |
-| **M1-E-A** | **investigation complete, no correction implemented** — the eastern camera-boundary palette defect the owner found. `M1EA_INVESTIGATION.md`, evidence in `evidence/m1ea-clamp/`. **Candidate B's artwork and cadence are owner-approved in principle; final technical acceptance is withheld** |
+| **M1-E-A** | **correction complete, pending architectural review** — the eastern camera-boundary palette defect. `M1EA_INVESTIGATION.md`, `M1EA_REPORT.md`, evidence in `evidence/m1ea-clamp/`. **One guard in `stream_column`** refuses a crossing whose streamed world column is off the map; it advances `str_col`, clears `str_staged`, queues nothing, and costs **284 cycles against an in-map crossing's 15,442 — and fires exactly ONCE** in 760 instrumented frames. Zero new RAM. 18 boundary conditions, all 0/0. Corrected ROM `2e14dbc3…`. **Candidate B untouched**; its artwork and cadence remain owner-approved and final technical acceptance is the architect's |
 | M1-F and later | **not authorised** |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
@@ -429,6 +429,26 @@ level 0 is the identity) and a fourth said rendering was enabled. **All four
 are corrected and the runtime was NOT changed**: no `wait_frame`, no
 `scene_visible` byte. `M1D5_REPORT.md` §2. The mention in `src/world/demo.s`
 is correct — it describes the *walked* path.
+
+**`column_metatile`'s BLANK PATH CLEARS `str_partpal` TOO.** An out-of-range
+lookup for one column destroys the cached palette of its PARTNER — a column
+that may be perfectly valid and on screen. That is why a single off-map column
+could blank a visible one's palette, and it is why the fix is a guard that
+stops the invalid lookup rather than a change to the lookup. `stream.s:636`.
+
+**A ONE-SCREEN MAP'S EXITS ARE REACHABLE FROM ITS SPAWN, so a blind "push
+every edge" probe LEAVES THE MAP** — and then compares the new map's VRAM
+against the old map's compiled data. That reported 324 and 930 false
+mismatches on the village and the storeroom during M1-E-A. Use a fresh session
+per direction, guard on `demo_map`, and report a direction that exits as *not
+applicable* rather than skipping it silently.
+
+**`FrameBudget.select_large_map` PUTS THE PLAYER ON THE AUTHORED SPAWN, NOT
+THROUGH A TRANSITION.** On the overworld that is (8,8), where row 8 is blocked
+by the river — so a measurement that walks east from there stalls at
+`cam_x = 88` and never reaches the clamp. A tool that needs the eastern clamp
+must route to the path row first, and should ASSERT it got there: the first
+version of `measure_clamp_guard.py` reported empty buckets instead of failing.
 
 **THE WINDOW INVARIANT `[c0+1, c0+32]` IS FALSE AT A CLAMPED CAMERA, AND IT
 COSTS 8 VISIBLE PIXELS.** `stream_column` streams world column `c0+32` moving

@@ -22,4 +22,21 @@ blue. In `zoom-before-6x.png` the same strip is correct blue.
 **The pattern is right and the colours are wrong**, which is why the tile
 oracle reports zero mismatches and the attribute oracle reports 26.
 
-Full analysis: `docs/milestones/M1EA_INVESTIGATION.md`.
+## After the correction
+
+| file | what |
+|---|---|
+| `corrected-at-clamp.png` | the clamp on the corrected ROM `2e14dbc3…` |
+| `corrected-at-ne-corner.png` | the north-east corner, both axes clamped |
+| `zoom-corrected-6x.png` | x 0–39 of the corrected clamp frame, 6× |
+
+**Before and after, at screen x 8–15:**
+
+| | x 0–7 | **x 8–15** | x 16–31 |
+|---|---|---|---|
+| `zoom-before-6x.png` (approach) | black (mask) | correct blue | correct blue |
+| **`zoom-clamped-6x.png` (defect)** | black | **green with orange flecks** | correct blue |
+| **`zoom-corrected-6x.png` (fixed)** | black | **correct blue water** | correct blue |
+
+Full analysis: `docs/milestones/M1EA_INVESTIGATION.md`; the correction and its
+measurements are in `M1EA_REPORT.md`.
