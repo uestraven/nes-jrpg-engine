@@ -2,7 +2,15 @@
 
 ASSIGNMENT 017 §8, second control. `far_call` takes its target from
 `far_bank`; this adds one to it, so the call lands in bank 3 where the probe
-expects bank 2. Bank 3 is unallocated and `$FF`-filled.
+expects bank 2. Bank 3 holds `probe_decoy`, deliberately: every switchable bank is linked at
+`$8000`, so `far_bank + 1` lands exactly where `probe_entry` would be and
+executes a routine that returns a value the oracle cannot accept.
+
+**BANK 3 USED TO BE `$FF` FILLER AND THAT MADE THIS CONTROL USELESS.** `$FF`
+is an undocumented opcode, the verification emulator raises on one, and the
+control failed *everything* by crashing the ROM before it booted -- including
+the bank-restore test it is supposed to leave passing. A control that cannot
+tell a wrong target from a broken build is not discriminating.
 
 WHY THIS IS THE RIGHT SHAPE. §4 records that the valid bank range is **not**
 checked at run time, deliberately -- a check would cost cycles on every call

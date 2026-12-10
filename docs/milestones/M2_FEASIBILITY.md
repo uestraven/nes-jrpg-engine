@@ -157,7 +157,8 @@ written.**
 | **stack per nesting level** [E] | **~5 bytes** — 1 saved bank + 2 for the call into the stub + 2 for the inner call |
 | nesting affordable against measured stack use | **ample**: 12 bytes observed of 256 [M]; 20 levels is ~100 bytes |
 | `mmc3_set_bank` cost | **41 cycles** in its body, **46** through `mmc3_set_prg_a`'s `ldx`/`jmp`, **52** including the caller's `jsr` [D: counted instruction by instruction from `src/hardware/mapper/mmc3.s`, with `mmc3_select` and `mmc3_banks` in zero page] |
-| **far-call round trip** [E] | **~130 cycles** — two bank switches at 52 and the stub's own `lda`/`pha`/`txa`/`pla` and indirect jump |
+| **far-call round trip** | **MEASURED AT 184 CYCLES [M]** by M2-A — flat, min = median = max. The estimate below was 130; see `BANKED_EXECUTION.md` §9 |
+| ~~estimated round trip~~ | ~~130 [E]~~ — **superseded. The estimate was 41% low**, because it counted two bank switches and the stub but not the callee's own work or the `jsr`/`rts` pairs between them |
 | one per frame against the production idle slack | **~2.8%** of 4,644 [M] |
 | **one per combatant per frame, ten combatants** [E] | **~1,300 cycles, 28% of the idle slack — too expensive** |
 

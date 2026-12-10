@@ -7,9 +7,13 @@
 # not about passing -- a control that broke everything would prove only that
 # the suite notices a broken build.
 #
-# EACH CONTROL ALSO REBUILDS THE PRODUCTION ROM. The production build makes no
-# far calls, so its hash must be unchanged by any of these patches; a control
-# that moved it would be breaking something other than the convention.
+# EACH CONTROL ALSO REBUILDS THE PRODUCTION ROM, and its hash is EXPECTED TO
+# CHANGE. The trampoline is production code -- it is the deliverable -- so
+# patching it changes the production image. What is unaffected is the
+# production ROM's BEHAVIOUR, because it contains no caller and makes no far
+# call; that is checked by the production regression suite, not by comparing
+# hashes. A first version of this script asserted the hashes were unchanged
+# and was simply wrong about what the convention is.
 #
 #   tools/run_farcall_controls.sh [revision]
 set -u
@@ -61,8 +65,12 @@ run() {
             grep -E '^(FAILED|Ran )' "$OUT/$name.$k.log" | sed 's/^/      /'
         fi
     done
+    # The production ROM's hash, recorded for the report. It differs from the
+    # shipped one BY DESIGN: the patch is in production code that the
+    # production ROM never calls.
     ( cd "$wt" && make world > /dev/null 2>&1 \
-        && sha256sum build/jrpg-engine-demo.nes ) | sed 's/^/      prod /'
+        && sha256sum build/jrpg-engine-demo.nes ) \
+        | sed 's/^/      prod (expected to differ) /'
     echo "  worktree kept at $wt"
     echo
 }
@@ -71,6 +79,11 @@ run norestore break_farcall_no_restore.py \
     "test_the_outgoing_bank_is_restored" \
     "test_the_returned_value_survives_the_restore"
 
+# The wrong-bank control lands on the DECOY in bank 3, which returns a value
+# the oracle rejects and otherwise behaves correctly -- so the data test fails
+# and the restore test still passes. Before the decoy existed, bank 3 was $FF
+# filler, the ROM executed an undocumented opcode and the control failed
+# everything by crashing. See bank_probe.s's BANK03 section.
 run wrongbank break_farcall_wrong_bank.py \
     "test_the_banked_routine_reads_its_own_banks_data" \
     "test_the_outgoing_bank_is_restored"

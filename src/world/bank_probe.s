@@ -50,9 +50,14 @@
 .export probe_calls, probe_ok, probe_bad, probe_r6_bad, probe_last
 .export probe_burst
 .export probe_resident, probe_table
+.export probe_decoy
 
 PROBE_XOR       = $5A       ; the fixed-bank service's constant
 PROBE_TABLE_LEN = 8
+; A value no correct call can return: the oracle computes
+; table[i] EOR (Y EOR $5A), and $5A EOR $5A = 0 only when the
+; table entry is 0 -- which none of them is.
+PROBE_DECOY_VALUE = $00
 
 ; ===================================================== test-only RAM =========
 .segment "BSS"
@@ -353,3 +358,34 @@ probe_table:
 ; -----------------------------------------------------------------------------
 probe_resident:
         .byte $A5
+
+; ======================================= the DECOY, in BANK 3 ================
+; WHY A DECOY EXISTS, AND IT IS BECAUSE A CONTROL FAILED THE WRONG WAY.
+;
+; `tools/break_farcall_wrong_bank.py` makes `far_call` switch to
+; `far_bank + 1`. Bank 3 was unallocated and `$FF`-filled, so the call
+; executed filler: `$FF` is an undocumented opcode, the verification emulator
+; raises on one, and the control therefore failed EVERYTHING by crashing the
+; ROM before it booted -- including the bank-restore test it was supposed to
+; leave passing. A control that cannot distinguish a wrong target from a
+; broken build is not discriminating.
+;
+; So bank 3 holds a routine at the SAME ADDRESS as `probe_entry` -- every
+; switchable bank is linked at $8000, so `far_bank + 1` lands exactly here --
+; which returns a value the oracle cannot accept and otherwise behaves
+; correctly. The wrong-bank control now produces a WRONG ANSWER rather than a
+; jammed CPU, which is what makes the two halves of it separable.
+;
+; THIS IS A REAL PROPERTY OF THE CONVENTION, worth stating in its own right:
+; because the valid bank range is not checked at run time, a wrong target in
+; a bank that holds no code executes filler. On real hardware `$FF` is
+; `ISC $xxxx,X`, an undocumented instruction; in practice a wrong bank is not
+; a wrong answer but a dead console. `BANKED_EXECUTION.md` §8 records it.
+.segment "BANK03"
+
+.proc probe_decoy
+        lda #PROBE_DECOY_VALUE
+        sec                         ; the flag contract still honoured, so
+                                    ; that only the VALUE discriminates
+        rts
+.endproc
