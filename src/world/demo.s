@@ -98,7 +98,14 @@ main_loop:
         lda trans_was_walk
         beq no_fade_out
         jsr fade_out                ; leaves fade_level at its darkest, so
-                                    ; load_scene writes dark palettes
+                                    ; load_scene writes dark palettes.
+                                    ; ONLY ON THIS BRANCH. A diagnostic
+                                    ; selection takes the other one with
+                                    ; fade_level still 0, where fade_colour
+                                    ; is the identity and the palettes are
+                                    ; written at full brightness -- three
+                                    ; documents said otherwise until
+                                    ; assignment 013 measured it.
 no_fade_out:
 
         jsr load_scene

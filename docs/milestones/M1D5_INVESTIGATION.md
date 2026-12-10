@@ -176,33 +176,67 @@ finished" and never distinguishes the two. For all 27 blank frames it reads
 zero. Every observer that treated it as a readiness signal was reading a flag
 that cannot answer the question — which is why `wait_ready` has to watch the
 frame counter and OAM instead, and why the Mesen guard needs a 180-frame
-search.
+search. **It indicates a REQUESTED redraw, not a completed scene.**
 
-**There is exactly one frame where the `ppu_mask` SHADOW says `$1C` and the
-register still says `$00`.** `ppu_render_on` writes the shadow and leaves
-publication to the NMI, so the register follows one frame later. **That single
-frame is the captured evidence**: rendering genuinely off, shadow claiming it
-on, screen black, `fade_level` 0. It is a state-reporting artifact, not a
-renderer defect, and it is the only frame in the window that can be mistaken
-for "a scene that should be visible and is not".
+> **THE SECOND FINDING THAT WAS HERE WAS ALSO WRONG, and the architect
+> rejected it.** It read: "There is exactly one frame where the `ppu_mask`
+> SHADOW says `$1C` and the register still says `$00` … that single frame is
+> the captured evidence", and it recommended adding `jsr wait_frame` after
+> `ppu_render_on` as the smallest correction.
+>
+> **`ppu_render_on` tail-calls `frame_begin`, which waits for vblank, writes
+> PPUMASK *directly* from the shadow, and only then returns.** So the
+> discrepancy cannot outlive `frame_begin` — and `frame_begin` is *inside*
+> `load_scene`. A frame-granular probe cannot see that, because
+> `run_frames(1)` can return in the middle of the vblank wait and make a
+> sub-frame window look like a whole frame. That is the same class of mistake
+> the first explanation made, and I made it second.
+>
+> Measured instruction by instruction, in cycles from `load_scene` entry
+> (`tools/measure_scene_visibility.py`):
+>
+> | | cycles |
+> |---|--:|
+> | `ppu_render_off` entered | 11 |
+> | PPUMASK register → `$00` | 21,149 |
+> | `ppu_render_on` entered | 795,773 |
+> | `ppu_mask` **shadow** → `$1C` | 795,776 |
+> | `frame_begin` entered | 795,839 |
+> | **PPUMASK register → `$1C` (publication)** | **825,232** |
+> | `load_scene` returned | 825,256 |
+>
+> The window is **29,456 cycles — one vblank wait, sub-frame, ending 24
+> cycles before `load_scene` returns.** At publication the destination is
+> already composed: OAM slot 0 is 111, not the parked `$FF`, the palettes are
+> the real ones, and both nametables are filled.
+>
+> **Classification: an observation and readiness-testing defect, not a
+> renderer defect** — §2 of the approval names that outcome exactly. **No
+> `wait_frame` was added and no `scene_visible` byte was allocated.**
+>
+> One thing the original wording got right and worth keeping: **the
+> `ppu_mask` shadow alone is never proof that a destination frame has
+> rendered.** The register is what the PPU obeys.
 
-### Recommended correction — smallest first
+### What was done instead of a runtime change
 
-1. **`jsr wait_frame` after `ppu_render_on` in `load_scene`.** Legal: NMI is
-   on at that point, so invariant 6 is not engaged. Costs **zero RAM** and one
-   frame on top of 27. It closes the shadow/register disagreement, which makes
-   `ppu_mask` a *sound* visibility proxy — and that is exactly the observable
-   §11's "diagnostic scene visibility" test needs.
-2. **Correct the three wrong explanations**, and say in each what the window
-   actually is.
-3. **Not recommended: fading the diagnostic selection.** `demo.s` already
-   records why — the first boot scene would fade up from a black screen the
-   player never saw go dark — and §7 requires existing controller semantics
-   and the approved B2 presentation to be preserved. A 450 ms blank on an
-   engineering selector is not the owner-visible transition.
-4. **A new `scene_visible` byte is the fallback, not the proposal.** §9 asks
-   to avoid persistent RAM without a concrete requirement; item 1 supplies the
-   observable without one.
+§2: "Correct the verification method instead of modifying runtime behavior.
+Only propose an additional synchronization operation if a genuine
+post-initialization presentation defect remains." None remains, so none was
+proposed.
+
+| | |
+|---|---|
+| `tools/measure_scene_visibility.py` | instruction-level runtime evidence |
+| `EmulatedDiagnosticSceneVisibility` | the ordering, the composition, the sub-frame bound, and `demo_redraw`'s request-flag semantics |
+| `qualify_world_visibility.lua` | the rendered-frame half, from actual video — which the Python emulator cannot see |
+| corrections in place | **four, not three.** The fourth was `M1D4_REPORT.md` §8 |
+
+**Not done, and deliberately: fading the diagnostic selection.** `demo.s`
+already records why — the first boot scene would fade up from a black screen
+the player never saw go dark — and §7 requires existing controller semantics
+and the approved B2 presentation to be preserved. A 27-frame blank on an
+engineering selector is not the owner-visible transition.
 
 **Deliberate versus unintended, stated plainly:** all 27 frames are
 deliberate, the walked transition's fade is deliberate, and the only
@@ -377,9 +411,9 @@ documentation tripwire.
 | corrected NPC accessibility | every authored NPC has a reachable cardinal neighbour, derived from the map, not a literal list | revert the eight bridge metatiles → `o3`/`o5` fail |
 | essential environment connectivity | one component per map, from every entry | same control |
 | safe NPC movement envelopes | terrain-derived envelopes unchanged by the bridge | widen a segment → protected-tile failure |
-| integrated traversal | the twelve legs walked under emulation, tapping each step | — |
+| integrated traversal | the fifteen steps walked under emulation, tapping each one | `break_river_barrier.py` |
 | interaction after movement and transitions | dispatch resolves on arrival in the east half and after each door | existing `break_act_*` controls |
-| diagnostic scene visibility | **no frame has `ppu_mask` shadow `$1C` while the register is `$00`** | remove the added `wait_frame` |
+| diagnostic scene visibility | publication happens inside `frame_begin` inside `load_scene`, with the destination already composed; and at frame granularity the shadow coincides with a flat screen at most once | — (the runtime is unchanged, so there is nothing to break; the control is the measurement itself failing) |
 | preserved presentation | the approved fade ramp literal and the forced-blank OAM flush stand | existing controls |
 | dispatch + row streaming | complete-frame accounting on the `o3` approach, against 4,500 | — |
 
@@ -405,14 +439,16 @@ at any point in the last four milestones.
 
 ---
 
-## 11. Open questions for the architect
+## 11. Open questions for the architect — ANSWERED
 
-1. **Is the eight-metatile bridge approved?** It is a terrain change to an
-   owner-reviewed map, which is why it is a question rather than a decision.
-   The alternative — relocating two NPCs and leaving half the map dead — is
-   available and I do not recommend it.
-2. **Is the `wait_frame` the accepted §7 correction**, or is a
-   `scene_visible` byte preferred despite §9's RAM caution?
-3. **Should the three wrong black-screen explanations be corrected in place?**
-   §10 of earlier assignments has required superseded claims to be updated
-   explicitly rather than deleted, and I propose the same here.
+All three were decided in the integration approval at `67b01d7`.
+
+| question | decision |
+|---|---|
+| Is the eight-metatile bridge approved? | **Yes** — §1, with every NPC position, identity, classification, reference and the palette constraint preserved, reusing the path-over-water convention and adding no bridge-specific artwork, terrain behaviour or runtime functionality. |
+| Is the `wait_frame` the accepted correction, or a `scene_visible` byte? | **Neither.** §2: "Do not add `wait_frame` yet. Do not allocate a `scene_visible` byte." Measure relative to `frame_begin`'s completion, and if the scene becomes correctly visible after it, classify as an observation defect and correct the verification method. **It does, and that is what was done.** |
+| Should the wrong explanations be corrected in place? | **Yes** — §3, with the measured cause recorded and distinguished from the former hypothesis. There turned out to be **four**, not three. |
+
+**One answer invalidated a finding of mine**, and §4's own measurements then
+showed the architect's reading of `frame_begin` was right. That correction is
+recorded above rather than quietly folded away.

@@ -345,6 +345,21 @@ several benchmark states.
 
 ### One pre-existing finding, surfaced by the harness change
 
+> **THIS PARAGRAPH IS WRONG AND IS KEPT FOR THE RECORD. Corrected by
+> Assignment 013 §3; the measurements are in `M1D5_DEFERRED_ITEMS.md` §2.**
+> Rendering was **off**, not enabled, and `load_scene` does **not** write dark
+> palettes — palette RAM holds the real full-brightness values throughout,
+> because a diagnostic selection never fades and `fade_colour` at level 0 is
+> the identity. The screen is black for **27 frames of deliberate forced
+> blank**, which is what filling both physical nametables costs. `demo_redraw`
+> reads zero for all of them because it is cleared at the *top* of
+> `load_scene`: **it indicates a REQUESTED redraw, not a completed scene.**
+> The `$1C` in the captured evidence came from the `ppu_mask` **shadow**,
+> which the NMI publishes to the register one vblank later — and that wait is
+> **inside `frame_begin`, inside `load_scene`**, so the window is sub-frame.
+> **The shadow alone is never proof that a frame has rendered.** An
+> observation defect, not a renderer defect.
+
 **There is a window after a map selection with rendering enabled,
 `demo_redraw` zero, `fade_level` zero and a FULLY BLACK screen** —
 `load_scene` writes dark palettes and the real ones have not been applied yet.

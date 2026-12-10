@@ -205,12 +205,21 @@ function walkAndWatch(dir, frames, label)
   -- emulator. Neither check replaces owner playtesting.
   -- WAIT UNTIL THE SCENE IS VISIBLE, not merely loaded.
   --
-  -- `demo_redraw` clearing means load_scene finished; it does NOT mean the
-  -- scene is on screen. load_scene writes DARK palettes, and there is a
-  -- window afterwards with rendering ENABLED, demo_redraw ZERO, fade_level
-  -- ZERO and a FULLY BLACK screen -- the real palettes have not been applied
-  -- yet. Counting that as a flat fill blames the renderer for a frame that is
-  -- working exactly as designed.
+  -- `demo_redraw` INDICATES A REQUESTED REDRAW, NOT A COMPLETED SCENE, and
+  -- an earlier version of this comment had it backwards twice over. It is
+  -- cleared at the TOP of load_scene, before ppu_render_off, so it reads
+  -- ZERO for the whole of the twenty-seven-frame forced blank that follows.
+  --
+  -- load_scene does NOT write dark palettes -- palette RAM holds the real
+  -- full-brightness values throughout, because a diagnostic selection never
+  -- fades and fade_colour at level 0 is the identity. The screen is black
+  -- because rendering is OFF, which is what filling both physical
+  -- nametables costs. Measured in tools/measure_scene_visibility.py and
+  -- corrected in M1D5_DEFERRED_ITEMS.md section 2.
+  --
+  -- So a flat frame while demo_redraw is zero is NOT yet a renderer defect,
+  -- and waiting for the scene is still the right thing to do here -- but for
+  -- the opposite reason to the one this comment used to give.
   --
   -- THIS IS ASSERTED, NOT SKIPPED. The scene must become visible, and only
   -- then is a flat frame a defect. A guard that merely ignored early frames

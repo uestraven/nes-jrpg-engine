@@ -9690,3 +9690,402 @@ class EmulatedBufferedInteraction(unittest.TestCase):
             pending, 0,
             "a press under a synthetic population recorded a buffered "
             "request")
+
+
+# ===========================================================================
+# M1-D.5: the integrated world. Assignment 013 §4, §5 and §7.
+#
+# THE OVERWORLD USED TO BE TWO MAPS. Its river ran `W~~W` down columns 14-17
+# on all thirty rows with no crossing anywhere, so the authored terrain was
+# two connected components of 343 and 338 walkable metatiles with both
+# entries in the western one. These tests walk the eastern half, which
+# nothing had ever walked.
+# ===========================================================================
+def _exploration():
+    """The integrated exploration route, from its ONE definition.
+
+    `world_routes.chained_exploration` chains each step from where the
+    previous one actually leaves the player, including the tile a transition
+    deposits them on. A test that re-derived the plan here would be a second
+    copy of it, which this project has paid for three times.
+    """
+    import world_routes as WR
+    maps, _ts, walkable = WR.load()
+    return maps, walkable, WR.chained_exploration(maps, walkable)
+
+
+_LEG_BUTTON = {"up": BUTTON_UP, "down": BUTTON_DOWN,
+               "left": BUTTON_LEFT, "right": BUTTON_RIGHT}
+
+#: The engine's DIR_* numbering, as world.inc declares it.
+_FACING = {"down": 0, "up": 1, "left": 2, "right": 3}
+
+
+class EmulatedIntegratedTraversal(unittest.TestCase):
+    """The whole connected world, walked with ordinary movement input.
+
+    Assignment 013 §4. Four environments, every connection, both interiors
+    and their return journeys, the non-solid NPC walked through, and the new
+    river crossing in both directions -- as one continuous session with no
+    diagnostic map selection anywhere in it. §4 is explicit that the
+    diagnostic selectors must not substitute for the integrated traversal,
+    so this test never touches one.
+
+    THREE DIFFERENT COUNTS, AND §4 REQUIRES THEM KEPT APART:
+      * route-search steps -- what breadth-first search said the plan costs;
+      * logical metatile steps -- what the player's own `player_mt_*`
+        actually advanced by;
+      * controller-input frames -- how many frames a button was held.
+    They are not the same number and conflating them is how an open-loop walk
+    reports success while the player is somewhere else. Every step here is
+    tapped and then confirmed, so a refused step fails the test rather than
+    desynchronising it.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+
+    def test_the_integrated_route_is_walkable_end_to_end(self):
+        maps, walkable, plan = _exploration()
+        s = support.WorldSession()
+        ids = {m["id"]: n for n, m in maps.items()}
+
+        # The route is planned from the village spawn, so the session must
+        # actually START there -- §4's "actual scene-entry and player
+        # positions". If the boot map ever changes, this fails rather than
+        # walking a plan that no longer applies.
+        self.assertEqual(ids[s.u8("demo_map")], "village")
+        self.assertEqual(
+            (s.u8("player_mt_x"), s.u8("player_mt_y")),
+            tuple(maps["village"]["spawn"]),
+            "the route is chained from the village spawn")
+
+        searched = sum(n for st in plan for _d, n in st["legs"])
+        logical = 0
+        input_frames = 0
+        refused = 0
+        visited = set()
+        crossings = []
+
+        for i, st in enumerate(plan, 1):
+            visited.add(st["map"])
+            self.assertEqual(
+                ids[s.u8("demo_map")], st["map"],
+                f"step {i} expects to be on {st['map']}")
+            # A TRANSITION ENDS THE WHOLE STEP, NOT JUST ITS CURRENT LEG.
+            # Breaking only the inner loop kept walking the remaining legs
+            # in the DESTINATION map, which drove the player off the route
+            # and reported the stall twenty metatiles from where it began.
+            fired = False
+            for d, n in st["legs"]:
+                if fired:
+                    break
+                btn = _LEG_BUTTON[d]
+                for _ in range(n):
+                    before = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+                    # A REFUSED STEP IS NOT A STALL, AND THE DIFFERENCE IS
+                    # THE WHOLE POINT OF ROUTING PAST A PACER. The router
+                    # excludes the tiles a STATIONARY solid NPC holds for the
+                    # life of the scene, and deliberately not a pacer's
+                    # segment: a pacer vacates every tile it enters, so it
+                    # can delay a route but never deny it. The village
+                    # merchant paces (6,2)-(9,2) straight across the shortest
+                    # way to the west house door, so this leg is refused for
+                    # as long as the merchant is standing in it -- which is
+                    # exactly what a player experiences, and what §6 asks for
+                    # as collision with a pacing NPC.
+                    #
+                    # Retries are counted as the input frames they are. A
+                    # bound of 48 is three whole steps of the slowest thing
+                    # that can be in the way; beyond that it is a real stall.
+                    for attempt in range(48):
+                        tap_step(s, btn)
+                        input_frames += 1
+                        if s.u8("demo_redraw") != 0 or \
+                                (s.u8("player_mt_x"),
+                                 s.u8("player_mt_y")) != before:
+                            refused += attempt
+                            break
+                    else:
+                        self.fail(
+                            f"step {i} ({st['note']}): the walk stalled at "
+                            f"{before} heading {d} for 48 attempts")
+                    if s.u8("demo_redraw") != 0:
+                        # A transition fired. Let the scene load finish; the
+                        # step that triggered it is the last of this leg.
+                        s.wait_ready()
+                        crossings.append((st["map"], st.get("to")))
+                        fired = True
+                        break
+                    logical += 1
+
+            if st["kind"] == "cross":
+                self.assertEqual(
+                    ids[s.u8("demo_map")], st["to"],
+                    f"step {i}: crossing to {st['to']} did not happen")
+                self.assertEqual(
+                    (s.u8("player_mt_x"), s.u8("player_mt_y")),
+                    tuple(st["enter"]),
+                    f"step {i}: arrived on the wrong tile")
+                self.assertEqual(
+                    s.u8("player_dir"), _FACING[st["facing"]],
+                    f"step {i}: arrived facing the wrong way")
+            else:
+                self.assertEqual(
+                    (s.u8("player_mt_x"), s.u8("player_mt_y")),
+                    tuple(st["goal"]),
+                    f"step {i} ({st['note']}): did not reach the goal")
+
+        self.assertEqual(
+            visited, {"village", "overworld", "interior", "storeroom"},
+            "the integrated route must visit all four environments")
+        # DERIVED FROM THE PLAN, NOT WRITTEN DOWN. A literal here was wrong
+        # on the first attempt -- I counted six crossing steps where the plan
+        # has seven -- and a literal would have to be re-counted by hand
+        # every time a leg is added.
+        expected_crossings = sum(1 for st in plan if st["kind"] == "cross")
+        self.assertEqual(len(crossings), expected_crossings,
+                         f"crossings fired: {crossings}")
+
+        # Route search counts the step that FIRES a transition; the walk stops
+        # counting logical advances there, because the player's metatile is
+        # then the arrival tile in another map rather than one step further on
+        # in this one. So the two counts differ by exactly the crossings.
+        self.assertEqual(
+            logical, searched - expected_crossings,
+            f"route search said {searched} steps, the player advanced "
+            f"{logical}, and the difference should be exactly the "
+            f"{expected_crossings} transition-firing steps")
+        # THREE COUNTS, KEPT APART -- §4. Input frames exceed route-search
+        # steps by exactly the refusals, and nothing here assumes the
+        # refusals are zero: a pacer in the way is ordinary.
+        self.assertEqual(input_frames, searched + refused)
+        print(f"\n    integrated route: {searched} route-search steps, "
+              f"{logical} logical metatile advances, {input_frames} "
+              f"controller-input frames ({refused} refused by a pacer), "
+              f"{expected_crossings} crossings, 4 environments")
+
+    def test_the_river_crossing_is_traversed_in_both_directions(self):
+        """The eight new metatiles are actually walked, each way.
+
+        Asserted against the route rather than assumed from the plan's
+        comments: a future map edit that opened some other path would make
+        the plan still succeed while never touching the crossing.
+        """
+        maps, walkable, _plan = _exploration()
+        import world_routes as WR
+        ow = maps["overworld"]
+        parked = WR.parked_tiles(ow["npcs"])
+        crossing = {(x, y) for x in range(14, 18) for y in (14, 15)}
+        for a, b, label in (((8, 15), (29, 13), "eastbound"),
+                            ((29, 3), (2, 3), "westbound")):
+            tiles = WR.tile_path(ow, walkable, a, b, avoid=parked)
+            self.assertIsNotNone(tiles, f"{label} route does not exist")
+            used = [t for t in tiles if t in crossing]
+            self.assertTrue(
+                used,
+                f"the {label} route from {a} to {b} does not use the river "
+                f"crossing, so it is not demonstrating it")
+
+
+class EmulatedEasternOverworldInteraction(unittest.TestCase):
+    """o3 and o5 -- the two NPCs the bridge made approachable.
+
+    Assignment 013 §4 requires MEANINGFUL interaction with both: not merely
+    standing next to them, but a resolved dispatch publishing the authored
+    reference. The oracle is the authored JSON, because asking the ROM which
+    reference it published and then checking it against the same ROM would
+    pass whatever the ROM did.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+
+    def _to_overworld(self, s, maps, walkable):
+        """Reach the overworld through ordinary play, not the selector."""
+        import world_routes as WR
+        trigger = next(tuple(t["at"])
+                       for t in maps["village"]["transitions"]
+                       if t["to"] == "overworld")
+        # EVERY OTHER TRIGGER IS AN OBSTACLE. Routing past only the parked
+        # NPCs walks onto whichever door is nearest and leaves the map.
+        self.assertTrue(
+            _navigate(s, maps["village"], walkable, trigger,
+                      avoid=WR.route_obstacles(maps["village"],
+                                               keep=trigger)),
+            "could not reach the village's overworld exit")
+        tap_step(s, BUTTON_DOWN)
+        s.wait_ready()
+        self.assertEqual(s.u8("demo_map"), maps["overworld"]["id"])
+
+    def test_both_eastern_npcs_resolve_their_authored_reference(self):
+        import world_routes as WR
+        maps, _ts, walkable = WR.load()
+        ow = maps["overworld"]
+        authored = {n["name"]: n for n in ow["npcs"]}
+        # THE OVERWORLD'S VILLAGE TRIGGER IS AT (8,14), ON THE PATH ROW THE
+        # RIVER CROSSING USES. A route that avoided only the parked NPCs
+        # stepped onto it from the arrival tile (8,15) and the player was
+        # returned to the village before reaching the river at all.
+        parked = WR.route_obstacles(ow)
+
+        s = support.WorldSession()
+        self._to_overworld(s, maps, walkable)
+
+        cases = (("o3", (29, 13), BUTTON_DOWN),
+                 ("o5", (29, 3), BUTTON_LEFT))
+        for name, stand, face in cases:
+            with self.subTest(npc=name):
+                npc = authored[name]
+                self.assertTrue(
+                    _navigate(s, ow, walkable, stand, tries=64, avoid=parked),
+                    f"could not reach {stand} to face {name}; the player is "
+                    f"at {(s.u8('player_mt_x'), s.u8('player_mt_y'))}")
+                _face(s, face)
+                seen, published = _tap_a(s)
+                self.assertIsNotNone(
+                    seen, f"facing {name} from {stand} published nothing")
+                result, def_id, ref, mp = seen
+                self.assertEqual(result, ACT_RESOLVED)
+                self.assertEqual(ref, npc["interact"],
+                                 f"{name} should publish its authored "
+                                 f"reference {npc['interact']}")
+                self.assertEqual(def_id, ow["npcs"].index(npc))
+                self.assertEqual(mp, ow["id"])
+                self.assertEqual(published, 1,
+                                 "a dispatch is a ONE-frame publication")
+
+
+class EmulatedDiagnosticSceneVisibility(unittest.TestCase):
+    """A diagnostic scene load is visible the moment it claims to be.
+
+    Assignment 013 §2 and §7. THIS TEST EXISTS BECAUSE TWO EXPLANATIONS OF
+    THE SAME BLACK SCREEN WERE WRONG.
+
+    The first, recorded in `M1D5_DEFERRED_ITEMS.md` §2 and repeated in two
+    other places, was "`load_scene` writes dark palettes and the real ones
+    have not been applied yet". Palette RAM says otherwise: it holds the
+    real, full-brightness values for the entire window. A diagnostic
+    selection never calls `fade_out`, so `fade_level` is zero and
+    `fade_colour` is the identity.
+
+    The second was mine: "one frame where the `ppu_mask` shadow reads $1C
+    while the register reads $00", with a `wait_frame` proposed to close it.
+    That is also wrong, and a frame-granular probe is why -- `run_frames(1)`
+    can return in the middle of `frame_begin`'s vblank wait, so a sub-frame
+    window looks like a whole frame. `ppu_render_on` tail-calls
+    `frame_begin`, which waits for vblank, writes PPUMASK **directly** from
+    the shadow and only then returns, so the discrepancy cannot outlive
+    `frame_begin` -- and `frame_begin` is inside `load_scene`.
+
+    WHAT IS ACTUALLY TRUE: the screen is black for twenty-seven frames of
+    DELIBERATE forced blank, which is what filling both physical nametables
+    costs, and by the time `load_scene` returns the register is published and
+    the destination is composed. The defect was in the OBSERVATION, not the
+    renderer: `demo_redraw` is cleared at the TOP of `load_scene`, so it
+    reports a REQUESTED redraw and never a completed one.
+
+    These assertions are RUNTIME evidence. `qualify_world_visibility.lua`
+    supplies the rendered-frame half under Mesen, which §7 requires
+    alongside it.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+
+    @classmethod
+    def setUpClass(cls):
+        support.require_world_build()
+        import measure_scene_visibility as M
+        cls.m = M.measure()
+
+    def test_ppumask_is_published_inside_frame_begin_inside_load_scene(self):
+        m = self.m
+        self.assertIsNotNone(m["publish_at"], "PPUMASK was never published")
+        self.assertLess(
+            m["render_on_at"], m["frame_begin_at"],
+            "frame_begin should be entered from inside ppu_render_on")
+        self.assertLess(
+            m["frame_begin_at"], m["publish_at"],
+            "PPUMASK publication should happen inside frame_begin")
+        # `load_scene returned` is the last entry, and publication precedes it.
+        returned = dict((name, at) for name, at in m["log"])
+        self.assertIn("load_scene returned", returned)
+        self.assertLess(
+            m["publish_at"], returned["load_scene returned"],
+            "PPUMASK must be published BEFORE load_scene returns; if it is "
+            "not, the shadow outlives the register and an observer reading "
+            "the shadow would be told a black screen is rendering")
+
+    def test_the_shadow_register_window_is_shorter_than_two_frames(self):
+        """The window is sub-frame, which is what made it look like a frame.
+
+        Bounded rather than pinned to a cycle count: it is one vblank wait,
+        so it is at most one frame plus the handful of cycles either side.
+        Pinning it exactly would fail on any unrelated change to the few
+        instructions around it and would prove nothing more.
+        """
+        self.assertIsNotNone(self.m["window_cycles"])
+        self.assertLess(
+            self.m["window_cycles"], 2 * 29781,
+            "the ppu_mask shadow/register disagreement spans more than two "
+            "frames, which would make it a real post-load window rather than "
+            "one vblank wait inside frame_begin")
+
+    def test_the_destination_is_already_composed_when_rendering_resumes(self):
+        """§2's destination OAM and scroll consistency, at publication.
+
+        If the player sprite were still parked, or the palettes dark, the
+        first rendered frame really would be wrong -- which is the renderer
+        defect this measurement rules out.
+        """
+        c = self.m["consistency"]
+        self.assertFalse(
+            c["oam0_parked"],
+            "OAM slot 0 is still parked at the moment rendering resumes, so "
+            "the first visible frame would carry no player sprite")
+        self.assertEqual(c["fade_level"], 0,
+                         "a diagnostic selection must not be mid-fade")
+        self.assertEqual(c["demo_redraw"], 0)
+        # The palettes are the authored ones, not darkened. Entry 0 of
+        # background palette 0 is the backdrop and is black by authorship;
+        # what matters is that the rest are NOT.
+        pal = bytes.fromhex(c["palette"])
+        self.assertGreater(
+            len({b for b in pal}), 4,
+            f"palette RAM holds only {sorted(set(pal))} at the moment "
+            f"rendering resumes, which would mean load_scene really did "
+            f"write dark palettes")
+
+    def test_demo_redraw_is_a_request_flag_not_a_readiness_flag(self):
+        """The observation defect, pinned so it cannot be forgotten.
+
+        `demo_redraw` is cleared at the top of `load_scene`, so it reads zero
+        for the whole forced blank. Anything that treats it as "the scene is
+        on screen" is reading a flag that cannot answer the question --
+        which is why `support.WorldSession.wait_ready` watches the frame
+        counter and OAM instead.
+        """
+        src = (support.REPO / "src" / "world" / "demo.s").read_text()
+        body = src[src.index(".proc load_scene"):]
+        body = body[:body.index(".endproc")]
+        clear = body.index("sta demo_redraw")
+        blank = body.index("jsr ppu_render_off")
+        self.assertLess(
+            clear, blank,
+            "demo_redraw is no longer cleared before forced blank begins; if "
+            "that changed deliberately, this test and the three documents "
+            "that describe the window need updating together")
+
+    def test_the_first_frame_after_the_load_really_renders(self):
+        f = self.m["first_rendered"]
+        self.assertNotEqual(f["register"], 0,
+                            "rendering is still disabled one frame after "
+                            "load_scene returned")
+        self.assertGreater(f["nt0_nonzero"], 800,
+                           "the first physical nametable is not filled")
+        self.assertGreater(f["nt1_nonzero"], 800,
+                           "the second physical nametable is not filled")
+        self.assertNotEqual(f["oam0_y"], 0xFF,
+                            "the player sprite is parked on the first "
+                            "rendered frame")

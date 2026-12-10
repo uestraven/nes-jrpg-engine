@@ -969,6 +969,215 @@ class HostNpcPlacementProtection(unittest.TestCase):
             f"is still using the unsound bound")
 
 
+class HostWorldAccessibility(unittest.TestCase):
+    """The connected world: every environment whole, every NPC approachable.
+
+    THIS IS THE CHECK THAT WAS MISSING FOR FOUR MILESTONES. The overworld's
+    river ran `W~~W` down columns 14-17 on all thirty rows with no crossing
+    anywhere, so the authored terrain was TWO connected components of 343 and
+    338 walkable metatiles -- and both entries, the spawn (8,8) and the village
+    arrival (8,15), were in the western one. Half that map had never been
+    reached by a player, a test or a measurement. The two NPCs recorded as
+    "unreachable" were simply on the far side.
+
+    A PER-TILE WALKABILITY CHECK CANNOT SEE THIS, and the compiler's existing
+    validators could not either: they ask whether an *essential* tile stays
+    connected to the spawn, which was true, rather than whether the whole map
+    does. These tests ask the second question, and they ask it as map
+    arithmetic, so they run in milliseconds and need no emulator.
+
+    Assignment 013 §7. `tools/break_river_barrier.py` is the negative control.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.maps, cls.ts, cls.limits, _ = fresh()
+        cls.by_name = {m["_name"]: m for m in cls.maps}
+
+    # ------------------------------------------------------------------ helpers
+    #: The four maps that are PLACES. `palette_demo` is M1-B's attribute test
+    #: pattern and `expanse` is M1-C's streaming fixture; both are reachable
+    #: only through the diagnostic selector and must stay that way, so neither
+    #: belongs in a connectivity claim about the demonstration world.
+    WORLD = ("village", "overworld", "interior", "storeroom")
+
+    def open_tiles(self, m):
+        return {(x, y)
+                for y in range(m["height"])
+                for x in range(m["width"])
+                if G._collision_of(self.ts, m["_grid"], x, y)
+                == G.COLLISION["open"]}
+
+    def entries(self, m):
+        """Every tile a player can legitimately come to stand on from outside:
+        the authored spawn, plus every arrival tile authored in another map."""
+        out = {tuple(m["spawn"])}
+        for other in self.maps:
+            for tr in other.get("_transitions") or []:
+                if tr["to_id"] == m["id"]:
+                    out.add(tuple(tr["enter"]))
+        return out
+
+    def blocked_by_npcs(self, m):
+        """Every tile a SOLID authored NPC could be standing on.
+
+        Conservative on purpose, and the project has a scar from the other
+        choice: a pacer is NOT assumed to vacate anything, so the whole of a
+        solid pacer's terrain-derived segment counts. A stationary solid NPC
+        contributes its own tile.
+        """
+        out = set()
+        for npc in m.get("_npcs") or []:
+            if not G._npc_is_solid(npc):
+                continue
+            if G._npc_moves(npc):
+                out |= G._segment_of(npc, m, self.ts)
+            else:
+                out.add(tuple(npc["at"]))
+        return out
+
+    def approach_tiles(self, m, npc, free):
+        return [t for t in ((npc["at"][0], npc["at"][1] - 1),
+                            (npc["at"][0], npc["at"][1] + 1),
+                            (npc["at"][0] - 1, npc["at"][1]),
+                            (npc["at"][0] + 1, npc["at"][1]))
+                if t in free]
+
+    # ------------------------------------------------------------------- tests
+    def test_every_world_map_is_one_connected_component_from_its_entries(self):
+        """Terrain connectivity: no walkable tile is stranded.
+
+        Flooded from EVERY entry, not just the spawn, because an arrival tile
+        is a way into a map too -- and in the overworld the two differ.
+        """
+        bad = {}
+        for name in self.WORLD:
+            m = self.by_name[name]
+            free = self.open_tiles(m)
+            seen = set()
+            for e in self.entries(m):
+                seen |= G._flood(free, e)
+            if seen != free:
+                comps = []
+                rest = set(free)
+                while rest:
+                    c = G._flood(rest, next(iter(sorted(rest))))
+                    comps.append(len(c))
+                    rest -= c
+                bad[name] = (len(seen), len(free), sorted(comps, reverse=True))
+        self.assertEqual(
+            bad, {},
+            "these maps have walkable terrain no player can ever stand on "
+            "(reachable, walkable, component sizes): " + repr(bad))
+
+    def test_every_authored_npc_is_approachable_through_the_connected_world(self):
+        """§7: ACTUAL approachability, not merely terrain connectivity.
+
+        Two things beyond the previous check. First, the route is found in a
+        grid with every solid NPC's possible tiles REMOVED, so an NPC walled
+        in by its neighbours fails even though the terrain around it is open.
+        Second, it starts from the map's entries rather than from anywhere,
+        so an approach tile in a stranded pocket does not count.
+        """
+        bad = {}
+        for name in self.WORLD:
+            m = self.by_name[name]
+            free = self.open_tiles(m)
+            walkable_free = free - self.blocked_by_npcs(m)
+            seen = set()
+            for e in self.entries(m):
+                # An entry tile may itself be inside nothing; it is protected
+                # terrain, so it is in `free` by construction.
+                seen |= G._flood(walkable_free | {e}, e)
+            for npc in m.get("_npcs") or []:
+                near = self.approach_tiles(m, npc, free)
+                ok = [t for t in near if t in seen]
+                if not ok:
+                    bad[f"{name}/{npc['name']}"] = {
+                        "at": tuple(npc["at"]),
+                        "walkable neighbours": near,
+                        "reachable neighbours": ok,
+                    }
+        self.assertEqual(
+            bad, {},
+            "these authored NPCs cannot be approached and faced by a player "
+            "who entered the map legitimately: " + repr(bad))
+
+    def test_the_river_crossing_is_what_connects_the_two_overworld_halves(self):
+        """The crossing is load bearing, and this says so in numbers.
+
+        Restoring the barrier here -- in the test, not in the data -- must
+        split the map back into 343 and 338. A test that merely asserted "one
+        component" would still pass if the halves were joined by something
+        else entirely, and would not record what the bridge is for.
+        """
+        m = self.by_name["overworld"]
+        free = self.open_tiles(m)
+        self.assertEqual(len(free), 689)
+
+        spawn = tuple(m["spawn"])
+        self.assertEqual(len(G._flood(free, spawn)), 689,
+                         "the whole overworld should be one component")
+
+        # The eight metatiles of the crossing, removed.
+        crossing = {(x, y) for x in range(14, 18) for y in (14, 15)}
+        self.assertTrue(crossing <= free,
+                        f"the crossing tiles are not all walkable: "
+                        f"{sorted(crossing - free)}")
+        severed = free - crossing
+        west = G._flood(severed, spawn)
+        east = severed - west
+        self.assertEqual(
+            (len(west), len(east)), (338, 343),
+            "without the crossing the overworld must split into the 338 "
+            "western and 343 eastern metatiles this bridge was authored to "
+            "join")
+
+    def test_the_crossing_shares_no_attribute_cell_with_the_river(self):
+        """The map's `$palette_rule` survives the bridge exactly.
+
+        The river is palette 1 and the grass beside it palette 0, and the rule
+        exists so the two never land in one attribute byte. Rows 14-15 are an
+        ALIGNED pair and `path` is palette 0, so both affected 2x2 blocks
+        become uniformly palette 0. If a future edit put the crossing on an
+        unaligned row pair, or used a palette-1 metatile, this fails.
+        """
+        m = self.by_name["overworld"]
+        pal = {mt["name"]: mt["palette"] for mt in self.ts["metatiles"]}
+        legend = m["legend"]
+        for bx in (14, 16):
+            cell = {pal[legend[m["rows"][y][x]]]
+                    for y in (14, 15) for x in (bx, bx + 1)}
+            self.assertEqual(
+                len(cell), 1,
+                f"the attribute cell at columns {bx}-{bx + 1}, rows 14-15 "
+                f"holds palettes {sorted(cell)}; the crossing must not mix "
+                f"palettes inside one attribute byte")
+
+    def test_the_diagnostic_fixtures_stay_out_of_the_world_graph(self):
+        """`palette_demo` and `expanse` are fixtures, not places.
+
+        One is M1-B's adversarial attribute pattern and the other M1-C's
+        64x60 streaming map. Connecting either to the world would make a test
+        pattern part of a demonstration adventure, which Assignment 013 §4
+        forbids. They stay reachable only through the diagnostic selector.
+        """
+        for name in ("palette_demo", "expanse"):
+            m = self.by_name[name]
+            self.assertFalse(
+                m.get("_transitions"),
+                f"{name} authored a transition; it is a diagnostic fixture "
+                f"and must stay outside the connected world")
+            inbound = [(o["_name"], tr["at"])
+                       for o in self.maps
+                       for tr in (o.get("_transitions") or [])
+                       if tr["to_id"] == m["id"]]
+            self.assertEqual(
+                inbound, [],
+                f"something transitions INTO the diagnostic fixture {name}: "
+                f"{inbound}")
+
+
 class HostRouteHelperSingleSource(unittest.TestCase):
     """There is ONE route finder, in tools/world_routes.
 

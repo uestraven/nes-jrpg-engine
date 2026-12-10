@@ -248,6 +248,7 @@ def main() -> int:
                          "world-player, world-scroll, world-seam, "
                          "world-entities, world-transitions, world-npcs, "
                          "world-collision, world-interact, "
+                         "world-visibility, "
                          "capture-transition, world-timing, "
                          "world-stress")
     ap.add_argument("--quiet", action="store_true")
@@ -437,6 +438,23 @@ def main() -> int:
                             "restored the presentation exactly -- neither of "
                             "which the Python emulator can see, because it "
                             "models PPU memory but not video.")
+
+    if want("world-visibility"):
+        suite.run_item("qualify_world_visibility.lua", "authentic",
+                       name="world-visibility", timeout=900,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-D.5 diagnostic scene visibility from ACTUAL "
+                            "VIDEO. Two explanations of the same black screen "
+                            "were wrong: load_scene does not write dark "
+                            "palettes, and rendering was off rather than on. "
+                            "This pairs the rendered frame with the runtime "
+                            "state every frame and bounds the window in which "
+                            "the ppu_mask SHADOW claims rendering while the "
+                            "screen is still flat -- the register follows the "
+                            "shadow by one vblank wait inside frame_begin, so "
+                            "at frame granularity it can coincide at most "
+                            "once. The Python emulator cannot see video at "
+                            "all, which is why this half has to live here.")
 
     if want("capture-transition"):
         suite.run_item("capture_transition.lua", "authentic",

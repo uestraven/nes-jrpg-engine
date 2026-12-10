@@ -257,7 +257,7 @@ The project's credibility rests on these.
 | **M1-D.2** | **complete, pending architectural review** — production NPC management. Map format 4, `ENT_MAX = 8`, map-authored NPCs, instantiate-all activation. **The bounded activation tier is implemented and NOT SHIPPED: it misses frame deadlines during row streaming.** `M1D2_REPORT.md` §6, `M1D2_HANDOFF.md` §3, `M1D2_INVESTIGATION.md`. Living description: `docs/architecture/NPC_MANAGEMENT.md` |
 | **M1-D.3** | **complete, architecturally AND owner-accepted** — `M1D3_CLOSURE.md` at `f8d7ad1`, ROM `2f493433…`. All eight owner validation items PASS. Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. The architect **revised the synthetic reservation from 4,500 to 3,750**, allocating 750 cycles/frame to collision; production keeps 4,500 and is well inside it. Authoring safety now derives a pacer's bound from **terrain**, not a radius. `M1D3_INVESTIGATION.md` (approved `38b9eea`), `M1D3_REPORT.md`, `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
 | **M1-D.4** | **complete, architecturally AND owner-accepted** — `M1D4_CLOSURE.md` at `22d5e2b`, ROM `9b64132f…`. All five owner validation items PASS; the Executive recorded "I am very satisfied with the current build". Interaction dispatch, **buffered** (012-A). `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes plus `act_pending`, one-frame publication, colour-emphasis demonstration feedback — **and distinguishing its two durations is NOT an outstanding acceptance requirement**. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4A_REPORT.md`, `M1D4_HANDOFF.md`, `M1D4A_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
-| **M1-D.5** | **assessment authorised; implementation NOT yet approved** — the integrated world demonstration (assignment 013). Administrative closure and the pre-implementation integration assessment only: `M1D5_INVESTIGATION.md`. **The overworld's river splits it into two components of 343 and 338 walkable metatiles with no crossing, so HALF THE MAP HAS NEVER BEEN REACHABLE** — `o3` and `o5` are merely on the far side. Deferred items: `M1D5_DEFERRED_ITEMS.md` |
+| **M1-D.5** | **complete, pending architectural review** — the integrated world demonstration. `M1D5_REPORT.md`, `M1D5_HANDOFF.md`, `M1D5_INVESTIGATION.md` (approved at `67b01d7`). **The whole change is EIGHT METATILES of map data**: `W~~W` → `####` at columns 14–17, rows 14–15 of the overworld. No runtime change, no new RAM, no NPC moved. The overworld goes from **two connected components of 343 and 338** walkable metatiles to **one of 689, 100% reachable**; `o3` and `o5` become approachable and both publish their authored references. **`o3` supplied the dispatch + row-streaming coincidence M1-D.4-A could not sample — 6,674 cycles, +2,174 — with no instrumented fixture.** ROM `e21ebecf…` |
 | M1-E and later | **not authorised.** Animated terrain belongs to M1-E |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
@@ -355,6 +355,37 @@ became a measurement of the tool. `HostRouteHelperSingleSource` forbids a
 second copy. **A route that merely needs to arrive somewhere must exclude
 parked tiles and transition triggers**; pass nothing only when the point is to
 walk *into* an entity.
+
+**`route_obstacles` IS THE ONE DEFINITION OF WHAT A ROUTE MUST NOT STEP ON,
+AND TRANSITION TRIGGERS ARE HALF OF IT.** The overworld's trigger back to the
+village sits at **(8,14), ON the path row the river crossing uses** — so a
+route that avoided only stationary solid NPCs stepped onto it from the arrival
+tile (8,15) and the player was returned to the village before reaching the
+river. Two test failures in M1-D.5, after CLAUDE.md had already recorded the
+rule. **A pacer's segment is deliberately NOT an obstacle**: a pacer vacates
+every tile it enters, so it can **delay** a route but never deny it — which
+means a replayed walk must **retry a refused step** rather than call it a
+stall. The village merchant paces straight across the shortest way to the west
+door, and the integrated traversal records 12 refusals because of it.
+
+**A TRANSITION ENDS A WHOLE ROUTE STEP, NOT JUST ITS CURRENT LEG.** Breaking
+only the inner leg loop kept walking the remaining legs in the *destination*
+map and reported the stall twenty metatiles from where it began.
+
+**`demo_redraw` INDICATES A REQUESTED REDRAW, NOT A COMPLETED SCENE, AND THE
+`ppu_mask` SHADOW IS NOT PROOF THAT A FRAME HAS RENDERED.** `load_scene` takes
+**825,256 cycles — 27.7 frames — and the screen is black for 27 of them
+because rendering is OFF**, which is what filling both physical nametables
+costs. `demo_redraw` is cleared at the *top* of `load_scene`, so it reads zero
+throughout. `ppu_render_on` writes the shadow and tail-calls `frame_begin`,
+which waits for vblank, writes PPUMASK **directly** and only then returns — so
+the register follows the shadow by one vblank wait **inside `load_scene`**, and
+the window is **sub-frame**. Three documents said `load_scene` writes dark
+palettes (it does not; a diagnostic selection never fades and `fade_colour` at
+level 0 is the identity) and a fourth said rendering was enabled. **All four
+are corrected and the runtime was NOT changed**: no `wait_frame`, no
+`scene_visible` byte. `M1D5_REPORT.md` §2. The mention in `src/world/demo.s`
+is correct — it describes the *walked* path.
 
 **MEASURE A MAP'S CONNECTED COMPONENTS, NOT JUST WHETHER A TILE IS
 WALKABLE.** The overworld's river runs `W~~W` down columns 14–17 on **all

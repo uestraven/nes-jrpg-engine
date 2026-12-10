@@ -132,13 +132,26 @@ and **do not believe a control that passes.**
 ## 6. Loose ends
 
 1. **Nothing interprets a reference.** `act_id` is published and unused.
-2. **Two overworld NPCs — o3 (29,14) and o5 (28,3) — are unreachable.**
-   Pre-existing; the player can never stand next to them.
-3. **A pre-existing black-screen window after a map selection:** rendering
+2. ~~**Two overworld NPCs — o3 (29,14) and o5 (28,3) — are unreachable.**~~
+   **RESOLVED in M1-D.5, and the diagnosis here was too narrow.** They were
+   not two awkward placements: the overworld's river ran the full height of
+   the map with no crossing, so it was **two connected components of 343 and
+   338 walkable metatiles** and both NPCs were simply on the far side. Half
+   the map was unreachable. An eight-metatile river crossing fixed all of it
+   — `M1D5_INVESTIGATION.md` §2.
+3. ~~**A pre-existing black-screen window after a map selection:** rendering
    enabled, `demo_redraw` zero, `fade_level` zero, dark palettes not yet
-   applied. Reproduced with dispatch stubbed, so not caused by this
-   milestone. `qualify_world_npcs.lua` now asserts the scene becomes visible
-   before counting flat frames.
+   applied.~~ **WRONG ON BOTH COUNTS, corrected in M1-D.5.** Rendering was
+   **off**, and the palettes were the real full-brightness ones throughout.
+   The screen is black for **27 frames of deliberate forced blank**, which is
+   what filling both physical nametables costs. `demo_redraw` reads zero for
+   all of them because it is cleared at the *top* of `load_scene`: **it
+   indicates a REQUESTED redraw, not a completed scene.** The `ppu_mask`
+   shadow read `$1C` while the register still read `$00` for one vblank wait
+   **inside `frame_begin`, inside `load_scene`** — a sub-frame window, and
+   **the shadow alone is never proof that a frame has rendered.** An
+   observation defect, not a renderer defect; no runtime change was needed.
+   `M1D5_DEFERRED_ITEMS.md` §2 has the measurements.
 4. **No automatic NPC facing change**, no new animation behaviour, and the
    `ENT_BEH_ANIM` idle-animation limitation stands untouched.
 5. **Nothing is physically verified.**
