@@ -321,7 +321,7 @@ tests run. All of it, on the **new** production ROM:
 | | |
 |---|---|
 | **reconciled gate** | **909 / 909**, zero failures, errors, **skips**, missing, duplicated or unexpected |
-| | 873 at M1 closure + 15 banked-execution + 21 host ABI/isolation/stack tests |
+| the 36 new tests | **873** at M1 closure, **+6** `HostStackDepthTool` (assignment 016, never gated until now), **+8** `HostBankedExecutionAbi`, **+7** `HostBankedProbeIsolation`, **+15** `test_emulated_banked.py` = **909** |
 | **authentic Mesen** | **41 items, 1,801 checks, 0 items failed** |
 | **mapper-write timing, RETAINED** | **1,308 rendering-enabled R0 writes, 0 outside vertical blank** |
 | minimum remaining vblank | **111 cycles** — unchanged from M1 closure |
