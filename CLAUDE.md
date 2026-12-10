@@ -258,7 +258,7 @@ The project's credibility rests on these.
 | **M1-D.3** | **complete, architecturally AND owner-accepted** — `M1D3_CLOSURE.md` at `f8d7ad1`, ROM `2f493433…`. All eight owner validation items PASS. Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. The architect **revised the synthetic reservation from 4,500 to 3,750**, allocating 750 cycles/frame to collision; production keeps 4,500 and is well inside it. Authoring safety now derives a pacer's bound from **terrain**, not a radius. `M1D3_INVESTIGATION.md` (approved `38b9eea`), `M1D3_REPORT.md`, `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
 | **M1-D.4** | **complete, architecturally AND owner-accepted** — `M1D4_CLOSURE.md` at `22d5e2b`, ROM `9b64132f…`. All five owner validation items PASS; the Executive recorded "I am very satisfied with the current build". Interaction dispatch, **buffered** (012-A). `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes plus `act_pending`, one-frame publication, colour-emphasis demonstration feedback — **and distinguishing its two durations is NOT an outstanding acceptance requirement**. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4A_REPORT.md`, `M1D4_HANDOFF.md`, `M1D4A_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
 | **M1-D.5** | **complete, architecturally AND owner-accepted** — `M1D5_CLOSURE.md` at `8bab1d8`, ROM `e21ebecf…`. **All eight owner validation items PASS, no Executive observations.** The integrated world: **eight metatiles of map data** — `W~~W` → `####` at columns 14–17, rows 14–15 — turned the overworld from **two connected components of 343 and 338** walkable metatiles into **one of 689, 100% reachable**. No runtime change, no new RAM, no NPC moved. 747/747, 37 Mesen items, 1,740 checks. `M1D5_REPORT.md`, `M1D5_HANDOFF.md`, `M1D5_INVESTIGATION.md` |
-| **M1-E** | **feasibility investigation authorised; implementation NOT approved** — animated terrain, **water only**. Assignment 014. The Executive approved investigating it while expressing concern about CPU and vertical-blank cost, and **Outcome C — not worthwhile — is explicitly acceptable.** Do not force implementation because M1-E exists in the roadmap |
+| **M1-E** | **technical prototype complete, pending architectural AND artistic review** — animated water. `M1E_REPORT.md`, `M1E_INVESTIGATION.md` (Outcome B accepted at `358debf`). **One write to MMC3 R0 per animation step: zero VRAM queue bytes, zero new persistent RAM, 6 KiB of CHR.** Measured: **14 cycles entry-to-return on an ordinary frame (20 with the `jsr`), 92 (98) on an animation frame**, `water_init` 80 (86) once per scene load. The binding production workload is **4,748 idle, +248** against 4,500 with animation running — **22 cycles** on that frame — and the dispatch + row-streaming qualification is preserved (6,660 against 6,674). Four candidate ROMs in `evidence/m1e-candidates/`; **the artistic choice is the Executive's and I have not made it** |
 | M1-F and later | **not authorised** |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
@@ -428,6 +428,51 @@ level 0 is the identity) and a fourth said rendering was enabled. **All four
 are corrected and the runtime was NOT changed**: no `wait_frame`, no
 `scene_visible` byte. `M1D5_REPORT.md` §2. The mention in `src/world/demo.s`
 is correct — it describes the *walked* path.
+
+**A GLOBAL CONSTANT IS NOT USABLE IN `.if` OR `.repeat` INSIDE A `.proc`.**
+`.proc` opens a ca65 scope, and an assembler *directive* resolves a bare name
+in the current scope only — then reports **"Constant expression expected"**,
+which says nothing about scope and sends you looking for a missing include.
+Use the `::` global qualifier. An ordinary *instruction* operand is resolved
+later and does not need it. `src/world/water.s` and `src/world/renderer.s`
+both carry the note at the site.
+
+**`water_tick` MUST BE CALLED IMMEDIATELY AFTER `jsr wait_frame`, AND ONE LINE
+EARLIER IS A WHOLE FRAME EARLIER.** The position above `wait_frame` is the
+*end* of the previous iteration's work, i.e. mid-visible-frame: the MMC3 R0
+write landed at frame cycle 3,700–19,200 and would tear the screen. Measured,
+not reasoned — reading the code did not catch it. `wait_frame` returns **inside
+vblank in 104 of 104 samples with 337–984 cycles left**, and the bank-data
+write is observed **25 of 25 inside vblank with 883–900 cycles of margin**.
+**That margin is a cliff:** a future NMI workload (a sound driver) that
+lengthens the handler by ~780 cycles moves the write into the visible region.
+`tools/break_water_timing.py` is the control and
+`tools/measure_water.py`'s "INSIDE vblank" line is the check — **the Mesen
+rendered-frame item does NOT catch a mistimed write**, and three attempts at a
+video-based tear test all passed on the broken build. `M1E_REPORT.md` §5.
+
+**"INSIDE A WINDOW" IS NOT "THE SUBTRACTION IS POSITIVE."** A vblank-margin
+check written as `end - cycle > 0` is also true for the entire visible region;
+it reported 25 of 25 writes inside vblank while every one was mid-frame. Test
+`0 < margin <= window_length`.
+
+**`H.has("<symbol>")` IS FALSE FOR A SYMBOL THAT EXISTS BUT IS NOT IN THE LUA
+PRELUDE**, so it cannot distinguish "this build lacks the feature" from "I
+forgot to export it". The water harness used it to detect a static build,
+took that path on an animated ROM, asserted the symbol's own absence and
+**passed with one check while verifying nothing** — the sixth vacuous test
+found here. Discriminate on generated authored data instead, and assert the
+symbols ARE present on a build that should have them.
+
+**THE WATER BANK SEQUENCE IS 0, 8, 10, 12 AND IS NOT AN ARITHMETIC
+PROGRESSION.** Units 2–3 are MMC3 R1's window and 4–7 are the sprite set and
+its reservation, so incrementing by two selects unit 2 and swaps 2 KiB of
+zeros into the background pattern table. The runtime indexes a table;
+`HostWaterAnimation` asserts the sequence is still not a progression, so that
+if it ever becomes one the comment explaining why the table exists fails with
+it. **A generated TABLE belongs in a file one module includes** — a label in
+`world_defs.inc` is emitted into every object, because `world.inc` includes it
+everywhere.
 
 **MEASURE A MAP'S CONNECTED COMPONENTS, NOT JUST WHETHER A TILE IS
 WALKABLE.** The overworld's river runs `W~~W` down columns 14–17 on **all
