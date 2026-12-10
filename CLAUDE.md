@@ -256,8 +256,9 @@ The project's credibility rests on these.
 | **M1-D.1** | **complete, architecturally accepted** — connected environments and map transitions, owner-approved Candidate B2 presentation. Accepted at `0102d85`, production ROM `97597124…`. `M1D1_REPORT.md`, `M1D1_HANDOFF.md`, `M1D1_TRANSITION_REVIEW.md` (closed). The living description is `docs/architecture/MAP_TRANSITIONS.md` |
 | **M1-D.2** | **complete, pending architectural review** — production NPC management. Map format 4, `ENT_MAX = 8`, map-authored NPCs, instantiate-all activation. **The bounded activation tier is implemented and NOT SHIPPED: it misses frame deadlines during row streaming.** `M1D2_REPORT.md` §6, `M1D2_HANDOFF.md` §3, `M1D2_INVESTIGATION.md`. Living description: `docs/architecture/NPC_MANAGEMENT.md` |
 | **M1-D.3** | **complete, architecturally AND owner-accepted** — `M1D3_CLOSURE.md` at `f8d7ad1`, ROM `2f493433…`. All eight owner validation items PASS. Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. The architect **revised the synthetic reservation from 4,500 to 3,750**, allocating 750 cycles/frame to collision; production keeps 4,500 and is well inside it. Authoring safety now derives a pacer's bound from **terrain**, not a radius. `M1D3_INVESTIGATION.md` (approved `38b9eea`), `M1D3_REPORT.md`, `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
-| **M1-D.4** | **complete, pending architectural review** — interaction dispatch, **buffered** (012-A). `M1D4A_REPORT.md`. `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes, one-frame publication, colour-emphasis demonstration feedback. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
-| M1-D.5 and later | **not authorised.** Items recorded for its assessment: `M1D5_DEFERRED_ITEMS.md` — two unreachable overworld NPCs (content integration), the post-map-selection black-screen window (presentation), and the demonstration flash, which is **not** gameplay presentation |
+| **M1-D.4** | **complete, architecturally AND owner-accepted** — `M1D4_CLOSURE.md` at `22d5e2b`, ROM `9b64132f…`. All five owner validation items PASS; the Executive recorded "I am very satisfied with the current build". Interaction dispatch, **buffered** (012-A). `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes plus `act_pending`, one-frame publication, colour-emphasis demonstration feedback — **and distinguishing its two durations is NOT an outstanding acceptance requirement**. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4A_REPORT.md`, `M1D4_HANDOFF.md`, `M1D4A_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
+| **M1-D.5** | **assessment authorised; implementation NOT yet approved** — the integrated world demonstration (assignment 013). Administrative closure and the pre-implementation integration assessment only: `M1D5_INVESTIGATION.md`. **The overworld's river splits it into two components of 343 and 338 walkable metatiles with no crossing, so HALF THE MAP HAS NEVER BEEN REACHABLE** — `o3` and `o5` are merely on the far side. Deferred items: `M1D5_DEFERRED_ITEMS.md` |
+| M1-E and later | **not authorised.** Animated terrain belongs to M1-E |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
 `can_step` compared the raw `mt_flags` byte against `COLL_OPEN` instead of
@@ -354,6 +355,17 @@ became a measurement of the tool. `HostRouteHelperSingleSource` forbids a
 second copy. **A route that merely needs to arrive somewhere must exclude
 parked tiles and transition triggers**; pass nothing only when the point is to
 walk *into* an entity.
+
+**MEASURE A MAP'S CONNECTED COMPONENTS, NOT JUST WHETHER A TILE IS
+WALKABLE.** The overworld's river runs `W~~W` down columns 14–17 on **all
+thirty rows** with no crossing, so the authored terrain is **two components of
+343 and 338 walkable metatiles** and both entries are in the western one.
+**Half that map had never been reachable by anything — player, test or
+measurement — for four milestones**, and the 338-of-681 figure was recorded in
+M1-D.4 as a property of two NPCs rather than of the map. A per-tile
+walkability check cannot see this; a flood fill from every entry (spawn plus
+every inbound transition arrival) sees it in milliseconds.
+`M1D5_INVESTIGATION.md` §2.
 
 **In a Mesen harness, tap a step — never hold until the target appears.** A
 held direction starts the next step in the same frame the current one
