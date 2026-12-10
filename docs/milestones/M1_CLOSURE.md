@@ -91,6 +91,17 @@ the assessment:
 | wall clock, 4 workers | 1,811 s |
 | production ROM after the run | **unchanged** |
 
+**WHERE THE GATE RAN, PRECISELY.** On the tree at `8ba459f`. Three commits
+follow it and they change **only** documentation, the release packager and the
+generated package — `git diff --stat 8ba459f..HEAD` is seven files, none of
+them engine source, a test fixture or a generator. **All three ROMs are
+byte-identical to the ones the gate ran against**
+(`2e14dbc3…`, `952fd457…`, `05a6f304…`), so every emulated and Mesen result
+stands unchanged, and **the whole host suite was re-run at HEAD** — which is
+what covers the tests that read those documents, `HostDocumentedTestsExist`
+among them. Said this way rather than as "the gate passed at HEAD", because
+those are different claims.
+
 `make test-parallel`, the full inventory. **A gate run reports zero skips**,
 and the recipe begins `unset JRPG_QUICK` so an inherited variable cannot skip
 the three 36,230-frame stability runs. The runner reconciles its inventory as
