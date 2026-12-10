@@ -1,11 +1,8 @@
 {
-  "commit": "1de396e983d6ec7e2ce7b5e48e21e2bef009d65c",
-  "commit_short": "1de396e",
-  "subject": "015-A: M1-F report and proposed M1 closure record",
-  "tree_clean": false,
-  "modified_paths": [
-    "elease-engine/REVISION.json",
-    "release-engine/SHA256SUMS",
-    "release-engine/rom/jrpg-engine-demo-manifest.json"
-  ]
+  "commit": "c3072eb01c0fdf9b542ffab20f2aa29d66b34f8d",
+  "commit_short": "c3072eb",
+  "subject": "015-A: the release packager reads the revision before it writes",
+  "source_tree_clean": true,
+  "$clean_note": "Excludes this package's own directory: the script writes REVISION.json and SHA256SUMS, so counting them would make every package claim to be dirty.",
+  "modified_paths": null
 }
