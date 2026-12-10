@@ -248,7 +248,7 @@ def main() -> int:
                          "world-player, world-scroll, world-seam, "
                          "world-entities, world-transitions, world-npcs, "
                          "world-collision, world-interact, "
-                         "world-visibility, world-water, "
+                         "world-visibility, world-water, clamp-capture, "
                          "capture-transition, world-timing, "
                          "world-stress")
     ap.add_argument("--quiet", action="store_true")
@@ -473,6 +473,17 @@ def main() -> int:
                             "at frame granularity it can coincide at most "
                             "once. The Python emulator cannot see video at "
                             "all, which is why this half has to live here.")
+
+    if want("clamp-capture"):
+        suite.run_item("experiment_clamp_attr.lua", "authentic",
+                       name="clamp-capture", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="Assignment 014-A: authentic screenshots around "
+                            "the eastern camera clamp, where the leftmost "
+                            "visible background column renders in the wrong "
+                            "palette. An EXPERIMENT -- it asserts almost "
+                            "nothing and exists to produce evidence a human "
+                            "looks at.")
 
     if want("capture-transition"):
         suite.run_item("capture_transition.lua", "authentic",

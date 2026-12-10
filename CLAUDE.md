@@ -259,6 +259,7 @@ The project's credibility rests on these.
 | **M1-D.4** | **complete, architecturally AND owner-accepted** — `M1D4_CLOSURE.md` at `22d5e2b`, ROM `9b64132f…`. All five owner validation items PASS; the Executive recorded "I am very satisfied with the current build". Interaction dispatch, **buffered** (012-A). `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes plus `act_pending`, one-frame publication, colour-emphasis demonstration feedback — **and distinguishing its two durations is NOT an outstanding acceptance requirement**. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4A_REPORT.md`, `M1D4_HANDOFF.md`, `M1D4A_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
 | **M1-D.5** | **complete, architecturally AND owner-accepted** — `M1D5_CLOSURE.md` at `8bab1d8`, ROM `e21ebecf…`. **All eight owner validation items PASS, no Executive observations.** The integrated world: **eight metatiles of map data** — `W~~W` → `####` at columns 14–17, rows 14–15 — turned the overworld from **two connected components of 343 and 338** walkable metatiles into **one of 689, 100% reachable**. No runtime change, no new RAM, no NPC moved. 747/747, 37 Mesen items, 1,740 checks. `M1D5_REPORT.md`, `M1D5_HANDOFF.md`, `M1D5_INVESTIGATION.md` |
 | **M1-E** | **technical prototype complete, pending architectural AND artistic review** — animated water. `M1E_REPORT.md`, `M1E_INVESTIGATION.md` (Outcome B accepted at `358debf`). **One write to MMC3 R0 per animation step: zero VRAM queue bytes, zero new persistent RAM, 6 KiB of CHR.** Measured: **14 cycles entry-to-return on an ordinary frame (20 with the `jsr`), 92 (98) on an animation frame**, `water_init` 80 (86) once per scene load. The binding production workload is **4,748 idle, +248** against 4,500 with animation running — **22 cycles** on that frame — and the dispatch + row-streaming qualification is preserved (6,660 against 6,674). Four candidate ROMs in `evidence/m1e-candidates/`; **the artistic choice is the Executive's and I have not made it** |
+| **M1-E-A** | **investigation complete, no correction implemented** — the eastern camera-boundary palette defect the owner found. `M1EA_INVESTIGATION.md`, evidence in `evidence/m1ea-clamp/`. **Candidate B's artwork and cadence are owner-approved in principle; final technical acceptance is withheld** |
 | M1-F and later | **not authorised** |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
@@ -428,6 +429,40 @@ level 0 is the identity) and a fourth said rendering was enabled. **All four
 are corrected and the runtime was NOT changed**: no `wait_frame`, no
 `scene_visible` byte. `M1D5_REPORT.md` §2. The mention in `src/world/demo.s`
 is correct — it describes the *walked* path.
+
+**THE WINDOW INVARIANT `[c0+1, c0+32]` IS FALSE AT A CLAMPED CAMERA, AND IT
+COSTS 8 VISIBLE PIXELS.** `stream_column` streams world column `c0+32` moving
+east. At `cam_x == cam_max_x` the rightmost real column is `c0+31`, so the
+crossing stages a column **one past the end of the map** — palette 0 — into
+the aliased physical column, whose attribute quadrant is **shared with the
+leftmost VISIBLE column**. On the overworld that is the river: measured **8 px
+at screen x 8–15, 208 px of 240 tall, permanent** while the camera stays
+clamped, **tiles correct and palette wrong**. The M1-C seam contract predicts
+**zero** error at that phase (`s = 0`), so this is outside it, and the
+artifact is entirely **outside** the 8-pixel mask rather than hidden by it.
+
+**THE SAME DEFECT WAS FIXED ONCE, IN ONE OF THE TWO PLACES IT OCCURS.**
+`stream.s:896` in `stream_prepare_scene` carries the guard and describes the
+symptom in the same words — "8 pixels wide at screen x 8-15, full height".
+`stream_column` reaches the identical state at a clamp and has no equivalent.
+**When you fix a shared-quadrant ownership bug, check both the preparation and
+the scrolling path.**
+
+**THE ATTRIBUTE ORACLE HAS NEVER SEEN A CLAMPED CAMERA.**
+`EmulatedWorldAttributePalettes` runs on `MAP = 4 # … where nothing is
+clamped`, the stability runs use the same map, and `qualify_world.lua` checks
+maps whose camera *cannot* move. The clamp is the one camera state nothing
+examined. **And map 4 cannot host the test**: at its own eastern clamp the
+defect is present and **invisible**, because the left-edge column there is
+palette 0 — the same as the stale value. A test placed there passes
+vacuously. `M1EA_INVESTIGATION.md` §3.
+
+**M1-D.5's RIVER CROSSING MADE A LATENT M1-C DEFECT REACHABLE.** The eastern
+clamp needs the player at metatile x ≥ 23; before the crossing the eastern half
+was unreachable and `cam_x` could not exceed about 96. Opening terrain can
+expose streaming states nothing has ever rendered — the defect is identical on
+`e21ebecf…` and on the static baseline, so it is **not** caused by animated
+water.
 
 **A GLOBAL CONSTANT IS NOT USABLE IN `.if` OR `.repeat` INSIDE A `.proc`.**
 `.proc` opens a ca65 scope, and an assembler *directive* resolves a bare name
