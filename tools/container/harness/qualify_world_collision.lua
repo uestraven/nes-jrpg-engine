@@ -105,15 +105,11 @@ local function settle()
 end
 
 local function reachMap(name)
-  local trail = {}
   for _ = 1, 12 do
     if MAP_NAMES[H.u8("demo_map")] == name then return true end
-    local ok = H.selectMap()
+    H.selectMap()
     settle()
-    trail[#trail + 1] = tostring(ok) .. ":" .. tostring(H.u8("demo_map"))
   end
-  H.check(false, "reachMap(" .. name .. ") trail "
-          .. table.concat(trail, " "))
   return MAP_NAMES[H.u8("demo_map")] == name
 end
 
@@ -360,12 +356,8 @@ local function main()
           .. #visited)
 
   -- A long traversal with contention sampled every frame.
-  local gotBusy = reachMap(PLAN.bounded_map)
-  H.check(gotBusy,
-          "collision: reached the busiest map for the traversal (wanted "
-          .. PLAN.bounded_map .. ", on "
-          .. tostring(MAP_NAMES[H.u8("demo_map")]) .. ", redraw "
-          .. H.u8("demo_redraw") .. ", step " .. H.u8("player_step") .. ")")
+  H.check(reachMap(PLAN.bounded_map),
+          "collision: reached the busiest map for the traversal")
   local frames, worstOam = 0, 64
   for _, dir in ipairs({ "right", "down", "left", "up" }) do
     for _ = 1, 200 do

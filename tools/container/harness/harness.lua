@@ -452,60 +452,64 @@ end
 function H.selectMap(limit)
   limit = limit or 180
   local tracking = H.has("demo_map")
-  local before = tracking and H.u8("demo_map") or nil
 
-  -- B GOES DOWN ONCE AND STAYS DOWN; only A is pulsed.
+  -- BOTH BUTTONS GO DOWN ON THE SAME FRAME, and that is not a convenience.
   --
-  -- B's own new-press cycles the region, which is harmless exactly once --
-  -- the map change resets demo_region to zero, so the action being modified
-  -- erases the side effect. But a RETRY that pressed B again would cycle the
-  -- region again without a matching map change, and the harness would end up
-  -- in a region it never asked for. That is not theoretical: it drifted the
-  -- overworld far enough to make a legitimately uniform area look like a
-  -- flat-fill rendering failure.
+  -- handle_input tests A first and returns, so a simultaneous press cycles
+  -- the map and NEVER reaches B's region handler: exactly ONE scene load,
+  -- and no region advance for the map change to undo.
   --
-  -- A IS PULSED RATHER THAN HELD because the ROM needs pad1_new's A bit, and
-  -- the advance is confirmed against demo_map rather than assumed from the
-  -- press being seen -- a press landing during a forced-blank scene load is
-  -- not sampled at all.
-  held1 = { b = true }
-  local seen = false
-  for _ = 1, limit do
-    H.wait(1)
-    if H.u8("pad1") ~= 0 then seen = true; break end
-  end
-  if not seen then held1 = {}; return false end
-  -- Let B's own region reload finish before asking for the map.
-  if H.has("demo_redraw") then
-    for _ = 1, limit do
-      if H.u8("demo_redraw") == 0 then break end
-      H.wait(1)
-    end
-  end
-
-  local ok = false
-  for _ = 1, 3 do
+  -- Pressing B first and then A also works, but costs a SECOND scene load.
+  -- An earlier version of this helper did that, and it broke two harnesses
+  -- that had passed for milestones: world-timing measures the bytes a scene
+  -- load writes and saw exactly double, and world-stress ran out of its
+  -- frame budget. H.selectMap must be as cheap as the single press it
+  -- replaced.
+  --
+  -- THE ADVANCE IS VERIFIED against demo_map rather than inferred from the
+  -- press being seen. A press that lands while a forced-blank scene load is
+  -- in progress is not sampled at all -- pad1 goes non-zero from a stale
+  -- read and the map never changes. Measured: about half of them.
+  for _ = 1, 4 do
+    local before = tracking and H.u8("demo_map") or nil
     held1 = { b = true, a = true }
-    H.wait(4)
-    held1 = { b = true }
-    if not tracking then ok = true; break end
+    local seen = false
     for _ = 1, limit do
-      if H.u8("demo_map") ~= before then ok = true; break end
       H.wait(1)
+      if H.u8("pad1") ~= 0 then seen = true; break end
     end
-    if ok then break end
-    H.wait(4)
-  end
-
-  held1 = {}
-  H.wait(2)
-  if H.has("demo_redraw") then
-    for _ = 1, limit do
-      if H.u8("demo_redraw") == 0 then break end
-      H.wait(1)
+    held1 = {}
+    H.wait(2)
+    if seen then
+      if not tracking then return true end
+      for _ = 1, limit do
+        if H.u8("demo_map") ~= before then
+          if H.has("demo_redraw") then
+            for _ = 1, limit do
+              if H.u8("demo_redraw") == 0 then break end
+              H.wait(1)
+            end
+          end
+          -- WAIT FOR THE PAD TO READ CLEAR BEFORE HANDING BACK.
+          --
+          -- input_poll runs in the NMI, which is OFF during the forced-blank
+          -- scene load, so pad1 keeps the stale A|B value across it. H.press
+          -- waits only for pad1 to be NON-ZERO, so the very next press --
+          -- SELECT, in world-entities -- saw the stale value, believed it
+          -- had been observed, and released before the ROM ever got a SELECT
+          -- edge. The population never cycled and the harness reported one
+          -- population instead of ten.
+          for _ = 1, limit do
+            if H.u8("pad1") == 0 then break end
+            H.wait(1)
+          end
+          return true
+        end
+        H.wait(1)
+      end
     end
   end
-  return ok
+  return false
 end
 
 function H.release(frames, port)

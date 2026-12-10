@@ -256,7 +256,7 @@ The project's credibility rests on these.
 | **M1-D.1** | **complete, architecturally accepted** — connected environments and map transitions, owner-approved Candidate B2 presentation. Accepted at `0102d85`, production ROM `97597124…`. `M1D1_REPORT.md`, `M1D1_HANDOFF.md`, `M1D1_TRANSITION_REVIEW.md` (closed). The living description is `docs/architecture/MAP_TRANSITIONS.md` |
 | **M1-D.2** | **complete, pending architectural review** — production NPC management. Map format 4, `ENT_MAX = 8`, map-authored NPCs, instantiate-all activation. **The bounded activation tier is implemented and NOT SHIPPED: it misses frame deadlines during row streaming.** `M1D2_REPORT.md` §6, `M1D2_HANDOFF.md` §3, `M1D2_INVESTIGATION.md`. Living description: `docs/architecture/NPC_MANAGEMENT.md` |
 | **M1-D.3** | **complete, architecturally AND owner-accepted** — `M1D3_CLOSURE.md` at `f8d7ad1`, ROM `2f493433…`. All eight owner validation items PASS. Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. The architect **revised the synthetic reservation from 4,500 to 3,750**, allocating 750 cycles/frame to collision; production keeps 4,500 and is well inside it. Authoring safety now derives a pacer's bound from **terrain**, not a radius. `M1D3_INVESTIGATION.md` (approved `38b9eea`), `M1D3_REPORT.md`, `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
-| **M1-D.4** | **complete, pending architectural review** — interaction dispatch. `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes, one-frame publication, colour-emphasis demonstration feedback. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
+| **M1-D.4** | **complete, pending architectural review** — interaction dispatch, ROM `23241ee9…`, gate 724/724, Mesen 1,716 checks. `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes, one-frame publication, colour-emphasis demonstration feedback. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
 | M1-D.5 and later | **not authorised** |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
@@ -489,6 +489,18 @@ in each language** — `support.WorldSession.cycle_map()`,
 gesture out again. **The M0 diagnostic ROM's contract is untouched:** its A is
 still the menu button, so `tools/measure_timing.py` and the `qualify_diag` /
 `qualify_save` / `qualify_session` harnesses keep pressing A alone.
+
+**`H.selectMap()` MUST STAY AS CHEAP AS THE SINGLE PRESS IT REPLACED, AND
+MUST LEAVE `pad1` READING CLEAR.** M1-D.4's first version pressed B, waited
+for the region reload, then pulsed A — and broke three Mesen items that had
+passed for milestones: `world-timing` saw exactly double the scene-load bytes,
+`world-stress` ran out of frames, and `world-entities` discovered one
+benchmark population instead of ten. That last one is the trap worth
+remembering: **`input_poll` runs in the NMI, which is OFF during a
+forced-blank scene load, so `pad1` keeps its stale value across it** — and
+`H.press` waits only for `pad1` to be non-zero, so the next press mistakes the
+stale value for its own and releases before the ROM sees an edge. Press both
+buttons on the same frame, and wait for the pad to clear before returning.
 
 **`act_result` IS A ONE-FRAME PUBLICATION AND A READER MUST SAMPLE EVERY
 FRAME.** `interact_update` clears all four `act_*` bytes at the top of every
