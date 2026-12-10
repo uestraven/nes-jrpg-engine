@@ -81,6 +81,19 @@ def main():
                     help="1 is the overworld: the production map that "
                          "actually scrolls and streams")
     ap.add_argument("--attempts", type=int, default=40)
+    ap.add_argument("--phase-offset", type=int, default=0,
+                    help="idle frames inserted before the route begins.")
+    ap.add_argument("--phase-pause", type=int, default=0,
+                    help="idle frames inserted MID-ROUTE, immediately before "
+                         "each measured approach, with the camera STOPPED. A "
+                         "second, more direct lever on the animation phase: "
+                         "frame_count advances while the streamer does not, "
+                         "so it decouples the two periods. --phase-offset "
+                         "also shifts the phase -- offsets 0 and 1 happened "
+                         "to coincide on the same worst frame and offset 2 "
+                         "did not -- so both are useful and neither is "
+                         "guaranteed to reach every alignment on its own. "
+                         "Assignment 014-B §3. AUTHENTIC: idle frames only.")
     a = ap.parse_args()
 
     sym = maplib.symbols(pathlib.Path(a.map), pathlib.Path(a.dbg))
@@ -93,6 +106,9 @@ def main():
         raise SystemExit(f"could not select map {a.on_map}")
     if not fb.set_state(0):
         raise SystemExit("could not reach the production population")
+
+    if a.phase_offset:
+        fb.nes.run_frames(a.phase_offset)
 
     maps, _ts, walkable = WR.load()
     here = next(m for m in maps.values() if m["id"] == a.on_map)
@@ -198,6 +214,10 @@ def main():
         and the terrain streams on the same frame. That is what a player
         does when they walk up to someone and press A a little early.
         """
+        # THE PHASE PAUSE: frame_count advances, the camera does not.
+        if a.phase_pause:
+            fb.nes.set_buttons(0, 0)
+            fb.nes.run_frames(a.phase_pause)
         for _ in range(40):
             fb.nes.set_buttons(0, BUTTON[d])
             fb.nes.run_frames(1)

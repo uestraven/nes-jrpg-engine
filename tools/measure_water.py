@@ -19,10 +19,19 @@ FOUR MEASUREMENTS, and they answer four different questions:
      real scene load.
 
   3. **WHERE THE BANK-DATA WRITE LANDS RELATIVE TO THE END OF VERTICAL
-     BLANK.** §6: a main-thread CHR update is safe only while the complete
+     BLANK.** A main-thread CHR update is safe only while the complete
      applicable NMI workload leaves enough vblank. This records the margin on
      every animation frame of a controller-driven walk, so the worst case is
      observed rather than argued.
+
+     **THE MARGIN IS MEASURED AFTER THE WRITE, AND M1-E's REPORT MISREAD IT.**
+     The recorded `frame_cycle` is the write's own position, so the margin is
+     the vblank that remains ONCE THE WRITE HAS ALREADY HAPPENED. It is
+     therefore the headroom for FUTURE NMI GROWTH directly -- how much longer
+     the handler may become before the write is pushed past the end of vblank
+     -- and the animation routine's own cost must NOT be subtracted from it a
+     second time, because that cost is already spent by the time the margin is
+     taken. Assignment 014-B §5.
 
   4. **COMPLETE-FRAME ACCOUNTING with the animation update forced onto the
      binding workloads**, from `tools/frame_budget.py`'s accounting: every
@@ -189,6 +198,9 @@ def main() -> int:
 
     # ---------------------------------------------------------------- (3)
     print("-- 3. bank-data write relative to the END of vertical blank --")
+    print("   the margin is taken AT the write, so it is the vblank REMAINING")
+    print("   afterwards -- i.e. the headroom for future NMI growth. Do not")
+    print("   subtract the animation routine's own cost from it.")
     print(f"   vblank is cycles {VBLANK_START_CYCLE}..{VBLANK_END_CYCLE} "
           f"({VBLANK_END_CYCLE - VBLANK_START_CYCLE} cycles)")
     # INSIDE VBLANK means the write's frame_cycle is within the window, not

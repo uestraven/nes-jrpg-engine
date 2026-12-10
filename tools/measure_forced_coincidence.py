@@ -158,8 +158,17 @@ def main() -> int:
 
         def measured(button, n, label, press_a=False):
             nonlocal worst_overall, worst_detail, qpeak
-            fb.nes.set_buttons(0, button | (BUTTON_A if press_a else 0))
-            for _ in range(n):
+            # A IS PULSED, NOT HELD. `pad1_new` is edge-triggered, so holding A
+            # produces exactly one press and then nothing -- a first version
+            # held it for the whole leg and recorded ZERO dispatch frames
+            # across 8,960 measured frames. Pulsing it every eighth frame
+            # creates a new edge part way through most steps, which is what
+            # buffered interaction is for.
+            fb.nes.set_buttons(0, button)
+            for i in range(n):
+                if press_a:
+                    fb.nes.set_buttons(
+                        0, button | (BUTTON_A if (i % 8) < 2 else 0))
                 before = (fb.u8("str_col"), fb.u8("str_row"),
                           fb.u16("cam_x"), fb.u16("cam_y"),
                           fb.u16("occ_queries"))

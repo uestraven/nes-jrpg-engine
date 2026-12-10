@@ -152,16 +152,20 @@ production handler, unmodified.
 
 **§6 requires this recorded, and it is the single most important caveat in
 this report.** A main-thread CHR update is safe **only while the complete
-applicable NMI workload leaves enough vertical blank**. The margin measured
-here is **883 cycles against a 98-cycle worst-case tick**. If a future audio
-driver, a larger VRAM queue drain, or any other NMI work lengthens the
-handler by more than about 780 cycles, **the write moves into the visible
-region and the screen tears**. That is not a gradual degradation; it is a
-cliff.
+applicable NMI workload leaves enough vertical blank**.
+
+> **CORRECTED, Assignment 014-B §5.** This paragraph read "883 cycles against
+> a 98-cycle worst-case tick … lengthens the handler by more than about 780
+> cycles". **That subtracts the animation routine's cost twice.** The margin is
+> recorded AT the bank-data write, so it is the vblank remaining *once the
+> write has already happened* — the tick's 98 cycles are already spent. The
+> margin is therefore the headroom for future NMI growth **directly**:
+> **about 883 cycles**, not 883 − 98.
 
 **Any material change to NMI workload requires re-running
 `tools/measure_water.py` and checking the "INSIDE vblank" line.** A sound
-engine is the obvious candidate.
+engine is the obvious candidate, and **about 883 cycles is the budget it has
+before the write leaves vblank.**
 
 ---
 

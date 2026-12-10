@@ -499,8 +499,12 @@ write landed at frame cycle 3,700–19,200 and would tear the screen. Measured,
 not reasoned — reading the code did not catch it. `wait_frame` returns **inside
 vblank in 104 of 104 samples with 337–984 cycles left**, and the bank-data
 write is observed **25 of 25 inside vblank with 883–900 cycles of margin**.
-**That margin is a cliff:** a future NMI workload (a sound driver) that
-lengthens the handler by ~780 cycles moves the write into the visible region.
+**That margin is a cliff, and it is ~883 cycles — not 883 minus the tick's
+cost.** The margin is recorded AT the write, so the tick is already paid for
+by then; subtracting it again double-counts, which M1-E's report did until
+assignment 014-B §5 corrected it. A future NMI workload (a sound driver) that
+lengthens the handler by about 883 cycles moves the write into the visible
+region.
 `tools/break_water_timing.py` is the control and
 `tools/measure_water.py`'s "INSIDE vblank" line is the check — **the Mesen
 rendered-frame item does NOT catch a mistimed write**, and three attempts at a
