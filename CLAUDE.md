@@ -258,8 +258,8 @@ The project's credibility rests on these.
 | **M1-D.3** | **complete, architecturally AND owner-accepted** — `M1D3_CLOSURE.md` at `f8d7ad1`, ROM `2f493433…`. All eight owner validation items PASS. Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. The architect **revised the synthetic reservation from 4,500 to 3,750**, allocating 750 cycles/frame to collision; production keeps 4,500 and is well inside it. Authoring safety now derives a pacer's bound from **terrain**, not a radius. `M1D3_INVESTIGATION.md` (approved `38b9eea`), `M1D3_REPORT.md`, `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
 | **M1-D.4** | **complete, architecturally AND owner-accepted** — `M1D4_CLOSURE.md` at `22d5e2b`, ROM `9b64132f…`. All five owner validation items PASS; the Executive recorded "I am very satisfied with the current build". Interaction dispatch, **buffered** (012-A). `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes plus `act_pending`, one-frame publication, colour-emphasis demonstration feedback — **and distinguishing its two durations is NOT an outstanding acceptance requirement**. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4A_REPORT.md`, `M1D4_HANDOFF.md`, `M1D4A_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
 | **M1-D.5** | **complete, architecturally AND owner-accepted** — `M1D5_CLOSURE.md` at `8bab1d8`, ROM `e21ebecf…`. **All eight owner validation items PASS, no Executive observations.** The integrated world: **eight metatiles of map data** — `W~~W` → `####` at columns 14–17, rows 14–15 — turned the overworld from **two connected components of 343 and 338** walkable metatiles into **one of 689, 100% reachable**. No runtime change, no new RAM, no NPC moved. 747/747, 37 Mesen items, 1,740 checks. `M1D5_REPORT.md`, `M1D5_HANDOFF.md`, `M1D5_INVESTIGATION.md` |
-| **M1-E** | **technical prototype complete, pending architectural AND artistic review** — animated water. `M1E_REPORT.md`, `M1E_INVESTIGATION.md` (Outcome B accepted at `358debf`). **One write to MMC3 R0 per animation step: zero VRAM queue bytes, zero new persistent RAM, 6 KiB of CHR.** Measured: **14 cycles entry-to-return on an ordinary frame (20 with the `jsr`), 92 (98) on an animation frame**, `water_init` 80 (86) once per scene load. The binding production workload is **4,748 idle, +248** against 4,500 with animation running — **22 cycles** on that frame — and the dispatch + row-streaming qualification is preserved (6,660 against 6,674). Four candidate ROMs in `evidence/m1e-candidates/`; **the artistic choice is the Executive's and I have not made it** |
-| **M1-E-A** | **correction complete, pending architectural review** — the eastern camera-boundary palette defect. `M1EA_INVESTIGATION.md`, `M1EA_REPORT.md`, evidence in `evidence/m1ea-clamp/`. **One guard in `stream_column`** refuses a crossing whose streamed world column is off the map; it advances `str_col`, clears `str_staged`, queues nothing, and costs **284 cycles against an in-map crossing's 15,442 — and fires exactly ONCE** in 760 instrumented frames. Zero new RAM. 18 boundary conditions, all 0/0. Corrected ROM `2e14dbc3…`. **Candidate B untouched**; its artwork and cadence remain owner-approved and final technical acceptance is the architect's |
+| **M1-E** | **qualified, pending architectural review — ONE VERIFICATION GAP IS OPEN** — animated water. `M1E_QUALIFICATION.md`, proposed closure `M1E_CLOSURE.md`; design `M1E_INVESTIGATION.md` (Outcome B), prototype `M1E_REPORT.md`. **Candidate B is artistically approved and locked: 4 frames, period 16, banks 0/8/10/12, phase from `frame_count`, zero new RAM, zero queue bytes.** ROM `2e14dbc3…` — **runtime bytes identical to the owner-accepted artifact**, so no further playtest is required. 769/769, 41 Mesen items, 1,801 checks, both ROMs deterministic. Binding production workload **4,644 (+144)**, worst of 16 forced phase alignments. **Rendered-frame tearing verification has NOT passed and is returned to review** — `M1E_QUALIFICATION.md` §6 |
+| **M1-E-A** | **complete, owner-accepted** — the eastern camera-boundary palette defect. All six owner retest items PASS, no Executive observations. `M1EA_INVESTIGATION.md`, `M1EA_REPORT.md`, evidence in `evidence/m1ea-clamp/`. **One guard in `stream_column`** refuses a crossing whose streamed world column is off the map; it advances `str_col`, clears `str_staged`, queues nothing, costs **284 cycles against an in-map crossing's 15,442 and fires exactly ONCE** in 760 instrumented frames. Zero new RAM. 18 boundary conditions, all 0/0 |
 | M1-F and later | **not authorised** |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
@@ -429,6 +429,38 @@ level 0 is the identity) and a fourth said rendering was enabled. **All four
 are corrected and the runtime was NOT changed**: no `wait_frame`, no
 `scene_visible` byte. `M1D5_REPORT.md` §2. The mention in `src/world/demo.s`
 is correct — it describes the *walked* path.
+
+**MESEN DOES NOT SHOW A MID-FRAME CHR BANK CHANGE, SO ONLY CYCLE
+MEASUREMENT CATCHES A MISTIMED WRITE.** `tools/break_water_timing.py` puts the
+MMC3 R0 write at **scanline 33–169** — verified, 0 of 25 writes inside vblank —
+and Mesen's rendered output is **indistinguishable** from the correct build's
+across a full animation cycle, down to an identical screenshot CRC. **Four
+rendered-frame methods were tried and all four passed on the broken build**,
+including the full spatial one 014-B §6 specified: settled per-bank references,
+independently derived region coordinates, sprites and camera excluded, every
+frame compared whole. Whether the exposed frame buffer lacks per-scanline CHR
+state or Mesen's MMC3 mapping does not take effect mid-frame for background
+fetches **is not determinable from this environment**. So: the operative check
+is `tools/measure_water.py`'s "INSIDE vblank" line, `qualify_world_tear.lua` is
+retained but **a pass there is not a tear-free guarantee**, and the gap is an
+open item in `M1E_QUALIFICATION.md` §6. **Do not claim rendered tearing
+verification on cycle evidence.**
+
+**R0 IS NOT A CONSTANT ANY MORE, AND A TEST ASSUMED IT WAS.**
+`qualify_world_stress.lua` required the whole eight-register MMC3 shadow to
+equal its initial value; animated water switches R0 among 0, 8, 10 and 12, so
+it reported 24 drifts and a final R0 of 12 — correct behaviour failing a stale
+check. The contract is now split and is **stricter**: **R1–R7 must never drift
+at all**, and R0 must be one of the banks the ASSET COMPILER approved, read
+from the generated `WATER_PLAN`. When a design change makes a locked value
+variable, search the harnesses for checks that pinned it.
+
+**THE DIAGNOSTIC ROM's HASH TRACKS THE COMMIT; THE PRODUCTION ROM's DOES NOT.**
+`build_id` appears only in `src/diagnostics/*`, which displays it, so the
+diagnostic ROM's SHA-256 changes on every commit **by design** and its
+*contract* is what must be preserved, not its hash. The production ROM does not
+embed it — which is why `2e14dbc3…` stayed byte-identical across all of
+014-B's commits and no further owner playtest was needed.
 
 **`column_metatile`'s BLANK PATH CLEARS `str_partpal` TOO.** An out-of-range
 lookup for one column destroys the cached palette of its PARTNER — a column
