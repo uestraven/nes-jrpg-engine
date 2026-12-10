@@ -106,26 +106,49 @@ def sha256(path: pathlib.Path) -> str:
     return h.hexdigest()
 
 
-def revision(repo: pathlib.Path) -> dict:
+def revision(repo: pathlib.Path, ignore: str) -> dict:
     """The source revision, from git. NOT a timestamp or a hostname.
 
     §8 of CLAUDE.md forbids a timestamp, hostname, path or build counter in
     the ROM or the manifest, and the build identifier comes from the git
-    commit. The same rule is applied here: this records the commit and whether
-    the tree was clean, and nothing else about the machine it ran on.
+    commit. The same rule is applied here: this records the commit and
+    whether the SOURCE tree was clean, and nothing else about the machine it
+    ran on.
+
+    TWO THINGS THIS GETS RIGHT THAT THE FIRST VERSION DID NOT.
+
+    It is called BEFORE anything is written, and it EXCLUDES the output
+    directory. The first version ran afterwards and reported the package
+    itself as uncommitted modifications -- "tree_clean: false" because the
+    script had just rewritten its own REVISION.json and SHA256SUMS. That is
+    self-referential noise, and worse, it would make a package built from a
+    genuinely clean checkout claim to be dirty.
+
+    And it slices the porcelain prefix at 2, not 3. `git status --porcelain`
+    is a two-character status code, a space, then the path -- but a renamed
+    entry is `R  old -> new` and a path containing a space or quote is
+    `?? "a b"`, so a fixed 3-character slice dropped the first character of a
+    path and produced "elease-engine/REVISION.json".
     """
     def git(*args):
         return subprocess.run(["git", "-C", str(repo), *args],
                               capture_output=True, text=True,
                               check=True).stdout.strip()
-    status = git("status", "--porcelain")
+    paths = []
+    for line in git("status", "--porcelain").splitlines():
+        path = line[2:].strip()
+        if path.startswith(ignore.rstrip("/") + "/") or path == ignore:
+            continue
+        paths.append(path)
     return {
         "commit": git("rev-parse", "HEAD"),
         "commit_short": git("rev-parse", "--short", "HEAD"),
         "subject": git("log", "-1", "--pretty=%s"),
-        "tree_clean": status == "",
-        "modified_paths": sorted(
-            line[3:] for line in status.splitlines()) or None,
+        "source_tree_clean": paths == [],
+        "$clean_note": ("Excludes this package's own directory: the script "
+                        "writes REVISION.json and SHA256SUMS, so counting "
+                        "them would make every package claim to be dirty."),
+        "modified_paths": sorted(paths) or None,
     }
 
 
@@ -324,6 +347,9 @@ def main() -> int:
             print(f"  {m}", file=sys.stderr)
         return 1
 
+    # THE REVISION IS READ BEFORE ANYTHING IS WRITTEN. See `revision`.
+    rev = revision(repo, out.relative_to(repo).as_posix())
+
     if out.exists():
         shutil.rmtree(out)
     (out / "rom").mkdir(parents=True)
@@ -351,8 +377,7 @@ def main() -> int:
         shutil.copytree(repo / src, out / dst)
 
     (out / "README.md").write_text(README)
-    (out / "REVISION.json").write_text(
-        json.dumps(revision(repo), indent=2) + "\n")
+    (out / "REVISION.json").write_text(json.dumps(rev, indent=2) + "\n")
 
     lines = [f"{sha256(out / 'rom' / n)}  rom/{n}" for n in artifacts]
     (out / "SHA256SUMS").write_text("\n".join(lines) + "\n")
@@ -362,9 +387,9 @@ def main() -> int:
     print(f"    {'the owner-accepted artifact' if digest == ACCEPTED_SHA256 else '*** NOT the accepted artifact ***'}")
     print(f"  {len(artifacts)} artifacts, {len(DOCS)} documents, "
           f"{len(TREES)} tree(s)")
-    rev = json.loads((out / 'REVISION.json').read_text())
     print(f"  revision {rev['commit_short']} "
-          f"({'clean' if rev['tree_clean'] else 'DIRTY'})")
+          f"({'clean' if rev['source_tree_clean'] else 'DIRTY: '
+             + ', '.join(rev['modified_paths'] or [])})")
     print(f"  release/ and release-demo/ untouched")
     return 0
 
