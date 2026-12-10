@@ -78,12 +78,90 @@ interrupt race to prevent because the main thread is the only writer of both
 `act_flash` and `ppu_mask`, and **`src/runtime/frame.s`, which is shared with
 the diagnostic ROM, needed no change at all.**
 
-### A dispatch frame cannot be the binding frame
+### WITHDRAWN: "a dispatch frame cannot be the binding frame"
 
-Not by luck. **Dispatch requires `player_step == 0`**; a standing player means
-the camera is not scrolling; no scrolling means no row streaming. The binding
-production frame is a row-streaming frame with the player **mid-step**. The
-646 cycles and the worst frame are mutually exclusive by construction.
+**An earlier version of this report claimed dispatch and streaming are
+mutually exclusive** — dispatch needs a standing player, standing means no
+scrolling, no scrolling means no streaming. **The architect rejected that and
+was right.** Assignment 012's final review §1.
+
+**The ordering makes the coincidence reachable:**
+
+```
+    player_update
+      advance_step        -> the step COMPLETES: player_step = 0
+      start_step_if_idle  -> d-pad RELEASED, so no new step starts and
+                             player_step STAYS zero
+    interact_update       -> player_step == 0, so A dispatches
+    camera_update         -> follows the player's NEW metatile: camera MOVES
+    stream_update         -> may cross a boundary: it STREAMS
+```
+
+A player who releases the d-pad and presses A on the frame a step completes
+gets all of it. **Standing-player eligibility proves nothing about scrolling
+on a movement-completion frame**, and inferring it from `player_step` alone
+was the error.
+
+### Measured, with complete-frame accounting
+
+`tools/measure_interact_coincidence.py`, every cycle charged including the
+NMI. **Instrumented and labelled as such**: the d-pad release is timed
+against the ROM's own `player_step`, which no human can do reliably. It
+writes no emulated memory and injects no state — it only chooses which frames
+to press buttons on.
+
+| condition | worst complete-frame idle | margin vs 4,500 |
+|---|--:|--:|
+| **dispatch on a movement-completion frame** | **22,156** | **+17,656** |
+| **dispatch + camera movement** | **8,319** | **+3,819** |
+| **dispatch + COLUMN streaming** | **8,319** | **+3,819** |
+| completion + camera + ROW streaming, no dispatch | **5,386** | **+886** |
+| completion + camera + COLUMN streaming, no dispatch | 7,180 | +2,680 |
+| **worst frame measured in this harness** | **5,386** | **+886** |
+
+**Zero frames overran. Zero missed deadlines.**
+
+**The dispatch frame is not the worst frame**, which is the opposite of what I
+expected: a dispatch landing on a column crossing left **8,319** cycles, while
+a row crossing with no dispatch left **5,386**. Row streaming costs
+substantially more than a dispatch does.
+
+### Dispatch + ROW streaming: why it was not sampled
+
+A row crossing needs **vertical** camera movement, so it needs the player
+approaching an NPC **vertically** with the camera in its vertical scroll
+zone. The overworld's reachable NPCs do not offer that combination:
+
+| NPC | why not |
+|---|---|
+| `o0` (2,2), `o2` (13,2) | row 2 — the camera is **clamped at the top**, so a vertical approach moves it not at all |
+| `o1` (3,27) | row 27 — **clamped at the bottom** |
+| `o4` (8,20) | mid-map, so the camera *would* scroll — but it is a **`pace_h` NPC and steps aside** before the player arrives |
+| `o3` (29,14), `o5` (28,3) | **unreachable** — no adjacent tile the player can stand on |
+
+**That is a content fact, not an architectural one**, and the distinction
+matters: the engine permits the combination, the authored demonstration does
+not contain a stationary NPC away from the map's vertical edges. A map that
+authored one would produce it.
+
+**The engine permits the combination; the authored content does not contain
+it.** That is a demonstrated reason, and it is a *content* reason rather than
+an architectural one — which is the distinction the review asked me not to
+blur.
+
+**I am not going to publish the arithmetic as a measurement.** Subtracting a
+646-cycle dispatch from the 5,386-cycle row-streaming frame would suggest
+about +240, but a dispatch frame and that particular row-crossing frame were
+never the same frame, and M1-D.3 recorded what happens when a cost measured on
+one build is subtracted from an absolute measured on another.
+
+**And the search did not intensify as far as I first implied.** Raising
+`--attempts` from 200 to 800 produced **byte-identical counts** — 32 measured
+frames either way. The knob saturates after one pass, because the player ends
+each approach standing against its target and the re-approach does not
+recover. **So the 800-attempt run is not more evidence than the 200-attempt
+one**, and the unsampled row-streaming dispatch rests on the content
+argument above, not on an exhaustive search.
 
 ### Complete-frame accounting, production maps
 

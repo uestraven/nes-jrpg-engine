@@ -257,7 +257,7 @@ The project's credibility rests on these.
 | **M1-D.2** | **complete, pending architectural review** — production NPC management. Map format 4, `ENT_MAX = 8`, map-authored NPCs, instantiate-all activation. **The bounded activation tier is implemented and NOT SHIPPED: it misses frame deadlines during row streaming.** `M1D2_REPORT.md` §6, `M1D2_HANDOFF.md` §3, `M1D2_INVESTIGATION.md`. Living description: `docs/architecture/NPC_MANAGEMENT.md` |
 | **M1-D.3** | **complete, architecturally AND owner-accepted** — `M1D3_CLOSURE.md` at `f8d7ad1`, ROM `2f493433…`. All eight owner validation items PASS. Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. The architect **revised the synthetic reservation from 4,500 to 3,750**, allocating 750 cycles/frame to collision; production keeps 4,500 and is well inside it. Authoring safety now derives a pacer's bound from **terrain**, not a radius. `M1D3_INVESTIGATION.md` (approved `38b9eea`), `M1D3_REPORT.md`, `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
 | **M1-D.4** | **complete, pending architectural review** — interaction dispatch, ROM `23241ee9…`, gate 724/724, Mesen 1,716 checks. `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes, one-frame publication, colour-emphasis demonstration feedback. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
-| M1-D.5 and later | **not authorised** |
+| M1-D.5 and later | **not authorised.** Items recorded for its assessment: `M1D5_DEFERRED_ITEMS.md` — two unreachable overworld NPCs (content integration), the post-map-selection black-screen window (presentation), and the demonstration flash, which is **not** gameplay presentation |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
 `can_step` compared the raw `mt_flags` byte against `COLL_OPEN` instead of
@@ -501,6 +501,18 @@ forced-blank scene load, so `pad1` keeps its stale value across it** — and
 `H.press` waits only for `pad1` to be non-zero, so the next press mistakes the
 stale value for its own and releases before the ROM sees an edge. Press both
 buttons on the same frame, and wait for the pad to clear before returning.
+
+**A STANDING PLAYER IS NOT A STILL WORLD, and do not infer otherwise from
+`player_step`.** A step can COMPLETE inside `player_update`; with the d-pad
+released `start_step_if_idle` starts no new one, so `player_step` is zero when
+`interact_update` runs — and `camera_update` and `stream_update` run
+**afterwards**, following the metatile the step just committed. **So an
+interaction dispatch can share a frame with camera movement and terrain
+streaming**, and M1-D.4's report claimed the opposite until the architect
+rejected it. Measured: dispatch + camera + column streaming leaves **8,319**
+cycles idle (+3,819), and the worst frame in that harness is a row crossing
+with **no** dispatch at **5,386** (+886) — row streaming costs far more than
+a dispatch does. `M1D4_REPORT.md` §3.
 
 **`act_result` IS A ONE-FRAME PUBLICATION AND A READER MUST SAMPLE EVERY
 FRAME.** `interact_update` clears all four `act_*` bytes at the top of every

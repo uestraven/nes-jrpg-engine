@@ -31,11 +31,17 @@ with, `NPC_MANAGEMENT.md` for where authored identities come from, and
 the gesture shape `B held + SELECT` already established: B is a press-action,
 so holding it does nothing on its own.
 
-**Pressing B first does advance the region, and that is harmless** — the map
-change resets `demo_region` to zero, so the action being modified erases the
-side effect. Pressing both on the same frame avoids it entirely, because
-`handle_input` tests A first and returns without reaching B's handler. Both
-orders are qualified.
+**Pressing B first does advance the region — a real, retained side effect of
+the sequential gesture.** It is harmless *for the map selector*, because the
+map change resets `demo_region` to zero, so the region advance is erased by
+the action that modified it. **It is not harmless in general:** a sequential
+`B` then `A` costs a **second scene load**, and that broke two Mesen items
+until `H.selectMap()` was changed to press both on the same frame — see
+§10. Pressing both together avoids the region cycle entirely, because
+`handle_input` tests A first and returns without reaching B's handler.
+
+**Both orders are qualified**, and `cycle_map_sequential()` exists to keep
+the sequential one tested.
 
 **A diagnostic gesture never dispatches an interaction.** `interact_update`
 refuses outright when B is held.
@@ -83,6 +89,18 @@ That one placement settles three requirements at once:
 
 **A simultaneous direction and A suppresses the interaction**, because
 `player_update` ran first and `player_step` is no longer zero — see §4.
+
+**But a STANDING player is not a still world.** A step can *complete* inside
+`player_update`; with the d-pad released `start_step_if_idle` starts no new
+one, so `player_step` is zero when `interact_update` runs — and
+`camera_update` and `stream_update` then run **afterwards**, following the
+metatile the step just committed. **So a dispatch can share a frame with
+camera movement and with terrain streaming**, and it is reachable by
+releasing the d-pad and pressing A as a step lands.
+
+An earlier version of this page claimed the two were mutually exclusive.
+They are not; `M1D4_REPORT.md` §3 has the measured headroom for each
+coincidence.
 
 ---
 
@@ -214,6 +232,14 @@ A future dialogue system reads these four bytes.
 
 **A colour-emphasis flash, and explicitly demonstration-only.**
 
+**This is not gameplay presentation and nothing should be built on it.** It
+exists because this milestone has no consumer for an interaction reference
+and the production ROM has no text renderer. It has no layering rules, and it
+deliberately shares its mechanism with an engineering instrument — the vblank
+timing band owns red emphasis, this owns green. When something *interprets* a
+reference, the flash has no reason to exist. Recorded in
+`M1D5_DEFERRED_ITEMS.md` §3.
+
 | outcome | flash |
 |---|---|
 | no target | **nothing** |
@@ -260,3 +286,24 @@ crossing a load would otherwise be counting a bit that is no longer set.
   demonstration.
 * **No per-entity cache**, no event machinery, no general engine
   optimization.
+
+---
+
+## 10. The shared map-selector helper, and the trap in it
+
+`H.selectMap()` must stay **as cheap as the single press it replaced** and
+must leave `pad1` **reading clear**. Its first version pressed B, waited for
+the region reload, then pulsed A — and broke three Mesen items that had
+passed for milestones:
+
+| item | what happened |
+|---|---|
+| `world-timing` | measured **exactly double** the bytes a scene load writes — two loads instead of one |
+| `world-stress` | **exhausted its frame budget** |
+| `world-entities` | discovered **one** benchmark population instead of ten |
+
+**The third is the one to remember.** `input_poll` runs in the NMI, which is
+**off during a forced-blank scene load**, so `pad1` keeps its stale value
+across it. `H.press` waits only for `pad1` to become **non-zero** — so the
+next press saw the stale value, believed it had been observed, and released
+before the ROM ever received a SELECT edge.
