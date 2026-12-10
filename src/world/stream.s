@@ -1392,6 +1392,83 @@ moving_left:
         adc #0
         sta str_tmp2
 have_column:
+        ; ---- THE EASTERN BOUNDARY GUARD (M1-E-A) ------------------------
+        ; THE WINDOW INVARIANT IN THIS ROUTINE'S HEADER IS FALSE AT A CLAMPED
+        ; CAMERA. It says the nametable holds world columns [c0+1, c0+32], but
+        ; the CAMERA stops before the MAP does: at cam_x == cam_max_x the
+        ; rightmost real column is c0+31, so the crossing that happens as the
+        ; camera clamps asks for a column one past the end of the map.
+        ;
+        ; WHAT THAT COST, MEASURED. On the overworld c0 = 32 at the clamp and
+        ; the streamed column is world tile column 64 of a 64-column map. Its
+        ; physical column is 64 mod 32 = 0, which the 8-pixel mask hides -- but
+        ; that column SHARES AN ATTRIBUTE QUADRANT with physical column 1,
+        ; which the player can see. `column_metatile`'s blank path clears
+        ; str_mtidx, str_mtpal AND str_partpal, so the out-of-range lookup
+        ; destroys the VALID PARTNER's palette as well as its own; both staged
+        ; arrays came out all zeros while both members of the quadrant wanted
+        ; palette 1. The result was the river rendering in the GRASS palette,
+        ; 8 px wide at screen x 8-15, 208 px of 240 tall, PERMANENTLY -- the
+        ; camera never moves again, so nothing ever repaired it.
+        ;
+        ; `stream_prepare_scene` already guards the same hazard and its comment
+        ; describes the same symptom in the same words. This is the scrolling
+        ; path's equivalent. docs/milestones/M1EA_INVESTIGATION.md.
+        ;
+        ; map_width is in METATILES, so the streamed TILE column is out of
+        ; range when (column >> 1) >= map_width.
+        lda str_tmp0
+        sta tmp0
+        lda str_tmp2
+        sta tmp1
+        lsr tmp1
+        ror tmp0                    ; metatile column of the streamed column
+        lda tmp1
+        bne column_off_map          ; >= 256 metatiles: off every map we build
+        lda tmp0
+        cmp map_width
+        bcc column_in_map
+column_off_map:
+        ; ---- ACKNOWLEDGE THE CROSSING, STREAM NOTHING -------------------
+        ; The cursor MUST advance. Leaving str_col behind cam_tcol would make
+        ; stream_update see the same crossing on every frame for as long as the
+        ; camera stayed clamped -- a per-frame boundary retry, which is exactly
+        ; what the correction is required not to introduce.
+        ;
+        ; Advancing it is sound rather than merely convenient: the only column
+        ; this crossing would have written is the out-of-map one, and every
+        ; in-map column the viewport shows was streamed by an earlier
+        ; crossing. The nametable is already correct.
+        lda cam_x
+        sta str_col
+        lda cam_x + 1
+        sta str_col + 1
+        lsr str_col + 1
+        ror str_col
+        lsr str_col + 1
+        ror str_col
+        lsr str_col + 1
+        ror str_col
+
+        ; ---- AND NOTHING STAGED, SO NOTHING CAN BE REPUBLISHED ----------
+        ; attr_stage, attr_stage_part and str_vcol still describe the LAST
+        ; REAL crossing. attr_track_owner is gated on str_staged for exactly
+        ; this reason -- "nothing to re-own until a column stream has actually
+        ; staged palettes" -- so clearing it stops an obsolete staged column
+        ; from being written into a quadrant it no longer describes.
+        lda #0
+        sta str_staged
+
+        ; NOT A REFUSED VRAM OPERATION, and the distinction matters because a
+        ; refusal is a resource failure and this is a deliberate no-op. No
+        ; queue byte is offered, so str_failed stays as stream_update cleared
+        ; it, the attribute mirror is untouched, and str_cols is not advanced
+        ; -- a skipped crossing is not a streamed column. The observable
+        ; signature of the skip is str_staged == 0 with the camera at its
+        ; limit, which needs no counter and so no new persistent RAM.
+        rts
+column_in_map:
+
         lda str_tmp0
         and #31
         sta cnt1                    ; vcol, for this routine's own run loop

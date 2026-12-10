@@ -248,7 +248,7 @@ def main() -> int:
                          "world-player, world-scroll, world-seam, "
                          "world-entities, world-transitions, world-npcs, "
                          "world-collision, world-interact, "
-                         "world-visibility, world-water, clamp-capture, "
+                         "world-visibility, world-water, world-clamp, clamp-capture, "
                          "capture-transition, world-timing, "
                          "world-stress")
     ap.add_argument("--quiet", action="store_true")
@@ -473,6 +473,20 @@ def main() -> int:
                             "at frame granularity it can coincide at most "
                             "once. The Python emulator cannot see video at "
                             "all, which is why this half has to live here.")
+
+    if want("world-clamp"):
+        suite.run_item("qualify_world_clamp.lua", "authentic",
+                       name="world-clamp", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-E-A: the eastern camera clamp from ACTUAL "
+                            "RENDERED PIXELS. Compares three vertical strips "
+                            "of ONE frame -- the corrupted left edge, the "
+                            "shoreline beside it (also palette 1) and grass "
+                            "(palette 0) -- which makes it independent of the "
+                            "water animation phase, because the animation "
+                            "permutes which pixels carry a colour and never "
+                            "introduces one outside the palette. Reads no "
+                            "attribute byte and no mapper shadow.")
 
     if want("clamp-capture"):
         suite.run_item("experiment_clamp_attr.lua", "authentic",

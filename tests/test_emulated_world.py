@@ -10243,3 +10243,187 @@ class EmulatedDispatchDuringRowStreaming(unittest.TestCase):
             f"longer crosses a row boundary, fix the approach rather than "
             f"this assertion -- the measurement tool's row-streaming "
             f"workload depends on it")
+
+
+class EmulatedClampedCameraPalettes(unittest.TestCase):
+    """Displayed palettes with the camera against a boundary.
+
+    Assignment 014-A §6. THE ATTRIBUTE ORACLE HAD NEVER SEEN A CLAMPED CAMERA:
+    `EmulatedWorldAttributePalettes` runs on `MAP = 4  # ... where nothing is
+    clamped`, the stability runs use the same map, and the Mesen world
+    qualification checks maps whose camera CANNOT move. The clamp was the one
+    camera state nothing examined, and a persistent eight-pixel palette error
+    lived there from M1-C until the owner found it by playing.
+
+    THIS TEST CANNOT BE PLACED ON MAP 4, and that is the subtle part. At the
+    expanse's own eastern clamp the same defect is present and INVISIBLE,
+    because the leftmost visible metatile column there is palette 0 -- the same
+    value the broken path writes. Measured: zero mismatches on the broken
+    build. So the test lives on the PRODUCTION OVERWORLD, where the clamped
+    left edge is the river at palette 1 and the erroneous blank palette is 0.
+
+    The expected palettes come from `compiled_map_palettes`, which reads the
+    compiled map out of PRG -- independent of `attr_stage`, `attr_stage_part`
+    and every other piece of streamer state, so the oracle cannot agree with
+    the defect.
+    """
+
+    MAP = 1
+
+    def setUp(self):
+        support.require_world_build()
+
+    def _to_overworld(self):
+        import world_routes as WR
+        s = support.WorldSession()
+        maps, _ts, walkable = WR.load()
+        trigger = next(tuple(t["at"])
+                       for t in maps["village"]["transitions"]
+                       if t["to"] == "overworld")
+        self.assertTrue(
+            _navigate(s, maps["village"], walkable, trigger,
+                      avoid=WR.route_obstacles(maps["village"],
+                                               keep=trigger)),
+            "could not reach the village's overworld exit")
+        tap_step(s, BUTTON_DOWN)
+        s.wait_ready()
+        self.assertEqual(s.u8("demo_map"), self.MAP)
+        return s
+
+    def _bad(self, s):
+        """Every displayed attribute quadrant against the compiled map."""
+        grid, mw, mh = compiled_map_palettes(s, self.MAP)
+        cam_x, cam_y = s.u16("cam_shown_x"), s.u16("cam_shown_y")
+        bad = []
+        for sy in range(0, 240, 8):
+            for sx in range(8, 256, 8):
+                wtx, wty = (cam_x + sx) // 8, (cam_y + sy) // 8
+                mtx, mty = wtx // 2, wty // 2
+                if not (0 <= mtx < mw and 0 <= mty < mh):
+                    continue
+                vcol, vrow = wtx % 32, wty % 60
+                r = vrow if vrow < 30 else vrow - 30
+                half = 0 if vrow < 30 else 64
+                index = half + (r // 4) * 8 + (vcol // 4)
+                shift = (((r % 4) // 2) * 2 + ((vcol % 4) // 2)) * 2
+                base = 0x23C0 if vrow < 30 else 0x2BC0
+                byte = s.nes.ppu.vram_read(base + (index & 63))
+                got = (byte >> shift) & 0x03
+                if got != grid[(mtx, mty)]:
+                    bad.append((sx, sy, wtx, wty, got, grid[(mtx, mty)]))
+        return bad
+
+    @staticmethod
+    def _hold(s, button, frames):
+        s.nes.set_buttons(0, button)
+        s.nes.run_frames(frames)
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(4)
+
+    def _reach_east_clamp(self, s):
+        """Walk east to the clamp and ASSERT it was actually reached.
+
+        §6: the route must reach the real camera maximum before the result is
+        evaluated. A route that stopped short would pass while never visiting
+        the state under test -- and the camera cannot reach this clamp at all
+        without M1-D.5's river crossing.
+        """
+        self._hold(s, BUTTON_RIGHT, 420)
+        self.assertEqual(
+            s.u16("cam_shown_x"), s.u16("cam_max_x"),
+            f"the route did not reach the eastern camera maximum: "
+            f"cam_shown_x={s.u16('cam_shown_x')} of {s.u16('cam_max_x')}")
+        self.assertGreater(s.u16("cam_max_x"), 0,
+                           "this test needs a map whose camera can scroll")
+
+    def test_the_overworld_left_edge_differs_from_the_blank_palette(self):
+        """THE GUARD AGAINST A VACUOUS TEST, and it is not hypothetical.
+
+        The broken path writes palette 0. On the expanse's clamp the correct
+        answer is also 0, so the defect is invisible there. This asserts that
+        on THIS map the clamped left-edge column is NOT palette 0, which is
+        what makes the test below able to fail.
+        """
+        s = self._to_overworld()
+        grid, mw, mh = compiled_map_palettes(s, self.MAP)
+        self._reach_east_clamp(s)
+        cam_x = s.u16("cam_shown_x")
+        # The leftmost VISIBLE metatile column at the clamp.
+        mtx = ((cam_x + 8) // 8) // 2
+        rows = [grid[(mtx, r)] for r in range(mh)]
+        self.assertIn(1, rows,
+                      f"metatile column {mtx} is {sorted(set(rows))}; this "
+                      f"test needs a column that is not the blank palette 0")
+
+    def test_palettes_are_correct_at_the_eastern_clamp(self):
+        s = self._to_overworld()
+        self._reach_east_clamp(s)
+        bad = self._bad(s)
+        self.assertEqual(
+            bad[:6], [],
+            f"{len(bad)} displayed palette regions wrong with the camera at "
+            f"its eastern clamp (screen x, screen y, world tile x, world tile "
+            f"y, got, want): {bad[:6]}")
+
+    def test_palettes_survive_continued_movement_and_standing_still(self):
+        s = self._to_overworld()
+        self._reach_east_clamp(s)
+        self._hold(s, BUTTON_RIGHT, 200)
+        self.assertEqual(self._bad(s)[:4], [],
+                         "wrong after continuing east past the clamp")
+        s.nes.run_frames(120)
+        self.assertEqual(self._bad(s)[:4], [],
+                         "wrong after standing still at the clamp")
+
+    def test_palettes_survive_vertical_travel_while_clamped(self):
+        """§6: vertical travel at the eastern clamp.
+
+        The horizontal cursor is parked by the boundary guard; vertical
+        streaming must continue to work while it is.
+        """
+        s = self._to_overworld()
+        self._reach_east_clamp(s)
+        self._hold(s, BUTTON_UP, 220)
+        self.assertEqual(s.u16("cam_shown_x"), s.u16("cam_max_x"),
+                         "vertical travel should not unclamp the camera")
+        self.assertEqual(self._bad(s)[:4], [], "wrong after travelling up")
+        self._hold(s, BUTTON_DOWN, 380)
+        self.assertEqual(self._bad(s)[:4], [], "wrong after travelling down")
+
+    def test_westward_recovery_and_eastward_re_entry(self):
+        """§6: successful westward recovery, then re-entry.
+
+        The defect returned on every re-clamp, so one pass proves nothing.
+        """
+        s = self._to_overworld()
+        self._reach_east_clamp(s)
+        self._hold(s, BUTTON_LEFT, 200)
+        self.assertLess(s.u16("cam_shown_x"), s.u16("cam_max_x"),
+                        "the camera should have left the clamp")
+        self.assertEqual(self._bad(s)[:4], [], "wrong after moving west")
+        self._reach_east_clamp(s)
+        self.assertEqual(self._bad(s)[:4], [], "wrong after re-clamping")
+
+    def test_palettes_survive_reversals_at_the_boundary(self):
+        s = self._to_overworld()
+        self._reach_east_clamp(s)
+        for _ in range(6):
+            self._hold(s, BUTTON_LEFT, 10)
+            self._hold(s, BUTTON_RIGHT, 10)
+        self.assertEqual(self._bad(s)[:4], [],
+                         "wrong after repeated reversals at the boundary")
+
+    def test_tiles_are_correct_at_the_eastern_clamp(self):
+        """§5 requires zero incorrect visible TILE indices too.
+
+        They were already correct before the correction -- the defect was
+        palette-only -- so this is a guard against the fix breaking them: the
+        boundary guard skips a column write, and if the column it skipped were
+        ever visible this would catch it.
+        """
+        s = self._to_overworld()
+        self._reach_east_clamp(s)
+        bad = EmulatedWorldNametableTiles("check").check(s, self.MAP)
+        self.assertEqual(bad[:4], [],
+                         f"{len(bad)} displayed tiles wrong at the clamp: "
+                         f"{bad[:4]}")
