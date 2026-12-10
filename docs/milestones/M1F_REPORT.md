@@ -268,18 +268,42 @@ unchanged**, and no production timing was touched.
 
 ---
 
+## 7a. Final qualification
+
+| | |
+|---|---|
+| **reconciled gate** | **873 expected / 873 executed, 873 passed** |
+| failures / errors / **skips** | **0 / 0 / 0** |
+| missing / duplicated / unexpected | **0 / 0 / 0** |
+| **authentic Mesen** | **41 items, 1,801 checks, 0 items failed** |
+| determinism, both targets | **pass** — a complete second build, compared byte for byte |
+| **production ROM** | **`2e14dbc3…`, unchanged** |
+| sustained stability runs | the three 36,230-frame runs executed, not skipped |
+
+A gate run reports zero skips, and the recipe begins `unset JRPG_QUICK` so an
+inherited variable cannot skip the three long runs. The inventory is
+reconciled as **set algebra over test identifiers** — a count alone would
+pass while running one test twice and omitting another.
+
+**Test-only build results, reported separately**, as §13 requires: 34 tests
+across the two fixture ROMs, all passing, plus the 11-state clamp coverage on
+the production overworld and the 16-checkpoint continuous session. **No
+fixture measurement is combined with the production ledger.**
+
+---
+
 ## 8. Negative controls
 
 §7 requires each new oracle's discrimination be demonstrated and the existing
 control keep working. `tools/run_fixture_controls.sh` runs all four and
 reports both halves of each.
 
-| Control | Must fail | Result | Must still pass | Result |
-|---|---|---|---|---|
-| `break_clamp_guard.py` on the axis fixture | `EmulatedSingleAxisHorizontalScroll` | **4 of 8 failed** | `EmulatedSingleAxisVerticalScroll` | **8 of 8 passed** |
-| `break_row_clamp.py` | `EmulatedSingleAxisVerticalScroll` | see below | `EmulatedSingleAxisHorizontalScroll` | passed |
-| `break_row_alias.py` | the row-127 test | **failed** | the row-0 test | **passed** |
-| `break_clamp_guard.py` on the production ROM | `EmulatedClampedCameraPalettes` | — | `EmulatedWorldAttributePalettes` | — |
+| Control | Target | Must fail | Result | Must still pass | Result |
+|---|---|---|---|---|---|
+| `break_clamp_guard.py` | axis fixture | `EmulatedSingleAxisHorizontalScroll` | **4 of 10 failed** | `EmulatedSingleAxisVerticalScroll` | **10 of 10 passed** |
+| `break_row_clamp.py` | axis fixture | `EmulatedSingleAxisVerticalScroll` | **5 of 10 failed** | `EmulatedSingleAxisHorizontalScroll` | **10 of 10 passed** |
+| `break_row_alias.py` | capacity fixture | the row-127 test | **failed** | the row-0 test | **passed** |
+| **`break_clamp_guard.py`** | **production ROM** | `EmulatedClampedCameraPalettes` | **5 of 7 failed** | `EmulatedWorldAttributePalettes` | **4 of 4 passed** |
 
 ### One control was reworked, and the reason is the finding of §4
 
@@ -293,6 +317,49 @@ and the staged value was wrong; nothing displayed it, for exactly the reason
 now unconditional on the row-streaming path, where what it establishes is the
 axis asymmetry G1 is about: it fails the shaft, and it **cannot** affect the
 corridor, which is fifteen metatiles tall and never streams a row.
+
+---
+
+## 8a. The continuous gameplay session
+
+§12 asks for a continuous ordinary-gameplay session and for the route to be
+**verified to reach every intended checkpoint**. A successful walk is not
+coverage, so the session keeps a ledger and fails naming whatever it did not
+reach. **No diagnostic map selection anywhere in it** — the selector is not
+ordinary gameplay.
+
+All sixteen reached, in one session:
+
+| Checkpoint | Observed |
+|---|---|
+| village connections | three transitions used: two doors and the overworld exit |
+| both houses | interior and storeroom, **twice each** |
+| repeated transitions | each village door used twice in one session |
+| solid NPC collision | `'elder'` at (3,1) refused a step down, and the refusal was counted |
+| non-solid NPC interaction | reference id 5 on map 0 — the stray cat, the only non-solid NPC |
+| **buffered interaction** | A pressed **14 frames into a step**, resolved `'elder'` reference 1 **on arrival** |
+| pacing NPC behaviour | `'merchant'` occupied columns 6 and 7 |
+| river crossing eastward | reached column 18 on row 15 |
+| river crossing westward | reached column 11 |
+| eastern boundary entered | `cam_x` 256 = `cam_max_x`, 0 palette mismatches |
+| eastern boundary recovered | `cam_x` back to 160, 0 palette mismatches |
+| animated water | R0 observed on **all four** approved banks, 0/8/10/12 |
+
+**Interaction published references and flashed the screen. It is not
+dialogue**, and §12 is explicit that reference dispatch must not be described
+as implemented conversation.
+
+### One thing this cost, and it is worth recording
+
+The buffered checkpoint first pressed A while walking across open ground and
+reported nothing published. **That was correct engine behaviour.**
+`ACT_NO_REF` means *an NPC whose authored reference is zero*; a press facing
+empty terrain publishes **no event at all**. Measured: `act_pending` read 1
+for ten consecutive frames and cleared exactly at `player_step == 0` with
+`act_result` zero throughout — buffering worked perfectly and there was
+nothing to resolve. **A buffered-interaction test needs a real target**, so
+the checkpoint now arrives facing a solid NPC, steps away onto the tile the
+route came from, and walks back in pressing A mid-step.
 
 ---
 
