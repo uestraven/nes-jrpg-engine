@@ -43,6 +43,27 @@ PALETTE_COUNT = 4
 PALETTE_SIZE = 4
 CHR_UNIT_BYTES = 1024
 BACKGROUND_UNITS = 4     # CHR units 0-3 are the background pattern table
+
+# ---------------------------------------------------------------------------
+# M1-E animated terrain. Assignment 014 §3 approves this allocation and the
+# non-contiguous sequence it implies.
+#
+# MMC3 CHR mode 0 gives the background pattern table TWO 2 KiB windows: R0 at
+# PPU $0000-$07FF and R1 at $0800-$0FFF. Every authored background tile lives
+# inside R0's window -- 39 tiles, 624 of 2,048 bytes -- so one animation frame
+# is one 2 KiB bank and animating is one write to R0.
+#
+# R0 AND R1 IGNORE BIT 0 OF THEIR VALUE, so a bank value must be an EVEN unit
+# number. Units 2-3 are R1's window and units 4-7 are the sprite set and its
+# reservation, so the sequence SKIPS them: 0, 8, 10, 12. It is not an
+# arithmetic progression and the runtime must not treat it as one.
+WATER_BANKS = (0, 8, 10, 12)
+#: Units a water bank may never select: R1's window and the sprite region.
+WATER_RESERVED_UNITS = frozenset(range(2, 8))
+#: Cadences the runtime's single-AND change test can express.
+WATER_PERIODS = (8, 16, 32, 64)
+MAX_WATER_FRAMES = len(WATER_BANKS)
+
 MAX_TILES = 256
 MAX_METATILES = 256
 
@@ -369,7 +390,16 @@ def validate_tileset(ts: dict, tiles: dict) -> None:
         if n not in tiles:
             raise AssetError(f"{where}: tile {n!r} is listed but not defined "
                              f"in {ts.get('tile_sheet')!r}")
-    unused = [n for n in tiles if n not in tile_names]
+    # Animation replacements are DELIBERATELY unlisted -- listing one would
+    # consume a background tile index and shift every index above it. They are
+    # not "drawn and forgotten", so they must not be reported as such.
+    anim_names = set()
+    for frame in ((ts.get("animation") or {}).get("frames") or []):
+        if isinstance(frame, dict):
+            anim_names.update(v for k, v in frame.items()
+                              if not k.startswith("$"))
+    unused = [n for n in tiles
+              if n not in tile_names and n not in anim_names]
     if unused:
         # Not fatal: a sheet may hold work in progress. But say so, because an
         # artist who draws a tile and forgets to list it sees nothing on screen.
@@ -411,6 +441,121 @@ def validate_tileset(ts: dict, tiles: dict) -> None:
             raise AssetError(f"{where}: metatile {name!r} collision is "
                              f"{mt.get('collision')!r}; known: "
                              f"{', '.join(sorted(COLLISION))}")
+
+
+def load_water_animation(ts: dict, tiles: dict) -> dict:
+    """Validate the optional water animation and resolve it to byte patches.
+
+    Assignment 014 §4. Returns `None` when the tileset declares no animation,
+    which is the STATIC BUILD -- §4 requires it preserved as a comparison and
+    rollback baseline, and removing the `animation` block restores the CHR
+    image byte for byte.
+
+    -> {"period": int, "frames": [ {tile_index: encoded_bytes} ], "banks": []}
+    """
+    where = ts["_path"]
+    anim = ts.get("animation")
+    if anim is None:
+        return None
+
+    frames = anim.get("frames")
+    if not isinstance(frames, list) or len(frames) < 2:
+        raise AssetError(f"{where}: animation needs a list of at least two "
+                         f"frames; got {frames!r}")
+    # THE ALLOCATION CHECK COMES FIRST, deliberately. Exceeding the approved
+    # CHR banks is an ARCHITECTURAL limit; not being a power of two is a
+    # runtime one. Reporting the wrong one of those sends the author to the
+    # wrong conversation.
+    if len(frames) > MAX_WATER_FRAMES:
+        raise AssetError(
+            f"{where}: {len(frames)} animation frames, but only "
+            f"{MAX_WATER_FRAMES} CHR banks are allocated "
+            f"({', '.join(str(b) for b in WATER_BANKS)}). Adding a frame means "
+            f"allocating another 2 KiB-aligned bank pair, which is an "
+            f"architectural decision rather than an authoring one.")
+    if len(frames) not in (2, 4):
+        raise AssetError(
+            f"{where}: {len(frames)} animation frames; the runtime selects "
+            f"the frame with a single AND over a shifted frame counter, so "
+            f"the count must be 2 or 4")
+
+    period = anim.get("period")
+    if period not in WATER_PERIODS:
+        raise AssetError(
+            f"{where}: animation period {period!r}; the runtime's change test "
+            f"is a single AND, so the period must be one of "
+            f"{', '.join(str(x) for x in WATER_PERIODS)}")
+
+    if frames[0]:
+        raise AssetError(
+            f"{where}: animation frame 0 substitutes {sorted(frames[0])}; it "
+            f"must be EMPTY. Frame 0 is the tiles exactly as listed, which is "
+            f"what makes removing the animation block a byte-identical "
+            f"rollback.")
+
+    tile_names = list(ts["tiles"])
+    index_of = {n: i for i, n in enumerate(tile_names)}
+
+    # CONSISTENT FRAME COUNTS: every frame after 0 must substitute the SAME
+    # set of tiles. A frame that forgot one would animate two tiles out of
+    # three and read as a glitch rather than as motion.
+    animated = None
+    for i, frame in enumerate(frames[1:], 1):
+        if not isinstance(frame, dict) or not frame:
+            raise AssetError(f"{where}: animation frame {i} is {frame!r}, "
+                             f"expected a non-empty substitution map")
+        keys = frozenset(k for k in frame if not k.startswith("$"))
+        if animated is None:
+            animated = keys
+        elif keys != animated:
+            raise AssetError(
+                f"{where}: animation frame {i} substitutes {sorted(keys)} but "
+                f"frame 1 substitutes {sorted(animated)}; every frame must "
+                f"substitute the same tiles")
+
+    for name in sorted(animated):
+        if name not in index_of:
+            raise AssetError(f"{where}: animation substitutes {name!r}, which "
+                             f"is not a listed tile")
+
+    patches = [{}]
+    for i, frame in enumerate(frames[1:], 1):
+        patch = {}
+        for name in sorted(animated):
+            repl = frame[name]
+            if repl not in tiles:
+                raise AssetError(
+                    f"{where}: animation frame {i} maps {name!r} to "
+                    f"{repl!r}, which is not drawn in "
+                    f"{ts.get('tile_sheet')!r}")
+            # STABLE TILE INDICES: a replacement must NOT be a listed tile.
+            # Listing it would consume an index and shift every index above
+            # it, which §3 forbids.
+            if repl in index_of:
+                raise AssetError(
+                    f"{where}: animation replacement {repl!r} is also in the "
+                    f"`tiles` list. A replacement must exist only in the tile "
+                    f"sheet, or it consumes a background tile index and "
+                    f"shifts every index above it.")
+            patch[index_of[name]] = encode_tile(tiles[repl])
+        patches.append(patch)
+
+    banks = list(WATER_BANKS[:len(frames)])
+    for b in banks:
+        if b % 2:
+            raise AssetError(
+                f"{where}: animation bank {b} is odd; R0 ignores bit 0 of its "
+                f"value, so a 2 KiB bank must start on an even unit")
+        if b in WATER_RESERVED_UNITS or (b + 1) in WATER_RESERVED_UNITS:
+            raise AssetError(
+                f"{where}: animation bank {b} covers units {b}-{b + 1}, which "
+                f"overlaps the reserved units "
+                f"{sorted(WATER_RESERVED_UNITS)} -- R1's window and the "
+                f"sprite set")
+
+    return {"period": period, "frames": patches, "banks": banks,
+            "animated": sorted(animated),
+            "indices": sorted(index_of[n] for n in animated)}
 
 
 def encode_metatile_flags(mt: dict) -> int:
@@ -1636,7 +1781,8 @@ def emit_maps_inc(maps: list, limits: dict) -> str:
 
 
 def emit_defs_inc(ts: dict, maps: list, limits: dict,
-                  ss: dict = None, sprite_order: list = None) -> str:
+                  ss: dict = None, sprite_order: list = None,
+                  anim: dict = None) -> str:
     mt_names = [mt["name"] for mt in ts["metatiles"]]
     lines = [
         "; GENERATED FILE -- do not edit.",
@@ -1688,6 +1834,44 @@ def emit_defs_inc(ts: dict, maps: list, limits: dict,
             f"SPR_CHR_UNIT          = {ss['chr_unit']}",
             "",
         ]
+    if anim is not None:
+        lines += [
+            "; ---- M1-E animated water. Assignment 014 §3. ----",
+            "; THE BANK SEQUENCE IS NOT AN ARITHMETIC PROGRESSION. R1's window",
+            "; is units 2-3 and the sprite set owns 4-7, so the sequence skips",
+            "; them and the runtime MUST index this table rather than add to",
+            "; the previous value. Incrementing by two would select unit 2 and",
+            "; swap R1's window into the background.",
+            f"WATER_FRAMES          = {len(anim['banks'])}",
+            f"WATER_PERIOD          = {anim['period']}",
+            f"WATER_PERIOD_MASK     = {anim['period'] - 1}",
+            f"WATER_PERIOD_SHIFT    = {anim['period'].bit_length() - 1}",
+            f"WATER_FRAME_MASK      = {len(anim['banks']) - 1}",
+            "",
+        ]
+        lines += [
+            "; THE BANK VALUES ARE CONSTANTS, NOT A TABLE. world_defs.inc is",
+            "; included by every module through world.inc, so a label here",
+            "; would emit the table into every object file. src/world/water.s",
+            "; assembles these into one table in its own fixed-bank",
+            "; read-only segment, which also keeps the lookup free of any",
+            "; dependency on which resource bank is currently mapped.",
+        ]
+        for i, bank in enumerate(anim["banks"]):
+            lines.append(f"WATER_BANK{i}            = {bank}")
+        lines += [
+            "",
+            f"; animated tiles: "
+            + ", ".join(f"{n} (index {i})"
+                        for n, i in zip(anim["animated"], anim["indices"])),
+            "",
+        ]
+    else:
+        lines += [
+            "; No water animation in this build -- the static baseline.",
+            "WATER_FRAMES          = 0",
+            "",
+        ]
     lines.append("; Metatile indices, for reference when reading map data.")
     for i, n in enumerate(mt_names):
         lines.append(f"; {i:3d}  {n}")
@@ -1737,13 +1921,19 @@ def emit_sprites_inc(ss: dict, order: list) -> str:
 
 
 def build_chr(ts: dict, tiles: dict, chr_bytes: int,
-              ss: dict = None, frames: dict = None, order: list = None
-              ) -> bytes:
+              ss: dict = None, frames: dict = None, order: list = None,
+              anim: dict = None) -> bytes:
     """The whole 256 KiB CHR image.
 
     Units 0-3 are the background pattern table and hold the tileset. Unit 4
     holds the player sprite frames, which the MMC3 maps to PPU $1000 through
     R2 -- the sprite pattern table. Everything else is zero.
+
+    M1-E: when `anim` is present, each later animation frame is emitted as its
+    own 2 KiB bank at the approved unit pairs -- a byte-for-byte copy of R0's
+    window with ONLY the animated tiles replaced. §3 requires every byte
+    outside the three animated tiles to be identical across banks, and copying
+    is what makes that true by construction rather than by inspection.
     """
     data = bytearray()
     for name in ts["tiles"]:
@@ -1755,6 +1945,9 @@ def build_chr(ts: dict, tiles: dict, chr_bytes: int,
             f"bytes, over the {background}-byte background pattern table "
             f"(CHR units 0-{BACKGROUND_UNITS - 1})")
     data += bytes(background - len(data))
+
+    #: The 2 KiB R0 window as frame 0 built it, kept for the copies below.
+    r0_window = bytes(data[:2 * CHR_UNIT_BYTES])
 
     if ss is not None:
         unit = ss["chr_unit"]
@@ -1772,8 +1965,63 @@ def build_chr(ts: dict, tiles: dict, chr_bytes: int,
                 f"{ss['_path']}: {len(order)} frames overflow CHR unit {unit}")
         data += bytes(end - len(data))
 
+    if anim is not None:
+        for i, (patch, bank) in enumerate(zip(anim["frames"], anim["banks"])):
+            if i == 0:
+                continue                # frame 0 IS units 0-1, already written
+            start = bank * CHR_UNIT_BYTES
+            if start < len(data):
+                raise AssetError(
+                    f"{ts['_path']}: animation bank {bank} starts at {start}, "
+                    f"inside data already emitted")
+            data += bytes(start - len(data))
+            window = bytearray(r0_window)
+            for index, pattern in sorted(patch.items()):
+                at = index * TILE_BYTES
+                window[at:at + TILE_BYTES] = pattern
+            data += window
+
     data += bytes(chr_bytes - len(data))
     return bytes(data)
+
+
+def verify_animation_banks(chr_data: bytes, anim: dict, ts: dict) -> None:
+    """Prove every byte outside the animated tiles is identical across banks.
+
+    Assignment 014 §3 asks for this to be VERIFIED, not assumed. `build_chr`
+    copies R0's window and patches it, so it is true by construction -- and a
+    check that only re-derives the construction proves nothing. This reads the
+    FINISHED CHR IMAGE back and compares, so it would catch a later change to
+    the emitter, an overlapping bank, or a patch written at the wrong offset.
+    """
+    if anim is None:
+        return
+    window = 2 * CHR_UNIT_BYTES
+    base = chr_data[0:window]
+    allowed = set()
+    for index in anim["indices"]:
+        allowed.update(range(index * TILE_BYTES, (index + 1) * TILE_BYTES))
+    for i, bank in enumerate(anim["banks"]):
+        if i == 0:
+            continue
+        start = bank * CHR_UNIT_BYTES
+        got = chr_data[start:start + window]
+        if len(got) != window:
+            raise AssetError(f"{ts['_path']}: animation bank {bank} is "
+                             f"truncated at {len(got)} bytes")
+        differing = {j for j in range(window) if got[j] != base[j]}
+        stray = sorted(differing - allowed)
+        if stray:
+            raise AssetError(
+                f"{ts['_path']}: animation bank {bank} differs from frame 0 "
+                f"at {len(stray)} byte(s) outside the animated tiles, first "
+                f"at offset {stray[0]} (tile index "
+                f"{stray[0] // TILE_BYTES}). Only "
+                f"{', '.join(anim['animated'])} may differ.")
+        if not differing:
+            raise AssetError(
+                f"{ts['_path']}: animation bank {bank} is identical to frame "
+                f"0, so that frame would show no change at all")
 
 
 def write_if_changed(path: pathlib.Path, data) -> None:
@@ -1859,8 +2107,12 @@ def main() -> int:
         # thing they name has to exist by now.
         validate_npcs(maps, ts, limits, sprite_names)
 
+        # M1-E water animation, optional. Absent -> the static baseline.
+        anim = load_water_animation(ts, tiles)
+
         chr_data = build_chr(ts, tiles, cfg["chr_rom_bytes"],
-                             ss, sprite_frames, sprite_order)
+                             ss, sprite_frames, sprite_order, anim)
+        verify_animation_banks(chr_data, anim, ts)
     except AssetError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -1870,7 +2122,7 @@ def main() -> int:
     write_if_changed(out / "world_sprites.inc", emit_sprites_inc(ss, sprite_order))
     write_if_changed(out / "world_maps.inc", emit_maps_inc(maps, limits))
     write_if_changed(out / "world_defs.inc",
-                     emit_defs_inc(ts, maps, limits, ss, sprite_order))
+                     emit_defs_inc(ts, maps, limits, ss, sprite_order, anim))
 
     if not a.quiet:
         tile_bytes = len(ts["tiles"]) * TILE_BYTES

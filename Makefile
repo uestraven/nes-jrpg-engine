@@ -118,6 +118,7 @@ WORLD_OWN := \
   src/world/interact.s \
   src/world/npc.s \
   src/world/fade.s \
+  src/world/water.s \
   src/world/demo.s \
   src/world/resources.s \
   src/world/chr_data.s

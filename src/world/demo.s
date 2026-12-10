@@ -151,6 +151,30 @@ steady:
         ; frame. Composing first and committing after would show the player one
         ; pixel out of place whenever the camera moved, which reads as jitter.
         jsr wait_frame
+
+        ; ---- M1-E ANIMATED WATER: IMMEDIATELY AFTER wait_frame, AND THE
+        ; ---- PLACEMENT IS THE WHOLE SAFETY ARGUMENT ----
+        ; `water_tick` writes MMC3 R0, which changes the background pattern
+        ; table for every subsequent PPU fetch. It must land in VERTICAL
+        ; BLANK or the screen tears mid-frame.
+        ;
+        ; `wait_frame` returns INSIDE vblank -- measured, 104 of 104 samples,
+        ; with 337 to 984 cycles remaining against the 20 cycles this call
+        ; costs on an ordinary frame and 98 on an animation frame. So this is
+        ; the one point in the loop where a pattern-table change is safe, and
+        ; nothing is allowed between the two calls.
+        ;
+        ; A FIRST ATTEMPT PUT IT ABOVE `wait_frame` -- one line earlier in the
+        ; source and a whole frame earlier in time, because that position is
+        ; the END of the previous iteration's work. The bank-data write landed
+        ; at frame cycle 3,700 to 19,200, squarely in the visible region.
+        ; Measurement caught it; reading the code did not.
+        ;
+        ; INVARIANT 3 IS UNTOUCHED: this is the MAIN thread, the NMI still
+        ; writes no MMC3 register, and the $8000/$8001 pair needs no masking
+        ; because the only other writer -- `world_configure_banks` -- runs in
+        ; forced blank with the NMI disabled.
+        jsr water_tick
         jsr handle_input
         jsr player_update
 

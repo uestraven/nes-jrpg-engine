@@ -175,6 +175,9 @@ COLOUR_UNSAFE       = $0D
 .global input_init, input_poll
 .global mmc3_init, mmc3_default_banks, mmc3_set_prg_a, mmc3_set_prg_b
 .global mmc3_set_chr_reg, mmc3_set_mirroring, mmc3_set_chr_mode
+
+; M1-E animated water. `water_banks` is generated into world_defs.inc.
+.global water_init, water_tick
 .global mmc3_prg_ram_on, mmc3_prg_ram_readonly, mmc3_prg_ram_off, mmc3_irq_off
 
 ; The application entry point reset.s jumps to. Each ROM target defines its

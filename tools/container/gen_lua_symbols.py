@@ -91,6 +91,13 @@ WORLD_NEEDED = (
     "act_result", "act_def", "act_id", "act_map", "act_flash",
     # M1-D.4-A: the one buffered-request byte.
     "act_pending",
+    # M1-E animated water. These are ROUTINES, not variables, and they are
+    # exported so a qualification can tell an ANIMATED build from a STATIC
+    # one. The water harness used `H.has("water_tick")` for exactly that and
+    # silently took the static path on an animated ROM, asserting the symbol's
+    # own absence and passing -- so the discriminator is now the authored
+    # WATER_PLAN and these are belt and braces.
+    "water_tick", "water_init",
     # ent_state and map_npc_count are what distinguish an authored
     # population from a synthetic one, and bound a valid authored identity.
     # Both are already exported below with the entity table.

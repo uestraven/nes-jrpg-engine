@@ -248,7 +248,7 @@ def main() -> int:
                          "world-player, world-scroll, world-seam, "
                          "world-entities, world-transitions, world-npcs, "
                          "world-collision, world-interact, "
-                         "world-visibility, "
+                         "world-visibility, world-water, "
                          "capture-transition, world-timing, "
                          "world-stress")
     ap.add_argument("--quiet", action="store_true")
@@ -438,6 +438,24 @@ def main() -> int:
                             "restored the presentation exactly -- neither of "
                             "which the Python emulator can see, because it "
                             "models PPU memory but not video.")
+
+    if want("world-water"):
+        suite.run_item("qualify_world_water.lua", "authentic",
+                       name="world-water", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-E animated water. Two independent kinds of "
+                            "evidence and NEITHER is a mapper shadow: the "
+                            "MAPPED PPU pattern table, read through the "
+                            "current banking, proves the water tiles cycle "
+                            "and that every other background byte and the "
+                            "whole sprite table are identical across banks; "
+                            "and emu.getScreenBuffer proves the change is "
+                            "actually visible, lands only on cadence frames "
+                            "-- so there is no partial-frame change -- and "
+                            "survives a moving camera and a scene load. The "
+                            "Python emulator can see the first half and not "
+                            "the second, because it models PPU memory and "
+                            "not video.")
 
     if want("world-visibility"):
         suite.run_item("qualify_world_visibility.lua", "authentic",

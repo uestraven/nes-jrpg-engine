@@ -22,6 +22,7 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 import unittest
 
 import support   # must come first: it puts tools/ on sys.path
@@ -2383,3 +2384,204 @@ class HostMesenFlagLiteralsAcrossHarnesses(unittest.TestCase):
                 f"the collision harness references {forbidden}, which would "
                 f"mean inferring solidity from behaviour class -- the "
                 f"assignment forbids exactly that")
+
+
+class HostWaterAnimation(unittest.TestCase):
+    """The M1-E animated-water asset pipeline. Assignment 014 §4.
+
+    Every way the animation can be wrong is a BUILD FAILURE, for the same
+    reason an authored NPC inside a wall is: the runtime has no way to notice
+    that a bank is misaligned, that it selected a reserved CHR unit, or that
+    it quietly changed a tile the animation has no business touching.
+
+    THE STATIC BUILD IS PART OF THE CONTRACT. §4 requires it preserved as a
+    comparison and rollback baseline, so removing the `animation` block must
+    produce the original CHR image byte for byte -- and that is asserted here
+    rather than assumed, because it is what makes a candidate comparison and a
+    rollback the same operation.
+    """
+
+    def setUp(self):
+        self.ts, self.tiles = tileset_and_tiles()
+
+    def fresh(self):
+        ts = json.loads(json.dumps(
+            {k: v for k, v in self.ts.items() if not k.startswith("_")}))
+        ts["_path"], ts["_name"] = "<test>", "village"
+        return ts
+
+    def assertRejects(self, fragment, mutate):
+        ts = self.fresh()
+        mutate(ts)
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.load_water_animation(ts, self.tiles)
+        self.assertIn(fragment, str(ctx.exception))
+
+    # ------------------------------------------------------------- accepted
+    def test_the_authored_animation_is_accepted(self):
+        anim = gw.load_water_animation(self.ts, self.tiles)
+        self.assertIsNotNone(anim, "the authored tileset declares animation")
+        self.assertEqual(anim["animated"], ["water_a", "water_b",
+                                            "water_edge"])
+        self.assertEqual(anim["banks"], list(gw.WATER_BANKS[:len(anim["banks"])]))
+
+    def test_no_animation_block_is_the_static_baseline(self):
+        ts = self.fresh()
+        ts.pop("animation")
+        self.assertIsNone(gw.load_water_animation(ts, self.tiles))
+
+    def test_removing_the_animation_restores_the_original_chr_bytes(self):
+        """§4's rollback baseline, as bytes rather than as an intention.
+
+        The static image must be a PREFIX-identical subset: frame 0 occupies
+        units 0-1 in both builds, and the animated build adds banks further up
+        without disturbing anything below them.
+        """
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        static_ts = self.fresh()
+        static_ts.pop("animation")
+        static = gw.build_chr(static_ts, self.tiles, 262144, ss, frames,
+                              order, None)
+        anim = gw.load_water_animation(self.ts, self.tiles)
+        animated = gw.build_chr(self.fresh(), self.tiles, 262144, ss, frames,
+                                order, anim)
+        self.assertEqual(len(static), len(animated))
+        # Everything below the first animation bank is identical.
+        upto = anim["banks"][1] * gw.CHR_UNIT_BYTES
+        self.assertEqual(static[:upto], animated[:upto],
+                         "the animated build disturbed CHR below its first "
+                         "animation bank, so the static build is not a "
+                         "byte-for-byte rollback")
+        self.assertEqual(static[upto:], bytes(len(static) - upto),
+                         "the static build is not zero where the animation "
+                         "banks go, so the comparison is not clean")
+
+    def test_every_byte_outside_the_animated_tiles_is_identical(self):
+        """§3 asks for this to be VERIFIED. It is verified from the finished
+        CHR image, not re-derived from the emitter that produced it."""
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        anim = gw.load_water_animation(self.ts, self.tiles)
+        chr_data = gw.build_chr(self.fresh(), self.tiles, 262144, ss, frames,
+                               order, anim)
+        gw.verify_animation_banks(chr_data, anim, self.fresh())
+        window = 2 * gw.CHR_UNIT_BYTES
+        base = chr_data[:window]
+        allowed = {j for i in anim["indices"]
+                   for j in range(i * gw.TILE_BYTES, (i + 1) * gw.TILE_BYTES)}
+        for bank in anim["banks"][1:]:
+            start = bank * gw.CHR_UNIT_BYTES
+            got = chr_data[start:start + window]
+            differing = {j for j in range(window) if got[j] != base[j]}
+            self.assertTrue(differing, f"bank {bank} is identical to frame 0")
+            self.assertEqual(differing - allowed, set(),
+                             f"bank {bank} differs outside the animated tiles")
+
+    def test_a_corrupted_bank_is_detected(self):
+        """The control for the check above: it must not be vacuous."""
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        anim = gw.load_water_animation(self.ts, self.tiles)
+        chr_data = bytearray(gw.build_chr(self.fresh(), self.tiles, 262144,
+                                          ss, frames, order, anim))
+        # grass_a is tile index 1 and the animation has no business touching
+        # it. Corrupt it in the first animation bank only.
+        at = anim["banks"][1] * gw.CHR_UNIT_BYTES + 1 * gw.TILE_BYTES
+        chr_data[at] ^= 0xFF
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.verify_animation_banks(bytes(chr_data), anim, self.fresh())
+        self.assertIn("outside the animated tiles", str(ctx.exception))
+
+    # ------------------------------------------------------------- rejected
+    def test_a_non_empty_frame_zero_is_rejected(self):
+        def mutate(ts):
+            ts["animation"]["frames"][0] = {"water_a": "water_a_r1"}
+        self.assertRejects("must be EMPTY", mutate)
+
+    def test_an_inconsistent_frame_count_is_rejected(self):
+        """A frame that forgot a tile would animate two of three and read as
+        a glitch rather than as motion."""
+        def mutate(ts):
+            del ts["animation"]["frames"][2]["water_edge"]
+        self.assertRejects("must substitute the same tiles", mutate)
+
+    def test_an_invalid_cadence_is_rejected(self):
+        def mutate(ts):
+            ts["animation"]["period"] = 20
+        self.assertRejects("single AND", mutate)
+
+    def test_a_frame_count_the_runtime_cannot_mask_is_rejected(self):
+        def mutate(ts):
+            ts["animation"]["frames"] = ts["animation"]["frames"][:3]
+        self.assertRejects("must be 2 or 4", mutate)
+
+    def test_too_many_frames_are_rejected(self):
+        def mutate(ts):
+            ts["animation"]["frames"] = ts["animation"]["frames"] + [
+                dict(ts["animation"]["frames"][1])] * 2
+        self.assertRejects("CHR banks are allocated", mutate)
+
+    def test_a_replacement_that_is_also_a_listed_tile_is_rejected(self):
+        """STABLE TILE INDICES. Listing a replacement would consume a
+        background tile index and shift every index above it, which §3
+        forbids."""
+        def mutate(ts):
+            ts["animation"]["frames"][1]["water_a"] = "grass_a"
+        self.assertRejects("consumes a background tile index", mutate)
+
+    def test_an_undrawn_replacement_is_rejected(self):
+        def mutate(ts):
+            ts["animation"]["frames"][1]["water_a"] = "not_drawn"
+        self.assertRejects("not drawn in", mutate)
+
+    def test_substituting_an_unlisted_tile_is_rejected(self):
+        def mutate(ts):
+            ts["animation"]["frames"][1]["nonsense"] = "water_a_r1"
+            ts["animation"]["frames"][2]["nonsense"] = "water_a_r2"
+            ts["animation"]["frames"][3]["nonsense"] = "water_a_r1"
+        self.assertRejects("not a listed tile", mutate)
+
+    # ----------------------------------------------- alignment and reserves
+    def test_every_approved_bank_is_even_and_clear_of_the_reserved_units(self):
+        """Bank alignment and reserved-bank protection, as properties of the
+        approved allocation rather than of one authored tileset.
+
+        R0 and R1 ignore bit 0 of their value, so a 2 KiB bank must start on
+        an even unit. Units 2-3 are R1's window and 4-7 are the sprite set and
+        its reservation -- which is why the approved sequence is 0, 8, 10, 12
+        and NOT an arithmetic progression.
+        """
+        for bank in gw.WATER_BANKS:
+            self.assertEqual(bank % 2, 0, f"bank {bank} is odd")
+            self.assertNotIn(bank, gw.WATER_RESERVED_UNITS)
+            self.assertNotIn(bank + 1, gw.WATER_RESERVED_UNITS)
+        self.assertEqual(gw.WATER_BANKS, (0, 8, 10, 12),
+                         "the approved allocation is units 0-1, 8-9, 10-11 "
+                         "and 12-13")
+        self.assertNotEqual(
+            [b - a for a, b in zip(gw.WATER_BANKS, gw.WATER_BANKS[1:])],
+            [2, 2, 2],
+            "if the sequence ever becomes an arithmetic progression, the "
+            "runtime's table lookup stops being load bearing and the comment "
+            "explaining why it exists becomes wrong")
+
+    def test_the_mesen_water_plan_is_current(self):
+        """The generated Lua plan must match the authored tileset.
+
+        Same guard as `HostNpcItineraryCopies`: a stale generated file makes
+        the Mesen qualification assert against the wrong frame count or the
+        wrong tile indices, and it would pass while checking nothing useful.
+        """
+        out = REPO / "tools" / "container" / "harness" / \
+            "qualify_world_water_data.lua"
+        self.assertTrue(out.exists(), f"{out} is missing")
+        proc = subprocess.run(
+            [sys.executable, "-I",
+             str(REPO / "tools" / "gen_water_plan.py"),
+             "--out", str(out), "--check"],
+            capture_output=True, text=True)
+        self.assertEqual(
+            proc.returncode, 0,
+            f"{out.name} is stale. Regenerate it: tools/gen_water_plan.py "
+            f"--out {out}\n{proc.stderr}")

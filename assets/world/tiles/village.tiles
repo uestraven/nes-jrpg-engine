@@ -437,3 +437,82 @@ tile blank
 ........
 ........
 ........
+
+# ------------------------------------------------- water animation frames ---
+# M1-E. SUBTLE RIPPLE, and it is one transformation applied uniformly: each
+# row's pixels are rotated LEFT by the frame's offset, so the pale highlight
+# specks drift horizontally as a group while the base colour, the palette and
+# the speck COUNT are all untouched. Assignment 014 section 10 asks for subtle
+# rippling rather than dramatic pattern movement, and for the existing water
+# palette and shoreline shape to be kept.
+#
+# These tiles are DELIBERATELY NOT in the tileset's `tiles` list. Listing them
+# would consume background tile indices and shift every index above water, and
+# section 3 requires existing background tile indices preserved. They are
+# referenced only from the tileset's `animation` block, which the compiler
+# resolves when it builds the per-frame CHR banks.
+#
+# The offsets the four-frame sequence uses are 0, 1, 2, 1 -- a gentle sway
+# back and forth rather than a continuous drift, so there is no snap when the
+# cycle repeats. Frame 0 is the ORIGINAL tile; only offsets 1 and 2 are drawn
+# here, and the four-frame sequence reuses offset 1 for its last frame.
+
+tile water_a_r1
+22222222
+22222222
+32222322
+22222222
+22222222
+23222222
+22222222
+22223222
+
+tile water_a_r2
+22222222
+22222222
+22223223
+22222222
+22222222
+32222222
+22222222
+22232222
+
+tile water_b_r1
+22222222
+23222222
+22222222
+22223222
+22222222
+32222322
+22222222
+22222222
+
+tile water_b_r2
+22222222
+32222222
+22222222
+22232222
+22222222
+22223223
+22222222
+22222222
+
+tile water_edge_r1
+11111111
+21111211
+11111111
+12111111
+11111111
+11121111
+11111111
+11111122
+
+tile water_edge_r2
+11111111
+11112112
+11111111
+21111111
+11111111
+11211111
+11111111
+11111221
