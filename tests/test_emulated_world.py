@@ -8522,6 +8522,7 @@ class EmulatedBlockedNpcAnimation(unittest.TestCase):
 
         bad = []
         idle_frames = 0
+        was_idle = False
         s.nes.set_buttons(0, push)
         for _ in range(900):
             s.nes.run_frames(1)
@@ -8531,7 +8532,28 @@ class EmulatedBlockedNpcAnimation(unittest.TestCase):
             if slot is None:
                 break                       # left the map; stop sampling
             if s.u8("ent_step", slot):
+                was_idle = False
                 continue                    # genuinely walking
+
+            # TWO CONSECUTIVE IDLE SAMPLES, and the second is the one that
+            # counts.
+            #
+            # `anim_advance` forces POSE_STAND whenever `ent_step` is zero and
+            # the behaviour is not ENT_BEH_ANIM, so the invariant holds at the
+            # END of each slot's update. But `run_frames(1)` lands on a PPU
+            # frame boundary, which is NOT the end of the main loop's work --
+            # it can fall between `step_advance` clearing `ent_step` and
+            # `anim_advance` running, where the pose is still last frame's
+            # step pose. That window is one frame wide and legitimate.
+            #
+            # Requiring the pacer to have been idle on the PREVIOUS sample too
+            # excludes exactly that window and nothing else: a pacer walking
+            # on the spot would hold a step pose on every sample, which this
+            # still catches. M1-D.4-A exposed the race by shifting the main
+            # loop's phase slightly; the engine behaviour did not change.
+            if not was_idle:
+                was_idle = True
+                continue
             idle_frames += 1
             pose = s.u8("ent_pose", slot)
             if pose != self.POSE_STAND:

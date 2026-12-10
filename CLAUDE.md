@@ -256,7 +256,7 @@ The project's credibility rests on these.
 | **M1-D.1** | **complete, architecturally accepted** — connected environments and map transitions, owner-approved Candidate B2 presentation. Accepted at `0102d85`, production ROM `97597124…`. `M1D1_REPORT.md`, `M1D1_HANDOFF.md`, `M1D1_TRANSITION_REVIEW.md` (closed). The living description is `docs/architecture/MAP_TRANSITIONS.md` |
 | **M1-D.2** | **complete, pending architectural review** — production NPC management. Map format 4, `ENT_MAX = 8`, map-authored NPCs, instantiate-all activation. **The bounded activation tier is implemented and NOT SHIPPED: it misses frame deadlines during row streaming.** `M1D2_REPORT.md` §6, `M1D2_HANDOFF.md` §3, `M1D2_INVESTIGATION.md`. Living description: `docs/architecture/NPC_MANAGEMENT.md` |
 | **M1-D.3** | **complete, architecturally AND owner-accepted** — `M1D3_CLOSURE.md` at `f8d7ad1`, ROM `2f493433…`. All eight owner validation items PASS. Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. The architect **revised the synthetic reservation from 4,500 to 3,750**, allocating 750 cycles/frame to collision; production keeps 4,500 and is well inside it. Authoring safety now derives a pacer's bound from **terrain**, not a radius. `M1D3_INVESTIGATION.md` (approved `38b9eea`), `M1D3_REPORT.md`, `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
-| **M1-D.4** | **complete, pending architectural review** — interaction dispatch, ROM `23241ee9…`, gate 724/724, Mesen 1,716 checks. `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes, one-frame publication, colour-emphasis demonstration feedback. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
+| **M1-D.4** | **complete, pending architectural review** — interaction dispatch, **buffered** (012-A). `M1D4A_REPORT.md`. `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes, one-frame publication, colour-emphasis demonstration feedback. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
 | M1-D.5 and later | **not authorised.** Items recorded for its assessment: `M1D5_DEFERRED_ITEMS.md` — two unreachable overworld NPCs (content integration), the post-map-selection black-screen window (presentation), and the demonstration flash, which is **not** gameplay presentation |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
@@ -502,6 +502,29 @@ forced-blank scene load, so `pad1` keeps its stale value across it** — and
 stale value for its own and releases before the ROM sees an edge. Press both
 buttons on the same frame, and wait for the pad to clear before returning.
 
+**DO NOT ASSUME THE OPPOSITE DIRECTION IS WALKABLE.** Three separate
+measurement and test defects in this project came from stepping "away" from
+something by taking the reverse of the approach direction: an emulated test
+put the player at (3,0) pressing UP off the top of the village, the Mesen
+interaction harness did the same, and the buffered-cost probe did it a third
+time — turning a mid-step press into a stationary one and making the defect
+look like a classifier bug. **Choose a neighbour that is in the walkable
+grid.**
+
+**A PER-SLOT INVARIANT HOLDS AT THE END OF THAT SLOT'S UPDATE, AND
+`run_frames(1)` DOES NOT LAND THERE.** A PPU frame boundary is not the end of
+the main loop's work, so a frame-boundary read can fall *inside*
+`ent_update_all` — between `step_advance` clearing `ent_step` and
+`anim_advance` running, for instance, where `ent_pose` is still the previous
+frame's step pose. `EmulatedBlockedNpcAnimation` sampled exactly there and
+passed for two milestones until M1-D.4-A shifted the main loop's phase by a
+few hundred cycles; **the engine behaviour never changed.** Require **two
+consecutive samples of the condition and judge the second** — that excludes
+the one-frame transition window and still catches a persistent violation,
+which is what such a test is actually about. Do not widen the assertion
+instead, and do not conclude from one frame-boundary read that an invariant is
+broken.
+
 **A STANDING PLAYER IS NOT A STILL WORLD, and do not infer otherwise from
 `player_step`.** A step can COMPLETE inside `player_update`; with the d-pad
 released `start_step_if_idle` starts no new one, so `player_step` is zero when
@@ -513,6 +536,38 @@ rejected it. Measured: dispatch + camera + column streaming leaves **8,319**
 cycles idle (+3,819), and the worst frame in that harness is a row crossing
 with **no** dispatch at **5,386** (+886) — row streaming costs far more than
 a dispatch does. `M1D4_REPORT.md` §3.
+
+**`interact_update` RUNS INSIDE `player_update`, NOT FROM `main_loop`, and
+the placement is load bearing.** It sits between the `trans_pending`
+early-out and `start_step_if_idle` — after `advance_step` has committed the
+arrival metatile and before continuous movement can begin another step. **From
+`main_loop` buffering is impossible:** a held direction has already started
+the next step by then, so `player_step` is non-zero and a buffered request can
+never be attempted. Moving it back would silently delete buffered
+interaction.
+
+**`act_pending` IS ONE FLAG AND THAT IS DELIBERATE.** At the insertion point
+`player_step == 0` means *either* stationary *or* just-arrived, so one
+condition serves both cases and no arrival flag is needed. It is consumed
+BEFORE the attempt, so it expires whatever the outcome; it is a flag rather
+than a count, so presses coalesce; and nothing about the target is captured at
+press time.
+
+**`interact_update` RUNS INSIDE `player_update`, NOT FROM `main_loop`, and
+the placement is load bearing.** It sits between the `trans_pending`
+early-out and `start_step_if_idle` — after `advance_step` has committed the
+arrival metatile and before continuous movement can begin another step. **From
+`main_loop` buffering is impossible:** a held direction has already started
+the next step by then, so `player_step` is non-zero and a buffered request
+can never be attempted. Moving it back would silently delete buffered
+interaction.
+
+**`act_pending` IS ONE FLAG AND THAT IS DELIBERATE.** At the insertion point
+`player_step == 0` means *either* stationary *or* just-arrived, so one
+condition serves both cases and no arrival flag is needed. It is consumed
+BEFORE the attempt, so it expires whatever the outcome; it is a flag rather
+than a count, so presses coalesce; and nothing about the target is captured
+at press time.
 
 **`act_result` IS A ONE-FRAME PUBLICATION AND A READER MUST SAMPLE EVERY
 FRAME.** `interact_update` clears all four `act_*` bytes at the top of every

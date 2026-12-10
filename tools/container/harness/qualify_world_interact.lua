@@ -280,6 +280,67 @@ local function main()
   H.check(tested >= 2,
           "interact: at least two maps exercised a dispatch, got " .. tested)
 
+  -- ---- BUFFERED: A PRESSED MID-STEP RESOLVES ON ARRIVAL ----
+  --
+  -- M1-D.4-A. Ordinary play: hold a direction, press A part-way through the
+  -- step, keep the direction held. The request is attempted at the arrival
+  -- boundary -- the same frame the camera moves and the terrain streams.
+  if reachMap(PLAN.bounded_map) then
+    local plan = PLAN.collision and PLAN.collision[PLAN.bounded_map] or nil
+    if plan ~= nil and plan.solid ~= nil then
+      local t = plan.solid
+      -- Stand two tiles out on the approach line, then walk in.
+      local sx, sy = t.stand[1], t.stand[2]
+      local nx, ny = t.at[1], t.at[2]
+      local dx, dy = nx - sx, ny - sy
+      if walkPath(t.path, "interact: buffered approach") then
+        if stepTo(sx - dx, sy - dy) then
+          -- One step inward, with A pressed mid-step.
+          local entry = PLAN.maps[PLAN.bounded_map]
+          local wantRef = entry.interact[tostring(t.npc)]
+          local result, def, id, published = ACT_NONE, 0xFF, 0, 0
+          H.hold(t.push, 4)             -- the step is now in flight
+          H.checkEq(H.u8("player_step") ~= 0, true,
+                    "interact: buffered -- a step is in flight")
+          held1 = { [t.push] = true, a = true }
+          H.wait(1)
+          held1 = { [t.push] = true }
+          local pendingSeen = 0
+          for _ = 1, STEP_FRAMES + 10 do
+            if H.u8("act_pending") ~= 0 then
+              pendingSeen = pendingSeen + 1
+            end
+            H.wait(1)
+            if H.u8("act_result") ~= ACT_NONE then
+              published = published + 1
+              if result == ACT_NONE then
+                result = H.u8("act_result")
+                def = H.u8("act_def")
+                id = H.u8("act_id")
+              end
+            end
+          end
+          H.release(2)
+          H.check(pendingSeen > 0,
+                  "interact: buffered -- a pending request was held while "
+                  .. "the step ran")
+          H.checkEq(published, 1,
+                    "interact: buffered -- one mid-step press resolved "
+                    .. "exactly once, on arrival")
+          H.checkEq(def, t.npc,
+                    "interact: buffered -- resolved the authored identity "
+                    .. "the player arrived facing")
+          H.checkEq(id, wantRef,
+                    "interact: buffered -- resolved the AUTHORED reference")
+          H.checkEq(H.u8("act_pending"), 0,
+                    "interact: buffered -- the request expired on the "
+                    .. "attempt")
+          H.screenshot("interact-buffered-on-arrival")
+        end
+      end
+    end
+  end
+
   -- ---- HELD A DISPATCHES ONCE ----
   local held = 0
   H.hold("a", 1)

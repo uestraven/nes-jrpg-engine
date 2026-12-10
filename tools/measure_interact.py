@@ -76,6 +76,21 @@ class Probe:
             self.nes.run_frames(70)
         return self.u8("demo_map") == want
 
+    def align(self):
+        """Run to the next NMI entry, so a measured frame is a real frame.
+
+        WITHOUT THIS A WINDOW CAN CONTAIN TWO interact_update CALLS. The
+        window was FRAME_CYCLES of instructions from wherever the CPU
+        happened to be, so a buffered request could be CREATED and CONSUMED
+        inside one sample -- and the create/consume classes never appeared at
+        all, which is how this was noticed.
+        """
+        for _ in range(200000):
+            if self.nes.cpu.pc == self.nmi:
+                return True
+            self.nes.step_instruction()
+        return False
+
     def frame(self, buttons):
         """One frame, instruction by instruction.
 
@@ -83,11 +98,14 @@ class Probe:
         """
         nes = self.nes
         nes.set_buttons(0, buttons)
+        self.align()
         b_col, b_row = self.u8("str_col"), self.u8("str_row")
         b_pstep = self.u8("player_step")
 
         act_depth, act_start, act_cycles = None, 0, 0
         act_result_seen, flashing_seen = 0, False
+        pending_before = self.u8("act_pending")
+        pending_set, pending_cleared = False, False
         nmi_depth, nmi_start, nmi_cycles = None, 0, 0
         used = 0
         while used < FRAME_CYCLES:
@@ -113,6 +131,14 @@ class Probe:
                     act_result_seen = self.u8("act_result")
                 if self.u8("act_flash") != 0:
                     flashing_seen = True
+                # M1-D.4-A: did this call CREATE a buffered request, or
+                # CONSUME one? Read at the moment the routine returns, for
+                # the same reason act_result is.
+                now = self.u8("act_pending")
+                if now and not pending_before:
+                    pending_set = True
+                if pending_before and not now:
+                    pending_cleared = True
             if nmi_depth is not None and nes.cpu.sp > nmi_depth:
                 nmi_cycles += nes.cpu.cycles - nmi_start
                 nmi_depth = None
@@ -124,6 +150,10 @@ class Probe:
             cls.append("row-stream")
         if b_pstep and self.u8("player_step") == 0:
             cls.append("player-step-complete")
+        if pending_set:
+            cls.append("REQUEST-created")
+        if pending_cleared:
+            cls.append("REQUEST-consumed")
         if act_result_seen:
             cls.append("DISPATCH")
         if flashing_seen or self.u8("act_flash") != 0:
@@ -247,6 +277,49 @@ def main():
             print(f"      slot {i}: def {p.u8('ent_def', i)} at "
                   f"({p.u8('ent_mt_x', i)},{p.u8('ent_mt_y', i)}) "
                   f"flags ${f:02X}")
+
+    # ---- 2b. BUFFERED: press A mid-step, with the direction held ----
+    # M1-D.4-A. The request is created on a frame where player_step is
+    # non-zero and consumed at the arrival boundary, so the two costs can be
+    # told apart.
+    # A WALKABLE AWAY DIRECTION, CHOSEN NOT ASSUMED. Taking the opposite of
+    # `push` put the elder's probe at (3,0) stepping UP -- off the top of the
+    # map -- so the step was refused, the player never moved, and the
+    # "mid-step" press was a stationary one. The create/consume classes never
+    # appeared and the cause looked like the classifier. THIRD TIME this
+    # project has been bitten by assuming the opposite direction is walkable.
+    grid = WR.grid_of(m, walkable)
+    npc_tile = tuple(npc["at"])
+    away = None
+    for (dx, dy), d in STEP_DIR.items():
+        cand = (stand[0] + dx, stand[1] + dy)
+        if cand in grid and cand != npc_tile:
+            away = d
+            break
+    if away is None:
+        raise SystemExit(f"no walkable step away from {stand}")
+    print(f"   buffered probe: stepping {away!r} off {stand} and pressing A "
+          f"mid-step")
+    for _ in range(a.presses):
+        p.nes.set_buttons(0, BUTTON[away])
+        for _ in range(2):
+            r = p.frame(BUTTON[away])
+            by_class[r["cls"]].append(r["act"])
+        # mid-step press, direction still held
+        r = p.frame(BUTTON[away] | BUTTON_A)
+        by_class[r["cls"]].append(r["act"])
+        if r["result"]:
+            dispatches.append(r["act"])
+        for _ in range(FRAME_STEP + 4):
+            r = p.frame(BUTTON[away])
+            by_class[r["cls"]].append(r["act"])
+            if r["result"]:
+                dispatches.append(r["act"])
+        p.nes.set_buttons(0, 0)
+        p.nes.run_frames(2)
+        # walk back so the next round starts from the same place
+        tap(push)
+        p.nes.run_frames(2)
 
     for _ in range(a.presses):
         p.nes.set_buttons(0, BUTTON_A)

@@ -37,10 +37,14 @@ authority for a headroom claim:
   * dispatch coinciding with ROW and COLUMN streaming;
   * dispatch coinciding with NPC movement decisions.
 
-INSTRUMENTED, AND SAID SO. The d-pad release is timed against the ROM's own
-`player_step`, which no human can do reliably -- so this is a constructed
-coincidence, not ordinary play. It writes nothing to emulated memory and
-injects no state; it only presses buttons on frames chosen by reading RAM.
+CONTROLLER-DRIVEN SINCE M1-D.4-A. Buffered interaction turned this from a
+constructed coincidence into ordinary play: the tool holds a direction,
+presses A part-way through a step, and keeps the direction held. The request
+resolves at the arrival boundary while the camera is moving and the terrain is
+streaming -- which is what a player does walking up to someone and pressing A
+a little early. The only instrumented part is the CHOICE of which frame to
+press on, read from `player_step`; nothing is written to emulated memory and
+no state is injected.
 """
 import argparse
 import collections
@@ -98,8 +102,8 @@ def main():
     print(f"  map {a.on_map}, {len(npcs)} authored NPCs, "
           f"{fb.u8('ent_count')} active")
     print("  every cycle charged including the NMI; idle is the wait_frame")
-    print("  bucket. INSTRUMENTED: the d-pad release is timed against the")
-    print("  ROM's own player_step, which no human can do reliably.")
+    print("  bucket. The A press is mid-step with the direction STILL HELD,")
+    print("  which is ordinary play now that interaction is buffered.")
     print()
 
     by_class = collections.defaultdict(list)
@@ -183,12 +187,33 @@ def main():
         return (fb.u8("player_mt_x"), fb.u8("player_mt_y")) == tile
 
     def coincidence_frame(d):
-        """Hold `d` to one frame before completion, then release and press A."""
+        """Press A mid-step with `d` STILL HELD, and measure the arrival.
+
+        BUFFERED INTERACTION MAKES THIS ORDINARY PLAY. Before M1-D.4-A a
+        mid-step press was discarded, so reaching a dispatch on a
+        movement-completion frame meant releasing the d-pad on exactly the
+        right frame -- which no human can do, and which this tool had to
+        label instrumented. Now the press is buffered and resolves at the
+        arrival boundary WITH THE DIRECTION STILL HELD, so the camera moves
+        and the terrain streams on the same frame. That is what a player
+        does when they walk up to someone and press A a little early.
+        """
         for _ in range(40):
             fb.nes.set_buttons(0, BUTTON[d])
             fb.nes.run_frames(1)
+            if fb.u8("player_step") != 0:
+                break
+        else:
+            return None
+        # A for one frame, mid-step, direction still held.
+        fb.nes.set_buttons(0, BUTTON[d] | BUTTON_A)
+        fb.nes.run_frames(1)
+        fb.nes.set_buttons(0, BUTTON[d])
+        # Advance to one frame before arrival, then measure the arrival.
+        for _ in range(40):
             if fb.u8("player_step") == 1:
                 break
+            fb.nes.run_frames(1)
         else:
             return None
         before = {
@@ -198,7 +223,7 @@ def main():
                           if (fb.u8("ent_flags", i) & 0x80)
                           and fb.u8("ent_step", i)),
         }
-        fb.nes.set_buttons(0, BUTTON_A)
+        fb.nes.set_buttons(0, BUTTON[d])
         f = fb.measure_frame()
         fb.nes.set_buttons(0, 0)
         if f is None:

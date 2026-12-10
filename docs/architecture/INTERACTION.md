@@ -66,12 +66,20 @@ step. Holding A for a thousand frames dispatches once.
 
 ## 3. Where it runs in the frame
 
+**Inside `player_update`, at the movement-completion boundary** — M1-D.4-A
+moved it there and the placement is the whole of buffered interaction.
+
 ```
     wait_frame
     handle_input          ; B held + A, B, SELECT, START
-    player_update         ; advances the step, may set trans_pending
-    (trans_pending -> abandon the rest of the frame)
-    interact_update       ; <-- here
+    player_update
+      advance_step        ; the step may COMPLETE here
+      trans_check         ; only on an arrival frame
+      (trans_pending -> return; no interaction)
+      interact_update     ; <-- HERE: after the metatile is committed,
+                          ;     BEFORE continuous movement begins another
+      start_step_if_idle
+      advance_animation
     npc_tick
     ent_update_all
     camera_update
@@ -89,6 +97,12 @@ That one placement settles three requirements at once:
 
 **A simultaneous direction and A suppresses the interaction**, because
 `player_update` ran first and `player_step` is no longer zero — see §4.
+
+**From `main_loop` -- where this used to be called -- buffering was
+impossible.** With a direction held, `start_step_if_idle` had already begun
+the next step by the time it ran, so `player_step` was non-zero again and a
+buffered request could never be attempted. Continuous movement swallowed
+every one.
 
 **But a STANDING player is not a still world.** A step can *complete* inside
 `player_update`; with the d-pad released `start_step_if_idle` starts no new
@@ -127,7 +141,7 @@ how a player comes to face one.
 | **No same-tile interaction** | the tile underfoot is never a target, so standing on a non-solid NPC targets the tile ahead |
 | **Map bounds** | the target must be inside the map |
 | **Terrain** | checked explicitly through `player_can_enter`, the same contract the player's own movement uses. **A bounds check alone would not prevent interacting through a wall** |
-| **The player must be standing** | `player_step == 0`. A mid-step press is **dropped, not buffered** |
+| **The player must be standing to RESOLVE** | `player_step == 0`. A mid-step press is **buffered**, not dropped — §11 |
 
 ---
 
@@ -307,3 +321,37 @@ passed for milestones:
 across it. `H.press` waits only for `pad1` to become **non-zero** — so the
 next press saw the stale value, believed it had been observed, and released
 before the ROM ever received a SELECT edge.
+
+---
+
+## 11. Buffered interaction
+
+**A press during a step is held, not lost.** The Executive approved this in
+assignment 012-A; the former discard behaviour is superseded.
+
+| | |
+|---|---|
+| press while **standing** | resolves on that frame |
+| press **during a step** | records **one** pending request, attempted at the arrival boundary |
+| several presses in one step | **coalesce** — `act_pending` is a flag, not a count |
+| **holding** A | one request; `pad1_new` is edge-triggered |
+| the attempt | **expires the request whatever the outcome** |
+| across two steps | **impossible** — consumed before `start_step_if_idle` can begin another |
+
+**One byte of state, and nothing about the target in it.** §6 forbids
+capturing a slot or a reference at press time; the tile, identity, terrain
+and reference are resolved when the attempt runs, against the metatile
+`advance_step` has just committed — never the source tile and never a
+speculative destination.
+
+**Resolution uses the facing at ARRIVAL.** With a direction held that is the
+direction of travel, which is what a player walking up to an NPC expects.
+
+**Continuous movement is not interrupted.** A resolved interaction does not
+suppress the next step: §5 permits that priority and does not require it, and
+declining it keeps movement uninterrupted. A solid NPC stops the player via
+collision anyway.
+
+**Cleared on** initialization, every scene load, and population replacement.
+A diagnostic gesture (`B held + A`) and a synthetic benchmark population
+create **no request at all**, not merely a suppressed attempt.
