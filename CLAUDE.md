@@ -260,7 +260,8 @@ The project's credibility rests on these.
 | **M1-D.5** | **complete, architecturally AND owner-accepted** — `M1D5_CLOSURE.md` at `8bab1d8`, ROM `e21ebecf…`. **All eight owner validation items PASS, no Executive observations.** The integrated world: **eight metatiles of map data** — `W~~W` → `####` at columns 14–17, rows 14–15 — turned the overworld from **two connected components of 343 and 338** walkable metatiles into **one of 689, 100% reachable**. No runtime change, no new RAM, no NPC moved. 747/747, 37 Mesen items, 1,740 checks. `M1D5_REPORT.md`, `M1D5_HANDOFF.md`, `M1D5_INVESTIGATION.md` |
 | **M1-E** | **complete, architecturally AND owner-accepted** — `M1E_CLOSURE.md`, ROM `2e14dbc3…`. Animated water. **Candidate B is artistically approved and the design is LOCKED: 4 frames, period 16, banks 0/8/10/12, phase from `frame_count`, zero new RAM, zero queue bytes.** 769/769, 41 Mesen items, 1,801 checks, both ROMs deterministic. Production minimum **4,644 (+144)** across the measured phase sweeps. **THE RENDERED TEARING CRITERION IS REPLACED BY INSTRUCTION-LEVEL MAPPER TIMING QUALIFICATION UNDER AN EXPLICIT ARCHITECTURAL EXCEPTION** — not a passing tear test, and the reason Mesen's output is indistinguishable remains **unknown**; no emulator limitation is claimed and no further investigation is authorised. `M1E_QUALIFICATION.md`, `M1E_REPORT.md`, `M1E_INVESTIGATION.md` |
 | **M1-E-A** | **complete, owner-accepted** — the eastern camera-boundary palette defect. All six owner retest items PASS, no Executive observations. `M1EA_INVESTIGATION.md`, `M1EA_REPORT.md`, evidence in `evidence/m1ea-clamp/`. **One guard in `stream_column`** refuses a crossing whose streamed world column is off the map; it advances `str_col`, clears `str_staged`, queues nothing, costs **284 cycles against an in-map crossing's 15,442 and fires exactly ONCE** in 760 instrumented frames. Zero new RAM. 18 boundary conditions, all 0/0 |
-| M1-F and later | **not authorised.** M1-F requires separate authorisation; no additional gameplay features are authorised |
+| **M1-F** | **integration assessment complete, pending architectural review** — `M1F_ASSESSMENT.md`. **Six material gaps, none a defect**: no map scrolls on ONE axis only; only the EASTERN clamp has a committed displayed-palette test; no transition arrives at a clamped camera on a scrolling map; the compiler accepts 1×1 to 255×255 metatiles with **no viewport check**; the binding maximum is the **8,000-byte encoded cap (≈7,900 metatiles)**, not the dimension cap; `str_qpeak` is a peak, not a distribution. **Proposed completion work is test-only — four fixtures, five tests, NO production change.** The three resource conflicts that will bind M2, ranked: **35 bytes of RAM**, **111 cycles of vblank**, and fixed PRG bank capacity |
+| M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
 `can_step` compared the raw `mt_flags` byte against `COLL_OPEN` instead of
@@ -575,6 +576,47 @@ if it ever becomes one the comment explaining why the table exists fails with
 it. **A generated TABLE belongs in a file one module includes** — a label in
 `world_defs.inc` is emitted into every object, because `world.inc` includes it
 everywhere.
+
+**A COVERAGE MATRIX THAT COUNTS CONDITIONS WITHOUT ASKING WHETHER A DEFECT
+WOULD BE OBSERVABLE IS HOW M1-E-A HAPPENED.** On map 4 the clamped left-edge
+column is palette **0** — the same value the broken streaming path writes — so
+the 8-pixel permanent artifact was **present and invisible** there, measured at
+0 mismatches on the broken build, through 36,230-frame runs. The test had to
+live on the production overworld because its clamped edge is the river at
+palette 1. **When you add a boundary fixture, choose terrain whose palette
+differs from 0, and prove the fixture discriminating with a negative control.**
+`M1F_ASSESSMENT.md` §2.
+
+**NO MAP SCROLLS ON ONE AXIS ONLY, AND SINGLE-AXIS CLAMPING IS THEREFORE
+UNQUALIFIED.** All six authored maps are 16×15 non-scrolling or scroll on both
+axes (32×30, 64×60). A map that clamps in X but never in Y exercises
+`stream_column`'s boundary guard with `stream_row` never crossing, and the
+reverse — neither has ever run. Likewise **no transition arrives at a clamped
+camera on a scrolling map**: five arrivals are on non-scrolling maps and the
+sixth is mid-range at cam (16,136).
+
+**THE ASSET COMPILER ACCEPTS 1×1 TO 255×255 METATILES WITH NO VIEWPORT CHECK**,
+so a sub-viewport map compiles and `cam_max` simply floors at 0 — unqualified
+rather than known-broken. And **the binding maximum is the 8,000-byte encoded
+cap, about 7,900 metatiles (≈88×88), not the 255 dimension cap**; the largest
+authored and qualified map is 64×60 = 3,976 bytes.
+
+**THREE RESOURCE CONFLICTS WILL BIND M2 BEFORE ANY GAMEPLAY DESIGN DOES**, in
+this order: **internal RAM, 35 bytes** over the 512-byte protected reservation,
+against party, inventory, equipment and progression all wanting persistent
+state at 12 bytes per entity slot; **NMI duration, 111 cycles** of vblank
+before the water bank write leaves it, with an audio driver the obvious next
+claimant; and **fixed PRG bank capacity** — banks 62 and 63 hold all engine
+code, banks 2–61 are switchable so invariant 11 applies, and **no
+bank-switched code or trampoline convention exists.** `M1F_ASSESSMENT.md` §7.
+
+**`demo.s` IS THE REPLACEABLE LAYER.** The engine is already substantially
+decoupled from its content — decision record 0002 required it and
+`--resource-root` is how a different game's assets compile without an engine
+change — and the coupling that remains is concentrated in `demo.s`'s main
+loop, input mapping, scene loader and diagnostic selectors. A different game
+needs its own main loop and input mapping and the **same** `load_scene`. Do
+not extract a framework before a second game exists to generalise against.
 
 **MEASURE A MAP'S CONNECTED COMPONENTS, NOT JUST WHETHER A TILE IS
 WALKABLE.** The overworld's river runs `W~~W` down columns 14–17 on **all

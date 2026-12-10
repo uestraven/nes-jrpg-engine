@@ -12,7 +12,7 @@ targeted timing qualification, which §4 below reports.
 | gate | **769 / 769**, zero failures, errors, skips, missing, duplicated, unexpected |
 | authentic Mesen | **41 items, 1,801 checks, 0 items failed** |
 | determinism | both targets byte-identical across a complete second build |
-| branch | `m1e-animated-terrain` — **not merged, not tagged, not pushed** |
+| branch | `m1e-animated-terrain` — **published by the owner**; not merged and not tagged |
 
 The qualification is `M1E_QUALIFICATION.md`; the design, prototype, boundary
 investigation and boundary correction are `M1E_INVESTIGATION.md`,
@@ -217,6 +217,7 @@ outside vblank **and** on observing no animation updates at all.
 
 ## 9. Scope
 
-**M1-F is not begun and requires separate authorisation.** No additional
-gameplay features were added. The branch is not merged, not tagged and not
-pushed.
+**No additional gameplay features were added.** The branch has been
+**published by the owner**, as recorded by the architect in assignment 015 §9;
+it is **not merged and not tagged**. M1-F is authorised separately as an
+integration assessment — `M1F_ASSESSMENT.md`.

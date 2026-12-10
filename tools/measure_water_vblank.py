@@ -11,9 +11,12 @@ picture is being drawn", and it is built to fail rather than to reassure.
 
 IT FAILS, not warns, on:
 
-  * zero animation updates observed in any workload -- a sweep that never
-    animated would otherwise report "no out-of-vblank writes" while proving
-    nothing;
+  * zero R0 animation updates observed in **any one** of the required
+    workloads, checked per workload and not merely in aggregate -- a sweep
+    that never animated would otherwise report "no out-of-vblank writes"
+    while proving nothing, and an aggregate count lets one silent workload
+    hide behind the others. Assignment 015 §9 found exactly that gap between
+    this tool's documentation and its verdict;
   * any rendering-enabled write outside the vertical-blank window.
 
 WHAT IT RECORDS FOR EVERY WRITE:
@@ -58,6 +61,7 @@ from nesemu.nes import (BUTTON_A, BUTTON_DOWN, BUTTON_LEFT,  # noqa: E402
                         BUTTON_RIGHT, BUTTON_UP,
                         VBLANK_END_CYCLE, VBLANK_START_CYCLE)
 
+MMC3_BANK_SELECT = 0x8000
 MMC3_BANK_DATA = 0x8001
 BUTTON = {"up": BUTTON_UP, "down": BUTTON_DOWN,
           "left": BUTTON_LEFT, "right": BUTTON_RIGHT}
@@ -70,38 +74,71 @@ def in_vblank(cycle: int) -> bool:
 
 
 class Timing:
-    """Records every $8001 write with the context §3 asks to be associated."""
+    """Records every MMC3 **R0** bank-data write with its context.
+
+    R0 IS DISTINGUISHED FROM EVERY OTHER BANK-DATA WRITE, which assignment 015
+    §9 requires. `mmc3_set_bank` writes the register INDEX to $8000 and the
+    value to $8001, so a hook on $8001 alone cannot tell an animation update
+    from a PRG or sprite bank change -- and `world_configure_banks` performs
+    six of the latter on every scene load. The bank-select shadow is tracked
+    here and only index 0 counts as an animation write.
+
+    THE QUEUE FIGURES ARE TWO DIFFERENT THINGS, also §9. The length at NMI
+    entry is what the handler was ASKED to drain; confirmed consumption is
+    entry minus the length when the handler returns. They are equal whenever
+    the handler drains the queue completely, which is the normal case -- but
+    they are recorded separately so that a partial drain is visible instead of
+    being reported as consumption.
+    """
 
     def __init__(self, fb, nmi_entry: int):
         self.fb = fb
         self.nes = fb.nes
         self.nmi_entry = nmi_entry
         self.writes = []
+        self.other_bank_writes = 0
         self.leg = "?"
-        self.queue_at_nmi = None
+        self.select = None          # last index written to $8000
+        self.queue_at_entry = None
+        self.queue_consumed = None
+        self._nmi_depth = None
         self._orig = self.nes.cpu_write
 
         def hooked(addr, value):
-            if addr == MMC3_BANK_DATA:
-                self.writes.append({
-                    "cycle": self.nes.frame_cycle,
-                    "value": value,
-                    "rendering": self.nes.ppu.mask != 0,
-                    "queue_consumed": self.queue_at_nmi,
-                    "leg": self.leg,
-                    "phase": (fb.u16("frame_count") >> 4) & 3,
-                    "frame_count": fb.u16("frame_count"),
-                })
+            if addr == MMC3_BANK_SELECT:
+                # The low three bits are the register index; the high bits are
+                # the CHR/PRG inversion mode and are not part of it.
+                self.select = value & 0x07
+            elif addr == MMC3_BANK_DATA:
+                if self.select == 0:
+                    self.writes.append({
+                        "cycle": self.nes.frame_cycle,
+                        "value": value,
+                        "rendering": self.nes.ppu.mask != 0,
+                        "queue_at_entry": self.queue_at_entry,
+                        "queue_consumed": self.queue_consumed,
+                        "leg": self.leg,
+                        "phase": (fb.u16("frame_count") >> 4) & 3,
+                        "frame_count": fb.u16("frame_count"),
+                    })
+                else:
+                    self.other_bank_writes += 1
             return self._orig(addr, value)
 
         self.nes.cpu_write = hooked
         self.nes.cpu.write = hooked
 
     def step(self):
-        """One instruction, sampling the queue at NMI entry."""
-        if self.nes.cpu.pc == self.nmi_entry:
-            self.queue_at_nmi = self.fb.u8("ppubuf_len")
+        """One instruction, bracketing the NMI to measure the queue."""
+        if self.nes.cpu.pc == self.nmi_entry and self._nmi_depth is None:
+            self._nmi_depth = self.nes.cpu.sp
+            self.queue_at_entry = self.fb.u8("ppubuf_len")
         self.nes.step_instruction()
+        if self._nmi_depth is not None and self.nes.cpu.sp > self._nmi_depth:
+            # The handler has returned: RTI has popped its three bytes.
+            self.queue_consumed = (self.queue_at_entry
+                                   - self.fb.u8("ppubuf_len"))
+            self._nmi_depth = None
 
     def run(self, frames: int):
         target = self.nes.frame + frames
@@ -109,12 +146,14 @@ class Timing:
             self.step()
 
 
-def report(name, writes, reservation_note=""):
+def report(name, writes, other=0):
     rendering = [w for w in writes if w["rendering"]]
     blanked = [w for w in writes if not w["rendering"]]
     outside = [w for w in rendering if not in_vblank(w["cycle"])]
     print(f"-- {name} --")
-    print(f"   animation-update writes observed   {len(writes)}")
+    print(f"   R0 animation-update writes         {len(writes)}")
+    print(f"   other bank-data writes (not R0)    {other}"
+          f"   (PRG and sprite banks; excluded)")
     print(f"   with rendering ENABLED             {len(rendering)}")
     print(f"   during FORCED BLANK (init)         {len(blanked)}"
           f"   (not subject to the vblank requirement)")
@@ -130,18 +169,29 @@ def report(name, writes, reservation_note=""):
               f"{VBLANK_LEN}")
         print(f"     at that write: leg {worst['leg']!r}, phase "
               f"{worst['phase']}, bank {worst['value']}, "
-              f"queue the preceding NMI consumed "
-              f"{worst['queue_consumed']} bytes")
-        qs = [w["queue_consumed"] for w in rendering
-              if w["queue_consumed"] is not None]
-        if qs:
-            print(f"   queue consumed by the preceding NMI: "
-                  f"min {min(qs)}, max {max(qs)} bytes of the 84-byte budget")
+              f"queue at NMI entry {worst['queue_at_entry']}, "
+              f"confirmed consumed {worst['queue_consumed']}")
+        ent = [w["queue_at_entry"] for w in rendering
+               if w["queue_at_entry"] is not None]
+        con = [w["queue_consumed"] for w in rendering
+               if w["queue_consumed"] is not None]
+        if ent:
+            print(f"   queue LENGTH AT NMI ENTRY (asked to drain): "
+                  f"min {min(ent)}, max {max(ent)} of the 84-byte budget")
+        if con:
+            print(f"   queue CONFIRMED CONSUMED (entry - length at return): "
+                  f"min {min(con)}, max {max(con)}")
+            partial = [w for w in rendering
+                       if w["queue_at_entry"] is not None
+                       and w["queue_consumed"] is not None
+                       and w["queue_consumed"] != w["queue_at_entry"]]
+            print(f"   writes whose preceding NMI drained PARTIALLY: "
+                  f"{len(partial)}")
             heavy = [w for w in rendering
-                     if (w["queue_consumed"] or 0) >= max(qs) - 8]
+                     if (w["queue_consumed"] or 0) >= max(con) - 8]
             hm = min(VBLANK_END_CYCLE - w["cycle"] for w in heavy)
-            print(f"   after the HEAVIEST vblanks (queue >= {max(qs) - 8}): "
-                  f"{len(heavy)} write(s), minimum remaining {hm} cycles")
+            print(f"   after the HEAVIEST vblanks (consumed >= {max(con) - 8}):"
+                  f" {len(heavy)} write(s), minimum remaining {hm} cycles")
     if outside:
         print(f"   *** {len(outside)} RENDERING-ENABLED WRITE(S) OUTSIDE "
               f"VBLANK -- stop for architectural review ***")
@@ -190,9 +240,15 @@ def main() -> int:
 
     total_writes = 0
     total_outside = 0
+    #: workload name -> R0 animation writes observed. The verdict requires
+    #: EVERY required workload to be non-empty, which 015 §9 found the
+    #: aggregate check did not enforce: one workload observing nothing would
+    #: have been masked by the others.
+    per_workload = {}
 
     # ---------------------------------------------------- production workload
     prod = []
+    prod_other = 0
     for off in range(a.offsets):
         fb = FB.FrameBudget(pathlib.Path(a.rom), sym)
         if not fb.select_large_map(1) or not fb.set_state(0):
@@ -247,9 +303,11 @@ def main() -> int:
             fb.nes.set_buttons(0, 0)
             t.run(2)
         prod += t.writes
+        prod_other += t.other_bank_writes
 
-    w, o = report("PRODUCTION workload: overworld, held movement, crossing, "
-                  "clamp, pulsed A", prod)
+    name = "PRODUCTION: overworld, held movement, crossing, clamp, pulsed A"
+    w, o = report(name, prod, prod_other)
+    per_workload[name] = w
     total_writes += w
     total_outside += o
 
@@ -257,6 +315,7 @@ def main() -> int:
     labels = maplib.bench_labels()
     for state in (0, 1, 9):
         syn = []
+        syn_other = 0
         for off in range(a.offsets):
             fb = FB.FrameBudget(pathlib.Path(a.rom), sym)
             if not fb.select_large_map(4) or not fb.set_state(state):
@@ -272,18 +331,33 @@ def main() -> int:
                 fb.nes.set_buttons(0, 0)
                 t.run(2)
             syn += t.writes
-        w, o = report(f"SYNTHETIC state {state}: {labels[state]!r}", syn)
+            syn_other += t.other_bank_writes
+        name = f"SYNTHETIC state {state}: {labels[state]!r}"
+        w, o = report(name, syn, syn_other)
+        per_workload[name] = w
         total_writes += w
         total_outside += o
 
     print("=" * 70)
-    print(f"  animation-update writes observed, all workloads  "
+    print(f"  R0 animation-update writes, all workloads        "
           f"{total_writes}")
     print(f"  rendering-enabled writes OUTSIDE vblank          "
           f"{total_outside}")
+    print("  per-workload R0 write counts (every one must be non-zero):")
+    empty = []
+    for name, n in per_workload.items():
+        print(f"    {n:>6}  {name}")
+        if n == 0:
+            empty.append(name)
+    if empty:
+        print("\n*** NO R0 ANIMATION UPDATE WAS OBSERVED IN: "
+              + "; ".join(empty) + ". This is a FAILURE. A workload that "
+              "never animated proves nothing about its timing, and an "
+              "aggregate count would have hidden it -- which is exactly the "
+              "discrepancy assignment 015 §9 identified in this tool. ***")
+        return 1
     if total_writes == 0:
-        print("\n*** NO ANIMATION UPDATE WAS OBSERVED. This is a FAILURE: a "
-              "sweep that never animated proves nothing about timing. ***")
+        print("\n*** NO ANIMATION UPDATE WAS OBSERVED ANYWHERE. FAILURE. ***")
         return 1
     if total_outside:
         print("\n*** A RENDERING-ENABLED WRITE LANDED OUTSIDE VERTICAL "
