@@ -28,6 +28,11 @@ a change and a bug that is invisible until it runs on real hardware.
 | NPCs, authored populations, activation | `docs/architecture/NPC_MANAGEMENT.md` |
 | entity collision, occupancy, solidity | `docs/architecture/ENTITY_COLLISION.md` |
 | interaction, the A button, dispatch | `docs/architecture/INTERACTION.md` |
+| **anything at all, as an orientation** | `docs/architecture/ENGINE_OVERVIEW.md` |
+| **authoring a map, or its size limits** | `docs/architecture/MAP_CONTRACT.md` |
+| **what resource is left** | `docs/milestones/M1_RESOURCE_LEDGER.md` |
+| **what is verified and by what evidence** | `docs/milestones/M1_COVERAGE.md` |
+| **anything about M2** | `docs/milestones/M2_READINESS.md` |
 
 **Before writing any constant that encodes a hardware behaviour — a threshold,
 a register value, a limit — open the reference page and quote it.** Two defects
@@ -200,6 +205,50 @@ production equivalents of the rules above:
 * Anything that writes OAM goes through `src/world/metasprite.s` and the
   existing `oam_dirty` handshake. Do not add a second DMA path.
 
+### 6c. Adding a test-only environment
+
+**A fixture is not test-only because it is hard to reach. It is test-only
+because the production build cannot compile it.** 015-A §2 is explicit, and
+two isolated builds exist:
+
+| Target | Resource tree | Artifact | What it is for |
+|---|---|---|---|
+| `make axis-fixture` | `tests/fixtures/axis-world` | `build/jrpg-axis-fixture.nes` | single-axis scrolling, clamped arrival |
+| `make capacity-fixture` | `tests/fixtures/capacity-world` | `build/jrpg-capacity-fixture.nes` | the 128-row limit, 16-bit coordinates |
+
+Each is a recursive `$(MAKE) world` with **four** overrides —
+`WORLD_ROOT`, `WORLD_NAME`, `GEN` and `OBJ`. **All four matter**: missing any
+one lets the fixture build overwrite a production artifact (the ROM, the
+compiled resources, or the objects the production link consumes).
+`HostAxisFixtureIsolation` asserts all four are present.
+
+* **`support.AxisSession` and `support.CapacitySession`** boot them. They
+  override `ARTIFACTS` and `REQUIRE` on `WorldSession` rather than its
+  constructor, so there is one boot sequence and one readiness definition.
+* **The shared tileset, tile sheet and sprite set are SYMLINKS** into
+  `assets/world/`, so a fixture cannot drift onto artwork the engine does not
+  ship. The production Makefile rule uses `find -L` so the links are tracked.
+* **`make all` builds both fixtures**, because a gate run must report zero
+  skips and the sessions raise `SkipTest` when the artifact is missing.
+* **`tools/isolated_build.sh` takes a fourth argument, the make target**, so
+  a negative control can break the source and build the FIXTURE rather than
+  the production ROM. `tools/run_fixture_controls.sh` runs all four controls
+  and reports the must-fail AND must-pass halves of each.
+* **A control worktree needs `make world-assets` too.**
+  `tests/test_emulated_world.py` reads `build/generated/world_defs.inc` **at
+  import time**, and a fixture-only build never produces it — so every
+  control reported `Ran 1 test ... errors=1`, which is a loader failure and
+  not a failing assertion.
+* **An observation on a fixture ROM is evidence about the ENGINE in a state
+  no authored map can reach.** It is not evidence about the shipped game's
+  content, and no figure measured on one may be quoted as a production
+  measurement. §13 requires fixture results be reported separately.
+* **Import the MODULE, not its names.** `from test_emulated_world import ...`
+  also binds every `TestCase` defined there into the importing module, so
+  unittest discovers each of them twice — and `gate_runner.py` reconciles its
+  inventory as set algebra where a duplicate is **fatal**. It ran 27 tests
+  instead of 22 before that was corrected.
+
 ## 7. Include dependencies are tracked — keep it that way
 
 `ca65 --create-full-dep` emits each module's include graph and the Makefile
@@ -261,6 +310,7 @@ The project's credibility rests on these.
 | **M1-E** | **complete, architecturally AND owner-accepted** — `M1E_CLOSURE.md`, ROM `2e14dbc3…`. Animated water. **Candidate B is artistically approved and the design is LOCKED: 4 frames, period 16, banks 0/8/10/12, phase from `frame_count`, zero new RAM, zero queue bytes.** 769/769, 41 Mesen items, 1,801 checks, both ROMs deterministic. Production minimum **4,644 (+144)** across the measured phase sweeps. **THE RENDERED TEARING CRITERION IS REPLACED BY INSTRUCTION-LEVEL MAPPER TIMING QUALIFICATION UNDER AN EXPLICIT ARCHITECTURAL EXCEPTION** — not a passing tear test, and the reason Mesen's output is indistinguishable remains **unknown**; no emulator limitation is claimed and no further investigation is authorised. `M1E_QUALIFICATION.md`, `M1E_REPORT.md`, `M1E_INVESTIGATION.md` |
 | **M1-E-A** | **complete, owner-accepted** — the eastern camera-boundary palette defect. All six owner retest items PASS, no Executive observations. `M1EA_INVESTIGATION.md`, `M1EA_REPORT.md`, evidence in `evidence/m1ea-clamp/`. **One guard in `stream_column`** refuses a crossing whose streamed world column is off the map; it advances `str_col`, clears `str_staged`, queues nothing, costs **284 cycles against an in-map crossing's 15,442 and fires exactly ONCE** in 760 instrumented frames. Zero new RAM. 18 boundary conditions, all 0/0 |
 | **M1-F** | **integration assessment complete, pending architectural review** — `M1F_ASSESSMENT.md`. **Six material gaps, none a defect**: no map scrolls on ONE axis only; only the EASTERN clamp has a committed displayed-palette test; no transition arrives at a clamped camera on a scrolling map; the compiler accepts 1×1 to 255×255 metatiles with **no viewport check**; the binding maximum is the **8,000-byte encoded cap (≈7,900 metatiles)**, not the dimension cap; `str_qpeak` is a peak, not a distribution. **Proposed completion work is test-only — four fixtures, five tests, NO production change.** The three resource conflicts that will bind M2, ranked: **35 bytes of RAM**, **111 cycles of vblank**, and fixed PRG bank capacity |
+| **M1-F** | **completion work complete, pending the final M1 architectural review gate** — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
@@ -343,6 +393,29 @@ resource envelope, not an unconditional production capacity guarantee.** No
 production NPC behaviour, visibility management or activation policy exists;
 42.1% of sustained frames rendered more than three NPCs because nothing stops
 the fixture's NPCs wandering into view. That is M1-D.2's subject.
+
+**`maplib.attr_quadrant` IS THE ONE RING-TO-ATTRIBUTE-QUADRANT MAPPING, AND
+`displayed_palette_mismatches` IN `test_emulated_world.py` IS THE ONE
+DISPLAYED-PALETTE ORACLE.** The oracle body had already been copied once —
+`EmulatedWorldAttributePalettes.check_displayed` into
+`EmulatedClampedCameraPalettes._bad` — and M1-F wanted a third; the quadrant
+arithmetic inside it then got copied a fourth time into a measurement tool,
+and `HostPaletteOracleSingleSource` **caught that within an hour**. The oracle
+decides whether a palette defect is seen at all, so a second copy is the one
+place a wrong answer would be invisible. The quadrant mapping lives in
+`tools/maplib.py` because measurement tools need it and `tests/` is not
+importable from `tools/`.
+
+**`WR.load()`'s THIRD VALUE IS A SET OF WALKABLE METATILE *NAMES*, NOT A
+GRID.** `WR.grid_of(m, walkable)` turns one map into the set of `(x, y)` the
+player can stand on. `_navigate` and `_tile_path` want the name set; a
+neighbour lookup wants the grid.
+
+**ARRIVE FACING A NON-SOLID NPC; DO NOT BUMP INTO IT.** Bumping works for a
+SOLID NPC — `player_try_step` assigns `player_dir` before any check, so a
+refused step turns the player — but a non-solid NPC refuses nothing, the step
+succeeds, and the player ends up standing ON it and targeting the tile beyond.
+Route to the tile one further back and take a single step inward.
 
 **Use `maplib.bench_labels()` for benchmark population labels.** Three
 measurement tools each kept their own literal copy and all three were wrong at
@@ -587,28 +660,136 @@ palette 1. **When you add a boundary fixture, choose terrain whose palette
 differs from 0, and prove the fixture discriminating with a negative control.**
 `M1F_ASSESSMENT.md` §2.
 
-**NO MAP SCROLLS ON ONE AXIS ONLY, AND SINGLE-AXIS CLAMPING IS THEREFORE
-UNQUALIFIED.** All six authored maps are 16×15 non-scrolling or scroll on both
-axes (32×30, 64×60). A map that clamps in X but never in Y exercises
-`stream_column`'s boundary guard with `stream_row` never crossing, and the
-reverse — neither has ever run. Likewise **no transition arrives at a clamped
-camera on a scrolling map**: five arrivals are on non-scrolling maps and the
-sixth is mid-range at cam (16,136).
+**NO AUTHORED MAP SCROLLS ON ONE AXIS ONLY, AND M1-F QUALIFIED THAT ON TWO
+ISOLATED TEST BUILDS RATHER THAN BY CHANGING THE GAME.** All six authored maps
+are 16×15 non-scrolling or scroll on both axes, and
+`HostProductionMapAxisPremise` fails if one ever becomes single-axis — which
+is the signal that the fixtures' coverage has become production coverage.
+`tests/fixtures/axis-world` holds **corridor 32×15** (`cam_max` 256,0) and
+**shaft 16×30** (`cam_max` 0,240); `make axis-fixture` compiles them with
+their own resource root, artifact name, generated directory and object
+directory. **Merely making a fixture unreachable through gameplay is not
+enough** — 015-A §2 — so nothing a fixture build produces can reach
+`build/jrpg-engine-demo.*`. The shared tileset, tile sheet and sprite set are
+**symlinks**, so a fixture cannot drift onto artwork the engine does not ship.
+Both fixtures' transitions arrive at a clamped camera, one per axis.
 
-**THE ASSET COMPILER ACCEPTS 1×1 TO 255×255 METATILES WITH NO VIEWPORT CHECK**,
-so a sub-viewport map compiles and `cam_max` simply floors at 0 — unqualified
-rather than known-broken. And **the binding maximum is the 8,000-byte encoded
-cap, about 7,900 metatiles (≈88×88), not the 255 dimension cap**; the largest
-authored and qualified map is 64×60 = 3,976 bytes.
+**`stream_row` HAS NO OUT-OF-MAP GUARD, THE HAZARD IS REACHABLE, AND THE
+CONSEQUENCE IS NOT.** Measured on the shaft fixture: at the vertical clamp
+`stream_row` requests world tile row **60 of a 60-row map**, once, for all
+sixteen quadrant columns, and stages the answer into **physical row 0** —
+which is NOT on screen there (the viewport shows tile rows 30-59) and which
+the northward traverse rewrites before it becomes visible. **0 displayed
+mismatches at the clamp and at every camera position on the way back.**
+`tools/measure_row_clamp_hazard.py`, evidence in `evidence/m1f-row-clamp/`.
+015-A §3 forbids a speculative vertical-streaming correction and this is the
+evidence for obeying it rather than an assumption; **a map whose geometry put
+that physical row on screen at its own vertical clamp would need this
+re-measured.**
+
+**A CONTROL WHOSE EFFECT IS INVISIBLE PROVES NOTHING ABOUT AN ORACLE.**
+`break_row_clamp.py`'s first version forced the blank palette only at
+`cam_y == cam_max_y`, reasoning that it reproduced the clamp case — and the
+vertical fixture **passed all eight tests with it applied**, for the reason
+above. It is now unconditional on the row-streaming path, where what it
+establishes is the axis asymmetry: it fails the shaft and **cannot** affect
+the corridor, which is fifteen metatiles tall and never streams a row.
+
+**THE OVERWORLD'S X CLAMPS DISCRIMINATE A STALE BLANK PALETTE AND ITS Y
+CLAMPS DO NOT.** At `cam_x = 256` the leftmost visible metatile column is 16,
+the river, palette 1; at `cam_x = 0` the rightmost is 15, also the river. But
+at `cam_y = 0` the bottom-most visible metatile row is **14** and at
+`cam_y = 240` the topmost is **15** — both the bridge, uniform palette 0
+across the whole width, which is the same value an out-of-map lookup leaves.
+So `EmulatedOverworldClampCoverage`'s vertical states are **coverage of those
+camera positions, not a discriminating oracle for them**, and it asserts BOTH
+halves so neither can quietly stop being true. **Do not fix this by requiring
+production maps to use particular palettes** — 015-A §7; artists may
+legitimately author palette-0 terrain. The discriminating vertical case is the
+shaft fixture's, which is water off its walkable spine.
+
+**THE SUPPORTED MAP CONTRACT IS SETTLED AND IT IS `MAP_CONTRACT.md`: 16×15
+MINIMUM, 255 WIDE AND 128 TALL MAXIMUM, 8,000 ENCODED BYTES BINDING.**
+M1-F closed the three things that were wrong about it.
+
+**THE HEIGHT CAP IS 128 AND THE RUNTIME DECIDES IT, NOT THE FORMAT.** Six
+map-row lookups — `world_render_row`, `player_terrain_at`, `column_metatile`,
+`row_metatile`, `world_palette_at` and `stream_prepare_scene`'s row walk —
+compute the row-pointer offset as `lda <row>` / `asl a` / `tay` and then
+`lda (ptr), y`. The shift is on the 8-bit accumulator **with the carry
+discarded** and `(ptr),y` reaches 256 bytes, so exactly **128 two-byte entries
+are addressable and row 128 would alias row 0**. Each site bounds-checks
+against `map_height` FIRST, which rejects rows past the end of the map and
+does nothing about aliasing — a 200-row map would have rendered and collided
+rows 128-199 as rows 0-71. The compiler now refuses 129.
+`HostSupportedMapDimensions.test_every_row_lookup_still_uses_an_eight_bit_offset`
+pins the cap to that reasoning IN THE SOURCE: widen the lookups and it fails,
+which is the signal the cap can be raised. **Do not redesign row addressing to
+reach the format maximum** — the encoded budget binds at about 7,900 metatiles
+long before the row count does.
+
+**THE MINIMUM IS 16×15 AND SUB-VIEWPORT MAPS ARE REJECTED, NOT SUPPORTED.**
+`camera_limits` floors `cam_max` at 0, so a smaller map's viewport extends
+past the edge and the renderer fills the remainder from `column_metatile`'s
+blank path. **No runtime padding, centering or sub-viewport rendering exists
+or is authorised.**
+
+**THE DIMENSION CAPS ARE NOT REACHABLE TOGETHER.** 255×128 is 32,640
+metatiles and 32,919 encoded bytes, four times the budget. The largest square
+that fits is 88×88 and the largest full-width map is 255×31. The largest
+authored and qualified map is 64×60 = 3,976 bytes; the largest qualified at
+all is the **test-only** 60×128 capacity fixture at 7,959.
+
+**THERE ARE TWO SIZE LIMITS AND THEY HAVE DIFFERENT DIAGNOSTICS.** Per map,
+8,000 bytes. **Aggregate, 8,192 — the PRG bank — and that check did not exist
+before M1-F**: maps each inside the per-map budget can overflow the bank
+between them, and the failure would have been an `ld65` segment message naming
+a segment. `validate_map_bank` names the maps largest-first and says it is the
+TOTAL that does not fit. **`map_encoded_bytes` is the ONE definition of a
+map's size** and it counts NPC records, which the old budget check did not;
+the authored set accounts to 6,351 bytes and `ld65` laid out `RESMAP` at
+0x18CF = 6,351, exactly.
 
 **THREE RESOURCE CONFLICTS WILL BIND M2 BEFORE ANY GAMEPLAY DESIGN DOES**, in
 this order: **internal RAM, 35 bytes** over the 512-byte protected reservation,
 against party, inventory, equipment and progression all wanting persistent
-state at 12 bytes per entity slot; **NMI duration, 111 cycles** of vblank
-before the water bank write leaves it, with an audio driver the obvious next
-claimant; and **fixed PRG bank capacity** — banks 62 and 63 hold all engine
-code, banks 2–61 are switchable so invariant 11 applies, and **no
-bank-switched code or trampoline convention exists.** `M1F_ASSESSMENT.md` §7.
+state; **NMI duration, 111 cycles** of vblank before the water bank write
+leaves it, with an audio driver the obvious next claimant; and **fixed PRG
+bank capacity, 6,645 FRAGMENTED bytes** across banks 62 (81.6% full, one run
+of 1,507) and 63 (two runs of 4,953 and 185), with banks 2–61 holding 491,520
+bytes that **no code can execute from today** because invariant 11 applies and
+**no bank-switched code or trampoline convention exists.**
+`M1_RESOURCE_LEDGER.md` and `M2_READINESS.md`.
+
+**FOUR PRECISION CORRECTIONS TO THE RESOURCE FIGURES**, from 015-A §11, and
+each changes how a number should be read. **Twelve bytes is the current
+allocation PER ENTITY SLOT; adding one new per-entity BYTE costs EIGHT** —
+one per slot — and adding a ninth slot costs twelve. **`$0800-$1FFF` is 6,144
+bytes of MIRRORED ADDRESS SPACE, not 1,536 extra RAM bytes**; there is no
+memory to recover there. **The 512-byte reservation exists for future systems
+and is not permanently unavailable** — 547 bytes are free, so it is met with
+a 35-byte margin, and the 35 is the margin rather than the budget. **The
+111-cycle vblank margin is a SAMPLED MINIMUM, not an allowance** for future
+NMI work.
+
+**OCCUPIED, RESERVED AND UNALLOCATED CHR UNITS ARE THREE DIFFERENT STATES.**
+Five units hold data — **0, 4, 8, 10, 12**, 3,264 bytes, verified by reading
+the built CHR image. Nine more are **reserved**: unit 1 (the rest of R0's 2
+KiB window, which R0 addresses whenever it addresses unit 0), units 2-3 (R1's
+window), 5-7 (the sprite reservation) and 9, 11, 13 (the second KiB of each
+water bank). Units **14-255 are unallocated**, 247,808 bytes.
+`config/engine-demo.json`'s `chr_unit_roles` said "8-255: unallocated" after
+M1-E had put water in 8-13; it is corrected.
+
+**THE PER-FRAME QUEUE DISTRIBUTION IS MEASURED HOST-SIDE AND NO PRODUCTION RAM
+WAS ADDED FOR IT.** `tools/measure_queue_distribution.py` samples
+`ppubuf_len` **at NMI entry** — a frame boundary always reads zero, because
+the flush has happened — and reconciles its measured maximum against the
+ROM's own `str_qpeak`. 1,830 frames: **maximum 48 of 84, median 0, 90.9% of
+production frames queued nothing, 0 frames at ≥80% of the budget, 0
+refusals, 0 partial drains.** The binding case is a **row crossing, every
+time, at exactly 48 bytes**. Reported NMI duration is the **whole handler**
+and overstates the vblank cost by about 610 cycles.
 
 **`demo.s` IS THE REPLACEABLE LAYER.** The engine is already substantially
 decoupled from its content — decision record 0002 required it and
@@ -851,6 +1032,19 @@ standing request. A test that presses A and then looks sees zero. **The Mesen
 harness got this wrong first**: `H.hold("a", 1)` burned the publishing frame
 before sampling, and reported every dispatch as nothing while the emulated
 tests passed. When the two disagree about a dispatch, suspect the sampling.
+
+**EMPTY TERRAIN PUBLISHES NOTHING, AND `ACT_NO_REF` IS NOT "NO TARGET".**
+`ACT_NO_REF` means *an NPC whose authored reference is zero*; a press facing
+open ground publishes **no event at all** — `act_result` stays `ACT_NONE` and
+`act_flash` stays 0, which
+`test_a_press_facing_empty_space_publishes_no_target` asserts. So a BUFFERED
+press made while walking across open ground is buffered correctly, held for
+the whole step, consumed at the movement-completion boundary, and publishes
+nothing — which looks exactly like broken buffering. Measured: `act_pending`
+read 1 for ten consecutive frames and cleared at `player_step == 0` with
+`act_result` zero throughout. **A buffered-interaction test needs a real
+target**: arrive facing an NPC, step away onto the tile the route came from,
+then walk back in and press A while that inbound step is in flight.
 
 **Interaction reads `player_dir`; collision reads `player_move_dir`.** That
 is not an inconsistency. Collision needs the direction a step is *travelling*

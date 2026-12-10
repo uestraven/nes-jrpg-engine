@@ -234,6 +234,78 @@ class _AxisClampCase:
         self.assertEqual(displayed_palette_mismatches(s, self.MAP)[:4], [],
                          "wrong after repeated reversals at the boundary")
 
+    def test_the_camera_matches_an_independently_computed_viewport(self):
+        """§2: "Use independent expected-viewport calculations."
+
+        The camera is recomputed here from the PLAYER's position and the
+        COMPILED map's dimensions -- `cam = clamp(player_pixel - CAM_CENTRE,
+        0, max(0, map_pixels - viewport))`, with CAM_CENTRE 120 and 112 from
+        src/world/world.inc -- and compared with what the NMI published.
+        Nothing in the computation reads `cam_max_x`, `cam_max_y` or any
+        streamer state, so it cannot agree with the camera by construction.
+
+        `player_pixel` IS THE METASPRITE'S TOP-LEFT, NOT ITS CENTRE, and
+        getting that wrong is how this test first failed. The eight-pixel
+        half-width correction is already folded into the constants: camera.s
+        says "CAM_CENTRE_X is 120 rather than 128 because the player
+        metasprite is 16 pixels wide and its centre is 8 pixels from its
+        top-left". Adding 8 here applies it twice and reports a camera eight
+        pixels off.
+        """
+        s = self._session()
+        table = s.addr("world_map_table") + self.MAP * 2
+        header = s.prg(table) | (s.prg(table + 1) << 8)
+        w, h = s.prg(header + 4), s.prg(header + 5)
+        for stage in ("at rest", "at the far clamp", "at the near clamp"):
+            if stage == "at the far clamp":
+                self._reach(s, self.TOWARD, self._cam_max(s))
+            elif stage == "at the near clamp":
+                self._reach(s, self.BACK, 0)
+            px = s.u8("player_mt_x") * 16 + s.u8("player_off_x")
+            py = s.u8("player_mt_y") * 16 + s.u8("player_off_y")
+            want = (min(max(px - 120, 0), max(0, w * 16 - 256)),
+                    min(max(py - 112, 0), max(0, h * 16 - 240)))
+            got = (s.u16("cam_shown_x"), s.u16("cam_shown_y"))
+            self.assertEqual(
+                got, want,
+                f"{stage}: the published camera is {got} and an independent "
+                f"calculation from the player at "
+                f"({s.u8('player_mt_x')},{s.u8('player_mt_y')}) on a "
+                f"{w}x{h} map gives {want}")
+
+    def test_animated_water_runs_on_this_fixture(self):
+        """§2: "Animated water where appropriate."
+
+        Both fixtures are mostly water, so the animation is part of what they
+        render and a fixture that silently compiled the static baseline would
+        be testing a different engine. R0 must visit more than one of the
+        banks the ASSET COMPILER approved -- read from the generated
+        WATER_PLAN, not from a literal, because the sequence 0, 8, 10, 12 is
+        deliberately not an arithmetic progression.
+
+        AND THE SYMBOL MUST BE PRESENT. `H.has`-style absence checks cannot
+        tell "this build lacks the feature" from "I forgot to export it", and
+        a water harness once passed with one check while verifying nothing
+        because of exactly that.
+        """
+        defs = support.world_defs(support.AXIS_GEN)
+        self.assertGreater(defs.get("WATER_FRAMES", 0), 1,
+                           "this fixture compiled the static baseline")
+        approved = {defs[f"WATER_BANK{i}"] for i in range(defs["WATER_FRAMES"])}
+        s = self._session()
+        seen = set()
+        for _ in range(defs["WATER_PERIOD"] * defs["WATER_FRAMES"] + 8):
+            s.nes.run_frames(1)
+            seen.add(s.u8("mmc3_banks"))
+        self.assertTrue(
+            seen <= approved,
+            f"R0 took banks {sorted(seen - approved)} that the asset compiler "
+            f"did not approve; approved are {sorted(approved)}")
+        self.assertGreater(
+            len(seen), 1,
+            f"R0 never changed: the animation is not running on this fixture "
+            f"(stuck at {sorted(seen)})")
+
     def test_the_immobile_axis_never_moves_and_refuses_nothing(self):
         """The other half of G1.
 
@@ -360,13 +432,60 @@ class EmulatedClampedArrivalTransition(unittest.TestCase):
                            "case already qualified; this needs a scrolling one")
 
     def test_the_scene_is_correct_on_a_clamped_arrival(self):
+        """EVERY ITEM §4 LISTS, on the frame after the arrival.
+
+        Player position and facing, camera position, nametable composition,
+        attribute palettes, sprite composition, animation bank and scroll
+        publication. They are one test because they describe one scene: a
+        clamped arrival that got six of the seven right would still be a
+        broken arrival.
+        """
         s = self._to_shaft_south_clamp()
-        self.assertEqual(
-            displayed_palette_mismatches(s, support.AXIS_SHAFT)[:6], [],
-            "displayed palettes wrong immediately after a clamped arrival")
-        self.assertEqual(
-            _tile_mismatches(s, support.AXIS_SHAFT)[:4], [],
-            "displayed tiles wrong immediately after a clamped arrival")
+        shaft = support.AXIS_SHAFT
+
+        # position and FACING. The transition authors `facing: down`, and
+        # trans_apply must write it -- arriving on the right tile facing the
+        # way you came is a defect the player sees immediately.
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), (8, 27))
+        self.assertEqual(s.u8("player_dir"), 0,
+                         "arrived facing the wrong way; the record says down")
+
+        # camera, clamped, and PUBLISHED. cam_shown is what the NMI gave the
+        # PPU; cam_x is one frame ahead. A scene whose camera is right but
+        # unpublished renders at the previous map's scroll.
+        self.assertEqual(s.u16("cam_shown_y"), s.u16("cam_max_y"))
+        self.assertEqual(s.u16("cam_shown_x"), 0)
+        self.assertEqual(s.nes.ppu.fine_x, s.u16("cam_shown_x") & 7,
+                         "the published fine X scroll does not match the "
+                         "committed camera")
+
+        # nametable and attributes, against the compiled map.
+        self.assertEqual(displayed_palette_mismatches(s, shaft)[:6], [],
+                         "displayed palettes wrong on a clamped arrival")
+        self.assertEqual(_tile_mismatches(s, shaft)[:4], [],
+                         "displayed tiles wrong on a clamped arrival")
+
+        # SPRITE COMPOSITION. OAM slot 0 parked at $FF is what a scene looks
+        # like before the metasprite reaches real OAM -- `load_scene` flushes
+        # OAM before unblanking precisely so that the previous map's sprites
+        # never appear for a frame. That defect was found by the owner
+        # playing and passed a whole round of automated qualification.
+        self.assertNotEqual(s.nes.ppu.oam[0], 0xFF,
+                            "OAM slot 0 is still parked: the player "
+                            "metasprite has not been composed")
+
+        # ANIMATION BANK. The fixture is mostly water, so animated water is
+        # running; R0 must hold one of the banks the asset compiler approved
+        # rather than whatever the previous scene left.
+        banks = set(support.world_defs(support.AXIS_GEN)[f"WATER_BANK{i}"]
+                    for i in range(4))
+        self.assertIn(s.u8("mmc3_banks"), banks,
+                      f"R0 is {s.u8('mmc3_banks')}, not one of the approved "
+                      f"water banks {sorted(banks)}")
+
+        # rendering is actually on.
+        self.assertTrue(s.nes.ppu.mask & 0x08,
+                        "background rendering is off after the arrival")
 
     def test_scrolling_away_from_a_clamped_arrival_is_correct(self):
         """The arrival is prepared by `stream_prepare_scene`; the first move

@@ -2962,29 +2962,64 @@ class HostProductionMapAxisPremise(unittest.TestCase):
 
 
 class HostPaletteOracleSingleSource(unittest.TestCase):
-    """ONE displayed-palette oracle, in test_emulated_world.
+    """ONE displayed-palette oracle, and ONE ring-to-quadrant mapping.
 
-    The body lived in `EmulatedWorldAttributePalettes.check_displayed`, was
-    copied into `EmulatedClampedCameraPalettes._bad` for M1-E-A, and M1-F's
-    axis fixtures wanted a third. The two copies had not yet drifted, which is
-    luck: the same shape of duplication put three wrong copies of `tile_path`
-    in the tree during M1-D.3 and turned a 3,669-frame measurement into a
-    measurement of the tool.
+    The oracle body lived in `EmulatedWorldAttributePalettes.check_displayed`,
+    was copied into `EmulatedClampedCameraPalettes._bad` for M1-E-A, and
+    M1-F's axis fixtures wanted a third. The ring-to-quadrant arithmetic
+    inside it then got copied a fourth time into
+    `tools/measure_row_clamp_hazard.py` -- and THIS TEST CAUGHT THAT within an
+    hour of the tool being written, which is what it is for.
 
     The oracle decides whether a palette defect is seen at all, so a second
-    copy is the one place a wrong answer would be invisible.
+    copy is the one place a wrong answer would be invisible. The same guard
+    `HostRouteHelperSingleSource` applies to the route finder and
+    `HostBenchmarkLabels` to the benchmark labels, and for the same reason:
+    the failure mode is not a crash, it is agreement between two wrong copies.
+
+    OWNERSHIP:
+      * `displayed_palette_mismatches` -- tests/test_emulated_world.py
+      * `attr_quadrant` and `ATTR_VRAM_BASE` -- tools/maplib.py, because
+        measurement tools need it too and tests/ is not importable from
+        tools/.
     """
 
-    OWNER = REPO / "tests" / "test_emulated_world.py"
+    ORACLE = REPO / "tests" / "test_emulated_world.py"
+    QUADRANT = REPO / "tools" / "maplib.py"
 
     def test_the_oracle_is_defined_once(self):
-        src = self.OWNER.read_text()
+        src = self.ORACLE.read_text()
         self.assertEqual(
             len(re.findall(r"^def displayed_palette_mismatches\(",
                            src, re.M)), 1)
 
+    def test_the_quadrant_mapping_is_defined_once(self):
+        src = self.QUADRANT.read_text()
+        self.assertEqual(
+            len(re.findall(r"^def attr_quadrant\(", src, re.M)), 1)
+        self.assertIn("ATTR_VRAM_BASE", src)
+
+    def test_the_quadrant_mapping_agrees_with_the_hardware_layout(self):
+        """NOT A SPELLING CHECK. An attribute byte covers 4x4 tiles and its
+        four 2-bit fields are top-left, top-right, bottom-left, bottom-right
+        in bit order; `vrow >= 30` is the second physical nametable, offset by
+        64 shadow bytes and based at $2BC0. This recomputes all 1,920 ring
+        positions from that description.
+        """
+        for vrow in range(60):
+            for vcol in range(32):
+                page = 0 if vrow < 30 else 1
+                r = vrow - 30 * page
+                want_index = page * 64 + (r // 4) * 8 + (vcol // 4)
+                quad_y, quad_x = (r % 4) // 2, (vcol % 4) // 2
+                want_shift = (quad_y * 2 + quad_x) * 2
+                got = maplib.attr_quadrant(vcol, vrow)
+                self.assertEqual(got, (want_index, want_shift, page),
+                                 f"ring ({vcol},{vrow})")
+        self.assertEqual(maplib.ATTR_VRAM_BASE, (0x23C0, 0x2BC0))
+
     def test_nothing_reimplements_the_attribute_quadrant_arithmetic(self):
-        """The signature of a private copy: the quadrant shift expression.
+        """The signature of a private copy: the field-shift expression.
 
         It is distinctive and it is the part that is easy to get subtly
         wrong, so a copy is recognisable by it.
@@ -2998,17 +3033,15 @@ class HostPaletteOracleSingleSource(unittest.TestCase):
         offenders = []
         for root in (REPO / "tools", REPO / "tests"):
             for path in sorted(root.rglob("*.py")):
-                text = path.read_text()
-                n = text.count(shift)
-                if path == self.OWNER:
-                    if n != 1:
-                        offenders.append((path.name, n))
-                elif n:
-                    offenders.append((path.name, n))
+                n = path.read_text().count(shift)
+                expected = 1 if path == self.QUADRANT else 0
+                if n != expected:
+                    offenders.append((path.name, n, expected))
         self.assertEqual(
             offenders, [],
-            f"the attribute-quadrant arithmetic appears outside its one "
-            f"definition, or more than once inside it: {offenders}")
+            f"the attribute-quadrant arithmetic appears outside "
+            f"tools/maplib.py, or not exactly once inside it. "
+            f"(file, found, expected): {offenders}")
 
 
 class HostEncodedSizeReconciliation(unittest.TestCase):
@@ -3304,3 +3337,240 @@ class HostCapacityFixture(unittest.TestCase):
         for var in ("WORLD_ROOT=", "WORLD_NAME=", "GEN=", "OBJ="):
             self.assertIn(var, body.group(0),
                           f"the capacity build does not override {var}")
+
+
+class HostWaterTimingVerdict(unittest.TestCase):
+    """`measure_water_vblank.py`'s VERDICT FUNCTIONS, exercised directly.
+
+    ASSIGNMENT 015-A SECTION 9. The tool's per-workload nonzero requirement
+    existed to stop a silent workload hiding behind the others -- but it
+    counted EVERY R0 write, and `water_init` performs one per scene load with
+    the NMI disabled. So a workload that never animated while the picture was
+    being drawn would have satisfied the very check that exists to catch it.
+
+    §9 also requires the ACTUAL rendering enable bits be used. The tool tested
+    `mask != 0`, which calls a frame with only colour emphasis set
+    "rendering" -- and M1-D.4's interaction feedback writes exactly that.
+
+    THESE TESTS CALL THE TOOL'S OWN FUNCTIONS. Asserting that a string appears
+    in its source would pass while the verdict was wrong, which is the gap
+    `HostGateReconciliation` was written to close for the gate runner.
+    """
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            "measure_water_vblank",
+            REPO / "tools" / "measure_water_vblank.py")
+        self.mw = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.mw)
+
+    # ------------------------------------------------- the PPUMASK classifier
+    def test_forced_blank_is_not_rendering(self):
+        self.assertFalse(self.mw.rendering_enabled(0x00))
+
+    def test_colour_emphasis_alone_is_not_rendering(self):
+        """THE DISCRIMINATING CASE for `mask != 0`.
+
+        $E0 is red, green and blue emphasis with both enable bits clear: the
+        picture is off. M1-D.4's interaction feedback sets emphasis bits, so
+        this is a value the production ROM really writes.
+        """
+        for mask in (0x20, 0x40, 0x80, 0xE0, 0x01, 0x07):
+            with self.subTest(mask=f"${mask:02X}"):
+                self.assertFalse(
+                    self.mw.rendering_enabled(mask),
+                    f"PPUMASK ${mask:02X} has neither enable bit set, so "
+                    f"nothing is being drawn")
+
+    def test_either_enable_bit_is_rendering(self):
+        for mask in (0x08, 0x10, 0x18, 0x1E, 0x1C):
+            with self.subTest(mask=f"${mask:02X}"):
+                self.assertTrue(self.mw.rendering_enabled(mask))
+
+    def test_the_bits_are_the_documented_ones(self):
+        self.assertEqual(self.mw.PPUMASK_RENDER_BITS, 0x18,
+                         "bit 3 is background enable and bit 4 is sprite "
+                         "enable; nothing else in PPUMASK turns rendering on")
+
+    # ------------------------------------------- the per-workload count
+    def test_report_counts_rendering_enabled_writes_not_all_writes(self):
+        """A WORKLOAD THAT ONLY EVER SAW FORCED-BLANK INITIALIZATION.
+
+        This is the fixture §9 asks for: one write, during forced blank, which
+        is what `water_init` does on every scene load. The count the verdict
+        consumes must be ZERO, so that such a workload FAILS.
+        """
+        init_only = [{"cycle": 1000, "value": 0, "rendering": False,
+                      "queue_at_entry": 0, "queue_consumed": 0,
+                      "leg": "scene load", "phase": 0, "frame_count": 3}]
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            counted, outside = self.mw.report("init only", init_only)
+        self.assertEqual(
+            counted, 0,
+            "a forced-blank initialization write satisfied the per-workload "
+            "nonzero requirement; that is the gap 015-A §9 closes")
+        self.assertEqual(outside, 0,
+                         "a forced-blank write is not subject to the vblank "
+                         "requirement and must not be reported as outside it")
+
+    def test_report_counts_a_rendering_enabled_write(self):
+        """THE CONTROL for the test above: with the picture on, it counts."""
+        in_vblank_cycle = self.mw.VBLANK_START_CYCLE + 100
+        live = [{"cycle": in_vblank_cycle, "value": 8, "rendering": True,
+                 "queue_at_entry": 48, "queue_consumed": 48,
+                 "leg": "south", "phase": 1, "frame_count": 99}]
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            counted, outside = self.mw.report("live", live)
+        self.assertEqual(counted, 1)
+        self.assertEqual(outside, 0)
+
+    def test_a_rendering_enabled_write_outside_vblank_is_reported(self):
+        """And the mistimed-write detection still fires. §9 requires the
+        existing negative control be retained, and this is its unit-level
+        equivalent: a write mid-visible-frame must be counted as outside."""
+        mid_frame = 10_000
+        self.assertFalse(self.mw.in_vblank(mid_frame))
+        bad = [{"cycle": mid_frame, "value": 8, "rendering": True,
+                "queue_at_entry": 0, "queue_consumed": 0,
+                "leg": "east", "phase": 0, "frame_count": 7}]
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            counted, outside = self.mw.report("mistimed", bad)
+        self.assertEqual((counted, outside), (1, 1))
+
+    def test_the_vblank_window_test_is_bounded_at_both_ends(self):
+        """"INSIDE A WINDOW" IS NOT "THE SUBTRACTION IS POSITIVE."
+
+        A margin check written as `end - cycle > 0` is also true for the
+        entire visible region, and it once reported 25 of 25 writes inside
+        vblank while every one was mid-frame.
+        """
+        self.assertTrue(self.mw.in_vblank(self.mw.VBLANK_START_CYCLE))
+        self.assertTrue(self.mw.in_vblank(self.mw.VBLANK_END_CYCLE - 1))
+        self.assertFalse(self.mw.in_vblank(self.mw.VBLANK_END_CYCLE))
+        self.assertFalse(self.mw.in_vblank(self.mw.VBLANK_START_CYCLE - 1))
+        self.assertFalse(self.mw.in_vblank(0))
+
+
+class HostQueueDistributionTool(unittest.TestCase):
+    """`measure_queue_distribution.py`'s reporting and verdict. §8.
+
+    `str_qpeak` is one byte holding a maximum, and M1F_ASSESSMENT.md §2
+    recorded that a peak says nothing about how often the queue runs near its
+    budget. The distribution is measured host-side -- §8 forbids allocating
+    production RAM for it -- by sampling `ppubuf_len` at NMI entry.
+    """
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            "measure_queue_distribution",
+            REPO / "tools" / "measure_queue_distribution.py")
+        self.mq = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.mq)
+
+    def test_the_budget_is_the_production_one(self):
+        self.assertEqual(self.mq.Q_BUDGET_WORLD, 84,
+                         "§8 requires the existing 84-byte budget be "
+                         "preserved; 96 is the DIAGNOSTIC ROM's and was "
+                         "derived against an empty vertical blank")
+
+    def test_percentiles_are_byte_counts_not_interpolations(self):
+        self.assertEqual(self.mq.percentile([0, 10, 20, 30, 40], 50), 20)
+        self.assertEqual(self.mq.percentile([0, 84], 100), 84)
+        self.assertEqual(self.mq.percentile([0, 84], 0), 0)
+        self.assertIsNone(self.mq.percentile([], 50))
+
+    def _report(self, samples, qpeak, refused=0):
+        """A trace fixture. `detail` carries what `samples` cannot: the NMI
+        duration and the streaming class, both of which §8 requires in the
+        report and neither of which is derivable from a byte count."""
+        import contextlib
+        import io
+
+        class FakeTrace:
+            pass
+        t = FakeTrace()
+        t.samples = samples
+        t.detail = [{"leg": leg, "asked": a, "residual": r,
+                     "nmi_cycles": 1200 + a * 8,
+                     "class": "row crossing" if a >= 40 else "no crossing",
+                     "cols": 0, "rows": 1 if a >= 40 else 0}
+                    for leg, a, r in samples]
+        failures = []
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.mq.report("fixture", t, qpeak, failures, refused)
+        return failures, out.getvalue()
+
+    def test_a_workload_with_no_queue_traffic_fails(self):
+        """THE VACUITY GUARD. A sweep in which nothing was ever queued would
+        otherwise report "no overruns" while verifying nothing -- the same
+        shape of defect 015 §9 found in the water tool."""
+        failures, _ = self._report([("idle", 0, 0)] * 50, 0)
+        self.assertTrue(any("verifies nothing" in f for f in failures),
+                        f"a silent workload did not fail: {failures}")
+
+    def test_a_frame_over_the_budget_fails(self):
+        failures, text = self._report(
+            [("east", 48, 0)] * 10 + [("row", 85, 0)], 85)
+        self.assertTrue(any("over the" in f for f in failures), failures)
+        self.assertIn("OVER THE BUDGET", text)
+
+    def test_a_partial_drain_fails(self):
+        """A handler that left bytes in the queue leaves VRAM holding stale
+        content the next crossing in the same direction will not repair."""
+        failures, _ = self._report([("east", 48, 0)] * 9 + [("east", 48, 6)],
+                                   48)
+        self.assertTrue(any("partial drain" in f for f in failures), failures)
+
+    def test_a_maximum_that_disagrees_with_str_qpeak_fails(self):
+        """The reconciliation. `str_qpeak` is recorded by the main thread as
+        it queues; the NMI-entry length is the same quantity, so a
+        disagreement means one of them samples the wrong moment."""
+        failures, _ = self._report([("east", 48, 0)], 60)
+        self.assertTrue(any("str_qpeak" in f for f in failures), failures)
+
+    def test_a_healthy_workload_passes_and_reports_a_distribution(self):
+        samples = ([("idle", 0, 0)] * 40 + [("east", 24, 0)] * 30
+                   + [("row", 48, 0)] * 10)
+        failures, text = self._report(samples, 48)
+        self.assertEqual(failures, [])
+        for want in ("distribution of per-frame occupancy",
+                     "frames that queued NOTHING",
+                     "frames at >= 80% of the budget",
+                     "worst frame per leg",
+                     "maximum queue workload BY STREAMING CLASS",
+                     "NMI duration",
+                     "refused required operations",
+                     "min / median / max", "p90 / p99"):
+            self.assertIn(want, text,
+                          f"§8 requires the report to include {want!r}")
+        # §8's NMI-duration item must not be read as a vblank cost.
+        self.assertIn("OVERSTATES", text,
+                      "the NMI duration is the whole handler, and invariant 5 "
+                      "requires the distinction from the PPU-write window be "
+                      "stated where the figure is")
+
+    def test_a_refused_required_operation_fails(self):
+        """§8 lists refused required operations, and a non-zero
+        `str_overflow` is a defect: a dropped tile or attribute byte leaves
+        stale content the next crossing in the same direction will not
+        repair."""
+        failures, text = self._report([("east", 48, 0)] * 10, 48, refused=3)
+        self.assertTrue(any("str_overflow" in f for f in failures), failures)
+        self.assertIn("refused required operations", text)
+
+    def test_no_production_ram_is_allocated_for_the_measurement(self):
+        """§8: "Do not allocate production RAM for measurement counters or
+        histograms." The instrumentation is host-side, so the production RAM
+        module must not have gained anything for it."""
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        for name in ("qhist", "q_hist", "queue_hist", "str_qdist",
+                     "str_qhist"):
+            self.assertNotIn(name, ram,
+                             f"{name} looks like a histogram in production "
+                             f"RAM")

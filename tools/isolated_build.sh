@@ -1,7 +1,12 @@
 #!/bin/sh
 # Build a named revision in its own throwaway worktree, fail-fast at every step.
 #
-#   tools/isolated_build.sh <revision> <worktree-path> [patch-script]
+#   tools/isolated_build.sh <revision> <worktree-path> [patch-script] [target]
+#
+# `target` is the make target to build and defaults to `world`. M1-F added
+# two ISOLATED TEST BUILDS -- `axis-fixture` and `capacity-fixture` -- and a
+# negative control for a fixture oracle has to break the source and then build
+# the FIXTURE, not the production ROM. Everything else is unchanged.
 #
 # WHY THIS EXISTS. During Assignment 008-A a scripted comparison did:
 #
@@ -36,7 +41,7 @@
 set -eu
 
 usage() {
-    echo "usage: $0 <revision> <worktree-path> [patch-script]" >&2
+    echo "usage: $0 <revision> <worktree-path> [patch-script] [target]" >&2
     exit 2
 }
 
@@ -45,6 +50,17 @@ usage() {
 REV="$1"
 WT="$2"
 PATCH="${3:-}"
+TARGET="${4:-world}"
+
+# The ROM a target produces. Each isolated test build names its artifact after
+# its fixture, which is what keeps it out of the production build's way.
+case "$TARGET" in
+    world)            ROM_NAME="jrpg-engine-demo" ;;
+    axis-fixture)     ROM_NAME="jrpg-axis-fixture" ;;
+    capacity-fixture) ROM_NAME="jrpg-capacity-fixture" ;;
+    *) echo "FATAL: unknown target '$TARGET'; expected world, axis-fixture or capacity-fixture" >&2
+       exit 1 ;;
+esac
 
 # ---- the repository root, verified, as an absolute path --------------------
 REPO=$(git rev-parse --show-toplevel) || {
@@ -132,13 +148,13 @@ if [ -n "$PATCH" ]; then
 fi
 
 # ---- build, in the worktree's own build directory ------------------------
-echo "building        : make world in $WT"
-( cd "$WT" && make world ) || {
+echo "building        : make $TARGET in $WT"
+( cd "$WT" && make "$TARGET" ) || {
     echo "FATAL: build failed in '$WT'" >&2
     exit 1
 }
 
-ROM="$WT/build/jrpg-engine-demo.nes"
+ROM="$WT/build/$ROM_NAME.nes"
 [ -f "$ROM" ] || {
     echo "FATAL: no ROM at '$ROM' after a successful build" >&2
     exit 1

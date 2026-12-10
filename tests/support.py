@@ -304,6 +304,14 @@ class WorldSession(Session):
         if self.u8("demo_redraw") != 0:
             self.wait_ready()
 
+    def u8_at(self, addr):
+        """One byte at a raw address.
+
+        For an element of a per-slot array: `u8_at(addr("ent_def") + slot)`.
+        `u8` takes a symbol name and so cannot index into one.
+        """
+        return self.nes.cpu_read(addr)
+
     def prg(self, addr):
         """Read one byte through the CPU bus, so banking applies."""
         return self.nes.mapper.prg_read(addr)

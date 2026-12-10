@@ -34,6 +34,7 @@ import unittest
 
 import support
 import frame_budget      # tools/, put on sys.path by support
+import maplib           # tools/, same
 from support import (BUTTON_A, BUTTON_B, BUTTON_RIGHT, BUTTON_LEFT,
                      BUTTON_UP, BUTTON_DOWN, BUTTON_START, BUTTON_SELECT)
 
@@ -159,13 +160,10 @@ def displayed_palette_mismatches(session, map_id):
             mtx, mty = wtx // 2, wty // 2
             if not (0 <= mtx < mw and 0 <= mty < mh):
                 continue
-            vcol, vrow = wtx % 32, wty % 60
-            half = 0 if vrow < 30 else 64
-            r = vrow if vrow < 30 else vrow - 30
-            index = half + (r // 4) * 8 + (vcol // 4)
-            shift = (((r % 4) // 2) * 2 + ((vcol % 4) // 2)) * 2
-            base = 0x23C0 if vrow < 30 else 0x2BC0
-            byte = session.nes.ppu.vram_read(base + (index & 63))
+            # THE RING-TO-QUADRANT MAPPING HAS ONE DEFINITION, in maplib.
+            index, shift, page = maplib.attr_quadrant(wtx % 32, wty % 60)
+            byte = session.nes.ppu.vram_read(
+                maplib.ATTR_VRAM_BASE[page] + (index & 63))
             got = (byte >> shift) & 0x03
             want = grid[(mtx, mty)]
             if got != want:
@@ -10614,3 +10612,423 @@ class EmulatedOverworldClampCoverage(unittest.TestCase):
                 f"metatile row {row} is {sorted(values)}, no longer uniform "
                 f"palette 0; the vertical clamps may now discriminate and "
                 f"this class's coverage statement needs rewriting")
+
+
+class EmulatedContinuousGameplaySession(unittest.TestCase):
+    """ONE CONTINUOUS SESSION covering every approved capability.
+
+    ASSIGNMENT 015-A SECTION 12. `EmulatedIntegratedTraversal` already walks
+    the connected world end to end; §12 asks for a session that also exercises
+    the capabilities the traversal does not touch, and that **verifies the
+    route actually reaches every intended checkpoint** rather than assuming a
+    successful walk visited them.
+
+    So this is a checkpoint ledger. Each item below is recorded only when the
+    session observes it, and the test fails naming whatever was not reached:
+
+      * both houses and the village connections;
+      * repeated transitions -- the same door, twice;
+      * solid NPC collision -- a refused step into one;
+      * non-solid NPC interaction -- a dispatch against the stray cat, which
+        is the only non-solid NPC in the demonstration;
+      * pacing NPC behaviour -- the merchant observed on more than one tile;
+      * both river-crossing directions;
+      * buffered interaction -- A pressed mid-step and resolving on arrival;
+      * the eastern boundary, entered and recovered from;
+      * animated water -- R0 observed on more than one approved bank.
+
+    NO DIAGNOSTIC MAP SELECTION ANYWHERE IN IT. The selector is not ordinary
+    gameplay, and §12 asks for ordinary gameplay.
+
+    INTERACTION PUBLISHES A REFERENCE AND FLASHES THE SCREEN. §12: "Do not
+    describe reference dispatch as implemented conversation." Nothing below
+    calls it dialogue, and `act_result` is a one-frame publication sampled
+    every frame -- a test that pressed A and then looked would see zero.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.reached = {}
+
+    def _note(self, key, detail):
+        self.reached.setdefault(key, detail)
+
+    def _walk_step(self, s, button, bound=48):
+        """One tapped step, retried within a bound. -> "moved" | "crossed"
+        | "refused".
+
+        A REFUSED STEP IS NOT A STALL. The merchant paces across the shortest
+        way to the west door, so refusals are ordinary and the walk retries;
+        beyond the bound it is a real stall and the caller fails.
+        """
+        before = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        for attempt in range(bound):
+            tap_step(s, button)
+            if s.u8("demo_redraw") != 0:
+                s.wait_ready()
+                return "crossed"
+            if (s.u8("player_mt_x"), s.u8("player_mt_y")) != before:
+                return "moved" if attempt == 0 else "refused-then-moved"
+        return "refused"
+
+    def _cross(self, s, ids, frm, to, walkable, button, note):
+        """Use the transition from `frm` to `to`, and assert it fired.
+
+        THE NAVIGATION MAY FIRE IT. `route_obstacles(keep=goal)` leaves the
+        trigger walkable so the route can END on it, and completing a step
+        onto a trigger is what fires a transition -- so by the time
+        `_navigate` returns, the crossing may already have happened. The
+        first version of this asserted an extra step crossed and failed with
+        "moved" because the extra step was taken in the DESTINATION map.
+        """
+        trig = next(tuple(t["at"]) for t in self.maps[frm]["transitions"]
+                    if t["to"] == to)
+        before = s.u8("demo_map")
+        self._goto(s, frm, walkable, trig, note)
+        if s.u8("demo_map") == before:
+            # Still on the origin map, standing on the trigger: step to fire.
+            self.assertEqual(
+                self._walk_step(s, button), "crossed",
+                f"{note}: standing on the trigger at {trig} and stepping did "
+                f"not cross")
+        if s.u8("demo_redraw") != 0:
+            s.wait_ready()
+        self.assertEqual(
+            ids[s.u8("demo_map")], to,
+            f"{note}: expected to be on {to}")
+        return trig
+
+    def _goto(self, s, name, walkable, goal, note):
+        """Navigate within the current map and ASSERT arrival.
+
+        `self.maps` rather than a parameter: the five-argument call sites read
+        `(s, name, walkable, goal, note)` and a six-argument signature made
+        `walkable` land in `maps` and `goal` in `walkable`, which failed as a
+        missing argument rather than as a wrong answer.
+        """
+        import world_routes as WR
+        m = self.maps[name]
+        avoid = WR.route_obstacles(m, keep=tuple(goal))
+        ok = _navigate(s, m, walkable, tuple(goal), avoid=avoid)
+        self.assertTrue(
+            ok,
+            f"{note}: could not reach {goal} on {name} from "
+            f"({s.u8('player_mt_x')},{s.u8('player_mt_y')})")
+
+    def test_a_continuous_session_reaches_every_checkpoint(self):
+        import world_routes as WR
+        maps, _ts, walkable = WR.load()
+        self.maps = maps
+        ids = {m["id"]: n for n, m in maps.items()}
+        banks = {support.world_defs()[f"WATER_BANK{i}"] for i in range(4)}
+
+        # `WR.load()`'s third value is a set of walkable metatile NAMES, not
+        # a per-map grid. `WR.grid_of(m, walkable)` turns one map into the set
+        # of (x, y) the player can stand on, and that is what a neighbour
+        # lookup needs.
+        grids = {n: WR.grid_of(m, walkable) for n, m in maps.items()}
+
+        s = support.WorldSession()
+        self.assertEqual(ids[s.u8("demo_map")], "village",
+                         "the session starts in the village")
+
+        water_seen = {s.u8("mmc3_banks")}
+
+        def tick(frames=1):
+            for _ in range(frames):
+                s.nes.run_frames(1)
+                water_seen.add(s.u8("mmc3_banks"))
+
+        # ---- 1. the stray cat: the only NON-SOLID NPC, interacted with ----
+        cat = next(n for n in maps["village"]["npcs"]
+                   if n.get("name") == "stray cat")
+        self.assertFalse(n_solid := ("solid" in (cat.get("flags") or [])),
+                         "the stray cat is the non-solid NPC; if it became "
+                         "solid this checkpoint no longer tests a non-solid "
+                         "interaction")
+        # ARRIVE FACING IT, DO NOT BUMP INTO IT. Bumping works for a SOLID
+        # NPC -- `player_try_step` assigns `player_dir` before any check, so
+        # a refused step turns the player -- but a NON-SOLID NPC refuses
+        # nothing, so the step succeeds and the player ends up standing ON
+        # it, targeting the tile beyond. So the route goes to the tile one
+        # further back and takes a single step inward.
+        #
+        # And every tile involved must be IN THE GRID: three separate defects
+        # in this project came from stepping "away" from something by taking
+        # the reverse of the approach direction and landing off the map.
+        self.assertIsNotNone(
+            self._arrive_facing(s, "village", maps, walkable,
+                                grids["village"], tuple(cat["at"])),
+            f"could not arrive facing the stray cat at {cat['at']}")
+        seen, _n = _tap_a(s)
+        self.assertIsNotNone(seen, "no interaction was published against the "
+                                   "non-solid NPC")
+        self.assertEqual(seen[0], ACT_RESOLVED,
+                         f"expected a resolved reference, got {seen}")
+        self._note("non-solid NPC interaction",
+                   f"reference id {seen[2]} on map {seen[3]}")
+
+        # ---- 2. a SOLID NPC refuses a step ----
+        solid = next(n for n in maps["village"]["npcs"]
+                     if "solid" in (n.get("flags") or [])
+                     and n.get("behaviour") == "still")
+        sx, sy = solid["at"]
+        adj = next((d, (sx - dx, sy - dy))
+                   for d, (dx, dy) in (("up", (0, -1)), ("down", (0, 1)),
+                                       ("left", (-1, 0)), ("right", (1, 0)))
+                   if (sx - dx, sy - dy) in grids["village"])
+        facing, tile = adj
+        self._goto(s, "village", walkable, tile,
+                   f"the neighbour of solid NPC {solid['name']!r}")
+        before = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        blocked_before = s.u16("player_blocked")
+        tap_step(s, _LEG_BUTTON[facing])
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), before,
+                         f"the step into solid NPC {solid['name']!r} was "
+                         f"not refused")
+        self.assertGreater(s.u16("player_blocked"), blocked_before,
+                           "the refusal was not counted")
+        self._note("solid NPC collision",
+                   f"{solid['name']!r} at {solid['at']} refused a step "
+                   f"{facing}")
+
+        # ---- 2b. BUFFERED interaction: A pressed mid-step ----
+        # IT NEEDS A REAL TARGET. Empty terrain publishes NOTHING -- not
+        # ACT_NO_REF, which means "an NPC with no authored reference" -- so a
+        # buffered press made while walking across open ground resolves to no
+        # event and `act_result` stays zero. Measured: `act_pending` was held
+        # for the whole step and consumed at the movement-completion boundary
+        # with nothing published, which looks exactly like broken buffering.
+        #
+        # So: arrive facing a solid NPC with a non-zero reference, step AWAY
+        # onto the tile the route came from, then walk back in and press A
+        # while that inbound step is genuinely in flight. The arrival tile is
+        # beside the NPC and the facing at resolution is toward it.
+        target = next(n for n in maps["village"]["npcs"]
+                      if "solid" in (n.get("flags") or [])
+                      and n.get("behaviour") in ("still", "anim")
+                      and n.get("interact", 0) != 0)
+        geom = self._arrive_facing(s, "village", maps, walkable,
+                                   grids["village"], tuple(target["at"]))
+        self.assertIsNotNone(
+            geom, f"could not arrive facing {target['name']!r} at "
+                  f"{target['at']}")
+        d, _stand, _approach = geom
+        away = {"up": "down", "down": "up",
+                "left": "right", "right": "left"}[d]
+        tap_step(s, _LEG_BUTTON[away])
+        tick(2)
+
+        s.nes.set_buttons(0, _LEG_BUTTON[d])
+        started = False
+        for _ in range(20):
+            tick()
+            if s.u8("player_step") != 0:
+                started = True
+                break
+        s.nes.set_buttons(0, 0)
+        self.assertTrue(started, "no inbound step started")
+
+        s.nes.set_buttons(0, BUTTON_A)
+        tick()
+        s.nes.set_buttons(0, 0)
+        pending_seen, buffered = 0, None
+        for _ in range(24):
+            if s.u8("player_step") != 0 and s.u8("act_pending"):
+                pending_seen += 1
+            tick()
+            if s.u8("act_result") != ACT_NONE and buffered is None:
+                buffered = _act(s)
+        self.assertGreater(
+            pending_seen, 0,
+            "no pending request was recorded while the step was running")
+        self.assertIsNotNone(
+            buffered,
+            "a mid-step press published nothing; it must be BUFFERED and "
+            "resolved on arrival, not discarded")
+        self.assertEqual(buffered[0], ACT_RESOLVED)
+        self.assertEqual(buffered[2], target["interact"],
+                         f"resolved reference {buffered[2]}, the authored "
+                         f"record says {target['interact']}")
+        self.assertEqual(s.u8("act_pending"), 0,
+                         "the request must expire on the attempt, whatever "
+                         "the outcome")
+        self._note("buffered interaction",
+                   f"A pressed {pending_seen} frames into a step, resolved "
+                   f"{target['name']!r} reference {buffered[2]} on arrival")
+
+        # ---- 3. the PACER, observed on more than one tile ----
+        pacer = next(n for n in maps["village"]["npcs"]
+                     if n.get("behaviour") == "pace_h")
+        slot = self._slot_of(s, pacer, maps["village"])
+        tiles = set()
+        for _ in range(240):
+            tick()
+            tiles.add(s.u8_at(s.addr("ent_mt_x") + slot))
+        self.assertGreater(
+            len(tiles), 1,
+            f"the pacer {pacer['name']!r} never left metatile "
+            f"{sorted(tiles)}; it may be pinned, which is possible but is "
+            f"not pacing behaviour")
+        self._note("pacing NPC behaviour",
+                   f"{pacer['name']!r} occupied columns {sorted(tiles)}")
+
+        # ---- 4. both houses, and the SAME door twice ----
+        for door_to in ("interior", "storeroom"):
+            for visit in (1, 2):
+                self._cross(s, ids, "village", door_to, walkable,
+                            BUTTON_UP, f"the {door_to} door, visit {visit}")
+                tick(20)
+                self._cross(s, ids, door_to, "village", walkable,
+                            BUTTON_DOWN, f"the way out of {door_to}, "
+                                         f"visit {visit}")
+                self._note(f"{door_to} visit {visit}",
+                           f"entered and left {door_to}")
+        self._note("both houses", "interior and storeroom, twice each")
+        self._note("repeated transitions",
+                   "each village door used twice in one session")
+
+        # ---- 5. out to the overworld, and the river BOTH WAYS ----
+        self._cross(s, ids, "village", "overworld", walkable, BUTTON_DOWN,
+                    "the village exit")
+        self._note("village connections",
+                   "three transitions used: two doors and the overworld exit")
+
+        self._goto(s, "overworld", walkable, (13, 15), "west of the river")
+        # Columns 14-17 are the river and row 15 is M1-D.5's crossing.
+        for tile in [(c, 15) for c in range(14, 19)]:
+            got = self._walk_step(s, BUTTON_RIGHT)
+            self.assertIn(
+                got, ("moved", "refused-then-moved"),
+                f"could not step east toward {tile}: {got}")
+            tick()
+        self.assertGreaterEqual(s.u8("player_mt_x"), 18,
+                                "the eastward river crossing did not complete")
+        self._note("river crossing eastward",
+                   f"reached column {s.u8('player_mt_x')} on row "
+                   f"{s.u8('player_mt_y')}")
+
+        # ---- 6. the EASTERN BOUNDARY, entered and recovered from ----
+        s.nes.set_buttons(0, BUTTON_RIGHT)
+        for _ in range(420):
+            tick()
+        s.nes.set_buttons(0, 0)
+        tick(4)
+        self.assertEqual(s.u16("cam_shown_x"), s.u16("cam_max_x"),
+                         "the session did not reach the eastern clamp")
+        self.assertEqual(displayed_palette_mismatches(s, 1)[:4], [],
+                         "displayed palettes wrong at the eastern clamp "
+                         "during the continuous session")
+        self._note("eastern boundary entered",
+                   f"cam_x {s.u16('cam_shown_x')} = cam_max_x")
+        s.nes.set_buttons(0, BUTTON_LEFT)
+        for _ in range(200):
+            tick()
+        s.nes.set_buttons(0, 0)
+        tick(4)
+        self.assertLess(s.u16("cam_shown_x"), s.u16("cam_max_x"),
+                        "the camera did not leave the clamp")
+        self.assertEqual(displayed_palette_mismatches(s, 1)[:4], [],
+                         "displayed palettes wrong after leaving the clamp")
+        self._note("eastern boundary recovered",
+                   f"cam_x back to {s.u16('cam_shown_x')}")
+
+        # ---- 8. the river, back WESTWARD ----
+        self._goto(s, "overworld", walkable, (18, 15), "east of the river")
+        for _ in range(6):
+            self._walk_step(s, BUTTON_LEFT)
+            tick()
+        self.assertLessEqual(s.u8("player_mt_x"), 13,
+                             "the westward river crossing did not complete")
+        self._note("river crossing westward",
+                   f"reached column {s.u8('player_mt_x')}")
+
+        # ---- 9. ANIMATED WATER, over the whole session ----
+        self.assertTrue(water_seen <= banks,
+                        f"R0 took unapproved banks "
+                        f"{sorted(water_seen - banks)}")
+        self.assertGreater(
+            len(water_seen), 1,
+            f"R0 never changed across the whole session (stuck at "
+            f"{sorted(water_seen)}); animated water was not running")
+        self._note("animated water",
+                   f"R0 observed on banks {sorted(water_seen)} of the "
+                   f"approved {sorted(banks)}")
+
+        # ---- THE CHECKPOINT LEDGER ----
+        required = {
+            "non-solid NPC interaction", "solid NPC collision",
+            "pacing NPC behaviour", "both houses", "repeated transitions",
+            "village connections", "river crossing eastward",
+            "river crossing westward", "eastern boundary entered",
+            "eastern boundary recovered", "buffered interaction",
+            "animated water",
+        }
+        missing = required - set(self.reached)
+        self.assertEqual(
+            missing, set(),
+            f"the continuous session did not reach: {sorted(missing)}")
+        print("\n    continuous session checkpoints:")
+        for k in sorted(self.reached):
+            print(f"      {k}: {self.reached[k]}")
+        print("    INTERACTION PUBLISHED REFERENCES AND FLASHED THE SCREEN. "
+              "It is not dialogue.")
+
+    def _arrive_facing(self, s, name, maps, walkable, grid, target):
+        """Walk to a tile adjacent to `target` and arrive FACING it.
+
+        -> True if the player ended adjacent, facing the target, with the
+        step complete. Tries every direction, because which approach is
+        possible depends on the terrain around the target.
+        """
+        import world_routes as WR
+        m = maps[name]
+        tx, ty = target
+        want_dir = {"down": 0, "up": 1, "left": 2, "right": 3}
+        for d, (dx, dy) in (("up", (0, -1)), ("down", (0, 1)),
+                            ("left", (-1, 0)), ("right", (1, 0))):
+            stand = (tx - dx, ty - dy)
+            approach = (stand[0] - dx, stand[1] - dy)
+            if stand not in grid or approach not in grid:
+                continue
+            avoid = WR.route_obstacles(m, keep=approach)
+            if not _navigate(s, m, walkable, approach, avoid=avoid):
+                continue
+            tap_step(s, _LEG_BUTTON[d])
+            if (s.u8("player_mt_x"), s.u8("player_mt_y")) != stand:
+                continue
+            if s.u8("player_dir") != want_dir[d]:
+                continue
+            if s.u8("player_step") != 0:
+                continue
+            return d, stand, approach
+        return None
+
+    @staticmethod
+    def _slot_of(s, npc, m):
+        """The entity slot holding an authored NPC, by its record index.
+
+        `ent_def` carries the authored identity, and resolving it needs BOTH
+        the occupancy gate and the bound against map_npc_count -- a synthetic
+        benchmark entity's ent_def is its slot index, not an identity.
+        """
+        want = m["npcs"].index(npc)
+        count = s.u8("map_npc_count")
+        # OCCUPANCY IS `ent_def != ENT_FREE`, NOT `ent_state`. `ent_state` is
+        # the BENCHMARK POPULATION state -- one scalar for the whole table,
+        # not a per-slot array -- and reading it as one indexes into
+        # unrelated RAM. ENT_FREE ($FF) is reserved exclusively for an empty
+        # slot.
+        ENT_FREE = 0xFF
+        for slot in range(8):
+            d = s.u8_at(s.addr("ent_def") + slot)
+            if d == ENT_FREE:
+                continue
+            # BOTH the bound against map_npc_count and the identity check: a
+            # synthetic benchmark entity's ent_def is its SLOT INDEX, not an
+            # authored identity, so an unbounded read would resolve record 3
+            # of whatever map is loaded.
+            if d < count and d == want:
+                return slot
+        raise AssertionError(
+            f"no occupied slot holds authored NPC {want} of {count}")

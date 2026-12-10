@@ -69,6 +69,19 @@ STEP_DIR = {(0, -1): "up", (0, 1): "down", (-1, 0): "left", (1, 0): "right"}
 VBLANK_LEN = VBLANK_END_CYCLE - VBLANK_START_CYCLE
 
 
+#: PPUMASK bit 3 enables the background and bit 4 enables sprites. NOTHING
+#: ELSE IN THE REGISTER TURNS RENDERING ON: bits 0-2 are greyscale and the two
+#: left-column masks, bits 5-7 are colour emphasis. Assignment 015-A §9
+#: requires the actual enable bits be used, and this tool previously tested
+#: `mask != 0` -- which calls a frame with only colour emphasis set
+#: "rendering", and which M1-D.4's interaction feedback writes.
+PPUMASK_RENDER_BITS = 0x18
+
+
+def rendering_enabled(mask: int) -> bool:
+    return bool(mask & PPUMASK_RENDER_BITS)
+
+
 def in_vblank(cycle: int) -> bool:
     return VBLANK_START_CYCLE <= cycle < VBLANK_END_CYCLE
 
@@ -114,7 +127,7 @@ class Timing:
                     self.writes.append({
                         "cycle": self.nes.frame_cycle,
                         "value": value,
-                        "rendering": self.nes.ppu.mask != 0,
+                        "rendering": rendering_enabled(self.nes.ppu.mask),
                         "queue_at_entry": self.queue_at_entry,
                         "queue_consumed": self.queue_consumed,
                         "leg": self.leg,
@@ -200,7 +213,14 @@ def report(name, writes, other=0):
                   f"~{w['cycle'] // 114}), leg {w['leg']!r}, bank "
                   f"{w['value']}")
     print()
-    return len(writes), len(outside)
+    # THE FIRST FIGURE IS THE RENDERING-ENABLED COUNT, NOT THE TOTAL.
+    # Assignment 015-A §9: a forced-blank initialization write must not
+    # satisfy the per-workload nonzero requirement. `water_init` runs once per
+    # scene load with the NMI disabled, so every workload sees at least one
+    # of those -- and counting it would let a workload that never animated
+    # while the picture was being drawn pass the very check that exists to
+    # catch it.
+    return len(rendering), len(outside)
 
 
 def main() -> int:
@@ -339,22 +359,25 @@ def main() -> int:
         total_outside += o
 
     print("=" * 70)
-    print(f"  R0 animation-update writes, all workloads        "
+    print(f"  rendering-enabled R0 animation writes, all       "
           f"{total_writes}")
     print(f"  rendering-enabled writes OUTSIDE vblank          "
           f"{total_outside}")
-    print("  per-workload R0 write counts (every one must be non-zero):")
+    print("  per-workload RENDERING-ENABLED R0 write counts (every one must")
+    print("  be non-zero; a forced-blank init write does NOT count):")
     empty = []
     for name, n in per_workload.items():
         print(f"    {n:>6}  {name}")
         if n == 0:
             empty.append(name)
     if empty:
-        print("\n*** NO R0 ANIMATION UPDATE WAS OBSERVED IN: "
-              + "; ".join(empty) + ". This is a FAILURE. A workload that "
-              "never animated proves nothing about its timing, and an "
-              "aggregate count would have hidden it -- which is exactly the "
-              "discrepancy assignment 015 §9 identified in this tool. ***")
+        print("\n*** NO RENDERING-ENABLED R0 ANIMATION UPDATE WAS OBSERVED "
+              "IN: " + "; ".join(empty) + ". This is a FAILURE. A workload "
+              "that never animated WHILE THE PICTURE WAS BEING DRAWN proves "
+              "nothing about its timing. An aggregate count would have "
+              "hidden it -- assignment 015 §9 -- and so would counting the "
+              "forced-blank water_init write every scene load performs, "
+              "which is 015-A §9. ***")
         return 1
     if total_writes == 0:
         print("\n*** NO ANIMATION UPDATE WAS OBSERVED ANYWHERE. FAILURE. ***")

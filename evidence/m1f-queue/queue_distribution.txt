@@ -1,0 +1,162 @@
+PER-FRAME VRAM QUEUE OCCUPANCY, instruction level
+  sampled at NMI ENTRY ($E0B6), which is the moment the
+  main thread has finished building the frame's queue. A frame
+  boundary always reads zero, because the flush has happened.
+  budget: Q_BUDGET_WORLD = 84 bytes per frame
+  NO PRODUCTION RAM IS ADDED: this is host-side instrumentation.
+
+-- PRODUCTION: overworld, crossings, row streaming, clamp, idle --
+   frames sampled at NMI entry        792
+   min / median / max                 0 / 0 / 48 bytes of the 84-byte budget
+   p90 / p99                          0 / 48
+   mean                               4.0
+   distribution of per-frame occupancy:
+       0- 11     720   90.9%  ####################################
+      12- 23       0    0.0%  
+      24- 35       0    0.0%  
+      36- 47      34    4.3%  ##
+      48- 59      38    4.8%  ##
+      60- 71       0    0.0%  
+      72- 83       0    0.0%  
+      84+          0    0.0%  
+   frames that queued NOTHING         720 (90.9%)
+   frames at >= 80% of the budget     0 (0.0%)
+   worst frame per leg:
+      48  approach
+      48  south, row streaming
+      48  north while clamped
+      40  east into the clamp
+      39  east, column crossings
+      39  west, leaving the clamp
+       0  standing still
+   maximum queue workload BY STREAMING CLASS:
+      48 max,  48.0 mean, over     38 frame(s), longest NMI  2049 cycles  -- row crossing
+      40 max,   0.2 mean, over    723 frame(s), longest NMI  1903 cycles  -- no crossing
+      39 max,  39.0 mean, over     31 frame(s), longest NMI  1913 cycles  -- column crossing
+   NMI duration: min 1274, median 1275, p99 2049, max 2049 cycles
+     longest at 48 queued bytes, class 'row crossing', leg 'approach'
+     THE WHOLE HANDLER, NOT THE PPU-WRITE WINDOW. Invariant 5 of
+     CLAUDE.md: input_poll, apu_tick and the frame counters run
+     after the last PPU register write and may legitimately
+     continue once rendering has resumed, so this figure
+     OVERSTATES the vertical-blank cost by about 610 cycles.
+     tools/measure_water_vblank.py measures the window.
+   ROM's str_qpeak at the end         48
+   refused required operations         0   (str_overflow; any non-zero value is a defect)
+
+-- SYNTHETIC state 0: 'player only' --
+   frames sampled at NMI entry        346
+   min / median / max                 0 / 0 / 48 bytes of the 84-byte budget
+   p90 / p99                          10 / 48
+   mean                               4.3
+   distribution of per-frame occupancy:
+       0- 11     311   89.9%  ####################################
+      12- 23       1    0.3%  
+      24- 35       0    0.0%  
+      36- 47      20    5.8%  ##
+      48- 59      14    4.0%  ##
+      60- 71       0    0.0%  
+      72- 83       0    0.0%  
+      84+          0    0.0%  
+   frames that queued NOTHING         307 (88.7%)
+   frames at >= 80% of the budget     0 (0.0%)
+   worst frame per leg:
+      48  state 0 south
+      39  state 0 east
+       0  state 0 idle
+   maximum queue workload BY STREAMING CLASS:
+      48 max,  48.0 mean, over     14 frame(s), longest NMI  2049 cycles  -- row crossing
+      39 max,  39.0 mean, over     20 frame(s), longest NMI  1909 cycles  -- column crossing
+      20 max,   0.2 mean, over    312 frame(s), longest NMI  1595 cycles  -- no crossing
+   NMI duration: min 1274, median 1275, p99 2049, max 2049 cycles
+     longest at 48 queued bytes, class 'row crossing', leg 'state 0 south'
+     THE WHOLE HANDLER, NOT THE PPU-WRITE WINDOW. Invariant 5 of
+     CLAUDE.md: input_poll, apu_tick and the frame counters run
+     after the last PPU register write and may legitimately
+     continue once rendering has resumed, so this figure
+     OVERSTATES the vertical-blank cost by about 610 cycles.
+     tools/measure_water_vblank.py measures the window.
+   ROM's str_qpeak at the end         48
+   refused required operations         0   (str_overflow; any non-zero value is a defect)
+
+-- SYNTHETIC state 1: '+2 NPCs' --
+   frames sampled at NMI entry        346
+   min / median / max                 0 / 0 / 48 bytes of the 84-byte budget
+   p90 / p99                          10 / 48
+   mean                               4.3
+   distribution of per-frame occupancy:
+       0- 11     311   89.9%  ####################################
+      12- 23       1    0.3%  
+      24- 35       0    0.0%  
+      36- 47      20    5.8%  ##
+      48- 59      14    4.0%  ##
+      60- 71       0    0.0%  
+      72- 83       0    0.0%  
+      84+          0    0.0%  
+   frames that queued NOTHING         307 (88.7%)
+   frames at >= 80% of the budget     0 (0.0%)
+   worst frame per leg:
+      48  state 1 south
+      39  state 1 east
+       0  state 1 idle
+   maximum queue workload BY STREAMING CLASS:
+      48 max,  48.0 mean, over     14 frame(s), longest NMI  2049 cycles  -- row crossing
+      39 max,  39.0 mean, over     20 frame(s), longest NMI  1909 cycles  -- column crossing
+      20 max,   0.2 mean, over    312 frame(s), longest NMI  1594 cycles  -- no crossing
+   NMI duration: min 1274, median 1275, p99 2049, max 2049 cycles
+     longest at 48 queued bytes, class 'row crossing', leg 'state 1 south'
+     THE WHOLE HANDLER, NOT THE PPU-WRITE WINDOW. Invariant 5 of
+     CLAUDE.md: input_poll, apu_tick and the frame counters run
+     after the last PPU register write and may legitimately
+     continue once rendering has resumed, so this figure
+     OVERSTATES the vertical-blank cost by about 610 cycles.
+     tools/measure_water_vblank.py measures the window.
+   ROM's str_qpeak at the end         48
+   refused required operations         0   (str_overflow; any non-zero value is a defect)
+
+-- SYNTHETIC state 9: '8 active / 3 rendered, moving' --
+   frames sampled at NMI entry        346
+   min / median / max                 0 / 0 / 48 bytes of the 84-byte budget
+   p90 / p99                          10 / 48
+   mean                               4.3
+   distribution of per-frame occupancy:
+       0- 11     311   89.9%  ####################################
+      12- 23       1    0.3%  
+      24- 35       0    0.0%  
+      36- 47      20    5.8%  ##
+      48- 59      14    4.0%  ##
+      60- 71       0    0.0%  
+      72- 83       0    0.0%  
+      84+          0    0.0%  
+   frames that queued NOTHING         307 (88.7%)
+   frames at >= 80% of the budget     0 (0.0%)
+   worst frame per leg:
+      48  state 9 south
+      39  state 9 east
+       0  state 9 idle
+   maximum queue workload BY STREAMING CLASS:
+      48 max,  48.0 mean, over     14 frame(s), longest NMI  2049 cycles  -- row crossing
+      39 max,  39.0 mean, over     20 frame(s), longest NMI  1909 cycles  -- column crossing
+      20 max,   0.2 mean, over    312 frame(s), longest NMI  1594 cycles  -- no crossing
+   NMI duration: min 1274, median 1275, p99 2049, max 2049 cycles
+     longest at 48 queued bytes, class 'row crossing', leg 'state 9 south'
+     THE WHOLE HANDLER, NOT THE PPU-WRITE WINDOW. Invariant 5 of
+     CLAUDE.md: input_poll, apu_tick and the frame counters run
+     after the last PPU register write and may legitimately
+     continue once rendering has resumed, so this figure
+     OVERSTATES the vertical-blank cost by about 610 cycles.
+     tools/measure_water_vblank.py measures the window.
+   ROM's str_qpeak at the end         48
+   refused required operations         0   (str_overflow; any non-zero value is a defect)
+
+======================================================================
+  frames sampled, all workloads      1830
+  overall maximum                    48 of 84
+  overall median                     0
+  frames over the budget             0
+
+VERDICT: every sampled frame's queue occupancy was inside Q_BUDGET_WORLD,
+         every vertical blank drained the queue completely, every
+         workload queued traffic, and the measured maximum agrees
+         with the ROM's own str_qpeak.
+         SAMPLED, NOT EXHAUSTIVE: these are the frames measured.

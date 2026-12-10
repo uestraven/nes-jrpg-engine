@@ -138,7 +138,8 @@ CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
         generated toolchain-version timing \
         crosscheck mesen-verify mesen-capture release-package \
         reference-config mesen-qualify mesen-qualify-quick preserve-evidence \
-        world-package axis-fixture capacity-fixture test-fixtures
+        world-package axis-fixture capacity-fixture test-fixtures \
+        engine-package
 
 all: build world test-fixtures
 
@@ -299,6 +300,21 @@ capacity-fixture:
 # Both isolated test builds. `make all` builds them so that a gate run, which
 # must report zero skips, finds them present.
 test-fixtures: axis-fixture capacity-fixture
+
+# ----------------------------------- the M1 world-engine baseline package ---
+# ASSIGNMENT 015-A SECTION 14. A NEW, DEDICATED DIRECTORY. `release/` holds
+# the frozen accepted M0 diagnostic artifact and `release-demo/` holds the
+# owner-validated M1-A demonstration package; §14 requires BOTH be preserved
+# without modification, and `tools/make_engine_release.py` refuses to write to
+# either.
+#
+# It also refuses to package a production ROM whose SHA-256 is not the
+# owner-accepted one -- §16 -- because a package built from different bytes
+# would carry the owner's acceptance onto something they never played.
+ENGINE_RELEASE ?= release-engine
+engine-package: world world-validate
+	$(PYTHON) -I tools/make_engine_release.py --repo . --build $(BUILD) \
+	    --out $(ENGINE_RELEASE) --name $(WORLD_NAME)
 
 world-validate: world
 	$(PYTHON) -I tools/validate_rom.py --config $(WORLD_CONFIG) \

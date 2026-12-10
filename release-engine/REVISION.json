@@ -1,0 +1,33 @@
+{
+  "commit": "078e468dc61e6619417bd20cfc6a88dbb725c4e4",
+  "commit_short": "078e468",
+  "subject": "015-A: single-axis, clamped-arrival and capacity fixtures",
+  "tree_clean": false,
+  "modified_paths": [
+    "CLAUDE.md",
+    "Makefile",
+    "config/engine-demo.json",
+    "docs/architecture/ENGINE_OVERVIEW.md",
+    "docs/architecture/MAP_CONTRACT.md",
+    "docs/milestones/M1F_REPORT.md",
+    "docs/milestones/M1_COVERAGE.md",
+    "docs/milestones/M1_RESOURCE_LEDGER.md",
+    "docs/milestones/M2_READINESS.md",
+    "evidence/m1f-queue/queue_distribution.txt",
+    "evidence/m1f-row-clamp/row_clamp_hazard.txt",
+    "release-engine/",
+    "tests/support.py",
+    "tests/test_emulated_axis.py",
+    "tests/test_emulated_world.py",
+    "tests/test_host_world.py",
+    "tools/break_row_alias.py",
+    "tools/break_row_clamp.py",
+    "tools/isolated_build.sh",
+    "tools/make_engine_release.py",
+    "tools/maplib.py",
+    "tools/measure_queue_distribution.py",
+    "tools/measure_row_clamp_hazard.py",
+    "tools/measure_water_vblank.py",
+    "tools/run_fixture_controls.sh"
+  ]
+}

@@ -188,3 +188,32 @@ def world_map_select_mask():
         f"the pad bit values moved: BUTTON_A|BUTTON_B is 0x{mask:02X} but "
         f"WORLD_MAP_SELECT is 0x{WORLD_MAP_SELECT:02X}")
     return mask
+
+
+# ---------------------------------------------------------------------------
+# THE RING-TO-ATTRIBUTE-QUADRANT MAPPING, DEFINED ONCE.
+#
+# A world tile at ring position (vcol, vrow) is served by one 2-bit field of
+# one attribute byte. `vrow >= 30` is the second physical nametable, whose
+# shadow bytes are offset by 64 and whose VRAM base is $2BC0 rather than
+# $23C0. Within a nametable an attribute byte covers 4x4 tiles and its four
+# fields are (top-left, top-right, bottom-left, bottom-right) in bit order.
+#
+# IT LIVES HERE BECAUSE THREE PLACES NEED IT: the emulated oracle
+# (`displayed_palette_mismatches`), the row-clamp hazard measurement, and the
+# Mesen symbol profile's consumers. `HostPaletteOracleSingleSource` forbids a
+# private copy of the shift expression -- it caught one in
+# `tools/measure_row_clamp_hazard.py` within an hour of that tool being
+# written, which is the whole reason this function exists rather than a
+# comment asking people to be careful.
+# ---------------------------------------------------------------------------
+ATTR_VRAM_BASE = (0x23C0, 0x2BC0)
+
+
+def attr_quadrant(vcol: int, vrow: int):
+    """-> (shadow index 0..127, field shift 0..6, which nametable 0 or 1)."""
+    page = 0 if vrow < 30 else 1
+    r = vrow if vrow < 30 else vrow - 30
+    index = page * 64 + (r // 4) * 8 + (vcol // 4)
+    shift = (((r % 4) // 2) * 2 + ((vcol % 4) // 2)) * 2
+    return index, shift, page
