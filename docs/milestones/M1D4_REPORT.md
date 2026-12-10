@@ -354,9 +354,11 @@ several benchmark states.
 > blank**, which is what filling both physical nametables costs. `demo_redraw`
 > reads zero for all of them because it is cleared at the *top* of
 > `load_scene`: **it indicates a REQUESTED redraw, not a completed scene.**
-> The `$1C` in the captured evidence came from the `ppu_mask` **shadow**,
-> which the NMI publishes to the register one vblank later — and that wait is
-> **inside `frame_begin`, inside `load_scene`**, so the window is sub-frame.
+> The `$1C` in the captured evidence came from the `ppu_mask` **shadow**.
+> The register is written one vblank later, **inside `frame_begin`, inside
+> `load_scene`**, so the window is sub-frame — and `frame_begin` makes that
+> write **DIRECTLY on the main thread**, not through the NMI. The NMI
+> publishes `ppu_mask` on every subsequent frame.
 > **The shadow alone is never proof that a frame has rendered.** An
 > observation defect, not a renderer defect.
 

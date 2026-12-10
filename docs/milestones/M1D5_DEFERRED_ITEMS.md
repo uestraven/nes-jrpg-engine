@@ -86,10 +86,9 @@ the question — which is why `support.WorldSession.wait_ready` watches the
 frame counter and OAM instead.
 
 **THE `ppu_mask` SHADOW ALONE IS NOT PROOF THAT A FRAME HAS RENDERED.** The
-register is what the PPU obeys, and the NMI publishes the shadow to it. The
-captured 258-byte black PNG was taken in exactly that sub-frame window: the
-shadow said `$1C`, the register said `$00`, and the screen was legitimately
-blanked.
+register is what the PPU obeys. **`frame_begin` writes PPUMASK DIRECTLY, on the main thread.** It is not an NMI publication: `frame_begin` waits for vblank, writes `ppu_mask` to `$2001` itself, then enables the NMI. The NMI publishes `ppu_mask` on every *subsequent* frame, so the initial publication and the steady-state one are different writers. The captured 258-byte black
+PNG was taken in exactly that sub-frame window: the shadow said `$1C`, the
+register said `$00`, and the screen was legitimately blanked.
 
 ### Classification and disposition
 

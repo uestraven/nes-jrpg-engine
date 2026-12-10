@@ -9786,14 +9786,21 @@ class EmulatedIntegratedTraversal(unittest.TestCase):
                     # A REFUSED STEP IS NOT A STALL, AND THE DIFFERENCE IS
                     # THE WHOLE POINT OF ROUTING PAST A PACER. The router
                     # excludes the tiles a STATIONARY solid NPC holds for the
-                    # life of the scene, and deliberately not a pacer's
-                    # segment: a pacer vacates every tile it enters, so it
-                    # can delay a route but never deny it. The village
-                    # merchant paces (6,2)-(9,2) straight across the shortest
-                    # way to the west house door, so this leg is refused for
-                    # as long as the merchant is standing in it -- which is
-                    # exactly what a player experiences, and what §6 asks for
-                    # as collision with a pacing NPC.
+                    # life of the scene and deliberately not a pacer's
+                    # segment, so what it returns is a CANDIDATE route rather
+                    # than a guarantee -- `world_routes.route_obstacles`
+                    # keeps the four claims apart, and a pacer is NOT merely
+                    # a delay: M1-D.3 measured that one can be PINNED and
+                    # then holds its tile indefinitely.
+                    #
+                    # So this loop RETRIES within a bound and VERIFIES
+                    # arrival, and what it establishes is class 3, observed
+                    # successful traversal of this particular run. The
+                    # village merchant paces (6,2)-(9,2) straight across the
+                    # shortest way to the west house door, so this leg is
+                    # refused for as long as the merchant stands in it --
+                    # which is what a player experiences, and what §6 asks
+                    # for as collision with a pacing NPC.
                     #
                     # Retries are counted as the input frames they are. A
                     # bound of 48 is three whole steps of the slowest thing

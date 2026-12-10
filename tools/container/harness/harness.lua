@@ -449,6 +449,52 @@ end
 --
 -- THE M0 DIAGNOSTIC ROM IS UNAFFECTED: its A is still the menu button, and
 -- qualify_diag / qualify_save / qualify_session keep using H.press("a").
+-- H.selectMapPress -- JUST the gesture, with no waiting afterwards.
+--
+-- Factored out of H.selectMap for the scene-visibility qualification, which
+-- has to begin sampling AT the gesture. H.selectMap waits for demo_redraw to
+-- clear and then for pad1 to read clear, and between them those consume most
+-- of the twenty-seven-frame forced-blank interval -- so a harness that called
+-- it and then started looking never observed the blank at all. That is
+-- exactly what the first version of qualify_world_visibility.lua did.
+--
+-- BOTH BUTTONS ON THE SAME FRAME, for the reason H.selectMap documents
+-- below: handle_input tests A first and returns, so a simultaneous press
+-- cycles the map in exactly one scene load and never reaches B's region
+-- handler.
+--
+-- -> true if pad1 was observed non-zero, i.e. the ROM sampled the press.
+-- The CALLER owns everything after that: confirming demo_map changed, letting
+-- the load finish, and waiting for the pad to read clear. H.selectMap still
+-- does all of it, so no existing consumer changes.
+function H.selectMapPress(limit)
+  limit = limit or 180
+  held1 = { b = true, a = true }
+  local seen = false
+  for _ = 1, limit do
+    H.wait(1)
+    if H.u8("pad1") ~= 0 then seen = true; break end
+  end
+  held1 = {}
+  return seen
+end
+
+-- H.selectMapPadClear -- wait for pad1 to read clear after a selection.
+--
+-- input_poll runs in the NMI, which is OFF during the forced-blank scene
+-- load, so pad1 keeps the stale A|B value across it. H.press waits only for
+-- pad1 to be NON-ZERO, so the next press mistakes the stale value for its own
+-- and releases before the ROM sees an edge -- which reported one benchmark
+-- population instead of ten in world-entities.
+function H.selectMapPadClear(limit)
+  limit = limit or 180
+  for _ = 1, limit do
+    if H.u8("pad1") == 0 then return true end
+    H.wait(1)
+  end
+  return false
+end
+
 function H.selectMap(limit)
   limit = limit or 180
   local tracking = H.has("demo_map")
@@ -472,13 +518,7 @@ function H.selectMap(limit)
   -- read and the map never changes. Measured: about half of them.
   for _ = 1, 4 do
     local before = tracking and H.u8("demo_map") or nil
-    held1 = { b = true, a = true }
-    local seen = false
-    for _ = 1, limit do
-      H.wait(1)
-      if H.u8("pad1") ~= 0 then seen = true; break end
-    end
-    held1 = {}
+    local seen = H.selectMapPress(limit)
     H.wait(2)
     if seen then
       if not tracking then return true end
@@ -490,19 +530,9 @@ function H.selectMap(limit)
               H.wait(1)
             end
           end
-          -- WAIT FOR THE PAD TO READ CLEAR BEFORE HANDING BACK.
-          --
-          -- input_poll runs in the NMI, which is OFF during the forced-blank
-          -- scene load, so pad1 keeps the stale A|B value across it. H.press
-          -- waits only for pad1 to be NON-ZERO, so the very next press --
-          -- SELECT, in world-entities -- saw the stale value, believed it
-          -- had been observed, and released before the ROM ever got a SELECT
-          -- edge. The population never cycled and the harness reported one
-          -- population instead of ten.
-          for _ = 1, limit do
-            if H.u8("pad1") == 0 then break end
-            H.wait(1)
-          end
+          -- WAIT FOR THE PAD TO READ CLEAR BEFORE HANDING BACK -- see
+          -- H.selectMapPadClear for the defect that requires it.
+          H.selectMapPadClear(limit)
           return true
         end
         H.wait(1)

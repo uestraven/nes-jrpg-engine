@@ -366,15 +366,36 @@ until the river negative control failed to break it — **the fifth vacuous test
 this project has found by disbelieving a passing control.** If a test depends
 on a population, assert the population is non-empty before looping over it.
 
-**A PACER'S SEGMENT IS THE RIGHT BOUND FOR ESSENTIAL-TILE PROTECTION AND THE
-WRONG BOUND FOR CONNECTIVITY.** A pacer is never assumed to vacate anything,
-which is what makes `_validate_npc_placement` sound — but it occupies exactly
-one tile at a time, so for *reachability* it can **delay** a route and cannot
-deny one. Blocking whole segments reported `o1` at (3,27) unapproachable,
-because `o4` is a `pace_h` NPC at (8,20) whose terrain segment is the maximal
-open run on row 20 — **the entire width of the western half** — so treating it
-as a wall severed everything below row 20 from both entries. Use
-`parked_tiles`' rule for connectivity: stationary solid NPCs only.
+**FOUR CLAIMS ABOUT A PACER, AND CONFLATING THEM IS A DEFECT.** `A PACER IS
+NOT MERELY A DELAY` — M1-D.3 measured that `behaviour` commits the reversed
+facing *before* `can_step`, so a refusal shifts the oscillation window rather
+than cancelling out (excursion grew from 1 to 2 metatiles under sustained
+blocking), and a pacer can be **PINNED** against a wall with the player on the
+other side, with no legal step either way. A pinned pacer holds its tile
+indefinitely and **can** deny a route. Keep these apart:
+
+1. **Static terrain connectivity** — flood fill with no entity in it. Sound
+   and absolute.
+2. **Candidate route planning** — `route_obstacles`, which excludes only what
+   is permanently occupied. The route it yields is *usually* walkable; **a
+   step on it may be refused and the route may fail.**
+3. **Observed successful traversal** — a run that actually arrived, with
+   **bounded retries and verified arrival**. Evidence about that run, not a
+   theorem. `EmulatedIntegratedTraversal` is this, and its 12 refusals are
+   the reason the retries exist.
+4. **Conservative essential-route guarantees** — the compiler's
+   `_validate_npc_placement`, using a pacer's **whole terrain segment** and
+   stating it **CANNOT BE ASSUMED TO VACATE**. The only guarantee in the
+   system; `HostNpcPlacementProtection` asserts the message never says
+   "vacates every tile". **Do not weaken it.**
+
+**A pacer's segment is still the wrong obstacle set for CONNECTIVITY**, and
+for a reason that is about coverage rather than safety: `o4` is a `pace_h` NPC
+at (8,20) whose terrain segment is the maximal open run on row 20 — **the
+entire width of the western half** — so treating it as a wall severed
+everything below row 20 from both entries and reported `o1` at (3,27)
+unapproachable. Use `parked_tiles`' rule for class 1 and 2, and the compiler's
+segment rule for class 4.
 
 **`route_obstacles` IS THE ONE DEFINITION OF WHAT A ROUTE MUST NOT STEP ON,
 AND TRANSITION TRIGGERS ARE HALF OF IT.** The overworld's trigger back to the
@@ -382,11 +403,12 @@ village sits at **(8,14), ON the path row the river crossing uses** — so a
 route that avoided only stationary solid NPCs stepped onto it from the arrival
 tile (8,15) and the player was returned to the village before reaching the
 river. Two test failures in M1-D.5, after CLAUDE.md had already recorded the
-rule. **A pacer's segment is deliberately NOT an obstacle**: a pacer vacates
-every tile it enters, so it can **delay** a route but never deny it — which
-means a replayed walk must **retry a refused step** rather than call it a
-stall. The village merchant paces straight across the shortest way to the west
-door, and the integrated traversal records 12 refusals because of it.
+rule. **A pacer's segment is deliberately NOT an obstacle**, which makes the result
+a CANDIDATE route — so a replayed walk must **retry a refused step within a
+bound and verify arrival** rather than call a refusal a stall. The village
+merchant paces straight across the shortest way to the west door, and the
+integrated traversal records 12 refusals because of it. **This does not mean a
+pacer is harmless; see the four claims below.**
 
 **A TRANSITION ENDS A WHOLE ROUTE STEP, NOT JUST ITS CURRENT LEG.** Breaking
 only the inner leg loop kept walking the remaining legs in the *destination*

@@ -493,9 +493,11 @@ class HostNpcPlacementProtection(unittest.TestCase):
 
     TWO HAZARDS, kept apart because they are not equally bad. A solid NPC
     whose behaviour never moves it holds its tile for the life of the scene,
-    so a door under one is permanently dead. A solid pacer vacates every tile
-    it enters, so it can only delay the player -- still refused, but for
-    being annoying rather than for being fatal.
+    so a door under one is permanently dead. A solid pacer USUALLY only
+    delays the player -- but it is refused on the conservative ground that it
+    CANNOT BE ASSUMED TO VACATE, because M1-D.3 measured that a pacer can be
+    PINNED and then holds its tile indefinitely. The rejection message says
+    so, and a test below asserts it never claims a pacer vacates.
     """
 
     def setUp(self):
@@ -1029,14 +1031,19 @@ class HostWorldAccessibility(unittest.TestCase):
     def blocked_by_npcs(self, m):
         """Every tile a solid authored NPC holds for the LIFE of the scene.
 
-        STATIONARY SOLID NPCs ONLY, and the reason is a measurement rather
-        than a preference. A pacer's terrain-derived segment is the right
-        bound for essential-TILE protection -- a pacer is never assumed to
-        vacate anything, which is what makes the compiler's
-        `_validate_npc_placement` sound -- but it is the WRONG bound for
-        CONNECTIVITY, because a pacer occupies exactly one tile at a time and
-        vacates every tile it enters. It can DELAY a route; it cannot deny
-        one.
+        STATIONARY SOLID NPCs ONLY, and this test therefore establishes
+        CANDIDATE accessibility, not a guarantee. `world_routes`'
+        `route_obstacles` sets out the four claims that must be kept apart;
+        the conservative essential-route GUARANTEE is the compiler's
+        `_validate_npc_placement`, which uses a pacer's whole terrain segment
+        and states that a pacer CANNOT BE ASSUMED TO VACATE. Nothing here
+        weakens that.
+
+        A PACER IS NOT MERELY A DELAY. M1-D.3 measured that `behaviour`
+        commits the reversed facing before `can_step`, so a refusal shifts
+        the oscillation window instead of cancelling out, and a pacer can be
+        PINNED against a wall with the player on the other side -- after
+        which it holds its tile indefinitely and can deny a route.
 
         Blocking whole segments here said o1 at (3,27) was unapproachable.
         It is not: o4 is a `pace_h` NPC at (8,20) whose terrain segment is

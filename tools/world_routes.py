@@ -224,8 +224,13 @@ def chained_exploration(maps, walkable, plan=None):
     the trigger, the arrival tile and the facing the engine imposes there.
     Walk steps avoid the tiles a stationary solid NPC holds for the life of
     the scene, because a route through one can never complete the step. They
-    do NOT avoid a pacer's segment: a pacer vacates every tile it enters, so
-    it can delay a route but never deny it.
+    do NOT avoid a pacer's segment.
+
+    THAT MAKES EACH LEG A CANDIDATE ROUTE, NOT A GUARANTEE -- see
+    `route_obstacles` for why the four claims about a pacer must be kept
+    apart. A replayed walk must therefore RETRY a refused step within a bound
+    and VERIFY arrival, which is what `EmulatedIntegratedTraversal` does; it
+    must not assume the step succeeds.
     """
     plan = plan or EXPLORATION
     conns = connections(maps)
@@ -372,9 +377,10 @@ if __name__ == "__main__":
 def parked_tiles(npcs) -> set:
     """Tiles held for the whole life of a scene by a stationary solid NPC.
 
-    Only `still` and `anim` qualify. A pacer vacates every tile it enters, so
-    it can delay a route but never deny it, and treating one as a permanent
-    obstacle would refuse routes that are in fact always walkable.
+    Only `still` and `anim` qualify, because only they hold a tile for the
+    whole scene. A pacer is excluded here so that CANDIDATE route planning is
+    not refused routes that are usually walkable -- NOT because a pacer is
+    harmless. See `route_obstacles` for the four separate claims.
     """
     return {tuple(n["at"]) for n in (npcs or [])
             if "solid" in (n.get("flags") or [])
@@ -393,10 +399,34 @@ def route_obstacles(m, keep=None) -> set:
 
     `keep` is the one trigger a crossing is deliberately AIMING at.
 
-    A pacer's segment is NOT here: a pacer vacates every tile it enters, so
-    it can delay a route but never deny it, and excluding its whole segment
-    would refuse routes that are in fact always walkable. Pass nothing at all
-    when the point is to walk INTO an entity.
+    A pacer's segment is NOT here, and that is a CANDIDATE-PLANNING choice
+    rather than a claim that a pacer is harmless. **FOUR DIFFERENT CLAIMS GET
+    CONFLATED HERE AND THEY MUST NOT BE:**
+
+    1. **Static terrain connectivity** -- `grid_of` and a flood fill, with no
+       entity in it. Sound and absolute: terrain does not move.
+    2. **Candidate route planning** -- what this function serves. It excludes
+       only what is permanently occupied, so the route it enables is one that
+       is *usually* walkable. **A step on it may be refused and the route may
+       fail.**
+    3. **Observed successful traversal** -- a specific run that actually
+       arrived, with bounded retries and verified arrival. Evidence about that
+       run, not a theorem.
+    4. **Conservative essential-route guarantees** -- the asset compiler's
+       `_validate_npc_placement`, which uses a pacer's WHOLE terrain segment
+       and states that a pacer **CANNOT BE ASSUMED TO VACATE**. That is the
+       only guarantee in the system and it must not be weakened.
+
+    **A PACER IS NOT MERELY A DELAY.** M1-D.3 measured the opposite:
+    `behaviour` commits the reversed facing *before* `can_step`, so a refusal
+    shifts the oscillation window instead of cancelling out -- a pacer's
+    excursion grew from 1 to 2 metatiles under sustained blocking -- and a
+    pacer can be **PINNED** against a wall with the player on the other side,
+    with no legal step in either direction. A pinned pacer holds its tile
+    indefinitely, so it **can** deny a route. Earlier wording here said it
+    never could, which was wrong.
+
+    Pass nothing at all when the point is to walk INTO an entity.
     """
     out = set(parked_tiles(m.get("npcs")))
     for tr in m.get("transitions") or []:

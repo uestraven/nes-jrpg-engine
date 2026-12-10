@@ -59,9 +59,20 @@ the player was returned to the village before reaching the river. Two test
 failures. CLAUDE.md already warned about this and I excluded only the first
 half.
 
-**A pacer's segment is deliberately NOT an obstacle.** A pacer vacates every
-tile it enters, so it can **delay** a route but never deny it — and a replayed
-walk must therefore **retry a refused step** rather than treat it as a stall.
+**A pacer's segment is deliberately NOT an obstacle, so what the router
+returns is a CANDIDATE route.** A replayed walk must therefore **retry a
+refused step within a bound and verify arrival** rather than treat a refusal
+as a stall.
+
+**That is not a claim that a pacer is harmless.** M1-D.3 measured that a pacer
+can be **PINNED** — `behaviour` commits the reversed facing before `can_step`,
+so a refusal shifts the oscillation window — and a pinned pacer holds its tile
+indefinitely and **can** deny a route. The conservative guarantee lives in the
+compiler, which uses the whole terrain segment and says `CANNOT BE ASSUMED TO
+VACATE`; nothing here weakens it. Four claims, kept apart, in
+`world_routes.route_obstacles`: static terrain connectivity, candidate route
+planning, observed successful traversal, and the conservative essential-route
+guarantee.
 The village merchant paces (6,2)–(9,2) straight across the shortest way to the
 west door, which is why the integrated traversal records 12 refusals and
 239 input frames against 227 route-search steps.
@@ -107,11 +118,15 @@ nametables costs. The palettes are the real, full-brightness ones throughout.
 * **`demo_redraw` indicates a REQUESTED redraw, not a completed scene.** It is
   cleared at the *top* of `load_scene`, so it reads zero for the whole blank.
 * **The `ppu_mask` shadow alone is never proof that a frame has rendered.**
-  The register is what the PPU obeys, and the NMI publishes the shadow to it
-  one vblank later — **inside `frame_begin`, inside `load_scene`.** The window
-  is sub-frame. A frame-granular probe cannot see that and reported it as a
-  whole frame; that was my error, and the architect caught it by reading
-  `frame_begin`.
+  The register is what the PPU obeys, and it is written one vblank later
+  **inside `frame_begin`, inside `load_scene`.** The window is sub-frame. A
+  frame-granular probe cannot see that and reported it as a whole frame; that
+  was my error, and the architect caught it by reading `frame_begin`.
+  **`frame_begin` does that write DIRECTLY, on the main thread** — it waits
+  for vblank, stores `ppu_mask` to `$2001` itself, then enables the NMI. The
+  NMI publishes `ppu_mask` on every *subsequent* frame. Calling the initial
+  publication an NMI write, as an earlier version of this page did, gets the
+  writer wrong.
 
 **No `wait_frame` was added and no `scene_visible` byte was allocated.** It is
 an observation defect. Do not "fix" the runtime for it.
@@ -170,8 +185,9 @@ passing on the real build while checking nothing.
 **And a pacer's segment is the wrong obstacle set for connectivity.** Making
 the test non-vacuous reported `o1` at (3,27) unapproachable, because `o4`'s
 terrain segment is the maximal open run on row 20 — the whole width of the
-western half. A pacer delays a route; it cannot deny one. Use `parked_tiles`'
-rule.
+western half. For CANDIDATE planning use `parked_tiles`' rule — stationary
+solid NPCs only. For the conservative GUARANTEE the compiler keeps the whole
+segment, because a pacer cannot be assumed to vacate.
 
 ---
 

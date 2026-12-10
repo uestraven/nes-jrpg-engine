@@ -119,9 +119,8 @@ Two findings stated as positive claims, per §3:
   cleared at the *top* of `load_scene`, before `ppu_render_off`, so it reads
   zero for all 27 blank frames.
 * **The `ppu_mask` shadow alone is never proof that a destination frame has
-  rendered.** The register is what the PPU obeys; the NMI publishes the shadow
-  to it. The captured 258-byte black PNG was taken inside that sub-frame
-  window.
+  rendered.** The register is what the PPU obeys. **`frame_begin` writes PPUMASK DIRECTLY, on the main thread.** It is not an NMI publication: `frame_begin` waits for vblank, writes `ppu_mask` to `$2001` itself, then enables the NMI. The NMI publishes `ppu_mask` on every *subsequent* frame, so the initial publication and the steady-state one are different writers. The captured
+  258-byte black PNG was taken inside that sub-frame window.
 
 **Four explanations corrected in place, not three.** §3 named three; the
 fourth was `M1D4_REPORT.md` §8 and is annotated with its original text intact.
@@ -347,12 +346,35 @@ western half**, so treating a pacer's segment as a wall severed everything
 below row 20 from both entries.
 
 **A pacer's segment is the right bound for essential-TILE protection and the
-wrong bound for CONNECTIVITY.** A pacer occupies one tile at a time and
-vacates every tile it enters: it can **delay** a route and cannot deny one.
-That is `world_routes.parked_tiles`' existing rule, and the integrated
-traversal demonstrates the delay directly — **12 refused steps** against the
-village merchant, counted as the input frames they are rather than smoothed
-away.
+wrong bound for CONNECTIVITY** — but the reason is coverage, not safety, and
+an earlier version of this paragraph overstated it.
+
+> **CORRECTED, Assignment 014 §1.** It read "a pacer occupies one tile at a
+> time and vacates every tile it enters: it can delay a route and cannot deny
+> one". **That universal claim is false and this project already knew it.**
+> M1-D.3 measured that `behaviour` commits the reversed facing *before*
+> `can_step`, so a refusal shifts the oscillation window instead of
+> cancelling out — a pacer's excursion grew from 1 to 2 metatiles under
+> sustained blocking — and a pacer can be **PINNED** against a wall with the
+> player on the other side, with no legal step either way. A pinned pacer
+> holds its tile indefinitely and **can** deny a route. The compiler's own
+> rejection message says `CANNOT BE ASSUMED TO VACATE`, and
+> `HostNpcPlacementProtection` asserts it never says "vacates every tile".
+
+**Four claims, kept apart** — `world_routes.route_obstacles` is where they are
+written down:
+
+| class | what it is | strength |
+|---|---|---|
+| 1 | **static terrain connectivity** — flood fill, no entities | sound and absolute |
+| 2 | **candidate route planning** — `route_obstacles` | *usually* walkable; a step may be refused |
+| 3 | **observed successful traversal** — a run that arrived | evidence about that run only |
+| 4 | **conservative essential-route guarantee** — `_validate_npc_placement`, whole segment, cannot be assumed to vacate | **the only guarantee, and not weakened** |
+
+This test is **class 2**. The integrated traversal is **class 3**, and it
+retains **bounded retries and verified arrival** — which is what its **12
+refused steps** against the village merchant are evidence of, counted as the
+input frames they are rather than smoothed away.
 
 This is the fifth vacuous test this project has found by disbelieving a
 passing control.
