@@ -119,16 +119,25 @@ WORLD_OWN := \
   src/world/npc.s \
   src/world/fade.s \
   src/world/water.s \
+  src/world/farcall.s \
   src/world/demo.s \
   src/world/resources.s \
   src/world/chr_data.s
 
-WORLD_SOURCES := $(WORLD_SHARED) $(WORLD_OWN)
+# Modules added by an ISOLATED TEST BUILD only. Empty for the production
+# ROM, so nothing a test needs can reach it. `make probe-fixture` sets this to
+# src/world/bank_probe.s; see assignment 017 section 6.
+WORLD_EXTRA ?=
+
+WORLD_SOURCES := $(WORLD_SHARED) $(WORLD_OWN) $(WORLD_EXTRA)
 WORLD_OBJECTS := $(patsubst %.s,$(OBJ)/world/%.o,$(WORLD_SOURCES))
 
 WORLD_INCDIRS := src src/hardware src/hardware/mapper src/runtime src/world $(GEN)
+# WORLD_CA65EXTRA is how an isolated test build adds a define without
+# touching the production flags. Empty for the production ROM.
+WORLD_CA65EXTRA ?=
 WORLD_CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(WORLD_INCDIRS)) \
-                   --bin-include-dir $(GEN)
+                   --bin-include-dir $(GEN) $(WORLD_CA65EXTRA)
 
 INCDIRS := src src/hardware src/hardware/mapper src/runtime src/diagnostics $(GEN)
 CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
@@ -139,7 +148,7 @@ CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
         crosscheck mesen-verify mesen-capture release-package \
         reference-config mesen-qualify mesen-qualify-quick preserve-evidence \
         world-package axis-fixture capacity-fixture test-fixtures \
-        engine-package
+        engine-package probe-fixture
 
 all: build world test-fixtures
 
@@ -297,9 +306,30 @@ capacity-fixture:
 	    WORLD_ROOT=$(CAP_ROOT) WORLD_NAME=$(CAP_NAME) \
 	    GEN=$(CAP_GEN) OBJ=$(CAP_OBJ)
 
+# The M2-A banked-execution probe: a THIRD isolated test build. It differs
+# from the other two in WHAT it adds rather than in which resources it
+# compiles -- `WORLD_EXTRA` links src/world/bank_probe.s and
+# `-DFARCALL_PROBE=1` turns on demo.s's one-line call site. The production ROM
+# gets neither, so PRG bank 2 stays $FF filler there.
+#
+# It uses the AUTHORED resources, deliberately: the convention has to work
+# while the real exploration engine is running, which is the whole point of
+# measuring a far call against the production frame budget.
+PROBE_NAME  := jrpg-probe-fixture
+PROBE_GEN   := $(BUILD)/generated-probe
+PROBE_OBJ   := $(BUILD)/obj-probe
+PROBE_ROM   := $(BUILD)/$(PROBE_NAME).nes
+
+probe-fixture:
+	$(MAKE) --no-print-directory world \
+	    WORLD_EXTRA=src/world/bank_probe.s \
+	    WORLD_NAME=$(PROBE_NAME) \
+	    GEN=$(PROBE_GEN) OBJ=$(PROBE_OBJ) \
+	    WORLD_CA65EXTRA=-DFARCALL_PROBE=1
+
 # Both isolated test builds. `make all` builds them so that a gate run, which
 # must report zero skips, finds them present.
-test-fixtures: axis-fixture capacity-fixture
+test-fixtures: axis-fixture capacity-fixture probe-fixture
 
 # ----------------------------------- the M1 world-engine baseline package ---
 # ASSIGNMENT 015-A SECTION 14. A NEW, DEDICATED DIRECTORY. `release/` holds

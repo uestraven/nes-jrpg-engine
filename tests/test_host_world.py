@@ -3653,3 +3653,244 @@ class HostStackDepthTool(unittest.TestCase):
         self.assertIn("MINIMUM stack pointer", text)
         self.assertIn("deepest observed, any workload", text)
         self.assertIn("STACK exit 0", text)
+
+
+class HostBankedExecutionAbi(unittest.TestCase):
+    """The far-call ABI's documented ranges and ownership. Assignment 017 §4.
+
+    §4 requires the valid target-bank and address ranges be ESTABLISHED AND
+    DOCUMENTED, and `farcall.s` records that neither is checked at run time --
+    a check would cost cycles on every call to catch a programming error.
+    **These tests are what stands in for that check**, together with
+    `tools/break_farcall_wrong_bank.py`.
+    """
+
+    INC = REPO / "src" / "world" / "world.inc"
+    SRC = REPO / "src" / "world" / "farcall.s"
+
+    def consts(self):
+        text = self.INC.read_text()
+        out = {}
+        for m in re.finditer(r"^(FAR_\w+|PROBE_BANK|MMC3_R_PRG_[AB])\s*=\s*"
+                             r"(\$?[0-9A-Fa-f]+)", text, re.M):
+            v = m.group(2)
+            out[m.group(1)] = int(v[1:], 16) if v.startswith("$") else int(v)
+        return out
+
+    def test_the_bank_range_excludes_the_resource_and_fixed_banks(self):
+        """Banks 0 and 1 are resources; 62 and 63 are fixed and already
+        reachable with an ordinary `jsr`."""
+        c = self.consts()
+        self.assertEqual(c["FAR_BANK_FIRST"], 2,
+                         "banks 0 and 1 hold the tileset and the maps")
+        self.assertEqual(c["FAR_BANK_LAST"], CFG["prg_bank_count"] - 3,
+                         "the last switchable bank is prg_bank_count - 3: "
+                         "the top two are fixed")
+        self.assertEqual(c["FAR_BANK_LAST"], 61)
+
+    def test_the_address_range_is_window_a(self):
+        """Every switchable bank is linked at $8000 and window A is 8 KiB."""
+        c = self.consts()
+        self.assertEqual(c["FAR_ADDR_FIRST"], 0x8000)
+        self.assertEqual(c["FAR_ADDR_LAST"], 0x9FFF)
+        self.assertEqual(c["FAR_ADDR_LAST"] - c["FAR_ADDR_FIRST"] + 1,
+                         CFG["prg_bank_size"])
+
+    def test_the_probe_bank_is_inside_the_valid_range(self):
+        c = self.consts()
+        self.assertGreaterEqual(c["PROBE_BANK"], c["FAR_BANK_FIRST"])
+        self.assertLessEqual(c["PROBE_BANK"], c["FAR_BANK_LAST"])
+
+    def test_the_register_indices_are_the_mmc3_windows(self):
+        c = self.consts()
+        self.assertEqual(c["MMC3_R_PRG_A"], 6)
+        self.assertEqual(c["MMC3_R_PRG_B"], 7)
+
+    def test_the_trampoline_is_in_a_fixed_bank(self):
+        """THE REASON IS NOT PREFERENCE. A trampoline in a switchable bank
+        could not restore the bank it switched away from: the instruction
+        doing the restoring would vanish with the bank."""
+        self.assertIn('.segment "WORLD2"', self.SRC.read_text(),
+                      "farcall.s must be in WORLD2, which the world link "
+                      "profile places in fixed bank 63")
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        m = re.search(r"^farcall\.o:\n(?:    (\w+)\s+Offs=\w+\s+Size=(\w+)"
+                      r"[^\n]*\n)+", WORLD_MAP_FILE.read_text(), re.M)
+        self.assertIsNotNone(m, "farcall.o is not in the production link")
+        self.assertEqual(m.group(1), "WORLD2")
+
+    def test_the_outgoing_bank_is_saved_on_the_stack_not_in_a_variable(self):
+        """NESTING DEPENDS ON THIS, and a variable is the obvious wrong
+        answer: an inner call would overwrite it and the outer call would
+        restore the wrong bank."""
+        src = self.SRC.read_text()
+        body = src[src.index(".proc far_call"):src.index(".endproc")]
+        self.assertIn("pha", body,
+                      "far_call does not push the outgoing bank")
+        self.assertIn("mmc3_banks + MMC3_R_PRG_A", body,
+                      "far_call does not read the outgoing bank from the "
+                      "mapper shadow; MMC3 bank registers are write-only, so "
+                      "the shadow is the only source")
+        self.assertNotRegex(
+            body, r"sta\s+far_outgoing",
+            "the outgoing bank is in a variable, which breaks nesting")
+
+    def test_the_indirect_jump_cannot_straddle_a_page(self):
+        """THE NMOS 6502 `jmp ($xxFF)` BUG, excluded at BUILD time.
+
+        `jmp ($xxFF)` reads its high byte from $xx00 rather than $xx00+256.
+        farcall.s carries a `.assert` on far_addr's low byte; this checks the
+        assertion is still there AND that the linked address really is safe,
+        because an assertion nobody evaluates is not a guard.
+        """
+        self.assertIn(".assert (<far_addr) <> $FF", self.SRC.read_text(),
+                      "the page-boundary assertion is gone")
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        # NOT ANCHORED AT THE LINE START: ld65 lists exports in columns, so
+        # a symbol is usually not the first thing on its line.
+        m = re.search(r"\bfar_addr\s+([0-9A-F]{6})",
+                      WORLD_MAP_FILE.read_text())
+        self.assertIsNotNone(m, "far_addr is not in the linker map")
+        self.assertNotEqual(int(m.group(1), 16) & 0xFF, 0xFF,
+                            "far_addr is linked at $xxFF and jmp (abs) would "
+                            "read its high byte from the wrong address")
+
+    def test_the_abi_ram_cost_is_exactly_four_bytes(self):
+        """§7: do not spend the gameplay RAM reservation implicitly.
+
+        Four bytes, named, in BSS, and the ledger figure that follows from
+        them is asserted rather than described.
+        """
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        for name in ("far_bank:", "far_addr:", "far_retv:"):
+            self.assertIn(name, ram, f"{name} is not declared in ram_world.s")
+        self.assertNotIn("far_outgoing", ram)
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        m = re.search(r"^BSS\s+\w+\s+\w+\s+([0-9A-F]{6})",
+                      WORLD_MAP_FILE.read_text(), re.M)
+        self.assertIsNotNone(m)
+        bss = int(m.group(1), 16)
+        self.assertEqual(bss, 571,
+                         f"BSS is {bss} bytes; M1 closed at 567 and the "
+                         f"far-call ABI adds exactly 4. A different figure "
+                         f"means something else was allocated too")
+        free = 2048 - (166 + 256 + 256 + 256 + bss)
+        self.assertEqual(free, 543,
+                         "free internal RAM should be 543: 547 at M1 closure "
+                         "less the 4 the ABI takes")
+
+
+class HostBankedProbeIsolation(unittest.TestCase):
+    """The qualification subsystem is not in the production ROM. §6.
+
+    §6 asks for it to be kept out "where practical", and here it is
+    practical: one Makefile hook and one `.ifdef`.
+    """
+
+    PROBE = REPO / "src" / "world" / "bank_probe.s"
+
+    def test_the_probe_module_is_not_in_the_production_source_list(self):
+        mk = (REPO / "Makefile").read_text()
+        # THE LIST ITSELF, not the comment after it: the WORLD_EXTRA comment
+        # names bank_probe.s, which made the first version of this test fail
+        # on its own explanation.
+        start = mk.index("WORLD_OWN := ")
+        own = mk[start:mk.index("\n\n", start)]
+        self.assertNotIn("bank_probe", own,
+                         "the probe module is in the production source list")
+        self.assertIn("src/world/farcall.s", own,
+                      "the trampoline IS production: it is the deliverable")
+
+    def test_the_probe_build_adds_it_through_world_extra(self):
+        mk = (REPO / "Makefile").read_text()
+        body = re.search(r"^probe-fixture:\n(\t.*\n)+", mk, re.M)
+        self.assertIsNotNone(body, "the probe-fixture target is gone")
+        text = body.group(0)
+        for want in ("WORLD_EXTRA=src/world/bank_probe.s", "WORLD_NAME=",
+                     "GEN=", "OBJ=", "FARCALL_PROBE"):
+            self.assertIn(want, text,
+                          f"the probe build does not set {want}")
+        self.assertIn("WORLD_EXTRA ?=", mk,
+                      "WORLD_EXTRA must default to empty for production")
+
+    def test_the_call_sites_are_conditional_and_scope_qualified(self):
+        """`::` ON THE SYMBOL, because the hooks are inside `.proc main`.
+
+        ca65 resolves a bare name in a directive against the current scope, so
+        a bare `.ifdef FARCALL_PROBE` would silently never fire -- the same
+        trap that bit water.s and renderer.s.
+        """
+        demo = (REPO / "src" / "world" / "demo.s").read_text()
+        hooks = re.findall(r"\.ifdef\s+(\S+)\n(?:[^\n]*\n)*?\s*\.endif", demo)
+        self.assertEqual(
+            len(hooks), 2,
+            f"expected exactly two conditional probe hooks, found "
+            f"{len(hooks)}: {hooks}")
+        for sym in hooks:
+            self.assertEqual(sym, "::FARCALL_PROBE",
+                             f"the hook tests {sym}; without `::` it would "
+                             f"resolve in the enclosing .proc scope and never "
+                             f"fire")
+        self.assertIn("jsr probe_tick", demo)
+        self.assertIn("jsr probe_stress", demo)
+
+    def test_world_inc_does_not_name_the_probe_symbols(self):
+        """The shared include is production source. The probe's symbols are
+        `.import`ed at the conditional call sites instead."""
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        for name in ("probe_tick", "probe_stress", "probe_entry",
+                     "probe_table"):
+            self.assertNotIn(name, inc,
+                             f"world.inc names the test-only symbol {name}")
+        self.assertIn("PROBE_BANK", inc,
+                      "the bank number is a banking fact and belongs here")
+
+    def test_the_probe_bank_is_filler_in_the_production_rom(self):
+        """§6's requirement, checked on the bytes.
+
+        PRG bank 2 must be entirely $FF in the production image. A single
+        non-$FF byte would mean probe content reached it.
+        """
+        prg = REPO / "build" / "jrpg-engine-demo.prg"
+        if not prg.exists():
+            self.skipTest("run `make world` first")
+        size = CFG["prg_bank_size"]
+        bank = prg.read_bytes()[2 * size:3 * size]
+        self.assertEqual(
+            set(bank), {0xFF},
+            f"PRG bank 2 is not $FF filler in the production ROM: "
+            f"{len(bank) - bank.count(0xFF)} byte(s) differ")
+
+    def test_the_probe_bank_is_occupied_in_the_probe_build(self):
+        """THE CONTROL FOR THE TEST ABOVE. If bank 2 were filler in BOTH
+        builds, the filler check would pass while proving nothing."""
+        prg = REPO / "build" / "jrpg-probe-fixture.prg"
+        if not prg.exists():
+            self.skipTest("run `make probe-fixture` first")
+        size = CFG["prg_bank_size"]
+        bank = prg.read_bytes()[2 * size:3 * size]
+        self.assertNotEqual(set(bank), {0xFF},
+                            "PRG bank 2 is filler in the PROBE build too, so "
+                            "the probe code was not linked there")
+        used = len(bank) - bank.count(0xFF)
+        self.assertGreater(used, 8, f"only {used} non-filler bytes in bank 2")
+
+    def test_the_probe_declares_its_own_test_only_ram(self):
+        """A DOCUMENTED EXCEPTION TO INVARIANT 1, not an accident.
+
+        Invariant 1 reads "one RAM module per ROM target"; `ram_world.s` is
+        the production target's. The probe's counters are absent from the
+        production build, and putting them in `ram_world.s` behind a
+        conditional would have put test state in the production RAM module.
+        """
+        src = self.PROBE.read_text()
+        self.assertIn('.segment "BSS"', src)
+        self.assertIn("INVARIANT 1", src,
+                      "the exception must be justified where it is taken")
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        for name in ("probe_calls", "probe_ok", "probe_bad", "probe_burst"):
+            self.assertNotIn(name, ram,
+                             f"{name} is in the production RAM module")

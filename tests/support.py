@@ -445,3 +445,54 @@ class CapacitySession(WorldSession):
 
     ARTIFACTS = staticmethod(lambda: (CAP_ROM, CAP_MAP, CAP_DBG))
     REQUIRE = staticmethod(lambda: require_capacity_build())
+
+
+# ------------------------------------------- the M2-A banked-execution probe
+# A THIRD isolated test build, assignment 017 §6. It differs from the axis and
+# capacity fixtures in WHAT it adds rather than in which resources it
+# compiles: `WORLD_EXTRA` links src/world/bank_probe.s and `-DFARCALL_PROBE=1`
+# turns on demo.s's one-line call site. It uses the AUTHORED resources, so the
+# far-call convention is exercised while the real exploration engine runs.
+#
+# The production ROM gets neither the module nor the define, so PRG bank 2
+# stays $FF filler there.
+PROBE_ROM = BUILD / "jrpg-probe-fixture.nes"
+PROBE_MAP = BUILD / "jrpg-probe-fixture.map"
+PROBE_DBG = BUILD / "jrpg-probe-fixture.dbg"
+PROBE_GEN = BUILD / "generated-probe"
+
+#: The switchable PRG bank the probe occupies, and the banks a far call may
+#: target. These mirror src/world/world.inc; `HostBankedExecutionAbi` asserts
+#: they still agree with it.
+PROBE_BANK = 2
+FAR_BANK_FIRST, FAR_BANK_LAST = 2, 61
+FAR_ADDR_FIRST, FAR_ADDR_LAST = 0x8000, 0x9FFF
+
+
+def require_probe_build():
+    missing = [str(p) for p in (PROBE_ROM, PROBE_MAP, PROBE_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make probe-fixture` first; missing: "
+                                + ", ".join(missing))
+
+
+class ProbeSession(WorldSession):
+    """A booted M2-A probe build: the production engine plus one far call per
+    frame into PRG bank 2.
+    """
+
+    ARTIFACTS = staticmethod(lambda: (PROBE_ROM, PROBE_MAP, PROBE_DBG))
+    REQUIRE = staticmethod(lambda: require_probe_build())
+
+    def bank_read(self, bank, addr):
+        """One byte from a switchable PRG bank, WITHOUT disturbing the ROM.
+
+        The emulator's PRG image is indexed directly rather than through the
+        mapper, because mapping the bank in would change what the running ROM
+        sees. Every switchable bank is linked at $8000, so the offset within
+        the bank is `addr - $8000`.
+        """
+        if not 0x8000 <= addr <= 0x9FFF:
+            raise AssertionError(f"${addr:04X} is outside window A")
+        return self.nes.mapper.cart.prg[bank * 8192 + (addr - 0x8000)]

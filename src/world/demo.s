@@ -175,6 +175,28 @@ steady:
         ; because the only other writer -- `world_configure_banks` -- runs in
         ; forced blank with the NMI disabled.
         jsr water_tick
+
+        ; ---- M2-A QUALIFICATION HOOK. ABSENT FROM THE PRODUCTION ROM ----
+        ; `make probe-fixture` defines FARCALL_PROBE and links
+        ; src/world/bank_probe.s; every other build assembles this to nothing
+        ; and PRG bank 2 stays $FF filler. Assignment 017 section 6 asks for
+        ; qualification content to be kept out of the production ROM where
+        ; practical, and one conditional line in the replaceable layer is the
+        ; smallest call site a banked subsystem can have.
+        ;
+        ; `::` ON THE SYMBOL. ca65 resolves a bare name in a directive against
+        ; the CURRENT scope, and this is inside `.proc main`; a bare
+        ; `.ifdef FARCALL_PROBE` would silently never fire. The same trap bit
+        ; water.s and renderer.s, where it reported "Constant expression
+        ; expected" instead.
+        .ifdef ::FARCALL_PROBE
+        ; IMPORTED HERE, NOT DECLARED IN world.inc. The shared include is
+        ; production source and must not name test-only symbols; an `.import`
+        ; inside the conditional keeps the reference where the conditional is.
+        .import probe_tick
+        jsr probe_tick
+        .endif
+
         jsr handle_input
         jsr player_update
 
@@ -206,6 +228,16 @@ steady:
         jsr player_draw             ; the player first, so it holds slots 0-3
         jsr ent_draw_all            ; entities into what is left
         jsr ms_end                  ; park what this frame vacated, publish
+
+        ; ---- M2-A: THE STRESS BURST, ABSENT FROM THE PRODUCTION ROM ----
+        ; At the END of the frame's work, which is the only place a far call
+        ; can still be running when the NMI fires. See probe_stress's header:
+        ; the hook above cannot be interrupted because it runs immediately
+        ; after `wait_frame` returns inside vblank.
+        .ifdef ::FARCALL_PROBE
+        .import probe_stress
+        jsr probe_stress
+        .endif
         jmp main_loop
 .endproc
 

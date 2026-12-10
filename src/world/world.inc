@@ -217,6 +217,31 @@ COLOUR_UNSAFE       = $0D
 .global world_map_table
 .global player_sprite_palette, player_frame_tile
 
+; ---- M2-A: the fixed-bank far-call convention ----
+; The ABI, the ranges and the ownership rules are in
+; docs/architecture/BANKED_EXECUTION.md and src/world/farcall.s.
+.global far_bank, far_addr, far_retv
+.global far_call, far_thunk
+
+; The MMC3 bank-register indices into `mmc3_banks`. R6 is window A
+; ($8000-$9FFF), which is what a far call switches; R7 is window B
+; ($A000-$BFFF), the maps, which a far call must not touch.
+MMC3_R_PRG_A        = 6
+MMC3_R_PRG_B        = 7
+
+; VALID FAR-CALL TARGET RANGE. Banks 0 and 1 are resources, 62 and 63 are
+; fixed and reachable with an ordinary `jsr`. Not checked at run time -- see
+; farcall.s on why, and `HostBankedExecutionAbi` for what checks it instead.
+FAR_BANK_FIRST      = 2
+FAR_BANK_LAST       = 61
+FAR_ADDR_FIRST      = $8000
+FAR_ADDR_LAST       = $9FFF
+
+; The switchable bank the M2-A qualification subsystem occupies. TEST-ONLY:
+; `src/world/bank_probe.s` is linked by `make probe-fixture` and by nothing
+; else, so in the production ROM this bank stays $FF filler.
+PROBE_BANK          = 2
+
 ; ============================================================== constants ===
 
 ; Resource banks. Window A holds the tileset, window B the maps, and neither

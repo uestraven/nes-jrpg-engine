@@ -778,6 +778,28 @@ audio_timer:    .res 1
 audio_step:     .res 1
 enabled_mask:   .res 1      ; shadow of $4015
 
+; ================================== M2-A: the far-call ABI ===============
+; FOUR BYTES, AND THEY ARE AN EXPLICIT ALLOCATION FROM THE GAMEPLAY
+; RESERVATION, not an incidental one. Assignment 017 section 7 forbids
+; spending that reservation implicitly, so: 547 bytes were free, 543 are now,
+; and the surplus above the 512-byte reservation falls from 35 to 31.
+; docs/milestones/M2A_REPORT.md carries the ledger.
+;
+; ABSOLUTE, NOT ZERO PAGE, deliberately. `jmp (abs)` takes a full 16-bit
+; operand, so far_addr gains nothing from page zero, and `lda far_bank` costs
+; one extra cycle per far call -- which happens once per frame at the scene
+; level. Zero page has 90 free bytes and is the scarcer resource; the far-call
+; ABI does not need to be the thing that spends it.
+;
+; far_bank and far_addr are set by the CALLER immediately before the call and
+; are not live across it, so they are nesting-safe. far_retv is written only
+; AFTER the callee has returned, which is why it is nesting-safe too. The
+; outgoing bank is NOT here -- it is on the stack, because a variable would be
+; overwritten by an inner call. See src/world/farcall.s.
+far_bank:       .res 1      ; target PRG bank, 2..61
+far_addr:       .res 2      ; target address, $8000..$9FFF
+far_retv:       .res 1      ; far_call's own: the callee's A across the restore
+
 ; Everything from here to $07FF is UNALLOCATED and stays that way. See
 ; PRODUCTION_MEMORY_MAP.md for how combat, inventory, dialogue, NPC and save
 ; state are expected to fit without disturbing the above.
