@@ -14,7 +14,9 @@ Assignment 014-B. Baseline `c06555e`. The design is `M1E_INVESTIGATION.md`
 | determinism | **both targets byte-identical** across a complete second build |
 
 **One real failure was found by the full Mesen qualification and fixed** — §9b.
-**One outstanding verification gap remains and is returned to review** — §6.
+**The rendered tearing criterion is replaced by instruction-level mapper timing
+qualification under an explicit architectural exception** — §6, authorised by
+014-C §2.
 
 ---
 
@@ -207,130 +209,145 @@ three 36,230-frame stability runs are part of the gate and passed unmodified.
 
 ---
 
-## 5. Vblank qualification — and a correction to my own reading
+## 5. Vblank qualification — instruction-level, swept, and tighter than before
 
-| | measured |
+§2 of 014-C authorises **replacing the rendered tearing acceptance criterion
+with this measurement, as an explicit architectural exception** — see §6. So
+this is the operative gate, and `tools/measure_water_vblank.py` is built to
+fail rather than to reassure: it returns a failure on **any** rendering-enabled
+write outside vblank **and** on observing no animation updates at all, because
+a sweep that never animated would otherwise report "no violations" while
+proving nothing.
+
+| | |
 |---|--:|
 | vblank window | cycles 27,394–29,670 — **2,276 cycles** |
-| bank-data writes observed | 25 |
-| **writes inside vblank** | **25 of 25** |
-| **vblank remaining after the write** | **883–900 cycles**, median 892 |
-| `water_init` writes | during **forced blank**, NMI disabled — a different case |
+| NMI handler | `$E0B6`, read from the vector in the PRG image |
+| phase offsets per workload | **16**, authentic — idle frames only |
+| **animation-update writes observed** | **1,308** |
+| with rendering **enabled** | **1,308** |
+| **inside vblank** | **1,308 of 1,308** |
+| **rendering-enabled writes outside vblank** | **0** |
+| forced-blank initialization writes in these routes | 0 — see below |
 
-The NMI workload these margins were measured against is the production
-handler, unmodified: OAM DMA every frame, VRAM queue processing, scroll
-restoration, controller polling and `apu_tick`. The route holds a direction so
-horizontal and vertical streaming are both active.
+### Per workload, with the minimum attributed
 
-### §5's correction, accepted
+| workload | writes | in vblank | **min remaining vblank** | at that write |
+|---|--:|--:|--:|---|
+| production: overworld, held movement, crossing, clamp, pulsed A | 734 | 734 | **113** | row streaming, phase 2, bank 10, **queue 48 bytes** |
+| synthetic state 0, "player only" | 184 | 184 | 115 | south, phase 0, bank 0, queue 48 |
+| synthetic state 1, "+2 NPCs" | 191 | 191 | 113 | south, phase 1, bank 8, queue 48 |
+| **synthetic state 9, "8 active / 3 rendered, moving"** | 199 | 199 | **111** | south, phase 0, bank 0, **queue 48** |
 
-> **M1-E's report said "883 cycles against a 98-cycle worst-case tick … more
-> than about 780 cycles".** That subtracts the animation routine's cost
-> twice. The margin is recorded **at** the bank-data write, so it is the
-> vblank remaining **once the write has already happened** — the tick's 98
-> cycles are already spent by then.
+**The minimum remaining vblank is 111 cycles, and in every workload it
+coincides with the heaviest vertical blank** — the preceding NMI having
+consumed **48 of the 84 queue bytes**, which is a row stream. The queue figure
+is sampled at NMI *entry*, so each write is attributed to the vblank workload
+that actually preceded it rather than to an average.
 
-**The margin is therefore the headroom for future NMI growth directly: about
-883 cycles.** Corrected in `tools/measure_water.py`, `M1E_REPORT.md` and
-`CLAUDE.md`, and the tool now prints the caveat with the figure so the next
-reader cannot repeat it.
+**Vblank safety is not inferred from frame headroom**, which §3 forbids: total
+idle cycles say nothing about where in a frame a write landed. Only the
+frame-cycle position is used.
 
-**Scene-initialization writes are a separate case and are not counted in that
-margin.** `water_init` runs inside `world_configure_banks`, in forced blank
-with `PPUCTRL_NMI` cleared, so no vblank constraint applies to it.
+### The 883-cycle figure is superseded, and it was under-sampled
+
+> **M1-E's report gave the margin as 883–900 cycles, and 014-B §5 had already
+> corrected a double-subtraction in how it was read.** Both of those still
+> stand for the workload they came from — an eastward walk — but **that
+> workload never produced a write following a row-streaming vertical blank.**
+> With row streaming the NMI drains 48 queue bytes and finishes far later, and
+> the write lands correspondingly later.
+>
+> **The margin of record is 111 cycles.** 883 described a light NMI, not the
+> worst one.
+
+The earlier correction's substance is unchanged and still matters: the margin
+is recorded **at** the write, so the animation routine's cost is already spent
+by then and **must not be subtracted from it again**.
+
+### Forced-blank initialization, treated separately
+
+`water_init` writes R0 inside `world_configure_banks`, during forced blank with
+`PPUCTRL_NMI` cleared, so **no vblank constraint applies to it** and the tool
+counts such writes in their own bucket from the PPUMASK **register** rather
+than its shadow. The measured routes contain no scene load, so the bucket is
+empty here; `water_init`'s own cost — **80 cycles, 86 with the `jsr`** — is
+measured separately by `tools/measure_water.py`.
+
+### The negative control still fails, as §3 requires
+
+`tools/break_water_timing.py`, which moves the call above `jsr wait_frame`:
+
+| | shipped build | mistimed control |
+|---|--:|--:|
+| rendering-enabled writes outside vblank | **0** | **160 of 160** |
+| exit code | **0** | **1** |
+| reported scanlines | — | ~30, ~50, ~54, ~55, ~58 |
 
 ### Mandatory requalification
 
 **A main-thread CHR update is safe only while the complete applicable NMI
-workload leaves enough vertical blank**, and the budget is **about 883
-cycles**. An audio driver is the obvious future claimant. Any material change
-to NMI duration requires re-running `tools/measure_water.py` and checking its
-"INSIDE vblank" line. §10 lists the full trigger set.
+workload leaves enough vertical blank, and the budget is 111 cycles.** §5 of
+014-C is explicit that this is **the current timing margin, not an
+unconditional allowance for future features.** An audio driver is the obvious
+claimant and 111 cycles is not much. Any material change to NMI duration
+requires re-running `tools/measure_water_vblank.py`; §10 lists the full trigger
+set.
 
----
+## 6. Rendered-frame tearing — an ARCHITECTURAL EXCEPTION, not a pass
 
-## 6. Rendered-frame tearing — THE GAP REMAINS, returned to review
+**014-C §2 authorises replacing the rendered tearing acceptance criterion with
+the instruction-level mapper timing qualification of §5.** It is recorded here
+as an **explicit architectural exception** and **not** as a successful
+rendered tearing test.
 
-§6 asked for the spatial method and forbade claiming a pass on cycle evidence
-alone. **The method is implemented as specified and it does not
-discriminate.** Reporting that is the deliverable.
-
-### What was built
+### The method was built as specified, and it does not discriminate
 
 `tools/container/harness/qualify_world_tear.lua`, authentic, **9 checks**:
 
-| §6 step | implementation |
+| §6 step (014-B) | implementation |
 |---|---|
-| 1. settled reference frames per approved pattern | captured at mid-period, one per bank, deduplicated — **3 distinct, matching the authored artwork's `distinct_patterns`** |
-| 2. independently established coordinates | screen x 8–31, y 40–199, **asserted** against `cam_shown` to be world metatile columns 16–17 from row 2 — derived from the ROM's camera and the authored map, not from what the screen shows |
-| 3. sprites, camera and other motion excluded | the camera is at **both** clamps so it cannot move; the player's OAM position is **asserted** to be outside the region |
-| 4. compare each frame's water pixels against the settled states | all **64 frames** of a full cycle, whole-region |
-| 5. detect a mixture of incompatible states | a frame matching **no** reference is torn |
+| settled reference frames per approved pattern | captured at mid-period, one per bank, deduplicated — **3 distinct, matching the authored `distinct_patterns`** |
+| independently established coordinates | screen x 8–31, y 40–199, **asserted** against `cam_shown` to be world metatile columns 16–17 from row 2 |
+| sprites, camera and other motion excluded | camera at **both** clamps so it cannot move; the player's OAM position **asserted** outside the region |
+| compare each frame against the settled states | all **64 frames** of a full cycle, whole-region, 3,864 pixels each |
+| detect a mixture of incompatible states | a frame matching **no** reference is torn |
 
-### What it shows, and what it does not
+**On the shipped build: all 64 frames match exactly one settled reference.**
+The check is not vacuous — it captures three real references and performs 64
+whole-region comparisons.
 
-**On the correct build: all 64 frames match exactly one settled reference.**
-The check is not vacuous — it captures 3 real references and performs 64
-whole-region comparisons of 3,864 pixels each.
+**On the mistimed control: all 64 frames also match exactly one reference**,
+and the screenshot CRC is **byte-identical** between the two builds. The
+control's precondition is verified: **0 of 25 writes inside vblank**, positions
+at **frame cycle 3,741–19,259 → scanline 33–169**, inside the region's
+scanlines 40–199.
 
-**On the deliberately mistimed build (`tools/break_water_timing.py`): all 64
-frames also match exactly one settled reference.** And the `tear-settled`
-screenshot CRC is **byte-identical** between the two builds.
+**Four rendered-frame methods have now been tried and all four passed on the
+broken build**: whether the water changed between step frames; whether a step
+frame disagreed with its successor; a count of surface changes per cycle; and
+this whole-region comparison against settled references.
 
-§6 requires the control's write to be verified as occurring during rendering
-of the selected region. **It is:**
+### What is and is not established
 
-| | mistimed build | correct build |
-|---|--:|--:|
-| writes inside vblank | **0 of 25** | 25 of 25 |
-| write position, `frame_cycle` | **3,741–19,259** | 28,770+ |
-| → scanline, at 113.67 cycles | **33–169** | in vblank |
-| region's scanlines | **40–199** | — |
+**The reason the mistimed build produces indistinguishable rendered output
+remains UNKNOWN**, and 014-C §2 is explicit that **no Mesen rendering defect
+or limitation may be claimed as conclusively established.** This report claims
+none. Two causes are conceivable — the exposed frame buffer may not carry
+per-scanline CHR state, or the mapper's CHR mapping may not take effect
+mid-frame for background fetches in this configuration — and **nothing here
+distinguishes them.** **No further investigation into emulator rendering
+internals is authorised for this milestone.**
 
-So the write is confirmed to land inside the sampled region's rows, and the
-rendered output is still indistinguishable.
+### Disposition
 
-**Three methods were tried before this one, and all three passed on the broken
-build:** whether the water changed between step frames (it does not — a torn
-frame is internally torn but stable frame to frame); whether a step frame
-disagreed with its successor (the moved call site shifts the `frame_count`
-alignment); and a count of water-surface changes per cycle (4 on both builds).
-
-### The precise limitation
-
-**With the bank-data write verified at scanline 33–169, Mesen's rendered
-output for the mistimed build is indistinguishable from the correct build's
-across a full animation cycle.** On real hardware an MMC3 CHR bank change part
-way down the picture changes subsequent pattern fetches, so a spatial
-discontinuity would be expected.
-
-**I cannot determine from here which of two causes it is**, and I am not going
-to guess:
-
-1. the frame buffer `emu.getScreenBuffer()` exposes may not carry per-scanline
-   CHR state — for instance if it is composed with the frame's final banking;
-2. Mesen's MMC3 CHR mapping may not take effect mid-frame for background
-   fetches in this configuration.
-
-**Neither can be settled without Mesen-side investigation or physical
-hardware**, and Mesen's internals are not inspectable from this environment.
-
-### What this means for the claim
-
-* **Rendered-frame tearing verification has NOT passed.** §6 forbids saying
-  otherwise and this report does not.
-* **The operative gate is the cycle measurement**, which discriminates
-  decisively: `tools/measure_water.py`'s "INSIDE vblank" line reads 25 of 25
-  on the shipped build and 0 of 25 on the control.
-* **The spatial harness is retained** rather than deleted: it is correct, it is
-  not vacuous, and it will catch a tear the moment one is rendered. Its own
-  comment states that a pass is not a tear-free guarantee, so nobody can read
-  it as one.
-* **Production animation timing was not modified to accommodate a test**, per
-  §6.
-* **Returned to architectural review** on this point, as §6 directs.
-
----
+| | |
+|---|---|
+| acceptance criterion | **instruction-level mapper timing qualification** — §5 |
+| recorded as | an **explicit architectural exception** |
+| rendered tearing test | **not claimed as passed** |
+| the spatial comparison | **retained as supplementary regression coverage** — it is correct, non-vacuous, and will catch a tear the moment one is rendered. Its own comment forbids reading a pass as a tear-free guarantee |
+| production animation timing | **not modified to accommodate a test** |
 
 ## 7. Camera boundary regression
 
@@ -460,7 +477,7 @@ general-purpose environmental effects framework exists or is authorised.**
 
 | trigger | why, and what to re-run |
 |---|---|
-| **NMI execution duration** | the bank write must stay inside vblank. Budget **about 883 cycles** of growth. `tools/measure_water.py`, "INSIDE vblank" |
+| **NMI execution duration** | the bank write must stay inside vblank. Budget **111 cycles** of growth — a measured margin, not an allowance. `tools/measure_water_vblank.py`, which fails on any violation |
 | **audio processing** | the most likely claimant on that budget. Same check |
 | **VRAM queue processing** | a longer drain lengthens the NMI. Same check, plus the 84-byte budget |
 | **mapper ownership** | the tick is the only per-frame MMC3 writer and the NMI writes none. Invariant 3 |
@@ -472,11 +489,16 @@ general-purpose environmental effects framework exists or is authorised.**
 
 ## 11. Known limitations
 
-1. **Rendered-frame tearing verification has not passed** — §6. The spatial
-   method is implemented and does not discriminate the mistimed control;
-   cycle measurement does. **Returned to architectural review.**
-2. **The vblank margin is a cliff, not a slope.** About 883 cycles of NMI
-   growth; beyond it the write leaves vblank.
+1. **Rendered-frame tearing verification has not passed, and is covered by an
+   architectural exception** — §6. The spatial method is implemented and does
+   not discriminate the mistimed control; the instruction-level timing
+   qualification does, and is the accepted criterion. **The reason Mesen's
+   output is indistinguishable remains unknown and no emulator limitation is
+   claimed.**
+2. **The vblank margin is a cliff, not a slope, and it is 111 cycles** —
+   measured after the heaviest vertical blank in each workload, a 48-byte
+   queue drain. Beyond it the write leaves vblank. The earlier 883-cycle
+   figure was under-sampled.
 3. **Sampled, not exhaustive.** M1-D.0's fourth acceptance condition applies
    to every figure here. The phase sweep covers the animation period
    systematically; it does not enumerate workloads.

@@ -258,9 +258,9 @@ The project's credibility rests on these.
 | **M1-D.3** | **complete, architecturally AND owner-accepted** — `M1D3_CLOSURE.md` at `f8d7ad1`, ROM `2f493433…`. All eight owner validation items PASS. Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. The architect **revised the synthetic reservation from 4,500 to 3,750**, allocating 750 cycles/frame to collision; production keeps 4,500 and is well inside it. Authoring safety now derives a pacer's bound from **terrain**, not a radius. `M1D3_INVESTIGATION.md` (approved `38b9eea`), `M1D3_REPORT.md`, `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
 | **M1-D.4** | **complete, architecturally AND owner-accepted** — `M1D4_CLOSURE.md` at `22d5e2b`, ROM `9b64132f…`. All five owner validation items PASS; the Executive recorded "I am very satisfied with the current build". Interaction dispatch, **buffered** (012-A). `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes plus `act_pending`, one-frame publication, colour-emphasis demonstration feedback — **and distinguishing its two durations is NOT an outstanding acceptance requirement**. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4A_REPORT.md`, `M1D4_HANDOFF.md`, `M1D4A_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
 | **M1-D.5** | **complete, architecturally AND owner-accepted** — `M1D5_CLOSURE.md` at `8bab1d8`, ROM `e21ebecf…`. **All eight owner validation items PASS, no Executive observations.** The integrated world: **eight metatiles of map data** — `W~~W` → `####` at columns 14–17, rows 14–15 — turned the overworld from **two connected components of 343 and 338** walkable metatiles into **one of 689, 100% reachable**. No runtime change, no new RAM, no NPC moved. 747/747, 37 Mesen items, 1,740 checks. `M1D5_REPORT.md`, `M1D5_HANDOFF.md`, `M1D5_INVESTIGATION.md` |
-| **M1-E** | **qualified, pending architectural review — ONE VERIFICATION GAP IS OPEN** — animated water. `M1E_QUALIFICATION.md`, proposed closure `M1E_CLOSURE.md`; design `M1E_INVESTIGATION.md` (Outcome B), prototype `M1E_REPORT.md`. **Candidate B is artistically approved and locked: 4 frames, period 16, banks 0/8/10/12, phase from `frame_count`, zero new RAM, zero queue bytes.** ROM `2e14dbc3…` — **runtime bytes identical to the owner-accepted artifact**, so no further playtest is required. 769/769, 41 Mesen items, 1,801 checks, both ROMs deterministic. Binding production workload **4,644 (+144)** — the minimum across the measured phase-sweep workloads, **not** an exhaustive worst case and **not** an animation delta: comparing minima from different runs does not establish an incremental cost. **Rendered-frame tearing verification has NOT passed and is returned to review** — `M1E_QUALIFICATION.md` §6 |
+| **M1-E** | **complete, architecturally AND owner-accepted** — `M1E_CLOSURE.md`, ROM `2e14dbc3…`. Animated water. **Candidate B is artistically approved and the design is LOCKED: 4 frames, period 16, banks 0/8/10/12, phase from `frame_count`, zero new RAM, zero queue bytes.** 769/769, 41 Mesen items, 1,801 checks, both ROMs deterministic. Production minimum **4,644 (+144)** across the measured phase sweeps. **THE RENDERED TEARING CRITERION IS REPLACED BY INSTRUCTION-LEVEL MAPPER TIMING QUALIFICATION UNDER AN EXPLICIT ARCHITECTURAL EXCEPTION** — not a passing tear test, and the reason Mesen's output is indistinguishable remains **unknown**; no emulator limitation is claimed and no further investigation is authorised. `M1E_QUALIFICATION.md`, `M1E_REPORT.md`, `M1E_INVESTIGATION.md` |
 | **M1-E-A** | **complete, owner-accepted** — the eastern camera-boundary palette defect. All six owner retest items PASS, no Executive observations. `M1EA_INVESTIGATION.md`, `M1EA_REPORT.md`, evidence in `evidence/m1ea-clamp/`. **One guard in `stream_column`** refuses a crossing whose streamed world column is off the map; it advances `str_col`, clears `str_staged`, queues nothing, costs **284 cycles against an in-map crossing's 15,442 and fires exactly ONCE** in 760 instrumented frames. Zero new RAM. 18 boundary conditions, all 0/0 |
-| M1-F and later | **not authorised** |
+| M1-F and later | **not authorised.** M1-F requires separate authorisation; no additional gameplay features are authorised |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
 `can_step` compared the raw `mt_flags` byte against `COLL_OPEN` instead of
@@ -531,16 +531,27 @@ write landed at frame cycle 3,700–19,200 and would tear the screen. Measured,
 not reasoned — reading the code did not catch it. `wait_frame` returns **inside
 vblank in 104 of 104 samples with 337–984 cycles left**, and the bank-data
 write is observed **25 of 25 inside vblank with 883–900 cycles of margin**.
-**That margin is a cliff, and it is ~883 cycles — not 883 minus the tick's
-cost.** The margin is recorded AT the write, so the tick is already paid for
-by then; subtracting it again double-counts, which M1-E's report did until
-assignment 014-B §5 corrected it. A future NMI workload (a sound driver) that
-lengthens the handler by about 883 cycles moves the write into the visible
-region.
-`tools/break_water_timing.py` is the control and
-`tools/measure_water.py`'s "INSIDE vblank" line is the check — **the Mesen
-rendered-frame item does NOT catch a mistimed write**, and three attempts at a
-video-based tear test all passed on the broken build. `M1E_REPORT.md` §5.
+**THE MARGIN IS A CLIFF AND IT IS 111 CYCLES.** Two corrections got it
+there. The margin is recorded AT the write, so the tick's cost is already
+spent and subtracting it again double-counts (014-B §5). And the 883-cycle
+figure was **under-sampled**: it came from an eastward walk that never
+produced a write after a **row-streaming** vertical blank, where the NMI
+drains 48 of 84 queue bytes and finishes far later. Swept across the
+production route and synthetic states 0, 1 and 9 over 16 phase offsets —
+**1,308 writes, all inside vblank** — the minimum remaining vblank is **111
+cycles**, and every workload's minimum coincides with that 48-byte drain
+(014-C §3). **A future NMI workload, a sound driver above all, has about 111
+cycles before the write leaves vblank — and that is a measured margin, not an
+allowance.** `tools/measure_water_vblank.py` is the operative check: it fails
+on any rendering-enabled write outside vblank AND on observing no animation
+updates at all.
+`tools/break_water_timing.py` is the control and it must keep failing:
+measured, **160 of 160 writes outside vblank, exit code 1**, against the
+shipped build's 0 and exit code 0. **The Mesen rendered-frame item does NOT
+catch a mistimed write** — four video methods all passed on the broken build —
+so 014-C §2 replaced the rendered tearing criterion with this timing
+qualification as an **explicit architectural exception**, not as a passing
+tear test. `M1E_QUALIFICATION.md` §6.
 
 **"INSIDE A WINDOW" IS NOT "THE SUBTRACTION IS POSITIVE."** A vblank-margin
 check written as `end - cycle > 0` is also true for the entire visible region;

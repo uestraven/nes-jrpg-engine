@@ -24,6 +24,13 @@ FOUR MEASUREMENTS, and they answer four different questions:
      every animation frame of a controller-driven walk, so the worst case is
      observed rather than argued.
 
+     **THIS TOOL'S MARGIN IS NOT THE MINIMUM. USE
+     `tools/measure_water_vblank.py` FOR THAT.** This walk never produces a
+     write following a row-streaming vertical blank, so its 883-cycle figure
+     is specific to a light NMI. The swept tool measures 111 cycles as the
+     minimum across the production and synthetic workloads, every one of them
+     after a 48-byte queue drain. Assignment 014-C §3.
+
      **THE MARGIN IS MEASURED AFTER THE WRITE, AND M1-E's REPORT MISREAD IT.**
      The recorded `frame_cycle` is the write's own position, so the margin is
      the vblank that remains ONCE THE WRITE HAS ALREADY HAPPENED. It is

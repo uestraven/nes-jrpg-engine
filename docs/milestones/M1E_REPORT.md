@@ -154,18 +154,29 @@ production handler, unmodified.
 this report.** A main-thread CHR update is safe **only while the complete
 applicable NMI workload leaves enough vertical blank**.
 
-> **CORRECTED, Assignment 014-B §5.** This paragraph read "883 cycles against
-> a 98-cycle worst-case tick … lengthens the handler by more than about 780
-> cycles". **That subtracts the animation routine's cost twice.** The margin is
-> recorded AT the bank-data write, so it is the vblank remaining *once the
-> write has already happened* — the tick's 98 cycles are already spent. The
-> margin is therefore the headroom for future NMI growth **directly**:
-> **about 883 cycles**, not 883 − 98.
+> **CORRECTED TWICE.**
+>
+> **014-B §5:** this paragraph read "883 cycles against a 98-cycle worst-case
+> tick … more than about 780 cycles". **That subtracts the animation routine's
+> cost twice.** The margin is recorded AT the write, so it is the vblank
+> remaining *once the write has already happened* — the tick's cost is already
+> spent — and it is therefore NMI-growth headroom directly.
+>
+> **SUPERSEDED BY A TIGHTER MEASUREMENT, Assignment 014-C §3.** The 883-cycle
+> figure is correct for the workload it came from — an eastward walk — but that
+> workload never produced a write following a **row-streaming** vertical blank,
+> where the NMI drains 48 of the 84 queue bytes and finishes much later.
+> `tools/measure_water_vblank.py` swept the production route and synthetic
+> states 0, 1 and 9 across 16 phase offsets, **1,308 animation writes, all
+> inside vblank**, and the minimum remaining vblank is **111 cycles** — every
+> workload's minimum coinciding with a 48-byte queue drain. **111 cycles is the
+> timing margin of record.** 883 was under-sampled.
 
 **Any material change to NMI workload requires re-running
-`tools/measure_water.py` and checking the "INSIDE vblank" line.** A sound
-engine is the obvious candidate, and **about 883 cycles is the budget it has
-before the write leaves vblank.**
+`tools/measure_water_vblank.py`**, which is the operative timing check and
+fails on any rendering-enabled write outside vblank. A sound engine is the
+obvious candidate, and **111 cycles is the budget it has** before the write
+leaves vblank — not 883.
 
 ---
 
