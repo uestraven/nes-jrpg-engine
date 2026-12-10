@@ -58,6 +58,7 @@
         sta act_id
         sta act_map
         sta act_flash
+        sta act_pending             ; no request survives into another scene
         lda ppu_mask
         and #<(~ACT_FLASH_BIT)
         sta ppu_mask
@@ -252,8 +253,8 @@ none:
         ; Everything is cleared here, every frame. So a non-zero act_result
         ; always means "an interaction event happened THIS frame", and there
         ; is no retained request or stale identity for a later frame to
-        ; misread. Assignment 012's approval §6 asks for exactly this in
-        ; preference to persistent event machinery.
+        ; misread. The PENDING flag is deliberately NOT cleared here: it is
+        ; the one thing that must survive from a press to its attempt.
         lda #ACT_NONE
         sta act_result
         lda #ENT_FREE
@@ -262,50 +263,67 @@ none:
         sta act_id
         sta act_map
 
-        ; ---- a deliberate NEW press of A ----
-        ; pad1_new is edge-triggered in the NMI, so holding A dispatches
-        ; exactly once by construction.
+        ; ===================================================================
+        ; PART ONE: record a request, if A was newly pressed.
+        ; ===================================================================
         lda pad1_new
         and #PAD_A
-        beq done
+        beq no_press
 
         ; ---- NOT the diagnostic map-selector gesture ----
-        ; B HELD + A cycles the map. A diagnostic gesture must never also
-        ; dispatch an ordinary interaction, so B held suppresses this
-        ; outright. B is a press-action, so holding it does nothing on its
-        ; own -- the same reasoning that made B the modifier for the vblank
-        ; timing band.
+        ; B HELD + A cycles the map. A diagnostic gesture must never create
+        ; a buffered request either, so this is checked before the flag is
+        ; set rather than at the attempt.
         lda pad1
         and #PAD_B
-        bne done
-
-        ; ---- the player must be STANDING ----
-        ; Dispatching mid-step would interact from a tile the player is
-        ; already leaving, and the facing can differ from the travel
-        ; direction. A mid-step press is DROPPED, not buffered: that keeps
-        ; "one press, at most one dispatch" true and leaves the movement
-        ; buffer untouched. It also means simultaneous directional input that
-        ; starts a step suppresses the interaction, because player_update ran
-        ; first and player_step is no longer zero.
-        lda player_step
-        bne done
+        bne no_press
 
         ; ---- the AUTHORED population only ----
-        ; A synthetic benchmark population REPLACES the authored one, and its
-        ; entities store a slot index in ent_def. Suppressing dispatch here
-        ; is the primary guard; interact_pick's bound check against
-        ; map_npc_count is the second, independent one.
+        ; A synthetic benchmark population REPLACES the authored one and its
+        ; entities store a slot index in ent_def. No request is recorded at
+        ; all, so nothing can be waiting when the population changes back.
         lda ent_state
-        bne done
+        bne no_press
+
+        ; ONE REQUEST. A flag, not a count, so several presses inside one
+        ; step coalesce; and pad1_new is edge-triggered, so holding A cannot
+        ; add another.
+        lda #1
+        sta act_pending
+no_press:
+
+        ; ===================================================================
+        ; PART TWO: attempt it, if the player is standing.
+        ;
+        ; THIS ROUTINE RUNS INSIDE player_update, after advance_step and the
+        ; trans_pending early-out and BEFORE start_step_if_idle. At that
+        ; point `player_step == 0` means EITHER the player is stationary OR
+        ; the step completed on this very frame -- which is why one condition
+        ; serves both the immediate and the buffered case, and why no arrival
+        ; flag is needed.
+        ;
+        ; A mid-step press therefore waits here, and is attempted on the
+        ; completion frame against the metatile `advance_step` has just
+        ; committed -- never against the source tile and never against a
+        ; speculative destination.
+        ; ===================================================================
+        lda player_step
+        bne done                    ; mid-step: the request waits
+
+        lda act_pending
+        beq done                    ; nothing has been asked for
+
+        ; EXPIRES ON THE ATTEMPT, whatever the outcome. Cleared before the
+        ; attempt rather than after it, so no failure path can leave it set.
+        lda #0
+        sta act_pending
 
         ; ---- the target tile, and the terrain contract ----
         jsr interact_target
         bcs done
         ; A BOUNDS CHECK ALONE WOULD NOT PREVENT INTERACTION THROUGH A WALL,
         ; so the terrain contract is applied explicitly and through the same
-        ; routine the player's own movement uses. An authored NPC can only
-        ; stand on open terrain, but relying on that would make this
-        ; correct by coincidence rather than by construction.
+        ; routine the player's own movement uses.
         jsr player_can_enter
         bcs done
 

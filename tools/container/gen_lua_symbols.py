@@ -89,6 +89,8 @@ WORLD_NEEDED = (
     # renderer -- so a Mesen script can only see a dispatch through these.
     # act_flash is the demonstration feedback countdown.
     "act_result", "act_def", "act_id", "act_map", "act_flash",
+    # M1-D.4-A: the one buffered-request byte.
+    "act_pending",
     # ent_state and map_npc_count are what distinguish an authored
     # population from a synthetic one, and bound a valid authored identity.
     # Both are already exported below with the entity table.

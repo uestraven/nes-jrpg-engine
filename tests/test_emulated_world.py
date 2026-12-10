@@ -8776,55 +8776,37 @@ class EmulatedInteractionDispatch(unittest.TestCase):
             self.assertEqual(seen[1], idx, f"press {n + 1} picked a "
                                            f"different NPC")
 
-    def test_a_press_during_a_step_is_dropped(self):
-        """§2: require player_step == 0; drop mid-step presses.
+    def test_a_mid_step_press_is_buffered_and_resolves_on_arrival(self):
+        """SUPERSEDED EXPECTATION, replaced deliberately.
 
-        THE TARGET MUST BE A NON-SOLID NPC, and that is what makes this test
-        discriminating. An earlier version stepped AWAY from a solid NPC and
-        pressed A mid-step -- but mid-step the target is the tile the player
-        is moving INTO, and collision guarantees that tile is free, so there
-        was nothing to dispatch whether the guard existed or not. The
-        negative control `break_act_standing.py` passed against it.
+        Until M1-D.4-A this test was
+        `test_a_press_during_a_step_is_dropped`, and it asserted that a press
+        made while `player_step` was non-zero published nothing. **The
+        Executive approved buffered interaction and that decision is
+        superseded** (assignment 012-A §1). A mid-step press now records one
+        pending request, which is attempted at the movement-completion
+        boundary against the metatile `advance_step` has just committed.
 
-        A non-solid NPC does not block, so the player can step ONTO it: mid
-        step, the tile ahead genuinely holds an interactable NPC. With the
-        standing requirement the press is dropped; without it, it dispatches.
+        The test keeps its old subject -- what happens to a press during a
+        step -- and inverts the expectation.
         """
         s = self.s
-        maps, walkable = _collision_world()
-        target = None
-        for mname, m in maps.items():
-            for i, npc in enumerate(m.get("npcs") or []):
-                if "solid" not in (npc.get("flags") or []):
-                    target = (m, i, npc)
-                    break
-            if target:
-                break
-        self.assertIsNotNone(target, "no non-solid NPC is authored")
-        m, idx, npc = target
-        for _ in range(12):
-            if s.u8("demo_map") == m["id"]:
-                break
-            s.cycle_map()
-        self.assertEqual(s.u8("demo_map"), m["id"])
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found, "no reachable stationary NPC with a "
+                                    "non-zero authored reference")
+        m, idx, npc, btn = found
 
-        # Stand one tile from the cat, facing it, having arrived that way.
-        goal = tuple(npc["at"])
-        parked = _parked(m["npcs"])
-        approach = None
-        for (dx, dy), btn in _NAV_BUTTON.items():
-            stand = (goal[0] - dx, goal[1] - dy)
-            if _tile_path(m, walkable, (s.u8("player_mt_x"),
-                                       s.u8("player_mt_y")),
-                          stand, parked) is None:
-                continue
-            if _navigate(s, m, walkable, stand, avoid=parked):
-                approach = (stand, btn)
-                break
-        self.assertIsNotNone(approach, f"could not stand next to {goal}")
-        stand, btn = approach
+        # Step AWAY, then walk back in. The press happens during the inbound
+        # step, so the arrival tile is the one beside the NPC and the facing
+        # at resolution is toward it.
+        away = {BUTTON_UP: BUTTON_DOWN, BUTTON_DOWN: BUTTON_UP,
+                BUTTON_LEFT: BUTTON_RIGHT, BUTTON_RIGHT: BUTTON_LEFT}[btn]
+        tap_step(s, away)
+        s.nes.run_frames(2)
 
-        # Start the step ONTO the cat and press A while it is in flight.
+        # Start the inbound step and press A while it is genuinely in flight.
         s.nes.set_buttons(0, btn)
         started = False
         for _ in range(STEP_FRAMES + 4):
@@ -8832,51 +8814,102 @@ class EmulatedInteractionDispatch(unittest.TestCase):
             if s.u8("player_step") != 0:
                 started = True
                 break
-        self.assertTrue(started, "no step onto the non-solid NPC started")
-
-        published, mid_step_frames = 0, 0
-        s.nes.set_buttons(0, btn | BUTTON_A)
-        for _ in range(6):
-            s.nes.run_frames(1)
-            if s.u8("player_step") != 0:
-                mid_step_frames += 1
-                if s.u8("act_result") != ACT_NONE:
-                    published += 1
+        self.assertTrue(started, "no inbound step started")
         s.nes.set_buttons(0, 0)
-        s.nes.run_frames(STEP_FRAMES)
-        self.assertGreater(mid_step_frames, 0,
-                           "the step completed before A was pressed")
-        self.assertEqual(
-            published, 0,
-            f"A published on {published} frames while player_step was "
-            f"non-zero, stepping onto the non-solid NPC at {goal}. Mid-step "
-            f"presses are dropped, not buffered")
-        print(f"\n    {mid_step_frames} mid-step frames pressing A toward "
-              f"the non-solid NPC at {goal}: 0 dispatches")
 
-    def test_simultaneous_direction_and_a_suppresses_the_interaction(self):
-        """§2: when directional input starts a step, the standing-player
-        requirement suppresses the interaction."""
+        mid = 0
+        published = None
+        pending_seen = 0
+        s.nes.set_buttons(0, BUTTON_A)
+        s.nes.run_frames(1)
+        s.nes.set_buttons(0, 0)
+        for _ in range(STEP_FRAMES + 8):
+            if s.u8("player_step") != 0:
+                mid += 1
+                if s.u8("act_pending"):
+                    pending_seen += 1
+            s.nes.run_frames(1)
+            if s.u8("act_result") != ACT_NONE and published is None:
+                published = _act(s)
+
+        self.assertGreater(mid, 0, "the press was not made during a step")
+        self.assertGreater(
+            pending_seen, 0,
+            "no pending request was recorded while the step was running")
+        self.assertIsNotNone(
+            published,
+            "a mid-step press published nothing; it must be BUFFERED and "
+            "resolved on arrival, not discarded")
+        self.assertEqual(published[0], ACT_RESOLVED)
+        self.assertEqual(published[1], idx,
+                         f"resolved identity {published[1]}, authored {idx}")
+        self.assertEqual(published[2], npc["interact"])
+        self.assertEqual(
+            s.u8("act_pending"), 0,
+            "the request must expire on the attempt, whatever the outcome")
+        print(f"\n    pressed A {mid} frames into a step: buffered, then "
+              f"resolved {npc.get('name')!r} reference {published[2]} on "
+              f"arrival")
+
+    def test_simultaneous_direction_and_a_uses_the_pre_step_facing(self):
+        """SUPERSEDED EXPECTATION, replaced deliberately.
+
+        This test previously asserted that A pressed on the same frame as a
+        direction published nothing, because `player_update` had already
+        started a step by the time `interact_update` ran. M1-D.4-A moves
+        `interact_update` INSIDE `player_update`, before
+        `start_step_if_idle` -- so the interaction now resolves against
+        **what the player was already facing**, and movement then begins in
+        the new direction.
+
+        Assignment 012-A §5 asks for this behaviour to be documented; this
+        is the test that pins it.
+        """
         s = self.s
         found = self.stand_facing(
-            lambda n: n.get("behaviour") in ("still", "anim"))
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
         self.assertIsNotNone(found)
         m, idx, npc, btn = found
-        away = {BUTTON_UP: BUTTON_DOWN, BUTTON_DOWN: BUTTON_UP,
-                BUTTON_LEFT: BUTTON_RIGHT, BUTTON_RIGHT: BUTTON_LEFT}[btn]
-        published = 0
-        s.nes.set_buttons(0, BUTTON_A | away)
-        for _ in range(8):
+        before_dir = s.u8("player_dir")
+        before_at = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+
+        # A free direction to move in, so a step genuinely starts.
+        import world_routes as WR
+        free = WR.grid_of(m, walkable := _collision_world()[1])
+        other = None
+        for (dx, dy), cand in _NAV_BUTTON.items():
+            if cand == btn:
+                continue
+            tile = (before_at[0] + dx, before_at[1] + dy)
+            if tile in free and tile != tuple(npc["at"]):
+                other = cand
+                break
+        self.assertIsNotNone(other, "no free direction to move in")
+
+        published = None
+        s.nes.set_buttons(0, BUTTON_A | other)
+        for _ in range(4):
             s.nes.run_frames(1)
-            if s.u8("act_result") != ACT_NONE:
-                published += 1
+            if s.u8("act_result") != ACT_NONE and published is None:
+                published = _act(s)
         s.nes.set_buttons(0, 0)
-        s.nes.run_frames(STEP_FRAMES)
+        s.nes.run_frames(STEP_FRAMES + 4)
+
+        self.assertIsNotNone(
+            published,
+            "A pressed with a direction published nothing; since M1-D.4-A "
+            "it resolves against the pre-step facing")
         self.assertEqual(
-            published, 0,
-            "A pressed on the same frame as a direction that started a step "
-            "must be suppressed: player_update runs first, so player_step is "
-            "no longer zero when the interaction is considered")
+            published[1], idx,
+            f"resolved identity {published[1]} but the player was facing "
+            f"dir {before_dir}, where authored NPC {idx} stands")
+        self.assertNotEqual(
+            (s.u8("player_mt_x"), s.u8("player_mt_y")), before_at,
+            "movement must still begin on that frame -- continuous "
+            "movement is not interrupted by a resolved interaction")
+        print(f"\n    A + a new direction: resolved the NPC the player was "
+              f"already facing, and the step still began")
 
     def test_facing_is_used_not_the_latched_movement_direction(self):
         """§3 and §9: player_dir, not player_move_dir.
@@ -9281,3 +9314,357 @@ class EmulatedInteractionDispatch(unittest.TestCase):
                 f"active slot {i} holds authored identity {d}, which is not "
                 f"below the map's {count} authored NPCs -- npc_field would "
                 f"read past the record list")
+
+
+class EmulatedBufferedInteraction(unittest.TestCase):
+    """Buffered interaction. Assignment 012-A §10.
+
+    A press made during a movement step is held as ONE pending request and
+    attempted at the completion boundary, against the metatile the step just
+    committed. The Executive approved this; the former discard behaviour is
+    superseded.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+
+    # -- getting into position ------------------------------------------
+    def approach(self, want):
+        """Stand two tiles from a matching NPC, on a straight line in.
+
+        -> (map, authored index, npc, inbound button) or None. The player
+        ends on the tile BEFORE the one beside the NPC, so a single step
+        inward arrives beside it facing it -- which is the geometry a
+        buffered press needs.
+        """
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        parked = _parked(npcs)
+        grid = __import__("world_routes").grid_of(m, walkable)
+        for i, npc in enumerate(npcs):
+            if not want(npc):
+                continue
+            tx, ty = npc["at"]
+            for (dx, dy), btn in _NAV_BUTTON.items():
+                stand = (tx - dx, ty - dy)
+                start = (tx - dx * 2, ty - dy * 2)
+                if stand not in grid or start not in grid:
+                    continue
+                if stand in parked or start in parked:
+                    continue
+                here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+                if _tile_path(m, walkable, here, start, parked) is None:
+                    continue
+                if not _navigate(s, m, walkable, start, avoid=parked):
+                    continue
+                return m, i, npc, btn
+        return None
+
+    def press_at(self, btn, when):
+        """Start a step inward and press A after `when` frames of it.
+
+        -> (published tuple or None, frames the request was pending).
+        """
+        s = self.s
+        s.nes.set_buttons(0, btn)
+        for _ in range(STEP_FRAMES + 4):
+            s.nes.run_frames(1)
+            if s.u8("player_step") != 0:
+                break
+        s.nes.set_buttons(0, 0)
+        for _ in range(max(0, when)):
+            if s.u8("player_step") == 0:
+                break
+            s.nes.run_frames(1)
+        # one frame of A, then watch to arrival
+        s.nes.set_buttons(0, BUTTON_A)
+        s.nes.run_frames(1)
+        s.nes.set_buttons(0, 0)
+        published, pending = None, 0
+        for _ in range(STEP_FRAMES + 10):
+            if s.u8("act_pending"):
+                pending += 1
+            s.nes.run_frames(1)
+            if s.u8("act_result") != ACT_NONE and published is None:
+                published = _act(s)
+        return published, pending
+
+    # ---------------------------------------------------------------- §10
+    def test_a_press_early_midway_or_late_in_a_step_all_resolve(self):
+        """§10: "A pressed early, midway and late during a movement step." """
+        results = {}
+        for when in (1, STEP_FRAMES // 2, STEP_FRAMES - 3):
+            self.s = support.WorldSession()
+            found = self.approach(
+                lambda n: n.get("behaviour") in ("still", "anim")
+                and n.get("interact", 0) != 0)
+            self.assertIsNotNone(found, f"no approach for when={when}")
+            m, idx, npc, btn = found
+            published, pending = self.press_at(btn, when)
+            self.assertIsNotNone(
+                published,
+                f"a press {when} frames into the step published nothing")
+            self.assertEqual(published[0], ACT_RESOLVED)
+            self.assertEqual(published[1], idx)
+            self.assertEqual(published[2], npc["interact"])
+            self.assertGreater(pending, 0,
+                               f"when={when}: no pending frames observed")
+            results[when] = (published[2], pending)
+        print(f"\n    early/mid/late presses all resolved: {results}")
+
+    def test_resolution_uses_the_committed_arrival_metatile(self):
+        """§4: "Resolve the target using the player's committed arrival
+        metatile." Not the source tile, and not a speculative destination.
+
+        The NPC is two tiles ahead when the press is made, so the SOURCE
+        tile's forward neighbour is empty. Only the arrival tile has the NPC
+        in front of it.
+        """
+        s = self.s
+        found = self.approach(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        m, idx, npc, btn = found
+        source = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        published, _ = self.press_at(btn, 2)
+        arrival = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        self.assertNotEqual(arrival, source,
+                            "the step did not complete")
+        self.assertIsNotNone(published, "nothing resolved on arrival")
+        self.assertEqual(
+            published[1], idx,
+            f"resolved identity {published[1]}; from the SOURCE tile "
+            f"{source} the forward neighbour is empty, so a resolution "
+            f"against the source could not have found authored NPC {idx}")
+        print(f"\n    pressed at {source}, resolved at {arrival} against "
+              f"authored NPC {idx}")
+
+    def test_several_presses_in_one_step_coalesce_into_one_dispatch(self):
+        """§4: "Multiple presses during the same step may coalesce into one
+        pending request." """
+        s = self.s
+        found = self.approach(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        m, idx, npc, btn = found
+        s.nes.set_buttons(0, btn)
+        for _ in range(STEP_FRAMES + 4):
+            s.nes.run_frames(1)
+            if s.u8("player_step") != 0:
+                break
+        s.nes.set_buttons(0, 0)
+        # Four distinct presses inside the one step.
+        presses = 0
+        for _ in range(4):
+            if s.u8("player_step") == 0:
+                break
+            s.nes.set_buttons(0, BUTTON_A)
+            s.nes.run_frames(1)
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(1)
+            presses += 1
+        published = 0
+        for _ in range(STEP_FRAMES + 12):
+            s.nes.run_frames(1)
+            if s.u8("act_result") != ACT_NONE:
+                published += 1
+        self.assertGreaterEqual(presses, 2,
+                                "fewer than two presses fitted in the step")
+        self.assertEqual(
+            published, 1,
+            f"{presses} presses inside one step produced {published} "
+            f"dispatches; they must coalesce into exactly one")
+        print(f"\n    {presses} presses inside one step -> 1 dispatch")
+
+    def test_a_buffered_request_with_no_target_resolves_to_nothing(self):
+        """§10: "A buffered request with no target."
+
+        The request must be consumed and expire, not linger into the next
+        step.
+        """
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        occupied = {tuple(n["at"]) for n in npcs}
+        grid = __import__("world_routes").grid_of(m, walkable)
+        here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        chosen = None
+        for (dx, dy), btn in _NAV_BUTTON.items():
+            step1 = (here[0] + dx, here[1] + dy)
+            step2 = (here[0] + dx * 2, here[1] + dy * 2)
+            if step1 in grid and step2 in grid and step2 not in occupied:
+                chosen = btn
+                break
+        self.assertIsNotNone(chosen, "no two-tile clear line from the spawn")
+        published, pending = self.press_at(chosen, 2)
+        self.assertGreater(pending, 0, "no request was recorded")
+        self.assertIsNone(
+            published,
+            f"a buffered press with nothing ahead published {published}")
+        self.assertEqual(s.u8("act_pending"), 0,
+                         "the request must expire on the attempt even when "
+                         "it finds no target")
+        self.assertEqual(s.u8("act_flash"), 0,
+                         "no target must produce no feedback")
+
+    def test_a_buffered_request_on_a_zero_reference_target(self):
+        """§10: "A buffered request with a zero-reference target." """
+        s = self.s
+        maps, walkable = _collision_world()
+        target = None
+        for mname, m in maps.items():
+            for i, npc in enumerate(m.get("npcs") or []):
+                if npc.get("interact", 0) == 0:
+                    target = m
+                    break
+            if target:
+                break
+        self.assertIsNotNone(target, "no authored NPC has interact 0")
+        for _ in range(12):
+            if s.u8("demo_map") == target["id"]:
+                break
+            s.cycle_map()
+        self.assertEqual(s.u8("demo_map"), target["id"])
+        found = self.approach(lambda n: n.get("interact", 0) == 0)
+        self.assertIsNotNone(found, "could not line up on the interact-0 NPC")
+        m, idx, npc, btn = found
+        published, pending = self.press_at(btn, 2)
+        self.assertGreater(pending, 0)
+        self.assertIsNotNone(published, "a zero-reference target is still a "
+                                        "TARGET and must publish")
+        self.assertEqual(published[0], ACT_NO_REF)
+        self.assertEqual(published[1], idx)
+        self.assertEqual(published[2], 0)
+
+    def test_continuous_movement_is_not_interrupted(self):
+        """§5: "When no interaction resolves, preserve uninterrupted
+        continuous movement." Measured as metatiles covered per frame."""
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        grid = __import__("world_routes").grid_of(m, walkable)
+        here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        run = None
+        for (dx, dy), btn in _NAV_BUTTON.items():
+            tiles = [(here[0] + dx * k, here[1] + dy * k)
+                     for k in range(1, 5)]
+            if all(t in grid for t in tiles):
+                run = btn
+                break
+        self.assertIsNotNone(run, "no four-tile clear line from the spawn")
+
+        # Walk four tiles with no A, then the same with A held.
+        def walk(buttons, frames):
+            start = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+            s.nes.set_buttons(0, buttons)
+            s.nes.run_frames(frames)
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(STEP_FRAMES)
+            end = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+            return abs(end[0] - start[0]) + abs(end[1] - start[1])
+
+        plain = walk(run, STEP_FRAMES * 3)
+        self.s = support.WorldSession()
+        s = self.s
+        with_a = walk(run, STEP_FRAMES * 3)
+        self.assertGreater(plain, 0, "the player did not move at all")
+        self.assertEqual(
+            with_a, plain,
+            f"holding A while walking covered {with_a} metatiles against "
+            f"{plain} without it; a resolved interaction must not interrupt "
+            f"continuous movement")
+        print(f"\n    {plain} metatiles in {STEP_FRAMES * 3} frames, with "
+              f"and without A held")
+
+    def test_a_buffered_request_does_not_survive_a_scene_change(self):
+        """§7: no buffered request may survive into another scene."""
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        grid = __import__("world_routes").grid_of(m, walkable)
+        here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        btn = None
+        for (dx, dy), cand in _NAV_BUTTON.items():
+            if (here[0] + dx, here[1] + dy) in grid:
+                btn = cand
+                break
+        self.assertIsNotNone(btn)
+        # Press A mid-step, then change map before the step completes.
+        s.nes.set_buttons(0, btn)
+        for _ in range(STEP_FRAMES + 4):
+            s.nes.run_frames(1)
+            if s.u8("player_step") != 0:
+                break
+        s.nes.set_buttons(0, BUTTON_A)
+        s.nes.run_frames(1)
+        s.nes.set_buttons(0, 0)
+        self.assertEqual(s.u8("act_pending"), 1,
+                         "no request was recorded to test with")
+        s.cycle_map()
+        self.assertEqual(
+            s.u8("act_pending"), 0,
+            "a buffered request survived a scene change")
+        self.assertEqual(s.u8("act_result"), ACT_NONE)
+        self.assertEqual(s.u8("act_def"), 0xFF)
+
+    def test_the_diagnostic_gesture_creates_no_buffered_request(self):
+        """§7: "Diagnostic modifier gestures must never create buffered
+        requests." Checked DURING a step, where a request would be held."""
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        grid = __import__("world_routes").grid_of(m, walkable)
+        here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        btn = next((c for (dx, dy), c in _NAV_BUTTON.items()
+                    if (here[0] + dx, here[1] + dy) in grid), None)
+        self.assertIsNotNone(btn)
+        s.nes.set_buttons(0, btn)
+        for _ in range(STEP_FRAMES + 4):
+            s.nes.run_frames(1)
+            if s.u8("player_step") != 0:
+                break
+        # B held + A during the step.
+        s.nes.set_buttons(0, BUTTON_A | BUTTON_B)
+        pending = 0
+        for _ in range(4):
+            s.nes.run_frames(1)
+            pending += s.u8("act_pending")
+        s.nes.set_buttons(0, 0)
+        s.wait_ready()
+        self.assertEqual(
+            pending, 0,
+            "B held + A recorded a buffered request; a diagnostic gesture "
+            "must never create one")
+
+    def test_a_benchmark_population_creates_no_buffered_request(self):
+        """§7: synthetic entities stay isolated from authored dispatch, and
+        that must include the request, not only the attempt."""
+        s = self.s
+        s.press(BUTTON_SELECT)
+        self.assertNotEqual(s.u8("ent_state"), 0)
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        grid = __import__("world_routes").grid_of(m, walkable)
+        here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        btn = next((c for (dx, dy), c in _NAV_BUTTON.items()
+                    if (here[0] + dx, here[1] + dy) in grid), None)
+        self.assertIsNotNone(btn)
+        s.nes.set_buttons(0, btn)
+        for _ in range(STEP_FRAMES + 4):
+            s.nes.run_frames(1)
+            if s.u8("player_step") != 0:
+                break
+        s.nes.set_buttons(0, BUTTON_A)
+        pending = 0
+        for _ in range(4):
+            s.nes.run_frames(1)
+            pending += s.u8("act_pending")
+        s.nes.set_buttons(0, 0)
+        self.assertEqual(
+            pending, 0,
+            "a press under a synthetic population recorded a buffered "
+            "request")

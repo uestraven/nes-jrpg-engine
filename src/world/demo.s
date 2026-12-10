@@ -160,13 +160,12 @@ steady:
         ; frame is updated and drawn on that same frame instead of appearing
         ; one frame late. On a map whose population fits the table this is a
         ; single branch that returns immediately.
-        ; AFTER player_update AND its trans_pending early-out, BEFORE the
-        ; NPC updates. A pending transition has already abandoned the frame
-        ; by here, so an interaction can never dispatch across a scene
-        ; change; and the player's logical metatile is current, because
-        ; advance_step has run and committed it if the step completed.
-        jsr interact_update
-
+        ; interact_update NO LONGER RUNS HERE. M1-D.4-A moved it INSIDE
+        ; player_update, between the trans_pending early-out and
+        ; start_step_if_idle -- the only point that is both after the step
+        ; has committed its metatile and before continuous movement can
+        ; begin another one. From out here, a held direction had already
+        ; started the next step and a buffered request could never resolve.
         jsr npc_tick
         jsr ent_update_all
         jsr camera_update

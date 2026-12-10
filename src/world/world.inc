@@ -63,7 +63,7 @@ WORLD_INC = 1
 
 ; ---- interaction dispatch (M1-D.4) ----
 .global interact_update, interact_clear
-.global act_result, act_def, act_id, act_map, act_flash
+.global act_result, act_def, act_id, act_map, act_flash, act_pending
 
 ; act_result -- THE ONE-FRAME PUBLICATION. Set only on the frame a deliberate
 ; press resolves, cleared at the top of every interaction step. A non-zero

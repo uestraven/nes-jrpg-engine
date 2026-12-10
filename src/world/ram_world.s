@@ -561,6 +561,24 @@ act_map:        .res 1      ; demo_map AT THE MOMENT OF DISPATCH
 ; SHARED WITH THE DIAGNOSTIC ROM -- needs no change at all.
 act_flash:      .res 1
 
+; ONE PENDING INTERACTION REQUEST, and one byte is enough (M1-D.4-A).
+;
+; Non-zero means "somebody pressed A and it has not been attempted yet". It
+; carries NOTHING about the target: assignment 012-A section 6 forbids
+; capturing a slot or a reference at press time, and the tile, identity,
+; terrain and reference are all resolved when the attempt executes.
+;
+; A FLAG, NOT A COUNT, so several presses inside one step coalesce into one
+; request for free. pad1_new is edge-triggered in the NMI, so holding A
+; cannot generate a second one.
+;
+; CONSUMED BEFORE THE ATTEMPT, not after it: the request expires on the
+; attempt whatever the outcome, so a press that finds nothing does not linger
+; into the next step. It cannot span two steps anyway -- interact_update now
+; runs at the movement-completion boundary, BEFORE start_step_if_idle can
+; begin another one.
+act_pending:    .res 1
+
 ; ---- the attribute shadow (M1-C) ----
 ; 64 bytes per physical nametable, 128 total, exactly as Assignment 007 section
 ; 11 proposes. This is the READ SOURCE for a partial attribute update, so a
