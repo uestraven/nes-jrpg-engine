@@ -220,16 +220,22 @@ call site rather than of the data. What stands in for it:
 
 ## 8. Known limitations
 
-1. **No runtime validation of `far_bank` or `far_addr`.** §7 above gives the
-   reasoning and the three things that stand in for it. A caller that computes
-   a bank wrongly gets wrong data, not a diagnostic.
+1. **No runtime validation of `far_bank` or `far_addr`, and a wrong bank is
+   worse than wrong data.** §7 gives the reasoning and the three things that
+   stand in for it. But the consequence deserves stating plainly, because
+   M2-A found it the hard way: a target bank that holds **no code** is `$FF`
+   filler, and `$FF` is an undocumented opcode. The verification emulator
+   raises on it; on real hardware it is `ISC $xxxx,X` and in practice the
+   console is dead. **A wrong target bank is not a wrong answer, it is a
+   jammed CPU** — which is also why `tools/break_farcall_wrong_bank.py` needed
+   a decoy routine in bank 3 before it could discriminate anything.
 2. **No nesting-depth limit.** The bound is the stack page and the budget
    figure is 15 bytes per level.
 3. **X and Y do not survive the call.** A convention that preserved them would
    cost about 35 more cycles and three more stack bytes; nothing needs it yet.
 4. **One far call per frame is the qualified cadence.** 184 cycles is about
-   2.8% of the production idle slack; ten per frame would be 28% and is not
-   qualified. §9.
+   **4.0%** of the production idle slack; ten per frame would be 40% and is
+   not qualified. §9.
 5. **The convention is qualified on a test-only build.** The production ROM
    contains the trampoline and no caller, so the *shipped* `far_call` has
    never executed in a shipped build. That is the honest status and it is
@@ -259,16 +265,18 @@ not depend on what it calls.
 
 | Calls per frame | Cycles | Share of the production idle slack (4,644) |
 |--:|--:|--:|
-| 1 | 184 | **2.8%** |
-| 5 | 920 | 14% |
-| 10 | 1,840 | **28%** |
+| **1** | 184 | **4.0%** |
+| 5 | 920 | 20% |
+| 10 | 1,840 | **40% — not qualified** |
+
+**THE 2.8% FIGURE WAS WRONG AND CAME FROM THE ESTIMATE.** `M2_FEASIBILITY.md`
+§3.4 estimated 130 cycles and computed 2.8%; the measured cost is 184 and the
+share is 4.0%. The conclusion is unchanged and slightly strengthened.
 
 **Recommendation: one far call per frame, at the scene level.** A banked
 subsystem gets control once per frame and runs to completion inside its bank;
 it does not call back out per entity. The per-frame cost is then noise and the
-convention stays trivial. Section 3.2 of `M2_FEASIBILITY.md` reached the same
-conclusion from an estimate of ~130 cycles; the measured figure is 184 and
-does not change it.
+convention stays trivial.
 
 **And a far call is NOT safe from inside the streamer.** `column_metatile`,
 `row_metatile`, `world_palette_at` and `player_terrain_at` are mid-way through

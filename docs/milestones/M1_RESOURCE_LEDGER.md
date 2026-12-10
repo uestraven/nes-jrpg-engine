@@ -1,5 +1,13 @@
 # The definitive M1 resource ledger
 
+> **M2-A HAS SINCE SPENT 4 BYTES OF RAM AND 26 BYTES OF BANK 63.** This page
+> remains the **M1 closure** ledger and its figures describe the
+> owner-accepted ROM `2e14dbc3…`. The current position is
+> `docs/milestones/M2A_REPORT.md` §4: free internal RAM **543** rather than
+> 547, the surplus above the 512-byte reservation **31** rather than 35, and
+> bank 63 **5,112** free rather than 5,138. Nothing else moved.
+
+
 **Published for assignment 015-A §11.** Every figure here is reconciled
 against `build/jrpg-engine-demo.map` — the linker's own layout — for the
 owner-accepted production ROM

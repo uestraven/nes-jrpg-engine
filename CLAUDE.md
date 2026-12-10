@@ -32,7 +32,8 @@ a change and a bug that is invisible until it runs on real hardware.
 | **authoring a map, or its size limits** | `docs/architecture/MAP_CONTRACT.md` |
 | **what resource is left** | `docs/milestones/M1_RESOURCE_LEDGER.md` |
 | **what is verified and by what evidence** | `docs/milestones/M1_COVERAGE.md` |
-| **anything about M2** | `docs/milestones/M2_READINESS.md` |
+| **anything about M2** | `docs/milestones/M2_READINESS.md`, `M2_FEASIBILITY.md`, `M2_MEMORY_LEDGER.md` |
+| **calling code in a switchable bank** | `docs/architecture/BANKED_EXECUTION.md` |
 
 **Before writing any constant that encodes a hardware behaviour — a threshold,
 a register value, a limit — open the reference page and quote it.** Two defects
@@ -311,7 +312,9 @@ The project's credibility rests on these.
 | **M1-E-A** | **complete, owner-accepted** — the eastern camera-boundary palette defect. All six owner retest items PASS, no Executive observations. `M1EA_INVESTIGATION.md`, `M1EA_REPORT.md`, evidence in `evidence/m1ea-clamp/`. **One guard in `stream_column`** refuses a crossing whose streamed world column is off the map; it advances `str_col`, clears `str_staged`, queues nothing, costs **284 cycles against an in-map crossing's 15,442 and fires exactly ONCE** in 760 instrumented frames. Zero new RAM. 18 boundary conditions, all 0/0 |
 | **M1-F** | **integration assessment complete, pending architectural review** — `M1F_ASSESSMENT.md`. **Six material gaps, none a defect**: no map scrolls on ONE axis only; only the EASTERN clamp has a committed displayed-palette test; no transition arrives at a clamped camera on a scrolling map; the compiler accepts 1×1 to 255×255 metatiles with **no viewport check**; the binding maximum is the **8,000-byte encoded cap (≈7,900 metatiles)**, not the dimension cap; `str_qpeak` is a peak, not a distribution. **Proposed completion work is test-only — four fixtures, five tests, NO production change.** The three resource conflicts that will bind M2, ranked: **35 bytes of RAM**, **111 cycles of vblank**, and fixed PRG bank capacity |
 | **M1** | **CLOSED. Architecturally accepted** — assignment 016 §1, `M1_CLOSURE.md`. All documented limitations retained. The merge into main is **prepared and verified, not published**: `M1_CONSOLIDATION.md`, merge tree byte-identical to `e54e4d4`'s and all four ROMs unchanged. Proposed tag `m1-complete`, **not created** |
-| **M2** | **feasibility assessment only** — `M2_FEASIBILITY.md`, `M2_MEMORY_LEDGER.md`. **No combat implementation is authorised.** M2 begins with a resource and scene architecture feasibility checkpoint, and its gate asks five specific questions: `M2_FEASIBILITY.md` §7 |
+| **M2-0** | **accepted** — assignment 017 §1. Approach B in stages, separate battle scenes, NVRAM for saves only, a fixed-bank far-call convention, scene-level banked execution, deferred audio, **no stack-page reuse**. Provisional estimates of record: **216 bytes battle working memory, 124 bytes persistent state** — neither an approved allocation |
+| **M2-A** | **complete, pending the M2-A architectural review gate** — bank-switched execution. `src/world/farcall.s`, **26 bytes of bank 63 and 4 bytes of BSS**, ABI in `BANKED_EXECUTION.md`, report in `M2A_REPORT.md`. **Production ROM is now `e61305e9…`**; the accepted M1 artifact `2e14dbc3…` is preserved and **M2 changes must not be in the M1 tag**. No combat, no overlays, no audio, no production text rendering |
+| M2-B and later | **not authorised** |
 | **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
 
@@ -752,6 +755,55 @@ map's size** and it counts NPC records, which the old budget check did not;
 the authored set accounts to 6,351 bytes and `ld65` laid out `RESMAP` at
 0x18CF = 6,351, exactly.
 
+**THE FAR-CALL CONVENTION IS THE ONLY SANCTIONED WAY TO RUN CODE FROM A
+SWITCHABLE BANK, AND IT COSTS 184 CYCLES.** `far_call` in
+`src/world/farcall.s`, fixed bank 63, 26 bytes. Set `far_bank` and `far_addr`
+and `jsr far_call`; **A and X are NOT argument registers** because
+`mmc3_set_prg_a` runs before the callee and clobbers both, **Y survives**, and
+**C is preserved** through the restore while **X and Y are clobbered** and Z/N
+reflect the returned A. Measured: **184 cycles flat** (min = median = max over
+8,499 calls), **5 bytes of stack per nesting level**, **15 with an NMI in
+flight**, **4 MMC3 writes per call**. `BANKED_EXECUTION.md` is the ABI.
+
+**NESTING IS SAFE ONLY BECAUSE THE OUTGOING BANK IS ON THE STACK.** A variable
+would be overwritten by an inner call and the outer call would restore the
+wrong bank — that is the obvious implementation and it is wrong. `far_retv` IS
+a variable and is safe for the opposite reason: it is written only after the
+callee returns.
+
+**ONE FAR CALL PER FRAME, AT THE SCENE LEVEL — 4.0% of the production idle
+slack. Ten would be 40% and is NOT qualified.** And **a far call is not safe
+from inside the streamer**: `column_metatile`, `row_metatile`,
+`world_palette_at` and `player_terrain_at` are mid-way through reading the
+tileset through window A, and swapping it under them returns garbage.
+
+**A WRONG TARGET BANK IS A JAMMED CPU, NOT A WRONG ANSWER.** The valid range
+(banks 2-61, `$8000-$9FFF`) is deliberately **not** checked at run time, and a
+bank holding no code is `$FF` filler — an undocumented opcode the verification
+emulator raises on. That is why `tools/break_farcall_wrong_bank.py` needed a
+decoy routine in bank 3 before it could discriminate anything: without it the
+control failed *everything* by crashing the ROM before it booted.
+
+**NO CODE IN A SWITCHABLE BANK MAY BE CALLED FROM THE NMI, AND THE NMI MUST
+NEVER READ THROUGH A PRG WINDOW.** Both hold today — the handler is in fixed
+bank 63, `queue_flush` reads RAM, `input_poll` reads `$4016` — and that is
+what makes an NMI during a far call harmless, including **between the `$8000`
+and `$8001` writes**, which invariant 3 covers by forbidding the handler any
+mapper write at all. Exercised: 99 NMIs during banked execution and **7 inside
+the switch sequence**, 0 failures. **An audio driver reading sequence data
+through window A would break the convention for everything.**
+
+**A PROBE HOOK THAT RUNS RIGHT AFTER `wait_frame` CAN NEVER BE INTERRUPTED,
+AND A FIXED-LENGTH BURST IS NOT ENOUGH EITHER.** Measured: the per-frame hook
+gave **0 of 600** calls interrupted because `wait_frame` returns inside vblank
+and the NMI has just finished; a burst of 8-39 calls gave **0 of 14,628**
+because the idle slack is far larger than 39 calls. Only a burst that spins
+until `frame_count` changes creates the coincidence. **And spinning on every
+frame halved the main loop's rate**, so `water_tick` only ever saw odd frame
+counts, `frame_count & 15 == 0` was never true, and **the water animation
+silently stopped** — 100 entries in 200 frames, `missed_count` 100. Burst on
+one frame in four. `EmulatedBankedWorldUnaffected` pins it.
+
 **THE STACK PAGE IS 256 BYTES AND THE ENGINE USES AT MOST 12 OF THEM.**
 Measured instruction-level over 364,302 instructions across the production
 route, synthetic states 0, 1 and 9 and boot: **12 bytes at the deepest point**
@@ -762,7 +814,10 @@ at ≤7 bytes. `tools/measure_stack_depth.py`,
 that is NOT free memory**: the figure is sampled, any future system's nesting
 adds to it rather than fitting inside it, and 6502 stack overflow wraps within
 the page and silently overwrites the oldest return address with no fault.
-Recovering any of it needs a canary guard first.
+Recovering any of it needs a canary guard first. **Assignment 017 §1 DECIDED
+AGAINST IT: no stack-page memory reuse.** And the 12-byte figure came from a
+build with no banked execution — **do not treat it as an exhaustive bound**;
+M2-A observed 19 bytes and budgets 15 per nesting level.
 
 **533 BYTES OF INTERNAL RAM HOLD EXPLORATION WORKING MEMORY THAT MEANS NOTHING
 DURING A BATTLE** — 399 streamer (of which 352 is attribute machinery:
