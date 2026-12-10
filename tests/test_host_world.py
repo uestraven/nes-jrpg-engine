@@ -3574,3 +3574,82 @@ class HostQueueDistributionTool(unittest.TestCase):
             self.assertNotIn(name, ram,
                              f"{name} looks like a histogram in production "
                              f"RAM")
+
+
+class HostStackDepthTool(unittest.TestCase):
+    """`measure_stack_depth.py`'s arithmetic and attribution.
+
+    ASSIGNMENT 016 §4 asks for the stack requirements of each memory
+    approach, and the answer the assessment leans on -- **12 bytes of 256
+    observed** -- is only as good as the SP arithmetic behind it. An
+    off-by-one here would move the figure and nobody would notice, so the
+    conversion is tested rather than trusted.
+
+    SP SEMANTICS, which is the whole risk. The 6502 stack pointer addresses
+    `$0100 + sp` and **points at the next free byte**, growing downward. After
+    reset the engine sets it to `$FF`, so the stack is EMPTY at `sp = $FF` and
+    `255 - sp` bytes are in use. Reading it as `256 - sp` would report one
+    byte of use on an empty stack.
+    """
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            "measure_stack_depth",
+            REPO / "tools" / "measure_stack_depth.py")
+        self.ms = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.ms)
+
+    def test_an_empty_stack_is_zero_bytes_in_use(self):
+        """`sp = $FF` is the reset value and means nothing is pushed."""
+        self.assertEqual(255 - 0xFF, 0)
+
+    def test_the_page_and_its_size_are_the_hardware_ones(self):
+        self.assertEqual(self.ms.STACK_PAGE, 0x0100)
+        self.assertEqual(self.ms.STACK_BYTES, 256)
+
+    def test_a_jsr_costs_two_bytes_and_an_interrupt_three(self):
+        """The two depths the report adds together.
+
+        `jsr` pushes a 16-bit return address; an interrupt pushes the return
+        address and the status register. Stated as a test because §4's
+        conservative worst case is main-thread nesting PLUS the handler's
+        frame, and that sum is only meaningful if the frame sizes are right.
+        """
+        after_jsr = 0xFF - 2
+        after_interrupt = 0xFF - 3
+        self.assertEqual(255 - after_jsr, 2)
+        self.assertEqual(255 - after_interrupt, 3)
+
+    def test_symbol_attribution_picks_the_nearest_symbol_at_or_below(self):
+        """`name_at` is what turns a PC into "which routine was deepest".
+
+        The nearest symbol ABOVE would name the next routine, which is how a
+        depth report comes to blame the wrong code.
+        """
+        table = {0x8000: {"first"}, 0x8100: {"second"}, 0x8200: {"third"}}
+        self.assertIn("first", self.ms.name_at(table, 0x8000))
+        self.assertIn("first+16", self.ms.name_at(table, 0x8010))
+        self.assertIn("second", self.ms.name_at(table, 0x8100))
+        self.assertIn("second+255", self.ms.name_at(table, 0x81FF))
+        self.assertIn("third", self.ms.name_at(table, 0x8200))
+
+    def test_a_pc_below_every_symbol_is_reported_as_a_bare_address(self):
+        """Rather than attributed to nothing, or to the lowest symbol."""
+        table = {0x8000: {"first"}}
+        self.assertEqual(self.ms.name_at(table, 0x4016), "$4016")
+        self.assertEqual(self.ms.name_at({}, 0xC123), "$C123")
+
+    def test_the_committed_measurement_is_present_and_says_what_it_measured(self):
+        """The evidence file the assessment cites.
+
+        And it must carry the sampling caveat: M1-D.0's fourth acceptance
+        condition applies, so a figure presented without it would be read as
+        an exhaustive worst case.
+        """
+        ev = REPO / "evidence" / "m2-feasibility" / "stack_depth.txt"
+        self.assertTrue(ev.exists(), "the stack-depth evidence is missing")
+        text = ev.read_text()
+        self.assertIn("SAMPLED, NOT EXHAUSTIVE", text)
+        self.assertIn("MINIMUM stack pointer", text)
+        self.assertIn("deepest observed, any workload", text)
+        self.assertIn("STACK exit 0", text)

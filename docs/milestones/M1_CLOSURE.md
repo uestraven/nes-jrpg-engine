@@ -1,11 +1,38 @@
-# Proposed M1 closure record
+# M1 closure record
 
-**Status: PROPOSED. Submitted for the final M1 architectural review gate.**
+**Status: ACCEPTED.** Assignment 016 §1 records architectural acceptance of
+all six M1-F integration dispositions and directs this record be marked
+accepted.
 
-Assignment 015-A §17 asks for a proposed closure record and §17 is explicit
-about what follows it: **stop at the gate. Do not merge, tag or begin M2
-without authorization.** Nothing in this record is a claim of authority to do
-any of those things.
+**All documented limitations are retained**, §1 naming these explicitly:
+the 16 × 15 minimum and 128-metatile maximum map dimensions, the individual
+and aggregate map-storage limits, the existing camera seam and background
+mask, the **reachable vertical-streaming hazard with no observed displayed
+consequence**, the animated-water timing qualification exception, and the
+**sampled** 111-cycle vblank margin. §5 below is the full list and none of it
+is withdrawn.
+
+**The owner-accepted production ROM is preserved:**
+`2e14dbc32e542374928d1b1b62112da5cf67852e452fb211544c90eb2e402cfb`.
+
+§1 also records that **no additional owner playtest or full regression
+execution is necessary solely for documentation changes.** The acceptance
+rests on the qualification of §3, which ran against these bytes.
+
+| | |
+|---|---|
+| accepted baseline | `e54e4d4` |
+| **merged / tagged** | **neither. Consolidation is PREPARED and VERIFIED but not published** — `M1_CONSOLIDATION.md`, and assignment 016 §2 withholds authorization |
+| what follows | the **M2 architecture feasibility assessment**, `M2_FEASIBILITY.md`. **No combat implementation is authorised** |
+
+---
+
+## 0. The original proposal
+
+What follows is the record as submitted for the final M1 architectural review
+gate, unchanged except for this header and the acceptance above. Assignment
+015-A §17's stop condition was honoured: it was submitted, not merged, not
+tagged, and no M2 work began before authorization.
 
 | | |
 |---|---|

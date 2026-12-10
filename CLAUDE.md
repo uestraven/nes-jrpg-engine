@@ -310,7 +310,9 @@ The project's credibility rests on these.
 | **M1-E** | **complete, architecturally AND owner-accepted** — `M1E_CLOSURE.md`, ROM `2e14dbc3…`. Animated water. **Candidate B is artistically approved and the design is LOCKED: 4 frames, period 16, banks 0/8/10/12, phase from `frame_count`, zero new RAM, zero queue bytes.** 769/769, 41 Mesen items, 1,801 checks, both ROMs deterministic. Production minimum **4,644 (+144)** across the measured phase sweeps. **THE RENDERED TEARING CRITERION IS REPLACED BY INSTRUCTION-LEVEL MAPPER TIMING QUALIFICATION UNDER AN EXPLICIT ARCHITECTURAL EXCEPTION** — not a passing tear test, and the reason Mesen's output is indistinguishable remains **unknown**; no emulator limitation is claimed and no further investigation is authorised. `M1E_QUALIFICATION.md`, `M1E_REPORT.md`, `M1E_INVESTIGATION.md` |
 | **M1-E-A** | **complete, owner-accepted** — the eastern camera-boundary palette defect. All six owner retest items PASS, no Executive observations. `M1EA_INVESTIGATION.md`, `M1EA_REPORT.md`, evidence in `evidence/m1ea-clamp/`. **One guard in `stream_column`** refuses a crossing whose streamed world column is off the map; it advances `str_col`, clears `str_staged`, queues nothing, costs **284 cycles against an in-map crossing's 15,442 and fires exactly ONCE** in 760 instrumented frames. Zero new RAM. 18 boundary conditions, all 0/0 |
 | **M1-F** | **integration assessment complete, pending architectural review** — `M1F_ASSESSMENT.md`. **Six material gaps, none a defect**: no map scrolls on ONE axis only; only the EASTERN clamp has a committed displayed-palette test; no transition arrives at a clamped camera on a scrolling map; the compiler accepts 1×1 to 255×255 metatiles with **no viewport check**; the binding maximum is the **8,000-byte encoded cap (≈7,900 metatiles)**, not the dimension cap; `str_qpeak` is a peak, not a distribution. **Proposed completion work is test-only — four fixtures, five tests, NO production change.** The three resource conflicts that will bind M2, ranked: **35 bytes of RAM**, **111 cycles of vblank**, and fixed PRG bank capacity |
-| **M1-F** | **completion work complete, pending the final M1 architectural review gate** — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
+| **M1** | **CLOSED. Architecturally accepted** — assignment 016 §1, `M1_CLOSURE.md`. All documented limitations retained. The merge into main is **prepared and verified, not published**: `M1_CONSOLIDATION.md`, merge tree byte-identical to `e54e4d4`'s and all four ROMs unchanged. Proposed tag `m1-complete`, **not created** |
+| **M2** | **feasibility assessment only** — `M2_FEASIBILITY.md`, `M2_MEMORY_LEDGER.md`. **No combat implementation is authorised.** M2 begins with a resource and scene architecture feasibility checkpoint, and its gate asks five specific questions: `M2_FEASIBILITY.md` §7 |
+| **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
@@ -749,6 +751,47 @@ TOTAL that does not fit. **`map_encoded_bytes` is the ONE definition of a
 map's size** and it counts NPC records, which the old budget check did not;
 the authored set accounts to 6,351 bytes and `ld65` laid out `RESMAP` at
 0x18CF = 6,351, exactly.
+
+**THE STACK PAGE IS 256 BYTES AND THE ENGINE USES AT MOST 12 OF THEM.**
+Measured instruction-level over 364,302 instructions across the production
+route, synthetic states 0, 1 and 9 and boot: **12 bytes at the deepest point**
+(10 outside the NMI, in `attr_shift`; 12 inside it, in `input_poll`'s
+`read_raw`), **identical in all four workloads**, with 98.7% of instructions
+at ≤7 bytes. `tools/measure_stack_depth.py`,
+`evidence/m2-feasibility/stack_depth.txt`. **244 bytes are never touched — and
+that is NOT free memory**: the figure is sampled, any future system's nesting
+adds to it rather than fitting inside it, and 6502 stack overflow wraps within
+the page and silently overwrites the oldest return address with no fault.
+Recovering any of it needs a canary guard first.
+
+**533 BYTES OF INTERNAL RAM HOLD EXPLORATION WORKING MEMORY THAT MEANS NOTHING
+DURING A BATTLE** — 399 streamer (of which 352 is attribute machinery:
+`attr_shadow` 128, `attr_mirror` 128, `attr_buf` 64, `attr_stage` 16,
+`attr_stage_part` 16), 64 row buffers, 18 camera, 16 scene scratch, 14
+loaded-map cache, 11 transitions, 7 renderer scratch, 4 arrival state.
+**That is more than the 547 free**, so a scene overlay roughly doubles what a
+battle can work with. `M2_MEMORY_LEDGER.md` §2.
+
+**`text.s` AND `save.s` EXIST, ARE PROVEN, AND ARE NOT LINKED INTO THE
+PRODUCTION TARGET.** "The production ROM has no text renderer" is true and is
+a **linking** decision, not a missing capability: `text.o` is 326 bytes and
+bank 63 has a 4,953-byte free run. Its font belongs in **R1's window (CHR
+units 2-3)**, not R0's — `water_tick` switches R0 among banks 0, 8, 10 and 12,
+so a font there would need duplicating into every animation bank. Background
+tile indices 39-255 are unused.
+
+**WINDOW A HOLDS THE TILESET FOR A WHOLE SCENE, WHICH IS WHAT A BANKED-CALL
+CONVENTION MUST BE BUILT AROUND.** `world_configure_banks` maps bank 0 into
+window A and bank 1 into window B once per scene load and nothing changes them
+after; `column_metatile`, `row_metatile`, `world_palette_at` and
+`player_terrain_at` all read through them. So a banked call is safe **at the
+scene or mode level and NOT from inside the streamer**, and it must restore
+window A from `mmc3_banks + 6`. **The NMI is window-agnostic** — it runs
+entirely from fixed bank 63 and reads no resource through either window — so
+an NMI during a banked call is harmless, which is necessary because invariant
+3 forbids the handler writing a mapper register. **Keep it that way: no
+switchable-bank code may be called from the NMI and the NMI must not read
+through a window.**
 
 **THREE RESOURCE CONFLICTS WILL BIND M2 BEFORE ANY GAMEPLAY DESIGN DOES**, in
 this order: **internal RAM, 35 bytes** over the 512-byte protected reservation,
