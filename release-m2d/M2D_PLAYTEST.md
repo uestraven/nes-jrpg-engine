@@ -18,8 +18,8 @@ presentation* — not final artwork and not combat.
 |---|---|
 | ROM | `jrpg-engine-demo.nes` |
 | **SHA-256** | `52a3019ae9934855aae9da3156cd9cc063bf0afb0e51bc9569f717a2254d1b61` |
-| source revision | `00cd0db37ce150508b4a0c56b7b88186a43389cc` |
-| | (`00cd0db`, WITH UNCOMMITTED CHANGES) |
+| source revision | `8f781b91b89edfd3edb557d89f0020c2c553784c` |
+| | (`8f781b9`) |
 
 To rebuild it from source:
 
