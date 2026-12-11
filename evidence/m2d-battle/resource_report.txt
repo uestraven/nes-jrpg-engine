@@ -20,13 +20,13 @@ PRG ROM -- linked code and data
   DMCSAMPLE        65
   WORLD          6541
   WORLDRO         328
-  WORLD2         2404
+  WORLD2         2436
   WORLDRO2        183
   RESTILE         119
   RESSPR           16
   RESMAP         6351
   BANK04         3787
-  total used    21373
+  total used    21405
 
 CHR ROM         262144
 

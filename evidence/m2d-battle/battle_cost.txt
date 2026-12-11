@@ -6,7 +6,7 @@ TRANSITIONS  (§5). Frames and cycles from the gesture.
     of which forced blank          2 frames
     first correctly rendered      27  (frames after the gesture)
     controllable again            27
-    cycles                    833854
+    cycles                    833851
   battle -> exploration
     total duration                39 frames
     of which forced blank         25 frames
@@ -14,7 +14,7 @@ TRANSITIONS  (§5). Frames and cycles from the gesture.
     controllable again            38
     cycles                    1161440
 
-SCENE LOAD (§5)  battle_compose, render_off to render_on: 67,482 cycles  (2.3 frames)
+SCENE LOAD (§5)  battle_compose, render_off to render_on: 67,486 cycles  (2.3 frames)
 
 PER-FRAME (§11), over 80 scripted battle frames.
   VRAM queue high-water mark          30 of 84
