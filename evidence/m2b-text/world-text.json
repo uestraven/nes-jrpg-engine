@@ -1,0 +1,62 @@
+{
+  "script": "qualify_world_text.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 2.0,
+  "timeouts": {
+    "mesen_seconds": 900,
+    "shell_seconds": 960,
+    "subprocess_seconds": 1080
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-text-fixture.nes",
+  "rom_name": "jrpg-text-fixture",
+  "symbol_profile": "text",
+  "rom_sha256": "8f746534cadd67de7377c8f387531ce77ea21f0536f7ca7b8756602c011a96d2",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "200000",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "395",
+    "checks": "17",
+    "failures": "0"
+  },
+  "report_lines": [
+    "PASS text-forced-blank: nametable row 5 col 0 reads 166,175,178,163,165,164,128,162,172,161,174,171 for FORCED BLANK; the font contract says 166,175,178,163,165,164,128,162,172,161,174,171",
+    "PASS text-alphabetic: nametable row 0 col 0 reads 161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176 for ABCDEFGHIJKLMNOP; the font contract says 161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176",
+    "PASS text-digits-punctuation: nametable row 1 col 0 reads 144,145,146,147,148,149,150,151,152,153,128,140,142,154,141 for 0123456789 ,.:-; the font contract says 144,145,146,147,148,149,150,151,152,153,128,140,142,154,141",
+    "PASS text-placement-left: nametable row 4 col 0 reads 177,181,165,181,165,164 for QUEUED; the font contract says 177,181,165,181,165,164",
+    "PASS text-placement-right: nametable row 4 col 16 reads 181,176,164,161,180,165 for UPDATE; the font contract says 181,176,164,161,180,165",
+    "PASS text-clear-both-states: row 3 showed text=true blank=true; both are needed",
+    "PASS text-decimal-digits: row 2 col 0 reads 145,146,146, which is not three digit glyphs",
+    "PASS text-updates-are-live: the dec16 field did not change over 40 frames, so nothing is being queued",
+    "PASS text-rendered-alphabetic: screen row 3 has 3 distinct colours; the glyph pixels are not reaching the framebuffer",
+    "PASS text-rendered-forced-blank: screen row 43 has 7 distinct colours",
+    "PASS text-water-banks-approved: R0 took unapproved banks ",
+    "PASS text-water-banks-all-seen: R0 was observed on 4 bank(s); all four approved banks must be seen or the stability check means nothing",
+    "PASS text-glyphs-stable-across-water-banks: the rendered text row differs on bank -1; the font is not in R1's window",
+    "PASS text-no-refusals: wtext_refused is 0",
+    "PASS text-no-caller-bugs: wtext_bad is 0",
+    "PASS text-emitters-ran: wtp_writes is 366",
+    "INFO screenshot text-screen: 4510 bytes PNG"
+  ],
+  "checks": 16,
+  "failures": [],
+  "blobs": {
+    "text-screen": {
+      "bytes": 4510,
+      "crc32": "332B5B6E"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": null,
+  "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47",
+  "sram_channel": null
+}

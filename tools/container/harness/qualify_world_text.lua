@@ -16,7 +16,16 @@
 -- which is the DIAGNOSTIC font's encoding; the production font is at 128 and
 -- every glyph would come back as ".". Raw PPU reads instead.
 --
--- AUTHENTIC: frame stepping only. No input, nothing injected.
+-- EXECUTION MODE: AUTHENTIC, and it can be. Everything this script needs is
+-- observable from outside: the nametable through PPU reads, the glyph pixels
+-- through the framebuffer, and the renderer's counters through RAM. It drives
+-- nothing -- not even the controller -- because the demonstration probe
+-- scripts itself from `frame_count`. No emulated memory is written, no state
+-- is injected, no cheat is added and no save state is loaded.
+--
+-- The one text case that CANNOT be reached authentically -- queue pressure,
+-- which needs several updates in one frame -- is covered by the INSTRUMENTED
+-- emulated tests instead, and labelled as such there.
 
 H.mode("authentic")
 

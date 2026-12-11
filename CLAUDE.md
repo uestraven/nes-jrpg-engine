@@ -34,6 +34,7 @@ a change and a bug that is invisible until it runs on real hardware.
 | **what is verified and by what evidence** | `docs/milestones/M1_COVERAGE.md` |
 | **anything about M2** | `docs/milestones/M2_READINESS.md`, `M2_FEASIBILITY.md`, `M2_MEMORY_LEDGER.md` |
 | **calling code in a switchable bank** | `docs/architecture/BANKED_EXECUTION.md` |
+| **drawing text, or the font** | `docs/architecture/TEXT_RENDERING.md` |
 
 **Before writing any constant that encodes a hardware behaviour — a threshold,
 a register value, a limit — open the reference page and quote it.** Two defects
@@ -314,7 +315,8 @@ The project's credibility rests on these.
 | **M1** | **CLOSED. Architecturally accepted** — assignment 016 §1, `M1_CLOSURE.md`. All documented limitations retained. The merge into main is **prepared and verified, not published**: `M1_CONSOLIDATION.md`, merge tree byte-identical to `e54e4d4`'s and all four ROMs unchanged. Proposed tag `m1-complete`, **not created** |
 | **M2-0** | **accepted** — assignment 017 §1. Approach B in stages, separate battle scenes, NVRAM for saves only, a fixed-bank far-call convention, scene-level banked execution, deferred audio, **no stack-page reuse**. Provisional estimates of record: **216 bytes battle working memory, 124 bytes persistent state** — neither an approved allocation |
 | **M2-A** | **complete, pending the M2-A architectural review gate** — bank-switched execution. `src/world/farcall.s`, **26 bytes of bank 63 and 4 bytes of BSS**, ABI in `BANKED_EXECUTION.md`, report in `M2A_REPORT.md`. **Production ROM is now `e61305e9…`**; the accepted M1 artifact `2e14dbc3…` is preserved and **M2 changes must not be in the M1 tag**. No combat, no overlays, no audio, no production text rendering |
-| M2-B and later | **not authorised** |
+| **M2-B** | **complete, pending the M2-B architectural review gate** — production text rendering. `src/world/wtext.s`, **287 bytes of bank 63 + 10 of table + 18 of BSS + 1,008 of CHR**, interface in `TEXT_RENDERING.md`, report in `M2B_REPORT.md`. **Production ROM is now `5b4c6ce4…`** and **nothing calls the renderer**, so its appearance is unchanged. **951/951, 42 Mesen items, 1,817 checks, both ROMs deterministic, six controls** — and the water-animation vblank margin is **still 111 cycles**, unmoved by the new CHR and bank-63 code. No dialogue, menus, windows or animated text |
+| M2-C and later | **not authorised** |
 | **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
 
@@ -754,6 +756,43 @@ TOTAL that does not fit. **`map_encoded_bytes` is the ONE definition of a
 map's size** and it counts NPC records, which the old budget check did not;
 the authored set accounts to 6,351 bytes and `ld65` laid out `RESMAP` at
 0x18CF = 6,351, exactly.
+
+**THE PRODUCTION TEXT RENDERER IS `wtext.s`, NOT `text.s`, AND THE QUEUE IS
+WHY.** `src/runtime/text.s` calls `queue_write_bytes` directly — enforcing
+only the 256-byte queue size, not `Q_BUDGET_WORLD` — and `text_emit`
+**discards the carry**, so a full queue silently drops the text. `wtext.s`
+goes through `stream_queue_bytes` and **returns the refusal to the caller**,
+counting it in `wtext_refused` (queue pressure, retry) or `wtext_bad`
+(out of range, a caller bug). **`src/runtime/text.s` is unmodified and must
+stay that way**: the diagnostic ROM's contract is frozen. What IS reused is
+the **font artwork**, by importing `assets/diagnostics/font5x7.py` so the two
+ROMs cannot drift.
+
+**THE FONT IS AT TILE 128 IN R1's WINDOW (CHR UNITS 2-3), AND THAT IS WHAT
+MAKES IT STABLE UNDER ANIMATED WATER.** `build_chr` copies only the 2 KiB R0
+window — units 0-1 — into each animation bank, and R1 never changes, so the
+glyphs are identical under banks 0, 8, 10 and 12 **by construction**. Tile
+128 is byte 2,048 of the background pattern table, which is exactly unit 2's
+first byte. Repertoire **ASCII 32-94**; an unsupported character renders as a
+**space**, not dropped, because dropping it would shift everything after it.
+**`H.ntChar` cannot read production text** — it decodes tiles 0-62 as the
+diagnostic encoding and every glyph reads as ".".
+
+**A QUEUED BYTE RUN COSTS ITS PAYLOAD PLUS FOUR, NOT PLUS FIVE.** The
+terminator is written past `ppubuf_len` and overwritten by the next command,
+so it is never charged; `stream_queue_bytes` tests
+`ppubuf_len + payload + Q_CMD_HEADER` with `Q_CMD_HEADER` = 4. Measured: a
+16-character write advances `ppubuf_len` by exactly **20**. So **48 + 20 = 68
+of 84 — ONE text update coexists with the worst streaming frame and two (88)
+do not**, and `WTEXT_MAX = 16` is what that arithmetic affords. A non-streaming
+scene fits four. **Clearing is the cheapest operation**: a fill is 5 queue
+bytes whatever the count, and 293 cycles against a 16-character write's 1,220.
+
+**TEXT GOES TO NAMETABLE 0, WHICH THE STREAMER OWNS.** `stream_column` and
+`stream_row` overwrite `$2000-$23BF` while the world scrolls, so **text over a
+scrolling world does not persist** — the demonstration runs on the village
+because it is 16×15 and cannot scroll. Not a renderer defect and not
+authorised to fix.
 
 **THE FAR-CALL CONVENTION IS THE ONLY SANCTIONED WAY TO RUN CODE FROM A
 SWITCHABLE BANK, AND A CALLER PAYS 149 CYCLES FOR IT.** `far_call` in
