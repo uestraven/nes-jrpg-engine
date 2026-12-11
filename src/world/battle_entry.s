@@ -114,7 +114,18 @@ no_reload:
         bne loop
 
         ; ---- leave ----
-        jsr fade_out
+        ; **NOT `fade_out`, FOR THE SAME REASON ENTRY DOES NOT USE
+        ; `fade_in`.** `fade_apply` reads `world_palettes` -- the loaded
+        ; MAP's -- so the generic fade_out wrote darkened EXPLORATION
+        ; palettes over the still-visible battlefield. Measured on
+        ; `8f781b9`: on the first frame of the exit fade, background palette
+        ; 1 went from the battle's `0F 21 30 18` to `0F 0F 01 21`, which is
+        ; exploration's `0F 01 11 31` darkened one step. The battlefield
+        ; visibly changed colour as it began to darken.
+        ;
+        ; Entry's `fade_out` is correct and stays: exploration is on screen
+        ; there, so the map's palettes are the right source.
+        jsr battle_fade_out
         jmp battle_restore
 .endproc
 
@@ -172,6 +183,36 @@ no_reload:
 ; -----------------------------------------------------------------------------
 ; battle_frame -- one battle frame: the single far call, and nothing else.
 ; -----------------------------------------------------------------------------
+; -----------------------------------------------------------------------------
+; battle_fade_out -- walk the APPROVED B2 ramp DOWN with the BATTLE's
+;                    palettes, so the battlefield darkens as itself.
+;
+; The exact mirror of `fade_out`: the same `fade_seq` table read in the same
+; direction, one frame per entry, leaving `fade_level` at its darkest. What
+; differs is only the palette SOURCE -- `bt_fade_apply` reads the battle's.
+;
+; IT LEAVES fade_level AT MAXIMUM, like `fade_out`, and the direct-load path
+; in `demo.s` now clears it BEFORE installing the destination's palettes.
+; That ordering is what makes the returned exploration frame visible.
+; -----------------------------------------------------------------------------
+.proc battle_fade_out
+        lda #0
+        sta cnt0
+loop:
+        ldx cnt0
+        lda fade_seq, x
+        sta fade_level
+        jsr battle_apply_palettes
+        jsr wait_frame
+        inc cnt0
+        lda cnt0
+        cmp #FADE_FRAMES
+        bcc loop
+        lda #FADE_MAX_LEVEL
+        sta fade_level
+        rts
+.endproc
+
 ; -----------------------------------------------------------------------------
 ; battle_fade_in -- walk the APPROVED B2 ramp with the BATTLE's palettes.
 ;

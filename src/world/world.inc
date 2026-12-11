@@ -320,7 +320,7 @@ PF_COUNT            = 15
 .global bt_phase, bt_actor, bt_cmd, bt_sub, bt_target, bt_flags
 .global bt_timer, bt_msg, bt_sel, bt_adv, bt_pose, bt_mark, bt_ehit
 .global battle_enter, battle_frame, battle_compose, battle_restore
-.global battle_fade_in
+.global battle_fade_in, battle_fade_out
 .global ms_draw_16x24_at, ms_draw_8x8
 
 ; THE SWITCHABLE BANK THE SCENE BODY OCCUPIES. Bank 2 is the M2-A probe's and

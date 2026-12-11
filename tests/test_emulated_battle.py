@@ -219,6 +219,87 @@ class EmulatedBattleReturnLifecycle(_Battle):
         self.assertEqual((sx, sy), (s.u8("player_mt_x"), s.u8("player_mt_y")),
                          "the suppression is armed on the wrong tile")
 
+    def test_the_returned_palette_is_restored_byte_for_byte(self):
+        """THE ROOT-CAUSE ORACLE FOR THE BLACK-RETURN DEFECT.
+
+        `world-battle-battle-returned.png` shipped as an all-black
+        framebuffer -- 256x240, ONE distinct colour -- while every logical
+        return assertion in this class passed. The cause was that the
+        direct-load path cleared `fade_level` AFTER `load_scene`, so
+        `world_load_palettes` and `ms_load_sprite_palette` installed every
+        palette darkened, and clearing the variable afterwards changed the
+        variable without rewriting the PPU.
+
+        **NO LOGICAL ASSERTION COULD HAVE CAUGHT IT**, which is the point:
+        rendering was enabled, the nametable was correct, 24 sprites were
+        composed, and the map, position, facing, suppression, CHR and mapper
+        state were all right. The missing oracle was the PALETTE.
+
+        The Mesen item adds the framebuffer oracles this cannot reach -- it
+        models PPU memory, not video -- but the palette IS reachable here,
+        and that makes it drivable by a negative control.
+        """
+        s = self.s
+        before = [s.nes.ppu.vram_read(0x3F00 + i) for i in range(16)]
+        self.assertGreater(
+            len(set(before)), 1,
+            "the pre-battle background palette is a single colour, so this "
+            "test could not tell a restored palette from a dark one")
+        s.enter_battle()
+        s.leave_battle()
+        after = [s.nes.ppu.vram_read(0x3F00 + i) for i in range(16)]
+        self.assertEqual(
+            after, before,
+            f"the returned background palette is "
+            f"{[f'{v:02X}' for v in after]} and was "
+            f"{[f'{v:02X}' for v in before]}. A direct scene load that "
+            f"installs palettes while fade_level is non-zero writes them "
+            f"dark.")
+
+    def test_the_returned_sprite_palette_zero_is_restored(self):
+        """The player's own palette, separately -- it is loaded by a
+        different routine (`ms_load_sprite_palette`) than the background."""
+        s = self.s
+        before = [s.nes.ppu.vram_read(0x3F10 + i) for i in range(4)]
+        s.enter_battle()
+        s.leave_battle()
+        after = [s.nes.ppu.vram_read(0x3F10 + i) for i in range(4)]
+        self.assertEqual(after, before,
+                         "the player's sprite palette was not restored")
+
+    def test_the_scene_load_runs_at_full_brightness_on_the_direct_path(self):
+        """THE MECHANISM, PINNED AT THE INSTRUCTION.
+
+        Asserting the outcome is not enough: a future change could restore
+        the palettes some other way and leave this ordering wrong for the
+        next direct load. So this observes `fade_level` AT the two palette
+        loaders during the return.
+        """
+        s = self.s
+        s.enter_battle()
+        wlp = s.addr("world_load_palettes")
+        mslp = s.addr("ms_load_sprite_palette")
+        seen = []
+        s.chord(s.BATTLE_EXIT)
+        for _ in range(6_000_000):
+            s.nes.step_instruction()
+            pc = s.nes.cpu.pc
+            if pc in (wlp, mslp):
+                seen.append((pc, s.u8("fade_level")))
+                if len(seen) >= 2:
+                    break
+        self.assertEqual(
+            len(seen), 2,
+            "the return did not reach both palette loaders")
+        for pc, level in seen:
+            which = "world_load_palettes" if pc == wlp \
+                else "ms_load_sprite_palette"
+            self.assertEqual(
+                level, 0,
+                f"{which} ran at fade_level {level} on the direct-load path; "
+                f"it must be 0 BEFORE the destination's palettes are "
+                f"installed, because nothing rewrites them afterwards")
+
     def test_no_interaction_survives_a_battle(self):
         """§5: do not silently introduce duplicate interactions."""
         s = self.s

@@ -19,7 +19,7 @@
 #
 # M2-B ADDED THREE MORE, for the text renderer, 018-A a fourth, M2-C
 # THREE for party state and M2-D THREE for the battle scene --
-# THIRTEEN in all, driven the same way.
+# FOURTEEN in all, driven the same way.
 set -u
 REV="${1:-HEAD}"
 # An optional NAME FILTER, so one control can be re-run without rebuilding
@@ -173,6 +173,16 @@ run btoam break_battle_oam_flush.py \
 run btbounds break_battle_bounds.py \
     "test_the_target_cursor_stays_inside_the_formation" \
     "test_the_command_cursor_moves_and_wraps test_a_dispatch_changes_no_party_state" \
+    world test_emulated_battle.py
+
+# ---- the M2-D review's BLACK-RETURN defect ----
+# THE MUST-PASS HALF IS THE LESSON. With the defect restored, every LOGICAL
+# return assertion still passes while the screen is black -- which is exactly
+# how it reached an Executive review. A control that broke those too would
+# have hidden that.
+run btpalette break_battle_return_palette.py \
+    "test_the_returned_palette_is_restored_byte_for_byte test_the_scene_load_runs_at_full_brightness_on_the_direct_path" \
+    "test_every_preserved_field_is_identical_after_one_battle test_repeated_transitions_are_stable" \
     world test_emulated_battle.py
 
 echo "logs in $OUT"

@@ -122,6 +122,42 @@ local function rowColours(py)
   return n
 end
 
+-- A COARSE GRID OF THE WHOLE FRAME, for comparing two scenes. Every 4th
+-- pixel in both axes: 64 x 60 = 3,840 samples, enough to tell one scene from
+-- another and cheap enough to take twice.
+local function sampleFrame()
+  local buf = emu.getScreenBuffer()
+  local out = {}
+  local n = 0
+  for py = 0, 239, 4 do
+    for px = 0, 255, 4 do
+      n = n + 1
+      out[n] = buf[py * 256 + px + 1] & 0xFFFFFF
+    end
+  end
+  return out
+end
+
+-- DISTINCT COLOURS IN THE WHOLE FRAME. An all-black framebuffer has exactly
+-- ONE. This is the direct anti-black oracle, and it is deliberately not
+-- `ppu_mask ~= 0`: the defect had rendering enabled throughout.
+local function frameColours()
+  local f = sampleFrame()
+  local seen, n = {}, 0
+  for i = 1, #f do
+    if seen[f[i]] == nil then seen[f[i]] = true; n = n + 1 end
+  end
+  return n
+end
+
+local function framesAgree(a, b)
+  local same = 0
+  for i = 1, #a do
+    if a[i] == b[i] then same = same + 1 end
+  end
+  return same, #a
+end
+
 local function rowPixels(py)
   local buf = emu.getScreenBuffer()
   local out = {}
@@ -162,6 +198,24 @@ H.run(function()
 
   local exploreMask = H.u8("ppu_mask")
   local exploreSprites = #liveSprites()
+
+  -- ---- THE EXPLORATION FRAME, CAPTURED BEFORE THE BATTLE ----
+  -- This is the reference the returned frame is compared against, and it is
+  -- why the return check can be a VISUAL one rather than a logical one. The
+  -- M2-D review found `world-battle-battle-returned.png` to be an all-black
+  -- framebuffer -- 256x240, ONE distinct colour -- while every logical
+  -- return assertion passed: phase off, demo_redraw 0, rendering enabled,
+  -- map, position, facing, suppression, CHR, window and render mask all
+  -- correct, and 24 live sprites. The test had no framebuffer oracle, so it
+  -- could not see it.
+  local exploreBG = {}
+  for i = 0, 15 do exploreBG[i] = H.ppu8(0x3F00 + i) end
+  local exploreFrame = sampleFrame()
+  local exploreColours = frameColours()
+  H.check(exploreColours >= 4,
+          "exploration-is-rendered: the pre-battle frame shows " ..
+          exploreColours .. " distinct colour(s); the reference capture is " ..
+          "not a rendered scene, so the return comparison would mean nothing")
   H.check(exploreSprites > 0,
           "exploration-has-sprites: no sprite is live before the battle, so " ..
           "this run cannot say anything about stale OAM")
@@ -385,6 +439,59 @@ H.run(function()
   H.check(#liveSprites() > 0,
           "return-sprites-live: no sprite is live after returning, so the " ..
           "player is not being drawn")
+
+  -- ===================== THE VISUAL ORACLE THE DEFECT EXPOSED ===========
+  -- Three checks, and the first two are each sufficient to have caught the
+  -- black return. `ppu_mask ~= 0` is NOT among them, deliberately: the
+  -- defect had rendering enabled the whole time.
+  --
+  -- WAIT FOR THE FRAME TO SETTLE FIRST. The screenshot must be taken after
+  -- the returned state is genuinely visible, not merely after the logical
+  -- state says it should be -- which is the distinction the whole defect
+  -- turned on.
+  H.wait(20)
+
+  -- 1. THE ROOT-CAUSE ORACLE: the palettes must be back, byte for byte.
+  --    The defect installed every background palette as $0F because
+  --    load_scene ran at fade_level 4, so this is the narrowest possible
+  --    statement of what went wrong.
+  local palOk, palAt, palWas, palNow = true, -1, -1, -1
+  for i = 0, 15 do
+    local now = H.ppu8(0x3F00 + i)
+    if now ~= exploreBG[i] then
+      palOk, palAt, palWas, palNow = false, i, exploreBG[i], now
+      break
+    end
+  end
+  local palDetail = palOk and "all 16 bytes match"
+      or ("byte " .. palAt .. " is $" .. string.format("%02X", palNow) ..
+          " and was $" .. string.format("%02X", palWas))
+  H.check(palOk,
+          "return-palette-restored: " .. palDetail ..
+          ". A direct " ..
+          "scene load that installs palettes while fade_level is non-zero " ..
+          "writes them DARK, and clearing the variable afterwards does not " ..
+          "rewrite the PPU.")
+
+  -- 2. THE ANTI-BLACK ORACLE: an all-black frame has exactly one colour.
+  local retColours = frameColours()
+  H.check(retColours >= 4,
+          "return-framebuffer-not-black: the returned frame shows " ..
+          retColours .. " distinct colour(s). An all-black framebuffer has " ..
+          "ONE, and that is what the M2-D review found while every logical " ..
+          "return assertion passed.")
+
+  -- 3. THE SAME-SCENE ORACLE: it must be the exploration frame we left, not
+  --    merely something non-black. The player's animation phase and the
+  --    water animation both move, so exact equality is not the claim --
+  --    substantial agreement is.
+  local same, total = framesAgree(exploreFrame, sampleFrame())
+  H.check(same * 100 >= total * 85,
+          "return-frame-matches-exploration: only " .. same .. " of " ..
+          total .. " sampled pixels match the frame captured before the " ..
+          "battle. The player's pose and the water animation move, so exact " ..
+          "equality is not required -- but the same map at the same " ..
+          "position should agree substantially.")
 
   H.screenshot("battle-returned")
 
