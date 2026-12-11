@@ -30,6 +30,21 @@ than as future work that was started.
 
 ---
 
+## 1a. Qualification of record
+
+| | |
+|---|---|
+| **authoritative gate** | **1,052 / 1,052**, zero failed, errored, **skipped**, missing, duplicated or unexpected |
+| the three sustained stability runs | in the inventory, passed |
+| **authentic Mesen** | **43 items, 1,849 checks, 0 failed**; `world-party` 32 checks, 0 mutating calls |
+| mapper-write timing | **1,308 writes, 0 outside vblank, minimum margin 111 cycles — unmoved** |
+| determinism | `make validate` and `make world-validate` both exit 0 |
+| **negative controls** | **ten, each discriminating on both halves** |
+| historical artifacts | `release*/` and `evidence/owner-validation/` verified unmodified |
+| **production ROM** | **`97384f50d1063c4c78aaa5c2b2c4062353aacfae82321f5c851b83d179561a17`** |
+
+---
+
 ## 2. Resource position at closure
 
 | | |
@@ -62,7 +77,8 @@ check that guards it changed shape accordingly — see `M2C_REPORT.md` §5 and
 | linked allocation | `evidence/m2c-party/resource_report.txt` |
 | mapper-write timing | `evidence/m2c-party/prod_water_vblank.txt` |
 | authentic Mesen item | `evidence/m2c-party/world-party.txt`, screenshot `party-screen` |
-| negative controls | `evidence/m2c-party/controls.txt` |
+| negative controls | `evidence/m2c-party/controls.txt` (M2-C's three; the other seven in `evidence/m2b-text/`) |
+| the authoritative gate | `evidence/m2c-party/gate.log` — **1,052 / 1,052** |
 
 ---
 
