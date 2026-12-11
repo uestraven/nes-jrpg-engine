@@ -31,6 +31,7 @@ a change and a bug that is invisible until it runs on real hardware.
 | **anything at all, as an orientation** | `docs/architecture/ENGINE_OVERVIEW.md` |
 | **authoring a map, or its size limits** | `docs/architecture/MAP_CONTRACT.md` |
 | **party state, characters, or the roster** | `docs/architecture/PARTY_STATE.md` |
+| **the battle scene, or battle resources** | `docs/architecture/BATTLE_SCENE.md`, `docs/design/BATTLE_SYSTEM_DESIGN.md` |
 | **what resource is left** | `docs/milestones/M1_RESOURCE_LEDGER.md` |
 | **what is verified and by what evidence** | `docs/milestones/M1_COVERAGE.md` |
 | **anything about M2** | `docs/milestones/M2_READINESS.md`, `M2_FEASIBILITY.md`, `M2_MEMORY_LEDGER.md` |
@@ -319,7 +320,8 @@ The project's credibility rests on these.
 | **M2-B** | **complete, pending the M2-B architectural review gate** — production text rendering. `src/world/wtext.s`, **287 bytes of bank 63 + 10 of table + 18 of BSS + 1,008 of CHR**, interface in `TEXT_RENDERING.md`, report in `M2B_REPORT.md`. **Production ROM is now `5b4c6ce4…`** and **nothing calls the renderer**, so its appearance is unchanged. **951/951, 42 Mesen items, 1,817 checks, both ROMs deterministic, six controls** — and the water-animation vblank margin is **still 111 cycles**, unmoved by the new CHR and bank-63 code. No dialogue, menus, windows or animated text |
 | **M2-B-A** | **complete, pending the M2-B architectural review gate** — assignment 018-A, a targeted correction. **An invalid starting column reached the attribute table**, and `wtext_clear` charged 6 queue bytes for a 5-byte fill. `+9 bytes of bank 63, ZERO new RAM`. 32 new tests, one new control. `M2BA_REPORT.md`, `TEXT_RENDERING.md` §4.1, §5a, §5.1 |
 | **M2-C** | **complete, pending the M2-C architectural review gate** — assignment 019, persistent party state. `src/world/party.s`, **396 bytes of bank 63 + 131 of tables + 81 of BSS**, architecture in `PARTY_STATE.md`, report in `M2C_REPORT.md`. **THE FIRST DELIBERATE DRAW ON THE 512-BYTE RESERVATION: 81 of the 124 authorised, 43 NOT taken, surplus still 13.** `party_init` runs once at boot and **nothing else calls the module**. 1,052/1,052, 43 Mesen items, 1,849 checks, **ten** negative controls, both ROMs deterministic, water margin still 111 cycles. Production ROM `97384f50…`. No combat, equipment effects, status mechanics, progression, inventory or save/load |
-| M2-D and later | **not authorised** |
+| **M2-D** | **complete, pending the M2-D architectural review gate AND Executive playtesting** — assignment 020, the battle scene foundation. `src/world/battle.s` in **switchable bank 4** (3,642 bytes) via one far call per frame, `battle_entry.s` in bank 63 (209 bytes), **16 bytes of BSS**. Two environments, three formations incl. a 64×64 boss, **four distinct 16×24 character designs** at six sprites each, a navigable six-command interface. **NO MECHANIC EXISTS** — §14. Architecture in `BATTLE_SCENE.md`, design in `docs/design/BATTLE_SYSTEM_DESIGN.md`, report in `M2D_REPORT.md`, allocation in `docs/decisions/0005` |
+| M2-E and later | **not authorised** |
 | **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
 
@@ -615,7 +617,7 @@ write landed at frame cycle 3,700–19,200 and would tear the screen. Measured,
 not reasoned — reading the code did not catch it. `wait_frame` returns **inside
 vblank in 104 of 104 samples with 337–984 cycles left**, and the bank-data
 write is observed **25 of 25 inside vblank with 883–900 cycles of margin**.
-**THE MARGIN IS A CLIFF AND IT IS 111 CYCLES.** Two corrections got it
+**THE MARGIN IS A CLIFF AND IT IS NOW 109 CYCLES, 111 BEFORE M2-D.** Two corrections got it
 there. The margin is recorded AT the write, so the tick's cost is already
 spent and subtracting it again double-counts (014-B §5). And the 883-cycle
 figure was **under-sampled**: it came from an eastward walk that never
@@ -760,13 +762,102 @@ map's size** and it counts NPC records, which the old budget check did not;
 the authored set accounts to 6,351 bytes and `ld65` laid out `RESMAP` at
 0x18CF = 6,351, exactly.
 
+**`fade_in` APPLIES THE LOADED MAP'S PALETTES, SO IT CANNOT FADE ANY OTHER
+KIND OF SCENE UP.** `fade_apply` reads `world_palettes` and
+`player_sprite_palette`; calling `fade_in` after composing the M2-D battle
+scene replaced **every** battle palette with the overworld's — the background
+palette came back **byte-identical to exploration's** and the interface text
+rendered orange instead of white. The composition was right and the colours
+were the previous scene's. **The RAMP is shared and the SOURCE is not:**
+`fade_seq` is now `.global` and `battle_fade_in` walks that very table, far
+calling `bt_fade_apply`, which re-applies the battle's own palettes through
+`fade_colour` and `stream_queue_bytes` (60 of the 84-byte budget per step) and
+borrows `fade_buf` — safe, because exploration's fade cannot run while a
+battle does. **A second copy of the approved ramp is what
+`HostApprovedFadeRamp` exists to prevent.**
+
+**`ppu_render_on` TAKES THE MASK IN A, AND FALLING INTO IT IS FORCED BLANK BY
+ANOTHER NAME.** The M2-D scene composed perfectly — right tiles, right text,
+right sprites — and stayed black at fade level 0, which reads as a fade bug
+rather than a missing argument. The battle scene passes
+`BG_ON | SPR_ON | SPR_LEFT | BG_LEFT`, and the `BG_LEFT` difference from
+exploration is deliberate: exploration masks the leftmost eight background
+pixels for the M1-C seam and the battle scene has no seam.
+
+**`wtext_cursor` STORES ITS ROW IN `cnt0` AND `wtext_dec` ITS DIGIT COUNT IN
+`cnt1`, SO NEITHER CAN HOLD A LOOP COUNTER ACROSS A TEXT CALL.** A battle
+text loop that kept its index in `cnt0` never reached its terminating compare
+and `bt_load` hung — black screen, no sprites, and nothing in the code
+reading wrong. **`tmp7` is the one scratch byte `wtext` does not touch**;
+`tmp0`/`tmp1` are the LIVE CURSOR between `wtext_cursor` and `wtext_write`,
+and borrowing them wrote a party member's name nowhere at all.
+
+**`WTEXT_MAX` = 16 BOUNDS A FILL TOO, AND ROW 30 IS THE ATTRIBUTE TABLE.**
+`wtext_clear` goes through the same `wtext_check`, so a 30-tile clear is
+REFUSED and the line never clears — clear in spans of ≤ 16. Nine of M2-D's
+ten first-draft messages were over 16 and silently refused; the only symptom
+is `wtext_bad`. And a panel of four members at two rows each from row 22
+needs row 30, which `wtext_check` refuses as a caller bug: the nametable has
+**30 tile rows, 0–29**.
+
+**AN NPC's POSITION IS NOT PRESERVED ACROSS A BATTLE, AND THAT IS THE
+ARRIVAL PATH WORKING.** M2-D's return replays the live player position
+through the EXISTING `entry_*` record, so `player_init` places the player,
+`camera_init` DERIVES the camera and `player_init` ARMS `trans_sup_*` — all
+at **zero new RAM**. The cost is that the returning `load_scene` reloads the
+map and re-instantiates every NPC at its authored tile, exactly as a
+transition does. Documented, asserted by a test, and **not** to be "fixed"
+by storing per-NPC state.
+
+**A PACER OSCILLATES, SO ONE SAMPLE CANNOT TELL "IT MOVED" FROM "IT IS
+BACK".** A test that sampled an NPC's tile once after 240 frames found it
+home again and reported that nothing had moved. Sample until a difference is
+observed.
+
+**A FRAME BOUNDARY CAN FALL INSIDE A PER-FRAME FAR CALL.** Window A
+legitimately reads the battle bank at an arbitrary sample during a battle;
+what must hold is that it is only ever the resource bank or the battle bank,
+and the resource bank once the scene is over. A test asserting the resource
+bank at every frame boundary read 4 and blamed `far_call`.
+
+**R0 IS THE ANIMATED WATER BANK AND CANNOT BE "RESTORED" TO A REMEMBERED
+VALUE.** After a battle it must be one of the banks the ASSET COMPILER
+approved, not equal to whatever it held before — a byte-for-byte comparison
+reported a drift of 8 → 10 that was correct behaviour.
+
+**AN NES ATTRIBUTE BYTE GIVES ONE PALETTE PER 2×2 TILES, SO A PALETTE
+BOUNDARY MUST BE AN EVEN ROW.** M2-D's battlefields are banded — rows 0–11
+palette 1, 12–17 palette 2, 18–29 palette 3 — and `validate_battle` REFUSES
+artwork whose tile palette disagrees with its band, an odd-positioned or
+odd-sized enemy, or an enemy straddling two bands. Both first-draft grids
+were rejected, which is the check working. A composited formation then needs
+**no attribute patch at all**, and an emulated test re-derives all 64
+attribute bytes from the band rule because the compiler could be right and
+the emitter wrong.
+
+**ENEMIES ARE BACKGROUND TILES, AND THE SPRITE BUDGET IS WHY.** Four 16×24
+party members cost 24 of the 64 hardware sprites; four enemies as sprites
+would cost 24 more before a single indicator. A background enemy also has no
+size limit, which is what makes a 64×64 boss possible. **The party's vertical
+stagger is load-bearing**: 28 pixels apart against a 24-pixel sprite means no
+two members share a scanline, so the party contributes at most 2 sprites to
+any line of the hardware's 8 — `validate_battle` enforces the stagger at
+compile time.
+
 **THE 512-BYTE RESERVATION IS NOW BEING SPENT, AND "AT LEAST 512 BYTES STAY
 UNALLOCATED" IS NO LONGER THE INVARIANT.** Every allocation through M2-B came
 out of the **surplus above** the reservation — M2-A took 4 of 35, M2-B took 18
 of the remaining 31, and the reservation itself stayed whole. **M2-C is the
 first authorised draw on the reservation: 81 bytes of the 124 assignment 019
-§3 approved**, leaving free RAM **444**, remaining reservation **431** and the
-unreserved surplus **13, untouched**. So `resource_report.py` and
+§3 approved**, and M2-D drew **16 more** — leaving free RAM **428**,
+remaining reservation **415**, cumulative draw **97 of 124** with **27 left**,
+and the unreserved surplus **13, untouched**. **THE SURPLUS IS A FLOOR, NOT A
+POOL**: §3 states it is 13 bytes at the baseline AND at the maximum
+authorised allocation, so every byte above it is a reservation draw. M2-D's
+proposal described 16 as "13 from the surplus and 3 from the reservation" and
+that was wrong — decision record 0005 §1 carries the amendment, and
+`resource_report.py` caught it by printing 415 where the proposal predicted
+418. So `resource_report.py` and
 `test_internal_ram_still_has_documented_headroom` now assert **two** things,
 both stricter than the old one: **the draw must stay inside its
 authorisation** and **the surplus must not be touched at all**. A flat
@@ -1014,7 +1105,7 @@ through a window.**
 **THREE RESOURCE CONFLICTS WILL BIND M2 BEFORE ANY GAMEPLAY DESIGN DOES**, in
 this order: **internal RAM, 35 bytes** over the 512-byte protected reservation,
 against party, inventory, equipment and progression all wanting persistent
-state; **NMI duration, 111 cycles** of vblank before the water bank write
+state; **NMI duration, 109 cycles** of vblank before the water bank write
 leaves it, with an audio driver the obvious next claimant; and **fixed PRG
 bank capacity, 6,645 FRAGMENTED bytes** across banks 62 (81.6% full, one run
 of 1,507) and 63 (two runs of 4,953 and 185), with banks 2–61 holding 491,520
@@ -1030,8 +1121,17 @@ bytes of MIRRORED ADDRESS SPACE, not 1,536 extra RAM bytes**; there is no
 memory to recover there. **The 512-byte reservation exists for future systems
 and is not permanently unavailable** — 547 bytes are free, so it is met with
 a 35-byte margin, and the 35 is the margin rather than the budget. **The
-111-cycle vblank margin is a SAMPLED MINIMUM, not an allowance** for future
-NMI work.
+vblank margin is a SAMPLED MINIMUM, not an allowance** for future NMI work --
+**and it is not a constant.** It measured 111 at M2-C and **109 at M2-D**,
+on one of four workloads only (synthetic state 9; the production route, state
+0 and state 1 are unchanged at 113, 115 and 113). M2-D adds NO work to the
+steady exploration frame -- its gesture check sits inside `handle_input`'s
+A-press branch -- but `metasprite.s` gained two procs and `battle_entry.s`
+209 bytes of WORLD2, so bank 62/63 code and tables RELOCATED, and on the 6502
+an indexed read costs **+1 cycle when the index carries across a page**. That
+is the understood cause of a two-cycle shift and why only one workload moved;
+**the specific access has not been isolated.** Re-measure this figure after
+any change that moves bank 62 or 63 code.
 
 **OCCUPIED, RESERVED AND UNALLOCATED CHR UNITS ARE THREE DIFFERENT STATES.**
 Five units hold data — **0, 4, 8, 10, 12**, 3,264 bytes, verified by reading

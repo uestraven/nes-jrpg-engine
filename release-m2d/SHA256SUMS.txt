@@ -1,0 +1,4 @@
+52a3019ae9934855aae9da3156cd9cc063bf0afb0e51bc9569f717a2254d1b61  jrpg-engine-demo.nes
+a6c34893db39dd73a9b440cb28d9ace95d64fac5a21faf17c3d2baab123cdb82  world-battle-battle-menu.png
+788d6984576bb13490a00df106ec8ec4a1c2f966e544debd99f7ffce8d65c029  world-battle-battle-returned.png
+dc712da89e838254d0b4eb213e28df23ec7fd8b224c34249c82b7232a5d5906e  world-battle-battle-targeting.png

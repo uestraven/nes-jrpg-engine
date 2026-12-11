@@ -74,23 +74,45 @@ class EmulatedBattleEntryExit(_Battle):
         player between tiles on return.
         """
         s = self.s
-        s.nes.set_buttons(0, support.BUTTON_RIGHT)
-        # Catch the player mid-step, then offer the gesture on that frame.
-        for _ in range(60):
-            s.nes.run_frames(1)
-            if s.u8("player_step") != 0:
+        # **DO NOT ASSUME A DIRECTION IS WALKABLE.** The first version pressed
+        # RIGHT and SKIPPED when no step began -- and a gate run must report
+        # zero skips, so a skip here is a defect in the test rather than a
+        # tolerable outcome. The spawn's neighbours depend on authored
+        # terrain and on where NPCs happen to be standing, which is exactly
+        # the trap CLAUDE.md records. Try every direction and FAIL if none
+        # moves the player, so the test can never pass or skip vacuously.
+        started = None
+        for button in (support.BUTTON_RIGHT, support.BUTTON_LEFT,
+                       support.BUTTON_DOWN, support.BUTTON_UP):
+            s.nes.set_buttons(0, button)
+            for _ in range(40):
+                s.nes.run_frames(1)
+                if s.u8("player_step") != 0:
+                    started = button
+                    break
+            if started is not None:
                 break
-        else:
-            self.skipTest("the player never started a step")
-        s.nes.set_buttons(0, support.BUTTON_SELECT | support.BUTTON_A)
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(4)
+        self.assertIsNotNone(
+            started,
+            "no direction started a step from the spawn, so the mid-step "
+            "condition cannot be created and this test would prove nothing")
+
+        # The gesture is offered WHILE the step is still in flight.
+        s.nes.set_buttons(0, started | support.BUTTON_SELECT
+                          | support.BUTTON_A)
         s.nes.run_frames(2)
         mid = s.u8("player_step") != 0
         entered = s.in_battle()
         s.nes.set_buttons(0, 0)
-        if mid:
-            self.assertFalse(
-                entered,
-                "the battle was entered while player_step was non-zero")
+        self.assertTrue(
+            mid,
+            "the step completed before the gesture could be offered; the "
+            "window is 16 frames, so this should not happen")
+        self.assertFalse(
+            entered,
+            "the battle was entered while player_step was non-zero")
 
     def test_the_exit_gesture_leaves_the_battle_scene(self):
         s = self.s

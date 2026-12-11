@@ -1,0 +1,47 @@
+PASS exploration-has-sprites: no sprite is live before the battle, so this run cannot say anything about stale OAM
+PASS battle-entered: no battle frame became visible (phase=2 mask=30 fade=0)
+PASS battle-menu-phase: bt_phase is 2, expected the command menu
+PASS battle-chr-r0: R0 is 14, expected the battle background pair 14
+PASS battle-chr-r2: R2 is 16, expected the battle sprite unit 16
+PASS battle-font-window-intact: R1 is 2 and must stay 2 -- it holds the production font, and §4 requires that contract preserved
+PASS battle-separator-row: tile row 18 is not the backdrop tile
+PASS battle-field-composed: the battlefield's first row is all backdrop, so nothing was composed
+PASS battle-cmd-ATTACK: row 23 col 2 reads 161,180,180,161,163,171 for ATTACK; the font contract says 161,180,180,161,163,171
+PASS battle-cmd-MAGIC: row 24 col 2 reads 173,161,167,169,163 for MAGIC; the font contract says 173,161,167,169,163
+PASS battle-cmd-SKILL: row 25 col 2 reads 179,171,169,172,172 for SKILL; the font contract says 179,171,169,172,172
+PASS battle-cmd-DEFEND: row 26 col 2 reads 164,165,166,165,174,164 for DEFEND; the font contract says 164,165,166,165,174,164
+PASS battle-cmd-ITEM: row 27 col 2 reads 169,180,165,173 for ITEM; the font contract says 169,180,165,173
+PASS battle-cmd-FLEE: row 28 col 2 reads 166,172,165,165 for FLEE; the font contract says 166,172,165,165
+PASS battle-slot0-occupied: party slot 0 is empty, so the status panel check would be vacuous
+PASS battle-rendered-enemies: screen row 88 has 3 distinct colour(s); the enemy band is not reaching the framebuffer
+PASS battle-rendered-region: the battlefield shows 9 distinct colour(s) across its whole area; a composed battlefield with two palettes of artwork and an enemy formation should show several
+PASS battle-rendered-commands: screen row 188 has 2 distinct colour(s); the command text is not reaching the framebuffer
+PASS battle-sprites-live: no sprite is live in the battle
+PASS battle-sprite-columns: the live sprites occupy 5 distinct X positions; a 16-wide metasprite needs two
+PASS battle-sprites-per-scanline: scanline 40 carries 3 sprites, over the hardware's 8
+PASS battle-oam-occupancy: 25 sprites exceed OAM's 64
+INFO screenshot battle-menu: 2988 bytes PNG
+PASS battle-cursor-down: bt_cmd is 1, expected 1
+PASS battle-cursor-up: bt_cmd is 0, expected 0
+PASS battle-targeting: bt_phase is 4, expected target selection
+PASS battle-target-moves: the target cursor did not move
+INFO screenshot battle-targeting: 2994 bytes PNG
+PASS battle-animation-played: the actor's pose never changed during the demonstration dispatch
+PASS battle-anim-sprites-per-scanline: 3 sprites on one scanline during the animation, over 8 -- §7 forbids intentional flicker
+PASS battle-no-party-write: slot 0's HP went from 48 to 48; §9 forbids a command altering party state
+PASS battle-no-bad-party-request: pty_bad is 0
+PASS battle-no-text-refusal: wtext_refused is 0; a battle text update hit the queue budget
+PASS battle-no-bad-text: wtext_bad is 0; the scene made an out-of-range text request
+PASS battle-exited: the battle never returned to a settled exploration frame
+PASS return-map: demo_map is 0, was 0
+PASS return-position: the player came back at (8,7), left from (8,7)
+PASS return-facing: player_dir is 0, was 0
+PASS return-suppression-armed: trans_sup_valid is clear, so a transition trigger on the return tile would fire immediately
+PASS return-sprite-bank: R2 is 4, expected the exploration sprite set 4
+PASS return-window-a: window A holds bank 0, expected the resource bank
+PASS return-render-mask: ppu_mask is 28, was 28 before the battle
+PASS return-sprites-live: no sprite is live after returning, so the player is not being drawn
+INFO screenshot battle-returned: 258 bytes PNG
+PASS battle-entered-twice: the second entry failed
+PASS battle-exited-twice: the second exit failed
+PASS return-position-twice: after two battles the player is at (8,7), left from (8,7)

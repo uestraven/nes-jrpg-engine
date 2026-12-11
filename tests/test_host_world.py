@@ -4532,17 +4532,38 @@ class HostPartyStateContract(unittest.TestCase):
         self.assertEqual(int(m.group(1), 16), 166,
                          "zero page grew; M2-C takes none of it")
 
-    def test_the_linked_bss_is_the_recorded_figure(self):
+    #: WHO ALLOCATED WHAT, in order. The BSS total is the SUM of these, and
+    #: naming the terms is the whole point: this test pinned the total at
+    #: 670 and M2-D's approved 16 bytes failed it, which told a reader
+    #: nothing about which allocation had changed. A later milestone adds a
+    #: ROW here rather than editing a magic number -- and if the sum stops
+    #: matching the linker, the diff says exactly which term is wrong.
+    BSS_CONTRIBUTIONS = (
+        ("through M2-B", 589),
+        ("M2-C party state", 81),
+        ("M2-D battle scene state", 16),
+    )
+
+    def test_the_linked_bss_is_the_sum_of_its_recorded_allocations(self):
         if not WORLD_MAP_FILE.exists():
             self.skipTest("run `make world` first")
         m = re.search(r"^BSS\s+\w+\s+\w+\s+([0-9A-F]{6})",
                       WORLD_MAP_FILE.read_text(), re.M)
         bss = int(m.group(1), 16)
-        self.assertEqual(bss, 670,
-                         f"BSS is {bss}; M2-B left it at 589 and the party "
-                         f"arrays add exactly 81")
+        want = sum(n for _, n in self.BSS_CONTRIBUTIONS)
+        self.assertEqual(
+            bss, want,
+            f"the linker says BSS is {bss} and the recorded allocations sum "
+            f"to {want}: "
+            + ", ".join(f"{label} {n}"
+                        for label, n in self.BSS_CONTRIBUTIONS)
+            + ". An allocation has been made without being recorded, or a "
+              "recorded one has changed size.")
         free = 2048 - (166 + 256 + 256 + 256 + bss)
-        self.assertEqual(free, 444)
+        self.assertEqual(
+            free, 428,
+            f"free internal RAM is {free}; decision 0005 records 428 after "
+            f"M2-D's 16-byte draw")
 
     def test_the_reservation_draw_is_inside_its_authorisation(self):
         """§3 approves at most 124 bytes and requires the surplus be left
@@ -4971,16 +4992,36 @@ class HostBattleSceneContract(unittest.TestCase):
                 f"battle.s names {name}; the scene body runs inside a far "
                 f"call and a second one would nest")
 
-    def test_the_lifecycle_makes_exactly_one_far_call_per_frame(self):
+    def test_no_single_path_makes_two_far_calls(self):
+        """§4: one far call per frame, and NEVER a nested one.
+
+        **COUNTING THE SITES IN THE FILE WAS THE WRONG TEST.** The first
+        version pinned the total at two -- compose and the per-frame call --
+        and adding `battle_apply_palettes` for the battle's own fade made it
+        three, so a legitimate addition failed a gate. The number of entry
+        points is not the invariant.
+
+        What IS the invariant: no single `.proc` makes two far calls, so no
+        one path can have a second in flight while the first is running; and
+        the per-frame path makes exactly one. That holds however many entry
+        points the lifecycle grows.
+        """
         code = self.code_only(self.ENTRY)
-        self.assertEqual(
-            code.count("jmp far_call") + code.count("jsr far_call"), 2,
-            "battle_entry should make exactly two far calls in source -- one "
-            "to compose and one per frame")
-        body = code[code.index(".proc battle_frame"):]
-        body = body[:body.index(".endproc")]
-        self.assertEqual(body.count("far_call"), 1,
-                         "battle_frame does not make exactly one far call")
+        procs = re.findall(r"^\.proc (\w+)\n(.*?)^\.endproc",
+                           code + "\n", re.M | re.S)
+        self.assertGreaterEqual(len(procs), 4, "battle_entry.s has no procs")
+        callers = {}
+        for name, body in procs:
+            n = body.count("jsr far_call") + body.count("jmp far_call")
+            if n:
+                callers[name] = n
+            self.assertLessEqual(
+                n, 1,
+                f"{name} makes {n} far calls; one path with two risks the "
+                f"nesting §4 forbids")
+        self.assertIn("battle_frame", callers,
+                      "the per-frame path makes no far call at all")
+        self.assertEqual(callers["battle_frame"], 1)
 
     def test_the_scene_body_never_reads_the_exploration_tileset(self):
         """Window A holds the BATTLE bank while the scene runs, so the
@@ -5166,3 +5207,176 @@ class HostBattleSceneContract(unittest.TestCase):
                / "0005-m2d-battle-scene-allocations.md")
         self.assertTrue(dec.exists(), "decision 0005 is missing")
         self.assertIn("FLOOR, not a pool", dec.read_text())
+
+
+class HostBattleCharacterDesigns(unittest.TestCase):
+    """§7 and the architectural decision: FOUR DISTINCT DESIGNS.
+
+    The first version of M2-D shared one silhouette across all four party
+    members and distinguished them by sprite palette alone. The architect
+    required genuinely different designs before the owner-validation
+    package, so this is what stops a future change quietly collapsing them
+    back into one sheet.
+    """
+
+    ROOT = REPO / "assets" / "world" / "battle"
+
+    def battle(self):
+        return support.battle_resources()
+
+    def sheets(self):
+        b = self.battle()
+        paths = [REPO / "assets" / "world" / rel
+                 for rel in b["character_sheets"]]
+        for p in paths:
+            self.assertTrue(p.exists(), f"{p} is missing")
+        return paths
+
+    @staticmethod
+    def frames(path):
+        """{name: the 24 rows}, in order."""
+        out, name, rows = {}, None, []
+        for line in path.read_text().splitlines():
+            t = line.strip()
+            if not t or t.startswith("#"):
+                continue
+            if t.startswith("frame "):
+                name = t[6:].strip()
+                out[name] = rows = []
+                continue
+            if name is not None:
+                rows.append(t)
+        return out
+
+    def test_there_is_one_sheet_per_party_slot(self):
+        self.assertEqual(len(self.sheets()), support.PTY_MAX,
+                         "there is not one character sheet per party slot")
+
+    def test_every_sheet_has_the_same_poses_in_the_same_order(self):
+        """BT_POSE_* NAMES AN INDEX. A sheet that renamed or reordered a pose
+        would silently make BT_POSE_ATTACK mean something else for that
+        character."""
+        orders = [list(self.frames(p)) for p in self.sheets()]
+        for i, order in enumerate(orders[1:], start=1):
+            self.assertEqual(
+                order, orders[0],
+                f"character sheet {i} has poses {order} and sheet 0 has "
+                f"{orders[0]}")
+        self.assertGreaterEqual(len(orders[0]), 9,
+                                "§7 lists nine distinct poses plus an idle "
+                                "variant")
+
+    def test_the_four_designs_are_genuinely_different_artwork(self):
+        """NOT FOUR PALETTES. Compare the actual pixels of the idle pose:
+        two sheets whose idle frames were identical would be a palette swap
+        wearing four filenames."""
+        idles = []
+        for p in self.sheets():
+            frames = self.frames(p)
+            first = next(iter(frames))
+            idles.append((p.name, "".join(frames[first])))
+        for i in range(len(idles)):
+            for j in range(i + 1, len(idles)):
+                ni, ri = idles[i]
+                nj, rj = idles[j]
+                differing = sum(1 for a, b in zip(ri, rj) if a != b)
+                with self.subTest(pair=(ni, nj)):
+                    self.assertGreater(
+                        differing, 20,
+                        f"{ni} and {nj} differ in only {differing} pixels of "
+                        f"their idle pose; that is a palette swap, not a "
+                        f"distinct design")
+
+    def test_every_frame_is_sixteen_by_twenty_four(self):
+        """§7: the approved dimensions are mandatory."""
+        for p in self.sheets():
+            for name, rows in self.frames(p).items():
+                with self.subTest(sheet=p.name, frame=name):
+                    self.assertEqual(len(rows), support.BT_SPRITE_H,
+                                     f"{name} has {len(rows)} rows")
+                    for r in rows:
+                        self.assertEqual(len(r), support.BT_SPRITE_W,
+                                         f"{name} row {r!r}")
+
+    def test_the_sprite_tiles_fit_the_pattern_table(self):
+        """Four designs x ten poses x six tiles is 240 of the 256 a tile
+        index can name, and the whole 4 KiB sprite pattern table."""
+        sheets = self.sheets()
+        poses = len(self.frames(sheets[0]))
+        tiles = len(sheets) * poses * support.BT_SPRITE_TILES
+        self.assertLessEqual(
+            tiles + 3, 256,
+            f"{tiles} pose tiles plus 3 icons exceed the 256 a sprite tile "
+            f"index can name")
+        gen = REPO / "build" / "generated" / "world_battle.inc"
+        if not gen.exists():
+            self.skipTest("run `make world-assets` first")
+        text = gen.read_text()
+        self.assertIn("BT_CHR_SPR_UNITS      = 4", text,
+                      "the scene does not claim four sprite CHR units, so "
+                      "240 tiles cannot be addressable")
+
+    def test_the_scene_maps_four_sprite_units(self):
+        src = (REPO / "src" / "world" / "battle.s").read_text()
+        self.assertIn("MMC3_CHR_SPR_R2 + BT_CHR_SPR_UNITS", src,
+                      "battle.s does not map the four sprite registers")
+
+    def test_the_design_follows_the_slot_not_the_character_id(self):
+        """The sheets are authored in SLOT order, so a party in slots 0 and 3
+        shows designs 0 and 3. Reading pty_id here would show the designs of
+        whichever characters happened to be in them."""
+        src = (REPO / "src" / "world" / "battle.s").read_text()
+        body = src[src.index(".proc bt_compose"):]
+        body = body[:body.index(".endproc")]
+        self.assertIn("bt_char_offset", body)
+        self.assertNotIn(
+            "lda pty_id, x\n        clc\n        adc bt_pose", body,
+            "the pose lookup is keyed on pty_id rather than the slot")
+
+
+class HostM2dValidationPackage(unittest.TestCase):
+    """§12: the Executive validation package, and the records it must not
+    disturb."""
+
+    TOOL = REPO / "tools" / "make_m2d_package.py"
+
+    def test_the_packager_exists_and_refuses_the_accepted_directories(self):
+        self.assertTrue(self.TOOL.exists())
+        text = self.TOOL.read_text()
+        for name in ("release", "release-demo", "release-engine", "evidence"):
+            self.assertIn(
+                f'"{name}"', text,
+                f"the packager does not protect {name}/, which §2 requires "
+                f"preserved")
+        self.assertIn("refusing to write into", text,
+                      "the packager warns instead of refusing")
+
+    def test_the_checklist_covers_all_twelve_items(self):
+        """§12 names twelve things the Executive must be able to assess."""
+        text = self.TOOL.read_text()
+        for phrase in ("Battle entry presentation", "Battlefield composition",
+                       "Environmental variety",
+                       "Character appearance and identity",
+                       "Front and back row positioning",
+                       "Enemy artwork and formations",
+                       "Interface readability",
+                       "Menu navigation and targeting",
+                       "Animation presentation",
+                       "Sprite stability and visual artifacts",
+                       "Return to exploration",
+                       "Overall presentation quality"):
+            self.assertIn(phrase, text,
+                          f"the checklist is missing {phrase!r}")
+
+    def test_the_package_states_what_is_not_implemented(self):
+        """A validation package that let the Executive believe combat works
+        would be the worst kind of documentation defect."""
+        text = self.TOOL.read_text()
+        self.assertIn("NO COMBAT IS IMPLEMENTED", text)
+        self.assertIn("provisional", text.lower())
+
+    def test_the_controller_instructions_name_the_real_gestures(self):
+        text = self.TOOL.read_text()
+        for gesture in ("SELECT held + A", "B held + SELECT", "START"):
+            self.assertIn(gesture, text,
+                          f"the instructions do not name {gesture!r}")
