@@ -7,7 +7,7 @@ until the corrections are approved.
 
 | | |
 |---|---|
-| source revision | `5b4315eb6a2b6794a24757061c48044d9a1aeb9f` |
+| source revision | `c928c1218a241675b04de13cd85694563b31f5d3` |
 | | **WITH UNCOMMITTED CHANGES** |
 | captures | frames the independent emulator rendered during the authentic `world-battle` qualification item |
 | scaling | integer nearest-neighbour — 3x for full frames, 4x for close-ups. No filtering, so a pixel is a pixel |
