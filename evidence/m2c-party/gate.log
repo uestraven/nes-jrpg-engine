@@ -63,7 +63,7 @@ unset JRPG_QUICK; python3 -I tools/gate_runner.py \
 PARALLEL QUALIFICATION GATE
 ==============================================================================
 ROM SHA-256 before : 97384f50d1063c4c78aaa5c2b2c4062353aacfae82321f5c851b83d179561a17
-inventory          : 1050 tests, discovered
+inventory          : 1052 tests, discovered
 long runs          : 6 (one per worker, from the skip_if_quick guard)
                      test_emulated_world.EmulatedWorldStability.test_ten_minutes_of_streaming_leaves_every_invariant_intact
                      test_emulated_world.EmulatedEntityStability.test_the_qualified_two_npc_workload_sustains_the_full_run
@@ -74,8 +74,8 @@ long runs          : 6 (one per worker, from the skip_if_quick guard)
 workers            : 4 on 8 available CPUs
   worker 0:  263 tests, including 2 long run(s)
   worker 1:  263 tests, including 2 long run(s)
-  worker 2:  262 tests, including 1 long run(s)
-  worker 3:  262 tests, including 1 long run(s)
+  worker 2:  263 tests, including 1 long run(s)
+  worker 3:  263 tests, including 1 long run(s)
 partition          : validated -- every test scheduled exactly once
 
 ==============================================================================
@@ -83,19 +83,19 @@ WORKER RESULTS
 ==============================================================================
   worker  exit  tests   pass  fail  err  skip  xfail   seconds  result
   (seconds is each worker's OWN measurement, from its result file)
-       0     0    263    263     0    0     0      0    1535.8  ok
-       1     0    263    263     0    0     0      0    1486.4  ok
-       2     0    262    262     0    0     0      0    1417.8  ok
-       3     0    262    262     0    0     0      0     719.0  ok
+       0     0    263    263     0    0     0      0    1535.0  ok
+       1     0    263    263     0    0     0      0    1461.9  ok
+       2     0    263    263     0    0     0      0    1409.6  ok
+       3     0    263    263     0    0     0      0     718.2  ok
 
 ==============================================================================
 INVENTORY RECONCILIATION
 ==============================================================================
-  expected (discovered)      1050
-  started (distinct)         1050
-  starts (with repeats)      1050
-  terminal outcomes recorded 1050
-  PASSING                    1050
+  expected (discovered)      1052
+  started (distinct)         1052
+  starts (with repeats)      1052
+  terminal outcomes recorded 1052
+  PASSING                    1052
   missing                    0  []
   duplicated                 0  []
   unexpected                 0  []
@@ -116,8 +116,8 @@ ARTIFACT IDENTITY
 ==============================================================================
 QUALIFICATION REPORT
 ==============================================================================
-  tests expected / executed  1050 / 1050
-  passed                     1050
+  tests expected / executed  1052 / 1052
+  passed                     1052
   failed                     0
   errored                    0
   skipped                    0
@@ -125,17 +125,17 @@ QUALIFICATION REPORT
   unexpected successes       0
   workers                    4
   available CPUs             8
-  slowest worker             1535.8 s
-  fastest worker             719.0 s
-  worker time spread         816.8 s   (53% idle on the least loaded)
-  sum of worker time         5159.0 s
-  TOTAL WALL CLOCK           1536.1 s
-  parallel efficiency        0.84  (sum of worker time / wall x workers)
+  slowest worker             1535.0 s
+  fastest worker             718.2 s
+  worker time spread         816.7 s   (53% idle on the least loaded)
+  sum of worker time         5124.8 s
+  TOTAL WALL CLOCK           1535.3 s
+  parallel efficiency        0.83  (sum of worker time / wall x workers)
   peak child RSS             80 MiB (sum over workers, as the kernel reports it)
   ROM SHA-256                97384f50d1063c4c78aaa5c2b2c4062353aacfae82321f5c851b83d179561a17
   worker logs                build/gate-parallel/worker-*.log
 
 ==============================================================================
-VERDICT: PASS -- 1050 tests, every one with a terminal outcome of pass,
+VERDICT: PASS -- 1052 tests, every one with a terminal outcome of pass,
          inventory reconciled, artifacts unchanged
 ==============================================================================

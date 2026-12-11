@@ -325,13 +325,21 @@ tests were deferred from that assignment and are included here.
 | | |
 |---|---|
 | command | `make test-parallel`, four workers |
-| **tests expected / executed** | **1,050 / 1,050** |
-| passed | **1,050** |
+| **tests expected / executed** | **1,052 / 1,052** |
+| passed | **1,052** |
 | failed / errored / **skipped** | **0 / 0 / 0** |
 | missing / duplicated / unexpected | **0 / 0 / 0** |
 | unexpected successes | 0 |
-| wall clock | **1,536 s** on the slowest worker |
+| wall clock | **1,535 s** on the slowest worker |
 | **verdict** | **PASS** |
+
+**THIS GATE WAS RUN TWICE, AND THE SECOND RUN IS THE AUTHORITATIVE ONE.**
+The first reported 1,050 / 1,050 and was authoritative for the commit it ran
+on — but fixing the isolated-build allowlist (§9) added two host tests
+afterwards, so the tree then held 1,052. A gate that omits two tests present
+in the tree is not the "full reconciled regression inventory" §8 asks for, so
+it was re-run rather than reported with a footnote. Evidence:
+`evidence/m2c-party/gate.log` is the 1,052-test run.
 
 **The count accounts exactly, and that is the check that matters** — the
 runner reconciles test identifiers as set algebra, where a count alone would
@@ -342,7 +350,8 @@ pass while running one test twice and omitting another:
 | M2-B's gate | 951 |
 | **+ 018-A, deferred into this gate** | **+32** |
 | + M2-C | **+67** (39 emulated, 28 host) |
-| | **1,050** |
+| + the allowlist test, §9 | **+2** (host) |
+| | **1,052** |
 
 **Zero skips.** The party fixture is built by `make all`, so
 `PartySession`'s `SkipTest` path is never taken — that is why the fixture had
