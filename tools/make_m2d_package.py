@@ -18,6 +18,19 @@ THE SCREENSHOTS COME FROM THE MESEN QUALIFICATION RUN, not from a separate
 capture: they are the frames the independent emulator actually rendered while
 the authentic `world-battle` item was passing, so what the Executive sees in
 the package is what the qualification observed.
+
+**WHY THERE ARE NOW SEVEN AND NOT THREE.** The first package carried the
+command menu, the targeting state and the returned exploration frame. The
+Executive's playtest returned item 2 (battlefield composition) as FAIL, item 8
+(menu navigation) as FAIL and item 6 (enemy artwork and formations) as HOLD --
+and none of those three can be judged from that trio: two of them are about
+artwork the trio never shows. The re-review assignment asks for evidence of
+the command menu with a visible indicator, the targeting state, all THREE
+formations and the returned frame, which is six; the seventh is the second
+battlefield, because the assignment also requires the selection indicator be
+obvious against CAVERN as well as MEADOW. Every one is a frame the
+qualification run rendered, so the package did not grow by adding captures --
+it grew by keeping more of what the run already produced.
 """
 import argparse
 import hashlib
@@ -143,6 +156,7 @@ scene is never entered from a half-finished movement.
 | Input | Effect |
 |---|---|
 | **UP / DOWN** | move the command cursor (wraps both ways) |
+| | the **`>`** to the left of the command list is your current selection |
 | **A** | choose |
 | **B** | cancel — back out of a submenu or of targeting |
 | **LEFT / RIGHT** | choose a target |
@@ -172,11 +186,26 @@ Hold **B** and press **SELECT** to cycle:
 
 * **FOUR GRUBS** — four small enemies in a line.
 * **MIXED** — one larger creature and two small ones at different depths.
-* **THE WARDEN** — a single 64 × 64 pixel boss.
+* **THE WARDEN** — a single boss, **four tiles square: 32 × 32 pixels**.
+
+All three face **right**, toward the party. They were front-facing in the
+previous build and that is the defect you reported.
 
 Enemies are drawn as **background** artwork, not sprites. That is what makes
 four party members and a boss this large fit the hardware's 64-sprite limit
 at once.
+
+> **ON THE BOSS'S SIZE, WHICH YOU PUT ON HOLD.** You wrote that it "actually
+> feels small but it could be the forward-facing defect throwing me off".
+> Investigating that found a documentation error rather than a judgement
+> error: **every earlier statement of the boss's pixel size was wrong by a
+> factor of two in each axis.** A `tiles` entry is one 8 × 8 tile, so the
+> four-by-four WARDEN is 32 × 32 pixels and covers a QUARTER of the area the
+> documents claimed. Your impression was correct and the figure was not.
+> **No dimensional change has been made** — the assignment authorises none —
+> and the mass has been redistributed within the same four-by-four box
+> instead. If it still lacks presence, that is now a size decision to take
+> with the real number in front of you.
 
 ### The four party members
 
@@ -228,6 +257,29 @@ automated `world-battle` qualification run, not separate captures.
 
 ---
 
+## What changed since your playtest
+
+Only two things, and both are presentation:
+
+1. **The enemies now face right, toward the party.** All three designs were
+   redrawn in profile. Investigating the report also found that the enemy
+   body colour was the same palette entry as the MEADOW sky — so the
+   creatures were literally invisible against it and what you were reading as
+   a front-facing face was the **black negative space around them**, two
+   white eye dots included. The body is now a colour that differs from both
+   battlefields' backgrounds.
+2. **The command menu has a visible cursor** — a `>` immediately left of the
+   current command. It moves with UP and DOWN, wraps both ways, and stays
+   where it is while you are choosing a target or inside a submenu. It is a
+   background character rather than a sprite, so it is a different kind of
+   thing from the acting-character arrow, the targeting diamond and the
+   Resonance mark, all three of which are sprites.
+
+Nothing else was touched: no combat, no new mechanic, no layout change, no
+party or formation change, no new RAM.
+
+---
+
 ## Known limitations
 
 1. **No combat.** Every command reports what it would do and changes
@@ -242,6 +294,18 @@ automated `world-battle` qualification run, not separate captures.
    menu, because reaching them needs combat.
 6. **The battlefield does not scroll** and is not meant to.
 7. **No sound.** Audio is a later milestone.
+8. **An enemy occupies a rectangle of background tiles**, and the empty part
+   of that rectangle is filled with the battlefield's own palette-1 colour
+   rather than being transparent. In MEADOW that is the sky and the fill is
+   invisible; in CAVERN it is a dark brown and you may see a faint box
+   around each creature. Real transparency is not available to a background
+   tile on this hardware without a different palette layout, and that is a
+   decision rather than a fix.
+9. **Cancelling target selection returns to the ability submenu**, even for
+   ATTACK, which never opened one — so a second B press is needed to get back
+   to the command list. Found while testing the cursor, left alone because
+   the re-review assignment scopes only the two presentation defects, and
+   recorded here rather than silently changed.
 
 ---
 
@@ -253,13 +317,13 @@ you saw.
 | # | | PASS / observation |
 |--:|---|---|
 | 1 | **Battle entry presentation** — does the fade into battle read well? | |
-| 2 | **Battlefield composition** — enemies left, party right, interface below: does the screen read clearly? | |
+| 2 | **Battlefield composition** — enemies left, party right, interface below: does the screen read clearly? **(RE-REVIEW — was FAIL)** | |
 | 3 | **Environmental variety** — are MEADOW and CAVERN convincingly different places? | |
 | 4 | **Character appearance and identity** — are the four distinguishable at a glance? | |
 | 5 | **Front and back row positioning** — is it obvious who is forward? | |
-| 6 | **Enemy artwork and formations** — do all three formations read, including the boss? | |
+| 6 | **Enemy artwork and formations** — do all three formations read, including the boss? **(RE-REVIEW — was HOLD)** | |
 | 7 | **Interface readability** — are the command list and the party status legible? | |
-| 8 | **Menu navigation and targeting** — does moving, choosing and cancelling feel right? | |
+| 8 | **Menu navigation and targeting** — does moving, choosing and cancelling feel right, and is the current selection always obvious? **(RE-REVIEW — was FAIL)** | |
 | 9 | **Animation presentation** — do the advance, pose and return read as an action? | |
 | 10 | **Sprite stability and visual artifacts** — any flicker, tearing, dropped or stray sprites? | |
 | 11 | **Return to exploration** — do you come back exactly where you left? | |

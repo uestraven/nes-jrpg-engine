@@ -94,6 +94,37 @@ The approved **B2 twelve-frame palette fade** is the presentation baseline
 (§5). The ramp `1,1,1,1,2,2,2,2,3,3,4,4` is owner-approved and locked;
 `HostApprovedFadeRamp` holds it and M2-D does not touch it.
 
+### THE DIRECT-LOAD PATH MUST BE AT FULL BRIGHTNESS BEFORE IT LOADS
+
+**This was M2-D's blocking defect, and it shipped a black screen past a
+passing qualification.**
+
+`load_scene` installs the destination's palettes through
+`world_load_palettes` and `ms_load_sprite_palette`, and **both apply
+`fade_colour`**. So the brightness state at the moment of the load decides
+what is installed — and `main_loop` cleared `fade_level` **after** the load,
+not before.
+
+A **walked** transition is fine: it fades out, loads dark *deliberately*, and
+fades in. A **direct** load following a `fade_out` is not: the palettes go in
+black, and clearing the variable afterwards changes the variable without
+rewriting the PPU.
+
+> **If a scene load takes the no-fade path, the brightness state must already
+> be full brightness when the scene's palettes are installed.**
+
+Measured on `8f781b9`: `load_scene` entered at `fade_level` 4, both palette
+loaders ran at 4, the returned background palette was **all `$0F`**, and
+`ppu_mask` was 28 with 24 live sprites over a correct nametable. **Every
+logical return assertion passed**, and the shipped
+`world-battle-battle-returned.png` was 256 × 240 with **exactly one distinct
+colour**.
+
+**The battle exit is the only thing that reaches it** — it is the one
+producer of "`fade_out`, then a direct load" — but the flaw is in the
+direct-load path, so that is where it is corrected: `fade_level = 0` moved to
+**before** `load_scene`, and the post-load clear removed as redundant.
+
 ### THE RAMP IS SHARED AND THE PALETTE SOURCE IS NOT
 
 **`fade_in` cannot be used to fade a battle up.** It walks the approved ramp
@@ -104,6 +135,16 @@ scene replaced every battle palette with the overworld's: measured, the
 battle background palette came back **byte-identical to exploration's** and
 the interface text rendered orange instead of white. The composition was
 right and the colours were the previous scene's.
+
+**AND THE EXIT HAD THE MIRROR OF THE SAME DEFECT.** `battle_enter` used the
+generic `fade_out` on the way out, which wrote darkened **exploration**
+palettes over the still-visible battlefield. Measured: on the first frame of
+the exit fade, background palette 1 went from the battle's `0F 21 30 18` to
+`0F 0F 01 21` — exploration's `0F 01 11 31` darkened one step. The
+battlefield visibly changed colour as it began to darken. `battle_fade_out`
+now mirrors `battle_fade_in`. **Entry's `fade_out` is correct and stays**,
+because exploration is on screen there and the map's palettes are the right
+source.
 
 So `battle_fade_in` walks **`fade_seq` itself** — the same table, exported
 rather than copied, because a second copy of an owner-approved presentation
@@ -189,12 +230,47 @@ only; the battle scene does not scroll, so no ring and no second nametable.
 |---|---|---|
 | battlefield | rows 0–17 | environment background, enemy artwork (background tiles) |
 | message | rows 19–21 | demonstration feedback, ≤ 28 characters |
-| command menu | rows 22–29, cols 1–12 | ATTACK, MAGIC, SKILL, DEFEND, ITEM, FLEE |
+| command menu | rows 22–29, col 1 cursor, cols 2–12 labels | ATTACK, MAGIC, SKILL, DEFEND, ITEM, FLEE |
 | party status | rows 22–29, cols 15–31 | **one row per member**: `NAME` then the HP figure |
 
 **Party and enemy sprites live over the battlefield region**; the two
 interface regions are **background tiles only**, so no interface text can be
 lost to a sprite-per-scanline limit.
+
+### The command cursor, and why it is a background glyph
+
+**The Executive's playtest found there was no visible selection at all:**
+"there is no cursor telling me my current selection." `BT_F_CURSOR` was
+defined in `world.inc` and set by `bt_input`'s `redraw_cursor` on every move,
+and **nothing ever read it** — so the menu navigated perfectly and invisibly.
+`bt_cmd` was always correct, which is why `EmulatedBattleInterface`'s
+navigation tests and two Mesen checks that read it passed throughout.
+
+`bt_cursor_draw` writes a **`>` at column 1** of the command panel, one row
+per command, derived from `bt_cmd` alone:
+
+| | |
+|---|---|
+| where | column 1 — the panel border is column 0 and the labels start at column 2 |
+| what | `>` on the selected row, a space on the other five |
+| when | once in `bt_static_text`, and on any frame `BT_F_CURSOR` is set |
+| cost | **six one-character writes = 30 of the 84-byte queue budget**, and only on a frame where the selection moved |
+| RAM | **none.** The selection is already in `bt_cmd` |
+
+**Why the whole column, every time.** Erasing only the previous row needs the
+previous row remembered, and a remembered row can disagree with `bt_cmd` —
+which is the stale-marker failure mode exactly. Rewriting all six from
+`bt_cmd` makes a stale cursor *unrepresentable*.
+
+**Why a background glyph rather than a sprite.** The acting-character arrow,
+the targeting indicator and the Resonance mark are **all sprites**, so a
+background character is unmistakably a different kind of thing from every one
+of them. It also costs no sprite, so §5's 64-sprite budget and the
+eight-per-scanline limit are untouched, and it cannot flicker.
+
+**It does not change with the battlefield.** The command panel is background
+palette 3, which is identical in MEADOW and CAVERN — and the Mesen item reads
+the glyph out of the nametable in both rather than taking that on trust.
 
 ### Why the interface is at the bottom, and tile-aligned
 
@@ -299,6 +375,48 @@ budget work: four enemies as sprites would need 24 more and a large boss far
 more than that. It also means an enemy can be larger than any sprite
 arrangement allows.
 
+#### What a background enemy costs instead: no transparency, and a colour it must avoid
+
+An enemy is a **rectangle** of background tiles composited into the
+battlefield, so every cell of that rectangle shows *something*. There is no
+transparency, and two consequences follow that the first version of the
+artwork got wrong in both directions:
+
+* **Colour 0 is the shared backdrop at `$3F00`, which is black.** A colour-0
+  pixel inside an enemy does not show the sky behind it — it punches a black
+  hole in it.
+* **An enemy must sit in a band whose palette is its own** (the compiler
+  enforces it), and in MEADOW that palette's **colour 1 is the sky**. The
+  first artwork drew its bodies in colour 1 and its surroundings in colour 0,
+  so the creatures were **invisible against the sky and their negative space
+  was a black rectangle with two white eye dots in it**. That is what the
+  Executive was reading as a front-facing face, and reorienting the
+  silhouettes alone would not have changed it.
+
+The contract is therefore: **colour 1 is the filler** — matching the MEADOW
+sky exactly and the CAVERN wall closely — and the creature is drawn in
+**colours 3 and 2**, which differ from the background in both environments.
+`field.battletiles` states it at the site and `HostBattleEnemyFacing` asserts
+it, including that no enemy uses colour 0 at all.
+
+**The residual artifact is the CAVERN filler.** There, palette 1's colour 1
+is a dark brown against a black field, so each enemy carries a faint box.
+That is a palette-layout decision rather than a defect, and it is recorded as
+a limitation.
+
+#### The boss is 32 × 32 pixels, and six documents said double that
+
+A `tiles` entry is **one 8 × 8 tile**, so the four-by-four WARDEN is
+**32 × 32 pixels** — a quarter of the area the `64 × 64` figure claimed. The
+figure was wrong in `battle.json`, `field.battletiles`, `M2D_REPORT.md`,
+`M2D_HANDOFF.md`, `CLAUDE.md` and the validation package. Nothing computed
+from it, so nothing behaved incorrectly; what it did was make the Executive's
+"the boss actually feels small" read as a judgement call when it was an
+accurate observation about a figure that was wrong. **No dimensional change
+has been made** — the mass was redistributed inside the same box — and
+`HostBattleEnemyFacing` now pins the pixel dimensions so the arithmetic
+cannot drift again.
+
 **Eight sprites per scanline is the hardware limit.** Four 16-pixel-wide
 party members on the same scanline is **8 sprites exactly** — at the limit and
 not over it — which is why the party positions are **vertically staggered**
@@ -376,3 +494,21 @@ clear:
 5. **The scene-specific memory overlay is M2-E's**, so exploration's 533
    bytes of idle working memory stay idle during battle rather than being
    reused.
+6. **Entries 1–3 of SPRITE palettes 1–3 are never written by the ROM**, and
+   that predates M2-D. Proved by marking all sixteen sprite palette bytes
+   with a value the ROM never writes and forcing a scene load: it rewrote
+   sprite palette 0 and **only the backdrop mirrors** of palettes 1–3.
+   Exploration draws all 24 of its sprites with palette 0, so nothing is
+   affected; on hardware those entries are power-on indeterminate. After a
+   battle they are **black** rather than indeterminate, because
+   `battle_fade_out` darkens all four. Defining them is content work, out of
+   M2-D's scope.
+7. **An enemy's rectangle has no transparency**, so in CAVERN its colour-1
+   filler shows as a faint dark-brown box. §5 above carries the reasoning;
+   removing it needs a different palette layout, not a redraw.
+8. **Cancelling target selection returns to `BT_PHASE_SUBMENU` even for
+   ATTACK**, which never opened one, so a second B press is needed to reach
+   the command list. Found while qualifying the command cursor. Pre-existing,
+   outside the playtest-correction scope, and recorded rather than silently
+   changed — `EmulatedBattleCommandCursor` asserts the behaviour as it is so
+   that a future change to it is a deliberate one.

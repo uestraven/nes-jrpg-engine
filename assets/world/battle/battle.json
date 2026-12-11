@@ -60,34 +60,34 @@
     }
   ],
 
-  "$enemy_comment": "An enemy is a RECTANGLE OF BACKGROUND TILES. §8 requires background-based rendering and the sprite budget is why: four 16x24 party members already cost 24 of 64 sprites. It also means an enemy has no sprite-size limit, which is what makes the 64x64 boss possible. Dimensions must be EVEN in tiles so that an even-aligned placement occupies whole attribute quadrants and can never share one with the battlefield.",
+  "$enemy_comment": "An enemy is a RECTANGLE OF BACKGROUND TILES. §8 requires background-based rendering and the sprite budget is why: four 16x24 party members already cost 24 of 64 sprites. It also means an enemy has no sprite-size limit, which is what makes the 4x4-tile boss possible at all. Dimensions must be EVEN in tiles so that an even-aligned placement occupies whole attribute quadrants and can never share one with the battlefield.",
   "enemies": [
     {
       "name": "GRUB",
       "palette": 1,
-      "tiles": [
-        ["s_tl", "s_tr"],
-        ["s_bl", "s_br"]
+"tiles": [
+        ["g00", "g01"],
+        ["g10", "g11"]
       ]
     },
     {
       "name": "HOWLER",
       "palette": 1,
-      "$comment": "Three tiles wide would be ODD and would share an attribute quadrant with the field, so the mixed-size enemy is four wide with its outer columns transparent-to-field. Four wide, two tall.",
-      "tiles": [
-        ["m_tl", "m_tm", "m_tm", "m_tr"],
-        ["m_bl", "m_bm", "m_bm", "m_br"]
+      "$comment": "FOUR TILES WIDE AND TWO TALL -- 32 x 16 pixels. Three wide would be ODD and would share an attribute quadrant with the field. A quadruped IN PROFILE FACING RIGHT: haunches and tail on the left, shoulders rising to a head with two eyes on the right, four legs beneath.",
+"tiles": [
+        ["m00", "m01", "m02", "m03"],
+        ["m10", "m11", "m12", "m13"]
       ]
     },
     {
       "name": "WARDEN",
       "palette": 1,
-      "$comment": "The boss: 4 x 4 tiles, 64 x 64 pixels, built from a small repeated set because sixteen unique tiles of provisional artwork is sixteen tiles of CHR spent on a fixture.",
-      "tiles": [
-        ["l_horn",  "l_fill", "l_fill", "l_horn_r"],
-        ["l_fill",  "l_eye",  "l_eye",  "l_fill"],
-        ["l_claw",  "l_jaw",  "l_jaw",  "l_claw"],
-        ["l_foot",  "l_fill", "l_fill", "l_foot"]
+      "$comment": "The boss: 4 x 4 tiles, which is **32 x 32 PIXELS** -- see the note in field.battletiles. Every earlier statement of the pixel size was wrong by a factor of two in each axis. REDRAWN after the Executive playtest in a THREE-QUARTER-RIGHT stance so it confronts the party: horns swept back to the LEFT, crowned head and eyes at the upper RIGHT, teeth at the leading edge, one arm reaching right to a claw, and a planted two-legged stance filling the lower box. NO dimensional change -- item 6 is a HOLD and the assignment authorises none.",
+"tiles": [
+        ["w00", "w01", "w02", "w03"],
+        ["w10", "w11", "w12", "w13"],
+        ["w20", "w21", "w22", "w23"],
+        ["w30", "w31", "w32", "w33"]
       ]
     }
   ],

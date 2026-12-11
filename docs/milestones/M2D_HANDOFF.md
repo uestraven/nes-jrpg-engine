@@ -81,7 +81,7 @@ pixels for the M1-C seam, and the battle scene has no seam and composes all
 * **the scene is a separate loop**, not a mode flag — and the streamer is why;
 * **one far call per frame**, at the scene level, **never nested**;
 * **enemies are background tiles**, which is what makes four party members and
-  a 64 × 64 boss fit the sprite budget at all;
+  a four-tile-square boss fit the sprite budget at all;
 * **return costs zero RAM** and reuses the qualified arrival path;
 * **the vertical stagger** is load-bearing for the sprites-per-scanline
   budget, enforced at compile time.
@@ -124,6 +124,59 @@ it needs architectural approval, as M2-D's 16 did.
 
 ---
 
+## 3a. What the Executive playtest found, and what it cost to fix
+
+Items 1, 3, 4, 5, 7, 9, 10, 11 and 12 PASS. Items 2 and 8 came back **FAIL**
+and item 6 a **HOLD**. Two presentation defects, no architecture change, no
+new RAM.
+
+### The enemies were invisible, not merely mis-oriented
+
+The report was "the enemies are forward-facing". The silhouettes *were*
+front-facing, and that was the lesser half. The body colour was background
+palette 1's **colour 1, which in MEADOW is the sky**, and the space around it
+was colour 0 — the shared backdrop at `$3F00`, which is **black**. So the
+creature was invisible and its negative space was what the eye read: a black
+rectangle with two white eye dots in it, which looks exactly like something
+facing you.
+
+**A background enemy has no transparency.** The contract is now colour 1 =
+filler, 3 = body, 2 = accent, and colour 0 forbidden inside an enemy.
+`BATTLE_SCENE.md` §5 carries it and `HostBattleEnemyFacing` asserts it.
+
+> **Judge artwork from the rendered frame.** The authored grid was a
+> perfectly legible creature and the screen was a black box. Nothing short of
+> looking at the framebuffer would have caught it.
+
+### The boss is 32 × 32 pixels and six documents said 64 × 64
+
+A `tiles` entry is one 8 × 8 tile. Nothing computed from the wrong figure, so
+nothing misbehaved — but it made "the boss actually feels small" read as a
+judgement when it was an accurate observation. **Item 6 stays a HOLD and no
+dimensional change is authorised**; the mass was redistributed inside the same
+box. The next assignment has the real number to decide against.
+
+### `BT_F_CURSOR` was set and read by nothing
+
+The battle menu navigated correctly and drew no cursor. `bt_cmd` was always
+right, so every test that read it passed — including the one named
+`test_the_command_cursor_moves_and_wraps`. **A visible-indicator test must
+read the nametable.** `bt_cursor_draw` rewrites the whole six-row column from
+`bt_cmd` alone, at **zero RAM** and 30 of the 84 queue bytes, which makes a
+stale marker unrepresentable.
+
+### Two things found and deliberately NOT changed
+
+1. **Cancelling target selection returns to the submenu phase even for
+   ATTACK**, so a second B press is needed. Pre-existing, outside the
+   correction's scope, and now asserted as-is so a future change to it is
+   deliberate.
+2. **The CAVERN filler shows as a faint dark box** around each enemy, because
+   there palette 1's colour 1 is a dark brown against black. A palette-layout
+   decision, not a redraw.
+
+---
+
 ## 4. Things that are true and easy to get wrong
 
 * **A frame boundary can fall inside the per-frame far call**, so window A
@@ -142,6 +195,10 @@ it needs architectural approval, as M2-D's 16 did.
   and a data half exactly one module may.
 * **A new resource directory needs a symlink in every fixture tree** — the
   third time this has broken the isolated builds.
+* **A set-only flag is invisible to a test that reads the variable.** See
+  §3a; the shape recurs wherever a dirty flag publishes something.
+* **An enemy's colour 0 is black, not transparent**, and its colour 1 may be
+  the battlefield's own background.
 
 ---
 

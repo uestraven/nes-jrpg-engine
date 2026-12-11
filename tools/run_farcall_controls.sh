@@ -18,8 +18,9 @@
 #   tools/run_farcall_controls.sh [revision]
 #
 # M2-B ADDED THREE MORE, for the text renderer, 018-A a fourth, M2-C
-# THREE for party state and M2-D THREE for the battle scene --
-# FOURTEEN in all, driven the same way.
+# THREE for party state, M2-D THREE for the battle scene, the M2-D review one
+# for the black return and the Executive playtest one for the missing command
+# cursor -- FIFTEEN in all, driven the same way.
 set -u
 REV="${1:-HEAD}"
 # An optional NAME FILTER, so one control can be re-run without rebuilding
@@ -183,6 +184,17 @@ run btbounds break_battle_bounds.py \
 run btpalette break_battle_return_palette.py \
     "test_the_returned_palette_is_restored_byte_for_byte test_the_scene_load_runs_at_full_brightness_on_the_direct_path" \
     "test_every_preserved_field_is_identical_after_one_battle test_repeated_transitions_are_stable" \
+    world test_emulated_battle.py
+
+# ---- the Executive playtest's MISSING COMMAND CURSOR ----
+# THE MUST-PASS HALF IS AGAIN THE LESSON. `BT_F_CURSOR` was set on every move
+# and read by nothing, so `bt_cmd` was always right and every navigation
+# assertion passed -- including `test_the_command_cursor_moves_and_wraps`,
+# which is named in the must-pass list deliberately. Only a NAMETABLE read
+# sees a missing cursor.
+run btcursor break_battle_cursor.py \
+    "EmulatedBattleCommandCursor" \
+    "test_the_command_cursor_moves_and_wraps EmulatedBattleInterface EmulatedBattleComposition" \
     world test_emulated_battle.py
 
 echo "logs in $OUT"

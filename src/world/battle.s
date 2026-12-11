@@ -501,11 +501,82 @@ cmd_loop:
         cmp #BT_CMD_COUNT
         bne cmd_loop
 
+        ; ---- the command cursor ----
+        ; Drawn here as well as on every move, so a freshly composed scene
+        ; already shows the selection. In forced blank this takes `wtext`'s
+        ; direct path and costs no queue bytes at all.
+        jsr bt_cursor_draw
+
         ; ---- the party status block ----
         jsr bt_status_all
 
         ; ---- the environment and formation names, in the message line ----
         jmp bt_show_env_name
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_cursor_draw -- the current command selection, as a '>' in column 1.
+;
+; **THE EXECUTIVE PLAYTEST FOUND THERE WAS NO CURSOR AT ALL**: "there is no
+; cursor telling me my current selection." `BT_F_CURSOR` was defined and set
+; on every move and nothing ever consumed it, so the menu navigated invisibly.
+;
+; WHY A BACKGROUND GLYPH AND NOT A SPRITE. The other three indicators -- the
+; acting-character arrow, the targeting diamond and the Resonance mark -- are
+; all SPRITES, so a background glyph is unmistakably a different thing from
+; every one of them, which §2's acceptance criteria require. It also costs no
+; sprite, so the 64-sprite budget and the eight-per-scanline limit are
+; untouched, and no new RAM: the selection is already in `bt_cmd`.
+;
+; WHY THE WHOLE COLUMN, EVERY TIME. Erasing the old row would need the old
+; row remembered, and a remembered row can disagree with `bt_cmd` -- which is
+; exactly the "stale marker" failure the acceptance criteria name. Writing all
+; six rows from `bt_cmd` alone makes a stale cursor UNREPRESENTABLE.
+;
+; THE COST: six one-character writes. A queued byte run costs its payload plus
+; four, so 6 * 5 = 30 of `Q_BUDGET_WORLD`'s 84, and only on a frame where the
+; selection moved. The message line's 30 is the only other queued write a
+; battle frame makes and `bt_input` takes at most one branch per frame, so the
+; two never share a frame.
+;
+; COLUMN 1 IS FREE BY CONSTRUCTION: the panel border is column 0 and
+; `bt_static_text` writes the labels at `BT_CMD_COL + 1` = 2.
+;
+; The loop counter is in tmp7 -- `wtext_cursor` owns cnt0 and tmp0/tmp1 are
+; the live cursor. TEXT_RENDERING.md §1.
+; -----------------------------------------------------------------------------
+.proc bt_cursor_draw
+        lda #0
+        sta tmp7
+row_loop:
+        lda tmp7
+        clc
+        adc #BT_UI_ROW
+        clc
+        adc #1                      ; one row inside the panel border
+        tax
+        lda #BT_CMD_COL             ; column 1, left of the labels
+        jsr wtext_cursor
+        lda tmp7
+        cmp bt_cmd
+        beq selected
+        lda #<bt_str_space
+        sta ptr
+        lda #>bt_str_space
+        sta ptr + 1
+        jmp emit
+selected:
+        lda #<bt_str_cursor
+        sta ptr
+        lda #>bt_str_cursor
+        sta ptr + 1
+emit:
+        jsr wtext_write
+        inc tmp7
+        lda tmp7
+        cmp #BT_CMD_COUNT
+        bne row_loop
+        rts
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -590,6 +661,19 @@ next_slot:
 ; -----------------------------------------------------------------------------
 .proc bt_update
         jsr bt_input
+        ; **CONSUME BT_F_CURSOR.** It is set by every cursor move and, until
+        ; the Executive playtest, was read by nothing -- the menu moved and
+        ; the screen did not. Cleared before the draw so a refused queue write
+        ; is not retried forever against a budget that is never going to free
+        ; up within the frame; 30 bytes of 84 cannot be refused in practice.
+        lda bt_flags
+        and #BT_F_CURSOR
+        beq no_cursor
+        lda bt_flags
+        and #<~BT_F_CURSOR
+        sta bt_flags
+        jsr bt_cursor_draw
+no_cursor:
         jsr bt_anim_tick
         jsr bt_compose
         rts
@@ -1457,6 +1541,12 @@ in_range:
 ; within WTEXT_MAX; a host test asserts both.
 ; -----------------------------------------------------------------------------
 bt_str_blank:   .byte "        ", 0
+
+; THE COMMAND CURSOR, and its erasure. One character each, so a redraw of the
+; whole column is six one-character writes -- 30 of the 84-byte queue budget.
+; '>' is ASCII 62, inside the font's 32-94 repertoire.
+bt_str_cursor:  .byte ">", 0
+bt_str_space:   .byte " ", 0
 
 bt_cmd_attack:  .byte "ATTACK", 0
 bt_cmd_magic:   .byte "MAGIC", 0

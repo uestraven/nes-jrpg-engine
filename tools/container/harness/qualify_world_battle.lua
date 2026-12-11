@@ -72,6 +72,27 @@ local function sameList(a, b)
   return true
 end
 
+-- THE COMMAND CURSOR, as the screen holds it: '>' on the selected row and a
+-- space on every other. Derived here from the font contract rather than from
+-- a symbol, and asserted on the WHOLE column so a stale marker on another row
+-- is a failure rather than something nobody looked at.
+local CMD_COUNT = 6
+local function checkCursor(label, want)
+  local rows, stale = {}, {}
+  for i = 0, CMD_COUNT - 1 do
+    local t = H.ppu8(NT + (UI_ROW + 1 + i) * COLS + CMD_COL)
+    if t == tileOf(">") then
+      rows[#rows + 1] = i
+    elseif t ~= tileOf(" ") then
+      stale[#stale + 1] = i
+    end
+  end
+  H.check(#rows == 1 and rows[1] == want and #stale == 0,
+          label .. ": the cursor glyph is on row(s) {" .. listStr(rows) ..
+          "} with " .. #stale .. " other non-blank cell(s); bt_cmd is " ..
+          want .. ", so it should be on exactly that row and nowhere else")
+end
+
 local function checkText(label, col, row, text)
   local got = ntSpan(col, row, #text)
   local want = expect(text)
@@ -146,6 +167,22 @@ local function frameColours()
   local seen, n = {}, 0
   for i = 1, #f do
     if seen[f[i]] == nil then seen[f[i]] = true; n = n + 1 end
+  end
+  return n
+end
+
+-- DISTINCT COLOURS IN ONE RECTANGLE, inclusive. Used for the enemy region,
+-- where the question is whether a formation's artwork reached the
+-- framebuffer at all -- a region showing only the environment's own colours
+-- composed nothing.
+local function regionColours(x0, y0, x1, y1)
+  local buf = emu.getScreenBuffer()
+  local seen, n = {}, 0
+  for py = y0, y1, 2 do
+    for px = x0, x1, 2 do
+      local c = buf[py * 256 + px + 1] & 0xFFFFFF
+      if seen[c] == nil then seen[c] = true; n = n + 1 end
+    end
   end
   return n
 end
@@ -263,6 +300,14 @@ H.run(function()
     checkText("battle-cmd-" .. name, CMD_COL + 1, UI_ROW + i - 1 + 1, name)
   end
 
+  -- ---- THE COMMAND CURSOR, READ OUT OF THE NAMETABLE ----
+  -- The Executive's playtest finding was that there was no visible
+  -- selection at all: `BT_F_CURSOR` was set on every move and consumed by
+  -- nothing. `bt_cmd` was right throughout, so the two checks below that
+  -- read it (`battle-cursor-down` / `-up`) passed the whole time. These read
+  -- the SCREEN.
+  checkCursor("battle-cursor-composed", H.u8("bt_cmd"))
+
   -- ---- a party name, which §9 requires come from party state ----
   -- The name is not hard-coded here: it is read from the ROSTER through the
   -- member's own character id, so this checks the plumbing rather than a
@@ -336,9 +381,17 @@ H.run(function()
   H.press("down")
   H.check(H.u8("bt_cmd") == 1,
           "battle-cursor-down: bt_cmd is " .. H.u8("bt_cmd") .. ", expected 1")
+  checkCursor("battle-cursor-drawn-down", 1)
   H.press("up")
   H.check(H.u8("bt_cmd") == 0,
           "battle-cursor-up: bt_cmd is " .. H.u8("bt_cmd") .. ", expected 0")
+  checkCursor("battle-cursor-drawn-up", 0)
+
+  -- BOTH WRAPS, on screen. UP from the first command and DOWN from the last.
+  H.press("up")
+  checkCursor("battle-cursor-wrap-up", CMD_COUNT - 1)
+  H.press("down")
+  checkCursor("battle-cursor-wrap-down", 0)
 
   -- ATTACK goes straight to targeting.
   H.press("a")
@@ -386,6 +439,84 @@ H.run(function()
   H.check(H.u8("wtext_bad") == 0,
           "battle-no-bad-text: wtext_bad is " .. H.u8("wtext_bad") ..
           "; the scene made an out-of-range text request")
+
+  -- ================================ EVERY FORMATION, AS THE SCREEN SHOWS IT
+  -- The Executive's re-review covers item 6, the enemy artwork and the three
+  -- formations, so each one is captured from the frame this authentic run
+  -- actually rendered. B HELD + SELECT cycles the formation; SELECT alone
+  -- changes the environment, which is why both go down together.
+  --
+  -- `bt_sel` PACKS BOTH SELECTIONS -- environment in bits 0-3, formation in
+  -- bits 4-7 -- so the formation is the high nibble.
+  local formNames = { "FOUR GRUBS", "MIXED", "THE WARDEN" }
+  local shotFor = { "battle-formation-grubs", "battle-formation-mixed",
+                    "battle-formation-warden" }
+  local startForm = H.u8("bt_sel") >> 4
+  H.check(startForm == 0,
+          "battle-formation-start: the scene opened on formation " ..
+          startForm .. ", expected 0")
+  for i = 1, #formNames do
+    local which = (startForm + i - 1) % #formNames
+    -- Wait for the recomposition to settle before looking or capturing: a
+    -- formation change asks the fixed-bank caller for a forced-blank reload.
+    H.wait(4)
+    H.check(waitBattleVisible(),
+            "battle-formation-visible-" .. which ..
+            ": the scene never settled after a formation change")
+    H.check((H.u8("bt_sel") >> 4) == which,
+            "battle-formation-index: bt_sel's high nibble is " ..
+            (H.u8("bt_sel") >> 4) .. ", expected " .. which)
+    -- THE ENEMY ARTWORK REACHED THE FRAMEBUFFER. The enemies occupy the
+    -- left of the battlefield; a formation that composed nothing would leave
+    -- that region at the environment's own colours, so this requires several
+    -- distinct colours there AND the formation's name in the message line.
+    local n = regionColours(16, 64, 140, 140)
+    H.check(n >= 3,
+            "battle-formation-rendered-" .. which .. ": the enemy region " ..
+            "shows " .. n .. " distinct colour(s); the formation's artwork " ..
+            "is not reaching the framebuffer")
+    H.screenshot(shotFor[which + 1])
+    -- Advance to the next formation.
+    H.holdMany({ "b", "select" }, 2)
+    H.holdMany({}, 2)
+  end
+  -- Back where it started, so the return checks below are unaffected.
+  H.check((H.u8("bt_sel") >> 4) == startForm,
+          "battle-formation-cycled: the formation selector did not return " ..
+          "to " .. startForm .. " after " .. #formNames .. " changes")
+  H.check(waitBattleVisible(),
+          "battle-formation-settled: the scene never settled after the " ..
+          "formation sweep")
+  checkCursor("battle-cursor-after-formations", H.u8("bt_cmd"))
+
+  -- ================================ THE SECOND ENVIRONMENT, AND THE CURSOR
+  -- §2 requires the selection indicator be obvious against BOTH battlefields.
+  -- The command panel is background palette 3, which is identical in MEADOW
+  -- and CAVERN by construction -- but "by construction" is the claim, so it
+  -- is captured and checked rather than asserted from the resource file.
+  local env0 = H.u8("bt_sel") & 0x0F
+  H.press("select")
+  H.wait(4)
+  H.check(waitBattleVisible(),
+          "battle-environment-visible: the scene never settled after an " ..
+          "environment change")
+  H.check((H.u8("bt_sel") & 0x0F) ~= env0,
+          "battle-environment-changed: bt_sel's low nibble is still " ..
+          env0)
+  checkCursor("battle-cursor-second-environment", H.u8("bt_cmd"))
+  H.check(regionColours(16, 64, 140, 140) >= 3,
+          "battle-environment-rendered: the second environment's enemy " ..
+          "region is not reaching the framebuffer")
+  H.screenshot("battle-cavern")
+  -- Back to the first environment so the return comparison is unaffected.
+  H.press("select")
+  H.wait(4)
+  H.check(waitBattleVisible(),
+          "battle-environment-restored: the scene never settled on the " ..
+          "way back")
+  H.check((H.u8("bt_sel") & 0x0F) == env0,
+          "battle-environment-cycled: the environment selector did not " ..
+          "return to " .. env0)
 
   -- ============================================= RETURN TO EXPLORATION ===
   local mx, my = H.u8("player_mt_x"), H.u8("player_mt_y")

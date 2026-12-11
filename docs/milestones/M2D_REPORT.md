@@ -222,11 +222,11 @@ shipped demo rather than only in a test.
 | **CAVERN** | enclosed roof, stone walls, stalagmites, floor |
 | **FOUR GRUBS** | four 2×2 enemies in a line — §8's four-small formation |
 | **MIXED** | one 4×2 HOWLER and two GRUBs at different depths |
-| **THE WARDEN** | one **4×4 tile, 64 × 64 pixel** boss |
+| **THE WARDEN** | one **4×4 tile, 32 × 32 pixel** boss |
 
 **Enemies are background tiles**, which is the whole §8 architecture: four
 16×24 party members already cost 24 of the 64 hardware sprites, and a
-background enemy has no sprite-size limit — which is what makes a 64 × 64
+background enemy has no sprite-size limit — which is what makes a four-tile-square
 boss possible at all.
 
 `d` in the cavern grid is **the backdrop tile in palette 1**, and it exists
@@ -593,6 +593,157 @@ Worth separating, because a failing test is not evidence of a defect:
 8. **Sampled, not exhaustive.** M1-D.0's fourth acceptance condition applies
    to every figure here, and §11 forbids describing a sampled maximum as a
    worst case.
+
+---
+
+## 11a. THE EXECUTIVE PLAYTEST, AND THE TWO PRESENTATION CORRECTIONS
+
+Items 1, 3, 4, 5, 7, 9, 10, 11 and 12 **PASS**, with the black-return defect
+confirmed fixed by direct play. Items **2** and **8** came back **FAIL** and
+item **6** a **HOLD**. The correction is presentation only: no architecture
+change, no mechanic, no layout change, **no new RAM**, and the accepted
+decisions listed in the re-review assignment are untouched.
+
+### Defect 1 — the enemies did not confront the party, and that was the lesser half
+
+The report: "the enemies are forward-facing, which doesn't feel right when the
+party is left-facing."
+
+The silhouettes were indeed front-facing. **Investigating it found a second,
+larger problem that the first would have masked:** the enemy bodies were drawn
+in background palette 1's **colour 1**, and in MEADOW that palette is
+`0F 21 30 18` — **colour 1 is the sky**. The space around the creature was
+colour 0, which is the shared backdrop at `$3F00` and is **black**. So:
+
+| | |
+|---|---|
+| what was authored | a legible creature |
+| what MEADOW rendered | a **black rectangle** with two white eye dots, the creature invisible inside it |
+| what the Executive saw | something facing them |
+
+Measured, by magnifying the authentic Mesen frame: the WARDEN's body pixels
+and the sky pixels were the **same colour value**. Reorienting the
+silhouettes alone would have changed nothing visible.
+
+**All three designs were redrawn**, as single pixel grids sliced into tiles
+rather than tile by tile — the previous boss shared one solid `l_fill` across
+its interior, which is why its outline read as a rectangle. The colour
+contract is now stated at the site in `field.battletiles`:
+
+| index | role | MEADOW | CAVERN |
+|--:|---|---|---|
+| 0 | **forbidden inside an enemy** | black | black |
+| 1 | filler | `$21`, the sky | `$07`, dark brown |
+| 3 | body | `$18` olive | `$27` light orange |
+| 2 | accent — eyes and teeth | `$30` white | `$17` mid brown |
+
+`HostBattleEnemyFacing` asserts it, plus two **asset-level** invariants for
+facing, because "facing" is a subjective judgement a screenshot test would
+express brittly and the assignment reserves it to the Executive:
+
+1. **the accents lead** — their mean x is in the right half of the figure and
+   clearly right of the body's own centre of mass. A front-facing creature
+   puts its eyes either side of centre, so their mean lands *on* it;
+2. **the silhouette is not its own mirror** — more than 20% of the set pixels
+   differ from the horizontal flip. A portrait pose is very nearly symmetric.
+
+### The boss is 32 × 32 pixels and six places said 64 × 64
+
+Item 6's note was "the boss actually feels small but it could be the
+forward-facing defect throwing me off." Both halves turned out to be right,
+and the first half is a **documentation defect**: a `tiles` entry is one
+**8 × 8** tile, so the four-by-four WARDEN is **32 × 32 pixels** — a *quarter*
+of the claimed area. The figure was wrong in `battle.json`,
+`field.battletiles`, `M2D_REPORT.md`, `M2D_HANDOFF.md`, `CLAUDE.md` and the
+validation package. Nothing computed from it, so no behaviour was wrong.
+
+**No dimensional change has been made.** Item 6 is a HOLD, the assignment
+authorises none, and the mass was redistributed inside the same box instead —
+from 100% fill (a rectangle) to 71%, with horns swept back left, the head and
+eyes upper right, teeth at the leading edge, an arm reaching right to a claw
+and a planted stance along the bottom. The test now pins both the pixel
+dimensions and the absence of the old figure from the assets and the packager.
+
+### Defect 2 — `BT_F_CURSOR` was set and read by nothing
+
+"There is no cursor telling me my current selection."
+
+The flag was **defined** in `world.inc` and **set** by `bt_input`'s
+`redraw_cursor` on every move. Nothing consumed it. The menu navigated
+perfectly and drew nothing, and because `bt_cmd` was always correct **every
+test that read it passed** — including the one called
+`test_the_command_cursor_moves_and_wraps`, and the Mesen checks
+`battle-cursor-down` and `battle-cursor-up`. The Executive found it in
+seconds of play.
+
+`bt_cursor_draw` writes a `>` at **column 1** of the command panel — the
+border is column 0 and the labels start at column 2, so the column was free by
+construction:
+
+| | |
+|---|---|
+| derived from | `bt_cmd` alone |
+| rows written | **all six, every time** |
+| queue cost | 6 × (1 + `Q_CMD_HEADER`) = **30 of 84**, only on a frame where the selection moved |
+| sprites | **none** |
+| RAM | **none** |
+| measured queue peak over a full cursor cycle, **sampled at NMI entry** | **30** |
+
+Rewriting the whole column makes a **stale marker unrepresentable**: erasing
+only the previous row needs the previous row remembered, and a remembered row
+can disagree with `bt_cmd`. A background glyph is also unmistakably a
+different kind of thing from the acting-character arrow, the targeting
+indicator and the Resonance mark, **all three of which are sprites** — and it
+costs no sprite, so §5's budget and the eight-per-scanline limit are
+untouched.
+
+### What this cost
+
+| | |
+|---|--:|
+| `src/world/battle.s` | **+81 bytes** of bank 4 — 3,787 → 3,868 of 8,192 |
+| RAM | **0** |
+| sprites | **0** |
+| queue bytes on a steady frame | **0** |
+| production ROM | rebuilt; the enemy CHR and one proc changed |
+
+### A VACUOUS QUEUE MEASUREMENT, FOUND BY THE CURSOR
+
+The cursor's own budget test read **0 of 84 on every sample**, and the reason
+is the trap CLAUDE.md already records: `ppubuf_len` sampled at a **frame
+boundary** always reads zero, because the handler has flushed by then. The
+assertion `peak <= 84` was therefore satisfied by a cursor that queued
+nothing.
+
+Two existing tests in `EmulatedBattleVramBudget` were measuring the same way,
+and one of them — `test_a_steady_battle_frame_queues_nothing` — asserted
+**exactly zero**, so it was vacuous outright: it would have passed on a build
+that queued 84 bytes every frame. Both now sample at the instruction the NMI
+vector points at, and both say what they measured:
+
+| | at a frame boundary | at NMI entry |
+|---|--:|--:|
+| a steady battle frame | 0 | **0** (the claim is now supported) |
+| the interface workload | 0 | **30 of 84** |
+| a cursor move alone | 0 | **30 of 84**, exactly the predicted arithmetic |
+
+The cursor test asserts the peak **equals** 30 rather than merely being under
+84, and the interface test asserts the peak is **greater than zero** — a
+ceiling test that never approaches its ceiling cannot be told from one that is
+not looking.
+
+**That is the eighth vacuous-test shape this project has found by disbelieving
+a passing check.**
+
+### Two things found and deliberately not changed
+
+1. **B from target selection returns to `BT_PHASE_SUBMENU` even for ATTACK**,
+   which never opened a submenu, so a second B is needed to reach the command
+   list. Pre-existing, outside this correction's scope, and now asserted
+   as-is in `EmulatedBattleCommandCursor` so that changing it is deliberate.
+2. **The CAVERN filler is a faint dark box** around each enemy, because there
+   palette 1's colour 1 is a dark brown against a black field. Removing it
+   needs a different palette layout, not a redraw.
 
 ---
 

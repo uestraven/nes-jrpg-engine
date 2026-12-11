@@ -14,8 +14,8 @@
 # requires background-based enemy rendering, and the sprite budget is why:
 # four 16x24 party members already cost 24 of the 64 hardware sprites, and
 # four enemies as sprites would cost 24 more before a single indicator. A
-# background enemy also has no size limit, which is what makes a 64x64 boss
-# possible at all. BATTLE_SCENE.md §5 carries the arithmetic.
+# background enemy also has no size limit, which is what makes a boss four
+# tiles square possible at all. BATTLE_SCENE.md §5 carries the arithmetic.
 #
 # Tile 0 must be the flat backdrop: the composition clears to it.
 #
@@ -252,181 +252,334 @@ tile box_br
 11111110
 00000000
 
-# ===================================================== small enemy =======
-# 2 x 2 tiles, 16 x 16 pixels. The formation of four uses this one four times.
-tile s_tl
-00001111
-00111111
-01111111
-01113311
+# ===================================================== the enemies ========
+# **THE THREE ENEMY DESIGNS, IN PROFILE FACING RIGHT -- REDRAWN AFTER THE
+# EXECUTIVE PLAYTEST.**
+#
+# The finding was presentation, not geometry: "the enemies are forward-facing,
+# which doesn't feel right when the party is left-facing." The party stands on
+# the RIGHT and faces LEFT, so an enemy that faces the viewer does not read as
+# confronting anything. Every one of these is now drawn in profile or
+# three-quarter view with its head, eyes and leading edge on the RIGHT and its
+# body mass, haunches and tail on the LEFT.
+#
+# HOW THEY WERE AUTHORED, AND WHY IT MATTERS. Each creature was drawn as ONE
+# pixel grid -- 16x16, 32x16, 32x32 -- and sliced into 8x8 tiles mechanically.
+# The previous versions were hand-written tile by tile and shared a solid
+# `l_fill` across the boss's interior, which is why its silhouette read as a
+# rectangle rather than a creature. A silhouette is a property of the whole
+# figure and cannot be judged one tile at a time.
+#
+# **THE COLOUR ASSIGNMENT, WHICH WAS THE DEFECT BEHIND THE DEFECT.**
+#
+#   1  the FILLER -- the part of the enemy's rectangle that is not creature
+#   3  the BODY
+#   2  the ACCENT: eyes and teeth
+#
+# Enemies draw in background palette 1. In MEADOW that palette is
+# `0F 21 30 18` and **colour 1 IS THE SKY** -- so the previous artwork, which
+# drew its bodies in colour 1, was literally invisible against the sky, and
+# what showed was the colour-0 space around it: a BLACK rectangle with two
+# white eye dots in it. That is what the Executive was looking at when they
+# reported the enemies as front-facing, and it is why reorienting the
+# silhouettes alone would have changed nothing.
+#
+# So the filler is colour 1 -- which matches the MEADOW sky exactly and the
+# CAVERN wall closely -- and the creature is drawn in 3 and 2, which differ
+# from the background in BOTH environments. **An enemy must never use colour
+# 0**: colour 0 of every palette is the shared backdrop at $3F00, which is
+# black, so a colour-0 pixel punches a hole in the sky rather than showing
+# what is behind it. There is no transparency available to a background tile.
+# `HostBattleEnemyFacing` asserts all of this.
+#
+# **THE BOSS IS 32 x 32 PIXELS.** Six places in this project stated double
+# that of a 4x4-tile enemy; a tile is 8x8, so 4x4 tiles is 32x32 and the
+# figure was wrong by a factor of two in each axis -- a QUARTER of the claimed
+# area. That is recorded as the most likely cause of the Executive's "the boss
+# actually feels small", and NO dimensional change is made here: item 6 is a
+# HOLD and the assignment authorises none. The mass is redistributed within
+# the 4x4 box instead.
+
+# ---- GRUB: 16 x 16 pixels, 2 x 2 tiles ----
+tile g00
+11111113
+11111333
+11113333
+11133333
+11333333
+13333333
+13333333
+13333333
+
+tile g01
+33331111
+33333311
+33333331
+33223333
+33223333
+33333333
+33322223
+33333333
+
+tile g10
+11333333
+11133333
+11333333
+13333333
+33333333
+33331133
+33311113
+11111111
+
+tile g11
+33333331
+33333311
+33333111
+33311111
+33311111
+33311111
+33311111
+11111111
+
+# ---- HOWLER: 32 x 16 pixels, 4 x 2 tiles ----
+tile m00
+11111111
+11111111
+11111111
+11111113
+11113333
+11333333
+13333333
+13333333
+
+tile m01
+11111111
+11111111
+11111111
+33333333
+33333333
+33333333
+33333333
+33333333
+
+tile m02
+11111111
+11111111
+11111333
+33111333
+33331333
+33331332
+33333333
+33333333
+
+tile m03
+11333311
+33333333
+33333333
+33333333
+22333333
+23333333
+33333333
+33333333
+
+tile m10
+13333333
+13333333
+11333333
+11331133
+11331133
+13331113
+33331113
+11111111
+
+tile m11
+33333333
+33333333
+33333333
+33331133
+33331133
+33311113
+33311113
+11111111
+
+tile m12
+33333333
+33333333
+33333333
+33331133
+33331133
+33311113
+33311113
+11111111
+
+tile m13
+33333331
+33333311
+33333111
+33331111
+33331111
+33311111
+33311111
+11111111
+
+# ---- WARDEN: 32 x 32 pixels, 4 x 4 tiles ----
+tile w00
+11331111
+11333111
+11133311
+11113331
+11111333
+11111133
+11111333
+11113333
+
+tile w01
+11111111
+11111111
+11111111
+11111111
+31111111
+33333111
+33333333
+33333333
+
+tile w02
+11111111
+11111111
+11111113
+11111133
+11113333
+13333333
+33333333
+33333333
+
+tile w03
+11333111
+33333331
+33333331
+33333333
+33333333
+33333333
+33333333
+33223333
+
+tile w10
+11133333
+11333333
+11333333
+13333333
+13333333
+13333333
+33333333
+33333333
+
+tile w11
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+
+tile w12
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+
+tile w13
+33223333
+33332233
+33333223
+33333333
+33333331
+33331111
+33333311
+33333111
+
+tile w20
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+13333333
+13333333
+
+tile w21
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+
+tile w22
+33333333
+33333333
+33333333
+33333331
+33333311
+33333111
+33333331
+33333333
+
+tile w23
+33333111
+33333311
+33333333
+11333333
+11133333
 11113311
 11111111
 11111111
-01111111
 
-tile s_tr
-11110000
-11111100
-11111110
-11331110
-11331111
-11111111
-11111111
-11111110
-
-tile s_bl
-00111111
-00011111
-00001111
-00011011
-00110011
-00100010
-00000000
-00000000
-
-tile s_br
-11111100
-11111000
-11110000
-11011000
-11001100
-01000100
-00000000
-00000000
-
-# ===================================================== medium enemy =====
-# 3 x 2 tiles, 24 x 16 pixels. Used in the mixed-size formation so that a
-# formation of unequal creatures can be evaluated.
-tile m_tl
-00000011
-00001111
-00111111
-01111111
-01111331
-11111331
-11111111
+tile w30
+13333333
+13333333
+33333333
+33333333
+33333333
+33333333
+33333331
 11111111
 
-tile m_tm
-11111111
-11111111
-11111111
-11111111
-11111111
-11111111
-11111111
-11111111
-
-tile m_tr
-11000000
-11110000
-11111100
-11111110
-13311110
-13311111
-11111111
+tile w31
+33333333
+11111333
+11111133
+11111133
+11111133
+11113333
+11113333
 11111111
 
-tile m_bl
-11111111
-01111111
-00111111
-00011111
-00011000
-00110000
-00100000
-00000000
-
-tile m_bm
-11111111
-11111111
-11111111
-01111110
-00111100
-00111100
-00100100
-00000000
-
-tile m_br
-11111111
-11111110
-11111100
-11111000
-00011000
-00001100
-00000100
-00000000
-
-# ===================================================== large enemy ======
-# 4 x 4 tiles, 64 x 64 pixels -- the boss formation of §8. Deliberately built
-# from a small set of tiles with repeated fill, because sixteen unique tiles
-# of provisional artwork is sixteen tiles of CHR for a fixture.
-tile l_horn
-00000011
-00000111
-00001111
-00011111
-00111111
-01111111
-11111111
+tile w32
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
+33333333
 11111111
 
-tile l_horn_r
-11000000
-11100000
-11110000
-11111000
-11111100
-11111110
-11111111
-11111111
-
-tile l_fill
-11111111
-11111111
-11111111
-11111111
-11111111
-11111111
-11111111
+tile w33
+31111111
+31111111
+31111111
+31111111
+31111111
+31111111
+31111111
 11111111
 
-tile l_eye
-11111111
-11111111
-13311331
-13311331
-11111111
-11111111
-11111111
-11111111
-
-tile l_jaw
-11111111
-11311311
-11111111
-13131313
-11111111
-01111110
-00111100
-00011000
-
-tile l_claw
-11111111
-11111111
-01111110
-00111100
-00110011
-01100110
-11000011
-10000001
-
-tile l_foot
-11111111
-11111111
-11111111
-01111110
-00111100
-00111100
-01111110
-11111111

@@ -803,34 +803,262 @@ class EmulatedBattleInterface(_Battle):
         self.assertEqual(offsets[-1], 0, "the actor never returned")
 
 
+class EmulatedBattleCommandCursor(_Battle):
+    """THE VISIBLE CURRENT-SELECTION INDICATOR. AUTHENTIC.
+
+    The Executive's playtest finding was "there is no cursor telling me my
+    current selection": `BT_F_CURSOR` was set on every move and consumed by
+    nothing, so the menu navigated invisibly while `bt_cmd` was perfectly
+    correct. **Every test here reads the NAMETABLE**, not `bt_cmd` --
+    `EmulatedBattleInterface.test_the_command_cursor_moves_and_wraps` already
+    checks the variable and passed throughout the defect.
+    """
+
+    #: '>' in the production font, and the space that erases it.
+    GLYPH = support.wtext_expected(">")[0]
+    BLANK = support.wtext_expected(" ")[0]
+
+    def cursor_rows(self):
+        """Every command row whose cursor column holds the glyph."""
+        return [i for i in range(support.BT_CMD_COUNT)
+                if self.s.nt_tile(support.BT_CMD_COL,
+                                  support.BT_UI_ROW + 1 + i) == self.GLYPH]
+
+    def assert_exactly_on(self, expect, why):
+        """One glyph, on `expect`, and every other row blank."""
+        rows = self.cursor_rows()
+        self.assertEqual(rows, [expect], f"{why}: the cursor is on {rows}")
+        for i in range(support.BT_CMD_COUNT):
+            if i == expect:
+                continue
+            self.assertEqual(
+                self.s.nt_tile(support.BT_CMD_COL, support.BT_UI_ROW + 1 + i),
+                self.BLANK,
+                f"{why}: row {i} holds a stale marker")
+
+    def test_a_freshly_composed_scene_already_shows_the_cursor(self):
+        self.s.enter_battle()
+        self.assertEqual(self.s.u8("bt_cmd"), 0)
+        self.assert_exactly_on(0, "on entry")
+
+    def test_the_cursor_follows_every_command(self):
+        """All six, which §2's acceptance criteria require individually."""
+        s = self.s
+        s.enter_battle()
+        for i in range(support.BT_CMD_COUNT):
+            with self.subTest(command=i):
+                self.assertEqual(s.u8("bt_cmd"), i)
+                self.assert_exactly_on(i, f"command {i}")
+            s.chord(support.BUTTON_DOWN)
+        self.assert_exactly_on(0, "after a full cycle")
+
+    def test_the_cursor_follows_up_and_both_wraps(self):
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_UP)              # wrap upward from 0
+        self.assert_exactly_on(support.BT_CMD_COUNT - 1, "after upward wrap")
+        s.chord(support.BUTTON_DOWN)            # wrap downward
+        self.assert_exactly_on(0, "after downward wrap")
+        s.chord(support.BUTTON_DOWN)
+        s.chord(support.BUTTON_UP)
+        self.assert_exactly_on(0, "after DOWN then UP")
+
+    def test_the_cursor_never_touches_a_label_or_leaves_its_column(self):
+        """It occupies column 1 only; the labels start at column 2."""
+        s = self.s
+        s.enter_battle()
+        labels = ("ATTACK", "MAGIC", "SKILL", "DEFEND", "ITEM", "FLEE")
+        for i in range(support.BT_CMD_COUNT):
+            s.chord(support.BUTTON_DOWN)
+            row = support.BT_UI_ROW + 1 + ((i + 1) % support.BT_CMD_COUNT)
+            name = labels[(i + 1) % support.BT_CMD_COUNT]
+            with self.subTest(row=row):
+                self.assertEqual(
+                    s.nt_span(support.BT_CMD_COL + 1, row, len(name)),
+                    support.wtext_expected(name),
+                    f"the cursor overwrote the label on row {row}")
+
+    def test_the_cursor_is_a_background_glyph_and_not_a_sprite(self):
+        """§2: it must not be confusable with the acting-character arrow, the
+        targeting diamond or the Resonance mark -- ALL THREE ARE SPRITES.
+
+        So the check is structural rather than a comparison of shapes: moving
+        the cursor changes the nametable and changes NO sprite at all.
+        """
+        s = self.s
+        s.enter_battle()
+        before = [tuple(s.nes.ppu.oam[i * 4:i * 4 + 4]) for i in range(64)]
+        s.chord(support.BUTTON_DOWN)
+        s.nes.run_frames(4)
+        after = [tuple(s.nes.ppu.oam[i * 4:i * 4 + 4]) for i in range(64)]
+        self.assertEqual(before, after,
+                         "moving the command cursor moved a sprite")
+        self.assert_exactly_on(1, "after one DOWN")
+
+    def test_the_cursor_survives_targeting_and_submenu_transitions(self):
+        """§2: visible and on the right command through every transition."""
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_A)               # ATTACK -> targeting
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
+        self.assert_exactly_on(support.BT_CMD["ATTACK"], "in targeting")
+        # **B FROM TARGETING RETURNS TO THE SUBMENU PHASE, NOT THE MENU** --
+        # unconditionally, even for ATTACK, which never opened one. That is
+        # PRE-EXISTING M2-D behaviour, it is not what this assignment scopes,
+        # and it is recorded as an observation rather than changed here. What
+        # matters for §2 is that the cursor stays on ATTACK throughout.
+        s.chord(support.BUTTON_B)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["SUBMENU"])
+        self.assert_exactly_on(support.BT_CMD["ATTACK"], "back from targeting")
+        s.chord(support.BUTTON_B)               # and now the menu
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["MENU"])
+        self.assert_exactly_on(support.BT_CMD["ATTACK"], "back in the menu")
+
+        s.chord(support.BUTTON_DOWN)            # MAGIC
+        s.chord(support.BUTTON_A)               # its submenu
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["SUBMENU"])
+        self.assert_exactly_on(support.BT_CMD["MAGIC"], "in the submenu")
+        sub = s.u8("bt_sub")
+        s.chord(support.BUTTON_DOWN)            # moves the ABILITY, not the
+        self.assertNotEqual(s.u8("bt_sub"), sub,  # command
+                            "DOWN in the submenu moved nothing")
+        self.assert_exactly_on(support.BT_CMD["MAGIC"],
+                               "after moving inside the submenu")
+        s.chord(support.BUTTON_B)               # cancel
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["MENU"])
+        self.assert_exactly_on(support.BT_CMD["MAGIC"],
+                               "after cancelling the submenu")
+
+    def test_the_cursor_is_redrawn_after_a_recomposition(self):
+        """SELECT reloads the whole scene in forced blank, so the cursor has
+        to be part of the composition and not only of the move handler."""
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_DOWN)
+        s.chord(support.BUTTON_DOWN)            # SKILL
+        want = s.u8("bt_cmd")
+        s.chord(support.BUTTON_SELECT)          # change the environment
+        for _ in range(120):
+            s.nes.run_frames(1)
+            if s.u8("ppu_mask") != 0 and s.u8("bt_flags") & support.BT_F_REDRAW == 0:
+                break
+        s.nes.run_frames(4)
+        self.assertEqual(s.u8("bt_cmd"), want, "the selection itself moved")
+        self.assert_exactly_on(want, "after an environment change")
+
+    def test_a_cursor_move_stays_inside_the_queue_budget(self):
+        """Six one-character writes: payload plus four each, 30 of 84.
+
+        **SAMPLED AT NMI ENTRY, NOT AT A FRAME BOUNDARY.** The first version
+        of this test ran a frame and read `ppubuf_len`, which is the trap
+        CLAUDE.md records: the handler has already flushed by then, so it read
+        **0 of 84 on every sample** and the budget assertion was vacuous. It
+        would have passed just as well with the cursor queueing nothing at
+        all, which is exactly the state this class exists to detect.
+
+        So the peak is taken at the instruction the NMI vector points at --
+        the moment the handler is asked for a transfer -- and the test asserts
+        the peak is the ARITHMETIC the design claims, not merely under the
+        ceiling.
+        """
+        s = self.s
+        s.enter_battle()
+        nmi = s.nes.cpu_read(0xFFFA) | (s.nes.cpu_read(0xFFFB) << 8)
+        peak = 0
+
+        def drain(frames):
+            nonlocal peak
+            target = s.nes.frame + frames
+            while s.nes.frame < target:
+                if s.nes.cpu.pc == nmi:
+                    peak = max(peak, s.u8("ppubuf_len"))
+                s.nes.step_instruction()
+
+        for _ in range(support.BT_CMD_COUNT + 2):
+            s.nes.set_buttons(0, support.BUTTON_DOWN)
+            drain(3)
+            s.nes.set_buttons(0, 0)
+            drain(3)
+        self.assertEqual(
+            peak, support.BT_CMD_COUNT * (1 + 4),
+            f"a cursor move asked the NMI for {peak} bytes; six "
+            f"one-character writes at payload-plus-four each is 30")
+        self.assertLessEqual(peak, 84,
+                             f"a cursor move queued {peak} bytes of 84")
+        self.assertEqual(s.u8("wtext_refused"), 0,
+                         "a cursor write was refused by the queue budget")
+        self.assertEqual(s.u8("wtext_bad"), 0,
+                         "a cursor write was out of range")
+
+
 class EmulatedBattleVramBudget(_Battle):
-    """§10 and §11: the 84-byte queue ceiling and the high-water mark."""
+    """§10 and §11: the 84-byte queue ceiling and the high-water mark.
+
+    **EVERY PEAK HERE IS SAMPLED AT NMI ENTRY.** Both tests used to run a
+    frame and read `ppubuf_len`, which is the trap CLAUDE.md records: the
+    handler has already flushed at a frame boundary, so the samples were
+    **0 on every frame** and neither test could distinguish its claim from a
+    scene that queued nothing at all. One of them asserted exactly zero and
+    was therefore vacuous outright; the other asserted a ceiling it never
+    approached. Found while qualifying the command cursor, whose own peak
+    read 0 of 84 until it was sampled at the right moment.
+    """
+
+    def peak_at_nmi_entry(self, drive):
+        """The largest `ppubuf_len` the NMI was ever ASKED to transfer.
+
+        `drive(step)` is called with a function that advances one instruction
+        and samples; it decides what input to apply and how long to run.
+        """
+        s = self.s
+        nmi = s.nes.cpu_read(0xFFFA) | (s.nes.cpu_read(0xFFFB) << 8)
+        peak = 0
+
+        def run(frames):
+            nonlocal peak
+            target = s.nes.frame + frames
+            while s.nes.frame < target:
+                if s.nes.cpu.pc == nmi:
+                    peak = max(peak, s.u8("ppubuf_len"))
+                s.nes.step_instruction()
+
+        drive(run)
+        return peak
 
     def test_a_steady_battle_frame_queues_nothing(self):
         """BY DESIGN. The battlefield, the panels, the names and the figures
         are written once in forced blank; the indicators are sprites. So a
         frame with no input costs ZERO VRAM bytes."""
-        s = self.s
-        s.enter_battle()
-        peak = 0
-        for _ in range(120):
-            s.nes.run_frames(1)
-            peak = max(peak, s.u8("ppubuf_len"))
+        self.s.enter_battle()
+        peak = self.peak_at_nmi_entry(lambda run: run(90))
         self.assertEqual(peak, 0,
-                         f"a steady battle frame queued up to {peak} bytes")
+                         f"a steady battle frame asked the NMI for up to "
+                         f"{peak} bytes")
 
     def test_the_queue_never_exceeds_the_production_budget(self):
-        """§10: preserve the production 84-byte VRAM queue ceiling."""
+        """§10: preserve the production 84-byte VRAM queue ceiling.
+
+        AND THE PEAK IS REPORTED, not just bounded: a ceiling test that never
+        reaches the ceiling has to say what it did reach, or it cannot be
+        told from one that measured nothing.
+        """
         s = self.s
         s.enter_battle()
-        peak = 0
-        for button in (support.BUTTON_DOWN, support.BUTTON_A,
-                       support.BUTTON_SELECT, support.BUTTON_A,
-                       support.BUTTON_A):
-            s.chord(button)
-            for _ in range(8):
-                s.nes.run_frames(1)
-                peak = max(peak, s.u8("ppubuf_len"))
+
+        def drive(run):
+            for button in (support.BUTTON_DOWN, support.BUTTON_A,
+                           support.BUTTON_SELECT, support.BUTTON_A,
+                           support.BUTTON_A):
+                s.nes.set_buttons(0, button)
+                run(3)
+                s.nes.set_buttons(0, 0)
+                run(5)
+
+        peak = self.peak_at_nmi_entry(drive)
+        self.assertGreater(
+            peak, 0,
+            "no battle input queued a single byte; the measurement is not "
+            "observing the queue at all")
         self.assertLessEqual(
             peak, 84,
             f"the battle scene queued {peak} bytes, over Q_BUDGET_WORLD")

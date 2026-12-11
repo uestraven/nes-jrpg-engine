@@ -5334,6 +5334,293 @@ class HostBattleCharacterDesigns(unittest.TestCase):
             "the pose lookup is keyed on pty_id rather than the slot")
 
 
+class HostBattleEnemyFacing(unittest.TestCase):
+    """THE EXECUTIVE PLAYTEST, DEFECT 1: the enemies must confront the party.
+
+    The finding was "the enemies are forward-facing, which doesn't feel right
+    when the party is left-facing". The party is on the RIGHT and faces LEFT,
+    so an enemy has to face RIGHT.
+
+    **"FACING" IS SUBJECTIVE AND A SCREENSHOT TEST OF IT WOULD BE BRITTLE** --
+    the assignment says so, and reserves the visual judgement to the
+    Executive. What is NOT subjective, and is what this class asserts, are two
+    asset-level invariants that any right-facing profile satisfies and a
+    front-facing portrait pose does not:
+
+      1. **The accents lead.** Colour 3 is the eye and the mouth. Their mean
+         x must lie in the RIGHT half of the figure and to the right of the
+         body's own centre of mass. A front-facing creature puts its eyes
+         either side of the centre, so their mean lands ON the centre.
+      2. **The silhouette is not mirror-symmetric.** A portrait pose is very
+         nearly its own horizontal mirror; a profile is not. The first
+         version of the GRUB was symmetric to within a few pixels.
+
+    Neither says the artwork is good. Both fail if someone re-centres a face.
+    """
+
+    ROOT = REPO / "assets" / "world" / "battle"
+    SHEET = ROOT / "field.battletiles"
+
+    @classmethod
+    def tiles(cls):
+        """{name: eight 8-character rows of '0'..'3'}."""
+        out, name, rows = {}, None, []
+        for line in cls.SHEET.read_text().splitlines():
+            t = line.strip()
+            if t.startswith("tile "):
+                if name is not None:
+                    out[name] = rows
+                name, rows = t[5:].strip(), []
+            elif re.fullmatch(r"[0-3]{8}", t):
+                rows.append(t)
+        if name is not None:
+            out[name] = rows
+        return out
+
+    def enemies(self):
+        """[(name, the whole figure as rows of ints)]."""
+        b = support.battle_resources()
+        tiles = self.tiles()
+        out = []
+        for e in b["enemies"]:
+            grid = []
+            for trow in e["tiles"]:
+                for y in range(8):
+                    row = []
+                    for t in trow:
+                        self.assertIn(t, tiles,
+                                      f"{e['name']} names undefined tile {t}")
+                        row.extend(int(c) for c in tiles[t][y])
+                    grid.append(row)
+            out.append((e["name"], grid))
+        self.assertEqual(len(out), 3, "§8 asks for three enemy designs")
+        return out
+
+    #: THE COLOUR CONTRACT, which `field.battletiles` states and which the
+    #: enemies' visibility depends on. The FILLER is the environment's own
+    #: palette-1 background colour, so an enemy's rectangle blends with the
+    #: battlefield; the BODY and the ACCENT are the two that differ from it.
+    #:
+    #: **THIS IS NOT COSMETIC AND IT WAS WRONG.** The enemies used to be
+    #: drawn in colour 1, which in MEADOW is the SKY -- so the creatures were
+    #: invisible against it and the colour-0 space around them was a BLACK
+    #: rectangle. What the Executive read as a front-facing face was that
+    #: negative space, two white eye dots included.
+    FILLER, ACCENT, BODY = 1, 2, 3
+
+    @staticmethod
+    def mean_x(grid, want):
+        xs = [x for row in grid for x, v in enumerate(row) if v == want]
+        return (sum(xs) / len(xs)) if xs else None
+
+    def test_every_enemy_leads_with_its_eyes_to_the_right(self):
+        for name, grid in self.enemies():
+            with self.subTest(enemy=name):
+                w = len(grid[0])
+                accent = self.mean_x(grid, self.ACCENT)
+                body = self.mean_x(grid, self.BODY)
+                self.assertIsNotNone(
+                    accent,
+                    f"{name} has no accent pixels, so it has no eye and "
+                    f"nothing expresses which way it faces")
+                self.assertIsNotNone(body, f"{name} has no body pixels")
+                self.assertGreater(
+                    accent, w / 2,
+                    f"{name}'s eyes average x={accent:.1f} of {w}, which is "
+                    f"not in the right half: it is not facing the party")
+                self.assertGreater(
+                    accent, body + 2,
+                    f"{name}'s eyes (x={accent:.1f}) are not clearly right of "
+                    f"its body's centre of mass (x={body:.1f}); that reads as "
+                    f"a front-facing pose")
+
+    def test_every_enemy_is_drawn_in_colours_the_battlefield_is_not(self):
+        """THE DEFECT BEHIND THE DEFECT. An enemy drawn in the filler colour
+        is invisible, and its negative space is what the viewer reads."""
+        for name, grid in self.enemies():
+            with self.subTest(enemy=name):
+                used = {v for row in grid for v in row}
+                self.assertIn(self.BODY, used,
+                              f"{name} has no body pixels at all")
+                self.assertIn(self.ACCENT, used,
+                              f"{name} has no accent pixels at all")
+                self.assertNotIn(
+                    0, used,
+                    f"{name} uses colour 0, which is the backdrop: in MEADOW "
+                    f"that punches a BLACK hole in the sky, which is exactly "
+                    f"how the previous artwork read inside out")
+
+    def test_no_enemy_is_a_mirror_symmetric_portrait(self):
+        for name, grid in self.enemies():
+            with self.subTest(enemy=name):
+                total = sum(1 for row in grid for v in row
+                            if v != self.FILLER)
+                differing = sum(1 for row in grid
+                                for a, b in zip(row, row[::-1]) if a != b)
+                self.assertGreater(
+                    differing, total * 0.2,
+                    f"{name} differs from its own horizontal mirror in only "
+                    f"{differing} pixels against {total} set: that is a "
+                    f"front-facing portrait pose, not a profile")
+
+    def test_the_boss_is_four_by_four_tiles_which_is_thirty_two_pixels(self):
+        """**AND NOT 64 x 64, WHICH SIX PLACES USED TO SAY.**
+
+        A `tiles` entry is ONE 8x8 tile -- `parse_battle_tiles` returns eight
+        rows of eight -- so 4x4 tiles is 32x32 pixels and the figure was wrong
+        by a factor of two in each axis, a QUARTER of the claimed area. It is
+        recorded as the most likely cause of the Executive's "the boss
+        actually feels small", and item 6 is a HOLD: this test pins the
+        DIMENSIONS so the arithmetic cannot drift again, not a decision to
+        keep them.
+        """
+        by_name = dict(self.enemies())
+        self.assertIn("WARDEN", by_name)
+        grid = by_name["WARDEN"]
+        self.assertEqual((len(grid), len(grid[0])), (32, 32),
+                         "the boss is not 32 x 32 pixels")
+        for where in (self.SHEET, self.ROOT / "battle.json",
+                      REPO / "tools" / "make_m2d_package.py"):
+            with self.subTest(file=where.name):
+                text = where.read_text()
+                found = [w for w in ("64 x 64", "64x64", "64 \u00d7 64")
+                         if w in text]
+                self.assertEqual(
+                    found, [],
+                    f"{where.name} still states {found}; a 4x4-tile enemy is "
+                    f"32 x 32 pixels")
+
+    def test_the_boss_fills_its_box_rather_than_being_a_solid_block(self):
+        """BOTH FAILURE MODES, because the first two attempts hit one each.
+
+        A silhouette has to occupy most of its box to read as large AND leave
+        enough empty for a shape to be visible. The version before the
+        playtest shared one solid `l_fill` tile across the interior and was a
+        rectangle; a redraw that merely shrank it would read as small.
+        """
+        grid = dict(self.enemies())["WARDEN"]
+        cells = len(grid) * len(grid[0])
+        set_px = sum(1 for row in grid for v in row if v != self.FILLER)
+        self.assertGreater(set_px, cells * 0.5,
+                           f"the boss fills only {set_px}/{cells} of its box, "
+                           f"so it cannot read as large")
+        self.assertLess(set_px, cells * 0.92,
+                        f"the boss fills {set_px}/{cells} of its box, which "
+                        f"is a solid rectangle rather than a creature")
+
+
+class HostBattleCommandCursor(unittest.TestCase):
+    """THE EXECUTIVE PLAYTEST, DEFECT 2: a visible current-selection marker.
+
+    "There is no cursor telling me my current selection." `BT_F_CURSOR` was
+    DEFINED in `world.inc` and SET by `redraw_cursor` on every move, and
+    nothing ever read it -- so the menu navigated invisibly while `bt_cmd` was
+    always right.
+    """
+
+    SRC = REPO / "src" / "world" / "battle.s"
+
+    def src(self):
+        return self.SRC.read_text()
+
+    def test_the_cursor_flag_is_consumed(self):
+        """THE WHOLE DEFECT IN ONE ASSERTION. A set-only flag is the shape of
+        it, and a grep for the symbol's definition would not have caught it:
+        the flag existed."""
+        body = self.src()
+        self.assertIn("ora #BT_F_CURSOR", body,
+                      "nothing sets the cursor flag any more")
+        self.assertIn("and #BT_F_CURSOR", body,
+                      "BT_F_CURSOR is set and never tested: the command "
+                      "cursor would not move on screen")
+        self.assertIn("jsr bt_cursor_draw", body,
+                      "nothing draws the command cursor")
+
+    def test_the_composition_draws_the_cursor_too(self):
+        """Otherwise a freshly entered or recomposed scene shows none until
+        the Executive happens to press a direction."""
+        body = self.src()
+        static = body[body.index(".proc bt_static_text"):]
+        static = static[:static.index(".endproc")]
+        self.assertIn("jsr bt_cursor_draw", static,
+                      "bt_static_text does not draw the cursor, so a "
+                      "recomposed scene has none")
+
+    def test_the_cursor_column_cannot_collide_with_a_label(self):
+        """The labels are written at `BT_CMD_COL + 1`; the cursor must be at
+        `BT_CMD_COL`, which the panel border at column 0 leaves free."""
+        body = self.src()
+        draw = body[body.index(".proc bt_cursor_draw"):]
+        draw = draw[:draw.index(".endproc")]
+        self.assertRegex(
+            draw, r"lda #BT_CMD_COL\s*(;|\n)",
+            "the cursor does not use the column left of the labels")
+        self.assertNotIn("BT_CMD_COL + 1", draw,
+                         "the cursor is written into the label column")
+
+    def test_the_whole_column_is_rewritten_from_bt_cmd_alone(self):
+        """SO A STALE MARKER IS UNREPRESENTABLE. Erasing only the previous row
+        needs the previous row remembered, and a remembered row can disagree
+        with `bt_cmd` -- which is exactly the stale-marker failure the
+        acceptance criteria name. It also needs no new RAM."""
+        body = self.src()
+        draw = body[body.index(".proc bt_cursor_draw"):]
+        draw = draw[:draw.index(".endproc")]
+        self.assertIn("cmp #BT_CMD_COUNT", draw,
+                      "the draw does not loop over every command row")
+        self.assertIn("cmp bt_cmd", draw,
+                      "the draw does not derive the marked row from bt_cmd")
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        self.assertNotIn("bt_cursor", ram,
+                         "the cursor allocated RAM; the selection is already "
+                         "in bt_cmd")
+
+    def test_the_cursor_is_not_a_sprite(self):
+        """§2: it must not be confusable with the acting-character arrow, the
+        targeting diamond or the Resonance mark -- all three ARE sprites. A
+        background glyph also costs no sprite, so the 64-sprite budget and
+        the eight-per-scanline limit are untouched."""
+        body = self.src()
+        draw = body[body.index(".proc bt_cursor_draw"):]
+        draw = draw[:draw.index(".endproc")]
+        for forbidden in ("ms_draw", "oam", "bt_icon"):
+            self.assertNotIn(
+                forbidden, draw,
+                f"the cursor draw names {forbidden!r}, so it is a sprite")
+        self.assertIn("jsr wtext_write", draw,
+                      "the cursor is not drawn through the text renderer")
+
+    def test_the_cursor_costs_thirty_of_the_eighty_four_byte_budget(self):
+        """Six rows, one character each, and a queued byte run costs its
+        payload plus `Q_CMD_HEADER`. The arithmetic is the reason the whole
+        column is affordable at all."""
+        self.assertEqual(support.BT_CMD_COUNT * (1 + 4), 30)
+        self.assertLessEqual(30, 84)
+
+    def test_the_glyph_is_inside_the_fonts_repertoire(self):
+        body = self.src()
+        for lit in ('bt_str_cursor:  .byte ">", 0',
+                    'bt_str_space:   .byte " ", 0'):
+            self.assertIn(lit, body, f"{lit!r} is missing")
+        for ch in ">":
+            self.assertTrue(32 <= ord(ch) <= 94,
+                            f"{ch!r} is outside the font's ASCII 32-94")
+
+    def test_the_negative_control_exists_and_is_in_the_driver(self):
+        ctl = REPO / "tools" / "break_battle_cursor.py"
+        self.assertTrue(ctl.exists(), "the cursor's negative control is "
+                                      "missing")
+        self.assertIn("BT_F_CURSOR", ctl.read_text(),
+                      "the control does not target the cursor flag")
+        driver = (REPO / "tools" / "run_farcall_controls.sh").read_text()
+        self.assertIn("break_battle_cursor.py", driver,
+                      "the control would never run")
+        # ITS DISCRIMINATING HALF. `test_the_command_cursor_moves_and_wraps`
+        # reads `bt_cmd` and passed throughout the defect, so it must survive
+        # the control -- that is what records why the defect was missed.
+        self.assertIn("test_the_command_cursor_moves_and_wraps", driver)
+
+
 class HostM2dValidationPackage(unittest.TestCase):
     """§12: the Executive validation package, and the records it must not
     disturb."""
