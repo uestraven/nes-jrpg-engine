@@ -1,0 +1,432 @@
+# Battle background artwork for the M2-D battle scene.
+#
+# ORIGINAL WORK, PROVISIONAL. Nothing here is copied, traced or derived from
+# any commercial NES game. These are engineering fixtures whose purpose is to
+# let the Executive evaluate the battlefield composition, the enemy formations
+# and the interface readability. They establish no setting, title or artistic
+# style; decision record 0002 classifies them as game-owned content.
+#
+# Format. Each tile is a `tile <name>` line followed by exactly 8 rows of
+# exactly 8 characters, each a colour index 0-3 within the BACKGROUND palette
+# the composition assigns to that attribute quadrant.
+#
+# THESE ARE BACKGROUND TILES, WHICH IS THE WHOLE ENEMY ARCHITECTURE. §8
+# requires background-based enemy rendering, and the sprite budget is why:
+# four 16x24 party members already cost 24 of the 64 hardware sprites, and
+# four enemies as sprites would cost 24 more before a single indicator. A
+# background enemy also has no size limit, which is what makes a 64x64 boss
+# possible at all. BATTLE_SCENE.md §5 carries the arithmetic.
+#
+# Tile 0 must be the flat backdrop: the composition clears to it.
+#
+# Blank lines and lines starting with # are ignored.
+
+# ===================================================== shared =============
+tile backdrop
+00000000
+00000000
+00000000
+00000000
+00000000
+00000000
+00000000
+00000000
+
+# ===================================================== outdoor field =====
+# An open grassland. §6 requires at least two distinct environments including
+# one outdoor.
+# COLOUR 1, NOT 0. Colour 0 of every background palette is the SHARED
+# backdrop at $3F00 -- one colour for the entire screen. The interface panels
+# need that to be black, so the sky cannot be it.
+tile sky
+11111111
+11111111
+11111111
+11111111
+11111111
+11111111
+11111111
+11111111
+
+tile cloud
+11111111
+11222111
+12222211
+22222222
+12222211
+11111111
+11111111
+11111111
+
+tile hill
+11111111
+11111111
+11111133
+11113333
+11333333
+13333333
+33333333
+33333333
+
+tile grass_top
+11111111
+22122212
+22222222
+22222222
+22222222
+22222222
+22222222
+22222222
+
+tile grass_fill
+22222222
+22222222
+23222232
+22222222
+22222222
+32222223
+22222222
+22222222
+
+tile tuft
+22222222
+22122122
+21112112
+22122122
+22222222
+22222222
+22222222
+22222222
+
+tile tree_canopy
+11333311
+13333331
+33333333
+33333333
+33333333
+13333331
+11333311
+11122111
+
+tile tree_trunk
+11122111
+11122111
+11122111
+11122111
+11122111
+11122111
+11122111
+11122111
+
+# ===================================================== cavern ============
+tile cave_wall
+11111111
+13111131
+11111111
+11311311
+11111111
+13111131
+11111111
+11311311
+
+tile cave_roof
+33333333
+31333313
+11311131
+11111111
+01111110
+00111100
+00011000
+00000000
+
+tile cave_floor_top
+33333333
+22322232
+22222222
+22222222
+22222222
+22222222
+22222222
+22222222
+
+tile cave_floor
+22222222
+22222222
+23222232
+22222222
+22222222
+32222223
+22222222
+22222222
+
+tile stalagmite
+00011000
+00011000
+00111100
+00111100
+01111110
+01111110
+11111111
+11111111
+
+# ===================================================== interface frame ===
+# A one-tile border. The message area, the command menu and the party status
+# panel share it, so the three panels cannot drift apart visually.
+tile box_tl
+00000000
+01111111
+01000000
+01000000
+01000000
+01000000
+01000000
+01000000
+
+tile box_t
+00000000
+11111111
+00000000
+00000000
+00000000
+00000000
+00000000
+00000000
+
+tile box_tr
+00000000
+11111110
+00000010
+00000010
+00000010
+00000010
+00000010
+00000010
+
+tile box_l
+01000000
+01000000
+01000000
+01000000
+01000000
+01000000
+01000000
+01000000
+
+tile box_r
+00000010
+00000010
+00000010
+00000010
+00000010
+00000010
+00000010
+00000010
+
+tile box_bl
+01000000
+01000000
+01000000
+01000000
+01000000
+01000000
+01111111
+00000000
+
+tile box_b
+00000000
+00000000
+00000000
+00000000
+00000000
+00000000
+11111111
+00000000
+
+tile box_br
+00000010
+00000010
+00000010
+00000010
+00000010
+00000010
+11111110
+00000000
+
+# ===================================================== small enemy =======
+# 2 x 2 tiles, 16 x 16 pixels. The formation of four uses this one four times.
+tile s_tl
+00001111
+00111111
+01111111
+01113311
+11113311
+11111111
+11111111
+01111111
+
+tile s_tr
+11110000
+11111100
+11111110
+11331110
+11331111
+11111111
+11111111
+11111110
+
+tile s_bl
+00111111
+00011111
+00001111
+00011011
+00110011
+00100010
+00000000
+00000000
+
+tile s_br
+11111100
+11111000
+11110000
+11011000
+11001100
+01000100
+00000000
+00000000
+
+# ===================================================== medium enemy =====
+# 3 x 2 tiles, 24 x 16 pixels. Used in the mixed-size formation so that a
+# formation of unequal creatures can be evaluated.
+tile m_tl
+00000011
+00001111
+00111111
+01111111
+01111331
+11111331
+11111111
+11111111
+
+tile m_tm
+11111111
+11111111
+11111111
+11111111
+11111111
+11111111
+11111111
+11111111
+
+tile m_tr
+11000000
+11110000
+11111100
+11111110
+13311110
+13311111
+11111111
+11111111
+
+tile m_bl
+11111111
+01111111
+00111111
+00011111
+00011000
+00110000
+00100000
+00000000
+
+tile m_bm
+11111111
+11111111
+11111111
+01111110
+00111100
+00111100
+00100100
+00000000
+
+tile m_br
+11111111
+11111110
+11111100
+11111000
+00011000
+00001100
+00000100
+00000000
+
+# ===================================================== large enemy ======
+# 4 x 4 tiles, 64 x 64 pixels -- the boss formation of §8. Deliberately built
+# from a small set of tiles with repeated fill, because sixteen unique tiles
+# of provisional artwork is sixteen tiles of CHR for a fixture.
+tile l_horn
+00000011
+00000111
+00001111
+00011111
+00111111
+01111111
+11111111
+11111111
+
+tile l_horn_r
+11000000
+11100000
+11110000
+11111000
+11111100
+11111110
+11111111
+11111111
+
+tile l_fill
+11111111
+11111111
+11111111
+11111111
+11111111
+11111111
+11111111
+11111111
+
+tile l_eye
+11111111
+11111111
+13311331
+13311331
+11111111
+11111111
+11111111
+11111111
+
+tile l_jaw
+11111111
+11311311
+11111111
+13131313
+11111111
+01111110
+00111100
+00011000
+
+tile l_claw
+11111111
+11111111
+01111110
+00111100
+00110011
+01100110
+11000011
+10000001
+
+tile l_foot
+11111111
+11111111
+11111111
+01111110
+00111100
+00111100
+01111110
+11111111

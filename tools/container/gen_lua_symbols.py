@@ -183,6 +183,34 @@ PARTY_NEEDED = WORLD_NEEDED + (
     "ptp_init", "ptp_tick",
 )
 
+#: M2-D battle scene. ADDED TO THE "world" PROFILE RATHER THAN ITS OWN,
+#: because unlike the probes the battle scene IS production code: §4 puts it
+#: in a switchable bank of the shipped ROM, so every symbol here exists in
+#: the production build and any world script may name one.
+BATTLE_SYMBOLS = (
+    "bt_phase", "bt_actor", "bt_cmd", "bt_sub", "bt_target", "bt_flags",
+    "bt_timer", "bt_msg", "bt_sel", "bt_adv", "bt_pose", "bt_mark",
+    "bt_ehit",
+    "battle_enter", "battle_frame", "battle_compose", "battle_restore",
+    "ms_draw_16x24_at", "ms_draw_8x8",
+)
+#: PARTY AND TEXT STATE ARE PRODUCTION SYMBOLS NOW, and the battle scene is
+#: why. Before M2-D they were reachable only from their own fixtures, so the
+#: "world" profile did not carry them; the battle scene reads party state for
+#: its status panel and draws every label with the production text renderer,
+#: so a world script legitimately needs both. The `world-battle` item failed
+#: with "symbol not in the prelude: pty_id" until this was added -- which is
+#: gen_lua_symbols doing its job: it raises on a symbol a script names and
+#: the profile lacks, rather than letting the script read address zero.
+M2_PRODUCTION_SYMBOLS = (
+    "pty_id", "pty_hp_lo", "pty_hp_hi", "pty_mp_lo", "pty_mp_hi",
+    "pty_level", "pty_bad",
+    "wtext_refused", "wtext_bad",
+)
+WORLD_NEEDED = WORLD_NEEDED + BATTLE_SYMBOLS + M2_PRODUCTION_SYMBOLS
+TEXT_NEEDED = TEXT_NEEDED + BATTLE_SYMBOLS + M2_PRODUCTION_SYMBOLS
+PARTY_NEEDED = PARTY_NEEDED + BATTLE_SYMBOLS
+
 PROFILES = {"diagnostic": NEEDED, "world": WORLD_NEEDED,
             "text": TEXT_NEEDED, "party": PARTY_NEEDED}
 

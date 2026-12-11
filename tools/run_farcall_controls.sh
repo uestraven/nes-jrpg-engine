@@ -17,8 +17,9 @@
 #
 #   tools/run_farcall_controls.sh [revision]
 #
-# M2-B ADDED THREE MORE, for the text renderer, 018-A a fourth, and
-# M2-C THREE for party state -- ten in all, driven the same way.
+# M2-B ADDED THREE MORE, for the text renderer, 018-A a fourth, M2-C
+# THREE for party state and M2-D THREE for the battle scene --
+# THIRTEEN in all, driven the same way.
 set -u
 REV="${1:-HEAD}"
 # An optional NAME FILTER, so one control can be re-run without rebuilding
@@ -148,5 +149,30 @@ run partyid break_party_id_validation.py \
     "test_a_character_id_the_rom_does_not_define_is_refused" \
     "test_a_defined_character_id_and_pty_empty_are_accepted test_a_value_that_does_not_fit_an_eight_bit_field_is_refused" \
     party-fixture test_emulated_party.py
+
+# ---- 020: M2-D battle scene. Three controls, three separate decisions ----
+# §11 asks for controls demonstrating that the tests detect broken scene
+# restoration, stale OAM publication and invalid interface boundaries. Each
+# must-pass key is chosen so no control can stand in for another: the
+# restoration lives in battle_entry's battle_restore, the flush in its
+# battle_compose, and the cursor bound in battle.s.
+#
+# THE TARGET IS `world`, NOT A FIXTURE. §4 puts the battle scene in a
+# switchable bank of the SHIPPED ROM, so there is no battle fixture -- the
+# control patches production code and the production ROM is what gets built.
+run btrestore break_battle_restore.py \
+    "EmulatedBattleReturnLifecycle" \
+    "EmulatedBattleEntryExit EmulatedBattleComposition" \
+    world test_emulated_battle.py
+
+run btoam break_battle_oam_flush.py \
+    "test_no_stale_sprite_survives_either_transition" \
+    "test_the_gesture_enters_the_battle_scene EmulatedBattleCharacterRendering" \
+    world test_emulated_battle.py
+
+run btbounds break_battle_bounds.py \
+    "test_the_target_cursor_stays_inside_the_formation" \
+    "test_the_command_cursor_moves_and_wraps test_a_dispatch_changes_no_party_state" \
+    world test_emulated_battle.py
 
 echo "logs in $OUT"

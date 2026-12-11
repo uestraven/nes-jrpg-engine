@@ -248,6 +248,12 @@ refused:
 ; Read by index in both directions: fade_out walks 0 upward, fade_in walks
 ; down from the end, so the fade-in is the exact reverse of the fade-out.
 ; -----------------------------------------------------------------------------
+; **EXPORTED FOR THE BATTLE SCENE, NOT COPIED.** M2-D needs the same ramp
+; with a different palette SOURCE -- fade_apply reads the loaded map's
+; palettes, which a battle does not have -- so battle.s walks this very
+; table. A second copy of an owner-approved presentation constant is exactly
+; what HostApprovedFadeRamp exists to prevent.
+.global fade_seq
 fade_seq:
         .byte 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 4, 4
 FADE_SEQ_LEN = * - fade_seq

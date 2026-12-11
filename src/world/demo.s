@@ -606,6 +606,26 @@ t_loop:
         lda pad1_new
         and #PAD_A
         beq try_b
+        ; ---- M2-D: SELECT HELD + A ENTERS THE BATTLE SCENE ----
+        ; §5 asks for a deliberate demonstration trigger that does not
+        ; conflict with existing exploration controls, and this chord is free:
+        ; A alone is an interaction, B + A cycles the map, and SELECT's own
+        ; handler needs a NEW SELECT press rather than a held one.
+        ;
+        ; ENTRY ONLY AT A COMPLETED STEP. §5 requires it: a partially
+        ; completed step has a committed source metatile and an uncommitted
+        ; destination, and suspending exploration there would leave the player
+        ; between tiles on return. `player_step` is the same boundary
+        ; `interact_update` uses.
+        lda pad1
+        and #PAD_SELECT
+        beq not_battle
+        lda player_step
+        bne done_a                  ; mid-step: ignore rather than queue
+        jsr battle_enter            ; runs the WHOLE battle, then returns
+        rts
+not_battle:
+
         lda pad1
         and #PAD_B
         beq done_a                  ; A without B is an interaction, not this

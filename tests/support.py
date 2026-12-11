@@ -691,3 +691,177 @@ class PartySession(WorldSession):
         if name not in PF_WIDE:
             return lo
         return lo | (self.nes.cpu_read(a + PTY_MAX) << 8)
+
+
+# ----------------------------------- M2-D: the battle scene -----------------
+#: The battle scene's state, mirrored from src/world/world.inc. Host tests
+#: assert these still agree with it.
+BT_PHASE = {"OFF": 0, "ENTER": 1, "MENU": 2, "SUBMENU": 3, "TARGET": 4,
+            "ANIM": 5, "EXIT": 6}
+BT_F_TSIDE, BT_F_ALL, BT_F_EXIT, BT_F_REDRAW, BT_F_CURSOR = 1, 2, 4, 8, 16
+BT_CMD = {"ATTACK": 0, "MAGIC": 1, "SKILL": 2, "DEFEND": 3, "ITEM": 4,
+          "FLEE": 5}
+BT_CMD_COUNT = 6
+BT_ANIM_FRAMES = 32
+BT_NO_MARK = 0xFF
+#: The composition contract, from BATTLE_SCENE.md §4.
+BT_COLS, BT_FIELD_ROWS = 32, 18
+BT_SEP_ROW, BT_MSG_ROW, BT_UI_ROW = 18, 19, 22
+BT_CMD_COL, BT_STATUS_COL = 1, 15
+#: 16 x 24, six native sprites -- the approved battle character size.
+BT_SPRITE_W, BT_SPRITE_H, BT_SPRITE_TILES = 16, 24, 6
+#: CHR units the scene maps into R0 (background pair) and R2 (sprites).
+BT_CHR_BG_UNIT, BT_CHR_SPR_UNIT = 14, 16
+#: What world_configure_banks restores on return.
+WORLD_SPR_CHR_UNIT = 4
+
+
+def battle_resources(root=None):
+    """THE INDEPENDENT EXPECTATION: the authored battle set, from its JSON.
+
+    Read from `assets/world/battle/*.json` -- the content the asset compiler
+    consumed -- and NOT from the generated include and NOT from the ROM.
+    """
+    root = pathlib.Path(root or (REPO / "assets" / "world"))
+    files = sorted((root / "battle").glob("*.json"))
+    if len(files) != 1:
+        raise AssertionError(f"{root}/battle holds {len(files)} sets; exactly "
+                             f"one is compiled")
+    return json.loads(files[0].read_text())
+
+
+class BattleSession(WorldSession):
+    """A production session that can enter and leave the battle scene.
+
+    THE PRODUCTION ROM, NOT A FIXTURE. The battle scene IS production code --
+    §4 puts it in a switchable bank of the shipped ROM -- so there is no
+    battle fixture to boot. What a test drives is the demonstration gesture.
+    """
+
+    #: SELECT HELD + A. §5's deliberate trigger, and it is free: A alone is an
+    #: interaction, B + A cycles the map, and SELECT's own handler needs a NEW
+    #: SELECT press rather than a held one.
+    BATTLE_ENTER = BUTTON_SELECT | BUTTON_A
+    #: START, inside the battle. §9's explicit demonstration exit.
+    BATTLE_EXIT = BUTTON_START
+
+    def chord(self, mask, limit=180):
+        """Press a chord and wait for the ROM to see it AND see it released.
+
+        NOT A FIXED FRAME COUNT. `input_poll` runs in the NMI, which is OFF
+        during a forced-blank scene load, so `pad1` keeps its stale value
+        across one -- and a press that did not wait for the pad to clear
+        would have its successor mistake the stale value for its own. The
+        same trap `H.selectMap` records.
+        """
+        self.nes.set_buttons(0, mask)
+        for _ in range(limit):
+            self.nes.run_frames(1)
+            if self.u8("pad1") != 0:
+                break
+        else:
+            raise AssertionError(f"the ROM never observed the press {mask:#04x}")
+        self.nes.set_buttons(0, 0)
+        for _ in range(limit):
+            self.nes.run_frames(1)
+            if self.u8("pad1") == 0:
+                break
+        else:
+            raise AssertionError("the pad never read clear after the press")
+
+    def in_battle(self):
+        return self.u8("bt_phase") != BT_PHASE["OFF"]
+
+    def enter_battle(self, limit=240):
+        """-> the frame count the first composed battle frame was reached on."""
+        assert not self.in_battle(), "already in a battle"
+        self.chord(self.BATTLE_ENTER)
+        for i in range(limit):
+            self.nes.run_frames(1)
+            if self.in_battle() and self.u8("ppu_mask") != 0 \
+                    and self.u8("fade_level") == 0:
+                # **SETTLE FOR A COMPOSITION TO REACH OAM.** Rendering being
+                # on is not the same as a composed frame being published: the
+                # scene's sprites are composed by `bt_update` and uploaded by
+                # the NEXT NMI, so returning the instant the mask is non-zero
+                # left OAM still holding the parked entries `ms_init` wrote.
+                # Six tests read zero sprites because of it.
+                self.nes.run_frames(4)
+                return i
+        raise AssertionError(
+            f"no battle frame became visible within {limit} frames "
+            f"(phase={self.u8('bt_phase')} mask={self.u8('ppu_mask')} "
+            f"fade={self.u8('fade_level')})")
+
+    def leave_battle(self, limit=360):
+        assert self.in_battle(), "not in a battle"
+        self.chord(self.BATTLE_EXIT)
+        for _ in range(limit):
+            self.nes.run_frames(1)
+            if not self.in_battle():
+                break
+        else:
+            raise AssertionError("the battle never exited")
+        if self.u8("demo_redraw") != 0:
+            self.wait_ready()
+        self.nes.run_frames(20)
+
+    def nt_tile(self, col, row):
+        return self.nes.ppu.vram_read(NT_BASE + row * 32 + col)
+
+    def nt_span(self, col, row, length):
+        return [self.nt_tile(col + i, row) for i in range(length)]
+
+    def live_sprites(self):
+        """Every OAM entry the hardware would draw, as dicts."""
+        out = []
+        for i in range(64):
+            y = self.nes.ppu.oam[i * 4]
+            if y >= 0xEF:
+                continue
+            out.append({"slot": i, "y": y + 1,
+                        "tile": self.nes.ppu.oam[i * 4 + 1],
+                        "attr": self.nes.ppu.oam[i * 4 + 2],
+                        "x": self.nes.ppu.oam[i * 4 + 3]})
+        return out
+
+    def sprites_per_scanline(self):
+        """-> the worst scanline's sprite count, and which scanline.
+
+        Every sprite is 8 pixels tall here: the battle metasprite is six 8x8
+        cells, not an 8x16 arrangement.
+        """
+        worst, at = 0, None
+        for line in range(240):
+            n = sum(1 for s in self.live_sprites()
+                    if s["y"] <= line < s["y"] + 8)
+            if n > worst:
+                worst, at = n, line
+        return worst, at
+
+    def exploration_snapshot(self):
+        """Everything §5 requires preserved across a battle."""
+        return {
+            "map": self.u8("demo_map"),
+            "mt_x": self.u8("player_mt_x"),
+            "mt_y": self.u8("player_mt_y"),
+            "dir": self.u8("player_dir"),
+            "step": self.u8("player_step"),
+            "cam_x": self.u8("cam_x") | (self.u8_at(self.addr("cam_x") + 1) << 8),
+            "cam_y": self.u8("cam_y") | (self.u8_at(self.addr("cam_y") + 1) << 8),
+            "ppu_mask": self.u8("ppu_mask"),
+            "sup": (self.u8("trans_sup_valid"), self.u8("trans_sup_x"),
+                    self.u8("trans_sup_y")),
+            "act_pending": self.u8("act_pending"),
+            "party_id": [self.u8_at(self.addr("pty_id") + i) for i in range(4)],
+            "party_hp": [self.u8_at(self.addr("pty_hp_lo") + i)
+                         | (self.u8_at(self.addr("pty_hp_hi") + i) << 8)
+                         for i in range(4)],
+            "pty_bad": self.u8("pty_bad"),
+            "ent_def": [self.u8_at(self.addr("ent_def") + i) for i in range(8)],
+            "chr_r0": self.u8_at(self.addr("mmc3_banks") + 0),
+            "chr_r1": self.u8_at(self.addr("mmc3_banks") + 1),
+            "chr_r2": self.u8_at(self.addr("mmc3_banks") + 2),
+            "prg_a": self.u8_at(self.addr("mmc3_banks") + 6),
+            "prg_b": self.u8_at(self.addr("mmc3_banks") + 7),
+        }

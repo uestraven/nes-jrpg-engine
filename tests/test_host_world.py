@@ -4735,3 +4735,434 @@ class HostIsolatedBuildTargets(unittest.TestCase):
                 f"isolated_build.sh builds {target} expecting {rom}, but the "
                 f"Makefile's {var.group(1)} is "
                 f"{names.get(var.group(1))!r}")
+
+
+class HostGeneratedIncludePlacement(unittest.TestCase):
+    """A generated include that carries DATA must place it deliberately.
+
+    THE DEFECT THIS PREVENTS HAPPENED TWICE. ca65 emits data into whatever
+    segment is current, and a generated include is included at the TOP of a
+    module -- before its first `.segment` -- so `.byte` tables land in the
+    default segment, which is `CODE`: the fixed, always-mapped code segment
+    and the scarcest space in the project. M2-C put **86 bytes** of character
+    definitions there before it was noticed; M2-D would have put the battle
+    tables there too.
+
+    Decision record 0005 §2 is the writeup. Two things make it safe and both
+    are checked here: the data is wrapped in `.pushseg`/`.popseg` around an
+    explicit `.segment`, and each data-bearing include has EXACTLY ONE
+    including module -- because including one twice emits two copies of every
+    table and fails the link on duplicate labels.
+    """
+
+    GEN = REPO / "build" / "generated"
+
+    def generated(self):
+        if not self.GEN.is_dir():
+            self.skipTest("run `make world-assets` first")
+        return sorted(p for p in self.GEN.glob("*.inc"))
+
+    @staticmethod
+    def carries_data(text):
+        """Does this include emit bytes AT THE POINT OF INCLUSION?
+
+        Three things are deliberately not data:
+          * a `.byte` inside a comment;
+          * a constant definition;
+          * **a `.byte` inside a `.macro` body** -- it emits where the macro
+            is EXPANDED, not where the file is included, so the including
+            module chooses the segment. `build_id.inc` is exactly that and
+            the first version of this test failed on it, which was the test
+            being wrong rather than the file.
+        """
+        in_macro = False
+        for line in text.splitlines():
+            code = line.split(";", 1)[0].strip()
+            if code.startswith(".macro"):
+                in_macro = True
+                continue
+            if code.startswith(".endmacro"):
+                in_macro = False
+                continue
+            if in_macro:
+                continue
+            if code.startswith((".byte", ".word", ".res", ".addr")):
+                return True
+        return False
+
+    def test_every_data_bearing_include_names_a_segment_before_its_data(self):
+        """THE INVARIANT IS "A SEGMENT IS NAMED FIRST", NOT ".pushseg".
+
+        The defect was the ABSENCE of any segment directive, so the data took
+        whatever segment the including module was in. Two different shapes
+        fix it and both are correct:
+
+          * `world_maps.inc` declares `.segment "RESMAP"` outright, because
+            the module including it has nothing of its own afterwards;
+          * `world_party_data.inc` uses `.pushseg` / `.segment` / `.popseg`,
+            because it is included at the TOP of a module that then declares
+            its own segments and must get them back.
+
+        The first version of this test demanded `.pushseg` from both and
+        failed on `world_maps.inc` -- the test being wrong, not the file. So
+        what is required is a named segment before the first data directive,
+        and balance IF the file pushes.
+        """
+        checked = 0
+        for path in self.generated():
+            text = path.read_text()
+            if not self.carries_data(text):
+                continue
+            checked += 1
+            first_data, first_seg = None, None
+            in_macro = False
+            for i, line in enumerate(text.splitlines()):
+                code = line.split(";", 1)[0].strip()
+                if code.startswith(".macro"):
+                    in_macro = True
+                elif code.startswith(".endmacro"):
+                    in_macro = False
+                elif in_macro:
+                    continue
+                elif code.startswith(".segment") and first_seg is None:
+                    first_seg = i
+                elif (code.startswith((".byte", ".word", ".res", ".addr"))
+                        and first_data is None):
+                    first_data = i
+            self.assertIsNotNone(
+                first_seg,
+                f"{path.name} emits data and never names a segment, so its "
+                f"tables land in whichever segment the including module "
+                f"happened to be in -- CODE, at the top of a file. That cost "
+                f"M2-C 86 bytes of the fixed code segment.")
+            self.assertLess(
+                first_seg, first_data,
+                f"{path.name} emits data at line {first_data} BEFORE naming a "
+                f"segment at line {first_seg}")
+            self.assertEqual(
+                text.count(".pushseg"), text.count(".popseg"),
+                f"{path.name} has unbalanced .pushseg/.popseg")
+        self.assertGreater(
+            checked, 0,
+            "no generated include carries data, so this test checked "
+            "nothing -- the generated directory or the data directives moved")
+
+    def test_every_data_bearing_include_has_exactly_one_includer(self):
+        """Two includers means two copies of every table.
+
+        That is not a style point: it is a link failure on duplicate labels,
+        and it is what happened the moment a second module needed
+        `PTY_CHAR_COUNT`. The fix was to split each resource into a
+        constants include anyone may take and a data include exactly one
+        module takes.
+        """
+        sources = list((REPO / "src").rglob("*.s"))
+        self.assertGreater(len(sources), 10, "the source tree moved")
+        for path in self.generated():
+            if not self.carries_data(path.read_text()):
+                continue
+            includers = [p.relative_to(REPO).as_posix() for p in sources
+                         if f'.include "{path.name}"' in p.read_text()]
+            self.assertEqual(
+                len(includers), 1,
+                f"{path.name} carries data and is included by "
+                f"{len(includers)} module(s) {includers}; a data-bearing "
+                f"generated include must have exactly one, or every table is "
+                f"emitted once per includer")
+
+    def test_the_constants_halves_carry_no_data(self):
+        """The counterpart: a constants include must be safe to take anywhere.
+
+        If one ever gained a `.byte`, any module including it would silently
+        acquire a copy of that data -- which is the original defect wearing a
+        different hat.
+        """
+        for name in ("world_party.inc", "world_battle.inc", "world_text.inc"):
+            path = self.GEN / name
+            if not path.exists():
+                self.skipTest(f"run `make world-assets` first ({name})")
+            self.assertFalse(
+                self.carries_data(path.read_text()),
+                f"{name} is the constants half and may be included by any "
+                f"module, so it must emit no data at all")
+
+
+class HostFixtureResourceTrees(unittest.TestCase):
+    """Every resource directory the compiler requires exists in every tree.
+
+    THIRD OCCURRENCE OF THE SAME SHAPE. `characters/` broke both isolated
+    fixture builds in M2-C and `battle/` broke them again in M2-D. The
+    fixture trees carry SYMLINKS into assets/world so a fixture cannot drift
+    onto artwork the engine does not ship, which makes a new resource
+    directory a two-place change. Decision record 0005 §3.
+    """
+
+    TREES = ("axis-world", "capacity-world")
+
+    def test_every_fixture_tree_has_every_resource_directory(self):
+        root = REPO / "assets" / "world"
+        wanted = {p.name for p in root.iterdir() if p.is_dir()}
+        self.assertIn("battle", wanted)
+        self.assertIn("characters", wanted)
+        for tree in self.TREES:
+            d = REPO / "tests" / "fixtures" / tree
+            if not d.is_dir():
+                self.skipTest(f"{tree} is missing")
+            have = {p.name for p in d.iterdir()}
+            missing = wanted - have
+            self.assertEqual(
+                missing, set(),
+                f"tests/fixtures/{tree} is missing {sorted(missing)}; the "
+                f"asset compiler requires every resource directory and the "
+                f"fixture build fails without it")
+
+    def test_the_shared_resources_are_symlinks(self):
+        """So a fixture cannot drift onto content the engine does not ship."""
+        for tree in self.TREES:
+            for name in ("characters", "battle"):
+                p = REPO / "tests" / "fixtures" / tree / name
+                if not p.exists():
+                    self.skipTest(f"{tree}/{name} is missing")
+                self.assertTrue(
+                    p.is_symlink() or any(c.is_symlink()
+                                          for c in p.iterdir()),
+                    f"tests/fixtures/{tree}/{name} is neither a symlink nor "
+                    f"a directory of symlinks, so it can drift from the "
+                    f"shipped resources")
+
+
+class HostBattleSceneContract(unittest.TestCase):
+    """M2-D's battle scene, as source and as the linked artifact.
+
+    ASSIGNMENT 020 §4, §7, §9 and §10.
+    """
+
+    SRC = REPO / "src" / "world" / "battle.s"
+    ENTRY = REPO / "src" / "world" / "battle_entry.s"
+    INC = REPO / "src" / "world" / "world.inc"
+    RAM = REPO / "src" / "world" / "ram_world.s"
+
+    @staticmethod
+    def code_only(path):
+        out = []
+        for line in path.read_text().splitlines():
+            code = line.split(";", 1)[0]
+            if code.strip():
+                out.append(code)
+        return "\n".join(out)
+
+    # ---- §4: bank discipline ----------------------------------------------
+
+    def test_the_scene_body_is_in_a_switchable_bank(self):
+        """§4: substantial battle execution in appropriate switchable banks."""
+        self.assertRegex(self.SRC.read_text(), r'\.segment\s+"BANK\d\d"')
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        self.assertIn("battle.o:", WORLD_MAP_FILE.read_text())
+
+    def test_the_scene_body_never_makes_a_far_call(self):
+        """§4 forbids nested far calls, and nesting is DESIGNED SAFE AND NOT
+        QUALIFIED -- BANKED_EXECUTION.md. The scene body runs INSIDE a far
+        call, so one of its own would nest."""
+        code = self.code_only(self.SRC)
+        for name in ("far_call", "far_bank", "far_addr", "far_retv"):
+            self.assertNotIn(
+                name, code,
+                f"battle.s names {name}; the scene body runs inside a far "
+                f"call and a second one would nest")
+
+    def test_the_lifecycle_makes_exactly_one_far_call_per_frame(self):
+        code = self.code_only(self.ENTRY)
+        self.assertEqual(
+            code.count("jmp far_call") + code.count("jsr far_call"), 2,
+            "battle_entry should make exactly two far calls in source -- one "
+            "to compose and one per frame")
+        body = code[code.index(".proc battle_frame"):]
+        body = body[:body.index(".endproc")]
+        self.assertEqual(body.count("far_call"), 1,
+                         "battle_frame does not make exactly one far call")
+
+    def test_the_scene_body_never_reads_the_exploration_tileset(self):
+        """Window A holds the BATTLE bank while the scene runs, so the
+        tileset is not addressable: `column_metatile`, `row_metatile`,
+        `world_palette_at` and `player_terrain_at` all read through it and
+        would return battle code."""
+        code = self.code_only(self.SRC)
+        for name in ("column_metatile", "row_metatile", "world_palette_at",
+                     "player_terrain_at", "stream_update", "stream_column",
+                     "stream_row"):
+            self.assertNotIn(
+                name, code,
+                f"battle.s names {name}, which reads through window A")
+
+    def test_the_battle_loop_suspends_every_exploration_subsystem(self):
+        """§4: suspend exploration movement, NPC updates, scrolling and water.
+
+        NOT BY A FLAG -- by not calling them. A guard can be forgotten; a
+        loop that never names the routine cannot be.
+        """
+        code = self.code_only(self.ENTRY)
+        body = code[code.index(".proc battle_enter"):]
+        body = body[:body.index(".endproc")]
+        for name in ("water_tick", "player_update", "ent_update_all",
+                     "camera_update", "stream_update", "npc_tick",
+                     "interact_update", "ent_draw_all", "player_draw"):
+            self.assertNotIn(
+                name, body,
+                f"the battle loop calls {name}; exploration must not run "
+                f"concurrently with the battle scene")
+
+    def test_the_r1_font_window_is_never_written(self):
+        """§4: preserve the R1 text-font contract."""
+        code = self.code_only(self.SRC)
+        self.assertIn("MMC3_CHR_SPR_R2", code,
+                      "the scene does not map its sprite unit")
+        # R1 is register index 1; the scene must set only 0 and R2.
+        regs = re.findall(r"ldx #(\S+)\s*\n\s*jsr mmc3_set_chr_reg", code)
+        self.assertNotIn("1", regs,
+                         "the battle scene writes MMC3 R1, which holds the "
+                         "production font in CHR units 2-3")
+
+    # ---- §7: the character contract ---------------------------------------
+
+    def test_the_battle_metasprite_is_six_sprites(self):
+        ms = REPO / "src" / "world" / "metasprite.s"
+        self.assertIn(".proc ms_draw_16x24_at", ms.read_text())
+        body = ms.read_text()
+        body = body[body.index(".proc ms_draw_16x24_at"):]
+        body = body[:body.index(".endproc")]
+        self.assertIn("adc #6", body,
+                      "ms_draw_16x24_at does not reserve six OAM slots")
+
+    def test_the_overworld_character_size_is_unchanged(self):
+        """§7: preserve the existing overworld renderer and dimensions."""
+        self.assertEqual(support.SPRITE_PIXELS if hasattr(support,
+                         "SPRITE_PIXELS") else 16, 16)
+        ms = (REPO / "src" / "world" / "metasprite.s").read_text()
+        self.assertIn(".proc ms_draw_16x16_at", ms,
+                      "the 16x16 overworld metasprite is gone")
+
+    def test_the_clip_constants_are_shared_by_every_size(self):
+        """Three metasprite sizes now exist and a clip constant copied into
+        each is the shape this project has been bitten by. MS_CLIP_X and
+        MS_CLIP_Y are named in world.inc; neither proc may spell the number
+        out again."""
+        ms = self.code_only(REPO / "src" / "world" / "metasprite.s")
+        for literal in ("#249", "#240"):
+            self.assertNotIn(
+                literal, ms,
+                f"metasprite.s contains the bare clip literal {literal}; use "
+                f"MS_CLIP_X / MS_CLIP_Y so the three sizes cannot drift")
+        inc = self.INC.read_text()
+        self.assertIn("MS_CLIP_X           = 249", inc)
+        self.assertIn("MS_CLIP_Y           = 240", inc)
+
+    # ---- §9 and §14: no mechanic, no party write --------------------------
+
+    def test_no_command_writes_party_state(self):
+        """§9: no command may alter party HP, MP, experience, inventory or
+        progression. §14 excludes every mechanic."""
+        code = self.code_only(self.SRC)
+        self.assertIn("party_get", code,
+                      "the scene does not read party state at all, so the "
+                      "status panel cannot be showing it")
+        self.assertNotIn(
+            "party_put", code,
+            "battle.s names party_put; a demonstration interface must not "
+            "alter party state")
+        for name in ("party_add", "party_remove", "party_init",
+                     "party_clear"):
+            self.assertNotIn(name, code, f"battle.s names {name}")
+
+    def test_every_battle_string_is_within_the_renderer_bound(self):
+        """WTEXT_MAX IS 16 AND NINE MESSAGES WERE LONGER.
+
+        `wtext_check` refuses a longer string as a caller bug rather than
+        truncating it, so the symptom was `wtext_bad` climbing to 9 with the
+        message line blank -- not a clipped message. An emulated test asserts
+        wtext_bad is zero; this one catches it at build time.
+        """
+        src = self.SRC.read_text()
+        strings = re.findall(r'^\w+:\s*\.byte "([^"]*)"', src, re.M)
+        self.assertGreater(len(strings), 15, "the battle strings moved")
+        for text in strings:
+            with self.subTest(text=text):
+                self.assertLessEqual(
+                    len(text), support.WTEXT_MAX,
+                    f"{text!r} is {len(text)} characters; WTEXT_MAX is "
+                    f"{support.WTEXT_MAX} and a longer string is REFUSED")
+                for ch in text:
+                    self.assertTrue(
+                        32 <= ord(ch) <= 94,
+                        f"{text!r} contains {ch!r}, which the production font "
+                        f"has no glyph for")
+
+    def test_the_message_clear_respects_the_same_bound(self):
+        """A FILL GOES THROUGH THE SAME CHECK, which the first version missed:
+        a single 30-tile clear was refused and the line never cleared."""
+        body = self.code_only(self.SRC)
+        body = body[body.index(".proc bt_message"):]
+        body = body[:body.index(".endproc")]
+        counts = [int(m) for m in re.findall(r"ldy #(\d+)", body)]
+        self.assertTrue(counts, "bt_message issues no clear at all")
+        for n in counts:
+            self.assertLessEqual(
+                n, support.WTEXT_MAX,
+                f"bt_message clears {n} tiles in one call and WTEXT_MAX is "
+                f"{support.WTEXT_MAX}; the fill would be refused")
+
+    # ---- §10: the allocation ----------------------------------------------
+
+    def test_the_scene_state_is_exactly_sixteen_bytes(self):
+        """§10 and decision 020-A as amended."""
+        ram = self.RAM.read_text()
+        block = ram[ram.index("bt_phase:"):]
+        names = re.findall(r"^(bt_\w+):\s*\.res (PTY_MAX|\d+)", block, re.M)
+        total = sum(support.PTY_MAX if n == "PTY_MAX" else int(n)
+                    for _, n in names)
+        self.assertEqual(
+            total, 16,
+            f"the battle scene state is {total} bytes; decision 020-A "
+            f"approved 16")
+        self.assertIn(
+            ".assert (bt_ehit + 1 - bt_phase) = 16", ram,
+            "the 16-byte allocation is not asserted in the assembler")
+
+    def test_the_return_state_costs_no_ram(self):
+        """The zero-byte return architecture: no saved copy of the map,
+        position, facing, camera or suppression state exists."""
+        ram = self.RAM.read_text()
+        for forbidden in ("bt_ret_", "bt_save_", "bt_cam_", "bt_map"):
+            self.assertNotIn(
+                f"{forbidden}", ram,
+                f"{forbidden} is allocated; return replays the live player "
+                f"variables through the existing entry_* record")
+        entry = self.code_only(self.ENTRY)
+        for name in ("entry_mt_x", "entry_mt_y", "entry_dir", "entry_valid"):
+            self.assertIn(name, entry,
+                          f"battle_restore does not use {name}")
+
+    def test_no_new_zero_page_and_no_second_oam_or_queue(self):
+        """§10 forbids overlaying zero page, a second VRAM queue and a second
+        OAM buffer."""
+        self.assertNotIn(".globalzp bt_", self.INC.read_text())
+        code = self.code_only(self.SRC) + self.code_only(self.ENTRY)
+        self.assertNotIn("oam_buffer", code,
+                         "the battle scene touches the OAM buffer directly; "
+                         "it must go through metasprite.s")
+        self.assertIn("ms_end", code,
+                      "the scene does not publish through the existing OAM "
+                      "handshake")
+
+    def test_the_reservation_draw_is_recorded(self):
+        """Decision 020-A as amended: 16 bytes, ALL from the reservation, and
+        the surplus floor untouched."""
+        ram = self.RAM.read_text()
+        self.assertIn("431 -> 415", ram,
+                      "ram_world.s does not record the corrected draw")
+        self.assertIn("13 ->  13", ram,
+                      "ram_world.s does not record the untouched surplus")
+        dec = (REPO / "docs" / "decisions"
+               / "0005-m2d-battle-scene-allocations.md")
+        self.assertTrue(dec.exists(), "decision 0005 is missing")
+        self.assertIn("FLOOR, not a pool", dec.read_text())

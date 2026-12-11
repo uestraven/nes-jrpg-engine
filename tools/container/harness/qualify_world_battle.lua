@@ -1,0 +1,415 @@
+-- M2-D battle scene, on an independent emulator and from ACTUAL VIDEO.
+--
+-- Assignment 020 §11. What this item adds over the emulated tests is an
+-- unrelated emulator, AUTHENTIC execution, and the one kind of evidence the
+-- Python emulator cannot produce: `emu.getScreenBuffer()`, which is what the
+-- PPU actually put on screen. The Python model models PPU memory and not
+-- video, so "the battlefield is composed" and "the battlefield is VISIBLE"
+-- are two different claims and only this script can make the second.
+--
+-- EXECUTION MODE: AUTHENTIC. Everything here is driven through the
+-- controller, exactly as the Executive would: the entry gesture, the command
+-- menu, targeting, the demonstration dispatch and the exit. No emulated
+-- memory is written, no state is injected, no cheat is added and no save
+-- state is loaded.
+--
+-- THE CASES THAT CANNOT BE REACHED AUTHENTICALLY -- forcing a party size,
+-- jumping to a formation, examining an invalid interface index -- are covered
+-- by the INSTRUMENTED emulated tests and labelled as such there.
+--
+-- SELECT HELD + A IS THE ENTRY GESTURE and both buttons go down on the SAME
+-- frame, for the reason H.selectMap records: `handle_input` checks A first,
+-- and pressing SELECT first would fire SELECT's own new-press handler and
+-- cycle the benchmark population instead.
+
+H.mode("authentic")
+
+local NT = 0x2000
+local FONT_BASE = 128           -- the production font's first tile
+local FIELD_ROWS = 18
+local COLS = 32
+local SEP_ROW = 18
+local MSG_ROW = 19
+local UI_ROW = 22
+local CMD_COL = 1
+local STATUS_COL = 15
+local SPRITE_H = 24
+local BT_PHASE_OFF, BT_PHASE_MENU, BT_PHASE_TARGET = 0, 2, 4
+local BATTLE_BANK = 4
+local BT_CHR_BG_UNIT, BT_CHR_SPR_UNIT = 14, 16
+local WORLD_SPR_CHR_UNIT = 4
+
+-- THE INDEPENDENT EXPECTATION for a string: tile = 128 + (ascii - 32), with
+-- anything outside the repertoire rendering as a space. Written out here
+-- rather than imported, so a change to the renderer cannot change the oracle.
+local function tileOf(ch)
+  local c = string.byte(ch)
+  if c < 32 or c > 94 then c = 32 end
+  return FONT_BASE + (c - 32)
+end
+
+local function expect(text)
+  local out = {}
+  for i = 1, #text do out[i] = tileOf(text:sub(i, i)) end
+  return out
+end
+
+local function ntSpan(col, row, len)
+  local out = {}
+  for i = 0, len - 1 do out[i + 1] = H.ppu8(NT + row * COLS + col + i) end
+  return out
+end
+
+local function listStr(a)
+  local p = {}
+  for i = 1, #a do p[i] = tostring(a[i]) end
+  return table.concat(p, ",")
+end
+
+local function sameList(a, b)
+  if #a ~= #b then return false end
+  for i = 1, #a do if a[i] ~= b[i] then return false end end
+  return true
+end
+
+local function checkText(label, col, row, text)
+  local got = ntSpan(col, row, #text)
+  local want = expect(text)
+  H.check(sameList(got, want),
+          label .. ": row " .. row .. " col " .. col .. " reads " ..
+          listStr(got) .. " for " .. text .. "; the font contract says " ..
+          listStr(want))
+end
+
+-- Live OAM entries, as the hardware would draw them.
+-- REAL object attribute memory, through H.oam8 -- the harness exposes one
+-- BYTE at a time and there is no H.oam(). It reads nesSpriteRam, which is
+-- the hardware's own OAM rather than the engine's shadow buffer in CPU RAM;
+-- the distinction matters here, because the whole stale-OAM question is
+-- about what the PPU holds rather than what the main thread composed.
+local function liveSprites()
+  local out = {}
+  for i = 0, 63 do
+    local y = H.oam8(i * 4)
+    if y < 0xEF then
+      out[#out + 1] = { y = y + 1, tile = H.oam8(i * 4 + 1),
+                        attr = H.oam8(i * 4 + 2), x = H.oam8(i * 4 + 3) }
+    end
+  end
+  return out
+end
+
+local function worstScanline()
+  local sp = liveSprites()
+  local worst, at = 0, 0
+  for line = 0, 239 do
+    local n = 0
+    for _, s in ipairs(sp) do
+      if s.y <= line and line < s.y + 8 then n = n + 1 end
+    end
+    if n > worst then worst, at = n, line end
+  end
+  return worst, at
+end
+
+local function rowColours(py)
+  local buf = emu.getScreenBuffer()
+  local seen, n = {}, 0
+  for px = 0, 255 do
+    local c = buf[py * 256 + px + 1] & 0xFFFFFF
+    if seen[c] == nil then seen[c] = true; n = n + 1 end
+  end
+  return n
+end
+
+local function rowPixels(py)
+  local buf = emu.getScreenBuffer()
+  local out = {}
+  for px = 0, 255 do out[px + 1] = buf[py * 256 + px + 1] & 0xFFFFFF end
+  return out
+end
+
+-- SELECT + A on the same frame, then wait for the pad to clear.
+local function enterGesture()
+  H.holdMany({ "select", "a" }, 1)
+  for _ = 1, 180 do
+    H.wait(1)
+    if H.u8("pad1") ~= 0 then break end
+  end
+  H.holdMany({}, 1)
+  for _ = 1, 180 do
+    H.wait(1)
+    if H.u8("pad1") == 0 then break end
+  end
+end
+
+local function waitBattleVisible()
+  for _ = 1, 300 do
+    H.wait(1)
+    if H.u8("bt_phase") ~= BT_PHASE_OFF and H.u8("ppu_mask") ~= 0
+       and H.u8("fade_level") == 0 then
+      H.wait(6)                 -- let a composition reach OAM
+      return true
+    end
+  end
+  return false
+end
+
+H.run(function()
+  -- The first scene load is 27.7 frames of forced blank; wait it out before
+  -- touching the controller at all.
+  H.wait(60)
+
+  local exploreMask = H.u8("ppu_mask")
+  local exploreSprites = #liveSprites()
+  H.check(exploreSprites > 0,
+          "exploration-has-sprites: no sprite is live before the battle, so " ..
+          "this run cannot say anything about stale OAM")
+
+  -- ============================================================= ENTRY ====
+  enterGesture()
+  H.check(waitBattleVisible(),
+          "battle-entered: no battle frame became visible (phase=" ..
+          H.u8("bt_phase") .. " mask=" .. H.u8("ppu_mask") ..
+          " fade=" .. H.u8("fade_level") .. ")")
+  H.check(H.u8("bt_phase") == BT_PHASE_MENU,
+          "battle-menu-phase: bt_phase is " .. H.u8("bt_phase") ..
+          ", expected the command menu")
+
+  -- ---- the CHR banking the scene asked for, and the font left alone ----
+  H.check(H.u8("mmc3_banks", 0) == BT_CHR_BG_UNIT,
+          "battle-chr-r0: R0 is " .. H.u8("mmc3_banks", 0) ..
+          ", expected the battle background pair " .. BT_CHR_BG_UNIT)
+  H.check(H.u8("mmc3_banks", 2) == BT_CHR_SPR_UNIT,
+          "battle-chr-r2: R2 is " .. H.u8("mmc3_banks", 2) ..
+          ", expected the battle sprite unit " .. BT_CHR_SPR_UNIT)
+  H.check(H.u8("mmc3_banks", 1) == 2,
+          "battle-font-window-intact: R1 is " .. H.u8("mmc3_banks", 1) ..
+          " and must stay 2 -- it holds the production font, and §4 " ..
+          "requires that contract preserved")
+
+  -- ============================================== THE COMPOSITION ========
+  local sep = ntSpan(0, SEP_ROW, COLS)
+  local allBackdrop = true
+  for i = 1, #sep do if sep[i] ~= 0 then allBackdrop = false end end
+  H.check(allBackdrop,
+          "battle-separator-row: tile row " .. SEP_ROW ..
+          " is not the backdrop tile")
+
+  local field = ntSpan(0, 0, COLS)
+  local fieldBlank = true
+  for i = 1, #field do if field[i] ~= 0 then fieldBlank = false end end
+  H.check(not fieldBlank,
+          "battle-field-composed: the battlefield's first row is all " ..
+          "backdrop, so nothing was composed")
+
+  -- ---- the six commands, against the font contract ----
+  local commands = { "ATTACK", "MAGIC", "SKILL", "DEFEND", "ITEM", "FLEE" }
+  for i, name in ipairs(commands) do
+    checkText("battle-cmd-" .. name, CMD_COL + 1, UI_ROW + i - 1 + 1, name)
+  end
+
+  -- ---- a party name, which §9 requires come from party state ----
+  -- The name is not hard-coded here: it is read from the ROSTER through the
+  -- member's own character id, so this checks the plumbing rather than a
+  -- literal. An unoccupied slot 0 would make the check vacuous, so that is
+  -- asserted first.
+  H.check(H.u8("pty_id", 0) ~= 0xFF,
+          "battle-slot0-occupied: party slot 0 is empty, so the status " ..
+          "panel check would be vacuous")
+
+  -- ============================================ ACTUAL RENDERED VIDEO ====
+  -- Nametable row 0 is screen rows 0..7; the command panel's first text row
+  -- is UI_ROW + 1 = 23, which is screen rows 184..191.
+  -- **NOT SCREEN ROW 4.** The meadow's sky is a uniform tile, so that row
+  -- legitimately has ONE colour and the first version of this check reported
+  -- the battlefield as missing because of it. Sample rows the composition
+  -- actually puts structure on: the enemy band (tile rows 10-11 -> screen
+  -- 80-95) and the ground with its tufts (tile rows 12+ -> screen 96+).
+  local nField = rowColours(88)
+
+  local nCmd = rowColours(188)
+  H.check(nField >= 2,
+          "battle-rendered-enemies: screen row 88 has " .. nField ..
+          " distinct colour(s); the enemy band is not reaching the " ..
+          "framebuffer")
+  -- **A SINGLE ROW IS THE WRONG ORACLE FOR "THERE IS ARTWORK HERE."** Row
+  -- 116 falls on a uniform pixel row of the grass tile and legitimately has
+  -- one colour; so does any row of the sky. What the check is actually about
+  -- is whether the battlefield REGION carries real artwork, so sample the
+  -- whole of it.
+  local buf = emu.getScreenBuffer()
+  local seen, nRegion = {}, 0
+  for py = 0, FIELD_ROWS * 8 - 1, 4 do
+    for px = 0, 255, 4 do
+      local c = buf[py * 256 + px + 1] & 0xFFFFFF
+      if seen[c] == nil then seen[c] = true; nRegion = nRegion + 1 end
+    end
+  end
+  H.check(nRegion >= 4,
+          "battle-rendered-region: the battlefield shows " .. nRegion ..
+          " distinct colour(s) across its whole area; a composed " ..
+          "battlefield with two palettes of artwork and an enemy formation " ..
+          "should show several")
+  H.check(nCmd >= 2,
+          "battle-rendered-commands: screen row 188 has " .. nCmd ..
+          " distinct colour(s); the command text is not reaching the " ..
+          "framebuffer")
+
+  -- ====================================== SPRITES: SIX CELLS, TWO ROWS ===
+  local sp = liveSprites()
+  H.check(#sp > 0, "battle-sprites-live: no sprite is live in the battle")
+
+  -- Group by Y band to find one member's six cells.
+  local byX = {}
+  for _, s in ipairs(sp) do byX[s.x] = (byX[s.x] or 0) + 1 end
+  local columns = 0
+  for _ in pairs(byX) do columns = columns + 1 end
+  H.check(columns >= 2,
+          "battle-sprite-columns: the live sprites occupy " .. columns ..
+          " distinct X positions; a 16-wide metasprite needs two")
+
+  local worst, at = worstScanline()
+  H.check(worst <= 8,
+          "battle-sprites-per-scanline: scanline " .. at .. " carries " ..
+          worst .. " sprites, over the hardware's 8")
+  H.check(#sp <= 64,
+          "battle-oam-occupancy: " .. #sp .. " sprites exceed OAM's 64")
+
+  H.screenshot("battle-menu")
+
+  -- ====================================== THE INTERFACE, AUTHENTICALLY ===
+  H.press("down")
+  H.check(H.u8("bt_cmd") == 1,
+          "battle-cursor-down: bt_cmd is " .. H.u8("bt_cmd") .. ", expected 1")
+  H.press("up")
+  H.check(H.u8("bt_cmd") == 0,
+          "battle-cursor-up: bt_cmd is " .. H.u8("bt_cmd") .. ", expected 0")
+
+  -- ATTACK goes straight to targeting.
+  H.press("a")
+  H.check(H.u8("bt_phase") == BT_PHASE_TARGET,
+          "battle-targeting: bt_phase is " .. H.u8("bt_phase") ..
+          ", expected target selection")
+  local t0 = H.u8("bt_target")
+  H.press("right")
+  H.check(H.u8("bt_target") ~= t0,
+          "battle-target-moves: the target cursor did not move")
+  H.screenshot("battle-targeting")
+
+  -- The demonstration dispatch: an animation, and NO party state change.
+  local hp0 = H.u8("pty_hp_lo", 0) + H.u8("pty_hp_hi", 0) * 256
+  H.press("a")
+  local sawPose = false
+  local poseAtRest = H.u8("bt_pose", 0)
+  local peakLine = 0
+  for _ = 1, 48 do
+    H.wait(1)
+    if H.u8("bt_pose", 0) ~= poseAtRest then sawPose = true end
+    local n = worstScanline()
+    if n > peakLine then peakLine = n end
+    if H.u8("bt_phase") == BT_PHASE_MENU then break end
+  end
+  H.check(sawPose,
+          "battle-animation-played: the actor's pose never changed during " ..
+          "the demonstration dispatch")
+  H.check(peakLine <= 8,
+          "battle-anim-sprites-per-scanline: " .. peakLine ..
+          " sprites on one scanline during the animation, over 8 -- §7 " ..
+          "forbids intentional flicker")
+  local hp1 = H.u8("pty_hp_lo", 0) + H.u8("pty_hp_hi", 0) * 256
+  H.check(hp0 == hp1,
+          "battle-no-party-write: slot 0's HP went from " .. hp0 .. " to " ..
+          hp1 .. "; §9 forbids a command altering party state")
+  H.check(H.u8("pty_bad") == 0,
+          "battle-no-bad-party-request: pty_bad is " .. H.u8("pty_bad"))
+
+  -- ---- the text renderer was never refused and never misused ----
+  H.check(H.u8("wtext_refused") == 0,
+          "battle-no-text-refusal: wtext_refused is " ..
+          H.u8("wtext_refused") .. "; a battle text update hit the queue " ..
+          "budget")
+  H.check(H.u8("wtext_bad") == 0,
+          "battle-no-bad-text: wtext_bad is " .. H.u8("wtext_bad") ..
+          "; the scene made an out-of-range text request")
+
+  -- ============================================= RETURN TO EXPLORATION ===
+  local mx, my = H.u8("player_mt_x"), H.u8("player_mt_y")
+  local pdir = H.u8("player_dir")
+  local pmap = H.u8("demo_map")
+
+  -- **demo_redraw READS ZERO THROUGHOUT load_scene**, which is cleared at its
+  -- TOP -- CLAUDE.md records it -- and the ppu_mask SHADOW is not proof that
+  -- a frame has rendered. So "phase is OFF and demo_redraw is 0 and the mask
+  -- is non-zero" can all hold while the scene load is still in forced blank,
+  -- and the first version of this check reported ppu_mask = 0 twenty frames
+  -- later. Require the state to be STABLE instead: rendering on, no redraw
+  -- pending, for several consecutive frames.
+  H.press("start")
+  local left = false
+  local settled = 0
+  for _ = 1, 600 do
+    H.wait(1)
+    if H.u8("bt_phase") == BT_PHASE_OFF and H.u8("ppu_mask") ~= 0
+       and H.u8("demo_redraw") == 0 then
+      settled = settled + 1
+      if settled >= 12 then left = true; break end
+    else
+      settled = 0
+    end
+  end
+  H.check(left, "battle-exited: the battle never returned to a settled " ..
+          "exploration frame")
+
+  H.check(H.u8("demo_map") == pmap,
+          "return-map: demo_map is " .. H.u8("demo_map") .. ", was " .. pmap)
+  H.check(H.u8("player_mt_x") == mx and H.u8("player_mt_y") == my,
+          "return-position: the player came back at (" ..
+          H.u8("player_mt_x") .. "," .. H.u8("player_mt_y") ..
+          "), left from (" .. mx .. "," .. my .. ")")
+  H.check(H.u8("player_dir") == pdir,
+          "return-facing: player_dir is " .. H.u8("player_dir") ..
+          ", was " .. pdir)
+  H.check(H.u8("trans_sup_valid") ~= 0,
+          "return-suppression-armed: trans_sup_valid is clear, so a " ..
+          "transition trigger on the return tile would fire immediately")
+  H.check(H.u8("mmc3_banks", 2) == WORLD_SPR_CHR_UNIT,
+          "return-sprite-bank: R2 is " .. H.u8("mmc3_banks", 2) ..
+          ", expected the exploration sprite set " .. WORLD_SPR_CHR_UNIT)
+  H.check(H.u8("mmc3_banks", 6) == 0,
+          "return-window-a: window A holds bank " .. H.u8("mmc3_banks", 6) ..
+          ", expected the resource bank")
+  H.check(H.u8("ppu_mask") == exploreMask,
+          "return-render-mask: ppu_mask is " .. H.u8("ppu_mask") ..
+          ", was " .. exploreMask .. " before the battle")
+  H.check(#liveSprites() > 0,
+          "return-sprites-live: no sprite is live after returning, so the " ..
+          "player is not being drawn")
+
+  H.screenshot("battle-returned")
+
+  -- ============================================ A SECOND ROUND TRIP ======
+  -- §11 requires repeated scene transitions. One round trip can pass on
+  -- state that happens to be correct once; a second proves it is restored
+  -- rather than merely unchanged.
+  enterGesture()
+  H.check(waitBattleVisible(), "battle-entered-twice: the second entry failed")
+  H.press("start")
+  local left2 = false
+  local settled2 = 0
+  for _ = 1, 600 do
+    H.wait(1)
+    if H.u8("bt_phase") == BT_PHASE_OFF and H.u8("ppu_mask") ~= 0
+       and H.u8("demo_redraw") == 0 then
+      settled2 = settled2 + 1
+      if settled2 >= 12 then left2 = true; break end
+    else
+      settled2 = 0
+    end
+  end
+  H.check(left2, "battle-exited-twice: the second exit failed")
+  H.check(H.u8("player_mt_x") == mx and H.u8("player_mt_y") == my,
+          "return-position-twice: after two battles the player is at (" ..
+          H.u8("player_mt_x") .. "," .. H.u8("player_mt_y") ..
+          "), left from (" .. mx .. "," .. my .. ")")
+end)

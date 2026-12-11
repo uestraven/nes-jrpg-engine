@@ -37,6 +37,7 @@ an authorised allocation would train a reader to ignore the line.
 import argparse
 import json
 import pathlib
+import re
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -73,7 +74,14 @@ def main():
     args = ap.parse_args()
 
     segs = maplib.parse_segments(pathlib.Path(args.map))
-    unknown = set(segs) - set(RAM_SEGMENTS) - set(CHR_SEGMENTS) - {
+    # A SWITCHABLE BANK IS ROM, AND THERE ARE SIXTY OF THEM. `BANKnn` is the
+    # linker's name for the bank linked at $8000; M2-D's battle scene is the
+    # first code to occupy one, and matching the shape rather than the single
+    # name means the next one does not break this report. The pattern is
+    # deliberately narrow -- exactly BANK followed by two digits -- so it
+    # cannot swallow a new RAM segment by accident.
+    switchable = {n for n in segs if re.fullmatch(r"BANK\d{2}", n)}
+    unknown = set(segs) - set(RAM_SEGMENTS) - set(CHR_SEGMENTS) - switchable - {
         "HEADER", "VECTORS", "CODE", "RODATA", "DMCSAMPLE",
         "WORLD", "WORLDRO", "WORLD2", "WORLDRO2",
         "RESTILE", "RESSPR", "RESMAP"}
@@ -127,9 +135,9 @@ def main():
 
     print("\nPRG ROM -- linked code and data")
     prg = 0
-    for name in ("HEADER", "VECTORS", "CODE", "RODATA", "DMCSAMPLE",
+    for name in ["HEADER", "VECTORS", "CODE", "RODATA", "DMCSAMPLE",
                  "WORLD", "WORLDRO", "WORLD2", "WORLDRO2",
-                 "RESTILE", "RESSPR", "RESMAP"):
+                 "RESTILE", "RESSPR", "RESMAP"] + sorted(switchable):
         size = segs.get(name, {"size": 0})["size"]
         if not size:
             continue

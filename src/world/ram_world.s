@@ -893,6 +893,60 @@ pty_mpmax_hi:   .res PTY_MAX
 ; wtext_refused because nothing about party state is queued.
 pty_bad:        .res 1
 
+; ================================ M2-D: the battle scene ================
+; SIXTEEN BYTES. Assignment 020 §10 caps an unapproved allocation at the
+; 13-byte unreserved surplus and requires anything beyond it be presented for
+; architectural approval first. It was, and 16 was approved.
+;
+; **ALL SIXTEEN COME FROM THE RESERVATION, NOT THIRTEEN FROM THE SURPLUS AND
+; THREE FROM THE RESERVATION.** The proposal put to the architect described it
+; the second way and the arithmetic was wrong: §3 requires the unreserved
+; surplus still be 13 bytes AT the maximum authorised allocation, so the
+; surplus is not a pool to spend at all -- it is a floor. Every byte above
+; the floor is a reservation draw.
+;
+;   free internal RAM         444 -> 428
+;   of which the reservation  431 -> 415      <- the draw is 16
+;   unreserved surplus         13 ->  13      <- UNTOUCHED, as §3 requires
+;
+; Cumulative draw against §3's 124-byte ceiling: 81 (M2-C) + 16 = 97.
+; `resource_report.py` computes it from the linker map and asserts both
+; halves, which is how the error was caught.
+;
+; RETURN STATE IS ZERO BYTES, AND THAT IS THE DESIGN RATHER THAN A SAVING.
+; The battle scene writes no exploration variable, so `demo_map`,
+; `player_mt_x`, `player_mt_y` and `player_dir` are still intact when it
+; exits -- return copies them into the EXISTING `entry_*` arrival record and
+; lets `load_scene` replay them. `camera_init` then DERIVES the camera from
+; the player and `player_init` ARMS `trans_sup_*` at the arrival tile, so the
+; camera and the transition suppression §5 asks about both come free from
+; reusing the qualified arrival path. BATTLE_SCENE.md §3.
+;
+; ALL SIXTEEN ARE TEMPORARY SCENE STATE, which §10 requires be distinguished
+; from persistent return state. None of it means anything outside a battle,
+; and M2-E's overlay is where it belongs -- §10 forbids implementing that
+; here, so for now it is ordinary BSS.
+;
+; NO ZERO PAGE. §10 forbids overlaying zero page and nothing here needs it.
+bt_phase:       .res 1      ; BT_PHASE_*: enter, menu, submenu, target, anim, exit
+bt_actor:       .res 1      ; the active party slot, 0..PTY_MAX-1
+bt_cmd:         .res 1      ; command cursor, 0..BT_CMD_COUNT-1
+bt_sub:         .res 1      ; submenu cursor
+bt_target:      .res 1      ; target index, 0..3
+bt_flags:       .res 1      ; BT_F_*: target side, all-target, exit, redraw
+bt_timer:       .res 1      ; animation and message timer
+bt_msg:         .res 1      ; which demonstration message is displayed
+bt_sel:         .res 1      ; environment in bits 0-3, formation in bits 4-7
+bt_adv:         .res 1      ; advance/return pixel offset of the acting character
+bt_pose:        .res PTY_MAX ; per-member demonstration pose, so the four
+                            ; characters animate INDEPENDENTLY -- §7 asks for
+                            ; four distinguishable characters, and one shared
+                            ; pose byte would move them in lockstep
+bt_mark:        .res 1      ; which combatant shows a Resonance mark, + side
+bt_ehit:        .res 1      ; which enemy shows a damage reaction
+
+.assert (bt_ehit + 1 - bt_phase) = 16, error, "the battle scene's allocation is no longer the 16 bytes assignment 020 §10 approved"
+
 ; Everything from here to $07FF is UNALLOCATED and stays that way. See
 ; PRODUCTION_MEMORY_MAP.md for how combat, inventory, dialogue, NPC and save
 ; state are expected to fit without disturbing the above.

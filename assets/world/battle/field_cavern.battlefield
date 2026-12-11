@@ -1,0 +1,41 @@
+# The CAVERN battlefield -- the second of §6's two distinct environments.
+#
+# Same format, the same compile-time attribute-quadrant check, and the same
+# palette banding as field_meadow.battlefield:
+#
+#     tile rows  0..11   palette 1   roof, wall, stalagmites, dark air
+#     tile rows 12..17   palette 2   floor
+#
+# `d` IS THE BACKDROP TILE IN PALETTE 1, and it exists for the quadrant rule.
+# The backdrop tile is entirely colour 0, which is the shared $3F00 colour
+# whatever palette it is drawn in -- so `d` is visually identical to `.` and
+# can share a quadrant with palette-1 stone. Without it the dark air above the
+# stalagmites would have been palette 0 against palette-1 rock and the
+# compiler would have rejected the grid.
+#
+# Codes:  r cave_roof  w cave_wall  s stalagmite  d dark air (palette 1)
+#         f cave_floor_top          F cave_floor
+#
+# Chosen to be unmistakable against the meadow at a glance: an enclosing roof
+# instead of open sky, and stalagmites instead of trees. Two environments in
+# M2-D exist so the Executive can judge whether the composition survives a
+# change of setting, which needs them to differ in SILHOUETTE and not only in
+# colour.
+rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+rrrrddddddddddddddddddddddddrrrr
+rrrrddddddddddddddddddddddddrrrr
+dddddddddddddddddddddddddddddddd
+dddddddddddddddddddddddddddddddd
+dddddddddddddddddddddddddddddddd
+dddddddddddddddddddddddddddddddd
+dddddddddddddddddddddddddddddddd
+ddddddssddddddddddddddssdddddddd
+dddddssssddddddssddddssssdddddss
+dddddssssddddddssddddssssdddddss
+ffffffffffffffffffffffffffffffff
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF

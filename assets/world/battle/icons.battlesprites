@@ -1,0 +1,37 @@
+# The three battle indicators: the active character, the targeting
+# cursor and the Resonance mark. 8x8, one native sprite each.
+#
+# SEPARATE FROM THE CHARACTER SHEETS because they are not characters and
+# there is one set of them however many party members exist.
+#
+# Blank lines and lines starting with # are ignored.
+
+icon ind_active
+.13.....
+.113....
+.1113...
+.11113..
+.1113...
+.113....
+.13.....
+........
+
+icon ind_target
+..1331..
+.13..31.
+13....31
+3......3
+3......3
+13....31
+.13..31.
+..1331..
+
+icon ind_mark
+...11...
+..1111..
+.1111111
+.3111113
+..11111.
+.11...11
+.1.....1
+...33...

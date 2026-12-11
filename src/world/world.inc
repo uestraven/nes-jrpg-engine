@@ -102,7 +102,7 @@ ACT_FLASH_BIT       = PPUMASK_EMPH_G
 ; Shared with trans_check, which refuses a malformed destination and
 ; counts it the same way every other rejected engine operation is counted.
 .global count_error
-.global fade_level, fade_buf, fade_refused
+.global fade_level, fade_buf, fade_refused, fade_seq
 .global fade_apply, fade_out, fade_in, fade_colour
 
 ; ---- transition presentation (Assignment 009, owner-approved) ----
@@ -312,6 +312,88 @@ PF_EQ_ARMOR         = 12
 PF_EQ_ACCESSORY     = 13
 PF_STATUS           = 14
 PF_COUNT            = 15
+
+; ---- M2-D: the battle scene ----
+; The scene, its composition and its lifecycle are in
+; docs/architecture/BATTLE_SCENE.md; the approved design is
+; docs/design/BATTLE_SYSTEM_DESIGN.md. NO MECHANIC IS IMPLEMENTED.
+.global bt_phase, bt_actor, bt_cmd, bt_sub, bt_target, bt_flags
+.global bt_timer, bt_msg, bt_sel, bt_adv, bt_pose, bt_mark, bt_ehit
+.global battle_enter, battle_frame, battle_compose, battle_restore
+.global battle_fade_in
+.global ms_draw_16x24_at, ms_draw_8x8
+
+; THE SWITCHABLE BANK THE SCENE BODY OCCUPIES. Bank 2 is the M2-A probe's and
+; bank 3 its decoy, so the battle scene takes bank 4. Code AND its background
+; data share the one bank: the code runs in window A, so its own tables are
+; addressable with ordinary absolute addressing and no second window has to
+; be juggled.
+BATTLE_BANK         = 4
+
+; Scene phases. **ZERO MEANS NOT IN A BATTLE AT ALL**, which is what the
+; exploration loop tests -- one byte serves as both the phase and the "is a
+; battle running" flag, and §10 asks for allocations to be minimal.
+BT_PHASE_OFF        = 0         ; exploration; no battle scene exists
+BT_PHASE_ENTER      = 1         ; composing, before the first visible frame
+BT_PHASE_MENU       = 2         ; the six-command menu
+BT_PHASE_SUBMENU    = 3         ; a MAGIC or SKILL list
+BT_PHASE_TARGET     = 4         ; choosing an enemy or a party member
+BT_PHASE_ANIM       = 5         ; playing a demonstration animation
+BT_PHASE_EXIT       = 6         ; the Executive asked to leave
+BT_PHASE_COUNT      = 7
+
+; bt_flags bits.
+BT_F_TSIDE          = $01       ; 0 = targeting enemies, 1 = party
+BT_F_ALL            = $02       ; the single/all-target toggle
+BT_F_EXIT           = $04       ; an exit was requested this frame
+BT_F_REDRAW         = $08       ; the whole scene needs recomposing
+BT_F_CURSOR         = $10       ; the menu cursor column needs redrawing
+
+; How many frames a demonstration animation runs. Even, because the advance
+; and the return are each half of it.
+BT_ANIM_FRAMES      = 32
+
+; bt_mark holds an enemy index, or this when no mark is shown.
+BT_NO_MARK          = $FF
+
+; The illustrative ability list. FOUR, which is a representative submenu
+; layout rather than an authored ability set -- a real list is
+; resource-defined and BATTLE_SYSTEM_DESIGN.md §2 marks it RESERVED.
+BT_SUB_COUNT        = 4
+
+; Demonstration message ids, dense from 0 and indexing bt_msg_lo/hi.
+BT_MSG_CHOOSE       = 0
+BT_MSG_PICK_ABILITY = 1
+BT_MSG_PICK_TARGET  = 2
+BT_MSG_ATTACK       = 3
+BT_MSG_CAST_ONE     = 4
+BT_MSG_CAST_ALL     = 5
+BT_MSG_DEFEND       = 6
+BT_MSG_ITEM         = 7
+BT_MSG_FLEE         = 8
+BT_MSG_TOGGLE       = 9
+BT_MSG_COUNT        = 10
+
+; The six approved commands, in menu order. §9.
+BT_CMD_ATTACK       = 0
+BT_CMD_MAGIC        = 1
+BT_CMD_SKILL        = 2
+BT_CMD_DEFEND       = 3
+BT_CMD_ITEM         = 4
+BT_CMD_FLEE         = 5
+BT_CMD_COUNT        = 6
+
+; ---- the screen composition, §6. TILE ALIGNED, and the numbers are the
+; ---- contract: BATTLE_SCENE.md §4 derives every one of them.
+BT_COLS             = 32        ; the screen, in tiles
+BT_FIELD_TOP        = 0         ; the battlefield, tile rows 0..17
+BT_FIELD_ROWS       = 18
+BT_SEP_ROW          = 18        ; the separator
+BT_MSG_ROW          = 19        ; the message area, rows 19..21
+BT_MSG_ROWS         = 3
+BT_UI_ROW           = 22        ; command + status, rows 22..29
+BT_CMD_COL          = 1         ; the command menu, cols 1..12
+BT_STATUS_COL       = 15        ; party status, cols 15..31
 
 ; The switchable bank the M2-A qualification subsystem occupies. TEST-ONLY:
 ; `src/world/bank_probe.s` is linked by `make probe-fixture` and by nothing
@@ -640,6 +722,21 @@ OAM_OFF_TILE        = 1
 OAM_OFF_ATTR        = 2
 OAM_OFF_X           = 3
 OAM_Y_OFFSCREEN     = $FF   ; any Y >= 239 hides a sprite
+
+; THE TWO CLIPPING THRESHOLDS, NAMED SO THE TWO METASPRITE SIZES CANNOT
+; DRIFT APART. ms_draw_16x16_at had them as bare literals; M2-D added
+; ms_draw_16x24_at, and two copies of a clip constant is exactly the shape
+; this project has been bitten by (the attribute oracle, tile_path,
+; bench_labels). HostMetaspriteClipConstants asserts neither proc contains
+; the literal any more.
+;
+; MS_CLIP_X = 249: screen X $F9-$FF puts an 8-pixel cell past the right edge
+; with nothing visible. MS_CLIP_Y = 240: OAM Y is the true Y minus one, so
+; the first true Y that cannot be shown is 240 -- the hardware clips at
+; scanline 239, which is what lets a character stand on the viewport's last
+; metatile row.
+MS_CLIP_X           = 249
+MS_CLIP_Y           = 240
 
 ; Sprite attribute byte: palette in bits 1-0, priority bit 5, flips 6-7.
 OAM_ATTR_PAL0       = 0

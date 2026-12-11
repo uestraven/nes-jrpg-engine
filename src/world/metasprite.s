@@ -234,7 +234,7 @@ x_done:
 
         ; X $F9-$FF is past the right edge and invisible; see the header.
         lda tmp5
-        cmp #249
+        cmp #MS_CLIP_X
         bcs next_quad
 
         lda ms_py
@@ -253,7 +253,7 @@ y_done:
         ; the first true Y that cannot be shown is 240. Anything below that is
         ; clipped by the hardware at scanline 239, which is what lets a
         ; character stand on the last metatile row of the viewport.
-        cmp #240
+        cmp #MS_CLIP_Y
         bcs next_quad
         sta tmp6                    ; quadrant true screen Y
 
@@ -302,6 +302,180 @@ next_quad:
         lda tmp4
         cmp #4
         bne quad_loop
+
+        clc
+        rts
+
+reject:
+        sec
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; ms_draw_8x8 -- ONE native sprite, for an indicator.
+;
+;   tmp0 = screen X, tmp1 = TRUE screen Y, tmp2 = tile, tmp3 = attribute
+;
+; -> C clear if offered, C set if refused for want of a slot.
+;
+; THE BATTLE SCENE'S THREE INDICATORS ARE WHY THIS EXISTS -- the active
+; character, the targeting cursor and the Resonance mark. They are sprites
+; rather than background tiles because each has to sit over arbitrary artwork
+; and move between combatants between frames, and a background cursor would
+; mean nametable writes inside an 84-byte frame budget.
+;
+; Same clipping rule as every other size, through the same named constants.
+; Clobbers A, X, ms_count.
+; -----------------------------------------------------------------------------
+.proc ms_draw_8x8
+        lda ms_count
+        cmp #OAM_SPRITES
+        bcs reject
+        lda tmp0
+        cmp #MS_CLIP_X
+        bcs invisible
+        lda tmp1
+        cmp #MS_CLIP_Y
+        bcs invisible
+
+        ldx ms_count
+        txa
+        asl a
+        asl a
+        tax
+        lda tmp1
+        beq at_top
+        sec
+        sbc #1
+at_top:
+        sta oam_buffer + OAM_OFF_Y, x
+        lda tmp2
+        sta oam_buffer + OAM_OFF_TILE, x
+        lda tmp3
+        sta oam_buffer + OAM_OFF_ATTR, x
+        lda tmp0
+        sta oam_buffer + OAM_OFF_X, x
+        inc ms_count
+invisible:
+        clc
+        rts
+reject:
+        sec
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; ms_draw_16x24_at -- the BATTLE metasprite: 16 x 24, SIX native sprites.
+;
+;   ms_px / ms_px_hi = screen X of the left edge, signed 16-bit
+;   ms_py / ms_py_hi = TRUE screen Y of the top edge, signed 16-bit
+;   tmp2             = first native tile index; six CONSECUTIVE tiles
+;   tmp3             = OAM attribute byte (palette in bits 1-0)
+;
+; -> C clear if the metasprite was offered to OAM, C set if it was refused for
+;    want of slots. As with 16x16, CLEAR does not promise pixels: a metasprite
+;    entirely off screen is clipped away and still returns CLEAR.
+;
+; SIX, NOT EIGHT, AND ASSIGNMENT 020 §7 REQUIRES IT. The obvious implementation
+; is two ms_draw_16x16_at calls, which is eight sprites and two wasted tiles
+; per frame -- and at four party members that is 32 sprites of the 64 instead
+; of 24. So the top 16x16 reuses the QUALIFIED clipper and only the bottom
+; 16x8 row is placed here.
+;
+; WHY ms_draw_16x16_at IS NOT REFACTORED INTO A SHARED CELL LOOP. It would be
+; the tidier shape, and it would put a multiply in the per-frame exploration
+; path that M1-B and M1-C qualified: ms_draw_16x16 runs for the player and
+; every NPC, every frame, inside a reservation whose margin is 144 cycles.
+; Perturbing it to save thirty lines here is the wrong trade. What the two
+; MUST share is the clipping RULE, and they do -- MS_CLIP_X and MS_CLIP_Y are
+; named constants in world.inc and HostMetaspriteClipConstants forbids either
+; proc from spelling the number out again.
+;
+; SLOTS ARE CHECKED FOR ALL SIX UP FRONT, so the inner 16x16 call cannot
+; refuse: half a character is harder to diagnose than no character, and a
+; bottom row with no body above it is worse than either.
+;
+; Clobbers A, X, Y, tmp4, tmp5, tmp6, tmp7, ms_count. PRESERVES tmp2 and tmp3.
+; -----------------------------------------------------------------------------
+.proc ms_draw_16x24_at
+        lda ms_count
+        clc
+        adc #6
+        cmp #(OAM_SPRITES + 1)
+        bcs reject
+
+        ; ---- the top 16x16, through the qualified clipper ----
+        jsr ms_draw_16x16_at        ; tiles tmp2+0..3; cannot refuse, see above
+
+        ; ---- the bottom 16x8: cells 4 and 5, at y + 16 ----
+        lda #0
+        sta tmp7                    ; 0 = left cell, 1 = right
+cell_loop:
+        lda ms_px
+        ldy ms_px_hi
+        ldx tmp7
+        beq x_done
+        clc
+        adc #8                      ; the right-hand cell
+        bcc x_done
+        iny
+x_done:
+        sta tmp5                    ; cell screen X
+        cpy #0
+        bne next_cell               ; off screen left or right; nothing to clamp
+        lda tmp5
+        cmp #MS_CLIP_X
+        bcs next_cell
+
+        lda ms_py
+        ldy ms_py_hi
+        clc
+        adc #16                     ; the THIRD row of cells
+        bcc y_done
+        iny
+y_done:
+        cpy #0
+        bne next_cell
+        cmp #MS_CLIP_Y
+        bcs next_cell
+        sta tmp6                    ; cell true screen Y
+
+        ldx ms_count
+        txa
+        asl a
+        asl a
+        tax                         ; byte offset = slot * 4
+
+        ; OAM Y is the true Y minus one, and a true Y of zero has no
+        ; representation -- the same hardware fact ms_draw_16x16_at's header
+        ; decodes. Clamping to 0 draws one pixel low and visible; dropping
+        ; the cell loses the character's feet.
+        lda tmp6
+        beq at_top
+        sec
+        sbc #1
+at_top:
+        sta oam_buffer + OAM_OFF_Y, x
+
+        lda tmp2
+        clc
+        adc #4                      ; cells 4 and 5 follow the top four
+        adc tmp7
+        sta oam_buffer + OAM_OFF_TILE, x
+
+        lda tmp3
+        sta oam_buffer + OAM_OFF_ATTR, x
+
+        lda tmp5
+        sta oam_buffer + OAM_OFF_X, x
+
+        inc ms_count
+
+next_cell:
+        inc tmp7
+        lda tmp7
+        cmp #2
+        bne cell_loop
 
         clc
         rts
