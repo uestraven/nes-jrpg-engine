@@ -4148,3 +4148,145 @@ class HostProductionTextRenderer(unittest.TestCase):
         inc = (REPO / "src" / "world" / "world.inc").read_text()
         for name in ("wtp_tick", "wtp_init", "wtp_phase"):
             self.assertNotIn(name, inc)
+
+
+class HostTextColumnBoundAndFillAccounting(unittest.TestCase):
+    """ASSIGNMENT 018-A §1 and §3, as source-level invariants.
+
+    These exist because both defects were invisible to a passing 951-test
+    gate. They are the kind a test has to pin IN THE SOURCE: the column one
+    because its symptom only appears at one row, and the fill one because a
+    conservative check and a correct one differ by a single byte.
+    """
+
+    SRC = REPO / "src" / "world" / "wtext.s"
+    INC = REPO / "src" / "world" / "world.inc"
+
+    # ---- §1, the column bound ----------------------------------------------
+
+    def proc(self, name):
+        src = self.SRC.read_text()
+        body = src[src.index(f".proc {name}"):]
+        return body[:body.index(".endproc")]
+
+    def test_the_column_is_validated_before_it_is_folded_into_the_address(self):
+        """THE DEFECT, PINNED WHERE IT LIVED.
+
+        `wtext_cursor` computes `$2000 + row * 32 + column`, so after the
+        `adc` the column and the row are one number and cannot be separated
+        again. The bound therefore has to be tested before the first `sta
+        tmp1`. If this ever fails, column 32 aliases column 0 of row + 1 and
+        at row 29 that is `$23C0` -- the attribute table.
+        """
+        body = self.proc("wtext_cursor")
+        guard = body.index("cmp #NT_TILES_W")
+        self.assertLess(guard, body.index("sta tmp1"),
+                        "wtext_cursor stores the column before bounding it")
+        self.assertRegex(body[guard:guard + 80], r"cmp #NT_TILES_W\s*\n\s*bcs ",
+                         "the column bound is not a branch on carry, so it "
+                         "does not reject 32..255")
+
+    def test_the_invalid_cursor_sentinel_is_a_row_no_emitter_accepts(self):
+        """§1 prefers existing scratch or a sentinel to new state.
+
+        The sentinel is `$FF` in `cnt0`, which is the byte `wtext_check`
+        already compares against `NT_ROWS` -- so all five emitters refuse
+        through the existing path and count it in `wtext_bad`. There is no
+        second validation path to keep in step.
+        """
+        body = self.proc("wtext_cursor")
+        self.assertRegex(body, r"lda #\$FF\s*\n\s*sta cnt0",
+                         "the invalid-cursor sentinel is not $FF in cnt0")
+        check = self.proc("wtext_check")
+        self.assertRegex(check, r"lda cnt0\s*\n\s*cmp #NT_ROWS\s*\n\s*bcs ",
+                         "wtext_check no longer rejects the sentinel, so an "
+                         "invalid cursor would be accepted")
+        self.assertLess(check.index("cnt0"), check.index("tmp1"),
+                        "wtext_check reads the cursor address before the "
+                        "sentinel, so a stale cursor could be used")
+
+    def test_the_correction_added_no_persistent_ram(self):
+        """§1: no additional persistent RAM is authorized.
+
+        The renderer's allocation is still exactly the 18 bytes M2-B recorded.
+        """
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        wtext = re.findall(r"^(wtext_\w+):\s*\.res (\d+)", ram, re.M)
+        self.assertEqual(sorted(wtext),
+                         [("wtext_bad", "1"), ("wtext_buf", "16"),
+                          ("wtext_refused", "1")])
+        self.assertEqual(sum(int(n) for _, n in wtext), 18,
+                         "the renderer's RAM is no longer 18 bytes")
+
+    def test_the_negative_control_exists_and_names_one_decision(self):
+        ctl = REPO / "tools" / "break_wtext_column.py"
+        self.assertTrue(ctl.exists(), "018-A's negative control is missing")
+        text = ctl.read_text()
+        self.assertIn("cmp #NT_TILES_W", text,
+                      "the control does not target the column bound")
+        driver = (REPO / "tools" / "run_farcall_controls.sh").read_text()
+        self.assertIn("break_wtext_column.py", driver,
+                      "the control is not in the driver, so it would never "
+                      "run")
+        # ITS DISCRIMINATING HALF: the row cases must survive it, which is
+        # what separates it from break_wtext_range.py.
+        self.assertIn("test_an_invalid_row_is_still_refused", driver)
+
+    def test_the_range_control_is_anchored_on_instructions(self):
+        """`break_wtext_range.py` quoted comment text that 018-A rewrote.
+
+        A control that cannot find its patch target reports nothing useful
+        rather than failing loudly, so its anchors must not include prose.
+        """
+        text = (REPO / "tools" / "break_wtext_range.py").read_text()
+        for prose in ("would be the attribute table",
+                      "the low five bits"):
+            self.assertNotIn(f"; {prose}", text,
+                             f"the control is anchored on the comment "
+                             f"{prose!r}, which a later edit will break")
+
+    # ---- §3, the fill's occupancy ------------------------------------------
+
+    def test_a_fill_costs_the_header_plus_one(self):
+        """§3: reconcile the five-byte occupancy with the six-byte check.
+
+        `queue_write_fill` writes count, flags, address high, address low and
+        value and advances `ppubuf_len` by five; its sixth byte is the
+        terminator, written past `ppubuf_len` and overwritten by the next
+        command. Same reason a byte run costs payload + Q_CMD_HEADER.
+        """
+        inc = self.INC.read_text()
+        m = re.search(r"^Q_FILL_BYTES\s*=\s*(.+)$", inc, re.M)
+        self.assertIsNotNone(m, "Q_FILL_BYTES is not defined; the fill's "
+                                "occupancy is a literal somewhere")
+        self.assertEqual(m.group(1).strip(), "Q_CMD_HEADER + 1",
+                         "Q_FILL_BYTES should be derived from the header, not "
+                         "written as a bare number")
+        header = int(re.search(r"^Q_CMD_HEADER\s*=\s*(\d+)", inc, re.M).group(1))
+        self.assertEqual(header + 1, 5)
+
+    def test_the_clear_path_charges_five_not_six(self):
+        body = self.proc("wtext_clear")
+        self.assertIn("adc #Q_FILL_BYTES", body,
+                      "wtext_clear does not charge Q_FILL_BYTES for its fill")
+        self.assertNotIn("Q_CMD_HEADER + 2", body,
+                         "wtext_clear still charges six bytes for a five-byte "
+                         "fill, so it refuses at ppubuf_len = 79")
+
+    def test_the_budget_is_untouched(self):
+        """§3: preserve the 84-byte queue budget. The correction changes what
+        a fill COSTS, never what the frame may spend."""
+        inc = self.INC.read_text()
+        m = re.search(r"^Q_BUDGET_WORLD\s*=\s*(\d+)", inc, re.M)
+        self.assertEqual(int(m.group(1)), 84)
+
+    def test_the_fill_writers_own_guard_is_left_alone(self):
+        """`queue_write_fill`'s `adc #6` is a 256-byte overflow guard, not a
+        budget -- it trips at `ppubuf_len` >= 250 -- and it is shared with the
+        diagnostic ROM, whose contract is frozen."""
+        ppu = (REPO / "src" / "hardware" / "ppu" / "ppu.s").read_text()
+        body = ppu[ppu.index(".proc queue_write_fill"):]
+        body = body[:body.index(".endproc")]
+        self.assertIn("adc #6", body,
+                      "queue_write_fill's own overflow guard has been "
+                      "changed; it is shared with the diagnostic ROM")

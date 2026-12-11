@@ -69,11 +69,26 @@
 ;   48 + 20 = 68 of 84  -- ONE text update coexists with the worst frame
 ;   48 + 40 = 88 of 84  -- TWO do not
 ;
-; **One queued text update per frame is the contract while the world is
-; streaming.** In a scene that does not stream -- a battle -- the whole 84 is
-; available and four updates fit (80). The bound is 16 because that is what
-; the budget affords beside streaming, not because 16 characters is a
-; satisfying number.
+; THAT ARITHMETIC IS ABOUT VRAM BYTES AND NOTHING ELSE. It does NOT say text
+; and streaming are safe together, and 018-A §4 is explicit that queue
+; capacity alone does not establish combined timing safety:
+;
+;   * the binding constraint is the MAIN THREAD's frame, not the vertical
+;     blank, and the worst row-streaming frame already uses about 87% of the
+;     measured idle slack. A 16-character write costs 1,220 cycles of it.
+;     Nothing has measured the two in one frame.
+;   * the 4,500-cycle future-system reservation sits inside the 4,644-cycle
+;     measured idle, leaving 144 cycles unreserved -- far less than a text
+;     update costs.
+;
+; **SO: THIS RENDERER IS QUALIFIED FOR NON-STREAMING INTERFACE SCENES, and
+; simultaneous production text rendering and world streaming is NOT
+; AUTHORIZED** until that combined workload is measured with complete-frame
+; accounting. TEXT_RENDERING.md §5a is the contract. In a scene that does not
+; stream -- a battle -- the whole 84 is available and four updates fit (80).
+;
+; The bound is 16 because that is what the budget affords, not because 16
+; characters is a satisfying number.
 ;
 ; -----------------------------------------------------------------------------
 ; WHAT IT WRITES TO, AND WHAT IT REFUSES
@@ -115,10 +130,28 @@
 ; `text.s`'s, which is the one piece of it worth copying verbatim: row * 32
 ; by five shifts, with the carry folded into the high byte.
 ;
-; DOES NOT VALIDATE. The emitters validate, because only they know the length.
-; Clobbers A, tmp0, tmp1.
+; THE COLUMN IS VALIDATED HERE, AND IT HAS TO BE HERE. 018-A §1: the column is
+; FOLDED INTO the address, and `wtext_check` recovers it with `and #31`. That
+; recovery is only correct for a column already in range -- column 32 makes the
+; address `row * 32 + 32`, which IS column 0 of row + 1, and the mask reads it
+; back as a perfectly legal 0 on a row the validator never re-derives. The
+; emitters cannot catch it afterwards because by then the evidence is gone.
+;
+; Measured on b8e8ece: column 32 at row 29 computed `$23C0` -- the ATTRIBUTE
+; TABLE -- and was ACCEPTED, changing 8 attribute bytes for one `wtext_clear`
+; and 15 for a 16-character `wtext_write`. Column 255 at row 29 computed
+; `$249F`, past `$23BF` entirely. `tools/reproduce_wtext_column.py` is that
+; reproduction and it is now the permanent check.
+;
+; The row needs no equivalent: `cnt0` holds it verbatim and `wtext_check`
+; compares the whole byte, so rows 30..255 are already refused.
+;
+; DOES NOT VALIDATE THE LENGTH. The emitters do, because only they know it.
+; Clobbers A, tmp0, tmp1, cnt0.
 ; -----------------------------------------------------------------------------
 .proc wtext_cursor
+        cmp #NT_TILES_W
+        bcs invalid                 ; column 32..255 -- see above
         sta tmp1                    ; column
         stx cnt0                    ; row, kept for the emitters' range check
         txa
@@ -140,6 +173,21 @@
         bcc :+
         inc tmp0
 :       rts
+invalid:
+        ; AN INVALID-CURSOR SENTINEL, which is what §1 asks for in preference
+        ; to new state: `cnt0` is the row every emitter range-checks, so a row
+        ; no emitter can accept makes all five of them refuse through the
+        ; EXISTING path -- carry set, counted in `wtext_bad`, queue untouched.
+        ; No new persistent RAM, no second validation path to keep in step,
+        ; and no emitter changed.
+        ;
+        ; tmp0/tmp1 are deliberately left alone rather than poisoned.
+        ; `wtext_check` tests `cnt0` BEFORE it reads `tmp1`, so a stale cursor
+        ; is never consulted; and leaving the last valid address in place means
+        ; an invalid `wtext_cursor` cannot make a LATER, correct cursor wrong.
+        lda #$FF
+        sta cnt0
+        rts
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -182,9 +230,16 @@ out:    sec
         bcs refuse                  ; past the bound
         lda cnt0
         cmp #NT_ROWS
-        bcs refuse                  ; row 30+ would be the attribute table
-        ; column + length must not pass 32. The column is the low five bits
-        ; of the cursor's low byte, because the cursor is row * 32 + column.
+        bcs refuse                  ; row 30+, or wtext_cursor's $FF sentinel
+        ; column + length must not pass 32. The column is the low five bits of
+        ; the cursor's low byte, because the cursor is row * 32 + column.
+        ;
+        ; THE MASK IS SOUND ONLY BECAUSE wtext_cursor NOW REJECTS A COLUMN
+        ; THAT WOULD ALIAS (018-A §1). Before that it was the defect: an
+        ; out-of-range column folded into the address and the mask read it
+        ; back as a legal one. Do not move the column check down here -- by
+        ; this point the column and the row are a single number and the two
+        ; cannot be separated again.
         lda tmp1
         and #(NT_TILES_W - 1)
         clc
@@ -282,7 +337,7 @@ done:
 ; -----------------------------------------------------------------------------
 ; wtext_clear -- Y = count, blank glyphs at the cursor.
 ;
-; A FILL, not a byte run, so it costs 6 queue bytes regardless of the count --
+; A FILL, not a byte run, so it costs 5 queue bytes regardless of the count --
 ; which is why clearing a 16-tile region is cheaper than writing one.
 ;
 ; -> C clear on success, C set on refusal. Clobbers A, X, Y, tmp2, tmp3, tmp4.
@@ -298,11 +353,28 @@ done:
         lda ppu_mask
         beq direct
         ; THE FILL PATH HAS ITS OWN BUDGET CHECK, because stream_queue_bytes
-        ; is the byte-run gate. A fill is Q_CMD_HEADER + 2 bytes whatever the
-        ; count, so the test is against the fixed cost rather than tmp3.
+        ; is the byte-run gate. A fill is Q_FILL_BYTES whatever the count, so
+        ; the test is against the fixed cost rather than tmp3.
+        ;
+        ; FIVE, NOT SIX -- 018-A §3. `queue_write_fill` writes count, flags,
+        ; address high, address low and value, then advances `ppubuf_len` by
+        ; exactly 5; its sixth byte is the terminator, written PAST
+        ; `ppubuf_len` and overwritten by the next command, so it is never
+        ; charged. Exactly the reason a byte run costs payload + 4. The check
+        ; said 6 while the measurement and TEXT_RENDERING.md §4 both said 5,
+        ; and the cost of the inconsistency was a clear refused at
+        ; `ppubuf_len` = 79 that the budget could in fact take.
+        ;
+        ; `queue_write_fill`'s OWN `adc #6` is a different test with a
+        ; different job -- a 256-byte queue-overflow guard, which trips at
+        ; `ppubuf_len` >= 250 and is unreachable under an 84-byte budget. It is
+        ; shared with the diagnostic ROM and is deliberately not touched.
+        ;
+        ; So the acceptance boundary is `ppubuf_len <= 79`: 79 + 5 = 84 fits
+        ; and 80 + 5 = 85 does not.
         lda ppubuf_len
         clc
-        adc #(Q_CMD_HEADER + 2)
+        adc #Q_FILL_BYTES
         bcs refused
         cmp #Q_BUDGET_WORLD + 1
         bcs refused

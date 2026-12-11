@@ -9,6 +9,17 @@ specifically.
 **Measured [M], from the linker [L], derived by counting instructions [D],
 from the generator [G].** The distinction is kept throughout.
 
+> **SUPERSEDED IN TWO PLACES BY 018-A — `M2BA_REPORT.md`.** The architect
+> found a **bounds-validation defect**: an invalid starting column was folded
+> into the nametable address and recovered with `and #31`, so column 32
+> aliased column 0 of the following row and **at row 29 reached the attribute
+> table at `$23C0`** — accepted, uncounted, and measured changing 8 attribute
+> bytes for one `wtext_clear` and 15 for a 16-character write. Also corrected:
+> `wtext_clear` charged **6** queue bytes for a **5**-byte fill. **The figures
+> below that 018-A changes are the bank-63 code size (287 → 296) and bank 63
+> free (4,815 → 4,806); RAM, CHR and every cycle figure are unchanged.** §6's
+> test counts and §10's gate figure describe the build before the correction.
+
 ---
 
 ## 1. M2-A closure and its five corrections — §1

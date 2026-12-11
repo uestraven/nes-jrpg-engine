@@ -367,8 +367,362 @@ class EmulatedProductionTextLimits(_Text):
         self.assertEqual(bad, 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class EmulatedProductionTextColumnBounds(_Text):
+    """018-A §1 and §2 -- AN INVALID STARTING COLUMN.
+
+    THE DEFECT THESE EXIST FOR. `wtext_cursor` folds the column into the
+    nametable address and `wtext_check` recovered it with `and #31`, which is
+    only correct for a column already in range. Column 32 makes the address
+    `row * 32 + 32` -- column 0 of row + 1 -- and the mask read it back as a
+    legal 0 on a row nothing re-derived.
+
+    Measured on b8e8ece, `evidence/m2b-text/column_defect_before.txt`:
+    column 32 at row 29 computed **$23C0, the attribute table**, was
+    ACCEPTED, and changed **8** attribute bytes for one `wtext_clear` and
+    **15** for a 16-character `wtext_write`.
+
+    INSTRUMENTED EXECUTION, labelled as such: the probe never makes an illegal
+    request, so there is no authentic path to any of this.
+
+    `tools/break_wtext_column.py` is the negative control and every test here
+    must fail under it.
+    """
+
+    #: Nametable 0 entire, tiles AND attributes. A rejected request must not
+    #: change one byte of it.
+    NT0 = (0x2000, 0x2400)
+
+    def snapshot(self):
+        p = self.s.nes.ppu
+        return ([p.vram_read(a) for a in range(*self.NT0)],
+                self.s.u8("ppubuf_len"))
+
+    def assertRejected(self, routine, col, row, length=None, ptr=None,
+                       blank=False):
+        """A rejection must do all five things §2 lists, and nothing else.
+
+        NO FRAMES ARE RUN between the snapshots. The probe rewrites its text
+        rows every frame, so running frames would change nametable 0 for
+        reasons that have nothing to do with the request -- and then the
+        oracle could not tell a refusal from the probe. Checking `ppubuf_len`
+        unchanged proves nothing was QUEUED, and checking the bytes
+        immediately proves nothing was written DIRECTLY; together they cover
+        both of `wtext_emit`'s paths with no frame in between.
+        """
+        s = self.s
+        self.settle(40)
+        if blank:
+            self.forced_blank()
+        before, qlen = self.snapshot()
+        bad0, ref0 = s.u8("wtext_bad"), s.u8("wtext_refused")
+
+        s.nes.cpu.a, s.nes.cpu.x = col, row
+        self._call("wtext_cursor")
+        if ptr is not None:
+            s.nes.cpu_write(s.addr("ptr"), ptr & 0xFF)
+            s.nes.cpu_write(s.addr("ptr") + 1, ptr >> 8)
+        if length is not None:
+            s.nes.cpu.y = length
+        self._call(routine)
+        carry = bool(s.nes.cpu.p & 0x01)
+        after, qlen_after = self.snapshot()
+        mode = "forced blank" if blank else "queued"
+
+        where = f"{routine} col {col} row {row} ({mode})"
+        self.assertTrue(carry, f"{where}: accepted -- carry clear")
+        self.assertEqual(s.u8("wtext_bad") - bad0, 1,
+                         f"{where}: wtext_bad did not count it exactly once")
+        self.assertEqual(s.u8("wtext_refused") - ref0, 0,
+                         f"{where}: counted as queue pressure, but it is a "
+                         f"caller bug")
+        self.assertEqual(qlen_after, qlen,
+                         f"{where}: ppubuf_len moved {qlen} -> {qlen_after}; "
+                         f"a refused request must queue nothing")
+        diff = [hex(self.NT0[0] + i)
+                for i, (a, b) in enumerate(zip(before, after)) if a != b]
+        self.assertEqual(diff, [],
+                         f"{where}: wrote {len(diff)} byte(s) of nametable 0 "
+                         f"at {diff[:8]}")
+
+    def forced_blank(self):
+        """Turn rendering genuinely off, not just the shadow.
+
+        `wtext_emit` branches on the `ppu_mask` SHADOW, so zeroing that alone
+        would take the direct `ppu_write_vram` path -- but with rendering still
+        enabled, which invariant 4 forbids and which would make the test
+        describe something the hardware cannot do. PPUMASK is written too, so
+        the direct path runs in a blank the PPU agrees with.
+        """
+        self.s.nes.cpu_write(0x2001, 0)
+        self.s.nes.cpu_write(self.s.addr("ppu_mask"), 0)
+
+    # ---- the columns §2 names, in both modes --------------------------------
+
+    def test_column_32_is_refused(self):
+        """The aliasing case: it IS column 0 of row + 1."""
+        self.assertRejected("wtext_clear", 32, 4, length=8)
+
+    def test_column_32_in_forced_blank_is_refused(self):
+        self.assertRejected("wtext_clear", 32, 4, length=8, blank=True)
+
+    def test_column_255_is_refused(self):
+        self.assertRejected("wtext_clear", 255, 4, length=8)
+
+    def test_column_255_in_forced_blank_is_refused(self):
+        self.assertRejected("wtext_clear", 255, 4, length=8, blank=True)
+
+    def test_column_32_on_row_29_is_refused(self):
+        """THE ATTRIBUTE-TABLE CASE, and the whole reason for 018-A.
+
+        $2000 + 29*32 + 32 = $23C0. On b8e8ece this was accepted and eight
+        attribute bytes changed.
+        """
+        self.assertRejected("wtext_clear", 32, 29, length=8)
+
+    def test_column_255_on_row_29_at_length_one_is_refused(self):
+        """LENGTH 1 DELIBERATELY.
+
+        At length 8 the wrap check refuses this incidentally -- $9F & 31 is 31
+        and 31 + 8 passes 32 -- so it would look correct for a reason that has
+        nothing to do with the column. At length 1 nothing else catches it,
+        and on b8e8ece it was accepted at $249F.
+        """
+        self.assertRejected("wtext_clear", 255, 29, length=1)
+
+    def test_a_16_character_write_at_column_32_on_row_29_is_refused(self):
+        """The worst case measured: 15 attribute bytes on the broken build."""
+        self.assertRejected("wtext_write", 32, 29, ptr=self.alpha())
+
+    def test_decimal_output_at_an_invalid_column_is_refused(self):
+        """§2 requires decimal output exercised too.
+
+        `wtext_dec8` sets its own length, so the column is the only thing that
+        can refuse it -- which makes it the emitter where a missing column
+        check would be least visible.
+        """
+        s = self.s
+        self.settle(40)
+        before, qlen = self.snapshot()
+        bad0 = s.u8("wtext_bad")
+        s.nes.cpu.a, s.nes.cpu.x = 32, 29
+        self._call("wtext_cursor")
+        s.nes.cpu.a = 123
+        self._call("wtext_dec8")
+        self.assertTrue(bool(s.nes.cpu.p & 0x01), "dec8 at column 32 accepted")
+        self.assertEqual(s.u8("wtext_bad") - bad0, 1)
+        after, qlen_after = self.snapshot()
+        self.assertEqual(qlen_after, qlen)
+        self.assertEqual([i for i, (a, b) in enumerate(zip(before, after))
+                          if a != b], [])
+
+    def test_decimal16_output_at_an_invalid_column_is_refused(self):
+        s = self.s
+        self.settle(40)
+        bad0 = s.u8("wtext_bad")
+        s.nes.cpu.a, s.nes.cpu.x = 200, 10
+        self._call("wtext_cursor")
+        s.nes.cpu_write(s.addr("tmp4"), 0x34)
+        s.nes.cpu_write(s.addr("tmp5"), 0x12)
+        self._call("wtext_dec16")
+        self.assertTrue(bool(s.nes.cpu.p & 0x01),
+                        "dec16 at column 200 accepted")
+        self.assertEqual(s.u8("wtext_bad") - bad0, 1)
+
+    # ---- the rows and the row boundary, which must still be refused --------
+
+    def test_an_invalid_row_is_still_refused(self):
+        """Rows need no cursor check -- cnt0 holds the row verbatim and
+        `wtext_check` compares the whole byte. This is the test that says so."""
+        for row in (30, 31, 200, 255):
+            with self.subTest(row=row):
+                self.assertRejected("wtext_clear", 0, row, length=4)
+
+    def test_a_request_crossing_a_row_boundary_is_still_refused(self):
+        """Column 28 plus 8 passes 32. The cursor accepts column 28; it is
+        `wtext_check`'s length arithmetic that must catch this, and the new
+        cursor check must not have displaced it."""
+        self.assertRejected("wtext_clear", 28, 4, length=8)
+
+    def test_a_string_crossing_a_row_boundary_is_refused(self):
+        self.assertRejected("wtext_write", 20, 4, ptr=self.alpha())
+
+    # ---- the valid edges, which §2 requires retained -----------------------
+
+    def alpha(self):
+        ptr = self.s.addr("str_alpha") if "str_alpha" in self.s.sym else None
+        self.assertIsNotNone(ptr, "the probe's 16-character string is not "
+                                  "exported; the fixture cannot be driven")
+        return ptr
+
+    def assertAccepted(self, routine, col, row, length=None, ptr=None,
+                       blank=False):
+        s = self.s
+        self.settle(40)
+        if blank:
+            self.forced_blank()
+        bad0, ref0 = s.u8("wtext_bad"), s.u8("wtext_refused")
+        s.nes.cpu.a, s.nes.cpu.x = col, row
+        self._call("wtext_cursor")
+        if ptr is not None:
+            s.nes.cpu_write(s.addr("ptr"), ptr & 0xFF)
+            s.nes.cpu_write(s.addr("ptr") + 1, ptr >> 8)
+        if length is not None:
+            s.nes.cpu.y = length
+        self._call(routine)
+        mode = "forced blank" if blank else "queued"
+        self.assertFalse(bool(s.nes.cpu.p & 0x01),
+                         f"{routine} col {col} row {row} ({mode}) was refused "
+                         f"-- the bounds are too strict")
+        self.assertEqual((s.u8("wtext_bad") - bad0,
+                          s.u8("wtext_refused") - ref0), (0, 0))
+
+    def test_one_character_at_column_31_row_29_is_accepted(self):
+        """§2 NAMES THIS ONE. $23BF is the last tile byte, and if the column
+        bound were `>= 31` instead of `>= 32` every rejection test above would
+        pass for the wrong reason."""
+        self.assertAccepted("wtext_clear", 31, 29, length=1)
+
+    def test_one_character_at_column_31_row_29_in_forced_blank_is_accepted(self):
+        self.assertAccepted("wtext_clear", 31, 29, length=1, blank=True)
+
+    def test_a_full_width_string_at_column_16_is_accepted(self):
+        """Column 16 plus 16 is exactly 32 -- the widest legal placement."""
+        self.assertAccepted("wtext_write", 16, 29, ptr=self.alpha())
+
+    def test_decimal_output_at_the_last_legal_column_is_accepted(self):
+        """Column 29 plus three digits is exactly 32."""
+        s = self.s
+        self.settle(40)
+        bad0 = s.u8("wtext_bad")
+        s.nes.cpu.a, s.nes.cpu.x = 29, 29
+        self._call("wtext_cursor")
+        s.nes.cpu.a = 7
+        self._call("wtext_dec8")
+        self.assertFalse(bool(s.nes.cpu.p & 0x01),
+                         "dec8 at column 29 row 29 was refused")
+        self.assertEqual(s.u8("wtext_bad") - bad0, 0)
+
+    def test_an_invalid_cursor_does_not_poison_the_next_valid_one(self):
+        """THE SENTINEL MUST NOT BE STICKY.
+
+        `wtext_cursor` leaves tmp0/tmp1 alone when it rejects, and sets cnt0
+        to $FF. A later valid cursor overwrites cnt0, so the next request must
+        be accepted and must draw in the right place. If the sentinel were
+        stored anywhere a valid cursor does not rewrite, the renderer would
+        refuse everything after one bad call.
+        """
+        s = self.s
+        self.settle(40)
+        self.assertRejected("wtext_clear", 32, 29, length=8)
+        bad0 = s.u8("wtext_bad")
+        s.nes.cpu.a, s.nes.cpu.x = 4, 12
+        self._call("wtext_cursor")
+        s.nes.cpu_write(s.addr("ptr"), self.alpha() & 0xFF)
+        s.nes.cpu_write(s.addr("ptr") + 1, self.alpha() >> 8)
+        self._call("wtext_write")
+        self.assertFalse(bool(s.nes.cpu.p & 0x01),
+                         "a valid request after an invalid one was refused")
+        self.assertEqual(s.u8("wtext_bad") - bad0, 0)
+        s.nes.run_frames(3)
+        self.assertRow(4, 12, "ABCDEFGHIJKLMNOP",
+                       note="after an invalid cursor: ")
+
+
+class EmulatedProductionTextFillBudget(_Text):
+    """018-A §3 -- the fill's five-byte occupancy against its budget check.
+
+    `queue_write_fill` writes count, flags, address high, address low and
+    value, and advances `ppubuf_len` by FIVE. Its sixth byte is the
+    terminator, written past `ppubuf_len` and overwritten by the next command,
+    so it is never charged -- exactly the reason a byte run costs payload + 4.
+
+    `wtext_clear`'s budget check said SIX, so it refused a fill at
+    `ppubuf_len` = 79 that the 84-byte budget could take. These tests pin the
+    exact boundary in both directions, which is the only way a conservative
+    check and a correct one can be told apart.
+    """
+
+    def place_queue(self, length):
+        """Put `ppubuf_len` at a chosen value, mid-frame.
+
+        INSTRUMENTED. No authentic workload parks the queue at exactly 79
+        bytes on demand, and the point is the boundary rather than any
+        particular workload.
+        """
+        self.settle(40)
+        self.s.nes.cpu_write(self.s.addr("ppubuf_len"), length)
+
+    def clear_at(self, qlen):
+        """-> (carry, ppubuf_len afterwards) for a legal 8-tile clear."""
+        s = self.s
+        self.place_queue(qlen)
+        s.nes.cpu.a, s.nes.cpu.x = 0, 6
+        self._call("wtext_cursor")
+        s.nes.cpu.y = 8
+        self._call("wtext_clear")
+        return bool(s.nes.cpu.p & 0x01), s.u8("ppubuf_len")
+
+    def test_a_fill_occupies_exactly_five_bytes(self):
+        carry, after = self.clear_at(0)
+        self.assertFalse(carry, "a clear into an empty queue was refused")
+        self.assertEqual(after, 5,
+                         f"the fill advanced ppubuf_len to {after}; a fill is "
+                         f"the 4-byte header plus one value byte")
+
+    def test_the_count_does_not_change_the_occupancy(self):
+        """A fill is five bytes whatever it covers, which is why clearing is
+        the cheapest operation the renderer has."""
+        for count in (1, 8, 16):
+            with self.subTest(count=count):
+                s = self.s
+                self.place_queue(0)
+                s.nes.cpu.a, s.nes.cpu.x = 0, 6
+                self._call("wtext_cursor")
+                s.nes.cpu.y = count
+                self._call("wtext_clear")
+                self.assertEqual(s.u8("ppubuf_len"), 5)
+
+    def test_seventy_nine_bytes_already_queued_still_accepts_a_fill(self):
+        """THE BOUNDARY THE SIX-BYTE CHECK GOT WRONG. 79 + 5 = 84, which is
+        the budget exactly."""
+        carry, after = self.clear_at(79)
+        self.assertFalse(
+            carry,
+            "a fill was refused at ppubuf_len = 79, where 79 + 5 = 84 fits "
+            "the budget exactly; the check is still charging six bytes")
+        self.assertEqual(after, 84)
+
+    def test_eighty_bytes_already_queued_refuses_a_fill(self):
+        """The other side of the same boundary: 80 + 5 = 85, over budget.
+
+        Without this the test above would be satisfied by a check that had no
+        budget at all.
+        """
+        carry, after = self.clear_at(80)
+        self.assertTrue(carry, "a fill was accepted at ppubuf_len = 80, where "
+                               "80 + 5 = 85 exceeds the 84-byte budget")
+        self.assertEqual(after, 80, "a refused fill must queue nothing")
+
+    def test_the_refusal_is_counted_as_queue_pressure(self):
+        s = self.s
+        self.place_queue(80)
+        ref0 = s.u8("wtext_refused")
+        bad0 = s.u8("wtext_bad")
+        s.nes.cpu.a, s.nes.cpu.x = 0, 6
+        self._call("wtext_cursor")
+        s.nes.cpu.y = 8
+        self._call("wtext_clear")
+        self.assertEqual(s.u8("wtext_refused") - ref0, 1,
+                         "a budget refusal must count as queue pressure")
+        self.assertEqual(s.u8("wtext_bad") - bad0, 0,
+                         "it is not a caller bug")
+
+    def test_the_budget_is_still_eighty_four(self):
+        """§3 requires the 84-byte budget preserved. The boundary proves the
+        constant: accepted at 79 + 5 and refused at 80 + 5 is only consistent
+        with a budget of exactly 84."""
+        self.assertFalse(self.clear_at(79)[0])
+        self.assertTrue(self.clear_at(80)[0])
 
 
 class EmulatedProductionTextQueuePressure(_Text):
@@ -451,3 +805,7 @@ class EmulatedProductionTextQueuePressure(_Text):
         for i in range(accepted):
             self.assertRow(0, 10 + i, "ABCDEFGHIJKLMNOP",
                            note=f"accepted update {i}: ")
+
+
+if __name__ == "__main__":
+    unittest.main()

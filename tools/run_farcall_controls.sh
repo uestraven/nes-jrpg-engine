@@ -111,4 +111,15 @@ run textrange break_wtext_range.py \
     "test_a_legal_request_at_the_very_edge_is_accepted" \
     text-fixture test_emulated_text.py
 
+# ---- 018-A: the column bound, which is a SEPARATE decision ----
+# The two must-pass keys are the discriminating half and they are chosen to
+# separate this control from `textrange`. 018-A put the column bound in
+# `wtext_cursor`; the row and wrap bounds stay in `wtext_check`. So removing
+# the column bound must leave the ROW cases passing -- which is also the
+# reason the defect survived M2-B's 951-test gate.
+run textcolumn break_wtext_column.py \
+    "test_column_32_on_row_29_is_refused" \
+    "test_an_invalid_row_is_still_refused test_one_character_at_column_31_row_29_is_accepted" \
+    text-fixture test_emulated_text.py
+
 echo "logs in $OUT"

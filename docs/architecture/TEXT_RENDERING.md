@@ -145,6 +145,34 @@ with `Q_CMD_HEADER` = 4. Measured: a 16-character write advances `ppubuf_len`
 by exactly 20. **Every comment in M2-B first said "plus five" and was
 corrected against the measurement.**
 
+### 4.1 A fill costs five, and `wtext_clear` charged six — 018-A §3
+
+**The same reasoning, applied one place it had not been.** `queue_write_fill`
+writes count, flags, address high, address low and value, and advances
+`ppubuf_len` by **exactly 5**; its sixth byte is the terminator, past
+`ppubuf_len` and overwritten by the next command. `wtext_clear`'s budget check
+charged `Q_CMD_HEADER + 2` = 6 — so the documentation, the measurement and the
+check disagreed, and the code was the one that was wrong.
+
+**The cost of the inconsistency was one byte of headroom**: a clear was refused
+at `ppubuf_len` = 79, where 79 + 5 = 84 is the budget exactly.
+
+| | |
+|---|--:|
+| `Q_FILL_BYTES`, now in `world.inc` | **`Q_CMD_HEADER + 1` = 5** |
+| **acceptance boundary** | **`ppubuf_len` ≤ 79** |
+| 79 + 5 | **84 — accepted** |
+| 80 + 5 | **85 — refused**, counted in `wtext_refused` |
+
+`EmulatedProductionTextFillBudget` pins **both sides** of that boundary.
+Pinning only the accepting side would be satisfied by a check with no budget
+at all.
+
+**`queue_write_fill`'s own `adc #6` is a different test and is untouched.** It
+is a 256-byte queue-overflow guard, it trips at `ppubuf_len` ≥ 250, it is
+unreachable under an 84-byte budget, and it is **shared with the diagnostic
+ROM**, whose contract is frozen. A host test asserts it still says 6.
+
 **`WTEXT_MAX` is 16 because that arithmetic chose it**, not because sixteen
 characters is a satisfying number. In a scene that does not stream — a battle
 — the whole 84 is available and **four** updates fit.
@@ -157,13 +185,14 @@ characters and got 16 has been given something it did not ask for.
 
 ## 5. What is refused, and why refused rather than clamped
 
-`wtext_check` refuses, and counts in `wtext_bad`, when:
+Validation happens in **two places, and which one matters**:
 
-| Condition | Why it matters |
-|---|---|
-| length is 0 or > `WTEXT_MAX` | a caller bug either way |
-| row > 29 | row 30 is the **attribute table** at `$23C0`; a write there changes the palettes of a whole screen band |
-| column + length > 32 | it would **wrap into the next row** and corrupt the line below the one the caller asked for |
+| Checked in | Condition | Why it matters |
+|---|---|---|
+| **`wtext_cursor`** | **column > 31** | the column is **folded into the address**; see below |
+| `wtext_check` | length is 0 or > `WTEXT_MAX` | a caller bug either way |
+| `wtext_check` | row > 29 | row 30 is the **attribute table** at `$23C0`; a write there changes the palettes of a whole screen band |
+| `wtext_check` | column + length > 32 | it would **wrap into the next row** and corrupt the line below the one the caller asked for |
 
 **Refused, not clamped.** A clamped write silently gives the caller less than
 it asked for; a wrapped one silently damages something else. Both are the
@@ -173,6 +202,97 @@ failure mode §4 exists to prevent.
 is exactly 32 and row 29 is the last tile row, and both must be *accepted*.
 Without it an off-by-one in the bounds would make the refusal tests pass for
 the wrong reason.
+
+### 5.1 THE COLUMN MUST BE CHECKED AT THE CURSOR, AND M2-B CHECKED IT TOO LATE
+
+**This was a defect, found by the architect and corrected in 018-A.**
+
+`wtext_cursor` computes `$2000 + row * 32 + column`. After the addition the
+column and the row are **one number and cannot be separated again** — so
+`wtext_check`'s recovery of the column as `tmp1 & 31` is only correct for a
+column that was already in range. Column 32 makes the address
+`row * 32 + 32`, which *is* column 0 of row + 1, and the mask reads it back as
+a perfectly legal 0 on a row nothing re-derives.
+
+Measured on `b8e8ece`, `evidence/m2b-text/column_defect_before.txt`:
+
+| Request | Address computed | Outcome on the broken build |
+|---|---|---|
+| column 32, row 29 | **`$23C0` — the attribute table** | **accepted**, 8 attribute bytes changed by one `wtext_clear` |
+| column 32, row 29, 16-char write | `$23C0` | **accepted**, **15** attribute bytes changed |
+| column 255, row 29, length 1 | `$249F`, past `$23BF` | **accepted** |
+| column 32, row 0 | `$2020` — row 1 | **accepted**, wrong row |
+
+**Column 255 at length 8 was refused, but only incidentally** — `$9F & 31` is
+31 and 31 + 8 passes 32, so the wrap check caught it for a reason that has
+nothing to do with the column. At length 1 nothing caught it. A test written
+at length 8 would have reported the bound as working.
+
+**The correction is an invalid-cursor sentinel and no new RAM.**
+`wtext_cursor` compares the column against `NT_TILES_W` *before* its first
+`sta tmp1`, and on refusal stores `$FF` into **`cnt0`** — the byte
+`wtext_check` already range-checks against `NT_ROWS`. So all five emitters
+refuse through the existing path, carry set and counted in `wtext_bad`, with
+**no second validation path** and **no additional persistent RAM**.
+
+Two properties of the sentinel worth keeping:
+
+* **`tmp0`/`tmp1` are deliberately left alone** on refusal, so a bad
+  `wtext_cursor` call cannot make a later correct one wrong.
+  `test_an_invalid_cursor_does_not_poison_the_next_valid_one` pins that.
+* **`wtext_check` reads `cnt0` before it reads `tmp1`**, so the stale cursor
+  is never consulted. A host test asserts that ordering.
+
+**Why a 951-test gate missed it:** the row bound and the wrap bound live in
+`wtext_check` and were correct, and every bounds test written for M2-B
+exercised those. The column defect is invisible to all of them, and its
+*consequence* is only visible at one row out of thirty. `break_wtext_range.py`
+and `break_wtext_column.py` now target the two decisions separately, so
+neither control can stand in for the other.
+
+---
+
+## 5a. THE USAGE CONTRACT — what this renderer is qualified for
+
+**018-A §4, and this is a scope boundary rather than a limitation.**
+
+> **The production text renderer is qualified for NON-STREAMING INTERFACE
+> SCENES only.**
+
+A non-streaming scene is one where the camera cannot move: a battle, a menu, a
+full-screen interface, or a 16×15 map like the village. That is where every
+figure in this document was measured and it is the only condition under which
+the renderer has been exercised.
+
+### Queue capacity is not timing safety, and conflating them would be the error
+
+The arithmetic in §4 says a 16-character write (20 bytes) fits beside the
+streamer's worst frame (48 bytes) inside the 84-byte budget, with 16 to spare.
+**That is a statement about VRAM bytes and nothing else.** It does *not*
+establish that the two are safe together, because:
+
+* **the binding constraint is the main thread's frame, not the vertical
+  blank.** The worst row-streaming frame already uses about **87%** of the
+  measured idle slack, and a 16-character write costs **1,220 cycles** of
+  main-thread time. Nothing has measured those two in the same frame.
+* **the 4,500-cycle future-system reservation sits inside the 4,644-cycle
+  measured idle**, leaving **144 cycles unreserved**. A text update is far
+  larger than that and must be charged to the reservation explicitly — the
+  same accounting a far call needs (`BANKED_EXECUTION.md`).
+* **text would be overwritten anyway.** Nametable 0 is the exploration ring
+  and `stream_column`/`stream_row` own `$2000-$23BF` while the world scrolls
+  (§6.1).
+
+**So: simultaneous production text rendering and world streaming is NOT
+authorized**, and no caller may assume it is, until that combined workload has
+been measured with complete-frame accounting. 018-A §4 forbids introducing a
+new timing architecture or optimizing the renderer to get there; the work is a
+*measurement*, not a change.
+
+**What is qualified today:** one queued update per frame in a scene that does
+not stream, four updates per frame against the 84-byte budget in such a scene,
+and any number through forced blank during a scene load. Nothing calls the
+renderer in the production ROM yet, so no production code relies on any of it.
 
 ---
 
@@ -184,8 +304,10 @@ the wrong reason.
    a defect in the renderer: a battle scene does not stream, and M2-B is not
    authorised to provide scrolling-world text. The demonstration runs on the
    village, which is 16×15 and cannot scroll.
-2. **One queued update per frame while streaming.** Two exceed the budget
-   beside a row crossing. In a non-streaming scene, four fit.
+2. **One queued update per frame fits the budget beside a row crossing — and
+   that is a VRAM figure, not permission.** §5a: simultaneous text and
+   streaming is not qualified and not authorized. In a non-streaming scene,
+   four updates fit.
 3. **No lower case, no `_`, no proportional spacing.** The repertoire is
    ASCII 32–94 and §4 forbids a proportional font.
 4. **The attribute table is never written**, so text takes the palette of

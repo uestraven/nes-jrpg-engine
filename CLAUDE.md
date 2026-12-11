@@ -316,6 +316,7 @@ The project's credibility rests on these.
 | **M2-0** | **accepted** — assignment 017 §1. Approach B in stages, separate battle scenes, NVRAM for saves only, a fixed-bank far-call convention, scene-level banked execution, deferred audio, **no stack-page reuse**. Provisional estimates of record: **216 bytes battle working memory, 124 bytes persistent state** — neither an approved allocation |
 | **M2-A** | **complete, pending the M2-A architectural review gate** — bank-switched execution. `src/world/farcall.s`, **26 bytes of bank 63 and 4 bytes of BSS**, ABI in `BANKED_EXECUTION.md`, report in `M2A_REPORT.md`. **Production ROM is now `e61305e9…`**; the accepted M1 artifact `2e14dbc3…` is preserved and **M2 changes must not be in the M1 tag**. No combat, no overlays, no audio, no production text rendering |
 | **M2-B** | **complete, pending the M2-B architectural review gate** — production text rendering. `src/world/wtext.s`, **287 bytes of bank 63 + 10 of table + 18 of BSS + 1,008 of CHR**, interface in `TEXT_RENDERING.md`, report in `M2B_REPORT.md`. **Production ROM is now `5b4c6ce4…`** and **nothing calls the renderer**, so its appearance is unchanged. **951/951, 42 Mesen items, 1,817 checks, both ROMs deterministic, six controls** — and the water-animation vblank margin is **still 111 cycles**, unmoved by the new CHR and bank-63 code. No dialogue, menus, windows or animated text |
+| **M2-B-A** | **complete, pending the M2-B architectural review gate** — assignment 018-A, a targeted correction. **An invalid starting column reached the attribute table**, and `wtext_clear` charged 6 queue bytes for a 5-byte fill. `+9 bytes of bank 63, ZERO new RAM`. 32 new tests, one new control. `M2BA_REPORT.md`, `TEXT_RENDERING.md` §4.1, §5a, §5.1 |
 | M2-C and later | **not authorised** |
 | **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
@@ -756,6 +757,51 @@ TOTAL that does not fit. **`map_encoded_bytes` is the ONE definition of a
 map's size** and it counts NPC records, which the old budget check did not;
 the authored set accounts to 6,351 bytes and `ld65` laid out `RESMAP` at
 0x18CF = 6,351, exactly.
+
+**A COORDINATE FOLDED INTO AN ADDRESS CANNOT BE VALIDATED AFTERWARDS, AND
+`and #31` IS NOT A BOUNDS CHECK.** `wtext_cursor` computes
+`$2000 + row * 32 + column`; after that addition the row and column are one
+number. M2-B recovered the column in `wtext_check` with `tmp1 & 31`, which is
+only correct for a column already in range — **column 32 IS column 0 of
+row + 1**, and at row 29 that is **`$23C0`, the attribute table**. Measured on
+`b8e8ece`: accepted, uncounted, **8 attribute bytes changed by one
+`wtext_clear` and 15 by a 16-character write**. The bound now lives in
+`wtext_cursor`, **before its first `sta tmp1`**, with an invalid-cursor
+sentinel of `$FF` in **`cnt0`** — the byte `wtext_check` already range-checks —
+so all five emitters refuse through the existing path at **zero new RAM**.
+`tmp0`/`tmp1` are deliberately NOT poisoned, so a bad cursor cannot break a
+later good one. **A 951-test gate missed this**: the row and wrap bounds were
+correct and every bounds test exercised those, and the consequence is only
+reachable at one row in thirty. **And column 255 at length 8 was refused for
+the WRONG reason** — `$9F & 31` is 31 and 31 + 8 passes 32, so the wrap check
+caught it incidentally; a test at length 8 would have reported the bound as
+working. Use length 1. `M2BA_REPORT.md`, `TEXT_RENDERING.md` §5.1.
+
+**A QUEUED FILL COSTS FIVE, NOT SIX, FOR THE SAME REASON A BYTE RUN COSTS
+PAYLOAD PLUS FOUR.** `queue_write_fill` writes count, flags, address high,
+address low and value and advances `ppubuf_len` by **5**; its sixth byte is
+the terminator, past `ppubuf_len` and overwritten by the next command.
+`wtext_clear` charged 6 and so refused a clear at `ppubuf_len` = 79 that the
+84-byte budget takes exactly. `Q_FILL_BYTES = Q_CMD_HEADER + 1` is now the one
+definition and **both sides of the boundary are pinned** — accepted at 79,
+refused at 80 — because pinning only the accepting side is satisfied by a
+check with no budget at all. **`queue_write_fill`'s own `adc #6` is a
+different test**: a 256-byte overflow guard that trips at 250, shared with the
+diagnostic ROM, deliberately untouched. **`src/world/stream.s:266` still says
+"six queue bytes" of a byte-run command**; it is prose, nothing computes from
+it, and correcting it would mean editing production streaming code.
+
+**THE PRODUCTION TEXT RENDERER IS QUALIFIED FOR NON-STREAMING INTERFACE
+SCENES, AND QUEUE CAPACITY IS NOT TIMING SAFETY.** 018-A §4. The
+20-plus-48-of-84 arithmetic is about **VRAM bytes only**: the binding
+constraint is the **main thread's frame**, the worst row-streaming frame
+already uses ~87% of the measured idle slack, a 16-character write costs
+**1,220 cycles**, and **nothing has measured the two in one frame**. The
+4,500-cycle reservation inside the 4,644-cycle idle leaves **144 cycles**
+unreserved, far less than one update. **Simultaneous production text rendering
+and world streaming is NOT authorised** until that combined workload is
+measured with complete-frame accounting — and what is missing is a
+measurement, not an optimization. `TEXT_RENDERING.md` §5a.
 
 **THE PRODUCTION TEXT RENDERER IS `wtext.s`, NOT `text.s`, AND THE QUEUE IS
 WHY.** `src/runtime/text.s` calls `queue_write_bytes` directly — enforcing

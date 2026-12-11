@@ -1,0 +1,18 @@
+ASSIGNMENT 018-A §1 -- invalid starting column
+
+  what wtext_cursor does with (column, row)
+    col   0 row  0  -> accepted, $2000  tiles         the origin
+    col  31 row 29  -> accepted, $23BF  tiles         the last legal cell
+    col  32 row 29  -> accepted, $23C0  ATTRIBUTES    column 32 -- aliases column 0 of row+1
+    col 255 row 29  -> accepted, $249F  PAST $23BF    column 255
+
+  what an emitter does with it  (a refusal must be C=1, wtext_bad +1, queue unchanged)
+    column 32 at row 29                    $23C0            C=0  bad+0  queue+0   attr 8 changed  DEFECT
+    column 255 at row 29, length 1         $249F            C=0  bad+0  queue+0   attr 0 changed  DEFECT
+    a 16-char write at column 32           $23C0            C=0  bad+0  queue+0   attr 15 changed  DEFECT
+    column 32 at row 0                     $2020            C=0  bad+0  queue+0   attr 0 changed  DEFECT
+
+  the control: a request that MUST still be accepted
+    one tile at column 31 row 29           $23BF  C=0  bad+0  OK
+
+VERDICT: DEFECT PRESENT -- 4 case(s). An invalid column is accepted and writes outside the tile region.

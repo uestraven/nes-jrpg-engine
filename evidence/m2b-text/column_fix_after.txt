@@ -1,0 +1,18 @@
+ASSIGNMENT 018-A §1 -- invalid starting column
+
+  what wtext_cursor does with (column, row)
+    col   0 row  0  -> accepted, $2000  tiles         the origin
+    col  31 row 29  -> accepted, $23BF  tiles         the last legal cell
+    col  32 row 29  -> REJECTED at the cursor (sentinel)       column 32 -- aliases column 0 of row+1
+    col 255 row 29  -> REJECTED at the cursor (sentinel)       column 255
+
+  what an emitter does with it  (a refusal must be C=1, wtext_bad +1, queue unchanged)
+    column 32 at row 29                    cursor rejected  C=1  bad+1  queue+0   attr 0 changed  OK
+    column 255 at row 29, length 1         cursor rejected  C=1  bad+1  queue+0   attr 0 changed  OK
+    a 16-char write at column 32           cursor rejected  C=1  bad+1  queue+0   attr 0 changed  OK
+    column 32 at row 0                     cursor rejected  C=1  bad+1  queue+0   attr 0 changed  OK
+
+  the control: a request that MUST still be accepted
+    one tile at column 31 row 29           $23BF  C=0  bad+0  OK
+
+VERDICT: every invalid column is refused and counted, the queue is untouched, no attribute byte changed, and the legal edge at column 31 row 29 is still accepted.

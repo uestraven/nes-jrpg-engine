@@ -698,6 +698,17 @@ Q_FILL              = $40
 Q_BUDGET_BYTES      = 96        ; the M0 diagnostic budget. NOT used here.
 Q_CMD_HEADER        = 4         ; count, flags, address high, address low
 
+; A FILL'S QUEUE OCCUPANCY: the header plus the one value byte. **5, not 6.**
+; 018-A §3. `queue_write_fill` writes those five and advances `ppubuf_len` by
+; five; the sixth byte it writes is the terminator, which lands PAST
+; `ppubuf_len` and is overwritten by the next command, so it is never charged
+; -- the same reason a byte run costs its payload plus Q_CMD_HEADER and not
+; plus five. A budget check of 6 refused a fill at `ppubuf_len` = 79 that the
+; 84-byte budget could take. `queue_write_fill`'s own `adc #6` is NOT this
+; number: it is a 256-byte overflow guard, it trips at 250, and it is shared
+; with the diagnostic ROM.
+Q_FILL_BYTES        = Q_CMD_HEADER + 1
+
 ; ---- the RE-DERIVED production vertical-blank budget -----------------------
 ; Assignment 007 section 13 requires this be re-derived by measurement rather
 ; than inherited, because the M0 figure of 96 was derived against a vertical
