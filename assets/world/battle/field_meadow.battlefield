@@ -1,43 +1,37 @@
 # The OUTDOOR battlefield -- §6 requires at least one.
 #
-# Eighteen rows of thirty-two single-character codes. The legend is in
-# battle.json's `codes`, which maps each code to a tile AND a background
-# palette; the compiler then VERIFIES that every 2x2-tile attribute quadrant
-# holds exactly one palette, failing the build and naming the quadrant if an
-# environment mixes two. That is §6's attribute-quadrant qualification, done
-# at compile time rather than by inspection.
+# Eighteen rows of thirty-two single-character codes; the legend is in
+# battle.json, which maps each code to a tile AND a background palette.
 #
-# DESIGNED ON THE QUADRANT GRID, WHICH IS NOT OPTIONAL. An NES attribute byte
-# gives one palette per 2x2 TILES, so a palette boundary anywhere else is
-# unrepresentable. The first version of this grid put clouds (palette 1) on an
-# odd row against backdrop (palette 0) and the compiler rejected it, which is
-# the check doing its job. The layout is therefore banded:
+# **THE GROUND BEGINS AT TILE ROW 6, AND THAT IS 020-C §5.** The previous
+# grids put the horizon at row 12, so the upper party members -- whose feet
+# are at y = 56 and 84 -- stood in the sky. Every grounded combatant now has
+# a surface beneath it.
 #
-#     tile rows  0..11   palette 1   sky, cloud, foliage, hills
-#     tile rows 12..17   palette 2   ground
+# The palette boundary is tile row 6, which is EVEN, and the compiler
+# verifies every 2x2-tile attribute quadrant holds one palette. An attribute
+# BYTE covers 4x4 tiles and selects a palette per 2x2 QUADRANT, so any even
+# row may be a boundary -- the old "palette changes only at row 12" rule was
+# stricter than the hardware.
 #
-# Row 12 is a quadrant boundary, so the two bands never share one.
-#
-# Codes:  S sky      c cloud    h hill    T tree_canopy   | tree_trunk
-#         g grass_top          G grass_fill               t tuft
-#
-# ENEMIES ARE NOT IN THIS GRID. A formation is composited over the battlefield
-# at scene load, so one environment serves every formation.
+# Scenery sits ABOVE the horizon, behind the combat area, so it cannot break
+# an enemy silhouette or a targeting indicator.
+
 SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS
+SScCSSSSSSSSSSSSSSSSSSSScCSSSSSS
 SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS
-SSSSccSSSSSSSSSSSSSSSSSSSSccSSSS
-SSSSccSSSSSSSSSSSSSSSSSSSSccSSSS
-SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS
-SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS
-SSSSSSSSTTSSSSSSSSSSSSTTSSSSSSSS
-SSSSSSSSTTSSSSSSSSSSSSTTSSSSSSSS
-SSSSSSSS||SSSSSSSSSSSS||SSSSSSSS
-SSSSSSSS||SSSSSSSSSSSS||SSSSSSSS
-SSSShhSS||SSSShhSSSSSS||SShhSSSS
-SSSShhSS||SSSShhSSSSSS||SShhSSSS
+SSSSSSSTTTTSSSSSSSSSSTTTTSSSSSSS
+SSSSSSSTTTTSSShhSSSSSTTTTSSSSSSS
+HHHHHHHH||HHHHHHHHHHH||HHHHHHHHH
+--------------------------------
 gggggggggggggggggggggggggggggggg
-GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG
-GGttGGGGGGGGttGGGGGGGGGGttGGGGGG
-GGttGGGGGGGGttGGGGGGGGGGttGGGGGG
-GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG
-GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG
+gggtgggggggggggggggggggggggggggg
+gggggggggggggggggggggtgggggggggg
+gggggggggggggggggggggggggggggggg
+gggggggggggggggggggggggggggtgggg
+gggggggggggggggggggggggggggggggg
+ggggggggggggggggggggggggggggggtg
+ggggggtggggggggggggggggggggggggg
+gggggggggggggggggggggggggggggggg
+gggggggggggggggggggggggggtgggggg
+ggggggggggggggggggtggggggggggggg

@@ -250,6 +250,14 @@ FAR_ADDR_LAST       = $9FFF
 .global wtext_buf, wtext_refused, wtext_bad
 .global wtext_cursor, wtext_write, wtext_clear
 .global wtext_dec8, wtext_dec16
+; **wtext_dec IS EXPORTED FOR A FIELD WIDTH OTHER THAN 3 OR 5.** Its contract
+; is tmp4/tmp5 = the 16-bit value and cnt1 = the digit count, 1..5, leading
+; zeros kept. 020-C §6 needs HP *and* MP in a 16-column panel, which is two
+; FOUR-digit fields -- `wtext_dec16`'s five would not fit beside a name.
+; A value that needs more digits than the field renders WRONG rather than
+; clipping, so the asset compiler refuses a character whose maximum exceeds
+; the field; see BT_PANEL_FIELD_MAX.
+.global wtext_dec
 
 ; THE LENGTH BOUND IS PART OF THE INTERFACE, so it lives here rather than in
 ; wtext.s: a caller needs it to know what it may ask for, and a string longer
@@ -394,6 +402,23 @@ BT_MSG_ROWS         = 3
 BT_UI_ROW           = 22        ; command + status, rows 22..29
 BT_CMD_COL          = 1         ; the command menu, cols 1..12
 BT_STATUS_COL       = 15        ; party status, cols 15..31
+; **THE STATUS PANEL'S FIELD LAYOUT, 020-C §6.** The panel's border is column
+; 14 and column 31, so its interior is columns 15-30 -- SIXTEEN columns, and
+; the approved interface wants a name, HP *and* MP in them. Six for the name,
+; four for each figure and a space between is exactly sixteen:
+;
+;   15..20  name        22..25  HP        27..30  MP
+;
+; M2-D showed HP only and `BATTLE_SCENE.md` described that as the design; §6
+; requires the approved scope restored rather than the document reduced to
+; match. A five-digit figure -- `wtext_dec16`'s width -- cannot fit twice
+; beside a name, so the fields are FOUR digits and the asset compiler refuses
+; a character whose maximum HP or MP exceeds 9999.
+BT_PANEL_NAME_COL   = 15
+BT_PANEL_NAME_MAX   = 6
+BT_PANEL_HP_COL     = 22
+BT_PANEL_MP_COL     = 27
+BT_PANEL_DIGITS     = 4
 
 ; The switchable bank the M2-A qualification subsystem occupies. TEST-ONLY:
 ; `src/world/bank_probe.s` is linked by `make probe-fixture` and by nothing

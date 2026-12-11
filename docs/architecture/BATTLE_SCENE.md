@@ -219,7 +219,8 @@ for someone to find:
 only; the battle scene does not scroll, so no ring and no second nametable.
 
 ```
- tile rows   0 .. 17   BATTLEFIELD           enemies left, party right
+ tile rows   0 ..  5   SKY / UPPER SCENERY   palette 1
+ tile rows   6 .. 17   THE COMBAT SURFACE    palette 2 -- enemies left, party right
  tile row   18         separator
  tile rows  19 .. 21   MESSAGE AREA          one 28-character line
  tile rows  22 .. 29   COMMAND (left)  |  PARTY STATUS (right)
@@ -228,14 +229,28 @@ only; the battle scene does not scroll, so no ring and no second nametable.
 
 | Region | Tiles | Contents |
 |---|---|---|
-| battlefield | rows 0–17 | environment background, enemy artwork (background tiles) |
+| sky / scenery | rows 0–5 | clouds, treeline, hills; the cave roof and walls |
+| combat surface | rows 6–17 | the ground, and enemy artwork (background tiles) |
 | message | rows 19–21 | demonstration feedback, ≤ 28 characters |
 | command menu | rows 22–29, col 1 cursor, cols 2–12 labels | ATTACK, MAGIC, SKILL, DEFEND, ITEM, FLEE |
-| party status | rows 22–29, cols 15–31 | **one row per member**: `NAME` then the HP figure |
+| party status | rows 22–29, cols 14–31 | row 23 an `HP` / `MP` header, then **one row per member**: name, HP, MP |
 
 **Party and enemy sprites live over the battlefield region**; the two
 interface regions are **background tiles only**, so no interface text can be
 lost to a sprite-per-scanline limit.
+
+### The horizon is at tile row 6, and 020-C §5 is why
+
+The party's feet are at **y = 56, 84, 112 and 140**. The horizon used to be at
+tile row 12 — y = 96 — so the top two members stood in the sky, which is what
+the Executive reported. The combat surface now begins at **tile row 6, y =
+48**, above every member's feet, and the scenery sits **above** it where it
+cannot break an enemy silhouette or a targeting indicator.
+
+**That boundary was not expressible before**, and not for a hardware reason:
+the asset compiler modelled the battlefield as two fixed bands that changed
+only at row 12. See the correction below — the PPU allows a palette boundary
+on any even tile row.
 
 ### The command cursor, and why it is a background glyph
 
@@ -274,44 +289,77 @@ the glyph out of the nametable in both rather than taking that on trust.
 
 ### Why the interface is at the bottom, and tile-aligned
 
-The attribute table is one byte per 16 × 16 pixel quadrant, so a region
-boundary that is not on a **4-tile** boundary shares a palette between the
-battlefield and the interface. Rows 18 and 22 are both multiples of 2 but the
-*attribute* rows are 4 tiles tall, so the boundaries that matter are rows 0,
-4, 8, 12, 16, 20, 24, 28. **Row 18 and row 22 are not attribute boundaries**,
-which means:
+> **Correction, 020-C §7.** This section said *"the attribute table is one
+> byte per 16 × 16 pixel quadrant, so a region boundary that is not on a
+> 4-tile boundary shares a palette between the battlefield and the
+> interface"*, and concluded that rows 18 and 22 are not attribute boundaries
+> and therefore share quadrants with their neighbours. **Both halves were
+> wrong**, and the conflation is the same one `M1A_ERRATUM.md` records for the
+> world map:
 
-* the separator at row 18 shares its attribute row with battlefield rows
-  16–17 and message row 19;
-* the interface top at row 22 shares with message rows 20–21.
+| | covers | how many palettes |
+|---|---|---|
+| an attribute **BYTE** | **32 × 32 pixels** — 4 × 4 tiles | **four**, one per quadrant |
+| an attribute **QUADRANT** | **16 × 16 pixels** — 2 × 2 tiles | **one** |
 
-That is accounted for rather than avoided: the shared quadrants are authored
-with a palette that suits **both** neighbours. §6 requires attribute-quadrant
-boundaries be qualified and `M2D_REPORT.md` carries the measurement.
+The four quadrants of a byte are **independently selectable**, so a palette
+boundary may fall on **any even tile row or column** — not only on a 4-tile
+boundary. Rows 18 and 22 are even, so:
 
-### Numeric field widths
+* **nothing is shared.** The separator at row 18, the message panel at 19–21
+  and the interface at 22 each get their own quadrants;
+* **the battlefield's own horizon may sit on any even row**, which is what
+  020-C §5 needed. It is now tile row 6; it used to be 12 because the asset
+  compiler modelled the battlefield as two fixed bands changing only there —
+  a rule stricter than the hardware, invented by the tool rather than imposed
+  by the PPU.
 
-Party state holds HP and MP as **16-bit, 0–65535** (`PARTY_STATE.md` §5), and
-`wtext_dec16` prints **five digits with leading zeros**.
+What the compiler enforces now is the real rule: **each 2 × 2 tile quadrant
+holds one palette**, derived from the authored battlefield grid, with the
+offending quadrant named if it does not. `bt_quadrants` is the one definition
+the validator and the attribute emitter share, so a quadrant the validator
+approved cannot be a different quadrant in the table — and
+`EmulatedBattleComposition` re-derives all 64 bytes from the `.battlefield`
+text, because the compiler could be right and the emitter wrong.
 
-**ONE ROW PER MEMBER, AND TWO ROWS PER MEMBER DOES NOT FIT.** The panel's
-interior is rows 23–28, six rows; four members at two rows each needs 23–30,
-and **row 30 is the attribute table**. `wtext_check` refused slot 3's second
-line as a caller bug — correctly — and the symptom was `wtext_bad` = 2 with
-the last member's figures missing. So:
+### Numeric field widths — and §6's HP/MP reconciliation
 
-| | |
-|---|--:|
-| name, 8 characters | column 16 |
-| HP figure, 5 digits | column 25 → **30 of 32** |
-| rows used, four members | 23–26 of the 23–28 interior |
+> **020-C §6.** M2-D displayed **HP only**, and this document described that
+> as the design. The approved interface is HP *and* MP, so the scope is
+> **restored rather than the document reduced to match it**, and the
+> limitation that remains is stated below rather than left implicit.
 
-Two writes per row, because the two fields are not adjacent. **Every
-supported value fits without truncation, overlap or attribute corruption** —
-the authored 999-HP character exercises the wide case and a 65535 boundary
-test the extreme.
+The panel's border is column 14 and column 31, so its **interior is sixteen
+columns, 15–30**. That is exactly:
 
----
+| field | columns | width |
+|---|---|--:|
+| name | 15–20 | **6** |
+| | 21 | 1 |
+| HP | 22–25 | **4** |
+| | 26 | 1 |
+| MP | 27–30 | **4** |
+
+**Three writes, not one.** `WTEXT_MAX` is 16 and the fields are not adjacent.
+
+**FOUR DIGITS, NOT FIVE, AND THAT IS THE OUTSTANDING LIMITATION.** Party state
+holds HP and MP as 16-bit, 0–65535 (`PARTY_STATE.md` §5), and `wtext_dec16`
+prints five digits — which cannot fit **twice** beside a name in sixteen
+columns. So the panel calls `wtext_dec` with a width of four, and because a
+value too wide for its field renders **wrong rather than clipping**, the asset
+compiler **refuses a character whose maximum HP or MP exceeds 9999**. It also
+refuses a name longer than six characters, for the same reason.
+
+That is a compile-time guarantee instead of a runtime clamp, which is the
+right trade here — but it *is* a reduction against the 16-bit field, and a
+future design that needs five-digit figures needs a wider panel or two rows
+per member. **Two rows per member does not fit**: four members from row 23 is
+rows 23–30, and row 30 is the attribute table.
+
+**One row per member, and row 30 is why.** `wtext_check` refuses row 30 as a
+caller bug, which is correct and silent; the symptom when M2-D tried it was
+`wtext_bad = 2` with the last member's figures missing. The header takes row
+23 and the four members rows 24–27, inside the panel's six interior rows.
 
 ## 5. Character rendering
 
@@ -379,53 +427,98 @@ arrangement allows.
 
 An enemy is a **rectangle** of background tiles composited into the
 battlefield, so every cell of that rectangle shows *something*. There is no
-transparency, and two consequences follow that the first version of the
-artwork got wrong in both directions:
+transparency, and two consequences follow that the first artwork got wrong in
+both directions:
 
 * **Colour 0 is the shared backdrop at `$3F00`, which is black.** A colour-0
-  pixel inside an enemy does not show the sky behind it — it punches a black
-  hole in it.
-* **An enemy must sit in a band whose palette is its own** (the compiler
-  enforces it), and in MEADOW that palette's **colour 1 is the sky**. The
-  first artwork drew its bodies in colour 1 and its surroundings in colour 0,
-  so the creatures were **invisible against the sky and their negative space
-  was a black rectangle with two white eye dots in it**. That is what the
-  Executive was reading as a front-facing face, and reorienting the
-  silhouettes alone would not have changed it.
+  pixel inside an enemy does not show what is behind it — it punches a black
+  hole in it. The compiler now refuses one.
+* **An enemy's filler must be the colour of the ground behind it.** The first
+  artwork drew its bodies in the band's colour 1 and its surroundings in
+  colour 0, and in MEADOW colour 1 of that band *was the sky* — so the
+  creatures were invisible against it and their negative space was a black
+  rectangle with two white eye dots in it. That is what the Executive read as
+  a front-facing face.
 
-The contract is therefore: **colour 1 is the filler** — matching the MEADOW
-sky exactly and the CAVERN wall closely — and the creature is drawn in
-**colours 3 and 2**, which differ from the background in both environments.
-`field.battletiles` states it at the site and `HostBattleEnemyFacing` asserts
-it, including that no enemy uses colour 0 at all.
+**020-C §5's answer, and it needs no per-pair composited tile set.** Enemies
+stand in the **ground** palette, because that is the band a grounded
+combatant occupies — and that palette's colour 1 is the flat ground colour in
+*both* environments:
 
-**The residual artifact is the CAVERN filler.** There, palette 1's colour 1
-is a dark brown against a black field, so each enemy carries a faint box.
-That is a palette-layout decision rather than a defect, and it is recorded as
-a limitation.
+| index | role | MEADOW | CAVERN |
+|--:|---|---|---|
+| 0 | **forbidden inside an enemy** | black | black |
+| 1 | filler | `$1A` grass | `$00` dark floor |
+| 3 | body | `$28` tan | `$27` light orange |
+| 2 | accent — eyes, teeth, sigils | `$0A` dark green | `$10` mid grey |
 
-#### The boss is 32 × 32 pixels, and six documents said double that
+So one tile sheet serves both battlefields and the rectangle is invisible in
+each. `field.battletiles` states the contract at the site and
+`HostBattleEnemyFacing` asserts every part of it.
 
-A `tiles` entry is **one 8 × 8 tile**, so the four-by-four WARDEN is
-**32 × 32 pixels** — a quarter of the area the `64 × 64` figure claimed. The
-figure was wrong in `battle.json`, `field.battletiles`, `M2D_REPORT.md`,
-`M2D_HANDOFF.md`, `CLAUDE.md` and the validation package. Nothing computed
-from it, so nothing behaved incorrectly; what it did was make the Executive's
-"the boss actually feels small" read as a judgement call when it was an
-accurate observation about a figure that was wrong. **No dimensional change
-has been made** — the mass was redistributed inside the same box — and
-`HostBattleEnemyFacing` now pins the pixel dimensions so the arithmetic
-cannot drift again.
+#### 020-C §4's size hierarchy, and what actually binds
 
-**Eight sprites per scanline is the hardware limit.** Four 16-pixel-wide
-party members on the same scanline is **8 sprites exactly** — at the limit and
-not over it — which is why the party positions are **vertically staggered**
-(§6). The stagger is not decoration: it is what keeps the party off a shared
-scanline, and §11 requires the maximum sprites-per-scanline be measured.
+| class | §4 range (px) | this demonstration | tiles | distinct patterns |
+|---|---|---|--:|--:|
+| small | 16–32 | GRUB, 32 × 32 | 4 × 4 | 15 |
+| medium / humanoid boss | 33–48 | CRAWLER, 48 × 48 | 6 × 6 | 31 |
+| large | 49–64 | WARDEN, 64 × 64 | 8 × 8 | 49 |
+| major — **subject to qualification** | 65–80 | COLOSSUS, 80 × 80 | 10 × 10 | 52 |
 
-**No intentional flicker during ordinary battle presentation** (§7).
+Every creature is composed from shapes in **continuous coordinates and
+rasterised at its own size**. §4 forbids nearest-neighbour upscaling, and
+authoring tile by tile is what made the previous boss read as a rectangle: a
+silhouette is a property of the whole figure and cannot be judged one cell at
+a time.
 
----
+**THE BINDING RESOURCE IS SIMULTANEOUSLY MAPPED BACKGROUND CHR, NOT THE
+TOTAL.** One 2 KiB window — MMC3 R0 — is **128 tiles**, and the four sizes
+need more than that between them:
+
+| | tiles |
+|---|--:|
+| shared terrain + interface | 24 |
+| the three shipped sizes on top of it | **114 of 128** |
+| the 80 × 80 on top of it | **76 of 128** |
+| all four at once | **162 of 128 — over** |
+
+So **a formation declares the window it wants.** The compiler packs formations
+first-fit, emits `bt_form_chr`, and `bt_load` writes that unit into R0 — a
+single-enemy encounter never needs the other enemies' tiles mapped. The
+**shared tiles occupy the same indices in every bank**, which is what lets one
+environment tile map serve every formation. Identical 8 × 8 patterns are
+deduplicated, which is what makes the hierarchy fit at all. CHR ROM was free:
+units 20–255 were unallocated.
+
+**A single formation may not exceed one window**, and the compiler says so by
+name rather than overflowing the image.
+
+#### The 64 × 64 Warden, and the figure that was wrong by 2× in each axis
+
+A `tiles` entry is **one 8 × 8 tile**. Through M2-D a 4 × 4-tile enemy was
+described as `64 × 64` in six places, and it is **32 × 32** — a quarter of the
+claimed area. Nothing computed from the figure, so nothing behaved
+incorrectly; what it did was make the Executive's *"the boss actually feels
+small"* read as a judgement call when it was an accurate observation about a
+wrong number. 020-C §4 then asked for a real 64 × 64 boss, which is 8 × 8
+tiles, and that is what the WARDEN now is.
+
+`HostBattleEnemyFacing` pins the arithmetic — both the pixel dimensions and
+the absence of the old figure from the assets and the packager — and also
+refuses an enemy whose **artwork** inks less than two thirds of its declared
+longer side, because a declared size whose silhouette does not use it is the
+same defect by another route.
+
+#### `bt_formation`'s cursor is a 16-bit pointer, and the 80 × 80 is why
+
+The triple list is walked by advancing `ptr`, not by `iny`. `(ptr), y`
+reaches 256 bytes; a 10 × 10 enemy is 100 triples = **301 bytes**, so Y
+wrapped at triple 85 and the loop re-read the structure from its start,
+interpreting the count byte and the following triples as coordinates.
+Measured on the defective build: **83 of 100 cells correct and 12 stray tiles
+on a +33-stride diagonal across the battlefield.** The same 8-bit-offset class
+as the 128-row map limit, and the pre-020-C test — "every enemy cell is
+non-backdrop" — passed throughout it.
 
 ## 6. Proposed RAM allocation — PENDING ARCHITECTURAL APPROVAL
 
@@ -503,12 +596,22 @@ clear:
    battle they are **black** rather than indeterminate, because
    `battle_fade_out` darkens all four. Defining them is content work, out of
    M2-D's scope.
-7. **An enemy's rectangle has no transparency**, so in CAVERN its colour-1
-   filler shows as a faint dark-brown box. §5 above carries the reasoning;
-   removing it needs a different palette layout, not a redraw.
-8. **Cancelling target selection returns to `BT_PHASE_SUBMENU` even for
-   ATTACK**, which never opened one, so a second B press is needed to reach
-   the command list. Found while qualifying the command cursor. Pre-existing,
-   outside the playtest-correction scope, and recorded rather than silently
-   changed — `EmulatedBattleCommandCursor` asserts the behaviour as it is so
-   that a future change to it is a deliberate one.
+7. **An enemy's rectangle has no transparency.** 020-C §5 asked whether the
+   visible boxes could be eliminated through palette-compatible compositing,
+   and they are: enemies now stand in the **ground** palette, whose colour 1
+   is the flat ground in *both* environments, so the filler is invisible in
+   MEADOW and in CAVERN without a per-environment composited tile set. What
+   remains is the *constraint* rather than an artifact — an enemy may not use
+   colour 0 (the opaque shared backdrop), and its filler must be whatever
+   colour the ground behind it is, so a battlefield whose enemy area is not a
+   flat colour would show the rectangle again.
+8. **HP and MP are four digits, not five** — §4 above. The compiler refuses a
+   character whose maximum exceeds 9999, or a name over six characters.
+9. **The size hierarchy's `major` class is 65–80 pixels and is `subject to
+   qualification`** in 020-C §4, not approved. The 80 × 80 COLOSSUS is a
+   feasibility demonstration: it works, in its own background CHR window, and
+   nothing about it is an approved size.
+10. **A formation may not exceed one 2 KiB background window.** The compiler
+    packs formations into windows and refuses a single formation that cannot
+    fit one — 128 tiles including the shared terrain and interface. Today the
+    three shipped sizes take 114 and the 80 × 80 takes 76 on its own.

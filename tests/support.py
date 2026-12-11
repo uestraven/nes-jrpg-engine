@@ -706,6 +706,65 @@ BT_ANIM_FRAMES = 32
 BT_NO_MARK = 0xFF
 #: The composition contract, from BATTLE_SCENE.md §4.
 BT_COLS, BT_FIELD_ROWS = 32, 18
+#: The interface's background palette, which owns every tile row past the
+#: battlefield.
+BT_UI_PALETTE = 3
+#: 020-C §6's status-panel field layout. The panel's interior is columns
+#: 15-30, SIXTEEN wide, and carries a name plus a four-digit HP and MP.
+#: Row 23 is the HP/MP header, so member rows start at BT_UI_ROW + 2.
+BT_PANEL_NAME_COL, BT_PANEL_NAME_MAX = 15, 6
+BT_PANEL_HP_COL, BT_PANEL_MP_COL = 22, 27
+BT_PANEL_DIGITS = 4
+
+
+def battle_tile_patterns():
+    """{tile name: its eight rows}, from the authored `.battletiles` sheet.
+
+    Read from the TEXT, so a test's notion of which cells share a pattern is
+    independent of the compiler's interning.
+    """
+    b = battle_resources()
+    path = REPO / "assets" / "world" / b["tile_sheet"]
+    out, name, rows = {}, None, []
+    for line in path.read_text().splitlines():
+        t = line.strip()
+        if t.startswith("tile "):
+            if name is not None:
+                out[name] = tuple(rows)
+            name, rows = t[5:].strip(), []
+        elif len(t) == 8 and set(t) <= set("0123"):
+            rows.append(t)
+    if name is not None:
+        out[name] = tuple(rows)
+    return out
+
+
+def battle_formation_chr():
+    """The background CHR unit each formation needs in R0.
+
+    From the generated table, because the ASSIGNMENT of formations to windows
+    is the compiler's packing decision and there is nothing else to compare
+    the ROM against.
+    """
+    import re as _re
+    gen = REPO / "build" / "generated" / "world_battle_data.inc"
+    m = _re.search(r"^bt_form_chr:\n\s*\.byte ([0-9, ]+)",
+                   gen.read_text(), _re.M)
+    assert m, "bt_form_chr was not emitted"
+    return [int(x) for x in m.group(1).split(",")]
+
+
+def battlefield_grid(env):
+    """An environment's authored grid: BT_FIELD_ROWS rows of BT_COLS codes.
+
+    Read from the `.battlefield` TEXT, not from the generated include, so a
+    test's expectation is independent of what the compiler emitted.
+    """
+    path = REPO / "assets" / "world" / env["grid"]
+    rows = [ln for ln in path.read_text().splitlines()
+            if ln and not ln.startswith("#") and len(ln) == BT_COLS]
+    assert len(rows) >= BT_FIELD_ROWS, f"{path} has {len(rows)} grid rows"
+    return rows[:BT_FIELD_ROWS]
 BT_SEP_ROW, BT_MSG_ROW, BT_UI_ROW = 18, 19, 22
 BT_CMD_COL, BT_STATUS_COL = 1, 15
 #: 16 x 24, six native sprites -- the approved battle character size.

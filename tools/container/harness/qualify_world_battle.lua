@@ -320,16 +320,19 @@ H.run(function()
   -- ============================================ ACTUAL RENDERED VIDEO ====
   -- Nametable row 0 is screen rows 0..7; the command panel's first text row
   -- is UI_ROW + 1 = 23, which is screen rows 184..191.
-  -- **NOT SCREEN ROW 4.** The meadow's sky is a uniform tile, so that row
-  -- legitimately has ONE colour and the first version of this check reported
-  -- the battlefield as missing because of it. Sample rows the composition
-  -- actually puts structure on: the enemy band (tile rows 10-11 -> screen
-  -- 80-95) and the ground with its tufts (tile rows 12+ -> screen 96+).
-  local nField = rowColours(88)
+  -- **NOT A SINGLE ROW, AND NOT SCREEN ROW 4.** The sky is a uniform tile, so
+  -- row 4 legitimately has ONE colour -- and after 020-C moved the horizon to
+  -- tile row 6 and the formations to a 2x2 arrangement, row 88 is flat ground
+  -- between two enemies and has one colour too. That failed, correctly, and
+  -- the lesson is the one already recorded for the water harness: a single
+  -- row is the wrong oracle for "there is artwork here". Sample the whole
+  -- ENEMY REGION instead -- the left half of the ground band, tile rows 6-15,
+  -- which is where every formation places its members.
+  local nField = regionColours(8, 48, 148, 126)
 
   local nCmd = rowColours(188)
   H.check(nField >= 2,
-          "battle-rendered-enemies: screen row 88 has " .. nField ..
+          "battle-rendered-enemies: the enemy region shows " .. nField ..
           " distinct colour(s); the enemy band is not reaching the " ..
           "framebuffer")
   -- **A SINGLE ROW IS THE WRONG ORACLE FOR "THERE IS ARTWORK HERE."** Row
@@ -448,15 +451,20 @@ H.run(function()
   --
   -- `bt_sel` PACKS BOTH SELECTIONS -- environment in bits 0-3, formation in
   -- bits 4-7 -- so the formation is the high nibble.
-  local formNames = { "FOUR GRUBS", "MIXED", "THE WARDEN" }
+  -- **THE COUNT IS DISCOVERED, NOT ASSUMED.** This loop was written when
+  -- there were three formations; 020-C §4 adds the 80x80 feasibility case as
+  -- a fourth and the hardcoded 3 reported the selector as failing to wrap.
+  -- Cycle until it returns to where it started, bounded, and capture each.
   local shotFor = { "battle-formation-grubs", "battle-formation-mixed",
-                    "battle-formation-warden" }
+                    "battle-formation-warden", "battle-formation-colossus",
+                    "battle-formation-5", "battle-formation-6" }
   local startForm = H.u8("bt_sel") >> 4
   H.check(startForm == 0,
           "battle-formation-start: the scene opened on formation " ..
           startForm .. ", expected 0")
-  for i = 1, #formNames do
-    local which = (startForm + i - 1) % #formNames
+  local nForms = 0
+  for i = 1, 8 do
+    local which = startForm + i - 1
     -- Wait for the recomposition to settle before looking or capturing: a
     -- formation change asks the fixed-bank caller for a forced-blank reload.
     H.wait(4)
@@ -466,6 +474,11 @@ H.run(function()
     H.check((H.u8("bt_sel") >> 4) == which,
             "battle-formation-index: bt_sel's high nibble is " ..
             (H.u8("bt_sel") >> 4) .. ", expected " .. which)
+    -- THE BACKGROUND CHR BANK A FORMATION ASKED FOR. 020-C §4's 80x80 needs
+    -- its own 2 KiB window; R0 must hold whatever the compiler assigned.
+    H.check(H.u8("mmc3_banks", 0) % 2 == 0 and H.u8("mmc3_banks", 0) >= 14,
+            "battle-formation-chr: R0 is " .. H.u8("mmc3_banks", 0) ..
+            ", which is not a battle background bank")
     -- THE ENEMY ARTWORK REACHED THE FRAMEBUFFER. The enemies occupy the
     -- left of the battlefield; a formation that composed nothing would leave
     -- that region at the environment's own colours, so this requires several
@@ -475,15 +488,22 @@ H.run(function()
             "battle-formation-rendered-" .. which .. ": the enemy region " ..
             "shows " .. n .. " distinct colour(s); the formation's artwork " ..
             "is not reaching the framebuffer")
-    H.screenshot(shotFor[which + 1])
+    H.screenshot(shotFor[which + 1] or ("battle-formation-" .. which))
+    nForms = which + 1
     -- Advance to the next formation.
     H.holdMany({ "b", "select" }, 2)
     H.holdMany({}, 2)
+    H.wait(4)
+    if not waitBattleVisible() then break end
+    if (H.u8("bt_sel") >> 4) == startForm then break end
   end
+  H.check(nForms >= 4,
+          "battle-formation-count: only " .. nForms .. " formation(s) were " ..
+          "visited; 020-C §4 adds the 80x80 case to the three of §8")
   -- Back where it started, so the return checks below are unaffected.
   H.check((H.u8("bt_sel") >> 4) == startForm,
           "battle-formation-cycled: the formation selector did not return " ..
-          "to " .. startForm .. " after " .. #formNames .. " changes")
+          "to " .. startForm .. " after " .. nForms .. " changes")
   H.check(waitBattleVisible(),
           "battle-formation-settled: the scene never settled after the " ..
           "formation sweep")

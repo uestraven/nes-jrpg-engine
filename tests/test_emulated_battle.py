@@ -524,27 +524,85 @@ class EmulatedBattleComposition(_Battle):
                 self.assertEqual(got, support.wtext_expected(name),
                                  f"row {row} does not read {name}")
 
-    def test_a_party_name_is_drawn_from_party_state(self):
-        """§9: the displayed names come from the existing party-state system."""
+    def test_the_panel_draws_name_hp_and_mp_from_party_state(self):
+        """§9 and 020-C §6: the displayed statistics come from party state,
+        and the APPROVED interface is HP *and* MP.
+
+        M2-D drew HP only and `BATTLE_SCENE.md` described that as the design;
+        §6 required the approved scope restored rather than the document
+        reduced to match. The panel's interior is sixteen columns: a
+        six-character name, a four-digit HP and a four-digit MP.
+        """
         s = self.s
         chars, _start = support.character_roster()
         s.enter_battle()
-        slot0_id = s.u8_at(s.addr("pty_id"))
-        name = chars[slot0_id]["name"]
-        got = s.nt_span(support.BT_STATUS_COL + 1, support.BT_UI_ROW + 1,
-                        len(name))
-        self.assertEqual(got, support.wtext_expected(name),
-                         f"the status panel does not name {name}")
+        drew = 0
+        for slot in range(support.PTY_MAX):
+            cid = s.u8_at(s.addr("pty_id") + slot)
+            if cid == 0xFF:
+                continue
+            drew += 1
+            row = support.BT_UI_ROW + 2 + slot
+            name = chars[cid]["name"]
+            with self.subTest(slot=slot, name=name):
+                self.assertLessEqual(
+                    len(name), support.BT_PANEL_NAME_MAX,
+                    f"{name} is wider than the panel's name field")
+                self.assertEqual(
+                    s.nt_span(support.BT_PANEL_NAME_COL, row, len(name)),
+                    support.wtext_expected(name),
+                    f"row {row} does not name {name}")
+                for field, col in (("hp", support.BT_PANEL_HP_COL),
+                                   ("mp", support.BT_PANEL_MP_COL)):
+                    want = chars[cid][f"{field}_max"]
+                    self.assertLessEqual(
+                        want, 10 ** support.BT_PANEL_DIGITS - 1,
+                        f"{name}'s {field} maximum needs more digits than "
+                        f"the field; the compiler should have refused it")
+                    got = s.nt_span(col, row, support.BT_PANEL_DIGITS)
+                    self.assertEqual(
+                        got,
+                        support.wtext_expected(
+                            f"{want:0{support.BT_PANEL_DIGITS}d}"),
+                        f"{name}'s {field.upper()} does not read {want}")
+        self.assertGreater(drew, 0,
+                           "no party slot was occupied, so this test checked "
+                           "nothing at all")
+
+    def test_the_panel_labels_its_two_figures(self):
+        """Two bare numbers side by side are ambiguous, so row 23 is a
+        header. It is also what proves the MP column is MP."""
+        s = self.s
+        s.enter_battle()
+        for text, col in (("HP", support.BT_PANEL_HP_COL),
+                          ("MP", support.BT_PANEL_MP_COL)):
+            with self.subTest(label=text):
+                self.assertEqual(
+                    s.nt_span(col, support.BT_UI_ROW + 1, 2),
+                    support.wtext_expected(text),
+                    f"the {text} header is missing from row "
+                    f"{support.BT_UI_ROW + 1} column {col}")
 
     def test_the_attribute_table_holds_one_palette_per_quadrant(self):
-        """§6 and §8: qualify background palette usage and quadrant boundaries.
+        """§6 and §7: background palette usage and quadrant boundaries.
 
-        The compiler already refuses artwork that would mix two palettes in a
-        2x2-tile quadrant. This checks the TABLE THE ROM ACTUALLY WROTE
-        matches the band rule, which is a different claim: the compiler could
-        be right and the emitter wrong.
+        **THE ORACLE IS THE AUTHORED GRID, NOT A BAND RULE.** It used to be
+        `palette 1 below tile row 12, else 2` -- which was the compiler's own
+        simplification, stricter than the hardware, and 020-C §5 needed the
+        horizon above row 12. The real rule is what is checked now: an
+        attribute BYTE covers a 32x32 pixel region and selects a palette
+        independently for each of its four 16x16 pixel quadrants, so every
+        2x2-tile quadrant holds one palette and it is whichever the authored
+        battlefield code says.
+
+        The expectation is re-derived HERE from the `.battlefield` text and
+        the code legend -- the compiler could be right and the emitter wrong,
+        which is the whole reason this test is emulated rather than host-side.
         """
         s = self.s
+        b = self.res
+        grid = support.battlefield_grid(b["environments"][0])
+        codes = b["codes"]
         s.enter_battle()
         for arow in range(8):
             for acol in range(8):
@@ -552,13 +610,60 @@ class EmulatedBattleComposition(_Battle):
                 for q in range(4):
                     pal = (byte >> (q * 2)) & 3
                     trow = arow * 4 + (q // 2) * 2
-                    want = 1 if trow < 12 else (2 if trow < 18 else 3)
+                    tcol = acol * 4 + (q % 2) * 2
+                    seen = set()
+                    for dr in range(2):
+                        for dc in range(2):
+                            r, c = min(trow + dr, 29), min(tcol + dc, 31)
+                            if r < support.BT_FIELD_ROWS:
+                                seen.add(codes[grid[r][c]]["palette"])
+                            else:
+                                seen.add(support.BT_UI_PALETTE)
                     with self.subTest(arow=arow, acol=acol, quadrant=q):
                         self.assertEqual(
-                            pal, want,
-                            f"attribute quadrant ({acol},{arow},q{q}) covering "
-                            f"tile row {trow} holds palette {pal}, and the "
-                            f"band rule says {want}")
+                            len(seen), 1,
+                            f"the authored quadrant at tile ({tcol},{trow}) "
+                            f"itself holds palettes {sorted(seen)}, which is "
+                            f"unrepresentable -- the compiler should have "
+                            f"refused it")
+                        self.assertEqual(
+                            pal, next(iter(seen)),
+                            f"attribute quadrant ({acol},{arow},q{q}) at tile "
+                            f"({tcol},{trow}) holds palette {pal} and the "
+                            f"authored battlefield says {next(iter(seen))}")
+
+    def test_the_palette_boundary_is_above_the_highest_party_member(self):
+        """§5: every grounded combatant stands on a surface.
+
+        A composition check rather than an artwork one: the first tile row
+        whose whole width is the GROUND palette must be at or above the feet
+        of the highest party member. With the old horizon at tile row 12 the
+        top two members' feet were at y = 56 and 84, in the sky.
+        """
+        s = self.s
+        b = self.res
+        grid = support.battlefield_grid(b["environments"][0])
+        codes = b["codes"]
+        s.enter_battle()
+        sky = codes[grid[0][0]]["palette"]
+        first = None
+        for r in range(support.BT_FIELD_ROWS):
+            if all(codes[ch]["palette"] != sky for ch in grid[r]):
+                first = r
+                break
+        self.assertIsNotNone(first, "no row is entirely out of the sky band")
+        feet = min(y + support.BT_SPRITE_H for y in b["party_y"])
+        self.assertLessEqual(
+            first * 8, feet,
+            f"the ground begins at y={first * 8} and the highest party "
+            f"member's feet are at y={feet}")
+        # AND THE ROM AGREES: the attribute quadrant at that row is not the
+        # sky palette.
+        byte = s.nes.ppu.vram_read(0x23C0 + (first // 4) * 8)
+        q = ((first % 4) // 2) * 2
+        self.assertNotEqual((byte >> (q * 2)) & 3, sky,
+                            "the rendered attribute table still puts the sky "
+                            "palette on the first ground row")
 
 
 class EmulatedBattleCharacterRendering(_Battle):
@@ -902,17 +1007,16 @@ class EmulatedBattleCommandCursor(_Battle):
         s.chord(support.BUTTON_A)               # ATTACK -> targeting
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
         self.assert_exactly_on(support.BT_CMD["ATTACK"], "in targeting")
-        # **B FROM TARGETING RETURNS TO THE SUBMENU PHASE, NOT THE MENU** --
-        # unconditionally, even for ATTACK, which never opened one. That is
-        # PRE-EXISTING M2-D behaviour, it is not what this assignment scopes,
-        # and it is recorded as an observation rather than changed here. What
-        # matters for §2 is that the cursor stays on ATTACK throughout.
+        # **B FROM AN ATTACK RETURNS STRAIGHT TO THE COMMAND LIST** -- 020-C
+        # §6. It used to go to BT_PHASE_SUBMENU unconditionally, so cancelling
+        # an ATTACK landed in an ability list it had never opened and needed a
+        # second B press to escape. The cursor must stay on ATTACK either way,
+        # which is why this class caught the behaviour in the first place.
         s.chord(support.BUTTON_B)
-        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["SUBMENU"])
+        self.assertEqual(
+            s.u8("bt_phase"), support.BT_PHASE["MENU"],
+            "cancelling an ATTACK did not return to the command list")
         self.assert_exactly_on(support.BT_CMD["ATTACK"], "back from targeting")
-        s.chord(support.BUTTON_B)               # and now the menu
-        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["MENU"])
-        self.assert_exactly_on(support.BT_CMD["ATTACK"], "back in the menu")
 
         s.chord(support.BUTTON_DOWN)            # MAGIC
         s.chord(support.BUTTON_A)               # its submenu
@@ -1098,6 +1202,118 @@ class EmulatedBattleFormations(_Battle):
                                 f"{form['name']}: {e['name']} tile "
                                 f"({c},{r}) at nametable "
                                 f"({m['col']+c},{m['row']+r}) is backdrop")
+
+    def test_no_formation_writes_a_tile_outside_its_enemies(self):
+        """**THIS IS THE TEST THAT CAUGHT THE 8-BIT CURSOR DEFECT**, and the
+        one `test_every_formation_composites_its_authored_tiles` could not.
+
+        `bt_formation` used to walk its (col, row, tile) triple list with
+        `(ptr), y`, which reaches 256 bytes. 020-C §4's 80x80 enemy is 10x10
+        tiles = 100 triples = 301 bytes, so Y wrapped at triple 85 and the
+        loop re-read the structure FROM ITS START, interpreting the count byte
+        and the following triples as coordinates. Measured on the defective
+        build: 83 of 100 cells correct and **12 stray tiles on a +33-stride
+        diagonal across the battlefield**. The "every enemy tile is
+        non-backdrop" check passed throughout, because the stray writes landed
+        on the FIELD and the cells they came from were still non-zero.
+
+        THE ORACLE NEEDS NO GENERATED DATA. Every battlefield cell outside the
+        enemies' rectangles must hold whatever tile its authored CODE holds
+        everywhere else -- the mapping from code to tile index is a function,
+        and a stray write breaks it. The same class as the 128-row map limit.
+        """
+        s = self.s
+        s.enter_battle()
+        enemies = {e["name"]: e for e in self.res["enemies"]}
+        for ei, env in enumerate(self.res["environments"]):
+            grid = support.battlefield_grid(env)
+            for fi, form in enumerate(self.res["formations"]):
+                with self.subTest(environment=env["name"],
+                                  formation=form["name"]):
+                    self.set_selection(ei, fi)
+                    occupied = set()
+                    for m in form["members"]:
+                        e = enemies[m["enemy"]]
+                        for r in range(len(e["tiles"])):
+                            for c in range(len(e["tiles"][0])):
+                                occupied.add((m["col"] + c, m["row"] + r))
+                    of_code, stray = {}, []
+                    for r in range(support.BT_FIELD_ROWS):
+                        for c in range(support.BT_COLS):
+                            if (c, r) in occupied:
+                                continue
+                            code = grid[r][c]
+                            got = s.nt_tile(c, r)
+                            if code in of_code and of_code[code] != got:
+                                stray.append((c, r, code, got,
+                                              of_code[code]))
+                            of_code.setdefault(code, got)
+                    self.assertEqual(
+                        stray, [],
+                        f"{len(stray)} battlefield cell(s) outside the "
+                        f"formation hold a tile their authored code does not "
+                        f"hold elsewhere: {stray[:6]}")
+
+    def test_every_repeated_enemy_cell_uses_one_tile_index(self):
+        """Tile DEDUPLICATION, from the ROM's side.
+
+        The compiler interns identical 8x8 patterns so the size hierarchy
+        fits a 128-tile window. Two cells of an enemy whose authored tiles are
+        the same pattern must therefore read the same index, and two whose
+        patterns differ must not -- which is what proves the image and the
+        emitted indices agree.
+        """
+        s = self.s
+        s.enter_battle()
+        sheet = support.battle_tile_patterns()
+        enemies = {e["name"]: e for e in self.res["enemies"]}
+        for fi, form in enumerate(self.res["formations"]):
+            with self.subTest(formation=form["name"]):
+                self.set_selection(0, fi)
+                by_pattern, by_index = {}, {}
+                for m in form["members"]:
+                    e = enemies[m["enemy"]]
+                    for r, trow in enumerate(e["tiles"]):
+                        for c, name in enumerate(trow):
+                            pat = sheet[name]
+                            idx = s.nt_tile(m["col"] + c, m["row"] + r)
+                            if pat in by_pattern:
+                                self.assertEqual(
+                                    by_pattern[pat], idx,
+                                    f"{form['name']}: two cells with the same "
+                                    f"pattern read indices "
+                                    f"{by_pattern[pat]} and {idx}")
+                            by_pattern[pat] = idx
+                            if idx in by_index:
+                                self.assertEqual(
+                                    by_index[idx], pat,
+                                    f"{form['name']}: tile index {idx} is "
+                                    f"used for two different patterns")
+                            by_index[idx] = pat
+
+    def test_each_formation_maps_the_background_bank_it_asked_for(self):
+        """§7: SIMULTANEOUSLY mapped background CHR is the figure that binds.
+
+        The four sizes do not fit one 2 KiB window between them, so a
+        formation declares the window it wants and `bt_load` writes it into
+        R0. A single-enemy encounter never needs the other enemies' tiles
+        mapped.
+        """
+        s = self.s
+        s.enter_battle()
+        units = support.battle_formation_chr()
+        self.assertEqual(len(units), len(self.res["formations"]))
+        for fi, form in enumerate(self.res["formations"]):
+            with self.subTest(formation=form["name"]):
+                self.set_selection(0, fi)
+                self.assertEqual(
+                    s.u8("mmc3_banks", 0), units[fi],
+                    f"{form['name']} wants background CHR unit {units[fi]} "
+                    f"and R0 holds {s.u8('mmc3_banks', 0)}")
+        self.assertGreater(
+            len(set(units)), 1,
+            "every formation shares one background window, so this test "
+            "cannot tell a per-formation selection from a constant")
 
     def test_the_four_enemy_formation_is_supported(self):
         """§8: a formation of four small enemies."""

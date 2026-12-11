@@ -86,7 +86,21 @@ BT_FIELD_BYTES      = BT_COLS * BT_FIELD_ROWS
         ; units 2-3, and §4 requires that contract preserved -- which is what
         ; lets the interface draw text inside a battle without the font being
         ; duplicated into a battle bank.
-        lda #BT_CHR_BG_UNIT
+        ; **THE BACKGROUND BANK IS CHOSEN BY THE FORMATION, not fixed.**
+        ; 020-C §4 adopts a size hierarchy up to 80x80, and the four enemy
+        ; designs do not fit one 2 KiB window between them: the three shipped
+        ; sizes are 114 of 128 tiles with the shared terrain, and the 80x80
+        ; major boss needs 76 on its own. §7 asks for SIMULTANEOUSLY MAPPED
+        ; capacity to be the figure that binds, and a single-enemy encounter
+        ; never needs the other enemies' tiles mapped -- so the compiler packs
+        ; formations into windows and emits the unit each one wants.
+        ;
+        ; The SHARED terrain and interface tiles occupy the same indices in
+        ; every bank, which is what lets one environment tile map serve every
+        ; formation.
+        jsr bt_form_index
+        tay
+        lda bt_form_chr, y
         ldx #0                      ; R0: background $0000-$07FF
         jsr mmc3_set_chr_reg
         ; **FOUR SPRITE UNITS, THROUGH R2-R5.** One unit held a single shared
@@ -223,19 +237,31 @@ row_loop:
         lda (ptr), y                ; the tile count
         sta cnt0
         beq done
-        iny
+        jsr bt_adv_ptr              ; past the count byte
 tile_loop:
         ; ---- VRAM address = NT0 + row * 32 + col ----
+        ; **THE CURSOR IS A 16-BIT POINTER, NOT Y, AND THAT WAS A DEFECT.**
+        ; The first version walked the triples with `(ptr), y` and `iny`,
+        ; which reaches 256 bytes. 020-C §4's 80x80 enemy is 10x10 tiles =
+        ; 100 triples = 301 bytes, so Y wrapped at triple 85 and the loop
+        ; re-read the structure FROM ITS START -- interpreting the count byte
+        ; and the following triples as coordinates. Measured: 83 of 100 cells
+        ; correct and 12 stray tiles on a +33-stride diagonal across the
+        ; battlefield. The same 8-bit-offset class as the 128-row map limit.
+        ;
+        ; Advancing `ptr` instead costs a handful of cycles per tile in
+        ; FORCED BLANK, once per scene load, and makes the formation size
+        ; bounded by the bank rather than by an index register.
+        ldy #0
         lda (ptr), y                ; col
         sta tmp4
-        iny
+        jsr bt_adv_ptr
         lda (ptr), y                ; row
         sta tmp5
-        iny
+        jsr bt_adv_ptr
         lda (ptr), y                ; tile
         sta tmp6
-        iny
-        sty cnt1                    ; Y is the triple cursor; ppu calls clobber it
+        jsr bt_adv_ptr
 
         ; row * 32, 16-bit, then + col
         lda tmp5
@@ -263,10 +289,22 @@ tile_loop:
         lda tmp6
         sta PPUDATA
 
-        ldy cnt1
         dec cnt0
         bne tile_loop
 done:   rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_adv_ptr -- ptr += 1, sixteen bits. Clobbers A only.
+;
+; Exists because `(ptr), y` reaches 256 bytes and a formation's triple list
+; can be longer: 020-C §4's 80x80 enemy is 301 bytes of it.
+; -----------------------------------------------------------------------------
+.proc bt_adv_ptr
+        inc ptr
+        bne :+
+        inc ptr + 1
+:       rts
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -592,17 +630,55 @@ emit:
 ; that arithmetic.
 ; -----------------------------------------------------------------------------
 .proc bt_status_all
-        ; **ONE ROW PER MEMBER, NOT TWO.** Two rows per member needs eight
-        ; rows from 23, which is rows 23..30 -- and row 30 is the ATTRIBUTE
-        ; TABLE. `wtext_check` refused slot 3's HP line as a caller bug,
-        ; exactly as it should, and the symptom was wtext_bad = 2 with the
-        ; last member's figures missing. The panel's interior is rows 23..28,
-        ; so four members fit one row each with two rows to spare.
+        ; **NAME, HP AND MP -- 020-C §6 RESTORES THE APPROVED SCOPE.** M2-D
+        ; drew the name and HP only, and `BATTLE_SCENE.md` described that as
+        ; the design; §6 requires the approved interface restored rather than
+        ; the document reduced to match it, so the reconciliation is here and
+        ; the limitation that remains is reported rather than hidden.
         ;
-        ; THE ARITHMETIC: name at column 16, eight characters, then the HP
-        ; figure at column 25, five digits -- 25 + 5 = 30 of 32. Two writes,
-        ; because 8 + 1 + 5 is 14 and WTEXT_MAX is 16 but the two fields are
-        ; not adjacent.
+        ; THE ARITHMETIC, and it is exact. The panel's border is column 14 and
+        ; column 31, so its interior is SIXTEEN columns, 15-30:
+        ;
+        ;   name   15..20   six characters
+        ;   HP     22..25   four digits
+        ;   MP     27..30   four digits
+        ;
+        ; Three writes, not one: WTEXT_MAX is 16 and the fields are not
+        ; adjacent. **FOUR DIGITS, NOT FIVE** -- `wtext_dec16`'s five would
+        ; not fit twice beside a name -- so `wtext_dec` is called with
+        ; BT_PANEL_DIGITS in cnt1, and the asset compiler refuses a character
+        ; whose maximum HP or MP exceeds 9999 because a value too wide for the
+        ; field renders WRONG rather than clipping.
+        ;
+        ; **ONE ROW PER MEMBER, AND ROW 30 IS WHY.** Two rows per member needs
+        ; rows 23..30 and row 30 is the ATTRIBUTE TABLE -- `wtext_check`
+        ; refused slot 3's second line as a caller bug, exactly as it should,
+        ; and the symptom was wtext_bad = 2 with the last member's figures
+        ; missing. The header takes row 23 and the four members rows 24..27,
+        ; which is six of the panel's six interior rows with two to spare.
+        ;
+        ; §9 requires the displayed names and statistics come from the
+        ; existing party-state system: `party_get` is the only source and this
+        ; module never calls `party_put`.
+
+        ; ---- the column header, so two bare figures are not ambiguous ----
+        ldx #BT_UI_ROW + 1
+        lda #BT_PANEL_HP_COL
+        jsr wtext_cursor
+        lda #<bt_str_hp
+        sta ptr
+        lda #>bt_str_hp
+        sta ptr + 1
+        jsr wtext_write
+        ldx #BT_UI_ROW + 1
+        lda #BT_PANEL_MP_COL
+        jsr wtext_cursor
+        lda #<bt_str_mp
+        sta ptr
+        lda #>bt_str_mp
+        sta ptr + 1
+        jsr wtext_write
+
         lda #0
         sta tmp7                    ; the party slot
 slot_loop:
@@ -613,21 +689,35 @@ slot_loop:
 
         ; ---- the name ----
         jsr bt_status_row
-        lda #BT_STATUS_COL + 1
+        lda #BT_PANEL_NAME_COL
         jsr wtext_cursor
         lda tmp7
         jsr bt_member_name
         jsr wtext_write
 
-        ; ---- the HP figure, from PARTY STATE and nowhere else ----
+        ; ---- HP, from PARTY STATE and nowhere else ----
         jsr bt_status_row
-        lda #BT_STATUS_COL + 10
+        lda #BT_PANEL_HP_COL
         jsr wtext_cursor
         lda #PF_HP
         ldx tmp7
         jsr party_get               ; -> tmp4/tmp5
         bcs next_slot               ; a refusal draws nothing rather than junk
-        jsr wtext_dec16
+        lda #BT_PANEL_DIGITS
+        sta cnt1
+        jsr wtext_dec
+
+        ; ---- MP, the same way ----
+        jsr bt_status_row
+        lda #BT_PANEL_MP_COL
+        jsr wtext_cursor
+        lda #PF_MP
+        ldx tmp7
+        jsr party_get
+        bcs next_slot
+        lda #BT_PANEL_DIGITS
+        sta cnt1
+        jsr wtext_dec
 
 next_slot:
         inc tmp7
@@ -647,7 +737,7 @@ next_slot:
         clc
         adc #BT_UI_ROW
         clc
-        adc #1
+        adc #2                      ; row 23 is the HP/MP header
         tax
         rts
 .endproc
@@ -859,10 +949,30 @@ t_action:
         jmp bt_demo_dispatch
 :       lda pad1_new
         and #PAD_B
-        beq :+
+        beq t_done
+        ; **CANCEL RETURNS WHERE THE TARGETING CAME FROM.** 020-C §6: an
+        ; ordinary ATTACK goes straight to targeting and must cancel straight
+        ; back to the command list. Only MAGIC and SKILL opened a submenu, so
+        ; only they return to one -- the previous version set
+        ; BT_PHASE_SUBMENU unconditionally, so an ATTACK cancel landed in a
+        ; list it had never opened and needed a second B press to escape.
+        ; Found while qualifying the command cursor, reported rather than
+        ; silently changed, and this is the authorised correction.
+        lda bt_cmd
+        cmp #BT_CMD_MAGIC
+        beq t_to_sub
+        cmp #BT_CMD_SKILL
+        beq t_to_sub
+        lda #BT_PHASE_MENU
+        sta bt_phase
+        lda #BT_MSG_CHOOSE
+        jmp bt_message
+t_to_sub:
         lda #BT_PHASE_SUBMENU
         sta bt_phase
-:       rts
+        lda #BT_MSG_PICK_ABILITY
+        jmp bt_message
+t_done: rts
 
 redraw_cursor:
         lda bt_flags
@@ -1572,6 +1682,7 @@ bt_sub_hi:
         .byte >bt_sub_1, >bt_sub_2, >bt_sub_3, >bt_sub_4
 
 bt_str_hp:      .byte "HP", 0
+bt_str_mp:      .byte "MP", 0
 
 ; EVERY MESSAGE SAYS WHAT *WOULD* HAPPEN, which is §9's "clearly documented
 ; demonstration feedback for actions that are not yet implemented". None of

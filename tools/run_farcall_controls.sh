@@ -20,7 +20,8 @@
 # M2-B ADDED THREE MORE, for the text renderer, 018-A a fourth, M2-C
 # THREE for party state, M2-D THREE for the battle scene, the M2-D review one
 # for the black return and the Executive playtest one for the missing command
-# cursor -- FIFTEEN in all, driven the same way.
+# cursor, and 020-C one for the formation triple cursor --
+# SIXTEEN in all, driven the same way.
 set -u
 REV="${1:-HEAD}"
 # An optional NAME FILTER, so one control can be re-run without rebuilding
@@ -195,6 +196,17 @@ run btpalette break_battle_return_palette.py \
 run btcursor break_battle_cursor.py \
     "EmulatedBattleCommandCursor" \
     "test_the_command_cursor_moves_and_wraps EmulatedBattleInterface EmulatedBattleComposition" \
+    world test_emulated_battle.py
+
+# ---- 020-C: the 8-bit triple cursor the 80x80 enemy exposed ----
+# THE MUST-PASS HALF IS THE LESSON AGAIN. `composites_its_authored_tiles` is
+# the check that existed before 020-C: it asserts every enemy cell is
+# non-backdrop, and the stray writes are non-zero, so it passes with 17 of
+# 100 cells wrong. And the three formations under 86 triples are completely
+# unaffected, which is why no earlier milestone could have found it.
+run btformcursor break_battle_formation_cursor.py \
+    "test_no_formation_writes_a_tile_outside_its_enemies test_every_repeated_enemy_cell_uses_one_tile_index" \
+    "test_every_formation_composites_its_authored_tiles test_the_four_enemy_formation_is_supported" \
     world test_emulated_battle.py
 
 echo "logs in $OUT"

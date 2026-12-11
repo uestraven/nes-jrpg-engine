@@ -5335,35 +5335,37 @@ class HostBattleCharacterDesigns(unittest.TestCase):
 
 
 class HostBattleEnemyFacing(unittest.TestCase):
-    """THE EXECUTIVE PLAYTEST, DEFECT 1: the enemies must confront the party.
+    """THE ENEMY ARTWORK: facing, the size hierarchy, and the colour contract.
 
-    The finding was "the enemies are forward-facing, which doesn't feel right
-    when the party is left-facing". The party is on the RIGHT and faces LEFT,
-    so an enemy has to face RIGHT.
+    The playtest finding was "the enemies are forward-facing". The silhouettes
+    were -- and that was the lesser half: the bodies were drawn in the band's
+    colour 1, which in MEADOW is the SKY, with colour 0 around them, which is
+    the opaque backdrop. So the creature was invisible and its NEGATIVE SPACE
+    was what the eye read.
 
     **"FACING" IS SUBJECTIVE AND A SCREENSHOT TEST OF IT WOULD BE BRITTLE** --
-    the assignment says so, and reserves the visual judgement to the
-    Executive. What is NOT subjective, and is what this class asserts, are two
-    asset-level invariants that any right-facing profile satisfies and a
-    front-facing portrait pose does not:
-
-      1. **The accents lead.** Colour 3 is the eye and the mouth. Their mean
-         x must lie in the RIGHT half of the figure and to the right of the
-         body's own centre of mass. A front-facing creature puts its eyes
-         either side of the centre, so their mean lands ON the centre.
-      2. **The silhouette is not mirror-symmetric.** A portrait pose is very
-         nearly its own horizontal mirror; a profile is not. The first
-         version of the GRUB was symmetric to within a few pixels.
-
-    Neither says the artwork is good. Both fail if someone re-centres a face.
+    020-C says so and reserves the visual judgement to the Executive. What is
+    not subjective, and is what this class asserts, are asset-level invariants
+    any right-facing profile satisfies and a front-facing portrait does not,
+    plus the §4 size hierarchy and the §7 CHR arithmetic.
     """
 
     ROOT = REPO / "assets" / "world" / "battle"
     SHEET = ROOT / "field.battletiles"
 
+    #: THE ENEMY COLOUR CONTRACT, stated in `field.battletiles`. The FILLER is
+    #: the environment's own flat ground colour, so an enemy's rectangle
+    #: blends into the battlefield in BOTH environments -- which is 020-C §5's
+    #: "palette-compatible compositing" without a per-pair composited tile
+    #: set. Colour 0 is forbidden: it is the shared backdrop at $3F00.
+    FILLER, ACCENT, BODY = 1, 2, 3
+
+    #: §4's hierarchy, in pixels, inclusive. Non-overlapping on purpose.
+    CLASSES = (("small", 16, 32), ("medium", 33, 48),
+               ("large", 49, 64), ("major", 65, 80))
+
     @classmethod
     def tiles(cls):
-        """{name: eight 8-character rows of '0'..'3'}."""
         out, name, rows = {}, None, []
         for line in cls.SHEET.read_text().splitlines():
             t = line.strip()
@@ -5378,7 +5380,7 @@ class HostBattleEnemyFacing(unittest.TestCase):
         return out
 
     def enemies(self):
-        """[(name, the whole figure as rows of ints)]."""
+        """[(name, the whole figure as rows of ints, the json record)]."""
         b = support.battle_resources()
         tiles = self.tiles()
         out = []
@@ -5392,29 +5394,36 @@ class HostBattleEnemyFacing(unittest.TestCase):
                                       f"{e['name']} names undefined tile {t}")
                         row.extend(int(c) for c in tiles[t][y])
                     grid.append(row)
-            out.append((e["name"], grid))
-        self.assertEqual(len(out), 3, "§8 asks for three enemy designs")
+            out.append((e["name"], grid, e))
+        self.assertGreaterEqual(
+            len(out), 4,
+            "020-C §4 asks for four demonstration sizes: 32, 48, 64 and 80")
         return out
 
-    #: THE COLOUR CONTRACT, which `field.battletiles` states and which the
-    #: enemies' visibility depends on. The FILLER is the environment's own
-    #: palette-1 background colour, so an enemy's rectangle blends with the
-    #: battlefield; the BODY and the ACCENT are the two that differ from it.
-    #:
-    #: **THIS IS NOT COSMETIC AND IT WAS WRONG.** The enemies used to be
-    #: drawn in colour 1, which in MEADOW is the SKY -- so the creatures were
-    #: invisible against it and the colour-0 space around them was a BLACK
-    #: rectangle. What the Executive read as a front-facing face was that
-    #: negative space, two white eye dots included.
-    FILLER, ACCENT, BODY = 1, 2, 3
+    def by_name(self):
+        return {n: (g, e) for n, g, e in self.enemies()}
 
     @staticmethod
     def mean_x(grid, want):
         xs = [x for row in grid for x, v in enumerate(row) if v == want]
         return (sum(xs) / len(xs)) if xs else None
 
+    def size_class(self, w, h):
+        side = max(w, h)
+        for name, lo, hi in self.CLASSES:
+            if lo <= side <= hi:
+                return name
+        return None
+
+    # ---- facing ------------------------------------------------------------
+
     def test_every_enemy_leads_with_its_eyes_to_the_right(self):
-        for name, grid in self.enemies():
+        """The party is on the RIGHT and faces LEFT, so an enemy faces RIGHT.
+
+        A front-facing creature puts its eyes either side of its centre, so
+        their mean lands ON the centre; a profile's accents lead.
+        """
+        for name, grid, _e in self.enemies():
             with self.subTest(enemy=name):
                 w = len(grid[0])
                 accent = self.mean_x(grid, self.ACCENT)
@@ -5426,32 +5435,16 @@ class HostBattleEnemyFacing(unittest.TestCase):
                 self.assertIsNotNone(body, f"{name} has no body pixels")
                 self.assertGreater(
                     accent, w / 2,
-                    f"{name}'s eyes average x={accent:.1f} of {w}, which is "
-                    f"not in the right half: it is not facing the party")
+                    f"{name}'s accents average x={accent:.1f} of {w}, not in "
+                    f"the right half: it is not facing the party")
                 self.assertGreater(
                     accent, body + 2,
-                    f"{name}'s eyes (x={accent:.1f}) are not clearly right of "
-                    f"its body's centre of mass (x={body:.1f}); that reads as "
-                    f"a front-facing pose")
-
-    def test_every_enemy_is_drawn_in_colours_the_battlefield_is_not(self):
-        """THE DEFECT BEHIND THE DEFECT. An enemy drawn in the filler colour
-        is invisible, and its negative space is what the viewer reads."""
-        for name, grid in self.enemies():
-            with self.subTest(enemy=name):
-                used = {v for row in grid for v in row}
-                self.assertIn(self.BODY, used,
-                              f"{name} has no body pixels at all")
-                self.assertIn(self.ACCENT, used,
-                              f"{name} has no accent pixels at all")
-                self.assertNotIn(
-                    0, used,
-                    f"{name} uses colour 0, which is the backdrop: in MEADOW "
-                    f"that punches a BLACK hole in the sky, which is exactly "
-                    f"how the previous artwork read inside out")
+                    f"{name}'s accents (x={accent:.1f}) are not clearly right "
+                    f"of its body's centre of mass (x={body:.1f}); that reads "
+                    f"as a front-facing pose")
 
     def test_no_enemy_is_a_mirror_symmetric_portrait(self):
-        for name, grid in self.enemies():
+        for name, grid, _e in self.enemies():
             with self.subTest(enemy=name):
                 total = sum(1 for row in grid for v in row
                             if v != self.FILLER)
@@ -5463,50 +5456,239 @@ class HostBattleEnemyFacing(unittest.TestCase):
                     f"{differing} pixels against {total} set: that is a "
                     f"front-facing portrait pose, not a profile")
 
-    def test_the_boss_is_four_by_four_tiles_which_is_thirty_two_pixels(self):
-        """**AND NOT 64 x 64, WHICH SIX PLACES USED TO SAY.**
+    # ---- the colour contract ----------------------------------------------
 
-        A `tiles` entry is ONE 8x8 tile -- `parse_battle_tiles` returns eight
-        rows of eight -- so 4x4 tiles is 32x32 pixels and the figure was wrong
-        by a factor of two in each axis, a QUARTER of the claimed area. It is
-        recorded as the most likely cause of the Executive's "the boss
-        actually feels small", and item 6 is a HOLD: this test pins the
-        DIMENSIONS so the arithmetic cannot drift again, not a decision to
-        keep them.
+    def test_every_enemy_is_drawn_in_colours_the_battlefield_is_not(self):
+        """THE DEFECT BEHIND THE DEFECT, and §5's compositing answer.
+
+        An enemy drawn in the filler colour is invisible and its negative
+        space is what the viewer reads. Colour 0 is worse than invisible: it
+        is the shared backdrop and OPAQUE, so it punches a hole in the
+        battlefield rather than showing what is behind it.
         """
-        by_name = dict(self.enemies())
-        self.assertIn("WARDEN", by_name)
-        grid = by_name["WARDEN"]
-        self.assertEqual((len(grid), len(grid[0])), (32, 32),
-                         "the boss is not 32 x 32 pixels")
+        for name, grid, e in self.enemies():
+            with self.subTest(enemy=name):
+                used = {v for row in grid for v in row}
+                self.assertIn(self.BODY, used, f"{name} has no body pixels")
+                self.assertIn(self.ACCENT, used,
+                              f"{name} has no accent pixels")
+                self.assertNotIn(
+                    0, used,
+                    f"{name} uses colour 0, which is the opaque shared "
+                    f"backdrop: in MEADOW it punches a black hole in the "
+                    f"sky, which is how the previous artwork read inside out")
+                self.assertEqual(
+                    e.get("filler", 1), self.FILLER,
+                    f"{name}'s filler is not colour {self.FILLER}")
+
+    def test_every_enemy_stands_in_the_ground_palette(self):
+        """§5: a grounded combatant is in the GROUND band, and that band's
+        colour 1 is the flat ground -- which is what makes an enemy's filler
+        invisible in BOTH environments. Before 020-C the enemies sat in the
+        SKY band, whose colour 1 is the MEADOW sky."""
+        b = support.battle_resources()
+        ground = {spec["palette"] for code, spec in b["codes"].items()
+                  if spec["tile"] in ("grass", "horizon", "grass_tuft")}
+        self.assertEqual(len(ground), 1,
+                         f"the meadow's ground tiles span palettes {ground}")
+        want = next(iter(ground))
+        for name, _g, e in self.enemies():
+            with self.subTest(enemy=name):
+                self.assertEqual(
+                    e["palette"], want,
+                    f"{name} is palette {e['palette']} and the ground band "
+                    f"is palette {want}")
+
+    # ---- §4's size hierarchy ----------------------------------------------
+
+    def test_every_enemy_falls_in_exactly_one_size_class(self):
+        for name, grid, _e in self.enemies():
+            with self.subTest(enemy=name):
+                w, h = len(grid[0]), len(grid)
+                cls = self.size_class(w, h)
+                self.assertIsNotNone(
+                    cls,
+                    f"{name} is {w}x{h} pixels, outside §4's hierarchy "
+                    f"{self.CLASSES}")
+
+    def test_the_demonstration_set_covers_all_four_sizes(self):
+        """§4 names them individually: grubs at 32, a 48 in the mixed
+        formation, the Warden at 64 and an 80 feasibility case."""
+        got = {}
+        for name, grid, _e in self.enemies():
+            got.setdefault(self.size_class(len(grid[0]), len(grid)),
+                           []).append(name)
+        for cls in ("small", "medium", "large", "major"):
+            with self.subTest(size=cls):
+                self.assertIn(cls, got,
+                              f"no enemy is in the {cls} class; §4 asks for "
+                              f"32, 48, 64 and 80 pixel demonstrations")
+        self.assertEqual(
+            (len(self.by_name()["GRUB"][0][0]), len(self.by_name()["GRUB"][0])),
+            (32, 32), "the grubs are not 32x32")
+        self.assertEqual(
+            (len(self.by_name()["WARDEN"][0][0]),
+             len(self.by_name()["WARDEN"][0])),
+            (64, 64), "the Warden is not 64x64")
+
+    def test_no_enemy_is_adrift_in_a_box_bigger_than_its_artwork(self):
+        """**THE item-6 TRAP, AS AN INVARIANT.** "The boss actually feels
+        small" was partly a documented figure that was wrong by 2x in each
+        axis and partly this: a declared size whose silhouette does not use
+        it reads as a smaller enemy with a margin. Two thirds of the longer
+        side is the floor, deliberately loose."""
+        for name, grid, _e in self.enemies():
+            with self.subTest(enemy=name):
+                w, h = len(grid[0]), len(grid)
+                px = [(x, y) for y, row in enumerate(grid)
+                      for x, v in enumerate(row) if v != self.FILLER]
+                self.assertTrue(px, f"{name} has no artwork at all")
+                xs = [a for a, _ in px]
+                ys = [b for _, b in px]
+                iw = max(xs) - min(xs) + 1
+                ih = max(ys) - min(ys) + 1
+                want = max(w, h) * 2 // 3
+                self.assertGreaterEqual(
+                    max(iw, ih), want,
+                    f"{name} declares {w}x{h} but inks only {iw}x{ih}, less "
+                    f"than {want} on its longer side")
+
+    def test_the_boss_sizes_are_what_the_assignment_asked_for(self):
+        """**AND NOT 64 x 64 OF A 4x4-TILE ENEMY, WHICH SIX PLACES SAID.**
+
+        A `tiles` entry is ONE 8x8 tile, so a 4x4-tile enemy is 32x32 pixels
+        and the old figure was wrong by a factor of two in each axis -- a
+        QUARTER of the claimed area. 020-C §4 then asked for a real 64x64
+        Warden, which is 8x8 tiles. This pins the ARITHMETIC so it cannot
+        drift again, and forbids the old figure reappearing in the assets or
+        the packager.
+        """
+        warden = self.by_name()["WARDEN"]
+        self.assertEqual((len(warden[0][0]), len(warden[0])), (64, 64))
+        self.assertEqual((len(warden[1]["tiles"][0]), len(warden[1]["tiles"])),
+                         (8, 8),
+                         "a 64x64 enemy is 8x8 tiles, not 4x4")
         for where in (self.SHEET, self.ROOT / "battle.json",
                       REPO / "tools" / "make_m2d_package.py"):
             with self.subTest(file=where.name):
                 text = where.read_text()
-                found = [w for w in ("64 x 64", "64x64", "64 \u00d7 64")
-                         if w in text]
-                self.assertEqual(
-                    found, [],
-                    f"{where.name} still states {found}; a 4x4-tile enemy is "
-                    f"32 x 32 pixels")
+                self.assertNotIn(
+                    "4 x 4 tiles, 64", text,
+                    f"{where.name} still equates 4x4 tiles with 64 pixels")
 
-    def test_the_boss_fills_its_box_rather_than_being_a_solid_block(self):
-        """BOTH FAILURE MODES, because the first two attempts hit one each.
+    # ---- §3's two-dimensional formations -----------------------------------
 
-        A silhouette has to occupy most of its box to read as large AND leave
-        enough empty for a shape to be visible. The version before the
-        playtest shared one solid `l_fill` tile across the interior and was a
-        rectangle; a redraw that merely shrank it would read as small.
-        """
-        grid = dict(self.enemies())["WARDEN"]
-        cells = len(grid) * len(grid[0])
-        set_px = sum(1 for row in grid for v in row if v != self.FILLER)
-        self.assertGreater(set_px, cells * 0.5,
-                           f"the boss fills only {set_px}/{cells} of its box, "
-                           f"so it cannot read as large")
-        self.assertLess(set_px, cells * 0.92,
-                        f"the boss fills {set_px}/{cells} of its box, which "
-                        f"is a solid rectangle rather than a creature")
+    def test_every_formation_is_two_dimensional(self):
+        """§3 replaces the horizontal four-enemy line. A formation of more
+        than one enemy must span more than one enemy ROW as well as more than
+        one column -- a line of four is a line however wide it is."""
+        b = support.battle_resources()
+        sizes = {e["name"]: (len(e["tiles"][0]), len(e["tiles"]))
+                 for e in b["enemies"]}
+        for f in b["formations"]:
+            if len(f["members"]) < 2:
+                continue
+            with self.subTest(formation=f["name"]):
+                rows = {m["row"] for m in f["members"]}
+                cols = {m["col"] for m in f["members"]}
+                self.assertGreater(
+                    len(rows), 1,
+                    f"{f['name']} places every enemy on tile row "
+                    f"{rows}: that is a horizontal line, which §3 replaces")
+                self.assertGreater(len(cols), 1,
+                                   f"{f['name']} spans one column")
+
+    def test_no_formation_overlaps_and_every_member_is_on_the_field(self):
+        b = support.battle_resources()
+        sizes = {e["name"]: (len(e["tiles"][0]), len(e["tiles"]))
+                 for e in b["enemies"]}
+        for f in b["formations"]:
+            occupied = {}
+            for m in f["members"]:
+                w, h = sizes[m["enemy"]]
+                with self.subTest(formation=f["name"], enemy=m["enemy"]):
+                    self.assertEqual((m["col"] % 2, m["row"] % 2), (0, 0),
+                                     "an enemy must be even-aligned")
+                    self.assertLessEqual(m["col"] + w, 32)
+                    self.assertLessEqual(m["row"] + h, 18)
+                for r in range(m["row"], m["row"] + h):
+                    for c in range(m["col"], m["col"] + w):
+                        self.assertNotIn(
+                            (c, r), occupied,
+                            f"{f['name']} overlaps at tile ({c},{r}): "
+                            f"{occupied.get((c, r))} and {m['enemy']}")
+                        occupied[(c, r)] = m["enemy"]
+
+    def test_no_enemy_reaches_the_party_columns(self):
+        """Enemies are on the LEFT, and the party's front column is where the
+        right edge of the enemy area must stop."""
+        b = support.battle_resources()
+        sizes = {e["name"]: (len(e["tiles"][0]), len(e["tiles"]))
+                 for e in b["enemies"]}
+        limit = b["party_front_x"] // 8
+        for f in b["formations"]:
+            for m in f["members"]:
+                with self.subTest(formation=f["name"], enemy=m["enemy"]):
+                    self.assertLessEqual(
+                        m["col"] + sizes[m["enemy"]][0], limit,
+                        f"{m['enemy']} in {f['name']} reaches tile column "
+                        f"{m['col'] + sizes[m['enemy']][0]}, and the party's "
+                        f"front column is {limit}")
+
+    # ---- §5: every grounded combatant has a surface ------------------------
+
+    def test_the_horizon_is_above_every_party_member(self):
+        """§5: "the current MEADOW background has a low horizon that makes
+        upper party members appear suspended in the sky"."""
+        b = support.battle_resources()
+        ground = {code for code, spec in b["codes"].items()
+                  if spec["tile"] in ("grass", "horizon", "grass_tuft",
+                                      "cave_floor", "cave_horizon",
+                                      "floor_crack")}
+        for env in b["environments"]:
+            path = REPO / "assets" / "world" / env["grid"]
+            rows = [ln for ln in path.read_text().splitlines()
+                    if ln and not ln.startswith("#")]
+            rows = [r for r in rows if len(r) == 32][:18]
+            self.assertEqual(len(rows), 18, f"{path.name} is not 18 rows")
+            first = next((i for i, r in enumerate(rows)
+                          if set(r) <= ground), None)
+            with self.subTest(environment=env["name"]):
+                self.assertIsNotNone(
+                    first, f"{env['name']} has no full row of ground")
+                feet = [y + support.BT_SPRITE_H for y in b["party_y"]]
+                self.assertLessEqual(
+                    first * 8, min(feet),
+                    f"{env['name']}'s ground begins at y={first * 8} and the "
+                    f"highest party member's feet are at y={min(feet)}: that "
+                    f"member is standing in the sky")
+
+    # ---- §7: simultaneously mapped background CHR --------------------------
+
+    def test_no_formation_needs_more_than_one_background_window(self):
+        """§7 asks for SIMULTANEOUSLY MAPPED capacity, which is the figure
+        that binds -- not the total. One 2 KiB window is 128 tiles, and the
+        four sizes together need more; the compiler packs formations into
+        windows and no single formation may exceed one."""
+        gen = REPO / "build" / "generated" / "world_battle_data.inc"
+        if not gen.exists():
+            self.skipTest("run `make world-assets` first")
+        text = gen.read_text()
+        m = re.search(r"^bt_form_chr:\n\s*\.byte ([0-9, ]+)", text, re.M)
+        self.assertIsNotNone(m, "bt_form_chr was not emitted")
+        units = [int(x) for x in m.group(1).split(",")]
+        b = support.battle_resources()
+        self.assertEqual(len(units), len(b["formations"]),
+                         "bt_form_chr has one entry per formation")
+        for u in units:
+            self.assertEqual(u % 2, 0,
+                             f"CHR unit {u} is not the base of a 2 KiB pair")
+        # the shared tiles must sit at the SAME indices in every bank, or one
+        # environment tile map could not serve every formation
+        self.assertIn("bt_env_tiles_0:", text)
+        self.assertEqual(len(set(units)) <= 2, True,
+                         f"{len(set(units))} background banks; the 80x80 case "
+                         f"needs a second and nothing needs a third")
 
 
 class HostBattleCommandCursor(unittest.TestCase):

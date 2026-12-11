@@ -1,41 +1,37 @@
-# The CAVERN battlefield -- the second of §6's two distinct environments.
+# The ENCLOSED battlefield.
 #
-# Same format, the same compile-time attribute-quadrant check, and the same
-# palette banding as field_meadow.battlefield:
+# Eighteen rows of thirty-two single-character codes; the legend is in
+# battle.json, which maps each code to a tile AND a background palette.
 #
-#     tile rows  0..11   palette 1   roof, wall, stalagmites, dark air
-#     tile rows 12..17   palette 2   floor
+# **THE GROUND BEGINS AT TILE ROW 6, AND THAT IS 020-C §5.** The previous
+# grids put the horizon at row 12, so the upper party members -- whose feet
+# are at y = 56 and 84 -- stood in the sky. Every grounded combatant now has
+# a surface beneath it.
 #
-# `d` IS THE BACKDROP TILE IN PALETTE 1, and it exists for the quadrant rule.
-# The backdrop tile is entirely colour 0, which is the shared $3F00 colour
-# whatever palette it is drawn in -- so `d` is visually identical to `.` and
-# can share a quadrant with palette-1 stone. Without it the dark air above the
-# stalagmites would have been palette 0 against palette-1 rock and the
-# compiler would have rejected the grid.
+# The palette boundary is tile row 6, which is EVEN, and the compiler
+# verifies every 2x2-tile attribute quadrant holds one palette. An attribute
+# BYTE covers 4x4 tiles and selects a palette per 2x2 QUADRANT, so any even
+# row may be a boundary -- the old "palette changes only at row 12" rule was
+# stricter than the hardware.
 #
-# Codes:  r cave_roof  w cave_wall  s stalagmite  d dark air (palette 1)
-#         f cave_floor_top          F cave_floor
-#
-# Chosen to be unmistakable against the meadow at a glance: an enclosing roof
-# instead of open sky, and stalagmites instead of trees. Two environments in
-# M2-D exist so the Executive can judge whether the composition survives a
-# change of setting, which needs them to differ in SILHOUETTE and not only in
-# colour.
+# Scenery sits ABOVE the horizon, behind the combat area, so it cannot break
+# an enemy silhouette or a targeting indicator.
+
 rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
-wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
-rrrrddddddddddddddddddddddddrrrr
-rrrrddddddddddddddddddddddddrrrr
+rvrrvrrrrvrrrrrrrrrrrvrrrrvrrvrr
+wwddddddddddddddddddddddddddwwww
+wdddddddddddddddddddddddddddddww
 dddddddddddddddddddddddddddddddd
 dddddddddddddddddddddddddddddddd
-dddddddddddddddddddddddddddddddd
-dddddddddddddddddddddddddddddddd
-dddddddddddddddddddddddddddddddd
-ddddddssddddddddddddddssdddddddd
-dddddssssddddddssddddssssdddddss
-dddddssssddddddssddddssssdddddss
+================================
 ffffffffffffffffffffffffffffffff
-FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
-FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
-FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
-FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
-FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+ffffffffffffffffffffxfffffffffff
+ffffxfffffffffffffffffffffffffff
+ffffffffffffffffffffffffffffffff
+ffffffffffffffffffffffffffffffff
+ffffffffffffffffffffffffffffxfff
+ffffffffffffffffxfffffffffffffff
+ffffffffffffffffffffffffffffffff
+fffffffffxffffffffffffffffffffff
+ffffffffffffffffffffffffffffffff
+ffffffffffffffffffffffffxfffffff
