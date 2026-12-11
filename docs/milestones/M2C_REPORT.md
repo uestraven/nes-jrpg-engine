@@ -419,7 +419,46 @@ halves** of each. M2-C adds three, and the must-pass halves are chosen so
 that **no control can stand in for another** — the index bound, the `PF_ID`
 value check and the persistence rule are three decisions in two files.
 
-<!-- CONTROLS -->
+| Control | Must fail | Result | Must still pass | Result |
+|---|---|---|---|---|
+| **`break_party_bounds.py`** | `EmulatedPartyBounds` | **6 of 6 failed** | the valid-access control **and** the field-id refusal | **both passed** |
+| **`break_party_persistence.py`** | `EmulatedPartyPersistence` | **2 failed** | `EmulatedPartyBounds` **and** `EmulatedPartyInitialization` | **both passed** |
+| **`break_party_id_validation.py`** | the undefined-id refusal | **failed** | the defined-id control **and** the width refusal | **both passed** |
+| `break_wtext_column.py` | column 32 at row 29 | failed | the row cases **and** the legal edge | both passed |
+| `break_wtext_range.py` | the row-30 refusal | failed | the legal edge | passed |
+| `break_wtext_base.py` | `EmulatedProductionText` | failed | `…TextLimits` | passed |
+| `break_wtext_no_refusal.py` | `…TextQueuePressure` | failed | `…TextLimits` | passed |
+| `break_farcall_no_restore.py` | the bank is restored | failed | the return value survives | passed |
+| `break_farcall_wrong_bank.py` | the banked data read | failed | the bank is restored | passed |
+| `break_farcall_return_context.py` | the return value survives | failed | the bank is restored | passed |
+
+**Each M2-C control has TWO must-pass halves, and that is what separates
+them.** The index bound lives in `pty_resolve`, the `PF_ID` value check in
+`party_put`, and the persistence rule in `demo.s` — three decisions in two
+files. Removing the index bound must leave the **field-id** refusal passing;
+removing the id check must leave the **width** refusal passing; adding the
+initializer to `load_scene` must leave **every bound** passing. A control
+that failed all three would prove only that the suite notices a broken build.
+
+### `break_party_persistence.py` is the one that matters most
+
+It makes exactly the mistake §5 exists to prevent — a `jsr party_init` in
+`load_scene` — and **`EmulatedPartyInitialization` still passes under it**,
+because a *new* session is still initialized correctly. The defect is that it
+is initialized again, later, discarding everything. That is why the
+persistence test has to walk through transitions rather than check the party
+once at boot.
+
+### The controls failed to BUILD first, and that is recorded
+
+`tools/isolated_build.sh` maps a make target to the ROM name it produces and
+**refuses an unknown one** — correctly and loudly. `party-fixture` was not in
+its allowlist, so all three M2-C controls reported `BUILD FAILED` rather than
+a verdict. **A control that cannot build reports nothing useful**, so
+`HostIsolatedBuildTargets` now requires every `*-fixture` target in the
+Makefile to be in that allowlist, and the ROM names to agree. The driver also
+gained a name filter, so re-checking three controls no longer means
+rebuilding ten.
 
 ---
 
