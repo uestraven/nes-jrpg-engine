@@ -6,8 +6,8 @@ to stop here until the revised presentation is approved.
 
 | | |
 |---|---|
-| source revision | `b24c272b73e58e4e2dc979f5fb3bdb9a3266269c` |
-| | **WITH UNCOMMITTED CHANGES** |
+| source revision | `9fd89e43ec76221b1d00fef4fdc4e0aec89f65a1` |
+| | clean |
 | captures | frames the independent emulator rendered during the authentic `world-battle` qualification item |
 | scaling | integer, 3x nearest-neighbour — no filtering, so a pixel is a pixel |
 
