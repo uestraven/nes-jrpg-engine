@@ -20,8 +20,8 @@
 # M2-B ADDED THREE MORE, for the text renderer, 018-A a fourth, M2-C
 # THREE for party state, M2-D THREE for the battle scene, the M2-D review one
 # for the black return and the Executive playtest one for the missing command
-# cursor, and 020-C one for the formation triple cursor --
-# SIXTEEN in all, driven the same way.
+# cursor, 020-C one for the formation triple cursor and 020-D one for the
+# flat filler -- SEVENTEEN in all, driven the same way.
 set -u
 REV="${1:-HEAD}"
 # An optional NAME FILTER, so one control can be re-run without rebuilding
@@ -207,6 +207,16 @@ run btcursor break_battle_cursor.py \
 run btformcursor break_battle_formation_cursor.py \
     "test_no_formation_writes_a_tile_outside_its_enemies test_every_repeated_enemy_cell_uses_one_tile_index" \
     "test_every_formation_composites_its_authored_tiles test_the_four_enemy_formation_is_supported" \
+    world test_emulated_battle.py
+
+# ---- 020-D: the flat filler the Executive rejected ----
+# THE MUST-PASS HALF IS THE LESSON, AND IT IS THE SHARPEST ONE YET: every
+# tile INDEX is still correct and in the right place, so the nametable
+# oracles pass completely. Only rendered pixels see it, which is why 020-D
+# section 5 requires them.
+run btfiller break_battle_flat_filler.py \
+    "test_the_terrain_survives_under_every_transparent_pixel" \
+    "test_no_formation_writes_a_tile_outside_its_enemies test_every_formation_composites_its_authored_tiles" \
     world test_emulated_battle.py
 
 echo "logs in $OUT"

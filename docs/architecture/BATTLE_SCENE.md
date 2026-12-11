@@ -423,38 +423,64 @@ budget work: four enemies as sprites would need 24 more and a large boss far
 more than that. It also means an enemy can be larger than any sprite
 arrangement allows.
 
-#### What a background enemy costs instead: no transparency, and a colour it must avoid
+#### Enemies are COMPOSITED over the battlefield, at build time
 
-An enemy is a **rectangle** of background tiles composited into the
-battlefield, so every cell of that rectangle shows *something*. There is no
-transparency, and two consequences follow that the first artwork got wrong in
-both directions:
+An enemy is a rectangle of background tiles, and a background tile has **no
+transparency**: every cell of that rectangle shows something. The question is
+what the unused part shows, and there have been two answers.
 
-* **Colour 0 is the shared backdrop at `$3F00`, which is black.** A colour-0
-  pixel inside an enemy does not show what is behind it — it punches a black
-  hole in it. The compiler now refuses one.
-* **An enemy's filler must be the colour of the ground behind it.** The first
-  artwork drew its bodies in the band's colour 1 and its surroundings in
-  colour 0, and in MEADOW colour 1 of that band *was the sky* — so the
-  creatures were invisible against it and their negative space was a black
-  rectangle with two white eye dots in it. That is what the Executive read as
-  a front-facing face.
+**020-C's answer was a matched colour, and it was wrong.** The enemy's filler
+was set to the ground's flat colour, which hides the rectangle only where the
+ground is uniformly that colour — and **erases every texture, scenery edge and
+horizon rim inside the box**. The Executive confirmed the visible rectangles
+as a material artistic defect, and 020-D §3 named the failure: *do not
+simulate transparency merely by replacing surrounding textures with a uniform
+color.*
 
-**020-C §5's answer, and it needs no per-pair composited tile set.** Enemies
-stand in the **ground** palette, because that is the band a grounded
-combatant occupies — and that palette's colour 1 is the flat ground colour in
-*both* environments:
+**020-D's answer is an explicit mask and offline composition.** `.` in a
+`.battletiles` row is `BT_TRANSPARENT`; `bt_composite` takes the
+battlefield's own pixel there and the enemy's everywhere else. Nothing is
+composed at run time — §4 forbids CHR-RAM, runtime compositing and extra
+framebuffers, and none is used.
 
-| index | role | MEADOW | CAVERN |
-|--:|---|---|---|
-| 0 | **forbidden inside an enemy** | black | black |
-| 1 | filler | `$1A` grass | `$00` dark floor |
-| 3 | body | `$28` tan | `$27` light orange |
-| 2 | accent — eyes, teeth, sigils | `$0A` dark green | `$10` mid grey |
+Only enemy tiles may be transparent. There is nothing behind a terrain or
+interface tile, so a `.` there would encode as colour 0 — the opaque shared
+backdrop — and read as a black hole. The compiler refuses it.
 
-So one tile sheet serves both battlefields and the rectangle is invisible in
-each. `field.battletiles` states the contract at the site and
-`HostBattleEnemyFacing` asserts every part of it.
+| cell | tiles | VRAM writes | what shows |
+|---|--:|--:|---|
+| **clear** — every pixel transparent | 0 | **0** | the battlefield, untouched |
+| **opaque** — none transparent | 1, shared across environments | 1 | the creature |
+| **partial** | 1 per (enemy cell, battlefield tile) pair | 1 | the creature with terrain around it |
+
+A clear cell is **absent from the triple list entirely**: the corners of a
+large creature's bounding box cost nothing and their terrain is not even
+rewritten. That is what makes compositing affordable.
+
+##### The palette constraint, and why it is never reached
+
+An attribute quadrant gives one palette to 16 × 16 pixels, so a composite must
+be drawable in a single four-colour palette.
+
+> **It always is, and that is enforced rather than lucky.** `validate_battle`
+> refuses an enemy unless **every 2 × 2-tile quadrant it covers is already its
+> own palette, in every environment**. Both sides of a composite are therefore
+> colour indices into the same four entries, so a composite can never need a
+> fifth colour. An enemy that crossed a palette boundary is a **build error**,
+> not a rendering artifact.
+
+##### A SCENE is an (environment, formation) pair
+
+Composited artwork depends on what is behind it, so the same creature over
+grass and over a stone floor are **different patterns in different banks**.
+The allocation unit, the tile list and the CHR unit are all per pair:
+`bt_scene_tiles_<env>_<form>` and `bt_scene_chr`, indexed by
+`env * BT_FORM_COUNT + form`, which `bt_scene_index` computes.
+
+`BT_BANK_RESERVE` holds six tiles back when packing a *second* scene into a
+bank. First-fit filled one window to exactly 128 of 128 — legal and brittle,
+since the next tuft of grass authored under an enemy would have failed the
+build. A single scene may still use the whole window.
 
 #### 020-C §4's size hierarchy, and what actually binds
 
@@ -596,15 +622,14 @@ clear:
    battle they are **black** rather than indeterminate, because
    `battle_fade_out` darkens all four. Defining them is content work, out of
    M2-D's scope.
-7. **An enemy's rectangle has no transparency.** 020-C §5 asked whether the
-   visible boxes could be eliminated through palette-compatible compositing,
-   and they are: enemies now stand in the **ground** palette, whose colour 1
-   is the flat ground in *both* environments, so the filler is invisible in
-   MEADOW and in CAVERN without a per-environment composited tile set. What
-   remains is the *constraint* rather than an artifact — an enemy may not use
-   colour 0 (the opaque shared backdrop), and its filler must be whatever
-   colour the ground behind it is, so a battlefield whose enemy area is not a
-   flat colour would show the rectangle again.
+7. **An enemy may not cross a palette boundary.** 020-D §3 replaced the
+   matched filler colour with real build-time compositing, so the visible
+   rectangles are gone and the terrain's texture, scenery and horizon survive
+   inside an enemy's box. What remains is a *constraint* rather than an
+   artifact: a composite must be drawable in one four-colour palette, which
+   holds because the compiler refuses an enemy unless every quadrant it covers
+   is already its own palette in every environment. An enemy spanning the
+   sky/ground boundary is a **build error** naming the quadrant.
 8. **HP and MP are four digits, not five** — §4 above. The compiler refuses a
    character whose maximum exceeds 9999, or a name over six characters.
 9. **The size hierarchy's `major` class is 65–80 pixels and is `subject to

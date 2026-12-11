@@ -28,22 +28,55 @@ REPO = HERE.parent
 #: Accepted records, and the formal release package §8 defers.
 PROTECTED = {"release", "release-demo", "release-engine", "release-m2d"}
 
-#: The five captures §8 names, and what each is evidence OF.
+#: 020-D §6: ALL FOUR FORMATIONS IN BOTH ENVIRONMENTS, because composited
+#: artwork depends on what is behind it -- the same creature over grass and
+#: over a stone floor are different CHR in different banks. Plus the menu,
+#: the targeting state and the returned exploration frame.
 WANTED = (
-    ("world-battle-battle-menu.png", "grubs-meadow",
-     "FOUR GRUBS in MEADOW -- the two-row, two-column formation of §3, the "
-     "high horizon of §5 and the command cursor"),
-    ("world-battle-battle-cavern.png", "grubs-cavern",
-     "FOUR GRUBS in CAVERN -- the same formation and the same cursor against "
-     "the second environment"),
-    ("world-battle-battle-formation-mixed.png", "mixed",
-     "MIXED -- a 48x48 medium and two 32x32 smalls at three depths, which is "
-     "§3's differently sized enemies without overlap"),
-    ("world-battle-battle-formation-warden.png", "warden-64",
-     "THE WARDEN -- the 64x64 large boss of §4"),
-    ("world-battle-battle-formation-colossus.png", "colossus-80",
-     "COLOSSUS -- the 80x80 major-boss feasibility case of §4, in its own "
+    ("world-battle-battle-meadow-grubs.png", "meadow-grubs",
+     "FOUR GRUBS in MEADOW -- two rows and two columns, the high horizon, "
+     "and the grass texture running continuously THROUGH the creatures' "
+     "bounding boxes"),
+    ("world-battle-battle-meadow-mixed.png", "meadow-mixed",
+     "MIXED in MEADOW -- a 48x48 and two 32x32 at three depths"),
+    ("world-battle-battle-meadow-warden.png", "meadow-warden",
+     "THE WARDEN in MEADOW -- the 64x64 large boss"),
+    ("world-battle-battle-meadow-colossus.png", "meadow-colossus",
+     "COLOSSUS in MEADOW -- the 80x80 major-boss case, in its own "
      "background CHR window"),
+    ("world-battle-battle-cavern-grubs.png", "cavern-grubs",
+     "FOUR GRUBS in CAVERN -- the same formation composited over stone, "
+     "with the floor's cracks preserved"),
+    ("world-battle-battle-cavern-mixed.png", "cavern-mixed",
+     "MIXED in CAVERN"),
+    ("world-battle-battle-cavern-warden.png", "cavern-warden",
+     "THE WARDEN in CAVERN"),
+    ("world-battle-battle-cavern-colossus.png", "cavern-colossus",
+     "COLOSSUS in CAVERN -- the 80x80 qualified in the second environment, "
+     "which §4 asks for explicitly"),
+    ("world-battle-battle-menu.png", "menu",
+     "the command menu, with the visible selection cursor and the "
+     "right-aligned HP/MP figures"),
+    ("world-battle-battle-targeting.png", "targeting",
+     "target selection"),
+    ("world-battle-battle-returned.png", "returned",
+     "the exploration frame after returning"),
+)
+#: Close-ups §6 asks for: enemy artwork over textured terrain, and near a
+#: scenery boundary. (slug, source slug, x, y, w, h)
+CLOSEUPS = (
+    ("texture-meadow", "meadow-warden", 24, 48, 96, 88,
+     "the WARDEN's silhouette against grass. The stipple runs right up to "
+     "the creature's edge and through the gaps in its horns and arm -- there "
+     "is no rectangle, and no uniform patch where one would have been"),
+    ("texture-cavern", "cavern-warden", 24, 48, 96, 88,
+     "the same creature over stone. Different CHR, same preservation: the "
+     "floor's cracks survive inside its bounding box"),
+    ("horizon-meadow", "meadow-grubs", 24, 40, 128, 48,
+     "the HORIZON BOUNDARY behind the back-row grubs. Their boxes include "
+     "the horizon rim at tile row 6, and the rim is continuous across them"),
+    ("horizon-cavern", "cavern-grubs", 24, 40, 128, 48,
+     "the same boundary in CAVERN"),
 )
 SCALE = 3
 
@@ -86,6 +119,19 @@ def main():
             check=True, capture_output=True)
         rows.append((slug, desc, native.name, scaled.name))
 
+    # ---- the close-ups §6 asks for, at a larger integer scale ----
+    shots_by_slug = {slug: out / f"{slug}.png" for _n, slug, _d in WANTED}
+    closeups = []
+    for slug, src_slug, x, y, w, h, desc in CLOSEUPS:
+        dst = out / f"closeup-{slug}.png"
+        subprocess.run(
+            [sys.executable, "-I", str(HERE / "magnify_png.py"),
+             str(shots_by_slug[src_slug]), str(dst),
+             "--x", str(x), "--y", str(y), "--w", str(w), "--h", str(h),
+             "--scale", "4"],
+            check=True, capture_output=True)
+        closeups.append((slug, desc, dst.name))
+
     # ---- the figures, from the ASSET COMPILER rather than retyped ----
     gen = subprocess.run(
         [sys.executable, "-I", str(HERE / "gen_world_assets.py"),
@@ -103,105 +149,84 @@ def main():
     dirty = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain"],
                            capture_output=True, text=True).stdout.strip()
 
-    doc = f"""# M2-D battlefield presentation — artistic review
+    doc = f"""# M2-D battlefield compositing — artistic review
 
-**Assignment 020-C §8.** This is the **artistic review gate**, not a release.
-The formal `release-m2d/` package is deliberately **not** regenerated: §8 says
-to stop here until the revised presentation is approved.
+**Assignment 020-D §6.** This is the **artistic review gate**, not a release.
+The formal `release-m2d/` package is deliberately **not** regenerated, and the
+full milestone qualification deliberately **not** run: §6 says to stop here
+until the corrections are approved.
 
 | | |
 |---|---|
 | source revision | `{rev}` |
 | | {"**WITH UNCOMMITTED CHANGES**" if dirty else "clean"} |
 | captures | frames the independent emulator rendered during the authentic `world-battle` qualification item |
-| scaling | integer, {a.scale}x nearest-neighbour — no filtering, so a pixel is a pixel |
+| scaling | integer nearest-neighbour — {a.scale}x for full frames, 4x for close-ups. No filtering, so a pixel is a pixel |
 
 ---
 
-## What changed, and why
+## §3 — the rectangles are gone, and not by colour matching
 
-### §3 — formations are two-dimensional
+020-C matched each enemy's filler colour to a flat ground colour. You
+confirmed that is a material artistic defect, and it is: it hides the
+rectangle only where the ground happens to be that one flat colour, and it
+**erases every texture, scenery edge and horizon rim inside the enemy's
+bounding box**.
 
-The four-grub line is gone. It is now **two rows and two columns**, the front
-pair lower and further left so the arrangement has depth. The mixed formation
-places a 48 × 48 and two 32 × 32 at **three** depths with no overlap.
+Enemy artwork now carries an **explicit transparency mask** — `.` in the tile
+sheet — and the enemy is **composited over the battlefield at build time**.
+Three kinds of cell, and only one of them costs anything:
 
-### §4 — the size hierarchy
+| cell | what it costs | what you see |
+|---|---|---|
+| **clear** — every pixel transparent | **no tile and no VRAM write** | the battlefield, untouched |
+| **opaque** — no pixel transparent | one pattern, shared by both environments | the creature |
+| **partial** | one composite per (enemy cell, battlefield tile) pair | the creature with the terrain around it |
 
-| class | §4 range | this demonstration | tiles |
-|---|---|---|--:|
-| small | 16–32 | **GRUB, 32 × 32** | 4 × 4 |
-| medium / humanoid boss | 33–48 | **CRAWLER, 48 × 48** | 6 × 6 |
-| large | 49–64 | **WARDEN, 64 × 64** | 8 × 8 |
-| major | 65–80 | **COLOSSUS, 80 × 80** | 10 × 10 |
+So the terrain's texture runs continuously up to and between the creature's
+edges, and the horizon rim passes behind it. The close-ups below are the
+evidence.
 
-Every creature was composed from shapes in **continuous coordinates and
-rasterised at its own size**. §4 forbids nearest-neighbour upscaling and this
-is not it: a 64 × 64 design carries 64 × 64 worth of detail. Authoring tile by
-tile is what made the previous boss read as a rectangle — a silhouette is a
-property of the whole figure.
+**No runtime compositing, no CHR-RAM, no extra framebuffer** — §4 forbids all
+three and none is used. Everything is in ROM, decided by the asset compiler.
 
-### §5 — a coherent combat surface
+### The palette constraint, since §3 asked for it explicitly
 
-**The ground now begins at tile row 6 instead of row 12.** The party's feet
-are at y = 56, 84, 112 and 140; the old horizon at y = 96 left the top two
-members standing in the sky, which is what you reported. Scenery — clouds,
-trees, hills, the cave roof — sits **above** the horizon, behind the combat
-area, where it cannot break an enemy silhouette or a targeting indicator.
-
-That boundary was not expressible before. The compiler modelled the
-battlefield as two fixed bands changing only at row 12; see the correction
-below.
-
-### §5 — the rectangles around the enemies are gone
-
-An enemy is a rectangle of background tiles and **there is no transparency**,
-so the question is what the unused part of that rectangle is filled with.
-Enemies now stand in the **ground** palette, whose colour 1 is the flat ground
-in *both* environments — so the filler is invisible in MEADOW *and* in CAVERN
-without a per-environment composited tile set.
-
-### §6 — cancelling ATTACK
-
-B from target selection now returns **straight to the command list** for
-ATTACK, ITEM, DEFEND and FLEE, and to the ability list only for MAGIC and
-SKILL, which are the only two that opened one.
-
-### §6 — HP *and* MP
-
-The panel showed HP only and the architecture document described that as the
-design. The approved interface is restored rather than the document reduced:
-the panel's interior is sixteen columns, which is a six-character name, a
-four-digit HP and a four-digit MP with a space between each. **Four digits,
-not five** — five would not fit twice beside a name — so the asset compiler
-refuses a character whose maximum HP or MP exceeds 9999. That is the
-outstanding limitation, and it is a compile-time guarantee rather than a
-runtime clamp.
-
-### §7 — the attribute-region correction
-
-An attribute **byte** covers a **32 × 32 pixel** region (4 × 4 tiles) and
-selects a palette **independently for each of its four 16 × 16 pixel (2 × 2
-tile) quadrants**. The compiler previously collapsed that to "the palette is a
-function of the tile row, changing only at row 12", which is stricter than the
-hardware and is exactly what pinned the horizon down there. The real rule is
-now enforced: each 2 × 2 tile quadrant holds one palette, and **any even tile
-row or column may be a boundary**.
+An attribute quadrant gives one palette to 16 × 16 pixels, so a composite
+has to be drawable in a single four-colour palette. **It always is, and that
+is enforced rather than lucky:** the compiler already refuses an enemy unless
+every quadrant it covers is *already* its own palette, in *every*
+environment. Both sides of a composite are therefore colour indices into the
+same four entries, and a composite can never need a fifth colour. An enemy
+that crossed a palette boundary would be a **build error**, not a rendering
+artifact.
 
 ---
 
-## The measured figures — §8
+## §2 — the figures read as numbers now
+
+`0048` became `  48`. The fields are fixed width and right aligned, unused
+positions are the font's space glyph, zero shows a single `0`, and the field
+is rewritten whole so a shrinking value cannot leave a stale digit.
+
+**And that paid for the eight-character name.** 020-C spent two of the
+panel's sixteen interior columns on separators and could afford only six
+characters of name; §2 was right to refuse that as a permanent limitation.
+Right-aligned figures put the whitespace *inside* the number instead, so the
+layout is now exactly `8 + 4 + 4`, and the roster's original eight-character
+contract is intact.
+
+`wtext_dec`, `wtext_dec8` and `wtext_dec16` are **unchanged** — §2 requires
+existing behaviour preserved for other callers — and the new right-aligned
+entry point is a separate one.
+
+---
+
+## The measured figures — §4 and §6
 
 ```
 {chr(10).join(figures)}
 ```
-
-**The figure that binds is simultaneously mapped background CHR, not the
-total.** One 2 KiB window is 128 tiles. The four sizes together need more than
-that, so a formation declares the window it wants and the compiler packs them:
-the three shipped sizes share one, and the 80 × 80 major boss gets its own.
-A single-enemy encounter never needs the other enemies' tiles mapped. CHR ROM
-was free — units 20–255 were unallocated.
 
 ---
 
@@ -211,27 +236,44 @@ was free — units 20–255 were unallocated.
               f"* native — `{n}`{chr(10)}* {a.scale}x — `{s}`{chr(10)}"
               for slug, desc, n, s in rows)}
 
+## Close-ups — §6's textured terrain and scenery boundaries
+
+{chr(10).join(f"### {slug}{chr(10)}{chr(10)}{desc}.{chr(10)}{chr(10)}"
+              f"* 4x — `{n}`{chr(10)}"
+              for slug, desc, n in closeups)}
+
 ---
 
 ## What to judge
 
-§8 asks for the five captures above and nothing else; the questions still open
-are items **2**, **6** and **8** of the validation checklist.
-
 | | |
 |---|---|
-| **2 battlefield composition** | does the screen read as two sides on one surface? |
-| **6 enemy artwork and formations** | do all four sizes read, and does the 64 × 64 Warden have presence now? |
-| **8 menu navigation** | is the current selection always obvious, and does cancelling ATTACK land where you expect? |
+| **compositing** | does any enemy still sit in a visible rectangle, in either environment? |
+| **texture and scenery** | does the terrain read as continuous behind and between the creatures, including at the horizon? |
+| **numeric readability** | do HP and MP read as numbers at a glance? |
+| **the 80 × 80** | it is qualified in BOTH environments now. Is its presence right, or should the class change? |
 
-**On boss size.** Item 6 was a HOLD, not a rejection. The WARDEN is now a real
-64 × 64 — four times the area of the thing you judged, which was 32 × 32
-however the documents described it. The 80 × 80 COLOSSUS is included so the
-next size up can be judged against something rather than argued about.
+---
 
-**The artwork remains provisional.** It establishes no character, setting or
-style, and §4's instruction was to author artwork that uses the larger canvas
-— not to commission final art.
+## Remaining limitations
+
+1. **HP and MP are four digits.** Party state holds them as 16-bit (0–65535);
+   five digits would need 18 of the panel's 16 columns. The asset compiler
+   **refuses** a character whose maximum exceeds 9999, so this is a
+   compile-time guarantee rather than a runtime clamp — but it is a reduction
+   against the stored range, and five-digit figures would need a wider panel
+   or two rows per member. Two rows per member does not fit: four members
+   from row 23 reaches row 30, which is the attribute table.
+2. **An enemy may not cross a palette boundary.** A build error, not an
+   artifact — see above.
+3. **The `major` (65–80 px) class is `subject to qualification`**, not
+   approved. The 80 × 80 works in both environments; nothing about its size
+   is an approved decision.
+4. **The artwork is provisional.** It establishes no character, setting,
+   title or style.
+5. **The full milestone qualification has not been re-run and the formal
+   release package has not been regenerated** — §6 defers both until these
+   corrections are approved.
 """
     (out / "ART_REVIEW.md").write_text(doc)
     (out / "figures.json").write_text(json.dumps(

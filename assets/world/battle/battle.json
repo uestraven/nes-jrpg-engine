@@ -157,7 +157,6 @@
     {
       "name": "GRUB",
       "palette": 2,
-      "filler": 1,
       "$comment": "small: 32x32 px, 4x4 tiles.",
       "tiles": [
         [
@@ -189,7 +188,6 @@
     {
       "name": "CRAWLER",
       "palette": 2,
-      "filler": 1,
       "$comment": "medium: 48x48 px, 6x6 tiles.",
       "tiles": [
         [
@@ -245,7 +243,6 @@
     {
       "name": "WARDEN",
       "palette": 2,
-      "filler": 1,
       "$comment": "large: 64x64 px, 8x8 tiles.",
       "tiles": [
         [
@@ -333,7 +330,6 @@
     {
       "name": "COLOSSUS",
       "palette": 2,
-      "filler": 1,
       "$comment": "major: 80x80 px, 10x10 tiles.",
       "tiles": [
         [

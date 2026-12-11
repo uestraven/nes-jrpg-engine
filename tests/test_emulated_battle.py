@@ -40,16 +40,32 @@ class _Battle(unittest.TestCase):
         selections, and BT_F_REDRAW is what the fixed-bank loop watches.
         """
         s = self.s
+        # **WAIT FOR R0, NOT FOR THE FLAG.** `battle_entry` clears
+        # BT_F_REDRAW *before* it calls `battle_compose`, so "the flag is
+        # clear and rendering is on" can be true while the recomposition has
+        # not started -- and the only observed failure was the LAST scene of a
+        # sweep still holding the PREVIOUS scene's background bank. 020-D made
+        # that visible by giving each scene its own bank; before then every
+        # formation shared one and the race was invisible.
+        #
+        # The background CHR unit the scene wants is the thing that proves
+        # `bt_load` ran for THIS selection, so that is what is waited on.
+        want = support.battle_scene_chr()[
+            env * len(self.res["formations"]) + form]
         s.nes.cpu_write(s.addr("bt_sel"), (form << 4) | env)
         s.nes.cpu_write(s.addr("bt_flags"),
                         s.u8("bt_flags") | support.BT_F_REDRAW)
         for _ in range(240):
             s.nes.run_frames(1)
             if s.u8("bt_flags") & support.BT_F_REDRAW == 0 \
-                    and s.u8("ppu_mask") != 0:
+                    and s.u8("ppu_mask") != 0 \
+                    and s.u8("mmc3_banks", 0) == want:
                 s.nes.run_frames(4)
                 return
-        self.fail("the scene never recomposed after a selection change")
+        self.fail(
+            f"the scene never recomposed after selecting environment {env} "
+            f"formation {form}: R0 is {s.u8('mmc3_banks', 0)} and the scene "
+            f"wants {want}")
 
 
 # =============================================================== authentic ==
@@ -560,11 +576,15 @@ class EmulatedBattleComposition(_Battle):
                         f"{name}'s {field} maximum needs more digits than "
                         f"the field; the compiler should have refused it")
                     got = s.nt_span(col, row, support.BT_PANEL_DIGITS)
+                    # RIGHT ALIGNED, SPACE PADDED -- 020-D §2. It was
+                    # zero-padded through 020-C and `0048` is what the
+                    # Executive asked be changed.
                     self.assertEqual(
                         got,
                         support.wtext_expected(
-                            f"{want:0{support.BT_PANEL_DIGITS}d}"),
-                        f"{name}'s {field.upper()} does not read {want}")
+                            f"{want:>{support.BT_PANEL_DIGITS}d}"),
+                        f"{name}'s {field.upper()} does not read {want} "
+                        f"right-aligned in {support.BT_PANEL_DIGITS} columns")
         self.assertGreater(drew, 0,
                            "no party slot was occupied, so this test checked "
                            "nothing at all")
@@ -574,8 +594,10 @@ class EmulatedBattleComposition(_Battle):
         header. It is also what proves the MP column is MP."""
         s = self.s
         s.enter_battle()
-        for text, col in (("HP", support.BT_PANEL_HP_COL),
-                          ("MP", support.BT_PANEL_MP_COL)):
+        # THE LABEL IS RIGHT-ALIGNED OVER ITS FIELD, like the figures.
+        off = support.BT_PANEL_DIGITS - 2
+        for text, col in (("HP", support.BT_PANEL_HP_COL + off),
+                          ("MP", support.BT_PANEL_MP_COL + off)):
             with self.subTest(label=text):
                 self.assertEqual(
                     s.nt_span(col, support.BT_UI_ROW + 1, 2),
@@ -1254,66 +1276,186 @@ class EmulatedBattleFormations(_Battle):
                         f"formation hold a tile their authored code does not "
                         f"hold elsewhere: {stray[:6]}")
 
-    def test_every_repeated_enemy_cell_uses_one_tile_index(self):
-        """Tile DEDUPLICATION, from the ROM's side.
+    def test_every_repeated_composite_uses_one_tile_index(self):
+        """Tile DEDUPLICATION, from the ROM's side, and **the invariant is
+        about the COMPOSITE and not the enemy cell**.
 
-        The compiler interns identical 8x8 patterns so the size hierarchy
-        fits a 128-tile window. Two cells of an enemy whose authored tiles are
-        the same pattern must therefore read the same index, and two whose
-        patterns differ must not -- which is what proves the image and the
-        emitted indices agree.
+        Through 020-C an enemy's tiles were independent of the battlefield, so
+        two cells with the same enemy pattern had to share an index. With
+        compositing that is false twice over:
+
+          * the same creature pixel over grass and over a tuft of grass are
+            DIFFERENT tiles;
+          * two different (enemy, terrain) PAIRS can produce the SAME tile --
+            measured, and it is correct: where the creature's opaque pixels
+            cover a tuft completely, the composite over grass and the
+            composite over the tuft are identical. Keying on the pair
+            reported that legitimate dedup as a defect.
+
+        So the invariant is on the resulting PATTERN, computed here from the
+        authored mask and the authored terrain, in both directions.
         """
         s = self.s
         s.enter_battle()
         sheet = support.battle_tile_patterns()
         enemies = {e["name"]: e for e in self.res["enemies"]}
-        for fi, form in enumerate(self.res["formations"]):
-            with self.subTest(formation=form["name"]):
-                self.set_selection(0, fi)
-                by_pattern, by_index = {}, {}
-                for m in form["members"]:
-                    e = enemies[m["enemy"]]
-                    for r, trow in enumerate(e["tiles"]):
-                        for c, name in enumerate(trow):
-                            pat = sheet[name]
-                            idx = s.nt_tile(m["col"] + c, m["row"] + r)
-                            if pat in by_pattern:
-                                self.assertEqual(
-                                    by_pattern[pat], idx,
-                                    f"{form['name']}: two cells with the same "
-                                    f"pattern read indices "
-                                    f"{by_pattern[pat]} and {idx}")
-                            by_pattern[pat] = idx
-                            if idx in by_index:
-                                self.assertEqual(
-                                    by_index[idx], pat,
-                                    f"{form['name']}: tile index {idx} is "
-                                    f"used for two different patterns")
-                            by_index[idx] = pat
+        pairs = 0
+        for ei, env in enumerate(self.res["environments"]):
+            grid = support.battlefield_grid(env)
+            for fi, form in enumerate(self.res["formations"]):
+                with self.subTest(environment=env["name"],
+                                  formation=form["name"]):
+                    self.set_selection(ei, fi)
+                    by_pair, by_index = {}, {}
+                    for m in form["members"]:
+                        e = enemies[m["enemy"]]
+                        for r, trow in enumerate(e["tiles"]):
+                            for c, tname in enumerate(trow):
+                                col, row = m["col"] + c, m["row"] + r
+                                mask = sheet[tname]
+                                if all(ch == "." for rw in mask for ch in rw):
+                                    continue    # a clear cell writes nothing
+                                under = self.res["codes"][grid[row][col]]
+                                pair = support.composite_pattern(
+                                    mask, sheet[under["tile"]])
+                                idx = s.nt_tile(col, row)
+                                pairs += 1
+                                if pair in by_pair:
+                                    self.assertEqual(
+                                        by_pair[pair], idx,
+                                        f"two cells with the same composite "
+                                        f"read indices {by_pair[pair]} and "
+                                        f"{idx}")
+                                by_pair[pair] = idx
+                                if idx in by_index:
+                                    self.assertEqual(
+                                        by_index[idx], pair,
+                                        f"tile index {idx} is used for two "
+                                        f"different composites")
+                                by_index[idx] = pair
+        self.assertGreater(pairs, 500,
+                           f"only {pairs} composited cells were examined")
 
-    def test_each_formation_maps_the_background_bank_it_asked_for(self):
-        """§7: SIMULTANEOUSLY mapped background CHR is the figure that binds.
+    def test_each_scene_maps_the_background_bank_it_asked_for(self):
+        """§7 and 020-D §4: SIMULTANEOUSLY mapped background CHR binds.
 
-        The four sizes do not fit one 2 KiB window between them, so a
-        formation declares the window it wants and `bt_load` writes it into
-        R0. A single-enemy encounter never needs the other enemies' tiles
-        mapped.
+        **020-D MADE THE UNIT A (ENVIRONMENT, FORMATION) PAIR.** Composited
+        artwork depends on what is behind it, so the same creature over grass
+        and over stone are different patterns in possibly different banks, and
+        R0 must follow BOTH selections. A per-formation table would map the
+        wrong bank for one of the two environments -- and the tiles would
+        still be written with indices from the other one.
         """
         s = self.s
         s.enter_battle()
-        units = support.battle_formation_chr()
-        self.assertEqual(len(units), len(self.res["formations"]))
-        for fi, form in enumerate(self.res["formations"]):
-            with self.subTest(formation=form["name"]):
-                self.set_selection(0, fi)
-                self.assertEqual(
-                    s.u8("mmc3_banks", 0), units[fi],
-                    f"{form['name']} wants background CHR unit {units[fi]} "
-                    f"and R0 holds {s.u8('mmc3_banks', 0)}")
+        units = support.battle_scene_chr()
+        nf = len(self.res["formations"])
+        self.assertEqual(len(units), len(self.res["environments"]) * nf)
+        for ei, env in enumerate(self.res["environments"]):
+            for fi, form in enumerate(self.res["formations"]):
+                with self.subTest(environment=env["name"],
+                                  formation=form["name"]):
+                    self.set_selection(ei, fi)
+                    self.assertEqual(
+                        s.u8("mmc3_banks", 0), units[ei * nf + fi],
+                        f"{env['name']}/{form['name']} wants background CHR "
+                        f"unit {units[ei * nf + fi]} and R0 holds "
+                        f"{s.u8('mmc3_banks', 0)}")
         self.assertGreater(
             len(set(units)), 1,
-            "every formation shares one background window, so this test "
-            "cannot tell a per-formation selection from a constant")
+            "every scene shares one background window, so this test cannot "
+            "tell a per-scene selection from a constant")
+
+    def test_the_terrain_survives_under_every_transparent_pixel(self):
+        """**020-D §3 AND §5, FROM RENDERED PIXELS.**
+
+        For every scene, every pixel where an enemy's mask is CLEAR must
+        render exactly the colour the battlefield tile behind it would have
+        rendered on its own -- its grass texture, its floor cracks, its
+        horizon rim. And every OPAQUE pixel must render the enemy's own
+        colour.
+
+        **THIS IS THE TEST THAT A FLAT-FILLER BUILD CANNOT PASS.** 020-C
+        matched the enemy's filler to a flat ground colour, so every clear
+        pixel rendered that one colour and the terrain's texture inside the
+        box was gone. The expectation here is re-derived from the authored
+        `.battletiles` mask, the `.battlefield` grid and the environment's
+        palettes -- nothing is read from the generated data, so a compiler
+        that composited wrongly and a ROM that wrote the wrong index both
+        fail.
+
+        The evidence is a software rasterisation of PPU state --
+        `support.render_background_colours` -- not an emulator's video
+        output. For this subject that is not an approximation: the battle
+        scene has zero scroll and its enemies are background tiles.
+        """
+        s = self.s
+        b = self.res
+        sheet = support.battle_tile_patterns()
+        enemies = {e["name"]: e for e in b["enemies"]}
+        s.enter_battle()
+        totals = {"clear": 0, "opaque": 0, "textured": 0}
+        for ei, env in enumerate(b["environments"]):
+            grid = support.battlefield_grid(env)
+            pal = [[int(c, 16) for c in q] for q in env["palettes"]]
+            for fi, form in enumerate(b["formations"]):
+                with self.subTest(environment=env["name"],
+                                  formation=form["name"]):
+                    self.set_selection(ei, fi)
+                    for m in form["members"]:
+                        e = enemies[m["enemy"]]
+                        for r, trow in enumerate(e["tiles"]):
+                            for c, tname in enumerate(trow):
+                                col = m["col"] + c
+                                row = m["row"] + r
+                                under = b["codes"][grid[row][col]]
+                                terrain = sheet[under["tile"]]
+                                mask = sheet[tname]
+                                got = support.render_background_colours(
+                                    s, col * 8, row * 8,
+                                    col * 8 + 7, row * 8 + 7)
+                                for y in range(8):
+                                    for x in range(8):
+                                        mc = mask[y][x]
+                                        if mc == ".":
+                                            idx = int(terrain[y][x])
+                                            want_pal = under["palette"]
+                                            kind = "clear"
+                                            if idx != int(terrain[0][0]):
+                                                totals["textured"] += 1
+                                        else:
+                                            idx = int(mc)
+                                            want_pal = e["palette"]
+                                            kind = "opaque"
+                                        totals[kind] += 1
+                                        want = (pal[0][0] if idx == 0
+                                                else pal[want_pal][idx])
+                                        px = (col * 8 + x, row * 8 + y)
+                                        if got[px] != want:
+                                            self.fail(
+                                                f"{env['name']}/"
+                                                f"{form['name']}: pixel {px} "
+                                                f"is a {kind} pixel of "
+                                                f"{tname} over "
+                                                f"{under['tile']} and renders"
+                                                f" ${got[px]:02X}, not "
+                                                f"${want:02X}")
+        self.assertGreater(totals["clear"], 5000,
+                           f"only {totals['clear']} transparent pixels were "
+                           f"examined; the check is not reaching the data")
+        self.assertGreater(totals["opaque"], 5000,
+                           f"only {totals['opaque']} opaque pixels")
+        # **THE DISCRIMINATING HALF.** A flat-filler build renders every clear
+        # pixel as one colour, so this counts the clear pixels whose terrain
+        # colour DIFFERS from their tile's first pixel -- the texture. If that
+        # is zero the terrain is flat everywhere an enemy stands and the test
+        # could not tell the two approaches apart.
+        self.assertGreater(
+            totals["textured"], 200,
+            f"only {totals['textured']} transparent pixels sit over terrain "
+            f"that differs from its own first pixel. The battlefields are too "
+            f"flat under the enemies for this test to distinguish compositing "
+            f"from a matched filler colour")
 
     def test_the_four_enemy_formation_is_supported(self):
         """§8: a formation of four small enemies."""
@@ -1368,6 +1510,113 @@ class EmulatedBattleFormations(_Battle):
                     differing, 100,
                     f"environments {i} and {j} differ in only {differing} "
                     f"tiles; they are not visually distinct")
+
+
+class EmulatedBattleNumericFields(_Battle):
+    """**020-D §2: LEADING-ZERO SUPPRESSION.** INSTRUMENTED.
+
+    The Executive asked for fixed-width, right-aligned figures with unused
+    positions blank, zero shown as a single `0`, and no stale digit left when
+    a value shrinks. These read the GLYPHS the panel actually drew, through a
+    party value written directly and the scene recomposed -- `bt_status_all`
+    runs inside `bt_load`, so a figure only changes on a scene load.
+    """
+
+    SPACE = support.wtext_expected(" ")[0]
+
+    def write_hp(self, slot, value):
+        s = self.s
+        s.nes.cpu_write(s.addr("pty_hp_lo") + slot, value & 0xFF)
+        s.nes.cpu_write(s.addr("pty_hp_hi") + slot, value >> 8)
+        s.nes.cpu_write(s.addr("bt_flags"),
+                        s.u8("bt_flags") | support.BT_F_REDRAW)
+        for _ in range(240):
+            s.nes.run_frames(1)
+            if s.u8("bt_flags") & support.BT_F_REDRAW == 0 \
+                    and s.u8("ppu_mask") != 0:
+                break
+        s.nes.run_frames(4)
+
+    def hp_field(self, slot):
+        return self.s.nt_span(support.BT_PANEL_HP_COL,
+                              support.BT_UI_ROW + 2 + slot,
+                              support.BT_PANEL_DIGITS)
+
+    def expect(self, text):
+        self.assertEqual(len(text), support.BT_PANEL_DIGITS)
+        return support.wtext_expected(text)
+
+    def test_a_small_value_is_right_aligned_with_spaces(self):
+        """`0048` was what 020-C drew. `  48` is what §2 asks for."""
+        self.s.enter_battle()
+        self.write_hp(0, 48)
+        self.assertEqual(self.hp_field(0), self.expect("  48"))
+
+    def test_a_single_digit_leaves_three_spaces(self):
+        self.s.enter_battle()
+        self.write_hp(0, 7)
+        self.assertEqual(self.hp_field(0), self.expect("   7"))
+
+    def test_zero_shows_one_zero_and_not_an_empty_field(self):
+        """**THE CASE A NAIVE SUPPRESSION GETS WRONG.** Blanking every leading
+        zero blanks the whole field when the value IS zero, and a party member
+        at 0 HP would show nothing at all."""
+        self.s.enter_battle()
+        self.write_hp(0, 0)
+        self.assertEqual(self.hp_field(0), self.expect("   0"))
+
+    def test_the_four_digit_boundary_still_renders(self):
+        """§2: preserve correct four-digit boundary rendering. 9999 is the
+        widest the field holds and the asset compiler refuses an authored
+        maximum above it."""
+        self.s.enter_battle()
+        self.write_hp(0, 9999)
+        self.assertEqual(self.hp_field(0), self.expect("9999"))
+        self.write_hp(0, 1000)
+        self.assertEqual(self.hp_field(0), self.expect("1000"))
+
+    def test_no_stale_digit_survives_a_value_shrinking(self):
+        """**THE FAILURE MODE §2 NAMES.** 1000 -> 999 must read ` 999`, not
+        `9990` or `1999`: the field is written WHOLE every time, so the
+        vacated position is a space rather than whatever was there."""
+        self.s.enter_battle()
+        for before, after, want in ((9999, 999, " 999"),
+                                    (1000, 7, "   7"),
+                                    (4321, 0, "   0"),
+                                    (12, 1234, "1234")):
+            with self.subTest(before=before, after=after):
+                self.write_hp(0, before)
+                self.write_hp(0, after)
+                self.assertEqual(self.hp_field(0), self.expect(want))
+
+    def test_every_unused_position_is_a_space_and_not_a_blank_tile(self):
+        """A blank TILE and the font's SPACE GLYPH look identical and are not
+        the same thing: tile 0 is the backdrop, which the panel's palette
+        draws black, and so is the space glyph -- but only one of them means
+        the renderer wrote the field. Require the space GLYPH, so a field the
+        renderer never touched fails."""
+        self.s.enter_battle()
+        self.write_hp(0, 5)
+        got = self.hp_field(0)
+        self.assertEqual(got[:3], [self.SPACE] * 3,
+                         f"the unused positions are {got[:3]}, not the "
+                         f"font's space glyph {self.SPACE}")
+        self.assertNotEqual(self.SPACE, 0,
+                            "the space glyph is tile 0, so this test cannot "
+                            "tell a written field from an untouched one")
+
+    def test_the_eight_character_name_contract_is_intact(self):
+        """§2: "investigate preserving the original eight-character
+        roster-name contract". Right-aligned figures paid for it -- the two
+        separator columns 020-C spent are now whitespace inside the numbers."""
+        self.assertEqual(support.BT_PANEL_NAME_MAX, support.PTY_NAME_MAX,
+                         "the battle panel's name field is narrower than the "
+                         "roster's, which is the restriction §2 refused to "
+                         "accept as permanent")
+        self.assertEqual(
+            support.BT_PANEL_NAME_MAX + 2 * support.BT_PANEL_DIGITS, 16,
+            "the three fields no longer fill the panel's sixteen interior "
+            "columns exactly")
 
 
 class EmulatedBattlePartySizes(_Battle):

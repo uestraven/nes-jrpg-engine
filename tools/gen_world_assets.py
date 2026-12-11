@@ -33,6 +33,7 @@ listed in validate_* below and each raises AssetError with the authored
 location.
 """
 import argparse
+import collections
 import json
 import pathlib
 import sys
@@ -2453,9 +2454,11 @@ def emit_sprites_inc(ss: dict, order: list) -> str:
 #: water animation banks.
 #: Must agree with world.inc's BATTLE_BANK; a host test asserts it.
 BATTLE_BANK_PY = 4
-#: 020-C §6's status-panel field widths. The panel's interior is sixteen
-#: columns: six for a name, four for HP, four for MP and a space between each.
-BT_PANEL_NAME_MAX = 6
+#: 020-D §2's status-panel field widths. The panel's interior is sixteen
+#: columns: EIGHT for a name and four for each figure, with no separator
+#: columns -- right-aligned figures put the whitespace inside the number
+#: instead, which is what restores the roster's eight-character contract.
+BT_PANEL_NAME_MAX = 8
 BT_PANEL_DIGITS = 4
 BT_PANEL_VALUE_MAX = 10 ** BT_PANEL_DIGITS - 1
 BT_CHR_BG_UNIT = 14
@@ -2463,6 +2466,14 @@ BT_CHR_BG_UNIT = 14
 #: 020-C §4's 80x80 major boss is what needs a second window; CHR units 20-255
 #: were unallocated.
 BT_CHR_BG_EXTRA_UNIT = 20
+#: Tiles a packed bank leaves spare. First-fit packing will fill a window to
+#: exactly 128 if it can, and a bank at 100% means the next tuft of grass
+#: authored under an enemy fails the build. CHR ROM is cheap -- 2 KiB per bank
+#: against 234 unallocated units -- so a few tiles of slack per bank buys
+#: authoring headroom at no real cost. A SINGLE SCENE may still use the whole
+#: window: the reserve applies to packing a second scene into a bank, not to
+#: whether one fits at all.
+BT_BANK_RESERVE = 6
 #: The battle sprite tiles occupy ONE 1 KiB unit the scene maps into R2.
 BT_CHR_SPR_UNIT = 16
 #: Four 1 KiB units, mapped through MMC3 R2-R5, for four
@@ -2497,7 +2508,7 @@ def bt_size_class(w_px: int, h_px: int):
     return None
 
 
-def bt_ink_bounds(grid, tiles, filler: int) -> dict:
+def bt_ink_bounds(grid, tiles) -> dict:
     """The bounding box of an enemy's ACTUAL ARTWORK, in pixels.
 
     §7 asks for enemy dimensions AND actual occupied artwork bounds to be
@@ -2511,8 +2522,8 @@ def bt_ink_bounds(grid, tiles, filler: int) -> dict:
         for tx, name in enumerate(trow):
             rows = tiles[name]
             for y in range(8):
-                for x, ch in enumerate(rows[y]):
-                    if int(ch) != filler:
+                for x, v in enumerate(rows[y]):
+                    if v != BT_TRANSPARENT:
                         px.append((tx * 8 + x, ty * 8 + y))
     if not px:
         return {"x": 0, "y": 0, "w": 0, "h": 0, "fill": 0.0}
@@ -2534,8 +2545,25 @@ BT_UI_PALETTE = 3                # rows 18..29 -> palette 3
 BT_NAME_MAX = 10
 
 
+#: An enemy pixel that is SEE-THROUGH. 020-C matched an enemy's filler colour
+#: to a flat ground colour, which the Executive confirmed is insufficient: it
+#: hides the rectangle only where the ground happens to be that one flat
+#: colour, and it ERASES terrain texture, scenery and the horizon wherever the
+#: enemy's box overlaps them. 020-D §3 requires real compositing, so an
+#: enemy's artwork now carries an explicit transparency mask: `.` in a
+#: `.battletiles` row means "whatever the battlefield has here".
+#:
+#: Terrain and interface tiles may NOT use it -- there is nothing behind them.
+BT_TRANSPARENT = -1
+
+
 def parse_battle_tiles(path: pathlib.Path) -> dict:
-    """Parse a .battletiles sheet into {name: 8 rows of 8 ints}, in order."""
+    """Parse a .battletiles sheet into {name: 8 rows of 8 ints}, in order.
+
+    A pixel is 0-3, or `.` for BT_TRANSPARENT. Validation of WHICH tiles may
+    be transparent belongs to `validate_battle`, which knows which are
+    enemies.
+    """
     if not path.exists():
         raise AssetError(f"{path}: battle tile sheet not found")
     tiles, name, rows = {}, None, []
@@ -2560,10 +2588,10 @@ def parse_battle_tiles(path: pathlib.Path) -> dict:
         if len(line) != 8:
             raise AssetError(f"{path}:{lineno}: tile {name!r} row is "
                              f"{len(line)} characters, expected 8")
-        if any(c not in "0123" for c in line):
+        if any(c not in "0123." for c in line):
             raise AssetError(f"{path}:{lineno}: tile {name!r} row {line!r} "
-                             f"has a character outside 0-3")
-        rows.append([int(c) for c in line])
+                             f"has a character outside 0-3 and `.`")
+        rows.append([BT_TRANSPARENT if c == "." else int(c) for c in line])
         tiles[name] = rows
     if name is not None and len(rows) != 8:
         raise AssetError(f"{path}: tile {name!r} has {len(rows)} rows, "
@@ -2681,6 +2709,48 @@ def parse_battlefield(path: pathlib.Path) -> list:
         raise AssetError(f"{path}: {len(rows)} rows, expected "
                          f"{BT_FIELD_ROWS}")
     return rows
+
+
+def bt_composite(enemy_rows, env_rows):
+    """One 8x8 cell of enemy artwork composited over one battlefield tile.
+
+    **THIS IS 020-D §3's WHOLE POINT.** Where the enemy's mask is transparent
+    the battlefield's own pixel survives -- its grass texture, its floor
+    cracks, its horizon rim, its scenery. 020-C matched the enemy's filler to
+    a flat ground colour instead, which hides the rectangle only where the
+    ground is uniformly that colour and erases everything else inside the box.
+
+    **NO PALETTE CONFLICT IS POSSIBLE HERE, AND IT IS NOT LUCK.** Both sides
+    are colour INDICES into the same four-entry palette: `validate_battle`
+    already refuses an enemy unless every 2x2-tile quadrant it covers is
+    already its own palette, in every environment. So a composite mixes two
+    sets of indices drawn from one palette and cannot need a fifth colour.
+    That is the answer to §3's "if exact compositing cannot preserve both the
+    artwork and the underlying palette": it can, because an enemy may not
+    cross a palette boundary, and crossing one is a BUILD ERROR.
+    """
+    return [[env_rows[y][x] if enemy_rows[y][x] == BT_TRANSPARENT
+             else enemy_rows[y][x]
+             for x in range(8)]
+            for y in range(8)]
+
+
+def bt_cell_kind(enemy_rows):
+    """-> "clear", "opaque" or "partial" for one cell of enemy artwork.
+
+    A CLEAR cell needs no tile and no VRAM write at all: the battlefield
+    already holds the right tile. That is what makes compositing affordable --
+    the corners of a large creature's bounding box cost nothing.
+
+    An OPAQUE cell is the enemy's own tile whatever is behind it, so one
+    pattern serves every environment.
+    """
+    flat = [v for row in enemy_rows for v in row]
+    if all(v == BT_TRANSPARENT for v in flat):
+        return "clear"
+    if any(v == BT_TRANSPARENT for v in flat):
+        return "partial"
+    return "opaque"
 
 
 def bt_palette_at(env: dict, codes: dict, row: int, col: int) -> int:
@@ -2811,7 +2881,27 @@ def validate_battle(b: dict, root: pathlib.Path) -> dict:
     #
     # `backdrop` MUST END UP AT INDEX 0 -- the composition clears to tile 0 --
     # and it does, because it is the first tile in the sheet.
-    patterns = {name: bytes(encode_tile(rows)) for name, rows in tiles.items()}
+    # ---- WHO MAY BE TRANSPARENT ----
+    # Only enemy artwork: there is nothing behind a terrain or interface tile,
+    # so a `.` there would encode as colour 0 and read as a black hole. The
+    # enemy names are collected first so this can be checked before anything
+    # is encoded.
+    enemy_tile_names = {t for e in b.get("enemies", [])
+                        for row in (e.get("tiles") or []) for t in row}
+    for name, rows in tiles.items():
+        clear = any(v == BT_TRANSPARENT for row in rows for v in row)
+        if clear and name not in enemy_tile_names:
+            raise AssetError(
+                f"{root / b['tile_sheet']}: tile {name!r} uses `.` "
+                f"(transparent) and is not part of any enemy. Only enemy "
+                f"artwork is composited over something; a transparent pixel "
+                f"anywhere else would encode as colour 0, which is the opaque "
+                f"shared backdrop.")
+    b["_opaque_tiles"] = {
+        name: rows for name, rows in tiles.items()
+        if not any(v == BT_TRANSPARENT for row in rows for v in row)}
+    patterns = {name: bytes(encode_tile(rows))
+                for name, rows in b["_opaque_tiles"].items()}
     b["_patterns"] = patterns
     if next(iter(tiles)) != "backdrop":
         raise AssetError(
@@ -2933,12 +3023,25 @@ def validate_battle(b: dict, root: pathlib.Path) -> dict:
                 f"({', '.join(f'{n} {lo}-{hi}' for n, lo, hi in BT_SIZE_CLASSES)}"
                 f"). An enemy must fall in exactly one class.")
         e["_class"] = cls
-        filler = e.get("filler", 1)
-        if not 0 <= filler <= 3:
-            raise AssetError(f"{where}: enemy {name!r} has filler {filler}, "
-                             f"outside 0-3")
-        e["_filler"] = filler
-        e["_ink"] = bt_ink_bounds(grid, tiles, filler)
+        # **THE MASK REPLACES THE FILLER COLOUR.** 020-D §3. An enemy's
+        # see-through pixels are `.` in the sheet, not a colour chosen to
+        # match the ground, so `filler` is gone and an enemy that still
+        # declares one is a stale resource rather than a silently ignored
+        # field.
+        if "filler" in e:
+            raise AssetError(
+                f"{where}: enemy {name!r} declares a `filler` colour. 020-D "
+                f"§3 replaced it with an explicit transparency mask -- use "
+                f"`.` in the tile sheet for see-through pixels.")
+        kinds = collections.Counter(
+            bt_cell_kind(tiles[t]) for r in grid for t in r)
+        if kinds["clear"] + kinds["partial"] == 0:
+            raise AssetError(
+                f"{where}: enemy {name!r} has no transparent pixel anywhere, "
+                f"so it is still a solid rectangle. 020-D §3 requires an "
+                f"explicit mask; mark its surroundings `.` in the sheet.")
+        e["_cells"] = dict(kinds)
+        e["_ink"] = bt_ink_bounds(grid, tiles)
         # **A DECLARED SIZE WITH SMALL ARTWORK INSIDE IT IS THE item-6 TRAP.**
         # The playtest's "the boss actually feels small" was partly a wrong
         # documented figure and partly this: the silhouette has to USE the
@@ -2955,13 +3058,6 @@ def validate_battle(b: dict, root: pathlib.Path) -> dict:
                 f"side. A declared size whose silhouette does not use it "
                 f"reads as a smaller enemy with a margin, which is the defect "
                 f"the Executive reported as 'the boss actually feels small'.")
-        if 0 in {int(c) for r in grid for t in r for row in tiles[t] for c in row} \
-                and filler != 0:
-            raise AssetError(
-                f"{where}: enemy {name!r} uses colour 0, which is the shared "
-                f"backdrop at $3F00 and is opaque -- it punches a hole in the "
-                f"battlefield rather than showing what is behind it. Use the "
-                f"filler index {filler}.")
         enemies[name] = e
     if not enemies:
         raise AssetError(f"{where}: no enemies")
@@ -3098,22 +3194,30 @@ def validate_battle(b: dict, root: pathlib.Path) -> dict:
         raise AssetError(
             f"{where}: {tiles_used} sprite tiles exceed the 256 a tile index "
             f"can name")
-    # ---- BACKGROUND CHR: ONE BANK PER GROUP OF FORMATIONS ----
-    # §7 asks for SIMULTANEOUSLY MAPPED background CHR capacity to be
-    # validated, and that is the figure that binds -- not the total. R0
-    # selects a 2 KiB unit, `bt_load` writes it once per scene load, and a
-    # single-enemy encounter never needs the other enemies' tiles mapped. So:
+    # ---- BACKGROUND CHR: COMPOSITED SCENES, ONE BANK PER GROUP ----
+    # **020-D §3 MADE THE ALLOCATION UNIT A (ENVIRONMENT, FORMATION) PAIR.**
+    # An enemy's tiles used to be independent of the battlefield, so a
+    # formation needed one tile set. Composited artwork is not: the same
+    # creature over grass and over a stone floor are different patterns. So a
+    # SCENE is a pair, and there are `len(envs) * len(forms)` of them.
     #
-    #   * the SHARED tiles -- every tile any battlefield grid names, plus the
-    #     interface frame -- occupy the SAME indices in every bank, because
-    #     one environment tile map serves every formation;
-    #   * each bank then holds the enemy tiles of the formations assigned to
-    #     it, and a formation's tile indices are stored PER MEMBER TILE, so
-    #     bank-relative indices cost nothing.
+    # THREE KINDS OF CELL, and only one of them costs anything per scene:
     #
-    # Formations are packed first-fit in authored order. One bank is the
-    # normal case and the arithmetic says so; the 80x80 major boss is what
-    # needs a second.
+    #   clear    every pixel transparent -- NO tile and NO VRAM write. The
+    #            battlefield already holds the right tile, and its texture,
+    #            scenery and horizon survive untouched. This is what makes
+    #            compositing affordable at all.
+    #   opaque   no pixel transparent -- the enemy's own pattern, shared by
+    #            every environment.
+    #   partial  one composite per (enemy cell, battlefield tile) pair.
+    #
+    # The SHARED tiles -- every tile any battlefield grid names, plus the
+    # interface frame -- occupy the SAME indices in every bank, so one
+    # environment tile map serves every scene.
+    #
+    # §7's figure is SIMULTANEOUSLY MAPPED capacity: what matters is one 2 KiB
+    # window, not the total. Scenes are packed first-fit and each carries the
+    # CHR unit it needs in R0.
     cap = 2 * CHR_UNIT_BYTES // TILE_BYTES
     env_tiles = {codes[ch]["tile"] for env in envs for row in env["_grid"]
                  for ch in row}
@@ -3136,68 +3240,111 @@ def validate_battle(b: dict, root: pathlib.Path) -> dict:
             f"{where}: the shared terrain and interface alone need "
             f"{len(shared_order)} tiles of {cap}")
 
-    def enemy_names(form):
-        return [t for m in form["members"]
-                for row in m["_enemy"]["tiles"] for t in row]
+    # ---- every scene's composited cells ----
+    scenes = []                     # one per (env index, formation index)
+    pattern_of = {}                 # key -> 16 encoded bytes
+    for ei, env in enumerate(envs):
+        grid = env["_grid"]
+        for fi, f in enumerate(forms):
+            cells, kinds = [], collections.Counter()
+            for m in f["members"]:
+                e = m["_enemy"]
+                for r, trow in enumerate(e["tiles"]):
+                    for c, tname in enumerate(trow):
+                        col, row = m["col"] + c, m["row"] + r
+                        kind = bt_cell_kind(tiles[tname])
+                        kinds[kind] += 1
+                        if kind == "clear":
+                            continue        # NO tile, NO write
+                        if kind == "opaque":
+                            key = ("o", tname)
+                            if key not in pattern_of:
+                                pattern_of[key] = bytes(
+                                    encode_tile(tiles[tname]))
+                        else:
+                            under = codes[grid[row][col]]["tile"]
+                            key = ("c", tname, under)
+                            if key not in pattern_of:
+                                pattern_of[key] = bytes(encode_tile(
+                                    bt_composite(tiles[tname],
+                                                 b["_opaque_tiles"][under])))
+                        cells.append((col, row, key))
+            scenes.append({"env": ei, "form": fi, "cells": cells,
+                           "kinds": dict(kinds),
+                           "keys": list(dict.fromkeys(k for _c, _r, k in cells))})
 
-    banks = []                      # [{"order": [...], "index": {...}}]
-    for f in forms:
-        want = enemy_names(f)
+    # ---- pack the scenes into 2 KiB windows ----
+    banks = []
+    for sc in scenes:
+        want = sc["keys"]
         for bank in banks:
-            trial = dict(bank["index"])
-            order = list(bank["order"])
-            for n in want:
-                if n in trial:
+            trial, order = dict(bank["index"]), list(bank["order"])
+            for k in want:
+                if k in trial:
                     continue
-                key = patterns[n]
+                pat = pattern_of[k]
                 for m in order:
-                    if patterns[m] == key:
-                        trial[n] = trial[m]
+                    if pattern_of[m] == pat:
+                        trial[k] = trial[m]
                         break
                 else:
-                    trial[n] = len(shared_order) + len(order)
-                    order.append(n)
-            if len(shared_order) + len(order) <= cap:
+                    trial[k] = len(shared_order) + len(order)
+                    order.append(k)
+            if len(shared_order) + len(order) <= cap - BT_BANK_RESERVE:
                 bank["index"], bank["order"] = trial, order
-                f["_bank"] = banks.index(bank)
+                sc["bank"] = banks.index(bank)
                 break
         else:
             bank = {"index": {}, "order": []}
-            for n in want:
-                if n in bank["index"]:
+            for k in want:
+                if k in bank["index"]:
                     continue
-                key = patterns[n]
+                pat = pattern_of[k]
                 for m in bank["order"]:
-                    if patterns[m] == key:
-                        bank["index"][n] = bank["index"][m]
+                    if pattern_of[m] == pat:
+                        bank["index"][k] = bank["index"][m]
                         break
                 else:
-                    bank["index"][n] = len(shared_order) + len(bank["order"])
-                    bank["order"].append(n)
+                    bank["index"][k] = len(shared_order) + len(bank["order"])
+                    bank["order"].append(k)
             if len(shared_order) + len(bank["order"]) > cap:
                 raise AssetError(
-                    f"{where}: formation {f['name']!r} needs "
-                    f"{len(bank['order'])} enemy tiles on top of "
+                    f"{where}: the scene {envs[sc['env']]['name']} / "
+                    f"{forms[sc['form']]['name']} needs "
+                    f"{len(bank['order'])} composited tiles on top of "
                     f"{len(shared_order)} shared, which is "
                     f"{len(shared_order) + len(bank['order'])} of the {cap} a "
-                    f"2 KiB background window holds. No single formation can "
-                    f"exceed one window -- split the enemy or shrink it.")
+                    f"2 KiB background window holds. No single scene can "
+                    f"exceed one window -- give the enemy a larger "
+                    f"transparent margin, reuse more of its cells, or shrink "
+                    f"it.")
             banks.append(bank)
-            f["_bank"] = len(banks) - 1
-    for f in forms:
-        bank = banks[f["_bank"]]
-        f["_tile_index"] = dict(shared_index)
-        f["_tile_index"].update(bank["index"])
-        f["_bank_tiles"] = len(shared_order) + len(bank["order"])
-    b["_banks"] = [{"order": shared_order + bank["order"]} for bank in banks]
-    b["_shared_order"] = shared_order
-    b["_shared_index"] = shared_index
+            sc["bank"] = len(banks) - 1
+    for sc in scenes:
+        bank = banks[sc["bank"]]
+        sc["tile_index"] = bank["index"]
+        sc["bank_tiles"] = len(shared_order) + len(bank["order"])
+
     # BANK 0 KEEPS CHR UNIT 14, the accepted placement. Further banks go
     # after the SPRITE region at units 16-19, which they must not overlap --
     # the first attempt put bank 1 at unit 16 and the sprite emitter refused
     # it, correctly and loudly.
-    b["_chr_units"] = [BT_CHR_BG_UNIT] + [
-        BT_CHR_BG_EXTRA_UNIT + 2 * i for i in range(len(banks) - 1)]
+    units = [BT_CHR_BG_UNIT] + [BT_CHR_BG_EXTRA_UNIT + 2 * i
+                                for i in range(len(banks) - 1)]
+    if units and units[-1] + 1 > 255:
+        raise AssetError(f"{where}: {len(banks)} background banks run past "
+                         f"CHR unit 255")
+    b["_banks"] = [{"order": shared_order + [None] * len(bank["order"])}
+                   for bank in banks]
+    for bi, bank in enumerate(banks):
+        for k, idx in bank["index"].items():
+            if idx >= len(shared_order):
+                b["_banks"][bi]["order"][idx] = k
+    b["_pattern_of"] = pattern_of
+    b["_scenes"] = scenes
+    b["_shared_order"] = shared_order
+    b["_shared_index"] = shared_index
+    b["_chr_units"] = units
     b["_tile_index"] = shared_index
     b["_enemies"] = enemies
     return b
@@ -3381,25 +3528,41 @@ def emit_battle_inc(b: dict) -> str:
     L.append("        .byte " + ", ".join(f">bt_env_name_{i}" for i in range(len(envs))))
     L.append("")
 
-    # ---- formations ----
-    maxmem = 0
-    for i, f in enumerate(forms):
+    # ---- SCENES: one composited tile list per (environment, formation) ----
+    # **020-D §3 MADE THIS TWO-DIMENSIONAL.** An enemy's tiles used to be
+    # independent of the battlefield; composited ones are not, so the list is
+    # per PAIR and the ROM indexes it with `env * BT_FORM_COUNT + form`.
+    #
+    # A CLEAR cell is absent from the list entirely -- no tile, no VRAM write,
+    # and the battlefield's own texture survives untouched. That is why these
+    # lists are shorter than the enemy's cell count.
+    maxmem = max(len(f["members"]) for f in forms)
+    for sc in b["_scenes"]:
+        ei, fi = sc["env"], sc["form"]
         trip = []
+        for col, row, key in sc["cells"]:
+            trip += [col, row, sc["tile_index"][key]]
+        L.append(f"; {envs[ei]['name']} / {forms[fi]['name']}: "
+                 f"{len(trip) // 3} composited tiles "
+                 f"({sc['kinds'].get('clear', 0)} clear cells cost nothing), "
+                 f"CHR unit {b['_chr_units'][sc['bank']]}.")
+        L.append(f"bt_scene_tiles_{ei}_{fi}:")
+        if len(trip) // 3 > 255:
+            raise AssetError(
+                f"{b['_path']}: {envs[ei]['name']} / {forms[fi]['name']} "
+                f"needs {len(trip) // 3} composited tiles and the count is "
+                f"one byte")
+        L.append(f"        .byte {len(trip) // 3}   ; tile count")
+        L += byte_rows(trip, 15)
+        L.append("")
+
+    # The targeting cursor and the formation name are ENVIRONMENT-INDEPENDENT.
+    for i, f in enumerate(forms):
         cur = []
         for m in f["members"]:
             e = m["_enemy"]
-            for r in range(e["_h"]):
-                for c in range(e["_w"]):
-                    trip += [m["col"] + c, m["row"] + r,
-                             f["_tile_index"][e["tiles"][r][c]]]
-            # the targeting cursor: just left of the enemy, vertically centred
+            # just left of the enemy, vertically centred
             cur += [m["col"] * 8 - 8, m["row"] * 8 + e["_h"] * 4 - 4]
-        maxmem = max(maxmem, len(f["members"]))
-        L.append(f"; {f['name']}: {len(f['members'])} enemy(ies), "
-                 f"{len(trip) // 3} tiles.")
-        L.append(f"bt_form_tiles_{i}:")
-        L.append(f"        .byte {len(trip) // 3}   ; tile count")
-        L += byte_rows(trip, 15)
         L.append(f"bt_form_cursor_{i}:")
         L.append(f"        .byte {len(f['members'])}   ; enemy count")
         L += byte_rows(cur, 16)
@@ -3407,17 +3570,24 @@ def emit_battle_inc(b: dict) -> str:
         L.append(f'        .byte "{padded(f["name"])}", 0')
         L.append("")
     L.append(f"BT_FORM_MAX_ENEMIES   = {maxmem}")
-    # THE BACKGROUND CHR UNIT EACH FORMATION NEEDS IN R0. One bank is the
-    # normal case; 020-C §4's 80x80 major boss is what needs a second, and
-    # §7's "simultaneously mapped background CHR capacity" is exactly this
-    # table's reason for existing.
-    L.append("bt_form_chr:")
+
+    # THE BACKGROUND CHR UNIT EACH SCENE NEEDS IN R0, indexed the same way as
+    # the tile lists. §7's "simultaneously mapped background CHR capacity" is
+    # exactly this table's reason for existing: what binds is one 2 KiB
+    # window, not the total.
+    nf = len(forms)
+    L.append("bt_scene_chr:")
     L.append("        .byte " + ", ".join(
-        str(b["_chr_units"][f["_bank"]]) for f in forms))
-    L.append("bt_form_tiles_lo:")
-    L.append("        .byte " + ", ".join(f"<bt_form_tiles_{i}" for i in range(len(forms))))
-    L.append("bt_form_tiles_hi:")
-    L.append("        .byte " + ", ".join(f">bt_form_tiles_{i}" for i in range(len(forms))))
+        str(b["_chr_units"][sc["bank"]])
+        for sc in sorted(b["_scenes"], key=lambda x: (x["env"], x["form"]))))
+    L.append("bt_scene_tiles_lo:")
+    L.append("        .byte " + ", ".join(
+        f"<bt_scene_tiles_{e}_{f}" for e in range(len(envs))
+        for f in range(nf)))
+    L.append("bt_scene_tiles_hi:")
+    L.append("        .byte " + ", ".join(
+        f">bt_scene_tiles_{e}_{f}" for e in range(len(envs))
+        for f in range(nf)))
     L.append("bt_form_cursor_lo:")
     L.append("        .byte " + ", ".join(f"<bt_form_cursor_{i}" for i in range(len(forms))))
     L.append("bt_form_cursor_hi:")
@@ -3535,8 +3705,14 @@ def build_chr(ts: dict, tiles: dict, chr_bytes: int,
                     f"unit {unit} starts at {start}, inside data already "
                     f"emitted ({len(acc)} bytes)")
             acc += bytes(start - len(acc))
-            for name in battle["_banks"][bi]["order"]:
-                acc += encode_tile(battle["_tiles"][name])
+            # A bank's order is SHARED TILE NAMES followed by COMPOSITE
+            # KEYS, and the two are looked up differently: a shared tile is
+            # authored artwork, a composite was built at validation time.
+            for entry in battle["_banks"][bi]["order"]:
+                if isinstance(entry, str):
+                    acc += encode_tile(battle["_tiles"][entry])
+                else:
+                    acc += battle["_pattern_of"][entry]
             end = start + 2 * CHR_UNIT_BYTES
             if len(acc) > end:
                 raise AssetError(
@@ -3770,46 +3946,58 @@ def main() -> int:
               f"{SPRITE_PIXELS}x{SPRITE_PIXELS} "
               f"({len(sprite_order) * SPRITE_TILES} native tiles, "
               f"{sprite_bytes} bytes of CHR unit {ss['chr_unit']})")
-        # ---- THE BATTLE SCENE, which 020-C §8 asks be reported ----
-        # Actual dimensions, tile allocations and palette assignments per
-        # formation, plus the figure that actually binds: SIMULTANEOUSLY
-        # MAPPED background CHR, one 2 KiB window at a time.
+        # ---- THE BATTLE SCENE: 020-C §8 and 020-D §4 and §6 ----
+        # Actual dimensions, tile allocations, CHR consumption and the figure
+        # that binds -- SIMULTANEOUSLY MAPPED background CHR, one 2 KiB window
+        # at a time.
         cap = 2 * CHR_UNIT_BYTES // TILE_BYTES
         nb = len(battle["_banks"])
+        shared = len(battle["_shared_order"])
         print(f"  battle {battle['_name']}: {len(battle['_tiles'])} authored "
-              f"background tiles, {len(battle['_shared_order'])} shared "
-              f"terrain + interface, in {nb} background CHR "
-              f"bank{'s' if nb > 1 else ''}")
+              f"background tiles, {shared} shared terrain + interface, "
+              f"{len(battle['_pattern_of'])} composited patterns, in {nb} "
+              f"background CHR bank{'s' if nb > 1 else ''} "
+              f"({nb * 2 * CHR_UNIT_BYTES} bytes of CHR)")
         for bi, bank in enumerate(battle["_banks"]):
             unit = battle["_chr_units"][bi]
             used = len(bank["order"])
-            forms_here = [f["name"] for f in battle["formations"]
-                          if f["_bank"] == bi]
+            here = [f"{battle['environments'][sc['env']]['name']}/"
+                    f"{battle['formations'][sc['form']]['name']}"
+                    for sc in battle["_scenes"] if sc["bank"] == bi]
             print(f"    bg bank {bi}: CHR units {unit}-{unit + 1}, "
                   f"{used} of {cap} tiles ({100.0 * used / cap:.1f}%), "
                   f"{used * TILE_BYTES} of {2 * CHR_UNIT_BYTES} bytes -- "
-                  f"{', '.join(forms_here)}")
+                  f"{', '.join(here)}")
         for e in battle["enemies"]:
             cells = e["_w"] * e["_h"]
-            uniq = len({battle["_patterns"][t]
-                        for r in e["tiles"] for t in r})
+            k = e["_cells"]
             ink = e["_ink"]
             print(f"    enemy {e['name']}: {e['_w'] * 8}x{e['_h'] * 8} px "
                   f"({e['_w']}x{e['_h']} tiles), palette {e['palette']}, "
-                  f"filler colour {e['_filler']}, {uniq} distinct of {cells} "
-                  f"cells, artwork bounds {ink['w']}x{ink['h']} px at "
+                  f"cells {cells} = {k.get('opaque', 0)} opaque + "
+                  f"{k.get('partial', 0)} partial + {k.get('clear', 0)} "
+                  f"CLEAR, artwork bounds {ink['w']}x{ink['h']} px at "
                   f"({ink['x']},{ink['y']}), {ink['fill']:.0f}% ink, "
                   f"class {e['_class']}")
-        for f in battle["formations"]:
+        for sc in battle["_scenes"]:
+            env = battle["environments"][sc["env"]]["name"]
+            f = battle["formations"][sc["form"]]
             span = f["_span"]
-            print(f"    formation {f['name']}: {len(f['members'])} enemy(s), "
-                  f"bg bank {f['_bank']}, span {span['w']}x{span['h']} tiles "
-                  f"at ({span['x']},{span['y']}), {f['_tiles']} tiles "
-                  f"occupied, {f['_bank_tiles']} of {cap} mapped")
+            print(f"    scene {env}/{f['name']}: {len(f['members'])} "
+                  f"enemy(s), bg bank {sc['bank']} (CHR unit "
+                  f"{battle['_chr_units'][sc['bank']]}), "
+                  f"{len(sc['cells'])} VRAM writes of "
+                  f"{sum(sc['kinds'].values())} cells, "
+                  f"{len(sc['keys'])} distinct tiles, "
+                  f"{sc['bank_tiles']} of {cap} mapped, span "
+                  f"{span['w']}x{span['h']} tiles at "
+                  f"({span['x']},{span['y']})")
+        for f in battle["formations"]:
             for m in f["members"]:
                 e = m["_enemy"]
-                print(f"      {e['name']:9s} {e['_w'] * 8}x{e['_h'] * 8} at "
-                      f"tile ({m['col']},{m['row']}) = px "
+                print(f"      {f['name']:11s} {e['name']:9s} "
+                      f"{e['_w'] * 8}x{e['_h'] * 8} at tile "
+                      f"({m['col']},{m['row']}) = px "
                       f"({m['col'] * 8},{m['row'] * 8})")
         for env in battle["environments"]:
             rows = {}

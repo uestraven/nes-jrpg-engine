@@ -568,6 +568,9 @@ PARTY_GEN = BUILD / "generated-party"
 #: The party contract, mirrored from src/world/world.inc. Host tests assert
 #: these still agree with it, so a change there fails loudly here.
 PTY_MAX = 4
+#: The roster's own name field, generated into `world_party.inc`. 020-D §2
+#: asked that the battle panel not quietly narrow it.
+PTY_NAME_MAX = 8
 PTY_EMPTY = 0xFF
 #: Field ids, in the order world.inc declares them.
 PF = {
@@ -709,12 +712,70 @@ BT_COLS, BT_FIELD_ROWS = 32, 18
 #: The interface's background palette, which owns every tile row past the
 #: battlefield.
 BT_UI_PALETTE = 3
-#: 020-C §6's status-panel field layout. The panel's interior is columns
-#: 15-30, SIXTEEN wide, and carries a name plus a four-digit HP and MP.
-#: Row 23 is the HP/MP header, so member rows start at BT_UI_ROW + 2.
-BT_PANEL_NAME_COL, BT_PANEL_NAME_MAX = 15, 6
-BT_PANEL_HP_COL, BT_PANEL_MP_COL = 22, 27
+#: 020-D §2's status-panel field layout. The panel's interior is columns
+#: 15-30, SIXTEEN wide: an EIGHT-character name and two four-digit figures
+#: with no separator columns, because right-aligned figures put the
+#: whitespace inside the number. Row 23 is the HP/MP header, so member rows
+#: start at BT_UI_ROW + 2.
+#:
+#: **THESE MIRROR `src/world/world.inc` AND DRIFTED ONCE.** The 020-C values
+#: survived here after the ROM moved to the 020-D layout, and the symptom was
+#: a numeric test reading one column left of the field and reporting the
+#: suppression as broken. `HostBattlePanelMirror` now pins them.
+BT_PANEL_NAME_COL, BT_PANEL_NAME_MAX = 15, 8
+BT_PANEL_HP_COL, BT_PANEL_MP_COL = 23, 27
 BT_PANEL_DIGITS = 4
+
+
+def render_background(session, x0, y0, x1, y1):
+    """Rasterise the PPU's BACKGROUND over a pixel rectangle, inclusive.
+
+    -> {(x, y): palette_entry}, where the entry is the $3F00-$3F1F index the
+    PPU would look up -- 0 for every quadrant's colour 0, since the hardware
+    mirrors those onto the backdrop.
+
+    **WHY THIS EXISTS.** 020-D §5 requires RENDERED-PIXEL evidence rather than
+    correct nametable indices or internal state, and a correct index into a
+    wrong tile is exactly the failure a nametable check cannot see. This reads
+    the three things the PPU reads -- the nametable, the attribute table and
+    the pattern table through the LIVE mapper banking -- and combines them the
+    way the hardware does.
+
+    It is a software rasterisation of PPU state, NOT an emulator's video
+    output: it models no sprites, no scroll and no mid-frame register change.
+    The battle scene has zero scroll and its enemies are background tiles, so
+    for this subject those are not approximations. Say which it is when
+    quoting it.
+    """
+    out = {}
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            tx, ty = x >> 3, y >> 3
+            tile = session.nes.ppu.vram_read(NT_BASE + ty * 32 + tx)
+            attr = session.nes.ppu.vram_read(
+                NT_BASE + 0x3C0 + (ty // 4) * 8 + (tx // 4))
+            quad = ((ty % 4) // 2) * 2 + ((tx % 4) // 2)
+            pal = (attr >> (quad * 2)) & 3
+            # THE PATTERN TABLE IS READ THROUGH THE LIVE MAPPER, which is
+            # the point: `vram_read` below $2000 goes to `mapper.chr_read`, so
+            # the bank the battle scene selected into R0 is the bank this sees.
+            lo = session.nes.ppu.vram_read(tile * 16 + (y & 7))
+            hi = session.nes.ppu.vram_read(tile * 16 + 8 + (y & 7))
+            bit = 7 - (x & 7)
+            c = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1)
+            out[(x, y)] = 0 if c == 0 else pal * 4 + c
+    return out
+
+
+def render_background_colours(session, x0, y0, x1, y1):
+    """The same rectangle as actual PPU palette VALUES ($00-$3F).
+
+    Two different palette entries holding the same colour are the same pixel
+    on screen, which is the distinction that made 020-C's enemies invisible.
+    """
+    ent = render_background(session, x0, y0, x1, y1)
+    return {k: session.nes.ppu.vram_read(0x3F00 + v) & 0x3F
+            for k, v in ent.items()}
 
 
 def battle_tile_patterns():
@@ -732,25 +793,42 @@ def battle_tile_patterns():
             if name is not None:
                 out[name] = tuple(rows)
             name, rows = t[5:].strip(), []
-        elif len(t) == 8 and set(t) <= set("0123"):
+        elif len(t) == 8 and set(t) <= set("0123."):
+            # **`.` IS TRANSPARENT AND MUST NOT BE DROPPED.** Without it here
+            # every enemy tile silently lost its clear rows, the remaining
+            # rows shifted up, and a mask lookup returned the wrong pixel --
+            # which reads as a compositing defect in the ROM.
             rows.append(t)
     if name is not None:
         out[name] = tuple(rows)
     return out
 
 
-def battle_formation_chr():
-    """The background CHR unit each formation needs in R0.
+def composite_pattern(mask_rows, terrain_rows):
+    """One cell of enemy artwork over one battlefield tile -> 8 rows.
 
-    From the generated table, because the ASSIGNMENT of formations to windows
-    is the compiler's packing decision and there is nothing else to compare
-    the ROM against.
+    The independent expectation for a composited tile: the battlefield's own
+    pixel wherever the mask is `.`, the enemy's everywhere else. Derived from
+    the authored text, so it is not the compiler's answer read back.
+    """
+    return tuple(
+        "".join(terrain_rows[y][x] if mask_rows[y][x] == "." else mask_rows[y][x]
+                for x in range(8))
+        for y in range(8))
+
+
+def battle_scene_chr():
+    """The background CHR unit each (environment, formation) SCENE needs in R0.
+
+    From the generated table, because packing scenes into windows is the
+    compiler's decision and there is nothing else to compare the ROM against.
+    Indexed `env * len(formations) + form`.
     """
     import re as _re
     gen = REPO / "build" / "generated" / "world_battle_data.inc"
-    m = _re.search(r"^bt_form_chr:\n\s*\.byte ([0-9, ]+)",
+    m = _re.search(r"^bt_scene_chr:\n\s*\.byte ([0-9, ]+)",
                    gen.read_text(), _re.M)
-    assert m, "bt_form_chr was not emitted"
+    assert m, "bt_scene_chr was not emitted"
     return [int(x) for x in m.group(1).split(",")]
 
 

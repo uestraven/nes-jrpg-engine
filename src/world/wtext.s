@@ -410,6 +410,57 @@ out:    rts
 ; write was range-checked against a row number of 3 or 5.
 ; -----------------------------------------------------------------------------
 .proc wtext_dec
+        jsr wtext_digits
+        jmp wtext_emit
+.endproc
+
+; -----------------------------------------------------------------------------
+; wtext_decr -- tmp4/tmp5 = value, cnt1 = field width, RIGHT ALIGNED.
+;
+; **020-D §2.** Leading unused positions are SPACES, not zeros, so a battle
+; panel reads `  48` rather than `0048`. The field is still fixed width and
+; still written whole, which is what clears a stale digit when a value
+; shrinks: `1000` becoming `999` writes `' 999'` over it.
+;
+; **ZERO SHOWS AS A SINGLE `0`.** The blanking stops one short of the last
+; digit, so the units place is never blanked and an all-zero value is not an
+; empty field.
+;
+; `wtext_dec`, `wtext_dec8` and `wtext_dec16` are UNCHANGED and still pad with
+; zeros -- §2 requires existing behaviour preserved for other callers, and the
+; diagnostic ROM's `text.s` is a separate module entirely.
+; -----------------------------------------------------------------------------
+.proc wtext_decr
+        jsr wtext_digits            ; -> wtext_buf, tmp3 = the digit count
+        ldx #0
+blank_loop:
+        cpx tmp3
+        bcs done                    ; defensive: never past the field
+        txa
+        clc
+        adc #1
+        cmp tmp3
+        bcs done                    ; STOP ON THE LAST DIGIT -- a zero value
+                                    ; must still show one `0`
+        lda wtext_buf, x
+        cmp #WTEXT_TILE_BASE + ('0' - WTEXT_FIRST_CHAR)
+        bne done                    ; the first significant digit ends it
+        lda #WTEXT_TILE_BASE        ; ' ' is the first glyph of the font
+        sta wtext_buf, x
+        inx
+        bne blank_loop
+done:
+        jmp wtext_emit
+.endproc
+
+; -----------------------------------------------------------------------------
+; wtext_digits -- the decimal conversion alone: tmp4/tmp5 and cnt1 in,
+;                 wtext_buf and tmp3 out. Does NOT emit.
+;
+; Factored out so `wtext_decr` can blank leading zeros between the conversion
+; and the write. `wtext_dec`'s own behaviour is bit-for-bit what it was.
+; -----------------------------------------------------------------------------
+.proc wtext_digits
         lda #5
         sec
         sbc cnt1
@@ -437,7 +488,7 @@ next_digit:
         cpy #5
         bne digit_loop
         stx tmp3
-        jmp wtext_emit
+        rts
 .endproc
 
 ; -----------------------------------------------------------------------------

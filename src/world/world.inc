@@ -250,14 +250,18 @@ FAR_ADDR_LAST       = $9FFF
 .global wtext_buf, wtext_refused, wtext_bad
 .global wtext_cursor, wtext_write, wtext_clear
 .global wtext_dec8, wtext_dec16
-; **wtext_dec IS EXPORTED FOR A FIELD WIDTH OTHER THAN 3 OR 5.** Its contract
-; is tmp4/tmp5 = the 16-bit value and cnt1 = the digit count, 1..5, leading
-; zeros kept. 020-C §6 needs HP *and* MP in a 16-column panel, which is two
-; FOUR-digit fields -- `wtext_dec16`'s five would not fit beside a name.
+; **TWO EXPORTS FOR A FIELD WIDTH OTHER THAN 3 OR 5.** Both take the 16-bit
+; value in tmp4/tmp5 and the digit count in cnt1, 1..5:
+;
+;   wtext_dec    leading ZEROS -- `0048`. Unchanged, and what `wtext_dec8`
+;                and `wtext_dec16` are built on.
+;   wtext_decr   leading SPACES, right aligned -- `  48`. 020-D §2, for the
+;                battle status panel. Zero still shows one `0`.
+;
 ; A value that needs more digits than the field renders WRONG rather than
 ; clipping, so the asset compiler refuses a character whose maximum exceeds
-; the field; see BT_PANEL_FIELD_MAX.
-.global wtext_dec
+; the field; see BT_PANEL_DIGITS.
+.global wtext_dec, wtext_decr
 
 ; THE LENGTH BOUND IS PART OF THE INTERFACE, so it lives here rather than in
 ; wtext.s: a caller needs it to know what it may ask for, and a string longer
@@ -402,21 +406,28 @@ BT_MSG_ROWS         = 3
 BT_UI_ROW           = 22        ; command + status, rows 22..29
 BT_CMD_COL          = 1         ; the command menu, cols 1..12
 BT_STATUS_COL       = 15        ; party status, cols 15..31
-; **THE STATUS PANEL'S FIELD LAYOUT, 020-C §6.** The panel's border is column
-; 14 and column 31, so its interior is columns 15-30 -- SIXTEEN columns, and
-; the approved interface wants a name, HP *and* MP in them. Six for the name,
-; four for each figure and a space between is exactly sixteen:
+; **THE STATUS PANEL'S FIELD LAYOUT, 020-D §2.** The panel's border is column
+; 14 and column 31, so its interior is columns 15-30 -- SIXTEEN columns --
+; carrying a name, HP and MP.
 ;
-;   15..20  name        22..25  HP        27..30  MP
+;   15..22  name (8)      23..26  HP (4)      27..30  MP (4)
 ;
-; M2-D showed HP only and `BATTLE_SCENE.md` described that as the design; §6
-; requires the approved scope restored rather than the document reduced to
-; match. A five-digit figure -- `wtext_dec16`'s width -- cannot fit twice
-; beside a name, so the fields are FOUR digits and the asset compiler refuses
-; a character whose maximum HP or MP exceeds 9999.
+; **EIGHT CHARACTERS OF NAME, AND RIGHT-ALIGNED FIGURES ARE WHAT PAID FOR
+; IT.** 020-C spent two columns on spaces between the fields and could
+; therefore afford only six characters of name -- which §2 refused to accept
+; as a permanent engine limitation, correctly. Suppressing leading zeros
+; separates the fields visually instead: a two-digit HP renders `  48`, so the
+; gap is in the number rather than in the layout, and the roster's original
+; eight-character contract (`PTY_NAME_MAX`) is intact.
+;
+; The figures are still FOUR digits. Five would need 8 + 5 + 5 = 18 columns of
+; the sixteen there are, so the asset compiler refuses a character whose
+; maximum HP or MP exceeds 9999 -- a value too wide for its field renders
+; WRONG rather than clipping. That is the one remaining reduction against
+; party state's 16-bit range and it is reported, not hidden.
 BT_PANEL_NAME_COL   = 15
-BT_PANEL_NAME_MAX   = 6
-BT_PANEL_HP_COL     = 22
+BT_PANEL_NAME_MAX   = 8
+BT_PANEL_HP_COL     = 23
 BT_PANEL_MP_COL     = 27
 BT_PANEL_DIGITS     = 4
 

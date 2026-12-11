@@ -320,7 +320,7 @@ The project's credibility rests on these.
 | **M2-B** | **complete, pending the M2-B architectural review gate** — production text rendering. `src/world/wtext.s`, **287 bytes of bank 63 + 10 of table + 18 of BSS + 1,008 of CHR**, interface in `TEXT_RENDERING.md`, report in `M2B_REPORT.md`. **Production ROM is now `5b4c6ce4…`** and **nothing calls the renderer**, so its appearance is unchanged. **951/951, 42 Mesen items, 1,817 checks, both ROMs deterministic, six controls** — and the water-animation vblank margin is **still 111 cycles**, unmoved by the new CHR and bank-63 code. No dialogue, menus, windows or animated text |
 | **M2-B-A** | **complete, pending the M2-B architectural review gate** — assignment 018-A, a targeted correction. **An invalid starting column reached the attribute table**, and `wtext_clear` charged 6 queue bytes for a 5-byte fill. `+9 bytes of bank 63, ZERO new RAM`. 32 new tests, one new control. `M2BA_REPORT.md`, `TEXT_RENDERING.md` §4.1, §5a, §5.1 |
 | **M2-C** | **complete, pending the M2-C architectural review gate** — assignment 019, persistent party state. `src/world/party.s`, **396 bytes of bank 63 + 131 of tables + 81 of BSS**, architecture in `PARTY_STATE.md`, report in `M2C_REPORT.md`. **THE FIRST DELIBERATE DRAW ON THE 512-BYTE RESERVATION: 81 of the 124 authorised, 43 NOT taken, surplus still 13.** `party_init` runs once at boot and **nothing else calls the module**. 1,052/1,052, 43 Mesen items, 1,849 checks, **ten** negative controls, both ROMs deterministic, water margin still 111 cycles. Production ROM `97384f50…`. No combat, equipment effects, status mechanics, progression, inventory or save/load |
-| **M2-D** | **complete, pending the M2-D architectural review gate AND Executive playtesting** — assignment 020, the battle scene foundation. `src/world/battle.s` in **switchable bank 4** (3,642 bytes) via one far call per frame, `battle_entry.s` in bank 63 (209 bytes), **16 bytes of BSS**. Two environments, three formations incl. a four-tile-square boss, **four distinct 16×24 character designs** at six sprites each, a navigable six-command interface with a **visible `>` command cursor**. **NO MECHANIC EXISTS** — §14. Architecture in `BATTLE_SCENE.md`, design in `docs/design/BATTLE_SYSTEM_DESIGN.md`, report in `M2D_REPORT.md`, allocation in `docs/decisions/0005`. **1,126/1,126, 44 Mesen items, 1,893 checks, THIRTEEN controls, both ROMs deterministic.** Production ROM `52a3019a…`, and **the water vblank margin moved 111 → 109** on one workload — §7a. Validation package `release-m2d/`. **The Executive playtest returned items 2 and 8 FAIL and item 6 HOLD**; the two presentation defects are corrected and the package regenerated for re-review |
+| **M2-D** | **complete, pending the M2-D architectural review gate AND Executive playtesting** — assignment 020, the battle scene foundation. `src/world/battle.s` in **switchable bank 4** (3,642 bytes) via one far call per frame, `battle_entry.s` in bank 63 (209 bytes), **16 bytes of BSS**. Two environments, three formations incl. a four-tile-square boss, **four distinct 16×24 character designs** at six sprites each, a navigable six-command interface with a **visible `>` command cursor**. **NO MECHANIC EXISTS** — §14. Architecture in `BATTLE_SCENE.md`, design in `docs/design/BATTLE_SYSTEM_DESIGN.md`, report in `M2D_REPORT.md`, allocation in `docs/decisions/0005`. **1,126/1,126, 44 Mesen items, 1,893 checks, THIRTEEN controls, both ROMs deterministic.** Production ROM `52a3019a…`, and **the water vblank margin moved 111 → 109** on one workload — §7a. Validation package `release-m2d/`. **The Executive playtest returned items 2 and 8 FAIL and item 6 HOLD**, then the artistic review of 020-C approved the four enemy sizes, both environments and command navigation while confirming the visible enemy rectangles as a material artistic defect. 020-C added the size hierarchy (32/48/64/80), two-dimensional formations, the tile-row-6 horizon and per-quadrant attributes; **020-D replaced the matched filler colour with real BUILD-TIME COMPOSITING through explicit transparency masks**, made the CHR allocation unit an (environment, formation) SCENE, and suppressed leading zeros — which restored the eight-character roster name. `M2DC_REPORT.md`, `M2DD_REPORT.md`, review material in `evidence/m2d-art-review/`. **Stopped at the artistic review gate: no full qualification run and no regenerated release package** |
 | M2-E and later | **not authorised** |
 | **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
@@ -853,15 +853,20 @@ VALUE.** After a battle it must be one of the banks the ASSET COMPILER
 approved, not equal to whatever it held before — a byte-for-byte comparison
 reported a drift of 8 → 10 that was correct behaviour.
 
-**AN NES ATTRIBUTE BYTE GIVES ONE PALETTE PER 2×2 TILES, SO A PALETTE
-BOUNDARY MUST BE AN EVEN ROW.** M2-D's battlefields are banded — rows 0–11
-palette 1, 12–17 palette 2, 18–29 palette 3 — and `validate_battle` REFUSES
-artwork whose tile palette disagrees with its band, an odd-positioned or
-odd-sized enemy, or an enemy straddling two bands. Both first-draft grids
-were rejected, which is the check working. A composited formation then needs
-**no attribute patch at all**, and an emulated test re-derives all 64
-attribute bytes from the band rule because the compiler could be right and
-the emitter wrong.
+**AN ATTRIBUTE BYTE COVERS 32×32 PIXELS AND SELECTS A PALETTE INDEPENDENTLY
+FOR EACH OF ITS FOUR 16×16 QUADRANTS, SO A BOUNDARY MAY BE ANY EVEN TILE ROW
+OR COLUMN.** The two are different-sized regions and conflating them is the
+M1-A erratum again. **THE FIXED BANDS ARE GONE** — 020-C §5: the asset
+compiler used to say "palette 1 below tile row 12, else 2", which is stricter
+than the hardware and is what pinned the battlefield's horizon under the
+party's feet. The palette layout now comes from the authored grid, quadrant by
+quadrant, with `bt_quadrants` the one definition the validator and the
+attribute emitter share; `validate_battle` names the offending quadrant, and
+refuses an odd-positioned or odd-sized enemy, or one whose palette disagrees
+with any quadrant it covers in ANY environment. A composited formation then
+needs **no attribute patch at all**, and `EmulatedBattleComposition`
+re-derives all 64 attribute bytes **from the `.battlefield` text** because the
+compiler could be right and the emitter wrong. The horizon is at tile row 6.
 
 **ENEMIES ARE BACKGROUND TILES, AND THE SPRITE BUDGET IS WHY.** Four 16×24
 party members cost 24 of the 64 hardware sprites; four enemies as sprites
@@ -1215,6 +1220,81 @@ unmistakably a different kind of thing from every one of them, costs no
 sprite, and cannot flicker. The command panel is background palette 3, which
 is identical in MEADOW and CAVERN — and the Mesen item reads the glyph out of
 the nametable in both rather than taking that on trust.
+
+**AN ENEMY IS COMPOSITED OVER THE BATTLEFIELD AT BUILD TIME, AND MATCHING A
+FILLER COLOUR IS NOT TRANSPARENCY.** 020-C set each enemy's filler to the
+ground's flat colour; the Executive confirmed the visible rectangles as a
+material artistic defect and 020-D §3 named why: a matched colour hides the
+box only where the ground is uniformly that colour and **erases every texture,
+scenery edge and horizon rim inside it**. `.` in a `.battletiles` row is now
+`BT_TRANSPARENT`, and `bt_composite` takes the battlefield's own pixel there.
+**Only enemy tiles may be transparent** — nothing is behind a terrain tile, so
+a `.` there would encode as colour 0, the opaque shared backdrop.
+
+**A SCENE IS AN (ENVIRONMENT, FORMATION) PAIR, AND THAT IS WHAT MADE THE
+ALLOCATION TWO-DIMENSIONAL.** The same creature over grass and over stone are
+different patterns in possibly different CHR banks, so the tile list and the
+CHR unit are both per pair: `bt_scene_tiles_<env>_<form>` and `bt_scene_chr`,
+indexed `env * BT_FORM_COUNT + form`. **A CLEAR cell is absent from the triple
+list entirely** — no tile and no VRAM write — which is what makes compositing
+affordable, and why a scene's list is shorter than its enemies' cell count.
+**No palette conflict is possible**: `validate_battle` already refuses an
+enemy unless every quadrant it covers is its own palette in every
+environment, so both sides of a composite index the same four entries. An
+enemy crossing a palette boundary is a BUILD ERROR, not an artifact.
+
+**A TILE-INDEX ORACLE CANNOT SEE A COMPOSITING DEFECT, AND THAT IS THE
+SHARPEST CONTROL IN THIS PROJECT.** With `break_battle_flat_filler.py`
+applied, **every tile index is still correct and in the right place**:
+`test_no_formation_writes_a_tile_outside_its_enemies` and
+`test_every_formation_composites_its_authored_tiles` both pass completely.
+Only RENDERED PIXELS see it. `support.render_background_colours` rasterises
+the PPU background from the nametable, the attribute table and the pattern
+table **through the live mapper banking**, and returns `$3F00` palette VALUES
+so two entries holding the same colour are the same pixel. **It is a software
+rasterisation of PPU state, not an emulator's video output** — no sprites, no
+scroll, no mid-frame register change — and for the battle scene those are not
+approximations. Say which it is. Measured: 15,770 transparent and 22,118
+opaque pixels across eight scenes, **2,315 of the transparent ones over
+textured terrain**, every one wrong under a flat filler.
+
+**THE DEDUP INVARIANT IS ABOUT THE COMPOSITE, NOT THE ENEMY CELL.** Two cells
+with the same enemy pattern over different terrain are different tiles, AND
+two different (enemy, terrain) pairs can legitimately produce the SAME tile --
+measured: where a creature's opaque pixels cover a tuft completely, the
+composite over grass and over the tuft are identical. Keying a test on the
+pair reports correct dedup as a defect; key it on the resulting pattern.
+
+**REGENERATING ASSETS IS A BUILD.** `make world-assets` rewrites the
+generated tables; `make world` links them. Running the suite after only the
+first compares the new tables against the old ROM, and the symptom is
+arithmetic that cannot be wrong — the table said CHR unit 20, the listing
+showed `adc #04`, and the ROM behaved as though the multiplier were 3.
+CLAUDE.md's "serialise builds against verification runs" covers it; this is
+the corollary.
+
+**`support.battle_tile_patterns()` MUST ACCEPT `.`, AND `support`'s
+`BT_PANEL_*` CONSTANTS MIRROR `world.inc`.** Both drifted inside one
+assignment. The row filter dropped every transparent row of an enemy tile and
+shifted the rest up, so a mask lookup returned the wrong pixel and blamed the
+ROM; the panel constants kept 020-C's columns after the ROM moved, so a
+numeric test read one column left of the field and reported leading-zero
+suppression as broken. `HostBattlePanelMirror` pins the second.
+
+**THE BATTLE PANEL'S FIGURES ARE RIGHT-ALIGNED AND THAT IS WHAT RESTORED THE
+EIGHT-CHARACTER NAME.** `wtext_decr` blanks leading zeros with the font's
+space glyph and **stops one short of the units place**, so zero still shows a
+single `0`. The field is written WHOLE, which is what clears a stale digit
+when a value shrinks. `wtext_dec`, `wtext_dec8` and `wtext_dec16` are
+UNCHANGED — the conversion was factored into `wtext_digits`. 020-C spent two
+of the panel's sixteen interior columns on separators and could afford only
+six characters of name; right-aligned figures put the whitespace inside the
+number, so the layout is exactly **8 + 4 + 4** and `BT_PANEL_NAME_MAX` equals
+`PTY_NAME_MAX` again. **The figures are four digits** and the asset compiler
+refuses an authored maximum over 9999 — a value too wide renders WRONG rather
+than clipping. Two rows per member does not fit: four members from row 23
+reaches row 30, the attribute table.
+
 
 **OCCUPIED, RESERVED AND UNALLOCATED CHR UNITS ARE THREE DIFFERENT STATES.**
 Five units hold data — **0, 4, 8, 10, 12**, 3,264 bytes, verified by reading

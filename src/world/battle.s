@@ -86,7 +86,7 @@ BT_FIELD_BYTES      = BT_COLS * BT_FIELD_ROWS
         ; units 2-3, and §4 requires that contract preserved -- which is what
         ; lets the interface draw text inside a battle without the font being
         ; duplicated into a battle bank.
-        ; **THE BACKGROUND BANK IS CHOSEN BY THE FORMATION, not fixed.**
+        ; **THE BACKGROUND BANK IS CHOSEN BY THE SCENE, not fixed.**
         ; 020-C §4 adopts a size hierarchy up to 80x80, and the four enemy
         ; designs do not fit one 2 KiB window between them: the three shipped
         ; sizes are 114 of 128 tiles with the shared terrain, and the 80x80
@@ -98,9 +98,9 @@ BT_FIELD_BYTES      = BT_COLS * BT_FIELD_ROWS
         ; The SHARED terrain and interface tiles occupy the same indices in
         ; every bank, which is what lets one environment tile map serve every
         ; formation.
-        jsr bt_form_index
+        jsr bt_scene_index
         tay
-        lda bt_form_chr, y
+        lda bt_scene_chr, y
         ldx #0                      ; R0: background $0000-$07FF
         jsr mmc3_set_chr_reg
         ; **FOUR SPRITE UNITS, THROUGH R2-R5.** One unit held a single shared
@@ -232,7 +232,7 @@ row_loop:
 ; never share an attribute quadrant with the battlefield.
 ; -----------------------------------------------------------------------------
 .proc bt_formation
-        jsr bt_form_ptr             ; ptr -> bt_form_tiles_<form>
+        jsr bt_scene_ptr            ; ptr -> bt_scene_tiles_<env>_<form>
         ldy #0
         lda (ptr), y                ; the tile count
         sta cnt0
@@ -663,7 +663,7 @@ emit:
 
         ; ---- the column header, so two bare figures are not ambiguous ----
         ldx #BT_UI_ROW + 1
-        lda #BT_PANEL_HP_COL
+        lda #BT_PANEL_HP_COL + BT_PANEL_DIGITS - 2
         jsr wtext_cursor
         lda #<bt_str_hp
         sta ptr
@@ -671,7 +671,7 @@ emit:
         sta ptr + 1
         jsr wtext_write
         ldx #BT_UI_ROW + 1
-        lda #BT_PANEL_MP_COL
+        lda #BT_PANEL_MP_COL + BT_PANEL_DIGITS - 2
         jsr wtext_cursor
         lda #<bt_str_mp
         sta ptr
@@ -705,7 +705,7 @@ slot_loop:
         bcs next_slot               ; a refusal draws nothing rather than junk
         lda #BT_PANEL_DIGITS
         sta cnt1
-        jsr wtext_dec
+        jsr wtext_decr              ; RIGHT ALIGNED, spaces not zeros -- §2
 
         ; ---- MP, the same way ----
         jsr bt_status_row
@@ -717,7 +717,7 @@ slot_loop:
         bcs next_slot
         lda #BT_PANEL_DIGITS
         sta cnt1
-        jsr wtext_dec
+        jsr wtext_decr
 
 next_slot:
         inc tmp7
@@ -1034,12 +1034,42 @@ redraw_cursor:
         rts
 .endproc
 
-.proc bt_form_ptr
+; -----------------------------------------------------------------------------
+; bt_scene_index -- A = env * BT_FORM_COUNT + form.
+;
+; **COMPOSITED ARTWORK MADE THE SCENE TWO-DIMENSIONAL.** 020-D §3: an enemy's
+; tiles used to be independent of the battlefield, so a formation needed one
+; tile list. A composite is not -- the same creature over grass and over a
+; stone floor are different patterns -- so the list, and the CHR bank that
+; holds it, are per (environment, formation) PAIR.
+; -----------------------------------------------------------------------------
+.proc bt_scene_index
+        jsr bt_env_index
+        ; env * BT_FORM_COUNT, by repeated addition: BT_FORM_COUNT is small
+        ; and generated, so a shift would assume it is a power of two.
+        sta tmp6
+        lda #0
+        ldx tmp6
+        beq add_form
+mul_loop:
+        clc
+        adc #BT_FORM_COUNT
+        dex
+        bne mul_loop
+add_form:
+        sta tmp6
         jsr bt_form_index
+        clc
+        adc tmp6
+        rts
+.endproc
+
+.proc bt_scene_ptr
+        jsr bt_scene_index
         tay
-        lda bt_form_tiles_lo, y
+        lda bt_scene_tiles_lo, y
         sta ptr
-        lda bt_form_tiles_hi, y
+        lda bt_scene_tiles_hi, y
         sta ptr + 1
         rts
 .endproc

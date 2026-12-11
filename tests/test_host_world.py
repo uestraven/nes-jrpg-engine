@@ -5353,12 +5353,16 @@ class HostBattleEnemyFacing(unittest.TestCase):
     ROOT = REPO / "assets" / "world" / "battle"
     SHEET = ROOT / "field.battletiles"
 
-    #: THE ENEMY COLOUR CONTRACT, stated in `field.battletiles`. The FILLER is
-    #: the environment's own flat ground colour, so an enemy's rectangle
-    #: blends into the battlefield in BOTH environments -- which is 020-C §5's
-    #: "palette-compatible compositing" without a per-pair composited tile
-    #: set. Colour 0 is forbidden: it is the shared backdrop at $3F00.
-    FILLER, ACCENT, BODY = 1, 2, 3
+    #: THE ENEMY COLOUR CONTRACT, stated in `field.battletiles`.
+    #:
+    #: **020-D §3 REPLACED THE FILLER COLOUR WITH A TRANSPARENCY MASK.**
+    #: 020-C matched an enemy's filler to a flat ground colour, which the
+    #: Executive confirmed is a material artistic defect: it hides the
+    #: rectangle only where the ground is uniformly that colour, and it erases
+    #: terrain texture, scenery and the horizon everywhere else inside the
+    #: box. `.` in the sheet now means "whatever the battlefield has here",
+    #: and the compositing happens at BUILD time.
+    TRANSPARENT, ACCENT, BODY = None, 2, 3
 
     #: §4's hierarchy, in pixels, inclusive. Non-overlapping on purpose.
     CLASSES = (("small", 16, 32), ("medium", 33, 48),
@@ -5373,7 +5377,7 @@ class HostBattleEnemyFacing(unittest.TestCase):
                 if name is not None:
                     out[name] = rows
                 name, rows = t[5:].strip(), []
-            elif re.fullmatch(r"[0-3]{8}", t):
+            elif re.fullmatch(r"[0-3.]{8}", t):
                 rows.append(t)
         if name is not None:
             out[name] = rows
@@ -5392,7 +5396,8 @@ class HostBattleEnemyFacing(unittest.TestCase):
                     for t in trow:
                         self.assertIn(t, tiles,
                                       f"{e['name']} names undefined tile {t}")
-                        row.extend(int(c) for c in tiles[t][y])
+                        row.extend(None if c == "." else int(c)
+                                   for c in tiles[t][y])
                     grid.append(row)
             out.append((e["name"], grid, e))
         self.assertGreaterEqual(
@@ -5447,7 +5452,7 @@ class HostBattleEnemyFacing(unittest.TestCase):
         for name, grid, _e in self.enemies():
             with self.subTest(enemy=name):
                 total = sum(1 for row in grid for v in row
-                            if v != self.FILLER)
+                            if v is not self.TRANSPARENT)
                 differing = sum(1 for row in grid
                                 for a, b in zip(row, row[::-1]) if a != b)
                 self.assertGreater(
@@ -5458,13 +5463,14 @@ class HostBattleEnemyFacing(unittest.TestCase):
 
     # ---- the colour contract ----------------------------------------------
 
-    def test_every_enemy_is_drawn_in_colours_the_battlefield_is_not(self):
-        """THE DEFECT BEHIND THE DEFECT, and §5's compositing answer.
+    def test_every_enemy_carries_a_transparency_mask(self):
+        """**020-D §3.** Not a filler colour -- a mask.
 
-        An enemy drawn in the filler colour is invisible and its negative
-        space is what the viewer reads. Colour 0 is worse than invisible: it
-        is the shared backdrop and OPAQUE, so it punches a hole in the
-        battlefield rather than showing what is behind it.
+        A filler colour hides the rectangle only where the ground is
+        uniformly that colour. The mask is what lets the battlefield's own
+        texture, scenery and horizon survive inside the enemy's box, and a
+        resource that still declares `filler` is stale rather than silently
+        ignored.
         """
         for name, grid, e in self.enemies():
             with self.subTest(enemy=name):
@@ -5472,14 +5478,28 @@ class HostBattleEnemyFacing(unittest.TestCase):
                 self.assertIn(self.BODY, used, f"{name} has no body pixels")
                 self.assertIn(self.ACCENT, used,
                               f"{name} has no accent pixels")
+                self.assertIn(
+                    self.TRANSPARENT, used,
+                    f"{name} has no transparent pixel anywhere, so it is "
+                    f"still a solid rectangle however its colours are chosen")
                 self.assertNotIn(
-                    0, used,
-                    f"{name} uses colour 0, which is the opaque shared "
-                    f"backdrop: in MEADOW it punches a black hole in the "
-                    f"sky, which is how the previous artwork read inside out")
-                self.assertEqual(
-                    e.get("filler", 1), self.FILLER,
-                    f"{name}'s filler is not colour {self.FILLER}")
+                    "filler", e,
+                    f"{name} still declares a `filler` colour; 020-D §3 "
+                    f"replaced it with the mask")
+
+    def test_every_enemy_has_a_transparent_margin_worth_compositing(self):
+        """A mask that is only a few pixels wide would composite correctly and
+        still read as a box. At least a tenth of the bounding box must be
+        see-through -- loose, and enough to refuse a rectangle."""
+        for name, grid, _e in self.enemies():
+            with self.subTest(enemy=name):
+                cells = len(grid) * len(grid[0])
+                clear = sum(1 for row in grid for v in row
+                            if v is self.TRANSPARENT)
+                self.assertGreater(
+                    clear, cells * 0.10,
+                    f"{name} is see-through in only {clear} of {cells} "
+                    f"pixels; that is a rectangle with a thin border")
 
     def test_every_enemy_stands_in_the_ground_palette(self):
         """§5: a grounded combatant is in the GROUND band, and that band's
@@ -5541,7 +5561,8 @@ class HostBattleEnemyFacing(unittest.TestCase):
             with self.subTest(enemy=name):
                 w, h = len(grid[0]), len(grid)
                 px = [(x, y) for y, row in enumerate(grid)
-                      for x, v in enumerate(row) if v != self.FILLER]
+                      for x, v in enumerate(row)
+                      if v is not self.TRANSPARENT]
                 self.assertTrue(px, f"{name} has no artwork at all")
                 xs = [a for a, _ in px]
                 ys = [b for _, b in px]
@@ -5665,30 +5686,207 @@ class HostBattleEnemyFacing(unittest.TestCase):
 
     # ---- §7: simultaneously mapped background CHR --------------------------
 
-    def test_no_formation_needs_more_than_one_background_window(self):
-        """§7 asks for SIMULTANEOUSLY MAPPED capacity, which is the figure
-        that binds -- not the total. One 2 KiB window is 128 tiles, and the
-        four sizes together need more; the compiler packs formations into
-        windows and no single formation may exceed one."""
+    def test_no_scene_needs_more_than_one_background_window(self):
+        """§7 and 020-D §4 ask for SIMULTANEOUSLY MAPPED capacity, which is
+        the figure that binds -- not the total.
+
+        **020-D MADE THE UNIT A (ENVIRONMENT, FORMATION) PAIR.** Composited
+        artwork depends on what is behind it, so the same creature over grass
+        and over a stone floor are different patterns and a SCENE is a pair.
+        One 2 KiB window is 128 tiles; the compiler packs scenes into windows
+        and no single scene may exceed one.
+        """
         gen = REPO / "build" / "generated" / "world_battle_data.inc"
         if not gen.exists():
             self.skipTest("run `make world-assets` first")
         text = gen.read_text()
-        m = re.search(r"^bt_form_chr:\n\s*\.byte ([0-9, ]+)", text, re.M)
-        self.assertIsNotNone(m, "bt_form_chr was not emitted")
+        m = re.search(r"^bt_scene_chr:\n\s*\.byte ([0-9, ]+)", text, re.M)
+        self.assertIsNotNone(m, "bt_scene_chr was not emitted")
         units = [int(x) for x in m.group(1).split(",")]
         b = support.battle_resources()
-        self.assertEqual(len(units), len(b["formations"]),
-                         "bt_form_chr has one entry per formation")
+        self.assertEqual(
+            len(units), len(b["environments"]) * len(b["formations"]),
+            "bt_scene_chr has one entry per (environment, formation) pair")
         for u in units:
             self.assertEqual(u % 2, 0,
                              f"CHR unit {u} is not the base of a 2 KiB pair")
-        # the shared tiles must sit at the SAME indices in every bank, or one
-        # environment tile map could not serve every formation
-        self.assertIn("bt_env_tiles_0:", text)
-        self.assertEqual(len(set(units)) <= 2, True,
-                         f"{len(set(units))} background banks; the 80x80 case "
-                         f"needs a second and nothing needs a third")
+            self.assertLessEqual(u + 1, 255, "a bank runs past CHR unit 255")
+        # AND THE OLD PER-FORMATION TABLE MUST BE GONE, or the ROM could read
+        # a bank that does not match the tiles it is about to write.
+        self.assertNotIn("bt_form_chr:", text,
+                         "the per-formation CHR table survived; a composited "
+                         "scene's bank depends on the environment too")
+
+    def test_a_transparent_cell_costs_no_vram_write(self):
+        """**THE REASON COMPOSITING IS AFFORDABLE AT ALL.** A cell whose mask
+        is entirely clear needs no tile and no write: the battlefield already
+        holds the right tile, untouched. So every scene's emitted tile list
+        must be SHORTER than the enemies' cell count."""
+        gen = REPO / "build" / "generated" / "world_battle_data.inc"
+        if not gen.exists():
+            self.skipTest("run `make world-assets` first")
+        text = gen.read_text()
+        b = support.battle_resources()
+        sizes = {e["name"]: (len(e["tiles"][0]), len(e["tiles"]))
+                 for e in b["enemies"]}
+        found = 0
+        for ei in range(len(b["environments"])):
+            for fi, f in enumerate(b["formations"]):
+                cells = sum(sizes[m["enemy"]][0] * sizes[m["enemy"]][1]
+                            for m in f["members"])
+                m = re.search(
+                    rf"^bt_scene_tiles_{ei}_{fi}:\n\s*\.byte (\d+)",
+                    text, re.M)
+                self.assertIsNotNone(
+                    m, f"bt_scene_tiles_{ei}_{fi} was not emitted")
+                wrote = int(m.group(1))
+                found += 1
+                with self.subTest(env=ei, formation=f["name"]):
+                    self.assertLess(
+                        wrote, cells,
+                        f"the scene writes {wrote} tiles for {cells} cells, "
+                        f"so no cell was skipped -- a fully transparent cell "
+                        f"must cost nothing")
+                    self.assertGreater(wrote, 0, "the scene writes nothing")
+        self.assertEqual(found,
+                         len(b["environments"]) * len(b["formations"]))
+
+    def test_the_composite_preserves_the_tile_behind_the_mask(self):
+        """**020-D §3, CHECKED AGAINST THE BUILT CHR IMAGE.**
+
+        For every composited tile the compiler emitted, every pixel where the
+        enemy's mask is clear must equal the pixel of the battlefield tile
+        that was behind it, and every opaque pixel must equal the enemy's. A
+        flat-filler build fails the first half by construction: it would show
+        the filler colour where the terrain's texture belongs.
+        """
+        chr_path = REPO / "build" / "generated" / "world_chr.bin"
+        gen = REPO / "build" / "generated" / "world_battle_data.inc"
+        if not (chr_path.exists() and gen.exists()):
+            self.skipTest("run `make world-assets` first")
+        img = chr_path.read_bytes()
+        tiles = self.tiles()
+        b = support.battle_resources()
+        codes = b["codes"]
+        sizes = {e["name"]: e for e in b["enemies"]}
+        text = gen.read_text()
+        m = re.search(r"^bt_scene_chr:\n\s*\.byte ([0-9, ]+)", text, re.M)
+        units = [int(x) for x in m.group(1).split(",")]
+
+        def decode(unit, index):
+            at = unit * 1024 + index * 16
+            out = []
+            for y in range(8):
+                lo, hi = img[at + y], img[at + 8 + y]
+                out.append([((lo >> (7 - x)) & 1) | (((hi >> (7 - x)) & 1) << 1)
+                            for x in range(8)])
+            return out
+
+        nf = len(b["formations"])
+        checked = 0
+        for ei, env in enumerate(b["environments"]):
+            grid = support.battlefield_grid(env)
+            for fi, f in enumerate(b["formations"]):
+                unit = units[ei * nf + fi]
+                body = text[text.index(f"bt_scene_tiles_{ei}_{fi}:"):]
+                body = body[:body.index("\n\n")]
+                nums = [int(x) for ln in body.splitlines()
+                        if ".byte" in ln
+                        for x in ln.split(".byte")[1].split(";")[0].split(",")]
+                trip = nums[1:]
+                want = {}
+                for mem in f["members"]:
+                    e = sizes[mem["enemy"]]
+                    for r, trow in enumerate(e["tiles"]):
+                        for c, tname in enumerate(trow):
+                            want[(mem["col"] + c, mem["row"] + r)] = tname
+                for i in range(nums[0]):
+                    col, row, idx = trip[i * 3], trip[i * 3 + 1], trip[i * 3 + 2]
+                    enemy = tiles[want[(col, row)]]
+                    under = tiles[codes[grid[row][col]]["tile"]]
+                    got = decode(unit, idx)
+                    for y in range(8):
+                        for x in range(8):
+                            ch = enemy[y][x]
+                            expect = (int(under[y][x]) if ch == "."
+                                      else int(ch))
+                            checked += 1
+                            if got[y][x] != expect:
+                                self.fail(
+                                    f"{env['name']}/{f['name']} tile "
+                                    f"({col},{row}) pixel ({x},{y}) is "
+                                    f"{got[y][x]} and the composite of "
+                                    f"{want[(col, row)]} over "
+                                    f"{codes[grid[row][col]]['tile']} is "
+                                    f"{expect}")
+        self.assertGreater(checked, 20000,
+                           f"only {checked} pixels were compared; the "
+                           f"composite check is not reaching the data")
+
+
+class HostBattlePanelMirror(unittest.TestCase):
+    """`support`'s panel constants must equal `world.inc`'s.
+
+    **THEY DRIFTED ONCE AND THE SYMPTOM BLAMED THE ROM.** 020-D moved the
+    status panel's fields -- an eight-character name and right-aligned figures
+    -- and the test mirror kept 020-C's columns, so a numeric test read one
+    column left of the HP field and reported leading-zero suppression as
+    broken while the panel was perfectly correct. Twenty minutes went into the
+    wrong half of the system.
+    """
+
+    INC = REPO / "src" / "world" / "world.inc"
+
+    def rom_constants(self):
+        out = {}
+        for m in re.finditer(r"^(BT_PANEL_\w+)\s*=\s*(\d+)",
+                             self.INC.read_text(), re.M):
+            out[m.group(1)] = int(m.group(2))
+        return out
+
+    def test_every_panel_constant_matches(self):
+        rom = self.rom_constants()
+        self.assertGreaterEqual(len(rom), 5,
+                                f"found only {sorted(rom)} in world.inc")
+        for name, value in rom.items():
+            with self.subTest(constant=name):
+                self.assertTrue(hasattr(support, name),
+                                f"support does not mirror {name}")
+                self.assertEqual(getattr(support, name), value,
+                                 f"{name} is {getattr(support, name)} in "
+                                 f"support and {value} in world.inc")
+
+    def test_the_three_fields_fill_the_panel_interior_exactly(self):
+        """Sixteen columns, and the arithmetic is what restored the
+        eight-character roster-name contract 020-D §2 asked about."""
+        rom = self.rom_constants()
+        width = (rom["BT_PANEL_NAME_MAX"] + 2 * rom["BT_PANEL_DIGITS"])
+        self.assertEqual(width, 16,
+                         f"the fields span {width} of the panel's sixteen "
+                         f"interior columns")
+        self.assertEqual(rom["BT_PANEL_HP_COL"],
+                         rom["BT_PANEL_NAME_COL"] + rom["BT_PANEL_NAME_MAX"])
+        self.assertEqual(rom["BT_PANEL_MP_COL"],
+                         rom["BT_PANEL_HP_COL"] + rom["BT_PANEL_DIGITS"])
+
+    def test_the_name_field_is_the_full_roster_contract(self):
+        """§2: do not silently establish a narrower display restriction as a
+        permanent engine limitation."""
+        rom = self.rom_constants()
+        self.assertEqual(
+            rom["BT_PANEL_NAME_MAX"], support.PTY_NAME_MAX,
+            "the battle panel's name field is narrower than the roster's")
+
+    def test_the_panel_uses_the_right_aligned_decimal(self):
+        src = (REPO / "src" / "world" / "battle.s").read_text()
+        body = src[src.index(".proc bt_status_all"):]
+        body = body[:body.index("\n.endproc")]
+        self.assertIn("jsr wtext_decr", body,
+                      "the panel does not use the right-aligned decimal, so "
+                      "its figures still carry leading zeros")
+        self.assertNotIn("jsr wtext_dec\n", body,
+                         "the panel still calls the zero-padded decimal")
+        self.assertNotIn("jsr wtext_dec16", body)
 
 
 class HostBattleCommandCursor(unittest.TestCase):

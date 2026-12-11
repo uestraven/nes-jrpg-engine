@@ -443,100 +443,83 @@ H.run(function()
           "battle-no-bad-text: wtext_bad is " .. H.u8("wtext_bad") ..
           "; the scene made an out-of-range text request")
 
-  -- ================================ EVERY FORMATION, AS THE SCREEN SHOWS IT
-  -- The Executive's re-review covers item 6, the enemy artwork and the three
-  -- formations, so each one is captured from the frame this authentic run
-  -- actually rendered. B HELD + SELECT cycles the formation; SELECT alone
-  -- changes the environment, which is why both go down together.
+  -- ============== EVERY FORMATION IN EVERY ENVIRONMENT, AS RENDERED =====
+  -- 020-D §6 asks for all four formations in BOTH environments, because
+  -- composited artwork depends on what is behind it: the same creature over
+  -- grass and over a stone floor are different CHR entirely, in different
+  -- banks. Each capture is the frame this authentic run actually rendered.
+  --
+  -- B HELD + SELECT cycles the formation; SELECT alone changes the
+  -- environment, which is why both go down together for the formation.
   --
   -- `bt_sel` PACKS BOTH SELECTIONS -- environment in bits 0-3, formation in
-  -- bits 4-7 -- so the formation is the high nibble.
-  -- **THE COUNT IS DISCOVERED, NOT ASSUMED.** This loop was written when
-  -- there were three formations; 020-C §4 adds the 80x80 feasibility case as
-  -- a fourth and the hardcoded 3 reported the selector as failing to wrap.
-  -- Cycle until it returns to where it started, bounded, and capture each.
-  local shotFor = { "battle-formation-grubs", "battle-formation-mixed",
-                    "battle-formation-warden", "battle-formation-colossus",
-                    "battle-formation-5", "battle-formation-6" }
+  -- bits 4-7.
+  local formSlug = { "grubs", "mixed", "warden", "colossus",
+                     "form5", "form6" }
+  local envSlug = { "meadow", "cavern", "env3" }
+  local startEnv = H.u8("bt_sel") & 0x0F
   local startForm = H.u8("bt_sel") >> 4
-  H.check(startForm == 0,
-          "battle-formation-start: the scene opened on formation " ..
-          startForm .. ", expected 0")
-  local nForms = 0
-  for i = 1, 8 do
-    local which = startForm + i - 1
-    -- Wait for the recomposition to settle before looking or capturing: a
-    -- formation change asks the fixed-bank caller for a forced-blank reload.
-    H.wait(4)
-    H.check(waitBattleVisible(),
-            "battle-formation-visible-" .. which ..
-            ": the scene never settled after a formation change")
-    H.check((H.u8("bt_sel") >> 4) == which,
-            "battle-formation-index: bt_sel's high nibble is " ..
-            (H.u8("bt_sel") >> 4) .. ", expected " .. which)
-    -- THE BACKGROUND CHR BANK A FORMATION ASKED FOR. 020-C §4's 80x80 needs
-    -- its own 2 KiB window; R0 must hold whatever the compiler assigned.
-    H.check(H.u8("mmc3_banks", 0) % 2 == 0 and H.u8("mmc3_banks", 0) >= 14,
-            "battle-formation-chr: R0 is " .. H.u8("mmc3_banks", 0) ..
-            ", which is not a battle background bank")
-    -- THE ENEMY ARTWORK REACHED THE FRAMEBUFFER. The enemies occupy the
-    -- left of the battlefield; a formation that composed nothing would leave
-    -- that region at the environment's own colours, so this requires several
-    -- distinct colours there AND the formation's name in the message line.
-    local n = regionColours(16, 64, 140, 140)
-    H.check(n >= 3,
-            "battle-formation-rendered-" .. which .. ": the enemy region " ..
-            "shows " .. n .. " distinct colour(s); the formation's artwork " ..
-            "is not reaching the framebuffer")
-    H.screenshot(shotFor[which + 1] or ("battle-formation-" .. which))
-    nForms = which + 1
-    -- Advance to the next formation.
-    H.holdMany({ "b", "select" }, 2)
-    H.holdMany({}, 2)
+  H.check(startEnv == 0 and startForm == 0,
+          "battle-selection-start: the scene opened on environment " ..
+          startEnv .. " formation " .. startForm .. ", expected 0/0")
+
+  local nEnv, nForm = 0, 0
+  for ei = 1, 4 do
+    local env = startEnv + ei - 1
+    nForm = 0
+    for fi = 1, 8 do
+      local form = startForm + fi - 1
+      H.wait(4)
+      H.check(waitBattleVisible(),
+              "battle-scene-visible-" .. env .. "-" .. form ..
+              ": the scene never settled")
+      H.check((H.u8("bt_sel") & 0x0F) == env
+              and (H.u8("bt_sel") >> 4) == form,
+              "battle-scene-index: bt_sel is " ..
+              string.format("$%02X", H.u8("bt_sel")) .. ", expected " ..
+              "environment " .. env .. " formation " .. form)
+      -- THE BACKGROUND CHR BANK THIS SCENE ASKED FOR. Composited artwork is
+      -- per (environment, formation), so R0 follows BOTH.
+      H.check(H.u8("mmc3_banks", 0) % 2 == 0
+              and H.u8("mmc3_banks", 0) >= 14,
+              "battle-scene-chr: R0 is " .. H.u8("mmc3_banks", 0) ..
+              ", which is not a battle background bank")
+      -- THE ARTWORK REACHED THE FRAMEBUFFER. The enemies occupy the left of
+      -- the combat surface; a scene that composed nothing would show only
+      -- the environment's own colours there.
+      local n = regionColours(8, 48, 148, 126)
+      H.check(n >= 3,
+              "battle-scene-rendered-" .. env .. "-" .. form ..
+              ": the enemy region shows " .. n .. " distinct colour(s)")
+      checkCursor("battle-cursor-" .. env .. "-" .. form, H.u8("bt_cmd"))
+      H.screenshot("battle-" .. (envSlug[env + 1] or ("env" .. env)) .. "-"
+                   .. (formSlug[form + 1] or ("form" .. form)))
+      nForm = form + 1
+      H.holdMany({ "b", "select" }, 2)
+      H.holdMany({}, 2)
+      H.wait(4)
+      if not waitBattleVisible() then break end
+      if (H.u8("bt_sel") >> 4) == startForm then break end
+    end
+    H.check(nForm >= 4,
+            "battle-formation-count: only " .. nForm ..
+            " formation(s) were visited in environment " .. env)
+    nEnv = env + 1
+    H.press("select")
     H.wait(4)
     if not waitBattleVisible() then break end
-    if (H.u8("bt_sel") >> 4) == startForm then break end
+    if (H.u8("bt_sel") & 0x0F) == startEnv then break end
   end
-  H.check(nForms >= 4,
-          "battle-formation-count: only " .. nForms .. " formation(s) were " ..
-          "visited; 020-C §4 adds the 80x80 case to the three of §8")
-  -- Back where it started, so the return checks below are unaffected.
-  H.check((H.u8("bt_sel") >> 4) == startForm,
-          "battle-formation-cycled: the formation selector did not return " ..
-          "to " .. startForm .. " after " .. nForms .. " changes")
+  H.check(nEnv >= 2,
+          "battle-environment-count: only " .. nEnv ..
+          " environment(s) were visited; §6 asks for both")
+  H.check((H.u8("bt_sel") & 0x0F) == startEnv
+          and (H.u8("bt_sel") >> 4) == startForm,
+          "battle-selection-cycled: the selectors did not return to " ..
+          startEnv .. "/" .. startForm)
   H.check(waitBattleVisible(),
-          "battle-formation-settled: the scene never settled after the " ..
-          "formation sweep")
-  checkCursor("battle-cursor-after-formations", H.u8("bt_cmd"))
-
-  -- ================================ THE SECOND ENVIRONMENT, AND THE CURSOR
-  -- §2 requires the selection indicator be obvious against BOTH battlefields.
-  -- The command panel is background palette 3, which is identical in MEADOW
-  -- and CAVERN by construction -- but "by construction" is the claim, so it
-  -- is captured and checked rather than asserted from the resource file.
-  local env0 = H.u8("bt_sel") & 0x0F
-  H.press("select")
-  H.wait(4)
-  H.check(waitBattleVisible(),
-          "battle-environment-visible: the scene never settled after an " ..
-          "environment change")
-  H.check((H.u8("bt_sel") & 0x0F) ~= env0,
-          "battle-environment-changed: bt_sel's low nibble is still " ..
-          env0)
-  checkCursor("battle-cursor-second-environment", H.u8("bt_cmd"))
-  H.check(regionColours(16, 64, 140, 140) >= 3,
-          "battle-environment-rendered: the second environment's enemy " ..
-          "region is not reaching the framebuffer")
-  H.screenshot("battle-cavern")
-  -- Back to the first environment so the return comparison is unaffected.
-  H.press("select")
-  H.wait(4)
-  H.check(waitBattleVisible(),
-          "battle-environment-restored: the scene never settled on the " ..
-          "way back")
-  H.check((H.u8("bt_sel") & 0x0F) == env0,
-          "battle-environment-cycled: the environment selector did not " ..
-          "return to " .. env0)
+          "battle-selection-settled: the scene never settled after the sweep")
+  checkCursor("battle-cursor-after-sweep", H.u8("bt_cmd"))
 
   -- ============================================= RETURN TO EXPLORATION ===
   local mx, my = H.u8("player_mt_x"), H.u8("player_mt_y")
