@@ -190,13 +190,146 @@ test asserts it; the CHR image is byte-identical; `Q_BUDGET_WORLD` is still 84.
 
 ## 6. Verification — §5
 
-<!-- VERIFICATION -->
+Every item below was executed and its result observed. §5 authorises targeted
+verification, and **the authoritative full gate is deferred to M2-C** by §5's
+own allowance — so what is here is the targeted set, named precisely.
+
+### Targeted tests
+
+| | |
+|---|---|
+| `tests/test_emulated_text.py`, whole file | **45 / 45**, 0 failed — M2-B's 22 plus **23 new** |
+| host text and font classes | **28 / 28** — M2-B's 19 plus **9 new** |
+| **new tests total** | **32** |
+
+The 23 new emulated tests are `EmulatedProductionTextColumnBounds` (17) and
+`EmulatedProductionTextFillBudget` (6); the 9 new host tests are
+`HostTextColumnBoundAndFillAccounting`.
+
+**§2's checklist, and where each item is covered:**
+
+| §2 requires | Covered by |
+|---|---|
+| column 32 rejected | `test_column_32_is_refused`, + forced blank |
+| column 255 rejected | `test_column_255_is_refused`, + forced blank |
+| invalid columns on row 29 | `test_column_32_on_row_29_is_refused`, `…255_on_row_29_at_length_one…`, `…16_character_write_at_column_32_on_row_29…` |
+| invalid rows | `test_an_invalid_row_is_still_refused` — rows 30, 31, 200, 255 |
+| requests crossing a row boundary | `…crossing_a_row_boundary_is_still_refused`, `…a_string_crossing…` |
+| strings, decimal and clearing, **both modes** | all three emitters; `wtext_dec8` and `wtext_dec16` have their own cases |
+| rejected ⇒ carry set | asserted on every rejection |
+| rejected ⇒ right counter | `wtext_bad` +1 **and** `wtext_refused` +0, both directions |
+| rejected ⇒ queue unchanged | `ppubuf_len` compared across the call |
+| rejected ⇒ no nametable or attribute change | **all 1,024 bytes of `$2000-$23FF`** compared, with no frame run between the snapshots |
+| valid edges retained | column 31 row 29 × 1 (both modes), column 16 + 16 chars, `dec8` at column 29 row 29 |
+
+**Two deliberate choices in that coverage.** The rejection oracle runs **no
+frames** between its snapshots, because the probe rewrites its text rows every
+frame and would otherwise change nametable 0 for reasons unrelated to the
+request — `ppubuf_len` unchanged proves nothing was *queued* and the byte
+comparison proves nothing was written *directly*, which covers both of
+`wtext_emit`'s paths. And **forced blank is made real**: PPUMASK is written as
+well as the `ppu_mask` shadow, because zeroing the shadow alone would take the
+direct path with rendering still enabled, which invariant 4 forbids and which
+would make the test describe something the hardware cannot do.
+
+### Negative controls — all seven, both halves
+
+`tools/run_farcall_controls.sh`, exit 0.
+
+| Control | Must fail | Must still pass |
+|---|---|---|
+| **`break_wtext_column.py`** (new) | `test_column_32_on_row_29_is_refused` — **FAILED as required** | `test_an_invalid_row_is_still_refused` **and** `test_one_character_at_column_31_row_29_is_accepted` — **both passed** |
+| `break_wtext_range.py` | the row-30 refusal — FAILED as required | the legal edge — passed |
+| `break_wtext_base.py` | `EmulatedProductionText` — FAILED | `…TextLimits` — passed |
+| `break_wtext_no_refusal.py` | `…TextQueuePressure` — FAILED | `…TextLimits` — passed |
+| `break_farcall_no_restore.py` | the bank is restored — FAILED | the return value survives — passed |
+| `break_farcall_wrong_bank.py` | the banked data read — FAILED | the bank is restored — passed |
+| `break_farcall_return_context.py` | the return value survives — FAILED | the bank is restored — passed |
+
+**The new control has TWO must-pass halves and they are the point.** 018-A put
+the column bound in `wtext_cursor` while the row and wrap bounds stayed in
+`wtext_check`, so removing the column bound must leave **every row case
+passing** — which is precisely why the defect survived M2-B's 951-test gate,
+stated as an executable fact rather than an explanation.
+
+**`break_wtext_range.py` had to be re-anchored.** Its patch target quoted
+comment text that 018-A rewrote, so it would have **failed to apply rather
+than failed to discriminate** — reporting nothing useful. It now anchors on
+the two instruction sequences, and a host test forbids prose anchors.
+
+### Independent emulator — the authentic text item
+
+| | |
+|---|---|
+| `make mesen-qualify --only world-text` | **exit 0, 16 checks, 0 failed**, 2.1 s |
+| mode | **authentic**, 0 mutating calls |
+| screenshot | `text-screen`, 4,510 bytes, **crc32 `332B5B6E`** |
+
+The rendered output is unchanged by the correction, which is the expected
+result: nothing the probe draws was ever out of bounds.
+
+### Mapper-write timing
+
+`tools/measure_water_vblank.py` on the corrected production ROM, across the
+production route and synthetic states 0, 1 and 9 over 16 phase offsets.
+Evidence: `evidence/m2b-text/prod_water_vblank_018a.txt`.
+
+| | [M] |
+|---|--:|
+| rendering-enabled R0 animation writes | **1,308** |
+| **writes outside vertical blank** | **0** |
+| writes after a partial NMI drain | **0** |
+| **minimum remaining vblank** | **111 cycles** (state 9) |
+| per workload | route 113, state 0 115, state 1 113, state 9 **111** |
+
+**Identical to M2-B and to M1-E.** The correction adds nine bytes to fixed
+bank 63 and nothing to the NMI's path, so the 111-cycle cliff is unmoved —
+and that is the figure an audio driver will have to fit inside.
+
+### Determinism
+
+| | |
+|---|---|
+| `make validate` | **exit 0** — complete second build, byte for byte |
+| `make world-validate` | **exit 0** |
+
+### What this verification is not
+
+**The full 951-test gate was not re-run**, by §5's explicit allowance, and is
+to be consolidated with M2-C. What ran is the text renderer's whole emulated
+and host surface, every control, the authentic Mesen item, the timing
+qualification and both determinism checks. **Every figure here is sampled**;
+M1-D.0's fourth acceptance condition applies.
 
 ---
 
 ## 7. ROM identity
 
-<!-- ROMS -->
+| | |
+|---|---|
+| M1 closure, owner-accepted | `2e14dbc32e542374928d1b1b62112da5cf67852e452fb211544c90eb2e402cfb` |
+| after M2-A | `e61305e9098373ad13742e47198bb0a2343ee5b46c130b97f76328cd88ca8954` |
+| after M2-B | `5b4c6ce44feeb86d695a8e581d9055c8367884115fc72870e1e186a798e8a779` |
+| **after 018-A** | **`4e0cc61d71f36b5d35103aa411823a4041125fbdb091d0beece51eec4da12c53`** |
+| the text fixture | `6918865d490f07f3fb20371ae5aecbfa66d60c93d12b034a9c4cf8ebdedacd31` |
+
+**The other fixtures changed too, and that is correct**: `axis-fixture` and
+`capacity-fixture` are recursive `$(MAKE) world` builds and so contain
+`wtext.o`. Axis `cb8e09bb…`, capacity `f91c1945…`, probe `3a83e600…`.
+
+**A confirmation worth recording.** The production ROM hash was
+`4e0cc61d…` both before and after the commit, while the diagnostic ROM's
+changed (`e681f27b…` → `fbe752ce…`). That is the documented asymmetry holding:
+`build_id` is embedded only in `src/diagnostics/*`, so the diagnostic ROM
+tracks the commit by design and the production ROM does not.
+
+### Appearance
+
+**Unchanged, and no owner visual evaluation is required** (§6). Nothing in the
+production ROM calls the renderer, so the correction is nine bytes of
+unreachable code. The `text-screen` screenshot is byte-for-byte the same
+image as M2-B's — crc32 `332B5B6E` — because the demonstration probe never
+made an out-of-bounds request.
 
 ---
 
