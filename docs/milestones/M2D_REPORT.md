@@ -418,7 +418,78 @@ has **109** cycles rather than 111.
 
 ## 8. Qualification — §11
 
-<!-- QUALIFICATION -->
+Every item was executed and its result observed. Evidence lives in
+`evidence/m2d-battle/`.
+
+### The reconciled regression gate
+
+| | |
+|---|---|
+| command | `make test-parallel`, four workers |
+| **tests expected / executed** | **1,126 / 1,126** |
+| passed | **1,126** |
+| failed / errored / **skipped** | **0 / 0 / 0** |
+| missing / duplicated / unexpected | **0 / 0 / 0** |
+| wall clock | ~26 min, slowest worker |
+| **verdict** | **PASS** |
+
+**+74 on M2-C's 1,052**: 42 emulated battle tests, 16
+`HostBattleSceneContract`, 7 `HostBattleCharacterDesigns`, 4
+`HostM2dValidationPackage`, 3 `HostGeneratedIncludePlacement`, 2
+`HostFixtureResourceTrees`.
+
+**THE GATE FAILED TWICE BEFORE IT PASSED, AND BOTH FAILURES WERE STALE
+ASSERTIONS OF MINE** — §10 records all three corrections. The third was an
+**unexpected skip**, which the gate treats as a failure condition and which I
+had seen locally as `OK (skipped=1)` without chasing it. A gate run must
+report zero skips; that skip was a defect in the test, not a tolerable
+outcome.
+
+### Sustained stability runs
+
+The three 36,230-frame runs are in this inventory and passed. They are also
+most of the gate's duration: a worker carrying one takes ~1,490 s against
+~831 s for a worker carrying none.
+
+### Authentic Mesen qualification
+
+| | |
+|---|---|
+| command | `make mesen-qualify` |
+| **items / checks / failed** | **44 / 1,893 / 0** |
+| M2-D's new item | **`world-battle`**, 44 checks, **authentic**, **0 mutating calls** |
+| previously | 43 items / 1,849 checks |
+| screenshots | `battle-menu`, `battle-targeting`, `battle-returned` |
+
+`world-battle` drives the **entry gesture, the command menu, targeting, the
+demonstration dispatch and the exit through the controller** and reads
+`emu.getScreenBuffer()` — which is the one kind of evidence the Python
+emulator cannot give, because it models PPU memory and not video. Every
+expected tile index is computed in the script from the documented font
+contract.
+
+**Four of its checks were wrong before the engine was**, and each is recorded
+at its site: `H.oam()` does not exist (the harness exposes `H.oam8`); screen
+row 4 of the meadow is a **uniform sky** and legitimately has one colour;
+`demo_redraw` reads zero throughout `load_scene` so the exit wait needed a
+*settled* state; and a single screen row is the wrong oracle for "there is
+artwork here" — it now samples the whole battlefield region.
+
+### Mapper-write timing, determinism, artifacts
+
+| | |
+|---|---|
+| water sweep | **1,308 writes, 0 outside vblank**; margins 113 / 115 / 113 / **109** — see §7a |
+| `make validate` | **exit 0**, complete second build, byte for byte |
+| `make world-validate` | **exit 0** |
+| `release/`, `release-demo/`, `release-engine/`, `evidence/owner-validation/` | **untouched**, verified with `git status` |
+
+### What this qualification is not
+
+**Every figure is sampled.** §11 forbids describing a sampled maximum as an
+exhaustive worst case, and M1-D.0's fourth acceptance condition applies: the
+timing, OAM, scanline, queue and stack figures are maxima over the frames
+these tools actually executed.
 
 ---
 
