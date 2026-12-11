@@ -1,5 +1,30 @@
 # M2-A implementation report: bank-switched execution
 
+> **ACCEPTED** — assignment 018 §1 records architectural acceptance of the
+> far-call implementation, which is retained unchanged.
+>
+> **AND FIVE EVIDENCE CORRECTIONS, which §1 requires and which change figures
+> published below.** `BANKED_EXECUTION.md` §10 is the full record:
+>
+> 1. **what a caller pays is 149 cycles, not 184.** The 184 includes 41 cycles
+>    of the probe's own work and excludes the caller's `jsr`; trampoline
+>    overhead is **143** and only that generalises;
+> 2. **nested calls are designed safe and NOT QUALIFIED.** No nested call has
+>    ever executed; production must not nest until it is qualified;
+> 3. **stack frames accumulate at 5 bytes per level and the NMI pays 10
+>    ONCE** — depth *n* is 5*n* + 10, not 15*n*. "15 bytes per level" below is
+>    wrong;
+> 4. **an invalid target bank is UNCONTROLLED EXECUTION**, not an inherent CPU
+>    jam caused by opcode `$FF`. `$FF` is `ISC abs,X` and executes;
+> 5. **the 4,644-cycle idle figure is not unreserved capacity.** The
+>    4,500-cycle reservation sits inside it, leaving **144 cycles** — so one
+>    far call per frame already exceeds the unreserved margin and is charged
+>    to the reservation. The "4.0% of idle slack" framing is withdrawn.
+>
+> The sections below are the report as submitted, except where a figure is
+> annotated. Measurement evidence:
+> `evidence/m2a-farcall/farcall.txt`.
+
 **Assignment 017.** The minimum reusable far-call convention, implemented,
 measured and qualified. **No combat mechanics, no memory overlays, no audio,
 no production text rendering** — §3, §9 and §10 each forbid one of those and
@@ -204,10 +229,11 @@ Evidence: `evidence/m2a-farcall/farcall.txt`.
 
 | | measured |
 |---|--:|
-| **round trip, uninterrupted** | **184 cycles** — min = median = max over 8,499 calls |
+| **what a caller pays** | **149 cycles** [corrected by §1: 143 trampoline + 6 for the caller's `jsr`] |
+| probe round trip, uninterrupted | **184 cycles** — min = median = max; **includes 41 cycles of probe work** |
 | round trip with an NMI inside | up to 871 |
 | **stack per nesting level** | **5 bytes** |
-| **stack with an NMI in flight** | **15 bytes** |
+| **stack: the NMI's contribution, ONCE** | **10 bytes** — depth *n* is 5*n* + 10 [corrected by §1] |
 | **MMC3 writes per call** | **4** |
 | fixed-bank code | 26 bytes |
 | persistent RAM | 4 bytes |

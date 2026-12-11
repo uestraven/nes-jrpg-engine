@@ -222,15 +222,13 @@ call site rather than of the data. What stands in for it:
 
 1. **No runtime validation of `far_bank` or `far_addr`, and a wrong bank is
    worse than wrong data.** §7 gives the reasoning and the three things that
-   stand in for it. But the consequence deserves stating plainly, because
-   M2-A found it the hard way: a target bank that holds **no code** is `$FF`
-   filler, and `$FF` is an undocumented opcode. The verification emulator
-   raises on it; on real hardware it is `ISC $xxxx,X` and in practice the
-   console is dead. **A wrong target bank is not a wrong answer, it is a
-   jammed CPU** — which is also why `tools/break_farcall_wrong_bank.py` needed
-   a decoy routine in bank 3 before it could discriminate anything.
-2. **No nesting-depth limit.** The bound is the stack page and the budget
-   figure is 15 bytes per level.
+   stand in for it. **A wrong target bank is UNCONTROLLED EXECUTION**: the CPU
+   runs whatever bytes are there with no defined behaviour and no diagnostic.
+   §10.4 — and note the earlier claim that `$FF` *jams* the CPU was wrong.
+2. **NESTED CALLS ARE NOT QUALIFIED.** The design is safe — §4 — but no
+   nested call has ever executed, so production code must not nest until
+   nesting is explicitly qualified. §10.2. The stack budget is 5 bytes per
+   level plus 10 once for an NMI, not 15 per level. §10.3.
 3. **X and Y do not survive the call.** A convention that preserved them would
    cost about 35 more cycles and three more stack bytes; nothing needs it yet.
 4. **One far call per frame is the qualified cadence.** 184 cycles is about
@@ -250,10 +248,12 @@ call site rather than of the data. What stands in for it:
 
 | | measured |
 |---|--:|
-| **round trip, uninterrupted** | **184 cycles** — min, median and max over 8,499 calls |
+| **what a caller pays for the convention** | **149 cycles** — 143 of trampoline plus the caller's 6-cycle `jsr`. §10.1 |
+| probe round trip, for comparison | 184 — includes 41 cycles of the probe's own work |
 | round trip with an NMI inside | up to 871, of which the handler is most |
 | MMC3 register writes per call | **4** — two switches, each a `$8000` and an `$8001` |
-| stack per level | 5 bytes, 15 with an NMI in flight |
+| stack: per nesting level | **5 bytes, accumulating** |
+| stack: the NMI, **once** | **10 bytes**, so depth *n* is 5*n* + 10. §10.3 |
 | **fixed-bank code** | **26 bytes** |
 | **persistent RAM** | **4 bytes** |
 
@@ -263,22 +263,108 @@ not depend on what it calls.
 
 ### The cadence
 
-| Calls per frame | Cycles | Share of the production idle slack (4,644) |
-|--:|--:|--:|
-| **1** | 184 | **4.0%** |
-| 5 | 920 | 20% |
-| 10 | 1,840 | **40% — not qualified** |
+| Calls per frame | Cycles a caller pays | Against the **144-cycle unreserved margin** |
+|--:|--:|---|
+| **1** | **149** | **already over it** — must be charged to the 4,500-cycle reservation |
+| 5 | 745 | 5.2× the unreserved margin |
+| 10 | 1,490 | **10× — not qualified** |
 
-**THE 2.8% FIGURE WAS WRONG AND CAME FROM THE ESTIMATE.** `M2_FEASIBILITY.md`
-§3.4 estimated 130 cycles and computed 2.8%; the measured cost is 184 and the
-share is 4.0%. The conclusion is unchanged and slightly strengthened.
+**THE PERCENTAGE-OF-IDLE FRAMING IS WITHDRAWN.** §10.5: the 4,644-cycle
+measured idle is **not** unreserved capacity — the 4,500-cycle future-system
+reservation sits inside it, leaving **144 cycles** unreserved. Both the 2.8%
+estimate and the 4.0% correction measured against the wrong denominator.
 
 **Recommendation: one far call per frame, at the scene level.** A banked
 subsystem gets control once per frame and runs to completion inside its bank;
-it does not call back out per entity. The per-frame cost is then noise and the
-convention stays trivial.
+it does not call back out per entity. **It is not free** — 149 cycles exceeds
+the unreserved margin and is charged to the reservation — but it is a single
+known cost rather than a per-entity one.
 
 **And a far call is NOT safe from inside the streamer.** `column_metatile`,
 `row_metatile`, `world_palette_at` and `player_terrain_at` are mid-way through
 reading the tileset through window A; swapping it under them would return
 garbage. Scene level means scene level.
+
+---
+
+## 10. Corrections recorded by assignment 018 §1
+
+**Five distinctions the M2-A evidence did not draw.** The implementation is
+retained unchanged — §1 directs that unless a material defect is established,
+and none was.
+
+### 10.1 Trampoline overhead is not the probe round trip
+
+| | measured |
+|---|--:|
+| prologue: `far_call` entry → the callee's first instruction | **73 cycles** |
+| **the probe callee's own execution** | **41** |
+| epilogue: the callee's `rts` → `far_call`'s `rts` completing | **70** |
+| **trampoline overhead** (prologue + epilogue) | **143** |
+| the caller's own `jsr far_call`, which the 184 excluded | **6** |
+| **WHAT A CALLER PAYS FOR THE CONVENTION** | **149 cycles** |
+| complete probe round trip, for comparison | **184** |
+
+**Only 149 generalises.** The 184-cycle figure includes 41 cycles of this
+probe's arithmetic and excludes the caller's `jsr`; a different callee gives a
+different round trip and the same overhead. **Every published use of 184 as
+"the cost of a far call" is corrected to 149.**
+
+### 10.2 Nested far calls are DESIGNED safe and NOT QUALIFIED
+
+The design argument stands: the outgoing bank is on the stack, so an inner
+call cannot destroy an outer call's restore. **But no nested call was ever
+made.** The probe calls one level deep, 6,374 times; depth 2 has never
+executed.
+
+**Production code must not nest far calls until nesting is explicitly
+qualified.** §1 requires the restriction and forbids claiming measured
+support. The earlier text said "nesting is safe" without that distinction.
+
+### 10.3 Stack accounting: frames accumulate, the NMI pays once
+
+**The earlier "budget 15 bytes per level" was wrong.** It added the handler's
+frame to every level, which double-counts: only one NMI is in flight at a
+time.
+
+| | |
+|---|--:|
+| per nesting level, accumulating | **5 bytes** |
+| the NMI's contribution, **once**, at whatever depth it arrives | **10 bytes** |
+| so depth *n* with an NMI possible | **5n + 10 bytes** |
+
+One level with an NMI is 15, which is what was measured — the error was in the
+generalisation, not the measurement. Three levels is **25**, not 45.
+
+### 10.4 An invalid target bank is UNCONTROLLED EXECUTION
+
+**Not "an inherent CPU jam caused by opcode `$FF`".** That claim was wrong
+twice over: `$FF` is `ISC abs,X`, an undocumented instruction that *executes*
+rather than halting, and a filler bank is a stream of them rather than a
+single opcode.
+
+What is true: **the CPU executes whatever bytes are there, with no defined
+behaviour and no diagnostic.** In a `$FF`-filled bank that is a long run of
+undocumented instructions; the verification emulator raises on the first one,
+which is why `break_farcall_wrong_bank.py` needed a decoy before it could
+discriminate. On real hardware the outcome is undefined and may or may not
+recover. **Uncontrolled execution** is the accurate description and the
+reason the range matters.
+
+### 10.5 The 4,644-cycle idle figure is not unreserved capacity
+
+**It is measured idle, and the 4,500-cycle future-system reservation sits
+inside it.** Unreserved margin is **4,644 − 4,500 = 144 cycles**.
+
+So expressing a cost as a share of 4,644 overstates the room available, and
+the honest arithmetic is sharper than the old framing:
+
+| | |
+|---|--:|
+| what a caller pays for one far call per frame | **149 cycles** |
+| **unreserved margin on the measured production frame** | **144 cycles** |
+
+**One far call per frame already exceeds the unreserved margin.** It must be
+charged to the 4,500-cycle reservation — which is what the reservation is
+for, and which is a decision to take explicitly rather than a cost to hide in
+a percentage. **The "4.0% of idle slack" framing is withdrawn.**

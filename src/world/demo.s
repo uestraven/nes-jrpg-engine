@@ -238,6 +238,15 @@ steady:
         .import probe_stress
         jsr probe_stress
         .endif
+
+        ; ---- M2-B TEXT DEMONSTRATION HOOK. ABSENT FROM PRODUCTION ----
+        ; One queued text update per frame, which is the cadence wtext.s's
+        ; 84-byte-budget contract allows beside a streaming frame. At the END
+        ; of the frame's work so it cannot displace anything the engine does.
+        .ifdef ::WTEXT_PROBE
+        .import wtp_tick
+        jsr wtp_tick
+        .endif
         jmp main_loop
 .endproc
 
@@ -323,6 +332,16 @@ map_ok:
         ; disables rendering.
         jsr stream_init
         jsr stream_prepare_scene
+
+        ; ---- M2-B: THE FORCED-BLANK TEXT CASE. ABSENT FROM PRODUCTION ----
+        ; Here and not later: `ppu_mask` is still zero, so `wtext_emit` takes
+        ; its direct `ppu_write_vram` path and the queue is not involved at
+        ; all. After `ppu_render_on` it would be a queued write like any
+        ; other.
+        .ifdef ::WTEXT_PROBE
+        .import wtp_init
+        jsr wtp_init
+        .endif
 
         ; Scroll is restored explicitly. The renderer writes PPUADDR, which
         ; shares the internal address register with the scroll latches, so

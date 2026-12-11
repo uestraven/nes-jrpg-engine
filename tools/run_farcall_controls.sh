@@ -16,6 +16,8 @@
 # and was simply wrong about what the convention is.
 #
 #   tools/run_farcall_controls.sh [revision]
+#
+# M2-B ADDED THREE MORE, for the text renderer, driven the same way.
 set -u
 REV="${1:-HEAD}"
 REPO=$(git rev-parse --show-toplevel)
@@ -24,13 +26,14 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 run() {
     name="$1"; patch="$2"; must_fail="$3"; must_pass="$4"
+    target="${5:-probe-fixture}"; pat="${6:-test_emulated_banked.py}"
     wt="/tmp/farcall-control-$name"
     rm -rf "$wt"; git worktree remove --force "$wt" 2>/dev/null
     echo "=============================================================="
     echo "CONTROL: $name  ($patch)"
     echo "=============================================================="
     if ! "$REPO/tools/isolated_build.sh" "$REV" "$wt" \
-            "$REPO/tools/$patch" probe-fixture > "$OUT/$name.build" 2>&1; then
+            "$REPO/tools/$patch" "$target" > "$OUT/$name.build" 2>&1; then
         echo "  BUILD FAILED"; tail -15 "$OUT/$name.build"; return 1
     fi
     echo "  built: $(grep '^sha256' "$OUT/$name.build" | head -1)"
@@ -41,7 +44,7 @@ run() {
 
     for k in $must_fail; do
         ( cd "$wt" && python3 -I -m unittest discover -s tests -t tests \
-            -p 'test_emulated_banked.py' -k "$k" -v ) \
+            -p "$pat" -k "$k" -v ) \
             > "$OUT/$name.$k.log" 2>&1
         rc=$?
         if [ "$rc" -ne 0 ]; then
@@ -54,7 +57,7 @@ run() {
     done
     for k in $must_pass; do
         ( cd "$wt" && python3 -I -m unittest discover -s tests -t tests \
-            -p 'test_emulated_banked.py' -k "$k" -v ) \
+            -p "$pat" -k "$k" -v ) \
             > "$OUT/$name.$k.log" 2>&1
         rc=$?
         if [ "$rc" -eq 0 ]; then
@@ -91,5 +94,21 @@ run wrongbank break_farcall_wrong_bank.py \
 run retcontext break_farcall_return_context.py \
     "test_the_returned_value_survives_the_restore" \
     "test_the_outgoing_bank_is_restored"
+
+# ---- M2-B: the text renderer's three controls ----
+run textbase break_wtext_base.py \
+    "EmulatedProductionText" \
+    "EmulatedProductionTextLimits" \
+    text-fixture test_emulated_text.py
+
+run textrefusal break_wtext_no_refusal.py \
+    "EmulatedProductionTextQueuePressure" \
+    "EmulatedProductionTextLimits" \
+    text-fixture test_emulated_text.py
+
+run textrange break_wtext_range.py \
+    "test_a_row_past_the_tile_region_is_refused" \
+    "test_a_legal_request_at_the_very_edge_is_accepted" \
+    text-fixture test_emulated_text.py
 
 echo "logs in $OUT"

@@ -756,33 +756,46 @@ the authored set accounts to 6,351 bytes and `ld65` laid out `RESMAP` at
 0x18CF = 6,351, exactly.
 
 **THE FAR-CALL CONVENTION IS THE ONLY SANCTIONED WAY TO RUN CODE FROM A
-SWITCHABLE BANK, AND IT COSTS 184 CYCLES.** `far_call` in
+SWITCHABLE BANK, AND A CALLER PAYS 149 CYCLES FOR IT.** `far_call` in
 `src/world/farcall.s`, fixed bank 63, 26 bytes. Set `far_bank` and `far_addr`
 and `jsr far_call`; **A and X are NOT argument registers** because
 `mmc3_set_prg_a` runs before the callee and clobbers both, **Y survives**, and
 **C is preserved** through the restore while **X and Y are clobbered** and Z/N
-reflect the returned A. Measured: **184 cycles flat** (min = median = max over
-8,499 calls), **5 bytes of stack per nesting level**, **15 with an NMI in
-flight**, **4 MMC3 writes per call**. `BANKED_EXECUTION.md` is the ABI.
+reflect the returned A. Measured: **trampoline overhead 143 cycles** (prologue
+73 + epilogue 70) **plus the caller's 6-cycle `jsr` = 149**; the **184** figure
+is the probe's complete round trip and includes **41 cycles of the probe's own
+work**, so only 149 generalises to another callee. **5 bytes of stack per
+nesting level, accumulating, plus 10 ONCE for an NMI** — depth *n* is 5*n* + 10,
+not 15*n*. **4 MMC3 writes per call.** `BANKED_EXECUTION.md` is the ABI and §10
+records all five of assignment 018 §1's corrections.
 
-**NESTING IS SAFE ONLY BECAUSE THE OUTGOING BANK IS ON THE STACK.** A variable
-would be overwritten by an inner call and the outer call would restore the
-wrong bank — that is the obvious implementation and it is wrong. `far_retv` IS
-a variable and is safe for the opposite reason: it is written only after the
-callee returns.
+**NESTING IS DESIGNED SAFE AND IS NOT QUALIFIED. PRODUCTION CODE MUST NOT
+NEST A FAR CALL** until nesting is explicitly qualified — no nested call has
+ever executed, 6,374 calls all at depth 1. The design argument is that the
+outgoing bank is on the stack: a variable would be overwritten by an inner
+call and the outer call would restore the wrong bank, which is the obvious
+implementation and is wrong. `far_retv` IS a variable and is safe for the
+opposite reason: it is written only after the callee returns.
 
-**ONE FAR CALL PER FRAME, AT THE SCENE LEVEL — 4.0% of the production idle
-slack. Ten would be 40% and is NOT qualified.** And **a far call is not safe
+**ONE FAR CALL PER FRAME, AT THE SCENE LEVEL — AND IT IS NOT FREE. The
+4,644-cycle measured idle is NOT unreserved capacity**: the 4,500-cycle
+future-system reservation sits inside it, leaving **144 cycles unreserved**, so
+**one 149-cycle far call per frame already exceeds the unreserved margin** and
+must be charged to the reservation explicitly. Ten per frame is ten times that
+and is NOT qualified. And **a far call is not safe
 from inside the streamer**: `column_metatile`, `row_metatile`,
 `world_palette_at` and `player_terrain_at` are mid-way through reading the
 tileset through window A, and swapping it under them returns garbage.
 
-**A WRONG TARGET BANK IS A JAMMED CPU, NOT A WRONG ANSWER.** The valid range
-(banks 2-61, `$8000-$9FFF`) is deliberately **not** checked at run time, and a
-bank holding no code is `$FF` filler — an undocumented opcode the verification
-emulator raises on. That is why `tools/break_farcall_wrong_bank.py` needed a
-decoy routine in bank 3 before it could discriminate anything: without it the
-control failed *everything* by crashing the ROM before it booted.
+**A WRONG TARGET BANK IS UNCONTROLLED EXECUTION.** Not a wrong answer, and
+**not** an inherent CPU jam from opcode `$FF` — that earlier claim was wrong:
+`$FF` is `ISC abs,X`, an undocumented instruction that executes rather than
+halting. What is true is that the CPU runs whatever bytes are there with no
+defined behaviour and no diagnostic, because the valid range (banks 2-61,
+`$8000-$9FFF`) is deliberately **not** checked at run time. The verification
+emulator raises on the first undocumented opcode, which is why
+`tools/break_farcall_wrong_bank.py` needed a decoy routine in bank 3 before it
+could discriminate anything.
 
 **NO CODE IN A SWITCHABLE BANK MAY BE CALLED FROM THE NMI, AND THE NMI MUST
 NEVER READ THROUGH A PRG WINDOW.** Both hold today — the handler is in fixed

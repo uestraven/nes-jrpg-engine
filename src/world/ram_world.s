@@ -800,6 +800,28 @@ far_bank:       .res 1      ; target PRG bank, 2..61
 far_addr:       .res 2      ; target address, $8000..$9FFF
 far_retv:       .res 1      ; far_call's own: the callee's A across the restore
 
+; ================================= M2-B: the text renderer ==============
+; EIGHTEEN BYTES, AND THEY ARE AN EXPLICIT ALLOCATION FROM THE GAMEPLAY
+; RESERVATION. Assignment 018 §5 requires any new allocation be justified and
+; recorded: 543 bytes were free, 525 are now, and the surplus above the
+; 512-byte reservation falls from 31 to 13. docs/milestones/M2B_REPORT.md
+; carries the ledger.
+;
+; wtext_buf IS SIXTEEN BYTES BECAUSE THE QUEUE BUDGET CHOSE IT, not because
+; sixteen characters is a satisfying number. A queued byte run costs its
+; payload plus FOUR header bytes -- measured, ppubuf_len advances by exactly
+; 20 for a 16-character write -- the streamer's worst frame is a 48-byte row
+; crossing, and 48 + 20 = 68 of the 84-byte budget: one text update coexists
+; with the worst streaming frame and two (88) do not.
+;
+; THE TWO COUNTERS ARE SEPARATE ON PURPOSE. A queue refusal is ordinary back
+; pressure a caller should retry; an out-of-range request is a programming
+; error. One byte each, both saturating at 255, because a count that wraps to
+; zero reads as "no failures".
+wtext_buf:      .res 16     ; ASCII converted to production tile indices
+wtext_refused:  .res 1      ; queued updates the 84-byte budget refused
+wtext_bad:      .res 1      ; out-of-range requests: caller bugs
+
 ; Everything from here to $07FF is UNALLOCATED and stays that way. See
 ; PRODUCTION_MEMORY_MAP.md for how combat, inventory, dialogue, NPC and save
 ; state are expected to fit without disturbing the above.

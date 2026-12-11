@@ -112,6 +112,18 @@ class FarCallTrace:
         # pointed at this ROM: its production workload routes the player, and
         # the burst's missed deadlines desynchronise the walk.
         self.r0_writes = []
+        # ASSIGNMENT 018 §1: the 184-cycle round trip INCLUDES the callee's
+        # own execution and EXCLUDES the caller's `jsr far_call`. Trampoline
+        # overhead and probe round trip are different figures and the first
+        # version of this tool reported only the second. Decomposed here:
+        #   prologue  far_call entry -> the callee's first instruction
+        #   callee    the callee's own work
+        #   epilogue  the callee's `rts` -> far_call's `rts` completing
+        self.probe_entry = s.addr("probe_entry")
+        self._t_entry = None
+        self._t_callee_in = None
+        self._t_callee_out = None
+        self.parts = []
 
         orig = self.nes.cpu_write
 
@@ -170,8 +182,22 @@ class FarCallTrace:
             # That produced 60 of 60 false oracle mismatches.
             self._tmp0 = self.s.u8("tmp0")
             self._frame = self.s.u8("frame_count")
+            self._t_entry = nes.cpu.cycles
+            self._t_callee_in = None
+            self._t_callee_out = None
 
         if self._depth is not None:
+            # §1's decomposition. THE CALLEE'S EXIT IS "BACK INSIDE far_call",
+            # not "outside window A": the callee itself calls a FIXED-BANK
+            # service, so the first excursion out of window A is that service
+            # and not the return. The first version of this measurement used
+            # the window test and produced no figures at all.
+            if pc == self.probe_entry and self._t_callee_in is None:
+                self._t_callee_in = nes.cpu.cycles
+            elif (self._t_callee_in is not None
+                    and self._t_callee_out is None
+                    and self.far_call <= pc < self.far_call + 32):
+                self._t_callee_out = nes.cpu.cycles
             if sp < self._sp_min:
                 self._sp_min = sp
             if self._in_nmi and (self._sp_min_nmi is None
@@ -200,6 +226,13 @@ class FarCallTrace:
                 "own": self._depth - self._sp_min,
                 "own_nmi": (self._depth - self._sp_min_nmi
                             if self._sp_min_nmi is not None else None),
+                "prologue": (self._t_callee_in - self._t_entry
+                             if self._t_callee_in is not None else None),
+                "callee": (self._t_callee_out - self._t_callee_in
+                           if None not in (self._t_callee_in,
+                                           self._t_callee_out) else None),
+                "epilogue": (nes.cpu.cycles - self._t_callee_out
+                             if self._t_callee_out is not None else None),
                 "frame": self._frame,
                 # THE CALLEE'S A, FROM THE CPU, NOT FROM `probe_last`.
                 # `probe_tick` writes probe_last on the instruction AFTER
@@ -298,6 +331,35 @@ def main() -> int:
           "1,275-2,049")
     print("     cycles; that is the handler's cost, not the convention's.")
     print()
+    # ---- §1: THE TRAMPOLINE'S OWN OVERHEAD, separated from the callee ----
+    # Assignment 018 §1: "The 184-cycle measurement includes probe execution
+    # and excludes the caller's JSR. Distinguish actual trampoline overhead
+    # from the complete measured probe round trip."
+    cl = [c for c in t.calls if c["nmis"] == 0
+          and None not in (c["prologue"], c["callee"], c["epilogue"])]
+    if cl:
+        pro = min(c["prologue"] for c in cl)
+        cal = min(c["callee"] for c in cl)
+        epi = min(c["epilogue"] for c in cl)
+        print(f"   DECOMPOSED, over {len(cl)} uninterrupted calls --")
+        print(f"     prologue: far_call entry -> the callee     {pro} cycles")
+        print("       lda/pha of the outgoing bank, lda far_bank, the first")
+        print("       bank switch, jsr far_thunk and its jmp (far_addr)")
+        print(f"     THE CALLEE's own execution                 {cal} cycles")
+        print("       this probe's work, not the convention's")
+        print(f"     epilogue: the callee's rts -> far_call's    {epi} cycles")
+        print("       sta far_retv, pla, the second bank switch, lda, rts")
+        print(f"     TRAMPOLINE OVERHEAD (prologue + epilogue)  "
+              f"{pro + epi} cycles")
+        print("     + the caller's own `jsr far_call`           6 cycles")
+        print(f"     = WHAT A CALLER PAYS FOR THE CONVENTION    "
+              f"{pro + epi + 6} cycles")
+        print(f"     complete probe round trip, for comparison  "
+              f"{pro + cal + epi} cycles")
+        print("     THE TWO FIGURES ARE NOT INTERCHANGEABLE. Only the")
+        print("     overhead generalises to another callee; the round trip is")
+        print("     specific to this probe.")
+        print()
 
     # ------------------------------------------------- stack
     depths = [c["depth"] for c in t.calls]

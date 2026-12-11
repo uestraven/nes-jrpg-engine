@@ -496,3 +496,60 @@ class ProbeSession(WorldSession):
         if not 0x8000 <= addr <= 0x9FFF:
             raise AssertionError(f"${addr:04X} is outside window A")
         return self.nes.mapper.cart.prg[bank * 8192 + (addr - 0x8000)]
+
+
+# ----------------------------------- the M2-B text-rendering demonstration
+# A FOURTH isolated test build, assignment 018 §6: the production engine plus
+# `src/world/text_probe.s` and two conditional call sites in `demo.s`. The
+# production ROM gets neither.
+TEXT_ROM = BUILD / "jrpg-text-fixture.nes"
+TEXT_MAP = BUILD / "jrpg-text-fixture.map"
+TEXT_DBG = BUILD / "jrpg-text-fixture.dbg"
+TEXT_GEN = BUILD / "generated-text"
+
+#: The font contract, mirrored from the generated world_text.inc.
+#: `HostProductionFont` asserts these still agree with it.
+WTEXT_TILE_BASE = 128
+WTEXT_FIRST_CHAR, WTEXT_LAST_CHAR = 32, 94
+WTEXT_MAX = 16
+NT_BASE = 0x2000
+
+
+def require_text_build():
+    missing = [str(p) for p in (TEXT_ROM, TEXT_MAP, TEXT_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make text-fixture` first; missing: "
+                                + ", ".join(missing))
+
+
+def wtext_tile(ch):
+    """THE INDEPENDENT EXPECTATION for one character.
+
+    tile = WTEXT_TILE_BASE + (ascii - WTEXT_FIRST_CHAR), with anything outside
+    the repertoire rendering as a space -- NOT dropped, because dropping it
+    would shift everything after it.
+
+    Computed here from the documented contract rather than read from the ROM,
+    so it cannot agree with the renderer by construction.
+    """
+    c = ord(ch)
+    if not WTEXT_FIRST_CHAR <= c <= WTEXT_LAST_CHAR:
+        c = WTEXT_FIRST_CHAR
+    return WTEXT_TILE_BASE + (c - WTEXT_FIRST_CHAR)
+
+
+def wtext_expected(text):
+    return [wtext_tile(ch) for ch in text]
+
+
+class TextSession(WorldSession):
+    """A booted M2-B text demonstration build."""
+
+    ARTIFACTS = staticmethod(lambda: (TEXT_ROM, TEXT_MAP, TEXT_DBG))
+    REQUIRE = staticmethod(lambda: require_text_build())
+
+    def nt_row(self, row, col=0, length=32):
+        """Tiles from nametable 0, as the PPU holds them."""
+        base = NT_BASE + row * 32 + col
+        return [self.nes.ppu.vram_read(base + i) for i in range(length)]

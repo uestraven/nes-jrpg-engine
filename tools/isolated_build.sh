@@ -59,7 +59,8 @@ case "$TARGET" in
     axis-fixture)     ROM_NAME="jrpg-axis-fixture" ;;
     capacity-fixture) ROM_NAME="jrpg-capacity-fixture" ;;
     probe-fixture)    ROM_NAME="jrpg-probe-fixture" ;;
-    *) echo "FATAL: unknown target '$TARGET'; expected world, axis-fixture, capacity-fixture or probe-fixture" >&2
+    text-fixture)     ROM_NAME="jrpg-text-fixture" ;;
+    *) echo "FATAL: unknown target '$TARGET'; expected world, axis-fixture, capacity-fixture, probe-fixture or text-fixture" >&2
        exit 1 ;;
 esac
 

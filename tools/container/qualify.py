@@ -440,6 +440,24 @@ def main() -> int:
                             "which the Python emulator can see, because it "
                             "models PPU memory but not video.")
 
+    # ---- M2-B production text, a FOURTH ROM target ----
+    if want("world-text"):
+        suite.run_item("qualify_world_text.lua", "authentic",
+                       name="world-text", timeout=900,
+                       rom_name="jrpg-text-fixture", symbols="text",
+                       note="M2-B production text rendering, on a TEST-ONLY "
+                            "build. Two independent kinds of evidence: the "
+                            "NAMETABLE compared against tile indices the "
+                            "script computes from the documented font "
+                            "contract -- not from the ROM and not from the "
+                            "generated header the renderer compiled against "
+                            "-- and emu.getScreenBuffer, which proves the "
+                            "glyph pixels actually reach the framebuffer and "
+                            "are IDENTICAL on all four approved water banks. "
+                            "The font is in MMC3 R1's window, which never "
+                            "changes, so that stability is structural; this "
+                            "item is what observes it.")
+
     if want("world-water"):
         suite.run_item("qualify_world_water.lua", "authentic",
                        name="world-water", timeout=1800,

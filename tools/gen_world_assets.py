@@ -45,6 +45,63 @@ CHR_UNIT_BYTES = 1024
 BACKGROUND_UNITS = 4     # CHR units 0-3 are the background pattern table
 
 # ---------------------------------------------------------------------------
+# M2-B PRODUCTION TEXT. Assignment 018 §3 approves this allocation.
+#
+# The font goes at background tile index 128, which is byte 2048 of the
+# background pattern table -- the FIRST BYTE OF CHR UNIT 2, and therefore the
+# first byte of MMC3 R1's window at PPU $0800-$0FFF.
+#
+# THAT PLACEMENT IS NOT ARBITRARY AND IT IS WHY THE FONT IS STABLE ACROSS THE
+# WATER ANIMATION. `build_chr` copies only the 2 KiB R0 window -- units 0-1 --
+# into each animation bank, and R1 never changes. Font bytes in units 2-3 are
+# therefore not part of any animation bank, and stability across banks 0, 8,
+# 10 and 12 follows by construction rather than by inspection.
+#
+# The artwork is the DIAGNOSTIC FONT, reused unchanged: §3 asks for that where
+# practical, and it is entirely practical -- the glyphs are already authored,
+# already validated and already proven by the whole M0 suite.
+FONT_TILE_BASE = 128            # background tile index of the first glyph
+FONT_FIRST_CHAR = 32            # ASCII of the first glyph
+FONT_LAST_CHAR = 94             # ASCII of the last
+#: ASCII 95 ('_') has no glyph in the diagnostic font and gains none here.
+FONT_UNSUPPORTED_SUBSTITUTE = 32    # unsupported characters render as space
+
+
+def load_font():
+    """The diagnostic 5x7 font, as {ascii: 16-byte tile}.
+
+    IMPORTED FROM assets/diagnostics/font5x7.py, which is the diagnostic
+    ROM's own source of truth. §3 requires the diagnostic ROM's original font
+    ENCODING be preserved, and reading the same module rather than copying the
+    artwork is what guarantees that: there is one set of glyphs and both ROMs
+    draw the same shapes.
+
+    What differs between the two ROMs is only the TILE INDEX a character maps
+    to -- 0-based in the diagnostic ROM, FONT_TILE_BASE-based here.
+    """
+    import importlib.util
+    path = pathlib.Path(__file__).resolve().parent.parent \
+        / "assets" / "diagnostics" / "font5x7.py"
+    spec = importlib.util.spec_from_file_location("font5x7", path)
+    font = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(font)
+    font.validate()
+    if (font.FIRST_CHAR, font.LAST_CHAR) != (FONT_FIRST_CHAR, FONT_LAST_CHAR):
+        raise AssetError(
+            f"{path}: the diagnostic font covers ASCII {font.FIRST_CHAR}.."
+            f"{font.LAST_CHAR} and the production renderer is built for "
+            f"{FONT_FIRST_CHAR}..{FONT_LAST_CHAR}. Changing the repertoire "
+            f"needs world_text.inc and wtext.s updated together.")
+    glyphs = {c: font.glyph_tile(chr(c))
+              for c in range(font.FIRST_CHAR, font.LAST_CHAR + 1)}
+    span = FONT_TILE_BASE + len(glyphs)
+    if span > 256:
+        raise AssetError(
+            f"the font needs tiles {FONT_TILE_BASE}..{span - 1}, past 255")
+    return glyphs
+
+
+# ---------------------------------------------------------------------------
 # M1-E animated terrain. Assignment 014 §3 approves this allocation and the
 # non-contiguous sequence it implies.
 #
@@ -2006,6 +2063,56 @@ def emit_defs_inc(ts: dict, maps: list, limits: dict,
     return "\n".join(lines) + "\n"
 
 
+def emit_text_inc(font: dict) -> str:
+    """The production text renderer's font contract, as assembly constants.
+
+    A SEPARATE FILE, not part of world_defs.inc, for the reason M1-E recorded:
+    `world.inc` includes `world_defs.inc` everywhere, so a TABLE there is
+    emitted into every object. This file holds constants only, but keeping the
+    text contract separate means `wtext.s` can include it alone.
+    """
+    span = len(font)
+    return "\n".join([
+        "; GENERATED FILE -- do not edit.",
+        "; Produced by tools/gen_world_assets.py.",
+        ";",
+        "; M2-B PRODUCTION TEXT, assignment 018 §3.",
+        ";",
+        "; The font occupies background tile indices "
+        f"{FONT_TILE_BASE}..{FONT_TILE_BASE + span - 1}, which is CHR units",
+        "; 2-3 -- MMC3 R1's window at PPU $0800-$0FFF. R1 never changes, so",
+        "; the glyphs are identical under every water animation bank BY",
+        "; CONSTRUCTION: build_chr copies only units 0-1 into an animation",
+        "; bank.",
+        ";",
+        "; THE TILE INDEX OF A CHARACTER IS "
+        f"{FONT_TILE_BASE} + (ascii - {FONT_FIRST_CHAR}).",
+        "; The diagnostic ROM's own renderer uses (ascii - 32) with no base,",
+        "; and that encoding is unchanged -- §3 requires it preserved. The",
+        "; two ROMs draw the same glyphs at different tile indices.",
+        ";",
+        f"; REPERTOIRE: ASCII {FONT_FIRST_CHAR}..{FONT_LAST_CHAR} inclusive,",
+        f"; {span} glyphs -- space, digits, upper case and the punctuation in",
+        "; between. ASCII 95 ('_') has NO GLYPH, in this font or the",
+        "; diagnostic one. Lower case has no glyph either.",
+        ";",
+        "; AN UNSUPPORTED CHARACTER RENDERS AS A SPACE and is counted. It is",
+        "; NOT silently dropped -- a dropped character would shift everything",
+        "; after it and the caller would see a shorter string than it asked",
+        "; for.",
+        "",
+        f"WTEXT_TILE_BASE       = {FONT_TILE_BASE}",
+        f"WTEXT_FIRST_CHAR      = {FONT_FIRST_CHAR}",
+        f"WTEXT_LAST_CHAR       = {FONT_LAST_CHAR}",
+        f"WTEXT_GLYPHS          = {span}",
+        f"WTEXT_SUBSTITUTE      = {FONT_UNSUPPORTED_SUBSTITUTE}"
+        f"   ; ASCII of the glyph an unsupported character renders as",
+        f"WTEXT_TILE_SPACE      = {FONT_TILE_BASE}"
+        f"   ; the blank glyph, used to clear a region",
+        "",
+    ]) + "\n"
+
+
 def emit_sprites_inc(ss: dict, order: list) -> str:
     """The sprite resource: palette, counts and the frame tile indices."""
     lines = [
@@ -2049,7 +2156,7 @@ def emit_sprites_inc(ss: dict, order: list) -> str:
 
 def build_chr(ts: dict, tiles: dict, chr_bytes: int,
               ss: dict = None, frames: dict = None, order: list = None,
-              anim: dict = None) -> bytes:
+              anim: dict = None, font: dict = None) -> bytes:
     """The whole 256 KiB CHR image.
 
     Units 0-3 are the background pattern table and hold the tileset. Unit 4
@@ -2073,7 +2180,26 @@ def build_chr(ts: dict, tiles: dict, chr_bytes: int,
             f"(CHR units 0-{BACKGROUND_UNITS - 1})")
     data += bytes(background - len(data))
 
+    # ---- M2-B: the production font at tile FONT_TILE_BASE ----
+    # Written INTO the already-padded background window rather than appended,
+    # because tile 128 is at a fixed offset and the tileset is shorter than
+    # that. A tileset that ever grew past 2,048 bytes would collide, and that
+    # is checked rather than assumed.
+    if font is not None:
+        at = FONT_TILE_BASE * TILE_BYTES
+        tileset_bytes = len(ts["tiles"]) * TILE_BYTES
+        if tileset_bytes > at:
+            raise AssetError(
+                f"{ts['_path']}: the tileset uses {tileset_bytes} bytes and "
+                f"would overlap the font at tile {FONT_TILE_BASE} (byte "
+                f"{at}). Either shrink the tileset or move FONT_TILE_BASE.")
+        for code, tile in sorted(font.items()):
+            off = at + (code - FONT_FIRST_CHAR) * TILE_BYTES
+            data[off:off + TILE_BYTES] = tile
+
     #: The 2 KiB R0 window as frame 0 built it, kept for the copies below.
+    # UNITS 0-1 ONLY, which is why the font in units 2-3 is identical in every
+    # animation bank by construction.
     r0_window = bytes(data[:2 * CHR_UNIT_BYTES])
 
     if ss is not None:
@@ -2241,8 +2367,11 @@ def main() -> int:
         # M1-E water animation, optional. Absent -> the static baseline.
         anim = load_water_animation(ts, tiles)
 
+        # M2-B: the production font, from the diagnostic artwork.
+        font = load_font()
+
         chr_data = build_chr(ts, tiles, cfg["chr_rom_bytes"],
-                             ss, sprite_frames, sprite_order, anim)
+                             ss, sprite_frames, sprite_order, anim, font)
         verify_animation_banks(chr_data, anim, ts)
     except AssetError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -2254,6 +2383,7 @@ def main() -> int:
     write_if_changed(out / "world_maps.inc", emit_maps_inc(maps, limits))
     write_if_changed(out / "world_defs.inc",
                      emit_defs_inc(ts, maps, limits, ss, sprite_order, anim))
+    write_if_changed(out / "world_text.inc", emit_text_inc(font))
 
     if not a.quiet:
         tile_bytes = len(ts["tiles"]) * TILE_BYTES

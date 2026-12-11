@@ -82,8 +82,9 @@ WORLD_TSINC  := $(GEN)/world_tileset.inc
 WORLD_SPRINC := $(GEN)/world_sprites.inc
 WORLD_MAPINC := $(GEN)/world_maps.inc
 WORLD_DEFINC := $(GEN)/world_defs.inc
+WORLD_TXTINC := $(GEN)/world_text.inc
 WORLD_GEN    := $(WORLD_CFG) $(WORLD_CHRBIN) $(WORLD_TSINC) $(WORLD_SPRINC) \
-                $(WORLD_MAPINC) $(WORLD_DEFINC)
+                $(WORLD_MAPINC) $(WORLD_DEFINC) $(WORLD_TXTINC)
 
 WORLD_ROM      := $(BUILD)/$(WORLD_NAME).nes
 WORLD_PRG      := $(BUILD)/$(WORLD_NAME).prg
@@ -120,6 +121,7 @@ WORLD_OWN := \
   src/world/fade.s \
   src/world/water.s \
   src/world/farcall.s \
+  src/world/wtext.s \
   src/world/demo.s \
   src/world/resources.s \
   src/world/chr_data.s
@@ -148,7 +150,7 @@ CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
         crosscheck mesen-verify mesen-capture release-package \
         reference-config mesen-qualify mesen-qualify-quick preserve-evidence \
         world-package axis-fixture capacity-fixture test-fixtures \
-        engine-package probe-fixture
+        engine-package probe-fixture text-fixture
 
 all: build world test-fixtures
 
@@ -214,7 +216,8 @@ $(WORLD_CFG): tools/gen_linker_cfg.py $(WORLD_CONFIG)
 # so they cannot disagree with each other. WORLD_ROOT is a parameter: decision
 # record 0002 requires resource loading to be able to consume content from an
 # external game repository, and this is where that happens.
-$(WORLD_CHRBIN) $(WORLD_TSINC) $(WORLD_SPRINC) $(WORLD_MAPINC) $(WORLD_DEFINC): \
+$(WORLD_CHRBIN) $(WORLD_TSINC) $(WORLD_SPRINC) $(WORLD_MAPINC) $(WORLD_DEFINC) \
+$(WORLD_TXTINC): \
     tools/gen_world_assets.py $(WORLD_CONFIG) \
     $(shell find -L $(WORLD_ROOT) -type f 2>/dev/null)
 	@mkdir -p $(GEN)
@@ -327,9 +330,25 @@ probe-fixture:
 	    GEN=$(PROBE_GEN) OBJ=$(PROBE_OBJ) \
 	    WORLD_CA65EXTRA=-DFARCALL_PROBE=1
 
+# The M2-B text-rendering demonstration: a FOURTH isolated test build.
+# Assignment 018 §6 asks for an isolated text-rendering test ROM using the
+# existing engine and the approved font, with qualification content kept out
+# of the production exploration experience.
+TEXT_NAME   := jrpg-text-fixture
+TEXT_GEN    := $(BUILD)/generated-text
+TEXT_OBJ    := $(BUILD)/obj-text
+TEXT_ROM    := $(BUILD)/$(TEXT_NAME).nes
+
+text-fixture:
+	$(MAKE) --no-print-directory world \
+	    WORLD_EXTRA=src/world/text_probe.s \
+	    WORLD_NAME=$(TEXT_NAME) \
+	    GEN=$(TEXT_GEN) OBJ=$(TEXT_OBJ) \
+	    WORLD_CA65EXTRA=-DWTEXT_PROBE=1
+
 # Both isolated test builds. `make all` builds them so that a gate run, which
 # must report zero skips, finds them present.
-test-fixtures: axis-fixture capacity-fixture probe-fixture
+test-fixtures: axis-fixture capacity-fixture probe-fixture text-fixture
 
 # ----------------------------------- the M1 world-engine baseline package ---
 # ASSIGNMENT 015-A SECTION 14. A NEW, DEDICATED DIRECTORY. `release/` holds

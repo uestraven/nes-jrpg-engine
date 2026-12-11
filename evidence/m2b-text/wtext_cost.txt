@@ -1,0 +1,50 @@
+PRODUCTION TEXT RENDERER: measured cost
+  ROM          jrpg-text-fixture.nes  (TEST-ONLY BUILD)
+  wtp_tick     $ED08   NMI $E0B6
+  budget       Q_BUDGET_WORLD = 84 bytes per frame
+  240 frames, one queued text update per frame
+
+-- TEXT FORMATTING COST, by emitter --
+   emitter                             cycles  queue  stack     n
+   wtext_write, 16 chars                 1220     20      4    30
+   wtext_write, 15 chars                 1179     19      4    30
+   wtext_dec8, 3 digits                   548      7      4    30
+   wtext_dec16, 5 digits                  705      9      4    30
+   wtext_write, 8 chars                   773     12      4    30
+   wtext_clear, 8 tiles                   293      5      4    30
+   wtext_write, 6 chars                   661     10      4    30
+   wtext_write, 6 chars at column 16      661     10      4    30
+   ALL emitters, min / max cycles         293   1345
+
+-- VRAM QUEUE --
+   bytes appended per update          min 5, max 20
+   peak ppubuf_len in any frame       20 of 84
+     A byte run costs its payload PLUS 4 in ppubuf_len -- the
+     four header bytes. The terminator is written past the
+     length and overwritten by the next command, so it is not
+     charged. A FILL costs 5 whatever the count, which is why
+     clearing is cheaper than writing.
+
+-- STACK --
+   renderer's own depth               4 bytes
+     measured as (SP at wtp_tick entry) - (deepest SP inside)
+
+-- NMI DURATION --
+   frames carrying a text update     min 1395, median 1443, max 1604 cycles
+   frames without one                none observed
+
+-- REFUSALS --
+   wtext_refused (queue budget)       0
+   wtext_bad (out of range)           0
+   the probe's own refusal count      0
+   successful emitters                241
+
+-- MAPPER, unchanged by text --
+   R0 now 12 (approved [0, 8, 10, 12]), R1 2, R2-R5 [4, 5, 6, 7], R6 0, R7 1
+     R1 IS THE FONT'S WINDOW and must never drift -- that is what
+     makes the glyphs identical under every water bank.
+
+======================================================================
+VERDICT: every observed text update was accepted, the queue stayed
+         inside Q_BUDGET_WORLD, and R1 did not move.
+         SAMPLED, NOT EXHAUSTIVE: these are the frames measured.

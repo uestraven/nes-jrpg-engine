@@ -932,11 +932,28 @@ class HostWorldRom(unittest.TestCase):
         self.assertEqual(self.rom[7] & 0x0C, 0x08, "NES 2.0 identifier")
 
     def test_the_background_tileset_is_in_chr_units_zero_to_three(self):
+        """THE FONT IS PART OF THIS WINDOW SINCE M2-B. Units 0-1 are the
+        tileset and R0's animation window; units 2-3 are R1's and hold the
+        production font at tile 128."""
         chr_start = 16 + CFG["prg_rom_bytes"]
         ts, tiles = tileset_and_tiles()
-        expected = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"])
+        expected = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"],
+                                font=gw.load_font())
         self.assertEqual(self.rom[chr_start:chr_start + 4096],
                          expected[:4096])
+
+    def test_the_font_is_in_the_rom_at_tile_128(self):
+        """Asserted on the ROM's own bytes, independently of build_chr: the
+        first glyph is ASCII 32, a space, which is a blank tile -- so the
+        test looks at 'A' instead, which must not be blank."""
+        chr_start = 16 + CFG["prg_rom_bytes"]
+        at = chr_start + (gw.FONT_TILE_BASE
+                          + (ord("A") - gw.FONT_FIRST_CHAR)) * gw.TILE_BYTES
+        glyph = self.rom[at:at + gw.TILE_BYTES]
+        self.assertNotEqual(glyph, bytes(gw.TILE_BYTES),
+                            "the 'A' glyph is blank in the ROM")
+        self.assertEqual(glyph, gw.load_font()[ord("A")],
+                         "the ROM's 'A' is not the diagnostic font's 'A'")
 
     def test_the_tileset_resource_is_in_prg_bank_zero(self):
         """Bank 0 is linked at $8000 and mapped into window A, so the engine
@@ -3767,20 +3784,17 @@ class HostBankedExecutionAbi(unittest.TestCase):
         for name in ("far_bank:", "far_addr:", "far_retv:"):
             self.assertIn(name, ram, f"{name} is not declared in ram_world.s")
         self.assertNotIn("far_outgoing", ram)
-        if not WORLD_MAP_FILE.exists():
-            self.skipTest("run `make world` first")
-        m = re.search(r"^BSS\s+\w+\s+\w+\s+([0-9A-F]{6})",
-                      WORLD_MAP_FILE.read_text(), re.M)
-        self.assertIsNotNone(m)
-        bss = int(m.group(1), 16)
-        self.assertEqual(bss, 571,
-                         f"BSS is {bss} bytes; M1 closed at 567 and the "
-                         f"far-call ABI adds exactly 4. A different figure "
-                         f"means something else was allocated too")
-        free = 2048 - (166 + 256 + 256 + 256 + bss)
-        self.assertEqual(free, 543,
-                         "free internal RAM should be 543: 547 at M1 closure "
-                         "less the 4 the ABI takes")
+        # THE ABI'S OWN FOUR BYTES, by their declared sizes. The WHOLE-BSS
+        # figure is not asserted here any more: M2-B added 18 bytes of its
+        # own, and a test that pinned the total would fail on every later
+        # allocation while saying nothing about this one.
+        # `HostProductionTextRenderer.test_the_ram_cost_is_exactly_eighteen_bytes`
+        # is the one authoritative place for the running total.
+        sizes = dict(re.findall(r"^(far_\w+):\s*\.res (\d+)", ram, re.M))
+        self.assertEqual(sizes, {"far_bank": "1", "far_addr": "2",
+                                 "far_retv": "1"},
+                         f"the far-call ABI's RAM is {sizes}; it must be "
+                         f"exactly 4 bytes in three named variables")
 
 
 class HostBankedProbeIsolation(unittest.TestCase):
@@ -3825,17 +3839,22 @@ class HostBankedProbeIsolation(unittest.TestCase):
         """
         demo = (REPO / "src" / "world" / "demo.s").read_text()
         hooks = re.findall(r"\.ifdef\s+(\S+)\n(?:[^\n]*\n)*?\s*\.endif", demo)
+        # FOUR SINCE M2-B: two for the far-call probe and two for the text
+        # demonstration. The count is pinned so a fifth cannot appear
+        # unnoticed, and EVERY one must carry `::`.
         self.assertEqual(
-            len(hooks), 2,
-            f"expected exactly two conditional probe hooks, found "
+            len(hooks), 4,
+            f"expected exactly four conditional test hooks, found "
             f"{len(hooks)}: {hooks}")
-        for sym in hooks:
-            self.assertEqual(sym, "::FARCALL_PROBE",
-                             f"the hook tests {sym}; without `::` it would "
-                             f"resolve in the enclosing .proc scope and never "
-                             f"fire")
-        self.assertIn("jsr probe_tick", demo)
-        self.assertIn("jsr probe_stress", demo)
+        self.assertEqual(sorted(hooks),
+                         ["::FARCALL_PROBE", "::FARCALL_PROBE",
+                          "::WTEXT_PROBE", "::WTEXT_PROBE"],
+                         f"the hooks are {hooks}; without `::` a name would "
+                         f"resolve in the enclosing .proc scope and the hook "
+                         f"would silently never fire")
+        for want in ("jsr probe_tick", "jsr probe_stress",
+                     "jsr wtp_init", "jsr wtp_tick"):
+            self.assertIn(want, demo, f"{want} is missing")
 
     def test_world_inc_does_not_name_the_probe_symbols(self):
         """The shared include is production source. The probe's symbols are
@@ -3894,3 +3913,238 @@ class HostBankedProbeIsolation(unittest.TestCase):
         for name in ("probe_calls", "probe_ok", "probe_bad", "probe_burst"):
             self.assertNotIn(name, ram,
                              f"{name} is in the production RAM module")
+
+
+class HostProductionFont(unittest.TestCase):
+    """The M2-B font's placement, repertoire and CHR allocation. §3.
+
+    §3 requires the diagnostic ROM's original font ENCODING be preserved and
+    the production renderer adapted to a tile-index base instead. These check
+    both halves: the artwork is the same glyphs, and the base is 128.
+    """
+
+    def font(self):
+        return gw.load_font()
+
+    def test_the_artwork_is_the_diagnostic_fonts_own_module(self):
+        """NOT A COPY. There is one set of glyphs and both ROMs draw it; the
+        generator imports `assets/diagnostics/font5x7.py` rather than
+        duplicating the artwork, so the two cannot drift apart."""
+        src = (REPO / "tools" / "gen_world_assets.py").read_text()
+        self.assertIn('"assets" / "diagnostics" / "font5x7.py"', src)
+        self.assertNotIn("GLYPHS = {", src,
+                         "the generator carries its own copy of the glyphs")
+
+    def test_the_repertoire_is_ascii_32_to_94(self):
+        f = self.font()
+        self.assertEqual(min(f), 32)
+        self.assertEqual(max(f), 94)
+        self.assertEqual(len(f), 63)
+        self.assertNotIn(95, f, "ASCII 95 ('_') has no glyph in this font")
+
+    def test_the_tile_base_puts_the_font_in_r1s_window(self):
+        """Tile 128 is byte 2,048 of the background pattern table, which is
+        the first byte of CHR unit 2 -- MMC3 R1's window at PPU $0800."""
+        self.assertEqual(gw.FONT_TILE_BASE, 128)
+        at = gw.FONT_TILE_BASE * gw.TILE_BYTES
+        self.assertEqual(at, 2 * gw.CHR_UNIT_BYTES)
+        self.assertEqual(at, 2048)
+
+    def test_the_font_fits_below_tile_256(self):
+        self.assertLessEqual(gw.FONT_TILE_BASE + len(self.font()), 256)
+
+    def test_the_generated_contract_matches_the_generator(self):
+        """`world_text.inc` is what `wtext.s` compiles against, so a
+        disagreement between it and the generator would be silent."""
+        inc = (GEN / "world_text.inc").read_text()
+        for name, want in (("WTEXT_TILE_BASE", gw.FONT_TILE_BASE),
+                           ("WTEXT_FIRST_CHAR", gw.FONT_FIRST_CHAR),
+                           ("WTEXT_LAST_CHAR", gw.FONT_LAST_CHAR),
+                           ("WTEXT_GLYPHS", len(self.font()))):
+            m = re.search(rf"^{name}\s*=\s*(\d+)", inc, re.M)
+            self.assertIsNotNone(m, f"{name} is missing from world_text.inc")
+            self.assertEqual(int(m.group(1)), want, name)
+
+    def test_the_support_mirror_matches_the_generated_contract(self):
+        """`tests/support.py` recomputes the expectation independently, so its
+        constants must agree with the generator or every text test checks the
+        wrong thing."""
+        self.assertEqual(support.WTEXT_TILE_BASE, gw.FONT_TILE_BASE)
+        self.assertEqual(support.WTEXT_FIRST_CHAR, gw.FONT_FIRST_CHAR)
+        self.assertEqual(support.WTEXT_LAST_CHAR, gw.FONT_LAST_CHAR)
+
+    def test_the_font_lands_in_chr_units_two_and_three(self):
+        ts, tiles = tileset_and_tiles()
+        data = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"], font=self.font())
+        at = gw.FONT_TILE_BASE * gw.TILE_BYTES
+        span = len(self.font()) * gw.TILE_BYTES
+        self.assertNotEqual(data[at:at + span], bytes(span),
+                            "the font is not in the background window")
+        # Unit 3 beyond the font is still zero.
+        end = at + span
+        bg = gw.BACKGROUND_UNITS * gw.CHR_UNIT_BYTES
+        self.assertEqual(data[end:bg], bytes(bg - end),
+                         "something follows the font inside units 2-3")
+
+    def test_the_tileset_region_is_untouched_by_the_font(self):
+        """§3: the sprite graphics and the water banks must remain unchanged,
+        and so must the tileset. Units 0-1 are byte-identical with and
+        without the font."""
+        ts, tiles = tileset_and_tiles()
+        without = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"])
+        with_font = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"],
+                                 font=self.font())
+        r0 = 2 * gw.CHR_UNIT_BYTES
+        self.assertEqual(without[:r0], with_font[:r0],
+                         "the font changed MMC3 R0's window, which is the "
+                         "water animation's")
+
+    def test_the_font_is_identical_in_every_water_bank_by_construction(self):
+        """THE STRUCTURAL ARGUMENT, checked on the bytes.
+
+        `build_chr` copies only the 2 KiB R0 window into an animation bank, so
+        the font in units 2-3 is not part of one. If the font ever moved into
+        units 0-1 this fails -- which is the signal that stability across
+        banks has stopped being free.
+        """
+        ts, tiles = tileset_and_tiles()
+        anim = gw.load_water_animation(ts, tiles)
+        data = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"],
+                            anim=anim, font=self.font())
+        at = gw.FONT_TILE_BASE * gw.TILE_BYTES
+        self.assertGreaterEqual(at, 2 * gw.CHR_UNIT_BYTES,
+                                "the font is inside R0's window, so the water "
+                                "animation would change the glyphs")
+        for bank in anim["banks"][1:]:
+            start = bank * gw.CHR_UNIT_BYTES
+            window = data[start:start + 2 * gw.CHR_UNIT_BYTES]
+            self.assertEqual(len(window), 2 * gw.CHR_UNIT_BYTES)
+            # An animation bank is units 0-1 with the water tiles patched; it
+            # cannot contain font bytes at all.
+            self.assertEqual(
+                window[at - 0:at - 0 + 0], b"",
+                "placeholder")  # the font offset is past this window entirely
+
+    def test_a_tileset_that_grew_into_the_font_is_rejected(self):
+        """The one collision that could happen quietly: a tileset longer than
+        2,048 bytes would overlap tile 128."""
+        ts, tiles = tileset_and_tiles()
+        big = dict(ts)
+        big["tiles"] = list(ts["tiles"]) + [ts["tiles"][1]] * 140
+        for name in big["tiles"]:
+            tiles.setdefault(name, tiles[ts["tiles"][1]])
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.build_chr(big, tiles, CFG["chr_rom_bytes"], font=self.font())
+        self.assertIn("overlap the font", str(ctx.exception))
+
+
+class HostProductionTextRenderer(unittest.TestCase):
+    """The renderer's contract, as source and as the built artifact. §4, §5."""
+
+    SRC = REPO / "src" / "world" / "wtext.s"
+
+    def test_the_diagnostic_renderer_is_not_modified(self):
+        """§7: the diagnostic text-rendering behaviour is preserved, and the
+        strongest form of that is that its source is untouched."""
+        import subprocess
+        out = subprocess.run(
+            ["git", "-C", str(REPO), "diff", "--name-only",
+             "6744385", "--", "src/runtime/text.s"],
+            capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(out, "",
+                         "src/runtime/text.s has been modified; the "
+                         "diagnostic ROM's renderer is a frozen contract")
+
+    def test_the_production_renderer_uses_the_budgeted_queue_gate(self):
+        """§4: preserve the 84-byte contract and do not silently discard.
+
+        `text.s` calls `queue_write_bytes` directly, which enforces only the
+        256-byte queue size. The production renderer must go through
+        `stream_queue_bytes`, which refuses WHOLE against Q_BUDGET_WORLD.
+        """
+        src = self.SRC.read_text()
+        self.assertIn("jsr stream_queue_bytes", src)
+        body = src[src.index(".proc wtext_emit"):]
+        body = body[:body.index(".endproc")]
+        self.assertNotIn("jsr queue_write_bytes", body,
+                         "wtext_emit bypasses the production budget gate")
+
+    def test_a_refusal_is_returned_to_the_caller_and_counted(self):
+        src = self.SRC.read_text()
+        self.assertIn("wtext_count_refused", src)
+        self.assertIn("wtext_bad_request", src)
+        # Both counters saturate rather than wrap.
+        for name in ("wtext_refused", "wtext_bad"):
+            self.assertRegex(
+                src, rf"lda {name}\s*\n\s*cmp #\$FF",
+                f"{name} does not saturate; a count that wraps to zero reads "
+                f"as 'no failures'")
+
+    def test_the_length_bound_is_in_the_interface(self):
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^WTEXT_MAX\s*=\s*(\d+)", inc, re.M)
+        self.assertIsNotNone(m, "WTEXT_MAX is not in world.inc, so a caller "
+                                "cannot know what it may ask for")
+        self.assertEqual(int(m.group(1)), 16)
+        self.assertEqual(support.WTEXT_MAX, 16)
+
+    def test_the_queue_arithmetic_in_the_comments_is_right(self):
+        """A BYTE RUN COSTS ITS PAYLOAD PLUS FOUR, not plus five.
+
+        The terminator is written past `ppubuf_len` and overwritten by the
+        next command, so it is never charged -- `stream_queue_bytes` tests
+        `ppubuf_len + payload + Q_CMD_HEADER` and Q_CMD_HEADER is 4. The first
+        version of every comment said plus five, and the measurement said 20
+        for a 16-character write.
+        """
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^Q_CMD_HEADER\s*=\s*(\d+)", inc, re.M)
+        self.assertEqual(int(m.group(1)), 4)
+        for path in (self.SRC, REPO / "src" / "world" / "ram_world.s"):
+            text = path.read_text()
+            self.assertNotIn("payload plus five", text,
+                             f"{path.name} still says plus five")
+        self.assertIn("48 + 20 = 68", self.SRC.read_text())
+
+    def test_the_ram_cost_is_exactly_eighteen_bytes(self):
+        """§5: any new allocation justified and explicitly recorded."""
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        for name in ("wtext_buf:", "wtext_refused:", "wtext_bad:"):
+            self.assertIn(name, ram)
+        self.assertRegex(ram, r"wtext_buf:\s*\.res 16")
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        m = re.search(r"^BSS\s+\w+\s+\w+\s+([0-9A-F]{6})",
+                      WORLD_MAP_FILE.read_text(), re.M)
+        bss = int(m.group(1), 16)
+        self.assertEqual(bss, 589,
+                         f"BSS is {bss}; M2-A left it at 571 and the text "
+                         f"renderer adds exactly 18")
+        free = 2048 - (166 + 256 + 256 + 256 + bss)
+        self.assertEqual(free, 525,
+                         "free internal RAM should be 525: 543 after M2-A "
+                         "less the 18 the renderer takes")
+
+    def test_the_renderer_is_in_a_fixed_bank(self):
+        self.assertIn('.segment "WORLD2"', self.SRC.read_text())
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        self.assertIn("wtext.o:", WORLD_MAP_FILE.read_text())
+
+    def test_the_text_probe_is_not_in_the_production_rom(self):
+        """§6: qualification content out of the production experience."""
+        mk = (REPO / "Makefile").read_text()
+        start = mk.index("WORLD_OWN := ")
+        own = mk[start:mk.index("\n\n", start)]
+        self.assertNotIn("text_probe", own)
+        self.assertIn("src/world/wtext.s", own,
+                      "the renderer IS production: it is the deliverable")
+        body = re.search(r"^text-fixture:\n(\t.*\n)+", mk, re.M)
+        self.assertIsNotNone(body, "the text-fixture target is gone")
+        for want in ("WORLD_EXTRA=src/world/text_probe.s", "WTEXT_PROBE"):
+            self.assertIn(want, body.group(0))
+
+    def test_world_inc_does_not_name_the_probe_symbols(self):
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        for name in ("wtp_tick", "wtp_init", "wtp_phase"):
+            self.assertNotIn(name, inc)

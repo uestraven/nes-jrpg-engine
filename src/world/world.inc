@@ -207,6 +207,10 @@ COLOUR_UNSAFE       = $0D
 ; ---- terrain streaming (M1-C) ----
 .global stream_init, stream_update, stream_prepare_scene
 .global stream_tile_addr, stream_attr_apply
+; THE PRODUCTION QUEUE GATE. It refuses a command whole rather than
+; truncating it and returns the refusal in C; M2-B's text renderer goes
+; through it for the same reason the streamer does.
+.global stream_queue_bytes
 
 ; ====================================================== compiled resources ===
 ; Linked into PRG bank 0 at $8000 (tileset) and bank 1 at $A000 (maps), and
@@ -236,6 +240,28 @@ FAR_BANK_FIRST      = 2
 FAR_BANK_LAST       = 61
 FAR_ADDR_FIRST      = $8000
 FAR_ADDR_LAST       = $9FFF
+
+; ---- M2-B: the production text renderer ----
+; The interface, the repertoire and the queue contract are in
+; docs/architecture/TEXT_RENDERING.md and src/world/wtext.s. The font's tile
+; base and character range come from the GENERATED world_text.inc, which
+; wtext.s includes -- they are a property of the compiled CHR, not of the
+; engine source.
+.global wtext_buf, wtext_refused, wtext_bad
+.global wtext_cursor, wtext_write, wtext_clear
+.global wtext_dec8, wtext_dec16
+
+; THE LENGTH BOUND IS PART OF THE INTERFACE, so it lives here rather than in
+; wtext.s: a caller needs it to know what it may ask for, and a string longer
+; than this is REFUSED rather than truncated.
+;
+; SIXTEEN BECAUSE THE QUEUE BUDGET CHOSE IT. A queued byte run costs its
+; payload plus FOUR -- the header; the terminator is written past the length
+; and overwritten by the next command, so it is not charged. The streamer's
+; worst frame is a 48-byte row crossing, and 48 + 16 + 4 = 68 of the 84-byte
+; budget: one text update coexists with the worst streaming frame and two
+; (88) do not. Measured in evidence/m2b-text/wtext_cost.txt.
+WTEXT_MAX           = 16
 
 ; The switchable bank the M2-A qualification subsystem occupies. TEST-ONLY:
 ; `src/world/bank_probe.s` is linked by `make probe-fixture` and by nothing

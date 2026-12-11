@@ -146,7 +146,24 @@ WORLD_NEEDED = (
     "player_sprite_palette", "player_frame_tile",
 )
 
-PROFILES = {"diagnostic": NEEDED, "world": WORLD_NEEDED}
+#: M2-B: the text-rendering demonstration build. The world profile plus the
+#: renderer's own state and the probe's counters.
+#:
+#: A SEPARATE PROFILE, not an addition to "world": the probe symbols do not
+#: exist in the production ROM, and `gen_lua_symbols.py` fails on a symbol it
+#: cannot find -- which is the behaviour that catches a stale profile rather
+#: than letting a script silently reference nothing.
+TEXT_NEEDED = WORLD_NEEDED + (
+    # the production renderer's state
+    "wtext_buf", "wtext_refused", "wtext_bad",
+    "wtext_cursor", "wtext_write", "wtext_clear",
+    "wtext_dec8", "wtext_dec16",
+    # the demonstration probe's
+    "wtp_writes", "wtp_refused", "wtp_phase", "wtp_tick", "wtp_init",
+)
+
+PROFILES = {"diagnostic": NEEDED, "world": WORLD_NEEDED,
+            "text": TEXT_NEEDED}
 
 
 def main() -> int:
