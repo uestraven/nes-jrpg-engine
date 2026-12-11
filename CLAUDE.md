@@ -30,6 +30,7 @@ a change and a bug that is invisible until it runs on real hardware.
 | interaction, the A button, dispatch | `docs/architecture/INTERACTION.md` |
 | **anything at all, as an orientation** | `docs/architecture/ENGINE_OVERVIEW.md` |
 | **authoring a map, or its size limits** | `docs/architecture/MAP_CONTRACT.md` |
+| **party state, characters, or the roster** | `docs/architecture/PARTY_STATE.md` |
 | **what resource is left** | `docs/milestones/M1_RESOURCE_LEDGER.md` |
 | **what is verified and by what evidence** | `docs/milestones/M1_COVERAGE.md` |
 | **anything about M2** | `docs/milestones/M2_READINESS.md`, `M2_FEASIBILITY.md`, `M2_MEMORY_LEDGER.md` |
@@ -317,7 +318,8 @@ The project's credibility rests on these.
 | **M2-A** | **complete, pending the M2-A architectural review gate** — bank-switched execution. `src/world/farcall.s`, **26 bytes of bank 63 and 4 bytes of BSS**, ABI in `BANKED_EXECUTION.md`, report in `M2A_REPORT.md`. **Production ROM is now `e61305e9…`**; the accepted M1 artifact `2e14dbc3…` is preserved and **M2 changes must not be in the M1 tag**. No combat, no overlays, no audio, no production text rendering |
 | **M2-B** | **complete, pending the M2-B architectural review gate** — production text rendering. `src/world/wtext.s`, **287 bytes of bank 63 + 10 of table + 18 of BSS + 1,008 of CHR**, interface in `TEXT_RENDERING.md`, report in `M2B_REPORT.md`. **Production ROM is now `5b4c6ce4…`** and **nothing calls the renderer**, so its appearance is unchanged. **951/951, 42 Mesen items, 1,817 checks, both ROMs deterministic, six controls** — and the water-animation vblank margin is **still 111 cycles**, unmoved by the new CHR and bank-63 code. No dialogue, menus, windows or animated text |
 | **M2-B-A** | **complete, pending the M2-B architectural review gate** — assignment 018-A, a targeted correction. **An invalid starting column reached the attribute table**, and `wtext_clear` charged 6 queue bytes for a 5-byte fill. `+9 bytes of bank 63, ZERO new RAM`. 32 new tests, one new control. `M2BA_REPORT.md`, `TEXT_RENDERING.md` §4.1, §5a, §5.1 |
-| M2-C and later | **not authorised** |
+| **M2-C** | **complete, pending the M2-C architectural review gate** — assignment 019, persistent party state. `src/world/party.s`, **396 bytes of bank 63 + 131 of tables + 81 of BSS**, architecture in `PARTY_STATE.md`, report in `M2C_REPORT.md`. **THE FIRST DELIBERATE DRAW ON THE 512-BYTE RESERVATION: 81 of the 124 authorised, 43 NOT taken, surplus still 13.** `party_init` runs once at boot and **nothing else calls the module**. No combat, equipment effects, status mechanics, progression, inventory or save/load |
+| M2-D and later | **not authorised** |
 | **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
 
@@ -757,6 +759,69 @@ TOTAL that does not fit. **`map_encoded_bytes` is the ONE definition of a
 map's size** and it counts NPC records, which the old budget check did not;
 the authored set accounts to 6,351 bytes and `ld65` laid out `RESMAP` at
 0x18CF = 6,351, exactly.
+
+**THE 512-BYTE RESERVATION IS NOW BEING SPENT, AND "AT LEAST 512 BYTES STAY
+UNALLOCATED" IS NO LONGER THE INVARIANT.** Every allocation through M2-B came
+out of the **surplus above** the reservation — M2-A took 4 of 35, M2-B took 18
+of the remaining 31, and the reservation itself stayed whole. **M2-C is the
+first authorised draw on the reservation: 81 bytes of the 124 assignment 019
+§3 approved**, leaving free RAM **444**, remaining reservation **431** and the
+unreserved surplus **13, untouched**. So `resource_report.py` and
+`test_internal_ram_still_has_documented_headroom` now assert **two** things,
+both stricter than the old one: **the draw must stay inside its
+authorisation** and **the surplus must not be touched at all**. A flat
+`free >= 512` would report an authorised allocation as VIOLATED, and a reader
+who sees that once stops believing the line. **43 of the 124 are deliberately
+NOT taken** — §3 forbids allocating speculative inventory buffers, quest flags
+or battle working memory merely because the ceiling permits it.
+
+**`party_count` IS A ROUTINE, NOT A VARIABLE, AND THAT IS THE `ent_count`
+LESSON APPLIED.** A stored population count lets a prefix bound skip every
+occupied slot above a hole; deriving it makes that unrepresentable. **Nothing
+may iterate on its result either** — a party of two can occupy slots 0 and 3.
+And **nothing derived is stored**: the *effective* combat statistic (base plus
+equipment) is the obvious cache and is deliberately absent because §4 forbids
+finalizing equipment effects, so there is no formula to cache; the name and
+sprite are read from the ROM tables through `pty_id` rather than copied. Host
+tests forbid `pty_sprite`, `pty_name`, `pty_count` and `pty_effective*`.
+
+**PARTY FIELD ACCESS HAS ONE VALIDATION SITE AND THE ADJACENT-FIELD HAZARD IS
+WHY.** The arrays are `PTY_MAX` bytes each and consecutive, so
+`sta pty_hp_lo, x` with X = 4 writes the first byte of `pty_hp_hi` — a
+different field of the same member, **no fault, plausible result**. Same class
+as 018-A's folded column. `pty_resolve` is the only place a member index or
+field id is checked, `PF_ID`'s **value** is checked too because the engine
+dereferences it (`chardef_name`, `chardef_sprite` — the `ent_def` hazard
+again), and **the two halves of a 16-bit field must be adjacent, low first**,
+because `party_get` reaches the high byte at `base + PTY_MAX`. `ram_world.s`
+**asserts** that adjacency; separate a pair and every value still looks
+plausible.
+
+**A GENERATED INCLUDE WITH NO `.segment` LANDS IN `CODE`.** `world_party.inc`
+is included at the top of `party.s`, before its first `.segment`, so its
+`.byte` tables went into the **fixed code segment** — measured, **86 bytes**.
+It now wraps them in `.pushseg` / `.segment "WORLDRO2"` / `.popseg`, with the
+**constants deliberately outside the push** because ca65 is one-pass for
+immediate operands and `PTY_CHAR_COUNT` must exist before `party_add`'s
+`cmp #PTY_CHAR_COUNT` is assembled.
+
+**A NEW RESOURCE DIRECTORY NEEDS A SYMLINK IN EVERY FIXTURE TREE.** Adding
+`characters/` to the resource root broke `make axis-fixture` and
+`make capacity-fixture` immediately — "found 0 rosters". Both fixture trees
+now symlink the shipped roster, for the reason their tilesets do: a fixture
+must not drift onto content the engine does not ship.
+
+**THE STACK PAGE IS NOT "UNRELATED MEMORY".** A memory-isolation oracle over
+`$0000-$07FF` reported a *refused* `party_put` as writing five bytes at
+`$01F9-$01FD` — the test's own call mechanism and the routine's own `jsr`.
+`$0100-$01FF` is scratch by definition; exclude it and measure depth
+separately.
+
+**"IT SURVIVED SIX TRANSITIONS" PASSES JUST AS WELL IF NO TRANSITION
+HAPPENED.** The seventh vacuous shape found here. Both the emulated
+persistence test and the `world-party` Mesen item collect `demo_map` on every
+round and assert at least two distinct maps were visited — measured, 6
+distinct maps across 6 selector presses.
 
 **A COORDINATE FOLDED INTO AN ADDRESS CANNOT BE VALIDATED AFTERWARDS, AND
 `and #31` IS NOT A BOUNDS CHECK.** `wtext_cursor` computes

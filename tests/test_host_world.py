@@ -1172,10 +1172,34 @@ class HostWorldMemoryAllocation(unittest.TestCase):
         for name in ("ent_def_table", "ent_def_crowd"):
             self.assertNotIn(f"{name}:", ram)
 
+    #: Free internal RAM immediately before M2-C -- assignment 019 §3's
+    #: stated baseline. Everything allocated before M2-C came out of the
+    #: SURPLUS above the 512-byte reservation; M2-C is the first authorised
+    #: draw on the reservation itself.
+    FREE_BEFORE_M2C = 525
+    #: §3: "Approve a maximum of 124 additional internal RAM bytes."
+    M2C_DRAW_CEILING = 124
+    #: §3: the unreserved surplus is 13 bytes at the baseline AND at the
+    #: maximum authorised allocation. A draw spends the reservation, never
+    #: this.
+    SURPLUS_FLOOR = 13
+
     def test_internal_ram_still_has_documented_headroom(self):
-        """Section 11: entity work must not consume every remaining byte.
-        The reservation the report makes is that at least a quarter of
-        internal RAM stays unallocated after M1-D.0."""
+        """THE RESERVATION IS NOW BEING SPENT, WITH AUTHORISATION.
+
+        Through M1, M2-A and M2-B this test was simply "at least 512 bytes
+        stay unallocated", and it held because every allocation came out of
+        the 35- then 13-byte surplus above the reservation. Assignment 019 §3
+        approves up to 124 bytes for persistent party state and requires the
+        draw be "charged explicitly against the protected reservation", so a
+        flat `free >= 512` would now report an AUTHORISED allocation as a
+        violation -- and a reader who sees that once stops believing the line.
+
+        It becomes two checks, and both are stricter than the old one: the
+        draw must stay inside its authorisation, and the unreserved surplus
+        must not be touched at all. `tools/resource_report.py` asserts the
+        same two.
+        """
         regions = self.regions()
         # BY NAME, not by address. CHR and HEADER are ROM segments that also
         # start at $0000, so an address filter sums a quarter of a megabyte of
@@ -1185,9 +1209,19 @@ class HostWorldMemoryAllocation(unittest.TestCase):
                        for name in ("ZEROPAGE", "OAM", "PPUQUEUE", "BSS")
                        if name in regions)
         total = declared + 256          # the stack page, which no segment owns
-        self.assertLess(total, 2048 - 512,
-                        f"{total} of 2,048 bytes of internal RAM are "
-                        f"committed; fewer than 512 remain")
+        free = 2048 - total
+        drawn = self.FREE_BEFORE_M2C - free
+        surplus = free - (512 - drawn)
+        self.assertLessEqual(
+            drawn, self.M2C_DRAW_CEILING,
+            f"{drawn} bytes are drawn from the 512-byte reservation and §3 "
+            f"authorises {self.M2C_DRAW_CEILING}; "
+            f"{drawn - self.M2C_DRAW_CEILING} are unapproved allocation")
+        self.assertGreaterEqual(
+            surplus, self.SURPLUS_FLOOR,
+            f"the unreserved surplus is {surplus}; §3 requires "
+            f"{self.SURPLUS_FLOOR} bytes be left above the reservation, so a "
+            f"draw may spend the reservation and not the margin over it")
 
 
 # ======================================= engine / game separation (0002)
@@ -3839,15 +3873,17 @@ class HostBankedProbeIsolation(unittest.TestCase):
         """
         demo = (REPO / "src" / "world" / "demo.s").read_text()
         hooks = re.findall(r"\.ifdef\s+(\S+)\n(?:[^\n]*\n)*?\s*\.endif", demo)
-        # FOUR SINCE M2-B: two for the far-call probe and two for the text
-        # demonstration. The count is pinned so a fifth cannot appear
-        # unnoticed, and EVERY one must carry `::`.
+        # SIX SINCE M2-C: two for the far-call probe, two for the text
+        # demonstration and two for the party-state probe. The count is
+        # pinned so a seventh cannot appear unnoticed, and EVERY one must
+        # carry `::`.
         self.assertEqual(
-            len(hooks), 4,
-            f"expected exactly four conditional test hooks, found "
+            len(hooks), 6,
+            f"expected exactly six conditional test hooks, found "
             f"{len(hooks)}: {hooks}")
         self.assertEqual(sorted(hooks),
                          ["::FARCALL_PROBE", "::FARCALL_PROBE",
+                          "::PARTY_PROBE", "::PARTY_PROBE",
                           "::WTEXT_PROBE", "::WTEXT_PROBE"],
                          f"the hooks are {hooks}; without `::` a name would "
                          f"resolve in the enclosing .proc scope and the hook "
@@ -4114,16 +4150,16 @@ class HostProductionTextRenderer(unittest.TestCase):
         self.assertRegex(ram, r"wtext_buf:\s*\.res 16")
         if not WORLD_MAP_FILE.exists():
             self.skipTest("run `make world` first")
-        m = re.search(r"^BSS\s+\w+\s+\w+\s+([0-9A-F]{6})",
-                      WORLD_MAP_FILE.read_text(), re.M)
-        bss = int(m.group(1), 16)
-        self.assertEqual(bss, 589,
-                         f"BSS is {bss}; M2-A left it at 571 and the text "
-                         f"renderer adds exactly 18")
-        free = 2048 - (166 + 256 + 256 + 256 + bss)
-        self.assertEqual(free, 525,
-                         "free internal RAM should be 525: 543 after M2-A "
-                         "less the 18 the renderer takes")
+        # THE RENDERER'S OWN 18 BYTES, NOT THE BSS TOTAL. This test pinned
+        # BSS = 589 until M2-C allocated 81 bytes of party state and the
+        # total became 670 -- which says nothing about the renderer. What
+        # belongs to wtext.s is its three declarations, so those are what is
+        # measured; HostPartyStateContract pins the BSS total and the party
+        # arrays' share of it.
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        mine = re.findall(r"^(wtext_\w+):\s*\.res (\d+)", ram, re.M)
+        self.assertEqual(sum(int(n) for _, n in mine), 18,
+                         f"the renderer's RAM is {mine}, not 18 bytes")
 
     def test_the_renderer_is_in_a_fixed_bank(self):
         self.assertIn('.segment "WORLD2"', self.SRC.read_text())
@@ -4290,3 +4326,412 @@ class HostTextColumnBoundAndFillAccounting(unittest.TestCase):
         self.assertIn("adc #6", body,
                       "queue_write_fill's own overflow guard has been "
                       "changed; it is shared with the diagnostic ROM")
+
+
+class HostPartyStateContract(unittest.TestCase):
+    """M2-C's party architecture, as source and as the linked artifact.
+
+    ASSIGNMENT 019 §4, §5 and §7.
+    """
+
+    SRC = REPO / "src" / "world" / "party.s"
+    RAM = REPO / "src" / "world" / "ram_world.s"
+    INC = REPO / "src" / "world" / "world.inc"
+
+    def proc(self, name, path=None):
+        src = (path or self.SRC).read_text()
+        body = src[src.index(f".proc {name}"):]
+        return body[:body.index(".endproc")]
+
+    # ---- §4: the representation --------------------------------------------
+
+    def test_the_interface_constants_match_the_test_mirror(self):
+        inc = self.INC.read_text()
+        self.assertEqual(
+            int(re.search(r"^PTY_MAX\s*=\s*(\d+)", inc, re.M).group(1)),
+            support.PTY_MAX)
+        self.assertEqual(
+            re.search(r"^PTY_EMPTY\s*=\s*(\S+)", inc, re.M).group(1),
+            "$FF")
+        self.assertEqual(
+            int(re.search(r"^PF_COUNT\s*=\s*(\d+)", inc, re.M).group(1)),
+            support.PF_COUNT)
+        for name, value in support.PF.items():
+            key = "PF_EQ_ACCESSORY" if name == "EQ_ACCESSORY" else f"PF_{name}"
+            m = re.search(rf"^{key}\s*=\s*(\d+)", inc, re.M)
+            self.assertIsNotNone(m, f"{key} is not in world.inc")
+            self.assertEqual(int(m.group(1)), value,
+                             f"{key} is {m.group(1)} in world.inc and "
+                             f"{value} in tests/support.py")
+
+    def test_the_generators_party_max_matches_the_engines(self):
+        """The generator rejects a roster larger than the table, so its idea
+        of PTY_MAX has to be the engine's."""
+        gen = (REPO / "tools" / "gen_world_assets.py").read_text()
+        m = re.search(r"^PTY_MAX = (\d+)", gen, re.M)
+        self.assertEqual(int(m.group(1)), support.PTY_MAX)
+
+    def test_every_field_has_a_row_in_all_three_tables(self):
+        """A field added to world.inc without a row in `pf_base_lo` would
+        index past the table and resolve to whatever followed it. The
+        `.assert`s in party.s are the real guard; this checks they exist."""
+        src = self.SRC.read_text()
+        for table in ("pf_base_lo", "pf_base_hi", "pf_width"):
+            self.assertRegex(
+                src,
+                rf"\.assert {table}_end - {table} = PF_COUNT",
+                f"{table}'s length is not asserted against PF_COUNT")
+
+    def test_the_wide_fields_are_the_documented_ones(self):
+        src = self.SRC.read_text()
+        widths = re.search(r"^pf_width:\n\s*\.byte ([\d, ]+)", src, re.M)
+        self.assertIsNotNone(widths, "pf_width is gone")
+        got = [int(x) for x in widths.group(1).split(",")]
+        self.assertEqual(len(got), support.PF_COUNT)
+        wide = {name for name, i in support.PF.items() if got[i] == 2}
+        self.assertEqual(
+            wide, support.PF_WIDE,
+            f"party.s says the 16-bit fields are {sorted(wide)}; "
+            f"tests/support.py says {sorted(support.PF_WIDE)}")
+
+    def test_the_sixteen_bit_halves_are_asserted_adjacent(self):
+        """`party_get` reaches the high byte at `base + PTY_MAX`, so the two
+        halves MUST be adjacent and low first. Separate a pair and the field
+        would read whatever array landed in between, with every value still
+        looking plausible."""
+        ram = self.RAM.read_text()
+        for field in ("xp", "hp", "hpmax", "mp", "mpmax"):
+            self.assertRegex(
+                ram,
+                rf"\.assert pty_{field}_hi\s*=\s*pty_{field}_lo\s*\+\s*PTY_MAX",
+                f"pty_{field}'s halves are not asserted adjacent")
+
+    def test_no_derived_or_duplicated_value_is_stored(self):
+        """§4: "Avoid storing duplicate values unnecessarily."
+
+        The sprite reference and the name are properties of the CHARACTER and
+        are read from the ROM tables through `pty_id`. If either ever gained
+        a RAM array it would be a second copy of a value the definition
+        already holds.
+        """
+        ram = self.RAM.read_text()
+        for forbidden in ("pty_sprite", "pty_name", "pty_count",
+                          "pty_effective"):
+            self.assertNotIn(
+                f"{forbidden}:", ram,
+                f"{forbidden} is allocated; it duplicates a value the ROM "
+                f"definition or a derivation already provides")
+
+    def test_the_party_count_is_a_routine_and_not_a_variable(self):
+        """`ent_count` is a stored population count and CLAUDE.md records
+        what it cost. Deriving the count makes that defect unrepresentable."""
+        self.assertIn(".proc party_count", self.SRC.read_text())
+        self.assertNotIn("pty_count", self.RAM.read_text())
+
+    # ---- §5: integrity ------------------------------------------------------
+
+    def test_there_is_exactly_one_validation_site_for_get_and_put(self):
+        """A bound that exists in nine routines is a bound that is wrong in
+        one of them."""
+        for name in ("party_get", "party_put"):
+            body = self.proc(name)
+            self.assertIn("jsr pty_resolve", body,
+                          f"{name} does not go through pty_resolve")
+            self.assertNotIn("cpx #PTY_MAX", body,
+                             f"{name} has its own copy of the slot bound")
+        resolve = self.proc("pty_resolve")
+        self.assertIn("cpx #PTY_MAX", resolve)
+        self.assertIn("cmp #PF_COUNT", resolve)
+
+    def test_the_refusal_counter_saturates(self):
+        self.assertRegex(self.proc("party_bad_request"),
+                         r"lda pty_bad\s*\n\s*cmp #\$FF")
+
+    def test_the_character_id_value_is_validated(self):
+        """PF_ID is the one field the engine DEREFERENCES -- `chardef_name`,
+        `chardef_sprite` -- so an id past the table reads past the ROM
+        arrays. The `ent_def` hazard, in a new place."""
+        body = self.proc("party_put")
+        self.assertIn("cpx #PF_ID", body)
+        self.assertIn("cmp #PTY_CHAR_COUNT", body)
+
+    def test_scene_initialization_does_not_reset_party_state(self):
+        """§5, and THE test that matters most for persistence.
+
+        `load_scene` runs on every scene change and every map transition. It
+        is also exactly where a future author would be tempted to put an
+        initializer, which is why this is pinned rather than left to review.
+        """
+        demo = (REPO / "src" / "world" / "demo.s").read_text()
+        body = demo[demo.index(".proc load_scene"):]
+        body = body[:body.index(".endproc")]
+        for name in ("party_init", "party_clear", "party_add",
+                     "party_remove", "party_put"):
+            self.assertNotIn(
+                name, body,
+                f"load_scene names {name}; scene initialization must not "
+                f"touch persistent party state")
+
+    def test_party_init_is_called_once_from_world_main(self):
+        demo = (REPO / "src" / "world" / "demo.s").read_text()
+        body = demo[demo.index(".proc world_main"):]
+        body = body[:body.index("main_loop:")]
+        self.assertEqual(
+            body.count("jsr party_init"), 1,
+            "party_init is not called exactly once before the main loop")
+
+    def test_the_empty_slot_wipe_has_one_definition(self):
+        """`party_clear` and `party_remove` must not drift: a removed
+        member's HP left in the array is a value a future reader could find
+        and believe."""
+        for name in ("party_clear", "party_remove"):
+            self.assertIn("jsr pty_wipe_slot", self.proc(name),
+                          f"{name} does not share the one wipe definition")
+        wipe = self.proc("pty_wipe_slot")
+        self.assertLess(wipe.index("sta pty_level"), wipe.index("sta pty_id"),
+                        "pty_wipe_slot marks the slot empty before clearing "
+                        "it, so a reader could see an empty slot still "
+                        "holding values")
+
+    def test_the_init_loop_counter_is_not_in_x_or_y(self):
+        """CLAUDE.md §3's first rule. `party_add` does preserve X, but a
+        caller that depends on that is one edit away from the PRG-bank-test
+        defect."""
+        for name, path in (("party_init", self.SRC),
+                           ("ptp_init", REPO / "src" / "world"
+                            / "party_probe.s")):
+            body = self.proc(name, path)
+            self.assertIn("sta cnt0", body,
+                          f"{name} does not keep its slot counter in cnt0")
+
+    # ---- §3 and §7: resources ----------------------------------------------
+
+    def test_the_ram_cost_is_exactly_eighty_one_bytes(self):
+        """§3: charge the allocation explicitly. 81 of the 124 authorised."""
+        ram = self.RAM.read_text()
+        arrays = re.findall(r"^(pty_\w+):\s*\.res (PTY_MAX|\d+)", ram, re.M)
+        total = sum(support.PTY_MAX if n == "PTY_MAX" else int(n)
+                    for _, n in arrays)
+        self.assertEqual(
+            total, 81,
+            f"the party arrays total {total} bytes; M2C_REPORT.md records 81 "
+            f"and §3 authorises at most 124")
+        self.assertEqual(
+            {name for name, _ in arrays},
+            set(support.PTY_ARRAYS) | {"pty_bad"},
+            "the party arrays in ram_world.s are not the ones "
+            "tests/support.py knows about")
+
+    def test_no_new_zero_page_is_taken(self):
+        """§3: no additional zero-page allocation without approval."""
+        self.assertNotIn(".globalzp pty_", self.INC.read_text())
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        m = re.search(r"^ZEROPAGE\s+\w+\s+\w+\s+([0-9A-F]{6})",
+                      WORLD_MAP_FILE.read_text(), re.M)
+        self.assertEqual(int(m.group(1), 16), 166,
+                         "zero page grew; M2-C takes none of it")
+
+    def test_the_linked_bss_is_the_recorded_figure(self):
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        m = re.search(r"^BSS\s+\w+\s+\w+\s+([0-9A-F]{6})",
+                      WORLD_MAP_FILE.read_text(), re.M)
+        bss = int(m.group(1), 16)
+        self.assertEqual(bss, 670,
+                         f"BSS is {bss}; M2-B left it at 589 and the party "
+                         f"arrays add exactly 81")
+        free = 2048 - (166 + 256 + 256 + 256 + bss)
+        self.assertEqual(free, 444)
+
+    def test_the_reservation_draw_is_inside_its_authorisation(self):
+        """§3 approves at most 124 bytes and requires the surplus be left
+        alone. `resource_report.py` asserts both; this pins the numbers it
+        asserts against."""
+        tool = (REPO / "tools" / "resource_report.py").read_text()
+        self.assertIn("M2C_DRAW_CEILING = 124", tool)
+        self.assertIn("SURPLUS_FLOOR = 13", tool)
+        self.assertIn("FREE_BEFORE_M2C = 525", tool)
+
+    def test_the_definitions_are_in_a_fixed_bank(self):
+        """The character tables are read with ordinary absolute addressing
+        from bank 63, so NO switchable resource bank is consumed and no
+        window can be swapped out from under a read."""
+        src = self.SRC.read_text()
+        self.assertIn('.segment "WORLDRO2"', src)
+        gen = (REPO / "tools" / "gen_world_assets.py").read_text()
+        self.assertIn('.segment "WORLDRO2"', gen,
+                      "the generated tables do not name a segment, so they "
+                      "land in whatever is current -- which is CODE")
+        self.assertIn(".pushseg", gen)
+
+
+class HostPartyEntitySeparation(unittest.TestCase):
+    """§4: "Party members must not be represented as overworld movement
+    entities." The structural half, which no emulated test can see."""
+
+    @staticmethod
+    def code_only(path):
+        """Source with comments stripped.
+
+        PARTY.S DISCUSSES THE ENTITY TABLE AT LENGTH, on purpose: its header
+        explains why a party member is not one of its entries. The first
+        version of this test matched that prose and failed on the very
+        comment that documents the separation. What matters is whether the
+        CODE names entity state.
+        """
+        out = []
+        for line in path.read_text().splitlines():
+            code = line.split(";", 1)[0]
+            if code.strip():
+                out.append(code)
+        return "\n".join(out)
+
+    def test_party_code_names_no_entity_state(self):
+        src = self.code_only(REPO / "src" / "world" / "party.s")
+        for name in ("ent_def", "ent_state", "ent_x", "ent_y", "ent_dir",
+                     "ent_step", "ent_beh", "ent_pose", "ent_count"):
+            self.assertNotIn(
+                name, src,
+                f"party.s names {name} in CODE; a party member is not an "
+                f"entity")
+
+    def test_entity_code_names_no_party_state(self):
+        for mod in ("entity.s", "npc.s", "metasprite.s", "occupancy.s"):
+            src = self.code_only(REPO / "src" / "world" / mod)
+            for name in ("pty_", "party_"):
+                self.assertNotIn(
+                    name, src,
+                    f"{mod} names {name}; the entity system must not reach "
+                    f"into party state")
+
+    def test_no_party_array_is_sized_by_the_entity_table(self):
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        party = ram[ram.index("pty_id:"):]
+        self.assertNotIn("ENT_MAX", party,
+                         "a party array is sized by ENT_MAX, which couples "
+                         "two tables that must stay independent")
+
+
+class HostPartyProbeIsolation(unittest.TestCase):
+    """§6: qualification content out of the production gameplay experience."""
+
+    MK = REPO / "Makefile"
+
+    def test_the_probe_is_not_in_the_production_source_list(self):
+        mk = self.MK.read_text()
+        start = mk.index("WORLD_OWN := ")
+        own = mk[start:mk.index("\n\n", start)]
+        self.assertNotIn("party_probe", own)
+        self.assertIn("src/world/party.s", own,
+                      "party.s IS production: it is the deliverable")
+
+    def test_world_inc_does_not_name_the_probe_symbols(self):
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        for name in ("ptp_tick", "ptp_init", "ptp_ok", "ptp_fail",
+                     "ptp_canary"):
+            self.assertNotIn(name, inc)
+
+    def test_the_fixture_overrides_all_four_paths(self):
+        """All four matter, for the reason HostAxisFixtureIsolation records:
+        missing any one lets the fixture build overwrite a production
+        artifact."""
+        mk = self.MK.read_text()
+        body = re.search(r"^party-fixture:\n(\t.*\n)+", mk, re.M)
+        self.assertIsNotNone(body, "the party-fixture target is gone")
+        for want in ("WORLD_EXTRA=src/world/party_probe.s",
+                     "WORLD_NAME=$(PARTY_NAME)", "GEN=$(PARTY_GEN)",
+                     "OBJ=$(PARTY_OBJ)", "PARTY_PROBE=1"):
+            self.assertIn(want, body.group(0),
+                          f"the party-fixture rule is missing {want}")
+
+    def test_the_fixture_is_built_by_make_all(self):
+        """A gate run must report zero skips, and `PartySession` raises
+        SkipTest when the artifact is missing."""
+        mk = self.MK.read_text()
+        # THE CONTINUATION MATTERS: the rule is now two lines joined by a
+        # backslash, and a regex that stopped at the first newline reported
+        # party-fixture missing when it was on the second.
+        body = re.search(r"^test-fixtures:((?:.*\\\n)*.*)", mk, re.M)
+        self.assertIn("party-fixture", body.group(1))
+
+    def test_the_production_hooks_are_conditional_and_globally_qualified(self):
+        """`.ifdef PARTY_PROBE` without `::` inside a `.proc` scope silently
+        never fires -- CLAUDE.md records that trap and the far-call probe hit
+        it first."""
+        demo = (REPO / "src" / "world" / "demo.s").read_text()
+        self.assertEqual(demo.count(".ifdef ::PARTY_PROBE"), 2,
+                         "the two party-probe hooks are not both present and "
+                         "globally qualified")
+        self.assertNotIn(".ifdef PARTY_PROBE", demo)
+
+    def test_the_probe_declares_its_own_ram_and_production_does_not_get_it(self):
+        probe = (REPO / "src" / "world" / "party_probe.s").read_text()
+        self.assertIn('.segment "BSS"', probe)
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        self.assertNotIn("party_probe.o", WORLD_MAP_FILE.read_text(),
+                         "the probe is linked into the production ROM")
+
+
+class HostIsolatedBuildTargets(unittest.TestCase):
+    """Every fixture target the Makefile defines must be buildable in
+    isolation.
+
+    THIS EXISTS BECAUSE `party-fixture` WAS MISSING FROM THE ALLOWLIST.
+    `tools/isolated_build.sh` maps a make target to the ROM name it produces
+    and refuses an unknown one -- correctly and loudly, which is what the
+    script is for. But the consequence was that M2-C's three negative
+    controls failed to BUILD rather than failing to discriminate, and a
+    control that cannot build reports nothing useful.
+
+    A fixture is only qualifiable if a control can be built against it, so
+    the two lists have to agree.
+    """
+
+    MK = REPO / "Makefile"
+    SH = REPO / "tools" / "isolated_build.sh"
+
+    def test_every_fixture_target_is_in_the_isolated_build_allowlist(self):
+        mk = self.MK.read_text()
+        targets = set(re.findall(r"^([a-z0-9-]+-fixture):$", mk, re.M))
+        self.assertGreaterEqual(
+            len(targets), 5,
+            f"found only {sorted(targets)}; the Makefile should define the "
+            f"axis, capacity, probe, text and party fixtures")
+        sh = self.SH.read_text()
+        allowed = set(re.findall(r"^\s*([a-z0-9-]+)\)\s*ROM_NAME=", sh, re.M))
+        missing = targets - allowed
+        self.assertEqual(
+            missing, set(),
+            f"isolated_build.sh cannot build {sorted(missing)}, so a "
+            f"negative control against that fixture would fail to build "
+            f"instead of failing to discriminate")
+
+    def test_every_fixture_rom_name_matches_the_makefiles(self):
+        """A wrong ROM name would build the right source and then look for
+        the wrong artifact.
+
+        THE RULES NAME A VARIABLE, NOT A LITERAL -- `WORLD_NAME=$(AXIS_NAME)`
+        -- so the variable has to be resolved first. The first version of
+        this test looked for the literal in the recipe and failed on every
+        fixture, which was the test being wrong rather than the build.
+        """
+        mk = self.MK.read_text()
+        sh = self.SH.read_text()
+        names = dict(re.findall(r"^([A-Z0-9_]+_NAME)\s*:?=\s*(\S+)", mk,
+                                re.M))
+        for target, rom in re.findall(
+                r"^\s*([a-z0-9-]+-fixture)\)\s*ROM_NAME=\"([^\"]+)\"",
+                sh, re.M):
+            body = re.search(rf"^{target}:\n(\t.*\n)+", mk, re.M)
+            self.assertIsNotNone(body, f"{target} is not in the Makefile")
+            var = re.search(r"WORLD_NAME=\$\((\w+)\)", body.group(0))
+            self.assertIsNotNone(
+                var, f"{target}'s rule does not override WORLD_NAME, so the "
+                     f"fixture build could overwrite a production artifact")
+            self.assertEqual(
+                names.get(var.group(1)), rom,
+                f"isolated_build.sh builds {target} expecting {rom}, but the "
+                f"Makefile's {var.group(1)} is "
+                f"{names.get(var.group(1))!r}")

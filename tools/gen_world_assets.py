@@ -2113,6 +2113,263 @@ def emit_text_inc(font: dict) -> str:
     ]) + "\n"
 
 
+#: M2-C party state. PTY_MAX is the engine's, from src/world/world.inc, and is
+#: duplicated here only to REJECT a roster that exceeds it -- the generator
+#: must fail the build rather than emit a starting party the runtime cannot
+#: hold. A host test asserts the two agree.
+PTY_MAX = 4
+#: A character id is one byte and PTY_EMPTY ($FF) means an empty slot, so an
+#: id of 255 could never be distinguished from one.
+PTY_CHAR_MAX = 255
+#: Fixed stride, so the name table can be indexed as id * NAME_MAX. Padded
+#: with spaces by the generator; nothing pads at runtime.
+PTY_NAME_MAX = 8
+#: 16-bit fields. 999 is the conventional JRPG ceiling and the authored roster
+#: reaches it, so the width is exercised by content rather than only by tests.
+PTY_VALUE_MAX = 65535
+#: One-byte fields.
+PTY_BYTE_MAX = 255
+
+PTY_STAT_FIELDS = ("attack", "defense", "agility", "magic")
+PTY_EQUIP_SLOTS = ("weapon", "armor", "accessory")
+
+
+def load_characters(root: pathlib.Path) -> dict:
+    """The character-definition resource. Exactly one, like the tileset.
+
+    CONTENT, NOT ENGINE. Decision record 0002: a different game supplies its
+    own roster under its own resource root and the engine compiles it
+    unchanged. That is why this lives in `root/characters` and not in
+    `src/`.
+    """
+    names = sorted(p.stem for p in (root / "characters").glob("*.json"))
+    if len(names) != 1:
+        raise AssetError(
+            f"{root}/characters: found {len(names)} rosters "
+            f"({', '.join(names) or 'none'}); M2-C compiles exactly one")
+    path = root / "characters" / f"{names[0]}.json"
+    d = json.loads(path.read_text())
+    d["_path"] = str(path)
+    d["_name"] = names[0]
+    return d
+
+
+def validate_characters(roster: dict) -> list:
+    """-> the character list, in id order. Raises AssetError on bad content.
+
+    EVERY CHECK HERE IS ONE THE RUNTIME CANNOT MAKE. party_add bounds-checks
+    the character id it is given, but it cannot know whether an authored HP
+    exceeds the field, whether a name contains a glyph the font lacks, or
+    whether the starting party names a character that does not exist -- those
+    are build-time facts and an author wants them as build errors.
+    """
+    where = roster["_path"]
+    chars = roster.get("characters")
+    if not isinstance(chars, list) or not chars:
+        raise AssetError(f"{where}: 'characters' must be a non-empty list")
+    if len(chars) > PTY_CHAR_MAX:
+        raise AssetError(
+            f"{where}: {len(chars)} characters; a character id is one byte "
+            f"and {PTY_CHAR_MAX} is the most that can be distinguished from "
+            f"PTY_EMPTY")
+
+    seen = {}
+    for i, c in enumerate(chars):
+        name = c.get("name")
+        if not isinstance(name, str) or not name:
+            raise AssetError(f"{where}: character {i} has no name")
+        if len(name) > PTY_NAME_MAX:
+            raise AssetError(
+                f"{where}: character name {name!r} is {len(name)} characters; "
+                f"the ROM name field is {PTY_NAME_MAX} and nothing truncates "
+                f"at runtime")
+        for ch in name:
+            if not FONT_FIRST_CHAR <= ord(ch) <= FONT_LAST_CHAR:
+                raise AssetError(
+                    f"{where}: character name {name!r} contains {ch!r}, which "
+                    f"the production font has no glyph for (ASCII "
+                    f"{FONT_FIRST_CHAR}..{FONT_LAST_CHAR}); it would render "
+                    f"as a space")
+        if name in seen:
+            raise AssetError(
+                f"{where}: two characters are named {name!r} (ids {seen[name]} "
+                f"and {i}); the starting party names characters by name, so "
+                f"they must be unique")
+        seen[name] = i
+
+        for field, cap in (("level", PTY_BYTE_MAX),
+                           ("hp_max", PTY_VALUE_MAX),
+                           ("mp_max", PTY_VALUE_MAX)):
+            v = c.get(field)
+            if not isinstance(v, int) or isinstance(v, bool):
+                raise AssetError(f"{where}: {name}.{field} is not an integer")
+            if not 0 <= v <= cap:
+                raise AssetError(
+                    f"{where}: {name}.{field} is {v}; the field holds "
+                    f"0..{cap}")
+        if c["level"] < 1:
+            raise AssetError(
+                f"{where}: {name}.level is {c['level']}; a defined character "
+                f"starts at level 1 or above")
+        if c["hp_max"] < 1:
+            raise AssetError(
+                f"{where}: {name}.hp_max is {c['hp_max']}; a member whose "
+                f"maximum HP is zero could never be alive")
+
+        for field in PTY_STAT_FIELDS:
+            v = c.get(field)
+            if not isinstance(v, int) or isinstance(v, bool) \
+                    or not 0 <= v <= PTY_BYTE_MAX:
+                raise AssetError(
+                    f"{where}: {name}.{field} must be an integer "
+                    f"0..{PTY_BYTE_MAX}")
+        eq = c.get("equipment")
+        if not isinstance(eq, dict):
+            raise AssetError(f"{where}: {name} has no equipment block")
+        for slot in PTY_EQUIP_SLOTS:
+            v = eq.get(slot)
+            if not isinstance(v, int) or isinstance(v, bool) \
+                    or not 0 <= v <= PTY_BYTE_MAX:
+                raise AssetError(
+                    f"{where}: {name}.equipment.{slot} must be an integer "
+                    f"0..{PTY_BYTE_MAX}; it is an IDENTIFIER, and 0 means "
+                    f"nothing equipped")
+        unknown = set(eq) - set(PTY_EQUIP_SLOTS)
+        unknown = {k for k in unknown if not k.startswith("$")}
+        if unknown:
+            raise AssetError(
+                f"{where}: {name}.equipment has unknown slot(s) "
+                f"{sorted(unknown)}; M2-C defines exactly "
+                f"{list(PTY_EQUIP_SLOTS)}")
+        spr = c.get("sprite")
+        if not isinstance(spr, int) or isinstance(spr, bool) \
+                or not 0 <= spr <= PTY_BYTE_MAX:
+            raise AssetError(f"{where}: {name}.sprite must be an integer "
+                             f"0..{PTY_BYTE_MAX}")
+
+    start = roster.get("starting_party")
+    if not isinstance(start, list):
+        raise AssetError(f"{where}: 'starting_party' must be a list of names")
+    if len(start) > PTY_MAX:
+        raise AssetError(
+            f"{where}: the starting party names {len(start)} members; the "
+            f"party table holds {PTY_MAX}")
+    for n in start:
+        if n not in seen:
+            raise AssetError(
+                f"{where}: the starting party names {n!r}, which is not a "
+                f"defined character")
+    if len(set(start)) != len(start):
+        raise AssetError(
+            f"{where}: the starting party names a character twice; two slots "
+            f"holding one identity is not a party of that size")
+    roster["_start_ids"] = [seen[n] for n in start]
+    return chars
+
+
+def emit_party_inc(roster: dict, chars: list) -> str:
+    """The ROM-backed character definitions, as fixed-bank tables.
+
+    STRUCT OF ARRAYS, matching the RAM layout, so `party_add` reads
+    `lda chardef_hpmax_lo, y` with the character id in Y and writes
+    `sta pty_hpmax_lo, x` with the slot in X -- no stride arithmetic on
+    either side.
+
+    A SEPARATE FILE for the reason world_text.inc is one: `world.inc`
+    includes `world_defs.inc` everywhere, so a TABLE there would be emitted
+    into every object. Only party.s includes this.
+    """
+    n = len(chars)
+    start = roster["_start_ids"]
+
+    def col(expr):
+        return ", ".join(str(expr(c)) for c in chars)
+
+    names = []
+    for c in chars:
+        padded = c["name"].ljust(PTY_NAME_MAX)
+        names.append(f'        .byte "{padded}"'
+                     f'   ; {chars.index(c)}: {c["name"]}')
+
+    lines = [
+        "; GENERATED FILE -- do not edit.",
+        f"; Produced by tools/gen_world_assets.py from {roster['_path']}.",
+        ";",
+        "; M2-C PERSISTENT PARTY STATE, assignment 019 §4.",
+        ";",
+        "; THE IMMUTABLE HALF of the party architecture. A definition is a",
+        "; character's STARTING state; the mutable copy lives in the RAM",
+        "; arrays in ram_world.s and diverges from this the moment anything",
+        "; changes it. PARTY_STATE.md §3 is the distinction.",
+        ";",
+        "; THERE IS NO GROWTH CURVE, EQUIPMENT EFFECT OR STATUS DURATION",
+        "; HERE, deliberately: §4 forbids finalizing them, so a definition",
+        "; carries starting values and nothing a formula would need.",
+        ";",
+        f"; {n} character(s); the starting party is "
+        f"{', '.join(repr(c['name']) for c in chars if chars.index(c) in start) or 'empty'}"
+        f" in slot order.",
+        "",
+        f"PTY_CHAR_COUNT        = {n}",
+        f"PTY_NAME_MAX          = {PTY_NAME_MAX}",
+        f"PTY_START_COUNT       = {len(start)}",
+        "",
+        "; ---- THE TABLES GO IN WORLDRO2, AND THE SEGMENT IS PUSHED ----",
+        "; This file is included at the TOP of party.s, before its first",
+        "; .segment, so without this the .byte data would land in whatever",
+        "; segment happened to be current -- which is CODE, the FIXED code",
+        "; segment. Measured: 86 bytes of character definitions in CODE",
+        "; before this was added.",
+        ";",
+        "; The constants above are deliberately OUTSIDE the push: ca65 is",
+        "; one-pass for immediate operands, so PTY_CHAR_COUNT has to be",
+        "; defined before party_add's `cmp #PTY_CHAR_COUNT` is assembled",
+        "; (CLAUDE.md §4).",
+        ".pushseg",
+        '.segment "WORLDRO2"',
+        "",
+        "; The starting roster, in SLOT order: slot i gets character",
+        "; chardef_start_id[i]. Fewer than PTY_MAX is legal and leaves the",
+        "; remaining slots PTY_EMPTY.",
+        "chardef_start_id:",
+        f"        .byte {', '.join(str(i) for i in start) or '$FF'}",
+        "",
+        "chardef_level:",
+        f"        .byte {col(lambda c: c['level'])}",
+        "chardef_hpmax_lo:",
+        f"        .byte {col(lambda c: c['hp_max'] & 0xFF)}",
+        "chardef_hpmax_hi:",
+        f"        .byte {col(lambda c: c['hp_max'] >> 8)}",
+        "chardef_mpmax_lo:",
+        f"        .byte {col(lambda c: c['mp_max'] & 0xFF)}",
+        "chardef_mpmax_hi:",
+        f"        .byte {col(lambda c: c['mp_max'] >> 8)}",
+        "chardef_atk:",
+        f"        .byte {col(lambda c: c['attack'])}",
+        "chardef_def:",
+        f"        .byte {col(lambda c: c['defense'])}",
+        "chardef_agi:",
+        f"        .byte {col(lambda c: c['agility'])}",
+        "chardef_mag:",
+        f"        .byte {col(lambda c: c['magic'])}",
+        "chardef_eq_wep:",
+        f"        .byte {col(lambda c: c['equipment']['weapon'])}",
+        "chardef_eq_arm:",
+        f"        .byte {col(lambda c: c['equipment']['armor'])}",
+        "chardef_eq_acc:",
+        f"        .byte {col(lambda c: c['equipment']['accessory'])}",
+        "chardef_sprite:",
+        f"        .byte {col(lambda c: c['sprite'])}",
+        "",
+        "; Names, fixed stride PTY_NAME_MAX, space padded by the generator.",
+        "; Drawn with the M2-B renderer, whose repertoire the validator",
+        "; already enforced -- so no name here can contain a character the",
+        "; font lacks.",
+        "chardef_name:",
+    ] + names + ["", ".popseg", ""]
+    return "\n".join(lines) + "\n"
+
+
 def emit_sprites_inc(ss: dict, order: list) -> str:
     """The sprite resource: palette, counts and the frame tile indices."""
     lines = [
@@ -2370,6 +2627,11 @@ def main() -> int:
         # M2-B: the production font, from the diagnostic artwork.
         font = load_font()
 
+        # M2-C: the character definitions. AFTER the font, because the
+        # validator rejects a name the font has no glyph for.
+        roster = load_characters(root)
+        chars = validate_characters(roster)
+
         chr_data = build_chr(ts, tiles, cfg["chr_rom_bytes"],
                              ss, sprite_frames, sprite_order, anim, font)
         verify_animation_banks(chr_data, anim, ts)
@@ -2384,6 +2646,7 @@ def main() -> int:
     write_if_changed(out / "world_defs.inc",
                      emit_defs_inc(ts, maps, limits, ss, sprite_order, anim))
     write_if_changed(out / "world_text.inc", emit_text_inc(font))
+    write_if_changed(out / "world_party.inc", emit_party_inc(roster, chars))
 
     if not a.quiet:
         tile_bytes = len(ts["tiles"]) * TILE_BYTES

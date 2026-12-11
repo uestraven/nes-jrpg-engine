@@ -78,6 +78,28 @@
         sta trans_sup_valid
         sta entry_valid
 
+        ; ---- M2-C: NEW-SESSION PARTY INITIALIZATION, EXACTLY HERE ----
+        ; ONCE, at boot, before the first load_scene -- and deliberately NOT
+        ; in load_scene, which runs on every scene change and every map
+        ; transition. Assignment 019 §5: "Scene initialization must not reset
+        ; persistent party state." A host test asserts load_scene names no
+        ; party routine, because this is precisely the initializer a future
+        ; author would be tempted to move there.
+        ;
+        ; THIS IS NOT A LOAD. There is no save system and §5 forbids one; a
+        ; new session always begins from the authored roster, which is what a
+        ; save would later replace.
+        jsr party_init
+
+        ; ---- M2-C PARTY QUALIFICATION SETUP. ABSENT FROM PRODUCTION ----
+        ; Immediately after party_init and before the first scene load, so
+        ; the probe observes party_init's own result before anything else can
+        ; have touched it.
+        .ifdef ::PARTY_PROBE
+        .import ptp_init
+        jsr ptp_init
+        .endif
+
         lda #1
         sta demo_redraw
 
@@ -246,6 +268,18 @@ steady:
         .ifdef ::WTEXT_PROBE
         .import wtp_tick
         jsr wtp_tick
+        .endif
+
+        ; ---- M2-C PARTY VERIFICATION HOOK. ABSENT FROM PRODUCTION ----
+        ; A full pass every PTP_PERIOD frames and nothing on the others, so
+        ; the probe cannot dominate the frame. At the END of the frame's work
+        ; so it displaces nothing the engine does. §7 forbids introducing
+        ; per-frame party processing into PRODUCTION without a demonstrated
+        ; requirement; this hook is test-only and compiles to nothing in the
+        ; production ROM.
+        .ifdef ::PARTY_PROBE
+        .import ptp_tick
+        jsr ptp_tick
         .endif
         jmp main_loop
 .endproc

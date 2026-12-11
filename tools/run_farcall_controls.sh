@@ -17,15 +17,22 @@
 #
 #   tools/run_farcall_controls.sh [revision]
 #
-# M2-B ADDED THREE MORE, for the text renderer, driven the same way.
+# M2-B ADDED THREE MORE, for the text renderer, 018-A a fourth, and
+# M2-C THREE for party state -- ten in all, driven the same way.
 set -u
 REV="${1:-HEAD}"
+# An optional NAME FILTER, so one control can be re-run without rebuilding
+# the other nine. Added after `party-fixture` was missing from
+# isolated_build.sh's target allowlist: three controls failed to BUILD, and
+# re-running all ten to re-check three is twelve minutes for nothing.
+ONLY="${2:-}"
 REPO=$(git rev-parse --show-toplevel)
 OUT=/tmp/farcall-controls
 rm -rf "$OUT"; mkdir -p "$OUT"
 
 run() {
     name="$1"; patch="$2"; must_fail="$3"; must_pass="$4"
+    if [ -n "$ONLY" ] && [ "$ONLY" != "$name" ]; then return 0; fi
     target="${5:-probe-fixture}"; pat="${6:-test_emulated_banked.py}"
     wt="/tmp/farcall-control-$name"
     rm -rf "$wt"; git worktree remove --force "$wt" 2>/dev/null
@@ -121,5 +128,25 @@ run textcolumn break_wtext_column.py \
     "test_column_32_on_row_29_is_refused" \
     "test_an_invalid_row_is_still_refused test_one_character_at_column_31_row_29_is_accepted" \
     text-fixture test_emulated_text.py
+
+# ---- 019: M2-C party state. Three controls, three separate decisions ----
+# The must-pass keys are chosen so that each control can be told apart from
+# the others: the index bound, the id VALUE check and the persistence rule
+# are three decisions in two files, and a control that broke all three would
+# prove only that the suite notices a broken build.
+run partybounds break_party_bounds.py \
+    "EmulatedPartyBounds" \
+    "test_every_valid_slot_and_field_is_accepted test_an_invalid_field_id_is_refused" \
+    party-fixture test_emulated_party.py
+
+run partypersist break_party_persistence.py \
+    "EmulatedPartyPersistence" \
+    "EmulatedPartyBounds EmulatedPartyInitialization" \
+    party-fixture test_emulated_party.py
+
+run partyid break_party_id_validation.py \
+    "test_a_character_id_the_rom_does_not_define_is_refused" \
+    "test_a_defined_character_id_and_pty_empty_are_accepted test_a_value_that_does_not_fit_an_eight_bit_field_is_refused" \
+    party-fixture test_emulated_party.py
 
 echo "logs in $OUT"

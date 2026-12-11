@@ -553,3 +553,141 @@ class TextSession(WorldSession):
         """Tiles from nametable 0, as the PPU holds them."""
         base = NT_BASE + row * 32 + col
         return [self.nes.ppu.vram_read(base + i) for i in range(length)]
+
+
+# ----------------------------------- the M2-C party-state qualification -----
+# A FIFTH isolated test build, assignment 019 §6: the production engine plus
+# `src/world/party_probe.s` and two conditional call sites in `demo.s`. The
+# production ROM gets neither -- it DOES get `party.s`, which is the
+# deliverable.
+PARTY_ROM = BUILD / "jrpg-party-fixture.nes"
+PARTY_MAP = BUILD / "jrpg-party-fixture.map"
+PARTY_DBG = BUILD / "jrpg-party-fixture.dbg"
+PARTY_GEN = BUILD / "generated-party"
+
+#: The party contract, mirrored from src/world/world.inc. Host tests assert
+#: these still agree with it, so a change there fails loudly here.
+PTY_MAX = 4
+PTY_EMPTY = 0xFF
+#: Field ids, in the order world.inc declares them.
+PF = {
+    "ID": 0, "LEVEL": 1, "XP": 2, "HP": 3, "HP_MAX": 4, "MP": 5,
+    "MP_MAX": 6, "ATK": 7, "DEF": 8, "AGI": 9, "MAG": 10,
+    "EQ_WEAPON": 11, "EQ_ARMOR": 12, "EQ_ACCESSORY": 13, "STATUS": 14,
+}
+PF_COUNT = 15
+#: Which fields are two bytes wide, as `pf_width` in party.s states.
+PF_WIDE = {"XP", "HP", "HP_MAX", "MP", "MP_MAX"}
+#: The probe's known pattern, from src/world/party_probe.s.
+PTP_HP_BASE, PTP_MP_BASE, PTP_XP_BASE, PTP_LEVEL_BASE = 100, 200, 1000, 5
+PTP_PERIOD = 64
+PTP_CANARY, PTP_CANARY_LEN = 0xA5, 8
+
+#: The RAM arrays, in the order ram_world.s declares them. Used to compute the
+#: party block's extent so a test can snapshot everything OUTSIDE it.
+PTY_ARRAYS = (
+    "pty_id", "pty_level", "pty_atk", "pty_def", "pty_agi", "pty_mag",
+    "pty_eq_wep", "pty_eq_arm", "pty_eq_acc", "pty_status",
+    "pty_xp_lo", "pty_xp_hi", "pty_hp_lo", "pty_hp_hi",
+    "pty_hpmax_lo", "pty_hpmax_hi", "pty_mp_lo", "pty_mp_hi",
+    "pty_mpmax_lo", "pty_mpmax_hi",
+)
+
+
+def require_party_build():
+    missing = [str(p) for p in (PARTY_ROM, PARTY_MAP, PARTY_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make party-fixture` first; missing: "
+                                + ", ".join(missing))
+
+
+def character_roster(root=None):
+    """THE INDEPENDENT EXPECTATION: the authored roster, from its JSON.
+
+    Read from `assets/world/characters/*.json` -- the content the asset
+    compiler consumed -- and NOT from the generated include and NOT from the
+    ROM. A test that asked the build what it had emitted and then checked it
+    against the build would pass whatever it did.
+
+    -> (characters in id order, starting character ids in slot order)
+    """
+    root = pathlib.Path(root or (REPO / "assets" / "world"))
+    files = sorted((root / "characters").glob("*.json"))
+    if len(files) != 1:
+        raise AssertionError(
+            f"{root}/characters holds {len(files)} rosters; exactly one is "
+            f"compiled")
+    d = json.loads(files[0].read_text())
+    chars = d["characters"]
+    by_name = {c["name"]: i for i, c in enumerate(chars)}
+    return chars, [by_name[n] for n in d["starting_party"]]
+
+
+def party_expected_after_probe_setup():
+    """The state `ptp_init` establishes, derived independently.
+
+    The probe recomputes its expectations from the slot index and the ROM
+    tables; this recomputes them a THIRD time from the authored JSON. Where
+    the two disagree, the JSON is right -- it is the input.
+    """
+    chars, _start = character_roster()
+    out = []
+    for slot in range(PTY_MAX):
+        c = chars[slot]
+        out.append({
+            "ID": slot,
+            "LEVEL": PTP_LEVEL_BASE + slot,
+            "XP": PTP_XP_BASE + slot,
+            "HP": PTP_HP_BASE + slot,
+            "MP": PTP_MP_BASE + slot,
+            "HP_MAX": c["hp_max"],
+            "MP_MAX": c["mp_max"],
+            "ATK": c["attack"],
+            "DEF": c["defense"],
+            "AGI": c["agility"],
+            "MAG": c["magic"],
+            "EQ_WEAPON": c["equipment"]["weapon"],
+            "EQ_ARMOR": c["equipment"]["armor"],
+            "EQ_ACCESSORY": c["equipment"]["accessory"],
+            "STATUS": slot + 1,
+        })
+    return out
+
+
+class PartySession(WorldSession):
+    """A booted M2-C party-state qualification build."""
+
+    ARTIFACTS = staticmethod(lambda: (PARTY_ROM, PARTY_MAP, PARTY_DBG))
+    REQUIRE = staticmethod(lambda: require_party_build())
+
+    def party_block(self):
+        """-> (first, last_exclusive) address of the contiguous party arrays.
+
+        Derived from the symbols, not assumed: the block is only contiguous
+        because ram_world.s declares the arrays consecutively, and a test
+        that hard-coded the extent would stop meaning anything after a
+        reorder.
+        """
+        addrs = [self.addr(n) for n in PTY_ARRAYS]
+        return min(addrs), max(addrs) + PTY_MAX
+
+    def field(self, slot, name):
+        """Read one field straight out of RAM, bypassing party_get.
+
+        DELIBERATELY NOT THROUGH THE ACCESSOR. A test that read a field with
+        the same routine it is testing could not distinguish a correct value
+        from a consistently wrong address.
+        """
+        base = {"ID": "pty_id", "LEVEL": "pty_level", "ATK": "pty_atk",
+                "DEF": "pty_def", "AGI": "pty_agi", "MAG": "pty_mag",
+                "EQ_WEAPON": "pty_eq_wep", "EQ_ARMOR": "pty_eq_arm",
+                "EQ_ACCESSORY": "pty_eq_acc", "STATUS": "pty_status",
+                "XP": "pty_xp_lo", "HP": "pty_hp_lo",
+                "HP_MAX": "pty_hpmax_lo", "MP": "pty_mp_lo",
+                "MP_MAX": "pty_mpmax_lo"}[name]
+        a = self.addr(base) + slot
+        lo = self.nes.cpu_read(a)
+        if name not in PF_WIDE:
+            return lo
+        return lo | (self.nes.cpu_read(a + PTY_MAX) << 8)

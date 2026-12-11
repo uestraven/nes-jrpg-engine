@@ -251,7 +251,7 @@ def main() -> int:
                          "world-visibility, world-water, world-tear, world-clamp, "
                          "clamp-capture, "
                          "capture-transition, world-timing, "
-                         "world-stress")
+                         "world-stress, world-text, world-party")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
@@ -457,6 +457,24 @@ def main() -> int:
                             "The font is in MMC3 R1's window, which never "
                             "changes, so that stability is structural; this "
                             "item is what observes it.")
+
+    # ---- M2-C persistent party state, a FIFTH ROM target ----
+    if want("world-party"):
+        suite.run_item("qualify_world_party.lua", "authentic",
+                       name="world-party", timeout=900,
+                       rom_name="jrpg-party-fixture", symbols="party",
+                       note="M2-C persistent party state, on a TEST-ONLY "
+                            "build. AUTHENTIC: the probe scripts itself from "
+                            "frame_count and the only input is the ordinary "
+                            "map-selector gesture. The expected values are "
+                            "computed in the script from the documented "
+                            "pattern, and every field is read straight out "
+                            "of RAM rather than through party_get -- a check "
+                            "that used the routine it is checking could not "
+                            "tell a correct value from a consistently wrong "
+                            "address. The central property is persistence "
+                            "across repeated map transitions: load_scene "
+                            "must not touch party state.")
 
     if want("world-water"):
         suite.run_item("qualify_world_water.lua", "authentic",

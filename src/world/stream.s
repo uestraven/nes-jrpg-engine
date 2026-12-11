@@ -263,8 +263,12 @@ mask_done:
         ; ---- skip the VRAM write if nothing actually changed ----
         ; The shadow mirrors VRAM exactly, so a merged value equal to the one
         ; already there means the PPU already holds it. Skipping costs a
-        ; compare and saves a whole queue command -- six queue bytes and the
-        ; call -- and most quadrant updates along a vertically uniform stretch
+        ; compare and saves a whole queue command -- FIVE queue bytes and the
+        ; call, being Q_CMD_HEADER plus this one payload byte; the terminator
+        ; is written past ppubuf_len and overwritten by the next command, so
+        ; it is never charged (assignment 019 §1; the same correction 018-A
+        ; made to wtext_clear's fill) -- and most quadrant updates along a
+        ; vertically uniform stretch
         ; of terrain change nothing. A bounded, measurable improvement of the
         ; kind Assignment 007-B section 3 permits; it cannot change WHAT is
         ; displayed, only whether a redundant write is made.

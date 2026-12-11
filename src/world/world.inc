@@ -263,6 +263,56 @@ FAR_ADDR_LAST       = $9FFF
 ; (88) do not. Measured in evidence/m2b-text/wtext_cost.txt.
 WTEXT_MAX           = 16
 
+; ---- M2-C: persistent party state ----
+; The architecture, the field table and the lifecycle are in
+; docs/architecture/PARTY_STATE.md; the character definitions come from the
+; GENERATED world_party.inc, which party.s includes, because they are
+; CONTENT and belong to the resource root rather than to the engine
+; (decision record 0002).
+.global pty_id, pty_level, pty_status, pty_bad
+.global pty_atk, pty_def, pty_agi, pty_mag
+.global pty_eq_wep, pty_eq_arm, pty_eq_acc
+.global pty_xp_lo, pty_xp_hi
+.global pty_hp_lo, pty_hp_hi, pty_hpmax_lo, pty_hpmax_hi
+.global pty_mp_lo, pty_mp_hi, pty_mpmax_lo, pty_mpmax_hi
+.global party_init, party_clear, party_count, party_slot_ok
+.global party_occupied, party_add, party_remove, party_get, party_put
+
+; FOUR MEMBERS. §2's "traditional four-member JRPG party", and the number is
+; in the interface because a caller iterating the roster needs it.
+PTY_MAX             = 4
+
+; THE EMPTY-SLOT REPRESENTATION, and it is a character id that cannot exist.
+; $FF is chosen for the reason ENT_FREE is: a power-on RAM fill of $FF reads
+; as "empty" rather than as a plausible member, so a missing initializer
+; cannot look like a valid party.
+PTY_EMPTY           = $FF
+
+; THE FIELD IDS for party_get and party_put. Dense from 0 so the accessor can
+; index its tables directly, and PF_COUNT is the bound the accessor checks.
+;
+; THESE ARE PERSISTENT MUTABLE STATE AND NOTHING ELSE. An IMMUTABLE starting
+; value lives in the ROM character definition; an EFFECTIVE combat statistic
+; -- base plus equipment -- is DERIVED and deliberately absent, because
+; assignment 019 §4 forbids finalizing equipment effects. See
+; PARTY_STATE.md §3.
+PF_ID               = 0         ; character identity, or PTY_EMPTY
+PF_LEVEL            = 1
+PF_XP               = 2         ; 16-bit
+PF_HP               = 3         ; 16-bit
+PF_HP_MAX           = 4         ; 16-bit
+PF_MP               = 5         ; 16-bit
+PF_MP_MAX           = 6         ; 16-bit
+PF_ATK              = 7
+PF_DEF              = 8
+PF_AGI              = 9
+PF_MAG              = 10
+PF_EQ_WEAPON        = 11
+PF_EQ_ARMOR         = 12
+PF_EQ_ACCESSORY     = 13
+PF_STATUS           = 14
+PF_COUNT            = 15
+
 ; The switchable bank the M2-A qualification subsystem occupies. TEST-ONLY:
 ; `src/world/bank_probe.s` is linked by `make probe-fixture` and by nothing
 ; else, so in the production ROM this bank stays $FF filler.

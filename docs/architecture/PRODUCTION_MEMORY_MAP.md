@@ -446,6 +446,52 @@ named owners, in this document, before it gets code.
 
 ---
 
+## 4a. M2-C: persistent party state, and the first draw on the reservation
+
+**81 bytes, `$0400-$07FF`, non-overlaid.** Assignment 019 §3 authorised up to
+124 and M2-C allocates 81. The full layout, the field table and the lifecycle
+are in `PARTY_STATE.md`; what belongs here is the ledger and what it means.
+
+| | bytes | |
+|---|--:|---|
+| one-byte fields × 4 slots | **40** | id, level, four base statistics, three equipment ids, status |
+| 16-bit fields × 4 slots | **40** | XP, HP, HP max, MP, MP max — each a low array immediately followed by its high array |
+| the refusal counter | **1** | `pty_bad`, saturating |
+| **zero page** | **0** | deliberately: the accessor builds a pointer from a table, so an absolute base costs the same |
+
+### THE 512-BYTE RESERVATION IS NOW BEING SPENT, AND THAT IS A CHANGE IN KIND
+
+Every allocation up to and including M2-B came out of the **surplus above**
+the reservation: M2-A took 4 of the 35-byte surplus, M2-B took 18 of the
+remaining 31, and the reservation itself stayed whole at 512. M2-C is the
+first **authorised draw on the reservation**.
+
+| | before M2-C | after |
+|---|--:|--:|
+| free internal RAM | 525 | **444** |
+| of which, the protected reservation | 512 | **431** |
+| **unreserved surplus** | 13 | **13 — untouched** |
+| drawn, against §3's ceiling of 124 | 0 | **81** |
+
+**So "at least 512 bytes stay unallocated" is no longer the invariant**, and
+pretending otherwise would have reported an authorised allocation as a
+violation — which is how a reader learns to ignore a check.
+`tools/resource_report.py` and
+`test_internal_ram_still_has_documented_headroom` now assert **two** things,
+both stricter than the old one:
+
+* the draw must stay inside its authorisation (≤ 124);
+* **the unreserved surplus must not be touched at all** (≥ 13).
+
+**43 of the 124 authorised bytes are deliberately NOT taken.** §3 forbids
+allocating speculative inventory buffers, quest flags or battle working
+memory merely because the ceiling permits it, so none of those exists. The
+estimate in §5 below that put party state at 32–64 bytes in M3 is superseded:
+it is 81 bytes, in M2-C, in internal RAM, and **not** mirrored to NVRAM —
+there is no save system.
+
+---
+
 ## 5. How later systems fit
 
 Assignment 005 §7 asks how combat, inventory, dialogue, NPC and save state
@@ -463,7 +509,7 @@ things would go — **not an allocation, and nothing below is reserved**.
 | Column/row streaming buffers (M1-C) | working memory, **allocated** | 0 B | the existing 64 bytes of row buffers served, as this row hoped they might — the one M1-C estimate that came in under |
 | NPC table (M1-D) | working memory | 8–16 B per NPC | position, direction, animation phase; a small fixed cap, not a dynamic list |
 | Dialogue (M2) | working memory | 64–256 B | one window's worth of decoded text; the script stays in ROM and is read through a window, as maps are |
-| Party state (M3) | working memory, mirrored to NVRAM | 32–64 B | the authoritative copy is the save record |
+| ~~Party state (M3)~~ | **ALLOCATED in M2-C: working memory, 81 B** | ~~32–64 B~~ | **§4a.** The estimate was low and the milestone was wrong. It is **not** mirrored to NVRAM: there is no save system, and the authoritative copy is internal RAM |
 | Inventory (M3) | working memory, mirrored to NVRAM | 32–64 B | |
 | Combat (M5) | working memory, transient | 128–256 B | a battle is a scene: it can reuse the row buffers, which are idle while a battle is on screen |
 | Save staging (M3) | working memory | 32 B | one record, built in RAM then written under lifted protection |

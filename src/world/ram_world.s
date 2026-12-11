@@ -822,6 +822,77 @@ wtext_buf:      .res 16     ; ASCII converted to production tile indices
 wtext_refused:  .res 1      ; queued updates the 84-byte budget refused
 wtext_bad:      .res 1      ; out-of-range requests: caller bugs
 
+; ================================ M2-C: persistent party state ==========
+; EIGHTY-ONE BYTES, AND THEY ARE THE FIRST DELIBERATE DRAW ON THE 512-BYTE
+; GAMEPLAY RESERVATION. Every allocation before this one came out of the
+; SURPLUS above the reservation; this one does not, and that is what
+; assignment 019 §3 authorises and requires be charged explicitly:
+;
+;   free internal RAM         525 -> 444
+;   of which the reservation  512 -> 431      <- the draw is 81, all of it here
+;   unreserved surplus         13 ->  13      <- UNTOUCHED, and it must stay so
+;
+; §3 approved up to 124 bytes. **81 IS WHAT M2-C's REQUIREMENTS JUSTIFY** and
+; the remaining 43 are NOT taken: there is no inventory buffer, no quest-flag
+; region and no battle working memory here, because §3 forbids allocating them
+; merely because the ceiling permits it. docs/milestones/M2C_REPORT.md §5
+; carries the ledger and PARTY_STATE.md §2 the derivation.
+;
+; STRUCT OF ARRAYS, NOT ARRAY OF STRUCTS, for the reason the entity table is:
+; `lda pty_hp_lo, x` with the member index in X is one instruction, where a
+; record stride needs a multiply. The cost is that a 16-bit field is two
+; arrays.
+;
+; THE TWO HALVES OF A 16-BIT FIELD MUST BE ADJACENT, low array first, because
+; `party_get` reaches the high byte as `base + PTY_MAX`. That is an invariant
+; of the accessor rather than a convention, so it is ASSERTED below -- reorder
+; these declarations and the build fails instead of the field silently
+; reading another field's bytes.
+;
+; NO ZERO PAGE. §3 forbids new zero-page allocation without approval, and
+; nothing here needs it: the accessor reaches every array through a pointer it
+; builds from a table, so an absolute base costs the same as a zero-page one.
+
+; ---- one-byte fields ----
+pty_id:         .res PTY_MAX    ; character identity, or PTY_EMPTY
+pty_level:      .res PTY_MAX
+pty_atk:        .res PTY_MAX    ; BASE statistics. The effective value, base
+pty_def:        .res PTY_MAX    ; plus equipment, is DERIVED and is not
+pty_agi:        .res PTY_MAX    ; stored -- §4 forbids finalizing equipment
+pty_mag:        .res PTY_MAX    ; effects, so the derivation does not exist yet
+pty_eq_wep:     .res PTY_MAX    ; EQUIPMENT IDENTIFIERS ONLY. No effects.
+pty_eq_arm:     .res PTY_MAX
+pty_eq_acc:     .res PTY_MAX
+pty_status:     .res PTY_MAX    ; persistent status flags, bit meanings TBD
+
+; ---- 16-bit fields, low array first and the two halves adjacent ----
+pty_xp_lo:      .res PTY_MAX
+pty_xp_hi:      .res PTY_MAX
+pty_hp_lo:      .res PTY_MAX
+pty_hp_hi:      .res PTY_MAX
+pty_hpmax_lo:   .res PTY_MAX
+pty_hpmax_hi:   .res PTY_MAX
+pty_mp_lo:      .res PTY_MAX
+pty_mp_hi:      .res PTY_MAX
+pty_mpmax_lo:   .res PTY_MAX
+pty_mpmax_hi:   .res PTY_MAX
+
+; THE ADJACENCY INVARIANT, asserted rather than trusted. party_get and
+; party_put compute the high byte's address as base + PTY_MAX; if a future
+; edit separates a pair, the field would read or write whatever array landed
+; in between, and every value would still look plausible.
+.assert pty_xp_hi    = pty_xp_lo    + PTY_MAX, error, "pty_xp_hi must follow pty_xp_lo: party_get reaches the high byte as base + PTY_MAX"
+.assert pty_hp_hi    = pty_hp_lo    + PTY_MAX, error, "pty_hp_hi must follow pty_hp_lo: party_get reaches the high byte as base + PTY_MAX"
+.assert pty_hpmax_hi = pty_hpmax_lo + PTY_MAX, error, "pty_hpmax_hi must follow pty_hpmax_lo: party_get reaches the high byte as base + PTY_MAX"
+.assert pty_mp_hi    = pty_mp_lo    + PTY_MAX, error, "pty_mp_hi must follow pty_mp_lo: party_get reaches the high byte as base + PTY_MAX"
+.assert pty_mpmax_hi = pty_mpmax_lo + PTY_MAX, error, "pty_mpmax_hi must follow pty_mpmax_lo: party_get reaches the high byte as base + PTY_MAX"
+
+; ONE SATURATING COUNTER, for the reason wtext_bad is one: an out-of-range
+; member index, field id or value is a PROGRAMMING ERROR, and a count that
+; wrapped to zero would read as "no failures". There is no party equivalent of
+; wtext_refused because nothing about party state is queued.
+pty_bad:        .res 1
+
 ; Everything from here to $07FF is UNALLOCATED and stays that way. See
 ; PRODUCTION_MEMORY_MAP.md for how combat, inventory, dialogue, NPC and save
 ; state are expected to fit without disturbing the above.

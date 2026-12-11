@@ -122,6 +122,7 @@ WORLD_OWN := \
   src/world/water.s \
   src/world/farcall.s \
   src/world/wtext.s \
+  src/world/party.s \
   src/world/demo.s \
   src/world/resources.s \
   src/world/chr_data.s
@@ -346,9 +347,27 @@ text-fixture:
 	    GEN=$(TEXT_GEN) OBJ=$(TEXT_OBJ) \
 	    WORLD_CA65EXTRA=-DWTEXT_PROBE=1
 
-# Both isolated test builds. `make all` builds them so that a gate run, which
+# The M2-C party-state qualification subsystem: a FIFTH isolated test build.
+# Assignment 019 §6 asks for an isolated test-only qualification subsystem
+# with qualification content kept out of the production gameplay experience.
+# All four overrides matter, for the reason HostAxisFixtureIsolation records:
+# missing any one lets a fixture build overwrite a production artifact.
+PARTY_NAME  := jrpg-party-fixture
+PARTY_GEN   := $(BUILD)/generated-party
+PARTY_OBJ   := $(BUILD)/obj-party
+PARTY_ROM   := $(BUILD)/$(PARTY_NAME).nes
+
+party-fixture:
+	$(MAKE) --no-print-directory world \
+	    WORLD_EXTRA=src/world/party_probe.s \
+	    WORLD_NAME=$(PARTY_NAME) \
+	    GEN=$(PARTY_GEN) OBJ=$(PARTY_OBJ) \
+	    WORLD_CA65EXTRA=-DPARTY_PROBE=1
+
+# Every isolated test build. `make all` builds them so that a gate run, which
 # must report zero skips, finds them present.
-test-fixtures: axis-fixture capacity-fixture probe-fixture text-fixture
+test-fixtures: axis-fixture capacity-fixture probe-fixture text-fixture \
+               party-fixture
 
 # ----------------------------------- the M1 world-engine baseline package ---
 # ASSIGNMENT 015-A SECTION 14. A NEW, DEDICATED DIRECTORY. `release/` holds

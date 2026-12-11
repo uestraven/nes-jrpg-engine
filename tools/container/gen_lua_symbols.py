@@ -162,8 +162,29 @@ TEXT_NEEDED = WORLD_NEEDED + (
     "wtp_writes", "wtp_refused", "wtp_phase", "wtp_tick", "wtp_init",
 )
 
+#: M2-C party state: the engine's party arrays and interface, plus the
+#: qualification probe's counters. A SEPARATE PROFILE for the same reason
+#: TEXT_NEEDED is one -- the probe symbols do not exist in the production ROM
+#: and gen_lua_symbols fails on a symbol it cannot find, which is what
+#: catches a stale profile instead of letting a script reference nothing.
+PARTY_NEEDED = WORLD_NEEDED + (
+    # the engine's persistent state
+    "pty_id", "pty_level", "pty_status", "pty_bad",
+    "pty_atk", "pty_def", "pty_agi", "pty_mag",
+    "pty_eq_wep", "pty_eq_arm", "pty_eq_acc",
+    "pty_xp_lo", "pty_xp_hi",
+    "pty_hp_lo", "pty_hp_hi", "pty_hpmax_lo", "pty_hpmax_hi",
+    "pty_mp_lo", "pty_mp_hi", "pty_mpmax_lo", "pty_mpmax_hi",
+    # its interface
+    "party_init", "party_clear", "party_count", "party_add", "party_remove",
+    "party_get", "party_put",
+    # the qualification probe's
+    "ptp_ok", "ptp_fail", "ptp_passes", "ptp_setup_done", "ptp_canary",
+    "ptp_init", "ptp_tick",
+)
+
 PROFILES = {"diagnostic": NEEDED, "world": WORLD_NEEDED,
-            "text": TEXT_NEEDED}
+            "text": TEXT_NEEDED, "party": PARTY_NEEDED}
 
 
 def main() -> int:

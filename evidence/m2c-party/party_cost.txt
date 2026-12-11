@@ -1,0 +1,45 @@
+M2-C PARTY STATE -- resource figures, assignment 019 §7
+
+PERSISTENT RAM, from the production linker map
+  BSS total                           670
+  zero page                           166   (unchanged by M2-C)
+  free internal RAM                   444
+  drawn from the 512-byte reservation  81   (§3 authorises 124)
+  REMAINING PROTECTED RESERVATION     431
+  unreserved surplus                   13   (§3: must stay 13)
+
+ROM, from the production linker map
+  party.o WORLD2  (bank 63, FIXED)    396   code
+  party.o WORLDRO2 (bank 63, FIXED)   131   field tables + character definitions
+  SWITCHABLE RESOURCE BANKS             0   see below
+    The character definitions are in WORLDRO2, a FIXED bank, so
+    they are read with ordinary absolute addressing. No
+    switchable resource bank is consumed and no PRG window can
+    be swapped out from under a read -- which is the hazard that
+    makes a far call unsafe from inside the streamer.
+
+CYCLES, instruction level on jrpg-party-fixture (party.s is identical in both)
+  party_init  (once, at boot, rendering off)   912   stack 4
+  party_clear                                  497   stack 2
+  party_add   (one member, from ROM)           174   stack 0
+  party_remove                                 150   stack 2
+  party_count (derives the count)               81   stack 0
+  party_get   8-bit field                       87   stack 3
+  party_get   16-bit field                     102   stack 3
+  party_put   8-bit field                       92   stack 3
+  party_put   16-bit field                     105   stack 3
+  party_get   REFUSED (bad slot)                51   stack 2
+
+STACK DEPTH, deepest point across every call above: 4 bytes
+  The engine's measured baseline is 12 bytes of the 256-byte page
+  (M2_FEASIBILITY.md); M2-A observed 19 with banked execution.
+  These are the party routines' OWN depth, which adds to a
+  caller's rather than fitting inside it.
+
+PER-FRAME COST IN THE PRODUCTION ROM: ZERO.
+  §7 forbids introducing per-frame party processing without a
+  demonstrated requirement, and there is none: `party_init` runs
+  once at boot and nothing else calls the module. The exploration
+  CPU and VRAM contracts are therefore unchanged, and the water
+  vblank margin and the queue budget are re-measured separately
+  rather than argued from this.
