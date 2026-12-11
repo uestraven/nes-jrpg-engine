@@ -1,0 +1,45 @@
+STREAM_ROW OUT-OF-MAP HAZARD, instruction level
+  fixture map 1: 16 x 30 metatiles (60 tile rows), cam_max (0, 240)
+  valid world tile rows: 0..59
+
+-- walked south: cam_y 240 of 240, player row 29
+   off-map row requests so far        16
+     world_palette_at row 60 (valid 0..59), quadrant col 1, str_row_phys 0, cam_y 239, frame 182, leg 'south to the clamp'
+     world_palette_at row 60 (valid 0..59), quadrant col 2, str_row_phys 0, cam_y 239, frame 182, leg 'south to the clamp'
+     world_palette_at row 60 (valid 0..59), quadrant col 4, str_row_phys 0, cam_y 239, frame 182, leg 'south to the clamp'
+     world_palette_at row 60 (valid 0..59), quadrant col 6, str_row_phys 0, cam_y 239, frame 182, leg 'south to the clamp'
+     ... and 12 more, all on the same frame if their frame numbers agree
+   distinct frames on which it happened: 1 [182]
+   DISPLAYED palette fields wrong at the clamp:  0
+   physical rows the off-map lookup staged into: [0]
+     physical tile row 0: 28 of 32 quadrant fields disagree with map row 0, on screen now: False
+   so at the clamp the staged row holds NOT map row 0's palettes and is OFF SCREEN
+     DISAGREEING WITH map row N IS NOT THE SAME AS CORRUPT. At the clamp
+     the off-map lookup has made this physical row serve a world row that
+     DOES NOT EXIST, so no world row owns it and nothing has a claim on
+     its contents. It becomes a defect only if a DISPLAYED quadrant is
+     wrong, which is the line above and the sweep below.
+
+-- walking back north, checking the DISPLAYED quadrants every frame
+   worst DISPLAYED palette mismatch count on the way back: 0
+   final cam_y 0, player row 7
+
+======================================================================
+FINDING: stream_row DOES request a row off the end of the map at the
+         vertical clamp: world tile row 60 of a map whose last row
+         is 59, on 1 frame(s) of the route, for 16 quadrant
+         columns. THIS IS THE SAME HAZARD stream_column HAD and now
+         guards against -- M1-E-A -- and stream_row has no equivalent guard.
+
+         THE CONSEQUENCE IS NOT REACHABLE. The staged row is physical
+         row [0], which no longer holds its map row's palettes and is NOT on screen at the clamp --
+         the viewport there showed tile rows 30..59 -- and the northward traverse rewrites it
+         before it becomes visible: 0 displayed mismatches at every
+         camera position on the way back, and 0 at the top.
+
+         SO: REACHABLE HAZARD, NO OBSERVED CONSEQUENCE. Assignment
+         015-A §3 forbids a speculative vertical-streaming correction
+         and this is the evidence for obeying it rather than an
+         assumption. SAMPLED, NOT EXHAUSTIVE: one fixture, one route.
+         A map whose geometry put that physical row on screen at its
+         own vertical clamp would need this re-measured.

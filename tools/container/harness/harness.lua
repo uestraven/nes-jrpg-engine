@@ -437,6 +437,111 @@ function H.holdMany(buttons, frames, port)
   H.wait(frames)
 end
 
+-- THE WORLD ROM'S DIAGNOSTIC MAP SELECTOR, in one place.
+--
+-- M1-D.4 gave A to the production interaction button, so cycling demo_map is
+-- now `B held + A`. Assignment 012 section 1 requires this centralised; it
+-- was spelled out in nine world harnesses.
+--
+-- BOTH BUTTONS GO DOWN TOGETHER. handle_input tests A first and returns, so a
+-- simultaneous press cycles the map and never reaches B's region handler --
+-- one scene reload, and no region advance for the map change to undo.
+--
+-- THE M0 DIAGNOSTIC ROM IS UNAFFECTED: its A is still the menu button, and
+-- qualify_diag / qualify_save / qualify_session keep using H.press("a").
+-- H.selectMapPress -- JUST the gesture, with no waiting afterwards.
+--
+-- Factored out of H.selectMap for the scene-visibility qualification, which
+-- has to begin sampling AT the gesture. H.selectMap waits for demo_redraw to
+-- clear and then for pad1 to read clear, and between them those consume most
+-- of the twenty-seven-frame forced-blank interval -- so a harness that called
+-- it and then started looking never observed the blank at all. That is
+-- exactly what the first version of qualify_world_visibility.lua did.
+--
+-- BOTH BUTTONS ON THE SAME FRAME, for the reason H.selectMap documents
+-- below: handle_input tests A first and returns, so a simultaneous press
+-- cycles the map in exactly one scene load and never reaches B's region
+-- handler.
+--
+-- -> true if pad1 was observed non-zero, i.e. the ROM sampled the press.
+-- The CALLER owns everything after that: confirming demo_map changed, letting
+-- the load finish, and waiting for the pad to read clear. H.selectMap still
+-- does all of it, so no existing consumer changes.
+function H.selectMapPress(limit)
+  limit = limit or 180
+  held1 = { b = true, a = true }
+  local seen = false
+  for _ = 1, limit do
+    H.wait(1)
+    if H.u8("pad1") ~= 0 then seen = true; break end
+  end
+  held1 = {}
+  return seen
+end
+
+-- H.selectMapPadClear -- wait for pad1 to read clear after a selection.
+--
+-- input_poll runs in the NMI, which is OFF during the forced-blank scene
+-- load, so pad1 keeps the stale A|B value across it. H.press waits only for
+-- pad1 to be NON-ZERO, so the next press mistakes the stale value for its own
+-- and releases before the ROM sees an edge -- which reported one benchmark
+-- population instead of ten in world-entities.
+function H.selectMapPadClear(limit)
+  limit = limit or 180
+  for _ = 1, limit do
+    if H.u8("pad1") == 0 then return true end
+    H.wait(1)
+  end
+  return false
+end
+
+function H.selectMap(limit)
+  limit = limit or 180
+  local tracking = H.has("demo_map")
+
+  -- BOTH BUTTONS GO DOWN ON THE SAME FRAME, and that is not a convenience.
+  --
+  -- handle_input tests A first and returns, so a simultaneous press cycles
+  -- the map and NEVER reaches B's region handler: exactly ONE scene load,
+  -- and no region advance for the map change to undo.
+  --
+  -- Pressing B first and then A also works, but costs a SECOND scene load.
+  -- An earlier version of this helper did that, and it broke two harnesses
+  -- that had passed for milestones: world-timing measures the bytes a scene
+  -- load writes and saw exactly double, and world-stress ran out of its
+  -- frame budget. H.selectMap must be as cheap as the single press it
+  -- replaced.
+  --
+  -- THE ADVANCE IS VERIFIED against demo_map rather than inferred from the
+  -- press being seen. A press that lands while a forced-blank scene load is
+  -- in progress is not sampled at all -- pad1 goes non-zero from a stale
+  -- read and the map never changes. Measured: about half of them.
+  for _ = 1, 4 do
+    local before = tracking and H.u8("demo_map") or nil
+    local seen = H.selectMapPress(limit)
+    H.wait(2)
+    if seen then
+      if not tracking then return true end
+      for _ = 1, limit do
+        if H.u8("demo_map") ~= before then
+          if H.has("demo_redraw") then
+            for _ = 1, limit do
+              if H.u8("demo_redraw") == 0 then break end
+              H.wait(1)
+            end
+          end
+          -- WAIT FOR THE PAD TO READ CLEAR BEFORE HANDING BACK -- see
+          -- H.selectMapPadClear for the defect that requires it.
+          H.selectMapPadClear(limit)
+          return true
+        end
+        H.wait(1)
+      end
+    end
+  end
+  return false
+end
+
 function H.release(frames, port)
   if port == 1 then held2 = {} else held1 = {} end
   H.wait(frames or 2)

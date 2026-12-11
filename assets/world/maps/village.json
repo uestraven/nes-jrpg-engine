@@ -90,5 +90,72 @@
       "facing": "up",
       "note": "the east house door"
     }
+  ],
+  "npcs": [
+    {
+      "name": "elder",
+      "at": [
+        3,
+        1
+      ],
+      "facing": "down",
+      "behaviour": "still",
+      "flags": [
+        "solid"
+      ],
+      "interact": 1
+    },
+    {
+      "name": "child",
+      "at": [
+        14,
+        5
+      ],
+      "facing": "left",
+      "behaviour": "anim",
+      "flags": [
+        "solid"
+      ],
+      "interact": 2
+    },
+    {
+      "name": "merchant",
+      "at": [
+        7,
+        2
+      ],
+      "facing": "right",
+      "behaviour": "pace_h",
+      "flags": [
+        "solid"
+      ],
+      "interact": 3,
+      "$comment": "MOVED FOR M1-D.3. This pacer was authored at (2,9), on the full-width path row. Its TERRAIN-REACHABLE segment there was (0,9)-(15,9) -- the whole row -- which covers (8,9), the tile the player arrives on from the overworld. A pacer cannot be assumed to vacate a tile, so it could have been standing on the arrival tile. At (7,2) the two roofs bound it to (6,2)-(9,2), four metatiles, clear of every protected tile."
+    },
+    {
+      "name": "guard",
+      "at": [
+        13,
+        13
+      ],
+      "facing": "up",
+      "behaviour": "still",
+      "flags": [
+        "solid"
+      ],
+      "interact": 4
+    },
+    {
+      "$comment": "THE ONLY NON-SOLID NPC IN THE DEMONSTRATION, and it exists so that the symmetric non-solid contract is demonstrable rather than merely implemented. Approval section 2 requires a non-solid NPC to obstruct no entity, be obstructed by no entity, and still obey terrain collision; section 7 requires that it never be treated as a solid obstacle. Before this record every authored NPC and every benchmark entity was ENT_F_SOLID, so not one of those three rules was exercised by any data the ROM loads. Placed at (9,11): not the spawn, not a transition trigger, not an entry tile, and its 176-191 scanline band overlaps no other NPC's.",
+      "name": "stray cat",
+      "at": [
+        9,
+        11
+      ],
+      "facing": "left",
+      "behaviour": "anim",
+      "flags": [],
+      "interact": 5
+    }
   ]
 }

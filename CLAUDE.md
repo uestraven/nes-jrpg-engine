@@ -25,6 +25,17 @@ a change and a bug that is invisible until it runs on real hardware.
 | the production ROM's per-frame CPU and VRAM budget | `docs/architecture/PRODUCTION_FRAME_TIMING.md` §4 |
 | entities, NPCs, the entity table, OAM budget | `docs/architecture/ENTITY_SYSTEM.md`, `docs/milestones/M1D0_REPORT.md` |
 | map transitions, the fade, the OAM flush | `docs/architecture/MAP_TRANSITIONS.md` |
+| NPCs, authored populations, activation | `docs/architecture/NPC_MANAGEMENT.md` |
+| entity collision, occupancy, solidity | `docs/architecture/ENTITY_COLLISION.md` |
+| interaction, the A button, dispatch | `docs/architecture/INTERACTION.md` |
+| **anything at all, as an orientation** | `docs/architecture/ENGINE_OVERVIEW.md` |
+| **authoring a map, or its size limits** | `docs/architecture/MAP_CONTRACT.md` |
+| **party state, characters, or the roster** | `docs/architecture/PARTY_STATE.md` |
+| **what resource is left** | `docs/milestones/M1_RESOURCE_LEDGER.md` |
+| **what is verified and by what evidence** | `docs/milestones/M1_COVERAGE.md` |
+| **anything about M2** | `docs/milestones/M2_READINESS.md`, `M2_FEASIBILITY.md`, `M2_MEMORY_LEDGER.md` |
+| **calling code in a switchable bank** | `docs/architecture/BANKED_EXECUTION.md` |
+| **drawing text, or the font** | `docs/architecture/TEXT_RENDERING.md` |
 
 **Before writing any constant that encodes a hardware behaviour — a threshold,
 a register value, a limit — open the reference page and quote it.** Two defects
@@ -197,6 +208,50 @@ production equivalents of the rules above:
 * Anything that writes OAM goes through `src/world/metasprite.s` and the
   existing `oam_dirty` handshake. Do not add a second DMA path.
 
+### 6c. Adding a test-only environment
+
+**A fixture is not test-only because it is hard to reach. It is test-only
+because the production build cannot compile it.** 015-A §2 is explicit, and
+two isolated builds exist:
+
+| Target | Resource tree | Artifact | What it is for |
+|---|---|---|---|
+| `make axis-fixture` | `tests/fixtures/axis-world` | `build/jrpg-axis-fixture.nes` | single-axis scrolling, clamped arrival |
+| `make capacity-fixture` | `tests/fixtures/capacity-world` | `build/jrpg-capacity-fixture.nes` | the 128-row limit, 16-bit coordinates |
+
+Each is a recursive `$(MAKE) world` with **four** overrides —
+`WORLD_ROOT`, `WORLD_NAME`, `GEN` and `OBJ`. **All four matter**: missing any
+one lets the fixture build overwrite a production artifact (the ROM, the
+compiled resources, or the objects the production link consumes).
+`HostAxisFixtureIsolation` asserts all four are present.
+
+* **`support.AxisSession` and `support.CapacitySession`** boot them. They
+  override `ARTIFACTS` and `REQUIRE` on `WorldSession` rather than its
+  constructor, so there is one boot sequence and one readiness definition.
+* **The shared tileset, tile sheet and sprite set are SYMLINKS** into
+  `assets/world/`, so a fixture cannot drift onto artwork the engine does not
+  ship. The production Makefile rule uses `find -L` so the links are tracked.
+* **`make all` builds both fixtures**, because a gate run must report zero
+  skips and the sessions raise `SkipTest` when the artifact is missing.
+* **`tools/isolated_build.sh` takes a fourth argument, the make target**, so
+  a negative control can break the source and build the FIXTURE rather than
+  the production ROM. `tools/run_fixture_controls.sh` runs all four controls
+  and reports the must-fail AND must-pass halves of each.
+* **A control worktree needs `make world-assets` too.**
+  `tests/test_emulated_world.py` reads `build/generated/world_defs.inc` **at
+  import time**, and a fixture-only build never produces it — so every
+  control reported `Ran 1 test ... errors=1`, which is a loader failure and
+  not a failing assertion.
+* **An observation on a fixture ROM is evidence about the ENGINE in a state
+  no authored map can reach.** It is not evidence about the shipped game's
+  content, and no figure measured on one may be quoted as a production
+  measurement. §13 requires fixture results be reported separately.
+* **Import the MODULE, not its names.** `from test_emulated_world import ...`
+  also binds every `TestCase` defined there into the importing module, so
+  unittest discovers each of them twice — and `gate_runner.py` reconciles its
+  inventory as set algebra where a duplicate is **fatal**. It ran 27 tests
+  instead of 22 before that was corrected.
+
 ## 7. Include dependencies are tracked — keep it that way
 
 `ca65 --create-full-dep` emits each module's include graph and the Makefile
@@ -250,9 +305,23 @@ The project's credibility rests on these.
 | **008-C / 008-C.1** | complete — the coordinate investigation, the benchmark corrections and the corrected moving baseline. **Lever 2 was investigated and not implemented.** `M1D0C_REPORT.md`, `M1D0C_HANDOFF.md` |
 | **008-C.2** | complete, accepted under **Outcome B** — Lever 4, behaviour-definition caching. `ent_beh` is copied from the ROM record at spawn and read with `lda ent_beh, x`; `def_byte_beh` is gone. `M1D0C2_REPORT.md`, `M1D0C2_HANDOFF.md` |
 | **008-C.3** | complete — the parallel qualification gate. `make test-parallel`, **547 tests in 1,060 s against the serial gate's 3,201 s**. `M1D0C3_REPORT.md`, `M1D0C3_HANDOFF.md` |
-| **M1-D.1** | **complete, owner-approved presentation, pending architectural review** — connected environments and map transitions. `M1D1_REPORT.md`, `M1D1_HANDOFF.md`, `M1D1_TRANSITION_REVIEW.md` (closed). The living description is `docs/architecture/MAP_TRANSITIONS.md` |
-| next | **no runtime work is authorised.** Lever 2 and Lever 3 are deferred permanently as far as M1-D.0 is concerned |
-| M1-D.2 and later | **not authorised** |
+| **M1-D.1** | **complete, architecturally accepted** — connected environments and map transitions, owner-approved Candidate B2 presentation. Accepted at `0102d85`, production ROM `97597124…`. `M1D1_REPORT.md`, `M1D1_HANDOFF.md`, `M1D1_TRANSITION_REVIEW.md` (closed). The living description is `docs/architecture/MAP_TRANSITIONS.md` |
+| **M1-D.2** | **complete, pending architectural review** — production NPC management. Map format 4, `ENT_MAX = 8`, map-authored NPCs, instantiate-all activation. **The bounded activation tier is implemented and NOT SHIPPED: it misses frame deadlines during row streaming.** `M1D2_REPORT.md` §6, `M1D2_HANDOFF.md` §3, `M1D2_INVESTIGATION.md`. Living description: `docs/architecture/NPC_MANAGEMENT.md` |
+| **M1-D.3** | **complete, architecturally AND owner-accepted** — `M1D3_CLOSURE.md` at `f8d7ad1`, ROM `2f493433…`. All eight owner validation items PASS. Entity collision and production NPC movement; `tile_occupied` in `src/world/occupancy.s`, derived entirely from existing state at **zero new per-entity RAM**. The architect **revised the synthetic reservation from 4,500 to 3,750**, allocating 750 cycles/frame to collision; production keeps 4,500 and is well inside it. Authoring safety now derives a pacer's bound from **terrain**, not a radius. `M1D3_INVESTIGATION.md` (approved `38b9eea`), `M1D3_REPORT.md`, `M1D3_HANDOFF.md`. Living description: `docs/architecture/ENTITY_COLLISION.md` |
+| **M1-D.4** | **complete, architecturally AND owner-accepted** — `M1D4_CLOSURE.md` at `22d5e2b`, ROM `9b64132f…`. All five owner validation items PASS; the Executive recorded "I am very satisfied with the current build". Interaction dispatch, **buffered** (012-A). `src/world/interact.s`; **A is the production interaction button and the map selector moved to `B held + A`**. Five persistent bytes plus `act_pending`, one-frame publication, colour-emphasis demonstration feedback — **and distinguishing its two durations is NOT an outstanding acceptance requirement**. `M1D4_INVESTIGATION.md` (approved at `8ddfc56`), `M1D4_REPORT.md`, `M1D4A_REPORT.md`, `M1D4_HANDOFF.md`, `M1D4A_HANDOFF.md`. Living description: `docs/architecture/INTERACTION.md` |
+| **M1-D.5** | **complete, architecturally AND owner-accepted** — `M1D5_CLOSURE.md` at `8bab1d8`, ROM `e21ebecf…`. **All eight owner validation items PASS, no Executive observations.** The integrated world: **eight metatiles of map data** — `W~~W` → `####` at columns 14–17, rows 14–15 — turned the overworld from **two connected components of 343 and 338** walkable metatiles into **one of 689, 100% reachable**. No runtime change, no new RAM, no NPC moved. 747/747, 37 Mesen items, 1,740 checks. `M1D5_REPORT.md`, `M1D5_HANDOFF.md`, `M1D5_INVESTIGATION.md` |
+| **M1-E** | **complete, architecturally AND owner-accepted** — `M1E_CLOSURE.md`, ROM `2e14dbc3…`. Animated water. **Candidate B is artistically approved and the design is LOCKED: 4 frames, period 16, banks 0/8/10/12, phase from `frame_count`, zero new RAM, zero queue bytes.** 769/769, 41 Mesen items, 1,801 checks, both ROMs deterministic. Production minimum **4,644 (+144)** across the measured phase sweeps. **THE RENDERED TEARING CRITERION IS REPLACED BY INSTRUCTION-LEVEL MAPPER TIMING QUALIFICATION UNDER AN EXPLICIT ARCHITECTURAL EXCEPTION** — not a passing tear test, and the reason Mesen's output is indistinguishable remains **unknown**; no emulator limitation is claimed and no further investigation is authorised. `M1E_QUALIFICATION.md`, `M1E_REPORT.md`, `M1E_INVESTIGATION.md` |
+| **M1-E-A** | **complete, owner-accepted** — the eastern camera-boundary palette defect. All six owner retest items PASS, no Executive observations. `M1EA_INVESTIGATION.md`, `M1EA_REPORT.md`, evidence in `evidence/m1ea-clamp/`. **One guard in `stream_column`** refuses a crossing whose streamed world column is off the map; it advances `str_col`, clears `str_staged`, queues nothing, costs **284 cycles against an in-map crossing's 15,442 and fires exactly ONCE** in 760 instrumented frames. Zero new RAM. 18 boundary conditions, all 0/0 |
+| **M1-F** | **integration assessment complete, pending architectural review** — `M1F_ASSESSMENT.md`. **Six material gaps, none a defect**: no map scrolls on ONE axis only; only the EASTERN clamp has a committed displayed-palette test; no transition arrives at a clamped camera on a scrolling map; the compiler accepts 1×1 to 255×255 metatiles with **no viewport check**; the binding maximum is the **8,000-byte encoded cap (≈7,900 metatiles)**, not the dimension cap; `str_qpeak` is a peak, not a distribution. **Proposed completion work is test-only — four fixtures, five tests, NO production change.** The three resource conflicts that will bind M2, ranked: **35 bytes of RAM**, **111 cycles of vblank**, and fixed PRG bank capacity |
+| **M1** | **CLOSED. Architecturally accepted** — assignment 016 §1, `M1_CLOSURE.md`. All documented limitations retained. The merge into main is **prepared and verified, not published**: `M1_CONSOLIDATION.md`, merge tree byte-identical to `e54e4d4`'s and all four ROMs unchanged. Proposed tag `m1-complete`, **not created** |
+| **M2-0** | **accepted** — assignment 017 §1. Approach B in stages, separate battle scenes, NVRAM for saves only, a fixed-bank far-call convention, scene-level banked execution, deferred audio, **no stack-page reuse**. Provisional estimates of record: **216 bytes battle working memory, 124 bytes persistent state** — neither an approved allocation |
+| **M2-A** | **complete, pending the M2-A architectural review gate** — bank-switched execution. `src/world/farcall.s`, **26 bytes of bank 63 and 4 bytes of BSS**, ABI in `BANKED_EXECUTION.md`, report in `M2A_REPORT.md`. **Production ROM is now `e61305e9…`**; the accepted M1 artifact `2e14dbc3…` is preserved and **M2 changes must not be in the M1 tag**. No combat, no overlays, no audio, no production text rendering |
+| **M2-B** | **complete, pending the M2-B architectural review gate** — production text rendering. `src/world/wtext.s`, **287 bytes of bank 63 + 10 of table + 18 of BSS + 1,008 of CHR**, interface in `TEXT_RENDERING.md`, report in `M2B_REPORT.md`. **Production ROM is now `5b4c6ce4…`** and **nothing calls the renderer**, so its appearance is unchanged. **951/951, 42 Mesen items, 1,817 checks, both ROMs deterministic, six controls** — and the water-animation vblank margin is **still 111 cycles**, unmoved by the new CHR and bank-63 code. No dialogue, menus, windows or animated text |
+| **M2-B-A** | **complete, pending the M2-B architectural review gate** — assignment 018-A, a targeted correction. **An invalid starting column reached the attribute table**, and `wtext_clear` charged 6 queue bytes for a 5-byte fill. `+9 bytes of bank 63, ZERO new RAM`. 32 new tests, one new control. `M2BA_REPORT.md`, `TEXT_RENDERING.md` §4.1, §5a, §5.1 |
+| **M2-C** | **complete, pending the M2-C architectural review gate** — assignment 019, persistent party state. `src/world/party.s`, **396 bytes of bank 63 + 131 of tables + 81 of BSS**, architecture in `PARTY_STATE.md`, report in `M2C_REPORT.md`. **THE FIRST DELIBERATE DRAW ON THE 512-BYTE RESERVATION: 81 of the 124 authorised, 43 NOT taken, surplus still 13.** `party_init` runs once at boot and **nothing else calls the module**. 1,052/1,052, 43 Mesen items, 1,849 checks, **ten** negative controls, both ROMs deterministic, water margin still 111 cycles. Production ROM `97384f50…`. No combat, equipment effects, status mechanics, progression, inventory or save/load |
+| M2-D and later | **not authorised** |
+| **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
+| M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
 
 **Every CPU figure published before 008-C.1 describes stationary entities.**
 `can_step` compared the raw `mt_flags` byte against `COLL_OPEN` instead of
@@ -266,7 +335,36 @@ superseded and must not be reverted to.
 
 **008-C.2's behaviour cache closed it.** The accepted figure was the worst
 measured three-rendered frame of the 36,232-frame sustained run: **4,571
-cycles**, a margin of **+71**. Three representative routes give +346, +346 and
+cycles**, a margin of **+71**.
+
+**THAT FIGURE IS HISTORICAL AND DESCRIBES A BUILD WITH NO TRANSITION SERVICE,
+NO PRODUCTION NPC MANAGEMENT AND NO COLLISION.** The current minimum for the
+same workload is **4,081**, and the 490-cycle difference is **cumulative
+across all three subsystems** — it must not be described as an isolated
+collision cost, because nothing measures the three separately on that frame.
+
+**THE SYNTHETIC RESERVATION FOR THAT WORKLOAD IS NOW 3,750, NOT 4,500.** The
+architect revised it in assignment 011's final review §1, allocating a
+provisional **750 cycles per frame to collision processing** out of the
+original 4,500-cycle future-system allocation. Current margin **+331**, actual
+missed deadlines **zero**. **This was a budget revision, not a pass:** the
+former 4,500 requirement was missed by 419 cycles, and that is recorded rather
+than smoothed over. `EmulatedMovingEntityStability` holds both numbers and a
+test pins them.
+
+**PRODUCTION QUALIFICATION KEEPS 4,500 and is a different contract.** Keep
+them apart: the overworld and village both measure well inside 4,500 with zero
+overruns and zero missed deadlines. The two-NPC synthetic workload also keeps
+4,500 and still meets it — **only** the eight-active / three-rendered contract
+was revised. Never quote the synthetic figure as a production one.
+
+**M1-D.2's published 4,717-cycle / +217 overworld figure IS NOT REPRODUCED.**
+`frame_budget.py` on the M1-D.2 baseline rebuilt from `e2d5acb` — hash-verified
+`3785232d…`, and the tool unchanged since before that commit — gives **5,347
+(18.0%), twice over**. The gap is unexplained. Cite the measured delta rather
+than either absolute, and do not subtract a cost measured on one build from an
+absolute measured on another: doing so reports a breach the controlled
+comparison does not show. Three representative routes give +346, +346 and
 +71; the spread is how much of the map each covers, not measurement noise. The
 binding frame also moved: before the cache the worst frame had *no* entity
 moving, because an idle entity pays ~250 cycles for a movement decision where
@@ -306,10 +404,677 @@ production NPC behaviour, visibility management or activation policy exists;
 42.1% of sustained frames rendered more than three NPCs because nothing stops
 the fixture's NPCs wandering into view. That is M1-D.2's subject.
 
+**`maplib.attr_quadrant` IS THE ONE RING-TO-ATTRIBUTE-QUADRANT MAPPING, AND
+`displayed_palette_mismatches` IN `test_emulated_world.py` IS THE ONE
+DISPLAYED-PALETTE ORACLE.** The oracle body had already been copied once —
+`EmulatedWorldAttributePalettes.check_displayed` into
+`EmulatedClampedCameraPalettes._bad` — and M1-F wanted a third; the quadrant
+arithmetic inside it then got copied a fourth time into a measurement tool,
+and `HostPaletteOracleSingleSource` **caught that within an hour**. The oracle
+decides whether a palette defect is seen at all, so a second copy is the one
+place a wrong answer would be invisible. The quadrant mapping lives in
+`tools/maplib.py` because measurement tools need it and `tests/` is not
+importable from `tools/`.
+
+**`WR.load()`'s THIRD VALUE IS A SET OF WALKABLE METATILE *NAMES*, NOT A
+GRID.** `WR.grid_of(m, walkable)` turns one map into the set of `(x, y)` the
+player can stand on. `_navigate` and `_tile_path` want the name set; a
+neighbour lookup wants the grid.
+
+**ARRIVE FACING A NON-SOLID NPC; DO NOT BUMP INTO IT.** Bumping works for a
+SOLID NPC — `player_try_step` assigns `player_dir` before any check, so a
+refused step turns the player — but a non-solid NPC refuses nothing, the step
+succeeds, and the player ends up standing ON it and targeting the tile beyond.
+Route to the tile one further back and take a single step inward.
+
 **Use `maplib.bench_labels()` for benchmark population labels.** Three
 measurement tools each kept their own literal copy and all three were wrong at
 once when the moving fixture was added. `HostBenchmarkLabels` now forbids a
 second copy.
+
+**Use `world_routes.tile_path()` and `world_routes.parked_tiles()` for
+route-finding — there is exactly one of each.** M1-D.3 briefly had three
+private copies of `tile_path`, and two routed straight through the tile a
+stationary solid NPC stands on: the walk could never complete the step, the
+goal behind the NPC was reported unreachable, and one 3,669-frame measurement
+became a measurement of the tool. `HostRouteHelperSingleSource` forbids a
+second copy. **A route that merely needs to arrive somewhere must exclude
+parked tiles and transition triggers**; pass nothing only when the point is to
+walk *into* an entity.
+
+**`fresh()` IN `test_host_npc.py` DOES NOT PREPARE NPCs — CALL
+`validate_npcs` YOURSELF.** It runs `validate_map` and `validate_transitions`
+only, so `m["_npcs"]` is **absent** and `npc["flag_bits"]` does not exist. A
+test that loops over `m.get("_npcs") or []` therefore iterates **nothing** and
+passes whatever the data says. M1-D.5's accessibility test did exactly that
+until the river negative control failed to break it — **the fifth vacuous test
+this project has found by disbelieving a passing control.** If a test depends
+on a population, assert the population is non-empty before looping over it.
+
+**FOUR CLAIMS ABOUT A PACER, AND CONFLATING THEM IS A DEFECT.** `A PACER IS
+NOT MERELY A DELAY` — M1-D.3 measured that `behaviour` commits the reversed
+facing *before* `can_step`, so a refusal shifts the oscillation window rather
+than cancelling out (excursion grew from 1 to 2 metatiles under sustained
+blocking), and a pacer can be **PINNED** against a wall with the player on the
+other side, with no legal step either way. A pinned pacer holds its tile
+indefinitely and **can** deny a route. Keep these apart:
+
+1. **Static terrain connectivity** — flood fill with no entity in it. Sound
+   and absolute.
+2. **Candidate route planning** — `route_obstacles`, which excludes only what
+   is permanently occupied. The route it yields is *usually* walkable; **a
+   step on it may be refused and the route may fail.**
+3. **Observed successful traversal** — a run that actually arrived, with
+   **bounded retries and verified arrival**. Evidence about that run, not a
+   theorem. `EmulatedIntegratedTraversal` is this, and its 12 refusals are
+   the reason the retries exist.
+4. **Conservative essential-route guarantees** — the compiler's
+   `_validate_npc_placement`, using a pacer's **whole terrain segment** and
+   stating it **CANNOT BE ASSUMED TO VACATE**. The only guarantee in the
+   system; `HostNpcPlacementProtection` asserts the message never says
+   "vacates every tile". **Do not weaken it.**
+
+**A pacer's segment is still the wrong obstacle set for CONNECTIVITY**, and
+for a reason that is about coverage rather than safety: `o4` is a `pace_h` NPC
+at (8,20) whose terrain segment is the maximal open run on row 20 — **the
+entire width of the western half** — so treating it as a wall severed
+everything below row 20 from both entries and reported `o1` at (3,27)
+unapproachable. Use `parked_tiles`' rule for class 1 and 2, and the compiler's
+segment rule for class 4.
+
+**`route_obstacles` IS THE ONE DEFINITION OF WHAT A ROUTE MUST NOT STEP ON,
+AND TRANSITION TRIGGERS ARE HALF OF IT.** The overworld's trigger back to the
+village sits at **(8,14), ON the path row the river crossing uses** — so a
+route that avoided only stationary solid NPCs stepped onto it from the arrival
+tile (8,15) and the player was returned to the village before reaching the
+river. Two test failures in M1-D.5, after CLAUDE.md had already recorded the
+rule. **A pacer's segment is deliberately NOT an obstacle**, which makes the result
+a CANDIDATE route — so a replayed walk must **retry a refused step within a
+bound and verify arrival** rather than call a refusal a stall. The village
+merchant paces straight across the shortest way to the west door, and the
+integrated traversal records 12 refusals because of it. **This does not mean a
+pacer is harmless; see the four claims below.**
+
+**A TRANSITION ENDS A WHOLE ROUTE STEP, NOT JUST ITS CURRENT LEG.** Breaking
+only the inner leg loop kept walking the remaining legs in the *destination*
+map and reported the stall twenty metatiles from where it began.
+
+**`demo_redraw` INDICATES A REQUESTED REDRAW, NOT A COMPLETED SCENE, AND THE
+`ppu_mask` SHADOW IS NOT PROOF THAT A FRAME HAS RENDERED.** `load_scene` takes
+**825,256 cycles — 27.7 frames — and the screen is black for 27 of them
+because rendering is OFF**, which is what filling both physical nametables
+costs. `demo_redraw` is cleared at the *top* of `load_scene`, so it reads zero
+throughout. `ppu_render_on` writes the shadow and tail-calls `frame_begin`,
+which waits for vblank, writes PPUMASK **directly** and only then returns — so
+the register follows the shadow by one vblank wait **inside `load_scene`**, and
+the window is **sub-frame**. Three documents said `load_scene` writes dark
+palettes (it does not; a diagnostic selection never fades and `fade_colour` at
+level 0 is the identity) and a fourth said rendering was enabled. **All four
+are corrected and the runtime was NOT changed**: no `wait_frame`, no
+`scene_visible` byte. `M1D5_REPORT.md` §2. The mention in `src/world/demo.s`
+is correct — it describes the *walked* path.
+
+**MESEN DOES NOT SHOW A MID-FRAME CHR BANK CHANGE, SO ONLY CYCLE
+MEASUREMENT CATCHES A MISTIMED WRITE.** `tools/break_water_timing.py` puts the
+MMC3 R0 write at **scanline 33–169** — verified, 0 of 25 writes inside vblank —
+and Mesen's rendered output is **indistinguishable** from the correct build's
+across a full animation cycle, down to an identical screenshot CRC. **Four
+rendered-frame methods were tried and all four passed on the broken build**,
+including the full spatial one 014-B §6 specified: settled per-bank references,
+independently derived region coordinates, sprites and camera excluded, every
+frame compared whole. Whether the exposed frame buffer lacks per-scanline CHR
+state or Mesen's MMC3 mapping does not take effect mid-frame for background
+fetches **is not determinable from this environment**. So: the operative check
+is `tools/measure_water.py`'s "INSIDE vblank" line, `qualify_world_tear.lua` is
+retained but **a pass there is not a tear-free guarantee**, and the gap is an
+open item in `M1E_QUALIFICATION.md` §6. **Do not claim rendered tearing
+verification on cycle evidence.**
+
+**R0 IS NOT A CONSTANT ANY MORE, AND A TEST ASSUMED IT WAS.**
+`qualify_world_stress.lua` required the whole eight-register MMC3 shadow to
+equal its initial value; animated water switches R0 among 0, 8, 10 and 12, so
+it reported 24 drifts and a final R0 of 12 — correct behaviour failing a stale
+check. The contract is now split and is **stricter**: **R1–R7 must never drift
+at all**, and R0 must be one of the banks the ASSET COMPILER approved, read
+from the generated `WATER_PLAN`. When a design change makes a locked value
+variable, search the harnesses for checks that pinned it.
+
+**THE DIAGNOSTIC ROM's HASH TRACKS THE COMMIT; THE PRODUCTION ROM's DOES NOT.**
+`build_id` appears only in `src/diagnostics/*`, which displays it, so the
+diagnostic ROM's SHA-256 changes on every commit **by design** and its
+*contract* is what must be preserved, not its hash. The production ROM does not
+embed it — which is why `2e14dbc3…` stayed byte-identical across all of
+014-B's commits and no further owner playtest was needed.
+
+**`column_metatile`'s BLANK PATH CLEARS `str_partpal` TOO.** An out-of-range
+lookup for one column destroys the cached palette of its PARTNER — a column
+that may be perfectly valid and on screen. That is why a single off-map column
+could blank a visible one's palette, and it is why the fix is a guard that
+stops the invalid lookup rather than a change to the lookup. `stream.s:636`.
+
+**A ONE-SCREEN MAP'S EXITS ARE REACHABLE FROM ITS SPAWN, so a blind "push
+every edge" probe LEAVES THE MAP** — and then compares the new map's VRAM
+against the old map's compiled data. That reported 324 and 930 false
+mismatches on the village and the storeroom during M1-E-A. Use a fresh session
+per direction, guard on `demo_map`, and report a direction that exits as *not
+applicable* rather than skipping it silently.
+
+**`FrameBudget.select_large_map` PUTS THE PLAYER ON THE AUTHORED SPAWN, NOT
+THROUGH A TRANSITION.** On the overworld that is (8,8), where row 8 is blocked
+by the river — so a measurement that walks east from there stalls at
+`cam_x = 88` and never reaches the clamp. A tool that needs the eastern clamp
+must route to the path row first, and should ASSERT it got there: the first
+version of `measure_clamp_guard.py` reported empty buckets instead of failing.
+
+**THE WINDOW INVARIANT `[c0+1, c0+32]` IS FALSE AT A CLAMPED CAMERA, AND IT
+COSTS 8 VISIBLE PIXELS.** `stream_column` streams world column `c0+32` moving
+east. At `cam_x == cam_max_x` the rightmost real column is `c0+31`, so the
+crossing stages a column **one past the end of the map** — palette 0 — into
+the aliased physical column, whose attribute quadrant is **shared with the
+leftmost VISIBLE column**. On the overworld that is the river: measured **8 px
+at screen x 8–15, 208 px of 240 tall, permanent** while the camera stays
+clamped, **tiles correct and palette wrong**. The M1-C seam contract predicts
+**zero** error at that phase (`s = 0`), so this is outside it, and the
+artifact is entirely **outside** the 8-pixel mask rather than hidden by it.
+
+**THE SAME DEFECT WAS FIXED ONCE, IN ONE OF THE TWO PLACES IT OCCURS.**
+`stream.s:896` in `stream_prepare_scene` carries the guard and describes the
+symptom in the same words — "8 pixels wide at screen x 8-15, full height".
+`stream_column` reaches the identical state at a clamp and has no equivalent.
+**When you fix a shared-quadrant ownership bug, check both the preparation and
+the scrolling path.**
+
+**THE ATTRIBUTE ORACLE HAS NEVER SEEN A CLAMPED CAMERA.**
+`EmulatedWorldAttributePalettes` runs on `MAP = 4 # … where nothing is
+clamped`, the stability runs use the same map, and `qualify_world.lua` checks
+maps whose camera *cannot* move. The clamp is the one camera state nothing
+examined. **And map 4 cannot host the test**: at its own eastern clamp the
+defect is present and **invisible**, because the left-edge column there is
+palette 0 — the same as the stale value. A test placed there passes
+vacuously. `M1EA_INVESTIGATION.md` §3.
+
+**M1-D.5's RIVER CROSSING MADE A LATENT M1-C DEFECT REACHABLE.** The eastern
+clamp needs the player at metatile x ≥ 23; before the crossing the eastern half
+was unreachable and `cam_x` could not exceed about 96. Opening terrain can
+expose streaming states nothing has ever rendered — the defect is identical on
+`e21ebecf…` and on the static baseline, so it is **not** caused by animated
+water.
+
+**A GLOBAL CONSTANT IS NOT USABLE IN `.if` OR `.repeat` INSIDE A `.proc`.**
+`.proc` opens a ca65 scope, and an assembler *directive* resolves a bare name
+in the current scope only — then reports **"Constant expression expected"**,
+which says nothing about scope and sends you looking for a missing include.
+Use the `::` global qualifier. An ordinary *instruction* operand is resolved
+later and does not need it. `src/world/water.s` and `src/world/renderer.s`
+both carry the note at the site.
+
+**`water_tick` MUST BE CALLED IMMEDIATELY AFTER `jsr wait_frame`, AND ONE LINE
+EARLIER IS A WHOLE FRAME EARLIER.** The position above `wait_frame` is the
+*end* of the previous iteration's work, i.e. mid-visible-frame: the MMC3 R0
+write landed at frame cycle 3,700–19,200 and would tear the screen. Measured,
+not reasoned — reading the code did not catch it. `wait_frame` returns **inside
+vblank in 104 of 104 samples with 337–984 cycles left**, and the bank-data
+write is observed **25 of 25 inside vblank with 883–900 cycles of margin**.
+**THE MARGIN IS A CLIFF AND IT IS 111 CYCLES.** Two corrections got it
+there. The margin is recorded AT the write, so the tick's cost is already
+spent and subtracting it again double-counts (014-B §5). And the 883-cycle
+figure was **under-sampled**: it came from an eastward walk that never
+produced a write after a **row-streaming** vertical blank, where the NMI
+drains 48 of 84 queue bytes and finishes far later. Swept across the
+production route and synthetic states 0, 1 and 9 over 16 phase offsets —
+**1,308 writes, all inside vblank** — the minimum remaining vblank is **111
+cycles**, and every workload's minimum coincides with that 48-byte drain
+(014-C §3). **A future NMI workload, a sound driver above all, has about 111
+cycles before the write leaves vblank — and that is a measured margin, not an
+allowance.** `tools/measure_water_vblank.py` is the operative check: it fails
+on any rendering-enabled write outside vblank AND on observing no animation
+updates at all.
+`tools/break_water_timing.py` is the control and it must keep failing:
+measured, **160 of 160 writes outside vblank, exit code 1**, against the
+shipped build's 0 and exit code 0. **The Mesen rendered-frame item does NOT
+catch a mistimed write** — four video methods all passed on the broken build —
+so 014-C §2 replaced the rendered tearing criterion with this timing
+qualification as an **explicit architectural exception**, not as a passing
+tear test. `M1E_QUALIFICATION.md` §6.
+
+**"INSIDE A WINDOW" IS NOT "THE SUBTRACTION IS POSITIVE."** A vblank-margin
+check written as `end - cycle > 0` is also true for the entire visible region;
+it reported 25 of 25 writes inside vblank while every one was mid-frame. Test
+`0 < margin <= window_length`.
+
+**`H.has("<symbol>")` IS FALSE FOR A SYMBOL THAT EXISTS BUT IS NOT IN THE LUA
+PRELUDE**, so it cannot distinguish "this build lacks the feature" from "I
+forgot to export it". The water harness used it to detect a static build,
+took that path on an animated ROM, asserted the symbol's own absence and
+**passed with one check while verifying nothing** — the sixth vacuous test
+found here. Discriminate on generated authored data instead, and assert the
+symbols ARE present on a build that should have them.
+
+**THE WATER BANK SEQUENCE IS 0, 8, 10, 12 AND IS NOT AN ARITHMETIC
+PROGRESSION.** Units 2–3 are MMC3 R1's window and 4–7 are the sprite set and
+its reservation, so incrementing by two selects unit 2 and swaps 2 KiB of
+zeros into the background pattern table. The runtime indexes a table;
+`HostWaterAnimation` asserts the sequence is still not a progression, so that
+if it ever becomes one the comment explaining why the table exists fails with
+it. **A generated TABLE belongs in a file one module includes** — a label in
+`world_defs.inc` is emitted into every object, because `world.inc` includes it
+everywhere.
+
+**A COVERAGE MATRIX THAT COUNTS CONDITIONS WITHOUT ASKING WHETHER A DEFECT
+WOULD BE OBSERVABLE IS HOW M1-E-A HAPPENED.** On map 4 the clamped left-edge
+column is palette **0** — the same value the broken streaming path writes — so
+the 8-pixel permanent artifact was **present and invisible** there, measured at
+0 mismatches on the broken build, through 36,230-frame runs. The test had to
+live on the production overworld because its clamped edge is the river at
+palette 1. **When you add a boundary fixture, choose terrain whose palette
+differs from 0, and prove the fixture discriminating with a negative control.**
+`M1F_ASSESSMENT.md` §2.
+
+**NO AUTHORED MAP SCROLLS ON ONE AXIS ONLY, AND M1-F QUALIFIED THAT ON TWO
+ISOLATED TEST BUILDS RATHER THAN BY CHANGING THE GAME.** All six authored maps
+are 16×15 non-scrolling or scroll on both axes, and
+`HostProductionMapAxisPremise` fails if one ever becomes single-axis — which
+is the signal that the fixtures' coverage has become production coverage.
+`tests/fixtures/axis-world` holds **corridor 32×15** (`cam_max` 256,0) and
+**shaft 16×30** (`cam_max` 0,240); `make axis-fixture` compiles them with
+their own resource root, artifact name, generated directory and object
+directory. **Merely making a fixture unreachable through gameplay is not
+enough** — 015-A §2 — so nothing a fixture build produces can reach
+`build/jrpg-engine-demo.*`. The shared tileset, tile sheet and sprite set are
+**symlinks**, so a fixture cannot drift onto artwork the engine does not ship.
+Both fixtures' transitions arrive at a clamped camera, one per axis.
+
+**`stream_row` HAS NO OUT-OF-MAP GUARD, THE HAZARD IS REACHABLE, AND THE
+CONSEQUENCE IS NOT.** Measured on the shaft fixture: at the vertical clamp
+`stream_row` requests world tile row **60 of a 60-row map**, once, for all
+sixteen quadrant columns, and stages the answer into **physical row 0** —
+which is NOT on screen there (the viewport shows tile rows 30-59) and which
+the northward traverse rewrites before it becomes visible. **0 displayed
+mismatches at the clamp and at every camera position on the way back.**
+`tools/measure_row_clamp_hazard.py`, evidence in `evidence/m1f-row-clamp/`.
+015-A §3 forbids a speculative vertical-streaming correction and this is the
+evidence for obeying it rather than an assumption; **a map whose geometry put
+that physical row on screen at its own vertical clamp would need this
+re-measured.**
+
+**A CONTROL WHOSE EFFECT IS INVISIBLE PROVES NOTHING ABOUT AN ORACLE.**
+`break_row_clamp.py`'s first version forced the blank palette only at
+`cam_y == cam_max_y`, reasoning that it reproduced the clamp case — and the
+vertical fixture **passed all eight tests with it applied**, for the reason
+above. It is now unconditional on the row-streaming path, where what it
+establishes is the axis asymmetry: it fails the shaft and **cannot** affect
+the corridor, which is fifteen metatiles tall and never streams a row.
+
+**THE OVERWORLD'S X CLAMPS DISCRIMINATE A STALE BLANK PALETTE AND ITS Y
+CLAMPS DO NOT.** At `cam_x = 256` the leftmost visible metatile column is 16,
+the river, palette 1; at `cam_x = 0` the rightmost is 15, also the river. But
+at `cam_y = 0` the bottom-most visible metatile row is **14** and at
+`cam_y = 240` the topmost is **15** — both the bridge, uniform palette 0
+across the whole width, which is the same value an out-of-map lookup leaves.
+So `EmulatedOverworldClampCoverage`'s vertical states are **coverage of those
+camera positions, not a discriminating oracle for them**, and it asserts BOTH
+halves so neither can quietly stop being true. **Do not fix this by requiring
+production maps to use particular palettes** — 015-A §7; artists may
+legitimately author palette-0 terrain. The discriminating vertical case is the
+shaft fixture's, which is water off its walkable spine.
+
+**THE SUPPORTED MAP CONTRACT IS SETTLED AND IT IS `MAP_CONTRACT.md`: 16×15
+MINIMUM, 255 WIDE AND 128 TALL MAXIMUM, 8,000 ENCODED BYTES BINDING.**
+M1-F closed the three things that were wrong about it.
+
+**THE HEIGHT CAP IS 128 AND THE RUNTIME DECIDES IT, NOT THE FORMAT.** Six
+map-row lookups — `world_render_row`, `player_terrain_at`, `column_metatile`,
+`row_metatile`, `world_palette_at` and `stream_prepare_scene`'s row walk —
+compute the row-pointer offset as `lda <row>` / `asl a` / `tay` and then
+`lda (ptr), y`. The shift is on the 8-bit accumulator **with the carry
+discarded** and `(ptr),y` reaches 256 bytes, so exactly **128 two-byte entries
+are addressable and row 128 would alias row 0**. Each site bounds-checks
+against `map_height` FIRST, which rejects rows past the end of the map and
+does nothing about aliasing — a 200-row map would have rendered and collided
+rows 128-199 as rows 0-71. The compiler now refuses 129.
+`HostSupportedMapDimensions.test_every_row_lookup_still_uses_an_eight_bit_offset`
+pins the cap to that reasoning IN THE SOURCE: widen the lookups and it fails,
+which is the signal the cap can be raised. **Do not redesign row addressing to
+reach the format maximum** — the encoded budget binds at about 7,900 metatiles
+long before the row count does.
+
+**THE MINIMUM IS 16×15 AND SUB-VIEWPORT MAPS ARE REJECTED, NOT SUPPORTED.**
+`camera_limits` floors `cam_max` at 0, so a smaller map's viewport extends
+past the edge and the renderer fills the remainder from `column_metatile`'s
+blank path. **No runtime padding, centering or sub-viewport rendering exists
+or is authorised.**
+
+**THE DIMENSION CAPS ARE NOT REACHABLE TOGETHER.** 255×128 is 32,640
+metatiles and 32,919 encoded bytes, four times the budget. The largest square
+that fits is 88×88 and the largest full-width map is 255×31. The largest
+authored and qualified map is 64×60 = 3,976 bytes; the largest qualified at
+all is the **test-only** 60×128 capacity fixture at 7,959.
+
+**THERE ARE TWO SIZE LIMITS AND THEY HAVE DIFFERENT DIAGNOSTICS.** Per map,
+8,000 bytes. **Aggregate, 8,192 — the PRG bank — and that check did not exist
+before M1-F**: maps each inside the per-map budget can overflow the bank
+between them, and the failure would have been an `ld65` segment message naming
+a segment. `validate_map_bank` names the maps largest-first and says it is the
+TOTAL that does not fit. **`map_encoded_bytes` is the ONE definition of a
+map's size** and it counts NPC records, which the old budget check did not;
+the authored set accounts to 6,351 bytes and `ld65` laid out `RESMAP` at
+0x18CF = 6,351, exactly.
+
+**THE 512-BYTE RESERVATION IS NOW BEING SPENT, AND "AT LEAST 512 BYTES STAY
+UNALLOCATED" IS NO LONGER THE INVARIANT.** Every allocation through M2-B came
+out of the **surplus above** the reservation — M2-A took 4 of 35, M2-B took 18
+of the remaining 31, and the reservation itself stayed whole. **M2-C is the
+first authorised draw on the reservation: 81 bytes of the 124 assignment 019
+§3 approved**, leaving free RAM **444**, remaining reservation **431** and the
+unreserved surplus **13, untouched**. So `resource_report.py` and
+`test_internal_ram_still_has_documented_headroom` now assert **two** things,
+both stricter than the old one: **the draw must stay inside its
+authorisation** and **the surplus must not be touched at all**. A flat
+`free >= 512` would report an authorised allocation as VIOLATED, and a reader
+who sees that once stops believing the line. **43 of the 124 are deliberately
+NOT taken** — §3 forbids allocating speculative inventory buffers, quest flags
+or battle working memory merely because the ceiling permits it.
+
+**`party_count` IS A ROUTINE, NOT A VARIABLE, AND THAT IS THE `ent_count`
+LESSON APPLIED.** A stored population count lets a prefix bound skip every
+occupied slot above a hole; deriving it makes that unrepresentable. **Nothing
+may iterate on its result either** — a party of two can occupy slots 0 and 3.
+And **nothing derived is stored**: the *effective* combat statistic (base plus
+equipment) is the obvious cache and is deliberately absent because §4 forbids
+finalizing equipment effects, so there is no formula to cache; the name and
+sprite are read from the ROM tables through `pty_id` rather than copied. Host
+tests forbid `pty_sprite`, `pty_name`, `pty_count` and `pty_effective*`.
+
+**PARTY FIELD ACCESS HAS ONE VALIDATION SITE AND THE ADJACENT-FIELD HAZARD IS
+WHY.** The arrays are `PTY_MAX` bytes each and consecutive, so
+`sta pty_hp_lo, x` with X = 4 writes the first byte of `pty_hp_hi` — a
+different field of the same member, **no fault, plausible result**. Same class
+as 018-A's folded column. `pty_resolve` is the only place a member index or
+field id is checked, `PF_ID`'s **value** is checked too because the engine
+dereferences it (`chardef_name`, `chardef_sprite` — the `ent_def` hazard
+again), and **the two halves of a 16-bit field must be adjacent, low first**,
+because `party_get` reaches the high byte at `base + PTY_MAX`. `ram_world.s`
+**asserts** that adjacency; separate a pair and every value still looks
+plausible.
+
+**A GENERATED INCLUDE WITH NO `.segment` LANDS IN `CODE`.** `world_party.inc`
+is included at the top of `party.s`, before its first `.segment`, so its
+`.byte` tables went into the **fixed code segment** — measured, **86 bytes**.
+It now wraps them in `.pushseg` / `.segment "WORLDRO2"` / `.popseg`, with the
+**constants deliberately outside the push** because ca65 is one-pass for
+immediate operands and `PTY_CHAR_COUNT` must exist before `party_add`'s
+`cmp #PTY_CHAR_COUNT` is assembled.
+
+**A NEW RESOURCE DIRECTORY NEEDS A SYMLINK IN EVERY FIXTURE TREE.** Adding
+`characters/` to the resource root broke `make axis-fixture` and
+`make capacity-fixture` immediately — "found 0 rosters". Both fixture trees
+now symlink the shipped roster, for the reason their tilesets do: a fixture
+must not drift onto content the engine does not ship.
+
+**THE STACK PAGE IS NOT "UNRELATED MEMORY".** A memory-isolation oracle over
+`$0000-$07FF` reported a *refused* `party_put` as writing five bytes at
+`$01F9-$01FD` — the test's own call mechanism and the routine's own `jsr`.
+`$0100-$01FF` is scratch by definition; exclude it and measure depth
+separately.
+
+**"IT SURVIVED SIX TRANSITIONS" PASSES JUST AS WELL IF NO TRANSITION
+HAPPENED.** The seventh vacuous shape found here. Both the emulated
+persistence test and the `world-party` Mesen item collect `demo_map` on every
+round and assert at least two distinct maps were visited — measured, 6
+distinct maps across 6 selector presses.
+
+**A COORDINATE FOLDED INTO AN ADDRESS CANNOT BE VALIDATED AFTERWARDS, AND
+`and #31` IS NOT A BOUNDS CHECK.** `wtext_cursor` computes
+`$2000 + row * 32 + column`; after that addition the row and column are one
+number. M2-B recovered the column in `wtext_check` with `tmp1 & 31`, which is
+only correct for a column already in range — **column 32 IS column 0 of
+row + 1**, and at row 29 that is **`$23C0`, the attribute table**. Measured on
+`b8e8ece`: accepted, uncounted, **8 attribute bytes changed by one
+`wtext_clear` and 15 by a 16-character write**. The bound now lives in
+`wtext_cursor`, **before its first `sta tmp1`**, with an invalid-cursor
+sentinel of `$FF` in **`cnt0`** — the byte `wtext_check` already range-checks —
+so all five emitters refuse through the existing path at **zero new RAM**.
+`tmp0`/`tmp1` are deliberately NOT poisoned, so a bad cursor cannot break a
+later good one. **A 951-test gate missed this**: the row and wrap bounds were
+correct and every bounds test exercised those, and the consequence is only
+reachable at one row in thirty. **And column 255 at length 8 was refused for
+the WRONG reason** — `$9F & 31` is 31 and 31 + 8 passes 32, so the wrap check
+caught it incidentally; a test at length 8 would have reported the bound as
+working. Use length 1. `M2BA_REPORT.md`, `TEXT_RENDERING.md` §5.1.
+
+**A QUEUED FILL COSTS FIVE, NOT SIX, FOR THE SAME REASON A BYTE RUN COSTS
+PAYLOAD PLUS FOUR.** `queue_write_fill` writes count, flags, address high,
+address low and value and advances `ppubuf_len` by **5**; its sixth byte is
+the terminator, past `ppubuf_len` and overwritten by the next command.
+`wtext_clear` charged 6 and so refused a clear at `ppubuf_len` = 79 that the
+84-byte budget takes exactly. `Q_FILL_BYTES = Q_CMD_HEADER + 1` is now the one
+definition and **both sides of the boundary are pinned** — accepted at 79,
+refused at 80 — because pinning only the accepting side is satisfied by a
+check with no budget at all. **`queue_write_fill`'s own `adc #6` is a
+different test**: a 256-byte overflow guard that trips at 250, shared with the
+diagnostic ROM, deliberately untouched. **`src/world/stream.s:266` still says
+"six queue bytes" of a byte-run command**; it is prose, nothing computes from
+it, and correcting it would mean editing production streaming code.
+
+**THE PRODUCTION TEXT RENDERER IS QUALIFIED FOR NON-STREAMING INTERFACE
+SCENES, AND QUEUE CAPACITY IS NOT TIMING SAFETY.** 018-A §4. The
+20-plus-48-of-84 arithmetic is about **VRAM bytes only**: the binding
+constraint is the **main thread's frame**, the worst row-streaming frame
+already uses ~87% of the measured idle slack, a 16-character write costs
+**1,220 cycles**, and **nothing has measured the two in one frame**. The
+4,500-cycle reservation inside the 4,644-cycle idle leaves **144 cycles**
+unreserved, far less than one update. **Simultaneous production text rendering
+and world streaming is NOT authorised** until that combined workload is
+measured with complete-frame accounting — and what is missing is a
+measurement, not an optimization. `TEXT_RENDERING.md` §5a.
+
+**THE PRODUCTION TEXT RENDERER IS `wtext.s`, NOT `text.s`, AND THE QUEUE IS
+WHY.** `src/runtime/text.s` calls `queue_write_bytes` directly — enforcing
+only the 256-byte queue size, not `Q_BUDGET_WORLD` — and `text_emit`
+**discards the carry**, so a full queue silently drops the text. `wtext.s`
+goes through `stream_queue_bytes` and **returns the refusal to the caller**,
+counting it in `wtext_refused` (queue pressure, retry) or `wtext_bad`
+(out of range, a caller bug). **`src/runtime/text.s` is unmodified and must
+stay that way**: the diagnostic ROM's contract is frozen. What IS reused is
+the **font artwork**, by importing `assets/diagnostics/font5x7.py` so the two
+ROMs cannot drift.
+
+**THE FONT IS AT TILE 128 IN R1's WINDOW (CHR UNITS 2-3), AND THAT IS WHAT
+MAKES IT STABLE UNDER ANIMATED WATER.** `build_chr` copies only the 2 KiB R0
+window — units 0-1 — into each animation bank, and R1 never changes, so the
+glyphs are identical under banks 0, 8, 10 and 12 **by construction**. Tile
+128 is byte 2,048 of the background pattern table, which is exactly unit 2's
+first byte. Repertoire **ASCII 32-94**; an unsupported character renders as a
+**space**, not dropped, because dropping it would shift everything after it.
+**`H.ntChar` cannot read production text** — it decodes tiles 0-62 as the
+diagnostic encoding and every glyph reads as ".".
+
+**A QUEUED BYTE RUN COSTS ITS PAYLOAD PLUS FOUR, NOT PLUS FIVE.** The
+terminator is written past `ppubuf_len` and overwritten by the next command,
+so it is never charged; `stream_queue_bytes` tests
+`ppubuf_len + payload + Q_CMD_HEADER` with `Q_CMD_HEADER` = 4. Measured: a
+16-character write advances `ppubuf_len` by exactly **20**. So **48 + 20 = 68
+of 84 — ONE text update coexists with the worst streaming frame and two (88)
+do not**, and `WTEXT_MAX = 16` is what that arithmetic affords. A non-streaming
+scene fits four. **Clearing is the cheapest operation**: a fill is 5 queue
+bytes whatever the count, and 293 cycles against a 16-character write's 1,220.
+
+**TEXT GOES TO NAMETABLE 0, WHICH THE STREAMER OWNS.** `stream_column` and
+`stream_row` overwrite `$2000-$23BF` while the world scrolls, so **text over a
+scrolling world does not persist** — the demonstration runs on the village
+because it is 16×15 and cannot scroll. Not a renderer defect and not
+authorised to fix.
+
+**THE FAR-CALL CONVENTION IS THE ONLY SANCTIONED WAY TO RUN CODE FROM A
+SWITCHABLE BANK, AND A CALLER PAYS 149 CYCLES FOR IT.** `far_call` in
+`src/world/farcall.s`, fixed bank 63, 26 bytes. Set `far_bank` and `far_addr`
+and `jsr far_call`; **A and X are NOT argument registers** because
+`mmc3_set_prg_a` runs before the callee and clobbers both, **Y survives**, and
+**C is preserved** through the restore while **X and Y are clobbered** and Z/N
+reflect the returned A. Measured: **trampoline overhead 143 cycles** (prologue
+73 + epilogue 70) **plus the caller's 6-cycle `jsr` = 149**; the **184** figure
+is the probe's complete round trip and includes **41 cycles of the probe's own
+work**, so only 149 generalises to another callee. **5 bytes of stack per
+nesting level, accumulating, plus 10 ONCE for an NMI** — depth *n* is 5*n* + 10,
+not 15*n*. **4 MMC3 writes per call.** `BANKED_EXECUTION.md` is the ABI and §10
+records all five of assignment 018 §1's corrections.
+
+**NESTING IS DESIGNED SAFE AND IS NOT QUALIFIED. PRODUCTION CODE MUST NOT
+NEST A FAR CALL** until nesting is explicitly qualified — no nested call has
+ever executed, 6,374 calls all at depth 1. The design argument is that the
+outgoing bank is on the stack: a variable would be overwritten by an inner
+call and the outer call would restore the wrong bank, which is the obvious
+implementation and is wrong. `far_retv` IS a variable and is safe for the
+opposite reason: it is written only after the callee returns.
+
+**ONE FAR CALL PER FRAME, AT THE SCENE LEVEL — AND IT IS NOT FREE. The
+4,644-cycle measured idle is NOT unreserved capacity**: the 4,500-cycle
+future-system reservation sits inside it, leaving **144 cycles unreserved**, so
+**one 149-cycle far call per frame already exceeds the unreserved margin** and
+must be charged to the reservation explicitly. Ten per frame is ten times that
+and is NOT qualified. And **a far call is not safe
+from inside the streamer**: `column_metatile`, `row_metatile`,
+`world_palette_at` and `player_terrain_at` are mid-way through reading the
+tileset through window A, and swapping it under them returns garbage.
+
+**A WRONG TARGET BANK IS UNCONTROLLED EXECUTION.** Not a wrong answer, and
+**not** an inherent CPU jam from opcode `$FF` — that earlier claim was wrong:
+`$FF` is `ISC abs,X`, an undocumented instruction that executes rather than
+halting. What is true is that the CPU runs whatever bytes are there with no
+defined behaviour and no diagnostic, because the valid range (banks 2-61,
+`$8000-$9FFF`) is deliberately **not** checked at run time. The verification
+emulator raises on the first undocumented opcode, which is why
+`tools/break_farcall_wrong_bank.py` needed a decoy routine in bank 3 before it
+could discriminate anything.
+
+**NO CODE IN A SWITCHABLE BANK MAY BE CALLED FROM THE NMI, AND THE NMI MUST
+NEVER READ THROUGH A PRG WINDOW.** Both hold today — the handler is in fixed
+bank 63, `queue_flush` reads RAM, `input_poll` reads `$4016` — and that is
+what makes an NMI during a far call harmless, including **between the `$8000`
+and `$8001` writes**, which invariant 3 covers by forbidding the handler any
+mapper write at all. Exercised: 99 NMIs during banked execution and **7 inside
+the switch sequence**, 0 failures. **An audio driver reading sequence data
+through window A would break the convention for everything.**
+
+**A PROBE HOOK THAT RUNS RIGHT AFTER `wait_frame` CAN NEVER BE INTERRUPTED,
+AND A FIXED-LENGTH BURST IS NOT ENOUGH EITHER.** Measured: the per-frame hook
+gave **0 of 600** calls interrupted because `wait_frame` returns inside vblank
+and the NMI has just finished; a burst of 8-39 calls gave **0 of 14,628**
+because the idle slack is far larger than 39 calls. Only a burst that spins
+until `frame_count` changes creates the coincidence. **And spinning on every
+frame halved the main loop's rate**, so `water_tick` only ever saw odd frame
+counts, `frame_count & 15 == 0` was never true, and **the water animation
+silently stopped** — 100 entries in 200 frames, `missed_count` 100. Burst on
+one frame in four. `EmulatedBankedWorldUnaffected` pins it.
+
+**THE STACK PAGE IS 256 BYTES AND THE ENGINE USES AT MOST 12 OF THEM.**
+Measured instruction-level over 364,302 instructions across the production
+route, synthetic states 0, 1 and 9 and boot: **12 bytes at the deepest point**
+(10 outside the NMI, in `attr_shift`; 12 inside it, in `input_poll`'s
+`read_raw`), **identical in all four workloads**, with 98.7% of instructions
+at ≤7 bytes. `tools/measure_stack_depth.py`,
+`evidence/m2-feasibility/stack_depth.txt`. **244 bytes are never touched — and
+that is NOT free memory**: the figure is sampled, any future system's nesting
+adds to it rather than fitting inside it, and 6502 stack overflow wraps within
+the page and silently overwrites the oldest return address with no fault.
+Recovering any of it needs a canary guard first. **Assignment 017 §1 DECIDED
+AGAINST IT: no stack-page memory reuse.** And the 12-byte figure came from a
+build with no banked execution — **do not treat it as an exhaustive bound**;
+M2-A observed 19 bytes and budgets 15 per nesting level.
+
+**533 BYTES OF INTERNAL RAM HOLD EXPLORATION WORKING MEMORY THAT MEANS NOTHING
+DURING A BATTLE** — 399 streamer (of which 352 is attribute machinery:
+`attr_shadow` 128, `attr_mirror` 128, `attr_buf` 64, `attr_stage` 16,
+`attr_stage_part` 16), 64 row buffers, 18 camera, 16 scene scratch, 14
+loaded-map cache, 11 transitions, 7 renderer scratch, 4 arrival state.
+**That is more than the 547 free**, so a scene overlay roughly doubles what a
+battle can work with. `M2_MEMORY_LEDGER.md` §2.
+
+**`text.s` AND `save.s` EXIST, ARE PROVEN, AND ARE NOT LINKED INTO THE
+PRODUCTION TARGET.** "The production ROM has no text renderer" is true and is
+a **linking** decision, not a missing capability: `text.o` is 326 bytes and
+bank 63 has a 4,953-byte free run. Its font belongs in **R1's window (CHR
+units 2-3)**, not R0's — `water_tick` switches R0 among banks 0, 8, 10 and 12,
+so a font there would need duplicating into every animation bank. Background
+tile indices 39-255 are unused.
+
+**WINDOW A HOLDS THE TILESET FOR A WHOLE SCENE, WHICH IS WHAT A BANKED-CALL
+CONVENTION MUST BE BUILT AROUND.** `world_configure_banks` maps bank 0 into
+window A and bank 1 into window B once per scene load and nothing changes them
+after; `column_metatile`, `row_metatile`, `world_palette_at` and
+`player_terrain_at` all read through them. So a banked call is safe **at the
+scene or mode level and NOT from inside the streamer**, and it must restore
+window A from `mmc3_banks + 6`. **The NMI is window-agnostic** — it runs
+entirely from fixed bank 63 and reads no resource through either window — so
+an NMI during a banked call is harmless, which is necessary because invariant
+3 forbids the handler writing a mapper register. **Keep it that way: no
+switchable-bank code may be called from the NMI and the NMI must not read
+through a window.**
+
+**THREE RESOURCE CONFLICTS WILL BIND M2 BEFORE ANY GAMEPLAY DESIGN DOES**, in
+this order: **internal RAM, 35 bytes** over the 512-byte protected reservation,
+against party, inventory, equipment and progression all wanting persistent
+state; **NMI duration, 111 cycles** of vblank before the water bank write
+leaves it, with an audio driver the obvious next claimant; and **fixed PRG
+bank capacity, 6,645 FRAGMENTED bytes** across banks 62 (81.6% full, one run
+of 1,507) and 63 (two runs of 4,953 and 185), with banks 2–61 holding 491,520
+bytes that **no code can execute from today** because invariant 11 applies and
+**no bank-switched code or trampoline convention exists.**
+`M1_RESOURCE_LEDGER.md` and `M2_READINESS.md`.
+
+**FOUR PRECISION CORRECTIONS TO THE RESOURCE FIGURES**, from 015-A §11, and
+each changes how a number should be read. **Twelve bytes is the current
+allocation PER ENTITY SLOT; adding one new per-entity BYTE costs EIGHT** —
+one per slot — and adding a ninth slot costs twelve. **`$0800-$1FFF` is 6,144
+bytes of MIRRORED ADDRESS SPACE, not 1,536 extra RAM bytes**; there is no
+memory to recover there. **The 512-byte reservation exists for future systems
+and is not permanently unavailable** — 547 bytes are free, so it is met with
+a 35-byte margin, and the 35 is the margin rather than the budget. **The
+111-cycle vblank margin is a SAMPLED MINIMUM, not an allowance** for future
+NMI work.
+
+**OCCUPIED, RESERVED AND UNALLOCATED CHR UNITS ARE THREE DIFFERENT STATES.**
+Five units hold data — **0, 4, 8, 10, 12**, 3,264 bytes, verified by reading
+the built CHR image. Nine more are **reserved**: unit 1 (the rest of R0's 2
+KiB window, which R0 addresses whenever it addresses unit 0), units 2-3 (R1's
+window), 5-7 (the sprite reservation) and 9, 11, 13 (the second KiB of each
+water bank). Units **14-255 are unallocated**, 247,808 bytes.
+`config/engine-demo.json`'s `chr_unit_roles` said "8-255: unallocated" after
+M1-E had put water in 8-13; it is corrected.
+
+**THE PER-FRAME QUEUE DISTRIBUTION IS MEASURED HOST-SIDE AND NO PRODUCTION RAM
+WAS ADDED FOR IT.** `tools/measure_queue_distribution.py` samples
+`ppubuf_len` **at NMI entry** — a frame boundary always reads zero, because
+the flush has happened — and reconciles its measured maximum against the
+ROM's own `str_qpeak`. 1,830 frames: **maximum 48 of 84, median 0, 90.9% of
+production frames queued nothing, 0 frames at ≥80% of the budget, 0
+refusals, 0 partial drains.** The binding case is a **row crossing, every
+time, at exactly 48 bytes**. Reported NMI duration is the **whole handler**
+and overstates the vblank cost by about 610 cycles.
+
+**`demo.s` IS THE REPLACEABLE LAYER.** The engine is already substantially
+decoupled from its content — decision record 0002 required it and
+`--resource-root` is how a different game's assets compile without an engine
+change — and the coupling that remains is concentrated in `demo.s`'s main
+loop, input mapping, scene loader and diagnostic selectors. A different game
+needs its own main loop and input mapping and the **same** `load_scene`. Do
+not extract a framework before a second game exists to generalise against.
+
+**MEASURE A MAP'S CONNECTED COMPONENTS, NOT JUST WHETHER A TILE IS
+WALKABLE.** The overworld's river runs `W~~W` down columns 14–17 on **all
+thirty rows** with no crossing, so the authored terrain is **two components of
+343 and 338 walkable metatiles** and both entries are in the western one.
+**Half that map had never been reachable by anything — player, test or
+measurement — for four milestones**, and the 338-of-681 figure was recorded in
+M1-D.4 as a property of two NPCs rather than of the map. A per-tile
+walkability check cannot see this; a flood fill from every entry (spawn plus
+every inbound transition arrival) sees it in milliseconds.
+`M1D5_INVESTIGATION.md` §2.
+
+**In a Mesen harness, tap a step — never hold until the target appears.** A
+held direction starts the next step in the same frame the current one
+completes, so the player overshoots by one metatile and every later leg of a
+generated route is wrong. It reports as "stuck at (x,y) heading for (x,y)".
 
 ## 10a. Project scope, as revised after M1-D.0
 
@@ -334,6 +1099,43 @@ support, or custom mapper hardware. Do not create the production game
 repository. Assignment 008 §15 sets an architecture review gate: **stop after
 qualification**.
 
+**`ENT_MAX` is 8, and RAM decided it.** Twelve parallel entity arrays mean a
+slot costs twelve bytes; at twelve slots the build left a ten-byte margin over
+the 512-byte reservation, so one new per-slot byte would have breached it. Do
+not raise the table without redoing that arithmetic. `ent_def` carries the
+authored NPC identity — it was write-only before M1-D.2 — and `ENT_FREE` is
+reserved exclusively for an empty slot.
+
+**`ent_count` is a population count and NOTHING may iterate on it.** Both
+`ent_update_all` and `ent_draw_all` iterate the whole table and skip
+unoccupied slots. A prefix bound skips every occupied slot above a hole, and
+the NPC freezes and then vanishes; `break_npc_prefix_bound` is the control.
+
+**Bounded NPC activation is DEFERRED from the current NES project scope**, and
+the asset compiler enforces it: a map authoring more than `NPC_MAX_ACTIVE`
+NPCs fails the build with an author-facing error. The supported production
+policy is instantiate-all, at most eight authored NPCs per map. **The
+coordinate hoist is not authorised and no further activation optimization is
+to be investigated.** `NPC_MAX_ACTIVE` (8, production) and
+`MAX_NPCS_PER_MAP` (32, the format) are deliberately different numbers; do
+not collapse them. `validate_npcs(..., allow_bounded=True)` is the isolated
+development path for the experimental validation and nothing in the build uses
+it.
+
+**The experimental tier is preserved, not shipped.** It misses frame deadlines during row streaming — measured, 124
+cycles of idle on the only kind of map that can need it — and it cannot avoid
+a scrolling map, because a map inside the viewport has every NPC permanently
+eligible. A scan cadence is not a fix: it cuts the mean and leaves the worst
+frame unchanged. Do not enable it on authored data without re-measuring, and
+do not treat the loop-invariant hoist as authorised. `M1D2_REPORT.md` §6.
+
+**The accepted M1-D.1 artifacts must be preserved.** The production ROM
+`97597124923ca473f0d6d23f2c1df355e70b7a7a44a2b6630d2d2eb9ecd8238c` at
+`0102d85`, the owner-validated ROMs in `evidence/owner-validation/`, the
+release packages in `release/` and `release-demo/`, and the committed
+qualification evidence in `evidence/` are all accepted records. Do not
+overwrite or regenerate them.
+
 **The map-transition presentation is owner-approved and locked.** The owner
 selected Candidate B2, the twelve-frame palette fade, by hands-on validation.
 The ramp `1,1,1,1,2,2,2,2,3,3,4,4` must not be refined, shortened or
@@ -349,6 +1151,172 @@ shares it. Removing the forced-blank flush reintroduces a one-frame flash of
 the previous map's sprites on every transition — a defect the owner found by
 playing and that an entire round of automated qualification passed over,
 because the check sampled OAM one DMA too late.
+
+**Entity collision rests on commit-at-step-completion, and that is not an
+implementation detail.** Both `advance_step` and `step_advance` move the
+metatile only when the step finishes, so a mover occupies its source for all
+sixteen frames and its destination is `metatile + delta(facing)`. The facing
+is stable across a step — `ent_dir` is written only at spawn, at activation
+and in `behaviour`'s `set_dir`, and `behaviour` runs only when `ent_step` is
+zero. The player's equivalent is **`player_move_dir`**, latched when the step
+starts; **`player_dir` is what the player faces and may change mid-step, so
+reading it in the query would be a defect.** Changing when a metatile is
+committed breaks collision, not just animation.
+
+**Alternation does not bound a pacer's displacement once steps can be
+refused, and `PACE_ENVELOPE_METATILES` IS NOT A DISPLACEMENT BOUND.**
+`behaviour` commits the reversed facing *before* `can_step`, so the attempted
+direction alternates whether or not the step succeeds — a refusal shifts the
+oscillation window by one metatile instead of cancelling out. Measured: a
+pacer's excursion grew from 1 to 2 under sustained blocking, and a pacer can
+be **pinned** against a wall with the player on the other side, with no legal
+step either way.
+
+**A PACER'S BOUND COMES FROM TERRAIN.** `can_step` tests terrain first, so a
+pacer can never cross a metatile whose collision class is not open: its
+reachable set along its axis is the maximal contiguous open run containing its
+authored tile. `_npc_envelope` derives exactly that and **requires the map and
+tileset** — it raises rather than fall back to a radius, because a silent
+fallback is how the unsound bound would return.
+
+**A PACER IS NOT ASSUMED TO VACATE ANYTHING.** Every tile of a solid pacer's
+terrain segment counts as possibly occupied, for essential-tile protection and
+for route connectivity alike. An earlier version of the validator said the
+opposite and the village merchant was authored on the full-width path row,
+whose segment covered the arrival tile the player lands on from the overworld,
+**six metatiles away — twice the old radius, so the old check accepted it.**
+Do not restore a radius-based check of either kind.
+
+**`ENT_BEH_ANIM` ANIMATES A STATIONARY NPC ON PURPOSE, using the existing
+WALKING frames**, because no idle artwork exists. `anim_advance` forces
+`POSE_STAND` when `ent_step` is zero *unless* the behaviour is
+`ENT_BEH_ANIM`, which keeps cycling in place — that is the whole difference
+between `anim` and `still`, and `EmulatedBlockedNpcAnimation` asserts both
+halves. The owner noticed it during M1-D.3 validation and it is recorded as a
+**known presentation limitation, not a defect** (`M1D3_CLOSURE.md` §2). It
+reads as walking on the spot; the cause is missing idle frames, not the
+animation logic. **Dedicated idle animation is deferred to later artwork
+work and is explicitly excluded from Assignment 012.**
+
+**A IS THE INTERACTION BUTTON; THE MAP SELECTOR IS `B HELD + A`.** M1-D.4
+moved it, and there were about seventy call sites. **Use the one definition
+in each language** — `support.WorldSession.cycle_map()`,
+`maplib.world_map_select_mask()`, `H.selectMap()` — and never spell the
+gesture out again. **The M0 diagnostic ROM's contract is untouched:** its A is
+still the menu button, so `tools/measure_timing.py` and the `qualify_diag` /
+`qualify_save` / `qualify_session` harnesses keep pressing A alone.
+
+**`H.selectMap()` MUST STAY AS CHEAP AS THE SINGLE PRESS IT REPLACED, AND
+MUST LEAVE `pad1` READING CLEAR.** M1-D.4's first version pressed B, waited
+for the region reload, then pulsed A — and broke three Mesen items that had
+passed for milestones: `world-timing` saw exactly double the scene-load bytes,
+`world-stress` ran out of frames, and `world-entities` discovered one
+benchmark population instead of ten. That last one is the trap worth
+remembering: **`input_poll` runs in the NMI, which is OFF during a
+forced-blank scene load, so `pad1` keeps its stale value across it** — and
+`H.press` waits only for `pad1` to be non-zero, so the next press mistakes the
+stale value for its own and releases before the ROM sees an edge. Press both
+buttons on the same frame, and wait for the pad to clear before returning.
+
+**DO NOT ASSUME THE OPPOSITE DIRECTION IS WALKABLE.** Three separate
+measurement and test defects in this project came from stepping "away" from
+something by taking the reverse of the approach direction: an emulated test
+put the player at (3,0) pressing UP off the top of the village, the Mesen
+interaction harness did the same, and the buffered-cost probe did it a third
+time — turning a mid-step press into a stationary one and making the defect
+look like a classifier bug. **Choose a neighbour that is in the walkable
+grid.**
+
+**A PER-SLOT INVARIANT HOLDS AT THE END OF THAT SLOT'S UPDATE, AND
+`run_frames(1)` DOES NOT LAND THERE.** A PPU frame boundary is not the end of
+the main loop's work, so a frame-boundary read can fall *inside*
+`ent_update_all` — between `step_advance` clearing `ent_step` and
+`anim_advance` running, for instance, where `ent_pose` is still the previous
+frame's step pose. `EmulatedBlockedNpcAnimation` sampled exactly there and
+passed for two milestones until M1-D.4-A shifted the main loop's phase by a
+few hundred cycles; **the engine behaviour never changed.** Require **two
+consecutive samples of the condition and judge the second** — that excludes
+the one-frame transition window and still catches a persistent violation,
+which is what such a test is actually about. Do not widen the assertion
+instead, and do not conclude from one frame-boundary read that an invariant is
+broken.
+
+**A STANDING PLAYER IS NOT A STILL WORLD, and do not infer otherwise from
+`player_step`.** A step can COMPLETE inside `player_update`; with the d-pad
+released `start_step_if_idle` starts no new one, so `player_step` is zero when
+`interact_update` runs — and `camera_update` and `stream_update` run
+**afterwards**, following the metatile the step just committed. **So an
+interaction dispatch can share a frame with camera movement and terrain
+streaming**, and M1-D.4's report claimed the opposite until the architect
+rejected it. Measured: dispatch + camera + column streaming leaves **8,319**
+cycles idle (+3,819), and the worst frame in that harness is a row crossing
+with **no** dispatch at **5,386** (+886) — row streaming costs far more than
+a dispatch does. `M1D4_REPORT.md` §3.
+
+**`interact_update` RUNS INSIDE `player_update`, NOT FROM `main_loop`, and
+the placement is load bearing.** It sits between the `trans_pending`
+early-out and `start_step_if_idle` — after `advance_step` has committed the
+arrival metatile and before continuous movement can begin another step. **From
+`main_loop` buffering is impossible:** a held direction has already started
+the next step by then, so `player_step` is non-zero and a buffered request can
+never be attempted. Moving it back would silently delete buffered
+interaction.
+
+**`act_pending` IS ONE FLAG AND THAT IS DELIBERATE.** At the insertion point
+`player_step == 0` means *either* stationary *or* just-arrived, so one
+condition serves both cases and no arrival flag is needed. It is consumed
+BEFORE the attempt, so it expires whatever the outcome; it is a flag rather
+than a count, so presses coalesce; and nothing about the target is captured at
+press time.
+
+**`interact_update` RUNS INSIDE `player_update`, NOT FROM `main_loop`, and
+the placement is load bearing.** It sits between the `trans_pending`
+early-out and `start_step_if_idle` — after `advance_step` has committed the
+arrival metatile and before continuous movement can begin another step. **From
+`main_loop` buffering is impossible:** a held direction has already started
+the next step by then, so `player_step` is non-zero and a buffered request
+can never be attempted. Moving it back would silently delete buffered
+interaction.
+
+**`act_pending` IS ONE FLAG AND THAT IS DELIBERATE.** At the insertion point
+`player_step == 0` means *either* stationary *or* just-arrived, so one
+condition serves both cases and no arrival flag is needed. It is consumed
+BEFORE the attempt, so it expires whatever the outcome; it is a flag rather
+than a count, so presses coalesce; and nothing about the target is captured
+at press time.
+
+**`act_result` IS A ONE-FRAME PUBLICATION AND A READER MUST SAMPLE EVERY
+FRAME.** `interact_update` clears all four `act_*` bytes at the top of every
+frame and sets them only on the frame a press resolves — so a non-zero result
+always means "an event happened *this* frame" and can never be misread as a
+standing request. A test that presses A and then looks sees zero. **The Mesen
+harness got this wrong first**: `H.hold("a", 1)` burned the publishing frame
+before sampling, and reported every dispatch as nothing while the emulated
+tests passed. When the two disagree about a dispatch, suspect the sampling.
+
+**EMPTY TERRAIN PUBLISHES NOTHING, AND `ACT_NO_REF` IS NOT "NO TARGET".**
+`ACT_NO_REF` means *an NPC whose authored reference is zero*; a press facing
+open ground publishes **no event at all** — `act_result` stays `ACT_NONE` and
+`act_flash` stays 0, which
+`test_a_press_facing_empty_space_publishes_no_target` asserts. So a BUFFERED
+press made while walking across open ground is buffered correctly, held for
+the whole step, consumed at the movement-completion boundary, and publishes
+nothing — which looks exactly like broken buffering. Measured: `act_pending`
+read 1 for ten consecutive frames and cleared at `player_step == 0` with
+`act_result` zero throughout. **A buffered-interaction test needs a real
+target**: arrive facing an NPC, step away onto the tile the route came from,
+then walk back in and press A while that inbound step is in flight.
+
+**Interaction reads `player_dir`; collision reads `player_move_dir`.** That
+is not an inconsistency. Collision needs the direction a step is *travelling*
+(latched for its duration); interaction needs the direction the player is
+*facing*. Swapping either one is a defect.
+
+**A synthetic benchmark entity's `ent_def` is its SLOT INDEX, not an authored
+identity.** Anything that resolves an authored record from `ent_def` must gate
+on `ent_state == 0` and bound the index against `map_npc_count` — both, and
+for different reasons. Without the gate a fixture in slot 3 resolves authored
+record 3 of whatever map is loaded.
 
 **Four things are settled and must not be reopened** (Assignment 008's revised
 architecture response): the accepted M1-C presentation architecture and its

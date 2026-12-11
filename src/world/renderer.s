@@ -70,9 +70,25 @@
         ; Background pattern table: PPU $0000-$07FF from R0, $0800-$0FFF from
         ; R1. The 2 KiB registers ignore bit 0, so these select CHR units 0-1
         ; and 2-3 respectively.
+        ; ---- BACKGROUND R0: THE ANIMATION BANK, NOT A CONSTANT ----
+        ; §8: the animation bank is initialized deterministically at boot and
+        ; at every scene load. `water_init` derives it from the same
+        ; expression `water_tick` uses, so a load can never leave a bank that
+        ; disagrees with the phase -- and in the static build it is an `rts`
+        ; and `WORLD_CHR_BG_R0` is what gets written below instead.
+        ;
+        ; `::` IS REQUIRED. `.proc` opens a ca65 scope, and an assembler
+        ; DIRECTIVE -- .if, .repeat -- resolves a bare name in the current
+        ; scope only, then reports "Constant expression expected" rather than
+        ; searching the parent. Ordinary instruction operands are resolved
+        ; later and do not need it. This cost twenty minutes.
+.if ::WATER_FRAMES > 0
+        jsr water_init
+.else
         lda #WORLD_CHR_BG_R0
         ldx #0
         jsr mmc3_set_chr_reg
+.endif
         lda #WORLD_CHR_BG_R1
         ldx #1
         jsr mmc3_set_chr_reg
@@ -210,6 +226,14 @@ count_ok:
         lda #0
         sta map_trans_count
 ptr_ok:
+
+        ; ---- map format 4: this map's NPC list ----
+        ; A CALL, NOT INLINE CODE, and the reason is mechanical: reading the
+        ; two fields here added about twenty-five bytes and pushed three of
+        ; this routine's existing relative branches past their 127-byte
+        ; range. `ptr` already points at the map header, so npc_read_header
+        ; needs nothing passed to it.
+        jsr npc_read_header
 
         ldy #MAP_OFF_VIEW_X
         lda (ptr), y

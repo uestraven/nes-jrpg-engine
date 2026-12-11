@@ -1,0 +1,60 @@
+{
+  "$comment": "TEST-ONLY FIXTURE. Not part of the authored game and NOT compiled into the production ROM: it lives under tests/fixtures and is built only by `make axis-fixture`, which overrides the resource root, the generated-asset directory and the object directory. ORIGINAL WORK.",
+  "$purpose": "M1-F gap G1: no authored map scrolls on ONE axis only, so stream_column's boundary guard has never run with stream_row unable to cross. This map is 32 x 15 metatiles: cam_max_x is 256 and cam_max_y is max(0, 15*16 - 240) = 0, so the camera scrolls horizontally and CANNOT move vertically.",
+  "$palette_precondition": "THE ORACLE'S DISCRIMINATION IS A PROPERTY OF THE TERRAIN, and M1-E-A is why this is stated. On map 4 the clamped left-edge column is palette 0, the same value the broken streaming path leaves behind, so an 8-pixel permanent defect was present and INVISIBLE there. Here the river at columns 15-16 is palette 1 (water), and at the eastern clamp (cam_x = 256) the leftmost visible column is world column 16 -- water. The aliased column at the western clamp is column 31, whose rows 6 and 8 are water. So a stale palette 0 differs from the correct value at both clamps.",
+  "name": "corridor",
+  "id": 0,
+  "tileset": "village",
+  "palette": 0,
+  "init_view": [
+    0,
+    0
+  ],
+  "$spawn_comment": "Mid-map on the centre walkable row, west of the river: cam_x = 8*16 + 8 - 120 = 16, which is neither clamp, so a test has to walk to a clamp rather than starting at one.",
+  "spawn": [
+    8,
+    7
+  ],
+  "width": 32,
+  "height": 15,
+  "$terrain": "Three walkable rows (6, 7, 8) so a route can avoid the transition trigger at (1,6) and still reach column 0. The river at columns 15-16 is crossed only by the bridge on row 7.",
+  "legend": {
+    ".": "grass",
+    "#": "path",
+    "~": "water",
+    "W": "water_edge"
+  },
+  "$transitions_comment": "M1-F gap G3: no transition has ever arrived at a clamped camera on a scrolling map. This one arrives at shaft (8,27), where cam_y = 27*16 + 8 - 112 = 328, clamped to cam_max_y = 240 -- the SOUTHERN clamp, on arrival, with no walking.",
+  "transitions": [
+    {
+      "at": [
+        1,
+        6
+      ],
+      "to": "shaft",
+      "enter": [
+        8,
+        27
+      ],
+      "facing": "down",
+      "note": "arrives at the shaft's southern clamp"
+    }
+  ],
+  "rows": [
+    "WWWWWWWWWWWWWWWW~WWWWWWWWWWWWWWW",
+    "WW.............W~.............WW",
+    "WW.............W~.............WW",
+    "WW.............W~.............WW",
+    "WW.............W~.............WW",
+    "WW.............W~.............WW",
+    "W##############W~##############W",
+    "################################",
+    "W##############W~##############W",
+    "WW.............W~.............WW",
+    "WW.............W~.............WW",
+    "WW.............W~.............WW",
+    "WW.............W~.............WW",
+    "WW.............W~.............WW",
+    "WWWWWWWWWWWWWWWW~WWWWWWWWWWWWWWW"
+  ]
+}

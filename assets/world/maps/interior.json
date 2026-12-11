@@ -56,5 +56,47 @@
       "facing": "down",
       "note": "out of the west house, onto the grass below its door"
     }
+  ],
+  "npcs": [
+    {
+      "name": "innkeeper",
+      "at": [
+        2,
+        2
+      ],
+      "facing": "down",
+      "behaviour": "still",
+      "flags": [
+        "solid"
+      ],
+      "interact": 5
+    },
+    {
+      "name": "patron",
+      "at": [
+        9,
+        8
+      ],
+      "facing": "left",
+      "behaviour": "anim",
+      "flags": [
+        "solid"
+      ],
+      "interact": 6
+    },
+    {
+      "$comment": "THE DEMONSTRATION'S VERTICAL PACER, added for M1-D.3 so that pace_v is represented in authored content at all -- every authored pacer was horizontal before this. Column 14 is bounded by the stone wall at row 2 and the stone band at row 8, giving a terrain-reachable segment of (14,3)-(14,7): five metatiles, clear of every protected tile, and a scanline band of 48-127 that overlaps no other NPC's.",
+      "name": "sweeper",
+      "at": [
+        14,
+        3
+      ],
+      "facing": "down",
+      "behaviour": "pace_v",
+      "flags": [
+        "solid"
+      ],
+      "interact": 6
+    }
   ]
 }

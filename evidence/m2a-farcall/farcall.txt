@@ -1,0 +1,106 @@
+FAR-CALL CONVENTION: measured cost and safety
+  ROM            jrpg-probe-fixture.nes  (TEST-ONLY BUILD)
+  far_call       $EBA3  (fixed bank 63)
+  probe_entry    $8000  (switchable bank 2)
+  NMI handler    $E0B6, from the vector
+  bank-2 table read from the PRG IMAGE: ['0x11', '0x22', '0x33', '0x44', '0x55', '0x66', '0x77', '0x88']
+  bank-2 signature byte: $A5
+  300 frames, one far call per frame
+
+-- ROUND-TRIP COST --
+   far calls completed                6448
+   of those, interrupted by an NMI    74
+   UNINTERRUPTED round trip           min 184, median 184, max 184 cycles
+     this is THE CONVENTION'S OWN COST: two bank switches, the thunk,
+     the callee and the restore.
+   INCLUDING interruptions            min 184, median 184, max 871 cycles
+     an interrupted round trip carries the NMI handler's own 1,275-2,049
+     cycles; that is the handler's cost, not the convention's.
+
+   DECOMPOSED, over 6374 uninterrupted calls --
+     prologue: far_call entry -> the callee     73 cycles
+       lda/pha of the outgoing bank, lda far_bank, the first
+       bank switch, jsr far_thunk and its jmp (far_addr)
+     THE CALLEE's own execution                 41 cycles
+       this probe's work, not the convention's
+     epilogue: the callee's rts -> far_call's    70 cycles
+       sta far_retv, pla, the second bank switch, lda, rts
+     TRAMPOLINE OVERHEAD (prologue + epilogue)  143 cycles
+     + the caller's own `jsr far_call`           6 cycles
+     = WHAT A CALLER PAYS FOR THE CONVENTION    149 cycles
+     complete probe round trip, for comparison  184 cycles
+     THE TWO FIGURES ARE NOT INTERCHANGEABLE. Only the
+     overhead generalises to another callee; the round trip is
+     specific to this probe.
+
+-- STACK --
+   deepest inside a far call          19 bytes of 256
+     SP points at the next free byte, so this is 255 - SP.
+   deepest with an NMI in flight      19 bytes
+   THE CONVENTION'S OWN CONTRIBUTION  5 bytes per nesting level
+     uninterrupted, measured as (SP at far_call entry) minus
+     (deepest SP inside), so it excludes the caller's frame:
+     the saved bank, the jsr to the thunk and the callee's own
+     jsr to a fixed-bank service.
+   with an NMI in flight              15 bytes
+     THE FIGURE A NESTING BUDGET NEEDS. The extra 10 bytes are the
+     handler's: 3 for the interrupt frame, 3 for its A/X/Y
+     pushes and its own internal nesting on top.
+
+-- INTERRUPT SAFETY, EXERCISED (section 5) --
+   NMIs during banked execution       74
+   NMIs inside the SWITCH SEQUENCE    5
+     between the write to $8000 and the write to $8001. This is the
+     window invariant 3 makes safe by forbidding the handler any
+     MMC3 write at all.
+
+-- R6 RESIDENCY: INTENTION vs DRIFT (section 5) --
+   R6 while executing in window A     {2: 64491}
+   R6 after every far call returned   {0: 6448}
+   R7 (window B, the maps)            [1]
+   R0 (animated water)                [0, 8, 10, 12]
+   R1-R5 (CHR mapping)                {R1: [2], R2: [4], R3: [5], R4: [6], R5: [7]}
+
+-- MAPPER-WRITE OVERHEAD --
+   MMC3 register writes, total        25828 over 300 frames
+     $8000  12914
+     $8001  12914
+   attributable to far calls          12896 select/data PAIRS (25792 writes: two switches, each a $8000 and an $8001)
+   per far call                       4 writes
+
+-- THE PROBE BUILD'S WATER TIMING (NOT the production ROM's) --
+   R0 animation writes observed       18
+   with rendering ENABLED             18
+   inside vblank                      18 of 18
+   minimum remaining vblank           885 cycles of 2276
+   written while a far call was open  0
+     THE STRESS BURST CONSUMES THE IDLE SLACK, so this figure is a
+     property of the probe build and must NOT be compared with the
+     production ROM's 111-cycle sampled margin. The production ROM
+     contains neither probe hook and its timing is unchanged --
+     evidence/m1f-timing/water_vblank.txt is that measurement.
+
+-- WHAT THE ROM PUBLISHED --
+   probe_calls                        226
+   probe_ok                           226
+   probe_bad                          0
+   probe_r6_bad                       0
+   probe_burst                        6223   (the stress burst's calls; probe_calls counts the
+                                      one-per-frame hook only)
+
+-- THE RETURN VALUE, AGAINST AN INDEPENDENT ORACLE --
+   calls checked                      6448
+   mismatched                         0
+     the expectation comes from the bank-2 table read out of the
+     PRG image, so it cannot agree with the ROM by construction.
+   calls returning with C clear       0
+     `probe_entry` ends with `sec`, and the convention promises C
+     survives the bank restore, so every one must return C set.
+
+======================================================================
+VERDICT: the far-call convention held on every observed call.
+         Bank restored, window B untouched, R0 approved, R1-R5
+         stable, return values correct against an independent
+         oracle, and an NMI was exercised both during banked
+         execution and inside the bank-switching sequence.
+         SAMPLED, NOT EXHAUSTIVE: these are the frames measured.

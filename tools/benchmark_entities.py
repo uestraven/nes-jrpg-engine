@@ -112,7 +112,7 @@ class Bench:
 
     def select_large_map(self):
         for _ in range(4):
-            self.press(BUTTON_A)
+            self.press(maplib.world_map_select_mask())   # B held + A
         return self.u8("demo_map") == 4
 
     def set_state(self, want):

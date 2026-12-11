@@ -246,9 +246,12 @@ def main() -> int:
                          "timing, config, integration, save, stress, session, "
                          "transport, guard, determinism, world, "
                          "world-player, world-scroll, world-seam, "
-                         "world-entities, world-transitions, "
+                         "world-entities, world-transitions, world-npcs, "
+                         "world-collision, world-interact, "
+                         "world-visibility, world-water, world-tear, world-clamp, "
+                         "clamp-capture, "
                          "capture-transition, world-timing, "
-                         "world-stress")
+                         "world-stress, world-text, world-party")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
@@ -388,6 +391,165 @@ def main() -> int:
                             "comparison configurations: the two style-"
                             "parameterised runs this replaced can no longer "
                             "be expressed, because there is no style to pass")
+
+    if want("world-npcs"):
+        suite.run_item("qualify_world_npcs.lua", "authentic",
+                       name="world-npcs", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-D.2 production NPC management on an "
+                            "independent emulator: every connected "
+                            "environment's authored population verified by "
+                            "ordinary controller traversal, the bounded "
+                            "activation map walked until the activation and "
+                            "retention boundaries are both genuinely "
+                            "crossed, and the absence of flat-fill frames "
+                            "and stale OAM taken from ACTUAL VIDEO rather "
+                            "than a shadow buffer, which §15 requires be "
+                            "distinguished")
+
+    if want("world-collision"):
+        suite.run_item("qualify_world_collision.lua", "authentic",
+                       name="world-collision", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-D.3 entity collision on an independent "
+                            "emulator: the player refused by a solid NPC and "
+                            "passing freely through the non-solid one, both "
+                            "by ordinary controller traversal on generated "
+                            "routes, with solidity taken from the AUTHORED "
+                            "JSON rather than from the ROM's own flags read "
+                            "twice. The absence of flat-fill frames while "
+                            "blocked, and the fact that the blocked player "
+                            "and the NPC that blocked it are BOTH still "
+                            "composed, are taken from ACTUAL VIDEO and OAM "
+                            "rather than a shadow buffer -- the Python "
+                            "emulator cannot see either.")
+
+    if want("world-interact"):
+        suite.run_item("qualify_world_interact.lua", "authentic",
+                       name="world-interact", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-D.4 interaction dispatch on an independent "
+                            "emulator: the player walks up to an authored "
+                            "NPC by a generated route, faces it, presses A, "
+                            "and the published identity and reference are "
+                            "checked against the AUTHORED JSON rather than "
+                            "against the ROM's own state read twice. The "
+                            "demonstration flash is confirmed to have "
+                            "changed the ACTUAL FRAMEBUFFER and then "
+                            "restored the presentation exactly -- neither of "
+                            "which the Python emulator can see, because it "
+                            "models PPU memory but not video.")
+
+    # ---- M2-B production text, a FOURTH ROM target ----
+    if want("world-text"):
+        suite.run_item("qualify_world_text.lua", "authentic",
+                       name="world-text", timeout=900,
+                       rom_name="jrpg-text-fixture", symbols="text",
+                       note="M2-B production text rendering, on a TEST-ONLY "
+                            "build. Two independent kinds of evidence: the "
+                            "NAMETABLE compared against tile indices the "
+                            "script computes from the documented font "
+                            "contract -- not from the ROM and not from the "
+                            "generated header the renderer compiled against "
+                            "-- and emu.getScreenBuffer, which proves the "
+                            "glyph pixels actually reach the framebuffer and "
+                            "are IDENTICAL on all four approved water banks. "
+                            "The font is in MMC3 R1's window, which never "
+                            "changes, so that stability is structural; this "
+                            "item is what observes it.")
+
+    # ---- M2-C persistent party state, a FIFTH ROM target ----
+    if want("world-party"):
+        suite.run_item("qualify_world_party.lua", "authentic",
+                       name="world-party", timeout=900,
+                       rom_name="jrpg-party-fixture", symbols="party",
+                       note="M2-C persistent party state, on a TEST-ONLY "
+                            "build. AUTHENTIC: the probe scripts itself from "
+                            "frame_count and the only input is the ordinary "
+                            "map-selector gesture. The expected values are "
+                            "computed in the script from the documented "
+                            "pattern, and every field is read straight out "
+                            "of RAM rather than through party_get -- a check "
+                            "that used the routine it is checking could not "
+                            "tell a correct value from a consistently wrong "
+                            "address. The central property is persistence "
+                            "across repeated map transitions: load_scene "
+                            "must not touch party state.")
+
+    if want("world-water"):
+        suite.run_item("qualify_world_water.lua", "authentic",
+                       name="world-water", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-E animated water. Two independent kinds of "
+                            "evidence and NEITHER is a mapper shadow: the "
+                            "MAPPED PPU pattern table, read through the "
+                            "current banking, proves the water tiles cycle "
+                            "and that every other background byte and the "
+                            "whole sprite table are identical across banks; "
+                            "and emu.getScreenBuffer proves the change is "
+                            "actually visible, lands only on cadence frames "
+                            "-- so there is no partial-frame change -- and "
+                            "survives a moving camera and a scene load. The "
+                            "Python emulator can see the first half and not "
+                            "the second, because it models PPU memory and "
+                            "not video.")
+
+    if want("world-visibility"):
+        suite.run_item("qualify_world_visibility.lua", "authentic",
+                       name="world-visibility", timeout=900,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-D.5 diagnostic scene visibility from ACTUAL "
+                            "VIDEO. Two explanations of the same black screen "
+                            "were wrong: load_scene does not write dark "
+                            "palettes, and rendering was off rather than on. "
+                            "This pairs the rendered frame with the runtime "
+                            "state every frame and bounds the window in which "
+                            "the ppu_mask SHADOW claims rendering while the "
+                            "screen is still flat -- the register follows the "
+                            "shadow by one vblank wait inside frame_begin, so "
+                            "at frame granularity it can coincide at most "
+                            "once. The Python emulator cannot see video at "
+                            "all, which is why this half has to live here.")
+
+    if want("world-tear"):
+        suite.run_item("qualify_world_tear.lua", "authentic",
+                       name="world-tear", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-E final: SPATIAL frame-consistency for "
+                            "animated water. A torn frame is stable from one "
+                            "frame to the next, so a temporal cadence check "
+                            "cannot see one -- three such checks all passed "
+                            "on the deliberately mistimed build. This "
+                            "captures settled reference images of the water "
+                            "region, one per bank, and requires every frame "
+                            "of a full cycle to match EXACTLY ONE of them. A "
+                            "frame drawn partly from the old bank and partly "
+                            "from the new matches none.")
+
+    if want("world-clamp"):
+        suite.run_item("qualify_world_clamp.lua", "authentic",
+                       name="world-clamp", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M1-E-A: the eastern camera clamp from ACTUAL "
+                            "RENDERED PIXELS. Compares three vertical strips "
+                            "of ONE frame -- the corrupted left edge, the "
+                            "shoreline beside it (also palette 1) and grass "
+                            "(palette 0) -- which makes it independent of the "
+                            "water animation phase, because the animation "
+                            "permutes which pixels carry a colour and never "
+                            "introduces one outside the palette. Reads no "
+                            "attribute byte and no mapper shadow.")
+
+    if want("clamp-capture"):
+        suite.run_item("experiment_clamp_attr.lua", "authentic",
+                       name="clamp-capture", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="Assignment 014-A: authentic screenshots around "
+                            "the eastern camera clamp, where the leftmost "
+                            "visible background column renders in the wrong "
+                            "palette. An EXPERIMENT -- it asserts almost "
+                            "nothing and exists to produce evidence a human "
+                            "looks at.")
 
     if want("capture-transition"):
         suite.run_item("capture_transition.lua", "authentic",

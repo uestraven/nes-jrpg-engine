@@ -252,7 +252,10 @@ local function qualifyMap(id, tag)
   -- header. The pipeline refuses a spawn on a non-enterable metatile; M1-B
   -- derived the start position instead and put the player inside a tree.
   -- Bumped to 3 by M1-D.1, which added the transition list and grew the
-  -- header to 20 bytes.
+  -- header to 20 bytes, and to 4 by M1-D.2, which added the NPC list and
+  -- grew it to 23. THIS LITERAL HAS NOW GONE STALE TWICE -- once at each
+  -- bump -- so HostHarnessFormatVersion compares it against the build
+  -- config, and it is what caught this one.
   --
   -- THIS LITERAL WENT STALE ONCE. M1-D.1 moved the format to 3 and left this
   -- check asserting 2, so the authentic qualification failed on four maps for
@@ -260,7 +263,7 @@ local function qualifyMap(id, tag)
   -- read the build config, so the number has to be written here --
   -- `HostHarnessFormatVersion` compares it against
   -- config/engine-demo.json so the next bump cannot be silent.
-  H.checkEq(mapField(id, 2), 3, tag .. ": map format version 3")
+  H.checkEq(mapField(id, 2), 4, tag .. ": map format version 4")
 
   -- THE CAMERA, NOT A VIEW ORIGIN. M1-B asserted the view origin sat on an
   -- even metatile boundary and fitted the map, because it stepped by whole
@@ -367,7 +370,7 @@ local function qualifyRegions()
   -- Select the overworld.
   for _ = 1, WORLD_MAP_COUNT_GUESS do
     if H.u8("demo_map") == MAP_OVERWORLD then break end
-    H.check(H.press("a"), "advanced the map selector")
+    H.check(H.selectMap(), "advanced the map selector")
     H.wait(20)
   end
   if not H.checkEq(H.u8("demo_map"), MAP_OVERWORLD,
@@ -442,24 +445,24 @@ local function main()
   -- Each of the three environments, in selector order.
   qualifyMap(MAP_VILLAGE, MAP_NAMES[MAP_VILLAGE])
 
-  H.check(H.press("a"), "selector advanced to the second map")
+  H.check(H.selectMap(), "selector advanced to the second map")
   H.wait(24)
   qualifyMap(MAP_OVERWORLD, MAP_NAMES[MAP_OVERWORLD])
 
-  H.check(H.press("a"), "selector advanced to the third map")
+  H.check(H.selectMap(), "selector advanced to the third map")
   H.wait(24)
   qualifyMap(MAP_INTERIOR, MAP_NAMES[MAP_INTERIOR])
 
   -- The palette test pattern. This map could not be COMPILED under M1-A, let
   -- alone rendered, so it is the one that demonstrates the correction rather
   -- than merely surviving it.
-  H.check(H.press("a"), "selector advanced to the palette test pattern")
+  H.check(H.selectMap(), "selector advanced to the palette test pattern")
   H.wait(24)
   qualifyMap(MAP_PALETTE, MAP_NAMES[MAP_PALETTE])
   qualifyMixedPalettes()
 
   -- Back to the oversized map for region coverage.
-  H.check(H.press("a"), "selector wrapped to the first map")
+  H.check(H.selectMap(), "selector wrapped to the first map")
   H.wait(24)
   qualifyRegions()
 

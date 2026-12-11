@@ -368,7 +368,7 @@ local function qualifyViewportAndSelection()
   -- there is no viewport to be the centre of -- and because a derived centre
   -- put the player inside a tree on the large map.
   local map0 = H.u8("demo_map")
-  H.check(H.press("a"), "A advanced the map selector")
+  H.check(H.selectMap(), "A advanced the map selector")
   H.wait(STEP_FRAMES * 2)
   H.check(H.u8("demo_map") ~= map0,
           "the map changed from " .. map0 .. " to " .. H.u8("demo_map"))
@@ -382,7 +382,7 @@ local function qualifyViewportAndSelection()
   -- Region selection on the oversized map.
   for _ = 1, 6 do
     if H.u8("map_width") > VIEW_W or H.u8("map_height") > VIEW_H then break end
-    H.press("a")
+    H.selectMap()
     H.wait(STEP_FRAMES * 2)
   end
   if H.u8("map_width") > VIEW_W or H.u8("map_height") > VIEW_H then

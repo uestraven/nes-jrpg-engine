@@ -82,8 +82,9 @@ WORLD_TSINC  := $(GEN)/world_tileset.inc
 WORLD_SPRINC := $(GEN)/world_sprites.inc
 WORLD_MAPINC := $(GEN)/world_maps.inc
 WORLD_DEFINC := $(GEN)/world_defs.inc
+WORLD_TXTINC := $(GEN)/world_text.inc
 WORLD_GEN    := $(WORLD_CFG) $(WORLD_CHRBIN) $(WORLD_TSINC) $(WORLD_SPRINC) \
-                $(WORLD_MAPINC) $(WORLD_DEFINC)
+                $(WORLD_MAPINC) $(WORLD_DEFINC) $(WORLD_TXTINC)
 
 WORLD_ROM      := $(BUILD)/$(WORLD_NAME).nes
 WORLD_PRG      := $(BUILD)/$(WORLD_NAME).prg
@@ -114,17 +115,32 @@ WORLD_OWN := \
   src/world/stream.s \
   src/world/player.s \
   src/world/entity.s \
+  src/world/occupancy.s \
+  src/world/interact.s \
+  src/world/npc.s \
   src/world/fade.s \
+  src/world/water.s \
+  src/world/farcall.s \
+  src/world/wtext.s \
+  src/world/party.s \
   src/world/demo.s \
   src/world/resources.s \
   src/world/chr_data.s
 
-WORLD_SOURCES := $(WORLD_SHARED) $(WORLD_OWN)
+# Modules added by an ISOLATED TEST BUILD only. Empty for the production
+# ROM, so nothing a test needs can reach it. `make probe-fixture` sets this to
+# src/world/bank_probe.s; see assignment 017 section 6.
+WORLD_EXTRA ?=
+
+WORLD_SOURCES := $(WORLD_SHARED) $(WORLD_OWN) $(WORLD_EXTRA)
 WORLD_OBJECTS := $(patsubst %.s,$(OBJ)/world/%.o,$(WORLD_SOURCES))
 
 WORLD_INCDIRS := src src/hardware src/hardware/mapper src/runtime src/world $(GEN)
+# WORLD_CA65EXTRA is how an isolated test build adds a define without
+# touching the production flags. Empty for the production ROM.
+WORLD_CA65EXTRA ?=
 WORLD_CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(WORLD_INCDIRS)) \
-                   --bin-include-dir $(GEN)
+                   --bin-include-dir $(GEN) $(WORLD_CA65EXTRA)
 
 INCDIRS := src src/hardware src/hardware/mapper src/runtime src/diagnostics $(GEN)
 CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
@@ -134,9 +150,10 @@ CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(INCDIRS)) \
         generated toolchain-version timing \
         crosscheck mesen-verify mesen-capture release-package \
         reference-config mesen-qualify mesen-qualify-quick preserve-evidence \
-        world-package
+        world-package axis-fixture capacity-fixture test-fixtures \
+        engine-package probe-fixture text-fixture
 
-all: build world
+all: build world test-fixtures
 
 build: $(ROM) $(PRG) $(CHR) $(MANIFEST)
 
@@ -200,9 +217,10 @@ $(WORLD_CFG): tools/gen_linker_cfg.py $(WORLD_CONFIG)
 # so they cannot disagree with each other. WORLD_ROOT is a parameter: decision
 # record 0002 requires resource loading to be able to consume content from an
 # external game repository, and this is where that happens.
-$(WORLD_CHRBIN) $(WORLD_TSINC) $(WORLD_SPRINC) $(WORLD_MAPINC) $(WORLD_DEFINC): \
+$(WORLD_CHRBIN) $(WORLD_TSINC) $(WORLD_SPRINC) $(WORLD_MAPINC) $(WORLD_DEFINC) \
+$(WORLD_TXTINC): \
     tools/gen_world_assets.py $(WORLD_CONFIG) \
-    $(shell find $(WORLD_ROOT) -type f 2>/dev/null)
+    $(shell find -L $(WORLD_ROOT) -type f 2>/dev/null)
 	@mkdir -p $(GEN)
 	$(PYTHON) -I tools/gen_world_assets.py --config $(WORLD_CONFIG) \
 	    --resource-root $(WORLD_ROOT) --out $(GEN)
@@ -249,6 +267,122 @@ world-package: world world-validate
 	    --docs docs/hardware/DEMO_QUICK_START.md:DEMO_QUICK_START.md \
 	    --docs docs/hardware/EMULATOR_VALIDATION.md:EMULATOR_VALIDATION.md \
 	    --tree config/reference-emulator:reference-emulator
+
+# ------------------------------------------- isolated test-only ROM build ---
+# ASSIGNMENT 015-A SECTION 2: "Test fixtures must be compiled through a
+# separate resource tree or isolated test build. Merely making a fixture
+# unreachable through ordinary gameplay is insufficient."
+#
+# This is the isolated build. It is a recursive $(MAKE) with four overrides --
+# the resource root, the artifact name, the generated-asset directory and the
+# object directory -- so it shares EVERY line of engine source with the
+# production ROM and shares NOTHING else. Nothing it produces can reach
+# build/jrpg-engine-demo.*, and `make world` does not depend on it.
+#
+# What the fixtures are for: no authored map scrolls on one axis only, and no
+# authored transition arrives at a clamped camera on a scrolling map, so
+# stream_column's boundary guard and stream_row's unguarded equivalent have
+# never run in those states. M1F_ASSESSMENT.md gaps G1 and G3.
+AXIS_ROOT  ?= tests/fixtures/axis-world
+AXIS_NAME  := jrpg-axis-fixture
+AXIS_GEN   := $(BUILD)/generated-axis
+AXIS_OBJ   := $(BUILD)/obj-axis
+AXIS_ROM   := $(BUILD)/$(AXIS_NAME).nes
+
+axis-fixture:
+	$(MAKE) --no-print-directory world \
+	    WORLD_ROOT=$(AXIS_ROOT) WORLD_NAME=$(AXIS_NAME) \
+	    GEN=$(AXIS_GEN) OBJ=$(AXIS_OBJ)
+
+# The capacity fixture: ONE map at the engine's row-addressing limit, 60 x 128
+# metatiles. A SECOND tree rather than a third map in the axis tree, because
+# 7,961 bytes of an 8,192-byte bank leaves no room for the other two -- which
+# is the aggregate limit `validate_map_bank` now reports. It qualifies the
+# 128-row cap and the 16-bit coordinate paths; see §6 of assignment 015-A.
+CAP_ROOT   ?= tests/fixtures/capacity-world
+CAP_NAME   := jrpg-capacity-fixture
+CAP_GEN    := $(BUILD)/generated-capacity
+CAP_OBJ    := $(BUILD)/obj-capacity
+CAP_ROM    := $(BUILD)/$(CAP_NAME).nes
+
+capacity-fixture:
+	$(MAKE) --no-print-directory world \
+	    WORLD_ROOT=$(CAP_ROOT) WORLD_NAME=$(CAP_NAME) \
+	    GEN=$(CAP_GEN) OBJ=$(CAP_OBJ)
+
+# The M2-A banked-execution probe: a THIRD isolated test build. It differs
+# from the other two in WHAT it adds rather than in which resources it
+# compiles -- `WORLD_EXTRA` links src/world/bank_probe.s and
+# `-DFARCALL_PROBE=1` turns on demo.s's one-line call site. The production ROM
+# gets neither, so PRG bank 2 stays $FF filler there.
+#
+# It uses the AUTHORED resources, deliberately: the convention has to work
+# while the real exploration engine is running, which is the whole point of
+# measuring a far call against the production frame budget.
+PROBE_NAME  := jrpg-probe-fixture
+PROBE_GEN   := $(BUILD)/generated-probe
+PROBE_OBJ   := $(BUILD)/obj-probe
+PROBE_ROM   := $(BUILD)/$(PROBE_NAME).nes
+
+probe-fixture:
+	$(MAKE) --no-print-directory world \
+	    WORLD_EXTRA=src/world/bank_probe.s \
+	    WORLD_NAME=$(PROBE_NAME) \
+	    GEN=$(PROBE_GEN) OBJ=$(PROBE_OBJ) \
+	    WORLD_CA65EXTRA=-DFARCALL_PROBE=1
+
+# The M2-B text-rendering demonstration: a FOURTH isolated test build.
+# Assignment 018 §6 asks for an isolated text-rendering test ROM using the
+# existing engine and the approved font, with qualification content kept out
+# of the production exploration experience.
+TEXT_NAME   := jrpg-text-fixture
+TEXT_GEN    := $(BUILD)/generated-text
+TEXT_OBJ    := $(BUILD)/obj-text
+TEXT_ROM    := $(BUILD)/$(TEXT_NAME).nes
+
+text-fixture:
+	$(MAKE) --no-print-directory world \
+	    WORLD_EXTRA=src/world/text_probe.s \
+	    WORLD_NAME=$(TEXT_NAME) \
+	    GEN=$(TEXT_GEN) OBJ=$(TEXT_OBJ) \
+	    WORLD_CA65EXTRA=-DWTEXT_PROBE=1
+
+# The M2-C party-state qualification subsystem: a FIFTH isolated test build.
+# Assignment 019 §6 asks for an isolated test-only qualification subsystem
+# with qualification content kept out of the production gameplay experience.
+# All four overrides matter, for the reason HostAxisFixtureIsolation records:
+# missing any one lets a fixture build overwrite a production artifact.
+PARTY_NAME  := jrpg-party-fixture
+PARTY_GEN   := $(BUILD)/generated-party
+PARTY_OBJ   := $(BUILD)/obj-party
+PARTY_ROM   := $(BUILD)/$(PARTY_NAME).nes
+
+party-fixture:
+	$(MAKE) --no-print-directory world \
+	    WORLD_EXTRA=src/world/party_probe.s \
+	    WORLD_NAME=$(PARTY_NAME) \
+	    GEN=$(PARTY_GEN) OBJ=$(PARTY_OBJ) \
+	    WORLD_CA65EXTRA=-DPARTY_PROBE=1
+
+# Every isolated test build. `make all` builds them so that a gate run, which
+# must report zero skips, finds them present.
+test-fixtures: axis-fixture capacity-fixture probe-fixture text-fixture \
+               party-fixture
+
+# ----------------------------------- the M1 world-engine baseline package ---
+# ASSIGNMENT 015-A SECTION 14. A NEW, DEDICATED DIRECTORY. `release/` holds
+# the frozen accepted M0 diagnostic artifact and `release-demo/` holds the
+# owner-validated M1-A demonstration package; §14 requires BOTH be preserved
+# without modification, and `tools/make_engine_release.py` refuses to write to
+# either.
+#
+# It also refuses to package a production ROM whose SHA-256 is not the
+# owner-accepted one -- §16 -- because a package built from different bytes
+# would carry the owner's acceptance onto something they never played.
+ENGINE_RELEASE ?= release-engine
+engine-package: world world-validate
+	$(PYTHON) -I tools/make_engine_release.py --repo . --build $(BUILD) \
+	    --out $(ENGINE_RELEASE) --name $(WORLD_NAME)
 
 world-validate: world
 	$(PYTHON) -I tools/validate_rom.py --config $(WORLD_CONFIG) \

@@ -201,10 +201,18 @@ class WorldSession(Session):
     reading a compiled map reads it through the same window the engine does.
     """
 
+    # The artifact set this session type boots. A SUBCLASS OVERRIDES THESE
+    # rather than the constructor, so there is one boot sequence and one
+    # readiness definition for every build of the production engine -- see
+    # AxisSession below.
+    ARTIFACTS = staticmethod(lambda: (WORLD_ROM, WORLD_MAP, WORLD_DBG))
+    REQUIRE = staticmethod(lambda: require_world_build())
+
     def __init__(self, boot_frames=10, **kwargs):
-        require_world_build()
-        self.sym = world_symbols()
-        self.nes = NES(str(WORLD_ROM), **kwargs)
+        self.REQUIRE()
+        rom, mapfile, dbg = self.ARTIFACTS()
+        self.sym = maplib.symbols(mapfile, dbg)
+        self.nes = NES(str(rom), **kwargs)
         self.nes.reset()
         if boot_frames:
             self.nes.run_frames(boot_frames)
@@ -256,6 +264,54 @@ class WorldSession(Session):
         if self.u8("demo_redraw") != 0:
             self.wait_ready()
 
+    # THE DIAGNOSTIC MAP SELECTOR HAS ONE DEFINITION, HERE.
+    #
+    # M1-D.4 gave A to the production interaction button, so cycling the map
+    # is now `B held + A` -- the gesture shape `B held + SELECT` already
+    # established for the vblank timing band. Assignment 012 §1 requires this
+    # to be centralised rather than spelled out at every call site: there were
+    # about seventy, and three private copies of a route finder already cost a
+    # day during M1-D.3.
+    #
+    # BOTH BUTTONS GO DOWN ON THE SAME FRAME, which matters. `handle_input`
+    # checks A first and returns, so a simultaneous press cycles the map and
+    # never reaches B's region handler -- one scene reload, no region churn.
+    # Pressing B first works too, but costs an extra reload and a region
+    # advance that the map change then erases; `cycle_map_sequential` does
+    # that deliberately, for the test that qualifies it.
+    MAP_SELECT = BUTTON_A | BUTTON_B
+
+    def cycle_map(self, settle=60):
+        """Advance `demo_map` by one, the way a reviewer does."""
+        self.press(self.MAP_SELECT, settle)
+
+    def cycle_map_sequential(self, settle=60):
+        """The same, but with B pressed and held BEFORE A goes down.
+
+        Qualifies assignment 012 §1's "simultaneous and sequential modifier
+        presses", including that pressing B first initiates a region reload.
+        """
+        self.nes.set_buttons(0, BUTTON_B)
+        self._wait_pad(BUTTON_B, settle)
+        self.nes.run_frames(3)
+        if self.u8("demo_redraw") != 0:
+            self.wait_ready()
+        self.nes.set_buttons(0, BUTTON_B | BUTTON_A)
+        self._wait_pad(BUTTON_B | BUTTON_A, settle)
+        self.nes.run_frames(3)
+        self.nes.set_buttons(0, 0)
+        self._wait_pad(0, settle)
+        if self.u8("demo_redraw") != 0:
+            self.wait_ready()
+
+    def u8_at(self, addr):
+        """One byte at a raw address.
+
+        For an element of a per-slot array: `u8_at(addr("ent_def") + slot)`.
+        `u8` takes a symbol name and so cannot index into one.
+        """
+        return self.nes.cpu_read(addr)
+
     def prg(self, addr):
         """Read one byte through the CPU bus, so banking applies."""
         return self.nes.mapper.prg_read(addr)
@@ -292,3 +348,346 @@ class WorldSession(Session):
                 return self.nes.cpu.cycles - start, instructions
         raise AssertionError(
             f"no forced-blank window completed within {limit_frames} frames")
+
+
+# ------------------------------------------------- the isolated test build ---
+# ASSIGNMENT 015-A SECTION 2. The single-axis scrolling environments and the
+# clamped-arrival transition are TEST FIXTURES, and §2 is explicit that making
+# a fixture merely unreachable through ordinary gameplay is not enough: it must
+# be compiled through a separate resource tree or an isolated test build.
+#
+# `make axis-fixture` is that build. Same engine sources, same
+# config/engine-demo.json, a resource root under tests/fixtures and its own
+# generated-asset and object directories, so nothing it produces can reach the
+# production artifact. The production ROM is unchanged and byte-identical
+# across this whole addition.
+#
+# WHAT THE FIXTURE PROVES AND WHAT IT DOES NOT. An observation on this ROM is
+# evidence about the ENGINE in a camera state no authored map can reach. It is
+# NOT evidence about the shipped game's content, and a figure measured here
+# must never be quoted as a production measurement.
+# The generated-asset directories of the two builds. The fixture build's
+# overrides are what keep them apart.
+WORLD_GEN = BUILD / "generated"
+AXIS_GEN = BUILD / "generated-axis"
+
+
+def world_defs(gen=WORLD_GEN):
+    """The assembly-time constants the asset compiler generated, as ints.
+
+    Read from the file rather than kept as a literal: `WORLD_MAP_COUNT` is a
+    property of the compiled resource set, and the fixture build has a
+    different one.
+    """
+    import re
+    out = {}
+    for line in (gen / "world_defs.inc").read_text().splitlines():
+        m = re.match(r"^\s*([A-Z0-9_]+)\s*=\s*(\$?[0-9A-Fa-f]+)\s*$", line)
+        if m:
+            text = m.group(2)
+            out[m.group(1)] = int(text[1:], 16) if text.startswith("$") \
+                else int(text)
+    return out
+
+
+AXIS_ROM = BUILD / "jrpg-axis-fixture.nes"
+AXIS_MAP = BUILD / "jrpg-axis-fixture.map"
+AXIS_DBG = BUILD / "jrpg-axis-fixture.dbg"
+
+# Map ids in the fixture resource tree, which is a two-map set of its own and
+# shares no id space with the authored game.
+AXIS_CORRIDOR = 0       # 32 x 15 -- scrolls in X only
+AXIS_SHAFT = 1          # 16 x 30 -- scrolls in Y only
+
+
+def require_axis_build():
+    missing = [str(p) for p in (AXIS_ROM, AXIS_MAP, AXIS_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make axis-fixture` first; missing: "
+                                + ", ".join(missing))
+
+
+CAP_ROM = BUILD / "jrpg-capacity-fixture.nes"
+CAP_MAP = BUILD / "jrpg-capacity-fixture.map"
+CAP_DBG = BUILD / "jrpg-capacity-fixture.dbg"
+CAP_GEN = BUILD / "generated-capacity"
+CAP_MAP_ID = 0          # the one-map capacity set
+
+
+def require_capacity_build():
+    missing = [str(p) for p in (CAP_ROM, CAP_MAP, CAP_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make capacity-fixture` first; missing: "
+                                + ", ".join(missing))
+
+
+class AxisSession(WorldSession):
+    """A booted isolated test build. Identical engine, fixture resources.
+
+    Everything WorldSession provides applies unchanged, because the only
+    difference between the two ROMs is which resource tree was compiled into
+    them.
+    """
+
+    ARTIFACTS = staticmethod(lambda: (AXIS_ROM, AXIS_MAP, AXIS_DBG))
+    REQUIRE = staticmethod(lambda: require_axis_build())
+
+
+class CapacitySession(WorldSession):
+    """A booted capacity fixture: one 60 x 128 map, at the row-addressing
+    limit and well past 8-bit world pixel coordinates.
+
+    A SECOND isolated build rather than a third map in the axis tree: 7,961
+    bytes of an 8,192-byte PRG bank leaves no room beside the other two.
+    """
+
+    ARTIFACTS = staticmethod(lambda: (CAP_ROM, CAP_MAP, CAP_DBG))
+    REQUIRE = staticmethod(lambda: require_capacity_build())
+
+
+# ------------------------------------------- the M2-A banked-execution probe
+# A THIRD isolated test build, assignment 017 §6. It differs from the axis and
+# capacity fixtures in WHAT it adds rather than in which resources it
+# compiles: `WORLD_EXTRA` links src/world/bank_probe.s and `-DFARCALL_PROBE=1`
+# turns on demo.s's one-line call site. It uses the AUTHORED resources, so the
+# far-call convention is exercised while the real exploration engine runs.
+#
+# The production ROM gets neither the module nor the define, so PRG bank 2
+# stays $FF filler there.
+PROBE_ROM = BUILD / "jrpg-probe-fixture.nes"
+PROBE_MAP = BUILD / "jrpg-probe-fixture.map"
+PROBE_DBG = BUILD / "jrpg-probe-fixture.dbg"
+PROBE_GEN = BUILD / "generated-probe"
+
+#: The switchable PRG bank the probe occupies, and the banks a far call may
+#: target. These mirror src/world/world.inc; `HostBankedExecutionAbi` asserts
+#: they still agree with it.
+PROBE_BANK = 2
+FAR_BANK_FIRST, FAR_BANK_LAST = 2, 61
+FAR_ADDR_FIRST, FAR_ADDR_LAST = 0x8000, 0x9FFF
+
+
+def require_probe_build():
+    missing = [str(p) for p in (PROBE_ROM, PROBE_MAP, PROBE_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make probe-fixture` first; missing: "
+                                + ", ".join(missing))
+
+
+class ProbeSession(WorldSession):
+    """A booted M2-A probe build: the production engine plus one far call per
+    frame into PRG bank 2.
+    """
+
+    ARTIFACTS = staticmethod(lambda: (PROBE_ROM, PROBE_MAP, PROBE_DBG))
+    REQUIRE = staticmethod(lambda: require_probe_build())
+
+    def bank_read(self, bank, addr):
+        """One byte from a switchable PRG bank, WITHOUT disturbing the ROM.
+
+        The emulator's PRG image is indexed directly rather than through the
+        mapper, because mapping the bank in would change what the running ROM
+        sees. Every switchable bank is linked at $8000, so the offset within
+        the bank is `addr - $8000`.
+        """
+        if not 0x8000 <= addr <= 0x9FFF:
+            raise AssertionError(f"${addr:04X} is outside window A")
+        return self.nes.mapper.cart.prg[bank * 8192 + (addr - 0x8000)]
+
+
+# ----------------------------------- the M2-B text-rendering demonstration
+# A FOURTH isolated test build, assignment 018 §6: the production engine plus
+# `src/world/text_probe.s` and two conditional call sites in `demo.s`. The
+# production ROM gets neither.
+TEXT_ROM = BUILD / "jrpg-text-fixture.nes"
+TEXT_MAP = BUILD / "jrpg-text-fixture.map"
+TEXT_DBG = BUILD / "jrpg-text-fixture.dbg"
+TEXT_GEN = BUILD / "generated-text"
+
+#: The font contract, mirrored from the generated world_text.inc.
+#: `HostProductionFont` asserts these still agree with it.
+WTEXT_TILE_BASE = 128
+WTEXT_FIRST_CHAR, WTEXT_LAST_CHAR = 32, 94
+WTEXT_MAX = 16
+NT_BASE = 0x2000
+
+
+def require_text_build():
+    missing = [str(p) for p in (TEXT_ROM, TEXT_MAP, TEXT_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make text-fixture` first; missing: "
+                                + ", ".join(missing))
+
+
+def wtext_tile(ch):
+    """THE INDEPENDENT EXPECTATION for one character.
+
+    tile = WTEXT_TILE_BASE + (ascii - WTEXT_FIRST_CHAR), with anything outside
+    the repertoire rendering as a space -- NOT dropped, because dropping it
+    would shift everything after it.
+
+    Computed here from the documented contract rather than read from the ROM,
+    so it cannot agree with the renderer by construction.
+    """
+    c = ord(ch)
+    if not WTEXT_FIRST_CHAR <= c <= WTEXT_LAST_CHAR:
+        c = WTEXT_FIRST_CHAR
+    return WTEXT_TILE_BASE + (c - WTEXT_FIRST_CHAR)
+
+
+def wtext_expected(text):
+    return [wtext_tile(ch) for ch in text]
+
+
+class TextSession(WorldSession):
+    """A booted M2-B text demonstration build."""
+
+    ARTIFACTS = staticmethod(lambda: (TEXT_ROM, TEXT_MAP, TEXT_DBG))
+    REQUIRE = staticmethod(lambda: require_text_build())
+
+    def nt_row(self, row, col=0, length=32):
+        """Tiles from nametable 0, as the PPU holds them."""
+        base = NT_BASE + row * 32 + col
+        return [self.nes.ppu.vram_read(base + i) for i in range(length)]
+
+
+# ----------------------------------- the M2-C party-state qualification -----
+# A FIFTH isolated test build, assignment 019 §6: the production engine plus
+# `src/world/party_probe.s` and two conditional call sites in `demo.s`. The
+# production ROM gets neither -- it DOES get `party.s`, which is the
+# deliverable.
+PARTY_ROM = BUILD / "jrpg-party-fixture.nes"
+PARTY_MAP = BUILD / "jrpg-party-fixture.map"
+PARTY_DBG = BUILD / "jrpg-party-fixture.dbg"
+PARTY_GEN = BUILD / "generated-party"
+
+#: The party contract, mirrored from src/world/world.inc. Host tests assert
+#: these still agree with it, so a change there fails loudly here.
+PTY_MAX = 4
+PTY_EMPTY = 0xFF
+#: Field ids, in the order world.inc declares them.
+PF = {
+    "ID": 0, "LEVEL": 1, "XP": 2, "HP": 3, "HP_MAX": 4, "MP": 5,
+    "MP_MAX": 6, "ATK": 7, "DEF": 8, "AGI": 9, "MAG": 10,
+    "EQ_WEAPON": 11, "EQ_ARMOR": 12, "EQ_ACCESSORY": 13, "STATUS": 14,
+}
+PF_COUNT = 15
+#: Which fields are two bytes wide, as `pf_width` in party.s states.
+PF_WIDE = {"XP", "HP", "HP_MAX", "MP", "MP_MAX"}
+#: The probe's known pattern, from src/world/party_probe.s.
+PTP_HP_BASE, PTP_MP_BASE, PTP_XP_BASE, PTP_LEVEL_BASE = 100, 200, 1000, 5
+PTP_PERIOD = 64
+PTP_CANARY, PTP_CANARY_LEN = 0xA5, 8
+
+#: The RAM arrays, in the order ram_world.s declares them. Used to compute the
+#: party block's extent so a test can snapshot everything OUTSIDE it.
+PTY_ARRAYS = (
+    "pty_id", "pty_level", "pty_atk", "pty_def", "pty_agi", "pty_mag",
+    "pty_eq_wep", "pty_eq_arm", "pty_eq_acc", "pty_status",
+    "pty_xp_lo", "pty_xp_hi", "pty_hp_lo", "pty_hp_hi",
+    "pty_hpmax_lo", "pty_hpmax_hi", "pty_mp_lo", "pty_mp_hi",
+    "pty_mpmax_lo", "pty_mpmax_hi",
+)
+
+
+def require_party_build():
+    missing = [str(p) for p in (PARTY_ROM, PARTY_MAP, PARTY_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make party-fixture` first; missing: "
+                                + ", ".join(missing))
+
+
+def character_roster(root=None):
+    """THE INDEPENDENT EXPECTATION: the authored roster, from its JSON.
+
+    Read from `assets/world/characters/*.json` -- the content the asset
+    compiler consumed -- and NOT from the generated include and NOT from the
+    ROM. A test that asked the build what it had emitted and then checked it
+    against the build would pass whatever it did.
+
+    -> (characters in id order, starting character ids in slot order)
+    """
+    root = pathlib.Path(root or (REPO / "assets" / "world"))
+    files = sorted((root / "characters").glob("*.json"))
+    if len(files) != 1:
+        raise AssertionError(
+            f"{root}/characters holds {len(files)} rosters; exactly one is "
+            f"compiled")
+    d = json.loads(files[0].read_text())
+    chars = d["characters"]
+    by_name = {c["name"]: i for i, c in enumerate(chars)}
+    return chars, [by_name[n] for n in d["starting_party"]]
+
+
+def party_expected_after_probe_setup():
+    """The state `ptp_init` establishes, derived independently.
+
+    The probe recomputes its expectations from the slot index and the ROM
+    tables; this recomputes them a THIRD time from the authored JSON. Where
+    the two disagree, the JSON is right -- it is the input.
+    """
+    chars, _start = character_roster()
+    out = []
+    for slot in range(PTY_MAX):
+        c = chars[slot]
+        out.append({
+            "ID": slot,
+            "LEVEL": PTP_LEVEL_BASE + slot,
+            "XP": PTP_XP_BASE + slot,
+            "HP": PTP_HP_BASE + slot,
+            "MP": PTP_MP_BASE + slot,
+            "HP_MAX": c["hp_max"],
+            "MP_MAX": c["mp_max"],
+            "ATK": c["attack"],
+            "DEF": c["defense"],
+            "AGI": c["agility"],
+            "MAG": c["magic"],
+            "EQ_WEAPON": c["equipment"]["weapon"],
+            "EQ_ARMOR": c["equipment"]["armor"],
+            "EQ_ACCESSORY": c["equipment"]["accessory"],
+            "STATUS": slot + 1,
+        })
+    return out
+
+
+class PartySession(WorldSession):
+    """A booted M2-C party-state qualification build."""
+
+    ARTIFACTS = staticmethod(lambda: (PARTY_ROM, PARTY_MAP, PARTY_DBG))
+    REQUIRE = staticmethod(lambda: require_party_build())
+
+    def party_block(self):
+        """-> (first, last_exclusive) address of the contiguous party arrays.
+
+        Derived from the symbols, not assumed: the block is only contiguous
+        because ram_world.s declares the arrays consecutively, and a test
+        that hard-coded the extent would stop meaning anything after a
+        reorder.
+        """
+        addrs = [self.addr(n) for n in PTY_ARRAYS]
+        return min(addrs), max(addrs) + PTY_MAX
+
+    def field(self, slot, name):
+        """Read one field straight out of RAM, bypassing party_get.
+
+        DELIBERATELY NOT THROUGH THE ACCESSOR. A test that read a field with
+        the same routine it is testing could not distinguish a correct value
+        from a consistently wrong address.
+        """
+        base = {"ID": "pty_id", "LEVEL": "pty_level", "ATK": "pty_atk",
+                "DEF": "pty_def", "AGI": "pty_agi", "MAG": "pty_mag",
+                "EQ_WEAPON": "pty_eq_wep", "EQ_ARMOR": "pty_eq_arm",
+                "EQ_ACCESSORY": "pty_eq_acc", "STATUS": "pty_status",
+                "XP": "pty_xp_lo", "HP": "pty_hp_lo",
+                "HP_MAX": "pty_hpmax_lo", "MP": "pty_mp_lo",
+                "MP_MAX": "pty_mpmax_lo"}[name]
+        a = self.addr(base) + slot
+        lo = self.nes.cpu_read(a)
+        if name not in PF_WIDE:
+            return lo
+        return lo | (self.nes.cpu_read(a + PTY_MAX) << 8)

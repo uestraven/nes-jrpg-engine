@@ -59,9 +59,13 @@
     "63": "fixed bank: boot, runtime, hardware services, interrupt handlers, vectors"
   },
   "chr_unit_roles": {
-    "0-3": "world background tileset (PPU $0000-$0FFF, background pattern table)",
-    "4-7": "reserved for the production sprite set (PPU $1000-$1FFF)",
-    "8-255": "unallocated, zero filled -- reserved for future tilesets"
+    "0": "world background tileset, OCCUPIED: 624 bytes of 39 tiles. PPU $0000-$03FF, the low half of MMC3 R0's 2 KiB window",
+    "1": "RESERVED, zero filled: the rest of R0's 2 KiB window. R0 ignores bit 0 of its value, so this unit is addressed whenever unit 0 is and nothing else may use it",
+    "2-3": "RESERVED, zero filled: MMC3 R1's 2 KiB window, PPU $0800-$0FFF, the rest of the background pattern table",
+    "4": "production sprite set, OCCUPIED: 768 bytes of 12 frames of 16x16. PPU $1000-$13FF",
+    "5-7": "RESERVED, zero filled: the rest of the sprite pattern table, R2-R5's remaining 1 KiB windows",
+    "8-13": "M1-E ANIMATED WATER, OCCUPIED. Three 2 KiB banks selected by R0: units 8-9, 10-11 and 12-13 are animation frames 1, 2 and 3. The first unit of each holds 624 bytes and the second is the reserved remainder of the bank. THE SEQUENCE R0 TAKES IS 0, 8, 10, 12 AND IS NOT AN ARITHMETIC PROGRESSION: incrementing by two would select unit 2, which is R1's window, and swap 2 KiB of zeros into the background pattern table",
+    "14-255": "UNALLOCATED, zero filled: 242 units, 247,808 bytes, reserved for future tilesets"
   },
   "chr_initial_mode": 0,
   "chr_initial_mode_note": "MMC3 $8000 bit 7 = 0: two 2 KiB windows at PPU $0000/$0800 (background), four 1 KiB windows at PPU $1000-$1FFF (sprites). The background tileset therefore occupies CHR units 0-3 via R0 and R1.",
@@ -102,11 +106,13 @@
     "max_tiles_per_tileset": 256,
     "max_metatiles_per_tileset": 256,
     "max_map_width_metatiles": 255,
-    "max_map_height_metatiles": 255,
+    "$max_map_height_note": "128, NOT 255, AND THE RUNTIME IS WHAT DECIDES IT. Every map-row lookup in the engine -- world_render_row in renderer.s, player_terrain_at in player.s, and four sites in stream.s -- computes the byte offset into the row-pointer table as `lda <row> / asl a / tay` and then reads `(ptr), y`. The shift is on the 8-bit accumulator and the carry is discarded, and `(ptr), y` can only reach 256 bytes regardless. At two bytes per row that is 128 rows: row 128 aliases row 0, row 129 aliases row 1, and so on. Each site DOES bounds-check the row against map_height first, but that only rejects rows past the end of the map -- it does nothing about the aliasing, so a 200-row map would render and collide rows 128-199 as rows 0-71. Assignment 015-A section 6 required this established rather than advertised: the format could carry 255 rows, the runtime supports 128, and the compiler is restricted to what the runtime supports. Raising it means widening five lookups to a 16-bit offset, which section 6 explicitly does not authorise.",
+    "max_map_height_metatiles": 128,
     "max_map_encoded_bytes": 8000,
-    "map_format_version": 3,
+    "map_format_version": 4,
     "tileset_format_version": 1,
     "resource_root": "assets/world",
     "resource_root_note": "A build parameter, not a fixed path. Decision record 0002 requires resource loading to be able to consume content from an external game repository; --resource-root is how that happens without the engine changing."
-  }
+  },
+  "$chr_unit_roles_note": "OCCUPIED, RESERVED AND UNALLOCATED ARE THREE DIFFERENT STATES and assignment 015-A section 11 requires they be distinguished. This table said '8-255: unallocated, zero filled' after M1-E had put water animation frames in units 8-13. Five units hold data -- 0, 4, 8, 10, 12, 3,264 bytes in total -- verified by reading the built CHR image rather than by trusting this table. docs/milestones/M1_RESOURCE_LEDGER.md section 5 is the living ledger."
 }

@@ -58,6 +58,46 @@ WORLD_INC = 1
 .global trans_sup_valid, trans_sup_x, trans_sup_y
 .global trans_pending, player_arrived, trans_was_walk
 .globalzp map_trans_ptr, map_trans_count
+.globalzp map_npc_ptr, map_npc_count
+.global npc_refused, npc_tier2
+
+; ---- interaction dispatch (M1-D.4) ----
+.global interact_update, interact_clear
+.global act_result, act_def, act_id, act_map, act_flash, act_pending
+
+; act_result -- THE ONE-FRAME PUBLICATION. Set only on the frame a deliberate
+; press resolves, cleared at the top of every interaction step. A non-zero
+; value therefore means "an interaction event happened THIS frame"; it is
+; never a standing request, and a retained value can never be mistaken for a
+; new one because there is no retained value.
+ACT_NONE            = 0         ; no target this frame
+ACT_NO_REF          = 1         ; a target, but its interaction reference is 0
+ACT_RESOLVED        = 2         ; a target with a non-zero reference
+
+; ZERO IS THE RESERVED NO-INTERACTION REFERENCE. The asset compiler defaults
+; the field to 0 when it is absent and no authored NPC used 0 before M1-D.4,
+; so adopting it cost nothing. References are deliberately NOT unique --
+; the interior's patron and sweeper both carry 6.
+ACT_NO_INTERACTION  = 0
+
+; Demonstration feedback, in rendered frames. Approved durations, assignment
+; 012's architecture approval section 7.
+ACT_FLASH_NO_REF    = 6
+ACT_FLASH_RESOLVED  = 18
+
+; THE FEEDBACK BIT IS GREEN, NOT RED. The vblank timing band owns
+; PPUMASK_EMPH_R and its behaviour is preserved untouched, so the two
+; instruments stay distinguishable when both are active.
+ACT_FLASH_BIT       = PPUMASK_EMPH_G
+
+; ---- entity occupancy (M1-D.3) ----
+.global tile_occupied, player_tile_free, npc_tile_free
+.global occ_queries, occ_src_refuse, occ_dst_refuse
+.global occ_mover_seen, occ_player_blk, occ_npc_blk
+
+.global npc_load, npc_tick, npc_activate, npc_deactivate
+.global npc_read_header
+.global npc_eligible, npc_field, npc_slot_of, npc_free_slot
 .global trans_check, trans_validate
 ; Shared with trans_check, which refuses a malformed destination and
 ; counts it the same way every other rejected engine operation is counted.
@@ -135,6 +175,9 @@ COLOUR_UNSAFE       = $0D
 .global input_init, input_poll
 .global mmc3_init, mmc3_default_banks, mmc3_set_prg_a, mmc3_set_prg_b
 .global mmc3_set_chr_reg, mmc3_set_mirroring, mmc3_set_chr_mode
+
+; M1-E animated water. `water_banks` is generated into world_defs.inc.
+.global water_init, water_tick
 .global mmc3_prg_ram_on, mmc3_prg_ram_readonly, mmc3_prg_ram_off, mmc3_irq_off
 
 ; The application entry point reset.s jumps to. Each ROM target defines its
@@ -164,6 +207,10 @@ COLOUR_UNSAFE       = $0D
 ; ---- terrain streaming (M1-C) ----
 .global stream_init, stream_update, stream_prepare_scene
 .global stream_tile_addr, stream_attr_apply
+; THE PRODUCTION QUEUE GATE. It refuses a command whole rather than
+; truncating it and returns the refusal in C; M2-B's text renderer goes
+; through it for the same reason the streamer does.
+.global stream_queue_bytes
 
 ; ====================================================== compiled resources ===
 ; Linked into PRG bank 0 at $8000 (tileset) and bank 1 at $A000 (maps), and
@@ -173,6 +220,103 @@ COLOUR_UNSAFE       = $0D
 .global mt_tile_tl, mt_tile_tr, mt_tile_bl, mt_tile_br, mt_flags
 .global world_map_table
 .global player_sprite_palette, player_frame_tile
+
+; ---- M2-A: the fixed-bank far-call convention ----
+; The ABI, the ranges and the ownership rules are in
+; docs/architecture/BANKED_EXECUTION.md and src/world/farcall.s.
+.global far_bank, far_addr, far_retv
+.global far_call, far_thunk
+
+; The MMC3 bank-register indices into `mmc3_banks`. R6 is window A
+; ($8000-$9FFF), which is what a far call switches; R7 is window B
+; ($A000-$BFFF), the maps, which a far call must not touch.
+MMC3_R_PRG_A        = 6
+MMC3_R_PRG_B        = 7
+
+; VALID FAR-CALL TARGET RANGE. Banks 0 and 1 are resources, 62 and 63 are
+; fixed and reachable with an ordinary `jsr`. Not checked at run time -- see
+; farcall.s on why, and `HostBankedExecutionAbi` for what checks it instead.
+FAR_BANK_FIRST      = 2
+FAR_BANK_LAST       = 61
+FAR_ADDR_FIRST      = $8000
+FAR_ADDR_LAST       = $9FFF
+
+; ---- M2-B: the production text renderer ----
+; The interface, the repertoire and the queue contract are in
+; docs/architecture/TEXT_RENDERING.md and src/world/wtext.s. The font's tile
+; base and character range come from the GENERATED world_text.inc, which
+; wtext.s includes -- they are a property of the compiled CHR, not of the
+; engine source.
+.global wtext_buf, wtext_refused, wtext_bad
+.global wtext_cursor, wtext_write, wtext_clear
+.global wtext_dec8, wtext_dec16
+
+; THE LENGTH BOUND IS PART OF THE INTERFACE, so it lives here rather than in
+; wtext.s: a caller needs it to know what it may ask for, and a string longer
+; than this is REFUSED rather than truncated.
+;
+; SIXTEEN BECAUSE THE QUEUE BUDGET CHOSE IT. A queued byte run costs its
+; payload plus FOUR -- the header; the terminator is written past the length
+; and overwritten by the next command, so it is not charged. The streamer's
+; worst frame is a 48-byte row crossing, and 48 + 16 + 4 = 68 of the 84-byte
+; budget: one text update coexists with the worst streaming frame and two
+; (88) do not. Measured in evidence/m2b-text/wtext_cost.txt.
+WTEXT_MAX           = 16
+
+; ---- M2-C: persistent party state ----
+; The architecture, the field table and the lifecycle are in
+; docs/architecture/PARTY_STATE.md; the character definitions come from the
+; GENERATED world_party.inc, which party.s includes, because they are
+; CONTENT and belong to the resource root rather than to the engine
+; (decision record 0002).
+.global pty_id, pty_level, pty_status, pty_bad
+.global pty_atk, pty_def, pty_agi, pty_mag
+.global pty_eq_wep, pty_eq_arm, pty_eq_acc
+.global pty_xp_lo, pty_xp_hi
+.global pty_hp_lo, pty_hp_hi, pty_hpmax_lo, pty_hpmax_hi
+.global pty_mp_lo, pty_mp_hi, pty_mpmax_lo, pty_mpmax_hi
+.global party_init, party_clear, party_count, party_slot_ok
+.global party_occupied, party_add, party_remove, party_get, party_put
+
+; FOUR MEMBERS. §2's "traditional four-member JRPG party", and the number is
+; in the interface because a caller iterating the roster needs it.
+PTY_MAX             = 4
+
+; THE EMPTY-SLOT REPRESENTATION, and it is a character id that cannot exist.
+; $FF is chosen for the reason ENT_FREE is: a power-on RAM fill of $FF reads
+; as "empty" rather than as a plausible member, so a missing initializer
+; cannot look like a valid party.
+PTY_EMPTY           = $FF
+
+; THE FIELD IDS for party_get and party_put. Dense from 0 so the accessor can
+; index its tables directly, and PF_COUNT is the bound the accessor checks.
+;
+; THESE ARE PERSISTENT MUTABLE STATE AND NOTHING ELSE. An IMMUTABLE starting
+; value lives in the ROM character definition; an EFFECTIVE combat statistic
+; -- base plus equipment -- is DERIVED and deliberately absent, because
+; assignment 019 §4 forbids finalizing equipment effects. See
+; PARTY_STATE.md §3.
+PF_ID               = 0         ; character identity, or PTY_EMPTY
+PF_LEVEL            = 1
+PF_XP               = 2         ; 16-bit
+PF_HP               = 3         ; 16-bit
+PF_HP_MAX           = 4         ; 16-bit
+PF_MP               = 5         ; 16-bit
+PF_MP_MAX           = 6         ; 16-bit
+PF_ATK              = 7
+PF_DEF              = 8
+PF_AGI              = 9
+PF_MAG              = 10
+PF_EQ_WEAPON        = 11
+PF_EQ_ARMOR         = 12
+PF_EQ_ACCESSORY     = 13
+PF_STATUS           = 14
+PF_COUNT            = 15
+
+; The switchable bank the M2-A qualification subsystem occupies. TEST-ONLY:
+; `src/world/bank_probe.s` is linked by `make probe-fixture` and by nothing
+; else, so in the production ROM this bank stays $FF filler.
+PROBE_BANK          = 2
 
 ; ============================================================== constants ===
 
@@ -224,6 +368,52 @@ TRANS_OFF_TO_DIR    = 5
 ; validator's `+ 16` and an emitter that actually wrote 18 bytes. Two of the
 ; three were wrong. Sixth duplicated-constant defect here; HostMapFormat now
 ; asserts the offsets against the generated size.
+; ---- map format 4: map-authored production NPCs ----
+; Three more bytes; format 3 had no spare left. The header is TWENTY-THREE and
+; its size still comes from world_defs.inc, which the generator emits from its
+; own MAP_HEADER_BYTES -- one authoritative definition, for the reason the
+; comment above records.
+MAP_OFF_NPC_PTR     = 20        ; pointer to this map's NPC list
+MAP_OFF_NPC_COUNT   = 22        ; how many records it holds; 0 = none
+
+; An NPC record, SEVEN bytes, one field each. No bit packing: the free low
+; bits of the flags byte would have saved one byte per NPC against a few dozen
+; across the whole demonstration, and the approval forbids packing for its own
+; sake.
+;
+; X AND Y ARE ABSOLUTE MAP-LOCAL METATILES. This is the whole reason the
+; record is distinct from ENT_DEF_*, whose X and Y are SIGNED OFFSETS FROM THE
+; MAP'S SPAWN so that one synthetic population can follow the benchmark
+; selector onto any map. One field meaning "absolute" to one consumer and
+; "offset" to another would be worse than two record types.
+NPC_OFF_MT_X        = 0
+NPC_OFF_MT_Y        = 1
+NPC_OFF_DIR         = 2
+NPC_OFF_FRAMES      = 3
+NPC_OFF_BEH         = 4
+NPC_OFF_FLAGS       = 5
+NPC_OFF_INTERACT    = 6         ; reserved; carried and ignored this milestone
+NPC_BYTES           = 7
+; ONE AUTHORITATIVE DEFINITION, ASSERTED NOT ASSUMED. The generator emits its
+; own NPC_BYTES_GEN, NPC_MAX_ACTIVE_GEN and NPC_SCANLINE_NPCS_GEN into
+; world_defs.inc; these assertions fail the BUILD if the compiler and the
+; runtime ever disagree about the record width or the table size. That is the
+; lesson of the sixth duplicated-constant defect, applied in advance.
+.assert NPC_BYTES = NPC_BYTES_GEN, error, "NPC record width disagrees with the asset compiler"
+.assert ENT_MAX = NPC_MAX_ACTIVE_GEN, error, "ENT_MAX disagrees with the compiler's NPC_MAX_ACTIVE"
+
+
+; THE ACTIVATION WINDOW, in metatiles beyond the viewport.
+; The two differ deliberately: a single boundary would let the camera hovering
+; on it activate and deactivate a slot every frame. Two metatiles of
+; hysteresis is 32 pixels, which at one pixel per frame is 32 frames of camera
+; travel -- far more than ordinary movement can oscillate.
+NPC_ACTIVATE_MARGIN = 2         ; instantiate before it becomes visible
+NPC_RETAIN_MARGIN   = 4         ; never deactivate while it is still visible
+.assert NPC_ACTIVATE_MARGIN = NPC_ACT_MARGIN_GEN, error, "activation margin disagrees with the asset compiler"
+.assert NPC_RETAIN_MARGIN = NPC_RET_MARGIN_GEN, error, "retention margin disagrees with the asset compiler"
+.assert NPC_ACTIVATE_MARGIN < NPC_RETAIN_MARGIN, error, "activation and retention margins must differ, or the camera can churn a slot every frame"
+
 MAP_MAGIC0          = $4D   ; 'M'
 MAP_MAGIC1          = $50   ; 'P'
 
@@ -265,6 +455,31 @@ MT_COLLISION_MASK   = %01100000
         and #MT_COLLISION_MASK
 .endmacro
 MT_COLLISION_SHIFT  = 5
+
+; -----------------------------------------------------------------------------
+; OCC_COUNT -- saturating 16-bit increment of an occupancy counter (M1-D.3).
+;
+; CLOBBERS A. Every use sits on a path where A is already dead; a macro that
+; only sometimes clobbered A would be a trap, so it always does.
+;
+; Holds at $FFFF instead of wrapping. A counter that wraps reports a small
+; number and reads like a quiet run, which is the dangerous failure; a
+; saturated counter reads as obviously useless, which is the honest one.
+;
+; Lives here rather than in occupancy.s because player.s and entity.s both
+; count their own refusals, and three copies of a saturating increment is how
+; the three benchmark label tables came to disagree (HostBenchmarkLabels).
+; -----------------------------------------------------------------------------
+.macro OCC_COUNT ctr
+        inc ctr
+        bne :+
+        inc ctr + 1
+        bne :+
+        lda #$FF
+        sta ctr
+        sta ctr + 1
+:
+.endmacro
 
 ; Nametable geometry.
 NT_BASE             = $2000
@@ -447,9 +662,35 @@ PALETTE_ENTRIES     = 4
 ; section 8 asks for populations up to twelve to be measured, so the table is
 ; sized for twelve; what capacity the production engine should adopt is a
 ; recommendation that follows from the measurements, in M1D0_REPORT.md.
-ENT_MAX             = 12
+; THE PRODUCTION SLOT TABLE IS EIGHT, and RAM decided it rather than taste.
+; There are TWELVE parallel arrays, so a slot costs twelve bytes. At twelve
+; slots the build left 522 bytes free against the 512-byte reservation -- a
+; ten-byte margin -- so a single new per-slot byte would have breached it.
+; Eight frees 48 bytes (12 arrays x 4 slots, confirmed by the linker) and
+; costs nothing in capability, because eight ACTIVE slots already exceed the
+; three that can be RENDERED on one scanline. Assignment 010's architecture
+; approval §1 approves this; M1D2_INVESTIGATION.md §2 has the arithmetic.
+;
+; ENT_BENCH_RECORDS stays at twelve: the benchmark layout tables keep their
+; twelve ROM-resident records, which cost no RAM, and states that declare
+; twelve instantiate ENT_MAX of them. The historical twelve-active
+; measurements stand as M1-D.0 evidence and are not re-measured.
+ENT_MAX             = 8
+ENT_BENCH_RECORDS   = 12
 ENT_FIELDS          = 11        ; parallel arrays; see ram_world.s
 ENT_FREE            = $FF       ; ent_def of an empty slot
+
+; WHO IS ASKING tile_occupied, when the asker is the player.
+;
+; The query excludes its caller so that an entity is not blocked by itself,
+; and the caller is named by slot index. The player has no slot -- it is
+; deliberately not in the entity table -- so it needs a sentinel, and it must
+; be a value no real slot can take.
+;
+; $FE, NOT $FF. ENT_FREE is reserved exclusively for an empty slot
+; (CLAUDE.md section 10a) and reusing it here would make "no slot is excluded"
+; and "the player is excluded" the same value, which are different questions.
+ENT_SELF_PLAYER     = $FE
 
 ; ent_flags bits. ACTIVE and SOLID are owned by the simulation and persist;
 ; VISIBLE and DRAWN are recomputed every frame by ent_draw_all and must never
@@ -506,6 +747,17 @@ Q_VERTICAL          = $80
 Q_FILL              = $40
 Q_BUDGET_BYTES      = 96        ; the M0 diagnostic budget. NOT used here.
 Q_CMD_HEADER        = 4         ; count, flags, address high, address low
+
+; A FILL'S QUEUE OCCUPANCY: the header plus the one value byte. **5, not 6.**
+; 018-A §3. `queue_write_fill` writes those five and advances `ppubuf_len` by
+; five; the sixth byte it writes is the terminator, which lands PAST
+; `ppubuf_len` and is overwritten by the next command, so it is never charged
+; -- the same reason a byte run costs its payload plus Q_CMD_HEADER and not
+; plus five. A budget check of 6 refused a fill at `ppubuf_len` = 79 that the
+; 84-byte budget could take. `queue_write_fill`'s own `adc #6` is NOT this
+; number: it is a 256-byte overflow guard, it trips at 250, and it is shared
+; with the diagnostic ROM.
+Q_FILL_BYTES        = Q_CMD_HEADER + 1
 
 ; ---- the RE-DERIVED production vertical-blank budget -----------------------
 ; Assignment 007 section 13 requires this be re-derived by measurement rather

@@ -78,6 +78,28 @@
         sta trans_sup_valid
         sta entry_valid
 
+        ; ---- M2-C: NEW-SESSION PARTY INITIALIZATION, EXACTLY HERE ----
+        ; ONCE, at boot, before the first load_scene -- and deliberately NOT
+        ; in load_scene, which runs on every scene change and every map
+        ; transition. Assignment 019 §5: "Scene initialization must not reset
+        ; persistent party state." A host test asserts load_scene names no
+        ; party routine, because this is precisely the initializer a future
+        ; author would be tempted to move there.
+        ;
+        ; THIS IS NOT A LOAD. There is no save system and §5 forbids one; a
+        ; new session always begins from the authored roster, which is what a
+        ; save would later replace.
+        jsr party_init
+
+        ; ---- M2-C PARTY QUALIFICATION SETUP. ABSENT FROM PRODUCTION ----
+        ; Immediately after party_init and before the first scene load, so
+        ; the probe observes party_init's own result before anything else can
+        ; have touched it.
+        .ifdef ::PARTY_PROBE
+        .import ptp_init
+        jsr ptp_init
+        .endif
+
         lda #1
         sta demo_redraw
 
@@ -98,7 +120,14 @@ main_loop:
         lda trans_was_walk
         beq no_fade_out
         jsr fade_out                ; leaves fade_level at its darkest, so
-                                    ; load_scene writes dark palettes
+                                    ; load_scene writes dark palettes.
+                                    ; ONLY ON THIS BRANCH. A diagnostic
+                                    ; selection takes the other one with
+                                    ; fade_level still 0, where fade_colour
+                                    ; is the identity and the palettes are
+                                    ; written at full brightness -- three
+                                    ; documents said otherwise until
+                                    ; assignment 013 measured it.
 no_fade_out:
 
         jsr load_scene
@@ -144,6 +173,52 @@ steady:
         ; frame. Composing first and committing after would show the player one
         ; pixel out of place whenever the camera moved, which reads as jitter.
         jsr wait_frame
+
+        ; ---- M1-E ANIMATED WATER: IMMEDIATELY AFTER wait_frame, AND THE
+        ; ---- PLACEMENT IS THE WHOLE SAFETY ARGUMENT ----
+        ; `water_tick` writes MMC3 R0, which changes the background pattern
+        ; table for every subsequent PPU fetch. It must land in VERTICAL
+        ; BLANK or the screen tears mid-frame.
+        ;
+        ; `wait_frame` returns INSIDE vblank -- measured, 104 of 104 samples,
+        ; with 337 to 984 cycles remaining against the 20 cycles this call
+        ; costs on an ordinary frame and 98 on an animation frame. So this is
+        ; the one point in the loop where a pattern-table change is safe, and
+        ; nothing is allowed between the two calls.
+        ;
+        ; A FIRST ATTEMPT PUT IT ABOVE `wait_frame` -- one line earlier in the
+        ; source and a whole frame earlier in time, because that position is
+        ; the END of the previous iteration's work. The bank-data write landed
+        ; at frame cycle 3,700 to 19,200, squarely in the visible region.
+        ; Measurement caught it; reading the code did not.
+        ;
+        ; INVARIANT 3 IS UNTOUCHED: this is the MAIN thread, the NMI still
+        ; writes no MMC3 register, and the $8000/$8001 pair needs no masking
+        ; because the only other writer -- `world_configure_banks` -- runs in
+        ; forced blank with the NMI disabled.
+        jsr water_tick
+
+        ; ---- M2-A QUALIFICATION HOOK. ABSENT FROM THE PRODUCTION ROM ----
+        ; `make probe-fixture` defines FARCALL_PROBE and links
+        ; src/world/bank_probe.s; every other build assembles this to nothing
+        ; and PRG bank 2 stays $FF filler. Assignment 017 section 6 asks for
+        ; qualification content to be kept out of the production ROM where
+        ; practical, and one conditional line in the replaceable layer is the
+        ; smallest call site a banked subsystem can have.
+        ;
+        ; `::` ON THE SYMBOL. ca65 resolves a bare name in a directive against
+        ; the CURRENT scope, and this is inside `.proc main`; a bare
+        ; `.ifdef FARCALL_PROBE` would silently never fire. The same trap bit
+        ; water.s and renderer.s, where it reported "Constant expression
+        ; expected" instead.
+        .ifdef ::FARCALL_PROBE
+        ; IMPORTED HERE, NOT DECLARED IN world.inc. The shared include is
+        ; production source and must not name test-only symbols; an `.import`
+        ; inside the conditional keeps the reference where the conditional is.
+        .import probe_tick
+        jsr probe_tick
+        .endif
+
         jsr handle_input
         jsr player_update
 
@@ -156,6 +231,17 @@ steady:
         lda trans_pending
         bne main_loop
 
+        ; Activation maintenance BEFORE the update, so an NPC activated this
+        ; frame is updated and drawn on that same frame instead of appearing
+        ; one frame late. On a map whose population fits the table this is a
+        ; single branch that returns immediately.
+        ; interact_update NO LONGER RUNS HERE. M1-D.4-A moved it INSIDE
+        ; player_update, between the trans_pending early-out and
+        ; start_step_if_idle -- the only point that is both after the step
+        ; has committed its metatile and before continuous movement can
+        ; begin another one. From out here, a held direction had already
+        ; started the next step and a buffered request could never resolve.
+        jsr npc_tick
         jsr ent_update_all
         jsr camera_update
         jsr stream_update
@@ -164,6 +250,37 @@ steady:
         jsr player_draw             ; the player first, so it holds slots 0-3
         jsr ent_draw_all            ; entities into what is left
         jsr ms_end                  ; park what this frame vacated, publish
+
+        ; ---- M2-A: THE STRESS BURST, ABSENT FROM THE PRODUCTION ROM ----
+        ; At the END of the frame's work, which is the only place a far call
+        ; can still be running when the NMI fires. See probe_stress's header:
+        ; the hook above cannot be interrupted because it runs immediately
+        ; after `wait_frame` returns inside vblank.
+        .ifdef ::FARCALL_PROBE
+        .import probe_stress
+        jsr probe_stress
+        .endif
+
+        ; ---- M2-B TEXT DEMONSTRATION HOOK. ABSENT FROM PRODUCTION ----
+        ; One queued text update per frame, which is the cadence wtext.s's
+        ; 84-byte-budget contract allows beside a streaming frame. At the END
+        ; of the frame's work so it cannot displace anything the engine does.
+        .ifdef ::WTEXT_PROBE
+        .import wtp_tick
+        jsr wtp_tick
+        .endif
+
+        ; ---- M2-C PARTY VERIFICATION HOOK. ABSENT FROM PRODUCTION ----
+        ; A full pass every PTP_PERIOD frames and nothing on the others, so
+        ; the probe cannot dominate the frame. At the END of the frame's work
+        ; so it displaces nothing the engine does. §7 forbids introducing
+        ; per-frame party processing into PRODUCTION without a demonstrated
+        ; requirement; this hook is test-only and compiles to nothing in the
+        ; production ROM.
+        .ifdef ::PARTY_PROBE
+        .import ptp_tick
+        jsr ptp_tick
+        .endif
         jmp main_loop
 .endproc
 
@@ -218,6 +335,29 @@ map_ok:
         ; ent_set_state re-reads ent_state, so the reviewer's chosen population
         ; follows them from map to map.
         jsr ent_set_state
+        ; ---- THEN THE DESTINATION'S OWN AUTHORED NPCs ----
+        ; §10: the source map's population is replaced with the destination's
+        ; during the existing scene load, so the FIRST VISIBLE destination
+        ; frame already carries coherent destination NPCs. This runs before
+        ; the composition below, which is what makes that true.
+        ;
+        ; ent_set_state still owns the BENCHMARK populations and still runs
+        ; first: it clears the table through ent_init and spawns whatever the
+        ; selector asks for. npc_load then fills the remaining free slots
+        ; with this map's authored NPCs, so neither system needs to know
+        ; about the other. At the production default -- benchmark state 0,
+        ; player only -- authored NPCs get the whole table.
+        jsr npc_load
+
+        ; ---- NO INTERACTION SURVIVES A SCENE LOAD ----
+        ; §10: an interaction must not dispatch against the previous map's
+        ; identity or reference. Two independent things prevent it: the frame
+        ; ordering (a pending transition abandons the frame before
+        ; interact_update runs) and this clear, which also cancels any
+        ; feedback flash still counting down -- ppu_render_on rewrites
+        ; ppu_mask wholesale, so a countdown crossing a load would be
+        ; counting a bit that is no longer set.
+        jsr interact_clear
 
         ; Both physical nametables are filled here, in forced blank. Assignment
         ; 007 section 9 permits rendering-disabled bulk initialisation at scene
@@ -226,6 +366,16 @@ map_ok:
         ; disables rendering.
         jsr stream_init
         jsr stream_prepare_scene
+
+        ; ---- M2-B: THE FORCED-BLANK TEXT CASE. ABSENT FROM PRODUCTION ----
+        ; Here and not later: `ppu_mask` is still zero, so `wtext_emit` takes
+        ; its direct `ppu_write_vram` path and the queue is not involved at
+        ; all. After `ppu_render_on` it would be a queued write like any
+        ; other.
+        .ifdef ::WTEXT_PROBE
+        .import wtp_init
+        jsr wtp_init
+        .endif
 
         ; Scroll is restored explicitly. The renderer writes PPUADDR, which
         ; shares the internal address register with the scroll latches, so
@@ -437,9 +587,28 @@ t_loop:
 ; handle_input -- one frame's worth of controller handling.
 ; -----------------------------------------------------------------------------
 .proc handle_input
+        ; A ALONE IS THE PRODUCTION INTERACTION BUTTON and is not handled
+        ; here at all -- interact_update reads pad1_new itself, after
+        ; player_update, so that a pending transition takes priority over an
+        ; interaction. See src/world/interact.s.
+        ;
+        ; THE DIAGNOSTIC MAP SELECTOR IS NOW `B HELD + A`, which is the
+        ; gesture shape `B held + SELECT` already established for the vblank
+        ; timing band: B is a press-action, so holding it does nothing on its
+        ; own and the combination is unambiguous.
+        ;
+        ; PRESSING B FIRST DOES CYCLE THE REGION, because B's own new-press
+        ; fires on the frame it goes down. That is harmless HERE and nowhere
+        ; else: the map change below resets demo_region to zero, so the
+        ; region advance is erased by the action that modified it. The
+        ; pre-existing `B held + SELECT` gesture has the same shape without
+        ; the cancellation.
         lda pad1_new
         and #PAD_A
         beq try_b
+        lda pad1
+        and #PAD_B
+        beq done_a                  ; A without B is an interaction, not this
         lda demo_map
         clc
         adc #1
@@ -452,6 +621,7 @@ store_map:
         sta demo_region             ; a new map starts at its first region
         lda #1
         sta demo_redraw
+done_a:
         rts
 
 try_b:
@@ -506,6 +676,14 @@ cycle_population:
 store_state:
         sta ent_state
         jsr ent_set_state
+        ; The benchmark selector clears the whole table, so the authored
+        ; NPCs have to be re-instantiated or cycling populations would
+        ; silently empty the map until the next scene load.
+        jsr npc_load
+        ; POPULATION REPLACEMENT INVALIDATES ANY PUBLISHED INTERACTION: the
+        ; identity it named may no longer be in the table, and a synthetic
+        ; entity's ent_def is a slot index rather than an authored identity.
+        jsr interact_clear
         rts
 
 try_start:

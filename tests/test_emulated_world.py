@@ -34,6 +34,7 @@ import unittest
 
 import support
 import frame_budget      # tools/, put on sys.path by support
+import maplib           # tools/, same
 from support import (BUTTON_A, BUTTON_B, BUTTON_RIGHT, BUTTON_LEFT,
                      BUTTON_UP, BUTTON_DOWN, BUTTON_START, BUTTON_SELECT)
 
@@ -118,6 +119,58 @@ def compiled_map_palettes(session, map_id):
     return grid, width, height
 
 
+def displayed_palette_mismatches(session, map_id):
+    """Every DISPLAYED attribute quadrant against the compiled map.
+
+    THERE IS EXACTLY ONE OF THESE, and the reason is the same one that forced
+    `world_routes.tile_path` to be consolidated: this project has twice found
+    a defect in a privately copied helper. The body lived in
+    `EmulatedWorldAttributePalettes.check_displayed` and was then copied into
+    `EmulatedClampedCameraPalettes._bad` for M1-E-A, and M1-F's single-axis
+    fixtures needed a third. `HostPaletteOracleSingleSource` forbids one.
+
+    Returns a list of (screen x, screen y, world tile x, world tile y, got,
+    want). Empty means every displayed quadrant agrees.
+
+    SAMPLED, NOT EXHAUSTIVE OVER PIXELS: this checks every displayed attribute
+    quadrant -- all 16 x 15 of them -- by reading the attribute byte the ring
+    maps it to. It does not compare rendered pixels; the Mesen qualification
+    does that.
+
+    THE COMMITTED CAMERA, not the proposed one. `cam_x` is what the main
+    thread has just computed for the NEXT frame; `cam_shown` is what the NMI
+    last gave the PPU, and therefore what the picture on screen actually
+    shows. Using `cam_x` evaluates a viewport one pixel ahead of the display,
+    and with it, sampling in the single frame between a camera crossing a tile
+    boundary and the streamer servicing it reported 8 tile columns of
+    corruption at the top of the screen -- on both this build and the
+    owner-tested baseline. There was no corruption. See
+    M1C_SEAM_OPTIMIZATION.md §F2.
+
+    Displayed background starts at x = 8: the leftmost 8 pixels are blanked,
+    so the metatile there is not shown.
+    """
+    grid, mw, mh = compiled_map_palettes(session, map_id)
+    cam_x, cam_y = session.u16("cam_shown_x"), session.u16("cam_shown_y")
+    bad = []
+    for sy in range(0, 240, 8):
+        for sx in range(8, 256, 8):
+            wtx = (cam_x + sx) // 8          # world tile
+            wty = (cam_y + sy) // 8
+            mtx, mty = wtx // 2, wty // 2
+            if not (0 <= mtx < mw and 0 <= mty < mh):
+                continue
+            # THE RING-TO-QUADRANT MAPPING HAS ONE DEFINITION, in maplib.
+            index, shift, page = maplib.attr_quadrant(wtx % 32, wty % 60)
+            byte = session.nes.ppu.vram_read(
+                maplib.ATTR_VRAM_BASE[page] + (index & 63))
+            got = (byte >> shift) & 0x03
+            want = grid[(mtx, mty)]
+            if got != want:
+                bad.append((sx, sy, wtx, wty, got, want))
+    return bad
+
+
 class EmulatedWorldAttributePalettes(unittest.TestCase):
     """Every DISPLAYED palette region, against the compiled world.
 
@@ -147,7 +200,7 @@ class EmulatedWorldAttributePalettes(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(self.MAP):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != self.MAP:
             self.skipTest("could not select the large map")
 
@@ -160,49 +213,11 @@ class EmulatedWorldAttributePalettes(unittest.TestCase):
     def check_displayed(self):
         """Compare every displayed metatile's palette. Returns the mismatches.
 
-        SAMPLED, NOT EXHAUSTIVE over pixels: this checks every displayed
-        attribute QUADRANT -- all of them, 16 x 15 of them -- by reading the
-        attribute byte the ring maps it to. It does not compare rendered
-        pixels; the Mesen qualification does that. Addendum item 6 asks for the
-        distinction to be explicit, so it is stated here rather than implied.
+        ONE LINE, DELIBERATELY. The body moved to the module-level
+        `displayed_palette_mismatches` when M1-F needed a third caller; see
+        that function for what it checks and what it does not.
         """
-        s = self.s
-        grid, mw, mh = compiled_map_palettes(s, self.MAP)
-        # THE COMMITTED CAMERA, not the proposed one. cam_x is what the main
-        # thread has just computed for the NEXT frame; cam_shown is what the
-        # NMI last gave the PPU, and therefore what the picture on screen
-        # actually shows. Using cam_x evaluates a viewport one pixel ahead of
-        # the display.
-        #
-        # This mattered: with cam_x, sampling in the single frame between a
-        # camera crossing a tile boundary and the streamer servicing it
-        # reported 8 tile columns of corruption at the top of the screen, on
-        # both this build and the owner-tested baseline. There was no
-        # corruption -- the oracle was looking at a row the display had not
-        # reached. See M1C_SEAM_OPTIMIZATION.md §F2.
-        cam_x, cam_y = s.u16("cam_shown_x"), s.u16("cam_shown_y")
-        bad = []
-        # Displayed background starts at x = 8: the leftmost 8 pixels are
-        # blanked, so the metatile there is not shown.
-        for sy in range(0, 240, 8):
-            for sx in range(8, 256, 8):
-                wtx = (cam_x + sx) // 8          # world tile
-                wty = (cam_y + sy) // 8
-                mtx, mty = wtx // 2, wty // 2
-                if not (0 <= mtx < mw and 0 <= mty < mh):
-                    continue
-                vcol, vrow = wtx % 32, wty % 60
-                half = 0 if vrow < 30 else 64
-                r = vrow if vrow < 30 else vrow - 30
-                index = half + (r // 4) * 8 + (vcol // 4)
-                shift = (((r % 4) // 2) * 2 + ((vcol % 4) // 2)) * 2
-                base = 0x23C0 if vrow < 30 else 0x2BC0
-                byte = s.nes.ppu.vram_read(base + (index & 63))
-                got = (byte >> shift) & 0x03
-                want = grid[(mtx, mty)]
-                if got != want:
-                    bad.append((sx, sy, wtx, wty, got, want))
-        return bad
+        return displayed_palette_mismatches(self.s, self.MAP)
 
     def test_every_displayed_palette_region_matches_the_world(self):
         bad = self.check_displayed()
@@ -272,7 +287,10 @@ class EmulatedWorldSceneLoadCost(unittest.TestCase):
     def test_a_scene_load_fits_the_forced_blank_window(self):
         support.require_world_build()
         session = support.WorldSession()
-        session.nes.set_buttons(0, BUTTON_A)
+        # B HELD + A, because M1-D.4 moved the map selector there. Holding
+        # A alone now requests an interaction, which loads no scene at all,
+        # and this test would have measured an empty window.
+        session.nes.set_buttons(0, support.WorldSession.MAP_SELECT)
         cycles, instructions = session.measure_forced_blank()
         session.nes.set_buttons(0, 0)
 
@@ -293,7 +311,7 @@ class EmulatedWorldSceneLoadCost(unittest.TestCase):
         session = support.WorldSession()
         self.assertEqual(session.u16("missed_count"), 0)
         for _ in range(3):
-            session.press(BUTTON_A)
+            session.cycle_map()
         session.frames(30)
         self.assertEqual(session.u16("missed_count"), 0,
                          "scene loads must not miss a frame deadline")
@@ -657,7 +675,7 @@ class EmulatedCameraTracking(unittest.TestCase):
         # reach the old viewport boundary -- correct engine behaviour, wrong
         # fixture for a camera test.
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -765,7 +783,7 @@ class EmulatedCameraTracking(unittest.TestCase):
         """
         s = support.WorldSession()
         for _ in range(MAP_ID_PALETTE_DEMO):
-            s.press(BUTTON_A)
+            s.cycle_map()
         self.assertEqual(s.u8("demo_map"), MAP_ID_PALETTE_DEMO)
         self.assertEqual(s.u8("map_trans_count"), 0,
                          "this test needs a map with no transitions, or "
@@ -949,12 +967,31 @@ class EmulatedPlayerMetasprite(unittest.TestCase):
         for i in range(4):
             self.assertEqual(self.oam(i)["attr"] & 0x03, 0)
 
-    def test_the_other_sixty_sprites_are_parked_offscreen(self):
-        """A forgotten sprite is a stray tile somewhere on screen. Parking the
-        whole buffer every frame is what makes that impossible."""
-        for slot in range(4, 64):
+    def test_every_sprite_beyond_the_composition_is_parked_offscreen(self):
+        """A forgotten sprite is a stray tile somewhere on screen. Parking
+        every entry the frame did not claim is what makes that impossible.
+
+        THE PLAYER IS NO LONGER ALONE IN OAM. This used to require slots 4
+        through 63 to be parked, which was right while the production ROM's
+        default population was the player by itself; M1-D.2 gives every map
+        an authored NPC population, so the composition is the player plus
+        four entries for each rendered NPC. The invariant that matters is
+        unchanged and is what this now asserts: everything beyond the
+        composition is parked, and the live entries are a contiguous prefix.
+        """
+        drawn = self.s.u8("ent_drawn")
+        live = [i for i in range(64) if self.oam(i)["y"] < 0xEF]
+        self.assertEqual(
+            live, list(range(len(live))),
+            f"the live OAM entries are not a contiguous prefix: {live}")
+        self.assertLessEqual(
+            len(live), 4 * (1 + drawn),
+            f"{len(live)} live entries for the player plus {drawn} rendered "
+            f"NPCs; a clipped metasprite places fewer than four, never more")
+        for slot in range(len(live), 64):
             self.assertEqual(self.oam(slot)["y"], 0xFF,
-                             f"sprite {slot} is not parked")
+                             f"sprite {slot} is beyond the composition and "
+                             f"is not parked")
 
     def test_the_sprite_pattern_table_is_selected(self):
         """PPUCTRL bit 3. Without it the player would be drawn from background
@@ -1066,23 +1103,44 @@ class EmulatedPlayerMetaspriteClipping(unittest.TestCase):
                 break
 
     def live_sprites(self):
-        return [slot for slot in range(64)
+        """The PLAYER's live OAM entries, which are slots 0-3.
+
+        THE PLAYER IS NO LONGER ALONE IN OAM. This counted all 64 slots,
+        which was right while the production ROM's default population was the
+        player by itself; M1-D.2 gives every map an authored NPC population,
+        so a whole-buffer count returned 20 where these tests mean 4 and
+        reported "walking lost -16 quadrants".
+
+        Slots 0-3 are the player's by construction: `load_scene` and the
+        main loop both call `player_draw` first, before `ent_draw_all`, which
+        is the player-first composition priority §11 preserves. The clipping
+        questions these tests ask are about the player's own metasprite.
+        """
+        return [slot for slot in range(4)
                 if self.s.nes.ppu.oam[slot * 4] < 0xEF]
 
     def test_the_whole_metasprite_survives_on_the_bottom_viewport_row(self):
-        # A DETOUR AROUND THE VILLAGE'S NEW EXIT. Since M1-D.1 the metatile
-        # at (8,13) -- straight down the spawn column -- is the transition to
-        # the overworld, so walking down from the spawn leaves the map before
-        # reaching its last row and the assertion below was about a different
-        # map. Column 2 reaches row 14 with no trigger on the way, and the
-        # route to it goes along the path at row 9 because row 7 is a fence
-        # with a gap only at columns 7 and 8.
+        # A DETOUR AROUND THE VILLAGE'S EXIT AND ITS PACER. Since M1-D.1 the
+        # metatile at (8,13) -- straight down the spawn column -- is the
+        # transition to the overworld, so walking down from the spawn leaves
+        # the map before reaching its last row and the assertion below would
+        # be about a different map. The route therefore goes west along the
+        # path at row 9, because row 7 is a fence with a gap only at columns
+        # 7 and 8, and then south.
+        #
+        # COLUMN 3, NOT COLUMN 2, SINCE M1-D.3. The village's solid pacer is
+        # authored at (2,9) and `behaviour` reverses its facing before its
+        # first step, so it oscillates over (1,9)-(2,9) -- measured range,
+        # not assumed. Column 2 on row 9 is therefore occupied about half the
+        # time and this walk stopped dead against it. Column 3 is clear of
+        # that range and reaches row 14 with no trigger on the way, so the
+        # test's own claim is unchanged: only the route moved one metatile.
         for _ in range(2):
             tap_step(self.s, BUTTON_DOWN)       # onto the path
-        for _ in range(6):
+        for _ in range(5):
             tap_step(self.s, BUTTON_LEFT)       # west along it
-        self.assertEqual(self.s.u8("player_mt_x"), 2,
-                         "the detour did not reach column 2")
+        self.assertEqual(self.s.u8("player_mt_x"), 3,
+                         "the detour did not reach column 3")
         self.walk_to_edge(BUTTON_DOWN)
         self.assertEqual(self.s.u8("demo_map"), MAP_ID_VILLAGE,
                          "the walk left the village, so this is no longer a "
@@ -1107,7 +1165,11 @@ class EmulatedPlayerMetaspriteClipping(unittest.TestCase):
                 tap_step(s, button)
                 if (s.u8("player_mt_x"), s.u8("player_mt_y")) == before:
                     break
-            live = [slot for slot in range(64) if s.nes.ppu.oam[slot * 4] < 0xEF]
+            # THE PLAYER'S SLOTS ONLY, 0-3. A whole-buffer scan returned 20
+            # once every map carried an authored NPC population; these tests
+            # ask about the player's own metasprite, and player_draw runs
+            # before ent_draw_all so slots 0-3 are the player's.
+            live = [slot for slot in range(4) if s.nes.ppu.oam[slot * 4] < 0xEF]
             self.assertEqual(len(live), 4,
                              f"walking {button:#04x} lost "
                              f"{4 - len(live)} quadrant(s)")
@@ -1120,7 +1182,11 @@ class EmulatedPlayerMetaspriteClipping(unittest.TestCase):
         for button in (BUTTON_DOWN, BUTTON_RIGHT, BUTTON_UP, BUTTON_LEFT):
             for _ in range(18):
                 tap_step(s, button)
-                live = [slot for slot in range(64)
+                # THE PLAYER'S SLOTS ONLY, 0-3. A whole-buffer scan returned 20
+                # once every map carried an authored NPC population; these tests
+                # ask about the player's own metasprite, and player_draw runs
+                # before ent_draw_all so slots 0-3 are the player's.
+                live = [slot for slot in range(4)
                         if s.nes.ppu.oam[slot * 4] < 0xEF]
                 self.assertIn(len(live), (0, 4),
                               "a partially placed metasprite")
@@ -1141,7 +1207,11 @@ class EmulatedPlayerMetaspriteClipping(unittest.TestCase):
         vy = s.u8("view_mt_y")
         if s.u8("player_mt_y") != vy:
             self.skipTest("terrain stopped the player before the top row")
-        live = [slot for slot in range(64) if s.nes.ppu.oam[slot * 4] < 0xEF]
+        # THE PLAYER'S SLOTS ONLY, 0-3. A whole-buffer scan returned 20
+        # once every map carried an authored NPC population; these tests
+        # ask about the player's own metasprite, and player_draw runs
+        # before ent_draw_all so slots 0-3 are the player's.
+        live = [slot for slot in range(4) if s.nes.ppu.oam[slot * 4] < 0xEF]
         self.assertEqual(len(live), 4, "the head was dropped at the top row")
         ys = sorted(s.nes.ppu.oam[slot * 4] for slot in live)
         self.assertEqual(ys, [0, 0, 7, 7],
@@ -1182,7 +1252,7 @@ class EmulatedProductionVblankBudget(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -1420,7 +1490,7 @@ class EmulatedStreamingScheduler(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -1618,7 +1688,7 @@ class EmulatedWorldNametableTiles(unittest.TestCase):
         for map_id in range(4):
             limit = 8
             while s.u8("demo_map") != map_id and limit:
-                s.press(BUTTON_A)
+                s.cycle_map()
                 limit -= 1
             if s.u8("demo_map") != map_id:
                 self.skipTest(f"could not select map {map_id}")
@@ -1631,7 +1701,7 @@ class EmulatedWorldNametableTiles(unittest.TestCase):
     def test_tiles_stay_correct_while_scrolling_in_all_directions(self):
         s = support.WorldSession()
         for _ in range(4):
-            s.press(BUTTON_A)
+            s.cycle_map()
         if s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
         for button, frames in ((BUTTON_RIGHT, 200), (BUTTON_DOWN, 200),
@@ -1652,7 +1722,7 @@ class EmulatedWorldNametableTiles(unittest.TestCase):
         for map_id in range(4):
             limit = 8
             while s.u8("demo_map") != map_id and limit:
-                s.press(BUTTON_A)
+                s.cycle_map()
                 limit -= 1
             if s.u8("demo_map") != map_id or s.u16("cam_x") != 0:
                 continue                    # only meaningful at cam_x = 0
@@ -1714,7 +1784,7 @@ class EmulatedWorldStability(unittest.TestCase):
         support.skip_if_quick(self, "the 36,230-frame player-only stability run")
         s = support.WorldSession()
         for _ in range(4):
-            s.press(BUTTON_A)
+            s.cycle_map()
         if s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -1888,7 +1958,7 @@ class EmulatedQueueRefusalIntegrity(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -2105,7 +2175,7 @@ class EmulatedOracleNegativeControls(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -2286,7 +2356,7 @@ class EmulatedRendererInvariants(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
         self.tiles = EmulatedWorldNametableTiles(
@@ -2373,7 +2443,7 @@ class EmulatedRendererInvariants(unittest.TestCase):
             s.release()
             limit = 8
             while s.u8("demo_map") != map_id and limit:
-                s.press(BUTTON_A)
+                s.cycle_map()
                 limit -= 1
             if s.u8("demo_map") != map_id:
                 continue
@@ -2518,8 +2588,32 @@ def _world_const(name):
     return int(raw[1:], 16) if raw.startswith("$") else int(raw)
 
 
+def _gen_const(name):
+    """A constant the asset compiler emits into world_defs.inc.
+
+    Separate from _world_const because these live in the GENERATED include:
+    the compiler owns them and the runtime asserts against them, so the test
+    must read the compiler's value rather than a copy.
+    """
+    inc = (support.REPO / "build" / "generated" / "world_defs.inc").read_text()
+    m = re.search(rf"^{name}\s*=\s*(\$?[0-9A-Fa-f]+)", inc, re.M)
+    assert m, f"{name} is not in the generated world_defs.inc"
+    raw = m.group(1)
+    return int(raw[1:], 16) if raw.startswith("$") else int(raw)
+
+
+def _authored_count(session):
+    """How many NPCs the map the session is on has authored."""
+    import world_routes as WR
+    maps, _ts, _w = WR.load()
+    here = next(n for n, m in maps.items()
+                if m["id"] == session.u8("demo_map"))
+    return len(maps[here].get("npcs") or [])
+
+
 ENT_MAX = _world_const("ENT_MAX")
 ENT_FREE = _world_const("ENT_FREE")
+NPC_PACE_ENVELOPE = _gen_const("NPC_PACE_ENVELOPE")
 ENT_BEH_STILL = _world_const("ENT_BEH_STILL")
 ENT_BEH_COUNT = _world_const("ENT_BEH_COUNT")
 REPO_ROOT = support.REPO
@@ -2616,21 +2710,82 @@ class EmulatedEntityTable(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
 
-    def test_the_table_starts_empty_and_the_control_state_adds_nothing(self):
-        self.assertEqual(self.s.u8("ent_state"), 0)
-        self.assertEqual(self.s.u8("ent_count"), 0,
-                         "state 0 is the control: the player and nothing else")
-        self.assertEqual(self.s.u8("ent_visible"), 0)
-        self.assertEqual(self.s.u8("ent_drawn"), 0)
+    def test_the_control_state_adds_no_benchmark_entities(self):
+        """STATE 0 IS NOW PRODUCTION, and the control's purpose survives.
+
+        Before M1-D.2 state 0 meant an empty table: the player and nothing
+        else. The table is no longer empty at boot because the PRODUCTION
+        population lives there -- the village's authored NPCs -- and
+        assignment 010 §2 makes that the normal gameplay population.
+
+        The original purpose was that the benchmark control contributes
+        nothing, and that is still exactly checkable: every entity present
+        must be an AUTHORED NPC, at its authored tile, and none may be a
+        benchmark entity. That is a stronger statement than "the count is
+        zero", because it also proves the two systems are the mutually
+        exclusive pair §2 requires rather than both loading at once.
+        """
+        s = self.s
+        self.assertEqual(s.u8("ent_state"), 0, "the ROM boots into state 0")
+
+        import world_routes as WR
+        maps, _ts, _w = WR.load()
+        here = next(n for n, m in maps.items()
+                    if m["id"] == s.u8("demo_map"))
+        authored = maps[here].get("npcs") or []
+
+        self.assertEqual(
+            s.u8("ent_count"), len(authored),
+            f"state 0 is production: the table should hold exactly the "
+            f"{len(authored)} NPCs authored for {here!r} and no benchmark "
+            f"entities")
+        # Every occupied slot must match an authored definition, which a
+        # benchmark entity could not: its position is a spawn-relative
+        # offset and its identity is its slot index.
+        for i in range(ENT_MAX):
+            d = s.u8("ent_def", i)
+            if d == ENT_FREE:
+                continue
+            self.assertLess(
+                d, len(authored),
+                f"slot {i} holds identity {d}, which is not an authored NPC "
+                f"of {here!r} -- a benchmark entity is in the production "
+                f"table")
+            want = authored[d]
+            got = (s.u8("ent_mt_x", i), s.u8("ent_mt_y", i))
+            # A pacer may have moved by its measured envelope.
+            dx = abs(got[0] - want["at"][0])
+            dy = abs(got[1] - want["at"][1])
+            self.assertLessEqual(
+                max(dx, dy), NPC_PACE_ENVELOPE,
+                f"slot {i} holds {want['name']!r} at {got}, more than the "
+                f"{NPC_PACE_ENVELOPE}-metatile pacing envelope from its "
+                f"authored {want['at']}")
 
     def test_every_benchmark_state_activates_the_population_it_promises(self):
         for want, count in enumerate(BENCH_COUNTS):
             self.assertTrue(select_state(self.s, want),
                             f"could not reach benchmark state {want}")
             self.s.nes.run_frames(4)
-            self.assertEqual(self.s.u8("ent_count"), count,
-                             f"state {want} should activate {count} entities")
-            self.assertLessEqual(count, ENT_MAX)
+            # CAPPED AT THE PRODUCTION TABLE. States 5 and 7 declare twelve
+            # -- the table size before M1-D.2 reduced it to eight so that
+            # production NPC state could fit the RAM reservation -- and now
+            # instantiate ENT_MAX of their twelve ROM-resident records.
+            # Approval §1 approves the cap. The test still checks that each
+            # state activates what it promises; what it promises is now the
+            # declared count OR the table, whichever is smaller.
+            # STATE 0 IS PRODUCTION, not an empty control: it holds the
+            # map's authored NPCs. Every other state is a benchmark fixture
+            # and holds exactly its declared count, capped at the table.
+            if want == 0:
+                expected = _authored_count(self.s)
+                why = "state 0 is production and holds the authored NPCs"
+            else:
+                expected = min(count, ENT_MAX)
+                why = (f"state {want} declares {count} and the table holds "
+                       f"{ENT_MAX}")
+            self.assertEqual(self.s.u8("ent_count"), expected,
+                             f"{why}, so it should activate {expected}")
 
     def test_the_cycle_returns_to_the_control_state(self):
         for _ in range(ENT_BENCH_STATES):
@@ -2638,23 +2793,48 @@ class EmulatedEntityTable(unittest.TestCase):
         self.assertEqual(self.s.u8("ent_state"), 0,
                          "SELECT must wrap, or a reviewer who overshoots is "
                          "stuck in the crowded state")
-        self.assertEqual(self.s.u8("ent_count"), 0)
+        # Wrapping to state 0 returns to PRODUCTION, so the authored
+        # population comes back rather than the table being left empty.
+        # That the benchmark entities are gone is what this asserts.
+        import world_routes as WR
+        maps, _ts, _w = WR.load()
+        here = next(n for n, m in maps.items()
+                    if m["id"] == self.s.u8("demo_map"))
+        authored = len(maps[here].get("npcs") or [])
+        self.assertEqual(
+            self.s.u8("ent_count"), authored,
+            f"wrapping to state 0 should restore {here!r}'s {authored} "
+            f"authored NPCs and no benchmark entities")
 
     def test_active_visible_and_rendered_are_three_different_numbers(self):
-        """The distributed layout puts three entities beyond the viewport on
-        the large map. If VISIBLE equalled ACTIVE the visibility test would be
-        doing nothing, and the per-entity draw cost would be charged for
-        entities that are not drawn."""
+        """If VISIBLE equalled ACTIVE the visibility test would be doing
+        nothing, and the per-entity draw cost would be charged for entities
+        that are not drawn.
+
+        THE FIXTURE CHANGED WITH THE CAPACITY, and the purpose did not. This
+        used to use state 5, the twelve distributed entities, whose records
+        9, 10 and 11 are the ones placed "far off screen: ACTIVE but never
+        VISIBLE". Capping the table at eight removes exactly those three, so
+        state 5 now reports active 8, visible 8, drawn 8 and proves nothing.
+        State 8 is the eight-active / three-rendered resource fixture, built
+        for precisely this distinction: it reports active 8, visible 3,
+        drawn 3. Approval §1 requires the verification purpose be retained
+        rather than the assertion relaxed, which is what this is.
+        """
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
-        self.assertTrue(select_state(self.s, 5), "12 distributed")
+        self.assertTrue(select_state(self.s, 8),
+                        "the eight-active / three-rendered fixture")
         self.assertTrue(sync_to_dma(self.s))
         active = self.s.u8("ent_count")
         visible = self.s.u8("ent_visible")
         drawn = self.s.u8("ent_drawn")
-        self.assertEqual(active, 12)
+        self.assertEqual(
+            active, ENT_MAX,
+            f"the fixture should fill the table; it holds {ENT_MAX} since "
+            f"M1-D.2 reduced it from twelve")
         self.assertLess(visible, active,
                         f"all {active} entities reported visible; the "
                         f"off-screen population is not being excluded")
@@ -2664,7 +2844,7 @@ class EmulatedEntityTable(unittest.TestCase):
 
     def test_the_per_frame_flags_agree_with_the_counts(self):
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         self.assertTrue(select_state(self.s, 5))
         # At the DMA: the per-frame flags and the counters are written as
         # ent_draw_all walks the table, so any other sampling point can catch
@@ -2691,7 +2871,7 @@ class EmulatedEntityTable(unittest.TestCase):
         before = [(self.s.u8("ent_mt_x", i), self.s.u8("ent_mt_y", i))
                   for i in range(self.s.u8("ent_count"))]
         self.assertTrue(before)
-        self.s.press(BUTTON_A)
+        self.s.cycle_map()
         self.s.nes.run_frames(6)
         self.assertEqual(self.s.u8("ent_count"), 8,
                          "the chosen population should follow the reviewer "
@@ -2725,7 +2905,7 @@ class EmulatedEntityRendering(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -2737,7 +2917,12 @@ class EmulatedEntityRendering(unittest.TestCase):
         s = self.s
         cam_x, cam_y = s.u16("cam_shown_x"), s.u16("cam_shown_y")
         out = []
-        for i in range(s.u8("ent_count")):
+        # THE WHOLE TABLE, NOT range(ent_count). `ent_count` is a POPULATION
+        # count since M1-D.2, and the activation policy leaves holes, so a
+        # prefix bound silently omits an occupied higher slot -- which would
+        # make this oracle expect fewer sprites than the engine correctly
+        # placed. The same mistake the runtime's own loops had.
+        for i in range(ENT_MAX):
             if not (s.u8("ent_flags", i) & ENT_F_ACTIVE):
                 continue
             off_x, off_y = s.u8("ent_off_x", i), s.u8("ent_off_y", i)
@@ -2904,7 +3089,7 @@ class EmulatedEntityNativeSpriteLimits(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -3007,7 +3192,7 @@ class EmulatedEntityOracleNegativeControls(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
         self.assertTrue(select_state(self.s, 5), "12 distributed")
@@ -3068,11 +3253,25 @@ class EmulatedEntityOracleNegativeControls(unittest.TestCase):
     def test_the_population_counts_are_not_simply_echoing_each_other(self):
         """If ent_visible were assigned from ent_count the four populations
         would be indistinguishable and every per-entity cost would be charged
-        against the wrong number. The distributed layout on the large map must
-        produce visible < active."""
+        against the wrong number. A fixture with off-screen entities must
+        produce visible < active.
+
+        THE FIXTURE CHANGED, NOT THE PURPOSE. The class selects state 5 --
+        twelve distributed -- whose off-screen entities are records 9, 10 and
+        11. M1-D.2's eight-slot table removes exactly those, so state 5 now
+        has every entity on screen and visible == active would pass a broken
+        engine. State 8 is the eight-active / three-rendered fixture and
+        reports visible 3 against active 8, which is the distinction this
+        test exists to defend.
+        """
+        self.assertTrue(select_state(self.s, 8),
+                        "the eight-active / three-rendered fixture")
         self.assertTrue(sync_to_dma(self.s))
-        self.assertEqual(self.s.u8("ent_count"), 12)
-        self.assertLess(self.s.u8("ent_visible"), self.s.u8("ent_count"))
+        self.assertEqual(self.s.u8("ent_count"), ENT_MAX)
+        self.assertLess(
+            self.s.u8("ent_visible"), self.s.u8("ent_count"),
+            "every active entity reported visible, so the visibility test "
+            "is not excluding the off-screen population")
 
     def test_the_crowded_layout_really_is_crowded(self):
         """The dropout claims rest on the crowded layout exceeding eight
@@ -3119,7 +3318,7 @@ class EmulatedEntityFrameBudget(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -3198,21 +3397,52 @@ class EmulatedEntityFrameBudget(unittest.TestCase):
         at 1,367; +8 crowded clean at 1,482; +12 crowded clean at 334;
         **+12 distributed overruns**, 2 missed deadlines on a southward walk.
 
-        Four times now this test has been the only thing that objected to a
-        capacity claim going stale. Nothing else in the suite cares what the
-        boundary is, so when it fails the response is to re-measure the series
-        and move it -- never to delete it.
+        Four times this test was the only thing that objected to a capacity
+        claim going stale, and it was never to be deleted when it failed --
+        the response was to re-measure and move the pin.
+
+        A FIFTH MOVE, AND A CHANGE OF KIND. M1-D.2 reduced the table from
+        twelve slots to eight, because twelve parallel arrays at twelve slots
+        left a ten-byte margin over the 512-byte RAM reservation and a single
+        new per-slot byte would have breached it. So the overrunning
+        population IS NO LONGER REACHABLE: state 5 still declares twelve
+        records but the table instantiates eight of them, and eight is
+        deadline-clean.
+
+        The honest consequence is that this stops being an overload
+        measurement and becomes a CAPACITY-ENFORCEMENT one. It now asserts
+        what is actually true and actually checkable: a state that declares
+        more than the table holds gets the table, and the qualified maximum
+        does not miss a deadline. Pretending to measure an overrun the ROM
+        can no longer produce would be worse than either.
+
+        THE TWELVE-ENTITY OVERRUN IS PRESERVED AS M1-D.0 EVIDENCE, which is
+        what assignment 010's approval §1 directs: the figures above were
+        measured on that build and stand. The remaining LIVE overload
+        coverage is the sprite-scanline kind -- the crowded layout still puts
+        two sprites per metasprite on one row and still causes real dropout,
+        which EmulatedEntityNativeSpriteLimits exercises.
         """
-        self.assertTrue(select_state(self.s, 5), "+12 NPCs")
+        # A state that DECLARES more than the table holds.
+        declared = BENCH_COUNTS[5]
+        self.assertGreater(
+            declared, ENT_MAX,
+            f"state 5 declares {declared} and the table holds {ENT_MAX}; "
+            f"this test needs a state that asks for more than fits")
+        self.assertTrue(select_state(self.s, 5), "+12 declared")
+        self.assertEqual(
+            self.s.u8("ent_count"), ENT_MAX,
+            f"state 5 declares {declared} but the table holds {ENT_MAX}, so "
+            f"the cap must be what is instantiated -- not a truncation that "
+            f"happens to fall out of a loop bound")
         self.s.press(BUTTON_START)
         self.walk(BUTTON_DOWN, 150)
         self.walk(BUTTON_UP, 150)
-        self.assertGreater(self.s.u16("missed_count"), 0,
-            "twelve distributed entities no longer miss a deadline. That is "
-            "good news, but the capacity recommendation rests on where this "
-            "boundary is -- re-measure the population series and move the "
-            "pin, as 008-A did at four, 008-B at eight, 008-C.1 back to "
-            "eight when the entities started moving, and 008-C.2 to twelve.")
+        self.assertEqual(
+            self.s.u16("missed_count"), 0,
+            f"the qualified maximum of {ENT_MAX} missed a deadline. The "
+            f"capacity recommendation rests on this being clean; re-measure "
+            f"the population series before changing the table size.")
 
     def test_four_six_and_eight_entities_are_deadline_clean(self):
         """The positive half of the same boundary.
@@ -3376,7 +3606,7 @@ class EmulatedStreamingCoordinateCache(unittest.TestCase):
         if "str_cam_col" not in self.s.sym:
             self.skipTest("this ROM has no coordinate cache")
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -3555,7 +3785,7 @@ class EmulatedCoordinateCacheNegativeControls(unittest.TestCase):
         if "str_cam_col" not in self.s.sym:
             self.skipTest("this ROM has no coordinate cache")
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -3771,7 +4001,7 @@ class EmulatedEntityStability(unittest.TestCase):
             self, "the 36,232-frame NPC-inclusive stability run")
         s = support.WorldSession()
         for _ in range(4):
-            s.press(BUTTON_A)
+            s.cycle_map()
         if s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
         if "ent_state" not in s.sym:
@@ -4143,7 +4373,7 @@ class EmulatedSelectiveParking(unittest.TestCase):
         if "ms_prev" not in self.s.sym:
             self.skipTest("this ROM has no selective parking")
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -4227,7 +4457,7 @@ class EmulatedSelectiveParking(unittest.TestCase):
         self.assertTrue(select_state(self.s, 7), "12 crowded")
         self.s.nes.run_frames(8)
         self.assert_consistent("crowded, before the scene change")
-        self.s.press(BUTTON_A)              # next map: a full scene load
+        self.s.cycle_map()              # next map: a full scene load
         self.s.nes.run_frames(10)
         self.assert_consistent("after the scene change")
 
@@ -4282,7 +4512,7 @@ class EmulatedSelectiveParkingClipping(unittest.TestCase):
         if "ms_prev" not in self.s.sym:
             self.skipTest("this ROM has no selective parking")
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -4802,7 +5032,7 @@ class EmulatedEntityMovementCoverage(unittest.TestCase):
         if ENT_BENCH_STATES < 10:
             self.skipTest("this ROM has no moving mixed fixture")
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -5155,7 +5385,7 @@ class EmulatedSpawnClamp(unittest.TestCase):
         support.require_world_build()
         self.s = support.WorldSession()
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -5285,11 +5515,17 @@ class EmulatedSpawnClamp(unittest.TestCase):
         for state in range(ENT_BENCH_STATES):
             self.assertTrue(select_state(s, state),
                             f"could not reach benchmark state {state}")
-            n = s.prg(counts + state)
+            declared = s.prg(counts + state)
+            # THE INSTANTIATED COUNT, NOT THE DECLARED ONE. States 5 and 7
+            # declare twelve; their twelve ROM-resident records are retained
+            # and `ent_set_state` caps the spawn at ENT_MAX. The records this
+            # test then checks are the ones actually spawned.
+            n = min(declared, ENT_MAX)
             layout = s.prg(layouts + state)
             self.assertEqual(s.u8("ent_count"), n,
-                             f"state {state} spawned {s.u8('ent_count')} of "
-                             f"{n} declared entities")
+                             f"state {state} declares {declared} and the "
+                             f"table holds {ENT_MAX}, so it should spawn "
+                             f"{n}; it spawned {s.u8('ent_count')}")
             if n == 0:
                 continue
             base = s.addr(LAYOUT_TABLES[layout])
@@ -5368,7 +5604,12 @@ class CacheOracle:
     def expected(self, state):
         """-> {slot: behaviour byte} for benchmark population `state`."""
         s = self.s
-        n = s.prg(s.addr("ent_bench_counts") + state)
+        # THE INSTANTIATED COUNT, NOT THE DECLARED ONE. `ent_bench_counts`
+        # still declares twelve for states 5 and 7 -- their twelve
+        # ROM-resident records are retained -- and `ent_set_state` caps the
+        # spawn at ENT_MAX. Expecting twelve slots to be populated made this
+        # oracle demand four entities that were never spawned.
+        n = min(s.prg(s.addr("ent_bench_counts") + state), ENT_MAX)
         if n == 0:
             return {}
         layout = s.prg(s.addr("ent_bench_layout") + state)
@@ -5401,7 +5642,7 @@ class EmulatedBehaviourCache(unittest.TestCase):
         self.s = support.WorldSession()
         self.oracle = CacheOracle(self.s)
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
 
@@ -5496,13 +5737,13 @@ class EmulatedBehaviourCache(unittest.TestCase):
         self.assertTrue(select_state(self.s, 5))
         self.assertCacheMatchesRom(5, "before the map change")
         for _ in range(3):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         self.assertCacheMatchesRom(self.s.u8("ent_state"),
                                    "after cycling the map")
         for _ in range(6):
             if self.s.u8("demo_map") == 4:
                 break
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         self.assertEqual(self.s.u8("demo_map"), 4)
         self.assertCacheMatchesRom(self.s.u8("ent_state"),
                                    "back on the large map")
@@ -5640,7 +5881,7 @@ class EmulatedBehaviourCacheNegativeControls(unittest.TestCase):
         self.s = support.WorldSession()
         self.oracle = CacheOracle(self.s)
         for _ in range(4):
-            self.s.press(BUTTON_A)
+            self.s.cycle_map()
         if self.s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
         if ENT_BENCH_STATES < 10:
@@ -5816,7 +6057,46 @@ class EmulatedMovingEntityStability(unittest.TestCase):
     BURST = 40
     STATE = 9                       # 8 active / 3 rendered, moving
     RENDERED = 3
-    RESERVATION = 4500
+
+    # THE SYNTHETIC RESERVATION WAS REVISED FROM 4,500 TO 3,750 BY THE
+    # ARCHITECT, in assignment 011's final architectural review §1 and §2.
+    #
+    # THIS IS A BUDGET REVISION AND NOT A CLAIM THAT 4,500 PASSED. The review
+    # says so in those words. What happened:
+    #
+    #   historical measured minimum   4,571 cycles   (008-C.2, no collision)
+    #   current measured minimum      4,081 cycles   (frame 32427 of 36,232)
+    #   deficit against the old 4,500   -419 cycles
+    #   margin against the new 3,750    +331 cycles
+    #   actual missed deadlines            0
+    #
+    # 750 cycles per frame are now allocated to collision processing out of
+    # the original 4,500-cycle future-system allocation, leaving 3,750 as the
+    # minimum remaining reserve for THIS synthetic workload.
+    #
+    # THE 490-CYCLE DIFFERENCE BETWEEN THE TWO MINIMA IS NOT AN ISOLATED
+    # COLLISION COST, and §1 forbids describing it as one without a
+    # demonstration. 4,571 was measured on a build with no map-transition
+    # service, no production NPC management and no collision; the current
+    # figure carries all three. The accounting is CUMULATIVE across them.
+    #
+    # THIS IS THE SYNTHETIC STRESS CONTRACT, NOT THE PRODUCTION ONE.
+    # Production qualification keeps 4,500 -- see EmulatedProductionVblank-
+    # Budget and tools/frame_budget.py -- and the authored overworld measures
+    # well inside it. Do not quote this number as a production figure.
+    RESERVATION = 3750
+    SUPERSEDED_RESERVATION = 4500
+
+    def test_the_revised_synthetic_reservation_is_the_approved_one(self):
+        """The revision is an architectural decision with a specific value,
+        so it is pinned rather than left as a bare literal. A later edit that
+        drifts this number is changing an approved contract."""
+        self.assertEqual(self.RESERVATION, 3750)
+        self.assertEqual(self.SUPERSEDED_RESERVATION, 4500)
+        self.assertEqual(
+            self.SUPERSEDED_RESERVATION - self.RESERVATION, 750,
+            "the approved allocation to collision processing is 750 cycles "
+            "per frame out of the original 4,500")
 
     def test_the_moving_eight_active_workload_sustains_the_full_run(self):
         support.skip_if_quick(
@@ -5825,7 +6105,7 @@ class EmulatedMovingEntityStability(unittest.TestCase):
         if ENT_BENCH_STATES < 10:
             self.skipTest("this ROM has no moving mixed fixture")
         for _ in range(4):
-            s.press(BUTTON_A)
+            s.cycle_map()
         if s.u8("demo_map") != 4:
             self.skipTest("could not select the large map")
         self.assertTrue(select_state(s, self.STATE),
@@ -7327,3 +7607,3428 @@ class EmulatedMalformedTransitionRecords(unittest.TestCase):
                          "a valid transition counted an engine error")
         self.assertEqual(s.u8("entry_valid"), 0,
                          "entry_valid was not consumed by player_init")
+
+
+def _npc_map_id():
+    """(id, name) of the map carrying the most authored NPCs.
+
+    THIS USED TO FIND THE MAP WHOSE POPULATION EXCEEDED THE SLOT TABLE, which
+    selected the bounded activation tier. M1-D.2 ships no such map: the tier
+    was measured and withdrawn -- it misses frame deadlines during row
+    streaming, and it requires a scrolling map because a map inside the
+    viewport has every NPC permanently eligible. See M1D2_REPORT.md.
+
+    What remains is the busiest tier-1 map, which is still the right subject
+    for stale-OAM, partial-visibility, duplicate and capacity checks.
+    """
+    import world_routes as WR
+    maps, _ts, _w = WR.load()
+    best = max(maps.items(), key=lambda kv: len(kv[1].get("npcs") or []))
+    name, m = best
+    assert len(m.get("npcs") or []) >= 4, (
+        f"the busiest map {name!r} authors only "
+        f"{len(m.get('npcs') or [])} NPCs; these tests need a real "
+        f"population to say anything")
+    return m["id"], name
+
+
+def _authored(session):
+    """(map name, authored NPC list) for the map the session is on.
+
+    THE ORACLE IS THE AUTHORED JSON, not other runtime state. §14 forbids
+    tests that compare engine state with an equivalent derivation from that
+    same state -- comparing `ent_mt_x` against the record the engine just
+    read would pass whatever the engine did with it.
+    """
+    import world_routes as WR
+    maps, _ts, _w = WR.load()
+    here = next(n for n, m in maps.items() if m["id"] == session.u8("demo_map"))
+    return here, (maps[here].get("npcs") or [])
+
+
+class EmulatedProductionNpcs(unittest.TestCase):
+    """Map-authored production NPCs. Assignment 010 §14.
+
+    Everything here is checked against `assets/world/maps/*.json` -- the
+    authored source -- so a wrong record read, a wrong field order or a
+    skipped initialization shows up rather than agreeing with itself.
+    """
+
+    BEH = {"still": 0, "anim": 1, "pace_h": 2, "pace_v": 3}
+    DIRS = {"down": 0, "up": 1, "left": 2, "right": 3}
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+
+    def slots(self):
+        return [i for i in range(ENT_MAX)
+                if self.s.u8("ent_def", i) != ENT_FREE]
+
+    def live_oam(self):
+        return [i for i in range(64) if self.s.nes.ppu.oam[i * 4] < 0xEF]
+
+    # ---- THREE TESTS WERE REMOVED FROM THIS CLASS, DELIBERATELY ----
+    #
+    #   test_identity_is_stable_across_deactivation_and_return
+    #   test_a_freed_slot_is_reused_and_higher_slots_keep_updating
+    #   test_activation_and_retention_boundaries_are_actually_crossed
+    #
+    # All three verified the BOUNDED ACTIVATION TIER: NPCs leaving and
+    # re-entering a window, slots freed out of order, and both boundaries
+    # being crossed. The tier is implemented and its negative controls still
+    # demonstrate the loop-bound and duplicate hazards -- but it is NOT
+    # SHIPPED, because it misses frame deadlines during row streaming on the
+    # only kind of map that can need it (a map inside the viewport has every
+    # NPC permanently eligible, so the capacity check refuses more than the
+    # table holds). M1D2_REPORT.md carries the measurements.
+    #
+    # Recorded here rather than removed quietly: this is a real coverage
+    # loss that returns with the feature, not a tidy-up. When they ran they
+    # observed 1,137 noncontiguous-occupancy frames and 10 activations.
+
+    # ------------------------------------------- correct per-map definitions
+
+    def test_each_map_instantiates_its_own_authored_population(self):
+        """§14: correct map-specific NPC definitions. Walking to another map
+        must bring that map's NPCs, not the previous map's."""
+        import world_routes as WR
+        maps, _ts, walkable = WR.load()
+        buttons = {"up": BUTTON_UP, "down": BUTTON_DOWN,
+                   "left": BUTTON_LEFT, "right": BUTTON_RIGHT}
+        checked = []
+        for src, dst in WR.ITINERARY:
+            here, authored = _authored(self.s)
+            self.assertEqual(here, src, f"expected {src}, in {here}")
+            # Only tier-1 maps are checked for an exact match; a tier-2 map
+            # instantiates a subset by design and is covered separately.
+            if len(authored) <= ENT_MAX:
+                self.assertEqual(
+                    self.s.u8("ent_count"), len(authored),
+                    f"{src!r} authored {len(authored)} NPCs but "
+                    f"{self.s.u8('ent_count')} are active")
+                for i in self.slots():
+                    d = self.s.u8("ent_def", i)
+                    self.assertLess(d, len(authored),
+                                    f"{src!r} slot {i} holds identity {d}, "
+                                    f"which it did not author")
+                checked.append(src)
+            conn = next(c for c in WR.connections(maps)
+                        if c["from"] == src and c["to"] == dst)
+            legs = WR.route(maps[src], walkable,
+                            (self.s.u8("player_mt_x"),
+                             self.s.u8("player_mt_y")), conn["at"])
+            self.assertTrue(legs, f"{conn['at']} unroutable in {src}")
+            total = sum(n for _d, n in legs)
+            taken, last = 0, None
+            for direction, n in legs:
+                for _ in range(n):
+                    taken += 1
+                    last = direction
+                    if taken == total:
+                        break
+                    tap_step(self.s, buttons[direction])
+                if taken == total:
+                    break
+            self.s.nes.set_buttons(0, buttons[last])
+            for _ in range(STEP_FRAMES * 2):
+                self.s.nes.run_frames(1)
+            self.s.nes.set_buttons(0, 0)
+            for _ in range(240):
+                self.s.nes.run_frames(1)
+                if (self.s.u8("demo_redraw") == 0
+                        and self.s.u8("fade_level") == 0):
+                    break
+        print(f"\n    per-map populations verified against the authored "
+              f"JSON on: {', '.join(checked)}")
+        self.assertGreaterEqual(len(checked), 4)
+
+    def test_every_field_of_every_authored_npc_reaches_its_slot(self):
+        """§9 and §14: position, facing, behaviour and flags all come from
+        the record. A field read at the wrong offset would still produce a
+        plausible NPC."""
+        here, authored = _authored(self.s)
+        self.assertTrue(authored, f"{here!r} authors no NPCs")
+        self.s.nes.run_frames(2)        # before any pacer has moved
+        by_id = {self.s.u8("ent_def", i): i for i in self.slots()}
+        for n, a in enumerate(authored):
+            self.assertIn(n, by_id, f"authored NPC {n} ({a['name']!r}) was "
+                                    f"not instantiated at all")
+            i = by_id[n]
+            self.assertEqual(
+                (self.s.u8("ent_mt_x", i), self.s.u8("ent_mt_y", i)),
+                tuple(a["at"]),
+                f"{a['name']!r} is not at its authored tile -- note these "
+                f"are ABSOLUTE map coordinates, not offsets from the spawn")
+            self.assertEqual(self.s.u8("ent_dir", i), self.DIRS[a["facing"]],
+                             f"{a['name']!r} faces the wrong way")
+            self.assertEqual(
+                self.s.u8("ent_beh", i), self.BEH[a["behaviour"]],
+                f"{a['name']!r}: the behaviour cache does not hold its "
+                f"authored classification")
+            flags = self.s.u8("ent_flags", i)
+            self.assertTrue(flags & ENT_F_ACTIVE, "slot is not active")
+            if "solid" in (a.get("flags") or []):
+                self.assertTrue(flags & 0x40, f"{a['name']!r} lost SOLID")
+
+    # ------------------------------------------------------- stable identity
+
+    def test_no_identity_is_ever_instantiated_twice(self):
+        """§9: duplicate active instances must be impossible. Two slots
+        holding one authored NPC would double its sprites and its cost."""
+        s = self.s
+        want, wname = _npc_map_id()
+        for _ in range(10):
+            if s.u8("demo_map") == want:
+                break
+            s.cycle_map()
+        self.assertEqual(
+            s.u8("demo_map"), want,
+            f"could not select {wname!r} (map {want}), the map whose "
+            f"authored population exceeds the slot table")
+        worst = 0
+        for btn in (BUTTON_DOWN, BUTTON_RIGHT):
+            s.nes.set_buttons(0, btn)
+            for _ in range(700):
+                s.nes.run_frames(1)
+                ids = [s.u8("ent_def", i) for i in self.slots()]
+                worst = max(worst, len(ids))
+                self.assertEqual(
+                    len(ids), len(set(ids)),
+                    f"identity duplicated across slots: {ids}")
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(4)
+        print(f"\n    no duplicate identity across 1,400 frames; peak "
+              f"occupancy {worst} of {ENT_MAX}")
+
+    # -------------------------------------------- slot reuse and holes, §7
+
+    # ----------------------------------------------- activation boundaries
+
+    # ----------------------------------------- rendering and stale sprites
+
+    def test_oam_never_retains_a_deactivated_npc(self):
+        """§9 and §11: no stale sprites after a slot is removed or reused.
+        The live OAM population must always be exactly the player plus the
+        NPCs the engine says it drew."""
+        s = self.s
+        want, wname = _npc_map_id()
+        for _ in range(10):
+            if s.u8("demo_map") == want:
+                break
+            s.cycle_map()
+        self.assertEqual(
+            s.u8("demo_map"), want,
+            f"could not select {wname!r} (map {want}), the map whose "
+            f"authored population exceeds the slot table")
+        samples = 0
+        s.nes.set_buttons(0, BUTTON_DOWN)
+        for _ in range(700):
+            s.nes.run_frames(1)
+            if not sync_to_dma(s):
+                continue
+            # THE ORACLE IS THE POSITIONS, NOT 4 x (1 + drawn).
+            # A metasprite straddling a screen edge legitimately places
+            # FEWER than four sprites -- that is what ms_draw_16x16_at
+            # exists to do -- so an equality against four-per-entity is
+            # wrong the moment anything is clipped. It passed here only
+            # because nothing was clipped in the sampled frames, which is
+            # exactly the kind of assertion that fails later for a good
+            # reason. Counting the quadrants each position admits catches a
+            # stale sprite AND survives clipping.
+            r = EmulatedEntityRendering()
+            r.s = s
+            (px, py), ents = r.snapshot()
+            expect = len(r.quadrants(px, py))
+            for _i, ex, ey in ents:
+                expect += len(r.quadrants(ex, ey))
+            live = self.live_oam()
+            self.assertEqual(
+                len(live), expect,
+                f"{len(live)} live OAM entries where the player and "
+                f"{len(ents)} active NPCs admit {expect} visible quadrants; "
+                f"a deactivated NPC's sprites were left behind")
+            self.assertEqual(
+                live, list(range(len(live))),
+                f"live OAM entries are not a contiguous prefix: {live}")
+            samples += 1
+            if samples >= 40:
+                break
+        s.nes.set_buttons(0, 0)
+        print(f"\n    OAM population matched the rendered count on "
+              f"{samples} sampled frames")
+        self.assertGreater(samples, 10, "too few frames sampled")
+
+    def test_a_partially_visible_npc_places_only_its_on_screen_quadrants(self):
+        """§14: partially visible sprites. An NPC straddling the viewport
+        edge must place fewer than four sprites, and the ones it places must
+        be on screen."""
+        s = self.s
+        want, wname = _npc_map_id()
+        for _ in range(10):
+            if s.u8("demo_map") == want:
+                break
+            s.cycle_map()
+        self.assertEqual(
+            s.u8("demo_map"), want,
+            f"could not select {wname!r} (map {want}), the map whose "
+            f"authored population exceeds the slot table")
+        r = EmulatedEntityRendering()
+        r.s = s
+        straddled = 0
+        for btn in (BUTTON_DOWN, BUTTON_RIGHT, BUTTON_UP, BUTTON_LEFT):
+            s.nes.set_buttons(0, btn)
+            for _ in range(400):
+                s.nes.run_frames(1)
+                if not sync_to_dma(s):
+                    continue
+                (px, py), ents = r.snapshot()
+                expect = len(r.quadrants(px, py))
+                saw = False
+                for _i, ex, ey in ents:
+                    q = r.quadrants(ex, ey)
+                    expect += len(q)
+                    if 0 < len(q) < 4:
+                        saw = True          # genuinely straddling an edge
+                if saw:
+                    straddled += 1
+                # The placed sprites must be exactly what the positions
+                # admit, straddlers included.
+                self.assertEqual(
+                    len(self.live_oam()), expect,
+                    "a clipped NPC placed the wrong number of quadrants")
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(4)
+        print(f"\n    frames with a genuinely straddling NPC: {straddled}")
+        # A VACUOUS PASS IS THE FAILURE MODE HERE. The first version of this
+        # test counted `ent_visible > ent_drawn`, found zero frames, and
+        # asserted nothing -- it would have passed with the clipping logic
+        # deleted.
+        self.assertGreater(
+            straddled, 0,
+            "no NPC ever straddled a screen edge, so partial visibility was "
+            "not exercised; the walk does not take the camera past an NPC")
+
+    # ------------------------------------------------- capacity behaviour
+
+    def test_the_table_is_never_overfilled_and_nothing_is_refused(self):
+        """§7 and §4: a bounded policy, and `npc_refused` is a diagnostic
+        backstop rather than an ordinary outcome -- the compiler rejects any
+        authored map where overflow is reachable."""
+        s = self.s
+        want, wname = _npc_map_id()
+        for _ in range(10):
+            if s.u8("demo_map") == want:
+                break
+            s.cycle_map()
+        self.assertEqual(
+            s.u8("demo_map"), want,
+            f"could not select {wname!r} (map {want}), the map whose "
+            f"authored population exceeds the slot table")
+        peak = 0
+        for btn in (BUTTON_DOWN, BUTTON_RIGHT, BUTTON_UP):
+            s.nes.set_buttons(0, btn)
+            for _ in range(500):
+                s.nes.run_frames(1)
+                peak = max(peak, s.u8("ent_count"))
+                self.assertLessEqual(
+                    s.u8("ent_count"), ENT_MAX,
+                    "more entities active than the table holds")
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(4)
+        print(f"\n    peak active population {peak} of {ENT_MAX}; "
+              f"npc_refused {s.u8('npc_refused')}")
+        self.assertEqual(
+            s.u8("npc_refused"), 0,
+            "an eligible NPC was refused a slot during ordinary traversal")
+        self.assertEqual(s.u8("demo_errors"), 0, "an engine error was counted")
+
+    # --------------------------------------- transitions, §10 and §14
+
+    def test_the_first_visible_destination_frame_has_the_destination_npcs(self):
+        """§10: the source map's population is replaced during the scene
+        load, so the first frame the player sees already carries coherent
+        destination NPCs -- not the previous map's."""
+        import world_routes as WR
+        maps, _ts, walkable = WR.load()
+        conn = next(c for c in WR.connections(maps)
+                    if c["from"] == "village" and c["to"] == "interior")
+        dest_authored = len(maps["interior"].get("npcs") or [])
+        s = self.s
+        legs = WR.route(maps["village"], walkable,
+                        (s.u8("player_mt_x"), s.u8("player_mt_y")), conn["at"])
+        buttons = {"up": BUTTON_UP, "down": BUTTON_DOWN,
+                   "left": BUTTON_LEFT, "right": BUTTON_RIGHT}
+        total = sum(n for _d, n in legs)
+        taken, last = 0, None
+        for direction, n in legs:
+            for _ in range(n):
+                taken += 1
+                last = direction
+                if taken == total:
+                    break
+                tap_step(s, buttons[direction])
+            if taken == total:
+                break
+        m0 = s.u8("demo_map")
+        saw_blank, first = False, None
+        s.nes.set_buttons(0, buttons[last])
+        for _ in range(200):
+            s.nes.run_frames(1)
+            rendering = bool(s.nes.ppu.mask & 0x18)
+            if not rendering:
+                saw_blank = True
+            if s.u8("demo_map") != m0:
+                s.nes.set_buttons(0, 0)
+            if saw_blank and rendering and s.u8("demo_map") != m0:
+                first = True
+                break
+        s.nes.set_buttons(0, 0)
+        self.assertTrue(first, "never reached a visible destination frame")
+        self.assertEqual(s.u8("demo_map"), maps["interior"]["id"])
+        self.assertEqual(
+            s.u8("ent_count"), dest_authored,
+            f"the first visible interior frame holds {s.u8('ent_count')} "
+            f"NPCs; the interior authors {dest_authored}")
+        for i in self.slots():
+            self.assertLess(
+                s.u8("ent_def", i), dest_authored,
+                f"slot {i} holds identity {s.u8('ent_def', i)}, which the "
+                f"interior did not author -- a source-map NPC survived the "
+                f"transition")
+
+
+# ===========================================================================
+# M1-D.3 entity collision. Assignment 011, approval §8.
+# ===========================================================================
+def _collision_world():
+    """(maps by name, walkable metatile names) from the AUTHORED source.
+
+    The oracle for solidity is the authored JSON, never other runtime state:
+    asking the engine which of its entities are solid and then checking that
+    those are the ones that blocked would pass whatever the engine did.
+    """
+    import world_routes as WR
+    maps, _ts, walkable = WR.load()
+    return maps, walkable
+
+
+def _tile_path(m, walkable, start, goal, avoid=()):
+    """The shared router, in tools/world_routes.
+
+    `avoid` defaults to empty because a test that always routed around NPCs
+    could never walk into one. Pass `_parked(...)` when the point is merely
+    to GET somewhere: a route through a stationary solid NPC can never be
+    completed, and recomputing it after each refusal does not help.
+    """
+    import world_routes as WR
+    return WR.tile_path(m, walkable, start, goal, avoid)
+
+
+_NAV_BUTTON = {(0, -1): BUTTON_UP, (0, 1): BUTTON_DOWN,
+               (-1, 0): BUTTON_LEFT, (1, 0): BUTTON_RIGHT}
+
+
+def _navigate(s, m, walkable, goal, tries=16, avoid=()):
+    """Closed-loop navigation to `goal`. -> True if the player arrived.
+
+    Every step is tapped and then confirmed against the player's own
+    metatile. An open-loop walk desynchronises permanently the first time a
+    step is refused, which is exactly what collision now makes possible.
+    """
+    for _ in range(tries):
+        here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        if here == goal:
+            return True
+        path = _tile_path(m, walkable, here, goal, avoid)
+        if not path:
+            return False
+        for nxt in path:
+            cur = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+            btn = _NAV_BUTTON.get((nxt[0] - cur[0], nxt[1] - cur[1]))
+            if btn is None:
+                break
+            tap_step(s, btn)
+            if (s.u8("player_mt_x"), s.u8("player_mt_y")) != nxt:
+                break
+        else:
+            return (s.u8("player_mt_x"), s.u8("player_mt_y")) == goal
+    return (s.u8("player_mt_x"), s.u8("player_mt_y")) == goal
+
+
+def _here(s):
+    """(map name, authored NPC list) for the map the session is on."""
+    maps, _walkable = _collision_world()
+    name = next(n for n, m in maps.items() if m["id"] == s.u8("demo_map"))
+    return name, maps[name], (maps[name].get("npcs") or [])
+
+
+def _parked(npcs):
+    """Tiles held for the life of the scene by a stationary solid NPC."""
+    import world_routes as WR
+    return WR.parked_tiles(npcs)
+
+
+def _solid_slots(s):
+    """Runtime slots holding an ACTIVE SOLID entity -> {slot: (x, y)}."""
+    out = {}
+    for i in range(ENT_MAX):
+        f = s.u8("ent_flags", i)
+        if (f & ENT_F_ACTIVE) and (f & ENT_F_SOLID):
+            out[i] = (s.u8("ent_mt_x", i), s.u8("ent_mt_y", i))
+    return out
+
+
+_DIR_DELTA = {0: (0, 1), 1: (0, -1), 2: (-1, 0), 3: (1, 0)}
+
+
+def _reservations(s):
+    """Destination each solid mover has reserved -> {who: (x, y)}.
+
+    Derived the same way the engine derives it -- metatile plus the facing's
+    delta while a step is in progress -- because that is the contract being
+    checked. The player is included under the key "player".
+    """
+    out = {}
+    if s.u8("player_step"):
+        dx, dy = _DIR_DELTA[s.u8("player_move_dir")]
+        out["player"] = (s.u8("player_mt_x") + dx, s.u8("player_mt_y") + dy)
+    for i in range(ENT_MAX):
+        f = s.u8("ent_flags", i)
+        if not ((f & ENT_F_ACTIVE) and (f & ENT_F_SOLID)):
+            continue
+        if not s.u8("ent_step", i):
+            continue
+        dx, dy = _DIR_DELTA[s.u8("ent_dir", i)]
+        out[i] = (s.u8("ent_mt_x", i) + dx, s.u8("ent_mt_y", i) + dy)
+    return out
+
+
+class EmulatedEntityCollision(unittest.TestCase):
+    """Entity-to-entity and player-to-entity collision. Approval §8.
+
+    Solidity is read from the AUTHORED JSON. Positions are read from the
+    engine. The two are never derived from each other.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+
+    # -- the player against a solid NPC ---------------------------------
+    def _stationary_solid(self, s):
+        """An authored stationary solid NPC and a reachable tile beside it."""
+        name, m, npcs = _here(s)
+        maps, walkable = _collision_world()
+        for npc in npcs:
+            if "solid" not in (npc.get("flags") or []):
+                continue
+            if npc.get("behaviour") not in ("still", "anim"):
+                continue        # a pacer would walk off the tile mid-test
+            tx, ty = npc["at"]
+            for (dx, dy), btn in _NAV_BUTTON.items():
+                stand = (tx - dx, ty - dy)
+                here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+                if _tile_path(m, walkable, here, stand,
+                              _parked(npcs)) is not None:
+                    return m, walkable, npc, stand, btn
+        return None
+
+    def test_the_player_cannot_enter_a_solid_npcs_tile(self):
+        s = self.s
+        found = self._stationary_solid(s)
+        self.assertIsNotNone(found, "no reachable stationary solid NPC")
+        m, walkable, npc, stand, btn = found
+        self.assertTrue(
+            _navigate(s, m, walkable, stand, avoid=_parked(_here(s)[2])),
+            f"could not reach {stand}, beside the NPC at {npc['at']}")
+        before = s.u16("occ_player_blk")
+        for _ in range(6):
+            tap_step(s, btn)
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), stand,
+                         f"the player entered the tile of the solid NPC at "
+                         f"{npc['at']}")
+        self.assertGreater(
+            s.u16("occ_player_blk"), before,
+            "the step was refused but not counted as an OCCUPANCY refusal, "
+            "so terrain must have refused it instead -- the test is not "
+            "measuring what it claims")
+        print(f"\n    player held against the solid NPC at {npc['at']} from "
+              f"{stand}: {s.u16('occ_player_blk') - before} occupancy "
+              f"refusals, player did not move")
+
+    def test_a_refused_step_leaves_no_partial_movement(self):
+        """§2: a valid step in progress is never cancelled, and a refused one
+        never starts. So a blocked player has step 0 and offset 0 -- never a
+        half-committed metatile."""
+        s = self.s
+        found = self._stationary_solid(s)
+        self.assertIsNotNone(found)
+        m, walkable, npc, stand, btn = found
+        self.assertTrue(_navigate(s, m, walkable, stand,
+                                  avoid=_parked(_here(s)[2])))
+        bad = []
+        s.nes.set_buttons(0, btn)
+        for _ in range(90):
+            s.nes.run_frames(1)
+            if (s.u8("player_mt_x"), s.u8("player_mt_y")) != stand:
+                bad.append(("moved", s.u8("player_mt_x"),
+                            s.u8("player_mt_y")))
+                break
+            if s.u8("player_step") or s.u8("player_off_x") \
+                    or s.u8("player_off_y"):
+                bad.append(("partial", s.u8("player_step"),
+                            s.u8("player_off_x"), s.u8("player_off_y")))
+                break
+        s.nes.set_buttons(0, 0)
+        self.assertEqual(bad, [], f"a refused step left partial state: {bad}")
+
+    def test_the_player_faces_the_npc_that_blocked_it(self):
+        """§3 asks that responsiveness be preserved. player_try_step assigns
+        player_dir before any check, so the player turns to face a direction
+        it cannot walk in -- the acknowledgement that the press was seen."""
+        s = self.s
+        found = self._stationary_solid(s)
+        self.assertIsNotNone(found)
+        m, walkable, npc, stand, btn = found
+        self.assertTrue(_navigate(s, m, walkable, stand,
+                                  avoid=_parked(_here(s)[2])))
+        want = {BUTTON_DOWN: 0, BUTTON_UP: 1,
+                BUTTON_LEFT: 2, BUTTON_RIGHT: 3}[btn]
+        for _ in range(3):
+            tap_step(s, btn)
+        self.assertEqual(s.u8("player_dir"), want,
+                         "the player must face the direction it was refused "
+                         "in, not the direction it last walked")
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), stand)
+
+    def test_held_input_resumes_movement_without_a_re_press(self):
+        """§3: "Held directional input must resume movement automatically
+        when occupancy permits."
+
+        Blocked by the NPC, then turned away WITHOUT releasing -- the step
+        must start on the first idle frame that allows it, because
+        start_step_if_idle re-enters player_try_step every idle frame.
+        """
+        s = self.s
+        found = self._stationary_solid(s)
+        self.assertIsNotNone(found)
+        m, walkable, npc, stand, btn = found
+        self.assertTrue(_navigate(s, m, walkable, stand,
+                                  avoid=_parked(_here(s)[2])))
+        # Hold into the NPC long enough that a frame-count-based test would
+        # have given up, then hold the opposite way with no neutral frame.
+        s.nes.set_buttons(0, btn)
+        s.nes.run_frames(60)
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), stand,
+                         "still expected to be blocked")
+        # THE ESCAPE DIRECTION MUST BE WALKABLE. The first version just took
+        # the opposite of the blocked direction, which on the village put the
+        # player at (3,0) pressing UP off the top of the map -- a terrain
+        # refusal, so the test reported the input path as stuck when it was
+        # the fixture that was wrong.
+        import world_routes as WR
+        free = WR.grid_of(m, walkable)
+        parked = _parked(_here(s)[2])
+        escape = None
+        for (dx, dy), cand_btn in _NAV_BUTTON.items():
+            cand = (stand[0] + dx, stand[1] + dy)
+            if cand in free and cand not in parked \
+                    and cand != tuple(npc["at"]):
+                escape = (cand, cand_btn)
+                break
+        self.assertIsNotNone(
+            escape,
+            f"{stand} has no walkable unoccupied neighbour other than the "
+            f"NPC at {npc['at']}, so this test cannot run here")
+        cand, cand_btn = escape
+        s.nes.set_buttons(0, cand_btn)   # no release between the two
+        s.nes.run_frames(STEP_FRAMES + 4)
+        s.nes.set_buttons(0, 0)
+        self.assertEqual(
+            (s.u8("player_mt_x"), s.u8("player_mt_y")), cand,
+            f"the player did not reach {cand} after the direction changed "
+            f"under a HELD button, so a refusal left the input path stuck")
+
+    # -- non-solid NPCs --------------------------------------------------
+    def test_a_non_solid_npc_obstructs_nothing(self):
+        """§2 and §7: a non-solid NPC obstructs no entity and must never be
+        treated as a solid obstacle. The village authors exactly one."""
+        s = self.s
+        maps, walkable = _collision_world()
+        cand = []
+        for name, m in maps.items():
+            for npc in (m.get("npcs") or []):
+                if "solid" not in (npc.get("flags") or []):
+                    cand.append((name, m, npc))
+        self.assertTrue(cand,
+                        "no non-solid NPC is authored anywhere, so the "
+                        "non-solid contract is not exercised by any data "
+                        "the ROM loads")
+        name, m, npc = cand[0]
+        # Reach that map.
+        for _ in range(12):
+            if s.u8("demo_map") == m["id"]:
+                break
+            s.cycle_map()
+        self.assertEqual(s.u8("demo_map"), m["id"],
+                         f"could not reach {name}")
+        goal = tuple(npc["at"])
+        before = s.u16("occ_player_blk")
+        self.assertTrue(
+            _navigate(s, m, walkable, goal,
+                      avoid=_parked(m.get("npcs") or [])),
+            f"the player could not stand on the non-solid NPC at {goal}; "
+            f"it is being treated as a solid obstacle")
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), goal)
+        self.assertEqual(
+            s.u16("occ_player_blk"), before,
+            "walking onto a non-solid NPC produced an occupancy refusal")
+        print(f"\n    player stood on the non-solid NPC {npc.get('name')!r} "
+              f"at {goal} in {name}, 0 occupancy refusals")
+
+    # -- entity against entity -------------------------------------------
+    def test_no_two_solid_entities_ever_share_a_metatile(self):
+        """The core invariant, sampled every frame of a long walk.
+
+        Includes the player, which is always solid and has no slot. A
+        population that merely starts disjoint proves nothing -- the
+        interesting failure is two movers committing to the same tile.
+        """
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        clash = []
+        frames = 0
+        seq = [BUTTON_DOWN, BUTTON_RIGHT, BUTTON_UP, BUTTON_LEFT]
+        for lap in range(8):
+            s.nes.set_buttons(0, seq[lap % 4])
+            for _ in range(150):
+                s.nes.run_frames(1)
+                frames += 1
+                occ = _solid_slots(s)
+                pos = list(occ.values())
+                pos.append((s.u8("player_mt_x"), s.u8("player_mt_y")))
+                if len(set(pos)) != len(pos):
+                    dup = [q for q in set(pos) if pos.count(q) > 1]
+                    clash.append((frames, dup, dict(occ)))
+                    if len(clash) > 3:
+                        break
+            if clash:
+                break
+        s.nes.set_buttons(0, 0)
+        self.assertEqual(clash, [],
+                         f"solid entities shared a metatile: {clash[:3]}")
+        print(f"\n    {frames} frames on {name}: no two solid entities "
+              f"(player included) ever shared a metatile")
+
+    def test_no_two_solid_movers_reserve_the_same_destination(self):
+        """§5 asks that contradictory reservations be ruled out.
+
+        Two movers whose derived destinations coincide would mean both were
+        allowed to claim one tile, which is the failure the reservation half
+        of the query exists to prevent.
+        """
+        s = self.s
+        bad = []
+        frames = 0
+        seq = [BUTTON_RIGHT, BUTTON_DOWN, BUTTON_LEFT, BUTTON_UP]
+        for lap in range(8):
+            s.nes.set_buttons(0, seq[lap % 4])
+            for _ in range(150):
+                s.nes.run_frames(1)
+                frames += 1
+                res = _reservations(s)
+                vals = list(res.values())
+                if len(set(vals)) != len(vals):
+                    bad.append((frames, res))
+                    break
+                # A reservation must also never land on an occupied tile.
+                occ = set(_solid_slots(s).values())
+                occ.add((s.u8("player_mt_x"), s.u8("player_mt_y")))
+                for who, dest in res.items():
+                    src = ((s.u8("player_mt_x"), s.u8("player_mt_y"))
+                           if who == "player"
+                           else (s.u8("ent_mt_x", who),
+                                 s.u8("ent_mt_y", who)))
+                    if dest in occ - {src}:
+                        bad.append((frames, "reserved an occupied tile",
+                                    who, dest))
+                        break
+            if bad:
+                break
+        s.nes.set_buttons(0, 0)
+        self.assertEqual(bad, [], f"contradictory reservations: {bad[:3]}")
+        print(f"\n    {frames} frames: no two solid movers ever reserved one "
+              f"destination, and no reservation landed on an occupied tile")
+
+    def test_an_npc_step_into_the_player_is_refused_and_counted(self):
+        """§5: a solid NPC may not enter the player's tile.
+
+        The player parks on a pacer's axis and presses nothing. The pacer
+        alternates toward and away from it, so the toward attempts must be
+        refused -- and counted as occupancy refusals, not terrain ones.
+        """
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        # APPROACH TILE AND PUSH DIRECTION ARE BOTH TRIED, not computed and
+        # committed to. A pacer can be pushed against the map edge and pinned
+        # there -- blocked by the edge on one side and by the player on the
+        # other -- and it then permanently occupies the tile the test wanted
+        # to stand on. The first version asserted on reaching (0,9) and
+        # failed for exactly that reason, which is a finding about
+        # displacement rather than a defect.
+        pacer = None
+        tried = []
+        for npc in npcs:
+            if npc.get("behaviour") != "pace_h":
+                continue
+            if "solid" not in (npc.get("flags") or []):
+                continue
+            hx, hy = npc["at"]
+            for off, push in ((-2, BUTTON_RIGHT), (2, BUTTON_LEFT),
+                              (-3, BUTTON_RIGHT), (3, BUTTON_LEFT),
+                              (-4, BUTTON_RIGHT), (4, BUTTON_LEFT)):
+                stand = (hx + off, hy)
+                here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+                if _tile_path(m, walkable, here, stand,
+                              _parked(npcs)) is None:
+                    continue
+                if _navigate(s, m, walkable, stand, avoid=_parked(npcs)):
+                    pacer = (npc, stand, push)
+                    break
+                tried.append((stand, (s.u8("player_mt_x"),
+                                      s.u8("player_mt_y"))))
+            if pacer:
+                break
+        self.assertIsNotNone(
+            pacer,
+            f"could not reach any approach tile on a solid pacer's row in "
+            f"{name}; attempted {tried}")
+        before = s.u16("occ_npc_blk")
+        shared = []
+        # BODY-BLOCK, DO NOT PARK. A pacer commits its reversed facing before
+        # its first step, so an NPC authored at x facing RIGHT actually
+        # oscillates over x-1..x and never attempts x+1. Parking on x+1 --
+        # which the first version of this test did -- blocks nothing, and the
+        # test correctly reported that it had exercised no NPC-side collision
+        # at all rather than passing vacuously.
+        #
+        # Holding the direction INTO the pacer's range instead lets the player
+        # step in whenever the pacer is at the far end, and then the pacer's
+        # next step toward the player is refused. That is also the adversarial
+        # case §6 warns about, so it is the right thing to measure.
+        s.nes.set_buttons(0, push)
+        for _ in range(1200):
+            s.nes.run_frames(1)
+            me = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+            for q in _solid_slots(s).values():
+                if q == me:
+                    shared.append((me, q))
+        s.nes.set_buttons(0, 0)
+        got = s.u16("occ_npc_blk") - before
+        self.assertEqual(shared, [],
+                         f"a solid NPC stood on the player's metatile: "
+                         f"{shared[:3]}")
+        self.assertGreater(
+            got, 0,
+            f"no NPC step was refused by occupancy in 1200 frames with the "
+            f"player pushing into the range of the pacer authored at "
+            f"{npc['at']}, so this test did not exercise NPC-side collision "
+            f"at all")
+        print(f"\n    player body-blocking the pacer authored at "
+              f"{npc['at']} from {stand}: {got} NPC steps refused by "
+              f"occupancy, 0 frames sharing a tile")
+
+    def test_occupancy_refusals_are_counted_apart_from_terrain(self):
+        """The counters must distinguish the two, because `player_blocked`
+        has always counted terrain refusals and conflating them would hide
+        whichever is smaller."""
+        s = self.s
+        # Walking into the map edge is terrain, never occupancy.
+        before_occ = s.u16("occ_player_blk")
+        before_all = s.u16("player_blocked")
+        s.nes.set_buttons(0, BUTTON_UP)
+        s.nes.run_frames(STEP_FRAMES * 14)
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(4)
+        self.assertGreater(s.u16("player_blocked"), before_all,
+                           "walking north off the map should refuse steps")
+        self.assertEqual(
+            s.u16("occ_player_blk"), before_occ,
+            "a TERRAIN refusal incremented the occupancy counter, so the "
+            "two kinds of refusal are not distinguishable")
+
+    def test_every_counter_is_consistent_with_its_parts(self):
+        """occ_queries must account for every refusal, and the two refusal
+        kinds must sum to no more than the queries that produced them."""
+        s = self.s
+        s.nes.set_buttons(0, BUTTON_DOWN)
+        s.nes.run_frames(400)
+        s.nes.set_buttons(0, 0)
+        q = s.u16("occ_queries")
+        src = s.u16("occ_src_refuse")
+        dst = s.u16("occ_dst_refuse")
+        pblk = s.u16("occ_player_blk")
+        nblk = s.u16("occ_npc_blk")
+        self.assertGreater(q, 0, "no occupancy query ran at all")
+        self.assertLessEqual(src + dst, q,
+                             f"{src + dst} refusals from {q} queries")
+        self.assertEqual(
+            src + dst, pblk + nblk,
+            f"every refusal belongs to exactly one asker: "
+            f"{src} source + {dst} reservation = {src + dst}, but "
+            f"{pblk} player + {nblk} NPC = {pblk + nblk}")
+        print(f"\n    {q} queries, {src} source + {dst} reservation "
+              f"refusals = {pblk} player + {nblk} NPC")
+
+
+class EmulatedBlockedNpcAnimation(unittest.TestCase):
+    """§6: "Measure blocked turn frequency and verify coherent standing and
+    walking animation."
+
+    A blocked NPC must not keep playing a walk cycle while standing still --
+    that is the classic "running on the spot" artefact. `anim_advance`
+    already prevents it: with `ent_step` zero and a behaviour other than
+    `ENT_BEH_ANIM`, it writes POSE_STAND unconditionally. This pins that,
+    because the pose is now reachable far more often than it was.
+
+    The oracle is the AUTHORED behaviour class, read from the map JSON, not
+    the engine's cached `ent_beh`.
+    """
+
+    POSE_STAND = 0
+    BEH_ANIM = 1
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+
+    def test_a_blocked_pacer_stands_rather_than_walking_on_the_spot(self):
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        authored = {i: n for i, n in enumerate(npcs)}
+
+        pacer = None
+        for i, n in authored.items():
+            if n.get("behaviour") != "pace_h":
+                continue
+            if "solid" not in (n.get("flags") or []):
+                continue
+            hx, hy = n["at"]
+            for off, push in ((-2, BUTTON_RIGHT), (2, BUTTON_LEFT),
+                              (-3, BUTTON_RIGHT), (3, BUTTON_LEFT)):
+                stand = (hx + off, hy)
+                if _tile_path(m, walkable,
+                              (s.u8("player_mt_x"), s.u8("player_mt_y")),
+                              stand, _parked(npcs)) is None:
+                    continue
+                if _navigate(s, m, walkable, stand, avoid=_parked(npcs)):
+                    pacer = (i, n, stand, push)
+                    break
+            if pacer:
+                break
+        self.assertIsNotNone(pacer,
+                             f"no reachable approach tile on a solid "
+                             f"pacer's row in {name}")
+        idx, npc, stand, push = pacer
+
+        bad = []
+        idle_frames = 0
+        was_idle = False
+        s.nes.set_buttons(0, push)
+        for _ in range(900):
+            s.nes.run_frames(1)
+            slot = next((j for j in range(ENT_MAX)
+                         if (s.u8("ent_flags", j) & ENT_F_ACTIVE)
+                         and s.u8("ent_def", j) == idx), None)
+            if slot is None:
+                break                       # left the map; stop sampling
+            if s.u8("ent_step", slot):
+                was_idle = False
+                continue                    # genuinely walking
+
+            # TWO CONSECUTIVE IDLE SAMPLES, and the second is the one that
+            # counts.
+            #
+            # `anim_advance` forces POSE_STAND whenever `ent_step` is zero and
+            # the behaviour is not ENT_BEH_ANIM, so the invariant holds at the
+            # END of each slot's update. But `run_frames(1)` lands on a PPU
+            # frame boundary, which is NOT the end of the main loop's work --
+            # it can fall between `step_advance` clearing `ent_step` and
+            # `anim_advance` running, where the pose is still last frame's
+            # step pose. That window is one frame wide and legitimate.
+            #
+            # Requiring the pacer to have been idle on the PREVIOUS sample too
+            # excludes exactly that window and nothing else: a pacer walking
+            # on the spot would hold a step pose on every sample, which this
+            # still catches. M1-D.4-A exposed the race by shifting the main
+            # loop's phase slightly; the engine behaviour did not change.
+            if not was_idle:
+                was_idle = True
+                continue
+            idle_frames += 1
+            pose = s.u8("ent_pose", slot)
+            if pose != self.POSE_STAND:
+                bad.append((pose, s.u8("ent_mt_x", slot),
+                            s.u8("ent_mt_y", slot)))
+        s.nes.set_buttons(0, 0)
+
+        self.assertGreater(idle_frames, 100,
+                           f"only {idle_frames} idle frames observed; this "
+                           f"test did not watch a standing NPC")
+        self.assertEqual(
+            bad[:5], [],
+            f"the pacer authored at {npc['at']} held a WALK pose while "
+            f"standing still on {len(bad)} of {idle_frames} idle frames: "
+            f"{bad[:5]}. A blocked NPC walking on the spot is the artefact "
+            f"§6 asks to be ruled out")
+        print(f"\n    {idle_frames} idle frames watched on the pacer "
+              f"authored at {npc['at']}: POSE_STAND on every one")
+
+    def test_an_anim_npc_still_animates_while_standing(self):
+        """THE DISCRIMINATING CASE. `anim` is *supposed* to animate in place,
+        so a test that only demanded POSE_STAND while idle would be
+        satisfied by an engine that had stopped animating altogether."""
+        s = self.s
+        name, m, npcs = _here(s)
+        targets = [i for i, n in enumerate(npcs)
+                   if n.get("behaviour") == "anim"]
+        self.assertTrue(targets, f"{name} authors no anim NPC")
+        poses = set()
+        for _ in range(240):
+            s.nes.run_frames(1)
+            for i in targets:
+                slot = next((j for j in range(ENT_MAX)
+                             if (s.u8("ent_flags", j) & ENT_F_ACTIVE)
+                             and s.u8("ent_def", j) == i), None)
+                if slot is not None and s.u8("ent_step", slot) == 0:
+                    poses.add(s.u8("ent_pose", slot))
+        self.assertGreater(
+            len(poses), 1,
+            f"an authored `anim` NPC held one pose ({poses}) for 240 frames "
+            f"while standing. It is supposed to animate in place, so the "
+            f"standing-pose rule above is being applied too widely")
+        print(f"\n    authored anim NPCs cycled poses {sorted(poses)} while "
+              f"standing")
+
+
+# ===========================================================================
+# M1-D.4 interaction dispatch. Assignment 012 §9 and §13.
+# ===========================================================================
+ACT_NONE, ACT_NO_REF, ACT_RESOLVED = 0, 1, 2
+ACT_FLASH_NO_REF, ACT_FLASH_RESOLVED = 6, 18
+
+
+def _act(s):
+    return (s.u8("act_result"), s.u8("act_def"), s.u8("act_id"),
+            s.u8("act_map"))
+
+
+def _tap_a(s, hold=1, watch=12):
+    """Press A for `hold` frames and return the ONE frame it published.
+
+    -> (result, def, id, map) for the first frame act_result is non-zero, or
+    None if nothing was published, plus the number of frames that published.
+
+    SAMPLED EVERY FRAME, because act_result is a ONE-FRAME publication:
+    interact_update clears it at the top of every frame and sets it only on
+    the frame a press resolves. A test that pressed and then looked would see
+    zero and conclude nothing happened.
+    """
+    seen, published = None, 0
+    s.nes.set_buttons(0, BUTTON_A)
+    for i in range(watch):
+        s.nes.run_frames(1)
+        if i + 1 >= hold:
+            s.nes.set_buttons(0, 0)
+        if s.u8("act_result") != ACT_NONE:
+            published += 1
+            if seen is None:
+                seen = _act(s)
+    s.nes.set_buttons(0, 0)
+    s.nes.run_frames(2)
+    return seen, published
+
+
+def _face(s, btn):
+    """Face a direction, whether or not the step is possible.
+
+    `player_try_step` assigns player_dir BEFORE any check, so a refused step
+    still turns the player -- which is exactly how a player comes to be
+    facing a solid NPC.
+    """
+    tap_step(s, btn)
+
+
+class EmulatedInteractionDispatch(unittest.TestCase):
+    """Interaction targeting, resolution and publication.
+
+    The oracle for identity and reference is the AUTHORED JSON. Asking the
+    ROM which NPC it picked and then checking its reference against the same
+    ROM would pass whatever the ROM did.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+
+    # -- reaching a named NPC -------------------------------------------
+    def stand_facing(self, want=lambda n: True):
+        """Stand next to an authored NPC matching `want` and face it.
+
+        -> (map dict, authored index, npc dict, button faced) or None.
+
+        ARRIVES FACING THE NPC rather than bumping into it. Bumping works for
+        a SOLID NPC -- `player_try_step` assigns `player_dir` before any
+        check, so a refused step turns the player -- but a NON-SOLID NPC does
+        not refuse anything, so the step succeeds and the player ends up
+        standing ON it, targeting the tile beyond. The first version of this
+        helper did that and reported the cat as uninteractable.
+
+        So the route goes to the tile one further back and takes a single
+        step inward: the player arrives on the adjacent tile already facing
+        the NPC, with the step complete, which is what a real player does.
+        """
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        parked = _parked(npcs)
+        want_dir = {BUTTON_DOWN: 0, BUTTON_UP: 1,
+                    BUTTON_LEFT: 2, BUTTON_RIGHT: 3}
+        for i, npc in enumerate(npcs):
+            if not want(npc):
+                continue
+            tx, ty = npc["at"]
+            for (dx, dy), btn in _NAV_BUTTON.items():
+                # (dx, dy) is the direction of travel; the NPC is at
+                # stand + (dx, dy), so stand = npc - (dx, dy) and the tile to
+                # approach from is stand - (dx, dy).
+                stand = (tx - dx, ty - dy)
+                approach = (stand[0] - dx, stand[1] - dy)
+                here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+                if _tile_path(m, walkable, here, approach, parked) is None:
+                    continue
+                if not _navigate(s, m, walkable, approach, avoid=parked):
+                    continue
+                tap_step(s, btn)
+                if (s.u8("player_mt_x"), s.u8("player_mt_y")) != stand:
+                    continue
+                if s.u8("player_dir") != want_dir[btn]:
+                    continue
+                if s.u8("player_step") != 0:
+                    continue
+                return m, i, npc, btn
+        return None
+
+    # ---------------------------------------------------------------- §13
+    def test_a_press_facing_an_npc_resolves_its_authored_reference(self):
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found, "no reachable stationary NPC with a "
+                                    "non-zero authored reference")
+        m, idx, npc, btn = found
+        seen, published = _tap_a(s)
+        self.assertIsNotNone(seen, "a deliberate press facing an NPC "
+                                   "published nothing")
+        result, who, ref, mapid = seen
+        self.assertEqual(result, ACT_RESOLVED)
+        self.assertEqual(who, idx,
+                         f"published identity {who}, authored index is "
+                         f"{idx}")
+        self.assertEqual(ref, npc["interact"],
+                         f"published reference {ref}, the authored record "
+                         f"says {npc['interact']}")
+        self.assertEqual(mapid, m["id"], "published the wrong map id")
+        self.assertEqual(published, 1,
+                         f"one press published on {published} frames; the "
+                         f"contract is exactly one")
+        print(f"\n    faced {npc.get('name')!r} (authored {idx}) and "
+              f"resolved reference {ref} on map {mapid}")
+
+    def test_a_press_facing_empty_space_publishes_no_target(self):
+        s = self.s
+        # Walk to the spawn's neighbourhood and face a direction with nothing
+        # in it, confirmed against the authored list.
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        occupied = {tuple(n["at"]) for n in npcs}
+        here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        chosen = None
+        for (dx, dy), btn in _NAV_BUTTON.items():
+            target = (here[0] + dx, here[1] + dy)
+            if target in occupied:
+                continue
+            chosen = (btn, target)
+            break
+        self.assertIsNotNone(chosen)
+        btn, target = chosen
+        _face(s, btn)
+        seen, published = _tap_a(s)
+        self.assertIsNone(seen,
+                          f"facing {target}, which no NPC occupies, "
+                          f"published {seen}")
+        self.assertEqual(published, 0)
+        self.assertEqual(s.u8("act_flash"), 0,
+                          "no target must produce no feedback flash")
+
+    def test_a_held_button_dispatches_exactly_once(self):
+        """§9: A held across multiple frames."""
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim"))
+        self.assertIsNotNone(found)
+        published = 0
+        s.nes.set_buttons(0, BUTTON_A)
+        for _ in range(60):
+            s.nes.run_frames(1)
+            if s.u8("act_result") != ACT_NONE:
+                published += 1
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(2)
+        self.assertEqual(
+            published, 1,
+            f"A held for 60 frames published {published} times. pad1_new is "
+            f"edge-triggered, so holding must dispatch exactly once")
+
+    def test_release_and_re_press_dispatches_again(self):
+        """§9: a deliberate re-press is a second interaction."""
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim"))
+        self.assertIsNotNone(found)
+        _m, idx, _npc, _btn = found
+        firsts = []
+        for _ in range(3):
+            seen, published = _tap_a(s)
+            firsts.append((seen, published))
+        for n, (seen, published) in enumerate(firsts):
+            self.assertIsNotNone(seen, f"press {n + 1} published nothing")
+            self.assertEqual(published, 1, f"press {n + 1} published "
+                                           f"{published} times")
+            self.assertEqual(seen[1], idx, f"press {n + 1} picked a "
+                                           f"different NPC")
+
+    def test_a_mid_step_press_is_buffered_and_resolves_on_arrival(self):
+        """SUPERSEDED EXPECTATION, replaced deliberately.
+
+        Until M1-D.4-A this test was
+        `test_a_press_during_a_step_is_dropped`, and it asserted that a press
+        made while `player_step` was non-zero published nothing. **The
+        Executive approved buffered interaction and that decision is
+        superseded** (assignment 012-A §1). A mid-step press now records one
+        pending request, which is attempted at the movement-completion
+        boundary against the metatile `advance_step` has just committed.
+
+        The test keeps its old subject -- what happens to a press during a
+        step -- and inverts the expectation.
+        """
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found, "no reachable stationary NPC with a "
+                                    "non-zero authored reference")
+        m, idx, npc, btn = found
+
+        # Step AWAY, then walk back in. The press happens during the inbound
+        # step, so the arrival tile is the one beside the NPC and the facing
+        # at resolution is toward it.
+        away = {BUTTON_UP: BUTTON_DOWN, BUTTON_DOWN: BUTTON_UP,
+                BUTTON_LEFT: BUTTON_RIGHT, BUTTON_RIGHT: BUTTON_LEFT}[btn]
+        tap_step(s, away)
+        s.nes.run_frames(2)
+
+        # Start the inbound step and press A while it is genuinely in flight.
+        s.nes.set_buttons(0, btn)
+        started = False
+        for _ in range(STEP_FRAMES + 4):
+            s.nes.run_frames(1)
+            if s.u8("player_step") != 0:
+                started = True
+                break
+        self.assertTrue(started, "no inbound step started")
+        s.nes.set_buttons(0, 0)
+
+        mid = 0
+        published = None
+        pending_seen = 0
+        s.nes.set_buttons(0, BUTTON_A)
+        s.nes.run_frames(1)
+        s.nes.set_buttons(0, 0)
+        for _ in range(STEP_FRAMES + 8):
+            if s.u8("player_step") != 0:
+                mid += 1
+                if s.u8("act_pending"):
+                    pending_seen += 1
+            s.nes.run_frames(1)
+            if s.u8("act_result") != ACT_NONE and published is None:
+                published = _act(s)
+
+        self.assertGreater(mid, 0, "the press was not made during a step")
+        self.assertGreater(
+            pending_seen, 0,
+            "no pending request was recorded while the step was running")
+        self.assertIsNotNone(
+            published,
+            "a mid-step press published nothing; it must be BUFFERED and "
+            "resolved on arrival, not discarded")
+        self.assertEqual(published[0], ACT_RESOLVED)
+        self.assertEqual(published[1], idx,
+                         f"resolved identity {published[1]}, authored {idx}")
+        self.assertEqual(published[2], npc["interact"])
+        self.assertEqual(
+            s.u8("act_pending"), 0,
+            "the request must expire on the attempt, whatever the outcome")
+        print(f"\n    pressed A {mid} frames into a step: buffered, then "
+              f"resolved {npc.get('name')!r} reference {published[2]} on "
+              f"arrival")
+
+    def test_simultaneous_direction_and_a_uses_the_pre_step_facing(self):
+        """SUPERSEDED EXPECTATION, replaced deliberately.
+
+        This test previously asserted that A pressed on the same frame as a
+        direction published nothing, because `player_update` had already
+        started a step by the time `interact_update` ran. M1-D.4-A moves
+        `interact_update` INSIDE `player_update`, before
+        `start_step_if_idle` -- so the interaction now resolves against
+        **what the player was already facing**, and movement then begins in
+        the new direction.
+
+        Assignment 012-A §5 asks for this behaviour to be documented; this
+        is the test that pins it.
+        """
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        m, idx, npc, btn = found
+        before_dir = s.u8("player_dir")
+        before_at = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+
+        # A free direction to move in, so a step genuinely starts.
+        import world_routes as WR
+        free = WR.grid_of(m, walkable := _collision_world()[1])
+        other = None
+        for (dx, dy), cand in _NAV_BUTTON.items():
+            if cand == btn:
+                continue
+            tile = (before_at[0] + dx, before_at[1] + dy)
+            if tile in free and tile != tuple(npc["at"]):
+                other = cand
+                break
+        self.assertIsNotNone(other, "no free direction to move in")
+
+        published = None
+        s.nes.set_buttons(0, BUTTON_A | other)
+        for _ in range(4):
+            s.nes.run_frames(1)
+            if s.u8("act_result") != ACT_NONE and published is None:
+                published = _act(s)
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(STEP_FRAMES + 4)
+
+        self.assertIsNotNone(
+            published,
+            "A pressed with a direction published nothing; since M1-D.4-A "
+            "it resolves against the pre-step facing")
+        self.assertEqual(
+            published[1], idx,
+            f"resolved identity {published[1]} but the player was facing "
+            f"dir {before_dir}, where authored NPC {idx} stands")
+        self.assertNotEqual(
+            (s.u8("player_mt_x"), s.u8("player_mt_y")), before_at,
+            "movement must still begin on that frame -- continuous "
+            "movement is not interrupted by a resolved interaction")
+        print(f"\n    A + a new direction: resolved the NPC the player was "
+              f"already facing, and the step still began")
+
+    def test_facing_is_used_not_the_latched_movement_direction(self):
+        """§3 and §9: player_dir, not player_move_dir.
+
+        The player walks in one direction, then turns to face the NPC while
+        standing. If the engine read player_move_dir it would still be
+        looking the way it last travelled.
+        """
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        m, idx, npc, btn = found
+        # Facing the NPC after a refused step: player_move_dir still holds
+        # whatever the last COMPLETED step travelled.
+        want = {BUTTON_DOWN: 0, BUTTON_UP: 1,
+                BUTTON_LEFT: 2, BUTTON_RIGHT: 3}[btn]
+        self.assertEqual(s.u8("player_dir"), want)
+        seen, _ = _tap_a(s)
+        self.assertIsNotNone(
+            seen,
+            f"facing dir {want} at the NPC published nothing; "
+            f"player_move_dir is {s.u8('player_move_dir')}, which is what a "
+            f"wrong read would have used")
+        self.assertEqual(seen[1], idx)
+
+    # -------------------------------------------------- non-solid, same tile
+    def test_a_non_solid_npc_is_interactable_from_an_adjacent_tile(self):
+        """§3: solidity and interactability are independent."""
+        s = self.s
+        maps, walkable = _collision_world()
+        target = None
+        for mname, m in maps.items():
+            for i, npc in enumerate(m.get("npcs") or []):
+                if "solid" not in (npc.get("flags") or []):
+                    target = (mname, m, i, npc)
+                    break
+            if target:
+                break
+        self.assertIsNotNone(target, "no non-solid NPC is authored")
+        mname, m, idx, npc = target
+        for _ in range(12):
+            if s.u8("demo_map") == m["id"]:
+                break
+            s.cycle_map()
+        self.assertEqual(s.u8("demo_map"), m["id"])
+        found = self.stand_facing(
+            lambda n: "solid" not in (n.get("flags") or []))
+        self.assertIsNotNone(found, f"could not stand facing the non-solid "
+                                    f"NPC in {mname}")
+        _m, got_idx, got_npc, _btn = found
+        seen, published = _tap_a(s)
+        self.assertIsNotNone(seen, "a non-solid NPC published nothing; it is "
+                                   "being treated as uninteractable")
+        self.assertEqual(seen[1], got_idx)
+        self.assertEqual(published, 1)
+        print(f"\n    non-solid {got_npc.get('name')!r} interactable from "
+              f"an adjacent tile, reference {seen[2]}")
+
+    def test_standing_on_a_non_solid_npc_does_not_target_it(self):
+        """§3: "Do not add same-tile interaction." Standing ON an NPC and
+        pressing A targets the tile AHEAD, not the one underfoot."""
+        s = self.s
+        maps, walkable = _collision_world()
+        target = None
+        for mname, m in maps.items():
+            for i, npc in enumerate(m.get("npcs") or []):
+                if "solid" not in (npc.get("flags") or []):
+                    target = (m, i, npc)
+                    break
+            if target:
+                break
+        self.assertIsNotNone(target)
+        m, idx, npc = target
+        for _ in range(12):
+            if s.u8("demo_map") == m["id"]:
+                break
+            s.cycle_map()
+        goal = tuple(npc["at"])
+        self.assertTrue(
+            _navigate(s, m, walkable, goal, avoid=_parked(m["npcs"])),
+            f"could not stand on the non-solid NPC at {goal}")
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), goal)
+        seen, _ = _tap_a(s)
+        if seen is not None:
+            self.assertNotEqual(
+                seen[1], idx,
+                f"standing ON the non-solid NPC targeted it; interaction is "
+                f"adjacent-only and the tile underfoot is not a target")
+
+    # ------------------------------------------------------- reference zero
+    def test_an_npc_with_reference_zero_reports_a_target_without_one(self):
+        """§5 and §9: zero is the reserved no-interaction value, and it is a
+        DIFFERENT outcome from having no target at all."""
+        s = self.s
+        maps, walkable = _collision_world()
+        target = None
+        for mname, m in maps.items():
+            for i, npc in enumerate(m.get("npcs") or []):
+                if npc.get("interact", 0) == 0:
+                    target = (m, i, npc)
+                    break
+            if target:
+                break
+        self.assertIsNotNone(
+            target, "no authored NPC has interact 0, so the "
+                    "target-without-a-reference outcome is not demonstrable")
+        m, idx, npc = target
+        for _ in range(12):
+            if s.u8("demo_map") == m["id"]:
+                break
+            s.cycle_map()
+        self.assertEqual(s.u8("demo_map"), m["id"])
+        found = self.stand_facing(lambda n: n.get("interact", 0) == 0)
+        self.assertIsNotNone(found, f"could not face the interact-0 NPC at "
+                                    f"{npc['at']}")
+        _m, got_idx, got_npc, _btn = found
+        seen, published = _tap_a(s)
+        self.assertIsNotNone(seen, "an NPC with reference 0 published "
+                                   "nothing at all; it is still a TARGET")
+        self.assertEqual(seen[0], ACT_NO_REF,
+                         f"expected ACT_NO_REF, got result {seen[0]}")
+        self.assertEqual(seen[1], got_idx)
+        self.assertEqual(seen[2], 0, "the reference must be reported as 0")
+        print(f"\n    {got_npc.get('name')!r} (authored {got_idx}) reported "
+              f"a target with no reference")
+
+    def test_shared_references_belong_to_different_identities(self):
+        """§5: references are deliberately not unique."""
+        maps, _walkable = _collision_world()
+        seen = {}
+        shared = []
+        for mname, m in maps.items():
+            for i, npc in enumerate(m.get("npcs") or []):
+                ref = npc.get("interact", 0)
+                if ref == 0:
+                    continue
+                key = ref
+                if key in seen:
+                    shared.append((seen[key], (mname, i, npc.get("name"))))
+                seen[key] = (mname, i, npc.get("name"))
+        self.assertTrue(
+            shared,
+            "no two authored NPCs share an interaction reference, so §5's "
+            "'multiple NPCs may reference the same handler' is not "
+            "demonstrable by shipped content")
+        print(f"\n    shared references: {shared}")
+
+    # --------------------------------------------------- benchmark isolation
+    def test_a_benchmark_population_dispatches_nothing(self):
+        """§4: synthetic entities must not be read as authored identities.
+
+        A benchmark entity stores its SLOT INDEX in ent_def, so a fixture in
+        slot 3 would resolve authored record 3 of whatever map is loaded --
+        an unrelated NPC with an unrelated reference.
+
+        THE PLAYER IS WALKED UP TO ONE, which is what makes this
+        discriminating. An earlier version switched population and pressed A
+        in four directions from the spawn; no benchmark layout places an
+        entity adjacent to the spawn -- `ent_def_crowd` deliberately skips
+        offset 0 -- so nothing was adjacent and nothing dispatched whether
+        the guard existed or not. `break_act_benchmark_guard.py` passed
+        against it.
+        """
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, _npcs = _here(s)
+        self.assertEqual(s.u8("ent_state"), 0, "state 0 is production")
+
+        # THE FIXTURE MUST STAND ON OPEN TERRAIN, and several benchmark
+        # states are tried to find one. ent_set_state clamps a fixture to the
+        # map but does NOT require walkable terrain, so a fixture can sit
+        # inside a wall -- and then `player_can_enter` refuses the target
+        # before the ent_state gate is ever consulted. The second version of
+        # this test picked exactly such a fixture, at (5,5) on a village
+        # wall, and `break_act_benchmark_guard.py` passed again.
+        import world_routes as WR
+        open_tiles = WR.grid_of(m, walkable)
+
+        target, count = None, 0
+        for _ in range(ENT_BENCH_STATES):
+            s.press(BUTTON_SELECT)
+            if s.u8("ent_state") == 0:
+                continue
+            count = s.u8("map_npc_count")
+            for i in range(ENT_MAX):
+                if not (s.u8("ent_flags", i) & ENT_F_ACTIVE):
+                    continue
+                d = s.u8("ent_def", i)
+                if d >= count:
+                    continue    # the bound check alone would reject it
+                at = (s.u8("ent_mt_x", i), s.u8("ent_mt_y", i))
+                if at not in open_tiles:
+                    continue    # terrain would refuse before the gate
+                for (dx, dy), btn in _NAV_BUTTON.items():
+                    stand = (at[0] - dx, at[1] - dy)
+                    if stand not in open_tiles:
+                        continue
+                    here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+                    if _tile_path(m, walkable, here, stand) is None:
+                        continue
+                    if _navigate(s, m, walkable, stand):
+                        target = (i, d, at, btn)
+                        break
+                if target:
+                    break
+            if target:
+                break
+        self.assertNotEqual(s.u8("ent_state"), 0,
+                            "a synthetic population should be selected")
+
+        self.assertIsNotNone(
+            target,
+            f"no reachable fixture entity on {name} has an ent_def below "
+            f"the map's {count} authored NPCs, so this test cannot "
+            f"distinguish the guard from its absence")
+        slot, d, at, btn = target
+        _face(s, btn)
+        self.assertEqual(
+            (s.u8("player_mt_x") + {0: 0, 1: 0, 2: -1, 3: 1}[s.u8(
+                "player_dir")],
+             s.u8("player_mt_y") + {0: 1, 1: -1, 2: 0, 3: 0}[s.u8(
+                 "player_dir")]),
+            at,
+            "the player is not actually facing the fixture entity")
+
+        seen, published = _tap_a(s)
+        self.assertEqual(
+            published, 0,
+            f"a synthetic fixture in slot {slot} (ent_def {d}, which is a "
+            f"valid authored index on this map) published {seen}. Authored-"
+            f"reference dispatch must be suppressed while a benchmark "
+            f"population replaces the authored NPCs")
+        self.assertEqual(s.u8("act_flash"), 0,
+                         "no feedback may fire under a benchmark population")
+        print(f"\n    faced fixture slot {slot} (ent_def {d}, valid index "
+              f"on a {count}-NPC map) at {at}: 0 dispatches")
+
+    def test_returning_to_the_production_population_restores_dispatch(self):
+        """THE CONTROL for the test above: without it, a guard that
+        suppressed dispatch permanently would pass."""
+        s = self.s
+        for _ in range(ENT_BENCH_STATES + 1):
+            if s.u8("ent_state") == 0:
+                break
+            s.press(BUTTON_SELECT)
+        self.assertEqual(s.u8("ent_state"), 0)
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        seen, published = _tap_a(s)
+        self.assertIsNotNone(seen, "dispatch did not come back with the "
+                                   "authored population")
+        self.assertEqual(published, 1)
+
+    # ------------------------------------------------- diagnostic suppression
+    def test_the_map_selector_gesture_dispatches_no_interaction(self):
+        """§1: "A diagnostic gesture must never dispatch an ordinary
+        interaction." """
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        before_map = s.u8("demo_map")
+        published = 0
+        s.nes.set_buttons(0, BUTTON_A | BUTTON_B)
+        for _ in range(10):
+            s.nes.run_frames(1)
+            if s.u8("act_result") != ACT_NONE:
+                published += 1
+        s.nes.set_buttons(0, 0)
+        s.wait_ready()
+        self.assertEqual(
+            published, 0,
+            "B held + A is the diagnostic map selector and must not also "
+            "dispatch an interaction")
+        self.assertNotEqual(s.u8("demo_map"), before_map,
+                            "the gesture did not actually select a map, so "
+                            "this test proved nothing")
+
+    def test_the_sequential_modifier_gesture_also_selects_a_map(self):
+        """§1: "Qualify simultaneous and sequential modifier presses.
+        Account for the possibility that pressing B before A initiates a
+        region reload." """
+        s = self.s
+        before_map = s.u8("demo_map")
+        s.cycle_map_sequential()
+        self.assertNotEqual(
+            s.u8("demo_map"), before_map,
+            "B pressed and held, then A, must still select a map")
+        self.assertEqual(
+            s.u8("demo_region"), 0,
+            "a map change resets the region, so B's own region advance is "
+            "erased by the action it modified")
+
+    # --------------------------------------------------- scene isolation
+    def test_a_dispatch_does_not_survive_a_scene_change(self):
+        """§6 and §10: nothing may be read as a new request after a load,
+        and no identity may be attributed to the wrong map."""
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        seen, _ = _tap_a(s)
+        self.assertIsNotNone(seen)
+        before_map = seen[3]
+        s.cycle_map()
+        self.assertNotEqual(s.u8("demo_map"), before_map)
+        self.assertEqual(s.u8("act_result"), ACT_NONE,
+                         "a result survived a scene load")
+        self.assertEqual(s.u8("act_def"), 0xFF,
+                         "an authored identity survived a scene load")
+        self.assertEqual(s.u8("act_id"), 0, "a reference survived a load")
+        self.assertEqual(s.u8("act_map"), 0, "a map id survived a load")
+        self.assertEqual(s.u8("act_flash"), 0,
+                         "a feedback flash survived a scene load")
+
+    # ------------------------------------------------------------- feedback
+    def test_the_feedback_flash_runs_its_approved_duration_and_restores(self):
+        """§7: approved durations, and EXACT restoration of the mask."""
+        s = self.s
+        found = self.stand_facing(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        base = s.u8("ppu_mask")
+        self.assertEqual(base & 0x40, 0, "green emphasis should start clear")
+        seen, _ = _tap_a(s, watch=2)
+        self.assertIsNotNone(seen)
+        self.assertEqual(seen[0], ACT_RESOLVED)
+        lit = 0
+        for _ in range(ACT_FLASH_RESOLVED + 8):
+            if s.u8("ppu_mask") & 0x40:
+                lit += 1
+            s.nes.run_frames(1)
+        self.assertGreaterEqual(
+            lit, ACT_FLASH_RESOLVED - 4,
+            f"the resolved flash lit the screen for {lit} frames, well under "
+            f"the approved {ACT_FLASH_RESOLVED}")
+        self.assertEqual(
+            s.u8("ppu_mask"), base,
+            f"the mask was not restored exactly: ${s.u8('ppu_mask'):02X} "
+            f"against ${base:02X}")
+        self.assertEqual(s.u8("act_flash"), 0)
+        print(f"\n    resolved flash lit {lit} frames, mask restored to "
+              f"${base:02X} exactly")
+
+    def test_the_two_outcomes_flash_for_different_durations(self):
+        """§7: six frames without a reference, eighteen with one. The two
+        must be distinguishable, or the demonstration cannot tell them
+        apart."""
+        self.assertLess(ACT_FLASH_NO_REF, ACT_FLASH_RESOLVED)
+        s = self.s
+        maps, walkable = _collision_world()
+        target = None
+        for mname, m in maps.items():
+            for i, npc in enumerate(m.get("npcs") or []):
+                if npc.get("interact", 0) == 0:
+                    target = m
+                    break
+            if target:
+                break
+        self.assertIsNotNone(target)
+        for _ in range(12):
+            if s.u8("demo_map") == target["id"]:
+                break
+            s.cycle_map()
+        found = self.stand_facing(lambda n: n.get("interact", 0) == 0)
+        self.assertIsNotNone(found)
+        seen, _ = _tap_a(s, watch=2)
+        self.assertIsNotNone(seen)
+        self.assertEqual(seen[0], ACT_NO_REF)
+        self.assertLessEqual(
+            s.u8("act_flash"), ACT_FLASH_NO_REF,
+            f"a reference-less target started a flash of "
+            f"{s.u8('act_flash')} frames, over the approved "
+            f"{ACT_FLASH_NO_REF}")
+
+    # ------------------------------------------------- slots and identity
+    def test_only_active_slots_with_valid_identities_are_targets(self):
+        """§3: reject inactive slots and invalid authored identities.
+
+        Checked structurally: every slot the engine would consider must hold
+        an ACTIVE flag and an ent_def below the map's authored count.
+        """
+        s = self.s
+        _name, m, npcs = _here(s)
+        count = s.u8("map_npc_count")
+        self.assertEqual(count, len(npcs),
+                         "the ROM's authored count disagrees with the JSON")
+        for i in range(ENT_MAX):
+            flags = s.u8("ent_flags", i)
+            d = s.u8("ent_def", i)
+            if not (flags & ENT_F_ACTIVE):
+                continue
+            self.assertLess(
+                d, count,
+                f"active slot {i} holds authored identity {d}, which is not "
+                f"below the map's {count} authored NPCs -- npc_field would "
+                f"read past the record list")
+
+
+class EmulatedBufferedInteraction(unittest.TestCase):
+    """Buffered interaction. Assignment 012-A §10.
+
+    A press made during a movement step is held as ONE pending request and
+    attempted at the completion boundary, against the metatile the step just
+    committed. The Executive approved this; the former discard behaviour is
+    superseded.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.s = support.WorldSession()
+
+    # -- getting into position ------------------------------------------
+    def approach(self, want):
+        """Stand two tiles from a matching NPC, on a straight line in.
+
+        -> (map, authored index, npc, inbound button) or None. The player
+        ends on the tile BEFORE the one beside the NPC, so a single step
+        inward arrives beside it facing it -- which is the geometry a
+        buffered press needs.
+        """
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        parked = _parked(npcs)
+        grid = __import__("world_routes").grid_of(m, walkable)
+        for i, npc in enumerate(npcs):
+            if not want(npc):
+                continue
+            tx, ty = npc["at"]
+            for (dx, dy), btn in _NAV_BUTTON.items():
+                stand = (tx - dx, ty - dy)
+                start = (tx - dx * 2, ty - dy * 2)
+                if stand not in grid or start not in grid:
+                    continue
+                if stand in parked or start in parked:
+                    continue
+                here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+                if _tile_path(m, walkable, here, start, parked) is None:
+                    continue
+                if not _navigate(s, m, walkable, start, avoid=parked):
+                    continue
+                return m, i, npc, btn
+        return None
+
+    def press_at(self, btn, when):
+        """Start a step inward and press A after `when` frames of it.
+
+        -> (published tuple or None, frames the request was pending).
+        """
+        s = self.s
+        s.nes.set_buttons(0, btn)
+        for _ in range(STEP_FRAMES + 4):
+            s.nes.run_frames(1)
+            if s.u8("player_step") != 0:
+                break
+        s.nes.set_buttons(0, 0)
+        for _ in range(max(0, when)):
+            if s.u8("player_step") == 0:
+                break
+            s.nes.run_frames(1)
+        # one frame of A, then watch to arrival
+        s.nes.set_buttons(0, BUTTON_A)
+        s.nes.run_frames(1)
+        s.nes.set_buttons(0, 0)
+        published, pending = None, 0
+        for _ in range(STEP_FRAMES + 10):
+            if s.u8("act_pending"):
+                pending += 1
+            s.nes.run_frames(1)
+            if s.u8("act_result") != ACT_NONE and published is None:
+                published = _act(s)
+        return published, pending
+
+    # ---------------------------------------------------------------- §10
+    def test_a_press_early_midway_or_late_in_a_step_all_resolve(self):
+        """§10: "A pressed early, midway and late during a movement step." """
+        results = {}
+        for when in (1, STEP_FRAMES // 2, STEP_FRAMES - 3):
+            self.s = support.WorldSession()
+            found = self.approach(
+                lambda n: n.get("behaviour") in ("still", "anim")
+                and n.get("interact", 0) != 0)
+            self.assertIsNotNone(found, f"no approach for when={when}")
+            m, idx, npc, btn = found
+            published, pending = self.press_at(btn, when)
+            self.assertIsNotNone(
+                published,
+                f"a press {when} frames into the step published nothing")
+            self.assertEqual(published[0], ACT_RESOLVED)
+            self.assertEqual(published[1], idx)
+            self.assertEqual(published[2], npc["interact"])
+            self.assertGreater(pending, 0,
+                               f"when={when}: no pending frames observed")
+            results[when] = (published[2], pending)
+        print(f"\n    early/mid/late presses all resolved: {results}")
+
+    def test_resolution_uses_the_committed_arrival_metatile(self):
+        """§4: "Resolve the target using the player's committed arrival
+        metatile." Not the source tile, and not a speculative destination.
+
+        The NPC is two tiles ahead when the press is made, so the SOURCE
+        tile's forward neighbour is empty. Only the arrival tile has the NPC
+        in front of it.
+        """
+        s = self.s
+        found = self.approach(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        m, idx, npc, btn = found
+        source = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        published, _ = self.press_at(btn, 2)
+        arrival = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        self.assertNotEqual(arrival, source,
+                            "the step did not complete")
+        self.assertIsNotNone(published, "nothing resolved on arrival")
+        self.assertEqual(
+            published[1], idx,
+            f"resolved identity {published[1]}; from the SOURCE tile "
+            f"{source} the forward neighbour is empty, so a resolution "
+            f"against the source could not have found authored NPC {idx}")
+        print(f"\n    pressed at {source}, resolved at {arrival} against "
+              f"authored NPC {idx}")
+
+    def test_several_presses_in_one_step_coalesce_into_one_dispatch(self):
+        """§4: "Multiple presses during the same step may coalesce into one
+        pending request." """
+        s = self.s
+        found = self.approach(
+            lambda n: n.get("behaviour") in ("still", "anim")
+            and n.get("interact", 0) != 0)
+        self.assertIsNotNone(found)
+        m, idx, npc, btn = found
+        s.nes.set_buttons(0, btn)
+        for _ in range(STEP_FRAMES + 4):
+            s.nes.run_frames(1)
+            if s.u8("player_step") != 0:
+                break
+        s.nes.set_buttons(0, 0)
+        # Four distinct presses inside the one step.
+        presses = 0
+        for _ in range(4):
+            if s.u8("player_step") == 0:
+                break
+            s.nes.set_buttons(0, BUTTON_A)
+            s.nes.run_frames(1)
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(1)
+            presses += 1
+        published = 0
+        for _ in range(STEP_FRAMES + 12):
+            s.nes.run_frames(1)
+            if s.u8("act_result") != ACT_NONE:
+                published += 1
+        self.assertGreaterEqual(presses, 2,
+                                "fewer than two presses fitted in the step")
+        self.assertEqual(
+            published, 1,
+            f"{presses} presses inside one step produced {published} "
+            f"dispatches; they must coalesce into exactly one")
+        print(f"\n    {presses} presses inside one step -> 1 dispatch")
+
+    def test_a_buffered_request_with_no_target_resolves_to_nothing(self):
+        """§10: "A buffered request with no target."
+
+        The request must be consumed and expire, not linger into the next
+        step.
+        """
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        occupied = {tuple(n["at"]) for n in npcs}
+        grid = __import__("world_routes").grid_of(m, walkable)
+        here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        chosen = None
+        for (dx, dy), btn in _NAV_BUTTON.items():
+            step1 = (here[0] + dx, here[1] + dy)
+            step2 = (here[0] + dx * 2, here[1] + dy * 2)
+            if step1 in grid and step2 in grid and step2 not in occupied:
+                chosen = btn
+                break
+        self.assertIsNotNone(chosen, "no two-tile clear line from the spawn")
+        published, pending = self.press_at(chosen, 2)
+        self.assertGreater(pending, 0, "no request was recorded")
+        self.assertIsNone(
+            published,
+            f"a buffered press with nothing ahead published {published}")
+        self.assertEqual(s.u8("act_pending"), 0,
+                         "the request must expire on the attempt even when "
+                         "it finds no target")
+        self.assertEqual(s.u8("act_flash"), 0,
+                         "no target must produce no feedback")
+
+    def test_a_buffered_request_on_a_zero_reference_target(self):
+        """§10: "A buffered request with a zero-reference target." """
+        s = self.s
+        maps, walkable = _collision_world()
+        target = None
+        for mname, m in maps.items():
+            for i, npc in enumerate(m.get("npcs") or []):
+                if npc.get("interact", 0) == 0:
+                    target = m
+                    break
+            if target:
+                break
+        self.assertIsNotNone(target, "no authored NPC has interact 0")
+        for _ in range(12):
+            if s.u8("demo_map") == target["id"]:
+                break
+            s.cycle_map()
+        self.assertEqual(s.u8("demo_map"), target["id"])
+        found = self.approach(lambda n: n.get("interact", 0) == 0)
+        self.assertIsNotNone(found, "could not line up on the interact-0 NPC")
+        m, idx, npc, btn = found
+        published, pending = self.press_at(btn, 2)
+        self.assertGreater(pending, 0)
+        self.assertIsNotNone(published, "a zero-reference target is still a "
+                                        "TARGET and must publish")
+        self.assertEqual(published[0], ACT_NO_REF)
+        self.assertEqual(published[1], idx)
+        self.assertEqual(published[2], 0)
+
+    def test_continuous_movement_is_not_interrupted(self):
+        """§5: "When no interaction resolves, preserve uninterrupted
+        continuous movement." Measured as metatiles covered per frame."""
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        grid = __import__("world_routes").grid_of(m, walkable)
+        here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        run = None
+        for (dx, dy), btn in _NAV_BUTTON.items():
+            tiles = [(here[0] + dx * k, here[1] + dy * k)
+                     for k in range(1, 5)]
+            if all(t in grid for t in tiles):
+                run = btn
+                break
+        self.assertIsNotNone(run, "no four-tile clear line from the spawn")
+
+        # Walk four tiles with no A, then the same with A held.
+        def walk(buttons, frames):
+            start = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+            s.nes.set_buttons(0, buttons)
+            s.nes.run_frames(frames)
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(STEP_FRAMES)
+            end = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+            return abs(end[0] - start[0]) + abs(end[1] - start[1])
+
+        plain = walk(run, STEP_FRAMES * 3)
+        self.s = support.WorldSession()
+        s = self.s
+        with_a = walk(run, STEP_FRAMES * 3)
+        self.assertGreater(plain, 0, "the player did not move at all")
+        self.assertEqual(
+            with_a, plain,
+            f"holding A while walking covered {with_a} metatiles against "
+            f"{plain} without it; a resolved interaction must not interrupt "
+            f"continuous movement")
+        print(f"\n    {plain} metatiles in {STEP_FRAMES * 3} frames, with "
+              f"and without A held")
+
+    def test_a_buffered_request_does_not_survive_a_scene_change(self):
+        """§7: no buffered request may survive into another scene."""
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        grid = __import__("world_routes").grid_of(m, walkable)
+        here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        btn = None
+        for (dx, dy), cand in _NAV_BUTTON.items():
+            if (here[0] + dx, here[1] + dy) in grid:
+                btn = cand
+                break
+        self.assertIsNotNone(btn)
+        # Press A mid-step, then change map before the step completes.
+        s.nes.set_buttons(0, btn)
+        for _ in range(STEP_FRAMES + 4):
+            s.nes.run_frames(1)
+            if s.u8("player_step") != 0:
+                break
+        s.nes.set_buttons(0, BUTTON_A)
+        s.nes.run_frames(1)
+        s.nes.set_buttons(0, 0)
+        self.assertEqual(s.u8("act_pending"), 1,
+                         "no request was recorded to test with")
+        s.cycle_map()
+        self.assertEqual(
+            s.u8("act_pending"), 0,
+            "a buffered request survived a scene change")
+        self.assertEqual(s.u8("act_result"), ACT_NONE)
+        self.assertEqual(s.u8("act_def"), 0xFF)
+
+    def test_the_diagnostic_gesture_creates_no_buffered_request(self):
+        """§7: "Diagnostic modifier gestures must never create buffered
+        requests." Checked DURING a step, where a request would be held."""
+        s = self.s
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        grid = __import__("world_routes").grid_of(m, walkable)
+        here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        btn = next((c for (dx, dy), c in _NAV_BUTTON.items()
+                    if (here[0] + dx, here[1] + dy) in grid), None)
+        self.assertIsNotNone(btn)
+        s.nes.set_buttons(0, btn)
+        for _ in range(STEP_FRAMES + 4):
+            s.nes.run_frames(1)
+            if s.u8("player_step") != 0:
+                break
+        # B held + A during the step.
+        s.nes.set_buttons(0, BUTTON_A | BUTTON_B)
+        pending = 0
+        for _ in range(4):
+            s.nes.run_frames(1)
+            pending += s.u8("act_pending")
+        s.nes.set_buttons(0, 0)
+        s.wait_ready()
+        self.assertEqual(
+            pending, 0,
+            "B held + A recorded a buffered request; a diagnostic gesture "
+            "must never create one")
+
+    def test_a_benchmark_population_creates_no_buffered_request(self):
+        """§7: synthetic entities stay isolated from authored dispatch, and
+        that must include the request, not only the attempt."""
+        s = self.s
+        s.press(BUTTON_SELECT)
+        self.assertNotEqual(s.u8("ent_state"), 0)
+        maps, walkable = _collision_world()
+        name, m, npcs = _here(s)
+        grid = __import__("world_routes").grid_of(m, walkable)
+        here = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        btn = next((c for (dx, dy), c in _NAV_BUTTON.items()
+                    if (here[0] + dx, here[1] + dy) in grid), None)
+        self.assertIsNotNone(btn)
+        s.nes.set_buttons(0, btn)
+        for _ in range(STEP_FRAMES + 4):
+            s.nes.run_frames(1)
+            if s.u8("player_step") != 0:
+                break
+        s.nes.set_buttons(0, BUTTON_A)
+        pending = 0
+        for _ in range(4):
+            s.nes.run_frames(1)
+            pending += s.u8("act_pending")
+        s.nes.set_buttons(0, 0)
+        self.assertEqual(
+            pending, 0,
+            "a press under a synthetic population recorded a buffered "
+            "request")
+
+
+# ===========================================================================
+# M1-D.5: the integrated world. Assignment 013 §4, §5 and §7.
+#
+# THE OVERWORLD USED TO BE TWO MAPS. Its river ran `W~~W` down columns 14-17
+# on all thirty rows with no crossing anywhere, so the authored terrain was
+# two connected components of 343 and 338 walkable metatiles with both
+# entries in the western one. These tests walk the eastern half, which
+# nothing had ever walked.
+# ===========================================================================
+def _exploration():
+    """The integrated exploration route, from its ONE definition.
+
+    `world_routes.chained_exploration` chains each step from where the
+    previous one actually leaves the player, including the tile a transition
+    deposits them on. A test that re-derived the plan here would be a second
+    copy of it, which this project has paid for three times.
+    """
+    import world_routes as WR
+    maps, _ts, walkable = WR.load()
+    return maps, walkable, WR.chained_exploration(maps, walkable)
+
+
+_LEG_BUTTON = {"up": BUTTON_UP, "down": BUTTON_DOWN,
+               "left": BUTTON_LEFT, "right": BUTTON_RIGHT}
+
+#: The engine's DIR_* numbering, as world.inc declares it.
+_FACING = {"down": 0, "up": 1, "left": 2, "right": 3}
+
+
+class EmulatedIntegratedTraversal(unittest.TestCase):
+    """The whole connected world, walked with ordinary movement input.
+
+    Assignment 013 §4. Four environments, every connection, both interiors
+    and their return journeys, the non-solid NPC walked through, and the new
+    river crossing in both directions -- as one continuous session with no
+    diagnostic map selection anywhere in it. §4 is explicit that the
+    diagnostic selectors must not substitute for the integrated traversal,
+    so this test never touches one.
+
+    THREE DIFFERENT COUNTS, AND §4 REQUIRES THEM KEPT APART:
+      * route-search steps -- what breadth-first search said the plan costs;
+      * logical metatile steps -- what the player's own `player_mt_*`
+        actually advanced by;
+      * controller-input frames -- how many frames a button was held.
+    They are not the same number and conflating them is how an open-loop walk
+    reports success while the player is somewhere else. Every step here is
+    tapped and then confirmed, so a refused step fails the test rather than
+    desynchronising it.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+
+    def test_the_integrated_route_is_walkable_end_to_end(self):
+        maps, walkable, plan = _exploration()
+        s = support.WorldSession()
+        ids = {m["id"]: n for n, m in maps.items()}
+
+        # The route is planned from the village spawn, so the session must
+        # actually START there -- §4's "actual scene-entry and player
+        # positions". If the boot map ever changes, this fails rather than
+        # walking a plan that no longer applies.
+        self.assertEqual(ids[s.u8("demo_map")], "village")
+        self.assertEqual(
+            (s.u8("player_mt_x"), s.u8("player_mt_y")),
+            tuple(maps["village"]["spawn"]),
+            "the route is chained from the village spawn")
+
+        searched = sum(n for st in plan for _d, n in st["legs"])
+        logical = 0
+        input_frames = 0
+        refused = 0
+        visited = set()
+        crossings = []
+
+        for i, st in enumerate(plan, 1):
+            visited.add(st["map"])
+            self.assertEqual(
+                ids[s.u8("demo_map")], st["map"],
+                f"step {i} expects to be on {st['map']}")
+            # A TRANSITION ENDS THE WHOLE STEP, NOT JUST ITS CURRENT LEG.
+            # Breaking only the inner loop kept walking the remaining legs
+            # in the DESTINATION map, which drove the player off the route
+            # and reported the stall twenty metatiles from where it began.
+            fired = False
+            for d, n in st["legs"]:
+                if fired:
+                    break
+                btn = _LEG_BUTTON[d]
+                for _ in range(n):
+                    before = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+                    # A REFUSED STEP IS NOT A STALL, AND THE DIFFERENCE IS
+                    # THE WHOLE POINT OF ROUTING PAST A PACER. The router
+                    # excludes the tiles a STATIONARY solid NPC holds for the
+                    # life of the scene and deliberately not a pacer's
+                    # segment, so what it returns is a CANDIDATE route rather
+                    # than a guarantee -- `world_routes.route_obstacles`
+                    # keeps the four claims apart, and a pacer is NOT merely
+                    # a delay: M1-D.3 measured that one can be PINNED and
+                    # then holds its tile indefinitely.
+                    #
+                    # So this loop RETRIES within a bound and VERIFIES
+                    # arrival, and what it establishes is class 3, observed
+                    # successful traversal of this particular run. The
+                    # village merchant paces (6,2)-(9,2) straight across the
+                    # shortest way to the west house door, so this leg is
+                    # refused for as long as the merchant stands in it --
+                    # which is what a player experiences, and what §6 asks
+                    # for as collision with a pacing NPC.
+                    #
+                    # Retries are counted as the input frames they are. A
+                    # bound of 48 is three whole steps of the slowest thing
+                    # that can be in the way; beyond that it is a real stall.
+                    for attempt in range(48):
+                        tap_step(s, btn)
+                        input_frames += 1
+                        if s.u8("demo_redraw") != 0 or \
+                                (s.u8("player_mt_x"),
+                                 s.u8("player_mt_y")) != before:
+                            refused += attempt
+                            break
+                    else:
+                        self.fail(
+                            f"step {i} ({st['note']}): the walk stalled at "
+                            f"{before} heading {d} for 48 attempts")
+                    if s.u8("demo_redraw") != 0:
+                        # A transition fired. Let the scene load finish; the
+                        # step that triggered it is the last of this leg.
+                        s.wait_ready()
+                        crossings.append((st["map"], st.get("to")))
+                        fired = True
+                        break
+                    logical += 1
+
+            if st["kind"] == "cross":
+                self.assertEqual(
+                    ids[s.u8("demo_map")], st["to"],
+                    f"step {i}: crossing to {st['to']} did not happen")
+                self.assertEqual(
+                    (s.u8("player_mt_x"), s.u8("player_mt_y")),
+                    tuple(st["enter"]),
+                    f"step {i}: arrived on the wrong tile")
+                self.assertEqual(
+                    s.u8("player_dir"), _FACING[st["facing"]],
+                    f"step {i}: arrived facing the wrong way")
+            else:
+                self.assertEqual(
+                    (s.u8("player_mt_x"), s.u8("player_mt_y")),
+                    tuple(st["goal"]),
+                    f"step {i} ({st['note']}): did not reach the goal")
+
+        self.assertEqual(
+            visited, {"village", "overworld", "interior", "storeroom"},
+            "the integrated route must visit all four environments")
+        # DERIVED FROM THE PLAN, NOT WRITTEN DOWN. A literal here was wrong
+        # on the first attempt -- I counted six crossing steps where the plan
+        # has seven -- and a literal would have to be re-counted by hand
+        # every time a leg is added.
+        expected_crossings = sum(1 for st in plan if st["kind"] == "cross")
+        self.assertEqual(len(crossings), expected_crossings,
+                         f"crossings fired: {crossings}")
+
+        # Route search counts the step that FIRES a transition; the walk stops
+        # counting logical advances there, because the player's metatile is
+        # then the arrival tile in another map rather than one step further on
+        # in this one. So the two counts differ by exactly the crossings.
+        self.assertEqual(
+            logical, searched - expected_crossings,
+            f"route search said {searched} steps, the player advanced "
+            f"{logical}, and the difference should be exactly the "
+            f"{expected_crossings} transition-firing steps")
+        # THREE COUNTS, KEPT APART -- §4. Input frames exceed route-search
+        # steps by exactly the refusals, and nothing here assumes the
+        # refusals are zero: a pacer in the way is ordinary.
+        self.assertEqual(input_frames, searched + refused)
+        print(f"\n    integrated route: {searched} route-search steps, "
+              f"{logical} logical metatile advances, {input_frames} "
+              f"controller-input frames ({refused} refused by a pacer), "
+              f"{expected_crossings} crossings, 4 environments")
+
+    def test_the_river_crossing_is_traversed_in_both_directions(self):
+        """The eight new metatiles are actually walked, each way.
+
+        Asserted against the route rather than assumed from the plan's
+        comments: a future map edit that opened some other path would make
+        the plan still succeed while never touching the crossing.
+        """
+        maps, walkable, _plan = _exploration()
+        import world_routes as WR
+        ow = maps["overworld"]
+        parked = WR.parked_tiles(ow["npcs"])
+        crossing = {(x, y) for x in range(14, 18) for y in (14, 15)}
+        for a, b, label in (((8, 15), (29, 13), "eastbound"),
+                            ((29, 3), (2, 3), "westbound")):
+            tiles = WR.tile_path(ow, walkable, a, b, avoid=parked)
+            self.assertIsNotNone(tiles, f"{label} route does not exist")
+            used = [t for t in tiles if t in crossing]
+            self.assertTrue(
+                used,
+                f"the {label} route from {a} to {b} does not use the river "
+                f"crossing, so it is not demonstrating it")
+
+
+class EmulatedEasternOverworldInteraction(unittest.TestCase):
+    """o3 and o5 -- the two NPCs the bridge made approachable.
+
+    Assignment 013 §4 requires MEANINGFUL interaction with both: not merely
+    standing next to them, but a resolved dispatch publishing the authored
+    reference. The oracle is the authored JSON, because asking the ROM which
+    reference it published and then checking it against the same ROM would
+    pass whatever the ROM did.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+
+    def _to_overworld(self, s, maps, walkable):
+        """Reach the overworld through ordinary play, not the selector."""
+        import world_routes as WR
+        trigger = next(tuple(t["at"])
+                       for t in maps["village"]["transitions"]
+                       if t["to"] == "overworld")
+        # EVERY OTHER TRIGGER IS AN OBSTACLE. Routing past only the parked
+        # NPCs walks onto whichever door is nearest and leaves the map.
+        self.assertTrue(
+            _navigate(s, maps["village"], walkable, trigger,
+                      avoid=WR.route_obstacles(maps["village"],
+                                               keep=trigger)),
+            "could not reach the village's overworld exit")
+        tap_step(s, BUTTON_DOWN)
+        s.wait_ready()
+        self.assertEqual(s.u8("demo_map"), maps["overworld"]["id"])
+
+    def test_both_eastern_npcs_resolve_their_authored_reference(self):
+        import world_routes as WR
+        maps, _ts, walkable = WR.load()
+        ow = maps["overworld"]
+        authored = {n["name"]: n for n in ow["npcs"]}
+        # THE OVERWORLD'S VILLAGE TRIGGER IS AT (8,14), ON THE PATH ROW THE
+        # RIVER CROSSING USES. A route that avoided only the parked NPCs
+        # stepped onto it from the arrival tile (8,15) and the player was
+        # returned to the village before reaching the river at all.
+        parked = WR.route_obstacles(ow)
+
+        s = support.WorldSession()
+        self._to_overworld(s, maps, walkable)
+
+        cases = (("o3", (29, 13), BUTTON_DOWN),
+                 ("o5", (29, 3), BUTTON_LEFT))
+        for name, stand, face in cases:
+            with self.subTest(npc=name):
+                npc = authored[name]
+                self.assertTrue(
+                    _navigate(s, ow, walkable, stand, tries=64, avoid=parked),
+                    f"could not reach {stand} to face {name}; the player is "
+                    f"at {(s.u8('player_mt_x'), s.u8('player_mt_y'))}")
+                _face(s, face)
+                seen, published = _tap_a(s)
+                self.assertIsNotNone(
+                    seen, f"facing {name} from {stand} published nothing")
+                result, def_id, ref, mp = seen
+                self.assertEqual(result, ACT_RESOLVED)
+                self.assertEqual(ref, npc["interact"],
+                                 f"{name} should publish its authored "
+                                 f"reference {npc['interact']}")
+                self.assertEqual(def_id, ow["npcs"].index(npc))
+                self.assertEqual(mp, ow["id"])
+                self.assertEqual(published, 1,
+                                 "a dispatch is a ONE-frame publication")
+
+
+class EmulatedDiagnosticSceneVisibility(unittest.TestCase):
+    """A diagnostic scene load is visible the moment it claims to be.
+
+    Assignment 013 §2 and §7. THIS TEST EXISTS BECAUSE TWO EXPLANATIONS OF
+    THE SAME BLACK SCREEN WERE WRONG.
+
+    The first, recorded in `M1D5_DEFERRED_ITEMS.md` §2 and repeated in two
+    other places, was "`load_scene` writes dark palettes and the real ones
+    have not been applied yet". Palette RAM says otherwise: it holds the
+    real, full-brightness values for the entire window. A diagnostic
+    selection never calls `fade_out`, so `fade_level` is zero and
+    `fade_colour` is the identity.
+
+    The second was mine: "one frame where the `ppu_mask` shadow reads $1C
+    while the register reads $00", with a `wait_frame` proposed to close it.
+    That is also wrong, and a frame-granular probe is why -- `run_frames(1)`
+    can return in the middle of `frame_begin`'s vblank wait, so a sub-frame
+    window looks like a whole frame. `ppu_render_on` tail-calls
+    `frame_begin`, which waits for vblank, writes PPUMASK **directly** from
+    the shadow and only then returns, so the discrepancy cannot outlive
+    `frame_begin` -- and `frame_begin` is inside `load_scene`.
+
+    WHAT IS ACTUALLY TRUE: the screen is black for twenty-seven frames of
+    DELIBERATE forced blank, which is what filling both physical nametables
+    costs, and by the time `load_scene` returns the register is published and
+    the destination is composed. The defect was in the OBSERVATION, not the
+    renderer: `demo_redraw` is cleared at the TOP of `load_scene`, so it
+    reports a REQUESTED redraw and never a completed one.
+
+    These assertions are RUNTIME evidence. `qualify_world_visibility.lua`
+    supplies the rendered-frame half under Mesen, which §7 requires
+    alongside it.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+
+    @classmethod
+    def setUpClass(cls):
+        support.require_world_build()
+        import measure_scene_visibility as M
+        cls.m = M.measure()
+
+    def test_ppumask_is_published_inside_frame_begin_inside_load_scene(self):
+        m = self.m
+        self.assertIsNotNone(m["publish_at"], "PPUMASK was never published")
+        self.assertLess(
+            m["render_on_at"], m["frame_begin_at"],
+            "frame_begin should be entered from inside ppu_render_on")
+        self.assertLess(
+            m["frame_begin_at"], m["publish_at"],
+            "PPUMASK publication should happen inside frame_begin")
+        # `load_scene returned` is the last entry, and publication precedes it.
+        returned = dict((name, at) for name, at in m["log"])
+        self.assertIn("load_scene returned", returned)
+        self.assertLess(
+            m["publish_at"], returned["load_scene returned"],
+            "PPUMASK must be published BEFORE load_scene returns; if it is "
+            "not, the shadow outlives the register and an observer reading "
+            "the shadow would be told a black screen is rendering")
+
+    def test_the_shadow_register_window_is_shorter_than_two_frames(self):
+        """The window is sub-frame, which is what made it look like a frame.
+
+        Bounded rather than pinned to a cycle count: it is one vblank wait,
+        so it is at most one frame plus the handful of cycles either side.
+        Pinning it exactly would fail on any unrelated change to the few
+        instructions around it and would prove nothing more.
+        """
+        self.assertIsNotNone(self.m["window_cycles"])
+        self.assertLess(
+            self.m["window_cycles"], 2 * 29781,
+            "the ppu_mask shadow/register disagreement spans more than two "
+            "frames, which would make it a real post-load window rather than "
+            "one vblank wait inside frame_begin")
+
+    def test_the_destination_is_already_composed_when_rendering_resumes(self):
+        """§2's destination OAM and scroll consistency, at publication.
+
+        If the player sprite were still parked, or the palettes dark, the
+        first rendered frame really would be wrong -- which is the renderer
+        defect this measurement rules out.
+        """
+        c = self.m["consistency"]
+        self.assertFalse(
+            c["oam0_parked"],
+            "OAM slot 0 is still parked at the moment rendering resumes, so "
+            "the first visible frame would carry no player sprite")
+        self.assertEqual(c["fade_level"], 0,
+                         "a diagnostic selection must not be mid-fade")
+        self.assertEqual(c["demo_redraw"], 0)
+        # The palettes are the authored ones, not darkened. Entry 0 of
+        # background palette 0 is the backdrop and is black by authorship;
+        # what matters is that the rest are NOT.
+        pal = bytes.fromhex(c["palette"])
+        self.assertGreater(
+            len({b for b in pal}), 4,
+            f"palette RAM holds only {sorted(set(pal))} at the moment "
+            f"rendering resumes, which would mean load_scene really did "
+            f"write dark palettes")
+
+    def test_demo_redraw_is_a_request_flag_not_a_readiness_flag(self):
+        """The observation defect, pinned so it cannot be forgotten.
+
+        `demo_redraw` is cleared at the top of `load_scene`, so it reads zero
+        for the whole forced blank. Anything that treats it as "the scene is
+        on screen" is reading a flag that cannot answer the question --
+        which is why `support.WorldSession.wait_ready` watches the frame
+        counter and OAM instead.
+        """
+        src = (support.REPO / "src" / "world" / "demo.s").read_text()
+        body = src[src.index(".proc load_scene"):]
+        body = body[:body.index(".endproc")]
+        clear = body.index("sta demo_redraw")
+        blank = body.index("jsr ppu_render_off")
+        self.assertLess(
+            clear, blank,
+            "demo_redraw is no longer cleared before forced blank begins; if "
+            "that changed deliberately, this test and the three documents "
+            "that describe the window need updating together")
+
+    def test_the_first_frame_after_the_load_really_renders(self):
+        f = self.m["first_rendered"]
+        self.assertNotEqual(f["register"], 0,
+                            "rendering is still disabled one frame after "
+                            "load_scene returned")
+        self.assertGreater(f["nt0_nonzero"], 800,
+                           "the first physical nametable is not filled")
+        self.assertGreater(f["nt1_nonzero"], 800,
+                           "the second physical nametable is not filled")
+        self.assertNotEqual(f["oam0_y"], 0xFF,
+                            "the player sprite is parked on the first "
+                            "rendered frame")
+
+
+class EmulatedDispatchDuringRowStreaming(unittest.TestCase):
+    """A resolved dispatch at the arrival boundary, with the terrain streaming.
+
+    Assignment 013 §5: "Verify that the coincidence actually occurs."
+
+    M1-D.4-A COULD NOT SAMPLE THIS, and the reason was content rather than
+    architecture: a row crossing needs vertical camera movement, and every
+    reachable overworld NPC was on row 2 or row 27 where the vertical camera
+    is clamped, was a `pace_h` NPC that steps aside, or was unreachable
+    because half the map was.
+
+    `o3` at (29,14) is the production fixture the river crossing created. It
+    is `still`, so it never steps aside; it is solid; its reference is
+    non-zero so the dispatch RESOLVES; and the approach down column 29 runs
+    with `cam_max_y` at 240 and the camera target around 96 -- well inside
+    the clamp in both directions, so the camera moves and row boundaries are
+    crossed.
+
+    WHAT THIS TEST DOES *NOT* CLAIM, and the distinction is load bearing.
+    `run_frames(1)` returns at a PPU frame boundary, which is NOT the end of
+    the main loop's work -- `camera_update` and `stream_update` run after
+    `player_update`, so a frame-boundary read of `str_row` can fall before
+    the streamer has run for that iteration. Measured on this very approach:
+    rows stream at frames 8, 16 and 23 of the walk while the arrival lands at
+    frame 30, with the next row at 31. Whether a frame-granular sample sees
+    the two together is therefore a matter of phase, not of fact -- which is
+    the same trap `EmulatedBlockedNpcAnimation` fell into.
+
+    So the SAME-FRAME coincidence is established by
+    `tools/measure_interact_coincidence.py`, which brackets whole frames with
+    complete-frame accounting and found it: one frame of
+    step-complete + DISPATCH + camera-moved + ROW-stream at **6,674 cycles
+    idle, +2,174** against the 4,500-cycle production reservation. A headroom
+    claim needs that accounting and a test could not make one anyway.
+
+    What this test establishes is what frame-granular sampling can honestly
+    see: the dispatch resolves at the arrival boundary against `o3`'s
+    authored reference, the camera is moving on that frame, and the terrain
+    streams a row within one frame of it. If any of that stops being true,
+    the tool's row-streaming workload has gone away.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+
+    def test_a_resolved_dispatch_lands_on_a_streaming_arrival(self):
+        import world_routes as WR
+        maps, _ts, walkable = WR.load()
+        ow = maps["overworld"]
+        o3 = next(n for n in ow["npcs"] if n["name"] == "o3")
+        self.assertEqual(tuple(o3["at"]), (29, 14))
+        self.assertEqual(o3["behaviour"], "still",
+                         "o3 must not step aside; that is why it is the "
+                         "fixture")
+        self.assertNotEqual(o3["interact"], 0,
+                            "the dispatch has to RESOLVE, so the reference "
+                            "must be non-zero")
+
+        s = support.WorldSession()
+        # Through ordinary play: the village's overworld door, then walk.
+        trigger = next(tuple(t["at"]) for t in maps["village"]["transitions"]
+                       if t["to"] == "overworld")
+        self.assertTrue(
+            _navigate(s, maps["village"], walkable, trigger,
+                      avoid=WR.route_obstacles(maps["village"],
+                                               keep=trigger)),
+            "could not reach the village's overworld exit")
+        tap_step(s, BUTTON_DOWN)
+        s.wait_ready()
+        self.assertEqual(s.u8("demo_map"), ow["id"])
+
+        # COLUMN 29 IS BLOCKED BY TREES AT ROWS 9-10, so (29,11) is as far
+        # north as a straight southward approach can start. Discovering that
+        # the hard way is why this comment exists.
+        avoid = WR.route_obstacles(ow)
+        self.assertTrue(
+            _navigate(s, ow, walkable, (29, 11), tries=64, avoid=avoid),
+            f"could not reach (29,11); the player is at "
+            f"{(s.u8('player_mt_x'), s.u8('player_mt_y'))}")
+
+        # HOLD DOWN AND PRESS A MID-STEP, ON EVERY STEP.
+        #
+        # ONE PRESS IS NOT ENOUGH, and that is the contract working rather
+        # than failing. From (29,11) it takes two steps to stand beside o3,
+        # and a request made during the FIRST step expires at the arrival on
+        # (29,12), where the tile ahead is empty -- so it publishes nothing
+        # and is gone. "The request does not survive a step" is exactly what
+        # INTERACTION.md §11 says, and a player walking in presses A more
+        # than once.
+        rows = 0
+        camera_moved = False
+        published = None
+        gap = None            # frames since the dispatch; 0 once a row joins
+        for _ in range(6):
+            s.nes.set_buttons(0, BUTTON_DOWN)
+            for _ in range(20):
+                s.nes.run_frames(1)
+                if s.u8("player_step") != 0:
+                    break
+            s.nes.set_buttons(0, BUTTON_DOWN | BUTTON_A)
+            s.nes.run_frames(1)
+            s.nes.set_buttons(0, BUTTON_DOWN)
+            for _ in range(24):
+                before_row = s.u8("str_row")
+                before_cam = s.u16("cam_y")
+                s.nes.run_frames(1)
+                streamed = s.u8("str_row") != before_row
+                if streamed:
+                    rows += 1
+                if s.u8("act_result") == ACT_RESOLVED and published is None:
+                    published = _act(s)
+                    camera_moved = s.u16("cam_y") != before_cam
+                    gap = 0 if streamed else 1
+                elif gap == 1:
+                    gap = 0 if streamed else 2
+                if gap == 0 or gap == 2:
+                    break
+            if gap is not None and gap != 1:
+                break
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(2)
+
+        self.assertIsNotNone(
+            published,
+            "no dispatch was published walking down onto o3's approach tile")
+        result, def_id, ref, mp = published
+        self.assertEqual(result, ACT_RESOLVED)
+        self.assertEqual(ref, o3["interact"])
+        self.assertEqual(def_id, ow["npcs"].index(o3))
+        self.assertEqual(mp, ow["id"])
+        self.assertEqual(
+            (s.u8("player_mt_x"), s.u8("player_mt_y")), (29, 13),
+            "the dispatch should resolve against the metatile the step just "
+            "committed")
+        self.assertTrue(
+            camera_moved,
+            "the camera did not move on the dispatch frame, so this is not "
+            "the condition the assignment asks about")
+        self.assertEqual(
+            gap, 0,
+            f"no row streamed on or within one frame of the dispatch "
+            f"({rows} rows streamed during the approach). If the approach no "
+            f"longer crosses a row boundary, fix the approach rather than "
+            f"this assertion -- the measurement tool's row-streaming "
+            f"workload depends on it")
+
+
+class EmulatedClampedCameraPalettes(unittest.TestCase):
+    """Displayed palettes with the camera against a boundary.
+
+    Assignment 014-A §6. THE ATTRIBUTE ORACLE HAD NEVER SEEN A CLAMPED CAMERA:
+    `EmulatedWorldAttributePalettes` runs on `MAP = 4  # ... where nothing is
+    clamped`, the stability runs use the same map, and the Mesen world
+    qualification checks maps whose camera CANNOT move. The clamp was the one
+    camera state nothing examined, and a persistent eight-pixel palette error
+    lived there from M1-C until the owner found it by playing.
+
+    THIS TEST CANNOT BE PLACED ON MAP 4, and that is the subtle part. At the
+    expanse's own eastern clamp the same defect is present and INVISIBLE,
+    because the leftmost visible metatile column there is palette 0 -- the same
+    value the broken path writes. Measured: zero mismatches on the broken
+    build. So the test lives on the PRODUCTION OVERWORLD, where the clamped
+    left edge is the river at palette 1 and the erroneous blank palette is 0.
+
+    The expected palettes come from `compiled_map_palettes`, which reads the
+    compiled map out of PRG -- independent of `attr_stage`, `attr_stage_part`
+    and every other piece of streamer state, so the oracle cannot agree with
+    the defect.
+    """
+
+    MAP = 1
+
+    def setUp(self):
+        support.require_world_build()
+
+    def _to_overworld(self):
+        import world_routes as WR
+        s = support.WorldSession()
+        maps, _ts, walkable = WR.load()
+        trigger = next(tuple(t["at"])
+                       for t in maps["village"]["transitions"]
+                       if t["to"] == "overworld")
+        self.assertTrue(
+            _navigate(s, maps["village"], walkable, trigger,
+                      avoid=WR.route_obstacles(maps["village"],
+                                               keep=trigger)),
+            "could not reach the village's overworld exit")
+        tap_step(s, BUTTON_DOWN)
+        s.wait_ready()
+        self.assertEqual(s.u8("demo_map"), self.MAP)
+        return s
+
+    def _bad(self, s):
+        """Every displayed attribute quadrant against the compiled map.
+
+        WAS A PRIVATE COPY of `EmulatedWorldAttributePalettes.check_displayed`
+        and is now the shared `displayed_palette_mismatches`. The two had
+        drifted in nothing, which is luck rather than design: M1-F's fixtures
+        would have made a third copy.
+        """
+        return displayed_palette_mismatches(s, self.MAP)
+
+    @staticmethod
+    def _hold(s, button, frames):
+        s.nes.set_buttons(0, button)
+        s.nes.run_frames(frames)
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(4)
+
+    def _reach_east_clamp(self, s):
+        """Walk east to the clamp and ASSERT it was actually reached.
+
+        §6: the route must reach the real camera maximum before the result is
+        evaluated. A route that stopped short would pass while never visiting
+        the state under test -- and the camera cannot reach this clamp at all
+        without M1-D.5's river crossing.
+        """
+        self._hold(s, BUTTON_RIGHT, 420)
+        self.assertEqual(
+            s.u16("cam_shown_x"), s.u16("cam_max_x"),
+            f"the route did not reach the eastern camera maximum: "
+            f"cam_shown_x={s.u16('cam_shown_x')} of {s.u16('cam_max_x')}")
+        self.assertGreater(s.u16("cam_max_x"), 0,
+                           "this test needs a map whose camera can scroll")
+
+    def test_the_overworld_left_edge_differs_from_the_blank_palette(self):
+        """THE GUARD AGAINST A VACUOUS TEST, and it is not hypothetical.
+
+        The broken path writes palette 0. On the expanse's clamp the correct
+        answer is also 0, so the defect is invisible there. This asserts that
+        on THIS map the clamped left-edge column is NOT palette 0, which is
+        what makes the test below able to fail.
+        """
+        s = self._to_overworld()
+        grid, mw, mh = compiled_map_palettes(s, self.MAP)
+        self._reach_east_clamp(s)
+        cam_x = s.u16("cam_shown_x")
+        # The leftmost VISIBLE metatile column at the clamp.
+        mtx = ((cam_x + 8) // 8) // 2
+        rows = [grid[(mtx, r)] for r in range(mh)]
+        self.assertIn(1, rows,
+                      f"metatile column {mtx} is {sorted(set(rows))}; this "
+                      f"test needs a column that is not the blank palette 0")
+
+    def test_palettes_are_correct_at_the_eastern_clamp(self):
+        s = self._to_overworld()
+        self._reach_east_clamp(s)
+        bad = self._bad(s)
+        self.assertEqual(
+            bad[:6], [],
+            f"{len(bad)} displayed palette regions wrong with the camera at "
+            f"its eastern clamp (screen x, screen y, world tile x, world tile "
+            f"y, got, want): {bad[:6]}")
+
+    def test_palettes_survive_continued_movement_and_standing_still(self):
+        s = self._to_overworld()
+        self._reach_east_clamp(s)
+        self._hold(s, BUTTON_RIGHT, 200)
+        self.assertEqual(self._bad(s)[:4], [],
+                         "wrong after continuing east past the clamp")
+        s.nes.run_frames(120)
+        self.assertEqual(self._bad(s)[:4], [],
+                         "wrong after standing still at the clamp")
+
+    def test_palettes_survive_vertical_travel_while_clamped(self):
+        """§6: vertical travel at the eastern clamp.
+
+        The horizontal cursor is parked by the boundary guard; vertical
+        streaming must continue to work while it is.
+        """
+        s = self._to_overworld()
+        self._reach_east_clamp(s)
+        self._hold(s, BUTTON_UP, 220)
+        self.assertEqual(s.u16("cam_shown_x"), s.u16("cam_max_x"),
+                         "vertical travel should not unclamp the camera")
+        self.assertEqual(self._bad(s)[:4], [], "wrong after travelling up")
+        self._hold(s, BUTTON_DOWN, 380)
+        self.assertEqual(self._bad(s)[:4], [], "wrong after travelling down")
+
+    def test_westward_recovery_and_eastward_re_entry(self):
+        """§6: successful westward recovery, then re-entry.
+
+        The defect returned on every re-clamp, so one pass proves nothing.
+        """
+        s = self._to_overworld()
+        self._reach_east_clamp(s)
+        self._hold(s, BUTTON_LEFT, 200)
+        self.assertLess(s.u16("cam_shown_x"), s.u16("cam_max_x"),
+                        "the camera should have left the clamp")
+        self.assertEqual(self._bad(s)[:4], [], "wrong after moving west")
+        self._reach_east_clamp(s)
+        self.assertEqual(self._bad(s)[:4], [], "wrong after re-clamping")
+
+    def test_palettes_survive_reversals_at_the_boundary(self):
+        s = self._to_overworld()
+        self._reach_east_clamp(s)
+        for _ in range(6):
+            self._hold(s, BUTTON_LEFT, 10)
+            self._hold(s, BUTTON_RIGHT, 10)
+        self.assertEqual(self._bad(s)[:4], [],
+                         "wrong after repeated reversals at the boundary")
+
+    def test_tiles_are_correct_at_the_eastern_clamp(self):
+        """§5 requires zero incorrect visible TILE indices too.
+
+        They were already correct before the correction -- the defect was
+        palette-only -- so this is a guard against the fix breaking them: the
+        boundary guard skips a column write, and if the column it skipped were
+        ever visible this would catch it.
+        """
+        s = self._to_overworld()
+        self._reach_east_clamp(s)
+        bad = EmulatedWorldNametableTiles("check").check(s, self.MAP)
+        self.assertEqual(bad[:4], [],
+                         f"{len(bad)} displayed tiles wrong at the clamp: "
+                         f"{bad[:4]}")
+
+
+class EmulatedOverworldClampCoverage(unittest.TestCase):
+    """ALL FOUR CLAMPS AND ALL FOUR CORNERS, on the production overworld.
+
+    ASSIGNMENT 015-A SECTION 3, closing M1-F gap G2. `M1F_ASSESSMENT.md` §2
+    found that only the EASTERN clamp had a committed displayed-palette test:
+    `EmulatedClampedCameraPalettes` is entirely eastern, and the three other
+    edges and all four corners had never been examined on any build.
+
+    A CORNER IS NOT THE CONJUNCTION OF TWO EDGES, which is why they are listed
+    separately. At a corner both streaming cursors are parked at once, and the
+    contested attribute quadrant at the left edge is owned under a rule that
+    `attr_set_owner` evaluates per crossing -- so a corner is the one state in
+    which neither axis can produce a crossing to repair the other's work.
+
+    WHAT DISCRIMINATES AND WHAT DOES NOT, measured on this map's own terrain
+    and stated because M1-E-A is what happens when it is not:
+
+      * the X clamps DISCRIMINATE a stale blank palette. At cam_x = 256 the
+        leftmost visible metatile column is 16, which is the river -- palette
+        1. At cam_x = 0 the rightmost visible column is 15, also the river.
+      * the Y clamps DO NOT. At cam_y = 0 the bottom-most visible metatile row
+        is 14 and at cam_y = 240 the topmost is 15; rows 14 and 15 are the
+        bridge, path, palette 0 across the whole width. A stale blank palette
+        there is indistinguishable from the correct value, exactly as it was
+        on map 4's eastern clamp.
+
+    SO THESE TESTS ARE COVERAGE OF THE VERTICAL CLAMPS, NOT A DISCRIMINATING
+    ORACLE FOR THEM, and §7 forbids papering over the difference by requiring
+    production maps to use particular palettes. The discriminating vertical
+    case is `test_emulated_axis.EmulatedSingleAxisVerticalScroll`, whose
+    fixture is water off its walkable spine. `test_the_x_clamps_discriminate`
+    and `test_the_y_clamps_do_not_discriminate` below assert both halves of
+    that statement, so it cannot quietly stop being true.
+    """
+
+    MAP = 1          # the production overworld
+
+    # (name, button sequence, expected (cam_x, cam_y)). The sequences are
+    # DELIBERATELY not "push every edge": a blind probe walks through the
+    # trigger at (8,14) back into the village and then compares the village's
+    # VRAM against the overworld's compiled data, which reports 324 false
+    # palette mismatches. Every route below is checked against demo_map.
+    STATES = (
+        ("east clamp",   ((BUTTON_RIGHT, 420),),                  (256, 128)),
+        ("west clamp",   ((BUTTON_LEFT, 420),),                   (0, 128)),
+        ("north clamp",  ((BUTTON_RIGHT, 200), (BUTTON_UP, 500)), (216, 0)),
+        ("south clamp",  ((BUTTON_RIGHT, 200), (BUTTON_DOWN, 500)), (216, 240)),
+        ("NE corner",    ((BUTTON_RIGHT, 420), (BUTTON_UP, 500)), (256, 0)),
+        ("SE corner",    ((BUTTON_RIGHT, 420), (BUTTON_DOWN, 500)), (256, 240)),
+        ("NW corner",    ((BUTTON_LEFT, 420), (BUTTON_UP, 500)),  (0, 0)),
+        ("SW corner",    ((BUTTON_LEFT, 420), (BUTTON_DOWN, 500)), (0, 240)),
+    )
+
+    def setUp(self):
+        support.require_world_build()
+
+    def _to_overworld(self):
+        """The same arrival the player gets: through the village's exit."""
+        import world_routes as WR
+        s = support.WorldSession()
+        maps, _ts, walkable = WR.load()
+        trigger = next(tuple(t["at"])
+                       for t in maps["village"]["transitions"]
+                       if t["to"] == "overworld")
+        self.assertTrue(
+            _navigate(s, maps["village"], walkable, trigger,
+                      avoid=WR.route_obstacles(maps["village"],
+                                               keep=trigger)),
+            "could not reach the village's overworld exit")
+        tap_step(s, BUTTON_DOWN)
+        s.wait_ready()
+        self.assertEqual(s.u8("demo_map"), self.MAP)
+        return s
+
+    def _walk(self, s, seq):
+        for button, frames in seq:
+            s.nes.set_buttons(0, button)
+            s.nes.run_frames(frames)
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(4)
+            # A ROUTE THAT LEAVES THE MAP INVALIDATES THE COMPARISON, and it
+            # does so silently: the oracle would read the destination map's
+            # VRAM against this map's compiled data. Caught here, not later.
+            self.assertEqual(
+                s.u8("demo_map"), self.MAP,
+                f"the route left the map (demo_map={s.u8('demo_map')}); it "
+                f"walked onto a transition trigger")
+
+    def _at(self, name):
+        seq, want = next((sq, w) for n, sq, w in self.STATES if n == name)
+        s = self._to_overworld()
+        self._walk(s, seq)
+        got = (s.u16("cam_shown_x"), s.u16("cam_shown_y"))
+        self.assertEqual(
+            got, want,
+            f"the {name} route did not reach the camera state it exists to "
+            f"test: at {got}, wanted {want} (player metatile "
+            f"{s.u8('player_mt_x')},{s.u8('player_mt_y')})")
+        return s
+
+    def _assert_clean(self, s, name):
+        pal = displayed_palette_mismatches(s, self.MAP)
+        tiles = EmulatedWorldNametableTiles("check").check(s, self.MAP)
+        self.assertEqual(pal[:6], [],
+                         f"{len(pal)} displayed palette regions wrong at the "
+                         f"{name}: {pal[:6]}")
+        self.assertEqual(tiles[:4], [],
+                         f"{len(tiles)} displayed tiles wrong at the {name}: "
+                         f"{tiles[:4]}")
+
+    # ------------------------------------------------------- the eight states
+    def test_east_clamp(self):
+        self._assert_clean(self._at("east clamp"), "east clamp")
+
+    def test_west_clamp(self):
+        self._assert_clean(self._at("west clamp"), "west clamp")
+
+    def test_north_clamp(self):
+        self._assert_clean(self._at("north clamp"), "north clamp")
+
+    def test_south_clamp(self):
+        self._assert_clean(self._at("south clamp"), "south clamp")
+
+    def test_north_east_corner(self):
+        self._assert_clean(self._at("NE corner"), "NE corner")
+
+    def test_south_east_corner(self):
+        self._assert_clean(self._at("SE corner"), "SE corner")
+
+    def test_north_west_corner(self):
+        self._assert_clean(self._at("NW corner"), "NW corner")
+
+    def test_south_west_corner(self):
+        self._assert_clean(self._at("SW corner"), "SW corner")
+
+    # ------------------------------------------------- the coverage statement
+    def test_every_clamp_and_corner_is_actually_reached(self):
+        """The camera maxima, so the eight expectations above are not
+        arithmetic nobody checked against the engine."""
+        s = self._to_overworld()
+        self.assertEqual((s.u16("cam_max_x"), s.u16("cam_max_y")), (256, 240),
+                         "the overworld's camera maxima changed; the eight "
+                         "expected camera states are stale")
+        corners = {(0, 0), (256, 0), (0, 240), (256, 240)}
+        self.assertTrue(
+            corners.issubset({w for _n, _s, w in self.STATES}),
+            "the state list no longer covers all four corners")
+
+    def test_the_x_clamps_discriminate(self):
+        """The X half of the precondition in this class's docstring."""
+        s = self._to_overworld()
+        grid, _mw, mh = compiled_map_palettes(s, self.MAP)
+        for cam_x, label in ((256, "eastern"), (0, "western")):
+            # The metatile column whose quadrant the aliased off-map column
+            # shares: leftmost visible at the east clamp, rightmost at the west.
+            col = 16 if cam_x else 15
+            values = {grid[(col, r)] for r in range(mh)}
+            self.assertNotEqual(
+                values, {0},
+                f"metatile column {col} is entirely palette 0, so the "
+                f"{label} clamp no longer discriminates a stale blank "
+                f"palette and EmulatedClampedCameraPalettes has become "
+                f"vacuous")
+
+    def test_the_y_clamps_do_not_discriminate(self):
+        """THE HONEST HALF, asserted so it cannot be forgotten.
+
+        If this ever fails it is GOOD NEWS -- the overworld's rows 14 and 15
+        have stopped being uniform palette 0 and the vertical clamps have
+        become discriminating. Delete it, and say so in the coverage record.
+        Until then the vertical discriminating case is the axis fixture's.
+        """
+        s = self._to_overworld()
+        grid, mw, _mh = compiled_map_palettes(s, self.MAP)
+        for row in (14, 15):
+            values = {grid[(c, row)] for c in range(mw)}
+            self.assertEqual(
+                values, {0},
+                f"metatile row {row} is {sorted(values)}, no longer uniform "
+                f"palette 0; the vertical clamps may now discriminate and "
+                f"this class's coverage statement needs rewriting")
+
+
+class EmulatedContinuousGameplaySession(unittest.TestCase):
+    """ONE CONTINUOUS SESSION covering every approved capability.
+
+    ASSIGNMENT 015-A SECTION 12. `EmulatedIntegratedTraversal` already walks
+    the connected world end to end; §12 asks for a session that also exercises
+    the capabilities the traversal does not touch, and that **verifies the
+    route actually reaches every intended checkpoint** rather than assuming a
+    successful walk visited them.
+
+    So this is a checkpoint ledger. Each item below is recorded only when the
+    session observes it, and the test fails naming whatever was not reached:
+
+      * both houses and the village connections;
+      * repeated transitions -- the same door, twice;
+      * solid NPC collision -- a refused step into one;
+      * non-solid NPC interaction -- a dispatch against the stray cat, which
+        is the only non-solid NPC in the demonstration;
+      * pacing NPC behaviour -- the merchant observed on more than one tile;
+      * both river-crossing directions;
+      * buffered interaction -- A pressed mid-step and resolving on arrival;
+      * the eastern boundary, entered and recovered from;
+      * animated water -- R0 observed on more than one approved bank.
+
+    NO DIAGNOSTIC MAP SELECTION ANYWHERE IN IT. The selector is not ordinary
+    gameplay, and §12 asks for ordinary gameplay.
+
+    INTERACTION PUBLISHES A REFERENCE AND FLASHES THE SCREEN. §12: "Do not
+    describe reference dispatch as implemented conversation." Nothing below
+    calls it dialogue, and `act_result` is a one-frame publication sampled
+    every frame -- a test that pressed A and then looked would see zero.
+    """
+
+    def setUp(self):
+        support.require_world_build()
+        self.reached = {}
+
+    def _note(self, key, detail):
+        self.reached.setdefault(key, detail)
+
+    def _walk_step(self, s, button, bound=48):
+        """One tapped step, retried within a bound. -> "moved" | "crossed"
+        | "refused".
+
+        A REFUSED STEP IS NOT A STALL. The merchant paces across the shortest
+        way to the west door, so refusals are ordinary and the walk retries;
+        beyond the bound it is a real stall and the caller fails.
+        """
+        before = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        for attempt in range(bound):
+            tap_step(s, button)
+            if s.u8("demo_redraw") != 0:
+                s.wait_ready()
+                return "crossed"
+            if (s.u8("player_mt_x"), s.u8("player_mt_y")) != before:
+                return "moved" if attempt == 0 else "refused-then-moved"
+        return "refused"
+
+    def _cross(self, s, ids, frm, to, walkable, button, note):
+        """Use the transition from `frm` to `to`, and assert it fired.
+
+        THE NAVIGATION MAY FIRE IT. `route_obstacles(keep=goal)` leaves the
+        trigger walkable so the route can END on it, and completing a step
+        onto a trigger is what fires a transition -- so by the time
+        `_navigate` returns, the crossing may already have happened. The
+        first version of this asserted an extra step crossed and failed with
+        "moved" because the extra step was taken in the DESTINATION map.
+        """
+        trig = next(tuple(t["at"]) for t in self.maps[frm]["transitions"]
+                    if t["to"] == to)
+        before = s.u8("demo_map")
+        self._goto(s, frm, walkable, trig, note)
+        if s.u8("demo_map") == before:
+            # Still on the origin map, standing on the trigger: step to fire.
+            self.assertEqual(
+                self._walk_step(s, button), "crossed",
+                f"{note}: standing on the trigger at {trig} and stepping did "
+                f"not cross")
+        if s.u8("demo_redraw") != 0:
+            s.wait_ready()
+        self.assertEqual(
+            ids[s.u8("demo_map")], to,
+            f"{note}: expected to be on {to}")
+        return trig
+
+    def _goto(self, s, name, walkable, goal, note):
+        """Navigate within the current map and ASSERT arrival.
+
+        `self.maps` rather than a parameter: the five-argument call sites read
+        `(s, name, walkable, goal, note)` and a six-argument signature made
+        `walkable` land in `maps` and `goal` in `walkable`, which failed as a
+        missing argument rather than as a wrong answer.
+        """
+        import world_routes as WR
+        m = self.maps[name]
+        avoid = WR.route_obstacles(m, keep=tuple(goal))
+        ok = _navigate(s, m, walkable, tuple(goal), avoid=avoid)
+        self.assertTrue(
+            ok,
+            f"{note}: could not reach {goal} on {name} from "
+            f"({s.u8('player_mt_x')},{s.u8('player_mt_y')})")
+
+    def test_a_continuous_session_reaches_every_checkpoint(self):
+        import world_routes as WR
+        maps, _ts, walkable = WR.load()
+        self.maps = maps
+        ids = {m["id"]: n for n, m in maps.items()}
+        banks = {support.world_defs()[f"WATER_BANK{i}"] for i in range(4)}
+
+        # `WR.load()`'s third value is a set of walkable metatile NAMES, not
+        # a per-map grid. `WR.grid_of(m, walkable)` turns one map into the set
+        # of (x, y) the player can stand on, and that is what a neighbour
+        # lookup needs.
+        grids = {n: WR.grid_of(m, walkable) for n, m in maps.items()}
+
+        s = support.WorldSession()
+        self.assertEqual(ids[s.u8("demo_map")], "village",
+                         "the session starts in the village")
+
+        water_seen = {s.u8("mmc3_banks")}
+
+        def tick(frames=1):
+            for _ in range(frames):
+                s.nes.run_frames(1)
+                water_seen.add(s.u8("mmc3_banks"))
+
+        # ---- 1. the stray cat: the only NON-SOLID NPC, interacted with ----
+        cat = next(n for n in maps["village"]["npcs"]
+                   if n.get("name") == "stray cat")
+        self.assertFalse(n_solid := ("solid" in (cat.get("flags") or [])),
+                         "the stray cat is the non-solid NPC; if it became "
+                         "solid this checkpoint no longer tests a non-solid "
+                         "interaction")
+        # ARRIVE FACING IT, DO NOT BUMP INTO IT. Bumping works for a SOLID
+        # NPC -- `player_try_step` assigns `player_dir` before any check, so
+        # a refused step turns the player -- but a NON-SOLID NPC refuses
+        # nothing, so the step succeeds and the player ends up standing ON
+        # it, targeting the tile beyond. So the route goes to the tile one
+        # further back and takes a single step inward.
+        #
+        # And every tile involved must be IN THE GRID: three separate defects
+        # in this project came from stepping "away" from something by taking
+        # the reverse of the approach direction and landing off the map.
+        self.assertIsNotNone(
+            self._arrive_facing(s, "village", maps, walkable,
+                                grids["village"], tuple(cat["at"])),
+            f"could not arrive facing the stray cat at {cat['at']}")
+        seen, _n = _tap_a(s)
+        self.assertIsNotNone(seen, "no interaction was published against the "
+                                   "non-solid NPC")
+        self.assertEqual(seen[0], ACT_RESOLVED,
+                         f"expected a resolved reference, got {seen}")
+        self._note("non-solid NPC interaction",
+                   f"reference id {seen[2]} on map {seen[3]}")
+
+        # ---- 2. a SOLID NPC refuses a step ----
+        solid = next(n for n in maps["village"]["npcs"]
+                     if "solid" in (n.get("flags") or [])
+                     and n.get("behaviour") == "still")
+        sx, sy = solid["at"]
+        adj = next((d, (sx - dx, sy - dy))
+                   for d, (dx, dy) in (("up", (0, -1)), ("down", (0, 1)),
+                                       ("left", (-1, 0)), ("right", (1, 0)))
+                   if (sx - dx, sy - dy) in grids["village"])
+        facing, tile = adj
+        self._goto(s, "village", walkable, tile,
+                   f"the neighbour of solid NPC {solid['name']!r}")
+        before = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        blocked_before = s.u16("player_blocked")
+        tap_step(s, _LEG_BUTTON[facing])
+        self.assertEqual((s.u8("player_mt_x"), s.u8("player_mt_y")), before,
+                         f"the step into solid NPC {solid['name']!r} was "
+                         f"not refused")
+        self.assertGreater(s.u16("player_blocked"), blocked_before,
+                           "the refusal was not counted")
+        self._note("solid NPC collision",
+                   f"{solid['name']!r} at {solid['at']} refused a step "
+                   f"{facing}")
+
+        # ---- 2b. BUFFERED interaction: A pressed mid-step ----
+        # IT NEEDS A REAL TARGET. Empty terrain publishes NOTHING -- not
+        # ACT_NO_REF, which means "an NPC with no authored reference" -- so a
+        # buffered press made while walking across open ground resolves to no
+        # event and `act_result` stays zero. Measured: `act_pending` was held
+        # for the whole step and consumed at the movement-completion boundary
+        # with nothing published, which looks exactly like broken buffering.
+        #
+        # So: arrive facing a solid NPC with a non-zero reference, step AWAY
+        # onto the tile the route came from, then walk back in and press A
+        # while that inbound step is genuinely in flight. The arrival tile is
+        # beside the NPC and the facing at resolution is toward it.
+        target = next(n for n in maps["village"]["npcs"]
+                      if "solid" in (n.get("flags") or [])
+                      and n.get("behaviour") in ("still", "anim")
+                      and n.get("interact", 0) != 0)
+        geom = self._arrive_facing(s, "village", maps, walkable,
+                                   grids["village"], tuple(target["at"]))
+        self.assertIsNotNone(
+            geom, f"could not arrive facing {target['name']!r} at "
+                  f"{target['at']}")
+        d, _stand, _approach = geom
+        away = {"up": "down", "down": "up",
+                "left": "right", "right": "left"}[d]
+        tap_step(s, _LEG_BUTTON[away])
+        tick(2)
+
+        s.nes.set_buttons(0, _LEG_BUTTON[d])
+        started = False
+        for _ in range(20):
+            tick()
+            if s.u8("player_step") != 0:
+                started = True
+                break
+        s.nes.set_buttons(0, 0)
+        self.assertTrue(started, "no inbound step started")
+
+        s.nes.set_buttons(0, BUTTON_A)
+        tick()
+        s.nes.set_buttons(0, 0)
+        pending_seen, buffered = 0, None
+        for _ in range(24):
+            if s.u8("player_step") != 0 and s.u8("act_pending"):
+                pending_seen += 1
+            tick()
+            if s.u8("act_result") != ACT_NONE and buffered is None:
+                buffered = _act(s)
+        self.assertGreater(
+            pending_seen, 0,
+            "no pending request was recorded while the step was running")
+        self.assertIsNotNone(
+            buffered,
+            "a mid-step press published nothing; it must be BUFFERED and "
+            "resolved on arrival, not discarded")
+        self.assertEqual(buffered[0], ACT_RESOLVED)
+        self.assertEqual(buffered[2], target["interact"],
+                         f"resolved reference {buffered[2]}, the authored "
+                         f"record says {target['interact']}")
+        self.assertEqual(s.u8("act_pending"), 0,
+                         "the request must expire on the attempt, whatever "
+                         "the outcome")
+        self._note("buffered interaction",
+                   f"A pressed {pending_seen} frames into a step, resolved "
+                   f"{target['name']!r} reference {buffered[2]} on arrival")
+
+        # ---- 3. the PACER, observed on more than one tile ----
+        pacer = next(n for n in maps["village"]["npcs"]
+                     if n.get("behaviour") == "pace_h")
+        slot = self._slot_of(s, pacer, maps["village"])
+        tiles = set()
+        for _ in range(240):
+            tick()
+            tiles.add(s.u8_at(s.addr("ent_mt_x") + slot))
+        self.assertGreater(
+            len(tiles), 1,
+            f"the pacer {pacer['name']!r} never left metatile "
+            f"{sorted(tiles)}; it may be pinned, which is possible but is "
+            f"not pacing behaviour")
+        self._note("pacing NPC behaviour",
+                   f"{pacer['name']!r} occupied columns {sorted(tiles)}")
+
+        # ---- 4. both houses, and the SAME door twice ----
+        for door_to in ("interior", "storeroom"):
+            for visit in (1, 2):
+                self._cross(s, ids, "village", door_to, walkable,
+                            BUTTON_UP, f"the {door_to} door, visit {visit}")
+                tick(20)
+                self._cross(s, ids, door_to, "village", walkable,
+                            BUTTON_DOWN, f"the way out of {door_to}, "
+                                         f"visit {visit}")
+                self._note(f"{door_to} visit {visit}",
+                           f"entered and left {door_to}")
+        self._note("both houses", "interior and storeroom, twice each")
+        self._note("repeated transitions",
+                   "each village door used twice in one session")
+
+        # ---- 5. out to the overworld, and the river BOTH WAYS ----
+        self._cross(s, ids, "village", "overworld", walkable, BUTTON_DOWN,
+                    "the village exit")
+        self._note("village connections",
+                   "three transitions used: two doors and the overworld exit")
+
+        self._goto(s, "overworld", walkable, (13, 15), "west of the river")
+        # Columns 14-17 are the river and row 15 is M1-D.5's crossing.
+        for tile in [(c, 15) for c in range(14, 19)]:
+            got = self._walk_step(s, BUTTON_RIGHT)
+            self.assertIn(
+                got, ("moved", "refused-then-moved"),
+                f"could not step east toward {tile}: {got}")
+            tick()
+        self.assertGreaterEqual(s.u8("player_mt_x"), 18,
+                                "the eastward river crossing did not complete")
+        self._note("river crossing eastward",
+                   f"reached column {s.u8('player_mt_x')} on row "
+                   f"{s.u8('player_mt_y')}")
+
+        # ---- 6. the EASTERN BOUNDARY, entered and recovered from ----
+        s.nes.set_buttons(0, BUTTON_RIGHT)
+        for _ in range(420):
+            tick()
+        s.nes.set_buttons(0, 0)
+        tick(4)
+        self.assertEqual(s.u16("cam_shown_x"), s.u16("cam_max_x"),
+                         "the session did not reach the eastern clamp")
+        self.assertEqual(displayed_palette_mismatches(s, 1)[:4], [],
+                         "displayed palettes wrong at the eastern clamp "
+                         "during the continuous session")
+        self._note("eastern boundary entered",
+                   f"cam_x {s.u16('cam_shown_x')} = cam_max_x")
+        s.nes.set_buttons(0, BUTTON_LEFT)
+        for _ in range(200):
+            tick()
+        s.nes.set_buttons(0, 0)
+        tick(4)
+        self.assertLess(s.u16("cam_shown_x"), s.u16("cam_max_x"),
+                        "the camera did not leave the clamp")
+        self.assertEqual(displayed_palette_mismatches(s, 1)[:4], [],
+                         "displayed palettes wrong after leaving the clamp")
+        self._note("eastern boundary recovered",
+                   f"cam_x back to {s.u16('cam_shown_x')}")
+
+        # ---- 8. the river, back WESTWARD ----
+        self._goto(s, "overworld", walkable, (18, 15), "east of the river")
+        for _ in range(6):
+            self._walk_step(s, BUTTON_LEFT)
+            tick()
+        self.assertLessEqual(s.u8("player_mt_x"), 13,
+                             "the westward river crossing did not complete")
+        self._note("river crossing westward",
+                   f"reached column {s.u8('player_mt_x')}")
+
+        # ---- 9. ANIMATED WATER, over the whole session ----
+        self.assertTrue(water_seen <= banks,
+                        f"R0 took unapproved banks "
+                        f"{sorted(water_seen - banks)}")
+        self.assertGreater(
+            len(water_seen), 1,
+            f"R0 never changed across the whole session (stuck at "
+            f"{sorted(water_seen)}); animated water was not running")
+        self._note("animated water",
+                   f"R0 observed on banks {sorted(water_seen)} of the "
+                   f"approved {sorted(banks)}")
+
+        # ---- THE CHECKPOINT LEDGER ----
+        required = {
+            "non-solid NPC interaction", "solid NPC collision",
+            "pacing NPC behaviour", "both houses", "repeated transitions",
+            "village connections", "river crossing eastward",
+            "river crossing westward", "eastern boundary entered",
+            "eastern boundary recovered", "buffered interaction",
+            "animated water",
+        }
+        missing = required - set(self.reached)
+        self.assertEqual(
+            missing, set(),
+            f"the continuous session did not reach: {sorted(missing)}")
+        print("\n    continuous session checkpoints:")
+        for k in sorted(self.reached):
+            print(f"      {k}: {self.reached[k]}")
+        print("    INTERACTION PUBLISHED REFERENCES AND FLASHED THE SCREEN. "
+              "It is not dialogue.")
+
+    def _arrive_facing(self, s, name, maps, walkable, grid, target):
+        """Walk to a tile adjacent to `target` and arrive FACING it.
+
+        -> True if the player ended adjacent, facing the target, with the
+        step complete. Tries every direction, because which approach is
+        possible depends on the terrain around the target.
+        """
+        import world_routes as WR
+        m = maps[name]
+        tx, ty = target
+        want_dir = {"down": 0, "up": 1, "left": 2, "right": 3}
+        for d, (dx, dy) in (("up", (0, -1)), ("down", (0, 1)),
+                            ("left", (-1, 0)), ("right", (1, 0))):
+            stand = (tx - dx, ty - dy)
+            approach = (stand[0] - dx, stand[1] - dy)
+            if stand not in grid or approach not in grid:
+                continue
+            avoid = WR.route_obstacles(m, keep=approach)
+            if not _navigate(s, m, walkable, approach, avoid=avoid):
+                continue
+            tap_step(s, _LEG_BUTTON[d])
+            if (s.u8("player_mt_x"), s.u8("player_mt_y")) != stand:
+                continue
+            if s.u8("player_dir") != want_dir[d]:
+                continue
+            if s.u8("player_step") != 0:
+                continue
+            return d, stand, approach
+        return None
+
+    @staticmethod
+    def _slot_of(s, npc, m):
+        """The entity slot holding an authored NPC, by its record index.
+
+        `ent_def` carries the authored identity, and resolving it needs BOTH
+        the occupancy gate and the bound against map_npc_count -- a synthetic
+        benchmark entity's ent_def is its slot index, not an identity.
+        """
+        want = m["npcs"].index(npc)
+        count = s.u8("map_npc_count")
+        # OCCUPANCY IS `ent_def != ENT_FREE`, NOT `ent_state`. `ent_state` is
+        # the BENCHMARK POPULATION state -- one scalar for the whole table,
+        # not a per-slot array -- and reading it as one indexes into
+        # unrelated RAM. ENT_FREE ($FF) is reserved exclusively for an empty
+        # slot.
+        ENT_FREE = 0xFF
+        for slot in range(8):
+            d = s.u8_at(s.addr("ent_def") + slot)
+            if d == ENT_FREE:
+                continue
+            # BOTH the bound against map_npc_count and the identity check: a
+            # synthetic benchmark entity's ent_def is its SLOT INDEX, not an
+            # authored identity, so an unbounded read would resolve record 3
+            # of whatever map is loaded.
+            if d < count and d == want:
+                return slot
+        raise AssertionError(
+            f"no occupied slot holds authored NPC {want} of {count}")

@@ -187,6 +187,90 @@ def chained_itinerary(maps, walkable, plan=None):
     return chained
 
 
+#: THE INTEGRATED EXPLORATION ROUTE. Assignment 013 §4 and §6.
+#:
+#: ONE definition, and it is deliberately richer than `ITINERARY`: that one
+#: only crosses connections, and §6 asks for a route that also walks up to
+#: NPCs, passes through a non-solid one, returns from each interior's NPC to
+#: its exit and crosses the new river crossing in BOTH directions.
+#:
+#: Each step is ("walk", goal, note) within the current map, or
+#: ("cross", destination, note). It starts where the ROM starts -- the
+#: village spawn -- not at an arbitrary tile, because §4 requires the route
+#: to be verified from the actual scene-entry and player positions.
+EXPLORATION = [
+    ("walk",  (9, 11),     "walk INTO the stray cat -- the only non-solid NPC"),
+    ("walk",  (7, 1),      "face the pace_h merchant from the north"),
+    ("cross", "interior",  "the west house door"),
+    ("walk",  (13, 3),     "beside the pace_v sweeper -- the only vertical pacer"),
+    ("cross", "village",   "the RETURN JOURNEY from the interior NPC to its exit"),
+    ("walk",  (13, 12),    "face the still guard"),
+    ("cross", "storeroom", "the east house door"),
+    ("walk",  (3, 6),      "beside the pace_h porter"),
+    ("cross", "village",   "the RETURN JOURNEY from the storeroom NPC to its exit"),
+    ("cross", "overworld", "out to the overworld"),
+    ("walk",  (29, 13),    "EASTBOUND over the river crossing, beside o3"),
+    ("walk",  (29, 3),     "north through the eastern half, beside o5"),
+    ("walk",  (2, 3),      "WESTBOUND over the river crossing, beside o0"),
+    ("cross", "village",   "back into the village -- connection used again"),
+    ("cross", "overworld", "and out again -- repeated traversal"),
+]
+
+
+def chained_exploration(maps, walkable, plan=None):
+    """`EXPLORATION` as routes that chain. -> [step dicts].
+
+    Each step records where it starts, the legs to walk, and -- for a cross --
+    the trigger, the arrival tile and the facing the engine imposes there.
+    Walk steps avoid the tiles a stationary solid NPC holds for the life of
+    the scene, because a route through one can never complete the step. They
+    do NOT avoid a pacer's segment.
+
+    THAT MAKES EACH LEG A CANDIDATE ROUTE, NOT A GUARANTEE -- see
+    `route_obstacles` for why the four claims about a pacer must be kept
+    apart. A replayed walk must therefore RETRY a refused step within a bound
+    and VERIFY arrival, which is what `EmulatedIntegratedTraversal` does; it
+    must not assume the step succeeds.
+    """
+    plan = plan or EXPLORATION
+    conns = connections(maps)
+    by_pair = {(c["from"], c["to"]): c for c in conns}
+    cur = "village"
+    at = tuple(maps["village"]["spawn"])
+    out = []
+
+    def obstacles(name, keep=None):
+        return route_obstacles(maps[name], keep)
+
+    for kind, target, note in plan:
+        if kind == "walk":
+            goal = tuple(target)
+            legs = tile_path_legs(maps[cur], walkable, at, goal,
+                                  avoid=obstacles(cur))
+            if legs is None:
+                raise SystemExit(f"exploration: {cur} {at} -> {goal} "
+                                 f"is unroutable")
+            out.append({"kind": "walk", "map": cur, "start": list(at),
+                        "goal": list(goal), "legs": legs, "note": note})
+            at = goal
+        else:
+            c = by_pair.get((cur, target))
+            if c is None:
+                raise SystemExit(f"exploration: no connection "
+                                 f"{cur} -> {target}")
+            legs = tile_path_legs(maps[cur], walkable, at, c["at"],
+                                  avoid=obstacles(cur, keep=c["at"]))
+            if legs is None:
+                raise SystemExit(f"exploration: {cur} {at} -> trigger "
+                                 f"{c['at']} is unroutable")
+            out.append({"kind": "cross", "map": cur, "start": list(at),
+                        "trigger": list(c["at"]), "to": target,
+                        "enter": list(c["enter"]), "facing": c["facing"],
+                        "legs": legs, "note": note})
+            at, cur = tuple(c["enter"]), target
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", default="")
@@ -277,3 +361,138 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ---------------------------------------------------------------------------
+# M1-D.3: routing that knows entities exist.
+#
+# ONE implementation, used by tools/measure_collision.py,
+# tools/measure_pace_envelope.py and tests/test_emulated_world.py. Three
+# private copies existed for about an hour and two of them were already wrong
+# in the same way -- they routed straight through the tile a stationary solid
+# NPC stands on, could never complete the step, and reported the goal behind
+# it as unreachable. `HostRouteHelperSingleSource` forbids a second copy, for
+# the same reason `HostBenchmarkLabels` forbids a second label table.
+# ---------------------------------------------------------------------------
+def parked_tiles(npcs) -> set:
+    """Tiles held for the whole life of a scene by a stationary solid NPC.
+
+    Only `still` and `anim` qualify, because only they hold a tile for the
+    whole scene. A pacer is excluded here so that CANDIDATE route planning is
+    not refused routes that are usually walkable -- NOT because a pacer is
+    harmless. See `route_obstacles` for the four separate claims.
+    """
+    return {tuple(n["at"]) for n in (npcs or [])
+            if "solid" in (n.get("flags") or [])
+            and n.get("behaviour") in ("still", "anim")}
+
+
+def route_obstacles(m, keep=None) -> set:
+    """What a route that merely needs to ARRIVE must not step on.
+
+    STATIONARY SOLID NPCs AND TRANSITION TRIGGERS, and the second half is not
+    optional. The overworld's trigger back to the village sits at (8,14), ON
+    the path row the river crossing uses -- so a route that walked north from
+    the arrival tile (8,15) stepped straight onto it and the player was
+    returned to the village instead of crossing the river. It cost two test
+    failures and it is the same trap CLAUDE.md already records.
+
+    `keep` is the one trigger a crossing is deliberately AIMING at.
+
+    A pacer's segment is NOT here, and that is a CANDIDATE-PLANNING choice
+    rather than a claim that a pacer is harmless. **FOUR DIFFERENT CLAIMS GET
+    CONFLATED HERE AND THEY MUST NOT BE:**
+
+    1. **Static terrain connectivity** -- `grid_of` and a flood fill, with no
+       entity in it. Sound and absolute: terrain does not move.
+    2. **Candidate route planning** -- what this function serves. It excludes
+       only what is permanently occupied, so the route it enables is one that
+       is *usually* walkable. **A step on it may be refused and the route may
+       fail.**
+    3. **Observed successful traversal** -- a specific run that actually
+       arrived, with bounded retries and verified arrival. Evidence about that
+       run, not a theorem.
+    4. **Conservative essential-route guarantees** -- the asset compiler's
+       `_validate_npc_placement`, which uses a pacer's WHOLE terrain segment
+       and states that a pacer **CANNOT BE ASSUMED TO VACATE**. That is the
+       only guarantee in the system and it must not be weakened.
+
+    **A PACER IS NOT MERELY A DELAY.** M1-D.3 measured the opposite:
+    `behaviour` commits the reversed facing *before* `can_step`, so a refusal
+    shifts the oscillation window instead of cancelling out -- a pacer's
+    excursion grew from 1 to 2 metatiles under sustained blocking -- and a
+    pacer can be **PINNED** against a wall with the player on the other side,
+    with no legal step in either direction. A pinned pacer holds its tile
+    indefinitely, so it **can** deny a route. Earlier wording here said it
+    never could, which was wrong.
+
+    Pass nothing at all when the point is to walk INTO an entity.
+    """
+    out = set(parked_tiles(m.get("npcs")))
+    for tr in m.get("transitions") or []:
+        t = tuple(tr["at"])
+        if keep is None or t != tuple(keep):
+            out.add(t)
+    return out
+
+
+def tile_path_legs(m, walkable, start, goal, avoid=()):
+    """`tile_path` compressed into [(direction, metatiles)] legs.
+
+    A WRAPPER, NOT A SECOND ROUTER. `HostRouteHelperSingleSource` forbids a
+    second search and this adds none: it asks `tile_path` for the tiles and
+    only groups consecutive steps that share a direction, which is the form a
+    replayed button sequence needs.
+    """
+    tiles = tile_path(m, walkable, start, goal, avoid)
+    if tiles is None:
+        return None
+    legs, cur = [], tuple(start)
+    for nxt in tiles:
+        dx, dy = nxt[0] - cur[0], nxt[1] - cur[1]
+        name = next(k for k, (ex, ey, _) in DIRS.items()
+                    if (ex, ey) == (dx, dy))
+        if legs and legs[-1][0] == name:
+            legs[-1][1] += 1
+        else:
+            legs.append([name, 1])
+        cur = nxt
+    return [[d, n] for d, n in legs]
+
+
+def tile_path(m, walkable, start, goal, avoid=()):
+    """Shortest route from `start` to `goal` as a TILE SEQUENCE.
+
+    Not compressed into legs: a closed-loop walker has to confirm arrival at
+    each metatile, because one refused step desynchronises an open-loop walk
+    permanently and collision now makes refusals ordinary.
+
+    `avoid` is excluded from the graph -- pass `parked_tiles(...)` to get
+    somewhere, and pass nothing when the point is to walk INTO an entity.
+    `start` is always admissible even if it is in `avoid`, so a walker that
+    has somehow ended up on an excluded tile can still route off it.
+    """
+    ok = grid_of(m, walkable) - set(avoid)
+    ok.add(tuple(start))
+    start, goal = tuple(start), tuple(goal)
+    if goal not in ok:
+        return None
+    prev = {start: None}
+    q = collections.deque([start])
+    while q:
+        cur = q.popleft()
+        if cur == goal:
+            break
+        for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+            n = (cur[0] + dx, cur[1] + dy)
+            if n in ok and n not in prev:
+                prev[n] = cur
+                q.append(n)
+    if goal not in prev:
+        return None
+    out, cur = [], goal
+    while cur is not None:
+        out.append(cur)
+        cur = prev[cur]
+    out.reverse()
+    return out[1:]

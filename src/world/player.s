@@ -215,6 +215,27 @@ no_arrival:
         lda trans_pending
         bne leaving
 
+        ; ---- THE MOVEMENT-COMPLETION BOUNDARY (M1-D.4-A) ----
+        ; An interaction resolves HERE: after advance_step has committed the
+        ; arrival metatile, after a transition has had its chance to claim
+        ; the frame, and BEFORE start_step_if_idle can begin the next step.
+        ;
+        ; That ordering is the whole of buffered interaction. Called from
+        ; main_loop -- where it used to be -- a held direction had already
+        ; started the next step by the time it ran, so `player_step` was
+        ; non-zero again and a buffered request could never be attempted
+        ; while the player was standing. Continuous movement swallowed every
+        ; one.
+        ;
+        ; NOTHING ABOUT MOVEMENT CHANGES: no step is cancelled or shortened,
+        ; the speed and step length are untouched, directional buffering is
+        ; untouched, and no lock is taken. A resolved interaction does NOT
+        ; suppress the step below -- assignment 012-A §5 permits that
+        ; priority and does not require it, and declining it keeps
+        ; continuous movement uninterrupted. When the target is a solid NPC,
+        ; start_step_if_idle's own collision check stops the player anyway.
+        jsr interact_update
+
         jsr start_step_if_idle
         jmp advance_animation
 leaving:
@@ -377,6 +398,29 @@ nothing:
 
         jsr player_can_enter         ; tmp0, tmp1 -> carry clear if enterable
         bcs refuse
+
+        ; ---- entity occupancy (M1-D.3) ----
+        ; AFTER terrain, deliberately. Terrain is a static map lookup; this is
+        ; a scan of the entity table, so asking it second means a step into a
+        ; wall never pays for it.
+        ;
+        ; This refusal joins the existing one below, which is the point of
+        ; hooking here: player_dir was already assigned at the top of the
+        ; routine, so the player faces what blocked them, and the refusal path
+        ; starts no step and leaves no partial state to unwind. Nothing about
+        ; the accepted movement or input contract changes -- a held direction
+        ; re-enters this routine from start_step_if_idle on every idle frame,
+        ; so movement resumes automatically on the frame the tile is released,
+        ; with no need to release and re-press.
+        jsr player_tile_free
+        bcc clear
+        OCC_COUNT occ_player_blk    ; occupancy ALONE. player_blocked below has
+                                    ; always counted terrain refusals too, and
+                                    ; conflating the two would make walking
+                                    ; into a wall indistinguishable from
+                                    ; walking into an NPC
+        jmp refuse
+clear:
 
         lda player_dir
         sta player_move_dir

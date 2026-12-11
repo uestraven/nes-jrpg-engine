@@ -74,6 +74,36 @@ WORLD_NEEDED = (
     # here deliberately -- CLAUDE.md §6b.
     "ms_prev", "ent_drawn",
     "trans_pending", "trans_was_walk", "trans_sup_valid",
+    # M1-D.2 production NPCs. A Mesen script raises on a symbol that
+    # is not in the prelude, so these must be exported for the NPC
+    # qualification to read them at all.
+    "npc_refused", "npc_tier2", "map_npc_count",
+    # M1-D.3 entity collision. Six 16-bit saturating counters, read low byte
+    # first. The production ROM has no text renderer, so these are the only
+    # way a qualification can see how often the occupancy query ran and why
+    # it refused -- and a Mesen script raises on a symbol absent here.
+    "occ_queries", "occ_src_refuse", "occ_dst_refuse",
+    "occ_mover_seen", "occ_player_blk", "occ_npc_blk",
+    # M1-D.4 interaction dispatch. The four result bytes ARE the interface a
+    # future gameplay system reads, and the production ROM has no text
+    # renderer -- so a Mesen script can only see a dispatch through these.
+    # act_flash is the demonstration feedback countdown.
+    "act_result", "act_def", "act_id", "act_map", "act_flash",
+    # M1-D.4-A: the one buffered-request byte.
+    "act_pending",
+    # M1-E animated water. These are ROUTINES, not variables, and they are
+    # exported so a qualification can tell an ANIMATED build from a STATIC
+    # one. The water harness used `H.has("water_tick")` for exactly that and
+    # silently took the static path on an animated ROM, asserting the symbol's
+    # own absence and passing -- so the discriminator is now the authored
+    # WATER_PLAN and these are belt and braces.
+    "water_tick", "water_init",
+    # ent_state and map_npc_count are what distinguish an authored
+    # population from a synthetic one, and bound a valid authored identity.
+    # Both are already exported below with the entity table.
+    # ent_dir, ent_step, ent_mt_* and ent_flags -- what the contract derives a
+    # reservation from -- are already exported below with the rest of the
+    # entity table, so collision needs no entity symbols of its own.
     "trans_sup_x", "trans_sup_y", "entry_valid", "entry_mt_x", "entry_mt_y",
     "entry_dir", "player_arrived", "fade_level", "fade_refused",
     "map_trans_count",
@@ -103,6 +133,11 @@ WORLD_NEEDED = (
     "ent_count", "ent_visible", "ent_drawn", "ent_refused", "ent_state",
     "ent_def", "ent_mt_x", "ent_mt_y", "ent_off_x", "ent_off_y",
     "ent_dir", "ent_step", "ent_pose", "ent_walk", "ent_flags", "ent_timer",
+    # ent_beh is the 008-C.2 behaviour cache. M1-D.2 reads it from Mesen
+    # to prove each production NPC carries its AUTHORED classification,
+    # which is the one thing a missed cache write would not show in the
+    # rendered output.
+    "ent_beh",
     "ent_init", "ent_set_state", "ent_update_all", "ent_draw_all",
     "ent_screen_pos", "ent_def_table", "ent_def_crowd",
     "ent_bench_counts", "ent_bench_layout",
@@ -111,7 +146,45 @@ WORLD_NEEDED = (
     "player_sprite_palette", "player_frame_tile",
 )
 
-PROFILES = {"diagnostic": NEEDED, "world": WORLD_NEEDED}
+#: M2-B: the text-rendering demonstration build. The world profile plus the
+#: renderer's own state and the probe's counters.
+#:
+#: A SEPARATE PROFILE, not an addition to "world": the probe symbols do not
+#: exist in the production ROM, and `gen_lua_symbols.py` fails on a symbol it
+#: cannot find -- which is the behaviour that catches a stale profile rather
+#: than letting a script silently reference nothing.
+TEXT_NEEDED = WORLD_NEEDED + (
+    # the production renderer's state
+    "wtext_buf", "wtext_refused", "wtext_bad",
+    "wtext_cursor", "wtext_write", "wtext_clear",
+    "wtext_dec8", "wtext_dec16",
+    # the demonstration probe's
+    "wtp_writes", "wtp_refused", "wtp_phase", "wtp_tick", "wtp_init",
+)
+
+#: M2-C party state: the engine's party arrays and interface, plus the
+#: qualification probe's counters. A SEPARATE PROFILE for the same reason
+#: TEXT_NEEDED is one -- the probe symbols do not exist in the production ROM
+#: and gen_lua_symbols fails on a symbol it cannot find, which is what
+#: catches a stale profile instead of letting a script reference nothing.
+PARTY_NEEDED = WORLD_NEEDED + (
+    # the engine's persistent state
+    "pty_id", "pty_level", "pty_status", "pty_bad",
+    "pty_atk", "pty_def", "pty_agi", "pty_mag",
+    "pty_eq_wep", "pty_eq_arm", "pty_eq_acc",
+    "pty_xp_lo", "pty_xp_hi",
+    "pty_hp_lo", "pty_hp_hi", "pty_hpmax_lo", "pty_hpmax_hi",
+    "pty_mp_lo", "pty_mp_hi", "pty_mpmax_lo", "pty_mpmax_hi",
+    # its interface
+    "party_init", "party_clear", "party_count", "party_add", "party_remove",
+    "party_get", "party_put",
+    # the qualification probe's
+    "ptp_ok", "ptp_fail", "ptp_passes", "ptp_setup_done", "ptp_canary",
+    "ptp_init", "ptp_tick",
+)
+
+PROFILES = {"diagnostic": NEEDED, "world": WORLD_NEEDED,
+            "text": TEXT_NEEDED, "party": PARTY_NEEDED}
 
 
 def main() -> int:

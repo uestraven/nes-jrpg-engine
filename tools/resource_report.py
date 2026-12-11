@@ -13,8 +13,26 @@ because the figure had been added up by a person. A hand-sum is a claim; the
 linker map is the allocation.
 
 RAM and ROM are reported separately and the internal-RAM total is checked
-against the M1-D.0 reservation, which promises at least a quarter of the
-2 KiB stays unallocated.
+against the M1-D.0 reservation.
+
+THE RESERVATION IS NOW BEING SPENT, AND THAT CHANGES WHAT THIS TOOL ASSERTS.
+Through M1, M2-A and M2-B the rule was simply "at least 512 bytes stay
+unallocated", and it held because every allocation came out of the 35-byte and
+then 13-byte SURPLUS above the reservation. M2-C is the first authorised DRAW
+on the reservation itself: assignment 019 §3 approves up to 124 bytes for
+persistent party state and requires the draw be "charged explicitly against
+the protected reservation".
+
+So the check becomes two checks, and both are stricter than the old one:
+
+  * THE DRAW MUST STAY INSIDE ITS AUTHORISATION. Anything beyond
+    M2C_DRAW_CEILING is unapproved allocation, whoever wrote it.
+  * THE UNRESERVED SURPLUS MUST NOT BE TOUCHED. §3 is explicit that the
+    surplus is still 13 bytes at the maximum authorised allocation, so a draw
+    may consume the reservation and must not consume the margin above it.
+
+A single "free >= 512" test cannot express either, and reporting VIOLATED for
+an authorised allocation would train a reader to ignore the line.
 """
 import argparse
 import json
@@ -28,6 +46,15 @@ import maplib  # noqa: E402
 
 REPO = HERE.parent
 INTERNAL_RAM = 2048
+
+#: Free internal RAM immediately before M2-C -- assignment 019 §3's stated
+#: baseline, and the figure resource_report itself printed on 5316382.
+FREE_BEFORE_M2C = 525
+#: §3: "Approve a maximum of 124 additional internal RAM bytes."
+M2C_DRAW_CEILING = 124
+#: §3: the unreserved surplus is 13 bytes at the baseline AND at the maximum
+#: authorised allocation. A draw spends the reservation, never this.
+SURPLUS_FLOOR = 13
 STACK_PAGE = 256
 RESERVE_FRACTION = 0.25
 
@@ -72,10 +99,31 @@ def main():
           f"   ({100.0 * free / INTERNAL_RAM:.1f}%)")
 
     need = int(INTERNAL_RAM * RESERVE_FRACTION)
-    ok = free >= need
-    print(f"\n  M1-D.0 reservation: at least {need} bytes "
-          f"({int(RESERVE_FRACTION * 100)}%) must stay unallocated -- "
-          f"{'HELD' if ok else 'VIOLATED'}, margin {free - need} bytes")
+    # The baseline §3 states: free RAM immediately before M2-C, which is the
+    # reservation plus the surplus that was left above it.
+    drawn = FREE_BEFORE_M2C - free
+    surplus = free - (need - drawn)
+    print(f"\n  M1-D.0 reservation: {need} bytes, of which "
+          f"{max(drawn, 0)} drawn (assignment 019 §3 approves up to "
+          f"{M2C_DRAW_CEILING})")
+    print(f"  {'remaining reservation':<24}{need - max(drawn, 0):>5}")
+    print(f"  {'unreserved surplus':<24}{surplus:>5}"
+          f"   (§3: must stay {SURPLUS_FLOOR})")
+
+    ok_draw = drawn <= M2C_DRAW_CEILING
+    ok_surplus = surplus >= SURPLUS_FLOOR
+    ok = ok_draw and ok_surplus
+    if ok:
+        print(f"  VERDICT: HELD -- the draw is authorised and the surplus is "
+              f"intact")
+    else:
+        if not ok_draw:
+            print(f"  VERDICT: VIOLATED -- {drawn} bytes drawn from the "
+                  f"reservation, {M2C_DRAW_CEILING} authorised; "
+                  f"{drawn - M2C_DRAW_CEILING} are unapproved")
+        if not ok_surplus:
+            print(f"  VERDICT: VIOLATED -- the unreserved surplus is "
+                  f"{surplus}, below the {SURPLUS_FLOOR} §3 requires be left")
 
     print("\nPRG ROM -- linked code and data")
     prg = 0
@@ -102,7 +150,9 @@ def main():
             {"ram": {n: segs.get(n, {"size": 0})["size"]
                      for n in RAM_SEGMENTS},
              "ram_committed": ram_total, "ram_free": free,
-             "reservation_held": ok, "prg_used": prg,
+             "reservation_held": ok, "reservation_drawn": drawn,
+             "reservation_remaining": need - max(drawn, 0),
+             "unreserved_surplus": surplus, "prg_used": prg,
              "chr": chr_size}, indent=1))
     return 0 if ok else 2
 

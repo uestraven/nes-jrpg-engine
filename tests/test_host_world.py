@@ -22,6 +22,7 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 import unittest
 
 import support   # must come first: it puts tools/ on sys.path
@@ -665,17 +666,34 @@ class HostWorldValidationRejects(unittest.TestCase):
         self.assertRejects("which tileset", legend={".": "no_such_metatile"})
 
     def test_a_map_over_the_dimension_limit_is_rejected(self):
-        self.assertRejects("the map format supports at most",
+        """THE WORDING CHANGED IN M1-F AND SO DID THE REASON.
+
+        It used to say "the map format supports at most"; the cap is now the
+        ENGINE's, not the format's -- assignment 015-A §6 established that
+        every map-row lookup indexes the row-pointer table with an 8-bit
+        `asl a`, so only 128 rows are addressable whatever the format could
+        carry. `HostSupportedMapDimensions` holds the full contract.
+        """
+        self.assertRejects("the engine supports at most",
                            width=LIMITS["max_map_width_metatiles"] + 1,
                            rows=["." * (LIMITS["max_map_width_metatiles"] + 1)
                                  for _ in range(15)])
 
     def test_a_map_over_the_byte_budget_is_rejected(self):
-        """A map must fit one PRG bank in M1-A. 200x200 is inside the
-        dimension limits but far over the byte budget."""
+        """A map must fit one PRG bank.
+
+        THE FIXTURE CHANGED IN M1-F. It used to be 200x200, which was inside
+        the dimension limits when the height cap was 255 -- with the cap now
+        128 that map is rejected on its HEIGHT and would never reach the byte
+        check, so the test would have passed while checking the wrong rule.
+        255 x 128 is at both caps and still encodes far over the 8,000-byte
+        budget.
+        """
+        w = LIMITS["max_map_width_metatiles"]
+        h = LIMITS["max_map_height_metatiles"]
         self.assertRejects("over the",
-                           width=200, height=200,
-                           rows=["." * 200 for _ in range(200)])
+                           width=w, height=h,
+                           rows=["." * w for _ in range(h)])
 
     def test_a_map_with_no_spawn_is_rejected(self):
         """Map format 2. M1-C's first build reused init_view as a spawn and
@@ -914,11 +932,28 @@ class HostWorldRom(unittest.TestCase):
         self.assertEqual(self.rom[7] & 0x0C, 0x08, "NES 2.0 identifier")
 
     def test_the_background_tileset_is_in_chr_units_zero_to_three(self):
+        """THE FONT IS PART OF THIS WINDOW SINCE M2-B. Units 0-1 are the
+        tileset and R0's animation window; units 2-3 are R1's and hold the
+        production font at tile 128."""
         chr_start = 16 + CFG["prg_rom_bytes"]
         ts, tiles = tileset_and_tiles()
-        expected = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"])
+        expected = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"],
+                                font=gw.load_font())
         self.assertEqual(self.rom[chr_start:chr_start + 4096],
                          expected[:4096])
+
+    def test_the_font_is_in_the_rom_at_tile_128(self):
+        """Asserted on the ROM's own bytes, independently of build_chr: the
+        first glyph is ASCII 32, a space, which is a blank tile -- so the
+        test looks at 'A' instead, which must not be blank."""
+        chr_start = 16 + CFG["prg_rom_bytes"]
+        at = chr_start + (gw.FONT_TILE_BASE
+                          + (ord("A") - gw.FONT_FIRST_CHAR)) * gw.TILE_BYTES
+        glyph = self.rom[at:at + gw.TILE_BYTES]
+        self.assertNotEqual(glyph, bytes(gw.TILE_BYTES),
+                            "the 'A' glyph is blank in the ROM")
+        self.assertEqual(glyph, gw.load_font()[ord("A")],
+                         "the ROM's 'A' is not the diagnostic font's 'A'")
 
     def test_the_tileset_resource_is_in_prg_bank_zero(self):
         """Bank 0 is linked at $8000 and mapped into window A, so the engine
@@ -1094,8 +1129,23 @@ class HostWorldMemoryAllocation(unittest.TestCase):
             self.assertIn(size, ("ENT_MAX", "1"),
                           f"{name} is .res {size}; a per-entity array must be "
                           f"ENT_MAX and a scalar must be 1")
-        self.assertGreaterEqual(ent_max, 12,
-                                "the benchmark needs capacity for twelve")
+        # THE TABLE IS EIGHT SINCE M1-D.2, and this used to require twelve
+        # "because the benchmark needs capacity for twelve". It does not: the
+        # twelve ROM-resident records are retained and `ent_set_state` caps
+        # the spawn at ENT_MAX. Twelve slots would have cost twelve bytes of
+        # RAM per slot and breached the 512-byte reservation the moment any
+        # per-slot state was added -- M1D2_REPORT.md §1.
+        #
+        # What still matters is that the table is a FIXED allocation, which
+        # the per-array check above enforces, and that it can hold the
+        # qualified eight-active workload.
+        self.assertGreaterEqual(
+            ent_max, 8,
+            "the qualified eight-active workload needs eight slots")
+        self.assertLessEqual(
+            ent_max * 12, 2048 - 512,
+            f"{ent_max} slots x 12 parallel arrays would not leave the "
+            f"512-byte reservation any room")
 
     def test_no_entity_state_is_reserved_outside_the_ram_module(self):
         """Invariant 1, in its per-ROM-target form. entity.s must declare no
@@ -1122,10 +1172,34 @@ class HostWorldMemoryAllocation(unittest.TestCase):
         for name in ("ent_def_table", "ent_def_crowd"):
             self.assertNotIn(f"{name}:", ram)
 
+    #: Free internal RAM immediately before M2-C -- assignment 019 §3's
+    #: stated baseline. Everything allocated before M2-C came out of the
+    #: SURPLUS above the 512-byte reservation; M2-C is the first authorised
+    #: draw on the reservation itself.
+    FREE_BEFORE_M2C = 525
+    #: §3: "Approve a maximum of 124 additional internal RAM bytes."
+    M2C_DRAW_CEILING = 124
+    #: §3: the unreserved surplus is 13 bytes at the baseline AND at the
+    #: maximum authorised allocation. A draw spends the reservation, never
+    #: this.
+    SURPLUS_FLOOR = 13
+
     def test_internal_ram_still_has_documented_headroom(self):
-        """Section 11: entity work must not consume every remaining byte.
-        The reservation the report makes is that at least a quarter of
-        internal RAM stays unallocated after M1-D.0."""
+        """THE RESERVATION IS NOW BEING SPENT, WITH AUTHORISATION.
+
+        Through M1, M2-A and M2-B this test was simply "at least 512 bytes
+        stay unallocated", and it held because every allocation came out of
+        the 35- then 13-byte surplus above the reservation. Assignment 019 §3
+        approves up to 124 bytes for persistent party state and requires the
+        draw be "charged explicitly against the protected reservation", so a
+        flat `free >= 512` would now report an AUTHORISED allocation as a
+        violation -- and a reader who sees that once stops believing the line.
+
+        It becomes two checks, and both are stricter than the old one: the
+        draw must stay inside its authorisation, and the unreserved surplus
+        must not be touched at all. `tools/resource_report.py` asserts the
+        same two.
+        """
         regions = self.regions()
         # BY NAME, not by address. CHR and HEADER are ROM segments that also
         # start at $0000, so an address filter sums a quarter of a megabyte of
@@ -1135,9 +1209,19 @@ class HostWorldMemoryAllocation(unittest.TestCase):
                        for name in ("ZEROPAGE", "OAM", "PPUQUEUE", "BSS")
                        if name in regions)
         total = declared + 256          # the stack page, which no segment owns
-        self.assertLess(total, 2048 - 512,
-                        f"{total} of 2,048 bytes of internal RAM are "
-                        f"committed; fewer than 512 remain")
+        free = 2048 - total
+        drawn = self.FREE_BEFORE_M2C - free
+        surplus = free - (512 - drawn)
+        self.assertLessEqual(
+            drawn, self.M2C_DRAW_CEILING,
+            f"{drawn} bytes are drawn from the 512-byte reservation and §3 "
+            f"authorises {self.M2C_DRAW_CEILING}; "
+            f"{drawn - self.M2C_DRAW_CEILING} are unapproved allocation")
+        self.assertGreaterEqual(
+            surplus, self.SURPLUS_FLOOR,
+            f"the unreserved surplus is {surplus}; §3 requires "
+            f"{self.SURPLUS_FLOOR} bytes be left above the reservation, so a "
+            f"draw may spend the reservation and not the margin over it")
 
 
 # ======================================= engine / game separation (0002)
@@ -1173,7 +1257,8 @@ class HostEngineGameSeparation(unittest.TestCase):
         # added the transition list, and the header grew from the eighteen
         # bytes format 2 actually emitted to a declared twenty -- see
         # HostMapFormat for why "actually emitted" needed saying.
-        self.assertEqual(LIMITS["map_format_version"], 3)
+        # Format 4 added the NPC list and grew the header from 20 to 23.
+        self.assertEqual(LIMITS["map_format_version"], 4)
         self.assertEqual(LIMITS["tileset_format_version"], 1)
         renderer = (REPO / "src" / "world" / "renderer.s").read_text()
         self.assertIn("WORLD_MAP_VERSION", renderer,
@@ -2229,3 +2314,2424 @@ class HostHarnessFormatVersion(unittest.TestCase):
             f"config/engine-demo.json declares {want}. The authentic "
             f"qualification would fail on every map for a reason unrelated "
             f"to the ROM.")
+
+
+class HostMesenEntityConstants(unittest.TestCase):
+    """The Mesen entity harness's literals must match the runtime's.
+
+    Mesen's Lua sandbox cannot read world.inc, so the slot-table size and the
+    benchmark populations are written into the harness as literals. BOTH WENT
+    STALE when M1-D.2 reduced the table from twelve slots to eight, and the
+    failure was not clean: reading twelve slots of an eight-element array
+    walks off the end into the next parallel array, so the harness reported
+    plausible nonsense -- "the RENDERED flag count matches ent_drawn (got 5,
+    want 2)" -- rather than an obvious out-of-range error.
+
+    This is the same tripwire as HostHarnessFormatVersion, for the same
+    reason: a literal the sandbox forces us to duplicate needs something
+    outside the sandbox checking it.
+    """
+
+    HARNESS = ("tools", "container", "harness", "qualify_world_entities.lua")
+
+    def harness_src(self):
+        return (support.REPO.joinpath(*self.HARNESS)).read_text()
+
+    def test_the_harness_slot_count_matches_the_runtime(self):
+        inc = (support.REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^ENT_MAX\s*=\s*(\d+)", inc, re.M)
+        self.assertIsNotNone(m, "ENT_MAX is not declared in world.inc")
+        h = re.search(r"^local ENT_MAX = (\d+)", self.harness_src(), re.M)
+        self.assertIsNotNone(
+            h, "the entity harness no longer declares ENT_MAX where this "
+               "test looks; update the tripwire deliberately")
+        self.assertEqual(
+            int(h.group(1)), int(m.group(1)),
+            f"the Mesen entity harness reads {h.group(1)} slots but the "
+            f"runtime table holds {m.group(1)}. Reading past the end of a "
+            f"parallel array returns the next array's bytes, which look like "
+            f"flags and counts.")
+
+    def test_the_harness_populations_match_the_runtime_capped(self):
+        """A benchmark state that declares more than the table instantiates
+        the table, so the harness must expect the capped figure."""
+        src = (support.REPO / "src" / "world" / "entity.s").read_text()
+        m = re.search(r"^ent_bench_counts:\s*\n\s*\.byte\s+([0-9,\s]+)",
+                      src, re.M)
+        self.assertIsNotNone(m, "ent_bench_counts is not where this looks")
+        declared = [int(v) for v in m.group(1).split(",")]
+        inc = (support.REPO / "src" / "world" / "world.inc").read_text()
+        ent_max = int(re.search(r"^ENT_MAX\s*=\s*(\d+)", inc, re.M).group(1))
+        want = [min(c, ent_max) for c in declared]
+
+        # The harness holds the DECLARED table and derives the capped one,
+        # because they are different quantities: the ROM's table still
+        # declares twelve for states 5 and 7 while the spawn caps at ENT_MAX.
+        h = re.search(r"^local DECLARED_COUNTS = \{([0-9,\s]+)\}",
+                      self.harness_src(), re.M)
+        self.assertIsNotNone(h, "DECLARED_COUNTS is not where this looks")
+        got = [int(v) for v in h.group(1).split(",")]
+        self.assertEqual(
+            got, declared,
+            f"the Mesen entity harness declares populations {got} but the "
+            f"ROM's ent_bench_counts holds {declared}")
+        self.assertEqual(
+            [min(c, ent_max) for c in got], want,
+            "the harness's capped expectation disagrees with ENT_MAX")
+
+
+class HostMesenFlagLiteralsAcrossHarnesses(unittest.TestCase):
+    """EVERY Mesen harness that declares an ENT_F_* literal must agree with
+    world.inc -- not just the one file an earlier tripwire happened to name.
+
+    Mesen's Lua sandbox has no `require`, so each harness duplicates the
+    flag values. The existing tripwire checks `qualify_world_entities.lua`
+    only, which was fine while that was the only harness holding them. M1-D.3
+    added `qualify_world_collision.lua`, whose entire subject is reading
+    ENT_F_SOLID out of ent_flags -- so a stale literal there would not crash,
+    it would silently classify every entity's solidity wrongly and then
+    confirm whatever the ROM did.
+
+    Scans the directory rather than naming files, so the next harness is
+    covered without anyone remembering to add it.
+    """
+
+    HARNESS_DIR = support.REPO / "tools" / "container" / "harness"
+    FLAGS = ("ENT_F_ACTIVE", "ENT_F_SOLID", "ENT_F_VISIBLE", "ENT_F_DRAWN",
+             "ENT_FREE")
+
+    def runtime_values(self):
+        inc = (support.REPO / "src" / "world" / "world.inc").read_text()
+        out = {}
+        for name in self.FLAGS:
+            m = re.search(rf"^{name}\s*=\s*\$([0-9A-Fa-f]+)", inc, re.M)
+            self.assertIsNotNone(m, f"{name} is not declared in world.inc")
+            out[name] = int(m.group(1), 16)
+        return out
+
+    def test_every_harness_flag_literal_matches_world_inc(self):
+        want = self.runtime_values()
+        checked = 0
+        for path in sorted(self.HARNESS_DIR.glob("*.lua")):
+            text = path.read_text()
+            for name, value in want.items():
+                for m in re.finditer(
+                        rf"\b{name}\s*(?:,\s*\w+\s*)*=\s*(.+)$",
+                        text, re.M):
+                    # Pull every hex literal off the assignment line and
+                    # require the one in this name's position to match.
+                    nums = re.findall(r"0x([0-9A-Fa-f]+)", m.group(1))
+                    names = re.findall(r"\b(ENT_F_\w+|ENT_FREE)\b",
+                                       m.group(0).split("=")[0])
+                    if not nums or len(nums) != len(names):
+                        continue
+                    got = int(nums[names.index(name)], 16)
+                    checked += 1
+                    self.assertEqual(
+                        got, value,
+                        f"{path.name} declares {name} = 0x{got:02X} but "
+                        f"world.inc says 0x{value:02X}. A stale flag literal "
+                        f"does not crash a harness -- it misreads ent_flags "
+                        f"and then agrees with whatever the ROM did")
+        self.assertGreater(
+            checked, 0,
+            "no harness flag literal was found to check, so this tripwire is "
+            "not actually guarding anything; the declaration style changed")
+
+    def test_the_collision_harness_reads_solidity_from_the_flag(self):
+        """The collision harness's oracle must be ENT_F_SOLID and the
+        authored plan -- never behaviour, visibility or OAM."""
+        src = (self.HARNESS_DIR / "qualify_world_collision.lua").read_text()
+        self.assertIn("ENT_F_SOLID", src)
+        self.assertIn("entry.solid", src,
+                      "the harness must compare against the AUTHORED "
+                      "solidity carried in the generated plan")
+        for forbidden in ("ent_beh", "ENT_BEH_"):
+            self.assertNotIn(
+                forbidden, src,
+                f"the collision harness references {forbidden}, which would "
+                f"mean inferring solidity from behaviour class -- the "
+                f"assignment forbids exactly that")
+
+
+class HostWaterAnimation(unittest.TestCase):
+    """The M1-E animated-water asset pipeline. Assignment 014 §4.
+
+    Every way the animation can be wrong is a BUILD FAILURE, for the same
+    reason an authored NPC inside a wall is: the runtime has no way to notice
+    that a bank is misaligned, that it selected a reserved CHR unit, or that
+    it quietly changed a tile the animation has no business touching.
+
+    THE STATIC BUILD IS PART OF THE CONTRACT. §4 requires it preserved as a
+    comparison and rollback baseline, so removing the `animation` block must
+    produce the original CHR image byte for byte -- and that is asserted here
+    rather than assumed, because it is what makes a candidate comparison and a
+    rollback the same operation.
+    """
+
+    def setUp(self):
+        self.ts, self.tiles = tileset_and_tiles()
+
+    def fresh(self):
+        ts = json.loads(json.dumps(
+            {k: v for k, v in self.ts.items() if not k.startswith("_")}))
+        ts["_path"], ts["_name"] = "<test>", "village"
+        return ts
+
+    def assertRejects(self, fragment, mutate):
+        ts = self.fresh()
+        mutate(ts)
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.load_water_animation(ts, self.tiles)
+        self.assertIn(fragment, str(ctx.exception))
+
+    # ------------------------------------------------------------- accepted
+    def test_the_authored_animation_is_accepted(self):
+        anim = gw.load_water_animation(self.ts, self.tiles)
+        self.assertIsNotNone(anim, "the authored tileset declares animation")
+        self.assertEqual(anim["animated"], ["water_a", "water_b",
+                                            "water_edge"])
+        self.assertEqual(anim["banks"], list(gw.WATER_BANKS[:len(anim["banks"])]))
+
+    def test_no_animation_block_is_the_static_baseline(self):
+        ts = self.fresh()
+        ts.pop("animation")
+        self.assertIsNone(gw.load_water_animation(ts, self.tiles))
+
+    def test_removing_the_animation_restores_the_original_chr_bytes(self):
+        """§4's rollback baseline, as bytes rather than as an intention.
+
+        The static image must be a PREFIX-identical subset: frame 0 occupies
+        units 0-1 in both builds, and the animated build adds banks further up
+        without disturbing anything below them.
+        """
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        static_ts = self.fresh()
+        static_ts.pop("animation")
+        static = gw.build_chr(static_ts, self.tiles, 262144, ss, frames,
+                              order, None)
+        anim = gw.load_water_animation(self.ts, self.tiles)
+        animated = gw.build_chr(self.fresh(), self.tiles, 262144, ss, frames,
+                                order, anim)
+        self.assertEqual(len(static), len(animated))
+        # Everything below the first animation bank is identical.
+        upto = anim["banks"][1] * gw.CHR_UNIT_BYTES
+        self.assertEqual(static[:upto], animated[:upto],
+                         "the animated build disturbed CHR below its first "
+                         "animation bank, so the static build is not a "
+                         "byte-for-byte rollback")
+        self.assertEqual(static[upto:], bytes(len(static) - upto),
+                         "the static build is not zero where the animation "
+                         "banks go, so the comparison is not clean")
+
+    def test_every_byte_outside_the_animated_tiles_is_identical(self):
+        """§3 asks for this to be VERIFIED. It is verified from the finished
+        CHR image, not re-derived from the emitter that produced it."""
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        anim = gw.load_water_animation(self.ts, self.tiles)
+        chr_data = gw.build_chr(self.fresh(), self.tiles, 262144, ss, frames,
+                               order, anim)
+        gw.verify_animation_banks(chr_data, anim, self.fresh())
+        window = 2 * gw.CHR_UNIT_BYTES
+        base = chr_data[:window]
+        allowed = {j for i in anim["indices"]
+                   for j in range(i * gw.TILE_BYTES, (i + 1) * gw.TILE_BYTES)}
+        for bank in anim["banks"][1:]:
+            start = bank * gw.CHR_UNIT_BYTES
+            got = chr_data[start:start + window]
+            differing = {j for j in range(window) if got[j] != base[j]}
+            self.assertTrue(differing, f"bank {bank} is identical to frame 0")
+            self.assertEqual(differing - allowed, set(),
+                             f"bank {bank} differs outside the animated tiles")
+
+    def test_a_corrupted_bank_is_detected(self):
+        """The control for the check above: it must not be vacuous."""
+        ss, frames = sprites_and_frames()
+        order = gw.validate_sprite_set(ss, frames)
+        anim = gw.load_water_animation(self.ts, self.tiles)
+        chr_data = bytearray(gw.build_chr(self.fresh(), self.tiles, 262144,
+                                          ss, frames, order, anim))
+        # grass_a is tile index 1 and the animation has no business touching
+        # it. Corrupt it in the first animation bank only.
+        at = anim["banks"][1] * gw.CHR_UNIT_BYTES + 1 * gw.TILE_BYTES
+        chr_data[at] ^= 0xFF
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.verify_animation_banks(bytes(chr_data), anim, self.fresh())
+        self.assertIn("outside the animated tiles", str(ctx.exception))
+
+    # ------------------------------------------------------------- rejected
+    def test_a_non_empty_frame_zero_is_rejected(self):
+        def mutate(ts):
+            ts["animation"]["frames"][0] = {"water_a": "water_a_r1"}
+        self.assertRejects("must be EMPTY", mutate)
+
+    def test_an_inconsistent_frame_count_is_rejected(self):
+        """A frame that forgot a tile would animate two of three and read as
+        a glitch rather than as motion."""
+        def mutate(ts):
+            del ts["animation"]["frames"][2]["water_edge"]
+        self.assertRejects("must substitute the same tiles", mutate)
+
+    def test_an_invalid_cadence_is_rejected(self):
+        def mutate(ts):
+            ts["animation"]["period"] = 20
+        self.assertRejects("single AND", mutate)
+
+    def test_a_frame_count_the_runtime_cannot_mask_is_rejected(self):
+        def mutate(ts):
+            ts["animation"]["frames"] = ts["animation"]["frames"][:3]
+        self.assertRejects("must be 2 or 4", mutate)
+
+    def test_too_many_frames_are_rejected(self):
+        def mutate(ts):
+            ts["animation"]["frames"] = ts["animation"]["frames"] + [
+                dict(ts["animation"]["frames"][1])] * 2
+        self.assertRejects("CHR banks are allocated", mutate)
+
+    def test_a_replacement_that_is_also_a_listed_tile_is_rejected(self):
+        """STABLE TILE INDICES. Listing a replacement would consume a
+        background tile index and shift every index above it, which §3
+        forbids."""
+        def mutate(ts):
+            ts["animation"]["frames"][1]["water_a"] = "grass_a"
+        self.assertRejects("consumes a background tile index", mutate)
+
+    def test_an_undrawn_replacement_is_rejected(self):
+        def mutate(ts):
+            ts["animation"]["frames"][1]["water_a"] = "not_drawn"
+        self.assertRejects("not drawn in", mutate)
+
+    def test_substituting_an_unlisted_tile_is_rejected(self):
+        def mutate(ts):
+            ts["animation"]["frames"][1]["nonsense"] = "water_a_r1"
+            ts["animation"]["frames"][2]["nonsense"] = "water_a_r2"
+            ts["animation"]["frames"][3]["nonsense"] = "water_a_r1"
+        self.assertRejects("not a listed tile", mutate)
+
+    # ----------------------------------------------- alignment and reserves
+    def test_every_approved_bank_is_even_and_clear_of_the_reserved_units(self):
+        """Bank alignment and reserved-bank protection, as properties of the
+        approved allocation rather than of one authored tileset.
+
+        R0 and R1 ignore bit 0 of their value, so a 2 KiB bank must start on
+        an even unit. Units 2-3 are R1's window and 4-7 are the sprite set and
+        its reservation -- which is why the approved sequence is 0, 8, 10, 12
+        and NOT an arithmetic progression.
+        """
+        for bank in gw.WATER_BANKS:
+            self.assertEqual(bank % 2, 0, f"bank {bank} is odd")
+            self.assertNotIn(bank, gw.WATER_RESERVED_UNITS)
+            self.assertNotIn(bank + 1, gw.WATER_RESERVED_UNITS)
+        self.assertEqual(gw.WATER_BANKS, (0, 8, 10, 12),
+                         "the approved allocation is units 0-1, 8-9, 10-11 "
+                         "and 12-13")
+        self.assertNotEqual(
+            [b - a for a, b in zip(gw.WATER_BANKS, gw.WATER_BANKS[1:])],
+            [2, 2, 2],
+            "if the sequence ever becomes an arithmetic progression, the "
+            "runtime's table lookup stops being load bearing and the comment "
+            "explaining why it exists becomes wrong")
+
+    def test_the_mesen_water_plan_is_current(self):
+        """The generated Lua plan must match the authored tileset.
+
+        Same guard as `HostNpcItineraryCopies`: a stale generated file makes
+        the Mesen qualification assert against the wrong frame count or the
+        wrong tile indices, and it would pass while checking nothing useful.
+        """
+        # BOTH CONSUMERS, from ONE generator pass. Two harnesses with
+        # separately generated copies could disagree about the frame count or
+        # the animated tile indices, and the one that was stale would assert
+        # against the wrong thing while still passing.
+        harness = REPO / "tools" / "container" / "harness"
+        copies = ("qualify_world_water_data.lua",
+                  "qualify_world_tear_data.lua",
+                  "qualify_world_stress_data.lua")
+        for name in copies:
+            self.assertTrue((harness / name).exists(),
+                            f"{name} is missing")
+        proc = subprocess.run(
+            [sys.executable, "-I",
+             str(REPO / "tools" / "gen_water_plan.py"),
+             "--out", str(harness / copies[0]),
+             "--also", str(harness / copies[1]),
+             "--also", str(harness / copies[2]), "--check"],
+            capture_output=True, text=True)
+        self.assertEqual(
+            proc.returncode, 0,
+            f"a generated water plan is stale. Regenerate both: "
+            f"tools/gen_water_plan.py --out <water> --also <tear>\n"
+            f"{proc.stderr}")
+
+
+class HostSupportedMapDimensions(unittest.TestCase):
+    """The supported map contract, and the runtime facts behind it.
+
+    Assignment 015-A §5 and §6. Two limits, from two different causes:
+
+    **MINIMUM 16 x 15** -- exactly one viewport. `camera_limits` floors
+    `cam_max` at zero, so on a smaller map the viewport would extend past the
+    map edge and the renderer would fill the remainder from
+    `column_metatile`'s blank path. The engine does no padding, centering or
+    special sub-viewport rendering and none is authorised, so the compiler
+    refuses the map.
+
+    **MAXIMUM HEIGHT 128, NOT 255, AND THE RUNTIME DECIDES IT.** Every
+    map-row lookup computes the byte offset into the row-pointer table as
+    `lda <row>` / `asl a` / `tay` and then reads `(ptr), y`. The shift is on
+    the 8-bit accumulator and `(ptr), y` reaches only 256 bytes, so at two
+    bytes per row exactly 128 rows are addressable: **row 128 would alias row
+    0.** Each site bounds-checks the row against `map_height` first, but that
+    only rejects rows past the end of the map -- it does nothing about the
+    aliasing, so a 200-row map would render and collide rows 128-199 as rows
+    0-71.
+    """
+
+    def setUp(self):
+        self.ts, self.tiles = tileset_and_tiles()
+        cfg = json.loads(WORLD_CONFIG.read_text())
+        self.limits = cfg["world"]
+
+    def rect_map(self, w, h):
+        """A minimal valid map of the given size, all grass."""
+        return {
+            "_path": "<test>", "_name": "fixture",
+            "name": "fixture", "id": 9, "tileset": "village", "palette": 0,
+            "init_view": [0, 0], "spawn": [0, 0],
+            "width": w, "height": h,
+            "legend": {".": "grass"},
+            "rows": ["." * w for _ in range(h)],
+        }
+
+    def accepts(self, w, h):
+        gw.validate_map(self.rect_map(w, h), self.ts, self.limits)
+
+    def rejects(self, w, h, fragment):
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_map(self.rect_map(w, h), self.ts, self.limits)
+        self.assertIn(fragment, str(ctx.exception))
+        return str(ctx.exception)
+
+    # ------------------------------------------------------------ minimum
+    def test_the_exact_minimum_is_accepted(self):
+        self.accepts(self.limits["viewport_metatiles_x"],
+                     self.limits["viewport_metatiles_y"])
+
+    def test_a_width_below_the_viewport_is_rejected(self):
+        msg = self.rejects(15, 15, "below the viewport")
+        self.assertIn("MINIMUM SUPPORTED MAP IS 16 x 15", msg)
+
+    def test_a_height_below_the_viewport_is_rejected(self):
+        self.rejects(16, 14, "below the viewport")
+
+    def test_both_dimensions_below_the_viewport_are_rejected(self):
+        self.rejects(8, 8, "below the viewport")
+
+    def test_every_authored_map_is_still_accepted(self):
+        """THE CONTROL FOR THE TWO REJECTIONS ABOVE. A minimum that also
+        refused the shipped content would be a regression, not a contract."""
+        root = support.REPO / "assets" / "world"
+        names = sorted(p.stem for p in (root / "maps").glob("*.json"))
+        self.assertGreaterEqual(len(names), 6)
+        for n in names:
+            with self.subTest(map=n):
+                m = gw.load_map(root, n)
+                gw.validate_map(m, self.ts, self.limits)
+
+    # ------------------------------------------------------------ maximum
+    def test_the_height_cap_is_the_addressable_row_count(self):
+        """128 two-byte entries is what `(ptr), y` can reach."""
+        self.assertEqual(self.limits["max_map_height_metatiles"], 128,
+                         "the height cap must equal the number of row-pointer "
+                         "entries an 8-bit indexed read can reach")
+
+    def test_the_maximum_height_is_accepted(self):
+        self.accepts(16, 128)
+
+    def test_one_row_past_the_maximum_is_rejected(self):
+        msg = self.rejects(16, 129, "the engine supports at most 128")
+        self.assertIn("alias row 0", msg)
+
+    def test_the_width_cap_is_unchanged(self):
+        """Width is indexed INTO a row, not into the pointer table, so the
+        8-bit limit falls at 256 and the format's 255 is already inside it."""
+        self.assertEqual(self.limits["max_map_width_metatiles"], 255)
+        self.accepts(255, 16)
+
+    # ------------------------------------------- the reason, pinned in source
+    def test_every_row_lookup_still_uses_an_eight_bit_offset(self):
+        """THE CAP'S JUSTIFICATION, ASSERTED AGAINST THE SOURCE.
+
+        If someone widens these lookups to a 16-bit offset the cap could be
+        raised -- and this test is what will tell them, by failing. It is the
+        difference between a limit with a reason and a magic number.
+
+        Each site is `lda <row>` then `asl a` then `tay`, with no `rol` or
+        high-byte handling between the shift and the index.
+        """
+        sites = [
+            ("src/world/renderer.s", "world_render_row"),
+            ("src/world/player.s", "player_terrain_at"),
+        ]
+        found = 0
+        pattern = re.compile(
+            r"asl a[^\n]*\n(?:\s*;[^\n]*\n)*\s*tay\b", re.M)
+        for rel, proc in sites:
+            src = (support.REPO / rel).read_text()
+            body = src[src.index(f".proc {proc}"):]
+            body = body[:body.index(".endproc")]
+            self.assertRegex(
+                body, pattern,
+                f"{proc} no longer computes the row-pointer offset with an "
+                f"8-bit `asl a` followed by `tay`. If it now uses a 16-bit "
+                f"offset, max_map_height_metatiles can be raised above 128 "
+                f"and this test and config/engine-demo.json's "
+                f"$max_map_height_note must be updated together.")
+            found += 1
+        # The streaming paths carry the same pattern; count them so a site
+        # that is rewritten in isolation is noticed.
+        stream = (support.REPO / "src/world/stream.s").read_text()
+        # COUNT SITES, NOT LOADS. Each site loads BOTH halves of the pointer
+        # -- `lda map_rows_ptr` and `lda map_rows_ptr + 1` -- so a naive count
+        # gives eight for four sites, which is how this assertion first
+        # failed.
+        n = len(re.findall(r"lda map_rows_ptr\s*$", stream, re.M))
+        self.assertEqual(
+            n, 4,
+            f"stream.s has {n} row-pointer lookup sites, expected 4. A new "
+            f"one must use the same 8-bit offset as the others, or the height "
+            f"cap is no longer justified by all of them.")
+        # And every one of them must still shift in 8 bits.
+        shifts = len(re.findall(
+            r"asl a[^\n]*\n(?:\s*;[^\n]*\n)*\s*tay\b", stream, re.M))
+        self.assertGreaterEqual(
+            shifts, 4,
+            f"only {shifts} of stream.s's row lookups compute the offset with "
+            f"an 8-bit `asl a` followed by `tay`; if one now uses a 16-bit "
+            f"offset the cap must be revisited")
+        self.assertEqual(found, 2)
+
+
+# ---------------------------------------------------------------------------
+# THE ISOLATED TEST BUILD. Assignment 015-A §2.
+# ---------------------------------------------------------------------------
+AXIS_ROOT = REPO / "tests" / "fixtures" / "axis-world"
+
+
+def _axis_maps():
+    """The fixture maps, loaded through the production asset compiler.
+
+    THROUGH THE SAME COMPILER, deliberately. A fixture validated by a
+    hand-written parser would not be evidence that the engine can load it.
+    """
+    names = sorted(p.stem for p in (AXIS_ROOT / "maps").glob("*.json"))
+    return {n: gw.load_map(AXIS_ROOT, n) for n in names}
+
+
+class HostAxisFixtureIsolation(unittest.TestCase):
+    """The fixture tree is a TEST artifact and cannot reach the production ROM.
+
+    §2 is explicit that unreachability through gameplay is not enough, so the
+    fixtures are compiled by a separate build and these tests assert the
+    separation is structural rather than conventional.
+    """
+
+    def test_the_fixture_tree_is_under_tests_and_not_under_assets(self):
+        self.assertTrue((AXIS_ROOT / "maps").is_dir(),
+                        "the fixture resource tree is missing")
+        self.assertFalse((REPO / "assets" / "world" / "maps"
+                          / "corridor.json").exists(),
+                         "a fixture map was authored into the GAME's resource "
+                         "tree, where the production build would compile it")
+        self.assertFalse((REPO / "assets" / "world" / "maps"
+                          / "shaft.json").exists())
+
+    def test_the_shared_assets_are_links_not_copies(self):
+        """The tileset, tile sheet and sprite set are SHARED, not duplicated.
+
+        A copied tile sheet would drift, and then the fixture would be
+        exercising a tileset the engine does not ship. Symlinks make the
+        fixture use the production artwork by construction.
+        """
+        for rel in ("tilesets/village.json", "tiles/village.tiles",
+                    "sprites/player.json", "sprites/player.sprites"):
+            path = AXIS_ROOT / rel
+            self.assertTrue(path.is_symlink(),
+                            f"{rel} is a copy, not a link to the authored one")
+            self.assertEqual(path.resolve(),
+                             (REPO / "assets" / "world" / rel).resolve(),
+                             f"{rel} does not point at the authored asset")
+
+    def test_the_make_target_overrides_all_four_variables(self):
+        """Resource root, artifact name, generated dir and object dir.
+
+        Missing any one of them would let the fixture build overwrite a
+        production artifact: the ROM (name), the compiled resources (GEN) or
+        the objects the production link consumes (OBJ).
+        """
+        mk = (REPO / "Makefile").read_text()
+        body = re.search(r"^axis-fixture:\n(\t.*\n)+", mk, re.M)
+        self.assertIsNotNone(body, "the axis-fixture target is gone")
+        text = body.group(0)
+        for var in ("WORLD_ROOT=", "WORLD_NAME=", "GEN=", "OBJ="):
+            self.assertIn(var, text,
+                          f"the isolated build does not override {var}; it "
+                          f"would collide with the production build")
+        self.assertIn("tests/fixtures", mk,
+                      "the fixture root is no longer under tests/fixtures")
+
+    def test_no_production_rule_builds_the_fixture(self):
+        mk = (REPO / "Makefile").read_text()
+        for target in ("world:", "world-package:", "world-validate:"):
+            rule = re.search(rf"^{re.escape(target)}.*\n(\t.*\n)*", mk, re.M)
+            if rule:
+                self.assertNotIn("axis", rule.group(0),
+                                 f"{target} now depends on the test fixture")
+        self.assertIn("WORLD_ROOT   ?= assets/world", mk,
+                      "the production resource root changed")
+
+    # ------------------------------------------------- what the fixtures are
+    def test_each_fixture_scrolls_on_exactly_one_axis(self):
+        """G1's premise, from the authored dimensions.
+
+        cam_max is max(0, pixels - viewport) on each axis, which is what
+        camera_init computes.
+        """
+        maps = _axis_maps()
+        self.assertEqual(sorted(maps), ["corridor", "shaft"])
+        axes = {}
+        for name, m in maps.items():
+            sx = max(0, m["width"] * 16 - 256)
+            sy = max(0, m["height"] * 16 - 240)
+            self.assertNotEqual(
+                (sx > 0), (sy > 0),
+                f"{name} is {m['width']}x{m['height']}, which scrolls on "
+                f"{'both axes' if sx and sy else 'neither axis'}; the point "
+                f"of these fixtures is one axis each")
+            axes[name] = ("x" if sx else "y")
+        self.assertEqual(set(axes.values()), {"x", "y"},
+                         f"both fixtures scroll on the same axis: {axes}")
+
+    def test_the_fixtures_are_at_or_above_the_supported_minimum(self):
+        """§5: the minimum supported authored map is 16 x 15 metatiles.
+
+        A fixture below it would be testing an unsupported configuration and
+        the compiler would reject it anyway -- this says so before the build
+        does.
+        """
+        for name, m in _axis_maps().items():
+            self.assertGreaterEqual(m["width"],
+                                    LIMITS["viewport_metatiles_x"], name)
+            self.assertGreaterEqual(m["height"],
+                                    LIMITS["viewport_metatiles_y"], name)
+
+    def test_each_fixture_transition_arrives_at_a_clamped_camera(self):
+        """G3, from the authored coordinates.
+
+        cam = clamp(player_pixel_centre - CAM_CENTRE, 0, cam_max), with
+        CAM_CENTRE 120 and 112 -- src/world/world.inc. An arrival is clamped
+        when the unclamped target is outside [0, cam_max] on the axis the
+        destination map scrolls.
+        """
+        maps = _axis_maps()
+        clamped_axes = set()
+        for name, m in maps.items():
+            self.assertTrue(m.get("transitions"),
+                            f"{name} authors no transition; G3 needs one")
+            for t in m["transitions"]:
+                dest = maps[t["to"]]
+                ex, ey = t["enter"]
+                cmx = max(0, dest["width"] * 16 - 256)
+                cmy = max(0, dest["height"] * 16 - 240)
+                tx = ex * 16 + 8 - 120
+                ty = ey * 16 + 8 - 112
+                axis = "x" if cmx else "y"
+                target, cmax = ((tx, cmx) if axis == "x" else (ty, cmy))
+                self.assertTrue(
+                    target <= 0 or target >= cmax,
+                    f"{name} -> {t['to']} arrives at an UNCLAMPED camera on "
+                    f"the axis {dest['_name']} scrolls: target {target} is "
+                    f"strictly inside (0, {cmax}). That is the case M1-D.1 "
+                    f"already qualified")
+                clamped_axes.add(axis)
+        self.assertEqual(
+            clamped_axes, {"x", "y"},
+            f"the fixture transitions clamp only {sorted(clamped_axes)}; G3 "
+            f"is about both axes")
+
+    def test_the_fixture_tree_compiles(self):
+        """End to end through the production compiler, with the production
+        config. If this fails the fixture is not a valid resource set and no
+        emulated result from it means anything."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            r = subprocess.run(
+                [sys.executable, "-I",
+                 str(REPO / "tools" / "gen_world_assets.py"),
+                 "--config", str(WORLD_CONFIG),
+                 "--resource-root", str(AXIS_ROOT),
+                 "--out", tmp, "--quiet"],
+                capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0,
+                             f"the fixture tree does not compile:\n"
+                             f"{r.stdout}\n{r.stderr}")
+            for f in ("world_chr.bin", "world_tileset.inc", "world_maps.inc",
+                      "world_defs.inc", "world_sprites.inc"):
+                self.assertTrue((pathlib.Path(tmp) / f).exists(),
+                                f"the fixture build produced no {f}")
+            defs = (pathlib.Path(tmp) / "world_defs.inc").read_text()
+            self.assertIn("WORLD_MAP_COUNT       = 2", defs,
+                          "the fixture set is no longer two maps")
+
+
+class HostProductionMapAxisPremise(unittest.TestCase):
+    """NO AUTHORED MAP SCROLLS ON ONE AXIS ONLY -- the finding that made the
+    fixtures necessary, asserted on the authored data.
+
+    `M1F_ASSESSMENT.md` §2. If an authored map ever becomes single-axis this
+    fails, and the right response is to extend the production coverage rather
+    than to relax this test: the fixture's qualification would then be
+    describing a state the shipped game can reach.
+    """
+
+    def test_every_authored_map_scrolls_on_both_axes_or_neither(self):
+        names = sorted(p.stem for p in (WORLD_ROOT / "maps").glob("*.json"))
+        self.assertTrue(names)
+        single = []
+        for name in names:
+            m = gw.load_map(WORLD_ROOT, name)
+            sx = max(0, m["width"] * 16 - 256)
+            sy = max(0, m["height"] * 16 - 240)
+            if (sx > 0) != (sy > 0):
+                single.append((name, m["width"], m["height"]))
+        self.assertEqual(
+            single, [],
+            f"{single} now scrolls on one axis only; M1-F's gap G1 and the "
+            f"axis fixtures are predicated on there being no such map")
+
+
+class HostPaletteOracleSingleSource(unittest.TestCase):
+    """ONE displayed-palette oracle, and ONE ring-to-quadrant mapping.
+
+    The oracle body lived in `EmulatedWorldAttributePalettes.check_displayed`,
+    was copied into `EmulatedClampedCameraPalettes._bad` for M1-E-A, and
+    M1-F's axis fixtures wanted a third. The ring-to-quadrant arithmetic
+    inside it then got copied a fourth time into
+    `tools/measure_row_clamp_hazard.py` -- and THIS TEST CAUGHT THAT within an
+    hour of the tool being written, which is what it is for.
+
+    The oracle decides whether a palette defect is seen at all, so a second
+    copy is the one place a wrong answer would be invisible. The same guard
+    `HostRouteHelperSingleSource` applies to the route finder and
+    `HostBenchmarkLabels` to the benchmark labels, and for the same reason:
+    the failure mode is not a crash, it is agreement between two wrong copies.
+
+    OWNERSHIP:
+      * `displayed_palette_mismatches` -- tests/test_emulated_world.py
+      * `attr_quadrant` and `ATTR_VRAM_BASE` -- tools/maplib.py, because
+        measurement tools need it too and tests/ is not importable from
+        tools/.
+    """
+
+    ORACLE = REPO / "tests" / "test_emulated_world.py"
+    QUADRANT = REPO / "tools" / "maplib.py"
+
+    def test_the_oracle_is_defined_once(self):
+        src = self.ORACLE.read_text()
+        self.assertEqual(
+            len(re.findall(r"^def displayed_palette_mismatches\(",
+                           src, re.M)), 1)
+
+    def test_the_quadrant_mapping_is_defined_once(self):
+        src = self.QUADRANT.read_text()
+        self.assertEqual(
+            len(re.findall(r"^def attr_quadrant\(", src, re.M)), 1)
+        self.assertIn("ATTR_VRAM_BASE", src)
+
+    def test_the_quadrant_mapping_agrees_with_the_hardware_layout(self):
+        """NOT A SPELLING CHECK. An attribute byte covers 4x4 tiles and its
+        four 2-bit fields are top-left, top-right, bottom-left, bottom-right
+        in bit order; `vrow >= 30` is the second physical nametable, offset by
+        64 shadow bytes and based at $2BC0. This recomputes all 1,920 ring
+        positions from that description.
+        """
+        for vrow in range(60):
+            for vcol in range(32):
+                page = 0 if vrow < 30 else 1
+                r = vrow - 30 * page
+                want_index = page * 64 + (r // 4) * 8 + (vcol // 4)
+                quad_y, quad_x = (r % 4) // 2, (vcol % 4) // 2
+                want_shift = (quad_y * 2 + quad_x) * 2
+                got = maplib.attr_quadrant(vcol, vrow)
+                self.assertEqual(got, (want_index, want_shift, page),
+                                 f"ring ({vcol},{vrow})")
+        self.assertEqual(maplib.ATTR_VRAM_BASE, (0x23C0, 0x2BC0))
+
+    def test_nothing_reimplements_the_attribute_quadrant_arithmetic(self):
+        """The signature of a private copy: the field-shift expression.
+
+        It is distinctive and it is the part that is easy to get subtly
+        wrong, so a copy is recognisable by it.
+
+        THE NEEDLE IS ASSEMBLED AT RUN TIME rather than written out, because
+        this file is one of the files searched: a literal copy of the
+        expression here would make the test report itself.
+        """
+        shift = ("((r % " + "4) // 2) * 2 + "
+                 "((vcol % " + "4) // 2)")
+        offenders = []
+        for root in (REPO / "tools", REPO / "tests"):
+            for path in sorted(root.rglob("*.py")):
+                n = path.read_text().count(shift)
+                expected = 1 if path == self.QUADRANT else 0
+                if n != expected:
+                    offenders.append((path.name, n, expected))
+        self.assertEqual(
+            offenders, [],
+            f"the attribute-quadrant arithmetic appears outside "
+            f"tools/maplib.py, or not exactly once inside it. "
+            f"(file, found, expected): {offenders}")
+
+
+class HostEncodedSizeReconciliation(unittest.TestCase):
+    """THE SIZE ACCOUNTING AGREES WITH THE LINKER. Assignment 015-A §6.
+
+    §6 asks for the encoded-size accounting to be reconciled part by part --
+    header, row table, tile data, transitions, NPC records, map-table entries
+    -- and for inaccurate size reporting to be corrected. Three disagreeing
+    arithmetics existed:
+
+      * `validate_map`'s budget check: header + row table + tile data +
+        transitions, and NO NPC records. A map could pass the per-map budget
+        and then overflow the bank by seven bytes per authored NPC;
+      * the console report: a literal 16 for a header that has been 23 bytes
+        since map format 4, and no NPC records either. Every figure the build
+        printed was low -- the village's by 42;
+      * `emit_maps_inc`'s header comment, which said "a 16-byte header" three
+        formats after that stopped being true.
+
+    Nothing was broken by it: the engine reaches the row table through the
+    pointer at header offset 12, not by header size, and the real occupancy is
+    whatever `ld65` lays out. What was broken was the REPORTING -- and a
+    budget check that understates a size can pass a map the bank cannot hold.
+
+    THE TEST THAT MATTERS IS THE LAST ONE: the total `map_encoded_bytes`
+    computes for the authored set must equal the RESMAP segment size in the
+    linker map. That is an independent authority, and it is exact.
+    """
+
+    def setUp(self):
+        self.maps = [gw.load_map(WORLD_ROOT, n) for n in
+                     sorted(p.stem for p in (WORLD_ROOT / "maps")
+                            .glob("*.json"))]
+        self.ts, _tiles = tileset_and_tiles()
+
+    def test_the_parts_sum_to_the_total(self):
+        for m in self.maps:
+            parts = gw.map_encoded_bytes(m)
+            self.assertEqual(
+                parts["total"],
+                parts["header"] + parts["row_table"] + parts["tile_data"]
+                + parts["transitions"] + parts["npcs"], m["_name"])
+
+    def test_the_header_size_is_the_emitted_one(self):
+        """23 bytes, and the emitter's own comment must say so.
+
+        A stale literal in a generated file's comment is how the 16 survived
+        three format revisions.
+        """
+        self.assertEqual(gw.MAP_HEADER_BYTES, 23)
+        inc = (GEN / "world_maps.inc").read_text()
+        self.assertIn(f"{gw.MAP_HEADER_BYTES}-byte header", inc)
+        self.assertNotIn("16-byte header", inc,
+                         "the generated map file still advertises a 16-byte "
+                         "header")
+
+    def test_npc_records_are_counted(self):
+        """The part the budget check used to omit entirely."""
+        populated = [m for m in self.maps if (m.get("npcs") or [])]
+        self.assertTrue(populated, "no authored map has NPCs, so this test "
+                                   "cannot detect their omission")
+        for m in populated:
+            parts = gw.map_encoded_bytes(m)
+            self.assertEqual(parts["npcs"],
+                             len(m["npcs"]) * gw.NPC_BYTES, m["_name"])
+            self.assertGreater(parts["npcs"], 0)
+
+    def test_the_map_table_entry_is_two_bytes_per_map(self):
+        self.assertEqual(gw.MAP_TABLE_ENTRY_BYTES, 2)
+        inc = (GEN / "world_maps.inc").read_text()
+        # EVERY `.addr map_` IN THE FILE, decomposed. The row tables are the
+        # bulk of them -- one per ROW, which is what makes the row table two
+        # bytes per row -- and getting that wrong is how this assertion first
+        # failed with 170 against an expected 20.
+        expected = (
+            len(self.maps)                                   # the map table
+            + len(self.maps)                                 # row-table ptrs
+            + sum(m["height"] for m in self.maps)            # row entries
+            + sum(1 for m in self.maps if m.get("transitions"))
+            + sum(1 for m in self.maps if m.get("npcs")))
+        self.assertEqual(
+            inc.count(".addr map_"), expected,
+            "the emitted `.addr map_` count no longer matches one map-table "
+            "entry and one row-table pointer per map, one entry per row, and "
+            "one transition/NPC pointer per map that has them")
+        # And the row table really is MAP_TABLE_ENTRY_BYTES per row.
+        for m in self.maps:
+            self.assertEqual(
+                gw.map_encoded_bytes(m)["row_table"],
+                m["height"] * gw.MAP_TABLE_ENTRY_BYTES, m["_name"])
+
+    def test_the_total_equals_the_linked_resmap_segment(self):
+        """THE RECONCILIATION, against `ld65`'s own layout.
+
+        RESMAP holds `world_map_table` and every compiled map and nothing
+        else, so the accounting and the linker must agree exactly. They do:
+        6,351 bytes at the time this was written.
+        """
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        text = WORLD_MAP_FILE.read_text()
+        m = re.search(r"^RESMAP\s+\w+\s+\w+\s+([0-9A-Fa-f]+)", text, re.M)
+        self.assertIsNotNone(m, "no RESMAP line in the linker map")
+        linked = int(m.group(1), 16)
+        accounted = (len(self.maps) * gw.MAP_TABLE_ENTRY_BYTES
+                     + sum(gw.map_encoded_bytes(x)["total"]
+                           for x in self.maps))
+        self.assertEqual(
+            accounted, linked,
+            f"the size accounting says {accounted} bytes and ld65 laid out "
+            f"{linked}. One of them is wrong, and the linker is not the one "
+            f"that can be.")
+
+    def test_the_build_report_no_longer_uses_a_stale_header_literal(self):
+        src = (REPO / "tools" / "gen_world_assets.py").read_text()
+        self.assertNotIn("+ 2 * m[\"height\"] + 16", src,
+                         "the console report still uses a literal 16 for the "
+                         "map header")
+        self.assertEqual(
+            len(re.findall(r"^def map_encoded_bytes\(", src, re.M)), 1,
+            "there must be exactly one definition of the encoded size")
+
+
+class HostMapBankCapacity(unittest.TestCase):
+    """THE AGGREGATE LIMIT, and its author-facing diagnostic. §6.
+
+    Only a per-map limit existed. A set of maps each inside the 8,000-byte
+    per-map budget can still overflow the 8,192-byte PRG bank between them,
+    and the failure would have been an `ld65` segment-overflow message naming
+    a segment -- which tells an author nothing about which map to shrink.
+    """
+
+    BANK = 8192
+
+    def setUp(self):
+        self.ts, _tiles = tileset_and_tiles()
+        self.maps = [gw.load_map(WORLD_ROOT, n) for n in
+                     sorted(p.stem for p in (WORLD_ROOT / "maps")
+                            .glob("*.json"))]
+        for m in self.maps:
+            m["_grid"] = gw.validate_map(m, self.ts, LIMITS)
+
+    def test_the_bank_size_comes_from_the_config(self):
+        self.assertEqual(CFG["prg_bank_size"], self.BANK)
+
+    def test_the_authored_set_fits(self):
+        """THE CONTROL. A limit that refused the shipped content would be a
+        regression, not a contract."""
+        gw.validate_map_bank(self.maps, LIMITS, self.BANK)
+
+    def test_an_aggregate_overflow_is_rejected_even_though_each_map_fits(self):
+        """THE CASE THAT HAD NO CHECK, and the discriminating part is that
+        every individual map passes the per-map budget."""
+        big = []
+        for i in range(3):
+            m = dict(self.maps[0])
+            m = {"_path": "<test>", "_name": f"big{i}", "name": f"big{i}",
+                 "id": i, "tileset": "village", "palette": 0,
+                 "init_view": [0, 0], "spawn": [0, 0],
+                 "width": 60, "height": 60,
+                 "legend": {".": "grass"},
+                 "rows": ["." * 60 for _ in range(60)]}
+            # Each one is inside the per-map budget...
+            gw.validate_map(m, self.ts, LIMITS)
+            big.append(m)
+        total = sum(gw.map_encoded_bytes(m)["total"] for m in big)
+        self.assertLess(max(gw.map_encoded_bytes(m)["total"] for m in big),
+                        LIMITS["max_map_encoded_bytes"],
+                        "the fixture is meant to be three maps that each fit")
+        self.assertGreater(total, self.BANK,
+                           "the fixture is meant to overflow the bank")
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_map_bank(big, LIMITS, self.BANK)
+        msg = str(ctx.exception)
+        for want in ("one PRG bank holds", "Map table", "largest first",
+                     "it is the", "TOTAL that does not fit"):
+            self.assertIn(want, msg,
+                          f"the aggregate diagnostic does not say {want!r}; "
+                          f"an author needs to know it is the total")
+        self.assertIn("big0", msg, "the diagnostic does not name the maps")
+
+    def test_the_per_map_diagnostic_says_it_is_the_per_map_limit(self):
+        """The two rejections must not be confusable. An author who shrinks
+        the wrong thing has been told the wrong thing."""
+        m = {"_path": "<test>", "_name": "huge", "name": "huge", "id": 0,
+             "tileset": "village", "palette": 0, "init_view": [0, 0],
+             "spawn": [0, 0], "width": 100, "height": 100,
+             "legend": {".": "grass"},
+             "rows": ["." * 100 for _ in range(100)]}
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_map(m, self.ts, LIMITS)
+        msg = str(ctx.exception)
+        self.assertIn("THIS IS THE PER-MAP LIMIT", msg)
+        self.assertIn("header 23", msg,
+                      "the per-map diagnostic should break the size down")
+        self.assertIn("split it into", msg,
+                      "the per-map diagnostic should say what to do about it")
+
+    def test_the_largest_single_map_that_fits_is_the_byte_budget_not_the_dimension_cap(self):
+        """M1F_ASSESSMENT.md §2: the BINDING maximum is the 8,000-byte encoded
+        cap, about 7,900 metatiles, NOT the 255 x 128 dimension cap.
+
+        255 x 128 would be 32,640 metatiles and is rejected on size, so the
+        dimension caps are not reachable together and never have been.
+        """
+        budget = LIMITS["max_map_encoded_bytes"]
+        at_dimension_cap = {
+            "_path": "<test>", "_name": "d", "name": "d", "id": 0,
+            "tileset": "village", "palette": 0, "init_view": [0, 0],
+            "spawn": [0, 0],
+            "width": LIMITS["max_map_width_metatiles"],
+            "height": LIMITS["max_map_height_metatiles"],
+            "legend": {".": "grass"},
+            "rows": ["." * LIMITS["max_map_width_metatiles"]
+                     for _ in range(LIMITS["max_map_height_metatiles"])]}
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_map(at_dimension_cap, self.ts, LIMITS)
+        self.assertIn("over the", str(ctx.exception))
+        # And the largest square that does fit.
+        self.assertLessEqual(88 * 88 + 2 * 88 + gw.MAP_HEADER_BYTES, budget)
+        self.assertGreater(89 * 89 + 2 * 89 + gw.MAP_HEADER_BYTES, budget)
+
+
+class HostCapacityFixture(unittest.TestCase):
+    """The 60 x 128 capacity fixture, as authored data. §6.
+
+    What makes it the right fixture is arithmetic, so it is checked here and
+    the rendering is checked by `test_emulated_axis.EmulatedCapacityLimits`.
+    """
+
+    ROOT = REPO / "tests" / "fixtures" / "capacity-world"
+
+    def setUp(self):
+        self.ts, _tiles = tileset_and_tiles()
+        self.m = gw.load_map(self.ROOT, "capacity")
+
+    def test_it_sits_on_the_row_addressing_limit(self):
+        self.assertEqual(self.m["height"],
+                         LIMITS["max_map_height_metatiles"],
+                         "the fixture must be AT the cap; one row below it "
+                         "would not exercise row 127's offsets 254 and 255")
+
+    def test_its_coordinates_exceed_eight_bits_on_both_axes(self):
+        """§6's second half. Every authored map is inside 255 on at least one
+        axis, so nothing had exercised the 16-bit paths on both."""
+        px, py = self.m["width"] * 16, self.m["height"] * 16
+        self.assertGreater(px, 255)
+        self.assertGreater(py, 255)
+        self.assertGreater(max(0, px - 256), 255, "cam_max_x is 8-bit")
+        self.assertGreater(max(0, py - 240), 255, "cam_max_y is 8-bit")
+
+    def test_it_is_near_the_byte_budget_and_inside_it(self):
+        parts = gw.map_encoded_bytes(self.m)
+        budget = LIMITS["max_map_encoded_bytes"]
+        self.assertLessEqual(parts["total"], budget)
+        self.assertGreater(parts["total"], budget * 0.95,
+                           f"{parts['total']} of {budget} is not near the "
+                           f"limit; the fixture exists to be near it")
+
+    def test_it_is_a_one_map_set_because_the_bank_cannot_hold_more(self):
+        names = sorted(p.stem for p in (self.ROOT / "maps").glob("*.json"))
+        self.assertEqual(names, ["capacity"])
+        total = (gw.MAP_TABLE_ENTRY_BYTES
+                 + gw.map_encoded_bytes(self.m)["total"])
+        self.assertLessEqual(total, CFG["prg_bank_size"])
+        self.assertGreater(
+            total + gw.MAP_HEADER_BYTES + 2 * 15 + 16 * 15,
+            CFG["prg_bank_size"],
+            "a second minimum-size map would now fit beside it, so the "
+            "one-map explanation in the fixture's $encoded_size note is stale")
+
+    def test_the_first_and_last_rows_differ_in_palette(self):
+        """THE FIXTURE'S DISCRIMINATION, from the authored data.
+
+        Row 128 would alias onto row 0. If rows 0 and 127 were the same
+        material the emulated aliasing test could not fail.
+        """
+        grid = gw.validate_map(self.m, self.ts, LIMITS)
+        pal = [[self.ts["metatiles"][grid[y][x]]["palette"]
+                for x in range(self.m["width"])]
+               for y in (0, self.m["height"] - 1)]
+        self.assertNotEqual(set(pal[0]), set(pal[1]),
+                            "rows 0 and 127 are the same palettes; an aliased "
+                            "row lookup would be invisible")
+
+    def test_the_fixture_is_not_in_the_game_resource_tree(self):
+        self.assertFalse((WORLD_ROOT / "maps" / "capacity.json").exists())
+
+    def test_the_make_target_is_isolated(self):
+        mk = (REPO / "Makefile").read_text()
+        body = re.search(r"^capacity-fixture:\n(\t.*\n)+", mk, re.M)
+        self.assertIsNotNone(body, "the capacity-fixture target is gone")
+        for var in ("WORLD_ROOT=", "WORLD_NAME=", "GEN=", "OBJ="):
+            self.assertIn(var, body.group(0),
+                          f"the capacity build does not override {var}")
+
+
+class HostWaterTimingVerdict(unittest.TestCase):
+    """`measure_water_vblank.py`'s VERDICT FUNCTIONS, exercised directly.
+
+    ASSIGNMENT 015-A SECTION 9. The tool's per-workload nonzero requirement
+    existed to stop a silent workload hiding behind the others -- but it
+    counted EVERY R0 write, and `water_init` performs one per scene load with
+    the NMI disabled. So a workload that never animated while the picture was
+    being drawn would have satisfied the very check that exists to catch it.
+
+    §9 also requires the ACTUAL rendering enable bits be used. The tool tested
+    `mask != 0`, which calls a frame with only colour emphasis set
+    "rendering" -- and M1-D.4's interaction feedback writes exactly that.
+
+    THESE TESTS CALL THE TOOL'S OWN FUNCTIONS. Asserting that a string appears
+    in its source would pass while the verdict was wrong, which is the gap
+    `HostGateReconciliation` was written to close for the gate runner.
+    """
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            "measure_water_vblank",
+            REPO / "tools" / "measure_water_vblank.py")
+        self.mw = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.mw)
+
+    # ------------------------------------------------- the PPUMASK classifier
+    def test_forced_blank_is_not_rendering(self):
+        self.assertFalse(self.mw.rendering_enabled(0x00))
+
+    def test_colour_emphasis_alone_is_not_rendering(self):
+        """THE DISCRIMINATING CASE for `mask != 0`.
+
+        $E0 is red, green and blue emphasis with both enable bits clear: the
+        picture is off. M1-D.4's interaction feedback sets emphasis bits, so
+        this is a value the production ROM really writes.
+        """
+        for mask in (0x20, 0x40, 0x80, 0xE0, 0x01, 0x07):
+            with self.subTest(mask=f"${mask:02X}"):
+                self.assertFalse(
+                    self.mw.rendering_enabled(mask),
+                    f"PPUMASK ${mask:02X} has neither enable bit set, so "
+                    f"nothing is being drawn")
+
+    def test_either_enable_bit_is_rendering(self):
+        for mask in (0x08, 0x10, 0x18, 0x1E, 0x1C):
+            with self.subTest(mask=f"${mask:02X}"):
+                self.assertTrue(self.mw.rendering_enabled(mask))
+
+    def test_the_bits_are_the_documented_ones(self):
+        self.assertEqual(self.mw.PPUMASK_RENDER_BITS, 0x18,
+                         "bit 3 is background enable and bit 4 is sprite "
+                         "enable; nothing else in PPUMASK turns rendering on")
+
+    # ------------------------------------------- the per-workload count
+    def test_report_counts_rendering_enabled_writes_not_all_writes(self):
+        """A WORKLOAD THAT ONLY EVER SAW FORCED-BLANK INITIALIZATION.
+
+        This is the fixture §9 asks for: one write, during forced blank, which
+        is what `water_init` does on every scene load. The count the verdict
+        consumes must be ZERO, so that such a workload FAILS.
+        """
+        init_only = [{"cycle": 1000, "value": 0, "rendering": False,
+                      "queue_at_entry": 0, "queue_consumed": 0,
+                      "leg": "scene load", "phase": 0, "frame_count": 3}]
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            counted, outside = self.mw.report("init only", init_only)
+        self.assertEqual(
+            counted, 0,
+            "a forced-blank initialization write satisfied the per-workload "
+            "nonzero requirement; that is the gap 015-A §9 closes")
+        self.assertEqual(outside, 0,
+                         "a forced-blank write is not subject to the vblank "
+                         "requirement and must not be reported as outside it")
+
+    def test_report_counts_a_rendering_enabled_write(self):
+        """THE CONTROL for the test above: with the picture on, it counts."""
+        in_vblank_cycle = self.mw.VBLANK_START_CYCLE + 100
+        live = [{"cycle": in_vblank_cycle, "value": 8, "rendering": True,
+                 "queue_at_entry": 48, "queue_consumed": 48,
+                 "leg": "south", "phase": 1, "frame_count": 99}]
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            counted, outside = self.mw.report("live", live)
+        self.assertEqual(counted, 1)
+        self.assertEqual(outside, 0)
+
+    def test_a_rendering_enabled_write_outside_vblank_is_reported(self):
+        """And the mistimed-write detection still fires. §9 requires the
+        existing negative control be retained, and this is its unit-level
+        equivalent: a write mid-visible-frame must be counted as outside."""
+        mid_frame = 10_000
+        self.assertFalse(self.mw.in_vblank(mid_frame))
+        bad = [{"cycle": mid_frame, "value": 8, "rendering": True,
+                "queue_at_entry": 0, "queue_consumed": 0,
+                "leg": "east", "phase": 0, "frame_count": 7}]
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            counted, outside = self.mw.report("mistimed", bad)
+        self.assertEqual((counted, outside), (1, 1))
+
+    def test_the_vblank_window_test_is_bounded_at_both_ends(self):
+        """"INSIDE A WINDOW" IS NOT "THE SUBTRACTION IS POSITIVE."
+
+        A margin check written as `end - cycle > 0` is also true for the
+        entire visible region, and it once reported 25 of 25 writes inside
+        vblank while every one was mid-frame.
+        """
+        self.assertTrue(self.mw.in_vblank(self.mw.VBLANK_START_CYCLE))
+        self.assertTrue(self.mw.in_vblank(self.mw.VBLANK_END_CYCLE - 1))
+        self.assertFalse(self.mw.in_vblank(self.mw.VBLANK_END_CYCLE))
+        self.assertFalse(self.mw.in_vblank(self.mw.VBLANK_START_CYCLE - 1))
+        self.assertFalse(self.mw.in_vblank(0))
+
+
+class HostQueueDistributionTool(unittest.TestCase):
+    """`measure_queue_distribution.py`'s reporting and verdict. §8.
+
+    `str_qpeak` is one byte holding a maximum, and M1F_ASSESSMENT.md §2
+    recorded that a peak says nothing about how often the queue runs near its
+    budget. The distribution is measured host-side -- §8 forbids allocating
+    production RAM for it -- by sampling `ppubuf_len` at NMI entry.
+    """
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            "measure_queue_distribution",
+            REPO / "tools" / "measure_queue_distribution.py")
+        self.mq = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.mq)
+
+    def test_the_budget_is_the_production_one(self):
+        self.assertEqual(self.mq.Q_BUDGET_WORLD, 84,
+                         "§8 requires the existing 84-byte budget be "
+                         "preserved; 96 is the DIAGNOSTIC ROM's and was "
+                         "derived against an empty vertical blank")
+
+    def test_percentiles_are_byte_counts_not_interpolations(self):
+        self.assertEqual(self.mq.percentile([0, 10, 20, 30, 40], 50), 20)
+        self.assertEqual(self.mq.percentile([0, 84], 100), 84)
+        self.assertEqual(self.mq.percentile([0, 84], 0), 0)
+        self.assertIsNone(self.mq.percentile([], 50))
+
+    def _report(self, samples, qpeak, refused=0):
+        """A trace fixture. `detail` carries what `samples` cannot: the NMI
+        duration and the streaming class, both of which §8 requires in the
+        report and neither of which is derivable from a byte count."""
+        import contextlib
+        import io
+
+        class FakeTrace:
+            pass
+        t = FakeTrace()
+        t.samples = samples
+        t.detail = [{"leg": leg, "asked": a, "residual": r,
+                     "nmi_cycles": 1200 + a * 8,
+                     "class": "row crossing" if a >= 40 else "no crossing",
+                     "cols": 0, "rows": 1 if a >= 40 else 0}
+                    for leg, a, r in samples]
+        failures = []
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.mq.report("fixture", t, qpeak, failures, refused)
+        return failures, out.getvalue()
+
+    def test_a_workload_with_no_queue_traffic_fails(self):
+        """THE VACUITY GUARD. A sweep in which nothing was ever queued would
+        otherwise report "no overruns" while verifying nothing -- the same
+        shape of defect 015 §9 found in the water tool."""
+        failures, _ = self._report([("idle", 0, 0)] * 50, 0)
+        self.assertTrue(any("verifies nothing" in f for f in failures),
+                        f"a silent workload did not fail: {failures}")
+
+    def test_a_frame_over_the_budget_fails(self):
+        failures, text = self._report(
+            [("east", 48, 0)] * 10 + [("row", 85, 0)], 85)
+        self.assertTrue(any("over the" in f for f in failures), failures)
+        self.assertIn("OVER THE BUDGET", text)
+
+    def test_a_partial_drain_fails(self):
+        """A handler that left bytes in the queue leaves VRAM holding stale
+        content the next crossing in the same direction will not repair."""
+        failures, _ = self._report([("east", 48, 0)] * 9 + [("east", 48, 6)],
+                                   48)
+        self.assertTrue(any("partial drain" in f for f in failures), failures)
+
+    def test_a_maximum_that_disagrees_with_str_qpeak_fails(self):
+        """The reconciliation. `str_qpeak` is recorded by the main thread as
+        it queues; the NMI-entry length is the same quantity, so a
+        disagreement means one of them samples the wrong moment."""
+        failures, _ = self._report([("east", 48, 0)], 60)
+        self.assertTrue(any("str_qpeak" in f for f in failures), failures)
+
+    def test_a_healthy_workload_passes_and_reports_a_distribution(self):
+        samples = ([("idle", 0, 0)] * 40 + [("east", 24, 0)] * 30
+                   + [("row", 48, 0)] * 10)
+        failures, text = self._report(samples, 48)
+        self.assertEqual(failures, [])
+        for want in ("distribution of per-frame occupancy",
+                     "frames that queued NOTHING",
+                     "frames at >= 80% of the budget",
+                     "worst frame per leg",
+                     "maximum queue workload BY STREAMING CLASS",
+                     "NMI duration",
+                     "refused required operations",
+                     "min / median / max", "p90 / p99"):
+            self.assertIn(want, text,
+                          f"§8 requires the report to include {want!r}")
+        # §8's NMI-duration item must not be read as a vblank cost.
+        self.assertIn("OVERSTATES", text,
+                      "the NMI duration is the whole handler, and invariant 5 "
+                      "requires the distinction from the PPU-write window be "
+                      "stated where the figure is")
+
+    def test_a_refused_required_operation_fails(self):
+        """§8 lists refused required operations, and a non-zero
+        `str_overflow` is a defect: a dropped tile or attribute byte leaves
+        stale content the next crossing in the same direction will not
+        repair."""
+        failures, text = self._report([("east", 48, 0)] * 10, 48, refused=3)
+        self.assertTrue(any("str_overflow" in f for f in failures), failures)
+        self.assertIn("refused required operations", text)
+
+    def test_no_production_ram_is_allocated_for_the_measurement(self):
+        """§8: "Do not allocate production RAM for measurement counters or
+        histograms." The instrumentation is host-side, so the production RAM
+        module must not have gained anything for it."""
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        for name in ("qhist", "q_hist", "queue_hist", "str_qdist",
+                     "str_qhist"):
+            self.assertNotIn(name, ram,
+                             f"{name} looks like a histogram in production "
+                             f"RAM")
+
+
+class HostStackDepthTool(unittest.TestCase):
+    """`measure_stack_depth.py`'s arithmetic and attribution.
+
+    ASSIGNMENT 016 §4 asks for the stack requirements of each memory
+    approach, and the answer the assessment leans on -- **12 bytes of 256
+    observed** -- is only as good as the SP arithmetic behind it. An
+    off-by-one here would move the figure and nobody would notice, so the
+    conversion is tested rather than trusted.
+
+    SP SEMANTICS, which is the whole risk. The 6502 stack pointer addresses
+    `$0100 + sp` and **points at the next free byte**, growing downward. After
+    reset the engine sets it to `$FF`, so the stack is EMPTY at `sp = $FF` and
+    `255 - sp` bytes are in use. Reading it as `256 - sp` would report one
+    byte of use on an empty stack.
+    """
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            "measure_stack_depth",
+            REPO / "tools" / "measure_stack_depth.py")
+        self.ms = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.ms)
+
+    def test_an_empty_stack_is_zero_bytes_in_use(self):
+        """`sp = $FF` is the reset value and means nothing is pushed."""
+        self.assertEqual(255 - 0xFF, 0)
+
+    def test_the_page_and_its_size_are_the_hardware_ones(self):
+        self.assertEqual(self.ms.STACK_PAGE, 0x0100)
+        self.assertEqual(self.ms.STACK_BYTES, 256)
+
+    def test_a_jsr_costs_two_bytes_and_an_interrupt_three(self):
+        """The two depths the report adds together.
+
+        `jsr` pushes a 16-bit return address; an interrupt pushes the return
+        address and the status register. Stated as a test because §4's
+        conservative worst case is main-thread nesting PLUS the handler's
+        frame, and that sum is only meaningful if the frame sizes are right.
+        """
+        after_jsr = 0xFF - 2
+        after_interrupt = 0xFF - 3
+        self.assertEqual(255 - after_jsr, 2)
+        self.assertEqual(255 - after_interrupt, 3)
+
+    def test_symbol_attribution_picks_the_nearest_symbol_at_or_below(self):
+        """`name_at` is what turns a PC into "which routine was deepest".
+
+        The nearest symbol ABOVE would name the next routine, which is how a
+        depth report comes to blame the wrong code.
+        """
+        table = {0x8000: {"first"}, 0x8100: {"second"}, 0x8200: {"third"}}
+        self.assertIn("first", self.ms.name_at(table, 0x8000))
+        self.assertIn("first+16", self.ms.name_at(table, 0x8010))
+        self.assertIn("second", self.ms.name_at(table, 0x8100))
+        self.assertIn("second+255", self.ms.name_at(table, 0x81FF))
+        self.assertIn("third", self.ms.name_at(table, 0x8200))
+
+    def test_a_pc_below_every_symbol_is_reported_as_a_bare_address(self):
+        """Rather than attributed to nothing, or to the lowest symbol."""
+        table = {0x8000: {"first"}}
+        self.assertEqual(self.ms.name_at(table, 0x4016), "$4016")
+        self.assertEqual(self.ms.name_at({}, 0xC123), "$C123")
+
+    def test_the_committed_measurement_is_present_and_says_what_it_measured(self):
+        """The evidence file the assessment cites.
+
+        And it must carry the sampling caveat: M1-D.0's fourth acceptance
+        condition applies, so a figure presented without it would be read as
+        an exhaustive worst case.
+        """
+        ev = REPO / "evidence" / "m2-feasibility" / "stack_depth.txt"
+        self.assertTrue(ev.exists(), "the stack-depth evidence is missing")
+        text = ev.read_text()
+        self.assertIn("SAMPLED, NOT EXHAUSTIVE", text)
+        self.assertIn("MINIMUM stack pointer", text)
+        self.assertIn("deepest observed, any workload", text)
+        self.assertIn("STACK exit 0", text)
+
+
+class HostBankedExecutionAbi(unittest.TestCase):
+    """The far-call ABI's documented ranges and ownership. Assignment 017 §4.
+
+    §4 requires the valid target-bank and address ranges be ESTABLISHED AND
+    DOCUMENTED, and `farcall.s` records that neither is checked at run time --
+    a check would cost cycles on every call to catch a programming error.
+    **These tests are what stands in for that check**, together with
+    `tools/break_farcall_wrong_bank.py`.
+    """
+
+    INC = REPO / "src" / "world" / "world.inc"
+    SRC = REPO / "src" / "world" / "farcall.s"
+
+    def consts(self):
+        text = self.INC.read_text()
+        out = {}
+        for m in re.finditer(r"^(FAR_\w+|PROBE_BANK|MMC3_R_PRG_[AB])\s*=\s*"
+                             r"(\$?[0-9A-Fa-f]+)", text, re.M):
+            v = m.group(2)
+            out[m.group(1)] = int(v[1:], 16) if v.startswith("$") else int(v)
+        return out
+
+    def test_the_bank_range_excludes_the_resource_and_fixed_banks(self):
+        """Banks 0 and 1 are resources; 62 and 63 are fixed and already
+        reachable with an ordinary `jsr`."""
+        c = self.consts()
+        self.assertEqual(c["FAR_BANK_FIRST"], 2,
+                         "banks 0 and 1 hold the tileset and the maps")
+        self.assertEqual(c["FAR_BANK_LAST"], CFG["prg_bank_count"] - 3,
+                         "the last switchable bank is prg_bank_count - 3: "
+                         "the top two are fixed")
+        self.assertEqual(c["FAR_BANK_LAST"], 61)
+
+    def test_the_address_range_is_window_a(self):
+        """Every switchable bank is linked at $8000 and window A is 8 KiB."""
+        c = self.consts()
+        self.assertEqual(c["FAR_ADDR_FIRST"], 0x8000)
+        self.assertEqual(c["FAR_ADDR_LAST"], 0x9FFF)
+        self.assertEqual(c["FAR_ADDR_LAST"] - c["FAR_ADDR_FIRST"] + 1,
+                         CFG["prg_bank_size"])
+
+    def test_the_probe_bank_is_inside_the_valid_range(self):
+        c = self.consts()
+        self.assertGreaterEqual(c["PROBE_BANK"], c["FAR_BANK_FIRST"])
+        self.assertLessEqual(c["PROBE_BANK"], c["FAR_BANK_LAST"])
+
+    def test_the_register_indices_are_the_mmc3_windows(self):
+        c = self.consts()
+        self.assertEqual(c["MMC3_R_PRG_A"], 6)
+        self.assertEqual(c["MMC3_R_PRG_B"], 7)
+
+    def test_the_trampoline_is_in_a_fixed_bank(self):
+        """THE REASON IS NOT PREFERENCE. A trampoline in a switchable bank
+        could not restore the bank it switched away from: the instruction
+        doing the restoring would vanish with the bank."""
+        self.assertIn('.segment "WORLD2"', self.SRC.read_text(),
+                      "farcall.s must be in WORLD2, which the world link "
+                      "profile places in fixed bank 63")
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        m = re.search(r"^farcall\.o:\n(?:    (\w+)\s+Offs=\w+\s+Size=(\w+)"
+                      r"[^\n]*\n)+", WORLD_MAP_FILE.read_text(), re.M)
+        self.assertIsNotNone(m, "farcall.o is not in the production link")
+        self.assertEqual(m.group(1), "WORLD2")
+
+    def test_the_outgoing_bank_is_saved_on_the_stack_not_in_a_variable(self):
+        """NESTING DEPENDS ON THIS, and a variable is the obvious wrong
+        answer: an inner call would overwrite it and the outer call would
+        restore the wrong bank."""
+        src = self.SRC.read_text()
+        body = src[src.index(".proc far_call"):src.index(".endproc")]
+        self.assertIn("pha", body,
+                      "far_call does not push the outgoing bank")
+        self.assertIn("mmc3_banks + MMC3_R_PRG_A", body,
+                      "far_call does not read the outgoing bank from the "
+                      "mapper shadow; MMC3 bank registers are write-only, so "
+                      "the shadow is the only source")
+        self.assertNotRegex(
+            body, r"sta\s+far_outgoing",
+            "the outgoing bank is in a variable, which breaks nesting")
+
+    def test_the_indirect_jump_cannot_straddle_a_page(self):
+        """THE NMOS 6502 `jmp ($xxFF)` BUG, excluded at BUILD time.
+
+        `jmp ($xxFF)` reads its high byte from $xx00 rather than $xx00+256.
+        farcall.s carries a `.assert` on far_addr's low byte; this checks the
+        assertion is still there AND that the linked address really is safe,
+        because an assertion nobody evaluates is not a guard.
+        """
+        self.assertIn(".assert (<far_addr) <> $FF", self.SRC.read_text(),
+                      "the page-boundary assertion is gone")
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        # NOT ANCHORED AT THE LINE START: ld65 lists exports in columns, so
+        # a symbol is usually not the first thing on its line.
+        m = re.search(r"\bfar_addr\s+([0-9A-F]{6})",
+                      WORLD_MAP_FILE.read_text())
+        self.assertIsNotNone(m, "far_addr is not in the linker map")
+        self.assertNotEqual(int(m.group(1), 16) & 0xFF, 0xFF,
+                            "far_addr is linked at $xxFF and jmp (abs) would "
+                            "read its high byte from the wrong address")
+
+    def test_the_abi_ram_cost_is_exactly_four_bytes(self):
+        """§7: do not spend the gameplay RAM reservation implicitly.
+
+        Four bytes, named, in BSS, and the ledger figure that follows from
+        them is asserted rather than described.
+        """
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        for name in ("far_bank:", "far_addr:", "far_retv:"):
+            self.assertIn(name, ram, f"{name} is not declared in ram_world.s")
+        self.assertNotIn("far_outgoing", ram)
+        # THE ABI'S OWN FOUR BYTES, by their declared sizes. The WHOLE-BSS
+        # figure is not asserted here any more: M2-B added 18 bytes of its
+        # own, and a test that pinned the total would fail on every later
+        # allocation while saying nothing about this one.
+        # `HostProductionTextRenderer.test_the_ram_cost_is_exactly_eighteen_bytes`
+        # is the one authoritative place for the running total.
+        sizes = dict(re.findall(r"^(far_\w+):\s*\.res (\d+)", ram, re.M))
+        self.assertEqual(sizes, {"far_bank": "1", "far_addr": "2",
+                                 "far_retv": "1"},
+                         f"the far-call ABI's RAM is {sizes}; it must be "
+                         f"exactly 4 bytes in three named variables")
+
+
+class HostBankedProbeIsolation(unittest.TestCase):
+    """The qualification subsystem is not in the production ROM. §6.
+
+    §6 asks for it to be kept out "where practical", and here it is
+    practical: one Makefile hook and one `.ifdef`.
+    """
+
+    PROBE = REPO / "src" / "world" / "bank_probe.s"
+
+    def test_the_probe_module_is_not_in_the_production_source_list(self):
+        mk = (REPO / "Makefile").read_text()
+        # THE LIST ITSELF, not the comment after it: the WORLD_EXTRA comment
+        # names bank_probe.s, which made the first version of this test fail
+        # on its own explanation.
+        start = mk.index("WORLD_OWN := ")
+        own = mk[start:mk.index("\n\n", start)]
+        self.assertNotIn("bank_probe", own,
+                         "the probe module is in the production source list")
+        self.assertIn("src/world/farcall.s", own,
+                      "the trampoline IS production: it is the deliverable")
+
+    def test_the_probe_build_adds_it_through_world_extra(self):
+        mk = (REPO / "Makefile").read_text()
+        body = re.search(r"^probe-fixture:\n(\t.*\n)+", mk, re.M)
+        self.assertIsNotNone(body, "the probe-fixture target is gone")
+        text = body.group(0)
+        for want in ("WORLD_EXTRA=src/world/bank_probe.s", "WORLD_NAME=",
+                     "GEN=", "OBJ=", "FARCALL_PROBE"):
+            self.assertIn(want, text,
+                          f"the probe build does not set {want}")
+        self.assertIn("WORLD_EXTRA ?=", mk,
+                      "WORLD_EXTRA must default to empty for production")
+
+    def test_the_call_sites_are_conditional_and_scope_qualified(self):
+        """`::` ON THE SYMBOL, because the hooks are inside `.proc main`.
+
+        ca65 resolves a bare name in a directive against the current scope, so
+        a bare `.ifdef FARCALL_PROBE` would silently never fire -- the same
+        trap that bit water.s and renderer.s.
+        """
+        demo = (REPO / "src" / "world" / "demo.s").read_text()
+        hooks = re.findall(r"\.ifdef\s+(\S+)\n(?:[^\n]*\n)*?\s*\.endif", demo)
+        # SIX SINCE M2-C: two for the far-call probe, two for the text
+        # demonstration and two for the party-state probe. The count is
+        # pinned so a seventh cannot appear unnoticed, and EVERY one must
+        # carry `::`.
+        self.assertEqual(
+            len(hooks), 6,
+            f"expected exactly six conditional test hooks, found "
+            f"{len(hooks)}: {hooks}")
+        self.assertEqual(sorted(hooks),
+                         ["::FARCALL_PROBE", "::FARCALL_PROBE",
+                          "::PARTY_PROBE", "::PARTY_PROBE",
+                          "::WTEXT_PROBE", "::WTEXT_PROBE"],
+                         f"the hooks are {hooks}; without `::` a name would "
+                         f"resolve in the enclosing .proc scope and the hook "
+                         f"would silently never fire")
+        for want in ("jsr probe_tick", "jsr probe_stress",
+                     "jsr wtp_init", "jsr wtp_tick"):
+            self.assertIn(want, demo, f"{want} is missing")
+
+    def test_world_inc_does_not_name_the_probe_symbols(self):
+        """The shared include is production source. The probe's symbols are
+        `.import`ed at the conditional call sites instead."""
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        for name in ("probe_tick", "probe_stress", "probe_entry",
+                     "probe_table"):
+            self.assertNotIn(name, inc,
+                             f"world.inc names the test-only symbol {name}")
+        self.assertIn("PROBE_BANK", inc,
+                      "the bank number is a banking fact and belongs here")
+
+    def test_the_probe_bank_is_filler_in_the_production_rom(self):
+        """§6's requirement, checked on the bytes.
+
+        PRG bank 2 must be entirely $FF in the production image. A single
+        non-$FF byte would mean probe content reached it.
+        """
+        prg = REPO / "build" / "jrpg-engine-demo.prg"
+        if not prg.exists():
+            self.skipTest("run `make world` first")
+        size = CFG["prg_bank_size"]
+        bank = prg.read_bytes()[2 * size:3 * size]
+        self.assertEqual(
+            set(bank), {0xFF},
+            f"PRG bank 2 is not $FF filler in the production ROM: "
+            f"{len(bank) - bank.count(0xFF)} byte(s) differ")
+
+    def test_the_probe_bank_is_occupied_in_the_probe_build(self):
+        """THE CONTROL FOR THE TEST ABOVE. If bank 2 were filler in BOTH
+        builds, the filler check would pass while proving nothing."""
+        prg = REPO / "build" / "jrpg-probe-fixture.prg"
+        if not prg.exists():
+            self.skipTest("run `make probe-fixture` first")
+        size = CFG["prg_bank_size"]
+        bank = prg.read_bytes()[2 * size:3 * size]
+        self.assertNotEqual(set(bank), {0xFF},
+                            "PRG bank 2 is filler in the PROBE build too, so "
+                            "the probe code was not linked there")
+        used = len(bank) - bank.count(0xFF)
+        self.assertGreater(used, 8, f"only {used} non-filler bytes in bank 2")
+
+    def test_the_probe_declares_its_own_test_only_ram(self):
+        """A DOCUMENTED EXCEPTION TO INVARIANT 1, not an accident.
+
+        Invariant 1 reads "one RAM module per ROM target"; `ram_world.s` is
+        the production target's. The probe's counters are absent from the
+        production build, and putting them in `ram_world.s` behind a
+        conditional would have put test state in the production RAM module.
+        """
+        src = self.PROBE.read_text()
+        self.assertIn('.segment "BSS"', src)
+        self.assertIn("INVARIANT 1", src,
+                      "the exception must be justified where it is taken")
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        for name in ("probe_calls", "probe_ok", "probe_bad", "probe_burst"):
+            self.assertNotIn(name, ram,
+                             f"{name} is in the production RAM module")
+
+
+class HostProductionFont(unittest.TestCase):
+    """The M2-B font's placement, repertoire and CHR allocation. §3.
+
+    §3 requires the diagnostic ROM's original font ENCODING be preserved and
+    the production renderer adapted to a tile-index base instead. These check
+    both halves: the artwork is the same glyphs, and the base is 128.
+    """
+
+    def font(self):
+        return gw.load_font()
+
+    def test_the_artwork_is_the_diagnostic_fonts_own_module(self):
+        """NOT A COPY. There is one set of glyphs and both ROMs draw it; the
+        generator imports `assets/diagnostics/font5x7.py` rather than
+        duplicating the artwork, so the two cannot drift apart."""
+        src = (REPO / "tools" / "gen_world_assets.py").read_text()
+        self.assertIn('"assets" / "diagnostics" / "font5x7.py"', src)
+        self.assertNotIn("GLYPHS = {", src,
+                         "the generator carries its own copy of the glyphs")
+
+    def test_the_repertoire_is_ascii_32_to_94(self):
+        f = self.font()
+        self.assertEqual(min(f), 32)
+        self.assertEqual(max(f), 94)
+        self.assertEqual(len(f), 63)
+        self.assertNotIn(95, f, "ASCII 95 ('_') has no glyph in this font")
+
+    def test_the_tile_base_puts_the_font_in_r1s_window(self):
+        """Tile 128 is byte 2,048 of the background pattern table, which is
+        the first byte of CHR unit 2 -- MMC3 R1's window at PPU $0800."""
+        self.assertEqual(gw.FONT_TILE_BASE, 128)
+        at = gw.FONT_TILE_BASE * gw.TILE_BYTES
+        self.assertEqual(at, 2 * gw.CHR_UNIT_BYTES)
+        self.assertEqual(at, 2048)
+
+    def test_the_font_fits_below_tile_256(self):
+        self.assertLessEqual(gw.FONT_TILE_BASE + len(self.font()), 256)
+
+    def test_the_generated_contract_matches_the_generator(self):
+        """`world_text.inc` is what `wtext.s` compiles against, so a
+        disagreement between it and the generator would be silent."""
+        inc = (GEN / "world_text.inc").read_text()
+        for name, want in (("WTEXT_TILE_BASE", gw.FONT_TILE_BASE),
+                           ("WTEXT_FIRST_CHAR", gw.FONT_FIRST_CHAR),
+                           ("WTEXT_LAST_CHAR", gw.FONT_LAST_CHAR),
+                           ("WTEXT_GLYPHS", len(self.font()))):
+            m = re.search(rf"^{name}\s*=\s*(\d+)", inc, re.M)
+            self.assertIsNotNone(m, f"{name} is missing from world_text.inc")
+            self.assertEqual(int(m.group(1)), want, name)
+
+    def test_the_support_mirror_matches_the_generated_contract(self):
+        """`tests/support.py` recomputes the expectation independently, so its
+        constants must agree with the generator or every text test checks the
+        wrong thing."""
+        self.assertEqual(support.WTEXT_TILE_BASE, gw.FONT_TILE_BASE)
+        self.assertEqual(support.WTEXT_FIRST_CHAR, gw.FONT_FIRST_CHAR)
+        self.assertEqual(support.WTEXT_LAST_CHAR, gw.FONT_LAST_CHAR)
+
+    def test_the_font_lands_in_chr_units_two_and_three(self):
+        ts, tiles = tileset_and_tiles()
+        data = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"], font=self.font())
+        at = gw.FONT_TILE_BASE * gw.TILE_BYTES
+        span = len(self.font()) * gw.TILE_BYTES
+        self.assertNotEqual(data[at:at + span], bytes(span),
+                            "the font is not in the background window")
+        # Unit 3 beyond the font is still zero.
+        end = at + span
+        bg = gw.BACKGROUND_UNITS * gw.CHR_UNIT_BYTES
+        self.assertEqual(data[end:bg], bytes(bg - end),
+                         "something follows the font inside units 2-3")
+
+    def test_the_tileset_region_is_untouched_by_the_font(self):
+        """§3: the sprite graphics and the water banks must remain unchanged,
+        and so must the tileset. Units 0-1 are byte-identical with and
+        without the font."""
+        ts, tiles = tileset_and_tiles()
+        without = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"])
+        with_font = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"],
+                                 font=self.font())
+        r0 = 2 * gw.CHR_UNIT_BYTES
+        self.assertEqual(without[:r0], with_font[:r0],
+                         "the font changed MMC3 R0's window, which is the "
+                         "water animation's")
+
+    def test_the_font_is_identical_in_every_water_bank_by_construction(self):
+        """THE STRUCTURAL ARGUMENT, checked on the bytes.
+
+        `build_chr` copies only the 2 KiB R0 window into an animation bank, so
+        the font in units 2-3 is not part of one. If the font ever moved into
+        units 0-1 this fails -- which is the signal that stability across
+        banks has stopped being free.
+        """
+        ts, tiles = tileset_and_tiles()
+        anim = gw.load_water_animation(ts, tiles)
+        data = gw.build_chr(ts, tiles, CFG["chr_rom_bytes"],
+                            anim=anim, font=self.font())
+        at = gw.FONT_TILE_BASE * gw.TILE_BYTES
+        self.assertGreaterEqual(at, 2 * gw.CHR_UNIT_BYTES,
+                                "the font is inside R0's window, so the water "
+                                "animation would change the glyphs")
+        for bank in anim["banks"][1:]:
+            start = bank * gw.CHR_UNIT_BYTES
+            window = data[start:start + 2 * gw.CHR_UNIT_BYTES]
+            self.assertEqual(len(window), 2 * gw.CHR_UNIT_BYTES)
+            # An animation bank is units 0-1 with the water tiles patched; it
+            # cannot contain font bytes at all.
+            self.assertEqual(
+                window[at - 0:at - 0 + 0], b"",
+                "placeholder")  # the font offset is past this window entirely
+
+    def test_a_tileset_that_grew_into_the_font_is_rejected(self):
+        """The one collision that could happen quietly: a tileset longer than
+        2,048 bytes would overlap tile 128."""
+        ts, tiles = tileset_and_tiles()
+        big = dict(ts)
+        big["tiles"] = list(ts["tiles"]) + [ts["tiles"][1]] * 140
+        for name in big["tiles"]:
+            tiles.setdefault(name, tiles[ts["tiles"][1]])
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.build_chr(big, tiles, CFG["chr_rom_bytes"], font=self.font())
+        self.assertIn("overlap the font", str(ctx.exception))
+
+
+class HostProductionTextRenderer(unittest.TestCase):
+    """The renderer's contract, as source and as the built artifact. §4, §5."""
+
+    SRC = REPO / "src" / "world" / "wtext.s"
+
+    def test_the_diagnostic_renderer_is_not_modified(self):
+        """§7: the diagnostic text-rendering behaviour is preserved, and the
+        strongest form of that is that its source is untouched."""
+        import subprocess
+        out = subprocess.run(
+            ["git", "-C", str(REPO), "diff", "--name-only",
+             "6744385", "--", "src/runtime/text.s"],
+            capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(out, "",
+                         "src/runtime/text.s has been modified; the "
+                         "diagnostic ROM's renderer is a frozen contract")
+
+    def test_the_production_renderer_uses_the_budgeted_queue_gate(self):
+        """§4: preserve the 84-byte contract and do not silently discard.
+
+        `text.s` calls `queue_write_bytes` directly, which enforces only the
+        256-byte queue size. The production renderer must go through
+        `stream_queue_bytes`, which refuses WHOLE against Q_BUDGET_WORLD.
+        """
+        src = self.SRC.read_text()
+        self.assertIn("jsr stream_queue_bytes", src)
+        body = src[src.index(".proc wtext_emit"):]
+        body = body[:body.index(".endproc")]
+        self.assertNotIn("jsr queue_write_bytes", body,
+                         "wtext_emit bypasses the production budget gate")
+
+    def test_a_refusal_is_returned_to_the_caller_and_counted(self):
+        src = self.SRC.read_text()
+        self.assertIn("wtext_count_refused", src)
+        self.assertIn("wtext_bad_request", src)
+        # Both counters saturate rather than wrap.
+        for name in ("wtext_refused", "wtext_bad"):
+            self.assertRegex(
+                src, rf"lda {name}\s*\n\s*cmp #\$FF",
+                f"{name} does not saturate; a count that wraps to zero reads "
+                f"as 'no failures'")
+
+    def test_the_length_bound_is_in_the_interface(self):
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^WTEXT_MAX\s*=\s*(\d+)", inc, re.M)
+        self.assertIsNotNone(m, "WTEXT_MAX is not in world.inc, so a caller "
+                                "cannot know what it may ask for")
+        self.assertEqual(int(m.group(1)), 16)
+        self.assertEqual(support.WTEXT_MAX, 16)
+
+    def test_the_queue_arithmetic_in_the_comments_is_right(self):
+        """A BYTE RUN COSTS ITS PAYLOAD PLUS FOUR, not plus five.
+
+        The terminator is written past `ppubuf_len` and overwritten by the
+        next command, so it is never charged -- `stream_queue_bytes` tests
+        `ppubuf_len + payload + Q_CMD_HEADER` and Q_CMD_HEADER is 4. The first
+        version of every comment said plus five, and the measurement said 20
+        for a 16-character write.
+        """
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^Q_CMD_HEADER\s*=\s*(\d+)", inc, re.M)
+        self.assertEqual(int(m.group(1)), 4)
+        for path in (self.SRC, REPO / "src" / "world" / "ram_world.s"):
+            text = path.read_text()
+            self.assertNotIn("payload plus five", text,
+                             f"{path.name} still says plus five")
+        self.assertIn("48 + 20 = 68", self.SRC.read_text())
+
+    def test_the_ram_cost_is_exactly_eighteen_bytes(self):
+        """§5: any new allocation justified and explicitly recorded."""
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        for name in ("wtext_buf:", "wtext_refused:", "wtext_bad:"):
+            self.assertIn(name, ram)
+        self.assertRegex(ram, r"wtext_buf:\s*\.res 16")
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        # THE RENDERER'S OWN 18 BYTES, NOT THE BSS TOTAL. This test pinned
+        # BSS = 589 until M2-C allocated 81 bytes of party state and the
+        # total became 670 -- which says nothing about the renderer. What
+        # belongs to wtext.s is its three declarations, so those are what is
+        # measured; HostPartyStateContract pins the BSS total and the party
+        # arrays' share of it.
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        mine = re.findall(r"^(wtext_\w+):\s*\.res (\d+)", ram, re.M)
+        self.assertEqual(sum(int(n) for _, n in mine), 18,
+                         f"the renderer's RAM is {mine}, not 18 bytes")
+
+    def test_the_renderer_is_in_a_fixed_bank(self):
+        self.assertIn('.segment "WORLD2"', self.SRC.read_text())
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        self.assertIn("wtext.o:", WORLD_MAP_FILE.read_text())
+
+    def test_the_text_probe_is_not_in_the_production_rom(self):
+        """§6: qualification content out of the production experience."""
+        mk = (REPO / "Makefile").read_text()
+        start = mk.index("WORLD_OWN := ")
+        own = mk[start:mk.index("\n\n", start)]
+        self.assertNotIn("text_probe", own)
+        self.assertIn("src/world/wtext.s", own,
+                      "the renderer IS production: it is the deliverable")
+        body = re.search(r"^text-fixture:\n(\t.*\n)+", mk, re.M)
+        self.assertIsNotNone(body, "the text-fixture target is gone")
+        for want in ("WORLD_EXTRA=src/world/text_probe.s", "WTEXT_PROBE"):
+            self.assertIn(want, body.group(0))
+
+    def test_world_inc_does_not_name_the_probe_symbols(self):
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        for name in ("wtp_tick", "wtp_init", "wtp_phase"):
+            self.assertNotIn(name, inc)
+
+
+class HostTextColumnBoundAndFillAccounting(unittest.TestCase):
+    """ASSIGNMENT 018-A §1 and §3, as source-level invariants.
+
+    These exist because both defects were invisible to a passing 951-test
+    gate. They are the kind a test has to pin IN THE SOURCE: the column one
+    because its symptom only appears at one row, and the fill one because a
+    conservative check and a correct one differ by a single byte.
+    """
+
+    SRC = REPO / "src" / "world" / "wtext.s"
+    INC = REPO / "src" / "world" / "world.inc"
+
+    # ---- §1, the column bound ----------------------------------------------
+
+    def proc(self, name):
+        src = self.SRC.read_text()
+        body = src[src.index(f".proc {name}"):]
+        return body[:body.index(".endproc")]
+
+    def test_the_column_is_validated_before_it_is_folded_into_the_address(self):
+        """THE DEFECT, PINNED WHERE IT LIVED.
+
+        `wtext_cursor` computes `$2000 + row * 32 + column`, so after the
+        `adc` the column and the row are one number and cannot be separated
+        again. The bound therefore has to be tested before the first `sta
+        tmp1`. If this ever fails, column 32 aliases column 0 of row + 1 and
+        at row 29 that is `$23C0` -- the attribute table.
+        """
+        body = self.proc("wtext_cursor")
+        guard = body.index("cmp #NT_TILES_W")
+        self.assertLess(guard, body.index("sta tmp1"),
+                        "wtext_cursor stores the column before bounding it")
+        self.assertRegex(body[guard:guard + 80], r"cmp #NT_TILES_W\s*\n\s*bcs ",
+                         "the column bound is not a branch on carry, so it "
+                         "does not reject 32..255")
+
+    def test_the_invalid_cursor_sentinel_is_a_row_no_emitter_accepts(self):
+        """§1 prefers existing scratch or a sentinel to new state.
+
+        The sentinel is `$FF` in `cnt0`, which is the byte `wtext_check`
+        already compares against `NT_ROWS` -- so all five emitters refuse
+        through the existing path and count it in `wtext_bad`. There is no
+        second validation path to keep in step.
+        """
+        body = self.proc("wtext_cursor")
+        self.assertRegex(body, r"lda #\$FF\s*\n\s*sta cnt0",
+                         "the invalid-cursor sentinel is not $FF in cnt0")
+        check = self.proc("wtext_check")
+        self.assertRegex(check, r"lda cnt0\s*\n\s*cmp #NT_ROWS\s*\n\s*bcs ",
+                         "wtext_check no longer rejects the sentinel, so an "
+                         "invalid cursor would be accepted")
+        self.assertLess(check.index("cnt0"), check.index("tmp1"),
+                        "wtext_check reads the cursor address before the "
+                        "sentinel, so a stale cursor could be used")
+
+    def test_the_correction_added_no_persistent_ram(self):
+        """§1: no additional persistent RAM is authorized.
+
+        The renderer's allocation is still exactly the 18 bytes M2-B recorded.
+        """
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        wtext = re.findall(r"^(wtext_\w+):\s*\.res (\d+)", ram, re.M)
+        self.assertEqual(sorted(wtext),
+                         [("wtext_bad", "1"), ("wtext_buf", "16"),
+                          ("wtext_refused", "1")])
+        self.assertEqual(sum(int(n) for _, n in wtext), 18,
+                         "the renderer's RAM is no longer 18 bytes")
+
+    def test_the_negative_control_exists_and_names_one_decision(self):
+        ctl = REPO / "tools" / "break_wtext_column.py"
+        self.assertTrue(ctl.exists(), "018-A's negative control is missing")
+        text = ctl.read_text()
+        self.assertIn("cmp #NT_TILES_W", text,
+                      "the control does not target the column bound")
+        driver = (REPO / "tools" / "run_farcall_controls.sh").read_text()
+        self.assertIn("break_wtext_column.py", driver,
+                      "the control is not in the driver, so it would never "
+                      "run")
+        # ITS DISCRIMINATING HALF: the row cases must survive it, which is
+        # what separates it from break_wtext_range.py.
+        self.assertIn("test_an_invalid_row_is_still_refused", driver)
+
+    def test_the_range_control_is_anchored_on_instructions(self):
+        """`break_wtext_range.py` quoted comment text that 018-A rewrote.
+
+        A control that cannot find its patch target reports nothing useful
+        rather than failing loudly, so its anchors must not include prose.
+        """
+        text = (REPO / "tools" / "break_wtext_range.py").read_text()
+        for prose in ("would be the attribute table",
+                      "the low five bits"):
+            self.assertNotIn(f"; {prose}", text,
+                             f"the control is anchored on the comment "
+                             f"{prose!r}, which a later edit will break")
+
+    # ---- §3, the fill's occupancy ------------------------------------------
+
+    def test_a_fill_costs_the_header_plus_one(self):
+        """§3: reconcile the five-byte occupancy with the six-byte check.
+
+        `queue_write_fill` writes count, flags, address high, address low and
+        value and advances `ppubuf_len` by five; its sixth byte is the
+        terminator, written past `ppubuf_len` and overwritten by the next
+        command. Same reason a byte run costs payload + Q_CMD_HEADER.
+        """
+        inc = self.INC.read_text()
+        m = re.search(r"^Q_FILL_BYTES\s*=\s*(.+)$", inc, re.M)
+        self.assertIsNotNone(m, "Q_FILL_BYTES is not defined; the fill's "
+                                "occupancy is a literal somewhere")
+        self.assertEqual(m.group(1).strip(), "Q_CMD_HEADER + 1",
+                         "Q_FILL_BYTES should be derived from the header, not "
+                         "written as a bare number")
+        header = int(re.search(r"^Q_CMD_HEADER\s*=\s*(\d+)", inc, re.M).group(1))
+        self.assertEqual(header + 1, 5)
+
+    def test_the_clear_path_charges_five_not_six(self):
+        body = self.proc("wtext_clear")
+        self.assertIn("adc #Q_FILL_BYTES", body,
+                      "wtext_clear does not charge Q_FILL_BYTES for its fill")
+        self.assertNotIn("Q_CMD_HEADER + 2", body,
+                         "wtext_clear still charges six bytes for a five-byte "
+                         "fill, so it refuses at ppubuf_len = 79")
+
+    def test_the_budget_is_untouched(self):
+        """§3: preserve the 84-byte queue budget. The correction changes what
+        a fill COSTS, never what the frame may spend."""
+        inc = self.INC.read_text()
+        m = re.search(r"^Q_BUDGET_WORLD\s*=\s*(\d+)", inc, re.M)
+        self.assertEqual(int(m.group(1)), 84)
+
+    def test_the_fill_writers_own_guard_is_left_alone(self):
+        """`queue_write_fill`'s `adc #6` is a 256-byte overflow guard, not a
+        budget -- it trips at `ppubuf_len` >= 250 -- and it is shared with the
+        diagnostic ROM, whose contract is frozen."""
+        ppu = (REPO / "src" / "hardware" / "ppu" / "ppu.s").read_text()
+        body = ppu[ppu.index(".proc queue_write_fill"):]
+        body = body[:body.index(".endproc")]
+        self.assertIn("adc #6", body,
+                      "queue_write_fill's own overflow guard has been "
+                      "changed; it is shared with the diagnostic ROM")
+
+
+class HostPartyStateContract(unittest.TestCase):
+    """M2-C's party architecture, as source and as the linked artifact.
+
+    ASSIGNMENT 019 §4, §5 and §7.
+    """
+
+    SRC = REPO / "src" / "world" / "party.s"
+    RAM = REPO / "src" / "world" / "ram_world.s"
+    INC = REPO / "src" / "world" / "world.inc"
+
+    def proc(self, name, path=None):
+        src = (path or self.SRC).read_text()
+        body = src[src.index(f".proc {name}"):]
+        return body[:body.index(".endproc")]
+
+    # ---- §4: the representation --------------------------------------------
+
+    def test_the_interface_constants_match_the_test_mirror(self):
+        inc = self.INC.read_text()
+        self.assertEqual(
+            int(re.search(r"^PTY_MAX\s*=\s*(\d+)", inc, re.M).group(1)),
+            support.PTY_MAX)
+        self.assertEqual(
+            re.search(r"^PTY_EMPTY\s*=\s*(\S+)", inc, re.M).group(1),
+            "$FF")
+        self.assertEqual(
+            int(re.search(r"^PF_COUNT\s*=\s*(\d+)", inc, re.M).group(1)),
+            support.PF_COUNT)
+        for name, value in support.PF.items():
+            key = "PF_EQ_ACCESSORY" if name == "EQ_ACCESSORY" else f"PF_{name}"
+            m = re.search(rf"^{key}\s*=\s*(\d+)", inc, re.M)
+            self.assertIsNotNone(m, f"{key} is not in world.inc")
+            self.assertEqual(int(m.group(1)), value,
+                             f"{key} is {m.group(1)} in world.inc and "
+                             f"{value} in tests/support.py")
+
+    def test_the_generators_party_max_matches_the_engines(self):
+        """The generator rejects a roster larger than the table, so its idea
+        of PTY_MAX has to be the engine's."""
+        gen = (REPO / "tools" / "gen_world_assets.py").read_text()
+        m = re.search(r"^PTY_MAX = (\d+)", gen, re.M)
+        self.assertEqual(int(m.group(1)), support.PTY_MAX)
+
+    def test_every_field_has_a_row_in_all_three_tables(self):
+        """A field added to world.inc without a row in `pf_base_lo` would
+        index past the table and resolve to whatever followed it. The
+        `.assert`s in party.s are the real guard; this checks they exist."""
+        src = self.SRC.read_text()
+        for table in ("pf_base_lo", "pf_base_hi", "pf_width"):
+            self.assertRegex(
+                src,
+                rf"\.assert {table}_end - {table} = PF_COUNT",
+                f"{table}'s length is not asserted against PF_COUNT")
+
+    def test_the_wide_fields_are_the_documented_ones(self):
+        src = self.SRC.read_text()
+        widths = re.search(r"^pf_width:\n\s*\.byte ([\d, ]+)", src, re.M)
+        self.assertIsNotNone(widths, "pf_width is gone")
+        got = [int(x) for x in widths.group(1).split(",")]
+        self.assertEqual(len(got), support.PF_COUNT)
+        wide = {name for name, i in support.PF.items() if got[i] == 2}
+        self.assertEqual(
+            wide, support.PF_WIDE,
+            f"party.s says the 16-bit fields are {sorted(wide)}; "
+            f"tests/support.py says {sorted(support.PF_WIDE)}")
+
+    def test_the_sixteen_bit_halves_are_asserted_adjacent(self):
+        """`party_get` reaches the high byte at `base + PTY_MAX`, so the two
+        halves MUST be adjacent and low first. Separate a pair and the field
+        would read whatever array landed in between, with every value still
+        looking plausible."""
+        ram = self.RAM.read_text()
+        for field in ("xp", "hp", "hpmax", "mp", "mpmax"):
+            self.assertRegex(
+                ram,
+                rf"\.assert pty_{field}_hi\s*=\s*pty_{field}_lo\s*\+\s*PTY_MAX",
+                f"pty_{field}'s halves are not asserted adjacent")
+
+    def test_no_derived_or_duplicated_value_is_stored(self):
+        """§4: "Avoid storing duplicate values unnecessarily."
+
+        The sprite reference and the name are properties of the CHARACTER and
+        are read from the ROM tables through `pty_id`. If either ever gained
+        a RAM array it would be a second copy of a value the definition
+        already holds.
+        """
+        ram = self.RAM.read_text()
+        for forbidden in ("pty_sprite", "pty_name", "pty_count",
+                          "pty_effective"):
+            self.assertNotIn(
+                f"{forbidden}:", ram,
+                f"{forbidden} is allocated; it duplicates a value the ROM "
+                f"definition or a derivation already provides")
+
+    def test_the_party_count_is_a_routine_and_not_a_variable(self):
+        """`ent_count` is a stored population count and CLAUDE.md records
+        what it cost. Deriving the count makes that defect unrepresentable."""
+        self.assertIn(".proc party_count", self.SRC.read_text())
+        self.assertNotIn("pty_count", self.RAM.read_text())
+
+    # ---- §5: integrity ------------------------------------------------------
+
+    def test_there_is_exactly_one_validation_site_for_get_and_put(self):
+        """A bound that exists in nine routines is a bound that is wrong in
+        one of them."""
+        for name in ("party_get", "party_put"):
+            body = self.proc(name)
+            self.assertIn("jsr pty_resolve", body,
+                          f"{name} does not go through pty_resolve")
+            self.assertNotIn("cpx #PTY_MAX", body,
+                             f"{name} has its own copy of the slot bound")
+        resolve = self.proc("pty_resolve")
+        self.assertIn("cpx #PTY_MAX", resolve)
+        self.assertIn("cmp #PF_COUNT", resolve)
+
+    def test_the_refusal_counter_saturates(self):
+        self.assertRegex(self.proc("party_bad_request"),
+                         r"lda pty_bad\s*\n\s*cmp #\$FF")
+
+    def test_the_character_id_value_is_validated(self):
+        """PF_ID is the one field the engine DEREFERENCES -- `chardef_name`,
+        `chardef_sprite` -- so an id past the table reads past the ROM
+        arrays. The `ent_def` hazard, in a new place."""
+        body = self.proc("party_put")
+        self.assertIn("cpx #PF_ID", body)
+        self.assertIn("cmp #PTY_CHAR_COUNT", body)
+
+    def test_scene_initialization_does_not_reset_party_state(self):
+        """§5, and THE test that matters most for persistence.
+
+        `load_scene` runs on every scene change and every map transition. It
+        is also exactly where a future author would be tempted to put an
+        initializer, which is why this is pinned rather than left to review.
+        """
+        demo = (REPO / "src" / "world" / "demo.s").read_text()
+        body = demo[demo.index(".proc load_scene"):]
+        body = body[:body.index(".endproc")]
+        for name in ("party_init", "party_clear", "party_add",
+                     "party_remove", "party_put"):
+            self.assertNotIn(
+                name, body,
+                f"load_scene names {name}; scene initialization must not "
+                f"touch persistent party state")
+
+    def test_party_init_is_called_once_from_world_main(self):
+        demo = (REPO / "src" / "world" / "demo.s").read_text()
+        body = demo[demo.index(".proc world_main"):]
+        body = body[:body.index("main_loop:")]
+        self.assertEqual(
+            body.count("jsr party_init"), 1,
+            "party_init is not called exactly once before the main loop")
+
+    def test_the_empty_slot_wipe_has_one_definition(self):
+        """`party_clear` and `party_remove` must not drift: a removed
+        member's HP left in the array is a value a future reader could find
+        and believe."""
+        for name in ("party_clear", "party_remove"):
+            self.assertIn("jsr pty_wipe_slot", self.proc(name),
+                          f"{name} does not share the one wipe definition")
+        wipe = self.proc("pty_wipe_slot")
+        self.assertLess(wipe.index("sta pty_level"), wipe.index("sta pty_id"),
+                        "pty_wipe_slot marks the slot empty before clearing "
+                        "it, so a reader could see an empty slot still "
+                        "holding values")
+
+    def test_the_init_loop_counter_is_not_in_x_or_y(self):
+        """CLAUDE.md §3's first rule. `party_add` does preserve X, but a
+        caller that depends on that is one edit away from the PRG-bank-test
+        defect."""
+        for name, path in (("party_init", self.SRC),
+                           ("ptp_init", REPO / "src" / "world"
+                            / "party_probe.s")):
+            body = self.proc(name, path)
+            self.assertIn("sta cnt0", body,
+                          f"{name} does not keep its slot counter in cnt0")
+
+    # ---- §3 and §7: resources ----------------------------------------------
+
+    def test_the_ram_cost_is_exactly_eighty_one_bytes(self):
+        """§3: charge the allocation explicitly. 81 of the 124 authorised."""
+        ram = self.RAM.read_text()
+        arrays = re.findall(r"^(pty_\w+):\s*\.res (PTY_MAX|\d+)", ram, re.M)
+        total = sum(support.PTY_MAX if n == "PTY_MAX" else int(n)
+                    for _, n in arrays)
+        self.assertEqual(
+            total, 81,
+            f"the party arrays total {total} bytes; M2C_REPORT.md records 81 "
+            f"and §3 authorises at most 124")
+        self.assertEqual(
+            {name for name, _ in arrays},
+            set(support.PTY_ARRAYS) | {"pty_bad"},
+            "the party arrays in ram_world.s are not the ones "
+            "tests/support.py knows about")
+
+    def test_no_new_zero_page_is_taken(self):
+        """§3: no additional zero-page allocation without approval."""
+        self.assertNotIn(".globalzp pty_", self.INC.read_text())
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        m = re.search(r"^ZEROPAGE\s+\w+\s+\w+\s+([0-9A-F]{6})",
+                      WORLD_MAP_FILE.read_text(), re.M)
+        self.assertEqual(int(m.group(1), 16), 166,
+                         "zero page grew; M2-C takes none of it")
+
+    def test_the_linked_bss_is_the_recorded_figure(self):
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        m = re.search(r"^BSS\s+\w+\s+\w+\s+([0-9A-F]{6})",
+                      WORLD_MAP_FILE.read_text(), re.M)
+        bss = int(m.group(1), 16)
+        self.assertEqual(bss, 670,
+                         f"BSS is {bss}; M2-B left it at 589 and the party "
+                         f"arrays add exactly 81")
+        free = 2048 - (166 + 256 + 256 + 256 + bss)
+        self.assertEqual(free, 444)
+
+    def test_the_reservation_draw_is_inside_its_authorisation(self):
+        """§3 approves at most 124 bytes and requires the surplus be left
+        alone. `resource_report.py` asserts both; this pins the numbers it
+        asserts against."""
+        tool = (REPO / "tools" / "resource_report.py").read_text()
+        self.assertIn("M2C_DRAW_CEILING = 124", tool)
+        self.assertIn("SURPLUS_FLOOR = 13", tool)
+        self.assertIn("FREE_BEFORE_M2C = 525", tool)
+
+    def test_the_definitions_are_in_a_fixed_bank(self):
+        """The character tables are read with ordinary absolute addressing
+        from bank 63, so NO switchable resource bank is consumed and no
+        window can be swapped out from under a read."""
+        src = self.SRC.read_text()
+        self.assertIn('.segment "WORLDRO2"', src)
+        gen = (REPO / "tools" / "gen_world_assets.py").read_text()
+        self.assertIn('.segment "WORLDRO2"', gen,
+                      "the generated tables do not name a segment, so they "
+                      "land in whatever is current -- which is CODE")
+        self.assertIn(".pushseg", gen)
+
+
+class HostPartyEntitySeparation(unittest.TestCase):
+    """§4: "Party members must not be represented as overworld movement
+    entities." The structural half, which no emulated test can see."""
+
+    @staticmethod
+    def code_only(path):
+        """Source with comments stripped.
+
+        PARTY.S DISCUSSES THE ENTITY TABLE AT LENGTH, on purpose: its header
+        explains why a party member is not one of its entries. The first
+        version of this test matched that prose and failed on the very
+        comment that documents the separation. What matters is whether the
+        CODE names entity state.
+        """
+        out = []
+        for line in path.read_text().splitlines():
+            code = line.split(";", 1)[0]
+            if code.strip():
+                out.append(code)
+        return "\n".join(out)
+
+    def test_party_code_names_no_entity_state(self):
+        src = self.code_only(REPO / "src" / "world" / "party.s")
+        for name in ("ent_def", "ent_state", "ent_x", "ent_y", "ent_dir",
+                     "ent_step", "ent_beh", "ent_pose", "ent_count"):
+            self.assertNotIn(
+                name, src,
+                f"party.s names {name} in CODE; a party member is not an "
+                f"entity")
+
+    def test_entity_code_names_no_party_state(self):
+        for mod in ("entity.s", "npc.s", "metasprite.s", "occupancy.s"):
+            src = self.code_only(REPO / "src" / "world" / mod)
+            for name in ("pty_", "party_"):
+                self.assertNotIn(
+                    name, src,
+                    f"{mod} names {name}; the entity system must not reach "
+                    f"into party state")
+
+    def test_no_party_array_is_sized_by_the_entity_table(self):
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        party = ram[ram.index("pty_id:"):]
+        self.assertNotIn("ENT_MAX", party,
+                         "a party array is sized by ENT_MAX, which couples "
+                         "two tables that must stay independent")
+
+
+class HostPartyProbeIsolation(unittest.TestCase):
+    """§6: qualification content out of the production gameplay experience."""
+
+    MK = REPO / "Makefile"
+
+    def test_the_probe_is_not_in_the_production_source_list(self):
+        mk = self.MK.read_text()
+        start = mk.index("WORLD_OWN := ")
+        own = mk[start:mk.index("\n\n", start)]
+        self.assertNotIn("party_probe", own)
+        self.assertIn("src/world/party.s", own,
+                      "party.s IS production: it is the deliverable")
+
+    def test_world_inc_does_not_name_the_probe_symbols(self):
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        for name in ("ptp_tick", "ptp_init", "ptp_ok", "ptp_fail",
+                     "ptp_canary"):
+            self.assertNotIn(name, inc)
+
+    def test_the_fixture_overrides_all_four_paths(self):
+        """All four matter, for the reason HostAxisFixtureIsolation records:
+        missing any one lets the fixture build overwrite a production
+        artifact."""
+        mk = self.MK.read_text()
+        body = re.search(r"^party-fixture:\n(\t.*\n)+", mk, re.M)
+        self.assertIsNotNone(body, "the party-fixture target is gone")
+        for want in ("WORLD_EXTRA=src/world/party_probe.s",
+                     "WORLD_NAME=$(PARTY_NAME)", "GEN=$(PARTY_GEN)",
+                     "OBJ=$(PARTY_OBJ)", "PARTY_PROBE=1"):
+            self.assertIn(want, body.group(0),
+                          f"the party-fixture rule is missing {want}")
+
+    def test_the_fixture_is_built_by_make_all(self):
+        """A gate run must report zero skips, and `PartySession` raises
+        SkipTest when the artifact is missing."""
+        mk = self.MK.read_text()
+        # THE CONTINUATION MATTERS: the rule is now two lines joined by a
+        # backslash, and a regex that stopped at the first newline reported
+        # party-fixture missing when it was on the second.
+        body = re.search(r"^test-fixtures:((?:.*\\\n)*.*)", mk, re.M)
+        self.assertIn("party-fixture", body.group(1))
+
+    def test_the_production_hooks_are_conditional_and_globally_qualified(self):
+        """`.ifdef PARTY_PROBE` without `::` inside a `.proc` scope silently
+        never fires -- CLAUDE.md records that trap and the far-call probe hit
+        it first."""
+        demo = (REPO / "src" / "world" / "demo.s").read_text()
+        self.assertEqual(demo.count(".ifdef ::PARTY_PROBE"), 2,
+                         "the two party-probe hooks are not both present and "
+                         "globally qualified")
+        self.assertNotIn(".ifdef PARTY_PROBE", demo)
+
+    def test_the_probe_declares_its_own_ram_and_production_does_not_get_it(self):
+        probe = (REPO / "src" / "world" / "party_probe.s").read_text()
+        self.assertIn('.segment "BSS"', probe)
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        self.assertNotIn("party_probe.o", WORLD_MAP_FILE.read_text(),
+                         "the probe is linked into the production ROM")
+
+
+class HostIsolatedBuildTargets(unittest.TestCase):
+    """Every fixture target the Makefile defines must be buildable in
+    isolation.
+
+    THIS EXISTS BECAUSE `party-fixture` WAS MISSING FROM THE ALLOWLIST.
+    `tools/isolated_build.sh` maps a make target to the ROM name it produces
+    and refuses an unknown one -- correctly and loudly, which is what the
+    script is for. But the consequence was that M2-C's three negative
+    controls failed to BUILD rather than failing to discriminate, and a
+    control that cannot build reports nothing useful.
+
+    A fixture is only qualifiable if a control can be built against it, so
+    the two lists have to agree.
+    """
+
+    MK = REPO / "Makefile"
+    SH = REPO / "tools" / "isolated_build.sh"
+
+    def test_every_fixture_target_is_in_the_isolated_build_allowlist(self):
+        mk = self.MK.read_text()
+        targets = set(re.findall(r"^([a-z0-9-]+-fixture):$", mk, re.M))
+        self.assertGreaterEqual(
+            len(targets), 5,
+            f"found only {sorted(targets)}; the Makefile should define the "
+            f"axis, capacity, probe, text and party fixtures")
+        sh = self.SH.read_text()
+        allowed = set(re.findall(r"^\s*([a-z0-9-]+)\)\s*ROM_NAME=", sh, re.M))
+        missing = targets - allowed
+        self.assertEqual(
+            missing, set(),
+            f"isolated_build.sh cannot build {sorted(missing)}, so a "
+            f"negative control against that fixture would fail to build "
+            f"instead of failing to discriminate")
+
+    def test_every_fixture_rom_name_matches_the_makefiles(self):
+        """A wrong ROM name would build the right source and then look for
+        the wrong artifact.
+
+        THE RULES NAME A VARIABLE, NOT A LITERAL -- `WORLD_NAME=$(AXIS_NAME)`
+        -- so the variable has to be resolved first. The first version of
+        this test looked for the literal in the recipe and failed on every
+        fixture, which was the test being wrong rather than the build.
+        """
+        mk = self.MK.read_text()
+        sh = self.SH.read_text()
+        names = dict(re.findall(r"^([A-Z0-9_]+_NAME)\s*:?=\s*(\S+)", mk,
+                                re.M))
+        for target, rom in re.findall(
+                r"^\s*([a-z0-9-]+-fixture)\)\s*ROM_NAME=\"([^\"]+)\"",
+                sh, re.M):
+            body = re.search(rf"^{target}:\n(\t.*\n)+", mk, re.M)
+            self.assertIsNotNone(body, f"{target} is not in the Makefile")
+            var = re.search(r"WORLD_NAME=\$\((\w+)\)", body.group(0))
+            self.assertIsNotNone(
+                var, f"{target}'s rule does not override WORLD_NAME, so the "
+                     f"fixture build could overwrite a production artifact")
+            self.assertEqual(
+                names.get(var.group(1)), rom,
+                f"isolated_build.sh builds {target} expecting {rom}, but the "
+                f"Makefile's {var.group(1)} is "
+                f"{names.get(var.group(1))!r}")

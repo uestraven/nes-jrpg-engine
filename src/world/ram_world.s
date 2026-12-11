@@ -122,6 +122,13 @@ map_trans_ptr:  .res 2      ; -> this map's transition list, window B.
                             ; rather than dereferencing it.
 map_trans_count: .res 1     ; records in that list, 0..MAX_TRANSITIONS
 
+; ---- map format 4: this map's NPC list ----
+; A POINTER AND A COUNT, NOT A COPY. §5 forbids duplicating NPC definition
+; tables in internal RAM; the records stay in ROM and are read through
+; window B exactly as the transition list is.
+map_npc_ptr:    .res 2      ; window-B pointer to this map's NPC records
+map_npc_count:  .res 1      ; how many it holds; 0 = this map has no NPCs
+
 ; ---- viewport origin, in metatiles ----
 ; RETAINED for the static renderer and the diagnostic selector. With a camera
 ; the viewport is derived from cam_x/cam_y every frame and these are only the
@@ -291,6 +298,18 @@ ent_visible:    .res 1      ; recomputed by ent_draw_all: inside the viewport
 ent_drawn:      .res 1      ; recomputed by ent_draw_all: given OAM slots
 ent_refused:    .res 1      ; saturating: metasprites refused for want of OAM
 ent_state:      .res 1      ; benchmark population state, 0..ENT_BENCH_STATES-1
+
+; SATURATING: an eligible NPC that found no free slot. A DIAGNOSTIC BACKSTOP
+; AND NOT AN ORDINARY OUTCOME -- the asset compiler rejects any authored map
+; where overflow is reachable for any camera position, so a non-zero value in
+; the demonstration is a defect rather than a designed-for condition.
+npc_refused:    .res 1
+
+; WHICH ACTIVATION TIER THIS MAP USES, computed once per scene load. 0 = the
+; population fits the table, so it was instantiated whole and npc_tick does
+; nothing at all; 1 = a bounded activation window is maintained per frame.
+; One byte to keep the common case a single branch.
+npc_tier2:      .res 1
 
 ; -----------------------------------------------------------------------------
 ; Part 4: the camera and the terrain streamer (M1-C).
@@ -478,6 +497,87 @@ attr_buf:       .res 64
 
 ; ---- scene load scratch ----
 scene_tmp:      .res 16
+
+; -----------------------------------------------------------------------------
+; Entity occupancy instrumentation (M1-D.3).
+;
+; TWELVE BYTES, and each one answers a measurement Assignment 011's approval
+; section 4 and section 6 name explicitly. The approval authorises no
+; additional persistent RAM "unless a concrete implementation requirement
+; emerges"; the requirement is that the production ROM has no text renderer,
+; so a figure a test must read has to be a named variable the Mesen symbol
+; profile exports (CLAUDE.md section 6b). None of these is per-slot, so none
+; of them scales with ENT_MAX.
+;
+; ALL SIX ARE 16-BIT AND SATURATE AT $FFFF rather than wrapping. Eight bits
+; would wrap roughly every 255 queries, which over a 36,230-frame stability
+; run would silently report a small number; a saturated counter is at least
+; visibly saturated. A walked route issues of the order of a few thousand
+; queries, so sixteen bits is the right width, not a precaution.
+;
+; Little-endian, low byte first, as the OCC_COUNT macro in occupancy.s and
+; the harness's 16-bit reads both assume.
+occ_queries:    .res 2      ; every call to tile_occupied
+occ_src_refuse: .res 2      ; refused because an entity STANDS on the tile
+occ_dst_refuse: .res 2      ; refused because a mover RESERVED the tile
+occ_mover_seen: .res 2      ; queries that evaluated at least one step in
+                            ; progress. Counts what was EXAMINED, not what
+                            ; exists: a query refused by a source test exits
+                            ; before reaching any later slot's reservation
+occ_player_blk: .res 2      ; player steps refused by occupancy ALONE. Kept
+                            ; apart from player_blocked, which has always
+                            ; counted terrain refusals too and would conflate
+                            ; walking into a wall with walking into an NPC
+occ_npc_blk:    .res 2      ; NPC movement decisions refused by occupancy
+                            ; alone. The denominator for section 6's blocked
+                            ; turn frequency
+
+; -----------------------------------------------------------------------------
+; Interaction dispatch (M1-D.4). FIVE BYTES.
+;
+; THE FOUR RESULT BYTES ARE THE DISPATCH INTERFACE, not a cache: a future
+; gameplay system reads them, and the production ROM has no text renderer, so
+; a figure a test must see has to be a named variable the Mesen symbol
+; profile exports. Nothing here is per-slot, so nothing scales with ENT_MAX.
+;
+; ONE-FRAME PUBLICATION. interact_update clears all four at its top and sets
+; them only on the frame a deliberate press resolves. There is therefore no
+; standing request for a later frame to misread, which is what assignment
+; 012's approval section 6 asks for in preference to event machinery.
+;
+; act_map IS WHAT MAKES SCENE ISOLATION ENFORCEABLE. An authored identity is
+; map-local and means nothing without the map it belongs to -- M1-D.2 lost a
+; day to a test that compared one across a transition.
+act_result:     .res 1      ; ACT_NONE / ACT_NO_REF / ACT_RESOLVED
+act_def:        .res 1      ; authored identity of the target; ENT_FREE = none
+act_id:         .res 1      ; the interaction reference; 0 = none
+act_map:        .res 1      ; demo_map AT THE MOMENT OF DISPATCH
+
+; THE DEMONSTRATION FEEDBACK COUNTDOWN, IN FRAMES, AND THE MAIN THREAD IS ITS
+; ONLY WRITER. The NMI never touches it: the flash works by ORing
+; ACT_FLASH_BIT into `ppu_mask`, the shadow the main thread already owns and
+; the NMI merely publishes. So there is no interrupt/main-thread race to
+; prevent, the NMI costs nothing extra, and src/runtime/frame.s -- which is
+; SHARED WITH THE DIAGNOSTIC ROM -- needs no change at all.
+act_flash:      .res 1
+
+; ONE PENDING INTERACTION REQUEST, and one byte is enough (M1-D.4-A).
+;
+; Non-zero means "somebody pressed A and it has not been attempted yet". It
+; carries NOTHING about the target: assignment 012-A section 6 forbids
+; capturing a slot or a reference at press time, and the tile, identity,
+; terrain and reference are all resolved when the attempt executes.
+;
+; A FLAG, NOT A COUNT, so several presses inside one step coalesce into one
+; request for free. pad1_new is edge-triggered in the NMI, so holding A
+; cannot generate a second one.
+;
+; CONSUMED BEFORE THE ATTEMPT, not after it: the request expires on the
+; attempt whatever the outcome, so a press that finds nothing does not linger
+; into the next step. It cannot span two steps anyway -- interact_update now
+; runs at the movement-completion boundary, BEFORE start_step_if_idle can
+; begin another one.
+act_pending:    .res 1
 
 ; ---- the attribute shadow (M1-C) ----
 ; 64 bytes per physical nametable, 128 total, exactly as Assignment 007 section
@@ -677,6 +777,121 @@ audio_playing:  .res 1
 audio_timer:    .res 1
 audio_step:     .res 1
 enabled_mask:   .res 1      ; shadow of $4015
+
+; ================================== M2-A: the far-call ABI ===============
+; FOUR BYTES, AND THEY ARE AN EXPLICIT ALLOCATION FROM THE GAMEPLAY
+; RESERVATION, not an incidental one. Assignment 017 section 7 forbids
+; spending that reservation implicitly, so: 547 bytes were free, 543 are now,
+; and the surplus above the 512-byte reservation falls from 35 to 31.
+; docs/milestones/M2A_REPORT.md carries the ledger.
+;
+; ABSOLUTE, NOT ZERO PAGE, deliberately. `jmp (abs)` takes a full 16-bit
+; operand, so far_addr gains nothing from page zero, and `lda far_bank` costs
+; one extra cycle per far call -- which happens once per frame at the scene
+; level. Zero page has 90 free bytes and is the scarcer resource; the far-call
+; ABI does not need to be the thing that spends it.
+;
+; far_bank and far_addr are set by the CALLER immediately before the call and
+; are not live across it, so they are nesting-safe. far_retv is written only
+; AFTER the callee has returned, which is why it is nesting-safe too. The
+; outgoing bank is NOT here -- it is on the stack, because a variable would be
+; overwritten by an inner call. See src/world/farcall.s.
+far_bank:       .res 1      ; target PRG bank, 2..61
+far_addr:       .res 2      ; target address, $8000..$9FFF
+far_retv:       .res 1      ; far_call's own: the callee's A across the restore
+
+; ================================= M2-B: the text renderer ==============
+; EIGHTEEN BYTES, AND THEY ARE AN EXPLICIT ALLOCATION FROM THE GAMEPLAY
+; RESERVATION. Assignment 018 §5 requires any new allocation be justified and
+; recorded: 543 bytes were free, 525 are now, and the surplus above the
+; 512-byte reservation falls from 31 to 13. docs/milestones/M2B_REPORT.md
+; carries the ledger.
+;
+; wtext_buf IS SIXTEEN BYTES BECAUSE THE QUEUE BUDGET CHOSE IT, not because
+; sixteen characters is a satisfying number. A queued byte run costs its
+; payload plus FOUR header bytes -- measured, ppubuf_len advances by exactly
+; 20 for a 16-character write -- the streamer's worst frame is a 48-byte row
+; crossing, and 48 + 20 = 68 of the 84-byte budget: one text update coexists
+; with the worst streaming frame and two (88) do not.
+;
+; THE TWO COUNTERS ARE SEPARATE ON PURPOSE. A queue refusal is ordinary back
+; pressure a caller should retry; an out-of-range request is a programming
+; error. One byte each, both saturating at 255, because a count that wraps to
+; zero reads as "no failures".
+wtext_buf:      .res 16     ; ASCII converted to production tile indices
+wtext_refused:  .res 1      ; queued updates the 84-byte budget refused
+wtext_bad:      .res 1      ; out-of-range requests: caller bugs
+
+; ================================ M2-C: persistent party state ==========
+; EIGHTY-ONE BYTES, AND THEY ARE THE FIRST DELIBERATE DRAW ON THE 512-BYTE
+; GAMEPLAY RESERVATION. Every allocation before this one came out of the
+; SURPLUS above the reservation; this one does not, and that is what
+; assignment 019 §3 authorises and requires be charged explicitly:
+;
+;   free internal RAM         525 -> 444
+;   of which the reservation  512 -> 431      <- the draw is 81, all of it here
+;   unreserved surplus         13 ->  13      <- UNTOUCHED, and it must stay so
+;
+; §3 approved up to 124 bytes. **81 IS WHAT M2-C's REQUIREMENTS JUSTIFY** and
+; the remaining 43 are NOT taken: there is no inventory buffer, no quest-flag
+; region and no battle working memory here, because §3 forbids allocating them
+; merely because the ceiling permits it. docs/milestones/M2C_REPORT.md §5
+; carries the ledger and PARTY_STATE.md §2 the derivation.
+;
+; STRUCT OF ARRAYS, NOT ARRAY OF STRUCTS, for the reason the entity table is:
+; `lda pty_hp_lo, x` with the member index in X is one instruction, where a
+; record stride needs a multiply. The cost is that a 16-bit field is two
+; arrays.
+;
+; THE TWO HALVES OF A 16-BIT FIELD MUST BE ADJACENT, low array first, because
+; `party_get` reaches the high byte as `base + PTY_MAX`. That is an invariant
+; of the accessor rather than a convention, so it is ASSERTED below -- reorder
+; these declarations and the build fails instead of the field silently
+; reading another field's bytes.
+;
+; NO ZERO PAGE. §3 forbids new zero-page allocation without approval, and
+; nothing here needs it: the accessor reaches every array through a pointer it
+; builds from a table, so an absolute base costs the same as a zero-page one.
+
+; ---- one-byte fields ----
+pty_id:         .res PTY_MAX    ; character identity, or PTY_EMPTY
+pty_level:      .res PTY_MAX
+pty_atk:        .res PTY_MAX    ; BASE statistics. The effective value, base
+pty_def:        .res PTY_MAX    ; plus equipment, is DERIVED and is not
+pty_agi:        .res PTY_MAX    ; stored -- §4 forbids finalizing equipment
+pty_mag:        .res PTY_MAX    ; effects, so the derivation does not exist yet
+pty_eq_wep:     .res PTY_MAX    ; EQUIPMENT IDENTIFIERS ONLY. No effects.
+pty_eq_arm:     .res PTY_MAX
+pty_eq_acc:     .res PTY_MAX
+pty_status:     .res PTY_MAX    ; persistent status flags, bit meanings TBD
+
+; ---- 16-bit fields, low array first and the two halves adjacent ----
+pty_xp_lo:      .res PTY_MAX
+pty_xp_hi:      .res PTY_MAX
+pty_hp_lo:      .res PTY_MAX
+pty_hp_hi:      .res PTY_MAX
+pty_hpmax_lo:   .res PTY_MAX
+pty_hpmax_hi:   .res PTY_MAX
+pty_mp_lo:      .res PTY_MAX
+pty_mp_hi:      .res PTY_MAX
+pty_mpmax_lo:   .res PTY_MAX
+pty_mpmax_hi:   .res PTY_MAX
+
+; THE ADJACENCY INVARIANT, asserted rather than trusted. party_get and
+; party_put compute the high byte's address as base + PTY_MAX; if a future
+; edit separates a pair, the field would read or write whatever array landed
+; in between, and every value would still look plausible.
+.assert pty_xp_hi    = pty_xp_lo    + PTY_MAX, error, "pty_xp_hi must follow pty_xp_lo: party_get reaches the high byte as base + PTY_MAX"
+.assert pty_hp_hi    = pty_hp_lo    + PTY_MAX, error, "pty_hp_hi must follow pty_hp_lo: party_get reaches the high byte as base + PTY_MAX"
+.assert pty_hpmax_hi = pty_hpmax_lo + PTY_MAX, error, "pty_hpmax_hi must follow pty_hpmax_lo: party_get reaches the high byte as base + PTY_MAX"
+.assert pty_mp_hi    = pty_mp_lo    + PTY_MAX, error, "pty_mp_hi must follow pty_mp_lo: party_get reaches the high byte as base + PTY_MAX"
+.assert pty_mpmax_hi = pty_mpmax_lo + PTY_MAX, error, "pty_mpmax_hi must follow pty_mpmax_lo: party_get reaches the high byte as base + PTY_MAX"
+
+; ONE SATURATING COUNTER, for the reason wtext_bad is one: an out-of-range
+; member index, field id or value is a PROGRAMMING ERROR, and a count that
+; wrapped to zero would read as "no failures". There is no party equivalent of
+; wtext_refused because nothing about party state is queued.
+pty_bad:        .res 1
 
 ; Everything from here to $07FF is UNALLOCATED and stays that way. See
 ; PRODUCTION_MEMORY_MAP.md for how combat, inventory, dialogue, NPC and save

@@ -1,0 +1,28 @@
+ASSIGNMENT 019 §6 -- M2-C negative controls, against commit 2ae7e14.
+The other seven (far-call and text) are in evidence/m2b-text/ and passed
+unchanged in the same run.
+
+CONTROL: partybounds  (break_party_bounds.py)
+  MUST FAIL  EmulatedPartyBounds ... FAILED as required
+      Ran 6 tests in 5.477s
+      FAILED (failures=6)
+  MUST PASS  test_every_valid_slot_and_field_is_accepted ... passed as required
+      Ran 1 test in 0.619s
+  MUST PASS  test_an_invalid_field_id_is_refused ... passed as required
+      Ran 1 test in 1.209s
+CONTROL: partypersist  (break_party_persistence.py)
+  MUST FAIL  EmulatedPartyPersistence ... FAILED as required
+      Ran 3 tests in 14.155s
+      FAILED (failures=2)
+  MUST PASS  EmulatedPartyBounds ... passed as required
+      Ran 6 tests in 5.439s
+  MUST PASS  EmulatedPartyInitialization ... passed as required
+      Ran 4 tests in 2.965s
+CONTROL: partyid  (break_party_id_validation.py)
+  MUST FAIL  test_a_character_id_the_rom_does_not_define_is_refused ... FAILED as required
+      Ran 1 test in 0.774s
+      FAILED (failures=4)
+  MUST PASS  test_a_defined_character_id_and_pty_empty_are_accepted ... passed as required
+      Ran 1 test in 0.789s
+  MUST PASS  test_a_value_that_does_not_fit_an_eight_bit_field_is_refused ... passed as required
+      Ran 1 test in 0.821s

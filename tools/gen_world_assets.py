@@ -43,6 +43,84 @@ PALETTE_COUNT = 4
 PALETTE_SIZE = 4
 CHR_UNIT_BYTES = 1024
 BACKGROUND_UNITS = 4     # CHR units 0-3 are the background pattern table
+
+# ---------------------------------------------------------------------------
+# M2-B PRODUCTION TEXT. Assignment 018 §3 approves this allocation.
+#
+# The font goes at background tile index 128, which is byte 2048 of the
+# background pattern table -- the FIRST BYTE OF CHR UNIT 2, and therefore the
+# first byte of MMC3 R1's window at PPU $0800-$0FFF.
+#
+# THAT PLACEMENT IS NOT ARBITRARY AND IT IS WHY THE FONT IS STABLE ACROSS THE
+# WATER ANIMATION. `build_chr` copies only the 2 KiB R0 window -- units 0-1 --
+# into each animation bank, and R1 never changes. Font bytes in units 2-3 are
+# therefore not part of any animation bank, and stability across banks 0, 8,
+# 10 and 12 follows by construction rather than by inspection.
+#
+# The artwork is the DIAGNOSTIC FONT, reused unchanged: §3 asks for that where
+# practical, and it is entirely practical -- the glyphs are already authored,
+# already validated and already proven by the whole M0 suite.
+FONT_TILE_BASE = 128            # background tile index of the first glyph
+FONT_FIRST_CHAR = 32            # ASCII of the first glyph
+FONT_LAST_CHAR = 94             # ASCII of the last
+#: ASCII 95 ('_') has no glyph in the diagnostic font and gains none here.
+FONT_UNSUPPORTED_SUBSTITUTE = 32    # unsupported characters render as space
+
+
+def load_font():
+    """The diagnostic 5x7 font, as {ascii: 16-byte tile}.
+
+    IMPORTED FROM assets/diagnostics/font5x7.py, which is the diagnostic
+    ROM's own source of truth. §3 requires the diagnostic ROM's original font
+    ENCODING be preserved, and reading the same module rather than copying the
+    artwork is what guarantees that: there is one set of glyphs and both ROMs
+    draw the same shapes.
+
+    What differs between the two ROMs is only the TILE INDEX a character maps
+    to -- 0-based in the diagnostic ROM, FONT_TILE_BASE-based here.
+    """
+    import importlib.util
+    path = pathlib.Path(__file__).resolve().parent.parent \
+        / "assets" / "diagnostics" / "font5x7.py"
+    spec = importlib.util.spec_from_file_location("font5x7", path)
+    font = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(font)
+    font.validate()
+    if (font.FIRST_CHAR, font.LAST_CHAR) != (FONT_FIRST_CHAR, FONT_LAST_CHAR):
+        raise AssetError(
+            f"{path}: the diagnostic font covers ASCII {font.FIRST_CHAR}.."
+            f"{font.LAST_CHAR} and the production renderer is built for "
+            f"{FONT_FIRST_CHAR}..{FONT_LAST_CHAR}. Changing the repertoire "
+            f"needs world_text.inc and wtext.s updated together.")
+    glyphs = {c: font.glyph_tile(chr(c))
+              for c in range(font.FIRST_CHAR, font.LAST_CHAR + 1)}
+    span = FONT_TILE_BASE + len(glyphs)
+    if span > 256:
+        raise AssetError(
+            f"the font needs tiles {FONT_TILE_BASE}..{span - 1}, past 255")
+    return glyphs
+
+
+# ---------------------------------------------------------------------------
+# M1-E animated terrain. Assignment 014 §3 approves this allocation and the
+# non-contiguous sequence it implies.
+#
+# MMC3 CHR mode 0 gives the background pattern table TWO 2 KiB windows: R0 at
+# PPU $0000-$07FF and R1 at $0800-$0FFF. Every authored background tile lives
+# inside R0's window -- 39 tiles, 624 of 2,048 bytes -- so one animation frame
+# is one 2 KiB bank and animating is one write to R0.
+#
+# R0 AND R1 IGNORE BIT 0 OF THEIR VALUE, so a bank value must be an EVEN unit
+# number. Units 2-3 are R1's window and units 4-7 are the sprite set and its
+# reservation, so the sequence SKIPS them: 0, 8, 10, 12. It is not an
+# arithmetic progression and the runtime must not treat it as one.
+WATER_BANKS = (0, 8, 10, 12)
+#: Units a water bank may never select: R1's window and the sprite region.
+WATER_RESERVED_UNITS = frozenset(range(2, 8))
+#: Cadences the runtime's single-AND change test can express.
+WATER_PERIODS = (8, 16, 32, 64)
+MAX_WATER_FRAMES = len(WATER_BANKS)
+
 MAX_TILES = 256
 MAX_METATILES = 256
 
@@ -369,7 +447,16 @@ def validate_tileset(ts: dict, tiles: dict) -> None:
         if n not in tiles:
             raise AssetError(f"{where}: tile {n!r} is listed but not defined "
                              f"in {ts.get('tile_sheet')!r}")
-    unused = [n for n in tiles if n not in tile_names]
+    # Animation replacements are DELIBERATELY unlisted -- listing one would
+    # consume a background tile index and shift every index above it. They are
+    # not "drawn and forgotten", so they must not be reported as such.
+    anim_names = set()
+    for frame in ((ts.get("animation") or {}).get("frames") or []):
+        if isinstance(frame, dict):
+            anim_names.update(v for k, v in frame.items()
+                              if not k.startswith("$"))
+    unused = [n for n in tiles
+              if n not in tile_names and n not in anim_names]
     if unused:
         # Not fatal: a sheet may hold work in progress. But say so, because an
         # artist who draws a tile and forgets to list it sees nothing on screen.
@@ -413,6 +500,121 @@ def validate_tileset(ts: dict, tiles: dict) -> None:
                              f"{', '.join(sorted(COLLISION))}")
 
 
+def load_water_animation(ts: dict, tiles: dict) -> dict:
+    """Validate the optional water animation and resolve it to byte patches.
+
+    Assignment 014 §4. Returns `None` when the tileset declares no animation,
+    which is the STATIC BUILD -- §4 requires it preserved as a comparison and
+    rollback baseline, and removing the `animation` block restores the CHR
+    image byte for byte.
+
+    -> {"period": int, "frames": [ {tile_index: encoded_bytes} ], "banks": []}
+    """
+    where = ts["_path"]
+    anim = ts.get("animation")
+    if anim is None:
+        return None
+
+    frames = anim.get("frames")
+    if not isinstance(frames, list) or len(frames) < 2:
+        raise AssetError(f"{where}: animation needs a list of at least two "
+                         f"frames; got {frames!r}")
+    # THE ALLOCATION CHECK COMES FIRST, deliberately. Exceeding the approved
+    # CHR banks is an ARCHITECTURAL limit; not being a power of two is a
+    # runtime one. Reporting the wrong one of those sends the author to the
+    # wrong conversation.
+    if len(frames) > MAX_WATER_FRAMES:
+        raise AssetError(
+            f"{where}: {len(frames)} animation frames, but only "
+            f"{MAX_WATER_FRAMES} CHR banks are allocated "
+            f"({', '.join(str(b) for b in WATER_BANKS)}). Adding a frame means "
+            f"allocating another 2 KiB-aligned bank pair, which is an "
+            f"architectural decision rather than an authoring one.")
+    if len(frames) not in (2, 4):
+        raise AssetError(
+            f"{where}: {len(frames)} animation frames; the runtime selects "
+            f"the frame with a single AND over a shifted frame counter, so "
+            f"the count must be 2 or 4")
+
+    period = anim.get("period")
+    if period not in WATER_PERIODS:
+        raise AssetError(
+            f"{where}: animation period {period!r}; the runtime's change test "
+            f"is a single AND, so the period must be one of "
+            f"{', '.join(str(x) for x in WATER_PERIODS)}")
+
+    if frames[0]:
+        raise AssetError(
+            f"{where}: animation frame 0 substitutes {sorted(frames[0])}; it "
+            f"must be EMPTY. Frame 0 is the tiles exactly as listed, which is "
+            f"what makes removing the animation block a byte-identical "
+            f"rollback.")
+
+    tile_names = list(ts["tiles"])
+    index_of = {n: i for i, n in enumerate(tile_names)}
+
+    # CONSISTENT FRAME COUNTS: every frame after 0 must substitute the SAME
+    # set of tiles. A frame that forgot one would animate two tiles out of
+    # three and read as a glitch rather than as motion.
+    animated = None
+    for i, frame in enumerate(frames[1:], 1):
+        if not isinstance(frame, dict) or not frame:
+            raise AssetError(f"{where}: animation frame {i} is {frame!r}, "
+                             f"expected a non-empty substitution map")
+        keys = frozenset(k for k in frame if not k.startswith("$"))
+        if animated is None:
+            animated = keys
+        elif keys != animated:
+            raise AssetError(
+                f"{where}: animation frame {i} substitutes {sorted(keys)} but "
+                f"frame 1 substitutes {sorted(animated)}; every frame must "
+                f"substitute the same tiles")
+
+    for name in sorted(animated):
+        if name not in index_of:
+            raise AssetError(f"{where}: animation substitutes {name!r}, which "
+                             f"is not a listed tile")
+
+    patches = [{}]
+    for i, frame in enumerate(frames[1:], 1):
+        patch = {}
+        for name in sorted(animated):
+            repl = frame[name]
+            if repl not in tiles:
+                raise AssetError(
+                    f"{where}: animation frame {i} maps {name!r} to "
+                    f"{repl!r}, which is not drawn in "
+                    f"{ts.get('tile_sheet')!r}")
+            # STABLE TILE INDICES: a replacement must NOT be a listed tile.
+            # Listing it would consume an index and shift every index above
+            # it, which §3 forbids.
+            if repl in index_of:
+                raise AssetError(
+                    f"{where}: animation replacement {repl!r} is also in the "
+                    f"`tiles` list. A replacement must exist only in the tile "
+                    f"sheet, or it consumes a background tile index and "
+                    f"shifts every index above it.")
+            patch[index_of[name]] = encode_tile(tiles[repl])
+        patches.append(patch)
+
+    banks = list(WATER_BANKS[:len(frames)])
+    for b in banks:
+        if b % 2:
+            raise AssetError(
+                f"{where}: animation bank {b} is odd; R0 ignores bit 0 of its "
+                f"value, so a 2 KiB bank must start on an even unit")
+        if b in WATER_RESERVED_UNITS or (b + 1) in WATER_RESERVED_UNITS:
+            raise AssetError(
+                f"{where}: animation bank {b} covers units {b}-{b + 1}, which "
+                f"overlaps the reserved units "
+                f"{sorted(WATER_RESERVED_UNITS)} -- R1's window and the "
+                f"sprite set")
+
+    return {"period": period, "frames": patches, "banks": banks,
+            "animated": sorted(animated),
+            "indices": sorted(index_of[n] for n in animated)}
+
+
 def encode_metatile_flags(mt: dict) -> int:
     terrain = TERRAIN_ALIASES.get(mt["terrain"], mt["terrain"])
     return ((mt["palette"] & 0x03)
@@ -441,8 +643,16 @@ def encode_metatile_flags(mt: dict) -> int:
 #   6    tileset id           16,17 TRANSITION LIST POINTER  (format 3)
 #   7    palette id           18    TRANSITION COUNT         (format 3)
 #   8    initial view x       19    reserved
-#   9    initial view y
-MAP_HEADER_BYTES = 20
+#   9    initial view y       20,21 NPC LIST POINTER         (format 4)
+#                             22    NPC COUNT                (format 4)
+#
+# FORMAT 4 ADDS THREE BYTES AND THE HEADER IS TWENTY-THREE. Format 3 had no
+# spare left -- byte 19 is the last of the two bytes format 2 emitted without
+# accounting for them, and the transition list already claimed 16-18. There is
+# one authoritative definition of this size, here, and world_defs.inc is
+# emitted from it; `world.inc` deliberately does NOT declare it, because that
+# was the sixth duplicated-constant defect in this project.
+MAP_HEADER_BYTES = 23
 
 # A TRANSITION IS SIX BYTES, ONE FIELD EACH, NO BIT PACKING. §5 forbids
 # packing merely to preserve a previous size, and a packed facing would save
@@ -459,6 +669,156 @@ TRANSITION_BYTES = 6
 # running off the end of the bank. A terminator sentinel would have to be a
 # coordinate value no trigger could use, and every coordinate is usable.
 MAX_TRANSITIONS_PER_MAP = 16
+
+# ---- map format 4: map-authored production NPCs ----
+#
+# A SEVEN-BYTE RECORD, ONE FIELD EACH, NO BIT PACKING. Assignment 010's
+# architecture approval §2 approves this width and forbids unnecessary
+# packing; the free low bits of the flags byte would have saved one byte per
+# NPC against a few dozen in the whole demonstration, and ROM is at about
+# 14.6 KiB of 512.
+#
+#   0 metatile x (ABSOLUTE)   4 behaviour classification (ENT_BEH_*)
+#   1 metatile y (ABSOLUTE)   5 persistent entity flags (ENT_F_*)
+#   2 initial facing (DIR_*)  6 interaction id, RESERVED and unused
+#   3 appearance / frame set
+#
+# ABSOLUTE, NOT SPAWN-RELATIVE, and that is the point of a separate record
+# type. The benchmark's ENT_DEF_* record stores a SIGNED OFFSET FROM THE MAP'S
+# SPAWN so that one synthetic population can follow the selector onto any map.
+# Production NPCs belong to one map at one place. Making one field mean
+# "absolute" to one consumer and "offset" to another would be worse than
+# having two record types, so the two formats stay distinct and each has one
+# authoritative definition.
+NPC_BYTES = 7
+
+# Two bytes per map in `world_map_table`, which lives in the same bank as the
+# maps themselves and is therefore part of the bank's budget. It was missing
+# from every size figure this tool produced before M1-F.
+MAP_TABLE_ENTRY_BYTES = 2
+
+
+def map_encoded_bytes(m: dict) -> dict:
+    """What one compiled map occupies in the RESMAP bank, part by part.
+
+    THE ONE DEFINITION. Assignment 015-A §6 asks for the encoded-size
+    accounting to be reconciled against what the emitter actually writes, and
+    there were THREE disagreeing arithmetics before this function existed:
+
+      * `validate_map`'s budget check counted header + row table + tile data
+        + transitions, and NOT NPC records -- so a map could pass the budget
+        check and then overflow the bank by seven bytes per authored NPC;
+      * the console report in `main` used a literal 16 for the header, which
+        has been 23 since map format 4. Every reported figure was seven bytes
+        low, and the village's was 42 low once its six NPC records are
+        counted;
+      * `emit_maps_inc`'s header comment said "a 16-byte header" for the same
+        stale reason.
+
+    Nothing was BROKEN by that: the engine reaches the row table through the
+    pointer at offset 12 rather than by header size, and the real bank
+    occupancy is whatever `ld65` lays out. What was broken was the REPORTING,
+    and a budget check that understates a size is a check that can pass a map
+    the bank cannot hold.
+
+    `_npcs` is the validated list and is absent until `validate_npcs` has run,
+    so the authored `npcs` key is the fallback -- the count is the same.
+    """
+    w, h = m["width"], m["height"]
+    npcs = m.get("_npcs")
+    if npcs is None:
+        npcs = m.get("npcs") or []
+    parts = {
+        "header": MAP_HEADER_BYTES,
+        "row_table": 2 * h,
+        "tile_data": w * h,
+        "transitions": len(m.get("transitions") or []) * TRANSITION_BYTES,
+        "npcs": len(npcs) * NPC_BYTES,
+    }
+    parts["total"] = sum(parts.values())
+    return parts
+
+
+def encoded_breakdown(parts: dict) -> str:
+    """The breakdown as one line, for an error message or a report."""
+    return (f"header {parts['header']} + row table {parts['row_table']} + "
+            f"tile data {parts['tile_data']} + transitions "
+            f"{parts['transitions']} + NPC records {parts['npcs']}")
+
+# THE SUPPORTED PRODUCTION CAPACITY: how many NPCs one map may author.
+# ENT_MAX in world.inc must equal this, and a host test asserts it rather
+# than trusting the comment.
+#
+# This is a POLICY limit, not a format limit, and the two are deliberately
+# different numbers -- see MAX_NPCS_PER_MAP below. The supported production
+# activation policy is instantiate-all: every authored NPC is resident for
+# the life of the scene. A map authoring more than the table holds would need
+# the BOUNDED ACTIVATION TIER, which is implemented but NOT production
+# qualified -- it misses frame deadlines during row streaming
+# (M1D2_REPORT.md §6) -- so the compiler refuses such a map outright.
+NPC_MAX_ACTIVE = 8
+
+# THE FORMAT'S REPRESENTATIONAL CAPACITY: how many records the resource can
+# express and the runtime can safely bound a scan over. DISTINCT FROM THE
+# SUPPORTED PRODUCTION CAPACITY above, and kept distinct on purpose.
+#
+# Nothing authorable reaches this today -- the production safeguard refuses
+# anything over NPC_MAX_ACTIVE first -- but the format keeps the headroom so
+# that qualifying bounded activation later needs no format change, and so the
+# runtime's count guard in npc_read_header has a meaningful bound to clamp a
+# corrupt count against.
+MAX_NPCS_PER_MAP = 32
+
+# THE VERIFIED PACING ENVELOPE, in metatiles, measured rather than reasoned.
+#
+# A first estimate read the pacing timer as continuous movement: the timer is
+# MOVE_STEP_FRAMES * 4 = 64 frames, which at one pixel per frame looked like
+# four metatiles. THAT WAS WRONG, and the architect caught it. `behaviour`
+# runs only for an IDLE entity, so the timer is an idle WAIT between single
+# steps: when it expires the entity reverses and starts ONE
+# MOVE_STEP_FRAMES step. Direction strictly alternates on every expiry -- the
+# code flips bit 0 of the facing, or picks LEFT/UP from a perpendicular facing
+# -- so a pacer oscillates locally instead of traversing.
+#
+# Measured excursion is recorded in M1D2_INVESTIGATION.md §12 and this
+# constant is set conservatively above it. A blocked step still resets the
+# timer, which is how an entity beside an obstacle can drift slightly further
+# than a single tile.
+PACE_ENVELOPE_METATILES = 3
+
+# How many NPC metasprite bands may overlap ONE scanline. The NES draws
+# eight sprites per scanline; a 16x16 metasprite contributes two to each
+# of its sixteen lines, so four metasprites reach the limit and THE PLAYER
+# IS ONE OF THEM. This is a constraint on scanline COVERAGE, not a cap on
+# the total rendered population: the hardware renders more than three NPCs
+# happily when their bands do not overlap.
+NPC_SCANLINE_NPCS = 3
+
+# THE ACTIVATION WINDOW, in metatiles beyond the viewport. These must match
+# NPC_ACTIVATE_MARGIN and NPC_RETAIN_MARGIN in world.inc, which the runtime
+# asserts against the generated copies rather than trusting this comment.
+#
+# THE CAPACITY CHECK USES THE RETENTION MARGIN, NOT THE ACTIVATION MARGIN: a
+# retained NPC keeps its slot out to the wider boundary, so counting only what
+# is newly eligible would under-count exactly the case that overflows.
+NPC_ACTIVATE_MARGIN = 2
+NPC_RETAIN_MARGIN = 4
+
+# Behaviour names, as authored, and their ENT_BEH_* values. ONLY THE
+# CLASSIFICATIONS THE RUNTIME ALREADY IMPLEMENTS: assignment 010 §16 excludes
+# advanced behaviour, so an authored map cannot ask for one that does not
+# exist. A host test asserts these against world.inc.
+BEHAVIOURS = {"still": 0, "anim": 1, "pace_h": 2, "pace_v": 3}
+
+# Which behaviours move, and along which axis. The compiler needs this to
+# expand an NPC's authored tile into the envelope its metasprite can occupy.
+BEHAVIOUR_MOVES = {"still": None, "anim": None, "pace_h": "x", "pace_v": "y"}
+
+# Authored entity flags and their ENT_F_* bits. ACTIVE, VISIBLE and DRAWN are
+# RUNTIME bits the engine owns per frame and are deliberately NOT authorable:
+# authoring ENT_F_ACTIVE would let a map claim a slot the activation policy
+# is responsible for.
+NPC_FLAGS = {"solid": 0x40}
 
 # Facing names, as authored. These must agree with DIR_* in world.inc, which
 # a host test asserts rather than trusting this comment.
@@ -482,14 +842,42 @@ def validate_map(m: dict, ts: dict, limits: dict) -> list:
     mt_index = {n: i for i, n in enumerate(mt_names)}
 
     width, height = m.get("width"), m.get("height")
-    for label, value, cap in (("width", width, limits["max_map_width_metatiles"]),
-                              ("height", height, limits["max_map_height_metatiles"])):
+    vw = limits["viewport_metatiles_x"]
+    vh = limits["viewport_metatiles_y"]
+    for label, value, cap, floor in (
+            ("width", width, limits["max_map_width_metatiles"], vw),
+            ("height", height, limits["max_map_height_metatiles"], vh)):
         if not isinstance(value, int) or value < 1:
             raise AssetError(f"{where}: {label} is {value!r}, expected a "
                              f"positive integer")
+        # ---- THE MINIMUM IS THE VIEWPORT. Assignment 015-A §5. -----------
+        # A map smaller than the screen is not supported: `camera_limits`
+        # floors cam_max at zero, so the viewport would extend past the map
+        # and the renderer would fill the remainder from `column_metatile`'s
+        # blank path -- which is also how the M1-E-A boundary defect got its
+        # palette. The engine does no padding, centering or special
+        # sub-viewport rendering and none is authorised, so the compiler
+        # refuses the map instead of letting it render undefined.
+        if value < floor:
+            raise AssetError(
+                f"{where}: {label} is {value} metatiles, below the viewport's "
+                f"{floor}. THE MINIMUM SUPPORTED MAP IS {vw} x {vh} "
+                f"METATILES -- exactly one screen. A smaller map would leave "
+                f"the viewport extending past the map edge, which the engine "
+                f"does not pad, center or otherwise handle. Author the map at "
+                f"least {vw} x {vh}.")
         if value > cap:
-            raise AssetError(f"{where}: {label} is {value}, the map format "
-                             f"supports at most {cap}")
+            raise AssetError(
+                f"{where}: {label} is {value}, the engine supports at most "
+                f"{cap}."
+                + (" Every map-row lookup indexes the row-pointer table with "
+                   "`asl a` on the 8-bit accumulator and reads `(ptr), y`, so "
+                   "only 128 two-byte entries are reachable: row 128 would "
+                   "alias row 0. The bounds check against map_height does not "
+                   "prevent that -- it only rejects rows past the end of the "
+                   "map. See config/engine-demo.json's "
+                   "$max_map_height_note."
+                   if label == "height" else ""))
 
     rows = m.get("rows") or []
     if len(rows) != height:
@@ -595,23 +983,23 @@ def validate_map(m: dict, ts: dict, limits: dict) -> list:
                          f"metatile boundary; see WORLD_RENDERER.md on "
                          f"attribute alignment")
 
-    # MAP_HEADER_BYTES, not a literal. This arithmetic said 16 while the
-    # emitter wrote 18 -- offsets 0..15 and then a `.byte 0, 0` nothing
-    # accounted for -- so every map's encoded size was understated by two
-    # bytes. Harmless in practice, because the row table is reached through
-    # the pointer at offset 12 rather than by header size, but the budget
-    # check was wrong and the comment next to it was wrong. Found while
-    # resolving Assignment 009 §5.
-    encoded = (width * height + 2 * height + MAP_HEADER_BYTES
-               + len(m.get("transitions") or []) * TRANSITION_BYTES)
-    if encoded > limits["max_map_encoded_bytes"]:
+    # THROUGH `map_encoded_bytes`, which is the one definition and is the
+    # only arithmetic that counts NPC records. Two earlier versions of this
+    # check were wrong: the first used a literal 16 for a header the emitter
+    # wrote 18 bytes of, and the second counted a 23-byte header but no NPC
+    # records at all -- so a map could pass here and overflow the bank by
+    # seven bytes per authored NPC.
+    parts = map_encoded_bytes(m)
+    if parts["total"] > limits["max_map_encoded_bytes"]:
         raise AssetError(
-            f"{where}: encodes to {encoded} bytes (header "
-            f"{MAP_HEADER_BYTES} + row table {2 * height} + data "
-            f"{width * height} + transitions "
-            f"{len(m.get('transitions') or []) * TRANSITION_BYTES}), over "
-            f"the {limits['max_map_encoded_bytes']}-byte budget for one PRG "
-            f"bank")
+            f"{where}: encodes to {parts['total']} bytes "
+            f"({encoded_breakdown(parts)}), over the "
+            f"{limits['max_map_encoded_bytes']}-byte budget for ONE map. "
+            f"THIS IS THE PER-MAP LIMIT, not the bank's: the whole map set "
+            f"plus the map table must also fit one "
+            f"PRG bank, which is checked separately once every map is "
+            f"validated. Reduce the map's dimensions, or split it into "
+            f"connected maps joined by transitions.")
     return grid
 
 
@@ -622,6 +1010,620 @@ def _collision_of(ts: dict, grid, x: int, y: int) -> int:
     mt = ts["metatiles"][grid[y][x]]
     name = TERRAIN_ALIASES.get(mt["collision"], mt["collision"])
     return COLLISION[name]
+
+
+def _npc_envelope(npc: dict, m: dict = None, ts: dict = None) -> tuple:
+    """The metatile rectangle an NPC's body can occupy, inclusive.
+
+    DERIVED FROM TERRAIN, NOT FROM A SAMPLED RADIUS. Assignment 011's final
+    review §4: "The measured three-metatile pacing radius must not be relied
+    upon as a guaranteed displacement bound... Use static terrain boundaries
+    rather than sampled excursion to establish a safe displacement envelope."
+
+    WHY THE OLD RADIUS WAS UNSOUND. `behaviour` commits the reversed facing
+    before calling `can_step`, so the attempted direction alternates whether
+    or not the step succeeds. A refused step leaves the position unchanged
+    while the direction still flips, so the pair of attempts that would have
+    cancelled out instead nets one metatile: a refusal SHIFTS the oscillation
+    window. PACE_ENVELOPE_METATILES is the measured excursion of an
+    unobstructed pacer -- M1-D.3 measured it going from 1 to 2 under
+    sustained blocking -- and it bounds nothing once steps can be refused.
+
+    WHAT DOES BOUND IT, soundly and statically: `can_step` tests terrain
+    before anything else, so a pacer can NEVER enter a metatile whose
+    collision class is not open. Its reachable set along its movement axis is
+    therefore the maximal contiguous run of open metatiles containing its
+    authored tile. Other solid entities only ever reduce that set, so
+    ignoring them is conservative in the safe direction.
+
+    With `m` and `ts` omitted this falls back to the authored tile alone,
+    which is correct for `still` and `anim` and deliberately refuses to guess
+    for a pacer.
+    """
+    x, y = npc["at"]
+    axis = BEHAVIOUR_MOVES[npc["behaviour"]]
+    if axis is None:
+        return (x, y, x, y)
+    if m is None or ts is None:
+        raise AssetError(
+            f"_npc_envelope was asked for a {npc['behaviour']} NPC's "
+            f"envelope without the map and tileset needed to derive it from "
+            f"terrain. A radius-based guess is not a bound; see §4 of "
+            f"assignment 011's final review")
+
+    grid = m["_grid"]
+
+    def open_at(px, py):
+        if not (0 <= px < m["width"] and 0 <= py < m["height"]):
+            return False
+        return _collision_of(ts, grid, px, py) == COLLISION["open"]
+
+    if axis == "x":
+        lo = hi = x
+        while open_at(lo - 1, y):
+            lo -= 1
+        while open_at(hi + 1, y):
+            hi += 1
+        return (lo, y, hi, y)
+
+    lo = hi = y
+    while open_at(x, lo - 1):
+        lo -= 1
+    while open_at(x, hi + 1):
+        hi += 1
+    return (x, lo, x, hi)
+
+
+def _npc_scanlines(npc: dict, m: dict = None, ts: dict = None) -> tuple:
+    """(first, last) screen scanline an NPC's metasprite can cover.
+
+    A metasprite is 16 pixels tall, so an NPC on metatile row y covers
+    y*16 .. y*16+15, widened by the TERRAIN-REACHABLE SEGMENT when it paces
+    vertically -- §4 requires that a drifting vertical pacer not invalidate
+    the scanline estimate, and the old radius could be exceeded.
+
+    Map-relative, which is what matters: two NPCs can only contend for a
+    scanline if their map-relative bands overlap, whatever the camera does.
+    """
+    _x0, y0, _x1, y1 = _npc_envelope(npc, m, ts)
+    return (y0 * 16, y1 * 16 + 15)
+
+
+def validate_npcs(maps: list, ts: dict, limits: dict,
+                  sprite_names: list, allow_bounded: bool = False) -> None:
+    """Every §6 check for map-authored NPC definitions.
+
+    A malformed NPC is a BUILD FAILURE. The runtime has no way to recover
+    from an NPC inside a wall or a behaviour classification that does not
+    exist, and §6 forbids silently truncating an authored population.
+    """
+    mt_names = [mt["name"] for mt in ts["metatiles"]]
+    known_fields = {"at", "facing", "appearance", "behaviour", "flags",
+                    "interact", "name", "note", "$comment"}
+
+    for m in maps:
+        where = m["_path"]
+        npcs = m.get("npcs")
+        if npcs is None:
+            m["_npcs"] = []
+            continue
+        if not isinstance(npcs, list):
+            raise AssetError(f"{where}: npcs is {npcs!r}, expected a list")
+        if len(npcs) > MAX_NPCS_PER_MAP:
+            raise AssetError(
+                f"{where}: {len(npcs)} NPC definitions, over the "
+                f"{MAX_NPCS_PER_MAP} this format supports. The population is "
+                f"NOT truncated: that would ship a map missing NPCs its "
+                f"author wrote down")
+
+        # ---- THE PRODUCTION SAFEGUARD ----
+        # The supported production activation policy is INSTANTIATE-ALL: every
+        # authored NPC is resident for the life of the scene, which is why a
+        # map may not author more than the slot table holds.
+        #
+        # A larger population would need the bounded activation tier. That
+        # tier is implemented and NOT PRODUCTION QUALIFIED: it misses frame
+        # deadlines during row streaming. Refusing the map here is what keeps
+        # an author from reaching it by accident, and it is a refusal rather
+        # than a truncation because shipping a map missing NPCs its author
+        # wrote down would be worse.
+        if len(npcs) > NPC_MAX_ACTIVE and not allow_bounded:
+            raise AssetError(
+                f"{where}: {len(npcs)} authored NPCs, over the "
+                f"{NPC_MAX_ACTIVE} this engine supports per map.\n"
+                f"\n"
+                f"  The supported production policy instantiates every "
+                f"authored NPC for the life of the scene, so a map may author "
+                f"at most {NPC_MAX_ACTIVE}.\n"
+                f"\n"
+                f"  A larger population would need BOUNDED ACTIVATION, which "
+                f"this engine implements but has NOT QUALIFIED: it misses "
+                f"frame deadlines during row streaming. See "
+                f"docs/milestones/M1D2_REPORT.md section 6.\n"
+                f"\n"
+                f"  Remove {len(npcs) - NPC_MAX_ACTIVE} NPC(s) from this map, "
+                f"or move some to a connected map. The population is NOT "
+                f"truncated automatically: a map silently missing NPCs you "
+                f"wrote down would be worse than this error.\n"
+                f"\n"
+                f"  (The resource FORMAT can represent up to "
+                f"{MAX_NPCS_PER_MAP} records per map; that is a different "
+                f"limit, kept so qualifying bounded activation later needs no "
+                f"format change.)")
+
+        seen_names, seen_tiles, out = {}, {}, []
+        for n, npc in enumerate(npcs):
+            at = f"{where}: npcs[{n}]"
+            if not isinstance(npc, dict):
+                raise AssetError(f"{at}: expected an object, found {npc!r}")
+            unknown = set(npc) - known_fields
+            if unknown:
+                raise AssetError(
+                    f"{at}: unknown field(s) {sorted(unknown)}. A misspelled "
+                    f"field would be silently ignored and the NPC would not "
+                    f"be what it says")
+
+            # ---- position ----
+            pos = npc.get("at")
+            if (not isinstance(pos, list) or len(pos) != 2
+                    or not all(isinstance(v, int) for v in pos)):
+                raise AssetError(f"{at}: \"at\" is {pos!r}, expected "
+                                 f"[x, y] in metatiles")
+            px, py = pos
+            if not 0 <= px < m["width"] or not 0 <= py < m["height"]:
+                raise AssetError(
+                    f"{at}: position {pos} is outside the "
+                    f"{m['width']}x{m['height']} map {m['_name']!r}")
+            if _collision_of(ts, m["_grid"], px, py) != COLLISION["open"]:
+                raise AssetError(
+                    f"{at}: position {pos} is metatile "
+                    f"{mt_names[m['_grid'][py][px]]!r}, whose collision class "
+                    f"is not open. The NPC would stand inside terrain it "
+                    f"cannot leave -- the same failure a bad spawn causes")
+            if tuple(pos) in seen_tiles:
+                raise AssetError(
+                    f"{at}: position {pos} is already used by "
+                    f"npcs[{seen_tiles[tuple(pos)]}]. Two NPCs on one "
+                    f"metatile overlap exactly and one is invisible")
+            seen_tiles[tuple(pos)] = n
+
+            # ---- symbolic identity, if authored ----
+            # §3: resolved at build time; the COMPILED identity is the index.
+            label = npc.get("name")
+            if label is not None:
+                if not isinstance(label, str) or not label:
+                    raise AssetError(f"{at}: \"name\" is {label!r}, "
+                                     f"expected a non-empty string")
+                if label in seen_names:
+                    raise AssetError(
+                        f"{at}: name {label!r} is already used by "
+                        f"npcs[{seen_names[label]}] in this map. An authored "
+                        f"identity must be unique within its map")
+                seen_names[label] = n
+
+            # ---- facing ----
+            face = npc.get("facing", "down")
+            if face not in FACINGS:
+                raise AssetError(f"{at}: facing {face!r} is not one of "
+                                 f"{sorted(FACINGS)}")
+
+            # ---- appearance, resolved to a frame-set index ----
+            look = npc.get("appearance", sprite_names[0])
+            if look not in sprite_names:
+                raise AssetError(
+                    f"{at}: appearance {look!r} is not a compiled sprite "
+                    f"set. Known: {sorted(sprite_names)}")
+
+            # ---- behaviour ----
+            beh = npc.get("behaviour", "still")
+            if beh not in BEHAVIOURS:
+                raise AssetError(
+                    f"{at}: behaviour {beh!r} is not one the runtime "
+                    f"implements. Supported: {sorted(BEHAVIOURS)}")
+
+            # ---- flags ----
+            flags = npc.get("flags") or []
+            if not isinstance(flags, list):
+                raise AssetError(f"{at}: flags is {flags!r}, expected a list")
+            bits = 0
+            for f in flags:
+                if f not in NPC_FLAGS:
+                    raise AssetError(
+                        f"{at}: flag {f!r} is not authorable. Supported: "
+                        f"{sorted(NPC_FLAGS)}. ACTIVE, VISIBLE and DRAWN are "
+                        f"runtime bits the engine owns per frame")
+                bits |= NPC_FLAGS[f]
+
+            # ---- reserved interaction id ----
+            inter = npc.get("interact", 0)
+            if not isinstance(inter, int) or not 0 <= inter <= 255:
+                raise AssetError(
+                    f"{at}: interact is {inter!r}, expected 0..255. It is "
+                    f"reserved and carried but unused this milestone")
+
+            out.append({
+                "index": n, "name": label, "at": [px, py],
+                "facing": face, "appearance": look,
+                "appearance_id": sprite_names.index(look),
+                "behaviour": beh, "flag_bits": bits, "interact": inter,
+                "note": npc.get("note", ""),
+            })
+        m["_npcs"] = out
+
+    _validate_npc_capacity(maps, limits, ts)
+    # The retention-window sweep above is the EXPERIMENTAL tier's check.
+    # It stays reachable so an isolated development test can exercise it,
+    # and in production it can no longer be the binding constraint: the
+    # safeguard refuses anything over NPC_MAX_ACTIVE before it runs.
+    _validate_npc_placement(maps, ts)
+
+
+def _protected_tiles(m: dict, maps: list) -> dict:
+    """The tiles on `m` that movement must never be permanently denied.
+
+    -> {(x, y): "what it is"}. Assignment 011's approval §7 names them: the
+    player's spawn tile, every transition trigger on this map, and every
+    DESTINATION ENTRY tile -- which belongs to this map but is authored in
+    whichever map points here, so it has to be gathered across all maps
+    rather than read off this one.
+    """
+    out = {tuple(m["spawn"]): "the player's spawn tile"}
+    for tr in m.get("_transitions") or []:
+        out.setdefault(tuple(tr["at"]), f"a transition trigger to "
+                                        f"{tr['to_name']!r}")
+    for other in maps:
+        for tr in other.get("_transitions") or []:
+            if tr["to_id"] == m["id"]:
+                out.setdefault(tuple(tr["enter"]),
+                               f"the entry tile arrived at from "
+                               f"{other['_name']!r}")
+    return out
+
+
+def _npc_is_solid(npc: dict) -> bool:
+    return bool(npc["flag_bits"] & NPC_FLAGS["solid"])
+
+
+def _npc_moves(npc: dict) -> bool:
+    return BEHAVIOUR_MOVES[npc["behaviour"]] is not None
+
+
+def _validate_npc_placement(maps: list, ts: dict) -> None:
+    """Refuse an authored population that could obstruct an essential tile
+    or disconnect an essential route. Approval §7, revised by the final
+    review's §4.
+
+    TWO KINDS OF SOLID OBSTACLE, and the difference is WHERE rather than
+    WHETHER:
+
+      A `still` or `anim` NPC never moves, so it occupies exactly its
+        authored tile, for the whole life of the scene.
+
+      A PACER OCCUPIES ONE TILE OF ITS TERRAIN-REACHABLE SEGMENT, and which
+        one is not predictable. `behaviour` commits the reversed facing
+        before testing can_step, so a refused step shifts its oscillation
+        window instead of cancelling out; and a pacer pinned between the
+        player and a wall has no legal step either way and stands still
+        until the player moves. M1-D.3 measured both effects.
+
+    SO A PACER IS NOT ASSUMED TO VACATE ANYTHING -- the final review's §4 is
+    explicit about that, and an earlier version of this validator said the
+    opposite. Every tile of a solid pacer's segment is treated as possibly
+    occupied, for essential-tile protection and for route connectivity
+    alike.
+
+    THE SEGMENT COMES FROM TERRAIN, NOT FROM A RADIUS. `can_step` tests
+    terrain first, so a pacer can never cross a metatile whose collision
+    class is not open: its reachable set along its axis is the maximal
+    contiguous open run containing its authored tile. That is a static,
+    sound bound. `PACE_ENVELOPE_METATILES` is a measured excursion and is
+    deliberately no longer consulted here.
+
+    NON-SOLID NPCs ARE NOT OBSTACLES. §7 and §4 both say so. They are still
+    refused if authored exactly ON a protected tile, because a figure
+    standing in a doorway the player walks straight through is a
+    presentation defect -- a separate rejection, with a separate message,
+    for a separate reason.
+    """
+    for m in maps:
+        npcs = m.get("_npcs") or []
+        if not npcs:
+            continue
+        where, name = m["_path"], m["_name"]
+        protected = _protected_tiles(m, maps)
+
+        # ---- 1. obstruction of a protected tile ----
+        for npc in npcs:
+            x0, y0, x1, y1 = _npc_envelope(npc, m, ts)
+            label = (f"npcs[{npc['index']}]"
+                     f"{' ' + repr(npc['name']) if npc['name'] else ''}")
+            if not _npc_is_solid(npc):
+                hit = protected.get(tuple(npc["at"]))
+                if hit:
+                    raise AssetError(
+                        f"{where}: {label} is non-solid but is authored on "
+                        f"{npc['at']}, which is {hit}. It would NOT block "
+                        f"movement -- a non-solid NPC obstructs nothing -- "
+                        f"but the player would walk through a figure "
+                        f"standing in the doorway. Move it one metatile; "
+                        f"this is a presentation rejection, not a collision "
+                        f"one")
+                continue
+            for tile, what in sorted(protected.items()):
+                tx, ty = tile
+                if not (x0 <= tx <= x1 and y0 <= ty <= y1):
+                    continue
+                if not _npc_moves(npc):
+                    raise AssetError(
+                        f"{where}: {label} is a SOLID {npc['behaviour']} NPC "
+                        f"on {npc['at']}, which is {what}. It never moves, "
+                        f"so it would block that tile for the whole life of "
+                        f"the scene -- the player could not spawn there, or "
+                        f"could not reach the door, or would arrive on top "
+                        f"of it. Move the NPC or move the tile")
+                raise AssetError(
+                    f"{where}: {label} is a SOLID {npc['behaviour']} NPC "
+                    f"whose TERRAIN-REACHABLE SEGMENT "
+                    f"({x0},{y0})..({x1},{y1}) covers {tile}, which is "
+                    f"{what}.\n"
+                    f"\n"
+                    f"  A PACER CANNOT BE ASSUMED TO VACATE. `behaviour` "
+                    f"commits the reversed facing before testing can_step, "
+                    f"so a refused step shifts its oscillation window "
+                    f"instead of cancelling out -- and a pacer pinned "
+                    f"between the player and a wall has no legal step in "
+                    f"either direction and stays put. It could therefore be "
+                    f"standing on that tile when the player needs it.\n"
+                    f"\n"
+                    f"  THE SEGMENT IS BOUNDED BY TERRAIN, NOT BY "
+                    f"PACE_ENVELOPE_METATILES ({PACE_ENVELOPE_METATILES}), "
+                    f"which is a measured excursion and bounds nothing once "
+                    f"steps can be refused. Move this NPC to a row or "
+                    f"column where terrain confines it clear of every spawn "
+                    f"tile, transition trigger and destination entry tile.")
+
+        # ---- 2. essential-route connectivity ----
+        #
+        # A PACER CANNOT BE ASSUMED TO VACATE. §4 of assignment 011's final
+        # review is explicit: "Moving NPCs cannot be assumed to vacate a tile
+        # merely because their behavior classification is PACE or PACE_V."
+        # M1-D.3 measured why -- a pacer pushed against the map edge with the
+        # player on the other side has no legal step in either direction and
+        # stands there until the player moves. A pinned pacer is a permanent
+        # obstacle wherever in its segment it happens to be.
+        #
+        # So the obstacle set is the union of:
+        #   * every solid still/anim NPC's tile, which never moves; and
+        #   * every solid pacer's whole TERRAIN-REACHABLE SEGMENT.
+        #
+        # Removing the whole segment rather than one tile at a time is both
+        # simpler AND sounder: a single pacer in a one-wide corridor blocks it
+        # wherever it sits, so the answers agree there, and the union also
+        # covers two pacers pinned at once, which a one-at-a-time check would
+        # miss. §4 says a conservative restriction is acceptable.
+        blocked = set()
+        for npc in npcs:
+            if not _npc_is_solid(npc):
+                continue
+            x0, y0, x1, y1 = _npc_envelope(npc, m, ts)
+            for bx in range(x0, x1 + 1):
+                for by in range(y0, y1 + 1):
+                    blocked.add((bx, by))
+        if not blocked:
+            continue
+        grid = m["_grid"]
+        open_tiles = {
+            (x, y)
+            for y in range(m["height"]) for x in range(m["width"])
+            if _collision_of(ts, grid, x, y) == COLLISION["open"]
+        }
+        origin = tuple(m["spawn"])
+        before = _flood(open_tiles, origin)
+        after = _flood(open_tiles - blocked, origin)
+        for tile, what in sorted(protected.items()):
+            if tile in after or tile not in open_tiles:
+                continue
+            if tile not in before:
+                continue        # the MAP disconnects it, not the NPCs
+            culprits = []
+            for npc in npcs:
+                if not _npc_is_solid(npc):
+                    continue
+                x0, y0, x1, y1 = _npc_envelope(npc, m, ts)
+                seg = {(bx, by)
+                       for bx in range(x0, x1 + 1)
+                       for by in range(y0, y1 + 1)}
+                if tile in _flood(open_tiles - (blocked - seg), origin):
+                    culprits.append(
+                        f"npcs[{npc['index']}] at {npc['at']} "
+                        f"({npc['behaviour']}, reachable "
+                        f"({x0},{y0})..({x1},{y1}))")
+            raise AssetError(
+                f"{where}: {what} at {tile} is reachable on {name!r}'s "
+                f"terrain but NOT once the solid NPCs are placed. An "
+                f"essential route must stay open -- a player who cannot "
+                f"reach a door cannot finish the map.\n"
+                f"\n"
+                f"  A PACER COUNTS AS A PERMANENT OBSTACLE ANYWHERE IN ITS "
+                f"TERRAIN-REACHABLE SEGMENT, because a pacer pinned between "
+                f"the player and a wall has no legal step and stays put. "
+                f"The segment is bounded by terrain, not by "
+                f"PACE_ENVELOPE_METATILES, which bounds nothing once steps "
+                f"can be refused.\n"
+                f"\n"
+                f"  Removing any one of these would reopen the route: "
+                f"{', '.join(culprits) or 'see the solid NPCs on this map'}")
+
+        if origin in blocked:
+            offenders = [f"npcs[{n['index']}] at {n['at']} ({n['behaviour']})"
+                         for n in npcs if _npc_is_solid(n)
+                         and origin in _segment_of(n, m, ts)]
+            raise AssetError(
+                f"{where}: the spawn tile {origin} is inside the "
+                f"terrain-reachable segment of a solid NPC, so a drifting "
+                f"pacer could be standing on it when the scene loads. "
+                f"Offender(s): {', '.join(offenders)}")
+
+
+def _segment_of(npc: dict, m: dict, ts: dict) -> set:
+    """Every metatile a solid NPC could occupy, from terrain alone."""
+    x0, y0, x1, y1 = _npc_envelope(npc, m, ts)
+    return {(x, y)
+            for x in range(x0, x1 + 1)
+            for y in range(y0, y1 + 1)}
+
+
+def _flood(free: set, origin: tuple) -> set:
+    """Tiles reachable from `origin` within `free`."""
+    if origin not in free:
+        return set()
+    seen = {origin}
+    stack = [origin]
+    while stack:
+        cx, cy = stack.pop()
+        for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+            n = (cx + dx, cy + dy)
+            if n in free and n not in seen:
+                seen.add(n)
+                stack.append(n)
+    return seen
+
+
+def _cut_tiles(open_tiles: set, origin: tuple, goal: tuple) -> set:
+    """Tiles whose individual removal disconnects `goal` from `origin`.
+
+    Used only to name the culprit in an error message, so a quadratic sweep
+    over a map of at most 32x30 is the right trade: the author gets told
+    which NPC to move instead of being handed a list of every solid one.
+    """
+    out = set()
+    for t in sorted(open_tiles):
+        if t in (origin, goal):
+            continue
+        if goal not in _flood(open_tiles - {t}, origin):
+            out.add(t)
+    return out
+
+
+def _validate_npc_capacity(maps: list, limits: dict, ts: dict) -> None:
+    """Refuse a map whose activation window could overflow, or whose NPCs
+    could contend for one scanline.
+
+    §4 and §6: the activation policy must never have to refuse an ordinary
+    authored NPC, and the author must not be able to create a scene the
+    hardware cannot draw. Both are checked here, at build time, so
+    `npc_refused` stays a diagnostic backstop rather than a normal outcome.
+    """
+    vw = limits["viewport_metatiles_x"]
+    vh = limits["viewport_metatiles_y"]
+
+    for m in maps:
+        npcs = m["_npcs"]
+        if not npcs:
+            continue
+        where, name = m["_path"], m["_name"]
+
+        # ---- 1. the activation window, swept over every camera position ----
+        # THE RETENTION MARGIN, NOT THE ACTIVATION MARGIN. A retained NPC
+        # keeps its slot out to the wider boundary, so counting only what is
+        # newly eligible would under-count exactly the case that overflows.
+        r = NPC_RETAIN_MARGIN
+        worst, worst_at = 0, None
+        for cy in range(0, max(1, m["height"] - vh + 1)):
+            for cx in range(0, max(1, m["width"] - vw + 1)):
+                lo_x, hi_x = cx - r, cx + vw - 1 + r
+                lo_y, hi_y = cy - r, cy + vh - 1 + r
+                n = 0
+                for npc in npcs:
+                    x0, y0, x1, y1 = _npc_envelope(npc, m, ts)
+                    if x1 >= lo_x and x0 <= hi_x and y1 >= lo_y and y0 <= hi_y:
+                        n += 1
+                if n > worst:
+                    worst, worst_at = n, (cx, cy)
+        if worst > NPC_MAX_ACTIVE:
+            raise AssetError(
+                f"{where}: with the camera at metatile {worst_at}, {worst} "
+                f"NPC definitions are inside the retention window "
+                f"(viewport + {r} metatiles) but only {NPC_MAX_ACTIVE} slots "
+                f"exist. The activation policy would have to refuse an "
+                f"ordinary NPC, which §4 does not permit as a gameplay "
+                f"outcome. Spread them out or remove one")
+        m["_npc_worst_window"] = worst
+
+        # ---- 2. scanline contention ----
+        # A 16x16 metasprite puts TWO sprites on each of its sixteen
+        # scanlines, so four metasprites reach the hardware's eight-per-line
+        # limit -- and the player is one of them. Three NPC bands may overlap
+        # a line; a fourth could drop out.
+        spans = [(_npc_scanlines(npc, m, ts), npc) for npc in npcs]
+        edges = sorted({e for (lo, hi), _ in spans for e in (lo, hi + 1)})
+        worst_line, worst_set = 0, []
+        for e in edges:
+            here = [npc for (lo, hi), npc in spans if lo <= e <= hi]
+            if len(here) > worst_line:
+                worst_line, worst_set = len(here), here
+        if worst_line > NPC_SCANLINE_NPCS:
+            who = ", ".join(
+                f"npcs[{n['index']}]{' ' + repr(n['name']) if n['name'] else ''}"
+                f" at {n['at']} ({n['behaviour']})" for n in worst_set)
+            raise AssetError(
+                f"{where}: {worst_line} NPCs in {name!r} can cover one "
+                f"scanline, over the {NPC_SCANLINE_NPCS} the hardware leaves "
+                f"once the player is counted -- a 16x16 metasprite puts two "
+                f"sprites on each of its sixteen scanlines and the limit is "
+                f"eight per line. Sprites would drop out. The NPCs are: "
+                f"{who}.\n"
+                f"\n"
+                f"  A VERTICALLY PACING NPC COVERS ITS WHOLE "
+                f"TERRAIN-REACHABLE COLUMN RUN, not a fixed radius -- "
+                f"PACE_ENVELOPE_METATILES is a measured excursion and bounds "
+                f"nothing once steps can be refused. A horizontally pacing "
+                f"NPC stays on one row, so its band is always 16 scanlines.\n"
+                f"\n"
+                f"  EVERY RENDERED NPC COUNTS HERE, non-solid ones included: "
+                f"a non-solid NPC obstructs nothing but is drawn exactly "
+                f"like a solid one.")
+        m["_npc_worst_scanline"] = worst_line
+
+
+def validate_map_bank(maps: list, limits: dict, bank_bytes: int) -> None:
+    """THE AGGREGATE LIMIT: every map plus the map table in ONE PRG bank.
+
+    Assignment 015-A §6 asks for rejection diagnostics for individual-map AND
+    aggregate-bank overflow. Only the per-map limit existed. A set of maps
+    each comfortably inside the 8,000-byte per-map budget could still overflow
+    the 8,192-byte bank between them, and the failure would be an `ld65`
+    segment-overflow message naming a segment -- which says nothing about
+    which map to shrink.
+
+    `world_map_table` lives in RESMAP with the maps, so its two bytes per map
+    are part of the budget. They were in no size figure this tool produced
+    before M1-F.
+
+    THIS IS THE AUTHORED-DATA CHECK, NOT THE LINK. `ld65` remains the
+    authority on what fits, and its layout includes alignment and any other
+    RESMAP contributor. This check exists to fail with an author-facing
+    message BEFORE the link does, and to be conservative rather than exact:
+    it never claims a set fits that the linker would refuse.
+    """
+    table = len(maps) * MAP_TABLE_ENTRY_BYTES
+    rows = [(m["_name"], map_encoded_bytes(m)) for m in maps]
+    total = table + sum(p["total"] for _n, p in rows)
+    if total <= bank_bytes:
+        return
+    worst = max(rows, key=lambda r: r[1]["total"])
+    detail = ", ".join(f"{n} {p['total']}" for n, p in
+                       sorted(rows, key=lambda r: -r[1]["total"]))
+    raise AssetError(
+        f"the compiled map set needs {total} bytes and one PRG bank holds "
+        f"{bank_bytes}. Map table {table} ({MAP_TABLE_ENTRY_BYTES} bytes x "
+        f"{len(maps)} maps); per map, largest first: {detail}. The largest is "
+        f"{worst[0]} at {worst[1]['total']} ({encoded_breakdown(worst[1])}). "
+        f"Every individual map is inside the "
+        f"{limits['max_map_encoded_bytes']}-byte per-map budget -- it is the "
+        f"TOTAL that does not fit. Remove a map, shrink one, or introduce a "
+        f"second resource bank (which needs a runtime change: "
+        f"world_map_table carries no bank number).")
 
 
 def validate_transitions(maps: list, ts: dict, limits: dict) -> None:
@@ -829,8 +1831,14 @@ def emit_maps_inc(maps: list, limits: dict) -> str:
         "; Linked into PRG bank 1 at $A000. The engine maps bank 1 into window B,",
         "; so these labels are real $A000-range addresses.",
         ";",
-        "; Each map is a 16-byte header, a row pointer table, then one byte per",
-        "; metatile row by row. Random access to metatile (x, y) is:",
+        f"; Each map is a {MAP_HEADER_BYTES}-byte header (map format "
+        f"{limits['map_format_version']}), a row pointer table, then one byte",
+        "; per metatile row by row. THE HEADER SIZE IS NOT 16: it was under",
+        "; format 1 and this comment still said so three formats later, which",
+        "; is the same stale literal that made every reported encoded size",
+        "; seven bytes low. tools/gen_world_assets.py's map_encoded_bytes is",
+        "; the one definition of what a compiled map occupies.",
+        "; Random access to metatile (x, y) is:",
         ";     ptr = row_table[y]  (two indexed loads)",
         ";     index = ptr[x]      (one indexed load)",
         "; No multiply, and no part of the map is ever copied into RAM. The row",
@@ -883,11 +1891,22 @@ def emit_maps_inc(maps: list, limits: dict) -> str:
         else:
             lines.append("        .addr 0                      "
                          "; no transitions")
+        npcs = m.get("_npcs") or []
         lines += [
             f"        .byte {len(trans)}                      "
             f"; transition count",
             "        .byte 0                      "
-            "; reserved -> 20-byte header",
+            "; reserved",
+        ]
+        if npcs:
+            lines.append(f"        .addr map_{name}_npcs        "
+                         f"; NPC list (format 4)")
+        else:
+            lines.append("        .addr 0                      "
+                         "; no NPCs")
+        lines += [
+            f"        .byte {len(npcs)}                      "
+            f"; NPC count -> 23-byte header",
             "",
             f"map_{name}_rows:",
         ]
@@ -916,11 +1935,38 @@ def emit_maps_inc(maps: list, limits: dict) -> str:
                     f"   ; -> {tr['to_name']} {tr['enter']} "
                     f"facing {tr['facing']}{note}")
             lines.append("")
+        if npcs:
+            lines += [
+                f"; ---- {name}: {len(npcs)} NPC(s), {NPC_BYTES} bytes each "
+                f"----",
+                "; x, y, facing, appearance, behaviour, flags, interaction.",
+                "; X AND Y ARE ABSOLUTE map-local metatiles -- unlike the",
+                "; benchmark's ENT_DEF_* records, whose coordinates are signed",
+                "; offsets from the map's spawn. The count is in the header at",
+                "; offset 22; there is no terminator.",
+                ";",
+                "; THE RECORD'S INDEX IS THE NPC'S IDENTITY: stable within",
+                "; this compiled map and across activation, deactivation and",
+                "; slot reuse. Reordering this list renumbers them.",
+                f"map_{name}_npcs:",
+            ]
+            for npc in npcs:
+                label = f" {npc['name']!r}" if npc["name"] else ""
+                note = f"  ; {npc['note']}" if npc["note"] else ""
+                lines.append(
+                    f"        .byte {npc['at'][0]}, {npc['at'][1]}, "
+                    f"{FACINGS[npc['facing']]}, {npc['appearance_id']}, "
+                    f"{BEHAVIOURS[npc['behaviour']]}, "
+                    f"${npc['flag_bits']:02X}, {npc['interact']}"
+                    f"   ; [{npc['index']}]{label} at {npc['at']} "
+                    f"{npc['behaviour']} facing {npc['facing']}{note}")
+            lines.append("")
     return "\n".join(lines) + "\n"
 
 
 def emit_defs_inc(ts: dict, maps: list, limits: dict,
-                  ss: dict = None, sprite_order: list = None) -> str:
+                  ss: dict = None, sprite_order: list = None,
+                  anim: dict = None) -> str:
     mt_names = [mt["name"] for mt in ts["metatiles"]]
     lines = [
         "; GENERATED FILE -- do not edit.",
@@ -936,6 +1982,18 @@ def emit_defs_inc(ts: dict, maps: list, limits: dict,
         f"WORLD_TILESET_VERSION = {ts['version']}",
         f"WORLD_MAP_VERSION     = {limits['map_format_version']}",
         f"MAP_HEADER_BYTES      = {MAP_HEADER_BYTES}",
+        f"NPC_BYTES_GEN         = {NPC_BYTES}",
+        f"NPC_MAX_ACTIVE_GEN    = {NPC_MAX_ACTIVE}",
+        f"MAX_NPCS_PER_MAP      = {MAX_NPCS_PER_MAP}",
+        # A RECORDED MEASUREMENT, NOT A BOUND, and nothing in the runtime
+        # or the authoring checks consults it any more: a pacer's reachable
+        # set is derived from terrain (_npc_envelope). Emitted so the figure
+        # stays visible next to the data it was measured against.
+        f"NPC_PACE_ENVELOPE     = {PACE_ENVELOPE_METATILES}"
+        f"   ; measured excursion, NOT a displacement bound",
+        f"NPC_SCANLINE_NPCS_GEN = {NPC_SCANLINE_NPCS}",
+        f"NPC_ACT_MARGIN_GEN    = {NPC_ACTIVATE_MARGIN}",
+        f"NPC_RET_MARGIN_GEN    = {NPC_RETAIN_MARGIN}",
         f"TRANSITION_BYTES      = {TRANSITION_BYTES}",
         f"MAX_TRANSITIONS       = {MAX_TRANSITIONS_PER_MAP}",
         f"VIEW_MT_W             = {limits['viewport_metatiles_x']}",
@@ -960,10 +2018,355 @@ def emit_defs_inc(ts: dict, maps: list, limits: dict,
             f"SPR_CHR_UNIT          = {ss['chr_unit']}",
             "",
         ]
+    if anim is not None:
+        lines += [
+            "; ---- M1-E animated water. Assignment 014 §3. ----",
+            "; THE BANK SEQUENCE IS NOT AN ARITHMETIC PROGRESSION. R1's window",
+            "; is units 2-3 and the sprite set owns 4-7, so the sequence skips",
+            "; them and the runtime MUST index this table rather than add to",
+            "; the previous value. Incrementing by two would select unit 2 and",
+            "; swap R1's window into the background.",
+            f"WATER_FRAMES          = {len(anim['banks'])}",
+            f"WATER_PERIOD          = {anim['period']}",
+            f"WATER_PERIOD_MASK     = {anim['period'] - 1}",
+            f"WATER_PERIOD_SHIFT    = {anim['period'].bit_length() - 1}",
+            f"WATER_FRAME_MASK      = {len(anim['banks']) - 1}",
+            "",
+        ]
+        lines += [
+            "; THE BANK VALUES ARE CONSTANTS, NOT A TABLE. world_defs.inc is",
+            "; included by every module through world.inc, so a label here",
+            "; would emit the table into every object file. src/world/water.s",
+            "; assembles these into one table in its own fixed-bank",
+            "; read-only segment, which also keeps the lookup free of any",
+            "; dependency on which resource bank is currently mapped.",
+        ]
+        for i, bank in enumerate(anim["banks"]):
+            lines.append(f"WATER_BANK{i}            = {bank}")
+        lines += [
+            "",
+            f"; animated tiles: "
+            + ", ".join(f"{n} (index {i})"
+                        for n, i in zip(anim["animated"], anim["indices"])),
+            "",
+        ]
+    else:
+        lines += [
+            "; No water animation in this build -- the static baseline.",
+            "WATER_FRAMES          = 0",
+            "",
+        ]
     lines.append("; Metatile indices, for reference when reading map data.")
     for i, n in enumerate(mt_names):
         lines.append(f"; {i:3d}  {n}")
     lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+def emit_text_inc(font: dict) -> str:
+    """The production text renderer's font contract, as assembly constants.
+
+    A SEPARATE FILE, not part of world_defs.inc, for the reason M1-E recorded:
+    `world.inc` includes `world_defs.inc` everywhere, so a TABLE there is
+    emitted into every object. This file holds constants only, but keeping the
+    text contract separate means `wtext.s` can include it alone.
+    """
+    span = len(font)
+    return "\n".join([
+        "; GENERATED FILE -- do not edit.",
+        "; Produced by tools/gen_world_assets.py.",
+        ";",
+        "; M2-B PRODUCTION TEXT, assignment 018 §3.",
+        ";",
+        "; The font occupies background tile indices "
+        f"{FONT_TILE_BASE}..{FONT_TILE_BASE + span - 1}, which is CHR units",
+        "; 2-3 -- MMC3 R1's window at PPU $0800-$0FFF. R1 never changes, so",
+        "; the glyphs are identical under every water animation bank BY",
+        "; CONSTRUCTION: build_chr copies only units 0-1 into an animation",
+        "; bank.",
+        ";",
+        "; THE TILE INDEX OF A CHARACTER IS "
+        f"{FONT_TILE_BASE} + (ascii - {FONT_FIRST_CHAR}).",
+        "; The diagnostic ROM's own renderer uses (ascii - 32) with no base,",
+        "; and that encoding is unchanged -- §3 requires it preserved. The",
+        "; two ROMs draw the same glyphs at different tile indices.",
+        ";",
+        f"; REPERTOIRE: ASCII {FONT_FIRST_CHAR}..{FONT_LAST_CHAR} inclusive,",
+        f"; {span} glyphs -- space, digits, upper case and the punctuation in",
+        "; between. ASCII 95 ('_') has NO GLYPH, in this font or the",
+        "; diagnostic one. Lower case has no glyph either.",
+        ";",
+        "; AN UNSUPPORTED CHARACTER RENDERS AS A SPACE and is counted. It is",
+        "; NOT silently dropped -- a dropped character would shift everything",
+        "; after it and the caller would see a shorter string than it asked",
+        "; for.",
+        "",
+        f"WTEXT_TILE_BASE       = {FONT_TILE_BASE}",
+        f"WTEXT_FIRST_CHAR      = {FONT_FIRST_CHAR}",
+        f"WTEXT_LAST_CHAR       = {FONT_LAST_CHAR}",
+        f"WTEXT_GLYPHS          = {span}",
+        f"WTEXT_SUBSTITUTE      = {FONT_UNSUPPORTED_SUBSTITUTE}"
+        f"   ; ASCII of the glyph an unsupported character renders as",
+        f"WTEXT_TILE_SPACE      = {FONT_TILE_BASE}"
+        f"   ; the blank glyph, used to clear a region",
+        "",
+    ]) + "\n"
+
+
+#: M2-C party state. PTY_MAX is the engine's, from src/world/world.inc, and is
+#: duplicated here only to REJECT a roster that exceeds it -- the generator
+#: must fail the build rather than emit a starting party the runtime cannot
+#: hold. A host test asserts the two agree.
+PTY_MAX = 4
+#: A character id is one byte and PTY_EMPTY ($FF) means an empty slot, so an
+#: id of 255 could never be distinguished from one.
+PTY_CHAR_MAX = 255
+#: Fixed stride, so the name table can be indexed as id * NAME_MAX. Padded
+#: with spaces by the generator; nothing pads at runtime.
+PTY_NAME_MAX = 8
+#: 16-bit fields. 999 is the conventional JRPG ceiling and the authored roster
+#: reaches it, so the width is exercised by content rather than only by tests.
+PTY_VALUE_MAX = 65535
+#: One-byte fields.
+PTY_BYTE_MAX = 255
+
+PTY_STAT_FIELDS = ("attack", "defense", "agility", "magic")
+PTY_EQUIP_SLOTS = ("weapon", "armor", "accessory")
+
+
+def load_characters(root: pathlib.Path) -> dict:
+    """The character-definition resource. Exactly one, like the tileset.
+
+    CONTENT, NOT ENGINE. Decision record 0002: a different game supplies its
+    own roster under its own resource root and the engine compiles it
+    unchanged. That is why this lives in `root/characters` and not in
+    `src/`.
+    """
+    names = sorted(p.stem for p in (root / "characters").glob("*.json"))
+    if len(names) != 1:
+        raise AssetError(
+            f"{root}/characters: found {len(names)} rosters "
+            f"({', '.join(names) or 'none'}); M2-C compiles exactly one")
+    path = root / "characters" / f"{names[0]}.json"
+    d = json.loads(path.read_text())
+    d["_path"] = str(path)
+    d["_name"] = names[0]
+    return d
+
+
+def validate_characters(roster: dict) -> list:
+    """-> the character list, in id order. Raises AssetError on bad content.
+
+    EVERY CHECK HERE IS ONE THE RUNTIME CANNOT MAKE. party_add bounds-checks
+    the character id it is given, but it cannot know whether an authored HP
+    exceeds the field, whether a name contains a glyph the font lacks, or
+    whether the starting party names a character that does not exist -- those
+    are build-time facts and an author wants them as build errors.
+    """
+    where = roster["_path"]
+    chars = roster.get("characters")
+    if not isinstance(chars, list) or not chars:
+        raise AssetError(f"{where}: 'characters' must be a non-empty list")
+    if len(chars) > PTY_CHAR_MAX:
+        raise AssetError(
+            f"{where}: {len(chars)} characters; a character id is one byte "
+            f"and {PTY_CHAR_MAX} is the most that can be distinguished from "
+            f"PTY_EMPTY")
+
+    seen = {}
+    for i, c in enumerate(chars):
+        name = c.get("name")
+        if not isinstance(name, str) or not name:
+            raise AssetError(f"{where}: character {i} has no name")
+        if len(name) > PTY_NAME_MAX:
+            raise AssetError(
+                f"{where}: character name {name!r} is {len(name)} characters; "
+                f"the ROM name field is {PTY_NAME_MAX} and nothing truncates "
+                f"at runtime")
+        for ch in name:
+            if not FONT_FIRST_CHAR <= ord(ch) <= FONT_LAST_CHAR:
+                raise AssetError(
+                    f"{where}: character name {name!r} contains {ch!r}, which "
+                    f"the production font has no glyph for (ASCII "
+                    f"{FONT_FIRST_CHAR}..{FONT_LAST_CHAR}); it would render "
+                    f"as a space")
+        if name in seen:
+            raise AssetError(
+                f"{where}: two characters are named {name!r} (ids {seen[name]} "
+                f"and {i}); the starting party names characters by name, so "
+                f"they must be unique")
+        seen[name] = i
+
+        for field, cap in (("level", PTY_BYTE_MAX),
+                           ("hp_max", PTY_VALUE_MAX),
+                           ("mp_max", PTY_VALUE_MAX)):
+            v = c.get(field)
+            if not isinstance(v, int) or isinstance(v, bool):
+                raise AssetError(f"{where}: {name}.{field} is not an integer")
+            if not 0 <= v <= cap:
+                raise AssetError(
+                    f"{where}: {name}.{field} is {v}; the field holds "
+                    f"0..{cap}")
+        if c["level"] < 1:
+            raise AssetError(
+                f"{where}: {name}.level is {c['level']}; a defined character "
+                f"starts at level 1 or above")
+        if c["hp_max"] < 1:
+            raise AssetError(
+                f"{where}: {name}.hp_max is {c['hp_max']}; a member whose "
+                f"maximum HP is zero could never be alive")
+
+        for field in PTY_STAT_FIELDS:
+            v = c.get(field)
+            if not isinstance(v, int) or isinstance(v, bool) \
+                    or not 0 <= v <= PTY_BYTE_MAX:
+                raise AssetError(
+                    f"{where}: {name}.{field} must be an integer "
+                    f"0..{PTY_BYTE_MAX}")
+        eq = c.get("equipment")
+        if not isinstance(eq, dict):
+            raise AssetError(f"{where}: {name} has no equipment block")
+        for slot in PTY_EQUIP_SLOTS:
+            v = eq.get(slot)
+            if not isinstance(v, int) or isinstance(v, bool) \
+                    or not 0 <= v <= PTY_BYTE_MAX:
+                raise AssetError(
+                    f"{where}: {name}.equipment.{slot} must be an integer "
+                    f"0..{PTY_BYTE_MAX}; it is an IDENTIFIER, and 0 means "
+                    f"nothing equipped")
+        unknown = set(eq) - set(PTY_EQUIP_SLOTS)
+        unknown = {k for k in unknown if not k.startswith("$")}
+        if unknown:
+            raise AssetError(
+                f"{where}: {name}.equipment has unknown slot(s) "
+                f"{sorted(unknown)}; M2-C defines exactly "
+                f"{list(PTY_EQUIP_SLOTS)}")
+        spr = c.get("sprite")
+        if not isinstance(spr, int) or isinstance(spr, bool) \
+                or not 0 <= spr <= PTY_BYTE_MAX:
+            raise AssetError(f"{where}: {name}.sprite must be an integer "
+                             f"0..{PTY_BYTE_MAX}")
+
+    start = roster.get("starting_party")
+    if not isinstance(start, list):
+        raise AssetError(f"{where}: 'starting_party' must be a list of names")
+    if len(start) > PTY_MAX:
+        raise AssetError(
+            f"{where}: the starting party names {len(start)} members; the "
+            f"party table holds {PTY_MAX}")
+    for n in start:
+        if n not in seen:
+            raise AssetError(
+                f"{where}: the starting party names {n!r}, which is not a "
+                f"defined character")
+    if len(set(start)) != len(start):
+        raise AssetError(
+            f"{where}: the starting party names a character twice; two slots "
+            f"holding one identity is not a party of that size")
+    roster["_start_ids"] = [seen[n] for n in start]
+    return chars
+
+
+def emit_party_inc(roster: dict, chars: list) -> str:
+    """The ROM-backed character definitions, as fixed-bank tables.
+
+    STRUCT OF ARRAYS, matching the RAM layout, so `party_add` reads
+    `lda chardef_hpmax_lo, y` with the character id in Y and writes
+    `sta pty_hpmax_lo, x` with the slot in X -- no stride arithmetic on
+    either side.
+
+    A SEPARATE FILE for the reason world_text.inc is one: `world.inc`
+    includes `world_defs.inc` everywhere, so a TABLE there would be emitted
+    into every object. Only party.s includes this.
+    """
+    n = len(chars)
+    start = roster["_start_ids"]
+
+    def col(expr):
+        return ", ".join(str(expr(c)) for c in chars)
+
+    names = []
+    for c in chars:
+        padded = c["name"].ljust(PTY_NAME_MAX)
+        names.append(f'        .byte "{padded}"'
+                     f'   ; {chars.index(c)}: {c["name"]}')
+
+    lines = [
+        "; GENERATED FILE -- do not edit.",
+        f"; Produced by tools/gen_world_assets.py from {roster['_path']}.",
+        ";",
+        "; M2-C PERSISTENT PARTY STATE, assignment 019 §4.",
+        ";",
+        "; THE IMMUTABLE HALF of the party architecture. A definition is a",
+        "; character's STARTING state; the mutable copy lives in the RAM",
+        "; arrays in ram_world.s and diverges from this the moment anything",
+        "; changes it. PARTY_STATE.md §3 is the distinction.",
+        ";",
+        "; THERE IS NO GROWTH CURVE, EQUIPMENT EFFECT OR STATUS DURATION",
+        "; HERE, deliberately: §4 forbids finalizing them, so a definition",
+        "; carries starting values and nothing a formula would need.",
+        ";",
+        f"; {n} character(s); the starting party is "
+        f"{', '.join(repr(c['name']) for c in chars if chars.index(c) in start) or 'empty'}"
+        f" in slot order.",
+        "",
+        f"PTY_CHAR_COUNT        = {n}",
+        f"PTY_NAME_MAX          = {PTY_NAME_MAX}",
+        f"PTY_START_COUNT       = {len(start)}",
+        "",
+        "; ---- THE TABLES GO IN WORLDRO2, AND THE SEGMENT IS PUSHED ----",
+        "; This file is included at the TOP of party.s, before its first",
+        "; .segment, so without this the .byte data would land in whatever",
+        "; segment happened to be current -- which is CODE, the FIXED code",
+        "; segment. Measured: 86 bytes of character definitions in CODE",
+        "; before this was added.",
+        ";",
+        "; The constants above are deliberately OUTSIDE the push: ca65 is",
+        "; one-pass for immediate operands, so PTY_CHAR_COUNT has to be",
+        "; defined before party_add's `cmp #PTY_CHAR_COUNT` is assembled",
+        "; (CLAUDE.md §4).",
+        ".pushseg",
+        '.segment "WORLDRO2"',
+        "",
+        "; The starting roster, in SLOT order: slot i gets character",
+        "; chardef_start_id[i]. Fewer than PTY_MAX is legal and leaves the",
+        "; remaining slots PTY_EMPTY.",
+        "chardef_start_id:",
+        f"        .byte {', '.join(str(i) for i in start) or '$FF'}",
+        "",
+        "chardef_level:",
+        f"        .byte {col(lambda c: c['level'])}",
+        "chardef_hpmax_lo:",
+        f"        .byte {col(lambda c: c['hp_max'] & 0xFF)}",
+        "chardef_hpmax_hi:",
+        f"        .byte {col(lambda c: c['hp_max'] >> 8)}",
+        "chardef_mpmax_lo:",
+        f"        .byte {col(lambda c: c['mp_max'] & 0xFF)}",
+        "chardef_mpmax_hi:",
+        f"        .byte {col(lambda c: c['mp_max'] >> 8)}",
+        "chardef_atk:",
+        f"        .byte {col(lambda c: c['attack'])}",
+        "chardef_def:",
+        f"        .byte {col(lambda c: c['defense'])}",
+        "chardef_agi:",
+        f"        .byte {col(lambda c: c['agility'])}",
+        "chardef_mag:",
+        f"        .byte {col(lambda c: c['magic'])}",
+        "chardef_eq_wep:",
+        f"        .byte {col(lambda c: c['equipment']['weapon'])}",
+        "chardef_eq_arm:",
+        f"        .byte {col(lambda c: c['equipment']['armor'])}",
+        "chardef_eq_acc:",
+        f"        .byte {col(lambda c: c['equipment']['accessory'])}",
+        "chardef_sprite:",
+        f"        .byte {col(lambda c: c['sprite'])}",
+        "",
+        "; Names, fixed stride PTY_NAME_MAX, space padded by the generator.",
+        "; Drawn with the M2-B renderer, whose repertoire the validator",
+        "; already enforced -- so no name here can contain a character the",
+        "; font lacks.",
+        "chardef_name:",
+    ] + names + ["", ".popseg", ""]
     return "\n".join(lines) + "\n"
 
 
@@ -1009,13 +2412,19 @@ def emit_sprites_inc(ss: dict, order: list) -> str:
 
 
 def build_chr(ts: dict, tiles: dict, chr_bytes: int,
-              ss: dict = None, frames: dict = None, order: list = None
-              ) -> bytes:
+              ss: dict = None, frames: dict = None, order: list = None,
+              anim: dict = None, font: dict = None) -> bytes:
     """The whole 256 KiB CHR image.
 
     Units 0-3 are the background pattern table and hold the tileset. Unit 4
     holds the player sprite frames, which the MMC3 maps to PPU $1000 through
     R2 -- the sprite pattern table. Everything else is zero.
+
+    M1-E: when `anim` is present, each later animation frame is emitted as its
+    own 2 KiB bank at the approved unit pairs -- a byte-for-byte copy of R0's
+    window with ONLY the animated tiles replaced. §3 requires every byte
+    outside the three animated tiles to be identical across banks, and copying
+    is what makes that true by construction rather than by inspection.
     """
     data = bytearray()
     for name in ts["tiles"]:
@@ -1027,6 +2436,28 @@ def build_chr(ts: dict, tiles: dict, chr_bytes: int,
             f"bytes, over the {background}-byte background pattern table "
             f"(CHR units 0-{BACKGROUND_UNITS - 1})")
     data += bytes(background - len(data))
+
+    # ---- M2-B: the production font at tile FONT_TILE_BASE ----
+    # Written INTO the already-padded background window rather than appended,
+    # because tile 128 is at a fixed offset and the tileset is shorter than
+    # that. A tileset that ever grew past 2,048 bytes would collide, and that
+    # is checked rather than assumed.
+    if font is not None:
+        at = FONT_TILE_BASE * TILE_BYTES
+        tileset_bytes = len(ts["tiles"]) * TILE_BYTES
+        if tileset_bytes > at:
+            raise AssetError(
+                f"{ts['_path']}: the tileset uses {tileset_bytes} bytes and "
+                f"would overlap the font at tile {FONT_TILE_BASE} (byte "
+                f"{at}). Either shrink the tileset or move FONT_TILE_BASE.")
+        for code, tile in sorted(font.items()):
+            off = at + (code - FONT_FIRST_CHAR) * TILE_BYTES
+            data[off:off + TILE_BYTES] = tile
+
+    #: The 2 KiB R0 window as frame 0 built it, kept for the copies below.
+    # UNITS 0-1 ONLY, which is why the font in units 2-3 is identical in every
+    # animation bank by construction.
+    r0_window = bytes(data[:2 * CHR_UNIT_BYTES])
 
     if ss is not None:
         unit = ss["chr_unit"]
@@ -1044,8 +2475,63 @@ def build_chr(ts: dict, tiles: dict, chr_bytes: int,
                 f"{ss['_path']}: {len(order)} frames overflow CHR unit {unit}")
         data += bytes(end - len(data))
 
+    if anim is not None:
+        for i, (patch, bank) in enumerate(zip(anim["frames"], anim["banks"])):
+            if i == 0:
+                continue                # frame 0 IS units 0-1, already written
+            start = bank * CHR_UNIT_BYTES
+            if start < len(data):
+                raise AssetError(
+                    f"{ts['_path']}: animation bank {bank} starts at {start}, "
+                    f"inside data already emitted")
+            data += bytes(start - len(data))
+            window = bytearray(r0_window)
+            for index, pattern in sorted(patch.items()):
+                at = index * TILE_BYTES
+                window[at:at + TILE_BYTES] = pattern
+            data += window
+
     data += bytes(chr_bytes - len(data))
     return bytes(data)
+
+
+def verify_animation_banks(chr_data: bytes, anim: dict, ts: dict) -> None:
+    """Prove every byte outside the animated tiles is identical across banks.
+
+    Assignment 014 §3 asks for this to be VERIFIED, not assumed. `build_chr`
+    copies R0's window and patches it, so it is true by construction -- and a
+    check that only re-derives the construction proves nothing. This reads the
+    FINISHED CHR IMAGE back and compares, so it would catch a later change to
+    the emitter, an overlapping bank, or a patch written at the wrong offset.
+    """
+    if anim is None:
+        return
+    window = 2 * CHR_UNIT_BYTES
+    base = chr_data[0:window]
+    allowed = set()
+    for index in anim["indices"]:
+        allowed.update(range(index * TILE_BYTES, (index + 1) * TILE_BYTES))
+    for i, bank in enumerate(anim["banks"]):
+        if i == 0:
+            continue
+        start = bank * CHR_UNIT_BYTES
+        got = chr_data[start:start + window]
+        if len(got) != window:
+            raise AssetError(f"{ts['_path']}: animation bank {bank} is "
+                             f"truncated at {len(got)} bytes")
+        differing = {j for j in range(window) if got[j] != base[j]}
+        stray = sorted(differing - allowed)
+        if stray:
+            raise AssetError(
+                f"{ts['_path']}: animation bank {bank} differs from frame 0 "
+                f"at {len(stray)} byte(s) outside the animated tiles, first "
+                f"at offset {stray[0]} (tile index "
+                f"{stray[0] // TILE_BYTES}). Only "
+                f"{', '.join(anim['animated'])} may differ.")
+        if not differing:
+            raise AssetError(
+                f"{ts['_path']}: animation bank {bank} is identical to frame "
+                f"0, so that frame would show no change at all")
 
 
 def write_if_changed(path: pathlib.Path, data) -> None:
@@ -1124,8 +2610,31 @@ def main() -> int:
         sprite_frames = parse_sprite_sheet(root / ss["sheet"])
         sprite_order = validate_sprite_set(ss, sprite_frames)
 
+        # NPCs LAST OF THE VALIDATORS. Every grid must exist before a terrain
+        # check can run, and the sprite set must be loaded before an authored
+        # appearance can be resolved to a frame-set index -- §3 requires
+        # symbolic references be resolved at build time, which means the
+        # thing they name has to exist by now.
+        validate_npcs(maps, ts, limits, sprite_names)
+
+        # AFTER validate_npcs, because NPC records are part of the bank's
+        # occupancy and `_npcs` does not exist until then.
+        validate_map_bank(maps, limits, cfg["prg_bank_size"])
+
+        # M1-E water animation, optional. Absent -> the static baseline.
+        anim = load_water_animation(ts, tiles)
+
+        # M2-B: the production font, from the diagnostic artwork.
+        font = load_font()
+
+        # M2-C: the character definitions. AFTER the font, because the
+        # validator rejects a name the font has no glyph for.
+        roster = load_characters(root)
+        chars = validate_characters(roster)
+
         chr_data = build_chr(ts, tiles, cfg["chr_rom_bytes"],
-                             ss, sprite_frames, sprite_order)
+                             ss, sprite_frames, sprite_order, anim, font)
+        verify_animation_banks(chr_data, anim, ts)
     except AssetError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -1135,7 +2644,9 @@ def main() -> int:
     write_if_changed(out / "world_sprites.inc", emit_sprites_inc(ss, sprite_order))
     write_if_changed(out / "world_maps.inc", emit_maps_inc(maps, limits))
     write_if_changed(out / "world_defs.inc",
-                     emit_defs_inc(ts, maps, limits, ss, sprite_order))
+                     emit_defs_inc(ts, maps, limits, ss, sprite_order, anim))
+    write_if_changed(out / "world_text.inc", emit_text_inc(font))
+    write_if_changed(out / "world_party.inc", emit_party_inc(roster, chars))
 
     if not a.quiet:
         tile_bytes = len(ts["tiles"]) * TILE_BYTES
@@ -1149,14 +2660,26 @@ def main() -> int:
               f"{SPRITE_PIXELS}x{SPRITE_PIXELS} "
               f"({len(sprite_order) * SPRITE_TILES} native tiles, "
               f"{sprite_bytes} bytes of CHR unit {ss['chr_unit']})")
+        bank = cfg["prg_bank_size"]
+        table = len(maps) * MAP_TABLE_ENTRY_BYTES
+        total = table
         for m in maps:
-            encoded = m["width"] * m["height"] + 2 * m["height"] + 16
+            parts = map_encoded_bytes(m)
+            total += parts["total"]
             screens = (m["width"] / limits["viewport_metatiles_x"]) * \
                       (m["height"] / limits["viewport_metatiles_y"])
             print(f"  map {m['id']} {m['_name']}: "
                   f"{m['width']}x{m['height']} metatiles, "
                   f"{m['width'] * 16}x{m['height'] * 16} px, "
-                  f"{encoded} bytes, {screens:.2f} screens")
+                  f"{parts['total']} bytes, {screens:.2f} screens")
+            print(f"      {encoded_breakdown(parts)}")
+        # THE AGGREGATE, which no report gave before M1-F. The per-map
+        # figures are each inside an 8,000-byte budget and say nothing about
+        # whether the SET fits the 8,192-byte bank.
+        print(f"  map bank: {total} of {bank} bytes "
+              f"({100.0 * total / bank:.1f}%), "
+              f"{bank - total} free -- {len(maps)} maps plus a "
+              f"{table}-byte map table")
     return 0
 
 

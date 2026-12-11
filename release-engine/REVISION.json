@@ -1,0 +1,8 @@
+{
+  "commit": "c3072eb01c0fdf9b542ffab20f2aa29d66b34f8d",
+  "commit_short": "c3072eb",
+  "subject": "015-A: the release packager reads the revision before it writes",
+  "source_tree_clean": true,
+  "$clean_note": "Excludes this package's own directory: the script writes REVISION.json and SHA256SUMS, so counting them would make every package claim to be dirty.",
+  "modified_paths": null
+}
