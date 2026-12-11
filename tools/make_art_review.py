@@ -95,6 +95,13 @@ def main():
             f"release package until the revised presentation is approved")
     shots = pathlib.Path(a.shots)
     out.mkdir(parents=True, exist_ok=True)
+    # **CLEAR WHAT WE MANAGE FIRST.** 020-C's capture set had different names,
+    # and regenerating left its screenshots beside the new ones -- a reviewer
+    # cannot tell a current frame from a superseded one, and the stale names
+    # were the ones the previous report referred to.
+    for stale in list(out.glob("*.png")) + list(out.glob("*.md")) \
+            + list(out.glob("figures.json")):
+        stale.unlink()
 
     missing = [n for n, _s, _d in WANTED if not (shots / n).exists()]
     if missing:
