@@ -1,0 +1,41 @@
+before the battle: str_staged=255 cam_x=24 str_cols=2
+
+--- round 0
+  battle-side writer: magic=$5A pattern=3 mismatches=0 frames=14
+  attr_shadow      reconstructed 128 of 128
+  attr_mirror      reconstructed 128 of 128
+  str_staged after reconstruction: 0
+  after the return: +18 columns, +20 rows streamed, str_failed=0 str_overflow=0
+
+--- round 1
+  battle-side writer: magic=$5A pattern=3 mismatches=0 frames=14
+  attr_shadow      reconstructed 128 of 128
+  attr_mirror      reconstructed 128 of 128
+  str_staged after reconstruction: 0
+  after the return: +20 columns, +20 rows streamed, str_failed=0 str_overflow=0
+
+--- round 2
+  battle-side writer: magic=$5A pattern=3 mismatches=0 frames=14
+  attr_shadow      reconstructed 128 of 128
+  attr_mirror      reconstructed 128 of 128
+  str_staged after reconstruction: 0
+  after the return: +20 columns, +20 rows streamed, str_failed=0 str_overflow=0
+
+======================================================================
+STAGING ARRAY READS -- who reads attr_stage / attr_stage_part
+======================================================================
+  verify                       1248 reads
+  own_got                      960 reads
+  accumulate                   480 reads
+  read_addr                    288 reads
+  ovp_tick                     48 reads
+  have_index                   48 reads
+  cell_loop                    12 reads
+
+reads of a byte not written since the last scene load: 0
+
+======================================================================
+PASS. 256 bytes reconstructed completely on every returning scene
+load, 32 bytes safely invalidated with str_staged clear, zero
+staging reads before a write, and streaming correct on both axes
+after every return.

@@ -1,0 +1,25 @@
+battle-side writer occupies $EFD2-$F0B5 (228 bytes), from ld65's module list
+
+========================================================================
+ACCESSES BY PHASE AND SIDE
+========================================================================
+phase                    side         kind   count
+battle                   battle       read   1740
+battle                   battle       write  1756
+exploration              exploration  read   902
+exploration              exploration  write  916
+reconstruction           exploration  read   736
+reconstruction           exploration  write  736
+
+========================================================================
+VERDICT
+========================================================================
+  exploration fade-out         reached: True
+  battle acquisition           reached: True
+  the transfer-out window      reached: True
+  battle-side writes during the battle: 1756
+  ownership violations: 0
+
+PASS. Every access to the 288 bytes was made by the side that owned
+them, both transfer windows were crossed with no access at all, and the
+battle-side writer was observed covering the whole range.
