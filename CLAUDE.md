@@ -322,7 +322,8 @@ The project's credibility rests on these.
 | **M2-C** | **complete, pending the M2-C architectural review gate** — assignment 019, persistent party state. `src/world/party.s`, **396 bytes of bank 63 + 131 of tables + 81 of BSS**, architecture in `PARTY_STATE.md`, report in `M2C_REPORT.md`. **THE FIRST DELIBERATE DRAW ON THE 512-BYTE RESERVATION: 81 of the 124 authorised, 43 NOT taken, surplus still 13.** `party_init` runs once at boot and **nothing else calls the module**. 1,052/1,052, 43 Mesen items, 1,849 checks, **ten** negative controls, both ROMs deterministic, water margin still 111 cycles. Production ROM `97384f50…`. No combat, equipment effects, status mechanics, progression, inventory or save/load |
 | **M2-D** | **CLOSED. ARCHITECTURALLY ACCEPTED at `334c5eb`, Executive validation COMPLETE** — assignment 020-G, `M2D_CLOSURE.md`. The battle scene: `src/world/battle.s` in **switchable bank 4 (6,020 of 8,192)** via one far call per frame, **16 bytes of BSS, unmoved since approval**. Two environments, FOUR formations across four size classes (32/48/64/80), **build-time compositing through transparency masks**, a **context-sensitive selection interface** with the acting member shown by a **yellow name highlight from a SECOND GLYPH SET so no attribute byte moves**. **NO MECHANIC EXISTS.** Production ROM `76f9d9fbc13428aab8429fe02108d6c1d23b5d35f2a642efdee10782ce708ba3`. Qualification: **1,211 gate tests zero skips, 44 Mesen items / 2,022 checks / 0 failed, both ROMs deterministic, 0 water writes outside vblank with the margin re-measured at 109, queue 66/84, OAM 28/64, 4 sprites per scanline of 8, 19 controls**. RAM HELD: 97 of 124 drawn, 415 remaining, surplus 13. **TWELVE accepted limitations** and five deferrals, incl. the **visual damage reaction deferred to M2-F** with `bt_ehit` retained. `M2D_QUALIFICATION.md`, `M2DC/D/E_REPORT.md`, `release-m2d/`, `M2E_HANDOFF.md`. **The merge and the `m2d-complete` tag are PREPARED, NOT EXECUTED** — §5 of the closure: local `main` is at `m1c-complete` so a merge publishes M1-D through M2-D at once, zero conflicts against either candidate target, and the merged tree is byte-identical to the branch's |
 | **M2-E-A** | **021-A / 021-A.1 complete, all six architectural decisions HEADQUARTERS-APPROVED** — `M2E_ARCHITECTURAL_ASSESSMENT.md`, preserved at `3606e7c`. The scene-overlay assessment: ledger, reconciliation, traces, qualification matrix, nine control objectives |
-| **M2-E-B** | **021-B implementation complete, pending 021-C formal qualification.** The 288-byte scene overlay at `$04A2-$05C1` as `=` aliases in `ram_world.s`, the structural scene-return boundary, the alias-visibility correction, a sixth isolated fixture (`make overlay-fixture`) and nine negative controls. **ZERO new permanent RAM**: ZP 166, BSS 686, committed 1,620, unallocated 428, draw 97 of 124, surplus 13 — all unchanged. `M2E_IMPLEMENTATION_REPORT.md`. **NO COMBAT.** 021-C has not run, so this is NOT final M2-E qualification |
+| **M2-E-B** | **021-B implementation complete.** The 288-byte scene overlay at `$04A2-$05C1` as `=` aliases in `ram_world.s`, the structural scene-return boundary, the alias-visibility correction, a sixth isolated fixture (`make overlay-fixture`) and nine negative controls. **ZERO new permanent RAM**: ZP 166, BSS 686, committed 1,620, unallocated 428, draw 97 of 124, surplus 13 — all unchanged. `M2E_IMPLEMENTATION_REPORT.md`. **NO COMBAT** |
+| **M2-E-C** | **formal technical qualification COMPLETE, pending the M2-E review gate** — 021-C, 021-C.1 and 021-C.2. `M2E_QUALIFICATION.md` at `33c1f17`, production ROM `3a78f482…` **byte-identical across every qualification revision**. **1,287 gate tests zero skips, 47 Mesen items / 2,410 checks / 0 failed, 29 negative controls, 614 host tests, three reproducibility passes.** The inherited `world-visibility` item **failed first and that failure is retained, not erased**: 021-C.1 diagnosed it as a frame-granular PROXY, 021-C.2 replaced it with the PHYSICAL-REGISTER criterion — **stricter, not looser** — and the 29th control objective holds the corrected oracle honest. **021-D Executive validation has NOT begun; nothing is merged, tagged, published or closed** |
 | M2-F and later | **not authorised.** The visual damage reaction is deferred here with `bt_ehit` retained |
 | **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
@@ -1534,6 +1535,39 @@ value.
 SAME CHANGE.** `HostIsolatedBuildTargets` exists because `party-fixture` was
 missing from it and three M2-C controls failed to **build** rather than
 failing to discriminate. It caught `overlay-fixture` immediately.
+
+**THE `ppu_mask` SHADOW IS ON FOR HALF A FRAME INSIDE FORCED BLANK BY DESIGN,
+SO A FRAME-GRANULAR SHADOW COUNT IS A PROXY AND NOT AN ORACLE.** Measured
+identically on both builds: the shadow is written at frame 168 **cycle
+12,285** and the physical `$2001` at frame 168 **cycle 27,418** — a
+**15,133-cycle, 0.5081-frame** delay that **crosses no frame boundary**,
+because `ppu_render_on` tail-calls `frame_begin`, which waits for vblank and
+writes PPUMASK directly (the write lands **24 cycles** past vblank's start).
+Read twice inside that window and a sampler counts 2; read once and it counts
+1. `qualify_world_visibility.lua`'s `shadowOnWhileFlat <= 1` therefore failed
+M2-E on a **one-cycle** change — the scene load moved 799,969 → 799,970 and
+the blank sits **436 cycles short of a 26-frame boundary**. The criterion is
+now the **PHYSICAL register** from `emu.getState()`, and because
+`emu.getScreenBuffer()` returns the last **COMPLETED** frame it must be
+**bracketed**: a violation counts only when the register showed rendering
+enabled **entering** the frame *and* at the sample. `shadowOnWhileFlat` is
+retained as logged diagnostic evidence and asserts nothing. **The bound was
+not raised — the proxy was replaced, and the result is stricter**: a
+**one-frame** black destination is now detected (control 29b, exactly 1 per
+pass) where the old criterion saw nothing.
+
+**`shutil.rmtree(..., ignore_errors=True)` IN A CONTROL DRIVER HIDES THE ONE
+FAILURE THAT MAKES EVERY LATER RUN LIE.** An aborted Mesen run leaves
+`build/mesen/*/.mesen-home/.config/Mesen2/Debugger` without owner write
+permission, so `git worktree remove --force` reports "is not a working tree"
+(already deregistered) and the rmtree raises `PermissionError` **silently** —
+then `isolated_build.sh` correctly refuses the surviving directory with
+`FATAL: ... already exists; remove it first` and the control reports
+`BUILD FAILED` / `NOT PROVEN` for a reason that has nothing to do with the
+control. **Use a unique worktree path per run and report a cleanup you could
+not perform.** The summary line said nothing about rendering, which is why
+020-G §4's rule — read the per-control halves, not the summary — is what
+caught it.
 
 ## 10a. Project scope, as revised after M1-D.0
 

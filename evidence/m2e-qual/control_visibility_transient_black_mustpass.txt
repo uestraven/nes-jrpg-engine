@@ -1,0 +1,19 @@
+test_every_data_file_belongs_to_a_script (test_host_reference_emulator.HostHarnessHygiene.test_every_data_file_belongs_to_a_script)
+A data file whose script was renamed would be concatenated into ... ok
+test_every_script_declares_an_execution_mode_before_running (test_host_reference_emulator.HostHarnessHygiene.test_every_script_declares_an_execution_mode_before_running)
+H.run installs no guard of its own; the mode call does. A script ... ok
+test_every_script_explains_its_mode_choice (test_host_reference_emulator.HostHarnessHygiene.test_every_script_explains_its_mode_choice)
+An execution mode chosen without a stated reason is how instrumented ... ok
+test_no_script_shadows_a_harness_local (test_host_reference_emulator.HostHarnessHygiene.test_no_script_shadows_a_harness_local)
+The driver concatenates the harness and the script into one Lua ... ok
+test_the_driver_concatenates_data_files (test_host_reference_emulator.HostHarnessHygiene.test_the_driver_concatenates_data_files) ... ok
+test_the_instrumented_scripts_are_named_in_the_documentation (test_host_reference_emulator.HostHarnessHygiene.test_the_instrumented_scripts_are_named_in_the_documentation)
+Anything that modifies emulated hardware has to be findable. ... ok
+test_the_orchestrator_runs_every_qualification_script (test_host_reference_emulator.HostHarnessHygiene.test_the_orchestrator_runs_every_qualification_script)
+A qualification script that nothing invokes is not qualification. ... ok
+test_there_are_harness_scripts_to_check (test_host_reference_emulator.HostHarnessHygiene.test_there_are_harness_scripts_to_check) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.018s
+
+OK

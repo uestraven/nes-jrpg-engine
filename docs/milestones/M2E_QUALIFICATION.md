@@ -6,10 +6,17 @@
 **M2-E IS NOT CLOSED.** 021-D Executive validation has not begun, nothing is
 merged, tagged or published, and no functional combat exists.
 
-**ONE QUALIFICATION ITEM FAILS AND IT REQUIRES DISPOSITION** — the inherited
-`world-visibility` Mesen item, §4 below. It is diagnosed in full, the engine's
-behaviour is measured unchanged to within one cycle, and **nothing was weakened
-to clear it**.
+**THE MESEN GATE NOW PASSES COMPLETE: 47 items, 2,410 checks, 0 items failed.**
+
+**ONE ITEM FAILED WHEN THIS REPORT WAS FIRST WRITTEN AND THAT FAILURE IS NOT
+ERASED.** The inherited `world-visibility` item failed on the frozen candidate
+`3cc48cf`; 021-C.1 investigated it, 021-C.2 replaced its **proxy** criterion
+with a **direct** one, and §4 below carries the original failing output, the
+investigation, the corrected contract and the 29th control objective that now
+holds the corrected oracle honest. **The oracle was made STRICTER, not
+weaker** — the bound 021-C.1 forbade raising was removed rather than
+loosened — and **no production executable changed at any point**: the ROM is
+`3a78f482…` on the frozen candidate and on the corrected revision alike.
 
 ---
 
@@ -18,7 +25,9 @@ to clear it**.
 | | |
 |---|---|
 | branch | `m2e-scene-overlay` |
-| **candidate revision** | **`3cc48cf9e631d8245b298f846a1047b6f3674623`** |
+| 021-C frozen candidate | `3cc48cf9e631d8245b298f846a1047b6f3674623` |
+| **final qualification revision** | **`33c1f17`** — the corrected visibility oracle and its 29th control |
+| what separates them | **six files: one harness script, two control scripts, the control driver and two investigation tools.** Zero changes under `src/`, `Makefile` or `config/` — verified by `git diff --stat` |
 | working tree | **clean**, 0 modified files |
 | **production ROM** | **`3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba`** |
 | diagnostic ROM | `784cff3ec3de3121766bc982f3b9a2696e6b0e75f528ccdd1185ca6a6a8423a7` |
@@ -28,7 +37,9 @@ to clear it**.
 | Python | 3.15.2 |
 
 The production ROM identity matches the one 021-C §4 names. **No executable
-change was made during 021-C**, so the frozen revision was never re-established.
+change was made during 021-C or 021-C.2**, so the ROM identity is unchanged
+across the whole qualification — including across the revision change §13a
+reconciles.
 
 Evidence: `evidence/m2e-qual/`, separate from 021-A's `evidence/m2e-overlay/`
 and 021-B's `evidence/m2e-impl/`.
@@ -122,15 +133,18 @@ is how the 578/579 distinction was initially missed.
 
 `make mesen-qualify` equivalent, pinned Mesen 2.1.1, all items.
 
-| | M2-D accepted | candidate |
-|---|--:|--:|
-| items | 44 | **47** |
-| checks | 2,022 | **2,410** |
-| items failed | 0 | **1** (§4) |
+| | M2-D accepted | frozen candidate `3cc48cf` | **final `33c1f17`** |
+|---|--:|--:|--:|
+| items | 44 | **47** | **47** |
+| checks | 2,022 | **2,410** | **2,410** |
+| items failed | 0 | **1** (§4) | **0** |
 
 **All 44 accepted items are retained** and the three new overlay items add
-**388 checks**. Evidence: `evidence/m2e-qual/mesen_full.log`, blobs and JSON
-under `build/evidence/{authentic,instrumented}/`.
+**388 checks**. The complete 47-item suite was re-executed on the corrected
+revision and reports `47 items, 2410 checks, 0 items failed`. Evidence:
+`evidence/m2e-qual/mesen_full.log` (the **original**, retaining the failure)
+and the corrected run, blobs and JSON under
+`build/evidence/{authentic,instrumented}/`.
 
 ### 3.1 Production-authentic — `world-overlay`, 58 checks, 0 failed
 
@@ -209,16 +223,24 @@ rounds, plus `mmc3_ram_prot`, all unchanged.
 
 ---
 
-## 4. The one failing item — `world-visibility`, requiring disposition
+## 4. `world-visibility` — the original failure, the investigation, and the corrected oracle
 
-**An INHERITED item, not one of the three added.** It passes on the accepted
-baseline and fails on this candidate, so the change is mine.
+**THIS ITEM FAILED AND THE FAILURE IS RETAINED HERE, NOT ERASED.** What follows
+is, in order: the failure exactly as it was first reported on the frozen
+candidate `3cc48cf` (§4, below); the 021-C.1 investigation that diagnosed it
+(§4a); the 021-C.2 correction to the oracle (§4b); and the results on the
+baseline, the candidate and two negative controls (§4c). **It did not "pass
+before correction" and is not presented as having done so.**
 
-| | baseline `fad70a8` | candidate `3cc48cf` |
+**An INHERITED item, not one of the three added.** As first run it passed on the
+accepted baseline and failed on the candidate.
+
+| | baseline `fad70a8` | frozen candidate `3cc48cf` |
 |---|---|---|
 | `world-visibility` | **24 checks, 0 failed** | 24 checks, **1 failed** |
 
-The failing check is `shadowOnWhileFlat <= 1` on **pass 2 of 3**:
+Original output retained at `evidence/m2e-qual/mesen_full.log`. The failing
+check was `shadowOnWhileFlat <= 1` on **pass 2 of 3**:
 
 ```
 FAIL visibility: pass 2 the ppu_mask SHADOW claimed rendering on 2 flat
@@ -260,11 +282,14 @@ is zero. The failing check is a **proxy** whose stated reasoning ("two or more
 would mean the register really lagged a whole frame") is an inference from a
 frame-granular count with a 436-cycle margin.
 
-### What was deliberately NOT done
+### What was deliberately NOT done, during 021-C
 
 **The bound was not touched.** Weakening a proxy oracle to clear a result is
-what 021-C §8.2 forbids in the analogous case, and the candidate is frozen. No
-executable change was made either: the engine is correct.
+what 021-C §8.2 forbids in the analogous case, and the candidate was frozen. No
+executable change was made either: the engine is correct. The item was reported
+for disposition rather than cleared, which is how 021-C.1 and then 021-C.2 came
+to be assigned. **021-C.2 did not raise the bound either** — §4b replaced the
+proxy with a direct criterion and the result is stricter, not looser.
 
 ### What has not been isolated
 
@@ -276,17 +301,123 @@ guard's 6 cycles (`lda bt_phase` + `bne`) and the reload branch's 6
 is of the right order, **but the specific contribution is not isolated** and
 this report does not claim it is.
 
-### Options for disposition
+### 4a. The 021-C.1 investigation — the chronology, measured
 
-1. **Accept as a recorded limitation** — a frame-granularity proxy with a
-   1.5%-of-a-frame margin, tipped by a one-cycle change, with the direct
-   consequence measured absent. *Recommended.*
-2. **Re-derive the bound** from this evidence. Test-side only, no executable
-   change — but it moves the frozen revision and repeats the affected gates.
-3. **Isolate the phase origin first**, then decide.
+The question 021-C.1 set was whether the two shadow-on observations were a real
+one-frame register lag or an artifact of **where in the frame the harness
+sampled**. Instruction-level tracing of both builds answers it.
 
-Evidence: `evidence/m2e-qual/world_visibility_disposition.txt` carries both
-builds' complete 24-check lists side by side.
+**On the failing pass the two builds are identical.** `tools/investigate_visibility.py`:
+
+| | baseline `fad70a8` | candidate | Δ |
+|---|---|---|--:|
+| `ppu_mask` SHADOW written | frame 168, cycle **12,285** | frame 168, cycle **12,285** | **0** |
+| physical `$2001` written | frame 168, cycle **27,418** | frame 168, cycle **27,418** | **0** |
+| shadow → register delay | **15,133 cyc** | **15,133 cyc** | **0** |
+
+15,133 cycles is **0.5081 of a frame**, and both writes land in **the same
+frame** — the register does **not** lag a whole frame, and no frame boundary
+falls between them. The register write is **24 cycles past the start of
+vblank** (frame cycle 27,394), which is `ppu_render_on` tail-calling
+`frame_begin`, waiting for vblank and writing PPUMASK directly — exactly as
+CLAUDE.md records.
+
+**So the shadow is on, for half a frame, inside the forced-blank interval, by
+design.** Any frame-granular sampler that happens to read twice inside that
+window counts 2; read once and it counts 1. That is the whole defect in the
+old criterion, and it is a property of the sampler, not of the ROM.
+
+**The sampling-phase source.** `tools/measure_scene_load.py` on both builds
+gives the worst scene load as **799,969 vs 799,970 cycles** and the worst
+visible blank as **773,869 vs 773,870** — one cycle each, **25.99 frames on
+both**, which sits **436 cycles short of a 26-frame boundary** (1.5% of a
+frame). A one-cycle change is enough to move which side of a frame boundary a
+`H.wait(1)` lands on. The **specific** instruction contributing the cycle is
+**not isolated** and this report does not claim it is; what is established is
+that the forced-blank interval itself did not change.
+
+**Direct consequence verification (021-C.1 §4).** The destination picture
+completes at **Mesen frame 207** on the candidate and **206** on the baseline —
+one frame later, in a build whose blank is one cycle longer. A **newly rendered
+black frame** is distinguished from a **previously completed forced-blank
+frame** by the register, not the shadow: `experiment_visibility_phase.lua`
+reproduced the count of 2 and found the **physical register reading `$00` on
+both samples**, consecutive, with **REGISTER-on-while-flat = 0 on both
+builds**. Authentic execution was preserved throughout — observation only, no
+emulated memory written and no state injected.
+
+Evidence: `evidence/m2e-qual/world_visibility_disposition.txt` (both builds'
+complete 24-check lists side by side, plus the investigation appended under
+021-C.1).
+
+### 4b. The corrected oracle contract — 021-C.2
+
+`tools/container/harness/qualify_world_visibility.lua` was **modified, not
+replaced**, and the reason is documented at the site with the cycle figures
+above.
+
+**Removed.** `H.check(shadowOnWhileFlat <= 1, …)` — a proxy with a
+1.5%-of-a-frame margin. 021-C.1 forbade raising the bound to 2 and the bound
+was **not** raised; the criterion was **replaced by a direct one**.
+
+**Added.** `registerBits()`, reading `ppu.mask.backgroundEnabled` and
+`ppu.mask.spritesEnabled` from `emu.getState()` — the **physical** register,
+not the ROM's shadow byte.
+
+**The register observation is attributed to the COMPLETED video frame.**
+`emu.getScreenBuffer()` returns the last *completed* frame, so the sampling
+loop brackets it: `regEntering` is the previous sample's register state and
+`regNow` is this sample's, and a violation is counted **only when both show
+rendering enabled**. A frame that was already black before rendering was
+switched on cannot be charged to it, and a frame drawn with the bits on for its
+whole duration cannot escape.
+
+**The assertion is now `registerOnWhileFlat == 0`** — zero completed flat
+frames rendered with the PPUMASK rendering bits enabled, reported as *"a real
+black frame"*.
+
+**`shadowOnWhileFlat` is retained as logged diagnostic evidence** and asserts
+nothing, which is what 021-C.1 §5 required.
+
+**Every other inherited assertion is preserved unchanged** — the map changed,
+the flat-frame count is large enough that sampling did not start late, the
+destination became visible after the forced-blank interval, zero flat frames
+*after* visibility, no missed frame deadline, and no fade left part way
+through. **Authentic execution is preserved**; the script still declares
+`H.mode("authentic")`. **No production assembly, linker configuration or
+gameplay was altered.**
+
+### 4c. Results — baseline, candidate and both controls
+
+| build / variant | `world-visibility` | the intended assertion |
+|---|---|---|
+| **accepted M2-D baseline `fad70a8`** | **24 checks, 0 failed** | `registerOnWhileFlat == 0`, all 3 passes |
+| **M2-E candidate `33c1f17`** | **24 checks, 0 failed** | `registerOnWhileFlat == 0`, all 3 passes |
+| `break_visibility_black_frame` (29a) | **24 checks, 10 failed** | **FAILS all 3 passes: 212 / 214 / 214 real black frames** |
+| `break_visibility_transient_black` (29b) | **24 checks, 5 failed** | **FAILS all 3 passes: exactly 1 real black frame each** |
+
+The corrected oracle therefore passes the build the old one passed, passes the
+build the old one failed, and **fails a deliberately broken one through the
+named assertion** — 3 of 29a's 10 failing checks and 3 of 29b's 5 are the
+register criterion itself, quoted verbatim in the control logs.
+
+**29b is the one that matters for strictness.** 021-C.2 §4 required proof that
+the corrected oracle catches a **transient one-frame** rendering defect and not
+only a permanently black destination. 29b clears `fade_level` one frame *after*
+`load_scene` rather than before, so the destination is black for **exactly one
+completed frame** and correct thereafter — and the oracle reports exactly 1,
+three times out of three, while `became` and `lateFlat` still pass. **A
+one-frame defect is visible to this criterion and was invisible to the old
+one.**
+
+29b also trips two collateral checks on pass 1 (the map did not change, and
+only 1 flat frame was observed where ~27 are expected), which are artifacts of
+the control's altered timing rather than the criterion; they are reported here
+rather than filtered out.
+
+Evidence: `evidence/m2e-qual/control_visibility_black_frame.txt`,
+`control_visibility_transient_black.txt`, their must-pass halves, and
+`control_visibility_sweep.txt`.
 
 ---
 
@@ -459,7 +590,7 @@ counters, and `entry_*`/`trans_sup_*` which the return deliberately writes.
 
 ---
 
-## 8. Negative controls — 28 of 28 discriminating
+## 8. Negative controls — 29 of 29 discriminating
 
 ### 8.1 The nine overlay controls
 
@@ -531,11 +662,47 @@ Re-run on the frozen revision. `evidence/m2e-qual/inherited_controls.log`.
 | "too broad" must-pass failures | **0** |
 | driver exit | **0** |
 
-**Total inventory: 19 + 9 = 28 controls, all discriminating on both halves.**
-The gate additionally runs `HostNegativeControlAnchors`, which applies every
-control's patch to a copy of the sources and checks every driver key names a
-class or method that exists — the mandatory anchor and zero-test guards of
-020-G §4 are preserved and passing.
+### 8.4 The 29th objective — the visibility oracle's own control
+
+**A corrected oracle needs its own control, or the correction is unverified.**
+021-C.2 §4 required the visibility control be retained, formally qualified and
+integrated into the maintained inventory as the 29th objective. It is
+registered in `tools/run_overlay_controls.py` and runs in that driver, so the
+anchor and zero-test guards apply to it like any other.
+
+| # | control | must FAIL — selection and outcome | must PASS — selection and outcome |
+|--:|---|---|---|
+| 29a | `visibility_black_frame` | **mesen** `world-visibility` — failed through the intended assertion, **212 / 214 / 214** real black frames across 3 passes | `HostHarnessHygiene` — **8 passed** |
+| 29b | `visibility_transient_black` | **mesen** `world-visibility` — failed through the intended assertion, **exactly 1** real black frame per pass | `HostHarnessHygiene` — **8 passed** |
+
+**A new check kind was needed.** The driver gained `mesen()`, which runs a
+pinned Mesen item in the mutated worktree and requires the failure text to
+contain `"drawn with the PPUMASK rendering bits enabled"` — a generic item
+failure is not evidence, the same rule the static controls already obey. The
+must-pass half is `HostHarnessHygiene`, which asserts every harness script
+declares its execution mode and that instrumented scripts are documented —
+so a control cannot pass by quietly breaking the harness contract.
+
+**Two of this report's own numbers come from fixing the driver.** The first run
+of both controls reported `NOT PROVEN` for reasons that had nothing to do with
+the oracle: `HostHarnessHygiene` selected **no tests** (wrong file pattern), and
+the worktree cleanup hid its own failure behind `shutil.rmtree(…,
+ignore_errors=True)` — an aborted Mesen run leaves
+`.mesen-home/.config/Mesen2/Debugger` without owner write permission, so the
+removal raised `PermissionError`, the stale directory survived, and
+`isolated_build.sh` correctly refused it with `FATAL: … already exists`. Both
+are corrected: the driver now uses a **unique worktree path per run** and
+**reports** a cleanup it could not perform. **A control that cannot build is
+not a control that discriminates**, and the summary line said `BUILD FAILED`
+rather than anything about rendering — which is why 020-G §4's rule to read the
+per-control halves rather than the summary is what caught it.
+
+**Total inventory: 19 inherited + 9 overlay + 1 visibility (two variants) = 29
+controls, all discriminating on both halves.** The gate additionally runs
+`HostNegativeControlAnchors`, which applies every control's patch to a copy of
+the sources and checks every driver key names a class or method that exists —
+the mandatory anchor and zero-test guards of 020-G §4 are preserved and
+passing.
 
 ---
 
@@ -745,8 +912,9 @@ New, recorded:
 
 ## 13. Corrective changes and commit inventory
 
-**No executable change was made during 021-C**, so the frozen revision was never
-re-established and no gate was repeated for that reason.
+**No PRODUCTION executable change was made during 021-C, 021-C.1 or 021-C.2.**
+The frozen revision moved once, for qualification-only reasons, and §13a
+reconciles what that does and does not invalidate.
 
 Branch `m2e-scene-overlay`, from `3606e7c` (021-A.1), itself from `fad70a8`.
 
@@ -764,9 +932,50 @@ Branch `m2e-scene-overlay`, from `3606e7c` (021-A.1), itself from `fad70a8`.
 | `802b440` | **021-C** | the Executive-validation package tool |
 | `8652aaa` | **021-C** | the candidate package |
 | `3a7b594` | **021-C** | the frozen gate and §8.2's matched poison workload |
-| **`3cc48cf`** | **021-C** | the frozen negative-control sweep — **the frozen candidate** |
+| `3cc48cf` | **021-C** | the frozen negative-control sweep — the 021-C frozen candidate |
+| `39b5ba9` | **021-C** | the formal technical qualification report |
+| `0fab7e5` | **021-C.1** | the world-visibility exception investigation |
+| **`33c1f17`** | **021-C.2** | **the register-based visibility criterion, and its 29th control** |
 
-021-C's code changes are **test, harness, tooling and documentation only**.
+021-C's, 021-C.1's and 021-C.2's code changes are **test, harness, tooling and
+documentation only**.
+
+### 13a. Evidence applicability across the qualification-only revision change
+
+021-C.2 §5 permits not repeating an unaffected expensive gate when its
+applicability is established through **unchanged executable artifacts,
+unchanged relevant test code and documented source differences**, and requires
+that authorization be invalidated if production executable code changes. It did
+not.
+
+**The complete source difference `3cc48cf..33c1f17` is six files.** Measured
+with `git diff --stat`, not asserted:
+
+| file | kind |
+|---|---|
+| `tools/container/harness/qualify_world_visibility.lua` | the corrected oracle |
+| `tools/break_visibility_black_frame.py` | control 29a |
+| `tools/break_visibility_transient_black.py` | control 29b |
+| `tools/run_overlay_controls.py` | the driver's `mesen()` kind, the two registrations, the worktree fix |
+| `tools/container/harness/experiment_visibility_phase.lua` | 021-C.1 investigation instrumentation |
+| `tools/investigate_visibility.py` | 021-C.1 investigation tool |
+
+**`git diff --stat 3cc48cf..33c1f17 -- src Makefile config` is EMPTY.** No
+production assembly, no linker configuration, no build rule and no asset.
+
+| claim | re-executed at `33c1f17`? | why it applies |
+|---|---|---|
+| production ROM `3a78f482…` | **yes** | rebuilt and hashed; **byte-identical** |
+| **47-item Mesen suite** | **yes — 47 items, 2,410 checks, 0 items failed** | not inherited; re-run in full |
+| 1,287-test parallel gate | **no** | the ROM is byte-identical and **no file under `tests/` differs**; the only changed test-adjacent code is harness and control infrastructure, which §5 required be covered — and it was, by the 614-host-test run and the two controls below |
+| 614 host tests | **yes — `Ran 614 tests … OK`, 5.2 s, at `33c1f17`** | covers `HostHarnessHygiene` and `HostNegativeControlAnchors`, the two guards that govern the changed infrastructure |
+| 29 negative controls | **19 + 9 at `3cc48cf`, 29a/29b at `33c1f17`** | the inherited and overlay controls patch files that did not change; the two new ones are new |
+| determinism, resources, timing (§9–§11) | **no** | every figure derives from the ROM, the map file and the debug file, all byte-identical |
+| reproducibility (§12) | **no** | same artifacts |
+
+**If production executable code had changed, this authorization would be
+invalid and the matter would return for Manager disposition.** It did not, and
+the ROM hash is the evidence.
 
 ---
 
@@ -777,9 +986,9 @@ the README states in those words.
 
 | | |
 |---|---|
-| production ROM | `jrpg-engine-demo.nes`, **`3a78f482…`** — identical to the built artifact |
+| production ROM | `jrpg-engine-demo.nes`, **`3a78f482…`** — identical to the built artifact, re-verified at `33c1f17` |
 | build manifest | `jrpg-engine-demo-manifest.json` |
-| checksums | `SHA256SUMS.txt` over every ROM, capture and manifest |
+| checksums | `SHA256SUMS.txt` over every ROM, capture and manifest — **re-verified, 7 of 7 `OK`, `sha256sum -c` exit 0** |
 | captures | 5, from the **authentic** Mesen run |
 | controller instructions | exploration and battle, including the entry gesture and that entry is refused mid-step |
 
@@ -791,8 +1000,14 @@ evidence directories are likewise unmodified.
 
 ## 15. Stop condition
 
-Formal technical qualification is complete except for §4's single item, which is
-reported for disposition rather than resolved unilaterally.
+**Formal technical qualification is complete.** The Mesen gate passes in full —
+47 items, 2,410 checks, 0 items failed — with the one item that previously
+failed now resolved by a **stricter** oracle (§4b) that is itself held honest
+by the 29th control objective (§8.4). The production ROM is unchanged at
+`3a78f482…` throughout.
+
+**The original failure is retained** at `evidence/m2e-qual/mesen_full.log` and
+in §4; it is not represented as having passed before correction.
 
 **021-D Executive validation is not begun. Nothing is merged, tagged, published
 or closed. M2-F is not begun.** All architectural and resource restrictions

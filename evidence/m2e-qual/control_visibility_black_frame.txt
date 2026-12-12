@@ -1,0 +1,20 @@
+[world-visibility] authentic: exit 1 (at least one assertion failed (see the report)), 24 checks, 10 failed, 5.0s
+   FAIL visibility: pass 1 the destination became visible after the forced-blank interval
+   FAIL visibility: pass 1 212 completed flat frame(s) were drawn with the PPUMASK rendering bits enabled -- a real black frame (got 212, want 0)
+   FAIL visibility: pass 1 showed 120 flat frames AFTER the scene was visible (got 120, want 0)
+   FAIL visibility: pass 2 the destination became visible after the forced-blank interval
+   FAIL visibility: pass 2 214 completed flat frame(s) were drawn with the PPUMASK rendering bits enabled -- a real black frame (got 214, want 0)
+   FAIL visibility: pass 2 showed 120 flat frames AFTER the scene was visible (got 120, want 0)
+   FAIL visibility: pass 3 the destination became visible after the forced-blank interval
+   FAIL visibility: pass 3 214 completed flat frame(s) were drawn with the PPUMASK rendering bits enabled -- a real black frame (got 214, want 0)
+   FAIL visibility: pass 3 showed 120 flat frames AFTER the scene was visible (got 120, want 0)
+   FAIL visibility: a diagnostic selection must not leave a fade part way through (got 4, want 0)
+
+1 items, 24 checks, 1 items failed
+  FAILED world-visibility
+     FAIL visibility: pass 1 the destination became visible after the forced-blank interval
+     FAIL visibility: pass 1 212 completed flat frame(s) were drawn with the PPUMASK rendering bits enabled -- a real black frame (got 212, want 0)
+     FAIL visibility: pass 1 showed 120 flat frames AFTER the scene was visible (got 120, want 0)
+     FAIL visibility: pass 2 the destination became visible after the forced-blank interval
+     FAIL visibility: pass 2 214 completed flat frame(s) were drawn with the PPUMASK rendering bits enabled -- a real black frame (got 214, want 0)
+summary written to /tmp/ctl-mesen-world-visibility/qualification-summary.json

@@ -1,0 +1,15 @@
+[world-visibility] authentic: exit 1 (at least one assertion failed (see the report)), 24 checks, 5 failed, 2.3s
+   FAIL visibility: pass 1 changed the map (got false, want true)
+   FAIL visibility: pass 1 observed only 1 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
+   FAIL visibility: pass 1 1 completed flat frame(s) were drawn with the PPUMASK rendering bits enabled -- a real black frame (got 1, want 0)
+   FAIL visibility: pass 2 1 completed flat frame(s) were drawn with the PPUMASK rendering bits enabled -- a real black frame (got 1, want 0)
+   FAIL visibility: pass 3 1 completed flat frame(s) were drawn with the PPUMASK rendering bits enabled -- a real black frame (got 1, want 0)
+
+1 items, 24 checks, 1 items failed
+  FAILED world-visibility
+     FAIL visibility: pass 1 changed the map (got false, want true)
+     FAIL visibility: pass 1 observed only 1 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
+     FAIL visibility: pass 1 1 completed flat frame(s) were drawn with the PPUMASK rendering bits enabled -- a real black frame (got 1, want 0)
+     FAIL visibility: pass 2 1 completed flat frame(s) were drawn with the PPUMASK rendering bits enabled -- a real black frame (got 1, want 0)
+     FAIL visibility: pass 3 1 completed flat frame(s) were drawn with the PPUMASK rendering bits enabled -- a real black frame (got 1, want 0)
+summary written to /tmp/ctl-mesen-world-visibility/qualification-summary.json

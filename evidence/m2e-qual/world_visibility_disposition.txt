@@ -1330,3 +1330,77 @@ Mesen     : 2.1.1, pinned image nes-jrpg-mesen:2.1.1, same controller sequence
     PASS visibility: no frame deadline was missed (got 0, want 0)
     FAIL visibility: a diagnostic selection must not leave a fade part way through (got 4, want 0)
   defect-control worktree retained at: /tmp/vis-black-5241
+
+================================================================================
+021-C.2 -- FINAL DISPOSITION: THE REGISTER-BASED CRITERION
+================================================================================
+
+Assignment 021-C.2 authorised replacing the proxy criterion with a direct one.
+Starting revision 0fab7e5; corrected revision 33c1f17. The locked production
+ROM 3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba is
+BYTE-IDENTICAL across the change -- git diff --stat 3cc48cf..33c1f17 -- src
+Makefile config is EMPTY.
+
+WHAT WAS REMOVED
+    H.check(shadowOnWhileFlat <= 1, ...)
+  A frame-granular proxy. The bound was NOT raised to 2 (021-C.1 forbade that);
+  the criterion was replaced.
+
+WHAT WAS ADDED
+    registerBits() reads ppu.mask.backgroundEnabled and
+    ppu.mask.spritesEnabled from emu.getState() -- the PHYSICAL register.
+
+  emu.getScreenBuffer() returns the last COMPLETED frame, so the sampling loop
+  brackets that frame: regEntering (the previous sample) and regNow (this
+  sample). A violation is counted ONLY when BOTH show rendering enabled.
+
+    H.checkEq(registerOnWhileFlat, 0,
+              "... completed flat frame(s) were drawn with the PPUMASK
+               rendering bits enabled -- a real black frame")
+
+  shadowOnWhileFlat is RETAINED in the log as diagnostic evidence and asserts
+  nothing. Every other inherited assertion is preserved. H.mode("authentic")
+  is unchanged: observation only, no emulated memory written, no state
+  injected.
+
+RESULTS
+  accepted M2-D baseline fad70a8   24 checks, 0 failed
+  M2-E candidate 33c1f17           24 checks, 0 failed
+  full Mesen suite at 33c1f17      47 items, 2410 checks, 0 items failed
+
+NEGATIVE CONTROLS -- the 29th objective, two variants
+  29a break_visibility_black_frame      (permanent black destination)
+      world-visibility: 24 checks, 10 failed
+      intended assertion FAILS all three passes:
+        pass 1  212 completed flat frame(s) ... a real black frame
+        pass 2  214
+        pass 3  214
+      must-pass HostHarnessHygiene: 8 passed
+      -> DISCRIMINATING
+
+  29b break_visibility_transient_black  (ONE black frame, then correct)
+      world-visibility: 24 checks, 5 failed
+      intended assertion FAILS all three passes with EXACTLY 1 each:
+        pass 1  1 completed flat frame(s) ... a real black frame
+        pass 2  1
+        pass 3  1
+      "became" and "lateFlat" still PASS, which is the point: the defect is
+      transient and the old criterion could not see it.
+      Collateral on pass 1 only (artifacts of the control's altered timing,
+      reported rather than filtered): "changed the map (got false, want true)"
+      and "observed only 1 flat frames".
+      must-pass HostHarnessHygiene: 8 passed
+      -> DISCRIMINATING
+
+  Both controls reported NOT PROVEN on their first run for reasons unrelated
+  to the oracle: HostHarnessHygiene selected no tests (wrong file pattern),
+  and run_overlay_controls.py's worktree cleanup hid a PermissionError behind
+  shutil.rmtree(..., ignore_errors=True) -- an aborted Mesen run leaves
+  .mesen-home/.config/Mesen2/Debugger without owner write permission, so the
+  stale directory survived and isolated_build.sh correctly refused it with
+  "FATAL: ... already exists; remove it first". The driver now uses a unique
+  worktree path per run and reports a cleanup it could not perform.
+
+THE ORIGINAL FAILURE IS NOT ERASED. evidence/m2e-qual/mesen_full.log retains
+the failing 47-item run; evidence/m2e-qual/mesen_full_corrected.log is the
+passing one. M2E_QUALIFICATION.md section 4 carries both in order.

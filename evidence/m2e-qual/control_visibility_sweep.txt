@@ -1,0 +1,32 @@
+======================================================================
+CONTROL: visibility_black_frame  (break_visibility_black_frame.py -> world)
+======================================================================
+  built: :...
+  ok  MUST FAIL  mesen:world-visibility: failed through the intended assertion (15 failing check(s))
+  ok  MUST PASS  unit:HostHarnessHygiene: 8 test(s) passed
+  -> DISCRIMINATING
+  worktree kept at /tmp/overlay-control-visibility_black_frame-2347
+
+======================================================================
+SUMMARY
+======================================================================
+  visibility_black_frame DISCRIMINATING
+
+all 1 controls discriminate, both halves.
+=== rc_29a=0
+======================================================================
+CONTROL: visibility_transient_black  (break_visibility_transient_black.py -> world)
+======================================================================
+  built: :...
+  ok  MUST FAIL  mesen:world-visibility: failed through the intended assertion (10 failing check(s))
+  ok  MUST PASS  unit:HostHarnessHygiene: 8 test(s) passed
+  -> DISCRIMINATING
+  worktree kept at /tmp/overlay-control-visibility_transient_black-3282
+
+======================================================================
+SUMMARY
+======================================================================
+  visibility_transient_black DISCRIMINATING
+
+all 1 controls discriminate, both halves.
+=== rc_29b=0
