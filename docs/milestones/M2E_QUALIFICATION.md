@@ -896,7 +896,12 @@ sprite masking exists to account for).
 
 New, recorded:
 
-1. **`world-visibility` fails on this candidate** — §4, awaiting disposition.
+1. **`world-visibility` failed on the 021-C frozen candidate `3cc48cf`** — and
+   was **RESOLVED** by 021-C.2's register-based criterion, §4b. This entry was
+   written when it was awaiting disposition and is corrected rather than
+   deleted; the original failing output is retained at
+   `evidence/m2e-qual/mesen_full.log`. **What remains open is item 5**, the
+   phase shift's origin.
 2. **Three dead allocations retained by decision D3**: `attr_buf` 64 B,
    `scene_tmp`'s upper 15 B, `str_sel` 1 B. `world_render_view` remains
    `.global` and in the Lua prelude with no caller.

@@ -1,9 +1,18 @@
-# M2-E scene overlay — Executive validation CANDIDATE
+# M2-E scene overlay — the ACCEPTED release package
 
-> **THIS IS A QUALIFICATION CANDIDATE, NOT AN ACCEPTED RELEASE.** Assignment
-> 021-C §13. Executive validation has **not** begun, M2-E is **not** closed,
-> and 021-D has **not** been released. Nothing here has been merged, tagged or
-> published.
+> **THIS IS THE HEADQUARTERS-ACCEPTED M2-E RELEASE PACKAGE.** Executive
+> validation passed **ten of ten** checks and Headquarters accepted revision
+> **`d1ca441ef166f77aa15db3e85d07c6d453e24c21`**; M2-E is **closed**
+> (`docs/milestones/M2E_CLOSURE.md`, assignment 021-F).
+>
+> The ROM in this directory is **byte-identical** to the accepted artifact
+> `3a78f482…` and to a clean rebuild of the accepted revision. Only this
+> status text changed on acceptance — **the ROM, the manifest and the captures
+> were not regenerated**, so the provenance line under "The build" below still
+> names the revision the package was *produced* at.
+>
+> **Nothing has been published remotely.** Publication is reserved for the
+> Executive.
 
 **NO COMBAT IS IMPLEMENTED, AND NONE IS MEANT TO BE.** M2-E is a *memory*
 milestone. The battle scene is M2-D's, unchanged in behaviour and appearance.

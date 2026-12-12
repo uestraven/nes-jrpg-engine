@@ -1,0 +1,67 @@
+=== clean rebuild verification, 021-F section 6
+revision: d1ca441ef166f77aa15db3e85d07c6d453e24c21
+
+size 786448 bytes  build/jrpg-engine-demo.nes
+3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba  build/jrpg-engine-demo.nes
+expected  3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba
+byte-IDENTICAL to release-m2e/jrpg-engine-demo.nes
+
+NES 2.0 header: mapper 4 (MMC3), submapper 0, PRG 512 KiB, CHR 256 KiB,
+horizontal mirroring, battery YES, PRG-NVRAM 8192 bytes, timing 0 (NTSC)
+
+--- resource verdict
+INTERNAL RAM -- 2 KiB, from the build's own ld65 map
+  ZEROPAGE        166
+  BSS             686
+  OAM             256
+  PPUQUEUE        256
+  stack page      256
+  committed      1620 of 2048
+  unallocated     428   (20.9%)
+
+  M1-D.0 reservation: 512 bytes, of which 97 drawn (assignment 019 §3 approves up to 124)
+  remaining reservation     415
+  unreserved surplus         13   (§3: must stay 13)
+  VERDICT: HELD -- the draw is authorised and the surplus is intact
+
+PRG ROM -- linked code and data
+  HEADER           16
+  VECTORS           6
+  CODE           1493
+  RODATA           64
+  DMCSAMPLE        65
+  WORLD          6551
+  WORLDRO         328
+  WORLD2         2487
+  WORLDRO2        183
+  RESTILE         119
+  RESSPR           16
+  RESMAP         6351
+  BANK04         6020
+  total used    23699
+
+CHR ROM         262144
+
+ROM file        786448 bytes (jrpg-engine-demo.nes)
+
+--- after the complete 'make all' at the integration revision
+3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba  build/jrpg-engine-demo.nes
+784cff3ec3de3121766bc982f3b9a2696e6b0e75f528ccdd1185ca6a6a8423a7  build/m0-diagnostics.nes
+6ebb1966c6ff4deafd5956543edd90ae28c0ca8c647ce071a2fa6ea693195736  build/jrpg-overlay-fixture.nes
+host tests: Ran 614 tests ... OK (0 skipped)
+
+--- release package verification
+jrpg-engine-demo-manifest.json: OK
+jrpg-engine-demo.nes: OK
+world-overlay-overlay-battle-composed.png: OK
+world-overlay-overlay-battle-recomposed.png: OK
+world-overlay-overlay-explore-after-streaming.png: OK
+world-overlay-overlay-explore-east-clamp.png: OK
+world-overlay-overlay-explore-restored-first-frame.png: OK
+
+--- prior release packages vs pre-integration inventories
+  release: UNCHANGED (128 files)
+  release-demo: UNCHANGED (9 files)
+  release-engine: UNCHANGED (38 files)
+  release-m2d: UNCHANGED (34 files)
+  evidence/owner-validation: UNCHANGED (3 files)
