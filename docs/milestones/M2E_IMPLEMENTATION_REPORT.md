@@ -392,8 +392,26 @@ All run on this revision against the ROMs built from it. Raw output is in
 | `test_emulated_overlay.py` (new) | **19** | **OK** |
 | `test_emulated_battle.py` | **86** | **OK** |
 
-**Baseline before 021-B was 610 host** (579 at 021-A plus 031 added across
-021-A.1 and this assignment's stages); the inventory only grows.
+**CORRECTED HOST-TEST ARITHMETIC** (021-C §9). The figure this report first
+gave — "baseline before 021-B was 610" — was wrong twice over: 610 was an
+intermediate count taken part-way through this assignment, not a baseline, and
+021-A.1 added no host test at all. Measured, with **all** build artifacts
+present in every case:
+
+| revision | host tests | |
+|---|--:|---|
+| `334c5eb` — M2-D closure | **578** | the accepted M2-D baseline |
+| `46aa581` — 020-G closure | **579** | **+1**: `test_control_validation_is_mandatory_for_a_qualification` |
+| `fad70a8` — the merge, and 021-A's baseline | **579** | tree identical to `46aa581`; 021-A and 021-A.1 added none |
+| `f84c86d` — this implementation | **614** | **+35**, all in `test_host_world.py` |
+
+**The host count depends on which build artifacts exist, not only on the
+source**, and that is worth recording because it invalidates a careless
+comparison. `test_host_memory_map.py`, `test_host_signatures.py`,
+`test_host_assets.py` and `test_host_rom.py` generate cases per ROM target, so
+a worktree that built only `make world` reports **525** at the very revision
+that reports **579** after `make all`. Any inventory figure must state the
+build state it was taken in.
 
 ### New test classes
 
