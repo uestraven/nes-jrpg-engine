@@ -155,15 +155,28 @@ scene is never entered from a half-finished movement.
 
 | Input | Effect |
 |---|---|
-| **UP / DOWN** | move the command cursor (wraps both ways) |
-| | the **`>`** to the left of the command list is your current selection |
+| **UP / DOWN** | move the selection cursor (wraps both ways) |
+| **LEFT / RIGHT** | **change the acting party member** — occupied slots only |
 | **A** | choose |
-| **B** | cancel — back out of a submenu or of targeting |
-| **LEFT / RIGHT** | choose a target |
-| **SELECT** (in the menu) | **change the battlefield ENVIRONMENT** |
-| **B held + SELECT** (in the menu) | **change the enemy FORMATION** |
-| **SELECT** (in a submenu) | toggle **single / all-target** |
+| **B** | cancel — back to whichever list you came from |
+| **SELECT** *while choosing a target* | **toggle single / all targets**, where the ability allows it |
+| **SELECT** in the command menu | change the battlefield **ENVIRONMENT** |
+| **B held + SELECT** in the command menu | change the enemy **FORMATION** |
 | **START** | **leave the battle and return to exploration** |
+
+**ONE CURSOR, AND IT FOLLOWS WHAT YOU ARE CHOOSING.** It marks the selected
+command; choosing MAGIC or SKILL replaces the command list with the ability
+list and the cursor moves into it; choosing a target hides the menu cursor
+entirely and puts a pointer beside the target. During an action animation
+there is no cursor at all. Two selection cursors are never on screen together.
+
+**THE ACTING MEMBER IS THE ONE WHOSE NAME IS YELLOW**, and it also stands
+eight pixels forward. Press LEFT or RIGHT to hand the turn to another member.
+
+**WHICH ABILITIES AIM WHERE.** `ATTACK` targets one enemy. In the ability
+list, **FLAME and FROST aim at the enemies** and **MEND and WARD aim at the
+party**. `WARD` is single-target only, so SELECT does nothing on it — that is
+deliberate.
 
 ---
 
@@ -223,9 +236,10 @@ hardware sprites each:
 stand nearer the enemies, SABLE and WREN further back. The rows are authored
 and cannot be changed in play — assigning them is later work.
 
-The **arrow** marks the acting character. The **diamond** marks the target
-you are choosing. The **star** that appears over an enemy after an action is
-an illustrative **Resonance mark** — it is drawn, and nothing consumes it.
+There is no arrow beside the acting character and no Resonance mark: the
+acting member is identified by its **yellow name** and its forward stance, and
+the premature Resonance indicator was removed. The only battlefield indicator
+is the **pointer beside the target you are choosing**.
 
 ### The animations
 
@@ -283,17 +297,20 @@ party or formation change, no new RAM.
 ## Known limitations
 
 1. **No combat.** Every command reports what it would do and changes
-   nothing — not HP, not MP, not experience, not inventory.
-2. **The artwork is provisional.** The four character designs, the two
+   nothing — not HP, not MP, not experience, not inventory. There is no turn
+   order, which is why the acting member is chosen with LEFT and RIGHT.
+2. **No visual damage reaction.** Deferred to a later milestone along with
+   functional damage processing.
+3. **The artwork is provisional.** The four character designs, the two
    battlefields and the three enemies are engineering fixtures for judging
    composition. They establish no character, setting, title or style, and
    final artwork is deliberately not commissioned at this milestone.
-3. **NPC positions reset** when you return from a battle.
-4. **Rows are authored**, not chosen in play.
-5. **Knocked-out, weakened and victory poses are not reachable** from the
+4. **NPC positions reset** when you return from a battle.
+5. **Rows are authored**, not chosen in play.
+6. **Knocked-out, weakened and victory poses are not reachable** from the
    menu, because reaching them needs combat.
-6. **The battlefield does not scroll** and is not meant to.
-7. **No sound.** Audio is a later milestone.
+7. **The battlefield does not scroll** and is not meant to.
+8. **No sound.** Audio is a later milestone.
 8. **An enemy occupies a rectangle of background tiles**, and the empty part
    of that rectangle is filled with the battlefield's own palette-1 colour
    rather than being transparent. In MEADOW that is the sky and the fill is
