@@ -84,11 +84,41 @@ def parse_exports(map_path) -> dict:
     return {m.group(1): int(m.group(2), 16) for m in EXPORT_RE.finditer(body)}
 
 
-# Only `type=lab` entries are addresses; `type=equ` entries are constants and
-# must not be mistaken for them.
+# `type=lab` entries are addresses. `type=equ` entries are MOSTLY constants and
+# must not be mistaken for addresses -- but not all of them are, and assuming
+# so hid a symbol for three milestones.
+#
+# AN `=` ALIAS ONTO STORAGE IS AN ADDRESS-VALUED EQUATE, and the project has
+# had one since M1-B: `chr_readback = scene_tmp`. It exports from ld65 with
+# map type `REA`, which `EXPORT_RE` below does not match, and it is
+# `type=equ` here, which the old pattern did not match either -- so
+# `chr_readback` was absent from `symbols()` entirely. Nothing noticed because
+# only the diagnostic ROM uses it. M2-E's approved architecture (decision D1)
+# declares a 288-byte scene overlay as exactly this kind of alias, and
+# `tools/container/gen_lua_symbols.py` builds the Mesen Lua prelude from this
+# table -- a Mesen script RAISES on a symbol that is not in the prelude, so
+# every overlay alias would have been silently unreadable.
+# M2E_ARCHITECTURAL_ASSESSMENT.md risk R7.
+#
+# THE DISCRIMINATOR IS `seg=`, AND IT IS NARROW BY MEASUREMENT RATHER THAN BY
+# HOPE. An equate that names an address belongs to a segment and ld65 records
+# `seg=` for it; a numeric constant has no segment and no `seg=` field. On the
+# production build there are 8,313 `type=equ` records and exactly FIVE carry
+# `seg=` -- `chr_readback`, `bov_base`, `bov_last`, `BOV_END` and `app_main`,
+# all genuinely addresses. `BOV_SIZE` (288), `PTY_MAX` (4), `ENT_MAX` (8) and
+# `Q_BUDGET_BYTES` (96) have none, which is what keeps a constant from being
+# published as though it were storage -- `PTY_MAX` would have read as address
+# $0004. Assignment 021-B §4.3 asks for the narrowest reliable mechanism and
+# forbids the indiscriminate one; this is the former.
 DBG_SYM_RE = re.compile(
     r'^sym\s+id=\d+,name="(?P<name>[^"]+)",[^\n]*?val=0x(?P<val>[0-9A-Fa-f]+)'
     r'[^\n]*?type=lab',
+    re.MULTILINE)
+
+#: An address-valued equate: `type=equ` AND carrying a segment.
+DBG_ALIAS_RE = re.compile(
+    r'^sym\s+id=\d+,name="(?P<name>[^"]+)",[^\n]*?val=0x(?P<val>[0-9A-Fa-f]+)'
+    r',seg=\d+,type=equ',
     re.MULTILINE)
 
 
@@ -99,12 +129,13 @@ def parse_dbg_symbols(dbg_path) -> dict:
     text = pathlib.Path(dbg_path).read_text()
     seen = {}
     duplicated = set()
-    for m in DBG_SYM_RE.finditer(text):
-        name = m.group("name")
-        value = int(m.group("val"), 16)
-        if name in seen and seen[name] != value:
-            duplicated.add(name)
-        seen[name] = value
+    for pattern in (DBG_SYM_RE, DBG_ALIAS_RE):
+        for m in pattern.finditer(text):
+            name = m.group("name")
+            value = int(m.group("val"), 16)
+            if name in seen and seen[name] != value:
+                duplicated.add(name)
+            seen[name] = value
     for name in duplicated:
         seen.pop(name, None)
     return seen

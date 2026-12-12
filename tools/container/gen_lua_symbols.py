@@ -118,6 +118,16 @@ WORLD_NEEDED = (
     "str_qpeak",
     "attr_shadow", "attr_stage",
     "map_init_mt_x", "map_init_mt_y",
+    # M2-E's scene overlay (decision D1/D4). THESE ARE `=` ALIASES, not
+    # `.res` declarations: they name the same 288 bytes at $04A2-$05C1 that
+    # attr_shadow, attr_mirror, attr_stage and attr_stage_part reserve. A
+    # Mesen script needs them to read the overlay from the battle side, and
+    # until `maplib.parse_dbg_symbols` learned to recognise an address-valued
+    # equate they could not appear here at all -- an alias exports with ld65
+    # map type `REA` and is `type=equ` in the debug file, and neither pattern
+    # matched. `attr_mirror` is listed with them because the reconstruction
+    # contract is about both halves of the 256 reconstructed bytes.
+    "bov_base", "bov_last", "attr_mirror", "attr_stage_part",
     # compiled resources, for reading metatile tables out of PRG directly
     "world_map_table", "world_palettes", "world_tileset_header",
     "mt_tile_tl", "mt_tile_tr", "mt_tile_bl", "mt_tile_br", "mt_flags",

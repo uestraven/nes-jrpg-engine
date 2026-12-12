@@ -6532,3 +6532,183 @@ class HostSceneReturnBoundary(unittest.TestCase):
                           "scene_valid", "ovl_valid"):
             self.assertNotIn(forbidden, ram,
                              f"{forbidden} is a new ownership variable")
+
+
+class HostSceneOverlayDeclaration(unittest.TestCase):
+    """M2-E's 288-byte scene overlay, as declared storage.
+
+    ASSIGNMENT 021-B §4.2, Headquarters decisions D1 and D4. The overlay is
+    `=` ALIASES over storage `ram_world.s` already reserves -- it adds no
+    physical memory at all -- so what these tests check is that the aliasing
+    is centralised, exact, contained, and still free of a second reservation.
+    """
+
+    RAM = REPO / "src" / "world" / "ram_world.s"
+    #: D4 approves exactly this range. Literals, deliberately: a derived
+    #: expectation would follow the declarations if they moved.
+    BASE, END, SIZE = 0x04A2, 0x05C2, 0x0120
+    MEMBERS = (("attr_shadow", 128), ("attr_mirror", 128),
+               ("attr_stage", 16), ("attr_stage_part", 16))
+
+    @staticmethod
+    def code_only(path):
+        return "\n".join(line.split(";")[0] for line in
+                         path.read_text().splitlines())
+
+    def syms(self):
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        return maplib.symbols(str(WORLD_MAP_FILE), str(WORLD_DBG))
+
+    def test_the_overlay_is_declared_only_in_ram_world(self):
+        """Invariant 1: one RAM module per ROM target, and the overlay is
+        part of that allocation rather than a second authority."""
+        for path in sorted((REPO / "src").rglob("*.s")):
+            if path == self.RAM:
+                continue
+            code = self.code_only(path)
+            self.assertNotIn("bov_base =", code,
+                             f"{path} declares the overlay base")
+            self.assertNotIn("bov_last =", code,
+                             f"{path} declares the overlay end")
+
+    def test_an_alias_creates_no_additional_reservation(self):
+        """§4.2: an alias must not create an additional `.res`.
+
+        The whole mechanism rests on this. A `.res` would be real memory AND
+        would be invisible to ld65 as an overlap, which is why the
+        two-memory-region alternative was rejected.
+        """
+        code = self.code_only(self.RAM)
+        overlay = code[code.index("bov_base"):]
+        overlay = overlay[:overlay.index("; ---- the entity table")] \
+            if "; ---- the entity table" in overlay else overlay
+        for line in overlay.splitlines():
+            if line.strip().startswith(("bov_", "BOV_")):
+                self.assertNotIn(".res", line,
+                                 f"an overlay name reserves storage: {line!r}")
+
+    def test_the_approved_addresses_are_pinned_as_literals(self):
+        """§4.2 requires the base, exclusive end and capacity be proven
+        exactly, and D4 says 'exactly 288 bytes at $04A2-$05C1'."""
+        code = self.code_only(self.RAM)
+        for literal in ("$04A2", "$05C2", "$0120"):
+            self.assertIn(literal, code,
+                          f"{literal} is not asserted in ram_world.s")
+
+    def test_the_linked_overlay_is_exactly_where_it_was_approved(self):
+        s = self.syms()
+        self.assertEqual(s["bov_base"], self.BASE)
+        self.assertEqual(s["bov_last"], self.END - 1)
+        self.assertEqual(s["bov_last"] - s["bov_base"] + 1, self.SIZE)
+
+    def test_the_four_physical_members_are_contiguous_and_fill_it(self):
+        s = self.syms()
+        at = self.BASE
+        for name, size in self.MEMBERS:
+            self.assertEqual(s[name], at,
+                             f"{name} is not contiguous with its predecessor")
+            at += size
+        self.assertEqual(at, self.END,
+                         "the four members do not exactly fill the overlay")
+
+    def test_every_overlay_alias_is_contained(self):
+        s = self.syms()
+        for name in ("bov_base", "bov_last"):
+            self.assertGreaterEqual(s[name], self.BASE, f"{name} is below")
+            self.assertLess(s[name], self.END, f"{name} is above")
+
+    def test_the_boundary_bytes_are_the_ones_the_tests_watch(self):
+        """`act_pending` below and `ent_def[0]` above. Asserted adjacent so a
+        sentinel test cannot quietly end up watching an unrelated byte."""
+        s = self.syms()
+        self.assertEqual(s["act_pending"] + 1, self.BASE)
+        self.assertEqual(s["ent_def"], self.END)
+
+    def test_physical_ram_is_unchanged(self):
+        """§8: the overlay is LOGICAL capacity. Not one byte of physical RAM
+        may appear, and the committed total must stay 1,620 of 2,048."""
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        sizes = maplib.ram_usage(maplib.parse_segments(str(WORLD_MAP_FILE)))
+        self.assertEqual(sizes["ZEROPAGE"], 166)
+        self.assertEqual(sizes["BSS"], 686)
+        self.assertEqual(sizes["OAM"], 256)
+        self.assertEqual(sizes["PPUQUEUE"], 256)
+        committed = sum(sizes[k] for k in
+                        ("ZEROPAGE", "BSS", "OAM", "PPUQUEUE")) + 256
+        self.assertEqual(committed, 1620,
+                         "the overlay added permanent RAM; it must add none")
+
+
+class HostAddressValuedAliasVisibility(unittest.TestCase):
+    """R7: an `=` alias must be visible to the tooling.
+
+    ASSIGNMENT 021-B §4.3. `chr_readback = scene_tmp` has existed since M1-B
+    and was ABSENT from `maplib.symbols` the whole time: it exports from ld65
+    with map type `REA`, which `EXPORT_RE` does not match, and it is
+    `type=equ` in the debug file, which the old `DBG_SYM_RE` did not match
+    either. Nothing noticed because only the diagnostic ROM uses it -- but
+    M2-E's approved overlay IS declared as aliases, and
+    `gen_lua_symbols.py` builds the Mesen prelude from the same table, where
+    a missing symbol makes a script raise.
+
+    THE DISCRIMINATING CASE IS THE CONSTANT, not the alias. A mechanism that
+    accepted every `type=equ` record would publish `PTY_MAX` as address
+    $0004, and §4.3 forbids exactly that.
+    """
+
+    def syms(self):
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        return maplib.symbols(str(WORLD_MAP_FILE), str(WORLD_DBG))
+
+    def test_the_formerly_omitted_alias_is_now_visible(self):
+        """The regression test for the silent omission itself."""
+        s = self.syms()
+        self.assertIn("chr_readback", s,
+                      "chr_readback is absent again: an address-valued "
+                      "equate is being dropped")
+        self.assertEqual(s["chr_readback"], s["scene_tmp"],
+                         "the alias no longer names the storage it aliases")
+
+    def test_the_overlay_aliases_are_visible_at_their_exact_addresses(self):
+        s = self.syms()
+        self.assertEqual(s["bov_base"], 0x04A2)
+        self.assertEqual(s["bov_last"], 0x05C1)
+
+    def test_ordinary_labels_are_unaffected(self):
+        """`RLA` and `RLZ` symbols -- absolute and zero-page labels -- must
+        still resolve exactly as before."""
+        s = self.syms()
+        self.assertEqual(s["frame_count"], 0x0000)   # RLZ, zero page
+        self.assertEqual(s["attr_shadow"], 0x04A2)   # RLA, absolute
+        self.assertEqual(s["ent_def"], 0x05C2)
+        self.assertEqual(s["act_pending"], 0x04A1)
+
+    def test_numeric_constants_are_not_published_as_addresses(self):
+        """THE NARROWNESS REQUIREMENT. `PTY_MAX` is 4 and `ENT_MAX` is 8 --
+        both perfectly plausible addresses, and both would be wrong."""
+        s = self.syms()
+        for name in ("BOV_SIZE", "PTY_MAX", "ENT_MAX", "Q_BUDGET_BYTES",
+                     "BT_PHASE_OFF", "SAVE_MAGIC0", "FADE_FRAMES"):
+            self.assertNotIn(name, s,
+                             f"{name} is a numeric constant and must not "
+                             f"appear as an address")
+
+    def test_the_unexported_declaration_resolves_through_the_debug_record(self):
+        """§6.1: `str_sel` is declared and `.globalzp` but has no reader, so
+        ld65 omits it from the map entirely. The debug file is the
+        independent record that still carries it."""
+        s = self.syms()
+        self.assertEqual(s["str_sel"], 0x0087,
+                         "str_sel no longer resolves; the baseline address "
+                         "comparison would silently skip a declaration")
+
+    def test_the_mesen_prelude_exports_the_overlay_aliases(self):
+        """A Mesen script raises on a symbol that is not in the prelude."""
+        tool = (REPO / "tools" / "container" / "gen_lua_symbols.py").read_text()
+        for name in ("bov_base", "bov_last", "attr_mirror",
+                     "attr_stage_part"):
+            self.assertIn(f'"{name}"', tool,
+                          f"{name} is not in the Lua prelude's name list")

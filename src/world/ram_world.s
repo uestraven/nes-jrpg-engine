@@ -612,6 +612,88 @@ attr_mirror:    .res 128
 attr_stage:     .res 16     ; the ALIASED column's palette per quadrant row
 attr_stage_part:.res 16     ; the visible PARTNER's, same indexing
 
+; =========================== M2-E: THE SCENE-EXCLUSIVE OVERLAY ==============
+; TWO HUNDRED AND EIGHTY-EIGHT BYTES AT $04A2-$05C1, AND NOT ONE BYTE OF NEW
+; STORAGE. Assignment 021-B §4.2, Headquarters decisions D1 and D4.
+;
+; This is the same memory the four declarations above reserve. The battle
+; scene uses it as working memory while a battle is running; exploration uses
+; it as attribute-streaming state the rest of the time. Their lifetimes are
+; disjoint and the disjointness is enforced STRUCTURALLY, not by convention --
+; `battle_enter` does not return until the battle is over, so none of
+; `stream_update`, `stream_column`, `stream_row` or `attr_track_owner` is
+; CALLED while the battle owns these bytes, and the scene-return boundary in
+; `world_main` stops exploration resuming before `load_scene` has rebuilt
+; them. docs/architecture/BATTLE_SCENE.md §9 is the contract.
+;
+; WHY ALIASES AND NOT A SECOND RESERVATION. Invariant 1 says `ram_world.s` is
+; the only place storage is RESERVED, and nothing below reserves anything:
+; every name is an `=` alias onto storage already declared above. The
+; precedent is `chr_readback = scene_tmp`, which has been in this file since
+; M1-B. §4.2 forbids an alias creating an additional `.res`, and a `.res`
+; here would also be invisible to ld65 as an overlap -- which is exactly why
+; the two-MEMORY-region mechanism was rejected: the linker cannot tell a
+; deliberate overlay from a mistake, so the one tool that would catch a
+; 289th byte stops working. An alias plus an assertion moves the check from
+; "nobody is looking" to "the build fails".
+;
+; WHAT IS DELIBERATELY NOT HERE. No roster, no enemy record, no action queue,
+; no turn order. §3 forbids speculative combat structures and M2-E is a
+; MEMORY mechanism, not combat. The interface a battle gets is a base, a size
+; and a last byte; what it puts there is a later milestone's decision.
+
+;: The overlay's first byte. A battle-side consumer indexes from here.
+.export bov_base
+bov_base      = attr_shadow
+
+;: Its last byte, INCLUSIVE. Named so a boundary test can reach the final
+;: byte without recomputing the arithmetic it is trying to check.
+.export bov_last
+bov_last      = attr_stage_part + 16 - 1
+
+;: Capacity. The battle side's working-memory budget, in bytes.
+BOV_SIZE      = 288
+
+;: The exclusive end, for a containment test that reads naturally.
+BOV_END       = bov_base + BOV_SIZE
+
+; ---- the approved addresses, pinned as literals ----
+; §4.2 requires the base, the exclusive end and the capacity be proven
+; EXACTLY. Literals rather than derived expressions on purpose: a derived
+; assertion would follow the declarations if they moved, which is precisely
+; the failure it is supposed to catch.
+.assert bov_base = $04A2, error, "the overlay base moved: D4 approves exactly $04A2"
+.assert BOV_END  = $05C2, error, "the overlay's exclusive end moved: D4 approves exactly $05C2"
+.assert BOV_SIZE = $0120, error, "the overlay capacity changed: D4 approves exactly 288 bytes"
+
+; ---- the four physical members are contiguous and exactly fill it ----
+; Inserting any declaration between them, or resizing one, fails here. Without
+; these the overlay could silently come to cover someone else's storage.
+.assert attr_mirror     = attr_shadow + 128,  error, "attr_mirror must follow attr_shadow: the M2-E overlay is one contiguous range"
+.assert attr_stage      = attr_mirror + 128,  error, "attr_stage must follow attr_mirror: the M2-E overlay is one contiguous range"
+.assert attr_stage_part = attr_stage + 16,    error, "attr_stage_part must follow attr_stage: the M2-E overlay is one contiguous range"
+.assert attr_stage_part + 16 = BOV_END,       error, "the four overlay members no longer exactly fill $04A2-$05C1"
+
+; ---- every battle-side alias is inside the approved range ----
+; One pair per alias. §4.2 requires complete containment and no overlap
+; outside the approved range; `bov_last` is tested against the INCLUSIVE end
+; so an off-by-one in either direction fails.
+.assert bov_base >= $04A2, error, "bov_base is below the approved overlay range"
+.assert bov_base <  $05C2, error, "bov_base is above the approved overlay range"
+.assert bov_last >= $04A2, error, "bov_last is below the approved overlay range"
+.assert bov_last <  $05C2, error, "bov_last is above the approved overlay range"
+.assert bov_last = BOV_END - 1, error, "bov_last is not the overlay's final byte"
+
+; ---- the boundary bytes OUTSIDE the overlay, named so a test can watch them -
+; `act_pending` is the byte immediately below and `ent_def` the byte
+; immediately above. Both are legitimate mutable exploration fields, so a
+; test must evaluate them during the correct ownership interval rather than
+; demand they never change -- M2E_ARCHITECTURAL_ASSESSMENT.md §11B. They are
+; asserted adjacent here so that if a future edit inserts padding, the test
+; watching the wrong address fails loudly instead of watching nothing.
+.assert act_pending + 1 = bov_base, error, "act_pending is no longer the byte below the overlay: the lower boundary sentinel would watch the wrong address"
+.assert ent_def = BOV_END, error, "ent_def is no longer the byte above the overlay: the upper boundary sentinel would watch the wrong address"
+
 ; ---- the entity table's per-entity arrays (M1-D.0) ----
 ; Working memory rather than zero page: these are indexed with `lda arr, x`,
 ; which is 4 cycles absolute and 4 cycles zero-page-indexed on a 6502 -- the
