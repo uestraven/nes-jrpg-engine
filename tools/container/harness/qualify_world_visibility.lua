@@ -61,6 +61,23 @@ local function screenIsFlat()
   return true
 end
 
+-- THE PHYSICAL PPUMASK RENDERING BITS, from the emulator's own PPU state.
+--
+-- `emu.getState()` exposes `ppu.mask.backgroundEnabled` and
+-- `ppu.mask.spritesEnabled`, so the REGISTER is readable. The header above
+-- used to say this check "needs no register accessor"; assignment 021-C.1
+-- established that it does, and why.
+local function registerBits()
+  local st = emu.getState()
+  local bg = st["ppu.mask.backgroundEnabled"]
+  local sp = st["ppu.mask.spritesEnabled"]
+  if bg == nil and sp == nil then return nil end
+  local v = 0
+  if bg then v = v | 0x08 end
+  if sp then v = v | 0x10 end
+  return v
+end
+
 local function main()
   H.meta("subject", "diagnostic scene visibility, rendered-frame evidence")
 
@@ -87,9 +104,23 @@ local function main()
     -- the first frame or two can still show the SOURCE scene; `blank` counts
     -- only frames that were actually flat.
     local blank, shadowOnWhileFlat, redrawSetWhileFlat = 0, 0, 0
+    local registerOnWhileFlat = 0
     local sawBlank, became = false, false
     local mapChanged = false
+    -- THE REGISTER AS THE COMPLETED FRAME WAS DRAWN UNDER.
+    --
+    -- `emu.getScreenBuffer()` returns the LAST COMPLETED frame while
+    -- `getState()` and `H.u8` report state NOW, so a single reading taken
+    -- beside the buffer describes the frame being drawn next, not the one on
+    -- screen. The completed frame is therefore BRACKETED: `regEntering` is
+    -- the reading taken at the previous sample -- the state the completed
+    -- frame STARTED under -- and `regNow` is the state it ENDED under. A
+    -- violation is counted only when both show rendering enabled, which
+    -- means rendering was on across the whole of that frame rather than
+    -- switched on part way through it.
+    local regEntering = registerBits()
     for _ = 1, BLANK_LIMIT do
+      local regNow = registerBits()
       local flat = screenIsFlat()
       local shadow = H.u8("ppu_mask")
       local redraw = H.u8("demo_redraw")
@@ -100,11 +131,17 @@ local function main()
         if (shadow & RENDER_BITS) == RENDER_BITS then
           shadowOnWhileFlat = shadowOnWhileFlat + 1
         end
+        if regEntering ~= nil and regNow ~= nil
+           and (regEntering & RENDER_BITS) == RENDER_BITS
+           and (regNow & RENDER_BITS) == RENDER_BITS then
+          registerOnWhileFlat = registerOnWhileFlat + 1
+        end
         if redraw ~= 0 then redrawSetWhileFlat = redrawSetWhileFlat + 1 end
       elseif sawBlank then
         became = true
         break
       end
+      regEntering = regNow
       H.wait(1)
     end
 
@@ -126,17 +163,43 @@ local function main()
 
     H.log("visibility: pass " .. pass .. " blank for " .. blank ..
           " observed frames; shadow claimed rendering on " ..
-          shadowOnWhileFlat .. " of them; demo_redraw was set on " ..
-          redrawSetWhileFlat)
+          shadowOnWhileFlat .. " of them; the REGISTER had rendering enabled "
+          .. "across " .. registerOnWhileFlat .. " of them; demo_redraw was "
+          .. "set on " .. redrawSetWhileFlat)
 
-    -- THE CLAIM, AS A BOUND. The shadow leads the register by one vblank
-    -- wait, so at frame granularity it can coincide with a flat screen at
-    -- most once. Two or more would mean the register lagged across a frame
-    -- boundary -- a real post-load black frame.
-    H.check(shadowOnWhileFlat <= 1,
-            "visibility: pass " .. pass .. " the ppu_mask SHADOW claimed " ..
-            "rendering on " .. shadowOnWhileFlat .. " flat frames; more " ..
-            "than one would mean the register really lagged a whole frame")
+    -- THE CLAIM, STATED DIRECTLY RATHER THAN AS A PROXY.
+    --
+    -- **THIS REPLACED A SHADOW-BASED BOUND THAT WAS A FALSE POSITIVE.**
+    -- Assignment 021-C.1. The old criterion was `shadowOnWhileFlat <= 1`,
+    -- reasoning that "more than one would mean the register really lagged a
+    -- whole frame". That inference is unsound, and it failed the M2-E
+    -- candidate while passing the M2-D baseline on builds whose CPU
+    -- chronology is IDENTICAL AT CYCLE RESOLUTION: on the failing pass the
+    -- shadow enables rendering at frame 168 cycle 12,285 and the register at
+    -- frame 168 cycle 27,418 on BOTH -- a delay of 15,133 cycles, 0.5081 of
+    -- a frame, which never crosses a frame boundary. The register write lands
+    -- 24 cycles INSIDE vblank, so that frame's visible region was drawn with
+    -- rendering off and the frame is legitimately blank.
+    --
+    -- The old count was therefore measuring the HARNESS's sampling phase: it
+    -- paired a completed video frame with CPU state read afterwards, so a
+    -- one-frame skew is built in and the count moves with alignment. Read
+    -- with the register beside it, both of the candidate's two observations
+    -- show the register at $00 -- stale video paired with newer CPU state,
+    -- not a rendered black frame.
+    --
+    -- What the original check was a proxy FOR is a real post-load black
+    -- frame, and that is now asserted as itself: zero completed flat frames
+    -- drawn with the rendering bits enabled. It has no phase sensitivity,
+    -- because a frame drawn with rendering off is simply not counted however
+    -- the sampler is aligned.
+    --
+    -- `shadowOnWhileFlat` is RETAINED as diagnostic evidence, logged above
+    -- and no longer asserted upon.
+    H.checkEq(registerOnWhileFlat, 0,
+              "visibility: pass " .. pass .. " " .. registerOnWhileFlat ..
+              " completed flat frame(s) were drawn with the PPUMASK " ..
+              "rendering bits enabled -- a real black frame")
 
     -- `demo_redraw` IS A REQUEST FLAG. It is cleared at the top of
     -- load_scene, so it must read zero across the blank. A nonzero reading

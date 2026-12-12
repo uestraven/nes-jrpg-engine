@@ -67,12 +67,33 @@ def battle(key):
     return Check("unit", key, "test_emulated_battle.py")
 
 
+def refemu(key):
+    """A selection from `test_host_reference_emulator.py`.
+
+    `HostHarnessHygiene` lives there, not in `test_host_world.py`; routing it
+    through `host()` selected zero tests and the driver's stale-key guard
+    said so.
+    """
+    return Check("unit", key, "test_host_reference_emulator.py")
+
+
 def lifecycle(key):
     return Check("unit", key, "test_emulated_overlay_lifecycle.py")
 
 
 def tool(script):
     return Check("tool", script)
+
+
+def mesen(item):
+    """A pinned-Mesen qualification item, run in the mutated worktree.
+
+    The visibility oracle is a Mesen item rather than a unittest case, so its
+    control cannot be driven by a `-k` selection. The item's own exit code is
+    the outcome, and the driver additionally requires the failure name the
+    intended assertion rather than any failure at all.
+    """
+    return Check("mesen", item)
 
 
 def static(message):
@@ -161,6 +182,25 @@ CONTROLS = {
         [unit("EmulatedOverlayArrivalRecord")],
         [unit("test_nothing_immediately_outside_the_range_is_overwritten")],
     ),
+    # ---- THE 29th CONTROL OBJECTIVE (021-C.2 §4) ----
+    # The corrected visibility oracle, and its two reproductions. The first
+    # leaves the destination black forever; the second RECOVERS, so only the
+    # register criterion fires and the control proves the oracle catches a
+    # TRANSIENT one-frame defect rather than only a permanent one.
+    #
+    # `make build` is needed in the worktree as well as `make world`: the
+    # Mesen driver stats the diagnostic ROM.
+    "visibility_black_frame": (
+        "break_visibility_black_frame.py", "world",
+        [mesen("world-visibility")],
+        [refemu("HostHarnessHygiene")],
+    ),
+    "visibility_transient_black": (
+        "break_visibility_transient_black.py", "world",
+        [mesen("world-visibility")],
+        [refemu("HostHarnessHygiene")],
+    ),
+
     "uninitialised": (
         "break_overlay_uninitialised.py", "overlay-fixture",
         [unit("test_the_probe_runs_and_reports_no_mismatch"),
@@ -210,6 +250,19 @@ def run_unit(wt, check, log):
     if m:
         errors = int(m.group(1))
     return {"rc": rc, "ran": n, "failures": failures, "errors": errors,
+            "text": text}
+
+
+def run_mesen(wt, check, log, expect_text=None):
+    rc, text = sh(["python3", "-I", "tools/container/qualify.py",
+                   "--out", "/tmp/ctl-mesen-" + check.spec,
+                   "--only", check.spec], cwd=wt, log=log, timeout=3600)
+    fails = [ln.strip() for ln in text.splitlines()
+             if ln.strip().startswith("FAIL ")]
+    return {"rc": rc, "ran": 1, "fails": fails,
+            "attributed": any(expect_text in f for f in fails)
+                          if expect_text else None,
+            "traceback": "Traceback (most recent call last)" in text,
             "text": text}
 
 
@@ -281,6 +334,10 @@ def main():
                log=OUT / f"{name}.assets")
             if target != "world":
                 sh(["make", "world"], cwd=wt, log=OUT / f"{name}.prod")
+            if any(c.kind == "mesen" for c in must_fail + must_pass):
+                # The Mesen driver stats the diagnostic ROM even for a
+                # production item, so a world-only worktree cannot run one.
+                sh(["make", "build"], cwd=wt, log=OUT / f"{name}.diag")
 
             for c, expect_fail in ([(c, True) for c in must_fail
                                     if c.kind != "static"]
@@ -310,6 +367,25 @@ def main():
                                             f"FAILED -- too broad "
                                             f"({r['failures']}f/"
                                             f"{r['errors']}e)")))
+                elif c.kind == "mesen":
+                    # Both visibility controls must fail through the SAME
+                    # named assertion, not through any failure at all.
+                    want = "drawn with the PPUMASK rendering bits enabled"
+                    r = run_mesen(wt, c, log, want)
+                    if expect_fail:
+                        ok = (r["rc"] != 0 and r["attributed"]
+                              and not r["traceback"])
+                        why = (f"failed through the intended assertion "
+                               f"({len(r['fails'])} failing check(s))" if ok
+                               else ("the item CRASHED" if r["traceback"]
+                                     else "did not fail through the intended "
+                                          "rendering-safety assertion"))
+                        verdicts.append((ok, label, str(c), why))
+                    else:
+                        ok = r["rc"] == 0
+                        verdicts.append((ok, label, str(c),
+                                         "the item passed" if ok else
+                                         "the item FAILED -- too broad"))
                 else:
                     r = run_tool(wt, c, log)
                     if expect_fail:
