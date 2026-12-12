@@ -32,17 +32,18 @@ import pathlib
 
 p = pathlib.Path("src/world/battle.s")
 t = p.read_text()
-a = """        sta tmp6                    ; the candidate
-        jsr bt_target_count
-        cmp tmp6
-        bne t_store                 ; still inside the formation
+a = """positive:
+        cmp cnt1
+        bcc have
         lda #0
-        sta tmp6                    ; past the end: wrap to the first
-t_store:"""
+have:
+"""
 assert t.count(a) == 1, f"patch target not found exactly once ({t.count(a)})"
-b = """        sta tmp6                    ; the candidate
-        ; DELIBERATELY REMOVED: the formation bound. The cursor walks past
-        ; the last enemy instead of wrapping.
-t_store:"""
+b = """positive:
+        ; DELIBERATELY REMOVED: the formation bound. The cursor walks past the
+        ; last target instead of wrapping, and `bt_enemy_cursor` then resolves
+        ; an index the formation does not have.
+have:
+"""
 p.write_text(t.replace(a, b, 1))
 print("negative control applied: the target cursor is unbounded")

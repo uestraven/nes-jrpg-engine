@@ -37,22 +37,22 @@ t = p.read_text()
 
 a = """        lda bt_flags
         and #BT_F_CURSOR
-        beq no_cursor
+        beq try_names
         lda bt_flags
         and #<~BT_F_CURSOR
         sta bt_flags
-        jsr bt_cursor_draw
-no_cursor:
+        jsr bt_menu_draw
+        jmp drawn
 """
 assert t.count(a) == 1, f"patch target not found exactly once ({t.count(a)})"
 t = t.replace(a, "        ; DEFECT RESTORED: BT_F_CURSOR is set and never read.\n", 1)
 
-# And the composition's cursor, so a freshly entered scene shows none either.
-b = """        jsr bt_cursor_draw
+# And the composition's column, so a freshly entered scene has none either.
+b = """        jsr bt_menu_draw
 
 """
 assert t.count(b) == 1, f"second target not found exactly once ({t.count(b)})"
-t = t.replace(b, "        ; DEFECT RESTORED: the composition draws no cursor.\n\n", 1)
+t = t.replace(b, "        ; DEFECT RESTORED: the composition draws no column.\n\n", 1)
 
 p.write_text(t)
 print("negative control applied: BT_F_CURSOR is set and consumed by nothing")

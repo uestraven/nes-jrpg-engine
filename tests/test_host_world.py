@@ -6237,6 +6237,109 @@ class HostBattleResonanceMark(unittest.TestCase):
         self.assertIn("sta bt_mark", tick)
 
 
+class HostNegativeControlAnchors(unittest.TestCase):
+    """**EVERY NEGATIVE CONTROL MUST STILL FIND ITS PATCH TARGET.**
+
+    A control whose anchor a later change invalidated reports nothing useful.
+    Two of them did exactly that on 020-E's final qualification --
+    `break_battle_cursor.py` and `break_battle_bounds.py` both anchored on
+    code 020-E rewrote, and both printed `BUILD FAILED` after the sweep had
+    already taken an hour. The same shape CLAUDE.md records for
+    `break_wtext_range.py`.
+
+    Running every control's patch against a COPY here costs milliseconds and
+    puts the failure in the gate, where it is cheap.
+    """
+
+    TOOLS = REPO / "tools"
+    #: The sources a control may patch. A control naming anything else is
+    #: reaching outside what this test can verify.
+    PATCHABLE = ("src/world/battle.s", "src/world/battle_entry.s",
+                 "src/world/demo.s", "src/world/wtext.s", "src/world/party.s",
+                 "src/world/farcall.s", "src/world/stream.s",
+                 "src/world/npc.s", "src/world/entity.s",
+                 "src/world/occupancy.s", "src/world/renderer.s",
+                 "src/world/water.s", "src/world/interact.s",
+                 "src/world/camera.s", "src/world/player.s",
+                 "src/world/metasprite.s", "src/world/bank_probe.s",
+                 "tools/gen_world_assets.py", "tools/maplib.py")
+
+    def controls(self):
+        """Every control the driver actually runs."""
+        driver = (self.TOOLS / "run_farcall_controls.sh").read_text()
+        names = re.findall(r"^run \S+ (break_\S+\.py)", driver, re.M)
+        self.assertGreaterEqual(
+            len(names), 15,
+            f"the driver runs only {len(names)} controls; that is fewer than "
+            f"this project has written, so some would never run")
+        return names
+
+    def test_every_control_in_the_driver_exists(self):
+        for name in self.controls():
+            with self.subTest(control=name):
+                self.assertTrue((self.TOOLS / name).exists(),
+                                f"{name} is in the driver and missing")
+
+    def test_every_control_applies_to_the_current_sources(self):
+        """THE ONE THAT WOULD HAVE CAUGHT BOTH STALE ANCHORS."""
+        import shutil
+        import subprocess
+        import tempfile
+        for name in self.controls():
+            with self.subTest(control=name):
+                with tempfile.TemporaryDirectory() as d:
+                    d = pathlib.Path(d)
+                    for rel in self.PATCHABLE:
+                        src = REPO / rel
+                        if not src.exists():
+                            continue
+                        (d / rel).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy(src, d / rel)
+                    r = subprocess.run(
+                        [sys.executable, "-I", str(self.TOOLS / name)],
+                        cwd=d, capture_output=True, text=True)
+                    self.assertEqual(
+                        r.returncode, 0,
+                        f"{name} could not apply its patch to the current "
+                        f"sources, so it would report BUILD FAILED rather "
+                        f"than discriminating:\n"
+                        f"{(r.stderr or r.stdout).strip()[-400:]}")
+
+    def test_the_driver_refuses_a_key_that_selects_no_tests(self):
+        """**A MUST-FAIL KEY NAMING A RENAMED TEST PASSED THE CONTROL.**
+
+        `unittest -k` with a name nothing matches exits non-zero under
+        discovery, and the driver read that as "FAILED as required" -- so
+        `btstalecur` reported discriminating while **Ran 0 tests**. The ninth
+        vacuous shape found in this project.
+        """
+        driver = (self.TOOLS / "run_farcall_controls.sh").read_text()
+        self.assertIn("SELECTED NO TESTS", driver,
+                      "the driver does not detect a key that matches nothing")
+        self.assertIn("grep -qE '^Ran [1-9]'", driver,
+                      "the driver's zero-test guard is not anchored on the "
+                      "test count")
+
+    def test_every_control_key_names_something_that_exists(self):
+        """Cheaper than running them: a key must appear in a test file, as a
+        class or a method."""
+        driver = (self.TOOLS / "run_farcall_controls.sh").read_text()
+        bodies = "\n".join(p.read_text() for p in
+                            sorted((REPO / "tests").glob("test_*.py")))
+        keys = set()
+        for m in re.finditer(r'^run \S+ \S+ \\\n\s*"([^"]*)" \\\n\s*"([^"]*)"',
+                             driver, re.M):
+            keys |= set(m.group(1).split()) | set(m.group(2).split())
+        self.assertGreater(len(keys), 20,
+                           f"only {len(keys)} control keys were parsed")
+        for k in sorted(keys):
+            with self.subTest(key=k):
+                self.assertTrue(
+                    f"class {k}(" in bodies or f"def {k}(" in bodies,
+                    f"the control key {k!r} names no class or test method, "
+                    f"so it would select nothing")
+
+
 class HostM2dValidationPackage(unittest.TestCase):
     """§12: the Executive validation package, and the records it must not
     disturb."""
