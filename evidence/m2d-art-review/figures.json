@@ -1,7 +1,8 @@
 {
-  "revision": "c928c1218a241675b04de13cd85694563b31f5d3",
+  "revision": "cfe4001c44b35ecf971bf9bb6777f073d4d58d57",
   "dirty": true,
   "scale": 3,
+  "rom_sha256": "76f9d9fbc13428aab8429fe02108d6c1d23b5d35f2a642efdee10782ce708ba3",
   "figures": [
     "  battle battle: 241 authored background tiles, 24 shared terrain + interface, 353 composited patterns, in 3 background CHR banks (6144 bytes of CHR)",
     "    bg bank 0: CHR units 14-15, 122 of 128 tiles (95.3%), 1952 of 2048 bytes -- MEADOW/FOUR GRUBS, MEADOW/MIXED, MEADOW/THE WARDEN",
