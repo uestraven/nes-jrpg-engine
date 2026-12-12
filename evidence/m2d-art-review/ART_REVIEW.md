@@ -7,7 +7,7 @@ approved.
 
 | | |
 |---|---|
-| source revision | `cfe4001c44b35ecf971bf9bb6777f073d4d58d57` |
+| source revision | `3a607fb0470e88d6dd163ace6415365204e8e000` |
 | | **WITH UNCOMMITTED CHANGES** |
 | ROM SHA-256 | `76f9d9fbc13428aab8429fe02108d6c1d23b5d35f2a642efdee10782ce708ba3` |
 | captures | frames the independent emulator rendered during the authentic `world-battle` item |
