@@ -26,7 +26,7 @@ loosened — and **no production executable changed at any point**: the ROM is
 |---|---|
 | branch | `m2e-scene-overlay` |
 | 021-C frozen candidate | `3cc48cf9e631d8245b298f846a1047b6f3674623` |
-| **final qualification revision** | **`33c1f17`** — the corrected visibility oracle and its 29th control |
+| **final qualification revision** | **`33c1f17`** — the corrected visibility oracle and its 29th control. **Every result in this report was measured at this revision**; `3fbfaf5` then corrected the control driver's worktree handling (§8.4) and `4762403` is this report |
 | what separates them | **six files: one harness script, two control scripts, the control driver and two investigation tools.** Zero changes under `src/`, `Makefile` or `config/` — verified by `git diff --stat` |
 | working tree | **clean**, 0 modified files |
 | **production ROM** | **`3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba`** |
@@ -935,7 +935,9 @@ Branch `m2e-scene-overlay`, from `3606e7c` (021-A.1), itself from `fad70a8`.
 | `3cc48cf` | **021-C** | the frozen negative-control sweep — the 021-C frozen candidate |
 | `39b5ba9` | **021-C** | the formal technical qualification report |
 | `0fab7e5` | **021-C.1** | the world-visibility exception investigation |
-| **`33c1f17`** | **021-C.2** | **the register-based visibility criterion, and its 29th control** |
+| **`33c1f17`** | **021-C.2** | **the register-based visibility criterion, and its 29th control — the revision every result here was measured at** |
+| `3fbfaf5` | **021-C.2** | the control driver's unique worktree per run and its reported cleanup failure (§8.4) |
+| `4762403` | **021-C.2** | this report |
 
 021-C's, 021-C.1's and 021-C.2's code changes are **test, harness, tooling and
 documentation only**.
