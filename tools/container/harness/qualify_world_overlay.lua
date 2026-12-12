@@ -11,6 +11,11 @@
 -- That distinction is not academic -- M2-D's review found
 -- `world-battle-battle-returned.png` to be an all-black framebuffer while
 -- every logical return assertion passed.
+-- EXECUTION MODE: AUTHENTIC. Everything is driven through the controller,
+-- exactly as the Executive would: the entry gesture, the interface, the
+-- recomposition and the exit. No emulated memory is written, no state is
+-- injected, no cheat is added and no save state is loaded.
+--
 --
 -- **THE PRODUCTION ROM CONTAINS NO BATTLE-SIDE OVERLAY WRITER**, and §5.1 is
 -- explicit that its unchanged memory during a battle must NOT be presented as

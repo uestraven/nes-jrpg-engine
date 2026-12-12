@@ -244,7 +244,7 @@ reader can see the observations preceded it. There is no way back.
 
 ### 4a. The instrumented architecture experiments (M1-C)
 
-Three scripts run in **instrumented** mode and their evidence is written to
+**Four** scripts run in **instrumented** mode and their evidence is written to
 `evidence/instrumented/`. None of it describes unmodified gameplay and none of
 it may be cited as doing so.
 
@@ -253,6 +253,7 @@ it may be cited as doing so.
 | `experiment_scroll_seam.lua` | writes PPU memory and `$A000` directly to put the nametables into states the ROM cannot reach, to establish whether the horizontal TILE seam is concealed by the 8-pixel mask |
 | `experiment_attr_seam.lua` | additionally writes **CHR ROM** and palette RAM to install a synthetic adversarial fixture — flat and checkerboard tiles whose patterns are identical across palettes — and performs the streaming writes a renderer would, to measure the residual ATTRIBUTE seam |
 | `probe_api.lua` | enumerates the emulator's own API surface |
+| `qualify_world_overlay_poison.lua` | **M2-E.** Writes the 288 overlay bytes at `$04A2-$05C1` with `$00`, `$FF`, `$AA`, `$55` and an address-dependent pattern, on the PRODUCTION ROM, to make reconstruction observable there. The production build carries no battle-side overlay writer, so without injection its overlay simply keeps exploration's values through a battle and a restoration claim would pass whether or not reconstruction happened. **It never uses the save-RAM transport**, because 021-C §5.3 forbids that in any test claiming NVRAM integrity: the channel would overwrite the bytes under test |
 
 Both experiments answer questions about **the PPU**, not about this engine, and
 both predate the production renderer. `docs/decisions/0003` and

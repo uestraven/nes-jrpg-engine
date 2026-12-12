@@ -11,6 +11,11 @@
 -- overwritten contents. The fixture supplies a real writer authentically;
 -- this item supplies the patterns the fixture does not produce, ON THE
 -- PRODUCTION ARTIFACT, which is the combination neither of the others gives.
+-- EXECUTION MODE: INSTRUMENTED. This script WRITES emulated memory, on
+-- purpose, to poison the overlay with patterns the production ROM cannot
+-- produce for itself. Its evidence is written to the instrumented
+-- directory and may never be cited as describing unmodified gameplay.
+--
 --
 -- THE SAVE-RAM TRANSPORT IS NOT USED ANYWHERE IN THIS SCRIPT, and that is a
 -- requirement rather than an omission: §5.3 forbids using it in any test

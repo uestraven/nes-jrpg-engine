@@ -16,6 +16,12 @@
 -- EVIDENCE CLASS: evidence about the ENGINE MECHANISM, not about shipped
 -- gameplay. An observation on a fixture ROM describes the engine in a state
 -- no authored map can reach. CLAUDE.md §6c.
+-- EXECUTION MODE: AUTHENTIC, on a fixture artifact. The ROM runs
+-- unmodified and everything is driven through the controller; what differs
+-- from the production item is the ARTIFACT, not the method. No emulated
+-- memory is written, no state injected, no cheat added, no save state
+-- loaded.
+--
 --
 -- THE FIXTURE IS ABSENT FROM THE PRODUCTION ROM, and that is proved where it
 -- can be proved: against the production linker map, by
