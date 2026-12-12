@@ -321,7 +321,9 @@ The project's credibility rests on these.
 | **M2-B-A** | **complete, pending the M2-B architectural review gate** — assignment 018-A, a targeted correction. **An invalid starting column reached the attribute table**, and `wtext_clear` charged 6 queue bytes for a 5-byte fill. `+9 bytes of bank 63, ZERO new RAM`. 32 new tests, one new control. `M2BA_REPORT.md`, `TEXT_RENDERING.md` §4.1, §5a, §5.1 |
 | **M2-C** | **complete, pending the M2-C architectural review gate** — assignment 019, persistent party state. `src/world/party.s`, **396 bytes of bank 63 + 131 of tables + 81 of BSS**, architecture in `PARTY_STATE.md`, report in `M2C_REPORT.md`. **THE FIRST DELIBERATE DRAW ON THE 512-BYTE RESERVATION: 81 of the 124 authorised, 43 NOT taken, surplus still 13.** `party_init` runs once at boot and **nothing else calls the module**. 1,052/1,052, 43 Mesen items, 1,849 checks, **ten** negative controls, both ROMs deterministic, water margin still 111 cycles. Production ROM `97384f50…`. No combat, equipment effects, status mechanics, progression, inventory or save/load |
 | **M2-D** | **CLOSED. ARCHITECTURALLY ACCEPTED at `334c5eb`, Executive validation COMPLETE** — assignment 020-G, `M2D_CLOSURE.md`. The battle scene: `src/world/battle.s` in **switchable bank 4 (6,020 of 8,192)** via one far call per frame, **16 bytes of BSS, unmoved since approval**. Two environments, FOUR formations across four size classes (32/48/64/80), **build-time compositing through transparency masks**, a **context-sensitive selection interface** with the acting member shown by a **yellow name highlight from a SECOND GLYPH SET so no attribute byte moves**. **NO MECHANIC EXISTS.** Production ROM `76f9d9fbc13428aab8429fe02108d6c1d23b5d35f2a642efdee10782ce708ba3`. Qualification: **1,211 gate tests zero skips, 44 Mesen items / 2,022 checks / 0 failed, both ROMs deterministic, 0 water writes outside vblank with the margin re-measured at 109, queue 66/84, OAM 28/64, 4 sprites per scanline of 8, 19 controls**. RAM HELD: 97 of 124 drawn, 415 remaining, surplus 13. **TWELVE accepted limitations** and five deferrals, incl. the **visual damage reaction deferred to M2-F** with `bt_ehit` retained. `M2D_QUALIFICATION.md`, `M2DC/D/E_REPORT.md`, `release-m2d/`, `M2E_HANDOFF.md`. **The merge and the `m2d-complete` tag are PREPARED, NOT EXECUTED** — §5 of the closure: local `main` is at `m1c-complete` so a merge publishes M1-D through M2-D at once, zero conflicts against either candidate target, and the merged tree is byte-identical to the branch's |
-| M2-E and later | **not authorised.** `M2E_HANDOFF.md` is a technical handoff written at M2-D's closure, NOT a licence to begin. **27 bytes is what M2-E has under the 124-byte ceiling without a new authorisation**, and the overlay is unauthorised |
+| **M2-E-A** | **021-A / 021-A.1 complete, all six architectural decisions HEADQUARTERS-APPROVED** — `M2E_ARCHITECTURAL_ASSESSMENT.md`, preserved at `3606e7c`. The scene-overlay assessment: ledger, reconciliation, traces, qualification matrix, nine control objectives |
+| **M2-E-B** | **021-B implementation complete, pending 021-C formal qualification.** The 288-byte scene overlay at `$04A2-$05C1` as `=` aliases in `ram_world.s`, the structural scene-return boundary, the alias-visibility correction, a sixth isolated fixture (`make overlay-fixture`) and nine negative controls. **ZERO new permanent RAM**: ZP 166, BSS 686, committed 1,620, unallocated 428, draw 97 of 124, surplus 13 — all unchanged. `M2E_IMPLEMENTATION_REPORT.md`. **NO COMBAT.** 021-C has not run, so this is NOT final M2-E qualification |
+| M2-F and later | **not authorised.** The visual damage reaction is deferred here with `bt_ehit` retained |
 | **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
 
@@ -1443,6 +1445,95 @@ every inbound transition arrival) sees it in milliseconds.
 held direction starts the next step in the same frame the current one
 completes, so the player overshoots by one metatile and every later leg of a
 generated route is wrong. It reports as "stuck at (x,y) heading for (x,y)".
+
+**THE M2-E OVERLAY IS TWO NAMES FOR 288 BYTES AT `$04A2-$05C1`, AND THE
+DISJOINTNESS IS STRUCTURAL RATHER THAN CONVENTIONAL.** `bov_base` and
+`bov_last` are `=` ALIASES in `ram_world.s` over `attr_shadow`, `attr_mirror`,
+`attr_stage` and `attr_stage_part` — no `.res`, no new segment, **no new
+`MEMORY` region, and that last one is a decision**: two regions covering one
+range are invisible to ld65's overlap checking by construction, so the one
+tool that would catch a 289th byte stops working. Thirteen link-time
+assertions take its place, pinning the base, exclusive end and capacity as
+**literals**. Nothing is suspended by a flag: `battle_enter` does not return
+until the battle is over, so `stream_update`, `stream_column`, `stream_row`
+and `attr_track_owner` are **not called** while the battle owns the bytes.
+`PRODUCTION_MEMORY_MAP.md` §3a, `BATTLE_SCENE.md` §8.
+
+**THE RECONSTRUCTION CONTRACT IS 256 RECONSTRUCTED PLUS 32 SAFELY
+INVALIDATED, AND SAYING "ALL 288 ARE REWRITTEN" IS FALSE.** `attr_shadow` and
+`attr_mirror` are rebuilt in full by `stream_prepare_scene` and its
+`copy_mirror` pass; `attr_stage` and `attr_stage_part` are **invalidated** by
+clearing `str_staged`, and `stream_column` fills all sixteen entries before
+setting it again. Measured per byte: 128 of 128 and 128 of 128 written inside
+`load_scene`, zero reads of a staging byte not written since that load. **Do
+not add a redundant clear to make a test simpler** — 021-B §4.5 forbids it and
+the existing reconstruction is already paid for by the return's map reload.
+
+**`bt_phase` NOW MEANS "A BATTLE SCENE EXISTS *OR* THE OVERLAY HAS NO VALID
+OWNER", AND THAT IS THE SCENE-RETURN BOUNDARY.** `battle_restore` leaves it at
+`BT_PHASE_EXIT`; one guard between `handle_input` and `player_update` branches
+back to `main_loop` while it is set; the reload branch clears it **after**
+`load_scene` and the fade. On the accepted baseline **eleven steady-state
+routines ran after battle release and before reconstruction** —
+`player_update`, `interact_update`, `npc_tick`, `ent_update_all`,
+`camera_update`, `stream_update`, `camera_commit`, `ms_begin`, `player_draw`,
+`ent_draw_all`, `ms_end`. **Clearing the phase BEFORE `load_scene` is wrong
+and was tried**: it then reads OFF through the 27 frames the load spends in
+forced blank, and `support.leave_battle` polls exactly that byte — three M2-D
+tests failed on a correct boundary. **And `demo_redraw` is the wrong flag for
+this**: the map and region selectors set it too, so testing it would change
+their accepted behaviour.
+
+**A CORRUPTION ORACLE CANNOT SEE THE MISSING RETURN BOUNDARY, AND THAT IS
+MEASURED.** The continuation frame reads **none** of the 288 bytes: entry at a
+completed step leaves `cam_x` a multiple of 8, so one pixel of movement
+crosses neither a tile boundary nor an attribute-ownership boundary, and
+`attr_track_owner` returns at its no-change test. So **three claims need three
+oracles and none may substitute for another**:
+`tools/qualify_scene_lifecycle.py` asserts prohibited code did not *run* (11
+entries on `fad70a8`, 0 now); `qualify_overlay_ownership.py` asserts every
+access was made by the owning side, classifying by phase and by **address**
+from ld65's module extents; `qualify_overlay_reconstruction.py` asserts the
+256+32 contract per byte. The `no_boundary` control fails the first while all
+ten `EmulatedBattleReturnLifecycle` tests **pass**, which is the whole point.
+
+**`maplib.parse_exports` COULD NOT SEE AN ADDRESS-VALUED ALIAS, AND HAD NOT
+SINCE M1-B.** An `=` alias exports with ld65 map type **`REA`**, which
+`EXPORT_RE`'s `R?L?[AZ]` does not match, and it is `type=equ` in the debug
+file, which `DBG_SYM_RE`'s `type=lab` did not match either — so
+`chr_readback` was absent from `maplib.symbols()` entirely and nothing noticed
+because only the diagnostic ROM uses it. **`gen_lua_symbols.py` builds the
+Mesen prelude from the same table and a script RAISES on a missing symbol**,
+so every overlay alias would have been silently unreadable. The discriminator
+is the debug file's **`seg=` field** and it is narrow by measurement: of 8,313
+`type=equ` records exactly **five** carry `seg=`, all genuinely addresses,
+while `BOV_SIZE`, `PTY_MAX`, `ENT_MAX` and `Q_BUDGET_BYTES` carry none —
+which is what stops `PTY_MAX` being published as address `$0004`.
+
+**`attr_buf`, `scene_tmp`'s upper 15 BYTES AND `str_sel` ARE DEAD ALLOCATION,
+RETAINED BY DECISION D3 — DO NOT "FIX" THEM.** `attr_buf`'s 64 bytes are
+reachable only from `world_render_row` and `world_render_view`, **neither of
+which has a caller**; `world_render_view` is nonetheless `.global` and in the
+Lua prelude. Only 1 of `scene_tmp`'s 16 bytes is used in production. `str_sel`
+($0087) has **no reader or writer at all**, which is why ld65 omits it from
+the map and why the debug record is the only place its address appears.
+Headquarters retains all three and defers reclamation.
+
+**A FIXTURE-ONLY CONSUMER MAY NOT ALLOCATE RAM EITHER, AND THE OVERLAY ITSELF
+IS WHERE ITS BOOKKEEPING GOES.** `overlay_probe.s` keeps its pattern index,
+mismatch count and frame count in the overlay's **last four bytes**, which
+works because the overlay persists frame to frame **within** a battle —
+exploration reclaims it only at `load_scene`. Its write pass covers all 288
+including those four, so the result is written afterwards. **Five patterns, one
+per battle frame**: `$00`, `$FF`, `$AA`, `$55` and the address's own low byte,
+and the fifth is COMPUTED rather than tabulated because a constant pattern
+cannot distinguish a byte that was written from one that already held that
+value.
+
+**ADD A NEW FIXTURE TARGET TO `tools/isolated_build.sh`'s ALLOWLIST IN THE
+SAME CHANGE.** `HostIsolatedBuildTargets` exists because `party-fixture` was
+missing from it and three M2-C controls failed to **build** rather than
+failing to discriminate. It caught `overlay-fixture` immediately.
 
 ## 10a. Project scope, as revised after M1-D.0
 

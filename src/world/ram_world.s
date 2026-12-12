@@ -624,7 +624,7 @@ attr_stage_part:.res 16     ; the visible PARTNER's, same indexing
 ; `stream_update`, `stream_column`, `stream_row` or `attr_track_owner` is
 ; CALLED while the battle owns these bytes, and the scene-return boundary in
 ; `world_main` stops exploration resuming before `load_scene` has rebuilt
-; them. docs/architecture/BATTLE_SCENE.md §9 is the contract.
+; them. docs/architecture/BATTLE_SCENE.md §8 is the contract.
 ;
 ; WHY ALIASES AND NOT A SECOND RESERVATION. Invariant 1 says `ram_world.s` is
 ; the only place storage is RESERVED, and nothing below reserves anything:

@@ -28,8 +28,10 @@
 ; which is the cadence `BANKED_EXECUTION.md` qualifies. The scene body calls
 ; fixed-bank services with ordinary `jsr` and **never calls `far_call`
 ; itself** -- §4 forbids nested far calls and nesting is designed safe but
-; NOT QUALIFIED. `HostBattleBankDiscipline` asserts battle.s names no
-; far-call symbol.
+; NOT QUALIFIED. `HostBattleSceneContract`'s
+; `test_the_scene_body_never_makes_a_far_call` asserts battle.s names no
+; far-call symbol. (The name here was `HostBattleBankDiscipline`, which has
+; never existed; corrected under 021-B §10 after verifying the real class.)
 ;
 ; A caller pays 149 cycles for a far call. During a battle that is affordable
 ; for a reason worth stating: the 4,500-cycle future-system reservation

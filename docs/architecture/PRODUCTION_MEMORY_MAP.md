@@ -367,6 +367,63 @@ enforces the separation.
 | **Used** | **437** | 421 at 007-C, 149 at M1-B |
 | **Free** | **587** | of 1,024 |
 
+### 3a. M2-E: the scene-exclusive overlay, `$04A2-$05C1`
+
+**288 bytes carry two names, and not one byte of new storage.** Headquarters
+decisions D1 and D4, assignment 021-B §4.2.
+
+| | |
+|---|---|
+| range | **`$04A2-$05C1`**, exclusive end `$05C2`, capacity `$0120` = 288 |
+| physical members | `attr_shadow` 128, `attr_mirror` 128, `attr_stage` 16, `attr_stage_part` 16 — contiguous, exactly filling it |
+| battle-side names | `bov_base` = `$04A2`, `bov_last` = `$05C1`; capacity `BOV_SIZE` in `world.inc` |
+| mechanism | **`=` aliases in `ram_world.s`.** No `.res`, no new segment, no new `MEMORY` region |
+| physical RAM added | **zero.** ZEROPAGE 166, BSS 686, committed 1,620, unallocated 428 — all unchanged |
+
+**Exploration owns these bytes outside a battle and the battle owns them
+inside one, and the disjointness is STRUCTURAL rather than conventional.**
+`battle_enter` does not return until the battle is over, so `stream_update`,
+`stream_column`, `stream_row` and `attr_track_owner` are not *called* while the
+battle owns them — not suspended by a flag, not called. A guard can be
+forgotten; a loop that never calls a routine cannot be.
+
+**Why aliases and not a second reservation.** Invariant 1 says `ram_world.s` is
+the only place storage is *reserved*, and nothing here reserves anything. The
+precedent is `chr_readback = scene_tmp`, in this file since M1-B. The
+alternative — a second `MEMORY` region at the same address — was **rejected**:
+two regions covering one range are invisible to ld65's overlap checking by
+construction, so the one tool that would catch a 289th byte stops working.
+Thirteen link-time assertions take its place, pinning the base, the exclusive
+end and the capacity as **literals**, proving the four members contiguous, and
+containing every alias.
+
+**The reconstruction contract is 256 + 32, not 288.** Claiming all 288 are
+rewritten would be false:
+
+| field | bytes | disposition |
+|---|--:|---|
+| `attr_shadow` | 128 | **reconstructed completely** by `stream_prepare_scene` |
+| `attr_mirror` | 128 | **reconstructed completely** by its `copy_mirror` pass |
+| `attr_stage` | 16 | **explicitly invalidated** — `str_staged` cleared; `stream_column` fills all 16 before setting it again |
+| `attr_stage_part` | 16 | same |
+
+Measured per byte over three rounds on the overlay fixture: 128 of 128 and 128
+of 128 written *inside* `load_scene`, `str_staged` clear afterwards, and **zero
+reads of a staging byte not written since that load**.
+
+**`attr_buf`, `scene_tmp` and `str_sel` are NOT in the overlay and are NOT
+reclaimed.** Decision D3 retains them and defers reclamation. For the record,
+and so nobody rediscovers it as a defect: `attr_buf`'s 64 bytes are reachable
+only from `world_render_row` and `world_render_view`, **neither of which has a
+caller**; only 1 of `scene_tmp`'s 16 bytes is used in production; and
+`str_sel` ($0087) has no reader or writer at all, which is why ld65 omits it
+from the map entirely.
+
+**The entity arrays and the 16 battle-state bytes stay outside** (D5, D6). The
+entity table is read *and written* on the post-battle continuation frame — 23
+accesses measured — so it is not free when the battle releases; and `bt_sel`'s
+lifetime crosses scene boundaries by design.
+
 ### Why there are two attribute shadows and not one
 
 `attr_shadow` is what the attributes **should** be; `attr_mirror` is what VRAM

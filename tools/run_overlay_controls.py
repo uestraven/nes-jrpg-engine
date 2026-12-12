@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""The nine M2-E overlay negative controls, with both halves of each reported.
+
+    python3 -I tools/run_overlay_controls.py [revision] [--only NAME]
+
+ASSIGNMENT 021-B §7. The nine objectives are binding; this drives them.
+
+WHY THIS DRIVER IS NOT `run_farcall_controls.sh`. That script knows one kind of
+check -- a `unittest -k` selection -- and three of these controls are not
+testable that way:
+
+  * `bounds` is a STATIC guard. §7: "An expected named assertion failure may be
+    valid evidence for a static guard, but a generic build failure is not
+    evidence of runtime discrimination." So the build is required to fail AND
+    the named assertion message is required to appear in its output.
+  * `early_claim` and `shared_service` are detected by the ownership oracle,
+    and `no_boundary` by the execution-lifecycle oracle. Those are tools, not
+    test cases, and §7 requires each control fail through the mechanism its
+    objective names.
+
+EVERY RULE §7 ATTACHES IS ENFORCED HERE RATHER THAN ASSUMED:
+
+  * the patch must apply -- a non-zero exit from the patch script is fatal
+  * the mutated artifact must build, EXCEPT for a static control where the
+    build failure is the evidence
+  * every unittest selection must execute a non-zero number of tests; a key
+    that matches nothing is reported as a STALE KEY and not as a result
+  * a must-fail outcome must be a GENUINE ASSERTION FAILURE: for a unittest
+    selection, `failures=` must appear, because `errors=` alone means the test
+    could not run; for a tool, its own FAIL verdict must appear and there must
+    be no traceback
+  * must-pass outcomes are run, inspected and reported
+  * NO control passes merely because a command returned non-zero
+"""
+import argparse
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+OUT = pathlib.Path("/tmp/overlay-controls")
+
+
+class Check:
+    """One half of a control: what must fail, or what must pass."""
+
+    def __init__(self, kind, spec, pattern=None):
+        self.kind = kind          # "unit" | "tool" | "static"
+        self.spec = spec
+        self.pattern = pattern
+
+    def __str__(self):
+        return f"{self.kind}:{self.spec}"
+
+
+def unit(key, pattern="test_emulated_overlay.py"):
+    return Check("unit", key, pattern)
+
+
+def host(key):
+    return Check("unit", key, "test_host_world.py")
+
+
+def battle(key):
+    return Check("unit", key, "test_emulated_battle.py")
+
+
+def tool(script):
+    return Check("tool", script)
+
+
+def static(message):
+    return Check("static", message)
+
+
+#: name -> (patch, make target, must_fail, must_pass)
+#
+# THE MUST-PASS HALF IS AS LOAD BEARING AS THE MUST-FAIL HALF. A control that
+# broke everything would prove only that the suite notices a broken build.
+CONTROLS = {
+    "bounds": (
+        "break_overlay_bounds.py", "overlay-fixture",
+        [static("bov_last is above the approved overlay range")],
+        [],
+    ),
+    "party": (
+        "break_overlay_party.py", "overlay-fixture",
+        [unit("test_the_party_survives_every_transition")],
+        [unit("EmulatedOverlayBattleSideWrites")],
+    ),
+    "early_claim": (
+        "break_overlay_early_claim.py", "overlay-fixture",
+        [tool("qualify_overlay_ownership.py")],
+        [unit("EmulatedOverlayRestoration")],
+    ),
+    "no_boundary": (
+        "break_overlay_no_boundary.py", "world",
+        [tool("qualify_scene_lifecycle.py"),
+         host("test_battle_restore_leaves_the_phase_set_and_asks_for_a_reload")],
+        [battle("EmulatedBattleReturnLifecycle")],
+    ),
+    "no_shadow_rebuild": (
+        "break_overlay_no_shadow_rebuild.py", "overlay-fixture",
+        [tool("qualify_overlay_reconstruction.py"),
+         unit("test_the_attribute_shadow_is_rebuilt_after_every_transition")],
+        [unit("EmulatedOverlayBattleSideWrites")],
+    ),
+    "stale_staging": (
+        "break_overlay_stale_staging.py", "overlay-fixture",
+        [tool("qualify_overlay_reconstruction.py"),
+         unit("test_the_staging_arrays_are_invalidated_not_merely_left")],
+        [unit("EmulatedOverlayBattleSideWrites")],
+    ),
+    "shared_service": (
+        "break_overlay_shared_service.py", "overlay-fixture",
+        [tool("qualify_overlay_ownership.py")],
+        [unit("EmulatedOverlayBattleSideWrites")],
+    ),
+    "arrival": (
+        "break_overlay_arrival.py", "overlay-fixture",
+        [unit("EmulatedOverlayRestoration")],
+        [unit("test_the_probe_runs_and_reports_no_mismatch")],
+    ),
+    "uninitialised": (
+        "break_overlay_uninitialised.py", "overlay-fixture",
+        [unit("test_the_probe_runs_and_reports_no_mismatch"),
+         unit("test_the_whole_range_holds_the_pattern_the_probe_reports")],
+        [battle("EmulatedBattleEntryExit")],
+    ),
+}
+
+
+def sh(cmd, cwd=None, log=None, timeout=5400):
+    r = subprocess.run(cmd, cwd=cwd, shell=isinstance(cmd, str),
+                       capture_output=True, text=True, timeout=timeout)
+    text = r.stdout + r.stderr
+    if log:
+        log.write_text(text)
+    return r.returncode, text
+
+
+def run_unit(wt, check, log):
+    rc, text = sh(["python3", "-I", "-m", "unittest", "discover",
+                   "-s", "tests", "-t", "tests", "-p", check.pattern,
+                   "-k", check.spec, "-v"], cwd=wt, log=log)
+    ran = re.search(r"^Ran (\d+) test", text, re.M)
+    n = int(ran.group(1)) if ran else 0
+    failures = 0
+    m = re.search(r"failures=(\d+)", text)
+    if m:
+        failures = int(m.group(1))
+    errors = 0
+    m = re.search(r"errors=(\d+)", text)
+    if m:
+        errors = int(m.group(1))
+    return {"rc": rc, "ran": n, "failures": failures, "errors": errors,
+            "text": text}
+
+
+def run_tool(wt, check, log):
+    rc, text = sh(["python3", "-I", f"tools/{check.spec}"], cwd=wt, log=log)
+    return {"rc": rc, "ran": 1,
+            "verdict_fail": bool(re.search(r"^FAIL", text, re.M)),
+            "traceback": "Traceback (most recent call last)" in text,
+            "text": text}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("revision", nargs="?", default="HEAD")
+    ap.add_argument("--only")
+    a = ap.parse_args()
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    names = [a.only] if a.only else list(CONTROLS)
+    results = {}
+
+    for name in names:
+        patch, target, must_fail, must_pass = CONTROLS[name]
+        print("=" * 70)
+        print(f"CONTROL: {name}  ({patch} -> {target})")
+        print("=" * 70, flush=True)
+        wt = pathlib.Path(f"/tmp/overlay-control-{name}")
+        if wt.exists():
+            subprocess.run(["git", "worktree", "remove", "--force", str(wt)],
+                           cwd=REPO, capture_output=True)
+            shutil.rmtree(wt, ignore_errors=True)
+
+        verdicts = []
+        rc, text = sh([str(REPO / "tools" / "isolated_build.sh"),
+                       a.revision, str(wt), str(REPO / "tools" / patch),
+                       target], log=OUT / f"{name}.build")
+        static_checks = [c for c in must_fail if c.kind == "static"]
+
+        if static_checks:
+            # THE BUILD FAILURE *IS* THE EVIDENCE, and it must be the NAMED
+            # assertion rather than any build failure at all.
+            for c in static_checks:
+                if rc == 0:
+                    verdicts.append((False, "MUST FAIL", str(c),
+                                     "the build SUCCEEDED; the static guard "
+                                     "did not reject it"))
+                elif c.spec in text:
+                    verdicts.append((True, "MUST FAIL", str(c),
+                                     "rejected by the NAMED assertion"))
+                else:
+                    verdicts.append((False, "MUST FAIL", str(c),
+                                     "the build failed WITHOUT the named "
+                                     "assertion -- a generic build failure "
+                                     "is not evidence"))
+            # A static control still has to prove the patch applied.
+            if "negative control applied" not in text:
+                verdicts.append((False, "PATCH", patch,
+                                 "the patch script did not report applying"))
+        elif rc != 0:
+            verdicts.append((False, "BUILD", target,
+                             "the mutated artifact did not build"))
+            print("  BUILD FAILED"); print("\n".join(text.splitlines()[-12:]))
+        else:
+            sha = re.search(r"^sha256\s+(\S+)", text, re.M)
+            print(f"  built: {sha.group(1)[:16] if sha else '?'}...")
+            # test_emulated_world reads build/generated/world_defs.inc at
+            # import time and a fixture-only build never produces it.
+            sh(["make", "world-assets"], cwd=wt,
+               log=OUT / f"{name}.assets")
+            if target != "world":
+                sh(["make", "world"], cwd=wt, log=OUT / f"{name}.prod")
+
+            for c, expect_fail in ([(c, True) for c in must_fail
+                                    if c.kind != "static"]
+                                   + [(c, False) for c in must_pass]):
+                log = OUT / f"{name}.{c.kind}.{c.spec.replace('/', '_')}.log"
+                label = "MUST FAIL" if expect_fail else "MUST PASS"
+                if c.kind == "unit":
+                    r = run_unit(wt, c, log)
+                    if r["ran"] == 0:
+                        verdicts.append((False, label, str(c),
+                                         "SELECTED NO TESTS -- STALE KEY"))
+                    elif expect_fail:
+                        ok = r["failures"] > 0
+                        why = (f"{r['failures']} genuine assertion "
+                               f"failure(s) of {r['ran']}" if ok else
+                               (f"{r['errors']} ERROR(s) but no assertion "
+                                f"failure -- not a genuine discriminating "
+                                f"failure" if r["errors"] else
+                                f"all {r['ran']} passed -- NOT "
+                                f"DISCRIMINATING"))
+                        verdicts.append((ok, label, str(c), why))
+                    else:
+                        ok = r["rc"] == 0
+                        verdicts.append((ok, label, str(c),
+                                         f"{r['ran']} test(s) "
+                                         + ("passed" if ok else
+                                            f"FAILED -- too broad "
+                                            f"({r['failures']}f/"
+                                            f"{r['errors']}e)")))
+                else:
+                    r = run_tool(wt, c, log)
+                    if expect_fail:
+                        ok = (r["rc"] != 0 and r["verdict_fail"]
+                              and not r["traceback"])
+                        why = ("the oracle reported FAIL" if ok else
+                               ("the oracle CRASHED rather than failing"
+                                if r["traceback"] else
+                                "the oracle did not report FAIL -- NOT "
+                                "DISCRIMINATING"))
+                        verdicts.append((ok, label, str(c), why))
+                    else:
+                        ok = r["rc"] == 0
+                        verdicts.append((ok, label, str(c),
+                                         "the oracle passed" if ok else
+                                         "the oracle FAILED -- too broad"))
+
+        for ok, label, what, why in verdicts:
+            mark = "ok " if ok else "***"
+            print(f"  {mark} {label}  {what}: {why}", flush=True)
+        results[name] = all(ok for ok, _, _, _ in verdicts) and bool(verdicts)
+        print(f"  -> {'DISCRIMINATING' if results[name] else 'NOT PROVEN'}")
+        print(f"  worktree kept at {wt}\n", flush=True)
+
+    print("=" * 70)
+    print("SUMMARY")
+    print("=" * 70)
+    for name in names:
+        print(f"  {name:20s} "
+              f"{'DISCRIMINATING' if results[name] else '*** NOT PROVEN ***'}")
+    bad = [n for n in names if not results[n]]
+    print()
+    if bad:
+        print(f"{len(bad)} of {len(names)} control(s) not proven: {bad}")
+        return 1
+    print(f"all {len(names)} controls discriminate, both halves.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

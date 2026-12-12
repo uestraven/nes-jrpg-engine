@@ -721,9 +721,10 @@ clear:
 3. **Artwork is provisional** — §6 permits it for this engineering milestone.
 4. **Nested far calls remain unqualified**, so the scene body may not make
    one.
-5. **The scene-specific memory overlay is M2-E's**, so exploration's 533
-   bytes of idle working memory stay idle during battle rather than being
-   reused.
+5. ~~**The scene-specific memory overlay is M2-E's**~~ — **CLOSED by M2-E.**
+   288 of those bytes are now reusable by the battle side; see §8. The rest
+   stay idle by decision: 93 are zero page, which no overlay may touch, and
+   D3 retains `attr_buf`, `scene_tmp` and `str_sel` unreclaimed.
 6. **Entries 1–3 of SPRITE palettes 1–3 are never written by the ROM**, and
    that predates M2-D. Proved by marking all sixteen sprite palette bytes
    with a value the ROM never writes and forcing a scene load: it rewrote
@@ -751,3 +752,97 @@ clear:
     packs formations into windows and refuses a single formation that cannot
     fit one — 128 tiles including the shared terrain and interface. Today the
     three shipped sizes take 114 and the 80 × 80 takes 76 on its own.
+
+---
+
+## 8. The M2-E scene overlay, and who owns it when
+
+**288 bytes at `$04A2-$05C1` are exploration's attribute-streaming machinery
+outside a battle and the battle's working memory inside one.** Headquarters
+decisions D1 and D4; assignment 021-B. The byte-level declaration is
+`PRODUCTION_MEMORY_MAP.md` §3a; this section is the *ownership* contract.
+
+### The interface
+
+| name | value | |
+|---|---|---|
+| `bov_base` | `$04A2` | first byte; a battle-side consumer indexes from here |
+| `bov_last` | `$05C1` | last byte, inclusive |
+| `BOV_SIZE` | 288 | capacity, in `world.inc` |
+
+**That is the whole interface, and deliberately so.** There is no roster, no
+enemy record, no action queue and no turn order: M2-E is a memory mechanism,
+and what occupies the capacity is a later milestone's decision.
+
+### The nine phases
+
+| # | phase | owner | transfer point |
+|--:|---|---|---|
+| 1 | exploration | exploration | — |
+| 2 | exploration fade-out | **exploration** | `battle_enter` → `fade_out` |
+| 3 | transfer in | *nobody* | — |
+| 4 | battle acquisition and initialisation | **battle** | `battle_init_state` |
+| 5 | composition, execution, recomposition | battle | `battle_compose`, `battle_frame` |
+| 6 | battle fade-out | battle | `battle_fade_out` |
+| 7 | battle release | *nobody* | `battle_restore` |
+| 8 | exploration reconstruction | exploration | `load_scene` → `stream_init`, `stream_prepare_scene` |
+| 9 | resumed exploration | exploration | `bt_phase` returns to `BT_PHASE_OFF` after the fade |
+
+**Phase 2 retains EXPLORATION ownership, and that is not a technicality.** The
+fade reads the loaded map's palettes and touches none of the 288 bytes —
+measured, zero accesses of any kind during that phase — so a battle-side write
+there has no visible consequence whatever. It is still a violation, and it is
+why the premature-acquisition control has to detect ownership directly rather
+than wait for corruption.
+
+### The structural scene-return boundary
+
+**Phases 7 → 8 used to leak a whole frame of exploration simulation.**
+`battle_restore` returns through `handle_input` into `world_main`'s steady
+path, and on the accepted baseline **eleven steady-state routines ran before
+`load_scene` reconstructed anything** — `player_update`, `interact_update`,
+`npc_tick`, `ent_update_all`, `camera_update`, `stream_update`,
+`camera_commit`, `ms_begin`, `player_draw`, `ent_draw_all`, `ms_end`.
+
+The fix is one guard, and it costs no RAM:
+
+* `battle_restore` leaves `bt_phase` at `BT_PHASE_EXIT` rather than clearing
+  it;
+* `world_main` tests `bt_phase` between `handle_input` and `player_update` and
+  branches back to `main_loop`;
+* the reload branch clears it to `BT_PHASE_OFF` **after** `load_scene` and the
+  fade, which is the phase 8 → 9 boundary.
+
+**Battle-specific by construction.** The map and region selectors also set
+`demo_redraw`, so testing *that* would have changed their accepted behaviour;
+`bt_phase` is non-zero outside a battle only on the return frame.
+
+**Clearing it before `load_scene` is wrong**, and was tried: `bt_phase` then
+reads OFF through the 27 frames the scene load spends in forced blank, and
+anything polling it — `support.leave_battle` does — samples a half-built
+scene. Three M2-D tests failed on a correct boundary.
+
+### What may touch the overlay, and what proves it
+
+| rule | oracle |
+|---|---|
+| no steady-state exploration routine executes in the transfer window | `tools/qualify_scene_lifecycle.py` — **11 entries on the baseline, 0 now** |
+| every access is made by the owning side | `tools/qualify_overlay_ownership.py` — classifies by phase and by address, using ld65's module extents |
+| 256 bytes reconstructed, 32 safely invalidated | `tools/qualify_overlay_reconstruction.py` — per byte |
+
+**Three claims, three oracles, and no substitution between them.** A pass on
+the lifecycle oracle means prohibited code did not *run*; it says nothing about
+whether memory survived. The 021-A investigation measured that the
+continuation frame reads none of the 288 bytes on this build, so a
+corruption-only oracle reports the missing boundary as absent.
+
+### The NMI, the far call and the shared services
+
+**Unchanged, and all three were re-audited.** The NMI's whole call tree —
+`queue_flush`, `input_poll`, `apu_tick` — touches `ppu_queue`, `oam_buffer`,
+the pads, the frame counters and `audio_*`, and **not one byte inside
+`$04A2-$05C1`**. No overlay operation is added to it. The far-call cadence is
+untouched: one call per frame at the scene level, never nested. And no shared
+service reads overlaid storage — `stream_queue_bytes` is the case that matters,
+because it lives in the overlay's owning module and the *battle* calls it, and
+it touches only `ppubuf_len` and `tmp3`.
