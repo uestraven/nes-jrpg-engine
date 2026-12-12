@@ -6305,6 +6305,39 @@ class HostNegativeControlAnchors(unittest.TestCase):
                         f"than discriminating:\n"
                         f"{(r.stderr or r.stdout).strip()[-400:]}")
 
+    def test_control_validation_is_mandatory_for_a_qualification(self):
+        """**020-G §4 MADE THIS MANDATORY.** Two things must hold for any
+        future milestone qualification, and neither is optional:
+
+          1. every negative control's patch must still apply to the current
+             sources;
+          2. every control key must select a non-zero number of tests.
+
+        This class is the first; the driver's own guard is the second. Both
+        must be reachable from the GATE, because the control sweep is the
+        expensive place to learn a control verified nothing -- M2-D paid an
+        hour for two of three.
+
+        A qualification report may not claim a control count without these.
+        """
+        # (1) this class is in a host test file, so the gate discovers it.
+        self.assertTrue(
+            (REPO / "tests" / "test_host_world.py").exists(),
+            "this test must live where the gate discovers it")
+        # (2) the driver's zero-test guard, asserted separately below.
+        driver = (self.TOOLS / "run_farcall_controls.sh").read_text()
+        self.assertIn("SELECTED NO TESTS", driver)
+        # (3) AND THE REQUIREMENT IS WRITTEN DOWN, not only enforced. A rule
+        # that exists only as a test is a rule the next assignment will not
+        # know about.
+        claude = (REPO / "CLAUDE.md").read_text()
+        for phrase in ("SELECTED NO TESTS", "HostNegativeControlAnchors"):
+            self.assertIn(
+                phrase, claude,
+                f"CLAUDE.md does not record {phrase!r}, so the mandatory "
+                f"control validation 020-G §4 requires is enforced by a test "
+                f"nobody has been told about")
+
     def test_the_driver_refuses_a_key_that_selects_no_tests(self):
         """**A MUST-FAIL KEY NAMING A RENAMED TEST PASSED THE CONTROL.**
 
