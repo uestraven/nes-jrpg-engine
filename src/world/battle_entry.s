@@ -76,10 +76,12 @@
 ; -----------------------------------------------------------------------------
 .ifdef ::DISPATCH_A
 .import cp_frame_a, cp_latch
+COMBAT_DISPATCH = 1
 .endif
 .ifdef ::DISPATCH_B
 .import cp_tick, cp_resolve, cp_prev_phase
 .importzp CP_RESOLVE_FRAMES
+COMBAT_DISPATCH = 1
 .endif
 
 .proc battle_enter
@@ -160,8 +162,7 @@ loop:
         sta far_addr
         lda #>cp_frame_a
         sta far_addr + 1
-        jsr far_call
-        jmp dispatched
+        jmp do_far                  ; ONE far-call site; see below
 present_a:
         jsr battle_frame
         jmp dispatched
@@ -208,14 +209,28 @@ same_phase:
         sta far_addr
         lda #>cp_tick
         sta far_addr + 1
-        jsr far_call
-        jmp dispatched
+        jmp do_far                  ; ONE far-call site; see below
 present_b:
         jsr battle_frame
         jmp dispatched
         .endif
 
         jsr battle_frame
+        .ifdef ::COMBAT_DISPATCH
+        jmp dispatched
+        ; ---- THE SINGLE far_call SITE IN THIS PROC ----
+        ; `HostBattleSceneContract.test_no_single_path_makes_two_far_calls`
+        ; counts `jsr far_call` occurrences per routine and allows at most
+        ; one, because a routine with two sites risks the nesting §4 forbids.
+        ; The first draft put a call in each candidate's bank-5 branch, which
+        ; is TWO sites on mutually exclusive paths -- harmless dynamically and
+        ; indistinguishable from the real hazard to a static counter. Rather
+        ; than teach the guard about exclusive branches, the branches now set
+        ; `far_bank`/`far_addr` and converge HERE. One site, and the guard
+        ; keeps its full strength.
+do_far:
+        jsr far_call
+        .endif
 dispatched:
 
         ; ---- M2-E OVERLAY QUALIFICATION HOOK. ABSENT FROM PRODUCTION ----

@@ -32,8 +32,8 @@ about thirty seconds.
 |---|---|
 | `00-accepted-m2e-baseline.nes` | `3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba` |
 | `01-relocation-only.nes` | `1da1f31d5496934516a3115e471945391e458d75a2a13fad75634d3e7b0ce947` |
-| `02-candidate-a-alternating.nes` | `a7968ec47034ff0f3a929ad373b81c6f158482f9b54fad24240a8bc987b1aef8` |
-| `03-candidate-b-state-driven.nes` | `a2f080ed267a5e0fce30330a2da171d34578c3d72b046389dbf8e6b781251178` |
+| `02-candidate-a-alternating.nes` | `05ce6324712ede9db030902ca40360e4339e953cf69952714630fd3816b6d503` |
+| `03-candidate-b-state-driven.nes` | `1e8b39d829198c73fdf7bc296a68168b54a45382ce949a159a331c74d5bb817e` |
 
 `SHA256SUMS.txt` covers every file here.
 
