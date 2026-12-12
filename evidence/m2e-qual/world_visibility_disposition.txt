@@ -1,61 +1,1332 @@
-world-visibility DISPOSITION EVIDENCE -- assignment 021-C
-candidate: 3cc48cf9e631d8245b298f846a1047b6f3674623  ROM 3a78f482...
-baseline:  fad70a8  ROM 76f9d9fb...
+================================================================================
+world-visibility EXCEPTION INVESTIGATION -- assignment 021-C.1
+================================================================================
 
-=== CANDIDATE, world-visibility alone ===
-PASS visibility: the boot scene is on screen
-PASS visibility: pass 1 the selector press was sampled
-PASS visibility: pass 1 changed the map (got true, want true)
-PASS visibility: pass 1 observed only 27 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
-PASS visibility: pass 1 the destination became visible after the forced-blank interval
-visibility: pass 1 blank for 27 observed frames; shadow claimed rendering on 1 of them; demo_redraw was set on 0
-PASS visibility: pass 1 the ppu_mask SHADOW claimed rendering on 1 flat frames; more than one would mean the register really lagged a whole frame
-PASS visibility: pass 1 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
-PASS visibility: pass 1 showed 0 flat frames AFTER the scene was visible (got 0, want 0)
-PASS visibility: pass 2 the selector press was sampled
-PASS visibility: pass 2 changed the map (got true, want true)
-PASS visibility: pass 2 observed only 26 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
-PASS visibility: pass 2 the destination became visible after the forced-blank interval
-visibility: pass 2 blank for 26 observed frames; shadow claimed rendering on 2 of them; demo_redraw was set on 0
-FAIL visibility: pass 2 the ppu_mask SHADOW claimed rendering on 2 flat frames; more than one would mean the register really lagged a whole frame
-PASS visibility: pass 2 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
-PASS visibility: pass 2 showed 0 flat frames AFTER the scene was visible (got 0, want 0)
-PASS visibility: pass 3 the selector press was sampled
-PASS visibility: pass 3 changed the map (got true, want true)
-PASS visibility: pass 3 observed only 25 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
-PASS visibility: pass 3 the destination became visible after the forced-blank interval
-visibility: pass 3 blank for 25 observed frames; shadow claimed rendering on 1 of them; demo_redraw was set on 0
-PASS visibility: pass 3 the ppu_mask SHADOW claimed rendering on 1 flat frames; more than one would mean the register really lagged a whole frame
-PASS visibility: pass 3 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
-PASS visibility: pass 3 showed 0 flat frames AFTER the scene was visible (got 0, want 0)
-PASS visibility: no frame deadline was missed (got 0, want 0)
-PASS visibility: a diagnostic selection must not leave a fade part way through (got 0, want 0)
+VERDICT: FALSE POSITIVE. No rendering regression exists on either build.
+         No production executable change is necessary.
 
-=== BASELINE fad70a8, same item ===
-PASS visibility: the boot scene is on screen
-PASS visibility: pass 1 the selector press was sampled
-PASS visibility: pass 1 changed the map (got true, want true)
-PASS visibility: pass 1 observed only 27 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
-PASS visibility: pass 1 the destination became visible after the forced-blank interval
-visibility: pass 1 blank for 27 observed frames; shadow claimed rendering on 1 of them; demo_redraw was set on 0
-PASS visibility: pass 1 the ppu_mask SHADOW claimed rendering on 1 flat frames; more than one would mean the register really lagged a whole frame
-PASS visibility: pass 1 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
-PASS visibility: pass 1 showed 0 flat frames AFTER the scene was visible (got 0, want 0)
-PASS visibility: pass 2 the selector press was sampled
-PASS visibility: pass 2 changed the map (got true, want true)
-PASS visibility: pass 2 observed only 25 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
-PASS visibility: pass 2 the destination became visible after the forced-blank interval
-visibility: pass 2 blank for 25 observed frames; shadow claimed rendering on 1 of them; demo_redraw was set on 0
-PASS visibility: pass 2 the ppu_mask SHADOW claimed rendering on 1 flat frames; more than one would mean the register really lagged a whole frame
-PASS visibility: pass 2 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
-PASS visibility: pass 2 showed 0 flat frames AFTER the scene was visible (got 0, want 0)
-PASS visibility: pass 3 the selector press was sampled
-PASS visibility: pass 3 changed the map (got true, want true)
-PASS visibility: pass 3 observed only 25 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
-PASS visibility: pass 3 the destination became visible after the forced-blank interval
-visibility: pass 3 blank for 25 observed frames; shadow claimed rendering on 1 of them; demo_redraw was set on 0
-PASS visibility: pass 3 the ppu_mask SHADOW claimed rendering on 1 flat frames; more than one would mean the register really lagged a whole frame
-PASS visibility: pass 3 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
-PASS visibility: pass 3 showed 0 flat frames AFTER the scene was visible (got 0, want 0)
-PASS visibility: no frame deadline was missed (got 0, want 0)
-PASS visibility: a diagnostic selection must not leave a fade part way through (got 0, want 0)
+candidate : 3cc48cf9e631d8245b298f846a1047b6f3674623  ROM 3a78f482...
+baseline  : fad70a8d082cadeebc5cf80f835b3889a7abd380  ROM 76f9d9fb...
+defect ctl: tools/break_visibility_black_frame.py     ROM 244926bd...
+Mesen     : 2.1.1, pinned image nes-jrpg-mesen:2.1.1, same controller sequence
+            and observation methodology for every run below.
+
+--------------------------------------------------------------------------------
+1. WHAT THE FAILING CHECK ASSERTS, AND WHAT IT INFERS
+--------------------------------------------------------------------------------
+  shadowOnWhileFlat <= 1, with the message "more than one would mean the
+  register really lagged a whole frame".
+
+  It pairs emu.getScreenBuffer() -- the LAST COMPLETED frame -- with
+  H.u8("ppu_mask"), which is CPU state NOW. That pairing carries a built-in
+  one-frame skew. The script's own header states the shadow-to-register window
+  is SUB-FRAME and that it "needs no register accessor"; the failing check then
+  infers a whole-frame register lag from a count of two. Those are different
+  claims, and §3 of 021-C.1 asks which is true.
+
+--------------------------------------------------------------------------------
+2. CPU CHRONOLOGY AT CYCLE RESOLUTION -- tools/investigate_visibility.py
+--------------------------------------------------------------------------------
+  Verification emulator, both builds, same driver. Vblank is frame cycles
+  27394-29669 of ~29781.
+  FAILING PASS (pass 2) -- BASELINE fad70a8
+  --- pass 2
+    gesture observed on frame 143 (sampling began frame 142)
+    load_scene ENTERED  frame 143 cycle  4463  vblank=False
+    load_scene RETURNED frame 168 cycle 27446  vblank=True
+    load_scene spanned 25 frame boundaries
+    9 PPUMASK-related writes:
+      register $1C frame 142 cycle 27997 vblank=True  by skip_oam
+      register $00 frame 143 cycle 27407 vblank=True  by ppu_render_off
+      shadow   $00 frame 143 cycle 27411 vblank=True  by ppu_render_off
+      shadow   $00 frame 144 cycle  2989 vblank=False by interact_clear
+      shadow   $1C frame 168 cycle 12285 vblank=False by ppu_render_on
+      register $1C frame 168 cycle 27418 vblank=True  by frame_begin
+      register $1C frame 169 cycle 27997 vblank=True  by skip_oam
+      register $1C frame 170 cycle 27997 vblank=True  by skip_oam
+      register $1C frame 171 cycle 27998 vblank=True  by skip_oam
+    SHADOW enables rendering: frame 168 cycle 12285
+    REGISTER enables rendering: frame 168 cycle 27418
+    **SHADOW-TO-REGISTER DELAY = 15133 CPU cycles**  (0.5081 frames)
+    crosses a frame boundary: False
+    first frame the register could render whole: 169
+    register write is +24 cycles relative to vblank start (27394); INSIDE vblank -> that frame renders blank
+  
+  FAILING PASS (pass 2) -- CANDIDATE 3cc48cf
+  --- pass 2
+    gesture observed on frame 143 (sampling began frame 142)
+    load_scene ENTERED  frame 143 cycle  4470  vblank=False
+    load_scene RETURNED frame 168 cycle 27446  vblank=True
+    load_scene spanned 25 frame boundaries
+    9 PPUMASK-related writes:
+      register $1C frame 142 cycle 27999 vblank=True  by skip_oam
+      register $00 frame 143 cycle 27407 vblank=True  by ppu_render_off
+      shadow   $00 frame 143 cycle 27411 vblank=True  by ppu_render_off
+      shadow   $00 frame 144 cycle  2989 vblank=False by interact_clear
+      shadow   $1C frame 168 cycle 12285 vblank=False by ppu_render_on
+      register $1C frame 168 cycle 27418 vblank=True  by frame_begin
+      register $1C frame 169 cycle 27999 vblank=True  by skip_oam
+      register $1C frame 170 cycle 27997 vblank=True  by skip_oam
+      register $1C frame 171 cycle 27998 vblank=True  by skip_oam
+    SHADOW enables rendering: frame 168 cycle 12285
+    REGISTER enables rendering: frame 168 cycle 27418
+    **SHADOW-TO-REGISTER DELAY = 15133 CPU cycles**  (0.5081 frames)
+    crosses a frame boundary: False
+    first frame the register could render whole: 169
+    register write is +24 cycles relative to vblank start (27394); INSIDE vblank -> that frame renders blank
+  
+  FINDING. The two builds are IDENTICAL at cycle resolution on the failing
+  pass:
+    * shadow enables rendering  : frame 168, cycle 12285   (both)
+    * register enables rendering: frame 168, cycle 27418   (both)
+    * SHADOW-TO-REGISTER DELAY  : 15133 CPU cycles = 0.5081 frames  (both)
+    * crosses a frame boundary  : NO                       (both)
+    * the register write lands +24 cycles INSIDE vblank, so that frame's
+      visible region was drawn with rendering OFF and the frame is legitimately
+      blank; the NEXT frame is the first that can show the destination.
+
+  So the condition the failing check infers -- "the register really lagged a
+  whole frame" -- is MEASURED ABSENT ON BOTH BUILDS. The delay is half a frame
+  and never crosses a boundary.
+
+--------------------------------------------------------------------------------
+3. DIRECT CONSEQUENCE VERIFICATION -- the PPUMASK REGISTER, not the shadow
+--------------------------------------------------------------------------------
+  tools/container/harness/experiment_visibility_phase.lua. AUTHENTIC: the
+  gesture is pressed through the controller and nothing is injected. The
+  PPUMASK register is read from emu.getState()'s ppu.mask.backgroundEnabled /
+  spritesEnabled -- so "flat" and "rendering enabled" are observed as the same
+  kind of fact for the first time.
+
+  The experiment reproduces the inherited oracle's phase exactly, including its
+  120-frame post-pass hold, which an earlier version omitted and thereby
+  measured a different phase.
+  --- CANDIDATE, failing pass 2
+      sample  20  mesen_frame 199  FLAT   shadow $00  register $00
+      sample  21  mesen_frame 200  FLAT   shadow $00  register $00
+      sample  22  mesen_frame 201  FLAT   shadow $00  register $00
+      sample  23  mesen_frame 202  FLAT   shadow $00  register $00
+      sample  24  mesen_frame 203  FLAT   shadow $00  register $00
+      sample  25  mesen_frame 204  FLAT   shadow $00  register $00
+      sample  26  mesen_frame 205  FLAT   shadow $1C  register $00
+      sample  27  mesen_frame 206  FLAT   shadow $1C  register $00
+      sample  28  mesen_frame 207  PICTURE  shadow $1C  register $18   <- first completed destination frame
+    shadow-on-while-flat samples: 2  at sample indices 26,27
+    REGISTER-on-while-flat samples: 0   <- a non-zero value here would be a REAL rendered black frame
+    first completed destination frame: 207
+  --- BASELINE, same pass
+      sample  20  mesen_frame 199  FLAT   shadow $00  register $00
+      sample  21  mesen_frame 200  FLAT   shadow $00  register $00
+      sample  22  mesen_frame 201  FLAT   shadow $00  register $00
+      sample  23  mesen_frame 202  FLAT   shadow $00  register $00
+      sample  24  mesen_frame 203  FLAT   shadow $00  register $00
+      sample  25  mesen_frame 204  FLAT   shadow $00  register $00
+      sample  26  mesen_frame 205  FLAT   shadow $1C  register $00
+      sample  27  mesen_frame 206  PICTURE  shadow $1C  register $18   <- first completed destination frame
+    shadow-on-while-flat samples: 1  at sample indices 26
+    REGISTER-on-while-flat samples: 0   <- a non-zero value here would be a REAL rendered black frame
+    first completed destination frame: 206
+  FINDING. The oracle's count of 2 is REPRODUCED with the register recorded
+  beside it, and on BOTH of those samples the PPUMASK register reads $00:
+
+    * the two observations are CONSECUTIVE samples;
+    * REGISTER-on-while-flat = 0 on the candidate AND on the baseline;
+    * the first completed destination frame is drawn with register $18 on both.
+
+  THE ADDITIONAL SAMPLE IS STALE VIDEO PAIRED WITH NEWER CPU STATE. It is not
+  a rendered black frame: the frame it shows was drawn while the register had
+  rendering DISABLED, and the shadow had turned on afterwards, mid-frame.
+
+  PHASE DISPLACEMENT. The candidate's destination picture completes one Mesen
+  frame later than the baseline's (frame 207 against 206) while pass 1
+  completes on the same frame (59) on both. The ROM-side chronology is
+  identical to the cycle (section 2), so the displacement is in the harness's
+  pass-to-pass alignment -- the gesture's edge observation after the 120-frame
+  hold -- and not in rendering. The single contributing instruction sequence is
+  NOT isolated, and this document does not claim it is.
+
+--------------------------------------------------------------------------------
+4. PROPOSED REPLACEMENT ORACLE, AND ITS DISCRIMINATION
+--------------------------------------------------------------------------------
+  Replace the proxy
+
+      shadowOnWhileFlat <= 1          (shadow, inferred)
+
+  with the direct claim
+
+      registerOnWhileFlat == 0        (PPUMASK register, observed)
+
+  "No completed frame was flat while the PPUMASK rendering bits were enabled."
+  That is the original rendering-safety requirement stated as the thing itself
+  rather than as a proxy, and it has no phase sensitivity: a frame drawn with
+  rendering off is simply not counted, however the sampler is aligned.
+
+  MEASURED, all three required properties:
+    baseline fad70a8   registerOnWhileFlat = 3 of 3 passes at 0  -> PASSES
+    candidate 3cc48cf  registerOnWhileFlat = 3 of 3 passes at 0  -> PASSES
+    defect control     registerOnWhileFlat = 213 / 215 / 215          -> FAILS
+
+  THE DEFECT CONTROL. tools/break_visibility_black_frame.py makes the
+  direct-load branch set fade_level to its DARKEST instead of clearing it, so
+  load_scene installs every palette black and ppu_render_on then enables
+  rendering over them -- a genuinely rendered black frame, in the very path
+  this oracle watches. The original M2-D instance was reachable only from the
+  battle exit, so the selector path could not exhibit it without this patch.
+
+  Against that build the proposed oracle reports 213, 215 and 215 flat frames
+  with the register enabled, and "the destination became visible" is false.
+
+  THE INHERITED ITEM IS NOT BLIND TO THE REAL DEFECT, and that is worth
+  recording: on the broken build it fails `became`, fails lateFlat with 120,
+  and its shadow bound reports 214. Only the shadow bound's REASONING on a
+  CORRECT build is unsound; the item's other checks are sound and should be
+  kept as diagnostic evidence.
+
+--------------------------------------------------------------------------------
+5. RECOMMENDED DISPOSITION
+--------------------------------------------------------------------------------
+  * NO PRODUCTION EXECUTABLE CHANGE IS NECESSARY. The engine's chronology is
+    identical to the cycle on both builds and no rendered black frame exists.
+  * The threshold was NOT increased and the failing check was NOT waived.
+    Nothing in the inherited item has been modified.
+  * RECOMMENDED: replace shadowOnWhileFlat <= 1 with registerOnWhileFlat == 0,
+    retain every other check in the item unchanged, and retain the per-sample
+    frame log as diagnostic evidence. Adopt
+    tools/break_visibility_black_frame.py as the accompanying discriminating
+    control.
+  * AWAITING MANAGER DISPOSITION. No permanent oracle change has been made.
+
+--------------------------------------------------------------------------------
+6. RAW TRACES
+--------------------------------------------------------------------------------
+  investigate_visibility.py, baseline, all passes:
+    === BASELINE fad70a8 (ROM 76f9d9fb)
+    ppu_mask shadow at $000B; PPUMASK register $2001
+    vblank is frame cycles 27394-29669 of ~29781
+    
+    --- pass 1
+      gesture observed on frame 111 (sampling began frame 110)
+      load_scene ENTERED  frame 111 cycle  6286  vblank=False
+      load_scene RETURNED frame 138 cycle 27446  vblank=True
+      load_scene spanned 27 frame boundaries
+      9 PPUMASK-related writes:
+        register $1C frame 110 cycle 27999 vblank=True  by skip_oam
+        register $00 frame 111 cycle 27403 vblank=True  by ppu_render_off
+        shadow   $00 frame 111 cycle 27407 vblank=True  by ppu_render_off
+        shadow   $00 frame 112 cycle  5430 vblank=False by interact_clear
+        shadow   $1C frame 137 cycle 27792 vblank=True  by ppu_render_on
+        register $1C frame 138 cycle 27418 vblank=True  by frame_begin
+        register $1C frame 139 cycle 27998 vblank=True  by skip_oam
+        register $1C frame 140 cycle 28000 vblank=True  by skip_oam
+        register $1C frame 141 cycle 27997 vblank=True  by skip_oam
+      SHADOW enables rendering: frame 137 cycle 27792
+      REGISTER enables rendering: frame 138 cycle 27418
+      **SHADOW-TO-REGISTER DELAY = 29407 CPU cycles**  (0.9874 frames)
+      crosses a frame boundary: True
+      first frame the register could render whole: 139
+      register write is +24 cycles relative to vblank start (27394); INSIDE vblank -> that frame renders blank
+    
+    --- pass 2
+      gesture observed on frame 143 (sampling began frame 142)
+      load_scene ENTERED  frame 143 cycle  4463  vblank=False
+      load_scene RETURNED frame 168 cycle 27446  vblank=True
+      load_scene spanned 25 frame boundaries
+      9 PPUMASK-related writes:
+        register $1C frame 142 cycle 27997 vblank=True  by skip_oam
+        register $00 frame 143 cycle 27407 vblank=True  by ppu_render_off
+        shadow   $00 frame 143 cycle 27411 vblank=True  by ppu_render_off
+        shadow   $00 frame 144 cycle  2989 vblank=False by interact_clear
+        shadow   $1C frame 168 cycle 12285 vblank=False by ppu_render_on
+        register $1C frame 168 cycle 27418 vblank=True  by frame_begin
+        register $1C frame 169 cycle 27997 vblank=True  by skip_oam
+        register $1C frame 170 cycle 27997 vblank=True  by skip_oam
+        register $1C frame 171 cycle 27998 vblank=True  by skip_oam
+      SHADOW enables rendering: frame 168 cycle 12285
+      REGISTER enables rendering: frame 168 cycle 27418
+      **SHADOW-TO-REGISTER DELAY = 15133 CPU cycles**  (0.5081 frames)
+      crosses a frame boundary: False
+      first frame the register could render whole: 169
+      register write is +24 cycles relative to vblank start (27394); INSIDE vblank -> that frame renders blank
+    
+    --- pass 3
+      gesture observed on frame 173 (sampling began frame 172)
+      load_scene ENTERED  frame 173 cycle  4254  vblank=False
+      load_scene RETURNED frame 198 cycle 27443  vblank=True
+      load_scene spanned 25 frame boundaries
+      9 PPUMASK-related writes:
+        register $1C frame 172 cycle 27998 vblank=True  by skip_oam
+        register $00 frame 173 cycle 27408 vblank=True  by ppu_render_off
+        shadow   $00 frame 173 cycle 27412 vblank=True  by ppu_render_off
+        shadow   $00 frame 174 cycle   855 vblank=False by interact_clear
+        shadow   $1C frame 198 cycle  7648 vblank=False by ppu_render_on
+        register $1C frame 198 cycle 27415 vblank=True  by frame_begin
+        register $1C frame 199 cycle 27998 vblank=True  by skip_oam
+        register $1C frame 200 cycle 27998 vblank=True  by skip_oam
+        register $1C frame 201 cycle 27999 vblank=True  by skip_oam
+      SHADOW enables rendering: frame 198 cycle 7648
+      REGISTER enables rendering: frame 198 cycle 27415
+      **SHADOW-TO-REGISTER DELAY = 19767 CPU cycles**  (0.6637 frames)
+      crosses a frame boundary: False
+      first frame the register could render whole: 199
+      register write is +21 cycles relative to vblank start (27394); INSIDE vblank -> that frame renders blank
+    
+  investigate_visibility.py, candidate, all passes:
+    === CANDIDATE 3cc48cf (ROM 3a78f482)
+    ppu_mask shadow at $000B; PPUMASK register $2001
+    vblank is frame cycles 27394-29669 of ~29781
+    
+    --- pass 1
+      gesture observed on frame 111 (sampling began frame 110)
+      load_scene ENTERED  frame 111 cycle  6283  vblank=False
+      load_scene RETURNED frame 138 cycle 27443  vblank=True
+      load_scene spanned 27 frame boundaries
+      9 PPUMASK-related writes:
+        register $1C frame 110 cycle 27999 vblank=True  by skip_oam
+        register $00 frame 111 cycle 27407 vblank=True  by ppu_render_off
+        shadow   $00 frame 111 cycle 27411 vblank=True  by ppu_render_off
+        shadow   $00 frame 112 cycle  5434 vblank=False by interact_clear
+        shadow   $1C frame 137 cycle 27796 vblank=True  by ppu_render_on
+        register $1C frame 138 cycle 27415 vblank=True  by frame_begin
+        register $1C frame 139 cycle 28000 vblank=True  by skip_oam
+        register $1C frame 140 cycle 27996 vblank=True  by skip_oam
+        register $1C frame 141 cycle 27999 vblank=True  by skip_oam
+      SHADOW enables rendering: frame 137 cycle 27796
+      REGISTER enables rendering: frame 138 cycle 27415
+      **SHADOW-TO-REGISTER DELAY = 29400 CPU cycles**  (0.9872 frames)
+      crosses a frame boundary: True
+      first frame the register could render whole: 139
+      register write is +21 cycles relative to vblank start (27394); INSIDE vblank -> that frame renders blank
+    
+    --- pass 2
+      gesture observed on frame 143 (sampling began frame 142)
+      load_scene ENTERED  frame 143 cycle  4470  vblank=False
+      load_scene RETURNED frame 168 cycle 27446  vblank=True
+      load_scene spanned 25 frame boundaries
+      9 PPUMASK-related writes:
+        register $1C frame 142 cycle 27999 vblank=True  by skip_oam
+        register $00 frame 143 cycle 27407 vblank=True  by ppu_render_off
+        shadow   $00 frame 143 cycle 27411 vblank=True  by ppu_render_off
+        shadow   $00 frame 144 cycle  2989 vblank=False by interact_clear
+        shadow   $1C frame 168 cycle 12285 vblank=False by ppu_render_on
+        register $1C frame 168 cycle 27418 vblank=True  by frame_begin
+        register $1C frame 169 cycle 27999 vblank=True  by skip_oam
+        register $1C frame 170 cycle 27997 vblank=True  by skip_oam
+        register $1C frame 171 cycle 27998 vblank=True  by skip_oam
+      SHADOW enables rendering: frame 168 cycle 12285
+      REGISTER enables rendering: frame 168 cycle 27418
+      **SHADOW-TO-REGISTER DELAY = 15133 CPU cycles**  (0.5081 frames)
+      crosses a frame boundary: False
+      first frame the register could render whole: 169
+      register write is +24 cycles relative to vblank start (27394); INSIDE vblank -> that frame renders blank
+    
+    --- pass 3
+      gesture observed on frame 173 (sampling began frame 172)
+      load_scene ENTERED  frame 173 cycle  4267  vblank=False
+      load_scene RETURNED frame 198 cycle 27443  vblank=True
+      load_scene spanned 25 frame boundaries
+      9 PPUMASK-related writes:
+        register $1C frame 172 cycle 27998 vblank=True  by skip_oam
+        register $00 frame 173 cycle 27407 vblank=True  by ppu_render_off
+        shadow   $00 frame 173 cycle 27411 vblank=True  by ppu_render_off
+        shadow   $00 frame 174 cycle   854 vblank=False by interact_clear
+        shadow   $1C frame 198 cycle  7648 vblank=False by ppu_render_on
+        register $1C frame 198 cycle 27415 vblank=True  by frame_begin
+        register $1C frame 199 cycle 28000 vblank=True  by skip_oam
+        register $1C frame 200 cycle 27996 vblank=True  by skip_oam
+        register $1C frame 201 cycle 27999 vblank=True  by skip_oam
+      SHADOW enables rendering: frame 198 cycle 7648
+      REGISTER enables rendering: frame 198 cycle 27415
+      **SHADOW-TO-REGISTER DELAY = 19767 CPU cycles**  (0.6637 frames)
+      crosses a frame boundary: False
+      first frame the register could render whole: 199
+      register write is +21 cycles relative to vblank start (27394); INSIDE vblank -> that frame renders blank
+    
+  experiment_visibility_phase.lua, candidate:
+    PASS phase: the PPUMASK register is readable through emu.getState() (ppu.mask.backgroundEnabled / spritesEnabled)
+    INFO register bits at start: 0; shadow 0; mesen frame 1
+    --- pass 1 (map 0 -> 1)
+        sample   1  mesen_frame 31  picture (pre-blank)  shadow $1C
+        sample   2  mesen_frame 32  FLAT   shadow $00  register $00
+        sample   3  mesen_frame 33  FLAT   shadow $00  register $00
+        sample   4  mesen_frame 34  FLAT   shadow $00  register $00
+        sample   5  mesen_frame 35  FLAT   shadow $00  register $00
+        sample   6  mesen_frame 36  FLAT   shadow $00  register $00
+        sample   7  mesen_frame 37  FLAT   shadow $00  register $00
+        sample   8  mesen_frame 38  FLAT   shadow $00  register $00
+        sample   9  mesen_frame 39  FLAT   shadow $00  register $00
+        sample  10  mesen_frame 40  FLAT   shadow $00  register $00
+        sample  11  mesen_frame 41  FLAT   shadow $00  register $00
+        sample  12  mesen_frame 42  FLAT   shadow $00  register $00
+        sample  13  mesen_frame 43  FLAT   shadow $00  register $00
+        sample  14  mesen_frame 44  FLAT   shadow $00  register $00
+        sample  15  mesen_frame 45  FLAT   shadow $00  register $00
+        sample  16  mesen_frame 46  FLAT   shadow $00  register $00
+        sample  17  mesen_frame 47  FLAT   shadow $00  register $00
+        sample  18  mesen_frame 48  FLAT   shadow $00  register $00
+        sample  19  mesen_frame 49  FLAT   shadow $00  register $00
+        sample  20  mesen_frame 50  FLAT   shadow $00  register $00
+        sample  21  mesen_frame 51  FLAT   shadow $00  register $00
+        sample  22  mesen_frame 52  FLAT   shadow $00  register $00
+        sample  23  mesen_frame 53  FLAT   shadow $00  register $00
+        sample  24  mesen_frame 54  FLAT   shadow $00  register $00
+        sample  25  mesen_frame 55  FLAT   shadow $00  register $00
+        sample  26  mesen_frame 56  FLAT   shadow $00  register $00
+        sample  27  mesen_frame 57  FLAT   shadow $00  register $00
+        sample  28  mesen_frame 58  FLAT   shadow $1C  register $00
+        sample  29  mesen_frame 59  PICTURE  shadow $1C  register $18   <- first completed destination frame
+      shadow-on-while-flat samples: 1  at sample indices 28
+      REGISTER-on-while-flat samples: 0   <- a non-zero value here would be a REAL rendered black frame
+      first completed destination frame: 59
+      flat frames AFTER the scene was visible: 0
+    PASS phase: pass 1 the destination became visible (got true, want true)
+    PASS phase: pass 1 NO completed frame was flat while the PPUMASK REGISTER had rendering enabled -- i.e. no real rendered black frame (got 0, want 0)
+    --- pass 2 (map 1 -> 2)
+        sample   1  mesen_frame 180  picture (pre-blank)  shadow $1C
+        sample   2  mesen_frame 181  FLAT   shadow $00  register $00
+        sample   3  mesen_frame 182  FLAT   shadow $00  register $00
+        sample   4  mesen_frame 183  FLAT   shadow $00  register $00
+        sample   5  mesen_frame 184  FLAT   shadow $00  register $00
+        sample   6  mesen_frame 185  FLAT   shadow $00  register $00
+        sample   7  mesen_frame 186  FLAT   shadow $00  register $00
+        sample   8  mesen_frame 187  FLAT   shadow $00  register $00
+        sample   9  mesen_frame 188  FLAT   shadow $00  register $00
+        sample  10  mesen_frame 189  FLAT   shadow $00  register $00
+        sample  11  mesen_frame 190  FLAT   shadow $00  register $00
+        sample  12  mesen_frame 191  FLAT   shadow $00  register $00
+        sample  13  mesen_frame 192  FLAT   shadow $00  register $00
+        sample  14  mesen_frame 193  FLAT   shadow $00  register $00
+        sample  15  mesen_frame 194  FLAT   shadow $00  register $00
+        sample  16  mesen_frame 195  FLAT   shadow $00  register $00
+        sample  17  mesen_frame 196  FLAT   shadow $00  register $00
+        sample  18  mesen_frame 197  FLAT   shadow $00  register $00
+        sample  19  mesen_frame 198  FLAT   shadow $00  register $00
+        sample  20  mesen_frame 199  FLAT   shadow $00  register $00
+        sample  21  mesen_frame 200  FLAT   shadow $00  register $00
+        sample  22  mesen_frame 201  FLAT   shadow $00  register $00
+        sample  23  mesen_frame 202  FLAT   shadow $00  register $00
+        sample  24  mesen_frame 203  FLAT   shadow $00  register $00
+        sample  25  mesen_frame 204  FLAT   shadow $00  register $00
+        sample  26  mesen_frame 205  FLAT   shadow $1C  register $00
+        sample  27  mesen_frame 206  FLAT   shadow $1C  register $00
+        sample  28  mesen_frame 207  PICTURE  shadow $1C  register $18   <- first completed destination frame
+      shadow-on-while-flat samples: 2  at sample indices 26,27
+      REGISTER-on-while-flat samples: 0   <- a non-zero value here would be a REAL rendered black frame
+      first completed destination frame: 207
+      the two observations are CONSECUTIVE samples
+      flat frames AFTER the scene was visible: 0
+    PASS phase: pass 2 the destination became visible (got true, want true)
+    PASS phase: pass 2 NO completed frame was flat while the PPUMASK REGISTER had rendering enabled -- i.e. no real rendered black frame (got 0, want 0)
+    --- pass 3 (map 2 -> 3)
+        sample   1  mesen_frame 328  picture (pre-blank)  shadow $1C
+        sample   2  mesen_frame 329  FLAT   shadow $00  register $00
+        sample   3  mesen_frame 330  FLAT   shadow $00  register $00
+        sample   4  mesen_frame 331  FLAT   shadow $00  register $00
+        sample   5  mesen_frame 332  FLAT   shadow $00  register $00
+        sample   6  mesen_frame 333  FLAT   shadow $00  register $00
+        sample   7  mesen_frame 334  FLAT   shadow $00  register $00
+        sample   8  mesen_frame 335  FLAT   shadow $00  register $00
+        sample   9  mesen_frame 336  FLAT   shadow $00  register $00
+        sample  10  mesen_frame 337  FLAT   shadow $00  register $00
+        sample  11  mesen_frame 338  FLAT   shadow $00  register $00
+        sample  12  mesen_frame 339  FLAT   shadow $00  register $00
+        sample  13  mesen_frame 340  FLAT   shadow $00  register $00
+        sample  14  mesen_frame 341  FLAT   shadow $00  register $00
+        sample  15  mesen_frame 342  FLAT   shadow $00  register $00
+        sample  16  mesen_frame 343  FLAT   shadow $00  register $00
+        sample  17  mesen_frame 344  FLAT   shadow $00  register $00
+        sample  18  mesen_frame 345  FLAT   shadow $00  register $00
+        sample  19  mesen_frame 346  FLAT   shadow $00  register $00
+        sample  20  mesen_frame 347  FLAT   shadow $00  register $00
+        sample  21  mesen_frame 348  FLAT   shadow $00  register $00
+        sample  22  mesen_frame 349  FLAT   shadow $00  register $00
+        sample  23  mesen_frame 350  FLAT   shadow $00  register $00
+        sample  24  mesen_frame 351  FLAT   shadow $00  register $00
+        sample  25  mesen_frame 352  FLAT   shadow $00  register $00
+        sample  26  mesen_frame 353  FLAT   shadow $1C  register $00
+        sample  27  mesen_frame 354  PICTURE  shadow $1C  register $18   <- first completed destination frame
+      shadow-on-while-flat samples: 1  at sample indices 26
+      REGISTER-on-while-flat samples: 0   <- a non-zero value here would be a REAL rendered black frame
+      first completed destination frame: 354
+      flat frames AFTER the scene was visible: 0
+    PASS phase: pass 3 the destination became visible (got true, want true)
+    PASS phase: pass 3 NO completed frame was flat while the PPUMASK REGISTER had rendering enabled -- i.e. no real rendered black frame (got 0, want 0)
+  experiment_visibility_phase.lua, baseline:
+    PASS phase: the PPUMASK register is readable through emu.getState() (ppu.mask.backgroundEnabled / spritesEnabled)
+    INFO register bits at start: 0; shadow 0; mesen frame 1
+    --- pass 1 (map 0 -> 1)
+        sample   1  mesen_frame 31  picture (pre-blank)  shadow $1C
+        sample   2  mesen_frame 32  FLAT   shadow $00  register $00
+        sample   3  mesen_frame 33  FLAT   shadow $00  register $00
+        sample   4  mesen_frame 34  FLAT   shadow $00  register $00
+        sample   5  mesen_frame 35  FLAT   shadow $00  register $00
+        sample   6  mesen_frame 36  FLAT   shadow $00  register $00
+        sample   7  mesen_frame 37  FLAT   shadow $00  register $00
+        sample   8  mesen_frame 38  FLAT   shadow $00  register $00
+        sample   9  mesen_frame 39  FLAT   shadow $00  register $00
+        sample  10  mesen_frame 40  FLAT   shadow $00  register $00
+        sample  11  mesen_frame 41  FLAT   shadow $00  register $00
+        sample  12  mesen_frame 42  FLAT   shadow $00  register $00
+        sample  13  mesen_frame 43  FLAT   shadow $00  register $00
+        sample  14  mesen_frame 44  FLAT   shadow $00  register $00
+        sample  15  mesen_frame 45  FLAT   shadow $00  register $00
+        sample  16  mesen_frame 46  FLAT   shadow $00  register $00
+        sample  17  mesen_frame 47  FLAT   shadow $00  register $00
+        sample  18  mesen_frame 48  FLAT   shadow $00  register $00
+        sample  19  mesen_frame 49  FLAT   shadow $00  register $00
+        sample  20  mesen_frame 50  FLAT   shadow $00  register $00
+        sample  21  mesen_frame 51  FLAT   shadow $00  register $00
+        sample  22  mesen_frame 52  FLAT   shadow $00  register $00
+        sample  23  mesen_frame 53  FLAT   shadow $00  register $00
+        sample  24  mesen_frame 54  FLAT   shadow $00  register $00
+        sample  25  mesen_frame 55  FLAT   shadow $00  register $00
+        sample  26  mesen_frame 56  FLAT   shadow $00  register $00
+        sample  27  mesen_frame 57  FLAT   shadow $00  register $00
+        sample  28  mesen_frame 58  FLAT   shadow $1C  register $00
+        sample  29  mesen_frame 59  PICTURE  shadow $1C  register $18   <- first completed destination frame
+      shadow-on-while-flat samples: 1  at sample indices 28
+      REGISTER-on-while-flat samples: 0   <- a non-zero value here would be a REAL rendered black frame
+      first completed destination frame: 59
+      flat frames AFTER the scene was visible: 0
+    PASS phase: pass 1 the destination became visible (got true, want true)
+    PASS phase: pass 1 NO completed frame was flat while the PPUMASK REGISTER had rendering enabled -- i.e. no real rendered black frame (got 0, want 0)
+    --- pass 2 (map 1 -> 2)
+        sample   1  mesen_frame 180  picture (pre-blank)  shadow $1C
+        sample   2  mesen_frame 181  FLAT   shadow $00  register $00
+        sample   3  mesen_frame 182  FLAT   shadow $00  register $00
+        sample   4  mesen_frame 183  FLAT   shadow $00  register $00
+        sample   5  mesen_frame 184  FLAT   shadow $00  register $00
+        sample   6  mesen_frame 185  FLAT   shadow $00  register $00
+        sample   7  mesen_frame 186  FLAT   shadow $00  register $00
+        sample   8  mesen_frame 187  FLAT   shadow $00  register $00
+        sample   9  mesen_frame 188  FLAT   shadow $00  register $00
+        sample  10  mesen_frame 189  FLAT   shadow $00  register $00
+        sample  11  mesen_frame 190  FLAT   shadow $00  register $00
+        sample  12  mesen_frame 191  FLAT   shadow $00  register $00
+        sample  13  mesen_frame 192  FLAT   shadow $00  register $00
+        sample  14  mesen_frame 193  FLAT   shadow $00  register $00
+        sample  15  mesen_frame 194  FLAT   shadow $00  register $00
+        sample  16  mesen_frame 195  FLAT   shadow $00  register $00
+        sample  17  mesen_frame 196  FLAT   shadow $00  register $00
+        sample  18  mesen_frame 197  FLAT   shadow $00  register $00
+        sample  19  mesen_frame 198  FLAT   shadow $00  register $00
+        sample  20  mesen_frame 199  FLAT   shadow $00  register $00
+        sample  21  mesen_frame 200  FLAT   shadow $00  register $00
+        sample  22  mesen_frame 201  FLAT   shadow $00  register $00
+        sample  23  mesen_frame 202  FLAT   shadow $00  register $00
+        sample  24  mesen_frame 203  FLAT   shadow $00  register $00
+        sample  25  mesen_frame 204  FLAT   shadow $00  register $00
+        sample  26  mesen_frame 205  FLAT   shadow $1C  register $00
+        sample  27  mesen_frame 206  PICTURE  shadow $1C  register $18   <- first completed destination frame
+      shadow-on-while-flat samples: 1  at sample indices 26
+      REGISTER-on-while-flat samples: 0   <- a non-zero value here would be a REAL rendered black frame
+      first completed destination frame: 206
+      flat frames AFTER the scene was visible: 0
+    PASS phase: pass 2 the destination became visible (got true, want true)
+    PASS phase: pass 2 NO completed frame was flat while the PPUMASK REGISTER had rendering enabled -- i.e. no real rendered black frame (got 0, want 0)
+    --- pass 3 (map 2 -> 3)
+        sample   1  mesen_frame 327  picture (pre-blank)  shadow $1C
+        sample   2  mesen_frame 328  FLAT   shadow $00  register $00
+        sample   3  mesen_frame 329  FLAT   shadow $00  register $00
+        sample   4  mesen_frame 330  FLAT   shadow $00  register $00
+        sample   5  mesen_frame 331  FLAT   shadow $00  register $00
+        sample   6  mesen_frame 332  FLAT   shadow $00  register $00
+        sample   7  mesen_frame 333  FLAT   shadow $00  register $00
+        sample   8  mesen_frame 334  FLAT   shadow $00  register $00
+        sample   9  mesen_frame 335  FLAT   shadow $00  register $00
+        sample  10  mesen_frame 336  FLAT   shadow $00  register $00
+        sample  11  mesen_frame 337  FLAT   shadow $00  register $00
+        sample  12  mesen_frame 338  FLAT   shadow $00  register $00
+        sample  13  mesen_frame 339  FLAT   shadow $00  register $00
+        sample  14  mesen_frame 340  FLAT   shadow $00  register $00
+        sample  15  mesen_frame 341  FLAT   shadow $00  register $00
+        sample  16  mesen_frame 342  FLAT   shadow $00  register $00
+        sample  17  mesen_frame 343  FLAT   shadow $00  register $00
+        sample  18  mesen_frame 344  FLAT   shadow $00  register $00
+        sample  19  mesen_frame 345  FLAT   shadow $00  register $00
+        sample  20  mesen_frame 346  FLAT   shadow $00  register $00
+        sample  21  mesen_frame 347  FLAT   shadow $00  register $00
+        sample  22  mesen_frame 348  FLAT   shadow $00  register $00
+        sample  23  mesen_frame 349  FLAT   shadow $00  register $00
+        sample  24  mesen_frame 350  FLAT   shadow $00  register $00
+        sample  25  mesen_frame 351  FLAT   shadow $00  register $00
+        sample  26  mesen_frame 352  FLAT   shadow $1C  register $00
+        sample  27  mesen_frame 353  PICTURE  shadow $1C  register $18   <- first completed destination frame
+      shadow-on-while-flat samples: 1  at sample indices 26
+      REGISTER-on-while-flat samples: 0   <- a non-zero value here would be a REAL rendered black frame
+      first completed destination frame: 353
+      flat frames AFTER the scene was visible: 0
+    PASS phase: pass 3 the destination became visible (got true, want true)
+    PASS phase: pass 3 NO completed frame was flat while the PPUMASK REGISTER had rendering enabled -- i.e. no real rendered black frame (got 0, want 0)
+  experiment_visibility_phase.lua, DEFECT CONTROL:
+    PASS phase: the PPUMASK register is readable through emu.getState() (ppu.mask.backgroundEnabled / spritesEnabled)
+    INFO register bits at start: 0; shadow 0; mesen frame 1
+    --- pass 1 (map 0 -> 1)
+        sample   1  mesen_frame 31  FLAT   shadow $1C  register $18
+        sample   2  mesen_frame 32  FLAT   shadow $00  register $00
+        sample   3  mesen_frame 33  FLAT   shadow $00  register $00
+        sample   4  mesen_frame 34  FLAT   shadow $00  register $00
+        sample   5  mesen_frame 35  FLAT   shadow $00  register $00
+        sample   6  mesen_frame 36  FLAT   shadow $00  register $00
+        sample   7  mesen_frame 37  FLAT   shadow $00  register $00
+        sample   8  mesen_frame 38  FLAT   shadow $00  register $00
+        sample   9  mesen_frame 39  FLAT   shadow $00  register $00
+        sample  10  mesen_frame 40  FLAT   shadow $00  register $00
+        sample  11  mesen_frame 41  FLAT   shadow $00  register $00
+        sample  12  mesen_frame 42  FLAT   shadow $00  register $00
+        sample  13  mesen_frame 43  FLAT   shadow $00  register $00
+        sample  14  mesen_frame 44  FLAT   shadow $00  register $00
+        sample  15  mesen_frame 45  FLAT   shadow $00  register $00
+        sample  16  mesen_frame 46  FLAT   shadow $00  register $00
+        sample  17  mesen_frame 47  FLAT   shadow $00  register $00
+        sample  18  mesen_frame 48  FLAT   shadow $00  register $00
+        sample  19  mesen_frame 49  FLAT   shadow $00  register $00
+        sample  20  mesen_frame 50  FLAT   shadow $00  register $00
+        sample  21  mesen_frame 51  FLAT   shadow $00  register $00
+        sample  22  mesen_frame 52  FLAT   shadow $00  register $00
+        sample  23  mesen_frame 53  FLAT   shadow $00  register $00
+        sample  24  mesen_frame 54  FLAT   shadow $00  register $00
+        sample  25  mesen_frame 55  FLAT   shadow $00  register $00
+        sample  26  mesen_frame 56  FLAT   shadow $00  register $00
+        sample  27  mesen_frame 57  FLAT   shadow $00  register $00
+        sample  28  mesen_frame 58  FLAT   shadow $1C  register $00
+        sample  29  mesen_frame 59  FLAT   shadow $1C  register $18
+        sample  30  mesen_frame 60  FLAT   shadow $1C  register $18
+        sample  31  mesen_frame 61  FLAT   shadow $1C  register $18
+        sample  32  mesen_frame 62  FLAT   shadow $1C  register $18
+        sample  33  mesen_frame 63  FLAT   shadow $1C  register $18
+        sample  34  mesen_frame 64  FLAT   shadow $1C  register $18
+        sample  35  mesen_frame 65  FLAT   shadow $1C  register $18
+        sample  36  mesen_frame 66  FLAT   shadow $1C  register $18
+        sample  37  mesen_frame 67  FLAT   shadow $1C  register $18
+        sample  38  mesen_frame 68  FLAT   shadow $1C  register $18
+        sample  39  mesen_frame 69  FLAT   shadow $1C  register $18
+        sample  40  mesen_frame 70  FLAT   shadow $1C  register $18
+        sample  41  mesen_frame 71  FLAT   shadow $1C  register $18
+        sample  42  mesen_frame 72  FLAT   shadow $1C  register $18
+        sample  43  mesen_frame 73  FLAT   shadow $1C  register $18
+        sample  44  mesen_frame 74  FLAT   shadow $1C  register $18
+        sample  45  mesen_frame 75  FLAT   shadow $1C  register $18
+        sample  46  mesen_frame 76  FLAT   shadow $1C  register $18
+        sample  47  mesen_frame 77  FLAT   shadow $1C  register $18
+        sample  48  mesen_frame 78  FLAT   shadow $1C  register $18
+        sample  49  mesen_frame 79  FLAT   shadow $1C  register $18
+        sample  50  mesen_frame 80  FLAT   shadow $1C  register $18
+        sample  51  mesen_frame 81  FLAT   shadow $1C  register $18
+        sample  52  mesen_frame 82  FLAT   shadow $1C  register $18
+        sample  53  mesen_frame 83  FLAT   shadow $1C  register $18
+        sample  54  mesen_frame 84  FLAT   shadow $1C  register $18
+        sample  55  mesen_frame 85  FLAT   shadow $1C  register $18
+        sample  56  mesen_frame 86  FLAT   shadow $1C  register $18
+        sample  57  mesen_frame 87  FLAT   shadow $1C  register $18
+        sample  58  mesen_frame 88  FLAT   shadow $1C  register $18
+        sample  59  mesen_frame 89  FLAT   shadow $1C  register $18
+        sample  60  mesen_frame 90  FLAT   shadow $1C  register $18
+        sample  61  mesen_frame 91  FLAT   shadow $1C  register $18
+        sample  62  mesen_frame 92  FLAT   shadow $1C  register $18
+        sample  63  mesen_frame 93  FLAT   shadow $1C  register $18
+        sample  64  mesen_frame 94  FLAT   shadow $1C  register $18
+        sample  65  mesen_frame 95  FLAT   shadow $1C  register $18
+        sample  66  mesen_frame 96  FLAT   shadow $1C  register $18
+        sample  67  mesen_frame 97  FLAT   shadow $1C  register $18
+        sample  68  mesen_frame 98  FLAT   shadow $1C  register $18
+        sample  69  mesen_frame 99  FLAT   shadow $1C  register $18
+        sample  70  mesen_frame 100  FLAT   shadow $1C  register $18
+        sample  71  mesen_frame 101  FLAT   shadow $1C  register $18
+        sample  72  mesen_frame 102  FLAT   shadow $1C  register $18
+        sample  73  mesen_frame 103  FLAT   shadow $1C  register $18
+        sample  74  mesen_frame 104  FLAT   shadow $1C  register $18
+        sample  75  mesen_frame 105  FLAT   shadow $1C  register $18
+        sample  76  mesen_frame 106  FLAT   shadow $1C  register $18
+        sample  77  mesen_frame 107  FLAT   shadow $1C  register $18
+        sample  78  mesen_frame 108  FLAT   shadow $1C  register $18
+        sample  79  mesen_frame 109  FLAT   shadow $1C  register $18
+        sample  80  mesen_frame 110  FLAT   shadow $1C  register $18
+        sample  81  mesen_frame 111  FLAT   shadow $1C  register $18
+        sample  82  mesen_frame 112  FLAT   shadow $1C  register $18
+        sample  83  mesen_frame 113  FLAT   shadow $1C  register $18
+        sample  84  mesen_frame 114  FLAT   shadow $1C  register $18
+        sample  85  mesen_frame 115  FLAT   shadow $1C  register $18
+        sample  86  mesen_frame 116  FLAT   shadow $1C  register $18
+        sample  87  mesen_frame 117  FLAT   shadow $1C  register $18
+        sample  88  mesen_frame 118  FLAT   shadow $1C  register $18
+        sample  89  mesen_frame 119  FLAT   shadow $1C  register $18
+        sample  90  mesen_frame 120  FLAT   shadow $1C  register $18
+        sample  91  mesen_frame 121  FLAT   shadow $1C  register $18
+        sample  92  mesen_frame 122  FLAT   shadow $1C  register $18
+        sample  93  mesen_frame 123  FLAT   shadow $1C  register $18
+        sample  94  mesen_frame 124  FLAT   shadow $1C  register $18
+        sample  95  mesen_frame 125  FLAT   shadow $1C  register $18
+        sample  96  mesen_frame 126  FLAT   shadow $1C  register $18
+        sample  97  mesen_frame 127  FLAT   shadow $1C  register $18
+        sample  98  mesen_frame 128  FLAT   shadow $1C  register $18
+        sample  99  mesen_frame 129  FLAT   shadow $1C  register $18
+        sample 100  mesen_frame 130  FLAT   shadow $1C  register $18
+        sample 101  mesen_frame 131  FLAT   shadow $1C  register $18
+        sample 102  mesen_frame 132  FLAT   shadow $1C  register $18
+        sample 103  mesen_frame 133  FLAT   shadow $1C  register $18
+        sample 104  mesen_frame 134  FLAT   shadow $1C  register $18
+        sample 105  mesen_frame 135  FLAT   shadow $1C  register $18
+        sample 106  mesen_frame 136  FLAT   shadow $1C  register $18
+        sample 107  mesen_frame 137  FLAT   shadow $1C  register $18
+        sample 108  mesen_frame 138  FLAT   shadow $1C  register $18
+        sample 109  mesen_frame 139  FLAT   shadow $1C  register $18
+        sample 110  mesen_frame 140  FLAT   shadow $1C  register $18
+        sample 111  mesen_frame 141  FLAT   shadow $1C  register $18
+        sample 112  mesen_frame 142  FLAT   shadow $1C  register $18
+        sample 113  mesen_frame 143  FLAT   shadow $1C  register $18
+        sample 114  mesen_frame 144  FLAT   shadow $1C  register $18
+        sample 115  mesen_frame 145  FLAT   shadow $1C  register $18
+        sample 116  mesen_frame 146  FLAT   shadow $1C  register $18
+        sample 117  mesen_frame 147  FLAT   shadow $1C  register $18
+        sample 118  mesen_frame 148  FLAT   shadow $1C  register $18
+        sample 119  mesen_frame 149  FLAT   shadow $1C  register $18
+        sample 120  mesen_frame 150  FLAT   shadow $1C  register $18
+        sample 121  mesen_frame 151  FLAT   shadow $1C  register $18
+        sample 122  mesen_frame 152  FLAT   shadow $1C  register $18
+        sample 123  mesen_frame 153  FLAT   shadow $1C  register $18
+        sample 124  mesen_frame 154  FLAT   shadow $1C  register $18
+        sample 125  mesen_frame 155  FLAT   shadow $1C  register $18
+        sample 126  mesen_frame 156  FLAT   shadow $1C  register $18
+        sample 127  mesen_frame 157  FLAT   shadow $1C  register $18
+        sample 128  mesen_frame 158  FLAT   shadow $1C  register $18
+        sample 129  mesen_frame 159  FLAT   shadow $1C  register $18
+        sample 130  mesen_frame 160  FLAT   shadow $1C  register $18
+        sample 131  mesen_frame 161  FLAT   shadow $1C  register $18
+        sample 132  mesen_frame 162  FLAT   shadow $1C  register $18
+        sample 133  mesen_frame 163  FLAT   shadow $1C  register $18
+        sample 134  mesen_frame 164  FLAT   shadow $1C  register $18
+        sample 135  mesen_frame 165  FLAT   shadow $1C  register $18
+        sample 136  mesen_frame 166  FLAT   shadow $1C  register $18
+        sample 137  mesen_frame 167  FLAT   shadow $1C  register $18
+        sample 138  mesen_frame 168  FLAT   shadow $1C  register $18
+        sample 139  mesen_frame 169  FLAT   shadow $1C  register $18
+        sample 140  mesen_frame 170  FLAT   shadow $1C  register $18
+        sample 141  mesen_frame 171  FLAT   shadow $1C  register $18
+        sample 142  mesen_frame 172  FLAT   shadow $1C  register $18
+        sample 143  mesen_frame 173  FLAT   shadow $1C  register $18
+        sample 144  mesen_frame 174  FLAT   shadow $1C  register $18
+        sample 145  mesen_frame 175  FLAT   shadow $1C  register $18
+        sample 146  mesen_frame 176  FLAT   shadow $1C  register $18
+        sample 147  mesen_frame 177  FLAT   shadow $1C  register $18
+        sample 148  mesen_frame 178  FLAT   shadow $1C  register $18
+        sample 149  mesen_frame 179  FLAT   shadow $1C  register $18
+        sample 150  mesen_frame 180  FLAT   shadow $1C  register $18
+        sample 151  mesen_frame 181  FLAT   shadow $1C  register $18
+        sample 152  mesen_frame 182  FLAT   shadow $1C  register $18
+        sample 153  mesen_frame 183  FLAT   shadow $1C  register $18
+        sample 154  mesen_frame 184  FLAT   shadow $1C  register $18
+        sample 155  mesen_frame 185  FLAT   shadow $1C  register $18
+        sample 156  mesen_frame 186  FLAT   shadow $1C  register $18
+        sample 157  mesen_frame 187  FLAT   shadow $1C  register $18
+        sample 158  mesen_frame 188  FLAT   shadow $1C  register $18
+        sample 159  mesen_frame 189  FLAT   shadow $1C  register $18
+        sample 160  mesen_frame 190  FLAT   shadow $1C  register $18
+        sample 161  mesen_frame 191  FLAT   shadow $1C  register $18
+        sample 162  mesen_frame 192  FLAT   shadow $1C  register $18
+        sample 163  mesen_frame 193  FLAT   shadow $1C  register $18
+        sample 164  mesen_frame 194  FLAT   shadow $1C  register $18
+        sample 165  mesen_frame 195  FLAT   shadow $1C  register $18
+        sample 166  mesen_frame 196  FLAT   shadow $1C  register $18
+        sample 167  mesen_frame 197  FLAT   shadow $1C  register $18
+        sample 168  mesen_frame 198  FLAT   shadow $1C  register $18
+        sample 169  mesen_frame 199  FLAT   shadow $1C  register $18
+        sample 170  mesen_frame 200  FLAT   shadow $1C  register $18
+        sample 171  mesen_frame 201  FLAT   shadow $1C  register $18
+        sample 172  mesen_frame 202  FLAT   shadow $1C  register $18
+        sample 173  mesen_frame 203  FLAT   shadow $1C  register $18
+        sample 174  mesen_frame 204  FLAT   shadow $1C  register $18
+        sample 175  mesen_frame 205  FLAT   shadow $1C  register $18
+        sample 176  mesen_frame 206  FLAT   shadow $1C  register $18
+        sample 177  mesen_frame 207  FLAT   shadow $1C  register $18
+        sample 178  mesen_frame 208  FLAT   shadow $1C  register $18
+        sample 179  mesen_frame 209  FLAT   shadow $1C  register $18
+        sample 180  mesen_frame 210  FLAT   shadow $1C  register $18
+        sample 181  mesen_frame 211  FLAT   shadow $1C  register $18
+        sample 182  mesen_frame 212  FLAT   shadow $1C  register $18
+        sample 183  mesen_frame 213  FLAT   shadow $1C  register $18
+        sample 184  mesen_frame 214  FLAT   shadow $1C  register $18
+        sample 185  mesen_frame 215  FLAT   shadow $1C  register $18
+        sample 186  mesen_frame 216  FLAT   shadow $1C  register $18
+        sample 187  mesen_frame 217  FLAT   shadow $1C  register $18
+        sample 188  mesen_frame 218  FLAT   shadow $1C  register $18
+        sample 189  mesen_frame 219  FLAT   shadow $1C  register $18
+        sample 190  mesen_frame 220  FLAT   shadow $1C  register $18
+        sample 191  mesen_frame 221  FLAT   shadow $1C  register $18
+        sample 192  mesen_frame 222  FLAT   shadow $1C  register $18
+        sample 193  mesen_frame 223  FLAT   shadow $1C  register $18
+        sample 194  mesen_frame 224  FLAT   shadow $1C  register $18
+        sample 195  mesen_frame 225  FLAT   shadow $1C  register $18
+        sample 196  mesen_frame 226  FLAT   shadow $1C  register $18
+        sample 197  mesen_frame 227  FLAT   shadow $1C  register $18
+        sample 198  mesen_frame 228  FLAT   shadow $1C  register $18
+        sample 199  mesen_frame 229  FLAT   shadow $1C  register $18
+        sample 200  mesen_frame 230  FLAT   shadow $1C  register $18
+        sample 201  mesen_frame 231  FLAT   shadow $1C  register $18
+        sample 202  mesen_frame 232  FLAT   shadow $1C  register $18
+        sample 203  mesen_frame 233  FLAT   shadow $1C  register $18
+        sample 204  mesen_frame 234  FLAT   shadow $1C  register $18
+        sample 205  mesen_frame 235  FLAT   shadow $1C  register $18
+        sample 206  mesen_frame 236  FLAT   shadow $1C  register $18
+        sample 207  mesen_frame 237  FLAT   shadow $1C  register $18
+        sample 208  mesen_frame 238  FLAT   shadow $1C  register $18
+        sample 209  mesen_frame 239  FLAT   shadow $1C  register $18
+        sample 210  mesen_frame 240  FLAT   shadow $1C  register $18
+        sample 211  mesen_frame 241  FLAT   shadow $1C  register $18
+        sample 212  mesen_frame 242  FLAT   shadow $1C  register $18
+        sample 213  mesen_frame 243  FLAT   shadow $1C  register $18
+        sample 214  mesen_frame 244  FLAT   shadow $1C  register $18
+        sample 215  mesen_frame 245  FLAT   shadow $1C  register $18
+        sample 216  mesen_frame 246  FLAT   shadow $1C  register $18
+        sample 217  mesen_frame 247  FLAT   shadow $1C  register $18
+        sample 218  mesen_frame 248  FLAT   shadow $1C  register $18
+        sample 219  mesen_frame 249  FLAT   shadow $1C  register $18
+        sample 220  mesen_frame 250  FLAT   shadow $1C  register $18
+        sample 221  mesen_frame 251  FLAT   shadow $1C  register $18
+        sample 222  mesen_frame 252  FLAT   shadow $1C  register $18
+        sample 223  mesen_frame 253  FLAT   shadow $1C  register $18
+        sample 224  mesen_frame 254  FLAT   shadow $1C  register $18
+        sample 225  mesen_frame 255  FLAT   shadow $1C  register $18
+        sample 226  mesen_frame 256  FLAT   shadow $1C  register $18
+        sample 227  mesen_frame 257  FLAT   shadow $1C  register $18
+        sample 228  mesen_frame 258  FLAT   shadow $1C  register $18
+        sample 229  mesen_frame 259  FLAT   shadow $1C  register $18
+        sample 230  mesen_frame 260  FLAT   shadow $1C  register $18
+        sample 231  mesen_frame 261  FLAT   shadow $1C  register $18
+        sample 232  mesen_frame 262  FLAT   shadow $1C  register $18
+        sample 233  mesen_frame 263  FLAT   shadow $1C  register $18
+        sample 234  mesen_frame 264  FLAT   shadow $1C  register $18
+        sample 235  mesen_frame 265  FLAT   shadow $1C  register $18
+        sample 236  mesen_frame 266  FLAT   shadow $1C  register $18
+        sample 237  mesen_frame 267  FLAT   shadow $1C  register $18
+        sample 238  mesen_frame 268  FLAT   shadow $1C  register $18
+        sample 239  mesen_frame 269  FLAT   shadow $1C  register $18
+        sample 240  mesen_frame 270  FLAT   shadow $1C  register $18
+      shadow-on-while-flat samples: 214  at sample indices 1,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240
+      REGISTER-on-while-flat samples: 213   <- a non-zero value here would be a REAL rendered black frame
+      first completed destination frame: nil
+      flat frames AFTER the scene was visible: 120
+    FAIL phase: pass 1 the destination became visible (got false, want true)
+    FAIL phase: pass 1 NO completed frame was flat while the PPUMASK REGISTER had rendering enabled -- i.e. no real rendered black frame (got 213, want 0)
+    --- pass 2 (map 1 -> 2)
+        sample   1  mesen_frame 392  FLAT   shadow $1C  register $18
+        sample   2  mesen_frame 393  FLAT   shadow $00  register $00
+        sample   3  mesen_frame 394  FLAT   shadow $00  register $00
+        sample   4  mesen_frame 395  FLAT   shadow $00  register $00
+        sample   5  mesen_frame 396  FLAT   shadow $00  register $00
+        sample   6  mesen_frame 397  FLAT   shadow $00  register $00
+        sample   7  mesen_frame 398  FLAT   shadow $00  register $00
+        sample   8  mesen_frame 399  FLAT   shadow $00  register $00
+        sample   9  mesen_frame 400  FLAT   shadow $00  register $00
+        sample  10  mesen_frame 401  FLAT   shadow $00  register $00
+        sample  11  mesen_frame 402  FLAT   shadow $00  register $00
+        sample  12  mesen_frame 403  FLAT   shadow $00  register $00
+        sample  13  mesen_frame 404  FLAT   shadow $00  register $00
+        sample  14  mesen_frame 405  FLAT   shadow $00  register $00
+        sample  15  mesen_frame 406  FLAT   shadow $00  register $00
+        sample  16  mesen_frame 407  FLAT   shadow $00  register $00
+        sample  17  mesen_frame 408  FLAT   shadow $00  register $00
+        sample  18  mesen_frame 409  FLAT   shadow $00  register $00
+        sample  19  mesen_frame 410  FLAT   shadow $00  register $00
+        sample  20  mesen_frame 411  FLAT   shadow $00  register $00
+        sample  21  mesen_frame 412  FLAT   shadow $00  register $00
+        sample  22  mesen_frame 413  FLAT   shadow $00  register $00
+        sample  23  mesen_frame 414  FLAT   shadow $00  register $00
+        sample  24  mesen_frame 415  FLAT   shadow $00  register $00
+        sample  25  mesen_frame 416  FLAT   shadow $00  register $00
+        sample  26  mesen_frame 417  FLAT   shadow $1C  register $00
+        sample  27  mesen_frame 418  FLAT   shadow $1C  register $18
+        sample  28  mesen_frame 419  FLAT   shadow $1C  register $18
+        sample  29  mesen_frame 420  FLAT   shadow $1C  register $18
+        sample  30  mesen_frame 421  FLAT   shadow $1C  register $18
+        sample  31  mesen_frame 422  FLAT   shadow $1C  register $18
+        sample  32  mesen_frame 423  FLAT   shadow $1C  register $18
+        sample  33  mesen_frame 424  FLAT   shadow $1C  register $18
+        sample  34  mesen_frame 425  FLAT   shadow $1C  register $18
+        sample  35  mesen_frame 426  FLAT   shadow $1C  register $18
+        sample  36  mesen_frame 427  FLAT   shadow $1C  register $18
+        sample  37  mesen_frame 428  FLAT   shadow $1C  register $18
+        sample  38  mesen_frame 429  FLAT   shadow $1C  register $18
+        sample  39  mesen_frame 430  FLAT   shadow $1C  register $18
+        sample  40  mesen_frame 431  FLAT   shadow $1C  register $18
+        sample  41  mesen_frame 432  FLAT   shadow $1C  register $18
+        sample  42  mesen_frame 433  FLAT   shadow $1C  register $18
+        sample  43  mesen_frame 434  FLAT   shadow $1C  register $18
+        sample  44  mesen_frame 435  FLAT   shadow $1C  register $18
+        sample  45  mesen_frame 436  FLAT   shadow $1C  register $18
+        sample  46  mesen_frame 437  FLAT   shadow $1C  register $18
+        sample  47  mesen_frame 438  FLAT   shadow $1C  register $18
+        sample  48  mesen_frame 439  FLAT   shadow $1C  register $18
+        sample  49  mesen_frame 440  FLAT   shadow $1C  register $18
+        sample  50  mesen_frame 441  FLAT   shadow $1C  register $18
+        sample  51  mesen_frame 442  FLAT   shadow $1C  register $18
+        sample  52  mesen_frame 443  FLAT   shadow $1C  register $18
+        sample  53  mesen_frame 444  FLAT   shadow $1C  register $18
+        sample  54  mesen_frame 445  FLAT   shadow $1C  register $18
+        sample  55  mesen_frame 446  FLAT   shadow $1C  register $18
+        sample  56  mesen_frame 447  FLAT   shadow $1C  register $18
+        sample  57  mesen_frame 448  FLAT   shadow $1C  register $18
+        sample  58  mesen_frame 449  FLAT   shadow $1C  register $18
+        sample  59  mesen_frame 450  FLAT   shadow $1C  register $18
+        sample  60  mesen_frame 451  FLAT   shadow $1C  register $18
+        sample  61  mesen_frame 452  FLAT   shadow $1C  register $18
+        sample  62  mesen_frame 453  FLAT   shadow $1C  register $18
+        sample  63  mesen_frame 454  FLAT   shadow $1C  register $18
+        sample  64  mesen_frame 455  FLAT   shadow $1C  register $18
+        sample  65  mesen_frame 456  FLAT   shadow $1C  register $18
+        sample  66  mesen_frame 457  FLAT   shadow $1C  register $18
+        sample  67  mesen_frame 458  FLAT   shadow $1C  register $18
+        sample  68  mesen_frame 459  FLAT   shadow $1C  register $18
+        sample  69  mesen_frame 460  FLAT   shadow $1C  register $18
+        sample  70  mesen_frame 461  FLAT   shadow $1C  register $18
+        sample  71  mesen_frame 462  FLAT   shadow $1C  register $18
+        sample  72  mesen_frame 463  FLAT   shadow $1C  register $18
+        sample  73  mesen_frame 464  FLAT   shadow $1C  register $18
+        sample  74  mesen_frame 465  FLAT   shadow $1C  register $18
+        sample  75  mesen_frame 466  FLAT   shadow $1C  register $18
+        sample  76  mesen_frame 467  FLAT   shadow $1C  register $18
+        sample  77  mesen_frame 468  FLAT   shadow $1C  register $18
+        sample  78  mesen_frame 469  FLAT   shadow $1C  register $18
+        sample  79  mesen_frame 470  FLAT   shadow $1C  register $18
+        sample  80  mesen_frame 471  FLAT   shadow $1C  register $18
+        sample  81  mesen_frame 472  FLAT   shadow $1C  register $18
+        sample  82  mesen_frame 473  FLAT   shadow $1C  register $18
+        sample  83  mesen_frame 474  FLAT   shadow $1C  register $18
+        sample  84  mesen_frame 475  FLAT   shadow $1C  register $18
+        sample  85  mesen_frame 476  FLAT   shadow $1C  register $18
+        sample  86  mesen_frame 477  FLAT   shadow $1C  register $18
+        sample  87  mesen_frame 478  FLAT   shadow $1C  register $18
+        sample  88  mesen_frame 479  FLAT   shadow $1C  register $18
+        sample  89  mesen_frame 480  FLAT   shadow $1C  register $18
+        sample  90  mesen_frame 481  FLAT   shadow $1C  register $18
+        sample  91  mesen_frame 482  FLAT   shadow $1C  register $18
+        sample  92  mesen_frame 483  FLAT   shadow $1C  register $18
+        sample  93  mesen_frame 484  FLAT   shadow $1C  register $18
+        sample  94  mesen_frame 485  FLAT   shadow $1C  register $18
+        sample  95  mesen_frame 486  FLAT   shadow $1C  register $18
+        sample  96  mesen_frame 487  FLAT   shadow $1C  register $18
+        sample  97  mesen_frame 488  FLAT   shadow $1C  register $18
+        sample  98  mesen_frame 489  FLAT   shadow $1C  register $18
+        sample  99  mesen_frame 490  FLAT   shadow $1C  register $18
+        sample 100  mesen_frame 491  FLAT   shadow $1C  register $18
+        sample 101  mesen_frame 492  FLAT   shadow $1C  register $18
+        sample 102  mesen_frame 493  FLAT   shadow $1C  register $18
+        sample 103  mesen_frame 494  FLAT   shadow $1C  register $18
+        sample 104  mesen_frame 495  FLAT   shadow $1C  register $18
+        sample 105  mesen_frame 496  FLAT   shadow $1C  register $18
+        sample 106  mesen_frame 497  FLAT   shadow $1C  register $18
+        sample 107  mesen_frame 498  FLAT   shadow $1C  register $18
+        sample 108  mesen_frame 499  FLAT   shadow $1C  register $18
+        sample 109  mesen_frame 500  FLAT   shadow $1C  register $18
+        sample 110  mesen_frame 501  FLAT   shadow $1C  register $18
+        sample 111  mesen_frame 502  FLAT   shadow $1C  register $18
+        sample 112  mesen_frame 503  FLAT   shadow $1C  register $18
+        sample 113  mesen_frame 504  FLAT   shadow $1C  register $18
+        sample 114  mesen_frame 505  FLAT   shadow $1C  register $18
+        sample 115  mesen_frame 506  FLAT   shadow $1C  register $18
+        sample 116  mesen_frame 507  FLAT   shadow $1C  register $18
+        sample 117  mesen_frame 508  FLAT   shadow $1C  register $18
+        sample 118  mesen_frame 509  FLAT   shadow $1C  register $18
+        sample 119  mesen_frame 510  FLAT   shadow $1C  register $18
+        sample 120  mesen_frame 511  FLAT   shadow $1C  register $18
+        sample 121  mesen_frame 512  FLAT   shadow $1C  register $18
+        sample 122  mesen_frame 513  FLAT   shadow $1C  register $18
+        sample 123  mesen_frame 514  FLAT   shadow $1C  register $18
+        sample 124  mesen_frame 515  FLAT   shadow $1C  register $18
+        sample 125  mesen_frame 516  FLAT   shadow $1C  register $18
+        sample 126  mesen_frame 517  FLAT   shadow $1C  register $18
+        sample 127  mesen_frame 518  FLAT   shadow $1C  register $18
+        sample 128  mesen_frame 519  FLAT   shadow $1C  register $18
+        sample 129  mesen_frame 520  FLAT   shadow $1C  register $18
+        sample 130  mesen_frame 521  FLAT   shadow $1C  register $18
+        sample 131  mesen_frame 522  FLAT   shadow $1C  register $18
+        sample 132  mesen_frame 523  FLAT   shadow $1C  register $18
+        sample 133  mesen_frame 524  FLAT   shadow $1C  register $18
+        sample 134  mesen_frame 525  FLAT   shadow $1C  register $18
+        sample 135  mesen_frame 526  FLAT   shadow $1C  register $18
+        sample 136  mesen_frame 527  FLAT   shadow $1C  register $18
+        sample 137  mesen_frame 528  FLAT   shadow $1C  register $18
+        sample 138  mesen_frame 529  FLAT   shadow $1C  register $18
+        sample 139  mesen_frame 530  FLAT   shadow $1C  register $18
+        sample 140  mesen_frame 531  FLAT   shadow $1C  register $18
+        sample 141  mesen_frame 532  FLAT   shadow $1C  register $18
+        sample 142  mesen_frame 533  FLAT   shadow $1C  register $18
+        sample 143  mesen_frame 534  FLAT   shadow $1C  register $18
+        sample 144  mesen_frame 535  FLAT   shadow $1C  register $18
+        sample 145  mesen_frame 536  FLAT   shadow $1C  register $18
+        sample 146  mesen_frame 537  FLAT   shadow $1C  register $18
+        sample 147  mesen_frame 538  FLAT   shadow $1C  register $18
+        sample 148  mesen_frame 539  FLAT   shadow $1C  register $18
+        sample 149  mesen_frame 540  FLAT   shadow $1C  register $18
+        sample 150  mesen_frame 541  FLAT   shadow $1C  register $18
+        sample 151  mesen_frame 542  FLAT   shadow $1C  register $18
+        sample 152  mesen_frame 543  FLAT   shadow $1C  register $18
+        sample 153  mesen_frame 544  FLAT   shadow $1C  register $18
+        sample 154  mesen_frame 545  FLAT   shadow $1C  register $18
+        sample 155  mesen_frame 546  FLAT   shadow $1C  register $18
+        sample 156  mesen_frame 547  FLAT   shadow $1C  register $18
+        sample 157  mesen_frame 548  FLAT   shadow $1C  register $18
+        sample 158  mesen_frame 549  FLAT   shadow $1C  register $18
+        sample 159  mesen_frame 550  FLAT   shadow $1C  register $18
+        sample 160  mesen_frame 551  FLAT   shadow $1C  register $18
+        sample 161  mesen_frame 552  FLAT   shadow $1C  register $18
+        sample 162  mesen_frame 553  FLAT   shadow $1C  register $18
+        sample 163  mesen_frame 554  FLAT   shadow $1C  register $18
+        sample 164  mesen_frame 555  FLAT   shadow $1C  register $18
+        sample 165  mesen_frame 556  FLAT   shadow $1C  register $18
+        sample 166  mesen_frame 557  FLAT   shadow $1C  register $18
+        sample 167  mesen_frame 558  FLAT   shadow $1C  register $18
+        sample 168  mesen_frame 559  FLAT   shadow $1C  register $18
+        sample 169  mesen_frame 560  FLAT   shadow $1C  register $18
+        sample 170  mesen_frame 561  FLAT   shadow $1C  register $18
+        sample 171  mesen_frame 562  FLAT   shadow $1C  register $18
+        sample 172  mesen_frame 563  FLAT   shadow $1C  register $18
+        sample 173  mesen_frame 564  FLAT   shadow $1C  register $18
+        sample 174  mesen_frame 565  FLAT   shadow $1C  register $18
+        sample 175  mesen_frame 566  FLAT   shadow $1C  register $18
+        sample 176  mesen_frame 567  FLAT   shadow $1C  register $18
+        sample 177  mesen_frame 568  FLAT   shadow $1C  register $18
+        sample 178  mesen_frame 569  FLAT   shadow $1C  register $18
+        sample 179  mesen_frame 570  FLAT   shadow $1C  register $18
+        sample 180  mesen_frame 571  FLAT   shadow $1C  register $18
+        sample 181  mesen_frame 572  FLAT   shadow $1C  register $18
+        sample 182  mesen_frame 573  FLAT   shadow $1C  register $18
+        sample 183  mesen_frame 574  FLAT   shadow $1C  register $18
+        sample 184  mesen_frame 575  FLAT   shadow $1C  register $18
+        sample 185  mesen_frame 576  FLAT   shadow $1C  register $18
+        sample 186  mesen_frame 577  FLAT   shadow $1C  register $18
+        sample 187  mesen_frame 578  FLAT   shadow $1C  register $18
+        sample 188  mesen_frame 579  FLAT   shadow $1C  register $18
+        sample 189  mesen_frame 580  FLAT   shadow $1C  register $18
+        sample 190  mesen_frame 581  FLAT   shadow $1C  register $18
+        sample 191  mesen_frame 582  FLAT   shadow $1C  register $18
+        sample 192  mesen_frame 583  FLAT   shadow $1C  register $18
+        sample 193  mesen_frame 584  FLAT   shadow $1C  register $18
+        sample 194  mesen_frame 585  FLAT   shadow $1C  register $18
+        sample 195  mesen_frame 586  FLAT   shadow $1C  register $18
+        sample 196  mesen_frame 587  FLAT   shadow $1C  register $18
+        sample 197  mesen_frame 588  FLAT   shadow $1C  register $18
+        sample 198  mesen_frame 589  FLAT   shadow $1C  register $18
+        sample 199  mesen_frame 590  FLAT   shadow $1C  register $18
+        sample 200  mesen_frame 591  FLAT   shadow $1C  register $18
+        sample 201  mesen_frame 592  FLAT   shadow $1C  register $18
+        sample 202  mesen_frame 593  FLAT   shadow $1C  register $18
+        sample 203  mesen_frame 594  FLAT   shadow $1C  register $18
+        sample 204  mesen_frame 595  FLAT   shadow $1C  register $18
+        sample 205  mesen_frame 596  FLAT   shadow $1C  register $18
+        sample 206  mesen_frame 597  FLAT   shadow $1C  register $18
+        sample 207  mesen_frame 598  FLAT   shadow $1C  register $18
+        sample 208  mesen_frame 599  FLAT   shadow $1C  register $18
+        sample 209  mesen_frame 600  FLAT   shadow $1C  register $18
+        sample 210  mesen_frame 601  FLAT   shadow $1C  register $18
+        sample 211  mesen_frame 602  FLAT   shadow $1C  register $18
+        sample 212  mesen_frame 603  FLAT   shadow $1C  register $18
+        sample 213  mesen_frame 604  FLAT   shadow $1C  register $18
+        sample 214  mesen_frame 605  FLAT   shadow $1C  register $18
+        sample 215  mesen_frame 606  FLAT   shadow $1C  register $18
+        sample 216  mesen_frame 607  FLAT   shadow $1C  register $18
+        sample 217  mesen_frame 608  FLAT   shadow $1C  register $18
+        sample 218  mesen_frame 609  FLAT   shadow $1C  register $18
+        sample 219  mesen_frame 610  FLAT   shadow $1C  register $18
+        sample 220  mesen_frame 611  FLAT   shadow $1C  register $18
+        sample 221  mesen_frame 612  FLAT   shadow $1C  register $18
+        sample 222  mesen_frame 613  FLAT   shadow $1C  register $18
+        sample 223  mesen_frame 614  FLAT   shadow $1C  register $18
+        sample 224  mesen_frame 615  FLAT   shadow $1C  register $18
+        sample 225  mesen_frame 616  FLAT   shadow $1C  register $18
+        sample 226  mesen_frame 617  FLAT   shadow $1C  register $18
+        sample 227  mesen_frame 618  FLAT   shadow $1C  register $18
+        sample 228  mesen_frame 619  FLAT   shadow $1C  register $18
+        sample 229  mesen_frame 620  FLAT   shadow $1C  register $18
+        sample 230  mesen_frame 621  FLAT   shadow $1C  register $18
+        sample 231  mesen_frame 622  FLAT   shadow $1C  register $18
+        sample 232  mesen_frame 623  FLAT   shadow $1C  register $18
+        sample 233  mesen_frame 624  FLAT   shadow $1C  register $18
+        sample 234  mesen_frame 625  FLAT   shadow $1C  register $18
+        sample 235  mesen_frame 626  FLAT   shadow $1C  register $18
+        sample 236  mesen_frame 627  FLAT   shadow $1C  register $18
+        sample 237  mesen_frame 628  FLAT   shadow $1C  register $18
+        sample 238  mesen_frame 629  FLAT   shadow $1C  register $18
+        sample 239  mesen_frame 630  FLAT   shadow $1C  register $18
+        sample 240  mesen_frame 631  FLAT   shadow $1C  register $18
+      shadow-on-while-flat samples: 216  at sample indices 1,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240
+      REGISTER-on-while-flat samples: 215   <- a non-zero value here would be a REAL rendered black frame
+      first completed destination frame: nil
+      flat frames AFTER the scene was visible: 120
+    FAIL phase: pass 2 the destination became visible (got false, want true)
+    FAIL phase: pass 2 NO completed frame was flat while the PPUMASK REGISTER had rendering enabled -- i.e. no real rendered black frame (got 215, want 0)
+    --- pass 3 (map 2 -> 3)
+        sample   1  mesen_frame 753  FLAT   shadow $1C  register $18
+        sample   2  mesen_frame 754  FLAT   shadow $1C  register $18
+        sample   3  mesen_frame 755  FLAT   shadow $00  register $00
+        sample   4  mesen_frame 756  FLAT   shadow $00  register $00
+        sample   5  mesen_frame 757  FLAT   shadow $00  register $00
+        sample   6  mesen_frame 758  FLAT   shadow $00  register $00
+        sample   7  mesen_frame 759  FLAT   shadow $00  register $00
+        sample   8  mesen_frame 760  FLAT   shadow $00  register $00
+        sample   9  mesen_frame 761  FLAT   shadow $00  register $00
+        sample  10  mesen_frame 762  FLAT   shadow $00  register $00
+        sample  11  mesen_frame 763  FLAT   shadow $00  register $00
+        sample  12  mesen_frame 764  FLAT   shadow $00  register $00
+        sample  13  mesen_frame 765  FLAT   shadow $00  register $00
+        sample  14  mesen_frame 766  FLAT   shadow $00  register $00
+        sample  15  mesen_frame 767  FLAT   shadow $00  register $00
+        sample  16  mesen_frame 768  FLAT   shadow $00  register $00
+        sample  17  mesen_frame 769  FLAT   shadow $00  register $00
+        sample  18  mesen_frame 770  FLAT   shadow $00  register $00
+        sample  19  mesen_frame 771  FLAT   shadow $00  register $00
+        sample  20  mesen_frame 772  FLAT   shadow $00  register $00
+        sample  21  mesen_frame 773  FLAT   shadow $00  register $00
+        sample  22  mesen_frame 774  FLAT   shadow $00  register $00
+        sample  23  mesen_frame 775  FLAT   shadow $00  register $00
+        sample  24  mesen_frame 776  FLAT   shadow $00  register $00
+        sample  25  mesen_frame 777  FLAT   shadow $00  register $00
+        sample  26  mesen_frame 778  FLAT   shadow $00  register $00
+        sample  27  mesen_frame 779  FLAT   shadow $1C  register $00
+        sample  28  mesen_frame 780  FLAT   shadow $1C  register $18
+        sample  29  mesen_frame 781  FLAT   shadow $1C  register $18
+        sample  30  mesen_frame 782  FLAT   shadow $1C  register $18
+        sample  31  mesen_frame 783  FLAT   shadow $1C  register $18
+        sample  32  mesen_frame 784  FLAT   shadow $1C  register $18
+        sample  33  mesen_frame 785  FLAT   shadow $1C  register $18
+        sample  34  mesen_frame 786  FLAT   shadow $1C  register $18
+        sample  35  mesen_frame 787  FLAT   shadow $1C  register $18
+        sample  36  mesen_frame 788  FLAT   shadow $1C  register $18
+        sample  37  mesen_frame 789  FLAT   shadow $1C  register $18
+        sample  38  mesen_frame 790  FLAT   shadow $1C  register $18
+        sample  39  mesen_frame 791  FLAT   shadow $1C  register $18
+        sample  40  mesen_frame 792  FLAT   shadow $1C  register $18
+        sample  41  mesen_frame 793  FLAT   shadow $1C  register $18
+        sample  42  mesen_frame 794  FLAT   shadow $1C  register $18
+        sample  43  mesen_frame 795  FLAT   shadow $1C  register $18
+        sample  44  mesen_frame 796  FLAT   shadow $1C  register $18
+        sample  45  mesen_frame 797  FLAT   shadow $1C  register $18
+        sample  46  mesen_frame 798  FLAT   shadow $1C  register $18
+        sample  47  mesen_frame 799  FLAT   shadow $1C  register $18
+        sample  48  mesen_frame 800  FLAT   shadow $1C  register $18
+        sample  49  mesen_frame 801  FLAT   shadow $1C  register $18
+        sample  50  mesen_frame 802  FLAT   shadow $1C  register $18
+        sample  51  mesen_frame 803  FLAT   shadow $1C  register $18
+        sample  52  mesen_frame 804  FLAT   shadow $1C  register $18
+        sample  53  mesen_frame 805  FLAT   shadow $1C  register $18
+        sample  54  mesen_frame 806  FLAT   shadow $1C  register $18
+        sample  55  mesen_frame 807  FLAT   shadow $1C  register $18
+        sample  56  mesen_frame 808  FLAT   shadow $1C  register $18
+        sample  57  mesen_frame 809  FLAT   shadow $1C  register $18
+        sample  58  mesen_frame 810  FLAT   shadow $1C  register $18
+        sample  59  mesen_frame 811  FLAT   shadow $1C  register $18
+        sample  60  mesen_frame 812  FLAT   shadow $1C  register $18
+        sample  61  mesen_frame 813  FLAT   shadow $1C  register $18
+        sample  62  mesen_frame 814  FLAT   shadow $1C  register $18
+        sample  63  mesen_frame 815  FLAT   shadow $1C  register $18
+        sample  64  mesen_frame 816  FLAT   shadow $1C  register $18
+        sample  65  mesen_frame 817  FLAT   shadow $1C  register $18
+        sample  66  mesen_frame 818  FLAT   shadow $1C  register $18
+        sample  67  mesen_frame 819  FLAT   shadow $1C  register $18
+        sample  68  mesen_frame 820  FLAT   shadow $1C  register $18
+        sample  69  mesen_frame 821  FLAT   shadow $1C  register $18
+        sample  70  mesen_frame 822  FLAT   shadow $1C  register $18
+        sample  71  mesen_frame 823  FLAT   shadow $1C  register $18
+        sample  72  mesen_frame 824  FLAT   shadow $1C  register $18
+        sample  73  mesen_frame 825  FLAT   shadow $1C  register $18
+        sample  74  mesen_frame 826  FLAT   shadow $1C  register $18
+        sample  75  mesen_frame 827  FLAT   shadow $1C  register $18
+        sample  76  mesen_frame 828  FLAT   shadow $1C  register $18
+        sample  77  mesen_frame 829  FLAT   shadow $1C  register $18
+        sample  78  mesen_frame 830  FLAT   shadow $1C  register $18
+        sample  79  mesen_frame 831  FLAT   shadow $1C  register $18
+        sample  80  mesen_frame 832  FLAT   shadow $1C  register $18
+        sample  81  mesen_frame 833  FLAT   shadow $1C  register $18
+        sample  82  mesen_frame 834  FLAT   shadow $1C  register $18
+        sample  83  mesen_frame 835  FLAT   shadow $1C  register $18
+        sample  84  mesen_frame 836  FLAT   shadow $1C  register $18
+        sample  85  mesen_frame 837  FLAT   shadow $1C  register $18
+        sample  86  mesen_frame 838  FLAT   shadow $1C  register $18
+        sample  87  mesen_frame 839  FLAT   shadow $1C  register $18
+        sample  88  mesen_frame 840  FLAT   shadow $1C  register $18
+        sample  89  mesen_frame 841  FLAT   shadow $1C  register $18
+        sample  90  mesen_frame 842  FLAT   shadow $1C  register $18
+        sample  91  mesen_frame 843  FLAT   shadow $1C  register $18
+        sample  92  mesen_frame 844  FLAT   shadow $1C  register $18
+        sample  93  mesen_frame 845  FLAT   shadow $1C  register $18
+        sample  94  mesen_frame 846  FLAT   shadow $1C  register $18
+        sample  95  mesen_frame 847  FLAT   shadow $1C  register $18
+        sample  96  mesen_frame 848  FLAT   shadow $1C  register $18
+        sample  97  mesen_frame 849  FLAT   shadow $1C  register $18
+        sample  98  mesen_frame 850  FLAT   shadow $1C  register $18
+        sample  99  mesen_frame 851  FLAT   shadow $1C  register $18
+        sample 100  mesen_frame 852  FLAT   shadow $1C  register $18
+        sample 101  mesen_frame 853  FLAT   shadow $1C  register $18
+        sample 102  mesen_frame 854  FLAT   shadow $1C  register $18
+        sample 103  mesen_frame 855  FLAT   shadow $1C  register $18
+        sample 104  mesen_frame 856  FLAT   shadow $1C  register $18
+        sample 105  mesen_frame 857  FLAT   shadow $1C  register $18
+        sample 106  mesen_frame 858  FLAT   shadow $1C  register $18
+        sample 107  mesen_frame 859  FLAT   shadow $1C  register $18
+        sample 108  mesen_frame 860  FLAT   shadow $1C  register $18
+        sample 109  mesen_frame 861  FLAT   shadow $1C  register $18
+        sample 110  mesen_frame 862  FLAT   shadow $1C  register $18
+        sample 111  mesen_frame 863  FLAT   shadow $1C  register $18
+        sample 112  mesen_frame 864  FLAT   shadow $1C  register $18
+        sample 113  mesen_frame 865  FLAT   shadow $1C  register $18
+        sample 114  mesen_frame 866  FLAT   shadow $1C  register $18
+        sample 115  mesen_frame 867  FLAT   shadow $1C  register $18
+        sample 116  mesen_frame 868  FLAT   shadow $1C  register $18
+        sample 117  mesen_frame 869  FLAT   shadow $1C  register $18
+        sample 118  mesen_frame 870  FLAT   shadow $1C  register $18
+        sample 119  mesen_frame 871  FLAT   shadow $1C  register $18
+        sample 120  mesen_frame 872  FLAT   shadow $1C  register $18
+        sample 121  mesen_frame 873  FLAT   shadow $1C  register $18
+        sample 122  mesen_frame 874  FLAT   shadow $1C  register $18
+        sample 123  mesen_frame 875  FLAT   shadow $1C  register $18
+        sample 124  mesen_frame 876  FLAT   shadow $1C  register $18
+        sample 125  mesen_frame 877  FLAT   shadow $1C  register $18
+        sample 126  mesen_frame 878  FLAT   shadow $1C  register $18
+        sample 127  mesen_frame 879  FLAT   shadow $1C  register $18
+        sample 128  mesen_frame 880  FLAT   shadow $1C  register $18
+        sample 129  mesen_frame 881  FLAT   shadow $1C  register $18
+        sample 130  mesen_frame 882  FLAT   shadow $1C  register $18
+        sample 131  mesen_frame 883  FLAT   shadow $1C  register $18
+        sample 132  mesen_frame 884  FLAT   shadow $1C  register $18
+        sample 133  mesen_frame 885  FLAT   shadow $1C  register $18
+        sample 134  mesen_frame 886  FLAT   shadow $1C  register $18
+        sample 135  mesen_frame 887  FLAT   shadow $1C  register $18
+        sample 136  mesen_frame 888  FLAT   shadow $1C  register $18
+        sample 137  mesen_frame 889  FLAT   shadow $1C  register $18
+        sample 138  mesen_frame 890  FLAT   shadow $1C  register $18
+        sample 139  mesen_frame 891  FLAT   shadow $1C  register $18
+        sample 140  mesen_frame 892  FLAT   shadow $1C  register $18
+        sample 141  mesen_frame 893  FLAT   shadow $1C  register $18
+        sample 142  mesen_frame 894  FLAT   shadow $1C  register $18
+        sample 143  mesen_frame 895  FLAT   shadow $1C  register $18
+        sample 144  mesen_frame 896  FLAT   shadow $1C  register $18
+        sample 145  mesen_frame 897  FLAT   shadow $1C  register $18
+        sample 146  mesen_frame 898  FLAT   shadow $1C  register $18
+        sample 147  mesen_frame 899  FLAT   shadow $1C  register $18
+        sample 148  mesen_frame 900  FLAT   shadow $1C  register $18
+        sample 149  mesen_frame 901  FLAT   shadow $1C  register $18
+        sample 150  mesen_frame 902  FLAT   shadow $1C  register $18
+        sample 151  mesen_frame 903  FLAT   shadow $1C  register $18
+        sample 152  mesen_frame 904  FLAT   shadow $1C  register $18
+        sample 153  mesen_frame 905  FLAT   shadow $1C  register $18
+        sample 154  mesen_frame 906  FLAT   shadow $1C  register $18
+        sample 155  mesen_frame 907  FLAT   shadow $1C  register $18
+        sample 156  mesen_frame 908  FLAT   shadow $1C  register $18
+        sample 157  mesen_frame 909  FLAT   shadow $1C  register $18
+        sample 158  mesen_frame 910  FLAT   shadow $1C  register $18
+        sample 159  mesen_frame 911  FLAT   shadow $1C  register $18
+        sample 160  mesen_frame 912  FLAT   shadow $1C  register $18
+        sample 161  mesen_frame 913  FLAT   shadow $1C  register $18
+        sample 162  mesen_frame 914  FLAT   shadow $1C  register $18
+        sample 163  mesen_frame 915  FLAT   shadow $1C  register $18
+        sample 164  mesen_frame 916  FLAT   shadow $1C  register $18
+        sample 165  mesen_frame 917  FLAT   shadow $1C  register $18
+        sample 166  mesen_frame 918  FLAT   shadow $1C  register $18
+        sample 167  mesen_frame 919  FLAT   shadow $1C  register $18
+        sample 168  mesen_frame 920  FLAT   shadow $1C  register $18
+        sample 169  mesen_frame 921  FLAT   shadow $1C  register $18
+        sample 170  mesen_frame 922  FLAT   shadow $1C  register $18
+        sample 171  mesen_frame 923  FLAT   shadow $1C  register $18
+        sample 172  mesen_frame 924  FLAT   shadow $1C  register $18
+        sample 173  mesen_frame 925  FLAT   shadow $1C  register $18
+        sample 174  mesen_frame 926  FLAT   shadow $1C  register $18
+        sample 175  mesen_frame 927  FLAT   shadow $1C  register $18
+        sample 176  mesen_frame 928  FLAT   shadow $1C  register $18
+        sample 177  mesen_frame 929  FLAT   shadow $1C  register $18
+        sample 178  mesen_frame 930  FLAT   shadow $1C  register $18
+        sample 179  mesen_frame 931  FLAT   shadow $1C  register $18
+        sample 180  mesen_frame 932  FLAT   shadow $1C  register $18
+        sample 181  mesen_frame 933  FLAT   shadow $1C  register $18
+        sample 182  mesen_frame 934  FLAT   shadow $1C  register $18
+        sample 183  mesen_frame 935  FLAT   shadow $1C  register $18
+        sample 184  mesen_frame 936  FLAT   shadow $1C  register $18
+        sample 185  mesen_frame 937  FLAT   shadow $1C  register $18
+        sample 186  mesen_frame 938  FLAT   shadow $1C  register $18
+        sample 187  mesen_frame 939  FLAT   shadow $1C  register $18
+        sample 188  mesen_frame 940  FLAT   shadow $1C  register $18
+        sample 189  mesen_frame 941  FLAT   shadow $1C  register $18
+        sample 190  mesen_frame 942  FLAT   shadow $1C  register $18
+        sample 191  mesen_frame 943  FLAT   shadow $1C  register $18
+        sample 192  mesen_frame 944  FLAT   shadow $1C  register $18
+        sample 193  mesen_frame 945  FLAT   shadow $1C  register $18
+        sample 194  mesen_frame 946  FLAT   shadow $1C  register $18
+        sample 195  mesen_frame 947  FLAT   shadow $1C  register $18
+        sample 196  mesen_frame 948  FLAT   shadow $1C  register $18
+        sample 197  mesen_frame 949  FLAT   shadow $1C  register $18
+        sample 198  mesen_frame 950  FLAT   shadow $1C  register $18
+        sample 199  mesen_frame 951  FLAT   shadow $1C  register $18
+        sample 200  mesen_frame 952  FLAT   shadow $1C  register $18
+        sample 201  mesen_frame 953  FLAT   shadow $1C  register $18
+        sample 202  mesen_frame 954  FLAT   shadow $1C  register $18
+        sample 203  mesen_frame 955  FLAT   shadow $1C  register $18
+        sample 204  mesen_frame 956  FLAT   shadow $1C  register $18
+        sample 205  mesen_frame 957  FLAT   shadow $1C  register $18
+        sample 206  mesen_frame 958  FLAT   shadow $1C  register $18
+        sample 207  mesen_frame 959  FLAT   shadow $1C  register $18
+        sample 208  mesen_frame 960  FLAT   shadow $1C  register $18
+        sample 209  mesen_frame 961  FLAT   shadow $1C  register $18
+        sample 210  mesen_frame 962  FLAT   shadow $1C  register $18
+        sample 211  mesen_frame 963  FLAT   shadow $1C  register $18
+        sample 212  mesen_frame 964  FLAT   shadow $1C  register $18
+        sample 213  mesen_frame 965  FLAT   shadow $1C  register $18
+        sample 214  mesen_frame 966  FLAT   shadow $1C  register $18
+        sample 215  mesen_frame 967  FLAT   shadow $1C  register $18
+        sample 216  mesen_frame 968  FLAT   shadow $1C  register $18
+        sample 217  mesen_frame 969  FLAT   shadow $1C  register $18
+        sample 218  mesen_frame 970  FLAT   shadow $1C  register $18
+        sample 219  mesen_frame 971  FLAT   shadow $1C  register $18
+        sample 220  mesen_frame 972  FLAT   shadow $1C  register $18
+        sample 221  mesen_frame 973  FLAT   shadow $1C  register $18
+        sample 222  mesen_frame 974  FLAT   shadow $1C  register $18
+        sample 223  mesen_frame 975  FLAT   shadow $1C  register $18
+        sample 224  mesen_frame 976  FLAT   shadow $1C  register $18
+        sample 225  mesen_frame 977  FLAT   shadow $1C  register $18
+        sample 226  mesen_frame 978  FLAT   shadow $1C  register $18
+        sample 227  mesen_frame 979  FLAT   shadow $1C  register $18
+        sample 228  mesen_frame 980  FLAT   shadow $1C  register $18
+        sample 229  mesen_frame 981  FLAT   shadow $1C  register $18
+        sample 230  mesen_frame 982  FLAT   shadow $1C  register $18
+        sample 231  mesen_frame 983  FLAT   shadow $1C  register $18
+        sample 232  mesen_frame 984  FLAT   shadow $1C  register $18
+        sample 233  mesen_frame 985  FLAT   shadow $1C  register $18
+        sample 234  mesen_frame 986  FLAT   shadow $1C  register $18
+        sample 235  mesen_frame 987  FLAT   shadow $1C  register $18
+        sample 236  mesen_frame 988  FLAT   shadow $1C  register $18
+        sample 237  mesen_frame 989  FLAT   shadow $1C  register $18
+        sample 238  mesen_frame 990  FLAT   shadow $1C  register $18
+        sample 239  mesen_frame 991  FLAT   shadow $1C  register $18
+        sample 240  mesen_frame 992  FLAT   shadow $1C  register $18
+      shadow-on-while-flat samples: 216  at sample indices 1,2,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240
+      REGISTER-on-while-flat samples: 215   <- a non-zero value here would be a REAL rendered black frame
+      first completed destination frame: nil
+      flat frames AFTER the scene was visible: 120
+    FAIL phase: pass 3 the destination became visible (got false, want true)
+    FAIL phase: pass 3 NO completed frame was flat while the PPUMASK REGISTER had rendering enabled -- i.e. no real rendered black frame (got 215, want 0)
+  inherited world-visibility on the DEFECT CONTROL:
+    PASS visibility: the boot scene is on screen
+    PASS visibility: pass 1 the selector press was sampled
+    PASS visibility: pass 1 changed the map (got true, want true)
+    PASS visibility: pass 1 observed only 240 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
+    FAIL visibility: pass 1 the destination became visible after the forced-blank interval
+    visibility: pass 1 blank for 240 observed frames; shadow claimed rendering on 214 of them; demo_redraw was set on 0
+    FAIL visibility: pass 1 the ppu_mask SHADOW claimed rendering on 214 flat frames; more than one would mean the register really lagged a whole frame
+    PASS visibility: pass 1 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
+    FAIL visibility: pass 1 showed 120 flat frames AFTER the scene was visible (got 120, want 0)
+    PASS visibility: pass 2 the selector press was sampled
+    PASS visibility: pass 2 changed the map (got true, want true)
+    PASS visibility: pass 2 observed only 240 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
+    FAIL visibility: pass 2 the destination became visible after the forced-blank interval
+    visibility: pass 2 blank for 240 observed frames; shadow claimed rendering on 216 of them; demo_redraw was set on 0
+    FAIL visibility: pass 2 the ppu_mask SHADOW claimed rendering on 216 flat frames; more than one would mean the register really lagged a whole frame
+    PASS visibility: pass 2 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
+    FAIL visibility: pass 2 showed 120 flat frames AFTER the scene was visible (got 120, want 0)
+    PASS visibility: pass 3 the selector press was sampled
+    PASS visibility: pass 3 changed the map (got true, want true)
+    PASS visibility: pass 3 observed only 240 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
+    FAIL visibility: pass 3 the destination became visible after the forced-blank interval
+    visibility: pass 3 blank for 240 observed frames; shadow claimed rendering on 216 of them; demo_redraw was set on 0
+    FAIL visibility: pass 3 the ppu_mask SHADOW claimed rendering on 216 flat frames; more than one would mean the register really lagged a whole frame
+    PASS visibility: pass 3 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
+    FAIL visibility: pass 3 showed 120 flat frames AFTER the scene was visible (got 120, want 0)
+    PASS visibility: no frame deadline was missed (got 0, want 0)
+    FAIL visibility: a diagnostic selection must not leave a fade part way through (got 4, want 0)
+  defect-control worktree retained at: /tmp/vis-black-5241
