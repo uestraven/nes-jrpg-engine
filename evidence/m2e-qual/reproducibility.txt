@@ -1,0 +1,22 @@
+REPRODUCIBILITY -- assignment 021-C §2.3 / §10
+candidate: 3cc48cf9e631d8245b298f846a1047b6f3674623
+date: 2026-12-12T17:04:18Z
+
+=== diagnostic (build/m0-diagnostics.nes, target build)
+nes: identical  784cff3ec3de3121766bc982f3b9a2696e6b0e75f528ccdd1185ca6a6a8423a7
+prg: identical  4524ea142583513c58a96659f0db7d51405052a6bb8c745fbbdc956428ac1813
+chr: identical  f624711ebe080d3e6d8e77a5df57f2396d582fb1ea19e6a1c1cc4aaefaef89b1
+determinism check passed: both builds are byte-identical
+diagnostic exit=0 sha256=784cff3ec3de3121766bc982f3b9a2696e6b0e75f528ccdd1185ca6a6a8423a7
+=== production (build/jrpg-engine-demo.nes, target world)
+nes: identical  3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba
+prg: identical  c76ebd79f55f8e0b248ef2f29121fc4ef4e97eb5800b52409269bc295d94d07e
+chr: identical  c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+determinism check passed: both builds are byte-identical
+production exit=0 sha256=3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba
+=== overlay-fixture (build/jrpg-overlay-fixture.nes, target overlay-fixture)
+nes: identical  6ebb1966c6ff4deafd5956543edd90ae28c0ca8c647ce071a2fa6ea693195736
+prg: identical  562169363c0ae19bbb88665ef535ad904c6f6de70ce5815765dda7c2ebdf60f0
+chr: identical  c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+determinism check passed: both builds are byte-identical
+overlay-fixture exit=0 sha256=6ebb1966c6ff4deafd5956543edd90ae28c0ca8c647ce071a2fa6ea693195736

@@ -1,0 +1,30 @@
+revision: 3cc48cf9e631d8245b298f846a1047b6f3674623
+production ROM: 3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba
+date: 2026-12-12T16:51:29Z
+command: tools/qualify_overlay_ownership.py
+
+battle-side writer occupies $EFD2-$F0B5 (228 bytes), from ld65's module list
+
+========================================================================
+ACCESSES BY PHASE AND SIDE
+========================================================================
+phase                    side         kind   count
+battle                   battle       read   1740
+battle                   battle       write  1756
+exploration              exploration  read   902
+exploration              exploration  write  916
+reconstruction           exploration  read   736
+reconstruction           exploration  write  736
+
+========================================================================
+VERDICT
+========================================================================
+  exploration fade-out         reached: True
+  battle acquisition           reached: True
+  the transfer-out window      reached: True
+  battle-side writes during the battle: 1756
+  ownership violations: 0
+
+PASS. Every access to the 288 bytes was made by the side that owned
+them, both transfer windows were crossed with no access at all, and the
+battle-side writer was observed covering the whole range.

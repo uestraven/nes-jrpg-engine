@@ -1,0 +1,61 @@
+world-visibility DISPOSITION EVIDENCE -- assignment 021-C
+candidate: 3cc48cf9e631d8245b298f846a1047b6f3674623  ROM 3a78f482...
+baseline:  fad70a8  ROM 76f9d9fb...
+
+=== CANDIDATE, world-visibility alone ===
+PASS visibility: the boot scene is on screen
+PASS visibility: pass 1 the selector press was sampled
+PASS visibility: pass 1 changed the map (got true, want true)
+PASS visibility: pass 1 observed only 27 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
+PASS visibility: pass 1 the destination became visible after the forced-blank interval
+visibility: pass 1 blank for 27 observed frames; shadow claimed rendering on 1 of them; demo_redraw was set on 0
+PASS visibility: pass 1 the ppu_mask SHADOW claimed rendering on 1 flat frames; more than one would mean the register really lagged a whole frame
+PASS visibility: pass 1 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
+PASS visibility: pass 1 showed 0 flat frames AFTER the scene was visible (got 0, want 0)
+PASS visibility: pass 2 the selector press was sampled
+PASS visibility: pass 2 changed the map (got true, want true)
+PASS visibility: pass 2 observed only 26 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
+PASS visibility: pass 2 the destination became visible after the forced-blank interval
+visibility: pass 2 blank for 26 observed frames; shadow claimed rendering on 2 of them; demo_redraw was set on 0
+FAIL visibility: pass 2 the ppu_mask SHADOW claimed rendering on 2 flat frames; more than one would mean the register really lagged a whole frame
+PASS visibility: pass 2 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
+PASS visibility: pass 2 showed 0 flat frames AFTER the scene was visible (got 0, want 0)
+PASS visibility: pass 3 the selector press was sampled
+PASS visibility: pass 3 changed the map (got true, want true)
+PASS visibility: pass 3 observed only 25 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
+PASS visibility: pass 3 the destination became visible after the forced-blank interval
+visibility: pass 3 blank for 25 observed frames; shadow claimed rendering on 1 of them; demo_redraw was set on 0
+PASS visibility: pass 3 the ppu_mask SHADOW claimed rendering on 1 flat frames; more than one would mean the register really lagged a whole frame
+PASS visibility: pass 3 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
+PASS visibility: pass 3 showed 0 flat frames AFTER the scene was visible (got 0, want 0)
+PASS visibility: no frame deadline was missed (got 0, want 0)
+PASS visibility: a diagnostic selection must not leave a fade part way through (got 0, want 0)
+
+=== BASELINE fad70a8, same item ===
+PASS visibility: the boot scene is on screen
+PASS visibility: pass 1 the selector press was sampled
+PASS visibility: pass 1 changed the map (got true, want true)
+PASS visibility: pass 1 observed only 27 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
+PASS visibility: pass 1 the destination became visible after the forced-blank interval
+visibility: pass 1 blank for 27 observed frames; shadow claimed rendering on 1 of them; demo_redraw was set on 0
+PASS visibility: pass 1 the ppu_mask SHADOW claimed rendering on 1 flat frames; more than one would mean the register really lagged a whole frame
+PASS visibility: pass 1 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
+PASS visibility: pass 1 showed 0 flat frames AFTER the scene was visible (got 0, want 0)
+PASS visibility: pass 2 the selector press was sampled
+PASS visibility: pass 2 changed the map (got true, want true)
+PASS visibility: pass 2 observed only 25 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
+PASS visibility: pass 2 the destination became visible after the forced-blank interval
+visibility: pass 2 blank for 25 observed frames; shadow claimed rendering on 1 of them; demo_redraw was set on 0
+PASS visibility: pass 2 the ppu_mask SHADOW claimed rendering on 1 flat frames; more than one would mean the register really lagged a whole frame
+PASS visibility: pass 2 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
+PASS visibility: pass 2 showed 0 flat frames AFTER the scene was visible (got 0, want 0)
+PASS visibility: pass 3 the selector press was sampled
+PASS visibility: pass 3 changed the map (got true, want true)
+PASS visibility: pass 3 observed only 25 flat frames; the forced-blank interval is about 27 frames, so fewer than 8 means sampling started too late
+PASS visibility: pass 3 the destination became visible after the forced-blank interval
+visibility: pass 3 blank for 25 observed frames; shadow claimed rendering on 1 of them; demo_redraw was set on 0
+PASS visibility: pass 3 the ppu_mask SHADOW claimed rendering on 1 flat frames; more than one would mean the register really lagged a whole frame
+PASS visibility: pass 3 demo_redraw was set during the blank, which means a second scene load was queued (got 0, want 0)
+PASS visibility: pass 3 showed 0 flat frames AFTER the scene was visible (got 0, want 0)
+PASS visibility: no frame deadline was missed (got 0, want 0)
+PASS visibility: a diagnostic selection must not leave a fade part way through (got 0, want 0)

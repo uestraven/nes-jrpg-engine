@@ -1,0 +1,272 @@
+==============================================================
+CONTROL: norestore  (break_farcall_no_restore.py)
+==============================================================
+  built: sha256          : 8ad4fb53b60528303ee628506d7694f7ea7004f4abd530e036a8fdb38f729385
+  MUST FAIL  test_the_outgoing_bank_is_restored ... FAILED as required
+      Ran 1 test in 2.874s
+      FAILED (failures=1)
+  MUST PASS  test_the_returned_value_survives_the_restore ... passed as required
+      Ran 1 test in 0.699s
+      prod (expected to differ) a4c01fab6ecf32c0974a1b32a057b393d00d23dfaaa2cbb80a30203ebe5186cc  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-norestore
+
+==============================================================
+CONTROL: wrongbank  (break_farcall_wrong_bank.py)
+==============================================================
+  built: sha256          : 5310cd2018ceb2ee35abdfced7127a00c9fd178b7965c2c0be10e92b34c52447
+  MUST FAIL  test_the_banked_routine_reads_its_own_banks_data ... FAILED as required
+      Ran 1 test in 0.668s
+      FAILED (failures=1)
+  MUST PASS  test_the_outgoing_bank_is_restored ... passed as required
+      Ran 1 test in 2.831s
+      prod (expected to differ) 36542ff240e7c4e060b87b9071230d3014439a9641b95758a28eba4e8e4fc2f1  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-wrongbank
+
+==============================================================
+CONTROL: retcontext  (break_farcall_return_context.py)
+==============================================================
+  built: sha256          : f1859f83fdaa5a79403318b8241811dca041c344eadf6132eb52b7b08e24c4b2
+  MUST FAIL  test_the_returned_value_survives_the_restore ... FAILED as required
+      Ran 1 test in 0.711s
+      FAILED (failures=1)
+  MUST PASS  test_the_outgoing_bank_is_restored ... passed as required
+      Ran 1 test in 2.807s
+      prod (expected to differ) 780d9aa1c6dbf2bed42297bc08648478fe34f2b16d662353b7d1cf2195840e50  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-retcontext
+
+==============================================================
+CONTROL: textbase  (break_wtext_base.py)
+==============================================================
+  built: sha256          : 7bca6afef5e0d02e7e159172d416eb712c333289f183473fa7945172c3f69ecd
+  MUST FAIL  EmulatedProductionText ... FAILED as required
+      Ran 45 tests in 74.404s
+      FAILED (failures=8)
+  MUST PASS  EmulatedProductionTextLimits ... passed as required
+      Ran 4 tests in 5.485s
+      prod (expected to differ) f6c4110c861be8270e643bbfbb0915fea1eac0e694f4e060aaf51c1d2d886b72  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-textbase
+
+==============================================================
+CONTROL: textrefusal  (break_wtext_no_refusal.py)
+==============================================================
+  built: sha256          : ed0ab738c1e9e1dad8758717c41563c2e2da07425b172dd721eb5c9a4a8a80a9
+  MUST FAIL  EmulatedProductionTextQueuePressure ... FAILED as required
+      Ran 5 tests in 6.969s
+      FAILED (failures=5)
+  MUST PASS  EmulatedProductionTextLimits ... passed as required
+      Ran 4 tests in 5.489s
+      prod (expected to differ) 1b96cd733a3038de057a24df094df96df0564302220412686e5cbe78cf76f30d  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-textrefusal
+
+==============================================================
+CONTROL: textrange  (break_wtext_range.py)
+==============================================================
+  built: sha256          : 1de32e57a62a21cc5b1090a6634a411a1eee8e42caf35ec7ebec4083a599b274
+  MUST FAIL  test_a_row_past_the_tile_region_is_refused ... FAILED as required
+      Ran 1 test in 1.368s
+      FAILED (failures=1)
+  MUST PASS  test_a_legal_request_at_the_very_edge_is_accepted ... passed as required
+      Ran 1 test in 1.371s
+      prod (expected to differ) d4287bc047f91fca82ae91ae9fa4ddc2f3411dd03c3724fef6e5b038e9fd2cc6  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-textrange
+
+==============================================================
+CONTROL: textcolumn  (break_wtext_column.py)
+==============================================================
+  built: sha256          : 13a3051bdb3711ccbec18e146e976b17baa863a32945d495b04cd23272009402
+  MUST FAIL  test_column_32_on_row_29_is_refused ... FAILED as required
+      Ran 1 test in 1.395s
+      FAILED (failures=1)
+  MUST PASS  test_an_invalid_row_is_still_refused ... passed as required
+      Ran 1 test in 3.617s
+  MUST PASS  test_one_character_at_column_31_row_29_is_accepted ... passed as required
+      Ran 1 test in 1.365s
+      prod (expected to differ) b557ea8c8284a523384a9501e130dea124531f68c37cf60538c40270cbafc629  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-textcolumn
+
+==============================================================
+CONTROL: partybounds  (break_party_bounds.py)
+==============================================================
+  built: sha256          : 44a077b394adabf3c1a389d7d0c5cb8d82ea61c0305fc86e827d4a16f9b3b653
+  MUST FAIL  EmulatedPartyBounds ... FAILED as required
+      Ran 6 tests in 5.497s
+      FAILED (failures=6)
+  MUST PASS  test_every_valid_slot_and_field_is_accepted ... passed as required
+      Ran 1 test in 0.646s
+  MUST PASS  test_an_invalid_field_id_is_refused ... passed as required
+      Ran 1 test in 1.261s
+      prod (expected to differ) 17d7015d8b2678f3c016cdf033a67a693a9120e91ffc612ba5bee8b92338090b  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-partybounds
+
+==============================================================
+CONTROL: partypersist  (break_party_persistence.py)
+==============================================================
+  built: sha256          : a66de8d5e2f89d813461ed01ff0715855a144308e104c363e21f6195629ffe6d
+  MUST FAIL  EmulatedPartyPersistence ... FAILED as required
+      Ran 3 tests in 13.904s
+      FAILED (failures=2)
+  MUST PASS  EmulatedPartyBounds ... passed as required
+      Ran 6 tests in 5.518s
+  MUST PASS  EmulatedPartyInitialization ... passed as required
+      Ran 4 tests in 3.013s
+      prod (expected to differ) d05c3d8b3e914255a06951f2f68d61df1a07e1eb95f0840c397e4aefd72849dd  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-partypersist
+
+==============================================================
+CONTROL: partyid  (break_party_id_validation.py)
+==============================================================
+  built: sha256          : 1e27b326fb11b252b85e77a36cd7b76758f18c8b56ec73c70ef0fafde75ccca6
+  MUST FAIL  test_a_character_id_the_rom_does_not_define_is_refused ... FAILED as required
+      Ran 1 test in 0.831s
+      FAILED (failures=4)
+  MUST PASS  test_a_defined_character_id_and_pty_empty_are_accepted ... passed as required
+      Ran 1 test in 0.790s
+  MUST PASS  test_a_value_that_does_not_fit_an_eight_bit_field_is_refused ... passed as required
+      Ran 1 test in 0.788s
+      prod (expected to differ) a141c1e177b7311b11c45ab9935216a64729972bf9719bdddd70714dd5adadb8  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-partyid
+
+==============================================================
+CONTROL: btrestore  (break_battle_restore.py)
+==============================================================
+  built: sha256          : 86ad928a028b28a38f2abcafaec4e4c8d9fcff19420aec6fc93642477b518e04
+  MUST FAIL  EmulatedBattleReturnLifecycle ... FAILED as required
+      Ran 10 tests in 41.834s
+      FAILED (failures=2)
+  MUST PASS  EmulatedBattleEntryExit ... passed as required
+      Ran 4 tests in 8.792s
+  MUST PASS  EmulatedBattleComposition ... passed as required
+      Ran 7 tests in 13.581s
+      prod (expected to differ) 86ad928a028b28a38f2abcafaec4e4c8d9fcff19420aec6fc93642477b518e04  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-btrestore
+
+==============================================================
+CONTROL: btoam  (break_battle_oam_flush.py)
+==============================================================
+  built: sha256          : 3d057d07033b4802135c007f428e1bc5bfd52ed4fdd6fb71b254f5d5f4cd9672
+  MUST FAIL  test_no_stale_sprite_survives_either_transition ... FAILED as required
+      Ran 1 test in 1.675s
+      FAILED (failures=1)
+  MUST PASS  test_the_gesture_enters_the_battle_scene ... passed as required
+      Ran 1 test in 1.937s
+  MUST PASS  EmulatedBattleCharacterRendering ... passed as required
+      Ran 6 tests in 12.692s
+      prod (expected to differ) 3d057d07033b4802135c007f428e1bc5bfd52ed4fdd6fb71b254f5d5f4cd9672  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-btoam
+
+==============================================================
+CONTROL: btbounds  (break_battle_bounds.py)
+==============================================================
+  built: sha256          : 573fc086cc5be7972a4fc73a6278b645254c797d3dba22d5de930371bf725557
+  MUST FAIL  test_the_target_cursor_stays_inside_the_formation ... FAILED as required
+      Ran 1 test in 2.144s
+      FAILED (failures=1)
+  MUST PASS  test_the_command_cursor_moves_and_wraps ... passed as required
+      Ran 1 test in 2.140s
+  MUST PASS  test_a_dispatch_changes_no_party_state ... passed as required
+      Ran 1 test in 2.697s
+      prod (expected to differ) 573fc086cc5be7972a4fc73a6278b645254c797d3dba22d5de930371bf725557  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-btbounds
+
+==============================================================
+CONTROL: btpalette  (break_battle_return_palette.py)
+==============================================================
+  built: sha256          : 47408e566d6e9415144ece16b756868561a8c3880311e942ee8dfeb653ee12db
+  MUST FAIL  test_the_returned_palette_is_restored_byte_for_byte ... FAILED as required
+      Ran 1 test in 3.099s
+      FAILED (failures=1)
+  MUST FAIL  test_the_scene_load_runs_at_full_brightness_on_the_direct_path ... FAILED as required
+      Ran 1 test in 2.227s
+      FAILED (failures=1)
+  MUST PASS  test_every_preserved_field_is_identical_after_one_battle ... passed as required
+      Ran 1 test in 4.438s
+  MUST PASS  test_repeated_transitions_are_stable ... passed as required
+      Ran 1 test in 9.364s
+      prod (expected to differ) 47408e566d6e9415144ece16b756868561a8c3880311e942ee8dfeb653ee12db  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-btpalette
+
+==============================================================
+CONTROL: btcursor  (break_battle_cursor.py)
+==============================================================
+  built: sha256          : e124abe40ee808c125088d296f3f06dd34aea7c4d75d5cd74e30727ebbeb8331
+  MUST FAIL  EmulatedBattleCommandCursor ... FAILED as required
+      Ran 9 tests in 22.820s
+      FAILED (failures=14)
+  MUST PASS  test_the_command_cursor_moves_and_wraps ... passed as required
+      Ran 1 test in 2.098s
+  MUST PASS  EmulatedBattleInterface ... passed as required
+      Ran 8 tests in 18.331s
+  MUST PASS  EmulatedBattleComposition ... passed as required
+      Ran 7 tests in 13.548s
+      prod (expected to differ) e124abe40ee808c125088d296f3f06dd34aea7c4d75d5cd74e30727ebbeb8331  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-btcursor
+
+==============================================================
+CONTROL: btformcursor  (break_battle_formation_cursor.py)
+==============================================================
+  built: sha256          : a409ccd781eebcd3f6d147bf99f0cb29b6b6690f083755b260715303cfda346c
+  MUST FAIL  test_no_formation_writes_a_tile_outside_its_enemies ... FAILED as required
+      Ran 1 test in 3.018s
+      FAILED (failures=2)
+  MUST FAIL  test_every_repeated_composite_uses_one_tile_index ... FAILED as required
+      Ran 1 test in 3.009s
+      FAILED (failures=2)
+  MUST PASS  test_every_formation_composites_its_authored_tiles ... passed as required
+      Ran 1 test in 2.456s
+  MUST PASS  test_the_four_enemy_formation_is_supported ... passed as required
+      Ran 1 test in 2.484s
+      prod (expected to differ) a409ccd781eebcd3f6d147bf99f0cb29b6b6690f083755b260715303cfda346c  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-btformcursor
+
+==============================================================
+CONTROL: btfiller  (break_battle_flat_filler.py)
+==============================================================
+  built: sha256          : 60b2b32ffbda7d47483b01e7ca3ac1a23adf45c334007fb662c12a56e8196835
+  MUST FAIL  test_the_terrain_survives_under_every_transparent_pixel ... FAILED as required
+      Ran 1 test in 3.038s
+      FAILED (failures=9)
+  MUST PASS  test_no_formation_writes_a_tile_outside_its_enemies ... passed as required
+      Ran 1 test in 3.039s
+  MUST PASS  test_every_formation_composites_its_authored_tiles ... passed as required
+      Ran 1 test in 2.451s
+      prod (expected to differ) 60b2b32ffbda7d47483b01e7ca3ac1a23adf45c334007fb662c12a56e8196835  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-btfiller
+
+==============================================================
+CONTROL: btnamehl  (break_battle_name_highlight.py)
+==============================================================
+  built: sha256          : f81f1eb8437226b701784a52fa908aff3f0089d9c6721208e005fa03a4dbdcdb
+  MUST FAIL  test_exactly_one_name_is_highlighted_and_it_is_the_actor ... FAILED as required
+      Ran 1 test in 2.094s
+      FAILED (failures=4)
+  MUST FAIL  test_the_highlight_survives_every_selection_phase ... FAILED as required
+      Ran 1 test in 2.314s
+      FAILED (failures=4)
+  MUST PASS  test_the_acting_member_stands_forward_and_no_other_does ... passed as required
+      Ran 1 test in 2.096s
+  MUST PASS  EmulatedBattleInterface ... passed as required
+      Ran 8 tests in 18.218s
+      prod (expected to differ) f81f1eb8437226b701784a52fa908aff3f0089d9c6721208e005fa03a4dbdcdb  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-btnamehl
+
+==============================================================
+CONTROL: btstalecur  (break_battle_stale_cursor.py)
+==============================================================
+  built: sha256          : e204e4ac79e61b14011749bedd89d1c7cf9485fc4d7de48a04991d1925a73b52
+  MUST FAIL  test_the_menu_cursor_disappears_and_returns_across_every_phase ... FAILED as required
+      Ran 1 test in 2.241s
+      FAILED (failures=1)
+  MUST FAIL  test_no_cursor_of_any_kind_survives_into_the_animation ... FAILED as required
+      Ran 1 test in 2.304s
+      FAILED (failures=1)
+  MUST PASS  EmulatedBattleInterface ... passed as required
+      Ran 8 tests in 18.251s
+  MUST PASS  EmulatedBattleTargetMode ... passed as required
+      Ran 7 tests in 15.533s
+  MUST PASS  test_the_acting_member_stands_forward_and_no_other_does ... passed as required
+      Ran 1 test in 2.074s
+      prod (expected to differ) e204e4ac79e61b14011749bedd89d1c7cf9485fc4d7de48a04991d1925a73b52  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-btstalecur
+
+logs in /tmp/farcall-controls
+INHERITED EXIT=0
