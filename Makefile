@@ -366,10 +366,29 @@ party-fixture:
 	    GEN=$(PARTY_GEN) OBJ=$(PARTY_OBJ) \
 	    WORLD_CA65EXTRA=-DPARTY_PROBE=1
 
+# The M2-E scene-overlay qualification subsystem: a SIXTH isolated test
+# build. Assignment 021-B §5 asks for a qualification fixture that exercises
+# the approved battle-side aliases through executed 6502 instructions, using
+# the production scene lifecycle, with the writer kept out of the production
+# ROM. All four overrides matter, for the reason HostAxisFixtureIsolation
+# records: missing any one lets a fixture build overwrite a production
+# artifact.
+OVERLAY_NAME := jrpg-overlay-fixture
+OVERLAY_GEN  := $(BUILD)/generated-overlay
+OVERLAY_OBJ  := $(BUILD)/obj-overlay
+OVERLAY_ROM  := $(BUILD)/$(OVERLAY_NAME).nes
+
+overlay-fixture:
+	$(MAKE) --no-print-directory world \
+	    WORLD_EXTRA=src/world/overlay_probe.s \
+	    WORLD_NAME=$(OVERLAY_NAME) \
+	    GEN=$(OVERLAY_GEN) OBJ=$(OVERLAY_OBJ) \
+	    WORLD_CA65EXTRA=-DOVERLAY_PROBE=1
+
 # Every isolated test build. `make all` builds them so that a gate run, which
 # must report zero skips, finds them present.
 test-fixtures: axis-fixture capacity-fixture probe-fixture text-fixture \
-               party-fixture
+               party-fixture overlay-fixture
 
 # ----------------------------------- the M1 world-engine baseline package ---
 # ASSIGNMENT 015-A SECTION 14. A NEW, DEDICATED DIRECTORY. `release/` holds

@@ -190,6 +190,12 @@ COLOUR_UNSAFE       = $0D
 .global world_load_map, world_render_view, world_set_view
 .global world_load_palettes, world_configure_banks
 
+; ---- M2-E's scene overlay (D1/D4) ----
+; ADDRESS-VALUED ALIASES, declared in `ram_world.s` and `.export`ed there.
+; `.global` here so a battle-side consumer can name them; they are absolute
+; addresses, not zero page, so `.global` rather than `.globalzp`.
+.global bov_base, bov_last
+
 ; ---- player entity and movement (M1-B) ----
 .global player_init, player_update, player_draw, player_try_step
 .global player_screen_pos
@@ -354,6 +360,23 @@ BT_PHASE_TARGET     = 4         ; choosing an enemy or a party member
 BT_PHASE_ANIM       = 5         ; playing a demonstration animation
 BT_PHASE_EXIT       = 6         ; the Executive asked to leave
 BT_PHASE_COUNT      = 7
+
+; ===================== M2-E: the scene-exclusive BSS overlay ===============
+; THE APPROVED RANGE, as constants, so that every module and every assertion
+; reads the same three numbers. Headquarters decision D4 approves EXACTLY
+; 288 bytes at $04A2-$05C1; the storage itself is declared once, in
+; `ram_world.s`, as `=` aliases over the attribute-streaming arrays that
+; already reserve those bytes.
+;
+; THESE ARE CONSTANTS AND MUST STAY CONSTANTS. A constant cannot be imported
+; across modules the way a label can, which is why the capacity lives here
+; rather than beside the aliases: `ram_world.s` includes this file, so the
+; declaration and its consumers share one definition. The address-valued
+; names -- `bov_base` and `bov_last` -- are the opposite case and are
+; `.global` below.
+BOV_SIZE            = 288       ; capacity, in bytes
+BOV_BASE_ADDR       = $04A2     ; first byte
+BOV_END_ADDR        = $05C2     ; one past the last byte
 
 ; bt_flags bits.
 BT_F_TSIDE          = $01       ; 0 = targeting enemies, 1 = party

@@ -651,10 +651,10 @@ bov_base      = attr_shadow
 .export bov_last
 bov_last      = attr_stage_part + 16 - 1
 
-;: Capacity. The battle side's working-memory budget, in bytes.
-BOV_SIZE      = 288
-
-;: The exclusive end, for a containment test that reads naturally.
+;: The exclusive end, for a containment test that reads naturally. Derived
+;: from the alias and `BOV_SIZE`, which `world.inc` defines -- a constant
+;: cannot be imported across modules, so the capacity lives there and the
+;: address-valued names live here.
 BOV_END       = bov_base + BOV_SIZE
 
 ; ---- the approved addresses, pinned as literals ----

@@ -6712,3 +6712,164 @@ class HostAddressValuedAliasVisibility(unittest.TestCase):
                      "attr_stage_part"):
             self.assertIn(f'"{name}"', tool,
                           f"{name} is not in the Lua prelude's name list")
+
+
+class HostOverlayFixtureIsolation(unittest.TestCase):
+    """M2-E's qualification fixture cannot reach the production ROM.
+
+    ASSIGNMENT 021-B §5: "Prove that the qualification-only writer cannot
+    execute in the production build." Unreachability through gameplay is not
+    enough -- 015-A §2 -- so the separation is structural: a separate make
+    target, a separate object directory, a separate generated directory, a
+    separate artifact name, and a module the production link never sees.
+    """
+
+    MAKEFILE = REPO / "Makefile"
+    PROBE = REPO / "src" / "world" / "overlay_probe.s"
+    ENTRY = REPO / "src" / "world" / "battle_entry.s"
+
+    def test_the_make_target_overrides_all_four_variables(self):
+        """The same four that `HostAxisFixtureIsolation` requires. Missing any
+        one lets the fixture build overwrite a production artifact: the ROM
+        (name), the compiled resources (GEN), or the objects the production
+        link consumes (OBJ)."""
+        text = self.MAKEFILE.read_text()
+        rule = text[text.index("overlay-fixture:"):]
+        rule = rule[:rule.index("\n\n")]
+        for override in ("WORLD_NAME=", "GEN=", "OBJ=", "WORLD_EXTRA="):
+            self.assertIn(override, rule,
+                          f"the overlay-fixture rule does not override "
+                          f"{override}")
+        self.assertIn("-DOVERLAY_PROBE=1", rule,
+                      "the fixture does not enable the probe's call sites")
+
+    def test_the_fixture_artifact_name_is_not_a_production_one(self):
+        text = self.MAKEFILE.read_text()
+        self.assertIn("OVERLAY_NAME := jrpg-overlay-fixture", text)
+        self.assertNotIn("OVERLAY_NAME := jrpg-engine-demo", text)
+
+    def test_the_probe_is_not_in_the_production_source_list(self):
+        """`WORLD_OWN` is the production module list. The probe must be
+        reached only through `WORLD_EXTRA`, which the fixture rule sets."""
+        text = self.MAKEFILE.read_text()
+        own = text[text.index("WORLD_OWN"):]
+        own = own[:own.index("\n\n")]
+        self.assertNotIn("overlay_probe", own,
+                         "the probe is in the production module list")
+
+    def test_both_call_sites_are_conditional_and_globally_qualified(self):
+        """`.ifdef ::OVERLAY_PROBE`, with the `::`.
+
+        ca65 resolves a bare name in a directive against the CURRENT scope,
+        and both call sites are inside a `.proc` -- so a bare
+        `.ifdef OVERLAY_PROBE` would silently never fire and the fixture
+        would build without its writer, passing every test while verifying
+        nothing. The same trap bit water.s and renderer.s.
+        """
+        # COMMENTS STRIPPED FIRST. The header deliberately quotes the bare
+        # form while explaining the trap, and a first version of this test
+        # searched the raw text and found its own explanation.
+        code = "\n".join(line.split(";")[0] for line
+                         in self.ENTRY.read_text().splitlines())
+        self.assertEqual(code.count(".ifdef ::OVERLAY_PROBE"), 2,
+                         "expected exactly two globally qualified call sites")
+        bare = [ln for ln in code.splitlines()
+                if ".ifdef" in ln and "OVERLAY_PROBE" in ln
+                and "::" not in ln]
+        self.assertEqual(bare, [],
+                         "a call site uses a bare .ifdef, which ca65 resolves "
+                         "in the .proc scope and would silently never fire")
+        for name in ("ovp_init", "ovp_tick"):
+            self.assertIn(f".import {name}", code,
+                          f"{name} is not imported inside the conditional")
+
+    def test_the_shared_include_names_no_test_only_symbol(self):
+        """`world.inc` is production source. The probe's symbols are imported
+        at their conditional call sites instead."""
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        for name in ("ovp_init", "ovp_tick", "OVERLAY_PROBE"):
+            self.assertNotIn(name, inc,
+                             f"world.inc names the test-only symbol {name}")
+
+    def test_the_production_link_does_not_contain_the_writer(self):
+        """The decisive check, against the linked artifact rather than the
+        build system's intent."""
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        text = WORLD_MAP_FILE.read_text()
+        for name in ("ovp_init", "ovp_tick", "ovp_pattern", "overlay_probe"):
+            self.assertNotIn(name, text,
+                             f"{name} is linked into the production ROM")
+
+
+class HostOverlayProbeContract(unittest.TestCase):
+    """The qualification writer demonstrates the MEMORY MECHANISM, not combat.
+
+    ASSIGNMENT 021-B §3 forbids speculative combat structures and §5 says the
+    fixture "demonstrates the memory mechanism, not combat functionality".
+    """
+
+    PROBE = REPO / "src" / "world" / "overlay_probe.s"
+
+    @staticmethod
+    def code_only(path):
+        return "\n".join(line.split(";")[0] for line in
+                         path.read_text().splitlines())
+
+    def test_the_probe_reserves_no_storage_of_its_own(self):
+        """§5: "No additional permanent RAM, including fixture-only permanent
+        RAM." Its bookkeeping lives inside the overlay, which is sound because
+        the overlay persists across frames WITHIN a battle."""
+        code = self.code_only(self.PROBE)
+        self.assertNotIn(".res", code,
+                         "the probe reserves RAM; fixture-only permanent RAM "
+                         "is forbidden too")
+        self.assertNotIn(".segment \"BSS\"", code)
+        self.assertNotIn(".segment \"ZEROPAGE\"", code)
+
+    def test_the_probe_reaches_the_overlay_only_through_the_alias(self):
+        """It must use `bov_base`, not `attr_shadow`. Naming the exploration
+        symbol would work and would be exactly wrong: the whole point of the
+        alias is that a battle-side consumer says what it means."""
+        code = self.code_only(self.PROBE)
+        self.assertIn("bov_base", code)
+        for exploration in ("attr_shadow", "attr_mirror", "attr_stage",
+                            "attr_stage_part"):
+            self.assertNotIn(exploration, code,
+                             f"the probe names {exploration}; a battle-side "
+                             f"consumer must use the overlay alias")
+
+    def test_the_constant_pattern_table_has_four_entries(self):
+        """Five patterns are prescribed and the fifth is COMPUTED -- the
+        address's own low byte. If a fifth constant were added to the table
+        the address-dependent pass would stop running, and a constant pattern
+        cannot distinguish a written byte from one that already held that
+        value."""
+        code = self.code_only(self.PROBE)
+        table = code[code.index("ovp_pattern:"):]
+        line = [ln for ln in table.splitlines() if ".byte" in ln][0]
+        self.assertEqual(len(line.split(".byte")[1].split(",")), 4,
+                         "the constant pattern table is no longer four "
+                         "entries")
+        self.assertIn("OVP_PATTERNS    = 5", self.PROBE.read_text())
+
+    def test_the_probe_defines_no_combat_structure(self):
+        code = self.code_only(self.PROBE)
+        for forbidden in ("roster", "enemy", "turn_order", "action_queue",
+                          "damage", "hp_", "mp_"):
+            self.assertNotIn(forbidden, code.lower(),
+                             f"the probe defines {forbidden!r}: §3 forbids "
+                             f"speculative combat structures")
+
+    def test_the_whole_range_is_walked_in_two_chunks(self):
+        """288 bytes does not fit one 8-bit index. Both chunk bases must be
+        DERIVED from the alias; a literal `$05A2` would not follow the
+        overlay if it ever moved."""
+        code = self.code_only(self.PROBE)
+        self.assertIn("bov_base + 256", code,
+                      "the second chunk's base is not derived from the alias")
+        self.assertNotIn("$05A2", code,
+                         "a chunk base is written as a literal address")
+        self.assertIn("BOV_SIZE - 256", code,
+                      "the second chunk's length is not derived from the "
+                      "approved capacity")

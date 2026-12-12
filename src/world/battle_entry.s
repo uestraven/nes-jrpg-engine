@@ -79,6 +79,26 @@
         jsr fade_out
 
         jsr battle_init_state       ; a known state, whatever the last battle left
+
+        ; ---- M2-E OVERLAY QUALIFICATION HOOK. ABSENT FROM PRODUCTION ----
+        ; `make overlay-fixture` defines OVERLAY_PROBE and links
+        ; src/world/overlay_probe.s; every other build assembles this to
+        ; nothing and never links the module. 021-B §5 requires the approved
+        ; aliases be exercised by executed 6502 instructions from the BATTLE
+        ; SIDE, and this is phase 4 of §4.4's lifecycle -- the battle has
+        ; acquired the overlay and may initialise its working memory.
+        ;
+        ; `::` ON THE SYMBOL. ca65 resolves a bare name in a directive against
+        ; the current scope, and this is inside `.proc battle_enter`; a bare
+        ; `.ifdef OVERLAY_PROBE` would silently never fire. The same trap bit
+        ; water.s, renderer.s and demo.s's three existing hooks.
+        .ifdef ::OVERLAY_PROBE
+        ; IMPORTED HERE, NOT DECLARED IN world.inc. The shared include is
+        ; production source and must not name test-only symbols.
+        .import ovp_init
+        jsr ovp_init
+        .endif
+
         jsr battle_compose          ; forced blank: build the whole scene
 
         ; ---- fade the BATTLE's palettes up, not the map's ----
@@ -96,6 +116,17 @@ loop:
         ; requires water animation suspended during battle and this is where
         ; that is true.
         jsr battle_frame
+
+        ; ---- M2-E OVERLAY QUALIFICATION HOOK. ABSENT FROM PRODUCTION ----
+        ; One write pass and one read pass over all 288 overlay bytes, with
+        ; a different pattern each frame. AFTER `battle_frame`, so the scene's
+        ; own work is never displaced and the probe cannot be mistaken for
+        ; part of it; and inside the loop rather than once, because §5 asks
+        ; for repeated exercise and §6.2 prescribes five patterns.
+        .ifdef ::OVERLAY_PROBE
+        .import ovp_tick
+        jsr ovp_tick
+        .endif
 
         lda bt_flags
         and #BT_F_REDRAW

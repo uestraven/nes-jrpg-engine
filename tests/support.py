@@ -968,6 +968,20 @@ class BattleSession(WorldSession):
             self.wait_ready()
         self.nes.run_frames(20)
 
+    def overlay_bytes(self):
+        """-> the 288 M2-E overlay bytes, $04A2-$05C1.
+
+        ON `BattleSession` RATHER THAN ON `OverlaySession`, so the PRODUCTION
+        ROM's overlay can be read too. The instrumented poison tests run
+        there deliberately: only the fixture has a battle-side writer, and
+        without one the production overlay simply keeps exploration's values
+        through a battle -- so a restoration test on it would pass whether or
+        not reconstruction happened. `BOV_BASE` and `BOV_SIZE` are defined
+        below and resolve at call time.
+        """
+        return bytes(self.nes.cpu_read(BOV_BASE + i)
+                     for i in range(BOV_SIZE))
+
     def nt_tile(self, col, row):
         return self.nes.ppu.vram_read(NT_BASE + row * 32 + col)
 
@@ -1027,3 +1041,71 @@ class BattleSession(WorldSession):
             "prg_a": self.u8_at(self.addr("mmc3_banks") + 6),
             "prg_b": self.u8_at(self.addr("mmc3_banks") + 7),
         }
+
+
+# -------------------------------- M2-E: the scene overlay -------------------
+#: The approved overlay, mirrored from src/world/world.inc. Headquarters
+#: decision D4 approves EXACTLY this range, and `HostSceneOverlayDeclaration`
+#: pins these three against the linked artifact so the mirror cannot drift --
+#: the lesson `HostBattlePanelMirror` records.
+BOV_BASE = 0x04A2
+BOV_END = 0x05C2
+BOV_SIZE = 288
+
+#: `src/world/overlay_probe.s`. The qualification-only consumer's result
+#: block, at the END of the overlay, and its pattern repertoire.
+OVP_RESULT = 284
+OVP_MAGIC = 0x5A
+OVP_PATTERNS = 5
+OVP_NO_PASS = 0xFF
+#: The four CONSTANT patterns. The fifth is the address's own low byte, which
+#: is computed rather than tabulated -- see overlay_probe.s's header.
+OVP_CONSTANTS = (0x00, 0xFF, 0xAA, 0x55)
+
+OVERLAY_ROM = BUILD / "jrpg-overlay-fixture.nes"
+OVERLAY_MAP = BUILD / "jrpg-overlay-fixture.map"
+OVERLAY_DBG = BUILD / "jrpg-overlay-fixture.dbg"
+
+
+def require_overlay_build():
+    missing = [str(p) for p in (OVERLAY_ROM, OVERLAY_MAP, OVERLAY_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make overlay-fixture` first; missing: "
+                                + ", ".join(missing))
+
+
+def overlay_expected(index):
+    """-> the 288 bytes pass `index` should have written.
+
+    THE INDEPENDENT EXPECTATION. Computed here from the pattern rule rather
+    than read back out of the ROM's own tables, so a wrong table and a wrong
+    write cannot agree with each other.
+    """
+    if index < len(OVP_CONSTANTS):
+        return bytes([OVP_CONSTANTS[index]]) * BOV_SIZE
+    # The address-dependent pass: each byte holds its own address's low byte.
+    return bytes((BOV_BASE + i) & 0xFF for i in range(BOV_SIZE))
+
+
+class OverlaySession(BattleSession):
+    """A booted M2-E overlay-qualification build.
+
+    THE PRODUCTION SCENE LIFECYCLE, with one extra consumer. 021-B §5 asks
+    for the fixture to use the real lifecycle rather than a harness of its
+    own, so this is `BattleSession` with different artifacts: the same
+    gestures, the same `enter_battle` and `leave_battle`, and the battle-side
+    writer running inside `battle_enter`'s loop.
+    """
+
+    ARTIFACTS = staticmethod(lambda: (OVERLAY_ROM, OVERLAY_MAP, OVERLAY_DBG))
+    REQUIRE = staticmethod(lambda: require_overlay_build())
+
+    def overlay(self):
+        """-> the 288 overlay bytes, as read from RAM."""
+        return bytes(self.nes.cpu_read(BOV_BASE + i) for i in range(BOV_SIZE))
+
+    def probe_result(self):
+        """-> (magic, pattern_index, mismatches, frames) from the overlay."""
+        at = BOV_BASE + OVP_RESULT
+        return tuple(self.nes.cpu_read(at + i) for i in range(4))
