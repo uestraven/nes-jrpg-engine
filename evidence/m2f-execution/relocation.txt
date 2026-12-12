@@ -1,0 +1,29 @@
+=== 022-B.2 RELOCATION, measured from the linked artifact
+revision: 7a6532d + working tree
+
+--- segment extents
+segment    start  end       bytes   baseline    delta
+BANK04     8000   8A5E       2655       6020    -3365
+BTRES      A000   AD24       3365          0    +3365
+RESMAP     A000   B8CE       6351       6351       +0
+WORLD      C000   D996       6551       6551       +0
+WORLDRO    D997   DADE        328        328       +0
+CODE       E000   E5D4       1493       1493       +0
+RODATA     E5D5   E614         64         64       +0
+WORLD2     E615   EFD5       2497       2487      +10
+WORLDRO2   EFD6   F08C        183        183       +0
+
+bank  4 (window A, battle CODE):       2655 used,  5537 free   (was 6020 / 2172)
+bank  6 (window B, battle RESOURCES):  3365 used,  4827 free   (NEW)
+bank 62 (fixed, world):                6879 used,  1313 free
+bank 63 (fixed, runtime):              4237 used,  3884 free   (was 4227)
+
+RELOCATED: 3365 bytes, exactly the 3,365 forecast.
+ADDITIONAL FIXED-BANK PRG: +10 bytes in bank 63 (WORLD2),
+  the two mmc3_set_prg_b calls -- the map at battle entry and the
+  explicit restore in battle_restore. REPORTABLE under 022-B section 3.
+
+POINTER REWRITES REQUIRED: ZERO. Bank 6 is linked at $A000, so an
+  absolute `lda label, x` in bank 4 resolves to an $A0xx address and
+  every existing read works unchanged. The M2-F assessment budgeted
+  ~200 bytes of relocation overhead; the measured cost is 0.

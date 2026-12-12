@@ -348,6 +348,29 @@ PF_COUNT            = 15
 ; addressable with ordinary absolute addressing and no second window has to
 ; be juggled.
 BATTLE_BANK         = 4
+; ---------------------------------------------------------------------------
+; BATTLE_BANK_RES -- the battle RESOURCE bank, mapped into window B.
+;
+; 022-B.2. The battlefield tiles, attributes, palettes, scene tile lists and
+; interface strings used to live in BANK04 beside the battle code: 3,365 of
+; that bank's 6,020 bytes, 55.9% of an EXECUTABLE bank holding no code. They
+; now live in bank 6, which the linker places at $A000 so that an absolute
+; `lda label, x` in bank 4 resolves to an $A0xx address and the EXISTING
+; reads work unchanged -- no pointer rewrite at any access site.
+;
+; IT IS READ THROUGH WINDOW B AND NEVER EXECUTED, so invariant 11 holds by
+; construction. `battle_enter` maps it BEFORE `battle_init_state`, which is
+; the first thing that reads a relocated byte, and `battle_restore` puts
+; WORLD_BANK_MAPS back before any map access resumes.
+BATTLE_BANK_RES     = 6
+; ---------------------------------------------------------------------------
+; COMBAT_BANK -- switchable bank 5, reserved by 022-B §3 for combat execution.
+;
+; QUALIFICATION ONLY SO FAR. The production ROM links nothing into it; the two
+; dispatcher candidates of 022-B.3 link `src/world/combat_probe.s`, a synthetic
+; workload that is not combat. It is linked at $8000 and reached only through
+; `far_call` with the bank in window A, as invariant 11 requires.
+COMBAT_BANK         = 5
 
 ; Scene phases. **ZERO MEANS NOT IN A BATTLE AT ALL**, which is what the
 ; exploration loop tests -- one byte serves as both the phase and the "is a

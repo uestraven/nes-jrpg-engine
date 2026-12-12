@@ -76,13 +76,22 @@ def build(cfg: dict) -> str:
     out.append(f"    HEADER:  start $0000 size ${cfg['header_size']:04X} "
                "file %O fill yes fillval $00;")
     for b in range(switchable):
-        # World profile only: bank 1 is linked at $A000 rather than $8000, so
-        # that it can be mapped into window B and read with correct absolute
-        # addresses while bank 0 stays in window A. That lets the engine hold
-        # the tileset and the maps addressable at the same time, with no
-        # pointer fixup and no bank switch per lookup. Every other bank is
-        # linked at $8000 as the banking contract requires.
-        origin = 0xA000 if (profile == "world" and b == 1) else 0x8000
+        # World profile only: banks 1 and 6 are linked at $A000 rather than
+        # $8000, so that they can be mapped into window B and read with
+        # correct absolute addresses while bank 0 (or bank 4) stays in window
+        # A. That lets the engine hold the tileset and the maps addressable at
+        # the same time, with no pointer fixup and no bank switch per lookup.
+        # Every other bank is linked at $8000 as the banking contract
+        # requires.
+        #
+        # BANK 6 IS THE BATTLE RESOURCE BANK (022-B.2). Linking it at $A000 is
+        # what makes the relocation nearly free: an absolute `lda label, x` in
+        # bank 4 resolves to an $A0xx address, so the EXISTING reads work
+        # unchanged once bank 6 is in window B. Relocating the same data into
+        # a bank linked at $8000 would have needed a pointer rewrite at every
+        # access site, which is the ~200 bytes of "relocation overhead" the
+        # M2-F assessment estimated and this layout avoids entirely.
+        origin = 0xA000 if (profile == "world" and b in (1, 6)) else 0x8000
         out.append(
             f"    PRG{b:02d}:   start ${origin:04X} size ${bank_size:04X} "
             f"file %O fill yes fillval $FF;")
@@ -150,6 +159,18 @@ def build(cfg: dict) -> str:
         out.append("    RESTILE:  load = PRG00   type = ro;")
         out.append("    RESSPR:   load = PRG00   type = ro;")
         out.append("    RESMAP:   load = PRG01   type = ro;")
+        # BATTLE RESOURCES, bank 6, linked at $A000 (022-B.2). They were in
+        # BANK04 beside the battle code and occupied 3,365 of that bank's
+        # 6,020 bytes -- 55.9% of an EXECUTABLE bank holding no code. Bank 6
+        # is mapped into window B for the whole battle and is never executed,
+        # so invariant 11 is satisfied by construction. `optional = yes`
+        # because the diagnostic and fixture profiles link no battle module.
+        out.append("    BTRES:    load = PRG06   type = ro optional = yes;")
+        # COMBAT EXECUTION is bank 5 (022-B §3). No segment line is needed:
+        # the generic loop above already emits BANK00..BANK61 as optional
+        # read-only segments, one per switchable bank, which is also how
+        # BANK04 has always been declared. Adding one here produced
+        # "Segment 'BANK05' defined twice".
         # apu.s asserts the sample length and references it, so the
         # segment must exist even though M1-A plays no DMC sample. It
         # occupies 250 bytes of a bank that is otherwise $FF filler.

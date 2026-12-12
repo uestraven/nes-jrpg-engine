@@ -74,11 +74,34 @@
 ; Clobbers everything. Sets `demo_redraw` so the exploration loop reloads the
 ; scene on its next pass.
 ; -----------------------------------------------------------------------------
+.ifdef ::DISPATCH_A
+.import cp_frame_a, cp_latch
+.endif
+.ifdef ::DISPATCH_B
+.import cp_tick, cp_resolve, cp_prev_phase
+.importzp CP_RESOLVE_FRAMES
+.endif
+
 .proc battle_enter
         ; ---- the approved B2 fade, out ----
         ; §5 names it as the presentation baseline. The ramp is owner-approved
         ; and locked; this calls it and does not touch it.
         jsr fade_out
+
+        ; ---- MAP THE BATTLE RESOURCE BANK INTO WINDOW B ----
+        ; 022-B.2. It must happen HERE, before `battle_init_state`, because
+        ; initialization is the FIRST thing that reads a relocated byte -- the
+        ; 022-A assessment said "before composition", which is one step too
+        ; late. The mapping is held through composition, the fade in, every
+        ; interactive frame, every recomposition and the fade out;
+        ; `battle_restore` puts WORLD_BANK_MAPS back.
+        ;
+        ; Window B held WORLD_BANK_MAPS until now and nothing in the battle
+        ; reads a map: measured, 0 reads in $A000-$BFFF across entry,
+        ; interactive frames and recomposition, against 1,155 in exploration
+        ; as the discriminating control.
+        lda #BATTLE_BANK_RES
+        jsr mmc3_set_prg_b
 
         jsr battle_init_state       ; a known state, whatever the last battle left
 
@@ -117,7 +140,83 @@ loop:
         ; swap the battlefield's artwork for the overworld's water frame. §4
         ; requires water animation suspended during battle and this is where
         ; that is true.
+        ; ---- THE SCENE-LEVEL DISPATCH, ONE FAR CALL PER FRAME ----
+        ; Production links neither candidate and calls `battle_frame`
+        ; unconditionally, exactly as M2-D did.
+        .ifdef ::DISPATCH_A
+        ; CANDIDATE A -- UNCONDITIONAL ALTERNATION. bt_flags bit 7 was the one
+        ; free bit of an already-allocated byte, so the dispatcher costs ZERO
+        ; new RAM. On a compute frame bank 4 does not run, so `bt_input` never
+        ; sees `pad1_new`; `cp_frame_a` latches the edge instead (see
+        ; combat_probe.s for the buffer's contract).
+        lda bt_flags
+        eor #$80
+        sta bt_flags
+        and #$80
+        beq present_a
+        lda #COMBAT_BANK
+        sta far_bank
+        lda #<cp_frame_a
+        sta far_addr
+        lda #>cp_frame_a
+        sta far_addr + 1
+        jsr far_call
+        jmp dispatched
+present_a:
         jsr battle_frame
+        jmp dispatched
+        .endif
+
+        .ifdef ::DISPATCH_B
+        ; CANDIDATE B -- STATE-DRIVEN, with a BOUNDED RESOLVE WINDOW.
+        ;
+        ; **THE FIRST DRAFT DISPATCHED EVERY ANIM FRAME TO BANK 5 AND HUNG.**
+        ; Measured: `bt_timer` froze at 31 and `bt_phase` never left ANIM,
+        ; because in M2-D the non-interactive playback phase is ENTIRELY
+        ; presentation work -- `bt_anim_tick` is the only thing that decrements
+        ; the timer, and it lives in bank 4. There is no combat computation to
+        ; put there yet, so handing the phase to bank 5 removed the only thing
+        ; that advanced it. The baseline leaves ANIM after ~25 frames; the
+        ; first draft never left.
+        ;
+        ; So bank 5 runs for a BOUNDED WINDOW at the START of playback -- which
+        ; is exactly where an action's resolution will go -- and presentation
+        ; runs on every other frame of every phase, interactive or not. The
+        ; window is armed on the EDGE into ANIM, so it cannot re-arm while
+        ; playback continues.
+        ;
+        ; WHY THIS IS STILL "STATE-DRIVEN": the target is a function of the
+        ; scene's own phase plus a countdown that the phase itself arms. There
+        ; is no free-running alternation, so **presentation is never skipped on
+        ; a frame the player could be interacting with** -- which is the whole
+        ; point of the candidate.
+        lda bt_phase
+        cmp cp_prev_phase
+        beq same_phase
+        sta cp_prev_phase
+        cmp #BT_PHASE_ANIM
+        bne same_phase
+        lda #CP_RESOLVE_FRAMES      ; arm, once, on entry to playback
+        sta cp_resolve
+same_phase:
+        lda cp_resolve
+        beq present_b
+        dec cp_resolve
+        lda #COMBAT_BANK
+        sta far_bank
+        lda #<cp_tick
+        sta far_addr
+        lda #>cp_tick
+        sta far_addr + 1
+        jsr far_call
+        jmp dispatched
+present_b:
+        jsr battle_frame
+        jmp dispatched
+        .endif
+
+        jsr battle_frame
+dispatched:
 
         ; ---- M2-E OVERLAY QUALIFICATION HOOK. ABSENT FROM PRODUCTION ----
         ; One write pass and one read pass over all 288 overlay bytes, with
@@ -346,6 +445,17 @@ loop:
         sta entry_dir
         lda #1
         sta entry_valid
+
+        ; ---- EXPLORATION BANKING, BEFORE ANY MAP ACCESS RESUMES ----
+        ; 022-B.2. `load_scene` calls `world_configure_banks` before
+        ; `world_load_map`, so the restore would happen anyway -- but it would
+        ; happen inside a routine this one merely leads to, and anything added
+        ; between here and there that touched a map would read the battle
+        ; resource bank and get battlefield tiles. Restoring it explicitly
+        ; makes that unrepresentable for a handful of cycles in a path that
+        ; already costs 1.1 million.
+        lda #WORLD_BANK_MAPS
+        jsr mmc3_set_prg_b
 
         ; ---- no buffered interaction may survive a battle ----
         ; §5: do not silently introduce duplicate interactions. A press made

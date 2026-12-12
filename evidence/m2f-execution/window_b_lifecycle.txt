@@ -1,0 +1,22 @@
+WINDOW B (MMC3 R7) AT EACH PHASE BOUNDARY
+point                                    bank in window B
+------------------------------------------------------------
+boot / exploration                       1
+battle, composed and faded in            6
+interactive                              6
+after recomposition                      6
+returned to exploration                  1
+exploration, walking                     1
+
+READS IN $A000-$BFFF, AND WHICH BANK WAS MAPPED WHEN
+phase                                                reads  distinct  banks seen
+--------------------------------------------------------------------------------------
+exploration before entry                              1155       270  [1]
+entry: fade_out, map, init_state, compose, fade_in    1415       930  [6]
+interactive battle frames                             2372       134  [6]
+recomposition (SELECT)                                1050        25  [6]
+exit: fade_out, restore, load_scene, reconstruction    2864       405  [1, 6]
+exploration after return                               183         6  [1]
+
+ASSERTIONS
+  11 checks, 0 failed

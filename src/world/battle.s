@@ -59,6 +59,10 @@
 ; -----------------------------------------------------------------------------
 
 .include "world.inc"
+
+.ifdef ::DISPATCH_A
+.import cp_latch
+.endif
 .include "world_party.inc"      ; CONSTANTS ONLY -- the tables belong to party.s
 ; THE FONT'S TILE BASE AND REPERTOIRE. `bt_menu_emit` forms tile indices
 ; directly rather than converting a string, because it assembles its field in
@@ -924,6 +928,27 @@ yes:
 .endproc
 
 .proc bt_update
+        ; ---- CANDIDATE A ONLY: fold the latched edges into this frame's ----
+        ; Candidate A skipped bank 4 on the previous frame, so any edge made
+        ; then is in `cp_latch` and no longer in `pad1_new`. Folding it in here
+        ; means the fifteen `lda pad1_new` sites in `bt_input` are untouched --
+        ; which matters, because 022-B §7 forbids altering the approved
+        ; interaction model to accommodate a dispatcher.
+        ;
+        ; IT WRITES `pad1_new`, WHICH `input_poll` OWNS. That is deliberate and
+        ; is a CANDIDATE-ONLY mechanism: it is contained to one frame, it can
+        ; only ever ADD an edge the player really made, and it is reported for
+        ; review rather than proposed for production.
+        .ifdef ::DISPATCH_A
+        lda cp_latch
+        beq :+
+        ora pad1_new
+        sta pad1_new
+        lda #0
+        sta cp_latch
+:
+        .endif
+
         jsr bt_input
         ; **CONSUME BT_F_CURSOR.** It is set by every cursor move and, until
         ; the Executive playtest, was read by nothing -- the menu moved and
@@ -2277,7 +2302,17 @@ in_range:
 ;
 ; Every string is within the production font's ASCII 32-94 repertoire and
 ; within WTEXT_MAX; a host test asserts both.
+;
+; **THEY LIVE IN THE BATTLE RESOURCE BANK, NOT HERE** -- 022-B.2. These 263
+; bytes were the second of the two data blocks occupying bank 4; both now sit
+; in BTRES, which the linker places at $A000 and `battle_enter` maps into
+; window B. The reads are unchanged: `bt_cmd_string` and `bt_message_write`
+; build a pointer from the lo/hi tables exactly as before, and the pointer
+; now holds an $A0xx address.
 ; -----------------------------------------------------------------------------
+.pushseg
+.segment "BTRES"
+
 bt_str_blank:   .byte "        ", 0
 
 ; THE CURSOR CHARACTERS. `>` is the menu cursor; the battlefield cursor is a
@@ -2341,6 +2376,8 @@ bt_msg_hi:
         .byte >bt_m_choose, >bt_m_ability, >bt_m_target, >bt_m_attack
         .byte >bt_m_cast_one, >bt_m_cast_all, >bt_m_defend, >bt_m_item
         .byte >bt_m_flee, >bt_m_toggle
+
+.popseg
 
 ; -----------------------------------------------------------------------------
 ; bt_fade_apply -- re-apply the BATTLE palettes at the current fade level.

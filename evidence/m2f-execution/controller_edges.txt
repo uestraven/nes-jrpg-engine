@@ -1,0 +1,52 @@
+CONTROLLER-EDGE QUALIFICATION -- identical deterministic sequences
+Response oracle: bt_cmd, which advances by exactly one per edge.
+
+=== jrpg-engine-demo
+  single-frame taps, unaligned      24 trials, lost 0, duplicated 0, latency 1-1 frames
+    aligned to dispatch bit 0       12 trials, lost 0, duplicated 0, latency 1-1
+    aligned to dispatch bit 1       N/A -- this build does not alternate
+  single A press                    phase 2 -> 4
+  10 rapid taps                     cursor moved 4, want 4
+  held direction, 40 frames         cursor moved 1
+  down then up                      net 0, want 0
+  simultaneous DOWN+A               cursor 1, phase 2
+  press during playback             REJECTED (never fired) -- correct
+  taps during the entry fade        no stale edge arrived -- correct
+  playback completed (left ANIM)    True
+  battle exited cleanly             True
+  act_pending after the return      0, want 0
+  --> PASS
+
+=== jrpg-candidate-a
+  single-frame taps, unaligned      24 trials, lost 0, duplicated 0, latency 1-1 frames
+    aligned to dispatch bit 0       12 trials, lost 0, duplicated 0, latency 1-1
+    aligned to dispatch bit 1       12 trials, lost 0, duplicated 0, latency 1-1
+  single A press                    phase 2 -> 4
+  10 rapid taps                     cursor moved 4, want 4
+  held direction, 40 frames         cursor moved 1
+  down then up                      net 0, want 0
+  simultaneous DOWN+A               cursor 1, phase 2
+  press during playback             REJECTED (never fired) -- correct
+  taps during the entry fade        no stale edge arrived -- correct
+  playback completed (left ANIM)    True
+  battle exited cleanly             True
+  act_pending after the return      0, want 0
+  --> PASS
+
+=== jrpg-candidate-b
+  single-frame taps, unaligned      24 trials, lost 0, duplicated 0, latency 1-1 frames
+    aligned to dispatch bit 0       12 trials, lost 0, duplicated 0, latency 1-1
+    aligned to dispatch bit 1       N/A -- this build does not alternate
+  single A press                    phase 2 -> 4
+  10 rapid taps                     cursor moved 4, want 4
+  held direction, 40 frames         cursor moved 1
+  down then up                      net 0, want 0
+  simultaneous DOWN+A               cursor 1, phase 2
+  press during playback             REJECTED (never fired) -- correct
+  taps during the entry fade        no stale edge arrived -- correct
+  playback completed (left ANIM)    True
+  battle exited cleanly             True
+  act_pending after the return      0, want 0
+  --> PASS
+
+TOTAL PROBLEMS: 0

@@ -3439,11 +3439,11 @@ def emit_battle_inc(b: dict) -> str:
     for i, name in enumerate(icons):
         L.append(f"BT_TILE_{name.upper():<13} = {base + i}")
     L += ["", "BT_SPLIT_MARKER", "",
-          "; ---- THE TABLES GO IN THE BATTLE BANK ----",
+          "; ---- THE TABLES GO IN THE BATTLE RESOURCE BANK ----",
           "; Pushed, for the reason world_party_data.inc is: a generated file",
           "; included before a module's first .segment would otherwise drop",
           "; its data into whatever segment is current -- which is CODE.",
-          ".pushseg", f'.segment "BANK{BATTLE_BANK_PY:02d}"', ""]
+          ".pushseg", '.segment "BTRES"', ""]
 
     # ---- pose tile bases, PER CHARACTER ----
     # Four distinct designs mean four pose sets, laid out consecutively in the
