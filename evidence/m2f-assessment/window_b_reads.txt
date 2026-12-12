@@ -1,0 +1,9 @@
+exploration baseline (window B SHOULD be read -- the streamer reads maps):
+  reads in $A000-$BFFF over 60 exploration frames: 270 distinct, 1158 total
+entered battle: bt_phase=2 fade_level=0
+
+BATTLE: 192 frames measured, bt_phase=2 at the end
+  reads in $A000-$BFFF during the battle: 0 distinct, 0 total
+    NONE -- window B is not read while the battle owns the screen
+
+exploration control total was 1158, so the spy demonstrably WORKS.

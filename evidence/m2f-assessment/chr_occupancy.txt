@@ -1,0 +1,58 @@
+CHR image: 262144 bytes = 256 KiB units of 1024 B = 16384 tiles of 16 B
+
+Per physical 1 KiB unit (64 tiles each). 'nonblank' = tile with any set bit.
+unit   nonblank   distinct   bytes     
+0      38         37         608       
+2      62         62         992       
+3      62         62         992       
+4      48         26         768       
+8      38         38         608       
+10     38         38         608       
+12     38         38         608       
+14     63         63         1008      
+15     58         58         928       
+16     62         50         992       
+17     62         45         992       
+18     62         49         992       
+19     48         37         768       
+20     63         63         1008      
+21     45         45         720       
+22     63         63         1008      
+23     54         54         864       
+
+units holding data: 17 ; nonblank tiles total: 904 (14464 bytes)
+
+Per 2 KiB MMC3 R0/R1 window (128 tiles), for the windows that matter:
+  units  0-1   nonblank  38 of 128  distinct  37  bytes   608
+  units  2-3   nonblank 124 of 128  distinct 124  bytes  1984
+  units  8-9   nonblank  38 of 128  distinct  38  bytes   608
+  units 10-11  nonblank  38 of 128  distinct  38  bytes   608
+  units 12-13  nonblank  38 of 128  distinct  38  bytes   608
+  units 14-15  nonblank 121 of 128  distinct 121  bytes  1936
+  units 20-21  nonblank 108 of 128  distinct 108  bytes  1728
+  units 22-23  nonblank 117 of 128  distinct 117  bytes  1872
+
+=== RECONCILIATION: the accepted M2-D counts vs nonblank counts
+bg bank 0 units 14-15: nonblank 121, accepted 122, delta 1
+    blank tiles among indices 0-23 (the authored terrain/box range): [0]
+bg bank 1 units 20-21: nonblank 108, accepted 109, delta 1
+    blank tiles among indices 0-23 (the authored terrain/box range): [0]
+bg bank 2 units 22-23: nonblank 117, accepted 118, delta 1
+    blank tiles among indices 0-23 (the authored terrain/box range): [0]
+
+=== R1 WINDOW (units 2-3): the two glyph sets
+allocated: set 1 tiles 128-190, set 2 tiles 191-253 = 126 tiles
+blank tiles in 128-255: [128, 191, 254, 255]
+  -> allocated 126 of 128; nonblank 124; the 2 blanks are the SPACE glyph
+     of each set (tiles 128 and 191); tiles 254-255 are unallocated
+
+=== THE BATTLE SPRITE PATTERN TABLE (units 16-19 = R2-R5, 4 KiB, 256 tiles)
+sprite tile indices that are BLANK (free for new artwork): [48, 49, 108, 109, 168, 169, 228, 229, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255]
+count blank 22 of 256 ; occupied 234
+contiguous free runs: ['48-49 (2)', '108-109 (2)', '168-169 (2)', '228-229 (2)', '242-255 (14)']
+
+=== occupancy by 1 KiB unit of the sprite table
+  unit 16 (sprite tiles   0- 63): nonblank 62 of 64, distinct 50
+  unit 17 (sprite tiles  64-127): nonblank 62 of 64, distinct 45
+  unit 18 (sprite tiles 128-191): nonblank 62 of 64, distinct 49
+  unit 19 (sprite tiles 192-255): nonblank 48 of 64, distinct 37

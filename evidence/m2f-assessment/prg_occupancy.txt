@@ -1,0 +1,38 @@
+=== segment extents and TRUE sizes (end - start + 1), from the accepted ROM's map
+segment      start  end      bytes
+ZEROPAGE     0000   00A5       166
+OAM          0200   02FF       256
+PPUQUEUE     0300   03FF       256
+BSS          0400   06AD       686
+RESTILE      8000   8076       119
+RESSPR       8077   8086        16
+RESMAP       A000   B8CE      6351
+BANK04       8000   9783      6020
+WORLD        C000   D996      6551
+WORLDRO      D997   DADE       328
+CODE         E000   E5D4      1493
+RODATA       E5D5   E614        64
+WORLD2       E615   EFCB      2487
+WORLDRO2     EFCC   F082       183
+DMCSAMPLE    FF00   FF40        65
+VECTORS      FFFA   FFFF         6
+
+=== PRG BANK OCCUPANCY (8,192 bytes per bank)
+bank 0  (window A, resources)       used   135 (  1.6%)  free  8057
+      free tail    8087-9FFF =  8057 bytes CONTIGUOUS
+bank 1  (window B, maps)            used  6351 ( 77.5%)  free  1841
+      free tail    B8CF-BFFF =  1841 bytes CONTIGUOUS
+bank 4  (switchable, battle scene)  used  6020 ( 73.5%)  free  2172
+      free tail    9784-9FFF =  2172 bytes CONTIGUOUS
+bank 62 (fixed, world)              used  6879 ( 84.0%)  free  1313
+      free tail    DADF-DFFF =  1313 bytes CONTIGUOUS
+bank 63 (fixed, runtime+world2)     used  4298 ( 52.5%)  free  3894
+      free run 1   F083-FEFF =  3709 bytes CONTIGUOUS
+      free run 2   FF41-FFF9 =   185 bytes CONTIGUOUS
+
+=== RAM
+  ZEROPAGE  0000-00A5  166 bytes
+  OAM       0200-02FF  256 bytes
+  PPUQUEUE  0300-03FF  256 bytes
+  BSS       0400-06AD  686 bytes
+  committed  1620 of 2048 ; unallocated 428

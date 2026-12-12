@@ -1,0 +1,28 @@
+
+BATTLE FRAME, complete-frame accounting, NMI entry to NMI entry.
+Nominal NTSC frame = 29781 cycles. 'idle' is wait_frame's spin.
+
+entered the battle scene: bt_phase = 2 (MENU), fade_level = 0
+
+  condition                frame NMI side main side   other     idle  idle%  phases
+  ---------------------------------------------------------------------------------
+  steady menu             29,778    1,275     4,310      52   24,141   81.1%  MENU
+  cursor moves            29,782    1,274     8,320      44   20,144   67.6%  MENU
+  actor change            29,780    1,274     8,581      52   19,873   66.7%  MENU/TARGET
+  into ability list       29,781    1,274     8,579      41   19,887   66.8%  MENU/TARGET
+  targeting               29,780    1,274     8,567      44   19,895   66.8%  MENU/TARGET/ANIM
+  all-target toggle       29,781    1,275     4,310      52   24,144   81.1%  MENU
+  action playback         29,781    1,275     8,581      44   19,881   66.8%  MENU/TARGET
+  recompose (SELECT)      29,781    1,275     4,582      49   23,875   80.2%  TARGET
+
+WORST MEASURED BATTLE FRAME
+  condition           actor change
+  idle                19,873 cycles (66.7% of a frame)
+  reclaimable         19,856 cycles (idle less wait_frame's own fixed entry/exit)
+
+  For comparison, from the accepted record: the worst
+  EXPLORATION condition of 70 leaves 1,328 cycles idle.
+  These are different frames -- a battle frame runs no
+  streamer, no entity update and no camera.
+
+  deepest stack reached during the measurement: $EA -> 21 bytes
