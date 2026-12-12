@@ -128,6 +128,12 @@ WORLD_NEEDED = (
     # matched. `attr_mirror` is listed with them because the reconstruction
     # contract is about both halves of the 256 reconstructed bytes.
     "bov_base", "bov_last", "attr_mirror", "attr_stage_part",
+    # `str_staged` is the GATE that authorises reading the staging arrays and
+    # `str_failed` says a streamed line was refused -- the two the overlay's
+    # reconstruction contract turns on. Both are zero page, so neither is
+    # overlaid, and that asymmetry is the whole point: they survive a battle
+    # while the BSS arrays they govern do not.
+    "str_staged", "str_failed",
     # compiled resources, for reading metatile tables out of PRG directly
     "world_map_table", "world_palettes", "world_tileset_header",
     "mt_tile_tl", "mt_tile_tr", "mt_tile_bl", "mt_tile_br", "mt_flags",

@@ -252,7 +252,8 @@ def main() -> int:
                          "clamp-capture, "
                          "capture-transition, world-timing, "
                          "world-stress, world-text, world-party, "
-                         "world-battle")
+                         "world-battle, world-overlay, overlay-fixture, "
+                         "world-overlay-poison")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
@@ -458,6 +459,59 @@ def main() -> int:
                             "The font is in MMC3 R1's window, which never "
                             "changes, so that stability is structural; this "
                             "item is what observes it.")
+
+    # ---- M2-E the scene overlay: THREE ITEMS, THREE EVIDENCE CLASSES ----
+    # 021-C §5 requires them kept apart, and the reason is specific rather
+    # than procedural: the production ROM has NO battle-side overlay writer,
+    # so its unchanged memory during a battle proves nothing about
+    # reconstruction surviving overwritten contents. §5.1 says so explicitly.
+    if want("world-overlay"):
+        suite.run_item("qualify_world_overlay.lua", "authentic",
+                       name="world-overlay", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M2-E scene overlay, AUTHENTIC, on the PRODUCTION "
+                            "ROM. Reaches the EASTERN OVERWORLD CLAMP -- the "
+                            "one camera state nothing examined for four "
+                            "milestones -- by a route whose every leg is "
+                            "asserted, because walking straight down column 8 "
+                            "steps onto the trigger at (8,14) and returns to "
+                            "the village. Verifies that the newly exported "
+                            "overlay aliases resolve through the generated "
+                            "prelude, that exploration is restored, and that "
+                            "the FIRST visible restored frame is correct from "
+                            "the framebuffer rather than from a nonzero "
+                            "PPUMASK. It does NOT claim reconstruction under "
+                            "overwrite: there is no writer here.")
+
+    if want("overlay-fixture"):
+        suite.run_item("qualify_overlay_fixture.lua", "authentic",
+                       name="overlay-fixture", timeout=1800,
+                       rom_name="jrpg-overlay-fixture", symbols="world",
+                       note="M2-E scene overlay, FIXTURE-AUTHENTIC. The "
+                            "isolated qualification ROM running unmodified, "
+                            "whose battle-side writer puts all 288 bytes "
+                            "through the approved aliases with executed 6502 "
+                            "instructions and reads them back. All five poison "
+                            "patterns, both endpoints explicitly, three "
+                            "repeated transitions with restoration verified "
+                            "after each. EVIDENCE ABOUT THE ENGINE MECHANISM, "
+                            "not about shipped gameplay: a fixture ROM is the "
+                            "engine in a state no authored map can reach.")
+
+    if want("world-overlay-poison"):
+        suite.run_item("qualify_world_overlay_poison.lua", "instrumented",
+                       name="world-overlay-poison", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M2-E scene overlay, INSTRUMENTED, on the "
+                            "PRODUCTION ROM. Deliberate poisoning with $00, "
+                            "$FF, $AA, $55 and an address-dependent pattern, "
+                            "then reconstruction, invalidation, isolation, "
+                            "subsequent rendering and persistent state. "
+                            "NOTHING HERE DESCRIBES UNMODIFIED GAMEPLAY. The "
+                            "save-RAM transport is never used in this script, "
+                            "because 5.3 forbids it in any test claiming NVRAM "
+                            "integrity -- the channel would overwrite the "
+                            "bytes under test.")
 
     # ---- M2-D the battle scene, ON THE PRODUCTION ROM ----
     # NOT a fixture: §4 puts the scene in a switchable bank of the shipped
