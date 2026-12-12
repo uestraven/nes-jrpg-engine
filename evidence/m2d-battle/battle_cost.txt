@@ -1,0 +1,33 @@
+M2-D BATTLE SCENE -- measurements, assignment 020 §5 and §11
+
+TRANSITIONS  (§5). Frames and cycles from the gesture.
+  exploration -> battle
+    total duration                28 frames
+    of which forced blank          2 frames
+    first correctly rendered      27  (frames after the gesture)
+    controllable again            27
+    cycles                    833851
+  battle -> exploration
+    total duration                39 frames
+    of which forced blank         25 frames
+    first correctly rendered      38  (frames after the gesture)
+    controllable again            38
+    cycles                    1161440
+
+SCENE LOAD (§5)  battle_compose, render_off to render_on: 67,486 cycles  (2.3 frames)
+
+PER-FRAME (§11), over 80 scripted battle frames.
+  VRAM queue high-water mark          30 of 84
+  maximum OAM occupancy               26 of 64
+  maximum sprites per scanline         3 of 8
+  sampled stack depth                 19 bytes of 256
+  NMI entry to last PPU write       1363 cycles (max of 40 samples, min 624)
+    THE WHOLE HANDLER IS NOT THE FIGURE. CLAUDE.md invariant 5:
+    time NMI entry to the LAST PPU register write -- input_poll,
+    apu_tick and the frame counters run after it and touch no
+    PPU register, so timing the whole handler overstates the
+    vblank cost by about 610 cycles.
+
+NOT AN EXHAUSTIVE WORST CASE. §11 forbids describing a sampled
+maximum as one, and every figure above is a maximum over the
+frames this script actually executed.

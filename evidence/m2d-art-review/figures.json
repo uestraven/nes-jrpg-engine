@@ -1,0 +1,19 @@
+{
+  "revision": "3a607fb0470e88d6dd163ace6415365204e8e000",
+  "dirty": true,
+  "scale": 3,
+  "rom_sha256": "76f9d9fbc13428aab8429fe02108d6c1d23b5d35f2a642efdee10782ce708ba3",
+  "figures": [
+    "  battle battle: 241 authored background tiles, 24 shared terrain + interface, 353 composited patterns, in 3 background CHR banks (6144 bytes of CHR)",
+    "    bg bank 0: CHR units 14-15, 122 of 128 tiles (95.3%), 1952 of 2048 bytes -- MEADOW/FOUR GRUBS, MEADOW/MIXED, MEADOW/THE WARDEN",
+    "    bg bank 1: CHR units 20-21, 109 of 128 tiles (85.2%), 1744 of 2048 bytes -- MEADOW/COLOSSUS, CAVERN/FOUR GRUBS, CAVERN/COLOSSUS",
+    "    bg bank 2: CHR units 22-23, 118 of 128 tiles (92.2%), 1888 of 2048 bytes -- CAVERN/MIXED, CAVERN/THE WARDEN",
+    "    enemy GRUB: 32x32 px (4x4 tiles), palette 2, cells 16 = 0 opaque + 14 partial + 2 CLEAR, artwork bounds 30x24 px at (1,7), 45% ink, class small",
+    "    enemy CRAWLER: 48x48 px (6x6 tiles), palette 2, cells 36 = 2 opaque + 29 partial + 5 CLEAR, artwork bounds 45x40 px at (3,7), 49% ink, class medium",
+    "    enemy WARDEN: 64x64 px (8x8 tiles), palette 2, cells 64 = 7 opaque + 49 partial + 8 CLEAR, artwork bounds 64x63 px at (0,0), 62% ink, class large",
+    "    enemy COLOSSUS: 80x80 px (10x10 tiles), palette 2, cells 100 = 40 opaque + 50 partial + 10 CLEAR, artwork bounds 80x79 px at (0,0), 72% ink, class major",
+    "      COLOSSUS    COLOSSUS  80x80 at tile (2,6) = px (16,48)",
+    "    environment MEADOW: palette 1 on tile rows 0-5, palette 2 on tile rows 6-17",
+    "    environment CAVERN: palette 1 on tile rows 0-5, palette 2 on tile rows 6-17"
+  ]
+}

@@ -568,6 +568,9 @@ PARTY_GEN = BUILD / "generated-party"
 #: The party contract, mirrored from src/world/world.inc. Host tests assert
 #: these still agree with it, so a change there fails loudly here.
 PTY_MAX = 4
+#: The roster's own name field, generated into `world_party.inc`. 020-D §2
+#: asked that the battle panel not quietly narrow it.
+PTY_NAME_MAX = 8
 PTY_EMPTY = 0xFF
 #: Field ids, in the order world.inc declares them.
 PF = {
@@ -691,3 +694,336 @@ class PartySession(WorldSession):
         if name not in PF_WIDE:
             return lo
         return lo | (self.nes.cpu_read(a + PTY_MAX) << 8)
+
+
+# ----------------------------------- M2-D: the battle scene -----------------
+#: The battle scene's state, mirrored from src/world/world.inc. Host tests
+#: assert these still agree with it.
+BT_PHASE = {"OFF": 0, "ENTER": 1, "MENU": 2, "SUBMENU": 3, "TARGET": 4,
+            "ANIM": 5, "EXIT": 6}
+BT_F_TSIDE, BT_F_ALL, BT_F_EXIT, BT_F_REDRAW, BT_F_CURSOR = 1, 2, 4, 8, 16
+BT_CMD = {"ATTACK": 0, "MAGIC": 1, "SKILL": 2, "DEFEND": 3, "ITEM": 4,
+          "FLEE": 5}
+BT_CMD_COUNT = 6
+BT_ANIM_FRAMES = 32
+BT_NO_MARK = 0xFF
+#: The composition contract, from BATTLE_SCENE.md §4.
+BT_COLS, BT_FIELD_ROWS = 32, 18
+#: The interface's background palette, which owns every tile row past the
+#: battlefield.
+BT_UI_PALETTE = 3
+#: 020-D §2's status-panel field layout. The panel's interior is columns
+#: 15-30, SIXTEEN wide: an EIGHT-character name and two four-digit figures
+#: with no separator columns, because right-aligned figures put the
+#: whitespace inside the number. Row 23 is the HP/MP header, so member rows
+#: start at BT_UI_ROW + 2.
+#:
+#: **THESE MIRROR `src/world/world.inc` AND DRIFTED ONCE.** The 020-C values
+#: survived here after the ROM moved to the 020-D layout, and the symptom was
+#: a numeric test reading one column left of the field and reporting the
+#: suppression as broken. `HostBattlePanelMirror` now pins them.
+#: 020-E's unified menu column: one cursor character plus a six-character
+#: label at column 1 of the command panel. The column is whichever list the
+#: current phase chooses from -- commands, or abilities.
+BT_MENU_COL, BT_MENU_FIELD = 1, 7
+#: The acting member's ready-position offset, toward the enemies.
+BT_READY_OFFSET = 8
+#: The battlefield cursor's sprite tile and the icon palette.
+BT_TILE_IND_CURSOR, BT_TILE_IND_MARK = 240, 241
+BT_F_MSG, BT_F_NAMES = 0x20, 0x40
+#: The highlight glyph set: the same shapes one colour index over. 020-E.1 §2.
+WTEXT_TILE_BASE, WTEXT_TILE_ALT_BASE = 128, 191
+#: The ability the illustrative list declares single-target only.
+BT_SUB_SINGLE_ONLY = 3
+#: The first ability in the illustrative list that targets the PARTY.
+BT_SUB_FIRST_ALLY = 2
+BT_PANEL_NAME_COL, BT_PANEL_NAME_MAX = 15, 8
+BT_PANEL_HP_COL, BT_PANEL_MP_COL = 23, 27
+BT_PANEL_DIGITS = 4
+
+
+def render_background(session, x0, y0, x1, y1):
+    """Rasterise the PPU's BACKGROUND over a pixel rectangle, inclusive.
+
+    -> {(x, y): palette_entry}, where the entry is the $3F00-$3F1F index the
+    PPU would look up -- 0 for every quadrant's colour 0, since the hardware
+    mirrors those onto the backdrop.
+
+    **WHY THIS EXISTS.** 020-D §5 requires RENDERED-PIXEL evidence rather than
+    correct nametable indices or internal state, and a correct index into a
+    wrong tile is exactly the failure a nametable check cannot see. This reads
+    the three things the PPU reads -- the nametable, the attribute table and
+    the pattern table through the LIVE mapper banking -- and combines them the
+    way the hardware does.
+
+    It is a software rasterisation of PPU state, NOT an emulator's video
+    output: it models no sprites, no scroll and no mid-frame register change.
+    The battle scene has zero scroll and its enemies are background tiles, so
+    for this subject those are not approximations. Say which it is when
+    quoting it.
+    """
+    out = {}
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            tx, ty = x >> 3, y >> 3
+            tile = session.nes.ppu.vram_read(NT_BASE + ty * 32 + tx)
+            attr = session.nes.ppu.vram_read(
+                NT_BASE + 0x3C0 + (ty // 4) * 8 + (tx // 4))
+            quad = ((ty % 4) // 2) * 2 + ((tx % 4) // 2)
+            pal = (attr >> (quad * 2)) & 3
+            # THE PATTERN TABLE IS READ THROUGH THE LIVE MAPPER, which is
+            # the point: `vram_read` below $2000 goes to `mapper.chr_read`, so
+            # the bank the battle scene selected into R0 is the bank this sees.
+            lo = session.nes.ppu.vram_read(tile * 16 + (y & 7))
+            hi = session.nes.ppu.vram_read(tile * 16 + 8 + (y & 7))
+            bit = 7 - (x & 7)
+            c = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1)
+            out[(x, y)] = 0 if c == 0 else pal * 4 + c
+    return out
+
+
+def render_background_colours(session, x0, y0, x1, y1):
+    """The same rectangle as actual PPU palette VALUES ($00-$3F).
+
+    Two different palette entries holding the same colour are the same pixel
+    on screen, which is the distinction that made 020-C's enemies invisible.
+    """
+    ent = render_background(session, x0, y0, x1, y1)
+    return {k: session.nes.ppu.vram_read(0x3F00 + v) & 0x3F
+            for k, v in ent.items()}
+
+
+def wtext_expected_alt(text):
+    """The HIGHLIGHT glyph indices for a string -- 020-E.1 §2's yellow name.
+
+    The same shapes one glyph set over, so a highlighted name and a plain one
+    differ ONLY in tile index and share every attribute byte.
+    """
+    return [t - WTEXT_TILE_BASE + WTEXT_TILE_ALT_BASE
+            for t in wtext_expected(text)]
+
+
+def battle_tile_patterns():
+    """{tile name: its eight rows}, from the authored `.battletiles` sheet.
+
+    Read from the TEXT, so a test's notion of which cells share a pattern is
+    independent of the compiler's interning.
+    """
+    b = battle_resources()
+    path = REPO / "assets" / "world" / b["tile_sheet"]
+    out, name, rows = {}, None, []
+    for line in path.read_text().splitlines():
+        t = line.strip()
+        if t.startswith("tile "):
+            if name is not None:
+                out[name] = tuple(rows)
+            name, rows = t[5:].strip(), []
+        elif len(t) == 8 and set(t) <= set("0123."):
+            # **`.` IS TRANSPARENT AND MUST NOT BE DROPPED.** Without it here
+            # every enemy tile silently lost its clear rows, the remaining
+            # rows shifted up, and a mask lookup returned the wrong pixel --
+            # which reads as a compositing defect in the ROM.
+            rows.append(t)
+    if name is not None:
+        out[name] = tuple(rows)
+    return out
+
+
+def composite_pattern(mask_rows, terrain_rows):
+    """One cell of enemy artwork over one battlefield tile -> 8 rows.
+
+    The independent expectation for a composited tile: the battlefield's own
+    pixel wherever the mask is `.`, the enemy's everywhere else. Derived from
+    the authored text, so it is not the compiler's answer read back.
+    """
+    return tuple(
+        "".join(terrain_rows[y][x] if mask_rows[y][x] == "." else mask_rows[y][x]
+                for x in range(8))
+        for y in range(8))
+
+
+def battle_scene_chr():
+    """The background CHR unit each (environment, formation) SCENE needs in R0.
+
+    From the generated table, because packing scenes into windows is the
+    compiler's decision and there is nothing else to compare the ROM against.
+    Indexed `env * len(formations) + form`.
+    """
+    import re as _re
+    gen = REPO / "build" / "generated" / "world_battle_data.inc"
+    m = _re.search(r"^bt_scene_chr:\n\s*\.byte ([0-9, ]+)",
+                   gen.read_text(), _re.M)
+    assert m, "bt_scene_chr was not emitted"
+    return [int(x) for x in m.group(1).split(",")]
+
+
+def battlefield_grid(env):
+    """An environment's authored grid: BT_FIELD_ROWS rows of BT_COLS codes.
+
+    Read from the `.battlefield` TEXT, not from the generated include, so a
+    test's expectation is independent of what the compiler emitted.
+    """
+    path = REPO / "assets" / "world" / env["grid"]
+    rows = [ln for ln in path.read_text().splitlines()
+            if ln and not ln.startswith("#") and len(ln) == BT_COLS]
+    assert len(rows) >= BT_FIELD_ROWS, f"{path} has {len(rows)} grid rows"
+    return rows[:BT_FIELD_ROWS]
+BT_SEP_ROW, BT_MSG_ROW, BT_UI_ROW = 18, 19, 22
+BT_CMD_COL, BT_STATUS_COL = 1, 15
+#: 16 x 24, six native sprites -- the approved battle character size.
+BT_SPRITE_W, BT_SPRITE_H, BT_SPRITE_TILES = 16, 24, 6
+#: CHR units the scene maps into R0 (background pair) and R2 (sprites).
+BT_CHR_BG_UNIT, BT_CHR_SPR_UNIT = 14, 16
+#: What world_configure_banks restores on return.
+WORLD_SPR_CHR_UNIT = 4
+
+
+def battle_resources(root=None):
+    """THE INDEPENDENT EXPECTATION: the authored battle set, from its JSON.
+
+    Read from `assets/world/battle/*.json` -- the content the asset compiler
+    consumed -- and NOT from the generated include and NOT from the ROM.
+    """
+    root = pathlib.Path(root or (REPO / "assets" / "world"))
+    files = sorted((root / "battle").glob("*.json"))
+    if len(files) != 1:
+        raise AssertionError(f"{root}/battle holds {len(files)} sets; exactly "
+                             f"one is compiled")
+    return json.loads(files[0].read_text())
+
+
+class BattleSession(WorldSession):
+    """A production session that can enter and leave the battle scene.
+
+    THE PRODUCTION ROM, NOT A FIXTURE. The battle scene IS production code --
+    §4 puts it in a switchable bank of the shipped ROM -- so there is no
+    battle fixture to boot. What a test drives is the demonstration gesture.
+    """
+
+    #: SELECT HELD + A. §5's deliberate trigger, and it is free: A alone is an
+    #: interaction, B + A cycles the map, and SELECT's own handler needs a NEW
+    #: SELECT press rather than a held one.
+    BATTLE_ENTER = BUTTON_SELECT | BUTTON_A
+    #: START, inside the battle. §9's explicit demonstration exit.
+    BATTLE_EXIT = BUTTON_START
+
+    def chord(self, mask, limit=180):
+        """Press a chord and wait for the ROM to see it AND see it released.
+
+        NOT A FIXED FRAME COUNT. `input_poll` runs in the NMI, which is OFF
+        during a forced-blank scene load, so `pad1` keeps its stale value
+        across one -- and a press that did not wait for the pad to clear
+        would have its successor mistake the stale value for its own. The
+        same trap `H.selectMap` records.
+        """
+        self.nes.set_buttons(0, mask)
+        for _ in range(limit):
+            self.nes.run_frames(1)
+            if self.u8("pad1") != 0:
+                break
+        else:
+            raise AssertionError(f"the ROM never observed the press {mask:#04x}")
+        self.nes.set_buttons(0, 0)
+        for _ in range(limit):
+            self.nes.run_frames(1)
+            if self.u8("pad1") == 0:
+                break
+        else:
+            raise AssertionError("the pad never read clear after the press")
+
+    def in_battle(self):
+        return self.u8("bt_phase") != BT_PHASE["OFF"]
+
+    def enter_battle(self, limit=240):
+        """-> the frame count the first composed battle frame was reached on."""
+        assert not self.in_battle(), "already in a battle"
+        self.chord(self.BATTLE_ENTER)
+        for i in range(limit):
+            self.nes.run_frames(1)
+            if self.in_battle() and self.u8("ppu_mask") != 0 \
+                    and self.u8("fade_level") == 0:
+                # **SETTLE FOR A COMPOSITION TO REACH OAM.** Rendering being
+                # on is not the same as a composed frame being published: the
+                # scene's sprites are composed by `bt_update` and uploaded by
+                # the NEXT NMI, so returning the instant the mask is non-zero
+                # left OAM still holding the parked entries `ms_init` wrote.
+                # Six tests read zero sprites because of it.
+                self.nes.run_frames(4)
+                return i
+        raise AssertionError(
+            f"no battle frame became visible within {limit} frames "
+            f"(phase={self.u8('bt_phase')} mask={self.u8('ppu_mask')} "
+            f"fade={self.u8('fade_level')})")
+
+    def leave_battle(self, limit=360):
+        assert self.in_battle(), "not in a battle"
+        self.chord(self.BATTLE_EXIT)
+        for _ in range(limit):
+            self.nes.run_frames(1)
+            if not self.in_battle():
+                break
+        else:
+            raise AssertionError("the battle never exited")
+        if self.u8("demo_redraw") != 0:
+            self.wait_ready()
+        self.nes.run_frames(20)
+
+    def nt_tile(self, col, row):
+        return self.nes.ppu.vram_read(NT_BASE + row * 32 + col)
+
+    def nt_span(self, col, row, length):
+        return [self.nt_tile(col + i, row) for i in range(length)]
+
+    def live_sprites(self):
+        """Every OAM entry the hardware would draw, as dicts."""
+        out = []
+        for i in range(64):
+            y = self.nes.ppu.oam[i * 4]
+            if y >= 0xEF:
+                continue
+            out.append({"slot": i, "y": y + 1,
+                        "tile": self.nes.ppu.oam[i * 4 + 1],
+                        "attr": self.nes.ppu.oam[i * 4 + 2],
+                        "x": self.nes.ppu.oam[i * 4 + 3]})
+        return out
+
+    def sprites_per_scanline(self):
+        """-> the worst scanline's sprite count, and which scanline.
+
+        Every sprite is 8 pixels tall here: the battle metasprite is six 8x8
+        cells, not an 8x16 arrangement.
+        """
+        worst, at = 0, None
+        for line in range(240):
+            n = sum(1 for s in self.live_sprites()
+                    if s["y"] <= line < s["y"] + 8)
+            if n > worst:
+                worst, at = n, line
+        return worst, at
+
+    def exploration_snapshot(self):
+        """Everything §5 requires preserved across a battle."""
+        return {
+            "map": self.u8("demo_map"),
+            "mt_x": self.u8("player_mt_x"),
+            "mt_y": self.u8("player_mt_y"),
+            "dir": self.u8("player_dir"),
+            "step": self.u8("player_step"),
+            "cam_x": self.u8("cam_x") | (self.u8_at(self.addr("cam_x") + 1) << 8),
+            "cam_y": self.u8("cam_y") | (self.u8_at(self.addr("cam_y") + 1) << 8),
+            "ppu_mask": self.u8("ppu_mask"),
+            "sup": (self.u8("trans_sup_valid"), self.u8("trans_sup_x"),
+                    self.u8("trans_sup_y")),
+            "act_pending": self.u8("act_pending"),
+            "party_id": [self.u8_at(self.addr("pty_id") + i) for i in range(4)],
+            "party_hp": [self.u8_at(self.addr("pty_hp_lo") + i)
+                         | (self.u8_at(self.addr("pty_hp_hi") + i) << 8)
+                         for i in range(4)],
+            "pty_bad": self.u8("pty_bad"),
+            "ent_def": [self.u8_at(self.addr("ent_def") + i) for i in range(8)],
+            "chr_r0": self.u8_at(self.addr("mmc3_banks") + 0),
+            "chr_r1": self.u8_at(self.addr("mmc3_banks") + 1),
+            "chr_r2": self.u8_at(self.addr("mmc3_banks") + 2),
+            "prg_a": self.u8_at(self.addr("mmc3_banks") + 6),
+            "prg_b": self.u8_at(self.addr("mmc3_banks") + 7),
+        }

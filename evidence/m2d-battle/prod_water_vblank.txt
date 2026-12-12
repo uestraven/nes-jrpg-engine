@@ -1,0 +1,70 @@
+MMC3 R0 BANK-WRITE TIMING, instruction level
+  vblank window: cycles 27394..29670 (2276 cycles)
+  NMI handler at $E0B6, from the vector
+  16 authentic phase offsets per workload
+  VBLANK SAFETY IS NOT INFERRED FROM FRAME HEADROOM -- only the
+  frame-cycle position of each write is used.
+
+-- PRODUCTION: overworld, held movement, crossing, clamp, pulsed A --
+   R0 animation-update writes         734
+   other bank-data writes (not R0)    0   (PRG and sprite banks; excluded)
+   with rendering ENABLED             734
+   during FORCED BLANK (init)         0   (not subject to the vblank requirement)
+   inside vblank                      734 of 734
+   MINIMUM remaining vblank           113 cycles of 2276
+     at that write: leg 'south, row streaming', phase 3, bank 12, queue at NMI entry 48, confirmed consumed 48
+   queue LENGTH AT NMI ENTRY (asked to drain): min 0, max 48 of the 84-byte budget
+   queue CONFIRMED CONSUMED (entry - length at return): min 0, max 48
+   writes whose preceding NMI drained PARTIALLY: 0
+   after the HEAVIEST vblanks (consumed >= 40): 26 write(s), minimum remaining 113 cycles
+
+-- SYNTHETIC state 0: 'player only' --
+   R0 animation-update writes         184
+   other bank-data writes (not R0)    0   (PRG and sprite banks; excluded)
+   with rendering ENABLED             184
+   during FORCED BLANK (init)         0   (not subject to the vblank requirement)
+   inside vblank                      184 of 184
+   MINIMUM remaining vblank           115 cycles of 2276
+     at that write: leg 'state 0 south', phase 0, bank 0, queue at NMI entry 48, confirmed consumed 48
+   queue LENGTH AT NMI ENTRY (asked to drain): min 0, max 48 of the 84-byte budget
+   queue CONFIRMED CONSUMED (entry - length at return): min 0, max 48
+   writes whose preceding NMI drained PARTIALLY: 0
+   after the HEAVIEST vblanks (consumed >= 40): 12 write(s), minimum remaining 115 cycles
+
+-- SYNTHETIC state 1: '+2 NPCs' --
+   R0 animation-update writes         191
+   other bank-data writes (not R0)    0   (PRG and sprite banks; excluded)
+   with rendering ENABLED             191
+   during FORCED BLANK (init)         0   (not subject to the vblank requirement)
+   inside vblank                      191 of 191
+   MINIMUM remaining vblank           113 cycles of 2276
+     at that write: leg 'state 1 south', phase 0, bank 0, queue at NMI entry 48, confirmed consumed 48
+   queue LENGTH AT NMI ENTRY (asked to drain): min 0, max 48 of the 84-byte budget
+   queue CONFIRMED CONSUMED (entry - length at return): min 0, max 48
+   writes whose preceding NMI drained PARTIALLY: 0
+   after the HEAVIEST vblanks (consumed >= 40): 12 write(s), minimum remaining 113 cycles
+
+-- SYNTHETIC state 9: '8 active / 3 rendered, moving' --
+   R0 animation-update writes         199
+   other bank-data writes (not R0)    0   (PRG and sprite banks; excluded)
+   with rendering ENABLED             199
+   during FORCED BLANK (init)         0   (not subject to the vblank requirement)
+   inside vblank                      199 of 199
+   MINIMUM remaining vblank           109 cycles of 2276
+     at that write: leg 'state 9 south', phase 0, bank 0, queue at NMI entry 48, confirmed consumed 48
+   queue LENGTH AT NMI ENTRY (asked to drain): min 0, max 48 of the 84-byte budget
+   queue CONFIRMED CONSUMED (entry - length at return): min 0, max 48
+   writes whose preceding NMI drained PARTIALLY: 0
+   after the HEAVIEST vblanks (consumed >= 40): 12 write(s), minimum remaining 109 cycles
+
+======================================================================
+  rendering-enabled R0 animation writes, all       1308
+  rendering-enabled writes OUTSIDE vblank          0
+  per-workload RENDERING-ENABLED R0 write counts (every one must
+  be non-zero; a forced-blank init write does NOT count):
+       734  PRODUCTION: overworld, held movement, crossing, clamp, pulsed A
+       184  SYNTHETIC state 0: 'player only'
+       191  SYNTHETIC state 1: '+2 NPCs'
+       199  SYNTHETIC state 9: '8 active / 3 rendered, moving'
+
+VERDICT: every rendering-enabled animation bank write landed inside vertical blank.

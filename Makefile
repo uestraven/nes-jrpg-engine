@@ -123,6 +123,8 @@ WORLD_OWN := \
   src/world/farcall.s \
   src/world/wtext.s \
   src/world/party.s \
+  src/world/battle.s \
+  src/world/battle_entry.s \
   src/world/demo.s \
   src/world/resources.s \
   src/world/chr_data.s

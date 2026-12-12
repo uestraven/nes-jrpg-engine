@@ -65,7 +65,10 @@
     "4": "production sprite set, OCCUPIED: 768 bytes of 12 frames of 16x16. PPU $1000-$13FF",
     "5-7": "RESERVED, zero filled: the rest of the sprite pattern table, R2-R5's remaining 1 KiB windows",
     "8-13": "M1-E ANIMATED WATER, OCCUPIED. Three 2 KiB banks selected by R0: units 8-9, 10-11 and 12-13 are animation frames 1, 2 and 3. The first unit of each holds 624 bytes and the second is the reserved remainder of the bank. THE SEQUENCE R0 TAKES IS 0, 8, 10, 12 AND IS NOT AN ARITHMETIC PROGRESSION: incrementing by two would select unit 2, which is R1's window, and swap 2 KiB of zeros into the background pattern table",
-    "14-255": "UNALLOCATED, zero filled: 242 units, 247,808 bytes, reserved for future tilesets"
+    "14-15": "M2-D BATTLE BACKGROUND BANK 0, OCCUPIED: one 2 KiB window selected by R0 while a battle scene is composed. 1,824 bytes of 114 distinct tile patterns -- the shared terrain and interface frame plus the enemies of every formation that fits beside them. 020-C",
+    "16-19": "M2-D BATTLE SPRITES, OCCUPIED: the whole 4 KiB sprite pattern table, reached through R2-R5. Four distinct 16x24 character designs at ten poses and six tiles each, plus three indicator icons",
+    "20-21": "M2-D BATTLE BACKGROUND BANK 1, OCCUPIED: 1,216 bytes of 76 distinct tile patterns -- the same shared terrain and interface at the SAME indices, plus the 80x80 major-boss formation, which does not fit beside the other three. ABOVE the sprite region because a background bank may not overlap it. 020-C section 4",
+    "22-255": "UNALLOCATED, zero filled: 234 units, 239,616 bytes"
   },
   "chr_initial_mode": 0,
   "chr_initial_mode_note": "MMC3 $8000 bit 7 = 0: two 2 KiB windows at PPU $0000/$0800 (background), four 1 KiB windows at PPU $1000-$1FFF (sprites). The background tileset therefore occupies CHR units 0-3 via R0 and R1.",

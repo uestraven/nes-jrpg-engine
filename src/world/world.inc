@@ -102,7 +102,7 @@ ACT_FLASH_BIT       = PPUMASK_EMPH_G
 ; Shared with trans_check, which refuses a malformed destination and
 ; counts it the same way every other rejected engine operation is counted.
 .global count_error
-.global fade_level, fade_buf, fade_refused
+.global fade_level, fade_buf, fade_refused, fade_seq
 .global fade_apply, fade_out, fade_in, fade_colour
 
 ; ---- transition presentation (Assignment 009, owner-approved) ----
@@ -248,8 +248,21 @@ FAR_ADDR_LAST       = $9FFF
 ; wtext.s includes -- they are a property of the compiled CHR, not of the
 ; engine source.
 .global wtext_buf, wtext_refused, wtext_bad
-.global wtext_cursor, wtext_write, wtext_clear
+.global wtext_emit
+.global wtext_cursor, wtext_write, wtext_write_alt, wtext_clear
 .global wtext_dec8, wtext_dec16
+; **TWO EXPORTS FOR A FIELD WIDTH OTHER THAN 3 OR 5.** Both take the 16-bit
+; value in tmp4/tmp5 and the digit count in cnt1, 1..5:
+;
+;   wtext_dec    leading ZEROS -- `0048`. Unchanged, and what `wtext_dec8`
+;                and `wtext_dec16` are built on.
+;   wtext_decr   leading SPACES, right aligned -- `  48`. 020-D §2, for the
+;                battle status panel. Zero still shows one `0`.
+;
+; A value that needs more digits than the field renders WRONG rather than
+; clipping, so the asset compiler refuses a character whose maximum exceeds
+; the field; see BT_PANEL_DIGITS.
+.global wtext_dec, wtext_decr
 
 ; THE LENGTH BOUND IS PART OF THE INTERFACE, so it lives here rather than in
 ; wtext.s: a caller needs it to know what it may ask for, and a string longer
@@ -312,6 +325,144 @@ PF_EQ_ARMOR         = 12
 PF_EQ_ACCESSORY     = 13
 PF_STATUS           = 14
 PF_COUNT            = 15
+
+; ---- M2-D: the battle scene ----
+; The scene, its composition and its lifecycle are in
+; docs/architecture/BATTLE_SCENE.md; the approved design is
+; docs/design/BATTLE_SYSTEM_DESIGN.md. NO MECHANIC IS IMPLEMENTED.
+.global bt_phase, bt_actor, bt_cmd, bt_sub, bt_target, bt_flags
+.global bt_timer, bt_msg, bt_sel, bt_adv, bt_pose, bt_mark, bt_ehit
+.global battle_enter, battle_frame, battle_compose, battle_restore
+.global battle_fade_in, battle_fade_out
+.global ms_draw_16x24_at, ms_draw_8x8
+
+; THE SWITCHABLE BANK THE SCENE BODY OCCUPIES. Bank 2 is the M2-A probe's and
+; bank 3 its decoy, so the battle scene takes bank 4. Code AND its background
+; data share the one bank: the code runs in window A, so its own tables are
+; addressable with ordinary absolute addressing and no second window has to
+; be juggled.
+BATTLE_BANK         = 4
+
+; Scene phases. **ZERO MEANS NOT IN A BATTLE AT ALL**, which is what the
+; exploration loop tests -- one byte serves as both the phase and the "is a
+; battle running" flag, and §10 asks for allocations to be minimal.
+BT_PHASE_OFF        = 0         ; exploration; no battle scene exists
+BT_PHASE_ENTER      = 1         ; composing, before the first visible frame
+BT_PHASE_MENU       = 2         ; the six-command menu
+BT_PHASE_SUBMENU    = 3         ; a MAGIC or SKILL list
+BT_PHASE_TARGET     = 4         ; choosing an enemy or a party member
+BT_PHASE_ANIM       = 5         ; playing a demonstration animation
+BT_PHASE_EXIT       = 6         ; the Executive asked to leave
+BT_PHASE_COUNT      = 7
+
+; bt_flags bits.
+BT_F_TSIDE          = $01       ; 0 = targeting enemies, 1 = party
+BT_F_ALL            = $02       ; the single/all-target toggle
+BT_F_EXIT           = $04       ; an exit was requested this frame
+BT_F_REDRAW         = $08       ; the whole scene needs recomposing
+BT_F_CURSOR         = $10       ; the menu column needs redrawing
+; **020-E's DEFERRED MESSAGE, AND THE QUEUE IS WHY.** Redrawing the menu
+; column costs 66 of the 84-byte budget and a message line costs 30, so the
+; two cannot share a frame -- `stream_queue_bytes` would refuse one WHOLE and
+; count it in `wtext_refused`, leaving the display wrong. So `bt_message`
+; records the id in `bt_msg` and raises this flag, and `bt_update` writes at
+; most ONE of the two per frame. No new RAM: a spare bit of `bt_flags`.
+BT_F_MSG            = $20       ; bt_msg is published but not yet written
+BT_F_NAMES          = $40       ; the party names need rewriting
+
+; **THE READY POSITION, 020-E §6.1.** The acting party member steps this far
+; TOWARD THE ENEMIES, which are on the left, so it is subtracted from its x.
+; It is a presentation offset only: `bt_party_x` is untouched and the member's
+; front/back row assignment is preserved, because the offset applies equally
+; to either row.
+BT_READY_OFFSET     = 8
+
+; The menu column's field: one cursor character plus a six-character label,
+; written at column 1 of the command panel. Six rows at 7 characters is
+; 6 * (7 + Q_CMD_HEADER) = 66 of the 84-byte queue budget.
+BT_MENU_COL         = 1
+BT_MENU_FIELD       = 7
+
+; How many frames a demonstration animation runs. Even, because the advance
+; and the return are each half of it.
+BT_ANIM_FRAMES      = 32
+
+; bt_mark holds an enemy index, or this when no mark is shown.
+BT_NO_MARK          = $FF
+
+; The illustrative ability list. FOUR, which is a representative submenu
+; layout rather than an authored ability set -- a real list is
+; resource-defined and BATTLE_SYSTEM_DESIGN.md §2 marks it RESERVED.
+BT_SUB_COUNT        = 4
+; **WHICH ABILITIES TARGET THE PARTY.** 020-E §4.4 and §7 need ally targeting
+; reachable by hand, and the illustrative list is where it comes from: the
+; first two abilities are offensive and target the enemy side, the rest are
+; restorative and target the party. Nothing executes an ability -- §12 -- so
+; this decides only who the cursor points at.
+BT_SUB_FIRST_ALLY   = 2
+; **ONE ILLUSTRATIVE ABILITY PROHIBITS GROUP TARGETING.** 020-E.1 §3 allows
+; the toggle only for abilities that support it, and §7 requires one that does
+; not be tested -- a list where every entry permitted it could not provide the
+; case. WARD, the last, is single-target only.
+BT_SUB_SINGLE_ONLY  = 3
+
+; Demonstration message ids, dense from 0 and indexing bt_msg_lo/hi.
+BT_MSG_CHOOSE       = 0
+BT_MSG_PICK_ABILITY = 1
+BT_MSG_PICK_TARGET  = 2
+BT_MSG_ATTACK       = 3
+BT_MSG_CAST_ONE     = 4
+BT_MSG_CAST_ALL     = 5
+BT_MSG_DEFEND       = 6
+BT_MSG_ITEM         = 7
+BT_MSG_FLEE         = 8
+BT_MSG_TOGGLE       = 9
+BT_MSG_COUNT        = 10
+
+; The six approved commands, in menu order. §9.
+BT_CMD_ATTACK       = 0
+BT_CMD_MAGIC        = 1
+BT_CMD_SKILL        = 2
+BT_CMD_DEFEND       = 3
+BT_CMD_ITEM         = 4
+BT_CMD_FLEE         = 5
+BT_CMD_COUNT        = 6
+
+; ---- the screen composition, §6. TILE ALIGNED, and the numbers are the
+; ---- contract: BATTLE_SCENE.md §4 derives every one of them.
+BT_COLS             = 32        ; the screen, in tiles
+BT_FIELD_TOP        = 0         ; the battlefield, tile rows 0..17
+BT_FIELD_ROWS       = 18
+BT_SEP_ROW          = 18        ; the separator
+BT_MSG_ROW          = 19        ; the message area, rows 19..21
+BT_MSG_ROWS         = 3
+BT_UI_ROW           = 22        ; command + status, rows 22..29
+BT_CMD_COL          = 1         ; the command menu, cols 1..12
+BT_STATUS_COL       = 15        ; party status, cols 15..31
+; **THE STATUS PANEL'S FIELD LAYOUT, 020-D §2.** The panel's border is column
+; 14 and column 31, so its interior is columns 15-30 -- SIXTEEN columns --
+; carrying a name, HP and MP.
+;
+;   15..22  name (8)      23..26  HP (4)      27..30  MP (4)
+;
+; **EIGHT CHARACTERS OF NAME, AND RIGHT-ALIGNED FIGURES ARE WHAT PAID FOR
+; IT.** 020-C spent two columns on spaces between the fields and could
+; therefore afford only six characters of name -- which §2 refused to accept
+; as a permanent engine limitation, correctly. Suppressing leading zeros
+; separates the fields visually instead: a two-digit HP renders `  48`, so the
+; gap is in the number rather than in the layout, and the roster's original
+; eight-character contract (`PTY_NAME_MAX`) is intact.
+;
+; The figures are still FOUR digits. Five would need 8 + 5 + 5 = 18 columns of
+; the sixteen there are, so the asset compiler refuses a character whose
+; maximum HP or MP exceeds 9999 -- a value too wide for its field renders
+; WRONG rather than clipping. That is the one remaining reduction against
+; party state's 16-bit range and it is reported, not hidden.
+BT_PANEL_NAME_COL   = 15
+BT_PANEL_NAME_MAX   = 8
+BT_PANEL_HP_COL     = 23
+BT_PANEL_MP_COL     = 27
+BT_PANEL_DIGITS     = 4
 
 ; The switchable bank the M2-A qualification subsystem occupies. TEST-ONLY:
 ; `src/world/bank_probe.s` is linked by `make probe-fixture` and by nothing
@@ -640,6 +791,21 @@ OAM_OFF_TILE        = 1
 OAM_OFF_ATTR        = 2
 OAM_OFF_X           = 3
 OAM_Y_OFFSCREEN     = $FF   ; any Y >= 239 hides a sprite
+
+; THE TWO CLIPPING THRESHOLDS, NAMED SO THE TWO METASPRITE SIZES CANNOT
+; DRIFT APART. ms_draw_16x16_at had them as bare literals; M2-D added
+; ms_draw_16x24_at, and two copies of a clip constant is exactly the shape
+; this project has been bitten by (the attribute oracle, tile_path,
+; bench_labels). HostMetaspriteClipConstants asserts neither proc contains
+; the literal any more.
+;
+; MS_CLIP_X = 249: screen X $F9-$FF puts an 8-pixel cell past the right edge
+; with nothing visible. MS_CLIP_Y = 240: OAM Y is the true Y minus one, so
+; the first true Y that cannot be shown is 240 -- the hardware clips at
+; scanline 239, which is what lets a character stand on the viewport's last
+; metatile row.
+MS_CLIP_X           = 249
+MS_CLIP_Y           = 240
 
 ; Sprite attribute byte: palette in bits 1-0, priority bit 5, flips 6-7.
 OAM_ATTR_PAL0       = 0

@@ -251,7 +251,8 @@ def main() -> int:
                          "world-visibility, world-water, world-tear, world-clamp, "
                          "clamp-capture, "
                          "capture-transition, world-timing, "
-                         "world-stress, world-text, world-party")
+                         "world-stress, world-text, world-party, "
+                         "world-battle")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
@@ -457,6 +458,27 @@ def main() -> int:
                             "The font is in MMC3 R1's window, which never "
                             "changes, so that stability is structural; this "
                             "item is what observes it.")
+
+    # ---- M2-D the battle scene, ON THE PRODUCTION ROM ----
+    # NOT a fixture: §4 puts the scene in a switchable bank of the shipped
+    # ROM, so the thing under test is the production artifact and the thing
+    # driven is the demonstration gesture an Executive would use.
+    if want("world-battle"):
+        suite.run_item("qualify_world_battle.lua", "authentic",
+                       name="world-battle", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M2-D battle scene, AUTHENTIC: the entry "
+                            "gesture, the command menu, targeting, the "
+                            "demonstration dispatch and the exit are all "
+                            "driven through the controller. Two kinds of "
+                            "evidence the Python emulator cannot give: "
+                            "emu.getScreenBuffer proves the battlefield and "
+                            "the command text reach the framebuffer rather "
+                            "than merely reaching PPU memory, and the whole "
+                            "round trip is observed on an unrelated "
+                            "emulator. Every expected tile index is computed "
+                            "in the script from the documented font "
+                            "contract.")
 
     # ---- M2-C persistent party state, a FIFTH ROM target ----
     if want("world-party"):

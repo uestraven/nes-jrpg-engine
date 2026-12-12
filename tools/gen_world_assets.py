@@ -33,6 +33,7 @@ listed in validate_* below and each raises AssetError with the authored
 location.
 """
 import argparse
+import collections
 import json
 import pathlib
 import sys
@@ -61,6 +62,11 @@ BACKGROUND_UNITS = 4     # CHR units 0-3 are the background pattern table
 # practical, and it is entirely practical -- the glyphs are already authored,
 # already validated and already proven by the whole M0 suite.
 FONT_TILE_BASE = 128            # background tile index of the first glyph
+#: 020-E.1 §2's HIGHLIGHT font: the same glyphs in colour 2 instead of colour
+#: 1, so the active party member's name can be a different colour without any
+#: attribute byte changing. 63 glyphs at 191..253 of R1's window, which has 65
+#: tiles free after the normal font -- two spare.
+FONT_TILE_ALT_BASE = 191
 FONT_FIRST_CHAR = 32            # ASCII of the first glyph
 FONT_LAST_CHAR = 94             # ASCII of the last
 #: ASCII 95 ('_') has no glyph in the diagnostic font and gains none here.
@@ -2087,6 +2093,13 @@ def emit_text_inc(font: dict) -> str:
         ";",
         "; THE TILE INDEX OF A CHARACTER IS "
         f"{FONT_TILE_BASE} + (ascii - {FONT_FIRST_CHAR}).",
+        ";",
+        "; AND THERE IS A SECOND, HIGHLIGHT SET at "
+        f"{FONT_TILE_ALT_BASE}..{FONT_TILE_ALT_BASE + span - 1}: the same",
+        "; glyphs drawn in colour 2 rather than colour 1, for 020-E.1 §2's",
+        "; active-character name highlight. Same palette, same attribute",
+        "; bytes, different tile index -- which is why highlighting one name",
+        "; cannot recolour the one below it.",
         "; The diagnostic ROM's own renderer uses (ascii - 32) with no base,",
         "; and that encoding is unchanged -- §3 requires it preserved. The",
         "; two ROMs draw the same glyphs at different tile indices.",
@@ -2102,6 +2115,7 @@ def emit_text_inc(font: dict) -> str:
         "; for.",
         "",
         f"WTEXT_TILE_BASE       = {FONT_TILE_BASE}",
+        f"WTEXT_TILE_ALT_BASE   = {FONT_TILE_ALT_BASE}",
         f"WTEXT_FIRST_CHAR      = {FONT_FIRST_CHAR}",
         f"WTEXT_LAST_CHAR       = {FONT_LAST_CHAR}",
         f"WTEXT_GLYPHS          = {span}",
@@ -2215,6 +2229,28 @@ def validate_characters(roster: dict) -> list:
             raise AssetError(
                 f"{where}: {name}.hp_max is {c['hp_max']}; a member whose "
                 f"maximum HP is zero could never be alive")
+        # ---- 020-C §6: THE BATTLE STATUS PANEL'S FIELD WIDTHS ----
+        # The panel's interior is sixteen columns and must carry a name, HP
+        # AND MP. Six characters and two four-digit figures is exactly
+        # sixteen, so a wider name or a figure needing five digits would be
+        # drawn OVER its neighbour -- `wtext_dec` renders a value too wide for
+        # its field WRONG rather than clipping it. Refusing here is what lets
+        # the panel show the approved interface without a runtime clamp.
+        if len(name) > BT_PANEL_NAME_MAX:
+            raise AssetError(
+                f"{where}: character name {name!r} is {len(name)} characters "
+                f"and the battle status panel's name field is "
+                f"{BT_PANEL_NAME_MAX}. Its interior is sixteen columns and "
+                f"carries a name plus a four-digit HP and MP; a longer name "
+                f"would be drawn over the HP figure.")
+        for field in ("hp_max", "mp_max"):
+            if c[field] > BT_PANEL_VALUE_MAX:
+                raise AssetError(
+                    f"{where}: {name}.{field} is {c[field]}, over "
+                    f"{BT_PANEL_VALUE_MAX}. The battle status panel's figures "
+                    f"are {BT_PANEL_DIGITS} digits wide -- five would not fit "
+                    f"twice beside a name -- and a value needing more digits "
+                    f"renders wrong rather than clipping.")
 
         for field in PTY_STAT_FIELDS:
             v = c.get(field)
@@ -2312,8 +2348,11 @@ def emit_party_inc(roster: dict, chars: list) -> str:
         "",
         f"PTY_CHAR_COUNT        = {n}",
         f"PTY_NAME_MAX          = {PTY_NAME_MAX}",
+        f"PTY_NAME_STRIDE_Z     = {PTY_NAME_MAX + 1}"
+        f"   ; eight characters and a terminator",
         f"PTY_START_COUNT       = {len(start)}",
         "",
+        "BT_SPLIT_MARKER",
         "; ---- THE TABLES GO IN WORLDRO2, AND THE SEGMENT IS PUSHED ----",
         "; This file is included at the TOP of party.s, before its first",
         "; .segment, so without this the .byte data would land in whatever",
@@ -2366,7 +2405,16 @@ def emit_party_inc(roster: dict, chars: list) -> str:
         "; already enforced -- so no name here can contain a character the",
         "; font lacks.",
         "chardef_name:",
-    ] + names + ["", ".popseg", ""]
+    ] + names + [
+        "",
+        "; THE SAME NAMES, NUL TERMINATED, because that is what wtext_write",
+        "; takes. The fixed-stride table above is what a caller indexes by",
+        "; character id; this one is what it can hand to the text renderer",
+        "; without copying through a buffer it does not own. Nine bytes of",
+        "; stride, eight characters and a terminator.",
+        "chardef_name_z:",
+    ] + [f'        .byte "{c["name"].ljust(PTY_NAME_MAX)}", 0'
+         f'   ; {i}' for i, c in enumerate(chars)] + ["", ".popseg", ""]
     return "\n".join(lines) + "\n"
 
 
@@ -2411,9 +2459,1170 @@ def emit_sprites_inc(ss: dict, order: list) -> str:
     return "\n".join(lines) + "\n"
 
 
+# ======================================================= M2-D battle scene ==
+#: The battle background tiles occupy a 2 KiB bank the battle scene maps into
+#: MMC3 R0. Units 14-15: units 0-1 are the tileset's R0 window, 2-3 are the
+#: FONT's R1 window and must not move (020 §4 requires the R1 contract
+#: preserved), 4-7 are the sprite set and its reservation, and 8-13 are the
+#: water animation banks.
+#: Must agree with world.inc's BATTLE_BANK; a host test asserts it.
+BATTLE_BANK_PY = 4
+#: 020-D §2's status-panel field widths. The panel's interior is sixteen
+#: columns: EIGHT for a name and four for each figure, with no separator
+#: columns -- right-aligned figures put the whitespace inside the number
+#: instead, which is what restores the roster's eight-character contract.
+BT_PANEL_NAME_MAX = 8
+BT_PANEL_DIGITS = 4
+BT_PANEL_VALUE_MAX = 10 ** BT_PANEL_DIGITS - 1
+BT_CHR_BG_UNIT = 14
+#: Background banks beyond the first, AFTER the sprite region at units 16-19.
+#: 020-C §4's 80x80 major boss is what needs a second window; CHR units 20-255
+#: were unallocated.
+BT_CHR_BG_EXTRA_UNIT = 20
+#: Tiles a packed bank leaves spare. First-fit packing will fill a window to
+#: exactly 128 if it can, and a bank at 100% means the next tuft of grass
+#: authored under an enemy fails the build. CHR ROM is cheap -- 2 KiB per bank
+#: against 234 unallocated units -- so a few tiles of slack per bank buys
+#: authoring headroom at no real cost. A SINGLE SCENE may still use the whole
+#: window: the reserve applies to packing a second scene into a bank, not to
+#: whether one fits at all.
+BT_BANK_RESERVE = 6
+#: The battle sprite tiles occupy ONE 1 KiB unit the scene maps into R2.
+BT_CHR_SPR_UNIT = 16
+#: Four 1 KiB units, mapped through MMC3 R2-R5, for four
+#: distinct character designs.
+BT_CHR_SPR_UNITS = 4
+#: 16 x 24, six native tiles per frame, in reading order.
+BT_SPRITE_W, BT_SPRITE_H = 16, 24
+BT_SPRITE_TILES = 6
+#: The battlefield region, in tiles. BATTLE_SCENE.md §4 is the contract.
+BT_COLS, BT_FIELD_ROWS = 32, 18
+#: Palette bands, as tile-row boundaries. Every one is EVEN, so no attribute
+#: quadrant is ever shared between two bands -- a quadrant is 2x2 tiles.
+#: 020-C §4's ARTISTIC SIZE HIERARCHY, in pixels, inclusive. An enemy must
+#: fall in exactly one class, so the ranges may not overlap -- a size in no
+#: class is an authoring error rather than something to round into the nearest
+#: one. "major" is `subject to qualification` in §4, so it is accepted by the
+#: compiler and reported separately rather than assumed supported.
+BT_SIZE_CLASSES = (
+    ("small", 16, 32),
+    ("medium", 33, 48),         # medium monsters and HUMANOID bosses
+    ("large", 49, 64),          # large monsters and bosses
+    ("major", 65, 80),          # major bosses -- SUBJECT TO QUALIFICATION
+)
+
+
+def bt_size_class(w_px: int, h_px: int):
+    """-> the class name, or None if the size is outside the hierarchy."""
+    side = max(w_px, h_px)
+    for name, lo, hi in BT_SIZE_CLASSES:
+        if lo <= side <= hi:
+            return name
+    return None
+
+
+def bt_ink_bounds(grid, tiles) -> dict:
+    """The bounding box of an enemy's ACTUAL ARTWORK, in pixels.
+
+    §7 asks for enemy dimensions AND actual occupied artwork bounds to be
+    validated, and the two are different numbers: a 64x64 declaration whose
+    creature only inks a 30x28 box in the middle is a 64x64 enemy that LOOKS
+    small, which is exactly the trap item 6 of the playtest fell into. So the
+    ink is measured and reported next to the declaration.
+    """
+    px = []
+    for ty, trow in enumerate(grid):
+        for tx, name in enumerate(trow):
+            rows = tiles[name]
+            for y in range(8):
+                for x, v in enumerate(rows[y]):
+                    if v != BT_TRANSPARENT:
+                        px.append((tx * 8 + x, ty * 8 + y))
+    if not px:
+        return {"x": 0, "y": 0, "w": 0, "h": 0, "fill": 0.0}
+    xs = [a for a, _ in px]
+    ys = [b for _, b in px]
+    w = max(xs) - min(xs) + 1
+    h = max(ys) - min(ys) + 1
+    cells = len(grid) * len(grid[0]) * 64
+    return {"x": min(xs), "y": min(ys), "w": w, "h": h,
+            "fill": 100.0 * len(px) / cells}
+
+
+# **THE TWO FIXED BANDS ARE GONE.** 020-C §5. A battlefield's palette layout
+# now comes from its authored grid, quadrant by quadrant -- see
+# `bt_palette_at`. The old `BT_BAND_*` constants said the palette changed only
+# at tile row 12, which is stricter than the hardware and is what forced the
+# horizon down there.
+BT_UI_PALETTE = 3                # rows 18..29 -> palette 3
+BT_NAME_MAX = 10
+
+
+#: An enemy pixel that is SEE-THROUGH. 020-C matched an enemy's filler colour
+#: to a flat ground colour, which the Executive confirmed is insufficient: it
+#: hides the rectangle only where the ground happens to be that one flat
+#: colour, and it ERASES terrain texture, scenery and the horizon wherever the
+#: enemy's box overlaps them. 020-D §3 requires real compositing, so an
+#: enemy's artwork now carries an explicit transparency mask: `.` in a
+#: `.battletiles` row means "whatever the battlefield has here".
+#:
+#: Terrain and interface tiles may NOT use it -- there is nothing behind them.
+BT_TRANSPARENT = -1
+
+
+def parse_battle_tiles(path: pathlib.Path) -> dict:
+    """Parse a .battletiles sheet into {name: 8 rows of 8 ints}, in order.
+
+    A pixel is 0-3, or `.` for BT_TRANSPARENT. Validation of WHICH tiles may
+    be transparent belongs to `validate_battle`, which knows which are
+    enemies.
+    """
+    if not path.exists():
+        raise AssetError(f"{path}: battle tile sheet not found")
+    tiles, name, rows = {}, None, []
+    for lineno, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("tile "):
+            if name is not None and len(rows) != 8:
+                raise AssetError(f"{path}:{lineno}: tile {name!r} has "
+                                 f"{len(rows)} rows, expected 8")
+            name = line[5:].strip()
+            if not name:
+                raise AssetError(f"{path}:{lineno}: `tile` with no name")
+            if name in tiles:
+                raise AssetError(f"{path}:{lineno}: duplicate tile {name!r}")
+            tiles[name] = None
+            rows = []
+            continue
+        if name is None:
+            raise AssetError(f"{path}:{lineno}: pixel data before any `tile`")
+        if len(line) != 8:
+            raise AssetError(f"{path}:{lineno}: tile {name!r} row is "
+                             f"{len(line)} characters, expected 8")
+        if any(c not in "0123." for c in line):
+            raise AssetError(f"{path}:{lineno}: tile {name!r} row {line!r} "
+                             f"has a character outside 0-3 and `.`")
+        rows.append([BT_TRANSPARENT if c == "." else int(c) for c in line])
+        tiles[name] = rows
+    if name is not None and len(rows) != 8:
+        raise AssetError(f"{path}: tile {name!r} has {len(rows)} rows, "
+                         f"expected 8")
+    if not tiles:
+        raise AssetError(f"{path}: no tiles")
+    return tiles
+
+
+def parse_pose_sheet(path: pathlib.Path) -> dict:
+    """One character's pose sheet: {name: 24 rows of 16}, in order."""
+    frames, icons = parse_battle_sprites(path)
+    if icons:
+        raise AssetError(f"{path}: a character sheet must contain only "
+                         f"`frame` entries; found icon(s) "
+                         f"{sorted(icons)}")
+    return frames
+
+
+def parse_icon_sheet(path: pathlib.Path) -> dict:
+    """The indicator sheet: {name: 8 rows of 8}, in order."""
+    frames, icons = parse_battle_sprites(path)
+    if frames:
+        raise AssetError(f"{path}: the icon sheet must contain only `icon` "
+                         f"entries; found frame(s) {sorted(frames)}")
+    if not icons:
+        raise AssetError(f"{path}: no icons")
+    return icons
+
+
+def parse_battle_sprites(path: pathlib.Path) -> tuple:
+    """-> (frames, icons). A frame is 24 rows of 16; an icon 8 rows of 8.
+
+    TWO SIZES IN ONE SHEET, deliberately. The three indicators are single
+    8x8 sprites and the characters are 16x24; keeping them in one file keeps
+    one authored source for everything that reaches the sprite pattern table
+    during a battle, and the `frame`/`icon` keyword says which is which.
+    """
+    if not path.exists():
+        raise AssetError(f"{path}: battle sprite sheet not found")
+    frames, icons = {}, {}
+    kind, name, rows = None, None, []
+
+    def close(lineno):
+        if name is None:
+            return
+        want = BT_SPRITE_H if kind == "frame" else 8
+        if len(rows) != want:
+            raise AssetError(f"{path}:{lineno}: {kind} {name!r} has "
+                             f"{len(rows)} rows, expected {want}")
+
+    for lineno, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("frame ") or line.startswith("icon "):
+            close(lineno)
+            kind = "frame" if line.startswith("frame ") else "icon"
+            name = line.split(None, 1)[1].strip()
+            if not name:
+                raise AssetError(f"{path}:{lineno}: `{kind}` with no name")
+            if name in frames or name in icons:
+                raise AssetError(f"{path}:{lineno}: duplicate name {name!r}")
+            (frames if kind == "frame" else icons)[name] = None
+            rows = []
+            continue
+        if name is None:
+            raise AssetError(f"{path}:{lineno}: pixel data before any frame")
+        want = BT_SPRITE_W if kind == "frame" else 8
+        if len(line) != want:
+            raise AssetError(f"{path}:{lineno}: {kind} {name!r} row is "
+                             f"{len(line)} characters, expected {want}")
+        if any(c not in ".0123" for c in line):
+            raise AssetError(f"{path}:{lineno}: {kind} {name!r} row {line!r} "
+                             f"has a character outside '.0123'")
+        rows.append([0 if c == "." else int(c) for c in line])
+        (frames if kind == "frame" else icons)[name] = rows
+    close(len(path.read_text().splitlines()))
+    if not frames and not icons:
+        raise AssetError(f"{path}: no frames and no icons")
+    return frames, icons
+
+
+def encode_battle_frame(rows: list) -> bytes:
+    """A 16x24 frame as SIX native tiles in reading order.
+
+    tile+0 tile+1 / tile+2 tile+3 / tile+4 tile+5, which is exactly the order
+    ms_draw_16x24_at places them -- the top 16x16 through the qualified
+    ms_draw_16x16_at (cells 0-3) and the bottom 16x8 itself (cells 4-5).
+    """
+    out = bytearray()
+    for band in range(3):
+        for half in range(2):
+            tile = [row[half * 8:half * 8 + 8]
+                    for row in rows[band * 8:band * 8 + 8]]
+            out += encode_tile(tile)
+    assert len(out) == BT_SPRITE_TILES * TILE_BYTES
+    return bytes(out)
+
+
+def parse_battlefield(path: pathlib.Path) -> list:
+    """-> BT_FIELD_ROWS rows of BT_COLS single-character codes."""
+    if not path.exists():
+        raise AssetError(f"{path}: battlefield grid not found")
+    rows = []
+    for lineno, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.rstrip("\n")
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if len(line) != BT_COLS:
+            raise AssetError(f"{path}:{lineno}: row is {len(line)} characters, "
+                             f"expected {BT_COLS}")
+        rows.append(line)
+    if len(rows) != BT_FIELD_ROWS:
+        raise AssetError(f"{path}: {len(rows)} rows, expected "
+                         f"{BT_FIELD_ROWS}")
+    return rows
+
+
+def bt_composite(enemy_rows, env_rows):
+    """One 8x8 cell of enemy artwork composited over one battlefield tile.
+
+    **THIS IS 020-D §3's WHOLE POINT.** Where the enemy's mask is transparent
+    the battlefield's own pixel survives -- its grass texture, its floor
+    cracks, its horizon rim, its scenery. 020-C matched the enemy's filler to
+    a flat ground colour instead, which hides the rectangle only where the
+    ground is uniformly that colour and erases everything else inside the box.
+
+    **NO PALETTE CONFLICT IS POSSIBLE HERE, AND IT IS NOT LUCK.** Both sides
+    are colour INDICES into the same four-entry palette: `validate_battle`
+    already refuses an enemy unless every 2x2-tile quadrant it covers is
+    already its own palette, in every environment. So a composite mixes two
+    sets of indices drawn from one palette and cannot need a fifth colour.
+    That is the answer to §3's "if exact compositing cannot preserve both the
+    artwork and the underlying palette": it can, because an enemy may not
+    cross a palette boundary, and crossing one is a BUILD ERROR.
+    """
+    return [[env_rows[y][x] if enemy_rows[y][x] == BT_TRANSPARENT
+             else enemy_rows[y][x]
+             for x in range(8)]
+            for y in range(8)]
+
+
+def bt_cell_kind(enemy_rows):
+    """-> "clear", "opaque" or "partial" for one cell of enemy artwork.
+
+    A CLEAR cell needs no tile and no VRAM write at all: the battlefield
+    already holds the right tile. That is what makes compositing affordable --
+    the corners of a large creature's bounding box cost nothing.
+
+    An OPAQUE cell is the enemy's own tile whatever is behind it, so one
+    pattern serves every environment.
+    """
+    flat = [v for row in enemy_rows for v in row]
+    if all(v == BT_TRANSPARENT for v in flat):
+        return "clear"
+    if any(v == BT_TRANSPARENT for v in flat):
+        return "partial"
+    return "opaque"
+
+
+def bt_palette_at(env: dict, codes: dict, row: int, col: int) -> int:
+    """The palette of one battlefield tile, FROM THE AUTHORED GRID.
+
+    **THIS REPLACES THE TWO FIXED BANDS, AND THE HARDWARE IS WHY.** An
+    attribute BYTE covers a 32 x 32 pixel region -- 4 x 4 tiles -- and holds
+    FOUR independently selectable palettes, one per 16 x 16 pixel (2 x 2 tile)
+    quadrant. The old `band_palette` collapsed that to "palette is a function
+    of the tile row, changing only at row 12", which is a stricter rule than
+    the hardware imposes and is what forced the battlefield's horizon down to
+    tile row 12. 020-C §5 needs it higher, so the real rule is enforced
+    instead: **each 2 x 2 tile quadrant must hold one palette, and any even
+    tile row may be a boundary.**
+
+    Outside the battlefield the interface owns the palette.
+    """
+    if row < BT_FIELD_ROWS:
+        return codes[env["_grid"][row][min(col, BT_COLS - 1)]]["palette"]
+    return BT_UI_PALETTE
+
+
+def bt_quadrants():
+    """Every attribute quadrant of the screen, as (arow, acol, q, tr, tc).
+
+    One definition, used by the validator AND the emitter, so a quadrant the
+    validator approved cannot be a different quadrant in the table.
+    """
+    for arow in range(8):
+        for acol in range(8):
+            for q in range(4):
+                tr = arow * 4 + (q // 2) * 2
+                tc = acol * 4 + (q % 2) * 2
+                yield arow, acol, q, tr, tc
+
+
+def bt_quadrant_palette(env: dict, codes: dict, tr: int, tc: int):
+    """-> (palette, None) if the quadrant is uniform, else (None, disagreement).
+
+    The four tiles of a 2 x 2 quadrant must agree. Tile rows past 29 do not
+    exist; they are clamped onto row 29, which is inside the interface and
+    uniform, so the clamp cannot invent a disagreement.
+    """
+    seen = {}
+    for dr in range(2):
+        for dc in range(2):
+            r, c = min(tr + dr, 29), min(tc + dc, BT_COLS - 1)
+            seen.setdefault(bt_palette_at(env, codes, r, c), []).append((c, r))
+    if len(seen) == 1:
+        return next(iter(seen)), None
+    return None, seen
+
+
+def load_battle(root: pathlib.Path) -> dict:
+    """The battle resource set. Exactly one, like the tileset and sprites."""
+    d = root / "battle"
+    if not d.is_dir():
+        raise AssetError(f"{root}/battle: the battle resource directory is "
+                         f"missing")
+    names = sorted(p.stem for p in d.glob("*.json"))
+    if len(names) != 1:
+        raise AssetError(f"{d}: found {len(names)} battle sets "
+                         f"({', '.join(names) or 'none'}); M2-D compiles "
+                         f"exactly one")
+    path = d / f"{names[0]}.json"
+    b = json.loads(path.read_text())
+    b["_path"] = str(path)
+    b["_name"] = names[0]
+    return b
+
+
+def validate_battle(b: dict, root: pathlib.Path) -> dict:
+    """Every check the runtime cannot make. Raises AssetError on bad content.
+
+    THE ATTRIBUTE-QUADRANT CHECK IS THE ONE THAT EARNS ITS KEEP. §6 and §8
+    require background palette usage and attribute-quadrant boundaries be
+    qualified; a 2x2-tile quadrant holding two palettes is unrepresentable on
+    the hardware, and the failure mode is terrain in the wrong colours rather
+    than anything that looks like a bug. So it is a BUILD error naming the
+    quadrant.
+    """
+    where = b["_path"]
+    tiles = parse_battle_tiles(root / b["tile_sheet"])
+
+    # ---- FOUR CHARACTER SHEETS, ONE PER PARTY SLOT ----
+    # §7 asks for four VISUALLY DISTINGUISHABLE battle characters, and the
+    # architect required genuinely different designs rather than four
+    # palettes of one silhouette. So each slot has its own sheet, and every
+    # sheet must carry THE SAME POSES IN THE SAME ORDER -- the BT_POSE_*
+    # constants name a pose index, and a sheet that reordered or renamed one
+    # would silently make `BT_POSE_ATTACK` mean something else for that
+    # character.
+    sheets = b.get("character_sheets")
+    if not isinstance(sheets, list) or len(sheets) != PTY_MAX:
+        raise AssetError(
+            f"{b['_path']}: character_sheets must list {PTY_MAX} sheets, one "
+            f"per party slot; found "
+            f"{len(sheets) if isinstance(sheets, list) else 0}")
+    per_char = []
+    reference = None
+    for i, rel in enumerate(sheets):
+        frames = parse_pose_sheet(root / rel)
+        names = list(frames)
+        if reference is None:
+            reference = names
+        elif names != reference:
+            raise AssetError(
+                f"{root / rel}: the poses are {names}, and character sheet 0 "
+                f"has {reference}. Every sheet must carry the same poses in "
+                f"the same order, because BT_POSE_* names an INDEX.")
+        per_char.append(frames)
+    icons = parse_icon_sheet(root / b["icon_sheet"])
+    b["_tiles"] = tiles
+    b["_chars"] = per_char
+    b["_frames"] = per_char[0]      # the pose NAMES, shared by every sheet
+    b["_icons"] = icons
+    # ---- IDENTICAL TILE PATTERNS SHARE ONE CHR INDEX ----
+    # **THIS IS WHAT MAKES 020-C §4's SIZE HIERARCHY AFFORDABLE.** Taken
+    # naively, a 32x32 grub + a 48x48 + a 64x64 boss + an 80x80 is 216 tiles
+    # of enemy against a 128-tile window that already holds 25 tiles of
+    # terrain and interface. But a large creature is mostly uniform interior
+    # and every enemy's FILLER tile is the same tile, so the distinct patterns
+    # are far fewer than the cells.
+    #
+    # Deduplicating in the COMPILER rather than by hand is deliberate: an
+    # artist authoring a 10x10 creature must not have to notice that two of
+    # its hundred cells happen to match.
+    #
+    # `backdrop` MUST END UP AT INDEX 0 -- the composition clears to tile 0 --
+    # and it does, because it is the first tile in the sheet.
+    # ---- WHO MAY BE TRANSPARENT ----
+    # Only enemy artwork: there is nothing behind a terrain or interface tile,
+    # so a `.` there would encode as colour 0 and read as a black hole. The
+    # enemy names are collected first so this can be checked before anything
+    # is encoded.
+    enemy_tile_names = {t for e in b.get("enemies", [])
+                        for row in (e.get("tiles") or []) for t in row}
+    for name, rows in tiles.items():
+        clear = any(v == BT_TRANSPARENT for row in rows for v in row)
+        if clear and name not in enemy_tile_names:
+            raise AssetError(
+                f"{root / b['tile_sheet']}: tile {name!r} uses `.` "
+                f"(transparent) and is not part of any enemy. Only enemy "
+                f"artwork is composited over something; a transparent pixel "
+                f"anywhere else would encode as colour 0, which is the opaque "
+                f"shared backdrop.")
+    b["_opaque_tiles"] = {
+        name: rows for name, rows in tiles.items()
+        if not any(v == BT_TRANSPARENT for row in rows for v in row)}
+    patterns = {name: bytes(encode_tile(rows))
+                for name, rows in b["_opaque_tiles"].items()}
+    b["_patterns"] = patterns
+    if next(iter(tiles)) != "backdrop":
+        raise AssetError(
+            f"{root / b['tile_sheet']}: the first tile must be `backdrop`; "
+            f"the composition clears the battlefield to tile 0")
+
+    # ---- the code legend ----
+    codes = b.get("codes")
+    if not isinstance(codes, dict) or not codes:
+        raise AssetError(f"{where}: 'codes' must be a non-empty object")
+    for code, spec in codes.items():
+        if len(code) != 1:
+            raise AssetError(f"{where}: code {code!r} is not one character")
+        if spec["tile"] not in tiles:
+            raise AssetError(f"{where}: code {code!r} names tile "
+                             f"{spec['tile']!r}, which the sheet does not "
+                             f"define")
+        if not 0 <= spec["palette"] <= 3:
+            raise AssetError(f"{where}: code {code!r} has palette "
+                             f"{spec['palette']}, outside 0-3")
+
+    # ---- environments ----
+    envs = b.get("environments")
+    if not isinstance(envs, list) or len(envs) < 2:
+        raise AssetError(f"{where}: §6 requires at least two environments; "
+                         f"found {len(envs) if isinstance(envs, list) else 0}")
+    outdoor = False
+    for env in envs:
+        name = env.get("name", "?")
+        if len(name) > BT_NAME_MAX:
+            raise AssetError(f"{where}: environment name {name!r} is longer "
+                             f"than {BT_NAME_MAX}")
+        for ch in name:
+            if not FONT_FIRST_CHAR <= ord(ch) <= FONT_LAST_CHAR:
+                raise AssetError(f"{where}: environment name {name!r} has "
+                                 f"{ch!r}, which the production font lacks")
+        grid = parse_battlefield(root / env["grid"])
+        env["_grid"] = grid
+        pal = env.get("palettes")
+        if not isinstance(pal, list) or len(pal) != 4 \
+                or any(len(p) != 4 for p in pal):
+            raise AssetError(f"{where}: environment {name!r} needs four "
+                             f"palettes of four colours")
+        if name == "MEADOW":
+            outdoor = True
+        for r, row in enumerate(grid):
+            for c, ch in enumerate(row):
+                if ch not in codes:
+                    raise AssetError(
+                        f"{root / env['grid']}: row {r} column {c} uses code "
+                        f"{ch!r}, which the legend does not define")
+        # **EVERY 2x2 TILE QUADRANT MUST HOLD ONE PALETTE.** That is the
+        # actual hardware rule, and it is strictly weaker than the two fixed
+        # bands it replaces: a palette boundary may fall on ANY even tile row
+        # or column. 020-C §5 needs a high horizon, which the bands forbade.
+        for arow, acol, q, tr, tc in bt_quadrants():
+            pal, bad = bt_quadrant_palette(env, codes, tr, tc)
+            if pal is None:
+                detail = "; ".join(
+                    f"palette {k} at " + ",".join(f"({c},{r})" for c, r in v)
+                    for k, v in sorted(bad.items()))
+                # THE WORDING IS DELIBERATE. `gen_world_assets.py` is
+                # forbidden from ever saying "more than one palette" or "must
+                # share a palette" -- `HostWorldValidationRejects` enforces
+                # it -- because the M1-A erratum made exactly that claim about
+                # a WORLD MAP attribute byte, where it is FALSE: a byte holds
+                # four independent 16x16 quadrants. Here the claim is about
+                # one 16x16 quadrant, where it is TRUE. Same hardware, two
+                # different-sized regions, and that is 020-C §7's
+                # documentation correction. So the guard stays as it is and
+                # the message says it another way.
+                raise AssetError(
+                    f"{root / env['grid']}: the attribute quadrant at tile "
+                    f"({tc},{tr}) holds two different palettes -- {detail}. "
+                    f"An attribute byte covers a 32x32 pixel region, 4x4 "
+                    f"tiles, and selects a palette independently for each of "
+                    f"its four 16x16 pixel quadrants -- so all four tiles of "
+                    f"one quadrant take the same palette and a boundary must "
+                    f"be on an even tile row and column.")
+        env["_pal_of"] = {
+            (tc, tr): bt_quadrant_palette(env, codes, tr, tc)[0]
+            for _a, _b, _q, tr, tc in bt_quadrants()}
+    if not outdoor:
+        raise AssetError(f"{where}: §6 requires one OUTDOOR environment and "
+                         f"none is named MEADOW")
+
+    # ---- enemies ----
+    enemies = {}
+    for e in b.get("enemies", []):
+        name = e.get("name", "?")
+        grid = e.get("tiles")
+        if not isinstance(grid, list) or not grid:
+            raise AssetError(f"{where}: enemy {name!r} has no tiles")
+        h = len(grid)
+        w = len(grid[0])
+        if any(len(r) != w for r in grid):
+            raise AssetError(f"{where}: enemy {name!r} is not rectangular")
+        if w % 2 or h % 2:
+            raise AssetError(
+                f"{where}: enemy {name!r} is {w}x{h} TILES and both must be "
+                f"even. An attribute quadrant is 2x2 tiles, so an odd-sized "
+                f"enemy placed on an even boundary would share a quadrant "
+                f"with the battlefield and one of the two would be drawn in "
+                f"the wrong palette.")
+        for r in grid:
+            for t in r:
+                if t not in tiles:
+                    raise AssetError(f"{where}: enemy {name!r} names tile "
+                                     f"{t!r}, which the sheet does not define")
+        if not 0 <= e.get("palette", -1) <= 3:
+            raise AssetError(f"{where}: enemy {name!r} has no palette 0-3")
+        e["_w"], e["_h"] = w, h
+        # ---- §4's SIZE HIERARCHY, and the ACTUAL ARTWORK BOUNDS ----
+        cls = bt_size_class(w * 8, h * 8)
+        if cls is None:
+            raise AssetError(
+                f"{where}: enemy {name!r} is {w * 8}x{h * 8} pixels, which is "
+                f"outside 020-C §4's size hierarchy "
+                f"({', '.join(f'{n} {lo}-{hi}' for n, lo, hi in BT_SIZE_CLASSES)}"
+                f"). An enemy must fall in exactly one class.")
+        e["_class"] = cls
+        # **THE MASK REPLACES THE FILLER COLOUR.** 020-D §3. An enemy's
+        # see-through pixels are `.` in the sheet, not a colour chosen to
+        # match the ground, so `filler` is gone and an enemy that still
+        # declares one is a stale resource rather than a silently ignored
+        # field.
+        if "filler" in e:
+            raise AssetError(
+                f"{where}: enemy {name!r} declares a `filler` colour. 020-D "
+                f"§3 replaced it with an explicit transparency mask -- use "
+                f"`.` in the tile sheet for see-through pixels.")
+        kinds = collections.Counter(
+            bt_cell_kind(tiles[t]) for r in grid for t in r)
+        if kinds["clear"] + kinds["partial"] == 0:
+            raise AssetError(
+                f"{where}: enemy {name!r} has no transparent pixel anywhere, "
+                f"so it is still a solid rectangle. 020-D §3 requires an "
+                f"explicit mask; mark its surroundings `.` in the sheet.")
+        e["_cells"] = dict(kinds)
+        e["_ink"] = bt_ink_bounds(grid, tiles)
+        # **A DECLARED SIZE WITH SMALL ARTWORK INSIDE IT IS THE item-6 TRAP.**
+        # The playtest's "the boss actually feels small" was partly a wrong
+        # documented figure and partly this: the silhouette has to USE the
+        # canvas it declares. Two thirds of the longer side is the floor, and
+        # it is deliberately loose -- it refuses a creature adrift in its box,
+        # not a creature with a shape.
+        ink = e["_ink"]
+        want = (max(w, h) * 8 * 2) // 3
+        if max(ink["w"], ink["h"]) < want:
+            raise AssetError(
+                f"{where}: enemy {name!r} declares {w * 8}x{h * 8} pixels but "
+                f"its artwork only inks {ink['w']}x{ink['h']} at "
+                f"({ink['x']},{ink['y']}) -- less than {want} on its longer "
+                f"side. A declared size whose silhouette does not use it "
+                f"reads as a smaller enemy with a margin, which is the defect "
+                f"the Executive reported as 'the boss actually feels small'.")
+        enemies[name] = e
+    if not enemies:
+        raise AssetError(f"{where}: no enemies")
+
+    # ---- formations ----
+    forms = b.get("formations")
+    if not isinstance(forms, list) or len(forms) < 3:
+        raise AssetError(f"{where}: §8 requires three formations -- four "
+                         f"small, mixed-size and one large")
+    for f in forms:
+        fname = f.get("name", "?")
+        if len(fname) > BT_NAME_MAX:
+            raise AssetError(f"{where}: formation name {fname!r} is longer "
+                             f"than {BT_NAME_MAX}")
+        members = f.get("members")
+        if not isinstance(members, list) or not members:
+            raise AssetError(f"{where}: formation {fname!r} has no members")
+        if len(members) > 4:
+            raise AssetError(f"{where}: formation {fname!r} has "
+                             f"{len(members)} members; the approved maximum "
+                             f"is four")
+        occupied = {}
+        for m in members:
+            e = enemies.get(m.get("enemy"))
+            if e is None:
+                raise AssetError(f"{where}: formation {fname!r} names enemy "
+                                 f"{m.get('enemy')!r}, which is not defined")
+            col, row = m["col"], m["row"]
+            if col % 2 or row % 2:
+                raise AssetError(
+                    f"{where}: formation {fname!r} places {e['name']} at "
+                    f"({col},{row}) and both must be EVEN, for the attribute "
+                    f"quadrant reason above")
+            if col < 0 or col + e["_w"] > BT_COLS:
+                raise AssetError(f"{where}: formation {fname!r} places "
+                                 f"{e['name']} outside the screen "
+                                 f"horizontally")
+            if row < 0 or row + e["_h"] > BT_FIELD_ROWS:
+                raise AssetError(f"{where}: formation {fname!r} places "
+                                 f"{e['name']} outside the battlefield "
+                                 f"vertically")
+            # **EVERY QUADRANT THE ENEMY COVERS, IN EVERY ENVIRONMENT, MUST
+            # ALREADY BE THE ENEMY'S PALETTE.** The formation is composited
+            # over the battlefield's TILES and the attribute table stays the
+            # ENVIRONMENT's, so an enemy whose palette disagrees anywhere
+            # would be drawn in the battlefield's colours -- or would need a
+            # patch that also recoloured the field beside it. An enemy is
+            # even-sized and even-aligned, so it covers whole quadrants.
+            for env in envs:
+                for r in range(row, row + e["_h"], 2):
+                    for c in range(col, col + e["_w"], 2):
+                        got = env["_pal_of"][(c, r)]
+                        if got != e["palette"]:
+                            raise AssetError(
+                                f"{where}: formation {fname!r} places "
+                                f"{e['name']} (palette {e['palette']}) over "
+                                f"the quadrant at tile ({c},{r}), which is "
+                                f"palette {got} in {env['name']}. An enemy "
+                                f"must sit entirely inside quadrants of its "
+                                f"own palette, in EVERY environment.")
+            for r in range(row, row + e["_h"]):
+                for c in range(col, col + e["_w"]):
+                    if (c, r) in occupied:
+                        raise AssetError(
+                            f"{where}: formation {fname!r} overlaps at tile "
+                            f"({c},{r}): {occupied[(c, r)]} and {e['name']}")
+                    occupied[(c, r)] = e["name"]
+            m["_enemy"] = e
+        # THE FORMATION'S OWN BOUNDS, reported at the review gate. §3 asks for
+        # a two-dimensional arrangement, so the span is the evidence that it
+        # IS two-dimensional rather than a line.
+        cs = [c for c, _ in occupied]
+        rs = [r for _, r in occupied]
+        f["_span"] = {"x": min(cs), "y": min(rs),
+                      "w": max(cs) - min(cs) + 1,
+                      "h": max(rs) - min(rs) + 1}
+        f["_tiles"] = len(occupied)
+    sizes = {len(f["members"]) for f in forms}
+    if 4 not in sizes:
+        raise AssetError(f"{where}: §8 requires a formation of FOUR enemies")
+    if 1 not in sizes:
+        raise AssetError(f"{where}: §8 requires a single-enemy (boss) "
+                         f"formation")
+
+    # ---- party layout ----
+    ys = b.get("party_y")
+    if not isinstance(ys, list) or len(ys) != PTY_MAX:
+        raise AssetError(f"{where}: party_y needs {PTY_MAX} entries")
+    for y in ys:
+        if not 0 <= y <= 240 - BT_SPRITE_H:
+            raise AssetError(f"{where}: party_y {y} would put a "
+                             f"{BT_SPRITE_H}-pixel sprite off screen")
+        if y + BT_SPRITE_H > BT_FIELD_ROWS * 8:
+            raise AssetError(
+                f"{where}: party_y {y} plus {BT_SPRITE_H} exceeds the "
+                f"battlefield's {BT_FIELD_ROWS * 8} pixels and would overlap "
+                f"the interface")
+    # NO TWO PARTY MEMBERS MAY SHARE A SCANLINE. §6 asks for a vertical
+    # stagger and BATTLE_SCENE.md §5 relies on it for the sprites-per-scanline
+    # budget, so it is checked rather than hoped for.
+    for i in range(len(ys)):
+        for j in range(i + 1, len(ys)):
+            if abs(ys[i] - ys[j]) < BT_SPRITE_H:
+                raise AssetError(
+                    f"{where}: party members {i} and {j} are {abs(ys[i]-ys[j])}"
+                    f" pixels apart, less than the {BT_SPRITE_H}-pixel sprite "
+                    f"height, so they would share scanlines. The stagger is "
+                    f"what keeps the party at 2 sprites per scanline of the "
+                    f"hardware's 8.")
+    if len(b.get("sprite_palettes", [])) != PTY_MAX:
+        raise AssetError(f"{where}: sprite_palettes needs {PTY_MAX} entries, "
+                         f"one per party member -- they are the whole of the "
+                         f"visual distinction between the four characters")
+    for r in b.get("party_back_row", []):
+        if not 0 <= r < PTY_MAX:
+            raise AssetError(f"{where}: party_back_row names slot {r}")
+
+    # ---- CHR budget ----
+    nframes = sum(len(c) for c in per_char)
+    nicons = len(icons)
+    spr_bytes = nframes * BT_SPRITE_TILES * TILE_BYTES + nicons * TILE_BYTES
+    tiles_used = nframes * BT_SPRITE_TILES + nicons
+    # THE WHOLE SPRITE PATTERN TABLE, 4 KiB, REACHED THROUGH R2-R5. One 1 KiB
+    # unit held a single shared pose set; four distinct characters need four
+    # units, which is exactly what MMC3's four 1 KiB sprite registers map.
+    if spr_bytes > BT_CHR_SPR_UNITS * CHR_UNIT_BYTES:
+        raise AssetError(
+            f"{where}: {nframes} frames and {nicons} icons encode to "
+            f"{spr_bytes} bytes, over the "
+            f"{BT_CHR_SPR_UNITS * CHR_UNIT_BYTES}-byte sprite pattern table "
+            f"at CHR units {BT_CHR_SPR_UNIT}.."
+            f"{BT_CHR_SPR_UNIT + BT_CHR_SPR_UNITS - 1}")
+    if tiles_used > 256:
+        raise AssetError(
+            f"{where}: {tiles_used} sprite tiles exceed the 256 a tile index "
+            f"can name")
+    # ---- BACKGROUND CHR: COMPOSITED SCENES, ONE BANK PER GROUP ----
+    # **020-D §3 MADE THE ALLOCATION UNIT A (ENVIRONMENT, FORMATION) PAIR.**
+    # An enemy's tiles used to be independent of the battlefield, so a
+    # formation needed one tile set. Composited artwork is not: the same
+    # creature over grass and over a stone floor are different patterns. So a
+    # SCENE is a pair, and there are `len(envs) * len(forms)` of them.
+    #
+    # THREE KINDS OF CELL, and only one of them costs anything per scene:
+    #
+    #   clear    every pixel transparent -- NO tile and NO VRAM write. The
+    #            battlefield already holds the right tile, and its texture,
+    #            scenery and horizon survive untouched. This is what makes
+    #            compositing affordable at all.
+    #   opaque   no pixel transparent -- the enemy's own pattern, shared by
+    #            every environment.
+    #   partial  one composite per (enemy cell, battlefield tile) pair.
+    #
+    # The SHARED tiles -- every tile any battlefield grid names, plus the
+    # interface frame -- occupy the SAME indices in every bank, so one
+    # environment tile map serves every scene.
+    #
+    # §7's figure is SIMULTANEOUSLY MAPPED capacity: what matters is one 2 KiB
+    # window, not the total. Scenes are packed first-fit and each carries the
+    # CHR unit it needs in R0.
+    cap = 2 * CHR_UNIT_BYTES // TILE_BYTES
+    env_tiles = {codes[ch]["tile"] for env in envs for row in env["_grid"]
+                 for ch in row}
+    ui_tiles = {n for n in tiles if n.startswith("box_")} | {"backdrop"}
+    shared_names = [n for n in tiles if n in env_tiles | ui_tiles]
+    shared_index, shared_order = {}, []
+    for n in shared_names:
+        key = patterns[n]
+        for m in shared_order:
+            if patterns[m] == key:
+                shared_index[n] = shared_index[m]
+                break
+        else:
+            shared_index[n] = len(shared_order)
+            shared_order.append(n)
+    if shared_index.get("backdrop") != 0:
+        raise AssetError(f"{where}: internal: `backdrop` is not tile 0")
+    if len(shared_order) > cap:
+        raise AssetError(
+            f"{where}: the shared terrain and interface alone need "
+            f"{len(shared_order)} tiles of {cap}")
+
+    # ---- every scene's composited cells ----
+    scenes = []                     # one per (env index, formation index)
+    pattern_of = {}                 # key -> 16 encoded bytes
+    for ei, env in enumerate(envs):
+        grid = env["_grid"]
+        for fi, f in enumerate(forms):
+            cells, kinds = [], collections.Counter()
+            for m in f["members"]:
+                e = m["_enemy"]
+                for r, trow in enumerate(e["tiles"]):
+                    for c, tname in enumerate(trow):
+                        col, row = m["col"] + c, m["row"] + r
+                        kind = bt_cell_kind(tiles[tname])
+                        kinds[kind] += 1
+                        if kind == "clear":
+                            continue        # NO tile, NO write
+                        if kind == "opaque":
+                            key = ("o", tname)
+                            if key not in pattern_of:
+                                pattern_of[key] = bytes(
+                                    encode_tile(tiles[tname]))
+                        else:
+                            under = codes[grid[row][col]]["tile"]
+                            key = ("c", tname, under)
+                            if key not in pattern_of:
+                                pattern_of[key] = bytes(encode_tile(
+                                    bt_composite(tiles[tname],
+                                                 b["_opaque_tiles"][under])))
+                        cells.append((col, row, key))
+            scenes.append({"env": ei, "form": fi, "cells": cells,
+                           "kinds": dict(kinds),
+                           "keys": list(dict.fromkeys(k for _c, _r, k in cells))})
+
+    # ---- pack the scenes into 2 KiB windows ----
+    banks = []
+    for sc in scenes:
+        want = sc["keys"]
+        for bank in banks:
+            trial, order = dict(bank["index"]), list(bank["order"])
+            for k in want:
+                if k in trial:
+                    continue
+                pat = pattern_of[k]
+                for m in order:
+                    if pattern_of[m] == pat:
+                        trial[k] = trial[m]
+                        break
+                else:
+                    trial[k] = len(shared_order) + len(order)
+                    order.append(k)
+            if len(shared_order) + len(order) <= cap - BT_BANK_RESERVE:
+                bank["index"], bank["order"] = trial, order
+                sc["bank"] = banks.index(bank)
+                break
+        else:
+            bank = {"index": {}, "order": []}
+            for k in want:
+                if k in bank["index"]:
+                    continue
+                pat = pattern_of[k]
+                for m in bank["order"]:
+                    if pattern_of[m] == pat:
+                        bank["index"][k] = bank["index"][m]
+                        break
+                else:
+                    bank["index"][k] = len(shared_order) + len(bank["order"])
+                    bank["order"].append(k)
+            if len(shared_order) + len(bank["order"]) > cap:
+                raise AssetError(
+                    f"{where}: the scene {envs[sc['env']]['name']} / "
+                    f"{forms[sc['form']]['name']} needs "
+                    f"{len(bank['order'])} composited tiles on top of "
+                    f"{len(shared_order)} shared, which is "
+                    f"{len(shared_order) + len(bank['order'])} of the {cap} a "
+                    f"2 KiB background window holds. No single scene can "
+                    f"exceed one window -- give the enemy a larger "
+                    f"transparent margin, reuse more of its cells, or shrink "
+                    f"it.")
+            banks.append(bank)
+            sc["bank"] = len(banks) - 1
+    for sc in scenes:
+        bank = banks[sc["bank"]]
+        sc["tile_index"] = bank["index"]
+        sc["bank_tiles"] = len(shared_order) + len(bank["order"])
+
+    # BANK 0 KEEPS CHR UNIT 14, the accepted placement. Further banks go
+    # after the SPRITE region at units 16-19, which they must not overlap --
+    # the first attempt put bank 1 at unit 16 and the sprite emitter refused
+    # it, correctly and loudly.
+    units = [BT_CHR_BG_UNIT] + [BT_CHR_BG_EXTRA_UNIT + 2 * i
+                                for i in range(len(banks) - 1)]
+    if units and units[-1] + 1 > 255:
+        raise AssetError(f"{where}: {len(banks)} background banks run past "
+                         f"CHR unit 255")
+    b["_banks"] = [{"order": shared_order + [None] * len(bank["order"])}
+                   for bank in banks]
+    for bi, bank in enumerate(banks):
+        for k, idx in bank["index"].items():
+            if idx >= len(shared_order):
+                b["_banks"][bi]["order"][idx] = k
+    b["_pattern_of"] = pattern_of
+    b["_scenes"] = scenes
+    b["_shared_order"] = shared_order
+    b["_shared_index"] = shared_index
+    b["_chr_units"] = units
+    b["_tile_index"] = shared_index
+    b["_enemies"] = enemies
+    return b
+
+
+def emit_battle_inc(b: dict) -> str:
+    """The battle scene's compiled resources, as fixed tables in its own bank.
+
+    THE TABLES GO IN THE BATTLE BANK AND THE CONSTANTS DO NOT, and the
+    `.pushseg` is why. This file is included at the top of battle.s, before
+    its first `.segment`, so without the push the `.byte` data would land in
+    whatever segment happened to be current -- which cost M2-C 86 bytes of
+    the fixed CODE segment before `world_party.inc` was corrected the same
+    way. The constants stay outside the push because ca65 is one-pass for
+    immediate operands.
+    """
+    ti = b["_tile_index"]
+    codes = b["codes"]
+    envs = b["environments"]
+    forms = b["formations"]
+    frames = b["_frames"]
+    icons = b["_icons"]
+    nchars = len(b["_chars"])
+    nposes = len(frames)
+
+    def byte_rows(data, per=16):
+        out = []
+        for i in range(0, len(data), per):
+            out.append("        .byte " + ", ".join(str(x) for x in data[i:i + per]))
+        return out
+
+    def padded(name):
+        """Space padded to a fixed stride AND NUL TERMINATED.
+
+        The terminator is not optional: `wtext_write` takes a NUL-terminated
+        string and reads until it finds one. Without it the environment name
+        ran on into whatever followed in the bank, the length passed
+        WTEXT_MAX, and `wtext_check` refused the write as a caller bug --
+        measured as wtext_bad = 2 with the message line blank.
+        """
+        return name.ljust(BT_NAME_MAX)
+
+    L = [
+        "; GENERATED FILE -- do not edit.",
+        f"; Produced by tools/gen_world_assets.py from {b['_path']}.",
+        ";",
+        "; M2-D BATTLE SCENE RESOURCES, assignment 020 §6 and §8.",
+        ";",
+        "; Every table here was validated at compile time: the attribute",
+        "; quadrant of every battlefield tile and every enemy tile, the even",
+        "; alignment and even dimensions of every enemy, formation overlap,",
+        "; the party stagger against the sprite height, and both CHR budgets.",
+        "; validate_battle is where, and each check exists because the runtime",
+        "; cannot make it.",
+        "",
+        f"BT_CHR_BG_UNIT        = {BT_CHR_BG_UNIT}",
+        f"BT_CHR_SPR_UNIT       = {BT_CHR_SPR_UNIT}",
+        f"BT_CHR_SPR_UNITS      = {BT_CHR_SPR_UNITS}",
+        f"BT_CHAR_COUNT         = {nchars}",
+        f"BT_ENV_COUNT          = {len(envs)}",
+        f"BT_FORM_COUNT         = {len(forms)}",
+        f"BT_POSE_COUNT         = {len(frames)}",
+        f"BT_NAME_MAX           = {BT_NAME_MAX}",
+        f"BT_FIELD_TILES        = {BT_COLS * BT_FIELD_ROWS}",
+        "",
+        "; The pose a frame name denotes, as an index into bt_pose_tile.",
+    ]
+    for i, name in enumerate(frames):
+        L.append(f"BT_POSE_{name.upper():<13} = {i}")
+    L.append("")
+    L.append("; Every background tile, by name. The scene composes its panels")
+    L.append("; from these, so a renamed or reordered tile is a BUILD error")
+    L.append("; rather than a battlefield drawn with the wrong artwork.")
+    for name, idx in ti.items():
+        L.append(f"BT_TILE_{name.upper():<13} = {idx}")
+    L.append("")
+    L.append("; Indicator sprite TILE indices, in the sprite pattern table.")
+    base = nchars * nposes * BT_SPRITE_TILES
+    for i, name in enumerate(icons):
+        L.append(f"BT_TILE_{name.upper():<13} = {base + i}")
+    L += ["", "BT_SPLIT_MARKER", "",
+          "; ---- THE TABLES GO IN THE BATTLE BANK ----",
+          "; Pushed, for the reason world_party_data.inc is: a generated file",
+          "; included before a module's first .segment would otherwise drop",
+          "; its data into whatever segment is current -- which is CODE.",
+          ".pushseg", f'.segment "BANK{BATTLE_BANK_PY:02d}"', ""]
+
+    # ---- pose tile bases, PER CHARACTER ----
+    # Four distinct designs mean four pose sets, laid out consecutively in the
+    # sprite pattern table. The table is indexed by `character * BT_POSE_COUNT
+    # + pose`, and bt_char_offset turns a character index into that first term
+    # without a multiply.
+    L.append("; The first of the six native tiles of each (character, pose).")
+    L.append("; Indexed by bt_char_offset[character] + pose.")
+    L.append("bt_pose_tile:")
+    bases = []
+    for c in range(nchars):
+        for p_ in range(nposes):
+            bases.append((c * nposes + p_) * BT_SPRITE_TILES)
+    L += byte_rows(bases, 10)
+    L.append("bt_char_offset:")
+    L += byte_rows([c * nposes for c in range(nchars)])
+    L.append("")
+
+    # ---- party layout ----
+    back = set(b.get("party_back_row", []))
+    xs = [b["party_back_x"] if i in back else b["party_front_x"]
+          for i in range(PTY_MAX)]
+    L.append("; Party screen positions. A BACK-ROW member sits further from")
+    L.append("; the enemies, which is what the row means -- §6 asks for a")
+    L.append("; horizontal offset distinguishing the two.")
+    L.append("bt_party_x:")
+    L += byte_rows(xs)
+    L.append("bt_party_y:")
+    L += byte_rows(b["party_y"])
+    L.append("bt_party_back:")
+    L += byte_rows([1 if i in back else 0 for i in range(PTY_MAX)])
+    L.append("")
+
+    # ---- sprite palettes ----
+    flat = []
+    for pal in b["sprite_palettes"]:
+        flat += [int(c, 16) for c in pal]
+    L.append("; Four sprite palettes, one per party member. Entry 0 is never")
+    L.append("; drawn -- sprite colour 0 is transparency -- but the PPU reads")
+    L.append("; the byte and $3F10 mirrors the backdrop, so it carries the")
+    L.append("; backdrop value and the two cannot disagree.")
+    L.append("bt_sprite_pal:")
+    L += byte_rows(flat)
+    L.append(f"BT_ICON_PALETTE       = {b['icon_palette']}")
+    L.append("")
+
+    # ---- environments ----
+    for i, env in enumerate(envs):
+        grid = env["_grid"]
+        tilebytes = []
+        for r in range(BT_FIELD_ROWS):
+            for c in range(BT_COLS):
+                tilebytes.append(
+                    b["_shared_index"][codes[grid[r][c]]["tile"]])
+        L.append(f"; {env['name']}: {BT_COLS}x{BT_FIELD_ROWS} tiles.")
+        L.append(f"bt_env_tiles_{i}:")
+        L += byte_rows(tilebytes, 16)
+        L.append("")
+        # THE FULL 64-BYTE ATTRIBUTE TABLE, DERIVED QUADRANT BY QUADRANT FROM
+        # THE AUTHORED GRID. One byte per 4x4 tiles, four independently
+        # selectable palettes inside it, one per 2x2-tile quadrant --
+        # `bt_quadrants` is the single definition the validator used too.
+        cells = {}
+        for arow, acol, q, tr, tc in bt_quadrants():
+            cells.setdefault((arow, acol), 0)
+            cells[(arow, acol)] |= (
+                bt_quadrant_palette(env, codes, tr, tc)[0] & 3) << (q * 2)
+        attr = [cells[(arow, acol)] for arow in range(8) for acol in range(8)]
+        L.append(f"bt_env_attr_{i}:")
+        L += byte_rows(attr, 8)
+        pal = []
+        for q in env["palettes"]:
+            pal += [int(c, 16) for c in q]
+        L.append(f"bt_env_pal_{i}:")
+        L += byte_rows(pal)
+        L.append(f"bt_env_name_{i}:")
+        L.append(f'        .byte "{padded(env["name"])}", 0')
+        L.append("")
+
+    L.append("bt_env_tiles_lo:")
+    L.append("        .byte " + ", ".join(f"<bt_env_tiles_{i}" for i in range(len(envs))))
+    L.append("bt_env_tiles_hi:")
+    L.append("        .byte " + ", ".join(f">bt_env_tiles_{i}" for i in range(len(envs))))
+    L.append("bt_env_attr_lo:")
+    L.append("        .byte " + ", ".join(f"<bt_env_attr_{i}" for i in range(len(envs))))
+    L.append("bt_env_attr_hi:")
+    L.append("        .byte " + ", ".join(f">bt_env_attr_{i}" for i in range(len(envs))))
+    L.append("bt_env_pal_lo:")
+    L.append("        .byte " + ", ".join(f"<bt_env_pal_{i}" for i in range(len(envs))))
+    L.append("bt_env_pal_hi:")
+    L.append("        .byte " + ", ".join(f">bt_env_pal_{i}" for i in range(len(envs))))
+    L.append("bt_env_name_lo:")
+    L.append("        .byte " + ", ".join(f"<bt_env_name_{i}" for i in range(len(envs))))
+    L.append("bt_env_name_hi:")
+    L.append("        .byte " + ", ".join(f">bt_env_name_{i}" for i in range(len(envs))))
+    L.append("")
+
+    # ---- SCENES: one composited tile list per (environment, formation) ----
+    # **020-D §3 MADE THIS TWO-DIMENSIONAL.** An enemy's tiles used to be
+    # independent of the battlefield; composited ones are not, so the list is
+    # per PAIR and the ROM indexes it with `env * BT_FORM_COUNT + form`.
+    #
+    # A CLEAR cell is absent from the list entirely -- no tile, no VRAM write,
+    # and the battlefield's own texture survives untouched. That is why these
+    # lists are shorter than the enemy's cell count.
+    maxmem = max(len(f["members"]) for f in forms)
+    for sc in b["_scenes"]:
+        ei, fi = sc["env"], sc["form"]
+        trip = []
+        for col, row, key in sc["cells"]:
+            trip += [col, row, sc["tile_index"][key]]
+        L.append(f"; {envs[ei]['name']} / {forms[fi]['name']}: "
+                 f"{len(trip) // 3} composited tiles "
+                 f"({sc['kinds'].get('clear', 0)} clear cells cost nothing), "
+                 f"CHR unit {b['_chr_units'][sc['bank']]}.")
+        L.append(f"bt_scene_tiles_{ei}_{fi}:")
+        if len(trip) // 3 > 255:
+            raise AssetError(
+                f"{b['_path']}: {envs[ei]['name']} / {forms[fi]['name']} "
+                f"needs {len(trip) // 3} composited tiles and the count is "
+                f"one byte")
+        L.append(f"        .byte {len(trip) // 3}   ; tile count")
+        L += byte_rows(trip, 15)
+        L.append("")
+
+    # The targeting cursor and the formation name are ENVIRONMENT-INDEPENDENT.
+    for i, f in enumerate(forms):
+        cur = []
+        for m in f["members"]:
+            e = m["_enemy"]
+            # **OFF THE ENEMY'S RIGHT EDGE, VERTICALLY CENTRED.** 020-E §4.3:
+            # the cursor must point TOWARD the enemy and must not sit behind
+            # or underneath its artwork. Enemies are on the left and the party
+            # on the right, so the cursor goes between them and points left --
+            # which is the artwork's own direction, so no flip. It used to sit
+            # to the LEFT of the enemy, where it pointed away from it.
+            cur += [m["col"] * 8 + e["_w"] * 8,
+                    m["row"] * 8 + e["_h"] * 4 - 4]
+        L.append(f"bt_form_cursor_{i}:")
+        L.append(f"        .byte {len(f['members'])}   ; enemy count")
+        L += byte_rows(cur, 16)
+        L.append(f"bt_form_name_{i}:")
+        L.append(f'        .byte "{padded(f["name"])}", 0')
+        L.append("")
+    L.append(f"BT_FORM_MAX_ENEMIES   = {maxmem}")
+
+    # THE BACKGROUND CHR UNIT EACH SCENE NEEDS IN R0, indexed the same way as
+    # the tile lists. §7's "simultaneously mapped background CHR capacity" is
+    # exactly this table's reason for existing: what binds is one 2 KiB
+    # window, not the total.
+    nf = len(forms)
+    L.append("bt_scene_chr:")
+    L.append("        .byte " + ", ".join(
+        str(b["_chr_units"][sc["bank"]])
+        for sc in sorted(b["_scenes"], key=lambda x: (x["env"], x["form"]))))
+    L.append("bt_scene_tiles_lo:")
+    L.append("        .byte " + ", ".join(
+        f"<bt_scene_tiles_{e}_{f}" for e in range(len(envs))
+        for f in range(nf)))
+    L.append("bt_scene_tiles_hi:")
+    L.append("        .byte " + ", ".join(
+        f">bt_scene_tiles_{e}_{f}" for e in range(len(envs))
+        for f in range(nf)))
+    L.append("bt_form_cursor_lo:")
+    L.append("        .byte " + ", ".join(f"<bt_form_cursor_{i}" for i in range(len(forms))))
+    L.append("bt_form_cursor_hi:")
+    L.append("        .byte " + ", ".join(f">bt_form_cursor_{i}" for i in range(len(forms))))
+    L.append("bt_form_name_lo:")
+    L.append("        .byte " + ", ".join(f"<bt_form_name_{i}" for i in range(len(forms))))
+    L.append("bt_form_name_hi:")
+    L.append("        .byte " + ", ".join(f">bt_form_name_{i}" for i in range(len(forms))))
+    L += ["", ".popseg", ""]
+    return "\n".join(L) + "\n"
+
+
 def build_chr(ts: dict, tiles: dict, chr_bytes: int,
               ss: dict = None, frames: dict = None, order: list = None,
-              anim: dict = None, font: dict = None) -> bytes:
+              anim: dict = None, font: dict = None,
+              battle: dict = None) -> bytes:
     """The whole 256 KiB CHR image.
 
     Units 0-3 are the background pattern table and hold the tileset. Unit 4
@@ -2454,6 +3663,42 @@ def build_chr(ts: dict, tiles: dict, chr_bytes: int,
             off = at + (code - FONT_FIRST_CHAR) * TILE_BYTES
             data[off:off + TILE_BYTES] = tile
 
+        # ---- 020-E.1 §2: A SECOND FONT SET, DRAWN IN COLOUR 2 ----
+        # The active party member's NAME is highlighted. Doing it with the
+        # attribute table is impossible cleanly: the four member rows are tile
+        # rows 24-27 and a quadrant is TWO tile rows, so quadrant 24-25 covers
+        # ROWAN *and* SABLE -- highlighting one would recolour its neighbour,
+        # which §2 forbids.
+        #
+        # So the highlight is a different COLOUR INDEX in the SAME palette,
+        # which §2 names as the preferred implementation: an alternate glyph
+        # set identical in shape and drawn in colour 2 instead of colour 1.
+        # **NO ATTRIBUTE BYTE CHANGES AT ALL** -- only the tile index does.
+        #
+        # The UI palette is `0F 30 10 00` and the interface frame tiles use
+        # only colour indices 0 and 1 (measured), so entry 2 was unused and
+        # becomes the highlight colour. Nothing existing changes appearance.
+        #
+        # A 1-bit glyph has its pixels in plane 0; colour 2 is plane 1, so the
+        # alternate tile is the same bitmap with the planes SWAPPED. That is
+        # why this needs no second artwork source and cannot drift from the
+        # first: it is the same glyph.
+        alt = FONT_TILE_ALT_BASE * TILE_BYTES
+        if FONT_TILE_ALT_BASE + len(font) > 256:
+            raise AssetError(
+                f"the highlight font needs tiles {FONT_TILE_ALT_BASE}.."
+                f"{FONT_TILE_ALT_BASE + len(font) - 1}, past 255")
+        if FONT_TILE_ALT_BASE < FONT_TILE_BASE + len(font):
+            raise AssetError(
+                f"the highlight font at tile {FONT_TILE_ALT_BASE} overlaps "
+                f"the normal font, which ends at tile "
+                f"{FONT_TILE_BASE + len(font) - 1}")
+        for code, tile in sorted(font.items()):
+            off = alt + (code - FONT_FIRST_CHAR) * TILE_BYTES
+            # plane 0 -> plane 1: the same shape in colour 2
+            data[off:off + 8] = bytes(8)
+            data[off + 8:off + TILE_BYTES] = tile[:8]
+
     #: The 2 KiB R0 window as frame 0 built it, kept for the copies below.
     # UNITS 0-1 ONLY, which is why the font in units 2-3 is identical in every
     # animation bank by construction.
@@ -2490,6 +3735,73 @@ def build_chr(ts: dict, tiles: dict, chr_bytes: int,
                 at = index * TILE_BYTES
                 window[at:at + TILE_BYTES] = pattern
             data += window
+
+    # ---- M2-D: the battle scene's own CHR ----
+    # TWO SEPARATE PLACEMENTS, because they go to different pattern tables.
+    # The background pair is what the scene maps into R0; the sprite unit is
+    # what it maps into R2. R1 -- the FONT -- is deliberately untouched, which
+    # is §4's "preserve the R1 text-font contract": the font stays readable
+    # inside a battle without being duplicated into a battle bank.
+    if battle is not None:
+        # ONE 2 KiB WINDOW PER BACKGROUND BANK, EMITTED IN ADDRESS ORDER.
+        # The shared terrain and interface occupy the same indices in every
+        # one, so a single environment tile map serves every formation; the
+        # rest of each window is that bank's enemy tiles. Bank 0 sits at CHR
+        # unit 14, BELOW the sprite region at 16-19, and any further bank
+        # above it -- so the sprites are emitted BETWEEN them. Emitting both
+        # background banks first ran straight into the sprite emitter's own
+        # overlap check, correctly and loudly.
+        def emit_bg_bank(bi, acc):
+            unit = battle["_chr_units"][bi]
+            start = unit * CHR_UNIT_BYTES
+            if start < len(acc):
+                raise AssetError(
+                    f"{battle['_path']}: battle background bank {bi} at CHR "
+                    f"unit {unit} starts at {start}, inside data already "
+                    f"emitted ({len(acc)} bytes)")
+            acc += bytes(start - len(acc))
+            # A bank's order is SHARED TILE NAMES followed by COMPOSITE
+            # KEYS, and the two are looked up differently: a shared tile is
+            # authored artwork, a composite was built at validation time.
+            for entry in battle["_banks"][bi]["order"]:
+                if isinstance(entry, str):
+                    acc += encode_tile(battle["_tiles"][entry])
+                else:
+                    acc += battle["_pattern_of"][entry]
+            end = start + 2 * CHR_UNIT_BYTES
+            if len(acc) > end:
+                raise AssetError(
+                    f"{battle['_path']}: background bank {bi} overflows its "
+                    f"2 KiB window at CHR units {unit}-{unit + 1}")
+            acc += bytes(end - len(acc))
+
+        emit_bg_bank(0, data)
+
+        start = BT_CHR_SPR_UNIT * CHR_UNIT_BYTES
+        if start < len(data):
+            raise AssetError(
+                f"{battle['_path']}: the battle sprite region at CHR unit "
+                f"{BT_CHR_SPR_UNIT} starts at {start}, inside data already "
+                f"emitted")
+        data += bytes(start - len(data))
+        # EVERY CHARACTER'S POSES, IN SLOT ORDER, THEN THE ICONS. The order is
+        # the contract bt_pose_tile was emitted against.
+        for sheet in battle["_chars"]:
+            for name in sheet:
+                data += encode_battle_frame(sheet[name])
+        for name in battle["_icons"]:
+            data += encode_tile(battle["_icons"][name])
+        end = start + BT_CHR_SPR_UNITS * CHR_UNIT_BYTES
+        if len(data) > end:
+            raise AssetError(
+                f"{battle['_path']}: the battle sprite tiles overflow CHR "
+                f"units {BT_CHR_SPR_UNIT}.."
+                f"{BT_CHR_SPR_UNIT + BT_CHR_SPR_UNITS - 1}")
+        data += bytes(end - len(data))
+
+        # The background banks ABOVE the sprite region -- 020-C §4's 80x80.
+        for bi in range(1, len(battle["_chr_units"])):
+            emit_bg_bank(bi, data)
 
     data += bytes(chr_bytes - len(data))
     return bytes(data)
@@ -2632,8 +3944,13 @@ def main() -> int:
         roster = load_characters(root)
         chars = validate_characters(roster)
 
+        # M2-D: the battle scene's resources. Also after the font, for the
+        # same reason -- an environment or formation name is drawn with it.
+        battle = validate_battle(load_battle(root), root)
+
         chr_data = build_chr(ts, tiles, cfg["chr_rom_bytes"],
-                             ss, sprite_frames, sprite_order, anim, font)
+                             ss, sprite_frames, sprite_order, anim, font,
+                             battle)
         verify_animation_banks(chr_data, anim, ts)
     except AssetError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -2646,7 +3963,31 @@ def main() -> int:
     write_if_changed(out / "world_defs.inc",
                      emit_defs_inc(ts, maps, limits, ss, sprite_order, anim))
     write_if_changed(out / "world_text.inc", emit_text_inc(font))
-    write_if_changed(out / "world_party.inc", emit_party_inc(roster, chars))
+    # TWO FILES, AND THE SPLIT IS LOAD BEARING. `world_party.inc` holds
+    # CONSTANTS ONLY and any module may include it; `world_party_data.inc`
+    # holds the tables and is included by party.s ALONE. Including a
+    # data-bearing generated file twice would emit a second copy of every
+    # table and the link would fail on duplicate labels -- which is exactly
+    # what happened when battle.s first needed PTY_CHAR_COUNT.
+    _party = emit_party_inc(roster, chars)
+    _const, _data = _party.split("BT_SPLIT_MARKER\n", 1)
+    _const += ("\n; The tables themselves are in world_party_data.inc, which\n"
+               "; ONLY src/world/party.s includes. A module that needs a name\n"
+               "; or a definition reads it through these globals.\n"
+               ".global chardef_name_z, chardef_start_id, chardef_level\n"
+               ".global chardef_hpmax_lo, chardef_hpmax_hi\n"
+               ".global chardef_mpmax_lo, chardef_mpmax_hi\n"
+               ".global chardef_atk, chardef_def, chardef_agi, chardef_mag\n"
+               ".global chardef_eq_wep, chardef_eq_arm, chardef_eq_acc\n"
+               ".global chardef_sprite, chardef_name\n")
+    write_if_changed(out / "world_party.inc", _const)
+    write_if_changed(out / "world_party_data.inc", _data)
+    # SPLIT, like the party include and for the same reason: battle_entry.s
+    # needs the CONSTANTS and must not get a second copy of the tables.
+    _battle = emit_battle_inc(battle)
+    _bconst, _bdata = _battle.split("BT_SPLIT_MARKER\n", 1)
+    write_if_changed(out / "world_battle.inc", _bconst)
+    write_if_changed(out / "world_battle_data.inc", _bdata)
 
     if not a.quiet:
         tile_bytes = len(ts["tiles"]) * TILE_BYTES
@@ -2660,6 +4001,69 @@ def main() -> int:
               f"{SPRITE_PIXELS}x{SPRITE_PIXELS} "
               f"({len(sprite_order) * SPRITE_TILES} native tiles, "
               f"{sprite_bytes} bytes of CHR unit {ss['chr_unit']})")
+        # ---- THE BATTLE SCENE: 020-C §8 and 020-D §4 and §6 ----
+        # Actual dimensions, tile allocations, CHR consumption and the figure
+        # that binds -- SIMULTANEOUSLY MAPPED background CHR, one 2 KiB window
+        # at a time.
+        cap = 2 * CHR_UNIT_BYTES // TILE_BYTES
+        nb = len(battle["_banks"])
+        shared = len(battle["_shared_order"])
+        print(f"  battle {battle['_name']}: {len(battle['_tiles'])} authored "
+              f"background tiles, {shared} shared terrain + interface, "
+              f"{len(battle['_pattern_of'])} composited patterns, in {nb} "
+              f"background CHR bank{'s' if nb > 1 else ''} "
+              f"({nb * 2 * CHR_UNIT_BYTES} bytes of CHR)")
+        for bi, bank in enumerate(battle["_banks"]):
+            unit = battle["_chr_units"][bi]
+            used = len(bank["order"])
+            here = [f"{battle['environments'][sc['env']]['name']}/"
+                    f"{battle['formations'][sc['form']]['name']}"
+                    for sc in battle["_scenes"] if sc["bank"] == bi]
+            print(f"    bg bank {bi}: CHR units {unit}-{unit + 1}, "
+                  f"{used} of {cap} tiles ({100.0 * used / cap:.1f}%), "
+                  f"{used * TILE_BYTES} of {2 * CHR_UNIT_BYTES} bytes -- "
+                  f"{', '.join(here)}")
+        for e in battle["enemies"]:
+            cells = e["_w"] * e["_h"]
+            k = e["_cells"]
+            ink = e["_ink"]
+            print(f"    enemy {e['name']}: {e['_w'] * 8}x{e['_h'] * 8} px "
+                  f"({e['_w']}x{e['_h']} tiles), palette {e['palette']}, "
+                  f"cells {cells} = {k.get('opaque', 0)} opaque + "
+                  f"{k.get('partial', 0)} partial + {k.get('clear', 0)} "
+                  f"CLEAR, artwork bounds {ink['w']}x{ink['h']} px at "
+                  f"({ink['x']},{ink['y']}), {ink['fill']:.0f}% ink, "
+                  f"class {e['_class']}")
+        for sc in battle["_scenes"]:
+            env = battle["environments"][sc["env"]]["name"]
+            f = battle["formations"][sc["form"]]
+            span = f["_span"]
+            print(f"    scene {env}/{f['name']}: {len(f['members'])} "
+                  f"enemy(s), bg bank {sc['bank']} (CHR unit "
+                  f"{battle['_chr_units'][sc['bank']]}), "
+                  f"{len(sc['cells'])} VRAM writes of "
+                  f"{sum(sc['kinds'].values())} cells, "
+                  f"{len(sc['keys'])} distinct tiles, "
+                  f"{sc['bank_tiles']} of {cap} mapped, span "
+                  f"{span['w']}x{span['h']} tiles at "
+                  f"({span['x']},{span['y']})")
+        for f in battle["formations"]:
+            for m in f["members"]:
+                e = m["_enemy"]
+                print(f"      {f['name']:11s} {e['name']:9s} "
+                      f"{e['_w'] * 8}x{e['_h'] * 8} at tile "
+                      f"({m['col']},{m['row']}) = px "
+                      f"({m['col'] * 8},{m['row'] * 8})")
+        for env in battle["environments"]:
+            rows = {}
+            for (c, r), v in env["_pal_of"].items():
+                if r < BT_FIELD_ROWS:
+                    rows.setdefault(v, []).append(r)
+            detail = ", ".join(
+                f"palette {v} on tile rows {min(rs)}-{max(rs) + 1}"
+                for v, rs in sorted(rows.items()))
+            print(f"    environment {env['name']}: {detail}")
+
         bank = cfg["prg_bank_size"]
         table = len(maps) * MAP_TABLE_ENTRY_BYTES
         total = table

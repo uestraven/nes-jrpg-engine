@@ -4016,11 +4016,35 @@ class HostProductionFont(unittest.TestCase):
         span = len(self.font()) * gw.TILE_BYTES
         self.assertNotEqual(data[at:at + span], bytes(span),
                             "the font is not in the background window")
-        # Unit 3 beyond the font is still zero.
-        end = at + span
+        # ---- AND THE HIGHLIGHT SET FOLLOWS IT ---- 020-E.1 §2.
+        # The active party member's name is drawn in a SECOND glyph set, the
+        # same shapes one colour index over, so a name can change colour
+        # without any attribute byte moving. Both sets share R1's window,
+        # which is what keeps them stable under animated water.
+        alt = gw.FONT_TILE_ALT_BASE * gw.TILE_BYTES
+        self.assertGreaterEqual(alt, at + span,
+                                "the highlight set overlaps the normal font")
+        self.assertNotEqual(data[alt:alt + span], bytes(span),
+                            "the highlight glyph set was not emitted")
+        # THE SAME SHAPES, PLANE-SWAPPED. A 1-bit glyph has its pixels in
+        # plane 0 and colour 2 is plane 1, so the alternate tile is the
+        # normal one with the planes exchanged -- which is why the two cannot
+        # drift apart: they are one artwork.
+        for i in range(len(self.font())):
+            a0 = at + i * gw.TILE_BYTES
+            a1 = alt + i * gw.TILE_BYTES
+            with self.subTest(glyph=i):
+                self.assertEqual(data[a1:a1 + 8], bytes(8),
+                                 "the highlight glyph has plane-0 pixels")
+                self.assertEqual(data[a1 + 8:a1 + 16], data[a0:a0 + 8],
+                                 "the highlight glyph is not the same shape")
+        # Nothing follows either set inside units 2-3.
+        end = alt + span
         bg = gw.BACKGROUND_UNITS * gw.CHR_UNIT_BYTES
+        self.assertLessEqual(end, bg,
+                             "the highlight set runs past R1's window")
         self.assertEqual(data[end:bg], bytes(bg - end),
-                         "something follows the font inside units 2-3")
+                         "something follows the two font sets in units 2-3")
 
     def test_the_tileset_region_is_untouched_by_the_font(self):
         """§3: the sprite graphics and the water banks must remain unchanged,
@@ -4532,17 +4556,38 @@ class HostPartyStateContract(unittest.TestCase):
         self.assertEqual(int(m.group(1), 16), 166,
                          "zero page grew; M2-C takes none of it")
 
-    def test_the_linked_bss_is_the_recorded_figure(self):
+    #: WHO ALLOCATED WHAT, in order. The BSS total is the SUM of these, and
+    #: naming the terms is the whole point: this test pinned the total at
+    #: 670 and M2-D's approved 16 bytes failed it, which told a reader
+    #: nothing about which allocation had changed. A later milestone adds a
+    #: ROW here rather than editing a magic number -- and if the sum stops
+    #: matching the linker, the diff says exactly which term is wrong.
+    BSS_CONTRIBUTIONS = (
+        ("through M2-B", 589),
+        ("M2-C party state", 81),
+        ("M2-D battle scene state", 16),
+    )
+
+    def test_the_linked_bss_is_the_sum_of_its_recorded_allocations(self):
         if not WORLD_MAP_FILE.exists():
             self.skipTest("run `make world` first")
         m = re.search(r"^BSS\s+\w+\s+\w+\s+([0-9A-F]{6})",
                       WORLD_MAP_FILE.read_text(), re.M)
         bss = int(m.group(1), 16)
-        self.assertEqual(bss, 670,
-                         f"BSS is {bss}; M2-B left it at 589 and the party "
-                         f"arrays add exactly 81")
+        want = sum(n for _, n in self.BSS_CONTRIBUTIONS)
+        self.assertEqual(
+            bss, want,
+            f"the linker says BSS is {bss} and the recorded allocations sum "
+            f"to {want}: "
+            + ", ".join(f"{label} {n}"
+                        for label, n in self.BSS_CONTRIBUTIONS)
+            + ". An allocation has been made without being recorded, or a "
+              "recorded one has changed size.")
         free = 2048 - (166 + 256 + 256 + 256 + bss)
-        self.assertEqual(free, 444)
+        self.assertEqual(
+            free, 428,
+            f"free internal RAM is {free}; decision 0005 records 428 after "
+            f"M2-D's 16-byte draw")
 
     def test_the_reservation_draw_is_inside_its_authorisation(self):
         """§3 approves at most 124 bytes and requires the surplus be left
@@ -4735,3 +4780,1642 @@ class HostIsolatedBuildTargets(unittest.TestCase):
                 f"isolated_build.sh builds {target} expecting {rom}, but the "
                 f"Makefile's {var.group(1)} is "
                 f"{names.get(var.group(1))!r}")
+
+
+class HostGeneratedIncludePlacement(unittest.TestCase):
+    """A generated include that carries DATA must place it deliberately.
+
+    THE DEFECT THIS PREVENTS HAPPENED TWICE. ca65 emits data into whatever
+    segment is current, and a generated include is included at the TOP of a
+    module -- before its first `.segment` -- so `.byte` tables land in the
+    default segment, which is `CODE`: the fixed, always-mapped code segment
+    and the scarcest space in the project. M2-C put **86 bytes** of character
+    definitions there before it was noticed; M2-D would have put the battle
+    tables there too.
+
+    Decision record 0005 §2 is the writeup. Two things make it safe and both
+    are checked here: the data is wrapped in `.pushseg`/`.popseg` around an
+    explicit `.segment`, and each data-bearing include has EXACTLY ONE
+    including module -- because including one twice emits two copies of every
+    table and fails the link on duplicate labels.
+    """
+
+    GEN = REPO / "build" / "generated"
+
+    def generated(self):
+        if not self.GEN.is_dir():
+            self.skipTest("run `make world-assets` first")
+        return sorted(p for p in self.GEN.glob("*.inc"))
+
+    @staticmethod
+    def carries_data(text):
+        """Does this include emit bytes AT THE POINT OF INCLUSION?
+
+        Three things are deliberately not data:
+          * a `.byte` inside a comment;
+          * a constant definition;
+          * **a `.byte` inside a `.macro` body** -- it emits where the macro
+            is EXPANDED, not where the file is included, so the including
+            module chooses the segment. `build_id.inc` is exactly that and
+            the first version of this test failed on it, which was the test
+            being wrong rather than the file.
+        """
+        in_macro = False
+        for line in text.splitlines():
+            code = line.split(";", 1)[0].strip()
+            if code.startswith(".macro"):
+                in_macro = True
+                continue
+            if code.startswith(".endmacro"):
+                in_macro = False
+                continue
+            if in_macro:
+                continue
+            if code.startswith((".byte", ".word", ".res", ".addr")):
+                return True
+        return False
+
+    def test_every_data_bearing_include_names_a_segment_before_its_data(self):
+        """THE INVARIANT IS "A SEGMENT IS NAMED FIRST", NOT ".pushseg".
+
+        The defect was the ABSENCE of any segment directive, so the data took
+        whatever segment the including module was in. Two different shapes
+        fix it and both are correct:
+
+          * `world_maps.inc` declares `.segment "RESMAP"` outright, because
+            the module including it has nothing of its own afterwards;
+          * `world_party_data.inc` uses `.pushseg` / `.segment` / `.popseg`,
+            because it is included at the TOP of a module that then declares
+            its own segments and must get them back.
+
+        The first version of this test demanded `.pushseg` from both and
+        failed on `world_maps.inc` -- the test being wrong, not the file. So
+        what is required is a named segment before the first data directive,
+        and balance IF the file pushes.
+        """
+        checked = 0
+        for path in self.generated():
+            text = path.read_text()
+            if not self.carries_data(text):
+                continue
+            checked += 1
+            first_data, first_seg = None, None
+            in_macro = False
+            for i, line in enumerate(text.splitlines()):
+                code = line.split(";", 1)[0].strip()
+                if code.startswith(".macro"):
+                    in_macro = True
+                elif code.startswith(".endmacro"):
+                    in_macro = False
+                elif in_macro:
+                    continue
+                elif code.startswith(".segment") and first_seg is None:
+                    first_seg = i
+                elif (code.startswith((".byte", ".word", ".res", ".addr"))
+                        and first_data is None):
+                    first_data = i
+            self.assertIsNotNone(
+                first_seg,
+                f"{path.name} emits data and never names a segment, so its "
+                f"tables land in whichever segment the including module "
+                f"happened to be in -- CODE, at the top of a file. That cost "
+                f"M2-C 86 bytes of the fixed code segment.")
+            self.assertLess(
+                first_seg, first_data,
+                f"{path.name} emits data at line {first_data} BEFORE naming a "
+                f"segment at line {first_seg}")
+            self.assertEqual(
+                text.count(".pushseg"), text.count(".popseg"),
+                f"{path.name} has unbalanced .pushseg/.popseg")
+        self.assertGreater(
+            checked, 0,
+            "no generated include carries data, so this test checked "
+            "nothing -- the generated directory or the data directives moved")
+
+    def test_every_data_bearing_include_has_exactly_one_includer(self):
+        """Two includers means two copies of every table.
+
+        That is not a style point: it is a link failure on duplicate labels,
+        and it is what happened the moment a second module needed
+        `PTY_CHAR_COUNT`. The fix was to split each resource into a
+        constants include anyone may take and a data include exactly one
+        module takes.
+        """
+        sources = list((REPO / "src").rglob("*.s"))
+        self.assertGreater(len(sources), 10, "the source tree moved")
+        for path in self.generated():
+            if not self.carries_data(path.read_text()):
+                continue
+            includers = [p.relative_to(REPO).as_posix() for p in sources
+                         if f'.include "{path.name}"' in p.read_text()]
+            self.assertEqual(
+                len(includers), 1,
+                f"{path.name} carries data and is included by "
+                f"{len(includers)} module(s) {includers}; a data-bearing "
+                f"generated include must have exactly one, or every table is "
+                f"emitted once per includer")
+
+    def test_the_constants_halves_carry_no_data(self):
+        """The counterpart: a constants include must be safe to take anywhere.
+
+        If one ever gained a `.byte`, any module including it would silently
+        acquire a copy of that data -- which is the original defect wearing a
+        different hat.
+        """
+        for name in ("world_party.inc", "world_battle.inc", "world_text.inc"):
+            path = self.GEN / name
+            if not path.exists():
+                self.skipTest(f"run `make world-assets` first ({name})")
+            self.assertFalse(
+                self.carries_data(path.read_text()),
+                f"{name} is the constants half and may be included by any "
+                f"module, so it must emit no data at all")
+
+
+class HostFixtureResourceTrees(unittest.TestCase):
+    """Every resource directory the compiler requires exists in every tree.
+
+    THIRD OCCURRENCE OF THE SAME SHAPE. `characters/` broke both isolated
+    fixture builds in M2-C and `battle/` broke them again in M2-D. The
+    fixture trees carry SYMLINKS into assets/world so a fixture cannot drift
+    onto artwork the engine does not ship, which makes a new resource
+    directory a two-place change. Decision record 0005 §3.
+    """
+
+    TREES = ("axis-world", "capacity-world")
+
+    def test_every_fixture_tree_has_every_resource_directory(self):
+        root = REPO / "assets" / "world"
+        wanted = {p.name for p in root.iterdir() if p.is_dir()}
+        self.assertIn("battle", wanted)
+        self.assertIn("characters", wanted)
+        for tree in self.TREES:
+            d = REPO / "tests" / "fixtures" / tree
+            if not d.is_dir():
+                self.skipTest(f"{tree} is missing")
+            have = {p.name for p in d.iterdir()}
+            missing = wanted - have
+            self.assertEqual(
+                missing, set(),
+                f"tests/fixtures/{tree} is missing {sorted(missing)}; the "
+                f"asset compiler requires every resource directory and the "
+                f"fixture build fails without it")
+
+    def test_the_shared_resources_are_symlinks(self):
+        """So a fixture cannot drift onto content the engine does not ship."""
+        for tree in self.TREES:
+            for name in ("characters", "battle"):
+                p = REPO / "tests" / "fixtures" / tree / name
+                if not p.exists():
+                    self.skipTest(f"{tree}/{name} is missing")
+                self.assertTrue(
+                    p.is_symlink() or any(c.is_symlink()
+                                          for c in p.iterdir()),
+                    f"tests/fixtures/{tree}/{name} is neither a symlink nor "
+                    f"a directory of symlinks, so it can drift from the "
+                    f"shipped resources")
+
+
+class HostBattleSceneContract(unittest.TestCase):
+    """M2-D's battle scene, as source and as the linked artifact.
+
+    ASSIGNMENT 020 §4, §7, §9 and §10.
+    """
+
+    SRC = REPO / "src" / "world" / "battle.s"
+    ENTRY = REPO / "src" / "world" / "battle_entry.s"
+    INC = REPO / "src" / "world" / "world.inc"
+    RAM = REPO / "src" / "world" / "ram_world.s"
+
+    @staticmethod
+    def code_only(path):
+        out = []
+        for line in path.read_text().splitlines():
+            code = line.split(";", 1)[0]
+            if code.strip():
+                out.append(code)
+        return "\n".join(out)
+
+    # ---- §4: bank discipline ----------------------------------------------
+
+    def test_the_scene_body_is_in_a_switchable_bank(self):
+        """§4: substantial battle execution in appropriate switchable banks."""
+        self.assertRegex(self.SRC.read_text(), r'\.segment\s+"BANK\d\d"')
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        self.assertIn("battle.o:", WORLD_MAP_FILE.read_text())
+
+    def test_the_scene_body_never_makes_a_far_call(self):
+        """§4 forbids nested far calls, and nesting is DESIGNED SAFE AND NOT
+        QUALIFIED -- BANKED_EXECUTION.md. The scene body runs INSIDE a far
+        call, so one of its own would nest."""
+        code = self.code_only(self.SRC)
+        for name in ("far_call", "far_bank", "far_addr", "far_retv"):
+            self.assertNotIn(
+                name, code,
+                f"battle.s names {name}; the scene body runs inside a far "
+                f"call and a second one would nest")
+
+    def test_no_single_path_makes_two_far_calls(self):
+        """§4: one far call per frame, and NEVER a nested one.
+
+        **COUNTING THE SITES IN THE FILE WAS THE WRONG TEST.** The first
+        version pinned the total at two -- compose and the per-frame call --
+        and adding `battle_apply_palettes` for the battle's own fade made it
+        three, so a legitimate addition failed a gate. The number of entry
+        points is not the invariant.
+
+        What IS the invariant: no single `.proc` makes two far calls, so no
+        one path can have a second in flight while the first is running; and
+        the per-frame path makes exactly one. That holds however many entry
+        points the lifecycle grows.
+        """
+        code = self.code_only(self.ENTRY)
+        procs = re.findall(r"^\.proc (\w+)\n(.*?)^\.endproc",
+                           code + "\n", re.M | re.S)
+        self.assertGreaterEqual(len(procs), 4, "battle_entry.s has no procs")
+        callers = {}
+        for name, body in procs:
+            n = body.count("jsr far_call") + body.count("jmp far_call")
+            if n:
+                callers[name] = n
+            self.assertLessEqual(
+                n, 1,
+                f"{name} makes {n} far calls; one path with two risks the "
+                f"nesting §4 forbids")
+        self.assertIn("battle_frame", callers,
+                      "the per-frame path makes no far call at all")
+        self.assertEqual(callers["battle_frame"], 1)
+
+    def test_the_scene_body_never_reads_the_exploration_tileset(self):
+        """Window A holds the BATTLE bank while the scene runs, so the
+        tileset is not addressable: `column_metatile`, `row_metatile`,
+        `world_palette_at` and `player_terrain_at` all read through it and
+        would return battle code."""
+        code = self.code_only(self.SRC)
+        for name in ("column_metatile", "row_metatile", "world_palette_at",
+                     "player_terrain_at", "stream_update", "stream_column",
+                     "stream_row"):
+            self.assertNotIn(
+                name, code,
+                f"battle.s names {name}, which reads through window A")
+
+    def test_the_battle_loop_suspends_every_exploration_subsystem(self):
+        """§4: suspend exploration movement, NPC updates, scrolling and water.
+
+        NOT BY A FLAG -- by not calling them. A guard can be forgotten; a
+        loop that never names the routine cannot be.
+        """
+        code = self.code_only(self.ENTRY)
+        body = code[code.index(".proc battle_enter"):]
+        body = body[:body.index(".endproc")]
+        for name in ("water_tick", "player_update", "ent_update_all",
+                     "camera_update", "stream_update", "npc_tick",
+                     "interact_update", "ent_draw_all", "player_draw"):
+            self.assertNotIn(
+                name, body,
+                f"the battle loop calls {name}; exploration must not run "
+                f"concurrently with the battle scene")
+
+    def test_the_r1_font_window_is_never_written(self):
+        """§4: preserve the R1 text-font contract."""
+        code = self.code_only(self.SRC)
+        self.assertIn("MMC3_CHR_SPR_R2", code,
+                      "the scene does not map its sprite unit")
+        # R1 is register index 1; the scene must set only 0 and R2.
+        regs = re.findall(r"ldx #(\S+)\s*\n\s*jsr mmc3_set_chr_reg", code)
+        self.assertNotIn("1", regs,
+                         "the battle scene writes MMC3 R1, which holds the "
+                         "production font in CHR units 2-3")
+
+    # ---- §7: the character contract ---------------------------------------
+
+    def test_the_battle_metasprite_is_six_sprites(self):
+        ms = REPO / "src" / "world" / "metasprite.s"
+        self.assertIn(".proc ms_draw_16x24_at", ms.read_text())
+        body = ms.read_text()
+        body = body[body.index(".proc ms_draw_16x24_at"):]
+        body = body[:body.index(".endproc")]
+        self.assertIn("adc #6", body,
+                      "ms_draw_16x24_at does not reserve six OAM slots")
+
+    def test_the_overworld_character_size_is_unchanged(self):
+        """§7: preserve the existing overworld renderer and dimensions."""
+        self.assertEqual(support.SPRITE_PIXELS if hasattr(support,
+                         "SPRITE_PIXELS") else 16, 16)
+        ms = (REPO / "src" / "world" / "metasprite.s").read_text()
+        self.assertIn(".proc ms_draw_16x16_at", ms,
+                      "the 16x16 overworld metasprite is gone")
+
+    def test_the_clip_constants_are_shared_by_every_size(self):
+        """Three metasprite sizes now exist and a clip constant copied into
+        each is the shape this project has been bitten by. MS_CLIP_X and
+        MS_CLIP_Y are named in world.inc; neither proc may spell the number
+        out again."""
+        ms = self.code_only(REPO / "src" / "world" / "metasprite.s")
+        for literal in ("#249", "#240"):
+            self.assertNotIn(
+                literal, ms,
+                f"metasprite.s contains the bare clip literal {literal}; use "
+                f"MS_CLIP_X / MS_CLIP_Y so the three sizes cannot drift")
+        inc = self.INC.read_text()
+        self.assertIn("MS_CLIP_X           = 249", inc)
+        self.assertIn("MS_CLIP_Y           = 240", inc)
+
+    # ---- §9 and §14: no mechanic, no party write --------------------------
+
+    def test_no_command_writes_party_state(self):
+        """§9: no command may alter party HP, MP, experience, inventory or
+        progression. §14 excludes every mechanic."""
+        code = self.code_only(self.SRC)
+        self.assertIn("party_get", code,
+                      "the scene does not read party state at all, so the "
+                      "status panel cannot be showing it")
+        self.assertNotIn(
+            "party_put", code,
+            "battle.s names party_put; a demonstration interface must not "
+            "alter party state")
+        for name in ("party_add", "party_remove", "party_init",
+                     "party_clear"):
+            self.assertNotIn(name, code, f"battle.s names {name}")
+
+    def test_every_battle_string_is_within_the_renderer_bound(self):
+        """WTEXT_MAX IS 16 AND NINE MESSAGES WERE LONGER.
+
+        `wtext_check` refuses a longer string as a caller bug rather than
+        truncating it, so the symptom was `wtext_bad` climbing to 9 with the
+        message line blank -- not a clipped message. An emulated test asserts
+        wtext_bad is zero; this one catches it at build time.
+        """
+        src = self.SRC.read_text()
+        strings = re.findall(r'^\w+:\s*\.byte "([^"]*)"', src, re.M)
+        self.assertGreater(len(strings), 15, "the battle strings moved")
+        for text in strings:
+            with self.subTest(text=text):
+                self.assertLessEqual(
+                    len(text), support.WTEXT_MAX,
+                    f"{text!r} is {len(text)} characters; WTEXT_MAX is "
+                    f"{support.WTEXT_MAX} and a longer string is REFUSED")
+                for ch in text:
+                    self.assertTrue(
+                        32 <= ord(ch) <= 94,
+                        f"{text!r} contains {ch!r}, which the production font "
+                        f"has no glyph for")
+
+    def test_the_message_clear_respects_the_same_bound(self):
+        """A FILL GOES THROUGH THE SAME CHECK, which the first version missed:
+        a single 30-tile clear was refused and the line never cleared."""
+        body = self.code_only(self.SRC)
+        # **THE CLEAR MOVED TO `bt_message_write`** -- 020-E made publication
+        # deferred, because the 66-byte menu column and a 30-byte message line
+        # together exceed the 84-byte budget. `bt_message` now records the id
+        # and raises a flag; the write happens in its own routine.
+        body = body[body.index(".proc bt_message_write"):]
+        body = body[:body.index(".endproc")]
+        counts = [int(m) for m in re.findall(r"ldy #(\d+)", body)]
+        self.assertTrue(counts, "bt_message_write issues no clear at all")
+        for n in counts:
+            self.assertLessEqual(
+                n, support.WTEXT_MAX,
+                f"bt_message_write clears {n} tiles in one call and WTEXT_MAX "
+                f"is {support.WTEXT_MAX}; the fill would be refused")
+
+    # ---- §10: the allocation ----------------------------------------------
+
+    def test_the_scene_state_is_exactly_sixteen_bytes(self):
+        """§10 and decision 020-A as amended."""
+        ram = self.RAM.read_text()
+        block = ram[ram.index("bt_phase:"):]
+        names = re.findall(r"^(bt_\w+):\s*\.res (PTY_MAX|\d+)", block, re.M)
+        total = sum(support.PTY_MAX if n == "PTY_MAX" else int(n)
+                    for _, n in names)
+        self.assertEqual(
+            total, 16,
+            f"the battle scene state is {total} bytes; decision 020-A "
+            f"approved 16")
+        self.assertIn(
+            ".assert (bt_ehit + 1 - bt_phase) = 16", ram,
+            "the 16-byte allocation is not asserted in the assembler")
+
+    def test_the_return_state_costs_no_ram(self):
+        """The zero-byte return architecture: no saved copy of the map,
+        position, facing, camera or suppression state exists."""
+        ram = self.RAM.read_text()
+        for forbidden in ("bt_ret_", "bt_save_", "bt_cam_", "bt_map"):
+            self.assertNotIn(
+                f"{forbidden}", ram,
+                f"{forbidden} is allocated; return replays the live player "
+                f"variables through the existing entry_* record")
+        entry = self.code_only(self.ENTRY)
+        for name in ("entry_mt_x", "entry_mt_y", "entry_dir", "entry_valid"):
+            self.assertIn(name, entry,
+                          f"battle_restore does not use {name}")
+
+    def test_no_new_zero_page_and_no_second_oam_or_queue(self):
+        """§10 forbids overlaying zero page, a second VRAM queue and a second
+        OAM buffer."""
+        self.assertNotIn(".globalzp bt_", self.INC.read_text())
+        code = self.code_only(self.SRC) + self.code_only(self.ENTRY)
+        self.assertNotIn("oam_buffer", code,
+                         "the battle scene touches the OAM buffer directly; "
+                         "it must go through metasprite.s")
+        self.assertIn("ms_end", code,
+                      "the scene does not publish through the existing OAM "
+                      "handshake")
+
+    def test_the_reservation_draw_is_recorded(self):
+        """Decision 020-A as amended: 16 bytes, ALL from the reservation, and
+        the surplus floor untouched."""
+        ram = self.RAM.read_text()
+        self.assertIn("431 -> 415", ram,
+                      "ram_world.s does not record the corrected draw")
+        self.assertIn("13 ->  13", ram,
+                      "ram_world.s does not record the untouched surplus")
+        dec = (REPO / "docs" / "decisions"
+               / "0005-m2d-battle-scene-allocations.md")
+        self.assertTrue(dec.exists(), "decision 0005 is missing")
+        self.assertIn("FLOOR, not a pool", dec.read_text())
+
+
+class HostBattleCharacterDesigns(unittest.TestCase):
+    """§7 and the architectural decision: FOUR DISTINCT DESIGNS.
+
+    The first version of M2-D shared one silhouette across all four party
+    members and distinguished them by sprite palette alone. The architect
+    required genuinely different designs before the owner-validation
+    package, so this is what stops a future change quietly collapsing them
+    back into one sheet.
+    """
+
+    ROOT = REPO / "assets" / "world" / "battle"
+
+    def battle(self):
+        return support.battle_resources()
+
+    def sheets(self):
+        b = self.battle()
+        paths = [REPO / "assets" / "world" / rel
+                 for rel in b["character_sheets"]]
+        for p in paths:
+            self.assertTrue(p.exists(), f"{p} is missing")
+        return paths
+
+    @staticmethod
+    def frames(path):
+        """{name: the 24 rows}, in order."""
+        out, name, rows = {}, None, []
+        for line in path.read_text().splitlines():
+            t = line.strip()
+            if not t or t.startswith("#"):
+                continue
+            if t.startswith("frame "):
+                name = t[6:].strip()
+                out[name] = rows = []
+                continue
+            if name is not None:
+                rows.append(t)
+        return out
+
+    def test_there_is_one_sheet_per_party_slot(self):
+        self.assertEqual(len(self.sheets()), support.PTY_MAX,
+                         "there is not one character sheet per party slot")
+
+    def test_every_sheet_has_the_same_poses_in_the_same_order(self):
+        """BT_POSE_* NAMES AN INDEX. A sheet that renamed or reordered a pose
+        would silently make BT_POSE_ATTACK mean something else for that
+        character."""
+        orders = [list(self.frames(p)) for p in self.sheets()]
+        for i, order in enumerate(orders[1:], start=1):
+            self.assertEqual(
+                order, orders[0],
+                f"character sheet {i} has poses {order} and sheet 0 has "
+                f"{orders[0]}")
+        self.assertGreaterEqual(len(orders[0]), 9,
+                                "§7 lists nine distinct poses plus an idle "
+                                "variant")
+
+    def test_the_four_designs_are_genuinely_different_artwork(self):
+        """NOT FOUR PALETTES. Compare the actual pixels of the idle pose:
+        two sheets whose idle frames were identical would be a palette swap
+        wearing four filenames."""
+        idles = []
+        for p in self.sheets():
+            frames = self.frames(p)
+            first = next(iter(frames))
+            idles.append((p.name, "".join(frames[first])))
+        for i in range(len(idles)):
+            for j in range(i + 1, len(idles)):
+                ni, ri = idles[i]
+                nj, rj = idles[j]
+                differing = sum(1 for a, b in zip(ri, rj) if a != b)
+                with self.subTest(pair=(ni, nj)):
+                    self.assertGreater(
+                        differing, 20,
+                        f"{ni} and {nj} differ in only {differing} pixels of "
+                        f"their idle pose; that is a palette swap, not a "
+                        f"distinct design")
+
+    def test_every_frame_is_sixteen_by_twenty_four(self):
+        """§7: the approved dimensions are mandatory."""
+        for p in self.sheets():
+            for name, rows in self.frames(p).items():
+                with self.subTest(sheet=p.name, frame=name):
+                    self.assertEqual(len(rows), support.BT_SPRITE_H,
+                                     f"{name} has {len(rows)} rows")
+                    for r in rows:
+                        self.assertEqual(len(r), support.BT_SPRITE_W,
+                                         f"{name} row {r!r}")
+
+    def test_the_sprite_tiles_fit_the_pattern_table(self):
+        """Four designs x ten poses x six tiles is 240 of the 256 a tile
+        index can name, and the whole 4 KiB sprite pattern table."""
+        sheets = self.sheets()
+        poses = len(self.frames(sheets[0]))
+        tiles = len(sheets) * poses * support.BT_SPRITE_TILES
+        self.assertLessEqual(
+            tiles + 3, 256,
+            f"{tiles} pose tiles plus 3 icons exceed the 256 a sprite tile "
+            f"index can name")
+        gen = REPO / "build" / "generated" / "world_battle.inc"
+        if not gen.exists():
+            self.skipTest("run `make world-assets` first")
+        text = gen.read_text()
+        self.assertIn("BT_CHR_SPR_UNITS      = 4", text,
+                      "the scene does not claim four sprite CHR units, so "
+                      "240 tiles cannot be addressable")
+
+    def test_the_scene_maps_four_sprite_units(self):
+        src = (REPO / "src" / "world" / "battle.s").read_text()
+        self.assertIn("MMC3_CHR_SPR_R2 + BT_CHR_SPR_UNITS", src,
+                      "battle.s does not map the four sprite registers")
+
+    def test_the_design_follows_the_slot_not_the_character_id(self):
+        """The sheets are authored in SLOT order, so a party in slots 0 and 3
+        shows designs 0 and 3. Reading pty_id here would show the designs of
+        whichever characters happened to be in them."""
+        src = (REPO / "src" / "world" / "battle.s").read_text()
+        body = src[src.index(".proc bt_compose"):]
+        body = body[:body.index(".endproc")]
+        self.assertIn("bt_char_offset", body)
+        self.assertNotIn(
+            "lda pty_id, x\n        clc\n        adc bt_pose", body,
+            "the pose lookup is keyed on pty_id rather than the slot")
+
+
+class HostBattleEnemyFacing(unittest.TestCase):
+    """THE ENEMY ARTWORK: facing, the size hierarchy, and the colour contract.
+
+    The playtest finding was "the enemies are forward-facing". The silhouettes
+    were -- and that was the lesser half: the bodies were drawn in the band's
+    colour 1, which in MEADOW is the SKY, with colour 0 around them, which is
+    the opaque backdrop. So the creature was invisible and its NEGATIVE SPACE
+    was what the eye read.
+
+    **"FACING" IS SUBJECTIVE AND A SCREENSHOT TEST OF IT WOULD BE BRITTLE** --
+    020-C says so and reserves the visual judgement to the Executive. What is
+    not subjective, and is what this class asserts, are asset-level invariants
+    any right-facing profile satisfies and a front-facing portrait does not,
+    plus the §4 size hierarchy and the §7 CHR arithmetic.
+    """
+
+    ROOT = REPO / "assets" / "world" / "battle"
+    SHEET = ROOT / "field.battletiles"
+
+    #: THE ENEMY COLOUR CONTRACT, stated in `field.battletiles`.
+    #:
+    #: **020-D §3 REPLACED THE FILLER COLOUR WITH A TRANSPARENCY MASK.**
+    #: 020-C matched an enemy's filler to a flat ground colour, which the
+    #: Executive confirmed is a material artistic defect: it hides the
+    #: rectangle only where the ground is uniformly that colour, and it erases
+    #: terrain texture, scenery and the horizon everywhere else inside the
+    #: box. `.` in the sheet now means "whatever the battlefield has here",
+    #: and the compositing happens at BUILD time.
+    TRANSPARENT, ACCENT, BODY = None, 2, 3
+
+    #: §4's hierarchy, in pixels, inclusive. Non-overlapping on purpose.
+    CLASSES = (("small", 16, 32), ("medium", 33, 48),
+               ("large", 49, 64), ("major", 65, 80))
+
+    @classmethod
+    def tiles(cls):
+        out, name, rows = {}, None, []
+        for line in cls.SHEET.read_text().splitlines():
+            t = line.strip()
+            if t.startswith("tile "):
+                if name is not None:
+                    out[name] = rows
+                name, rows = t[5:].strip(), []
+            elif re.fullmatch(r"[0-3.]{8}", t):
+                rows.append(t)
+        if name is not None:
+            out[name] = rows
+        return out
+
+    def enemies(self):
+        """[(name, the whole figure as rows of ints, the json record)]."""
+        b = support.battle_resources()
+        tiles = self.tiles()
+        out = []
+        for e in b["enemies"]:
+            grid = []
+            for trow in e["tiles"]:
+                for y in range(8):
+                    row = []
+                    for t in trow:
+                        self.assertIn(t, tiles,
+                                      f"{e['name']} names undefined tile {t}")
+                        row.extend(None if c == "." else int(c)
+                                   for c in tiles[t][y])
+                    grid.append(row)
+            out.append((e["name"], grid, e))
+        self.assertGreaterEqual(
+            len(out), 4,
+            "020-C §4 asks for four demonstration sizes: 32, 48, 64 and 80")
+        return out
+
+    def by_name(self):
+        return {n: (g, e) for n, g, e in self.enemies()}
+
+    @staticmethod
+    def mean_x(grid, want):
+        xs = [x for row in grid for x, v in enumerate(row) if v == want]
+        return (sum(xs) / len(xs)) if xs else None
+
+    def size_class(self, w, h):
+        side = max(w, h)
+        for name, lo, hi in self.CLASSES:
+            if lo <= side <= hi:
+                return name
+        return None
+
+    # ---- facing ------------------------------------------------------------
+
+    def test_every_enemy_leads_with_its_eyes_to_the_right(self):
+        """The party is on the RIGHT and faces LEFT, so an enemy faces RIGHT.
+
+        A front-facing creature puts its eyes either side of its centre, so
+        their mean lands ON the centre; a profile's accents lead.
+        """
+        for name, grid, _e in self.enemies():
+            with self.subTest(enemy=name):
+                w = len(grid[0])
+                accent = self.mean_x(grid, self.ACCENT)
+                body = self.mean_x(grid, self.BODY)
+                self.assertIsNotNone(
+                    accent,
+                    f"{name} has no accent pixels, so it has no eye and "
+                    f"nothing expresses which way it faces")
+                self.assertIsNotNone(body, f"{name} has no body pixels")
+                self.assertGreater(
+                    accent, w / 2,
+                    f"{name}'s accents average x={accent:.1f} of {w}, not in "
+                    f"the right half: it is not facing the party")
+                self.assertGreater(
+                    accent, body + 2,
+                    f"{name}'s accents (x={accent:.1f}) are not clearly right "
+                    f"of its body's centre of mass (x={body:.1f}); that reads "
+                    f"as a front-facing pose")
+
+    def test_no_enemy_is_a_mirror_symmetric_portrait(self):
+        for name, grid, _e in self.enemies():
+            with self.subTest(enemy=name):
+                total = sum(1 for row in grid for v in row
+                            if v is not self.TRANSPARENT)
+                differing = sum(1 for row in grid
+                                for a, b in zip(row, row[::-1]) if a != b)
+                self.assertGreater(
+                    differing, total * 0.2,
+                    f"{name} differs from its own horizontal mirror in only "
+                    f"{differing} pixels against {total} set: that is a "
+                    f"front-facing portrait pose, not a profile")
+
+    # ---- the colour contract ----------------------------------------------
+
+    def test_every_enemy_carries_a_transparency_mask(self):
+        """**020-D §3.** Not a filler colour -- a mask.
+
+        A filler colour hides the rectangle only where the ground is
+        uniformly that colour. The mask is what lets the battlefield's own
+        texture, scenery and horizon survive inside the enemy's box, and a
+        resource that still declares `filler` is stale rather than silently
+        ignored.
+        """
+        for name, grid, e in self.enemies():
+            with self.subTest(enemy=name):
+                used = {v for row in grid for v in row}
+                self.assertIn(self.BODY, used, f"{name} has no body pixels")
+                self.assertIn(self.ACCENT, used,
+                              f"{name} has no accent pixels")
+                self.assertIn(
+                    self.TRANSPARENT, used,
+                    f"{name} has no transparent pixel anywhere, so it is "
+                    f"still a solid rectangle however its colours are chosen")
+                self.assertNotIn(
+                    "filler", e,
+                    f"{name} still declares a `filler` colour; 020-D §3 "
+                    f"replaced it with the mask")
+
+    def test_every_enemy_has_a_transparent_margin_worth_compositing(self):
+        """A mask that is only a few pixels wide would composite correctly and
+        still read as a box. At least a tenth of the bounding box must be
+        see-through -- loose, and enough to refuse a rectangle."""
+        for name, grid, _e in self.enemies():
+            with self.subTest(enemy=name):
+                cells = len(grid) * len(grid[0])
+                clear = sum(1 for row in grid for v in row
+                            if v is self.TRANSPARENT)
+                self.assertGreater(
+                    clear, cells * 0.10,
+                    f"{name} is see-through in only {clear} of {cells} "
+                    f"pixels; that is a rectangle with a thin border")
+
+    def test_every_enemy_stands_in_the_ground_palette(self):
+        """§5: a grounded combatant is in the GROUND band, and that band's
+        colour 1 is the flat ground -- which is what makes an enemy's filler
+        invisible in BOTH environments. Before 020-C the enemies sat in the
+        SKY band, whose colour 1 is the MEADOW sky."""
+        b = support.battle_resources()
+        ground = {spec["palette"] for code, spec in b["codes"].items()
+                  if spec["tile"] in ("grass", "horizon", "grass_tuft")}
+        self.assertEqual(len(ground), 1,
+                         f"the meadow's ground tiles span palettes {ground}")
+        want = next(iter(ground))
+        for name, _g, e in self.enemies():
+            with self.subTest(enemy=name):
+                self.assertEqual(
+                    e["palette"], want,
+                    f"{name} is palette {e['palette']} and the ground band "
+                    f"is palette {want}")
+
+    # ---- §4's size hierarchy ----------------------------------------------
+
+    def test_every_enemy_falls_in_exactly_one_size_class(self):
+        for name, grid, _e in self.enemies():
+            with self.subTest(enemy=name):
+                w, h = len(grid[0]), len(grid)
+                cls = self.size_class(w, h)
+                self.assertIsNotNone(
+                    cls,
+                    f"{name} is {w}x{h} pixels, outside §4's hierarchy "
+                    f"{self.CLASSES}")
+
+    def test_the_demonstration_set_covers_all_four_sizes(self):
+        """§4 names them individually: grubs at 32, a 48 in the mixed
+        formation, the Warden at 64 and an 80 feasibility case."""
+        got = {}
+        for name, grid, _e in self.enemies():
+            got.setdefault(self.size_class(len(grid[0]), len(grid)),
+                           []).append(name)
+        for cls in ("small", "medium", "large", "major"):
+            with self.subTest(size=cls):
+                self.assertIn(cls, got,
+                              f"no enemy is in the {cls} class; §4 asks for "
+                              f"32, 48, 64 and 80 pixel demonstrations")
+        self.assertEqual(
+            (len(self.by_name()["GRUB"][0][0]), len(self.by_name()["GRUB"][0])),
+            (32, 32), "the grubs are not 32x32")
+        self.assertEqual(
+            (len(self.by_name()["WARDEN"][0][0]),
+             len(self.by_name()["WARDEN"][0])),
+            (64, 64), "the Warden is not 64x64")
+
+    def test_no_enemy_is_adrift_in_a_box_bigger_than_its_artwork(self):
+        """**THE item-6 TRAP, AS AN INVARIANT.** "The boss actually feels
+        small" was partly a documented figure that was wrong by 2x in each
+        axis and partly this: a declared size whose silhouette does not use
+        it reads as a smaller enemy with a margin. Two thirds of the longer
+        side is the floor, deliberately loose."""
+        for name, grid, _e in self.enemies():
+            with self.subTest(enemy=name):
+                w, h = len(grid[0]), len(grid)
+                px = [(x, y) for y, row in enumerate(grid)
+                      for x, v in enumerate(row)
+                      if v is not self.TRANSPARENT]
+                self.assertTrue(px, f"{name} has no artwork at all")
+                xs = [a for a, _ in px]
+                ys = [b for _, b in px]
+                iw = max(xs) - min(xs) + 1
+                ih = max(ys) - min(ys) + 1
+                want = max(w, h) * 2 // 3
+                self.assertGreaterEqual(
+                    max(iw, ih), want,
+                    f"{name} declares {w}x{h} but inks only {iw}x{ih}, less "
+                    f"than {want} on its longer side")
+
+    def test_the_boss_sizes_are_what_the_assignment_asked_for(self):
+        """**AND NOT 64 x 64 OF A 4x4-TILE ENEMY, WHICH SIX PLACES SAID.**
+
+        A `tiles` entry is ONE 8x8 tile, so a 4x4-tile enemy is 32x32 pixels
+        and the old figure was wrong by a factor of two in each axis -- a
+        QUARTER of the claimed area. 020-C §4 then asked for a real 64x64
+        Warden, which is 8x8 tiles. This pins the ARITHMETIC so it cannot
+        drift again, and forbids the old figure reappearing in the assets or
+        the packager.
+        """
+        warden = self.by_name()["WARDEN"]
+        self.assertEqual((len(warden[0][0]), len(warden[0])), (64, 64))
+        self.assertEqual((len(warden[1]["tiles"][0]), len(warden[1]["tiles"])),
+                         (8, 8),
+                         "a 64x64 enemy is 8x8 tiles, not 4x4")
+        for where in (self.SHEET, self.ROOT / "battle.json",
+                      REPO / "tools" / "make_m2d_package.py"):
+            with self.subTest(file=where.name):
+                text = where.read_text()
+                self.assertNotIn(
+                    "4 x 4 tiles, 64", text,
+                    f"{where.name} still equates 4x4 tiles with 64 pixels")
+
+    # ---- §3's two-dimensional formations -----------------------------------
+
+    def test_every_formation_is_two_dimensional(self):
+        """§3 replaces the horizontal four-enemy line. A formation of more
+        than one enemy must span more than one enemy ROW as well as more than
+        one column -- a line of four is a line however wide it is."""
+        b = support.battle_resources()
+        sizes = {e["name"]: (len(e["tiles"][0]), len(e["tiles"]))
+                 for e in b["enemies"]}
+        for f in b["formations"]:
+            if len(f["members"]) < 2:
+                continue
+            with self.subTest(formation=f["name"]):
+                rows = {m["row"] for m in f["members"]}
+                cols = {m["col"] for m in f["members"]}
+                self.assertGreater(
+                    len(rows), 1,
+                    f"{f['name']} places every enemy on tile row "
+                    f"{rows}: that is a horizontal line, which §3 replaces")
+                self.assertGreater(len(cols), 1,
+                                   f"{f['name']} spans one column")
+
+    def test_no_formation_overlaps_and_every_member_is_on_the_field(self):
+        b = support.battle_resources()
+        sizes = {e["name"]: (len(e["tiles"][0]), len(e["tiles"]))
+                 for e in b["enemies"]}
+        for f in b["formations"]:
+            occupied = {}
+            for m in f["members"]:
+                w, h = sizes[m["enemy"]]
+                with self.subTest(formation=f["name"], enemy=m["enemy"]):
+                    self.assertEqual((m["col"] % 2, m["row"] % 2), (0, 0),
+                                     "an enemy must be even-aligned")
+                    self.assertLessEqual(m["col"] + w, 32)
+                    self.assertLessEqual(m["row"] + h, 18)
+                for r in range(m["row"], m["row"] + h):
+                    for c in range(m["col"], m["col"] + w):
+                        self.assertNotIn(
+                            (c, r), occupied,
+                            f"{f['name']} overlaps at tile ({c},{r}): "
+                            f"{occupied.get((c, r))} and {m['enemy']}")
+                        occupied[(c, r)] = m["enemy"]
+
+    def test_no_enemy_reaches_the_party_columns(self):
+        """Enemies are on the LEFT, and the party's front column is where the
+        right edge of the enemy area must stop."""
+        b = support.battle_resources()
+        sizes = {e["name"]: (len(e["tiles"][0]), len(e["tiles"]))
+                 for e in b["enemies"]}
+        limit = b["party_front_x"] // 8
+        for f in b["formations"]:
+            for m in f["members"]:
+                with self.subTest(formation=f["name"], enemy=m["enemy"]):
+                    self.assertLessEqual(
+                        m["col"] + sizes[m["enemy"]][0], limit,
+                        f"{m['enemy']} in {f['name']} reaches tile column "
+                        f"{m['col'] + sizes[m['enemy']][0]}, and the party's "
+                        f"front column is {limit}")
+
+    # ---- §5: every grounded combatant has a surface ------------------------
+
+    def test_the_horizon_is_above_every_party_member(self):
+        """§5: "the current MEADOW background has a low horizon that makes
+        upper party members appear suspended in the sky"."""
+        b = support.battle_resources()
+        ground = {code for code, spec in b["codes"].items()
+                  if spec["tile"] in ("grass", "horizon", "grass_tuft",
+                                      "cave_floor", "cave_horizon",
+                                      "floor_crack")}
+        for env in b["environments"]:
+            path = REPO / "assets" / "world" / env["grid"]
+            rows = [ln for ln in path.read_text().splitlines()
+                    if ln and not ln.startswith("#")]
+            rows = [r for r in rows if len(r) == 32][:18]
+            self.assertEqual(len(rows), 18, f"{path.name} is not 18 rows")
+            first = next((i for i, r in enumerate(rows)
+                          if set(r) <= ground), None)
+            with self.subTest(environment=env["name"]):
+                self.assertIsNotNone(
+                    first, f"{env['name']} has no full row of ground")
+                feet = [y + support.BT_SPRITE_H for y in b["party_y"]]
+                self.assertLessEqual(
+                    first * 8, min(feet),
+                    f"{env['name']}'s ground begins at y={first * 8} and the "
+                    f"highest party member's feet are at y={min(feet)}: that "
+                    f"member is standing in the sky")
+
+    # ---- §7: simultaneously mapped background CHR --------------------------
+
+    def test_no_scene_needs_more_than_one_background_window(self):
+        """§7 and 020-D §4 ask for SIMULTANEOUSLY MAPPED capacity, which is
+        the figure that binds -- not the total.
+
+        **020-D MADE THE UNIT A (ENVIRONMENT, FORMATION) PAIR.** Composited
+        artwork depends on what is behind it, so the same creature over grass
+        and over a stone floor are different patterns and a SCENE is a pair.
+        One 2 KiB window is 128 tiles; the compiler packs scenes into windows
+        and no single scene may exceed one.
+        """
+        gen = REPO / "build" / "generated" / "world_battle_data.inc"
+        if not gen.exists():
+            self.skipTest("run `make world-assets` first")
+        text = gen.read_text()
+        m = re.search(r"^bt_scene_chr:\n\s*\.byte ([0-9, ]+)", text, re.M)
+        self.assertIsNotNone(m, "bt_scene_chr was not emitted")
+        units = [int(x) for x in m.group(1).split(",")]
+        b = support.battle_resources()
+        self.assertEqual(
+            len(units), len(b["environments"]) * len(b["formations"]),
+            "bt_scene_chr has one entry per (environment, formation) pair")
+        for u in units:
+            self.assertEqual(u % 2, 0,
+                             f"CHR unit {u} is not the base of a 2 KiB pair")
+            self.assertLessEqual(u + 1, 255, "a bank runs past CHR unit 255")
+        # AND THE OLD PER-FORMATION TABLE MUST BE GONE, or the ROM could read
+        # a bank that does not match the tiles it is about to write.
+        self.assertNotIn("bt_form_chr:", text,
+                         "the per-formation CHR table survived; a composited "
+                         "scene's bank depends on the environment too")
+
+    def test_a_transparent_cell_costs_no_vram_write(self):
+        """**THE REASON COMPOSITING IS AFFORDABLE AT ALL.** A cell whose mask
+        is entirely clear needs no tile and no write: the battlefield already
+        holds the right tile, untouched. So every scene's emitted tile list
+        must be SHORTER than the enemies' cell count."""
+        gen = REPO / "build" / "generated" / "world_battle_data.inc"
+        if not gen.exists():
+            self.skipTest("run `make world-assets` first")
+        text = gen.read_text()
+        b = support.battle_resources()
+        sizes = {e["name"]: (len(e["tiles"][0]), len(e["tiles"]))
+                 for e in b["enemies"]}
+        found = 0
+        for ei in range(len(b["environments"])):
+            for fi, f in enumerate(b["formations"]):
+                cells = sum(sizes[m["enemy"]][0] * sizes[m["enemy"]][1]
+                            for m in f["members"])
+                m = re.search(
+                    rf"^bt_scene_tiles_{ei}_{fi}:\n\s*\.byte (\d+)",
+                    text, re.M)
+                self.assertIsNotNone(
+                    m, f"bt_scene_tiles_{ei}_{fi} was not emitted")
+                wrote = int(m.group(1))
+                found += 1
+                with self.subTest(env=ei, formation=f["name"]):
+                    self.assertLess(
+                        wrote, cells,
+                        f"the scene writes {wrote} tiles for {cells} cells, "
+                        f"so no cell was skipped -- a fully transparent cell "
+                        f"must cost nothing")
+                    self.assertGreater(wrote, 0, "the scene writes nothing")
+        self.assertEqual(found,
+                         len(b["environments"]) * len(b["formations"]))
+
+    def test_the_composite_preserves_the_tile_behind_the_mask(self):
+        """**020-D §3, CHECKED AGAINST THE BUILT CHR IMAGE.**
+
+        For every composited tile the compiler emitted, every pixel where the
+        enemy's mask is clear must equal the pixel of the battlefield tile
+        that was behind it, and every opaque pixel must equal the enemy's. A
+        flat-filler build fails the first half by construction: it would show
+        the filler colour where the terrain's texture belongs.
+        """
+        chr_path = REPO / "build" / "generated" / "world_chr.bin"
+        gen = REPO / "build" / "generated" / "world_battle_data.inc"
+        if not (chr_path.exists() and gen.exists()):
+            self.skipTest("run `make world-assets` first")
+        img = chr_path.read_bytes()
+        tiles = self.tiles()
+        b = support.battle_resources()
+        codes = b["codes"]
+        sizes = {e["name"]: e for e in b["enemies"]}
+        text = gen.read_text()
+        m = re.search(r"^bt_scene_chr:\n\s*\.byte ([0-9, ]+)", text, re.M)
+        units = [int(x) for x in m.group(1).split(",")]
+
+        def decode(unit, index):
+            at = unit * 1024 + index * 16
+            out = []
+            for y in range(8):
+                lo, hi = img[at + y], img[at + 8 + y]
+                out.append([((lo >> (7 - x)) & 1) | (((hi >> (7 - x)) & 1) << 1)
+                            for x in range(8)])
+            return out
+
+        nf = len(b["formations"])
+        checked = 0
+        for ei, env in enumerate(b["environments"]):
+            grid = support.battlefield_grid(env)
+            for fi, f in enumerate(b["formations"]):
+                unit = units[ei * nf + fi]
+                body = text[text.index(f"bt_scene_tiles_{ei}_{fi}:"):]
+                body = body[:body.index("\n\n")]
+                nums = [int(x) for ln in body.splitlines()
+                        if ".byte" in ln
+                        for x in ln.split(".byte")[1].split(";")[0].split(",")]
+                trip = nums[1:]
+                want = {}
+                for mem in f["members"]:
+                    e = sizes[mem["enemy"]]
+                    for r, trow in enumerate(e["tiles"]):
+                        for c, tname in enumerate(trow):
+                            want[(mem["col"] + c, mem["row"] + r)] = tname
+                for i in range(nums[0]):
+                    col, row, idx = trip[i * 3], trip[i * 3 + 1], trip[i * 3 + 2]
+                    enemy = tiles[want[(col, row)]]
+                    under = tiles[codes[grid[row][col]]["tile"]]
+                    got = decode(unit, idx)
+                    for y in range(8):
+                        for x in range(8):
+                            ch = enemy[y][x]
+                            expect = (int(under[y][x]) if ch == "."
+                                      else int(ch))
+                            checked += 1
+                            if got[y][x] != expect:
+                                self.fail(
+                                    f"{env['name']}/{f['name']} tile "
+                                    f"({col},{row}) pixel ({x},{y}) is "
+                                    f"{got[y][x]} and the composite of "
+                                    f"{want[(col, row)]} over "
+                                    f"{codes[grid[row][col]]['tile']} is "
+                                    f"{expect}")
+        self.assertGreater(checked, 20000,
+                           f"only {checked} pixels were compared; the "
+                           f"composite check is not reaching the data")
+
+
+class HostBattlePanelMirror(unittest.TestCase):
+    """`support`'s panel constants must equal `world.inc`'s.
+
+    **THEY DRIFTED ONCE AND THE SYMPTOM BLAMED THE ROM.** 020-D moved the
+    status panel's fields -- an eight-character name and right-aligned figures
+    -- and the test mirror kept 020-C's columns, so a numeric test read one
+    column left of the HP field and reported leading-zero suppression as
+    broken while the panel was perfectly correct. Twenty minutes went into the
+    wrong half of the system.
+    """
+
+    INC = REPO / "src" / "world" / "world.inc"
+
+    def rom_constants(self):
+        out = {}
+        for m in re.finditer(r"^(BT_PANEL_\w+)\s*=\s*(\d+)",
+                             self.INC.read_text(), re.M):
+            out[m.group(1)] = int(m.group(2))
+        return out
+
+    def test_every_panel_constant_matches(self):
+        rom = self.rom_constants()
+        self.assertGreaterEqual(len(rom), 5,
+                                f"found only {sorted(rom)} in world.inc")
+        for name, value in rom.items():
+            with self.subTest(constant=name):
+                self.assertTrue(hasattr(support, name),
+                                f"support does not mirror {name}")
+                self.assertEqual(getattr(support, name), value,
+                                 f"{name} is {getattr(support, name)} in "
+                                 f"support and {value} in world.inc")
+
+    def test_the_three_fields_fill_the_panel_interior_exactly(self):
+        """Sixteen columns, and the arithmetic is what restored the
+        eight-character roster-name contract 020-D §2 asked about."""
+        rom = self.rom_constants()
+        width = (rom["BT_PANEL_NAME_MAX"] + 2 * rom["BT_PANEL_DIGITS"])
+        self.assertEqual(width, 16,
+                         f"the fields span {width} of the panel's sixteen "
+                         f"interior columns")
+        self.assertEqual(rom["BT_PANEL_HP_COL"],
+                         rom["BT_PANEL_NAME_COL"] + rom["BT_PANEL_NAME_MAX"])
+        self.assertEqual(rom["BT_PANEL_MP_COL"],
+                         rom["BT_PANEL_HP_COL"] + rom["BT_PANEL_DIGITS"])
+
+    def test_the_name_field_is_the_full_roster_contract(self):
+        """§2: do not silently establish a narrower display restriction as a
+        permanent engine limitation."""
+        rom = self.rom_constants()
+        self.assertEqual(
+            rom["BT_PANEL_NAME_MAX"], support.PTY_NAME_MAX,
+            "the battle panel's name field is narrower than the roster's")
+
+    def test_the_panel_uses_the_right_aligned_decimal(self):
+        src = (REPO / "src" / "world" / "battle.s").read_text()
+        body = src[src.index(".proc bt_status_all"):]
+        body = body[:body.index("\n.endproc")]
+        self.assertIn("jsr wtext_decr", body,
+                      "the panel does not use the right-aligned decimal, so "
+                      "its figures still carry leading zeros")
+        self.assertNotIn("jsr wtext_dec\n", body,
+                         "the panel still calls the zero-padded decimal")
+        self.assertNotIn("jsr wtext_dec16", body)
+
+
+class HostBattleCommandCursor(unittest.TestCase):
+    """020-E §4: ONE logical selection cursor, presented per phase.
+
+    The Executive's playtest found there was no cursor at all --
+    `BT_F_CURSOR` was set on every move and consumed by nothing. 020-C added
+    it; 020-E made the whole column phase-dependent so the command list, the
+    ability list and "no cursor at all" are one routine.
+    """
+
+    SRC = REPO / "src" / "world" / "battle.s"
+
+    def src(self):
+        return self.SRC.read_text()
+
+    def proc(self, name):
+        body = self.src()
+        body = body[body.index(f".proc {name}"):]
+        return body[:body.index(".endproc")]
+
+    def test_the_cursor_flag_is_consumed(self):
+        """THE WHOLE ORIGINAL DEFECT IN ONE ASSERTION: a set-only flag."""
+        body = self.src()
+        self.assertIn("ora #BT_F_CURSOR", body,
+                      "nothing sets the cursor flag any more")
+        self.assertIn("and #BT_F_CURSOR", body,
+                      "BT_F_CURSOR is set and never tested")
+        self.assertIn("jsr bt_menu_draw", body,
+                      "nothing draws the menu column")
+
+    def test_the_composition_draws_the_column_too(self):
+        """Otherwise a freshly entered or recomposed scene shows none until
+        the Executive happens to press a direction."""
+        self.assertIn("jsr bt_menu_draw", self.proc("bt_static_text"),
+                      "bt_static_text does not draw the menu column")
+
+    def test_the_column_cannot_collide_with_a_label(self):
+        """The cursor is column 1 and the label starts at column 2, inside
+        one seven-character field."""
+        draw = self.proc("bt_menu_draw")
+        self.assertRegex(draw, r"lda #BT_MENU_COL\s*(;|\n)",
+                         "the column does not start at BT_MENU_COL")
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^BT_MENU_FIELD\s*=\s*(\d+)", inc, re.M)
+        self.assertIsNotNone(m)
+        self.assertEqual(int(m.group(1)), 7,
+                         "the field is no longer a cursor plus six "
+                         "characters, so the queue arithmetic below is stale")
+
+    def test_the_whole_column_is_rewritten_from_the_phase_alone(self):
+        """SO A STALE MARKER IS UNREPRESENTABLE. Every row is derived from
+        `bt_phase`, `bt_cmd` and `bt_sub`; nothing remembers a previous row,
+        and nothing remembers which list was last drawn."""
+        draw = self.proc("bt_menu_draw")
+        self.assertIn("cmp #BT_CMD_COUNT", draw,
+                      "the draw does not loop over every row")
+        sel = self.proc("bt_menu_selected")
+        self.assertIn("lda bt_cmd", sel,
+                      "the command phase's selection is not read from bt_cmd")
+        self.assertIn("lda bt_sub", sel,
+                      "the ability phase's selection is not read from bt_sub")
+        self.assertIn("cmp tmp7", sel,
+                      "the selection is not compared against the row")
+        ram = (REPO / "src" / "world" / "ram_world.s").read_text()
+        for forbidden in ("bt_cursor", "bt_menu_buf", "bt_last"):
+            self.assertNotIn(forbidden, ram,
+                             f"{forbidden} allocates RAM; §9 authorises none")
+
+    def test_no_menu_cursor_outside_a_menu_phase(self):
+        """§4.3 and §4.6: while a battlefield cursor is up, or an animation is
+        playing, the menu has none. That is one routine, so the two cursors
+        cannot both appear."""
+        sel = self.proc("bt_menu_selected")
+        self.assertIn("cmp #BT_PHASE_MENU", sel)
+        self.assertIn("cmp #BT_PHASE_SUBMENU", sel)
+        self.assertRegex(sel, r"clc\s*\n\s*rts",
+                         "there is no 'no cursor' answer for other phases")
+
+    def test_the_field_is_assembled_without_a_buffer_of_its_own(self):
+        """§9: no additional internal RAM. The field is built in `wtext_buf`,
+        which `wtext_emit` writes through the budgeted path already."""
+        emit = self.proc("bt_menu_emit")
+        self.assertIn("sta wtext_buf", emit)
+        self.assertIn("jmp wtext_emit", emit)
+
+    def test_the_column_costs_sixty_six_of_the_eighty_four_byte_budget(self):
+        """Six rows of seven characters, each a byte run costing payload plus
+        `Q_CMD_HEADER`. This is why `bt_message` had to become deferred."""
+        self.assertEqual(support.BT_CMD_COUNT * (support.BT_MENU_FIELD + 4),
+                         66)
+        self.assertLessEqual(66, 84)
+        self.assertGreater(66 + 30, 84,
+                           "the column and a message line now fit one frame, "
+                           "so the deferral below is unnecessary")
+
+    def test_a_message_is_deferred_rather_than_written_immediately(self):
+        """The consequence of the arithmetic above: two queued writes in one
+        frame would have one refused WHOLE and the display left wrong."""
+        pub = self.proc("bt_message")
+        self.assertIn("ora #BT_F_MSG", pub,
+                      "bt_message does not defer; it writes immediately")
+        self.assertNotIn("wtext_clear", pub,
+                         "bt_message still writes, so it can collide with "
+                         "the menu column")
+        upd = self.proc("bt_update")
+        self.assertIn("and #BT_F_MSG", upd)
+        self.assertIn("and #BT_F_NAMES", upd)
+
+    def test_the_cursor_is_not_a_sprite_and_the_pointer_is(self):
+        """§5: the two share an identity and differ in implementation. The
+        menu cursor is a background glyph -- it costs no sprite and cannot
+        flicker -- and the battlefield pointer is one 8x8 sprite."""
+        emit = self.proc("bt_menu_emit")
+        for forbidden in ("ms_draw", "oam"):
+            self.assertNotIn(forbidden, emit,
+                             f"the menu cursor names {forbidden!r}")
+        point = self.proc("bt_point_at")
+        self.assertIn("jmp ms_draw_8x8", point,
+                      "the battlefield pointer is not one 8x8 sprite")
+        self.assertIn("BT_TILE_IND_CURSOR", point)
+
+    def test_the_pointer_is_mirrored_for_an_ally_and_not_for_an_enemy(self):
+        """§4.3, §4.4 and §5: one tile, two directions. Enemies are on the
+        left so the pointer sits off their RIGHT edge unflipped; allies are on
+        the right so it sits off their LEFT edge mirrored."""
+        point = self.proc("bt_point_at")
+        self.assertIn("OAM_ATTR_FLIP_H", point,
+                      "the ally pointer is not mirrored, so it points away "
+                      "from the party")
+        enemy = point[:point.index("on_party:")]
+        self.assertNotIn("OAM_ATTR_FLIP_H", enemy,
+                         "the enemy pointer is mirrored too")
+
+    def test_the_active_character_arrow_is_gone(self):
+        """§4.1: no additional active-character arrow is visible. The icon
+        itself was removed, so this cannot regress by accident."""
+        body = self.src()
+        self.assertNotIn("BT_TILE_IND_ACTIVE", body,
+                         "the active-character arrow survived")
+        sheet = (REPO / "assets" / "world" / "battle"
+                 / "icons.battlesprites").read_text()
+        self.assertNotIn("icon ind_active", sheet)
+        self.assertNotIn("icon ind_target", sheet,
+                         "the circular reticle §5 rules out is still "
+                         "authored")
+
+    def test_the_negative_controls_exist_and_are_in_the_driver(self):
+        driver = (REPO / "tools" / "run_farcall_controls.sh").read_text()
+        for name in ("break_battle_cursor.py",
+                     "break_battle_name_highlight.py",
+                     "break_battle_stale_cursor.py"):
+            ctl = REPO / "tools" / name
+            with self.subTest(control=name):
+                self.assertTrue(ctl.exists(), f"{name} is missing")
+                self.assertIn(name, driver, f"{name} would never run")
+        # EACH MUST-PASS HALF NAMES A TEST THAT STAYS GREEN, because all three
+        # are DRAWING defects that leave every variable correct.
+        self.assertIn("EmulatedBattleInterface", driver)
+
+
+class HostBattleActiveCharacter(unittest.TestCase):
+    """020-E §6 and 020-E.1 §2: the ready position and the name highlight."""
+
+    SRC = REPO / "src" / "world" / "battle.s"
+    INC = REPO / "src" / "world" / "world.inc"
+
+    def proc(self, name):
+        body = self.SRC.read_text()
+        body = body[body.index(f".proc {name}"):]
+        return body[:body.index(".endproc")]
+
+    def test_the_ready_offset_is_a_presentation_offset_only(self):
+        """§6.1: `bt_party_x` is the authored table and must never be
+        written -- the offset is applied when composing, not stored."""
+        body = self.SRC.read_text()
+        self.assertNotIn("sta bt_party_x", body,
+                         "the ready position writes the formation table")
+        comp = self.proc("bt_compose")
+        self.assertIn("sbc #BT_READY_OFFSET", comp,
+                      "bt_compose does not apply the ready offset")
+        self.assertIn("cpx bt_actor", comp,
+                      "the offset is not keyed on the acting member")
+
+    def test_the_ready_offset_is_withdrawn_during_the_animation(self):
+        """§8's table: the animation controls the position. Compounding the
+        two would make the advance start eight pixels further along."""
+        ro = self.proc("bt_ready_offset")
+        for phase in ("BT_PHASE_MENU", "BT_PHASE_SUBMENU", "BT_PHASE_TARGET"):
+            self.assertIn(f"cmp #{phase}", ro)
+        self.assertNotIn("BT_PHASE_ANIM", ro,
+                         "the ready offset applies during the animation too")
+
+    def test_the_highlight_is_a_glyph_set_and_not_a_palette(self):
+        """**020-E.1 §2, AND THE HARDWARE DECIDED IT.** An attribute quadrant
+        is two tile rows and the member rows are 24-27, so quadrant 24-25
+        covers ROWAN AND SABLE. A palette highlight could not affect one name
+        alone, which §2 forbids."""
+        emit = self.proc("bt_name_emit")
+        self.assertIn("wtext_write_alt", emit,
+                      "the name highlight does not use the alternate glyph "
+                      "set")
+        body = self.SRC.read_text()
+        self.assertNotIn("bt_env_attr", self.proc("bt_names_draw"),
+                         "the name redraw touches the attribute table")
+
+    def test_the_two_glyph_sets_share_one_window_and_one_artwork(self):
+        gen = REPO / "build" / "generated" / "world_text.inc"
+        if not gen.exists():
+            self.skipTest("run `make world-assets` first")
+        text = gen.read_text()
+        base = int(re.search(r"WTEXT_TILE_BASE\s*=\s*(\d+)", text).group(1))
+        alt = int(re.search(r"WTEXT_TILE_ALT_BASE\s*=\s*(\d+)",
+                            text).group(1))
+        span = int(re.search(r"WTEXT_GLYPHS\s*=\s*(\d+)", text).group(1)) \
+            if "WTEXT_GLYPHS" in text else 63
+        self.assertGreaterEqual(alt, base + span,
+                                "the two glyph sets overlap")
+        self.assertLessEqual(alt + span, 256,
+                             "the highlight set runs past tile 255")
+        # BOTH IN R1's WINDOW -- tiles 128-255 -- which is what keeps them
+        # stable under animated water. R1 never changes.
+        self.assertGreaterEqual(base, 128)
+
+    def test_the_highlight_colour_was_an_unused_palette_entry(self):
+        """So nothing that existed changes appearance. The interface frame
+        tiles draw in colour indices 0 and 1 only -- measured -- so entry 2
+        was free."""
+        b = support.battle_resources()
+        sheet = (REPO / "assets" / "world" / "battle"
+                 / "field.battletiles").read_text()
+        rows, name, out = [], None, {}
+        for line in sheet.splitlines():
+            t = line.strip()
+            if t.startswith("tile "):
+                if name is not None:
+                    out[name] = rows
+                name, rows = t[5:].strip(), []
+            elif re.fullmatch(r"[0-3.]{8}", t):
+                rows.append(t)
+        if name is not None:
+            out[name] = rows
+        used = set()
+        for n in out:
+            if n.startswith("box_") or n == "backdrop":
+                for r in out[n]:
+                    used |= set(r)
+        self.assertEqual(
+            used, {"0", "1"},
+            f"the interface frame uses colour indices {sorted(used)}, so "
+            f"entry 2 was NOT free and the highlight changes existing pixels")
+        for env in b["environments"]:
+            with self.subTest(environment=env["name"]):
+                self.assertEqual(
+                    env["palettes"][3][2], "28",
+                    "the UI palette's entry 2 is not the highlight yellow")
+                self.assertEqual(
+                    env["palettes"][3][:2], ["0F", "30"],
+                    "the UI palette's backdrop or text colour changed")
+
+    def test_an_actor_change_redraws_only_the_names(self):
+        """48 bytes lands in the frame of the press; asking for the menu too
+        is 114 and would cost the highlight a frame for nothing, because the
+        column's content does not depend on the actor."""
+        body = self.SRC.read_text()
+        at = body.index("jsr bt_next_actor")
+        after = body[at:at + 600]
+        self.assertIn("jmp bt_names_dirty", after)
+        self.assertNotIn("bt_menu_dirty", after[:after.index("rts")]
+                         if "rts" in after else after,
+                         "an actor change also redraws the menu column, which "
+                         "delays the highlight by a frame")
+        self.assertEqual(support.PTY_MAX * (support.BT_PANEL_NAME_MAX + 4), 48)
+
+
+class HostBattleResonanceMark(unittest.TestCase):
+    """020-E.1 §4 and 020-E.2 §2 and §3."""
+
+    SRC = REPO / "src" / "world" / "battle.s"
+
+    def test_no_ordinary_action_sets_the_mark(self):
+        """020-E.2 §2: removed from ordinary action playback."""
+        body = self.SRC.read_text()
+        disp = body[body.index(".proc bt_demo_dispatch"):]
+        disp = disp[:disp.index(".endproc")]
+        self.assertNotIn("sta bt_mark", disp,
+                         "the demonstration dispatch still sets a Resonance "
+                         "mark")
+        self.assertNotIn("sta bt_ehit", disp)
+
+    def test_the_rendering_capability_is_preserved(self):
+        """020-E.2 §3: keep the artwork and the draw path for a future
+        functional implementation. Nothing in M2-D sets `bt_mark`, so this is
+        the only thing standing between the capability and bit rot."""
+        body = self.SRC.read_text()
+        draw = body[body.index(".proc bt_draw_indicators"):]
+        draw = draw[:draw.index(".endproc")]
+        self.assertIn("lda bt_mark", draw,
+                      "the mark's draw path was removed; §3 requires it kept")
+        self.assertIn("BT_TILE_IND_MARK", draw)
+        sheet = (REPO / "assets" / "world" / "battle"
+                 / "icons.battlesprites").read_text()
+        self.assertIn("icon ind_mark", sheet,
+                      "the Resonance artwork was removed")
+        design = (REPO / "docs" / "design"
+                  / "BATTLE_SYSTEM_DESIGN.md").read_text()
+        self.assertIn("Resonance", design,
+                      "the approved Resonance mechanic left the design")
+
+    def test_the_mark_expires_with_the_animation(self):
+        """BT_NO_MARK, not zero. Zero is ENEMY 0 and left the reaction
+        permanently applied to it -- one of the three faults behind the
+        Executive's "strange brown graphic"."""
+        body = self.SRC.read_text()
+        tick = body[body.index(".proc bt_anim_tick"):]
+        tick = tick[:tick.index(".endproc")]
+        self.assertIn("lda #BT_NO_MARK", tick,
+                      "the animation does not clear the mark to BT_NO_MARK")
+        self.assertIn("sta bt_ehit", tick)
+        self.assertIn("sta bt_mark", tick)
+
+
+class HostNegativeControlAnchors(unittest.TestCase):
+    """**EVERY NEGATIVE CONTROL MUST STILL FIND ITS PATCH TARGET.**
+
+    A control whose anchor a later change invalidated reports nothing useful.
+    Two of them did exactly that on 020-E's final qualification --
+    `break_battle_cursor.py` and `break_battle_bounds.py` both anchored on
+    code 020-E rewrote, and both printed `BUILD FAILED` after the sweep had
+    already taken an hour. The same shape CLAUDE.md records for
+    `break_wtext_range.py`.
+
+    Running every control's patch against a COPY here costs milliseconds and
+    puts the failure in the gate, where it is cheap.
+    """
+
+    TOOLS = REPO / "tools"
+    #: The sources a control may patch. A control naming anything else is
+    #: reaching outside what this test can verify.
+    PATCHABLE = ("src/world/battle.s", "src/world/battle_entry.s",
+                 "src/world/demo.s", "src/world/wtext.s", "src/world/party.s",
+                 "src/world/farcall.s", "src/world/stream.s",
+                 "src/world/npc.s", "src/world/entity.s",
+                 "src/world/occupancy.s", "src/world/renderer.s",
+                 "src/world/water.s", "src/world/interact.s",
+                 "src/world/camera.s", "src/world/player.s",
+                 "src/world/metasprite.s", "src/world/bank_probe.s",
+                 "tools/gen_world_assets.py", "tools/maplib.py")
+
+    def controls(self):
+        """Every control the driver actually runs."""
+        driver = (self.TOOLS / "run_farcall_controls.sh").read_text()
+        names = re.findall(r"^run \S+ (break_\S+\.py)", driver, re.M)
+        self.assertGreaterEqual(
+            len(names), 15,
+            f"the driver runs only {len(names)} controls; that is fewer than "
+            f"this project has written, so some would never run")
+        return names
+
+    def test_every_control_in_the_driver_exists(self):
+        for name in self.controls():
+            with self.subTest(control=name):
+                self.assertTrue((self.TOOLS / name).exists(),
+                                f"{name} is in the driver and missing")
+
+    def test_every_control_applies_to_the_current_sources(self):
+        """THE ONE THAT WOULD HAVE CAUGHT BOTH STALE ANCHORS."""
+        import shutil
+        import subprocess
+        import tempfile
+        for name in self.controls():
+            with self.subTest(control=name):
+                with tempfile.TemporaryDirectory() as d:
+                    d = pathlib.Path(d)
+                    for rel in self.PATCHABLE:
+                        src = REPO / rel
+                        if not src.exists():
+                            continue
+                        (d / rel).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy(src, d / rel)
+                    r = subprocess.run(
+                        [sys.executable, "-I", str(self.TOOLS / name)],
+                        cwd=d, capture_output=True, text=True)
+                    self.assertEqual(
+                        r.returncode, 0,
+                        f"{name} could not apply its patch to the current "
+                        f"sources, so it would report BUILD FAILED rather "
+                        f"than discriminating:\n"
+                        f"{(r.stderr or r.stdout).strip()[-400:]}")
+
+    def test_control_validation_is_mandatory_for_a_qualification(self):
+        """**020-G §4 MADE THIS MANDATORY.** Two things must hold for any
+        future milestone qualification, and neither is optional:
+
+          1. every negative control's patch must still apply to the current
+             sources;
+          2. every control key must select a non-zero number of tests.
+
+        This class is the first; the driver's own guard is the second. Both
+        must be reachable from the GATE, because the control sweep is the
+        expensive place to learn a control verified nothing -- M2-D paid an
+        hour for two of three.
+
+        A qualification report may not claim a control count without these.
+        """
+        # (1) this class is in a host test file, so the gate discovers it.
+        self.assertTrue(
+            (REPO / "tests" / "test_host_world.py").exists(),
+            "this test must live where the gate discovers it")
+        # (2) the driver's zero-test guard, asserted separately below.
+        driver = (self.TOOLS / "run_farcall_controls.sh").read_text()
+        self.assertIn("SELECTED NO TESTS", driver)
+        # (3) AND THE REQUIREMENT IS WRITTEN DOWN, not only enforced. A rule
+        # that exists only as a test is a rule the next assignment will not
+        # know about.
+        claude = (REPO / "CLAUDE.md").read_text()
+        for phrase in ("SELECTED NO TESTS", "HostNegativeControlAnchors"):
+            self.assertIn(
+                phrase, claude,
+                f"CLAUDE.md does not record {phrase!r}, so the mandatory "
+                f"control validation 020-G §4 requires is enforced by a test "
+                f"nobody has been told about")
+
+    def test_the_driver_refuses_a_key_that_selects_no_tests(self):
+        """**A MUST-FAIL KEY NAMING A RENAMED TEST PASSED THE CONTROL.**
+
+        `unittest -k` with a name nothing matches exits non-zero under
+        discovery, and the driver read that as "FAILED as required" -- so
+        `btstalecur` reported discriminating while **Ran 0 tests**. The ninth
+        vacuous shape found in this project.
+        """
+        driver = (self.TOOLS / "run_farcall_controls.sh").read_text()
+        self.assertIn("SELECTED NO TESTS", driver,
+                      "the driver does not detect a key that matches nothing")
+        self.assertIn("grep -qE '^Ran [1-9]'", driver,
+                      "the driver's zero-test guard is not anchored on the "
+                      "test count")
+
+    def test_every_control_key_names_something_that_exists(self):
+        """Cheaper than running them: a key must appear in a test file, as a
+        class or a method."""
+        driver = (self.TOOLS / "run_farcall_controls.sh").read_text()
+        bodies = "\n".join(p.read_text() for p in
+                            sorted((REPO / "tests").glob("test_*.py")))
+        keys = set()
+        for m in re.finditer(r'^run \S+ \S+ \\\n\s*"([^"]*)" \\\n\s*"([^"]*)"',
+                             driver, re.M):
+            keys |= set(m.group(1).split()) | set(m.group(2).split())
+        self.assertGreater(len(keys), 20,
+                           f"only {len(keys)} control keys were parsed")
+        for k in sorted(keys):
+            with self.subTest(key=k):
+                self.assertTrue(
+                    f"class {k}(" in bodies or f"def {k}(" in bodies,
+                    f"the control key {k!r} names no class or test method, "
+                    f"so it would select nothing")
+
+
+class HostM2dValidationPackage(unittest.TestCase):
+    """§12: the Executive validation package, and the records it must not
+    disturb."""
+
+    TOOL = REPO / "tools" / "make_m2d_package.py"
+
+    def test_the_packager_exists_and_refuses_the_accepted_directories(self):
+        self.assertTrue(self.TOOL.exists())
+        text = self.TOOL.read_text()
+        for name in ("release", "release-demo", "release-engine", "evidence"):
+            self.assertIn(
+                f'"{name}"', text,
+                f"the packager does not protect {name}/, which §2 requires "
+                f"preserved")
+        self.assertIn("refusing to write into", text,
+                      "the packager warns instead of refusing")
+
+    def test_the_checklist_covers_all_twelve_items(self):
+        """§12 names twelve things the Executive must be able to assess."""
+        text = self.TOOL.read_text()
+        for phrase in ("Battle entry presentation", "Battlefield composition",
+                       "Environmental variety",
+                       "Character appearance and identity",
+                       "Front and back row positioning",
+                       "Enemy artwork and formations",
+                       "Interface readability",
+                       "Menu navigation and targeting",
+                       "Animation presentation",
+                       "Sprite stability and visual artifacts",
+                       "Return to exploration",
+                       "Overall presentation quality"):
+            self.assertIn(phrase, text,
+                          f"the checklist is missing {phrase!r}")
+
+    def test_the_package_states_what_is_not_implemented(self):
+        """A validation package that let the Executive believe combat works
+        would be the worst kind of documentation defect."""
+        text = self.TOOL.read_text()
+        self.assertIn("NO COMBAT IS IMPLEMENTED", text)
+        self.assertIn("provisional", text.lower())
+
+    def test_the_controller_instructions_name_the_real_gestures(self):
+        text = self.TOOL.read_text()
+        for gesture in ("SELECT held + A", "B held + SELECT", "START"):
+            self.assertIn(gesture, text,
+                          f"the instructions do not name {gesture!r}")

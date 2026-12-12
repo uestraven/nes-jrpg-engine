@@ -117,8 +117,31 @@ main_loop:
         ; `trans_was_walk` is the one flag that distinguishes them. Fading the
         ; debug selector would also mean the first boot scene faded in from a
         ; black screen the player never saw go dark.
+        ; ---- FULL BRIGHTNESS BEFORE A DIRECT LOAD, NOT AFTER IT ----
+        ; **THIS ORDERING WAS THE M2-D BLACK-RETURN DEFECT.** `fade_level` was
+        ; cleared AFTER `load_scene`, and `load_scene` installs the
+        ; destination's palettes through `world_load_palettes` and
+        ; `ms_load_sprite_palette`, both of which apply `fade_colour`. So a
+        ; direct load that followed a `fade_out` installed every palette
+        ; BLACK, and clearing the variable afterwards changed the variable
+        ; without rewriting the PPU -- rendering on, nametable correct,
+        ; sprites composed, screen black.
+        ;
+        ; Measured on `8f781b9`: `load_scene` entered at fade_level 4, both
+        ; palette loaders ran at 4, and the returned background palette was
+        ; all $0F with ppu_mask = 28 and 24 live sprites. Every logical
+        ; return assertion passed.
+        ;
+        ; Only the battle exit reaches it today -- it is the one producer of
+        ; "fade_out, then a direct load" -- but the flaw is in this path, so
+        ; this is where it is fixed. A walked transition is UNCHANGED: it
+        ; fades out, loads dark deliberately, and fades in.
         lda trans_was_walk
-        beq no_fade_out
+        bne walked_out
+        lda #0
+        sta fade_level              ; before load_scene, not after
+        jmp no_fade_out
+walked_out:
         jsr fade_out                ; leaves fade_level at its darkest, so
                                     ; load_scene writes dark palettes.
                                     ; ONLY ON THIS BRANCH. A diagnostic
@@ -134,14 +157,10 @@ no_fade_out:
 
         ; ---- THE APPROVED FADE: in after it ----
         lda trans_was_walk
-        beq no_fade_in
+        beq faded                   ; a direct load is ALREADY at full
+                                    ; brightness -- set above, before the
+                                    ; palettes were installed
         jsr fade_in
-        jmp faded
-no_fade_in:
-        ; A direct load -- boot, a diagnostic map change, a region change.
-        ; Make sure nothing is left dark from a previous faded transition.
-        lda #0
-        sta fade_level
 faded:
         lda #0
         sta trans_was_walk
@@ -606,6 +625,26 @@ t_loop:
         lda pad1_new
         and #PAD_A
         beq try_b
+        ; ---- M2-D: SELECT HELD + A ENTERS THE BATTLE SCENE ----
+        ; §5 asks for a deliberate demonstration trigger that does not
+        ; conflict with existing exploration controls, and this chord is free:
+        ; A alone is an interaction, B + A cycles the map, and SELECT's own
+        ; handler needs a NEW SELECT press rather than a held one.
+        ;
+        ; ENTRY ONLY AT A COMPLETED STEP. §5 requires it: a partially
+        ; completed step has a committed source metatile and an uncommitted
+        ; destination, and suspending exploration there would leave the player
+        ; between tiles on return. `player_step` is the same boundary
+        ; `interact_update` uses.
+        lda pad1
+        and #PAD_SELECT
+        beq not_battle
+        lda player_step
+        bne done_a                  ; mid-step: ignore rather than queue
+        jsr battle_enter            ; runs the WHOLE battle, then returns
+        rts
+not_battle:
+
         lda pad1
         and #PAD_B
         beq done_a                  ; A without B is an interaction, not this

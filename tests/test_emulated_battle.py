@@ -1,0 +1,2184 @@
+"""Emulated tests for the M2-D battle scene.
+
+ASSIGNMENT 020 §11, on the PRODUCTION ROM. There is no battle fixture: §4
+puts the scene in a switchable bank of the shipped ROM, so what a test drives
+is the demonstration gesture an Executive would use.
+
+TWO EXECUTION CLASSES, KEPT APART:
+
+  * AUTHENTIC -- the gesture is pressed, the scene runs, and the test only
+    reads memory. Entry, exit, the return lifecycle, composition, navigation,
+    animation and every sprite budget.
+  * INSTRUMENTED -- scene state is written directly so a configuration no
+    gesture sequence reaches quickly can be examined. Formation and
+    environment coverage, and the numeric boundary cases.
+
+THE EXPECTED VALUES ARE INDEPENDENT. `support.battle_resources` reads the
+authored JSON the asset compiler consumed -- not the generated include, not
+the ROM. A test that asked the build what it emitted and checked it against
+the build would pass whatever it did.
+"""
+import unittest
+
+import support
+
+
+class _Battle(unittest.TestCase):
+    def setUp(self):
+        self.s = support.BattleSession()
+        self.s.nes.run_frames(40)
+        self.res = support.battle_resources()
+
+    # ---- instrumented helpers, labelled ------------------------------------
+
+    def set_selection(self, env, form):
+        """Force the environment/formation selection and recompose.
+
+        INSTRUMENTED. The gestures reach every combination, but walking to
+        formation 3 of 3 through SELECT presses costs a scene load each and
+        tells a test nothing it does not already know. `bt_sel` packs both
+        selections, and BT_F_REDRAW is what the fixed-bank loop watches.
+        """
+        s = self.s
+        # **WAIT FOR R0, NOT FOR THE FLAG.** `battle_entry` clears
+        # BT_F_REDRAW *before* it calls `battle_compose`, so "the flag is
+        # clear and rendering is on" can be true while the recomposition has
+        # not started -- and the only observed failure was the LAST scene of a
+        # sweep still holding the PREVIOUS scene's background bank. 020-D made
+        # that visible by giving each scene its own bank; before then every
+        # formation shared one and the race was invisible.
+        #
+        # The background CHR unit the scene wants is the thing that proves
+        # `bt_load` ran for THIS selection, so that is what is waited on.
+        want = support.battle_scene_chr()[
+            env * len(self.res["formations"]) + form]
+        s.nes.cpu_write(s.addr("bt_sel"), (form << 4) | env)
+        s.nes.cpu_write(s.addr("bt_flags"),
+                        s.u8("bt_flags") | support.BT_F_REDRAW)
+        for _ in range(240):
+            s.nes.run_frames(1)
+            if s.u8("bt_flags") & support.BT_F_REDRAW == 0 \
+                    and s.u8("ppu_mask") != 0 \
+                    and s.u8("mmc3_banks", 0) == want:
+                s.nes.run_frames(4)
+                return
+        self.fail(
+            f"the scene never recomposed after selecting environment {env} "
+            f"formation {form}: R0 is {s.u8('mmc3_banks', 0)} and the scene "
+            f"wants {want}")
+
+
+# =============================================================== authentic ==
+
+class EmulatedBattleEntryExit(_Battle):
+    """§11: battle scene entry and exit. AUTHENTIC."""
+
+    def test_the_gesture_enters_the_battle_scene(self):
+        s = self.s
+        self.assertFalse(s.in_battle())
+        s.enter_battle()
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["MENU"],
+                         "the scene did not settle into the command menu")
+        self.assertNotEqual(s.u8("ppu_mask"), 0, "rendering is still off")
+        self.assertEqual(s.u8("fade_level"), 0, "the scene never faded in")
+
+    def test_the_gesture_is_ignored_mid_step(self):
+        """§5: entry only at a completed movement step.
+
+        A partially completed step has a committed source metatile and an
+        uncommitted destination; suspending exploration there would leave the
+        player between tiles on return.
+        """
+        s = self.s
+        # **DO NOT ASSUME A DIRECTION IS WALKABLE.** The first version pressed
+        # RIGHT and SKIPPED when no step began -- and a gate run must report
+        # zero skips, so a skip here is a defect in the test rather than a
+        # tolerable outcome. The spawn's neighbours depend on authored
+        # terrain and on where NPCs happen to be standing, which is exactly
+        # the trap CLAUDE.md records. Try every direction and FAIL if none
+        # moves the player, so the test can never pass or skip vacuously.
+        started = None
+        for button in (support.BUTTON_RIGHT, support.BUTTON_LEFT,
+                       support.BUTTON_DOWN, support.BUTTON_UP):
+            s.nes.set_buttons(0, button)
+            for _ in range(40):
+                s.nes.run_frames(1)
+                if s.u8("player_step") != 0:
+                    started = button
+                    break
+            if started is not None:
+                break
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(4)
+        self.assertIsNotNone(
+            started,
+            "no direction started a step from the spawn, so the mid-step "
+            "condition cannot be created and this test would prove nothing")
+
+        # The gesture is offered WHILE the step is still in flight.
+        s.nes.set_buttons(0, started | support.BUTTON_SELECT
+                          | support.BUTTON_A)
+        s.nes.run_frames(2)
+        mid = s.u8("player_step") != 0
+        entered = s.in_battle()
+        s.nes.set_buttons(0, 0)
+        self.assertTrue(
+            mid,
+            "the step completed before the gesture could be offered; the "
+            "window is 16 frames, so this should not happen")
+        self.assertFalse(
+            entered,
+            "the battle was entered while player_step was non-zero")
+
+    def test_the_exit_gesture_leaves_the_battle_scene(self):
+        s = self.s
+        s.enter_battle()
+        s.leave_battle()
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["OFF"])
+        self.assertNotEqual(s.u8("ppu_mask"), 0,
+                            "exploration came back with rendering off")
+
+    def test_no_stale_sprite_survives_either_transition(self):
+        """§5: stale OAM must not appear during either transition.
+
+        `battle_compose` parks every sprite and flushes OAM BEFORE unblanking,
+        which is the defect `load_scene` was corrected for -- without it the
+        previous scene's sprites flash for one frame on every transition, and
+        a whole round of automated qualification missed it because the check
+        sampled OAM one DMA too late.
+        """
+        s = self.s
+        # **STEPPED TO THE UNBLANK, NOT SAMPLED PER FRAME.** The forced blank
+        # is only about 2.3 frames, so a per-frame sample can step straight
+        # past it -- the first version of this test did, and reported the
+        # flush as missing when it was merely unobserved. This stops exactly
+        # at `ppu_render_on` and reads OAM there, which is the one instant the
+        # claim is about. It is also the sampling error that let the original
+        # load_scene flash defect through a whole round of qualification.
+        on = s.addr("ppu_render_on")
+        s.nes.set_buttons(0, s.BATTLE_ENTER)
+        found = None
+        for _ in range(4_000_000):
+            s.nes.step_instruction()
+            if s.nes.cpu.pc == on and s.in_battle():
+                found = s.live_sprites()
+                break
+        s.nes.set_buttons(0, 0)
+        self.assertIsNotNone(found, "the battle never unblanked")
+        self.assertEqual(
+            found, [],
+            f"{len(found)} sprite(s) were live at the moment the battle "
+            f"scene unblanked, so the previous scene's sprites would flash "
+            f"for one frame")
+
+
+class EmulatedBattleReturnLifecycle(_Battle):
+    """§11 and directive 3: the EXACT exploration return state.
+
+    **NOT ASSUMED FROM THE ARCHITECTURE.** The zero-byte return design rests
+    on the scene writing no exploration variable, and that is a claim about
+    every instruction in the scene -- so it is verified by comparing a full
+    snapshot before and after, over repeated transitions.
+    """
+
+    def walk_off_spawn(self):
+        """Move the player and let NPCs wander, so a reset would show."""
+        s = self.s
+        s.nes.set_buttons(0, support.BUTTON_RIGHT)
+        s.nes.run_frames(40)
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(30)
+
+    def test_every_preserved_field_is_identical_after_one_battle(self):
+        s = self.s
+        self.walk_off_spawn()
+        before = s.exploration_snapshot()
+        s.enter_battle()
+        s.leave_battle()
+        after = s.exploration_snapshot()
+        for key in ("map", "mt_x", "mt_y", "dir", "step", "cam_x", "cam_y",
+                    "ppu_mask", "sup", "act_pending", "party_id", "party_hp",
+                    "pty_bad", "chr_r0", "chr_r1", "chr_r2", "prg_a", "prg_b"):
+            with self.subTest(field=key):
+                self.assertEqual(after[key], before[key],
+                                 f"{key} changed across a battle")
+
+    def test_the_camera_is_restored_without_being_saved(self):
+        """It is DERIVED by camera_init from the player, not stored.
+
+        Which is why the return costs zero RAM -- and why this has to be
+        checked somewhere the camera is not zero. The player is walked first
+        so a map that scrolls has a non-trivial camera to restore.
+        """
+        s = self.s
+        self.walk_off_spawn()
+        before = s.exploration_snapshot()
+        s.enter_battle()
+        s.leave_battle()
+        after = s.exploration_snapshot()
+        self.assertEqual((after["cam_x"], after["cam_y"]),
+                         (before["cam_x"], before["cam_y"]))
+
+    def test_arrival_suppression_is_armed_on_the_return_tile(self):
+        """§5's transition suppression, and it comes free from the arrival path.
+
+        Without it, returning onto a tile that happens to be a transition
+        trigger would fire it immediately.
+        """
+        s = self.s
+        self.walk_off_spawn()
+        s.enter_battle()
+        s.leave_battle()
+        valid, sx, sy = s.exploration_snapshot()["sup"]
+        self.assertNotEqual(valid, 0,
+                            "trans_sup_valid is clear after a battle return")
+        self.assertEqual((sx, sy), (s.u8("player_mt_x"), s.u8("player_mt_y")),
+                         "the suppression is armed on the wrong tile")
+
+    def test_the_returned_palette_is_restored_byte_for_byte(self):
+        """THE ROOT-CAUSE ORACLE FOR THE BLACK-RETURN DEFECT.
+
+        `world-battle-battle-returned.png` shipped as an all-black
+        framebuffer -- 256x240, ONE distinct colour -- while every logical
+        return assertion in this class passed. The cause was that the
+        direct-load path cleared `fade_level` AFTER `load_scene`, so
+        `world_load_palettes` and `ms_load_sprite_palette` installed every
+        palette darkened, and clearing the variable afterwards changed the
+        variable without rewriting the PPU.
+
+        **NO LOGICAL ASSERTION COULD HAVE CAUGHT IT**, which is the point:
+        rendering was enabled, the nametable was correct, 24 sprites were
+        composed, and the map, position, facing, suppression, CHR and mapper
+        state were all right. The missing oracle was the PALETTE.
+
+        The Mesen item adds the framebuffer oracles this cannot reach -- it
+        models PPU memory, not video -- but the palette IS reachable here,
+        and that makes it drivable by a negative control.
+        """
+        s = self.s
+        before = [s.nes.ppu.vram_read(0x3F00 + i) for i in range(16)]
+        self.assertGreater(
+            len(set(before)), 1,
+            "the pre-battle background palette is a single colour, so this "
+            "test could not tell a restored palette from a dark one")
+        s.enter_battle()
+        s.leave_battle()
+        after = [s.nes.ppu.vram_read(0x3F00 + i) for i in range(16)]
+        self.assertEqual(
+            after, before,
+            f"the returned background palette is "
+            f"{[f'{v:02X}' for v in after]} and was "
+            f"{[f'{v:02X}' for v in before]}. A direct scene load that "
+            f"installs palettes while fade_level is non-zero writes them "
+            f"dark.")
+
+    def test_the_returned_sprite_palette_zero_is_restored(self):
+        """The player's own palette, separately -- it is loaded by a
+        different routine (`ms_load_sprite_palette`) than the background."""
+        s = self.s
+        before = [s.nes.ppu.vram_read(0x3F10 + i) for i in range(4)]
+        s.enter_battle()
+        s.leave_battle()
+        after = [s.nes.ppu.vram_read(0x3F10 + i) for i in range(4)]
+        self.assertEqual(after, before,
+                         "the player's sprite palette was not restored")
+
+    def test_the_scene_load_runs_at_full_brightness_on_the_direct_path(self):
+        """THE MECHANISM, PINNED AT THE INSTRUCTION.
+
+        Asserting the outcome is not enough: a future change could restore
+        the palettes some other way and leave this ordering wrong for the
+        next direct load. So this observes `fade_level` AT the two palette
+        loaders during the return.
+        """
+        s = self.s
+        s.enter_battle()
+        wlp = s.addr("world_load_palettes")
+        mslp = s.addr("ms_load_sprite_palette")
+        seen = []
+        s.chord(s.BATTLE_EXIT)
+        for _ in range(6_000_000):
+            s.nes.step_instruction()
+            pc = s.nes.cpu.pc
+            if pc in (wlp, mslp):
+                seen.append((pc, s.u8("fade_level")))
+                if len(seen) >= 2:
+                    break
+        self.assertEqual(
+            len(seen), 2,
+            "the return did not reach both palette loaders")
+        for pc, level in seen:
+            which = "world_load_palettes" if pc == wlp \
+                else "ms_load_sprite_palette"
+            self.assertEqual(
+                level, 0,
+                f"{which} ran at fade_level {level} on the direct-load path; "
+                f"it must be 0 BEFORE the destination's palettes are "
+                f"installed, because nothing rewrites them afterwards")
+
+    def test_no_interaction_survives_a_battle(self):
+        """§5: do not silently introduce duplicate interactions."""
+        s = self.s
+        s.enter_battle()
+        s.leave_battle()
+        self.assertEqual(s.u8("act_pending"), 0)
+        self.assertEqual(s.u8("act_result"), 0,
+                         "an interaction result was published after a battle")
+
+    def test_npcs_are_not_duplicated(self):
+        """The entity table is REBUILT, not appended to."""
+        s = self.s
+        self.walk_off_spawn()
+        before = s.exploration_snapshot()["ent_def"]
+        s.enter_battle()
+        s.leave_battle()
+        after = s.exploration_snapshot()["ent_def"]
+        self.assertEqual(
+            sum(1 for d in after if d != 0xFF),
+            sum(1 for d in before if d != 0xFF),
+            "the entity population changed across a battle")
+        self.assertEqual(after, before,
+                         "the entity IDENTITIES changed across a battle")
+
+    def test_npc_positions_reset_to_their_authored_tiles(self):
+        """THE ONE OBSERVABLE BEHAVIOUR CHANGE, AND IT IS DOCUMENTED.
+
+        Returning from battle reloads the map, which re-instantiates every
+        NPC at its authored tile -- exactly what a map transition already
+        does. A pacer that had wandered is back where it was authored.
+
+        This test asserts the behaviour rather than wishing it away, because
+        the alternative is storing per-NPC state across a battle: new RAM,
+        and a behaviour change rather than a restoration. BATTLE_SCENE.md §3.
+        """
+        s = self.s
+        # **THE AUTHORED POSITIONS COME FROM A ROUND TRIP, NOT FROM BOOT.**
+        # setUp runs 40 frames before this test starts, and a pacer has
+        # already moved by then -- the first version captured tile 6 and
+        # called it authored when the authored tile is 7, then reported the
+        # battle as failing to reset. Cycling the selector through every map
+        # and back performs a genuine fresh load of this one.
+        start_map = s.u8("demo_map")
+        maps = support.world_defs()["WORLD_MAP_COUNT"]
+        for _ in range(maps):
+            s.cycle_map()
+        self.assertEqual(s.u8("demo_map"), start_map,
+                         "the map selector did not return to the start map")
+        authored = [s.u8_at(s.addr("ent_mt_x") + i) for i in range(8)]
+
+        self.walk_off_spawn()
+        # **A PACER OSCILLATES, SO ONE SAMPLE IS NOT ENOUGH.** It returns to
+        # its authored tile periodically -- the first version of this test
+        # sampled once after 240 frames, found the pacer back home, and
+        # reported "no NPC moved" when one had moved and come back. Sample
+        # until a difference is actually seen.
+        moved = None
+        for _ in range(600):
+            s.nes.run_frames(1)
+            now = [s.u8_at(s.addr("ent_mt_x") + i) for i in range(8)]
+            if now != authored:
+                moved = now
+                break
+        self.assertIsNotNone(
+            moved,
+            "no NPC left its authored tile within 600 frames, so this test "
+            "cannot distinguish a reset from a preservation")
+
+        s.enter_battle()
+        s.leave_battle()
+        settled = [s.u8_at(s.addr("ent_mt_x") + i) for i in range(8)]
+        self.assertEqual(
+            settled, authored,
+            f"after a battle the NPCs are at {settled} and the authored "
+            f"tiles are {authored}; the documented behaviour is that a "
+            f"battle return reloads the map and re-instantiates them")
+
+    def test_repeated_transitions_are_stable(self):
+        """§11: repeated scene transitions."""
+        s = self.s
+        self.walk_off_spawn()
+        before = s.exploration_snapshot()
+        for round_ in range(1, 5):
+            s.enter_battle()
+            s.leave_battle()
+            after = s.exploration_snapshot()
+            # chr_r0 IS DELIBERATELY NOT IN THIS LIST. R0 is the ANIMATED
+            # water bank -- water_tick cycles it among 0, 8, 10 and 12 -- so
+            # comparing it before and after compares an animated value and
+            # drifts for a reason that has nothing to do with the battle.
+            # The first version of this test did exactly that and reported
+            # "chr_r0 drifted after 4 battle(s): 8 != 10", which was the test
+            # being wrong. What must hold is that R0 is back to an APPROVED
+            # water bank rather than the battle unit, and
+            # test_the_water_bank_is_restored_to_an_approved_value checks it.
+            for key in ("map", "mt_x", "mt_y", "dir", "cam_x", "cam_y",
+                        "party_hp", "chr_r2", "prg_a"):
+                self.assertEqual(
+                    after[key], before[key],
+                    f"{key} drifted after {round_} battle(s)")
+
+
+class EmulatedBattleMapperRestoration(_Battle):
+    """§11: mapper and CHR restoration."""
+
+    def test_the_scene_maps_its_own_chr_and_leaves_r1_alone(self):
+        """§4: preserve the R1 text-font contract.
+
+        R1 holds the production font in CHR units 2-3. The scene maps its own
+        background pair into R0 and its sprites into R2, and must not touch
+        R1 -- which is what lets the interface draw text inside a battle
+        without the font being duplicated into a battle bank.
+        """
+        s = self.s
+        before_r1 = s.u8_at(s.addr("mmc3_banks") + 1)
+        s.enter_battle()
+        self.assertEqual(s.u8_at(s.addr("mmc3_banks") + 0),
+                         support.BT_CHR_BG_UNIT,
+                         "R0 does not hold the battle background pair")
+        self.assertEqual(s.u8_at(s.addr("mmc3_banks") + 2),
+                         support.BT_CHR_SPR_UNIT,
+                         "R2 does not hold the battle sprite unit")
+        self.assertEqual(s.u8_at(s.addr("mmc3_banks") + 1), before_r1,
+                         "R1 changed, so the font contract is broken")
+
+    def test_window_a_only_ever_holds_the_resource_or_battle_bank(self):
+        """§4 and invariant 11.
+
+        **A FRAME BOUNDARY CAN LEGITIMATELY FALL INSIDE THE FAR CALL**, and
+        the first version of this test asserted window A was always the
+        resource bank -- it read 4 and reported "far_call did not restore
+        it", which was the test being wrong. The battle bank is mapped for
+        part of every battle frame BY DESIGN; that is what a far call is.
+
+        What must hold is narrower and still worth pinning: window A is only
+        ever one of those two banks, and it is the RESOURCE bank once the
+        battle is over. A third value would mean the restore wrote garbage.
+        """
+        s = self.s
+        s.enter_battle()
+        seen = set()
+        for _ in range(40):
+            s.nes.run_frames(1)
+            seen.add(s.u8_at(s.addr("mmc3_banks") + 6))
+        self.assertTrue(
+            seen <= {0, 4},
+            f"window A held {sorted(seen)} during a battle; only the "
+            f"resource bank (0) and the battle bank (4) are legal")
+        s.leave_battle()
+        self.assertEqual(
+            s.u8_at(s.addr("mmc3_banks") + 6), 0,
+            "window A does not hold the resource bank after the battle")
+
+    def test_the_water_bank_is_restored_to_an_approved_value(self):
+        """R0 CANNOT BE RESTORED TO A FIXED VALUE, AND MUST NOT BE 14.
+
+        The battle scene maps CHR unit 14 into R0 for its own background.
+        Exploration's R0 is the water animation bank, which `water_tick`
+        cycles among the banks the ASSET COMPILER approved -- so the
+        post-battle requirement is membership of that set, not equality with
+        a remembered byte. `world_configure_banks` -> `water_init` is what
+        re-derives it.
+        """
+        s = self.s
+        defs = support.world_defs()
+        approved = {defs[f"WATER_BANK{i}"]
+                    for i in range(defs["WATER_FRAMES"])}
+        s.enter_battle()
+        self.assertEqual(s.u8_at(s.addr("mmc3_banks")), support.BT_CHR_BG_UNIT)
+        s.leave_battle()
+        got = s.u8_at(s.addr("mmc3_banks"))
+        self.assertIn(
+            got, approved,
+            f"after a battle R0 holds CHR unit {got}; the approved water "
+            f"banks are {sorted(approved)} and the battle unit is "
+            f"{support.BT_CHR_BG_UNIT}")
+
+    def test_the_sprite_bank_is_restored_on_return(self):
+        s = self.s
+        s.enter_battle()
+        s.leave_battle()
+        self.assertEqual(s.u8_at(s.addr("mmc3_banks") + 2),
+                         support.WORLD_SPR_CHR_UNIT,
+                         "the exploration sprite set was not restored")
+
+
+class EmulatedBattleComposition(_Battle):
+    """§6 and §11: the screen composition, read out of PPU memory."""
+
+    def test_the_battlefield_occupies_the_documented_rows(self):
+        s = self.s
+        s.enter_battle()
+        # Row 0 of the MEADOW is sky, and the separator row is the backdrop.
+        self.assertNotEqual(
+            set(s.nt_span(0, 0, 32)), {0},
+            "the battlefield's first row is all backdrop; nothing composed")
+        self.assertEqual(
+            set(s.nt_span(0, support.BT_SEP_ROW, 32)), {0},
+            "the separator row is not the backdrop tile")
+
+    def test_the_three_interface_panels_are_bordered(self):
+        """The message area, the command menu and the party status panel."""
+        s = self.s
+        s.enter_battle()
+        for row, col in ((support.BT_MSG_ROW, 0),
+                         (support.BT_UI_ROW, 0),
+                         (support.BT_UI_ROW, 14)):
+            with self.subTest(row=row, col=col):
+                self.assertNotEqual(
+                    s.nt_tile(col, row), 0,
+                    f"the panel at row {row} col {col} has no top-left border")
+
+    def test_the_command_labels_are_drawn_in_order(self):
+        """§9's six commands, read as production font tile indices."""
+        s = self.s
+        s.enter_battle()
+        for i, name in enumerate(("ATTACK", "MAGIC", "SKILL", "DEFEND",
+                                  "ITEM", "FLEE")):
+            with self.subTest(command=name):
+                row = support.BT_UI_ROW + 1 + i
+                got = s.nt_span(support.BT_CMD_COL + 1, row, len(name))
+                self.assertEqual(got, support.wtext_expected(name),
+                                 f"row {row} does not read {name}")
+
+    def test_the_panel_draws_name_hp_and_mp_from_party_state(self):
+        """§9 and 020-C §6: the displayed statistics come from party state,
+        and the APPROVED interface is HP *and* MP.
+
+        M2-D drew HP only and `BATTLE_SCENE.md` described that as the design;
+        §6 required the approved scope restored rather than the document
+        reduced to match. The panel's interior is sixteen columns: a
+        six-character name, a four-digit HP and a four-digit MP.
+        """
+        s = self.s
+        chars, _start = support.character_roster()
+        s.enter_battle()
+        drew = 0
+        for slot in range(support.PTY_MAX):
+            cid = s.u8_at(s.addr("pty_id") + slot)
+            if cid == 0xFF:
+                continue
+            drew += 1
+            row = support.BT_UI_ROW + 2 + slot
+            name = chars[cid]["name"]
+            with self.subTest(slot=slot, name=name):
+                self.assertLessEqual(
+                    len(name), support.BT_PANEL_NAME_MAX,
+                    f"{name} is wider than the panel's name field")
+                # THE ACTING MEMBER'S NAME IS IN THE HIGHLIGHT GLYPH SET --
+                # 020-E.1 §2 -- so the expectation depends on who is acting.
+                want = (support.wtext_expected_alt(name)
+                        if slot == s.u8("bt_actor")
+                        else support.wtext_expected(name))
+                self.assertEqual(
+                    s.nt_span(support.BT_PANEL_NAME_COL, row, len(name)),
+                    want, f"row {row} does not name {name}")
+                for field, col in (("hp", support.BT_PANEL_HP_COL),
+                                   ("mp", support.BT_PANEL_MP_COL)):
+                    want = chars[cid][f"{field}_max"]
+                    self.assertLessEqual(
+                        want, 10 ** support.BT_PANEL_DIGITS - 1,
+                        f"{name}'s {field} maximum needs more digits than "
+                        f"the field; the compiler should have refused it")
+                    got = s.nt_span(col, row, support.BT_PANEL_DIGITS)
+                    # RIGHT ALIGNED, SPACE PADDED -- 020-D §2. It was
+                    # zero-padded through 020-C and `0048` is what the
+                    # Executive asked be changed.
+                    self.assertEqual(
+                        got,
+                        support.wtext_expected(
+                            f"{want:>{support.BT_PANEL_DIGITS}d}"),
+                        f"{name}'s {field.upper()} does not read {want} "
+                        f"right-aligned in {support.BT_PANEL_DIGITS} columns")
+        self.assertGreater(drew, 0,
+                           "no party slot was occupied, so this test checked "
+                           "nothing at all")
+
+    def test_the_panel_labels_its_two_figures(self):
+        """Two bare numbers side by side are ambiguous, so row 23 is a
+        header. It is also what proves the MP column is MP."""
+        s = self.s
+        s.enter_battle()
+        # THE LABEL IS RIGHT-ALIGNED OVER ITS FIELD, like the figures.
+        off = support.BT_PANEL_DIGITS - 2
+        for text, col in (("HP", support.BT_PANEL_HP_COL + off),
+                          ("MP", support.BT_PANEL_MP_COL + off)):
+            with self.subTest(label=text):
+                self.assertEqual(
+                    s.nt_span(col, support.BT_UI_ROW + 1, 2),
+                    support.wtext_expected(text),
+                    f"the {text} header is missing from row "
+                    f"{support.BT_UI_ROW + 1} column {col}")
+
+    def test_the_attribute_table_holds_one_palette_per_quadrant(self):
+        """§6 and §7: background palette usage and quadrant boundaries.
+
+        **THE ORACLE IS THE AUTHORED GRID, NOT A BAND RULE.** It used to be
+        `palette 1 below tile row 12, else 2` -- which was the compiler's own
+        simplification, stricter than the hardware, and 020-C §5 needed the
+        horizon above row 12. The real rule is what is checked now: an
+        attribute BYTE covers a 32x32 pixel region and selects a palette
+        independently for each of its four 16x16 pixel quadrants, so every
+        2x2-tile quadrant holds one palette and it is whichever the authored
+        battlefield code says.
+
+        The expectation is re-derived HERE from the `.battlefield` text and
+        the code legend -- the compiler could be right and the emitter wrong,
+        which is the whole reason this test is emulated rather than host-side.
+        """
+        s = self.s
+        b = self.res
+        grid = support.battlefield_grid(b["environments"][0])
+        codes = b["codes"]
+        s.enter_battle()
+        for arow in range(8):
+            for acol in range(8):
+                byte = s.nes.ppu.vram_read(0x23C0 + arow * 8 + acol)
+                for q in range(4):
+                    pal = (byte >> (q * 2)) & 3
+                    trow = arow * 4 + (q // 2) * 2
+                    tcol = acol * 4 + (q % 2) * 2
+                    seen = set()
+                    for dr in range(2):
+                        for dc in range(2):
+                            r, c = min(trow + dr, 29), min(tcol + dc, 31)
+                            if r < support.BT_FIELD_ROWS:
+                                seen.add(codes[grid[r][c]]["palette"])
+                            else:
+                                seen.add(support.BT_UI_PALETTE)
+                    with self.subTest(arow=arow, acol=acol, quadrant=q):
+                        self.assertEqual(
+                            len(seen), 1,
+                            f"the authored quadrant at tile ({tcol},{trow}) "
+                            f"itself holds palettes {sorted(seen)}, which is "
+                            f"unrepresentable -- the compiler should have "
+                            f"refused it")
+                        self.assertEqual(
+                            pal, next(iter(seen)),
+                            f"attribute quadrant ({acol},{arow},q{q}) at tile "
+                            f"({tcol},{trow}) holds palette {pal} and the "
+                            f"authored battlefield says {next(iter(seen))}")
+
+    def test_the_palette_boundary_is_above_the_highest_party_member(self):
+        """§5: every grounded combatant stands on a surface.
+
+        A composition check rather than an artwork one: the first tile row
+        whose whole width is the GROUND palette must be at or above the feet
+        of the highest party member. With the old horizon at tile row 12 the
+        top two members' feet were at y = 56 and 84, in the sky.
+        """
+        s = self.s
+        b = self.res
+        grid = support.battlefield_grid(b["environments"][0])
+        codes = b["codes"]
+        s.enter_battle()
+        sky = codes[grid[0][0]]["palette"]
+        first = None
+        for r in range(support.BT_FIELD_ROWS):
+            if all(codes[ch]["palette"] != sky for ch in grid[r]):
+                first = r
+                break
+        self.assertIsNotNone(first, "no row is entirely out of the sky band")
+        feet = min(y + support.BT_SPRITE_H for y in b["party_y"])
+        self.assertLessEqual(
+            first * 8, feet,
+            f"the ground begins at y={first * 8} and the highest party "
+            f"member's feet are at y={feet}")
+        # AND THE ROM AGREES: the attribute quadrant at that row is not the
+        # sky palette.
+        byte = s.nes.ppu.vram_read(0x23C0 + (first // 4) * 8)
+        q = ((first % 4) // 2) * 2
+        self.assertNotEqual((byte >> (q * 2)) & 3, sky,
+                            "the rendered attribute table still puts the sky "
+                            "palette on the first ground row")
+
+
+class EmulatedBattleCharacterRendering(_Battle):
+    """§7 and §11: front and back rows, and the sprite budget."""
+
+    def member_cells(self, slot):
+        """The six cells of one member, EXCLUDING any indicator.
+
+        **THE X MUST FOLLOW THE READY POSITION** -- 020-E §6.1. The acting
+        member stands BT_READY_OFFSET pixels toward the enemies, so a filter
+        pinned to its assigned column found three of its six cells and
+        reported the member as malformed. A Y band alone is not enough
+        either: a battlefield pointer sits at party_y + 8, inside the band.
+        """
+        res = self.res
+        back = set(res["party_back_row"])
+        x0 = res["party_back_x"] if slot in back else res["party_front_x"]
+        if slot == self.s.u8("bt_actor") and self.s.u8("bt_phase") in (
+                support.BT_PHASE["MENU"], support.BT_PHASE["SUBMENU"],
+                support.BT_PHASE["TARGET"]):
+            x0 -= support.BT_READY_OFFSET
+        y0 = res["party_y"][slot]
+        return [sp for sp in self.s.live_sprites()
+                if y0 <= sp["y"] < y0 + support.BT_SPRITE_H
+                and x0 <= sp["x"] < x0 + support.BT_SPRITE_W]
+
+
+    def test_each_member_is_six_sprites_of_sixteen_by_twenty_four(self):
+        s = self.s
+        s.enter_battle()
+        live = s.live_sprites()
+        occupied = sum(1 for i in range(4)
+                       if s.u8_at(s.addr("pty_id") + i) != 0xFF)
+        # **SIX PER MEMBER AND NOTHING ELSE.** 020-E §4.1 removed the
+        # active-character arrow -- the acting member is identified by its
+        # READY POSITION -- so a menu-phase frame carries no indicator sprite,
+        # and this used to expect "+ 1".
+        self.assertEqual(
+            len(live), occupied * support.BT_SPRITE_TILES,
+            f"{len(live)} sprites live for {occupied} member(s); six per "
+            f"member plus one indicator is the contract")
+
+    def test_the_six_cells_of_a_member_form_a_sixteen_by_twenty_four_block(self):
+        s = self.s
+        s.enter_battle()
+        ys = self.res["party_y"]
+        cells = self.member_cells(0)
+        self.assertEqual(len(cells), 6, "member 0 is not six cells")
+        xs = sorted({c["x"] for c in cells})
+        rows = sorted({c["y"] for c in cells})
+        self.assertEqual(len(xs), 2, "the block is not two cells wide")
+        self.assertEqual(xs[1] - xs[0], 8, "the two columns are not adjacent")
+        self.assertEqual(len(rows), 3, "the block is not three cells tall")
+        self.assertEqual([rows[1] - rows[0], rows[2] - rows[1]], [8, 8],
+                         "the three rows are not adjacent")
+        self.assertEqual(sorted(c["tile"] for c in cells), list(range(6)),
+                         "the six cells are not six consecutive tiles")
+
+    def test_the_rows_are_distinguished_horizontally(self):
+        """§6: a horizontal offset distinguishing front and back rows.
+
+        A back-row member sits FURTHER FROM the enemies, which are on the
+        left -- so its X is greater.
+        """
+        s = self.s
+        back = set(self.res["party_back_row"])
+        self.assertTrue(back, "no member is authored in the back row")
+        s.enter_battle()
+        front_x = self.res["party_front_x"]
+        back_x = self.res["party_back_x"]
+        self.assertGreater(back_x, front_x,
+                           "the back row is not further from the enemies")
+        ys = self.res["party_y"]
+        for slot in range(4):
+            if s.u8_at(s.addr("pty_id") + slot) == 0xFF:
+                continue
+            cells = self.member_cells(slot)
+            want = back_x if slot in back else front_x
+            # THE ACTING MEMBER IS IN ITS READY POSITION -- 020-E §6.1 -- and
+            # the offset applies equally to either row, which is what keeps
+            # the row cue intact while it acts.
+            if slot == s.u8("bt_actor"):
+                want -= support.BT_READY_OFFSET
+            with self.subTest(slot=slot):
+                self.assertTrue(cells, f"slot {slot} drew no cells")
+                self.assertEqual(min(c["x"] for c in cells), want,
+                                 f"slot {slot} is not in its authored row")
+        # AND THE ROW ORDER SURVIVES THE OFFSET: a back-row member in its
+        # ready position is still behind a front-row member's column.
+        self.assertLess(front_x, back_x - support.BT_READY_OFFSET,
+                        "the ready offset destroys the row cue")
+
+    def test_each_member_has_its_own_sprite_palette(self):
+        s = self.s
+        s.enter_battle()
+        ys = self.res["party_y"]
+        pals = {}
+        for slot in range(4):
+            if s.u8_at(s.addr("pty_id") + slot) == 0xFF:
+                continue
+            cells = self.member_cells(slot)
+            pals[slot] = {c["attr"] & 3 for c in cells}
+            self.assertEqual(len(pals[slot]), 1,
+                             f"slot {slot} uses more than one palette")
+        values = [next(iter(v)) for v in pals.values()]
+        self.assertEqual(len(set(values)), len(values),
+                         f"two members share a sprite palette: {pals}")
+
+    def test_no_two_members_share_a_scanline(self):
+        """THE STAGGER IS WHAT KEEPS THE PARTY INSIDE THE SPRITE LIMIT.
+
+        §6 asks for a vertical stagger; BATTLE_SCENE.md §5 relies on it so
+        that four members contribute at most 2 sprites to any scanline of the
+        hardware's 8. `validate_battle` enforces the authored stagger at
+        compile time and this observes the consequence.
+        """
+        s = self.s
+        s.enter_battle()
+        worst, at = s.sprites_per_scanline()
+        self.assertLessEqual(
+            worst, 8,
+            f"scanline {at} carries {worst} sprites, over the hardware's 8")
+        self.assertLessEqual(
+            worst, 4,
+            f"scanline {at} carries {worst} sprites; two cells of one member "
+            f"plus an indicator is the expected worst case")
+
+    def test_the_sprite_budget_holds_through_an_animation(self):
+        """§11: animation and effect sprite budgets, and maximum OAM."""
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_A)       # ATTACK -> target selection
+        s.chord(support.BUTTON_A)       # dispatch -> the animation
+        worst_sprites, worst_line = 0, 0
+        for _ in range(support.BT_ANIM_FRAMES + 8):
+            s.nes.run_frames(1)
+            n = len(s.live_sprites())
+            worst_sprites = max(worst_sprites, n)
+            line_n, _at = s.sprites_per_scanline()
+            worst_line = max(worst_line, line_n)
+        self.assertLessEqual(worst_sprites, 64,
+                             f"{worst_sprites} sprites exceeds OAM's 64")
+        self.assertLessEqual(
+            worst_line, 8,
+            f"{worst_line} sprites on one scanline during an animation, over "
+            f"the hardware's 8 -- §7 forbids intentional flicker")
+
+
+class EmulatedBattleInterface(_Battle):
+    """§9 and §11: command and target navigation. AUTHENTIC."""
+
+    def test_the_command_cursor_moves_and_wraps(self):
+        s = self.s
+        s.enter_battle()
+        self.assertEqual(s.u8("bt_cmd"), 0)
+        s.chord(support.BUTTON_DOWN)
+        self.assertEqual(s.u8("bt_cmd"), 1)
+        s.chord(support.BUTTON_UP)
+        self.assertEqual(s.u8("bt_cmd"), 0)
+        s.chord(support.BUTTON_UP)
+        self.assertEqual(s.u8("bt_cmd"), support.BT_CMD_COUNT - 1,
+                         "the command cursor did not wrap upward")
+        s.chord(support.BUTTON_DOWN)
+        self.assertEqual(s.u8("bt_cmd"), 0,
+                         "the command cursor did not wrap downward")
+
+    def test_magic_opens_a_submenu_and_b_cancels_it(self):
+        """§9: navigation, selection AND cancellation."""
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_DOWN)                 # MAGIC
+        self.assertEqual(s.u8("bt_cmd"), support.BT_CMD["MAGIC"])
+        s.chord(support.BUTTON_A)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["SUBMENU"])
+        s.chord(support.BUTTON_B)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["MENU"],
+                         "B did not cancel the submenu")
+
+    def test_attack_goes_straight_to_target_selection(self):
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_A)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
+        self.assertEqual(s.u8("bt_flags") & support.BT_F_TSIDE, 0,
+                         "ATTACK is not targeting the enemy side")
+
+    def test_the_target_cursor_stays_inside_the_formation(self):
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_A)       # ATTACK -> targeting
+        enemies = len(self.res["formations"][0]["members"])
+        for _ in range(enemies + 3):
+            s.chord(support.BUTTON_RIGHT)
+            self.assertLess(
+                s.u8("bt_target"), enemies,
+                f"the target cursor reached {s.u8('bt_target')} with only "
+                f"{enemies} enemies in the formation")
+
+    def test_the_all_target_toggle_flips(self):
+        """§9: single/all-target selection for an illustrative spell, WITHOUT
+        executing it.
+
+        **THE TOGGLE MOVED INTO TARGET SELECTION** -- 020-E.1 §3. It used to
+        live in the ability list, so changing targeting mode meant backing out
+        of the cursor, which is the interaction the Executive rejected. SELECT
+        in the ability list now does nothing, and this test follows the
+        interaction rather than pinning the old one.
+        `EmulatedBattleTargetMode` covers it in detail.
+        """
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_DOWN)
+        s.chord(support.BUTTON_A)       # the ability list
+        before = s.u8("bt_flags") & support.BT_F_ALL
+        s.chord(support.BUTTON_SELECT)
+        self.assertEqual(s.u8("bt_flags") & support.BT_F_ALL, before,
+                         "SELECT in the ability list still toggles the mode")
+        s.chord(support.BUTTON_A)       # into target selection
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
+        s.chord(support.BUTTON_SELECT)
+        self.assertNotEqual(s.u8("bt_flags") & support.BT_F_ALL, before,
+                            "SELECT in target selection did not toggle the "
+                            "all-target flag")
+
+    def test_a_dispatch_changes_no_party_state(self):
+        """§9: no command may alter party HP, MP, experience, inventory or
+        progression. The strongest form is that the whole party block is
+        byte-identical across a dispatch."""
+        s = self.s
+        s.enter_battle()
+        addrs = [s.addr(n) for n in support.PTY_ARRAYS]
+        lo, hi = min(addrs), max(addrs) + support.PTY_MAX
+        before = [s.nes.cpu_read(a) for a in range(lo, hi)]
+        s.chord(support.BUTTON_A)       # ATTACK
+        s.chord(support.BUTTON_A)       # dispatch
+        s.nes.run_frames(support.BT_ANIM_FRAMES + 8)
+        after = [s.nes.cpu_read(a) for a in range(lo, hi)]
+        self.assertEqual(after, before,
+                         "a demonstration dispatch changed party state")
+
+    def test_a_dispatch_plays_an_animation_and_returns_to_the_menu(self):
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_A)
+        s.chord(support.BUTTON_A)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["ANIM"])
+        poses = set()
+        for _ in range(support.BT_ANIM_FRAMES + 12):
+            s.nes.run_frames(1)
+            poses.add(s.u8_at(s.addr("bt_pose") + s.u8("bt_actor")))
+            if s.u8("bt_phase") == support.BT_PHASE["MENU"]:
+                break
+        else:
+            self.fail("the animation never returned to the menu")
+        self.assertGreater(len(poses), 1,
+                           "the actor's pose never changed during the "
+                           "animation")
+
+    def test_the_actor_advances_and_returns(self):
+        """§7: basic advance and return movement."""
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_A)
+        s.chord(support.BUTTON_A)
+        offsets = []
+        for _ in range(support.BT_ANIM_FRAMES + 8):
+            s.nes.run_frames(1)
+            offsets.append(s.u8("bt_adv"))
+            if s.u8("bt_phase") == support.BT_PHASE["MENU"]:
+                break
+        self.assertGreater(max(offsets), 0, "the actor never advanced")
+        self.assertEqual(offsets[-1], 0, "the actor never returned")
+
+
+class EmulatedBattleCommandCursor(_Battle):
+    """THE VISIBLE CURRENT-SELECTION INDICATOR. AUTHENTIC.
+
+    The Executive's playtest finding was "there is no cursor telling me my
+    current selection": `BT_F_CURSOR` was set on every move and consumed by
+    nothing, so the menu navigated invisibly while `bt_cmd` was perfectly
+    correct. **Every test here reads the NAMETABLE**, not `bt_cmd` --
+    `EmulatedBattleInterface.test_the_command_cursor_moves_and_wraps` already
+    checks the variable and passed throughout the defect.
+    """
+
+    #: '>' in the production font, and the space that erases it.
+    GLYPH = support.wtext_expected(">")[0]
+    BLANK = support.wtext_expected(" ")[0]
+
+    def cursor_rows(self):
+        """Every command row whose cursor column holds the glyph."""
+        return [i for i in range(support.BT_CMD_COUNT)
+                if self.s.nt_tile(support.BT_CMD_COL,
+                                  support.BT_UI_ROW + 1 + i) == self.GLYPH]
+
+    def assert_exactly_on(self, expect, why):
+        """One glyph, on `expect`, and every other row blank.
+
+        **IT WAITS, BOUNDED.** 020-E made the column 66 queue bytes and
+        `bt_update` writes at most one queued text update per frame, so a
+        phase change that also publishes a message lands the column one frame
+        and the message the next. Sampling immediately after the press read an
+        empty column and reported the cursor as lost. Polling with a bound
+        still fails if it never arrives, which is what the test is about.
+        """
+        for _ in range(12):
+            if self.cursor_rows() == [expect]:
+                break
+            self.s.nes.run_frames(1)
+        rows = self.cursor_rows()
+        self.assertEqual(rows, [expect], f"{why}: the cursor is on {rows}")
+        for i in range(support.BT_CMD_COUNT):
+            if i == expect:
+                continue
+            self.assertEqual(
+                self.s.nt_tile(support.BT_CMD_COL, support.BT_UI_ROW + 1 + i),
+                self.BLANK,
+                f"{why}: row {i} holds a stale marker")
+
+    def test_a_freshly_composed_scene_already_shows_the_cursor(self):
+        self.s.enter_battle()
+        self.assertEqual(self.s.u8("bt_cmd"), 0)
+        self.assert_exactly_on(0, "on entry")
+
+    def test_the_cursor_follows_every_command(self):
+        """All six, which §2's acceptance criteria require individually."""
+        s = self.s
+        s.enter_battle()
+        for i in range(support.BT_CMD_COUNT):
+            with self.subTest(command=i):
+                self.assertEqual(s.u8("bt_cmd"), i)
+                self.assert_exactly_on(i, f"command {i}")
+            s.chord(support.BUTTON_DOWN)
+        self.assert_exactly_on(0, "after a full cycle")
+
+    def test_the_cursor_follows_up_and_both_wraps(self):
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_UP)              # wrap upward from 0
+        self.assert_exactly_on(support.BT_CMD_COUNT - 1, "after upward wrap")
+        s.chord(support.BUTTON_DOWN)            # wrap downward
+        self.assert_exactly_on(0, "after downward wrap")
+        s.chord(support.BUTTON_DOWN)
+        s.chord(support.BUTTON_UP)
+        self.assert_exactly_on(0, "after DOWN then UP")
+
+    def test_the_cursor_never_touches_a_label_or_leaves_its_column(self):
+        """It occupies column 1 only; the labels start at column 2."""
+        s = self.s
+        s.enter_battle()
+        labels = ("ATTACK", "MAGIC", "SKILL", "DEFEND", "ITEM", "FLEE")
+        for i in range(support.BT_CMD_COUNT):
+            s.chord(support.BUTTON_DOWN)
+            row = support.BT_UI_ROW + 1 + ((i + 1) % support.BT_CMD_COUNT)
+            name = labels[(i + 1) % support.BT_CMD_COUNT]
+            with self.subTest(row=row):
+                self.assertEqual(
+                    s.nt_span(support.BT_CMD_COL + 1, row, len(name)),
+                    support.wtext_expected(name),
+                    f"the cursor overwrote the label on row {row}")
+
+    def test_the_cursor_is_a_background_glyph_and_not_a_sprite(self):
+        """§2: it must not be confusable with the acting-character arrow, the
+        targeting diamond or the Resonance mark -- ALL THREE ARE SPRITES.
+
+        So the check is structural rather than a comparison of shapes: moving
+        the cursor changes the nametable and changes NO sprite at all.
+        """
+        s = self.s
+        s.enter_battle()
+        before = [tuple(s.nes.ppu.oam[i * 4:i * 4 + 4]) for i in range(64)]
+        s.chord(support.BUTTON_DOWN)
+        s.nes.run_frames(4)
+        after = [tuple(s.nes.ppu.oam[i * 4:i * 4 + 4]) for i in range(64)]
+        self.assertEqual(before, after,
+                         "moving the command cursor moved a sprite")
+        self.assert_exactly_on(1, "after one DOWN")
+
+    def assert_no_cursor(self, why):
+        """No menu cursor on any row, bounded."""
+        for _ in range(12):
+            if self.cursor_rows() == []:
+                break
+            self.s.nes.run_frames(1)
+        self.assertEqual(self.cursor_rows(), [],
+                         f"{why}: a menu cursor is still on "
+                         f"{self.cursor_rows()}")
+
+    def test_the_menu_cursor_disappears_and_returns_across_every_phase(self):
+        """**020-E §4.3, §4.2 AND §4.6, WHICH REVERSED THE OLD CONTRACT.**
+
+        Through 020-C the command cursor stayed put while a battlefield cursor
+        was up, and this test asserted exactly that. 020-E §1 called two
+        simultaneous cursors clutter and §4 made the column phase-sensitive:
+        the menu cursor is ABSENT during targeting and during the action
+        animation, and in the ability list it marks `bt_sub` instead -- the
+        command labels having been replaced.
+        """
+        s = self.s
+        s.enter_battle()
+        self.assert_exactly_on(support.BT_CMD["ATTACK"], "on entry")
+
+        # ---- §4.3: targeting hides it entirely ----
+        s.chord(support.BUTTON_A)               # ATTACK -> targeting
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
+        self.assert_no_cursor("while targeting an enemy")
+
+        # ---- cancelling restores it, on the command it was left on ----
+        s.chord(support.BUTTON_B)
+        self.assertEqual(
+            s.u8("bt_phase"), support.BT_PHASE["MENU"],
+            "cancelling an ATTACK did not return to the command list")
+        self.assert_exactly_on(support.BT_CMD["ATTACK"],
+                               "back from targeting")
+
+        # ---- §4.2: the ability list, with its OWN selection ----
+        s.chord(support.BUTTON_DOWN)            # MAGIC
+        self.assert_exactly_on(support.BT_CMD["MAGIC"], "on MAGIC")
+        s.chord(support.BUTTON_A)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["SUBMENU"])
+        self.assert_exactly_on(s.u8("bt_sub"), "in the ability list")
+        sub = s.u8("bt_sub")
+        s.chord(support.BUTTON_DOWN)
+        self.assertNotEqual(s.u8("bt_sub"), sub,
+                            "DOWN in the ability list moved nothing")
+        self.assert_exactly_on(s.u8("bt_sub"), "after moving in the list")
+
+        # ---- targeting from the list hides it again ----
+        s.chord(support.BUTTON_A)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
+        self.assert_no_cursor("while targeting from the ability list")
+
+        # ---- §4.2: cancellation restores the PRECEDING menu and selection --
+        s.chord(support.BUTTON_B)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["SUBMENU"])
+        self.assert_exactly_on(s.u8("bt_sub"),
+                               "back in the ability list")
+        s.chord(support.BUTTON_B)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["MENU"])
+        self.assert_exactly_on(support.BT_CMD["MAGIC"],
+                               "after cancelling the ability list")
+
+    def test_no_cursor_of_any_kind_survives_into_the_animation(self):
+        """§4.6, and it is the one phase where BOTH must be absent."""
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_A)               # ATTACK -> targeting
+        s.chord(support.BUTTON_A)               # dispatch
+        s.nes.run_frames(4)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["ANIM"],
+                         "the dispatch did not start an animation")
+        self.assert_no_cursor("during the action animation")
+        pointers = [o for o in s.live_sprites()
+                    if o["tile"] == support.BT_TILE_IND_CURSOR]
+        self.assertEqual(pointers, [],
+                         f"{len(pointers)} battlefield pointer(s) survived "
+                         f"into the animation")
+        for _ in range(200):
+            s.nes.run_frames(1)
+            if s.u8("bt_phase") == support.BT_PHASE["MENU"]:
+                break
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["MENU"])
+        self.assert_exactly_on(support.BT_CMD["ATTACK"],
+                               "after the animation")
+
+    def test_the_cursor_is_redrawn_after_a_recomposition(self):
+        """SELECT reloads the whole scene in forced blank, so the cursor has
+        to be part of the composition and not only of the move handler."""
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_DOWN)
+        s.chord(support.BUTTON_DOWN)            # SKILL
+        want = s.u8("bt_cmd")
+        s.chord(support.BUTTON_SELECT)          # change the environment
+        for _ in range(120):
+            s.nes.run_frames(1)
+            if s.u8("ppu_mask") != 0 and s.u8("bt_flags") & support.BT_F_REDRAW == 0:
+                break
+        s.nes.run_frames(4)
+        self.assertEqual(s.u8("bt_cmd"), want, "the selection itself moved")
+        self.assert_exactly_on(want, "after an environment change")
+
+    def test_a_cursor_move_stays_inside_the_queue_budget(self):
+        """Six one-character writes: payload plus four each, 30 of 84.
+
+        **SAMPLED AT NMI ENTRY, NOT AT A FRAME BOUNDARY.** The first version
+        of this test ran a frame and read `ppubuf_len`, which is the trap
+        CLAUDE.md records: the handler has already flushed by then, so it read
+        **0 of 84 on every sample** and the budget assertion was vacuous. It
+        would have passed just as well with the cursor queueing nothing at
+        all, which is exactly the state this class exists to detect.
+
+        So the peak is taken at the instruction the NMI vector points at --
+        the moment the handler is asked for a transfer -- and the test asserts
+        the peak is the ARITHMETIC the design claims, not merely under the
+        ceiling.
+        """
+        s = self.s
+        s.enter_battle()
+        nmi = s.nes.cpu_read(0xFFFA) | (s.nes.cpu_read(0xFFFB) << 8)
+        peak = 0
+
+        def drain(frames):
+            nonlocal peak
+            target = s.nes.frame + frames
+            while s.nes.frame < target:
+                if s.nes.cpu.pc == nmi:
+                    peak = max(peak, s.u8("ppubuf_len"))
+                s.nes.step_instruction()
+
+        for _ in range(support.BT_CMD_COUNT + 2):
+            s.nes.set_buttons(0, support.BUTTON_DOWN)
+            drain(3)
+            s.nes.set_buttons(0, 0)
+            drain(3)
+        # **66, NOT 30.** 020-E made the column carry its LABELS as well as
+        # the cursor, so the ability list can replace the command list in
+        # place: six rows of BT_MENU_FIELD characters at payload-plus-four.
+        # That is also why `bt_message` had to become deferred -- 66 + 30 is
+        # over the 84-byte budget.
+        self.assertEqual(
+            peak, support.BT_CMD_COUNT * (support.BT_MENU_FIELD + 4),
+            f"a cursor move asked the NMI for {peak} bytes; six "
+            f"{support.BT_MENU_FIELD}-character writes at payload-plus-four "
+            f"each is 66")
+        self.assertLessEqual(peak, 84,
+                             f"a cursor move queued {peak} bytes of 84")
+        self.assertEqual(s.u8("wtext_refused"), 0,
+                         "a cursor write was refused by the queue budget")
+        self.assertEqual(s.u8("wtext_bad"), 0,
+                         "a cursor write was out of range")
+
+
+class EmulatedBattleActiveCharacter(_Battle):
+    """020-E §6 and 020-E.1 §2: identifying the acting party member.
+
+    TWO CUES, and the name highlight is the primary one. There is no arrow:
+    020-E §4.1 forbade a second persistent cursor.
+    """
+
+    def names(self):
+        """[(plain tiles, highlighted?)] for the four status rows."""
+        s = self.s
+        out = []
+        for slot in range(support.PTY_MAX):
+            row = support.BT_UI_ROW + 2 + slot
+            span = s.nt_span(support.BT_PANEL_NAME_COL, row,
+                             support.BT_PANEL_NAME_MAX)
+            hi = any(t >= support.WTEXT_TILE_ALT_BASE for t in span)
+            out.append((span, hi))
+        return out
+
+    def member_cells(self, slot):
+        """Every live sprite inside this member's 24-pixel band."""
+        y0 = self.res["party_y"][slot]
+        return [o for o in self.s.live_sprites() if y0 <= o["y"] <= y0 + 23]
+
+    def assigned_x(self, slot):
+        back = slot in self.res["party_back_row"]
+        return self.res["party_back_x"] if back else self.res["party_front_x"]
+
+    # ---- §6.1: the ready position -------------------------------------------
+
+    def test_the_acting_member_stands_forward_and_no_other_does(self):
+        """Every occupied slot, and the cue must be EXCLUSIVE: if two members
+        stood forward it would identify neither."""
+        s = self.s
+        s.enter_battle()
+        for _ in range(support.PTY_MAX):
+            actor = s.u8("bt_actor")
+            with self.subTest(actor=actor):
+                want = self.assigned_x(actor) - support.BT_READY_OFFSET
+                xs = sorted({o["x"] for o in self.member_cells(actor)})
+                self.assertIn(
+                    want, xs,
+                    f"slot {actor} is acting and its sprites are at {xs}; "
+                    f"the ready position is {want} "
+                    f"(assigned {self.assigned_x(actor)})")
+                for other in range(support.PTY_MAX):
+                    if other == actor:
+                        continue
+                    oxs = {o["x"] for o in self.member_cells(other)}
+                    self.assertNotIn(
+                        self.assigned_x(other) - support.BT_READY_OFFSET, oxs,
+                        f"slot {other} is not acting and stands forward too")
+            s.chord(support.BUTTON_RIGHT)
+
+    def test_the_ready_position_preserves_the_row_assignment(self):
+        """§6.1: the offset applies equally to either row, so a front-row
+        member in its ready position is still ahead of a back-row one."""
+        s = self.s
+        s.enter_battle()
+        off = support.BT_READY_OFFSET
+        front = self.res["party_front_x"]
+        back = self.res["party_back_x"]
+        self.assertLess(front, back, "the front row is not nearer the enemies")
+        self.assertLess(
+            front - off, back - off,
+            "the ready offset does not preserve the row order")
+        self.assertLess(
+            front, back - off,
+            f"a back-row member in its ready position ({back - off}) is at or "
+            f"ahead of a front-row member's assigned column ({front}), so the "
+            f"row cue is destroyed while it acts")
+
+    def test_the_ready_position_never_writes_the_formation(self):
+        """§6.1: it is a presentation offset, not formation state. The
+        authored table is in ROM, so what this checks is that the RENDERED
+        position returns exactly to the assigned column."""
+        s = self.s
+        s.enter_battle()
+        first = s.u8("bt_actor")
+        s.chord(support.BUTTON_RIGHT)
+        self.assertNotEqual(s.u8("bt_actor"), first)
+        xs = sorted({o["x"] for o in self.member_cells(first)})
+        self.assertIn(
+            self.assigned_x(first), xs,
+            f"slot {first} stopped acting and its sprites are at {xs}, not "
+            f"back at its assigned {self.assigned_x(first)}")
+        self.assertNotIn(self.assigned_x(first) - support.BT_READY_OFFSET, xs,
+                         "the previous actor is still standing forward")
+
+    # ---- 020-E.1 §2: the name highlight -------------------------------------
+
+    def test_exactly_one_name_is_highlighted_and_it_is_the_actor(self):
+        s = self.s
+        chars, _start = support.character_roster()
+        s.enter_battle()
+        for _ in range(support.PTY_MAX):
+            actor = s.u8("bt_actor")
+            with self.subTest(actor=actor):
+                rows = self.names()
+                hot = [i for i, (_t, hi) in enumerate(rows) if hi]
+                self.assertEqual(
+                    hot, [actor],
+                    f"slot {actor} is acting and the highlighted row(s) are "
+                    f"{hot}")
+                cid = s.u8_at(s.addr("pty_id") + actor)
+                name = chars[cid]["name"]
+                self.assertEqual(
+                    rows[actor][0][:len(name)],
+                    support.wtext_expected_alt(name),
+                    f"the highlighted row does not read {name} in the "
+                    f"highlight glyph set")
+            s.chord(support.BUTTON_RIGHT)
+
+    def test_an_inactive_name_uses_the_plain_glyphs(self):
+        s = self.s
+        chars, _start = support.character_roster()
+        s.enter_battle()
+        actor = s.u8("bt_actor")
+        for slot in range(support.PTY_MAX):
+            if slot == actor:
+                continue
+            cid = s.u8_at(s.addr("pty_id") + slot)
+            if cid == 0xFF:
+                continue
+            name = chars[cid]["name"]
+            with self.subTest(slot=slot):
+                self.assertEqual(
+                    self.names()[slot][0][:len(name)],
+                    support.wtext_expected(name),
+                    f"slot {slot} is not acting and is not in plain glyphs")
+
+    def test_the_figures_are_never_highlighted(self):
+        """§2: HP and MP keep their standard colours."""
+        s = self.s
+        s.enter_battle()
+        for slot in range(support.PTY_MAX):
+            row = support.BT_UI_ROW + 2 + slot
+            for col in (support.BT_PANEL_HP_COL, support.BT_PANEL_MP_COL):
+                span = s.nt_span(col, row, support.BT_PANEL_DIGITS)
+                with self.subTest(slot=slot, col=col):
+                    self.assertTrue(
+                        all(t < support.WTEXT_TILE_ALT_BASE for t in span),
+                        f"a figure at row {row} col {col} uses the highlight "
+                        f"glyphs: {span}")
+
+    def test_the_highlight_survives_every_selection_phase(self):
+        """§2: maintain it through command, ability and target selection."""
+        s = self.s
+        s.enter_battle()
+        actor = s.u8("bt_actor")
+        for label, press in (("command", None),
+                             ("ability", support.BUTTON_DOWN),
+                             ("ability-open", support.BUTTON_A),
+                             ("targeting", support.BUTTON_A)):
+            if press is not None:
+                s.chord(press)
+            s.nes.run_frames(4)
+            with self.subTest(phase=label):
+                hot = [i for i, (_t, hi) in enumerate(self.names()) if hi]
+                self.assertEqual(hot, [actor],
+                                 f"in the {label} phase the highlight is on "
+                                 f"{hot}, not on the acting slot {actor}")
+
+    def test_no_attribute_byte_differs_between_a_highlighted_row_and_a_plain_one(self):
+        """**THE WHOLE REASON THE HIGHLIGHT IS A GLYPH SET.** An attribute
+        quadrant is two tile rows, so 24-25 covers ROWAN AND SABLE: a palette
+        highlight could never affect one name alone. This asserts the
+        mechanism rather than the appearance -- every attribute byte over the
+        status panel must be identical whichever member is acting."""
+        s = self.s
+        s.enter_battle()
+
+        def attrs():
+            return [s.nes.ppu.vram_read(0x23C0 + arow * 8 + acol)
+                    for arow in range(6, 8) for acol in range(3, 8)]
+
+        first = attrs()
+        for _ in range(support.PTY_MAX):
+            s.chord(support.BUTTON_RIGHT)
+            s.nes.run_frames(4)
+            self.assertEqual(
+                attrs(), first,
+                "an attribute byte over the status panel changed when the "
+                "acting member did; that is the quadrant artifact §2 forbids")
+
+    def test_the_actor_cycles_only_through_occupied_slots(self):
+        """§7's demonstration controller, and §1 of 020-E.2: the highlight
+        follows MANUAL selection. There is no initiative."""
+        s = self.s
+        s.enter_battle()
+        seen = set()
+        for _ in range(support.PTY_MAX * 2):
+            a = s.u8("bt_actor")
+            seen.add(a)
+            self.assertNotEqual(
+                s.u8_at(s.addr("pty_id") + a), 0xFF,
+                f"the acting slot {a} is empty")
+            s.chord(support.BUTTON_RIGHT)
+        occupied = {i for i in range(support.PTY_MAX)
+                    if s.u8_at(s.addr("pty_id") + i) != 0xFF}
+        self.assertEqual(seen, occupied,
+                         f"the controller reached {sorted(seen)} of the "
+                         f"occupied slots {sorted(occupied)}")
+
+
+class EmulatedBattleTargetMode(_Battle):
+    """020-E.1 §3: single/all switching inside target selection."""
+
+    def cursors(self):
+        return [o for o in self.s.live_sprites()
+                if o["tile"] == support.BT_TILE_IND_CURSOR]
+
+    def enter_ability(self, index):
+        """Open the ability list and select `index`, then target."""
+        s = self.s
+        s.chord(support.BUTTON_DOWN)        # MAGIC
+        s.chord(support.BUTTON_A)
+        for _ in range(index):
+            s.chord(support.BUTTON_DOWN)
+        s.chord(support.BUTTON_A)
+
+    def test_select_toggles_all_targets_without_leaving_the_cursor(self):
+        """THE INTERACTION THE EXECUTIVE ASKED FOR: no backing out."""
+        s = self.s
+        s.enter_battle()
+        self.enter_ability(0)               # FLAME, enemies, group-capable
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
+        self.assertEqual(len(self.cursors()), 1)
+        s.chord(support.BUTTON_SELECT)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"],
+                         "SELECT left target selection")
+        self.assertGreater(len(self.cursors()), 1,
+                           "SELECT did not switch to all targets")
+        s.chord(support.BUTTON_SELECT)
+        self.assertEqual(len(self.cursors()), 1,
+                         "SELECT did not switch back to a single target")
+
+    def test_toggling_back_restores_the_previous_single_target(self):
+        s = self.s
+        s.enter_battle()
+        self.enter_ability(0)
+        s.chord(support.BUTTON_RIGHT)
+        s.chord(support.BUTTON_RIGHT)
+        want = s.u8("bt_target")
+        self.assertGreater(want, 0, "the target never moved, so this test "
+                                    "cannot tell restoration from luck")
+        s.chord(support.BUTTON_SELECT)
+        s.chord(support.BUTTON_SELECT)
+        self.assertEqual(s.u8("bt_target"), want,
+                         "the previous single target was not restored")
+
+    def test_both_sides_support_the_toggle(self):
+        s = self.s
+        s.enter_battle()
+        for index, side in ((0, 0), (2, 1)):
+            with self.subTest(ability=index, party_side=side):
+                self.enter_ability(index)
+                self.assertEqual(s.u8("bt_flags") & support.BT_F_TSIDE, side)
+                s.chord(support.BUTTON_SELECT)
+                self.assertGreater(len(self.cursors()), 1)
+                s.chord(support.BUTTON_SELECT)
+                self.assertEqual(len(self.cursors()), 1)
+                s.chord(support.BUTTON_B)
+                s.chord(support.BUTTON_B)
+
+    def test_an_ability_that_prohibits_group_targeting_refuses(self):
+        s = self.s
+        s.enter_battle()
+        self.enter_ability(support.BT_SUB_SINGLE_ONLY)
+        self.assertEqual(len(self.cursors()), 1)
+        s.chord(support.BUTTON_SELECT)
+        self.assertEqual(
+            s.u8("bt_flags") & support.BT_F_ALL, 0,
+            "a single-target-only ability switched to all targets")
+        self.assertEqual(len(self.cursors()), 1)
+
+    def test_a_single_only_ability_does_not_inherit_all_from_the_last_one(self):
+        """**MEASURED DEFECT.** BT_F_ALL is scene state, so choosing WARD
+        after casting FLAME at every enemy entered targeting with four cursors
+        up and SELECT unable to clear them."""
+        s = self.s
+        s.enter_battle()
+        self.enter_ability(0)
+        s.chord(support.BUTTON_SELECT)
+        self.assertGreater(len(self.cursors()), 1)
+        s.chord(support.BUTTON_B)
+        for _ in range(support.BT_SUB_SINGLE_ONLY):
+            s.chord(support.BUTTON_DOWN)
+        s.chord(support.BUTTON_A)
+        self.assertEqual(s.u8("bt_flags") & support.BT_F_ALL, 0,
+                         "WARD inherited the previous ability's all-target "
+                         "state")
+        self.assertEqual(len(self.cursors()), 1)
+
+    def test_ordinary_attack_stays_single_target(self):
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_A)           # ATTACK
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
+        s.chord(support.BUTTON_SELECT)
+        self.assertEqual(s.u8("bt_flags") & support.BT_F_ALL, 0,
+                         "SELECT switched an ordinary ATTACK to all targets")
+        self.assertEqual(len(self.cursors()), 1)
+
+    def test_no_cursor_marks_an_unoccupied_party_slot(self):
+        """§3: do not display targeting pointers on ineligible targets."""
+        s = self.s
+        s.enter_battle()
+        self.enter_ability(2)               # MEND, the party side
+        s.chord(support.BUTTON_SELECT)      # all allies
+        ys = {o["y"] for o in self.cursors()}
+        for slot in range(support.PTY_MAX):
+            occupied = s.u8_at(s.addr("pty_id") + slot) != 0xFF
+            band = self.res["party_y"][slot] + 8
+            with self.subTest(slot=slot):
+                self.assertEqual(
+                    band in ys, occupied,
+                    f"slot {slot} is "
+                    f"{'occupied' if occupied else 'EMPTY'} and "
+                    f"{'has no' if occupied else 'has a'} pointer")
+
+
+class EmulatedBattleResonanceMark(_Battle):
+    """020-E.1 §4 and 020-E.2 §2: the mark the Executive saw, and its removal.
+
+    The producer was tile 241, `ind_mark`. Reproduced on the defective build:
+    still on screen at (80,60) with `bt_phase` back at BT_PHASE_MENU and
+    `bt_mark` = 0 -- it never expired, an ALLY action marked an unrelated
+    enemy, and its colour was sprite palette 3's $18, a dark olive.
+    """
+
+    def marks(self):
+        return [o for o in self.s.live_sprites()
+                if o["tile"] == support.BT_TILE_IND_MARK]
+
+    def run_action(self, pre):
+        s = self.s
+        for b in pre:
+            s.chord(b)
+            s.nes.run_frames(2)
+        s.chord(support.BUTTON_A)           # into targeting
+        s.chord(support.BUTTON_A)           # confirm
+        worst = 0
+        for _ in range(120):
+            s.nes.run_frames(2)
+            worst = max(worst, len(self.marks()))
+            if s.u8("bt_phase") == support.BT_PHASE["MENU"]:
+                break
+        return worst
+
+    def test_no_ordinary_action_produces_a_resonance_mark(self):
+        """**020-E.2 §2.** Not during playback and not after it."""
+        s = self.s
+        s.enter_battle()
+        for label, pre in (
+                ("ATTACK", ()),
+                ("MAGIC at an enemy", (support.BUTTON_DOWN, support.BUTTON_A)),
+                ("MEND at an ally", (support.BUTTON_DOWN, support.BUTTON_A,
+                                     support.BUTTON_DOWN, support.BUTTON_DOWN)),
+        ):
+            with self.subTest(action=label):
+                during = self.run_action(pre)
+                self.assertEqual(
+                    during, 0,
+                    f"{label} drew {during} Resonance mark(s) during "
+                    f"playback; 020-E.2 §2 removed it from ordinary actions")
+                self.assertEqual(len(self.marks()), 0,
+                                 f"{label} left a mark on screen")
+                self.assertEqual(
+                    s.u8("bt_mark"), 0xFF,
+                    f"{label} left bt_mark at {s.u8('bt_mark')}")
+                self.assertEqual(s.u8("bt_ehit"), 0xFF,
+                                 "bt_ehit is not BT_NO_MARK; zero is ENEMY 0")
+
+    def test_no_indicator_sprite_of_any_kind_survives_an_action(self):
+        """§4: no unexplained graphic may remain after action execution. This
+        is deliberately broader than the mark -- it catches any sprite in the
+        indicator tile range."""
+        s = self.s
+        s.enter_battle()
+        self.run_action(())
+        left = [o for o in s.live_sprites()
+                if o["tile"] >= support.BT_TILE_IND_CURSOR]
+        self.assertEqual(
+            left, [],
+            f"{len(left)} indicator sprite(s) survived the action: {left}")
+
+    def test_the_rendering_capability_is_preserved(self):
+        """**020-E.2 §3.** The artwork and the draw path must remain for a
+        future functional implementation, so this injects a mark and requires
+        it to render. INSTRUMENTED: nothing in M2-D sets `bt_mark`, which is
+        exactly why the capability needs a test of its own -- otherwise it
+        would rot unnoticed."""
+        s = self.s
+        s.enter_battle()
+        self.assertEqual(len(self.marks()), 0)
+        s.nes.cpu_write(s.addr("bt_mark"), 0)
+        s.nes.run_frames(4)
+        drawn = self.marks()
+        self.assertEqual(
+            len(drawn), 1,
+            "injecting bt_mark = 0 drew no mark, so the rendering capability "
+            "020-E.2 §3 requires preserved has been lost")
+        self.assertGreater(drawn[0]["x"], 0)
+
+
+class EmulatedBattleVramBudget(_Battle):
+    """§10 and §11: the 84-byte queue ceiling and the high-water mark.
+
+    **EVERY PEAK HERE IS SAMPLED AT NMI ENTRY.** Both tests used to run a
+    frame and read `ppubuf_len`, which is the trap CLAUDE.md records: the
+    handler has already flushed at a frame boundary, so the samples were
+    **0 on every frame** and neither test could distinguish its claim from a
+    scene that queued nothing at all. One of them asserted exactly zero and
+    was therefore vacuous outright; the other asserted a ceiling it never
+    approached. Found while qualifying the command cursor, whose own peak
+    read 0 of 84 until it was sampled at the right moment.
+    """
+
+    def peak_at_nmi_entry(self, drive):
+        """The largest `ppubuf_len` the NMI was ever ASKED to transfer.
+
+        `drive(step)` is called with a function that advances one instruction
+        and samples; it decides what input to apply and how long to run.
+        """
+        s = self.s
+        nmi = s.nes.cpu_read(0xFFFA) | (s.nes.cpu_read(0xFFFB) << 8)
+        peak = 0
+
+        def run(frames):
+            nonlocal peak
+            target = s.nes.frame + frames
+            while s.nes.frame < target:
+                if s.nes.cpu.pc == nmi:
+                    peak = max(peak, s.u8("ppubuf_len"))
+                s.nes.step_instruction()
+
+        drive(run)
+        return peak
+
+    def test_a_steady_battle_frame_queues_nothing(self):
+        """BY DESIGN. The battlefield, the panels, the names and the figures
+        are written once in forced blank; the indicators are sprites. So a
+        frame with no input costs ZERO VRAM bytes."""
+        self.s.enter_battle()
+        peak = self.peak_at_nmi_entry(lambda run: run(90))
+        self.assertEqual(peak, 0,
+                         f"a steady battle frame asked the NMI for up to "
+                         f"{peak} bytes")
+
+    def test_the_queue_never_exceeds_the_production_budget(self):
+        """§10: preserve the production 84-byte VRAM queue ceiling.
+
+        AND THE PEAK IS REPORTED, not just bounded: a ceiling test that never
+        reaches the ceiling has to say what it did reach, or it cannot be
+        told from one that measured nothing.
+        """
+        s = self.s
+        s.enter_battle()
+
+        def drive(run):
+            for button in (support.BUTTON_DOWN, support.BUTTON_A,
+                           support.BUTTON_SELECT, support.BUTTON_A,
+                           support.BUTTON_A):
+                s.nes.set_buttons(0, button)
+                run(3)
+                s.nes.set_buttons(0, 0)
+                run(5)
+
+        peak = self.peak_at_nmi_entry(drive)
+        self.assertGreater(
+            peak, 0,
+            "no battle input queued a single byte; the measurement is not "
+            "observing the queue at all")
+        self.assertLessEqual(
+            peak, 84,
+            f"the battle scene queued {peak} bytes, over Q_BUDGET_WORLD")
+        self.assertEqual(s.u8("wtext_refused"), 0,
+                         "a battle text update was refused by the budget")
+        self.assertEqual(s.u8("wtext_bad"), 0,
+                         "the battle scene made an out-of-range text request")
+
+
+# ============================================================ instrumented ==
+
+class EmulatedBattleFormations(_Battle):
+    """§8 and §11: every formation, and every environment. INSTRUMENTED.
+
+    The gestures reach all six combinations; forcing the selection examines
+    them without a scene load per step, and the formation data is the thing
+    under test rather than the navigation.
+    """
+
+    def test_every_formation_composites_its_authored_tiles(self):
+        s = self.s
+        s.enter_battle()
+        for fi, form in enumerate(self.res["formations"]):
+            with self.subTest(formation=form["name"]):
+                self.set_selection(0, fi)
+                enemies = {e["name"]: e for e in self.res["enemies"]}
+                for m in form["members"]:
+                    e = enemies[m["enemy"]]
+                    h = len(e["tiles"])
+                    w = len(e["tiles"][0])
+                    # every tile of the enemy must be non-backdrop
+                    for r in range(h):
+                        for c in range(w):
+                            got = s.nt_tile(m["col"] + c, m["row"] + r)
+                            self.assertNotEqual(
+                                got, 0,
+                                f"{form['name']}: {e['name']} tile "
+                                f"({c},{r}) at nametable "
+                                f"({m['col']+c},{m['row']+r}) is backdrop")
+
+    def test_no_formation_writes_a_tile_outside_its_enemies(self):
+        """**THIS IS THE TEST THAT CAUGHT THE 8-BIT CURSOR DEFECT**, and the
+        one `test_every_formation_composites_its_authored_tiles` could not.
+
+        `bt_formation` used to walk its (col, row, tile) triple list with
+        `(ptr), y`, which reaches 256 bytes. 020-C §4's 80x80 enemy is 10x10
+        tiles = 100 triples = 301 bytes, so Y wrapped at triple 85 and the
+        loop re-read the structure FROM ITS START, interpreting the count byte
+        and the following triples as coordinates. Measured on the defective
+        build: 83 of 100 cells correct and **12 stray tiles on a +33-stride
+        diagonal across the battlefield**. The "every enemy tile is
+        non-backdrop" check passed throughout, because the stray writes landed
+        on the FIELD and the cells they came from were still non-zero.
+
+        THE ORACLE NEEDS NO GENERATED DATA. Every battlefield cell outside the
+        enemies' rectangles must hold whatever tile its authored CODE holds
+        everywhere else -- the mapping from code to tile index is a function,
+        and a stray write breaks it. The same class as the 128-row map limit.
+        """
+        s = self.s
+        s.enter_battle()
+        enemies = {e["name"]: e for e in self.res["enemies"]}
+        for ei, env in enumerate(self.res["environments"]):
+            grid = support.battlefield_grid(env)
+            for fi, form in enumerate(self.res["formations"]):
+                with self.subTest(environment=env["name"],
+                                  formation=form["name"]):
+                    self.set_selection(ei, fi)
+                    occupied = set()
+                    for m in form["members"]:
+                        e = enemies[m["enemy"]]
+                        for r in range(len(e["tiles"])):
+                            for c in range(len(e["tiles"][0])):
+                                occupied.add((m["col"] + c, m["row"] + r))
+                    of_code, stray = {}, []
+                    for r in range(support.BT_FIELD_ROWS):
+                        for c in range(support.BT_COLS):
+                            if (c, r) in occupied:
+                                continue
+                            code = grid[r][c]
+                            got = s.nt_tile(c, r)
+                            if code in of_code and of_code[code] != got:
+                                stray.append((c, r, code, got,
+                                              of_code[code]))
+                            of_code.setdefault(code, got)
+                    self.assertEqual(
+                        stray, [],
+                        f"{len(stray)} battlefield cell(s) outside the "
+                        f"formation hold a tile their authored code does not "
+                        f"hold elsewhere: {stray[:6]}")
+
+    def test_every_repeated_composite_uses_one_tile_index(self):
+        """Tile DEDUPLICATION, from the ROM's side, and **the invariant is
+        about the COMPOSITE and not the enemy cell**.
+
+        Through 020-C an enemy's tiles were independent of the battlefield, so
+        two cells with the same enemy pattern had to share an index. With
+        compositing that is false twice over:
+
+          * the same creature pixel over grass and over a tuft of grass are
+            DIFFERENT tiles;
+          * two different (enemy, terrain) PAIRS can produce the SAME tile --
+            measured, and it is correct: where the creature's opaque pixels
+            cover a tuft completely, the composite over grass and the
+            composite over the tuft are identical. Keying on the pair
+            reported that legitimate dedup as a defect.
+
+        So the invariant is on the resulting PATTERN, computed here from the
+        authored mask and the authored terrain, in both directions.
+        """
+        s = self.s
+        s.enter_battle()
+        sheet = support.battle_tile_patterns()
+        enemies = {e["name"]: e for e in self.res["enemies"]}
+        pairs = 0
+        for ei, env in enumerate(self.res["environments"]):
+            grid = support.battlefield_grid(env)
+            for fi, form in enumerate(self.res["formations"]):
+                with self.subTest(environment=env["name"],
+                                  formation=form["name"]):
+                    self.set_selection(ei, fi)
+                    by_pair, by_index = {}, {}
+                    for m in form["members"]:
+                        e = enemies[m["enemy"]]
+                        for r, trow in enumerate(e["tiles"]):
+                            for c, tname in enumerate(trow):
+                                col, row = m["col"] + c, m["row"] + r
+                                mask = sheet[tname]
+                                if all(ch == "." for rw in mask for ch in rw):
+                                    continue    # a clear cell writes nothing
+                                under = self.res["codes"][grid[row][col]]
+                                pair = support.composite_pattern(
+                                    mask, sheet[under["tile"]])
+                                idx = s.nt_tile(col, row)
+                                pairs += 1
+                                if pair in by_pair:
+                                    self.assertEqual(
+                                        by_pair[pair], idx,
+                                        f"two cells with the same composite "
+                                        f"read indices {by_pair[pair]} and "
+                                        f"{idx}")
+                                by_pair[pair] = idx
+                                if idx in by_index:
+                                    self.assertEqual(
+                                        by_index[idx], pair,
+                                        f"tile index {idx} is used for two "
+                                        f"different composites")
+                                by_index[idx] = pair
+        self.assertGreater(pairs, 500,
+                           f"only {pairs} composited cells were examined")
+
+    def test_each_scene_maps_the_background_bank_it_asked_for(self):
+        """§7 and 020-D §4: SIMULTANEOUSLY mapped background CHR binds.
+
+        **020-D MADE THE UNIT A (ENVIRONMENT, FORMATION) PAIR.** Composited
+        artwork depends on what is behind it, so the same creature over grass
+        and over stone are different patterns in possibly different banks, and
+        R0 must follow BOTH selections. A per-formation table would map the
+        wrong bank for one of the two environments -- and the tiles would
+        still be written with indices from the other one.
+        """
+        s = self.s
+        s.enter_battle()
+        units = support.battle_scene_chr()
+        nf = len(self.res["formations"])
+        self.assertEqual(len(units), len(self.res["environments"]) * nf)
+        for ei, env in enumerate(self.res["environments"]):
+            for fi, form in enumerate(self.res["formations"]):
+                with self.subTest(environment=env["name"],
+                                  formation=form["name"]):
+                    self.set_selection(ei, fi)
+                    self.assertEqual(
+                        s.u8("mmc3_banks", 0), units[ei * nf + fi],
+                        f"{env['name']}/{form['name']} wants background CHR "
+                        f"unit {units[ei * nf + fi]} and R0 holds "
+                        f"{s.u8('mmc3_banks', 0)}")
+        self.assertGreater(
+            len(set(units)), 1,
+            "every scene shares one background window, so this test cannot "
+            "tell a per-scene selection from a constant")
+
+    def test_the_terrain_survives_under_every_transparent_pixel(self):
+        """**020-D §3 AND §5, FROM RENDERED PIXELS.**
+
+        For every scene, every pixel where an enemy's mask is CLEAR must
+        render exactly the colour the battlefield tile behind it would have
+        rendered on its own -- its grass texture, its floor cracks, its
+        horizon rim. And every OPAQUE pixel must render the enemy's own
+        colour.
+
+        **THIS IS THE TEST THAT A FLAT-FILLER BUILD CANNOT PASS.** 020-C
+        matched the enemy's filler to a flat ground colour, so every clear
+        pixel rendered that one colour and the terrain's texture inside the
+        box was gone. The expectation here is re-derived from the authored
+        `.battletiles` mask, the `.battlefield` grid and the environment's
+        palettes -- nothing is read from the generated data, so a compiler
+        that composited wrongly and a ROM that wrote the wrong index both
+        fail.
+
+        The evidence is a software rasterisation of PPU state --
+        `support.render_background_colours` -- not an emulator's video
+        output. For this subject that is not an approximation: the battle
+        scene has zero scroll and its enemies are background tiles.
+        """
+        s = self.s
+        b = self.res
+        sheet = support.battle_tile_patterns()
+        enemies = {e["name"]: e for e in b["enemies"]}
+        s.enter_battle()
+        totals = {"clear": 0, "opaque": 0, "textured": 0}
+        for ei, env in enumerate(b["environments"]):
+            grid = support.battlefield_grid(env)
+            pal = [[int(c, 16) for c in q] for q in env["palettes"]]
+            for fi, form in enumerate(b["formations"]):
+                with self.subTest(environment=env["name"],
+                                  formation=form["name"]):
+                    self.set_selection(ei, fi)
+                    for m in form["members"]:
+                        e = enemies[m["enemy"]]
+                        for r, trow in enumerate(e["tiles"]):
+                            for c, tname in enumerate(trow):
+                                col = m["col"] + c
+                                row = m["row"] + r
+                                under = b["codes"][grid[row][col]]
+                                terrain = sheet[under["tile"]]
+                                mask = sheet[tname]
+                                got = support.render_background_colours(
+                                    s, col * 8, row * 8,
+                                    col * 8 + 7, row * 8 + 7)
+                                for y in range(8):
+                                    for x in range(8):
+                                        mc = mask[y][x]
+                                        if mc == ".":
+                                            idx = int(terrain[y][x])
+                                            want_pal = under["palette"]
+                                            kind = "clear"
+                                            if idx != int(terrain[0][0]):
+                                                totals["textured"] += 1
+                                        else:
+                                            idx = int(mc)
+                                            want_pal = e["palette"]
+                                            kind = "opaque"
+                                        totals[kind] += 1
+                                        want = (pal[0][0] if idx == 0
+                                                else pal[want_pal][idx])
+                                        px = (col * 8 + x, row * 8 + y)
+                                        if got[px] != want:
+                                            self.fail(
+                                                f"{env['name']}/"
+                                                f"{form['name']}: pixel {px} "
+                                                f"is a {kind} pixel of "
+                                                f"{tname} over "
+                                                f"{under['tile']} and renders"
+                                                f" ${got[px]:02X}, not "
+                                                f"${want:02X}")
+        self.assertGreater(totals["clear"], 5000,
+                           f"only {totals['clear']} transparent pixels were "
+                           f"examined; the check is not reaching the data")
+        self.assertGreater(totals["opaque"], 5000,
+                           f"only {totals['opaque']} opaque pixels")
+        # **THE DISCRIMINATING HALF.** A flat-filler build renders every clear
+        # pixel as one colour, so this counts the clear pixels whose terrain
+        # colour DIFFERS from their tile's first pixel -- the texture. If that
+        # is zero the terrain is flat everywhere an enemy stands and the test
+        # could not tell the two approaches apart.
+        self.assertGreater(
+            totals["textured"], 200,
+            f"only {totals['textured']} transparent pixels sit over terrain "
+            f"that differs from its own first pixel. The battlefields are too "
+            f"flat under the enemies for this test to distinguish compositing "
+            f"from a matched filler colour")
+
+    def test_the_four_enemy_formation_is_supported(self):
+        """§8: a formation of four small enemies."""
+        s = self.s
+        sizes = [len(f["members"]) for f in self.res["formations"]]
+        self.assertIn(4, sizes, "no formation has four enemies")
+        s.enter_battle()
+        self.set_selection(0, sizes.index(4))
+        s.chord(support.BUTTON_A)       # ATTACK -> targeting
+        reached = set()
+        for _ in range(10):
+            reached.add(s.u8("bt_target"))
+            s.chord(support.BUTTON_RIGHT)
+        self.assertEqual(reached, {0, 1, 2, 3},
+                         f"only targets {sorted(reached)} are reachable in a "
+                         f"four-enemy formation")
+
+    def test_the_large_single_enemy_formation_is_supported(self):
+        """§8: a large single-enemy formation suitable for a boss."""
+        s = self.s
+        sizes = [len(f["members"]) for f in self.res["formations"]]
+        self.assertIn(1, sizes)
+        boss_i = sizes.index(1)
+        form = self.res["formations"][boss_i]
+        enemies = {e["name"]: e for e in self.res["enemies"]}
+        e = enemies[form["members"][0]["enemy"]]
+        self.assertGreaterEqual(len(e["tiles"]) * 8, 32,
+                                "the boss is not large")
+        s.enter_battle()
+        self.set_selection(0, boss_i)
+        m = form["members"][0]
+        for r in range(len(e["tiles"])):
+            for c in range(len(e["tiles"][0])):
+                self.assertNotEqual(
+                    s.nt_tile(m["col"] + c, m["row"] + r), 0,
+                    f"the boss tile ({c},{r}) is backdrop")
+
+    def test_every_environment_composes_distinctly(self):
+        """§6: at least two visually distinct environments."""
+        s = self.s
+        s.enter_battle()
+        shots = []
+        for ei in range(len(self.res["environments"])):
+            self.set_selection(ei, 0)
+            shots.append([s.nt_tile(c, r)
+                          for r in range(support.BT_FIELD_ROWS)
+                          for c in range(support.BT_COLS)])
+        for i in range(len(shots)):
+            for j in range(i + 1, len(shots)):
+                differing = sum(1 for a, b in zip(shots[i], shots[j]) if a != b)
+                self.assertGreater(
+                    differing, 100,
+                    f"environments {i} and {j} differ in only {differing} "
+                    f"tiles; they are not visually distinct")
+
+
+class EmulatedBattleNumericFields(_Battle):
+    """**020-D §2: LEADING-ZERO SUPPRESSION.** INSTRUMENTED.
+
+    The Executive asked for fixed-width, right-aligned figures with unused
+    positions blank, zero shown as a single `0`, and no stale digit left when
+    a value shrinks. These read the GLYPHS the panel actually drew, through a
+    party value written directly and the scene recomposed -- `bt_status_all`
+    runs inside `bt_load`, so a figure only changes on a scene load.
+    """
+
+    SPACE = support.wtext_expected(" ")[0]
+
+    def write_hp(self, slot, value):
+        s = self.s
+        s.nes.cpu_write(s.addr("pty_hp_lo") + slot, value & 0xFF)
+        s.nes.cpu_write(s.addr("pty_hp_hi") + slot, value >> 8)
+        s.nes.cpu_write(s.addr("bt_flags"),
+                        s.u8("bt_flags") | support.BT_F_REDRAW)
+        for _ in range(240):
+            s.nes.run_frames(1)
+            if s.u8("bt_flags") & support.BT_F_REDRAW == 0 \
+                    and s.u8("ppu_mask") != 0:
+                break
+        s.nes.run_frames(4)
+
+    def hp_field(self, slot):
+        return self.s.nt_span(support.BT_PANEL_HP_COL,
+                              support.BT_UI_ROW + 2 + slot,
+                              support.BT_PANEL_DIGITS)
+
+    def expect(self, text):
+        self.assertEqual(len(text), support.BT_PANEL_DIGITS)
+        return support.wtext_expected(text)
+
+    def test_a_small_value_is_right_aligned_with_spaces(self):
+        """`0048` was what 020-C drew. `  48` is what §2 asks for."""
+        self.s.enter_battle()
+        self.write_hp(0, 48)
+        self.assertEqual(self.hp_field(0), self.expect("  48"))
+
+    def test_a_single_digit_leaves_three_spaces(self):
+        self.s.enter_battle()
+        self.write_hp(0, 7)
+        self.assertEqual(self.hp_field(0), self.expect("   7"))
+
+    def test_zero_shows_one_zero_and_not_an_empty_field(self):
+        """**THE CASE A NAIVE SUPPRESSION GETS WRONG.** Blanking every leading
+        zero blanks the whole field when the value IS zero, and a party member
+        at 0 HP would show nothing at all."""
+        self.s.enter_battle()
+        self.write_hp(0, 0)
+        self.assertEqual(self.hp_field(0), self.expect("   0"))
+
+    def test_the_four_digit_boundary_still_renders(self):
+        """§2: preserve correct four-digit boundary rendering. 9999 is the
+        widest the field holds and the asset compiler refuses an authored
+        maximum above it."""
+        self.s.enter_battle()
+        self.write_hp(0, 9999)
+        self.assertEqual(self.hp_field(0), self.expect("9999"))
+        self.write_hp(0, 1000)
+        self.assertEqual(self.hp_field(0), self.expect("1000"))
+
+    def test_no_stale_digit_survives_a_value_shrinking(self):
+        """**THE FAILURE MODE §2 NAMES.** 1000 -> 999 must read ` 999`, not
+        `9990` or `1999`: the field is written WHOLE every time, so the
+        vacated position is a space rather than whatever was there."""
+        self.s.enter_battle()
+        for before, after, want in ((9999, 999, " 999"),
+                                    (1000, 7, "   7"),
+                                    (4321, 0, "   0"),
+                                    (12, 1234, "1234")):
+            with self.subTest(before=before, after=after):
+                self.write_hp(0, before)
+                self.write_hp(0, after)
+                self.assertEqual(self.hp_field(0), self.expect(want))
+
+    def test_every_unused_position_is_a_space_and_not_a_blank_tile(self):
+        """A blank TILE and the font's SPACE GLYPH look identical and are not
+        the same thing: tile 0 is the backdrop, which the panel's palette
+        draws black, and so is the space glyph -- but only one of them means
+        the renderer wrote the field. Require the space GLYPH, so a field the
+        renderer never touched fails."""
+        self.s.enter_battle()
+        self.write_hp(0, 5)
+        got = self.hp_field(0)
+        self.assertEqual(got[:3], [self.SPACE] * 3,
+                         f"the unused positions are {got[:3]}, not the "
+                         f"font's space glyph {self.SPACE}")
+        self.assertNotEqual(self.SPACE, 0,
+                            "the space glyph is tile 0, so this test cannot "
+                            "tell a written field from an untouched one")
+
+    def test_the_eight_character_name_contract_is_intact(self):
+        """§2: "investigate preserving the original eight-character
+        roster-name contract". Right-aligned figures paid for it -- the two
+        separator columns 020-C spent are now whitespace inside the numbers."""
+        self.assertEqual(support.BT_PANEL_NAME_MAX, support.PTY_NAME_MAX,
+                         "the battle panel's name field is narrower than the "
+                         "roster's, which is the restriction §2 refused to "
+                         "accept as permanent")
+        self.assertEqual(
+            support.BT_PANEL_NAME_MAX + 2 * support.BT_PANEL_DIGITS, 16,
+            "the three fields no longer fill the panel's sixteen interior "
+            "columns exactly")
+
+
+class EmulatedBattlePartySizes(_Battle):
+    """§11: all supported party sizes. INSTRUMENTED.
+
+    The authored roster starts two members; a battle must compose correctly
+    for one, two, three and four, and for a party with a HOLE in it -- which
+    is the case a prefix bound would get wrong.
+    """
+
+    def set_party(self, slots):
+        s = self.s
+        for i in range(4):
+            s.nes.cpu_write(s.addr("pty_id") + i,
+                            i if i in slots else 0xFF)
+
+    def test_every_party_size_composes_the_right_sprite_count(self):
+        s = self.s
+        for slots in ({0}, {0, 1}, {0, 1, 2}, {0, 1, 2, 3}, {0, 3}, {1, 2}):
+            with self.subTest(slots=sorted(slots)):
+                self.set_party(slots)
+                if s.in_battle():
+                    s.nes.cpu_write(s.addr("bt_flags"),
+                                    s.u8("bt_flags") | support.BT_F_REDRAW)
+                    s.nes.run_frames(60)
+                else:
+                    s.enter_battle()
+                s.nes.run_frames(4)
+                live = len(s.live_sprites())
+                # Six per member, with NO indicator: the active-character
+                # arrow is gone -- 020-E §4.1.
+                self.assertEqual(
+                    live, len(slots) * support.BT_SPRITE_TILES,
+                    f"a party of {sorted(slots)} composed {live} sprites")
+
+    def test_a_party_with_a_hole_draws_the_member_above_it(self):
+        """SLOTS 0 AND 3, WITH 1 AND 2 EMPTY. A loop bounded by a count
+        instead of iterating the whole table would draw slot 0 and stop --
+        the `ent_count` defect, in a new place."""
+        s = self.s
+        self.set_party({0, 3})
+        s.enter_battle()
+        ys = self.res["party_y"]
+        cells = [sp for sp in s.live_sprites()
+                 if ys[3] <= sp["y"] < ys[3] + support.BT_SPRITE_H
+                 and sp["attr"] & 3 == 3]
+        self.assertEqual(
+            len(cells), 6,
+            "the member in slot 3 was not drawn above the hole")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -92,6 +92,10 @@
 
 .include "world.inc"
 .include "world_party.inc"
+; THE DATA HALF, AND ONLY THIS MODULE MAY INCLUDE IT. Including a
+; data-bearing generated file from two modules emits two copies of every
+; table and the link fails on duplicate labels.
+.include "world_party_data.inc"
 
 .segment "WORLD2"
 

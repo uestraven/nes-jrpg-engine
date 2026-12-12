@@ -111,9 +111,14 @@ class EmulatedPartyInitialization(_Party):
         see `test_the_probe_observed_party_init_before_touching_it`.
         """
         chars, start = support.character_roster()
-        self.assertEqual(start, [0, 1],
-                         "this test is written against a two-member authored "
-                         "roster; the content changed")
+        # FOUR SINCE M2-D. The roster grew from two to four so the Executive
+        # can evaluate all four battle character designs and the front/back
+        # row pairing by playing -- the battle scene draws one design per
+        # party SLOT. The empty-slot cases this used to cover from authored
+        # data are covered by instrumented tests that force holes.
+        self.assertEqual(start, [0, 1, 2, 3],
+                         "this test is written against the four-member "
+                         "authored roster; the content changed")
         self.assertGreaterEqual(len(chars), support.PTY_MAX)
 
     def test_the_probe_observed_party_init_before_touching_it(self):

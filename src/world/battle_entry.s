@@ -1,0 +1,337 @@
+; -----------------------------------------------------------------------------
+; battle_entry.s -- the battle scene's lifecycle, in a FIXED bank.
+;
+; M2-D, assignment 020 §4 and §5. This is the only caller of `src/world/
+; battle.s`, which lives in a switchable bank; everything here runs from bank
+; 63 and is therefore always mapped, which is what lets it change the bank
+; under the scene and take it away again.
+;
+; -----------------------------------------------------------------------------
+; WHY THE LIFECYCLE IS HERE AND NOT THERE
+;
+; §4: the battle scene must not run concurrently with exploration simulation.
+; The strongest form of that is a SEPARATE LOOP -- `battle_enter` does not
+; return until the battle is over, and while it is running none of
+; `player_update`, `ent_update_all`, `camera_update`, `stream_update`,
+; `interact_update` or `water_tick` is called at all. Not suspended by a
+; flag: not called.
+;
+; `stream_update` is the one that matters most. The streamer owns
+; `$2000-$23BF` and queues terrain from the loaded map; a single column
+; crossing would punch exploration tiles through the battlefield. A guard
+; could be forgotten, a loop that never calls it cannot be.
+;
+; -----------------------------------------------------------------------------
+; ONE FAR CALL PER FRAME, AND NO NESTING
+;
+; `battle_frame` makes exactly one `far_call` per frame, at the scene level,
+; which is the cadence `BANKED_EXECUTION.md` qualifies. The scene body calls
+; fixed-bank services with ordinary `jsr` and **never calls `far_call`
+; itself** -- §4 forbids nested far calls and nesting is designed safe but
+; NOT QUALIFIED. `HostBattleBankDiscipline` asserts battle.s names no
+; far-call symbol.
+;
+; A caller pays 149 cycles for a far call. During a battle that is affordable
+; for a reason worth stating: the 4,500-cycle future-system reservation
+; exists for work the exploration loop does, and the exploration loop is not
+; running. M2D_REPORT.md measures the battle frame rather than assuming it.
+;
+; -----------------------------------------------------------------------------
+; RETURN COSTS NO RAM, AND THAT IS THE DESIGN
+;
+; The scene writes no exploration variable, so `demo_map`, `player_mt_x`,
+; `player_mt_y` and `player_dir` are intact when it exits. Return copies them
+; into the EXISTING `entry_*` arrival record and asks for a scene load:
+; `player_init` consumes it and places the player exactly there, `camera_init`
+; DERIVES the camera from the player, and `player_init` ARMS `trans_sup_*` at
+; the arrival tile -- so the camera and the transition suppression §5 asks
+; about both come free from reusing the qualified arrival path.
+;
+; NPC RESTORATION IS THEREFORE A MAP RELOAD, which re-instantiates every NPC
+; at its authored tile. That is exactly what a map transition already does,
+; it is observable, and BATTLE_SCENE.md §3 records it rather than leaving it
+; to be found.
+; -----------------------------------------------------------------------------
+
+.include "world.inc"
+.include "world_battle.inc"     ; CONSTANTS ONLY -- the tables belong to battle.s
+
+.import bt_load, bt_update, bt_fade_apply
+
+.segment "WORLD2"
+
+; -----------------------------------------------------------------------------
+; battle_enter -- run a whole battle, then restore exploration.
+;
+; DOES NOT RETURN UNTIL THE BATTLE IS OVER. Called from `handle_input` on the
+; demonstration gesture, with `player_step == 0` already established by the
+; caller -- §5 requires entry at a completed movement step, and a partially
+; completed one has a committed source metatile and an uncommitted
+; destination.
+;
+; Clobbers everything. Sets `demo_redraw` so the exploration loop reloads the
+; scene on its next pass.
+; -----------------------------------------------------------------------------
+.proc battle_enter
+        ; ---- the approved B2 fade, out ----
+        ; §5 names it as the presentation baseline. The ramp is owner-approved
+        ; and locked; this calls it and does not touch it.
+        jsr fade_out
+
+        jsr battle_init_state       ; a known state, whatever the last battle left
+        jsr battle_compose          ; forced blank: build the whole scene
+
+        ; ---- fade the BATTLE's palettes up, not the map's ----
+        ; **NOT `fade_in`.** It walks the approved ramp calling `fade_apply`,
+        ; which reads the loaded MAP's palettes -- so it replaced every
+        ; battle palette with the overworld's and the interface text came out
+        ; orange instead of white. The ramp is shared, the SOURCE is not.
+        jsr battle_fade_in
+
+loop:
+        jsr wait_frame
+        ; NO water_tick HERE, AND THAT IS DELIBERATE. It writes MMC3 R0, which
+        ; is the register holding the battle background bank -- one call would
+        ; swap the battlefield's artwork for the overworld's water frame. §4
+        ; requires water animation suspended during battle and this is where
+        ; that is true.
+        jsr battle_frame
+
+        lda bt_flags
+        and #BT_F_REDRAW
+        beq no_reload
+        ; An environment or formation change needs a recomposition, which
+        ; needs forced blank. Doing it here rather than inside the scene body
+        ; is what keeps every direct PPU write in a blanked frame.
+        lda bt_flags
+        and #<~BT_F_REDRAW
+        sta bt_flags
+        jsr battle_compose
+no_reload:
+
+        lda bt_phase
+        cmp #BT_PHASE_EXIT
+        bne loop
+
+        ; ---- leave ----
+        ; **NOT `fade_out`, FOR THE SAME REASON ENTRY DOES NOT USE
+        ; `fade_in`.** `fade_apply` reads `world_palettes` -- the loaded
+        ; MAP's -- so the generic fade_out wrote darkened EXPLORATION
+        ; palettes over the still-visible battlefield. Measured on
+        ; `8f781b9`: on the first frame of the exit fade, background palette
+        ; 1 went from the battle's `0F 21 30 18` to `0F 0F 01 21`, which is
+        ; exploration's `0F 01 11 31` darkened one step. The battlefield
+        ; visibly changed colour as it began to darken.
+        ;
+        ; Entry's `fade_out` is correct and stays: exploration is on screen
+        ; there, so the map's palettes are the right source.
+        jsr battle_fade_out
+        jmp battle_restore
+.endproc
+
+; -----------------------------------------------------------------------------
+; battle_compose -- forced blank, then let the scene build itself.
+;
+; INVARIANT 6 IS RESPECTED: there is no `wait_frame` between
+; `ppu_render_off` and `ppu_render_on`. NMI is disabled in that window and
+; nothing would ever release the wait.
+;
+; THE OAM FLUSH BEFORE UNBLANKING IS NOT OPTIONAL. `load_scene` learned this
+; the hard way: without it the previous scene's sprites flash for one frame
+; on every transition -- a defect the owner found by playing and that a whole
+; round of automated qualification passed over, because the check sampled OAM
+; one DMA too late. `OAM_DMA_NOW` is the one definition of the sequence and
+; the NMI handler shares it.
+; -----------------------------------------------------------------------------
+.proc battle_compose
+        jsr ppu_render_off
+
+        ; Park every sprite BEFORE the DMA, so the flush publishes an empty
+        ; OAM rather than the exploration frame's player and NPCs.
+        jsr ms_init
+        OAM_DMA_NOW
+
+        lda #BATTLE_BANK
+        sta far_bank
+        lda #<bt_load
+        sta far_addr
+        lda #>bt_load
+        sta far_addr + 1
+        jsr far_call
+
+        ; The scene left scroll_x/scroll_y at zero; publish them, then unblank.
+        lda #0
+        sta scroll_x
+        sta scroll_y
+
+        ; **ppu_render_on TAKES THE MASK IN A**, and falling into it with A = 0
+        ; is forced blank by another name. That is exactly what happened on
+        ; the first run: the scene composed correctly -- the right tiles, the
+        ; right text, the right sprites -- and the screen stayed black at fade
+        ; level 0, which reads as a fade bug rather than a missing argument.
+        ;
+        ; PPUMASK_BG_LEFT IS SET HERE AND IS NOT IN THE EXPLORATION MASK, and
+        ; the difference is deliberate. Exploration masks the leftmost eight
+        ; background pixels because that is where the M1-C scrolling seam
+        ; lives; the battle scene does not scroll, has no seam, and composes
+        ; all thirty-two columns -- so masking the first one would hide
+        ; authored battlefield.
+        lda #(PPUMASK_BG_ON | PPUMASK_SPR_ON | PPUMASK_SPR_LEFT | PPUMASK_BG_LEFT)
+        jmp ppu_render_on
+.endproc
+
+; -----------------------------------------------------------------------------
+; battle_frame -- one battle frame: the single far call, and nothing else.
+; -----------------------------------------------------------------------------
+; -----------------------------------------------------------------------------
+; battle_fade_out -- walk the APPROVED B2 ramp DOWN with the BATTLE's
+;                    palettes, so the battlefield darkens as itself.
+;
+; The exact mirror of `fade_out`: the same `fade_seq` table read in the same
+; direction, one frame per entry, leaving `fade_level` at its darkest. What
+; differs is only the palette SOURCE -- `bt_fade_apply` reads the battle's.
+;
+; IT LEAVES fade_level AT MAXIMUM, like `fade_out`, and the direct-load path
+; in `demo.s` now clears it BEFORE installing the destination's palettes.
+; That ordering is what makes the returned exploration frame visible.
+; -----------------------------------------------------------------------------
+.proc battle_fade_out
+        lda #0
+        sta cnt0
+loop:
+        ldx cnt0
+        lda fade_seq, x
+        sta fade_level
+        jsr battle_apply_palettes
+        jsr wait_frame
+        inc cnt0
+        lda cnt0
+        cmp #FADE_FRAMES
+        bcc loop
+        lda #FADE_MAX_LEVEL
+        sta fade_level
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; battle_fade_in -- walk the APPROVED B2 ramp with the BATTLE's palettes.
+;
+; The same `fade_seq` table `fade_in` walks, read in the same direction, one
+; frame per entry -- so the battle fades up exactly as a map transition does.
+; What differs is only which palettes get re-applied, and that is the whole
+; point: `bt_fade_apply` lives in the battle bank and reads the battle's own.
+;
+; ONE FAR CALL PER RAMP STEP, twelve in all, sequential and never nested.
+; -----------------------------------------------------------------------------
+.proc battle_fade_in
+        lda #FADE_FRAMES
+        sta cnt0
+loop:
+        dec cnt0
+        ldx cnt0
+        lda fade_seq, x
+        sta fade_level
+        jsr battle_apply_palettes
+        jsr wait_frame
+        lda cnt0
+        bne loop
+        ; Full brightness, applied through the same path so the last frame of
+        ; the fade is not a special case.
+        lda #0
+        sta fade_level
+        jsr battle_apply_palettes
+        jmp wait_frame
+.endproc
+
+; -----------------------------------------------------------------------------
+; battle_apply_palettes -- one far call to the scene's palette re-apply.
+; -----------------------------------------------------------------------------
+.proc battle_apply_palettes
+        lda #BATTLE_BANK
+        sta far_bank
+        lda #<bt_fade_apply
+        sta far_addr
+        lda #>bt_fade_apply
+        sta far_addr + 1
+        jmp far_call
+.endproc
+
+.proc battle_frame
+        lda #BATTLE_BANK
+        sta far_bank
+        lda #<bt_update
+        sta far_addr
+        lda #>bt_update
+        sta far_addr + 1
+        jmp far_call
+.endproc
+
+; -----------------------------------------------------------------------------
+; battle_init_state -- the scene state, before the first composition.
+;
+; Called by `battle_enter`'s composer rather than by the exploration loop, so
+; a battle always begins from a known state whatever the previous one left.
+; -----------------------------------------------------------------------------
+.proc battle_init_state
+        lda #BT_PHASE_MENU
+        sta bt_phase
+        lda #0
+        sta bt_actor
+        sta bt_cmd
+        sta bt_sub
+        sta bt_target
+        sta bt_flags
+        sta bt_timer
+        sta bt_msg
+        sta bt_adv
+        lda #BT_NO_MARK
+        sta bt_mark
+        sta bt_ehit
+        ldx #0
+:       lda #BT_POSE_IDLE_A
+        sta bt_pose, x
+        inx
+        cpx #PTY_MAX
+        bne :-
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; battle_restore -- put exploration back exactly as it was.
+;
+; §5's whole list, and all of it through the QUALIFIED arrival path rather
+; than a restoration mechanism of its own.
+; -----------------------------------------------------------------------------
+.proc battle_restore
+        ; ---- the arrival record, from the live player variables ----
+        ; They are still intact: the battle scene never wrote one of them.
+        lda player_mt_x
+        sta entry_mt_x
+        lda player_mt_y
+        sta entry_mt_y
+        lda player_dir
+        sta entry_dir
+        lda #1
+        sta entry_valid
+
+        ; ---- no buffered interaction may survive a battle ----
+        ; §5: do not silently introduce duplicate interactions. A press made
+        ; before the battle would otherwise resolve on the frame after it.
+        jsr interact_clear
+        lda #0
+        sta act_pending
+
+        ; ---- the scene is no longer a battle ----
+        lda #BT_PHASE_OFF
+        sta bt_phase
+
+        ; ---- ask the exploration loop to reload ----
+        ; `trans_was_walk` is left ZERO on purpose, so `main_loop` takes its
+        ; direct-load branch: the fade out has already happened here and a
+        ; second one would darken a screen that is already dark.
+        lda #0
+        sta trans_was_walk
+        lda #1
+        sta demo_redraw
+        rts
+.endproc

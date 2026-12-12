@@ -304,6 +304,32 @@ out:    rts
 ; -> C clear on success, C set on refusal. Clobbers A, X, Y, ptr, tmp2, tmp3.
 ; -----------------------------------------------------------------------------
 .proc wtext_write
+        lda #0
+        sta tmp6                    ; the normal glyph set
+        jmp wtext_body
+.endproc
+
+; -----------------------------------------------------------------------------
+; wtext_write_alt -- `wtext_write` in the HIGHLIGHT glyph set.
+;
+; **020-E.1 §2.** The same shapes drawn in background colour 2 instead of
+; colour 1, so a string can be a different COLOUR without any attribute byte
+; changing. That is what lets the active party member's name be highlighted
+; when its attribute quadrant is shared with the member below it -- a quadrant
+; is two tile rows and the member rows are 24-27, so a palette change could
+; never affect one name alone.
+;
+; The ONLY difference is the tile base, carried in `tmp6`, so the two cannot
+; disagree about length bounds, refusals or the substitute glyph: they are one
+; routine. `wtext` already owns tmp6.
+; -----------------------------------------------------------------------------
+.proc wtext_write_alt
+        lda #(WTEXT_TILE_ALT_BASE - WTEXT_TILE_BASE)
+        sta tmp6
+        jmp wtext_body
+.endproc
+
+.proc wtext_body
         ldy #0
 copy:
         lda (ptr), y
@@ -319,6 +345,8 @@ in_range:
         sbc #WTEXT_FIRST_CHAR
         clc
         adc #WTEXT_TILE_BASE        ; THE PRODUCTION BASE, not 0
+        clc
+        adc tmp6                    ; and the highlight set's offset, or 0
         sta wtext_buf, y
         iny
         cpy #WTEXT_MAX
@@ -410,6 +438,57 @@ out:    rts
 ; write was range-checked against a row number of 3 or 5.
 ; -----------------------------------------------------------------------------
 .proc wtext_dec
+        jsr wtext_digits
+        jmp wtext_emit
+.endproc
+
+; -----------------------------------------------------------------------------
+; wtext_decr -- tmp4/tmp5 = value, cnt1 = field width, RIGHT ALIGNED.
+;
+; **020-D §2.** Leading unused positions are SPACES, not zeros, so a battle
+; panel reads `  48` rather than `0048`. The field is still fixed width and
+; still written whole, which is what clears a stale digit when a value
+; shrinks: `1000` becoming `999` writes `' 999'` over it.
+;
+; **ZERO SHOWS AS A SINGLE `0`.** The blanking stops one short of the last
+; digit, so the units place is never blanked and an all-zero value is not an
+; empty field.
+;
+; `wtext_dec`, `wtext_dec8` and `wtext_dec16` are UNCHANGED and still pad with
+; zeros -- §2 requires existing behaviour preserved for other callers, and the
+; diagnostic ROM's `text.s` is a separate module entirely.
+; -----------------------------------------------------------------------------
+.proc wtext_decr
+        jsr wtext_digits            ; -> wtext_buf, tmp3 = the digit count
+        ldx #0
+blank_loop:
+        cpx tmp3
+        bcs done                    ; defensive: never past the field
+        txa
+        clc
+        adc #1
+        cmp tmp3
+        bcs done                    ; STOP ON THE LAST DIGIT -- a zero value
+                                    ; must still show one `0`
+        lda wtext_buf, x
+        cmp #WTEXT_TILE_BASE + ('0' - WTEXT_FIRST_CHAR)
+        bne done                    ; the first significant digit ends it
+        lda #WTEXT_TILE_BASE        ; ' ' is the first glyph of the font
+        sta wtext_buf, x
+        inx
+        bne blank_loop
+done:
+        jmp wtext_emit
+.endproc
+
+; -----------------------------------------------------------------------------
+; wtext_digits -- the decimal conversion alone: tmp4/tmp5 and cnt1 in,
+;                 wtext_buf and tmp3 out. Does NOT emit.
+;
+; Factored out so `wtext_decr` can blank leading zeros between the conversion
+; and the write. `wtext_dec`'s own behaviour is bit-for-bit what it was.
+; -----------------------------------------------------------------------------
+.proc wtext_digits
         lda #5
         sec
         sbc cnt1
@@ -437,7 +516,7 @@ next_digit:
         cpy #5
         bne digit_loop
         stx tmp3
-        jmp wtext_emit
+        rts
 .endproc
 
 ; -----------------------------------------------------------------------------

@@ -31,6 +31,7 @@ a change and a bug that is invisible until it runs on real hardware.
 | **anything at all, as an orientation** | `docs/architecture/ENGINE_OVERVIEW.md` |
 | **authoring a map, or its size limits** | `docs/architecture/MAP_CONTRACT.md` |
 | **party state, characters, or the roster** | `docs/architecture/PARTY_STATE.md` |
+| **the battle scene, or battle resources** | `docs/architecture/BATTLE_SCENE.md`, `docs/design/BATTLE_SYSTEM_DESIGN.md` |
 | **what resource is left** | `docs/milestones/M1_RESOURCE_LEDGER.md` |
 | **what is verified and by what evidence** | `docs/milestones/M1_COVERAGE.md` |
 | **anything about M2** | `docs/milestones/M2_READINESS.md`, `M2_FEASIBILITY.md`, `M2_MEMORY_LEDGER.md` |
@@ -319,7 +320,8 @@ The project's credibility rests on these.
 | **M2-B** | **complete, pending the M2-B architectural review gate** — production text rendering. `src/world/wtext.s`, **287 bytes of bank 63 + 10 of table + 18 of BSS + 1,008 of CHR**, interface in `TEXT_RENDERING.md`, report in `M2B_REPORT.md`. **Production ROM is now `5b4c6ce4…`** and **nothing calls the renderer**, so its appearance is unchanged. **951/951, 42 Mesen items, 1,817 checks, both ROMs deterministic, six controls** — and the water-animation vblank margin is **still 111 cycles**, unmoved by the new CHR and bank-63 code. No dialogue, menus, windows or animated text |
 | **M2-B-A** | **complete, pending the M2-B architectural review gate** — assignment 018-A, a targeted correction. **An invalid starting column reached the attribute table**, and `wtext_clear` charged 6 queue bytes for a 5-byte fill. `+9 bytes of bank 63, ZERO new RAM`. 32 new tests, one new control. `M2BA_REPORT.md`, `TEXT_RENDERING.md` §4.1, §5a, §5.1 |
 | **M2-C** | **complete, pending the M2-C architectural review gate** — assignment 019, persistent party state. `src/world/party.s`, **396 bytes of bank 63 + 131 of tables + 81 of BSS**, architecture in `PARTY_STATE.md`, report in `M2C_REPORT.md`. **THE FIRST DELIBERATE DRAW ON THE 512-BYTE RESERVATION: 81 of the 124 authorised, 43 NOT taken, surplus still 13.** `party_init` runs once at boot and **nothing else calls the module**. 1,052/1,052, 43 Mesen items, 1,849 checks, **ten** negative controls, both ROMs deterministic, water margin still 111 cycles. Production ROM `97384f50…`. No combat, equipment effects, status mechanics, progression, inventory or save/load |
-| M2-D and later | **not authorised** |
+| **M2-D** | **CLOSED. ARCHITECTURALLY ACCEPTED at `334c5eb`, Executive validation COMPLETE** — assignment 020-G, `M2D_CLOSURE.md`. The battle scene: `src/world/battle.s` in **switchable bank 4 (6,020 of 8,192)** via one far call per frame, **16 bytes of BSS, unmoved since approval**. Two environments, FOUR formations across four size classes (32/48/64/80), **build-time compositing through transparency masks**, a **context-sensitive selection interface** with the acting member shown by a **yellow name highlight from a SECOND GLYPH SET so no attribute byte moves**. **NO MECHANIC EXISTS.** Production ROM `76f9d9fbc13428aab8429fe02108d6c1d23b5d35f2a642efdee10782ce708ba3`. Qualification: **1,211 gate tests zero skips, 44 Mesen items / 2,022 checks / 0 failed, both ROMs deterministic, 0 water writes outside vblank with the margin re-measured at 109, queue 66/84, OAM 28/64, 4 sprites per scanline of 8, 19 controls**. RAM HELD: 97 of 124 drawn, 415 remaining, surplus 13. **TWELVE accepted limitations** and five deferrals, incl. the **visual damage reaction deferred to M2-F** with `bt_ehit` retained. `M2D_QUALIFICATION.md`, `M2DC/D/E_REPORT.md`, `release-m2d/`, `M2E_HANDOFF.md`. **The merge and the `m2d-complete` tag are PREPARED, NOT EXECUTED** — §5 of the closure: local `main` is at `m1c-complete` so a merge publishes M1-D through M2-D at once, zero conflicts against either candidate target, and the merged tree is byte-identical to the branch's |
+| M2-E and later | **not authorised.** `M2E_HANDOFF.md` is a technical handoff written at M2-D's closure, NOT a licence to begin. **27 bytes is what M2-E has under the 124-byte ceiling without a new authorisation**, and the overlay is unauthorised |
 | **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
 
@@ -615,7 +617,7 @@ write landed at frame cycle 3,700–19,200 and would tear the screen. Measured,
 not reasoned — reading the code did not catch it. `wait_frame` returns **inside
 vblank in 104 of 104 samples with 337–984 cycles left**, and the bank-data
 write is observed **25 of 25 inside vblank with 883–900 cycles of margin**.
-**THE MARGIN IS A CLIFF AND IT IS 111 CYCLES.** Two corrections got it
+**THE MARGIN IS A CLIFF AND IT IS NOW 109 CYCLES, 111 BEFORE M2-D.** Two corrections got it
 there. The margin is recorded AT the write, so the tick's cost is already
 spent and subtracting it again double-counts (014-B §5). And the 883-cycle
 figure was **under-sampled**: it came from an eastward walk that never
@@ -760,13 +762,135 @@ map's size** and it counts NPC records, which the old budget check did not;
 the authored set accounts to 6,351 bytes and `ld65` laid out `RESMAP` at
 0x18CF = 6,351, exactly.
 
+**A SCENE LOAD INSTALLS PALETTES THROUGH `fade_colour`, SO THE BRIGHTNESS
+STATE AT THE MOMENT OF THE LOAD DECIDES WHAT IS INSTALLED -- AND CLEARING
+`fade_level` AFTERWARDS DOES NOT REWRITE THE PPU.** This shipped a black
+screen past a passing M2-D qualification. `main_loop`'s DIRECT-load path
+cleared `fade_level` AFTER `load_scene`; the battle exit fades out and leaves
+it at maximum, so the returned exploration palettes were written **all
+`$0F`**. Measured on `8f781b9`: `load_scene` entered at level 4, both palette
+loaders ran at 4, and `ppu_mask` was 28 with 24 live sprites over a correct
+nametable. **Every logical return assertion passed and the screenshot was
+256x240 of ONE colour.**
+
+> **If a scene load takes the no-fade path, the brightness state must already
+> be full brightness when the scene's palettes are installed.**
+
+A WALKED transition is the opposite and is unchanged: it fades out, loads
+dark deliberately, and fades in. **The fix belongs in the direct-load path,
+not in the battle** -- the battle exit is merely the only thing that reaches
+it today.
+
+**AND `ppu_mask != 0` IS NOT AN ORACLE FOR "THE SCREEN SHOWS SOMETHING".**
+Rendering was enabled throughout. The qualification checked phase,
+`demo_redraw`, rendering, map, position, facing, suppression, CHR, mapper
+window, render mask and live sprites -- and nothing about the framebuffer.
+A visual claim needs a visual oracle: distinct colours in the frame (an
+all-black one has exactly ONE), the PPU palette compared byte-for-byte
+against a pre-captured reference, and agreement with a frame captured before
+the transition so it is the same SCENE and not merely non-black.
+
+**`fade_in` AND `fade_out` BOTH APPLY THE LOADED MAP'S PALETTES, SO NEITHER
+CAN FADE ANY OTHER KIND OF SCENE.** `fade_apply` reads `world_palettes` and
+`player_sprite_palette`; calling `fade_in` after composing the M2-D battle
+scene replaced **every** battle palette with the overworld's — the background
+palette came back **byte-identical to exploration's** and the interface text
+rendered orange instead of white. The composition was right and the colours
+were the previous scene's. **The RAMP is shared and the SOURCE is not:**
+`fade_seq` is now `.global` and `battle_fade_in` walks that very table, far
+calling `bt_fade_apply`, which re-applies the battle's own palettes through
+`fade_colour` and `stream_queue_bytes` (60 of the 84-byte budget per step) and
+borrows `fade_buf` — safe, because exploration's fade cannot run while a
+battle does. **A second copy of the approved ramp is what
+`HostApprovedFadeRamp` exists to prevent.**
+
+**`ppu_render_on` TAKES THE MASK IN A, AND FALLING INTO IT IS FORCED BLANK BY
+ANOTHER NAME.** The M2-D scene composed perfectly — right tiles, right text,
+right sprites — and stayed black at fade level 0, which reads as a fade bug
+rather than a missing argument. The battle scene passes
+`BG_ON | SPR_ON | SPR_LEFT | BG_LEFT`, and the `BG_LEFT` difference from
+exploration is deliberate: exploration masks the leftmost eight background
+pixels for the M1-C seam and the battle scene has no seam.
+
+**`wtext_cursor` STORES ITS ROW IN `cnt0` AND `wtext_dec` ITS DIGIT COUNT IN
+`cnt1`, SO NEITHER CAN HOLD A LOOP COUNTER ACROSS A TEXT CALL.** A battle
+text loop that kept its index in `cnt0` never reached its terminating compare
+and `bt_load` hung — black screen, no sprites, and nothing in the code
+reading wrong. **`tmp7` is the one scratch byte `wtext` does not touch**;
+`tmp0`/`tmp1` are the LIVE CURSOR between `wtext_cursor` and `wtext_write`,
+and borrowing them wrote a party member's name nowhere at all.
+
+**`WTEXT_MAX` = 16 BOUNDS A FILL TOO, AND ROW 30 IS THE ATTRIBUTE TABLE.**
+`wtext_clear` goes through the same `wtext_check`, so a 30-tile clear is
+REFUSED and the line never clears — clear in spans of ≤ 16. Nine of M2-D's
+ten first-draft messages were over 16 and silently refused; the only symptom
+is `wtext_bad`. And a panel of four members at two rows each from row 22
+needs row 30, which `wtext_check` refuses as a caller bug: the nametable has
+**30 tile rows, 0–29**.
+
+**AN NPC's POSITION IS NOT PRESERVED ACROSS A BATTLE, AND THAT IS THE
+ARRIVAL PATH WORKING.** M2-D's return replays the live player position
+through the EXISTING `entry_*` record, so `player_init` places the player,
+`camera_init` DERIVES the camera and `player_init` ARMS `trans_sup_*` — all
+at **zero new RAM**. The cost is that the returning `load_scene` reloads the
+map and re-instantiates every NPC at its authored tile, exactly as a
+transition does. Documented, asserted by a test, and **not** to be "fixed"
+by storing per-NPC state.
+
+**A PACER OSCILLATES, SO ONE SAMPLE CANNOT TELL "IT MOVED" FROM "IT IS
+BACK".** A test that sampled an NPC's tile once after 240 frames found it
+home again and reported that nothing had moved. Sample until a difference is
+observed.
+
+**A FRAME BOUNDARY CAN FALL INSIDE A PER-FRAME FAR CALL.** Window A
+legitimately reads the battle bank at an arbitrary sample during a battle;
+what must hold is that it is only ever the resource bank or the battle bank,
+and the resource bank once the scene is over. A test asserting the resource
+bank at every frame boundary read 4 and blamed `far_call`.
+
+**R0 IS THE ANIMATED WATER BANK AND CANNOT BE "RESTORED" TO A REMEMBERED
+VALUE.** After a battle it must be one of the banks the ASSET COMPILER
+approved, not equal to whatever it held before — a byte-for-byte comparison
+reported a drift of 8 → 10 that was correct behaviour.
+
+**AN ATTRIBUTE BYTE COVERS 32×32 PIXELS AND SELECTS A PALETTE INDEPENDENTLY
+FOR EACH OF ITS FOUR 16×16 QUADRANTS, SO A BOUNDARY MAY BE ANY EVEN TILE ROW
+OR COLUMN.** The two are different-sized regions and conflating them is the
+M1-A erratum again. **THE FIXED BANDS ARE GONE** — 020-C §5: the asset
+compiler used to say "palette 1 below tile row 12, else 2", which is stricter
+than the hardware and is what pinned the battlefield's horizon under the
+party's feet. The palette layout now comes from the authored grid, quadrant by
+quadrant, with `bt_quadrants` the one definition the validator and the
+attribute emitter share; `validate_battle` names the offending quadrant, and
+refuses an odd-positioned or odd-sized enemy, or one whose palette disagrees
+with any quadrant it covers in ANY environment. A composited formation then
+needs **no attribute patch at all**, and `EmulatedBattleComposition`
+re-derives all 64 attribute bytes **from the `.battlefield` text** because the
+compiler could be right and the emitter wrong. The horizon is at tile row 6.
+
+**ENEMIES ARE BACKGROUND TILES, AND THE SPRITE BUDGET IS WHY.** Four 16×24
+party members cost 24 of the 64 hardware sprites; four enemies as sprites
+would cost 24 more before a single indicator. A background enemy also has no
+size limit, which is what makes a four-tile-square boss possible. **The party's vertical
+stagger is load-bearing**: 28 pixels apart against a 24-pixel sprite means no
+two members share a scanline, so the party contributes at most 2 sprites to
+any line of the hardware's 8 — `validate_battle` enforces the stagger at
+compile time.
+
 **THE 512-BYTE RESERVATION IS NOW BEING SPENT, AND "AT LEAST 512 BYTES STAY
 UNALLOCATED" IS NO LONGER THE INVARIANT.** Every allocation through M2-B came
 out of the **surplus above** the reservation — M2-A took 4 of 35, M2-B took 18
 of the remaining 31, and the reservation itself stayed whole. **M2-C is the
 first authorised draw on the reservation: 81 bytes of the 124 assignment 019
-§3 approved**, leaving free RAM **444**, remaining reservation **431** and the
-unreserved surplus **13, untouched**. So `resource_report.py` and
+§3 approved**, and M2-D drew **16 more** — leaving free RAM **428**,
+remaining reservation **415**, cumulative draw **97 of 124** with **27 left**,
+and the unreserved surplus **13, untouched**. **THE SURPLUS IS A FLOOR, NOT A
+POOL**: §3 states it is 13 bytes at the baseline AND at the maximum
+authorised allocation, so every byte above it is a reservation draw. M2-D's
+proposal described 16 as "13 from the surplus and 3 from the reservation" and
+that was wrong — decision record 0005 §1 carries the amendment, and
+`resource_report.py` caught it by printing 415 where the proposal predicted
+418. So `resource_report.py` and
 `test_internal_ram_still_has_documented_headroom` now assert **two** things,
 both stricter than the old one: **the draw must stay inside its
 authorisation** and **the surplus must not be touched at all**. A flat
@@ -1014,7 +1138,7 @@ through a window.**
 **THREE RESOURCE CONFLICTS WILL BIND M2 BEFORE ANY GAMEPLAY DESIGN DOES**, in
 this order: **internal RAM, 35 bytes** over the 512-byte protected reservation,
 against party, inventory, equipment and progression all wanting persistent
-state; **NMI duration, 111 cycles** of vblank before the water bank write
+state; **NMI duration, 109 cycles** of vblank before the water bank write
 leaves it, with an audio driver the obvious next claimant; and **fixed PRG
 bank capacity, 6,645 FRAGMENTED bytes** across banks 62 (81.6% full, one run
 of 1,507) and 63 (two runs of 4,953 and 185), with banks 2–61 holding 491,520
@@ -1030,8 +1154,252 @@ bytes of MIRRORED ADDRESS SPACE, not 1,536 extra RAM bytes**; there is no
 memory to recover there. **The 512-byte reservation exists for future systems
 and is not permanently unavailable** — 547 bytes are free, so it is met with
 a 35-byte margin, and the 35 is the margin rather than the budget. **The
-111-cycle vblank margin is a SAMPLED MINIMUM, not an allowance** for future
-NMI work.
+vblank margin is a SAMPLED MINIMUM, not an allowance** for future NMI work --
+**and it is not a constant.** It measured 111 at M2-C and **109 at M2-D**,
+on one of four workloads only (synthetic state 9; the production route, state
+0 and state 1 are unchanged at 113, 115 and 113). M2-D adds NO work to the
+steady exploration frame -- its gesture check sits inside `handle_input`'s
+A-press branch -- but `metasprite.s` gained two procs and `battle_entry.s`
+209 bytes of WORLD2, so bank 62/63 code and tables RELOCATED, and on the 6502
+an indexed read costs **+1 cycle when the index carries across a page**. That
+is the understood cause of a two-cycle shift and why only one workload moved;
+**the specific access has not been isolated.** Re-measure this figure after
+any change that moves bank 62 or 63 code.
+
+**A BACKGROUND ENEMY HAS NO TRANSPARENCY, AND ITS BODY COLOUR MUST NOT BE THE
+BATTLEFIELD'S.** M2-D's enemies drew their bodies in background palette 1's
+colour 1 — which in MEADOW **IS THE SKY** — and their surroundings in colour
+0, which is the shared backdrop at `$3F00` and is **black**. So the creatures
+were invisible against the sky and what showed was their NEGATIVE SPACE: a
+black rectangle with two white eye dots in it. The Executive reported the
+enemies as "forward-facing"; they were reading the hole, not the creature, and
+reorienting the silhouettes alone changed nothing. The contract is now
+**colour 1 is the filler, 3 is the body, 2 is the accent, and colour 0 is
+forbidden inside an enemy**, with `HostBattleEnemyFacing` asserting all four.
+**Verify artwork by looking at the rendered frame, not the authored grid** —
+the grid was a perfectly good creature and the screen was a black box.
+
+**THE BOSS IS 32 × 32 PIXELS AND SIX DOCUMENTS SAID 64 × 64.** A `tiles`
+entry in `battle.json` is ONE 8×8 tile, so a 4×4-tile enemy is 32×32 — a
+QUARTER of the claimed area. Nothing computed from the figure, so nothing
+behaved wrongly; what it did was make the Executive's "the boss actually feels
+small" look like a judgement call when it was an accurate observation about a
+wrong number. Item 6 is a HOLD and **no dimensional change is authorised**;
+the mass was redistributed inside the same box and
+`HostBattleEnemyFacing.test_the_boss_is_four_by_four_tiles_which_is_thirty_two_pixels`
+pins both the pixel dimensions and the absence of the old figure from the
+assets and the packager.
+
+**A FLAG THAT IS SET AND NEVER READ IS INVISIBLE TO EVERY TEST THAT READS THE
+VARIABLE.** `BT_F_CURSOR` was defined, set on every cursor move, and consumed
+by nothing — so the battle menu navigated correctly and drew no cursor at all.
+`bt_cmd` was always right, so `test_the_command_cursor_moves_and_wraps` and
+two Mesen checks passed throughout, and the Executive found it in thirty
+seconds of play. **A test for a visible indicator must read the NAMETABLE**;
+`EmulatedBattleCommandCursor` does, over the WHOLE command column so a stale
+marker on another row fails too, and `break_battle_cursor.py` is the control
+with the variable-reading test deliberately in its MUST-PASS half.
+`bt_cursor_draw` rewrites all six rows from `bt_cmd` alone, which makes a
+stale cursor unrepresentable at **zero RAM** and 30 of the 84 queue bytes.
+
+**`ppubuf_len` AT A FRAME BOUNDARY IS ALWAYS ZERO, AND TWO BATTLE TESTS
+MEASURED IT THERE.** The trap is already recorded for measurement tools; it
+had also reached the test suite. `test_a_steady_battle_frame_queues_nothing`
+asserted the peak was **exactly 0** while sampling at a frame boundary, so it
+would have passed on a build that queued 84 bytes every frame — vacuous
+outright, the **eighth** of this shape found here. Sample at the instruction
+the NMI vector points at, and **assert the arithmetic rather than the
+ceiling**: the command cursor's peak is pinned at **30**, not at `<= 84`, and
+the interface test asserts the peak is **> 0** so a measurement that observes
+nothing fails.
+
+**THE THREE BATTLE INDICATORS ARE SPRITES AND THE COMMAND CURSOR IS NOT, AND
+THAT IS THE DISTINCTION.** The acting-character arrow, the targeting indicator
+and the Resonance mark are all sprites; a background glyph is therefore
+unmistakably a different kind of thing from every one of them, costs no
+sprite, and cannot flicker. The command panel is background palette 3, which
+is identical in MEADOW and CAVERN — and the Mesen item reads the glyph out of
+the nametable in both rather than taking that on trust.
+
+**AN ENEMY IS COMPOSITED OVER THE BATTLEFIELD AT BUILD TIME, AND MATCHING A
+FILLER COLOUR IS NOT TRANSPARENCY.** 020-C set each enemy's filler to the
+ground's flat colour; the Executive confirmed the visible rectangles as a
+material artistic defect and 020-D §3 named why: a matched colour hides the
+box only where the ground is uniformly that colour and **erases every texture,
+scenery edge and horizon rim inside it**. `.` in a `.battletiles` row is now
+`BT_TRANSPARENT`, and `bt_composite` takes the battlefield's own pixel there.
+**Only enemy tiles may be transparent** — nothing is behind a terrain tile, so
+a `.` there would encode as colour 0, the opaque shared backdrop.
+
+**A SCENE IS AN (ENVIRONMENT, FORMATION) PAIR, AND THAT IS WHAT MADE THE
+ALLOCATION TWO-DIMENSIONAL.** The same creature over grass and over stone are
+different patterns in possibly different CHR banks, so the tile list and the
+CHR unit are both per pair: `bt_scene_tiles_<env>_<form>` and `bt_scene_chr`,
+indexed `env * BT_FORM_COUNT + form`. **A CLEAR cell is absent from the triple
+list entirely** — no tile and no VRAM write — which is what makes compositing
+affordable, and why a scene's list is shorter than its enemies' cell count.
+**No palette conflict is possible**: `validate_battle` already refuses an
+enemy unless every quadrant it covers is its own palette in every
+environment, so both sides of a composite index the same four entries. An
+enemy crossing a palette boundary is a BUILD ERROR, not an artifact.
+
+**A TILE-INDEX ORACLE CANNOT SEE A COMPOSITING DEFECT, AND THAT IS THE
+SHARPEST CONTROL IN THIS PROJECT.** With `break_battle_flat_filler.py`
+applied, **every tile index is still correct and in the right place**:
+`test_no_formation_writes_a_tile_outside_its_enemies` and
+`test_every_formation_composites_its_authored_tiles` both pass completely.
+Only RENDERED PIXELS see it. `support.render_background_colours` rasterises
+the PPU background from the nametable, the attribute table and the pattern
+table **through the live mapper banking**, and returns `$3F00` palette VALUES
+so two entries holding the same colour are the same pixel. **It is a software
+rasterisation of PPU state, not an emulator's video output** — no sprites, no
+scroll, no mid-frame register change — and for the battle scene those are not
+approximations. Say which it is. Measured: 15,770 transparent and 22,118
+opaque pixels across eight scenes, **2,315 of the transparent ones over
+textured terrain**, every one wrong under a flat filler.
+
+**THE DEDUP INVARIANT IS ABOUT THE COMPOSITE, NOT THE ENEMY CELL.** Two cells
+with the same enemy pattern over different terrain are different tiles, AND
+two different (enemy, terrain) pairs can legitimately produce the SAME tile --
+measured: where a creature's opaque pixels cover a tuft completely, the
+composite over grass and over the tuft are identical. Keying a test on the
+pair reports correct dedup as a defect; key it on the resulting pattern.
+
+**REGENERATING ASSETS IS A BUILD.** `make world-assets` rewrites the
+generated tables; `make world` links them. Running the suite after only the
+first compares the new tables against the old ROM, and the symptom is
+arithmetic that cannot be wrong — the table said CHR unit 20, the listing
+showed `adc #04`, and the ROM behaved as though the multiplier were 3.
+CLAUDE.md's "serialise builds against verification runs" covers it; this is
+the corollary.
+
+**`support.battle_tile_patterns()` MUST ACCEPT `.`, AND `support`'s
+`BT_PANEL_*` CONSTANTS MIRROR `world.inc`.** Both drifted inside one
+assignment. The row filter dropped every transparent row of an enemy tile and
+shifted the rest up, so a mask lookup returned the wrong pixel and blamed the
+ROM; the panel constants kept 020-C's columns after the ROM moved, so a
+numeric test read one column left of the field and reported leading-zero
+suppression as broken. `HostBattlePanelMirror` pins the second.
+
+**THE BATTLE PANEL'S FIGURES ARE RIGHT-ALIGNED AND THAT IS WHAT RESTORED THE
+EIGHT-CHARACTER NAME.** `wtext_decr` blanks leading zeros with the font's
+space glyph and **stops one short of the units place**, so zero still shows a
+single `0`. The field is written WHOLE, which is what clears a stale digit
+when a value shrinks. `wtext_dec`, `wtext_dec8` and `wtext_dec16` are
+UNCHANGED — the conversion was factored into `wtext_digits`. 020-C spent two
+of the panel's sixteen interior columns on separators and could afford only
+six characters of name; right-aligned figures put the whitespace inside the
+number, so the layout is exactly **8 + 4 + 4** and `BT_PANEL_NAME_MAX` equals
+`PTY_NAME_MAX` again. **The figures are four digits** and the asset compiler
+refuses an authored maximum over 9999 — a value too wide renders WRONG rather
+than clipping. Two rows per member does not fit: four members from row 23
+reaches row 30, the attribute table.
+
+
+**ONE SELECTION CURSOR, PRESENTED BY PHASE, AND THE MENU COLUMN *IS* THE
+LIST.** `bt_menu_draw` writes six rows of `cursor + six-character label`
+derived from `bt_phase`, `bt_cmd` and `bt_sub` alone, so entering the ability
+list REPLACES the command labels and the command cursor is absent rather than
+hidden — a stale marker is unrepresentable at zero RAM. **The active-character
+arrow and the circular reticle are GONE** (020-E §4.1 and §5); three indicator
+tiles became two.
+
+**ANY TWO QUEUED TEXT WRITES IN ONE BATTLE FRAME EXCEED THE 84-BYTE BUDGET.**
+The menu column is 66, the four party names 48, a message line 30, and
+`stream_queue_bytes` refuses a command WHOLE — so one would simply not appear.
+`bt_update` writes at most one per frame and `bt_message` only PUBLISHES
+(`bt_msg` + `BT_F_MSG`); `bt_message_write` does the work. Three spare bits of
+`bt_flags`, no new RAM. **An actor change must redraw only the NAMES**: asking
+for the column too cost the highlight a frame for nothing, because the
+column's content does not depend on the actor.
+
+**THE NAME HIGHLIGHT IS A SECOND GLYPH SET, NOT A PALETTE CHANGE, AND THE
+QUADRANT DECIDED IT.** An attribute quadrant is TWO tile rows and the status
+panel's member rows are 24–27, so quadrant 24–25 covers ROWAN *and* SABLE —
+recolouring one name by palette recolours the one below it. So
+`WTEXT_TILE_ALT_BASE` = 191 holds the same 63 glyphs at a different colour
+INDEX, written by `wtext_write_alt`, and **no attribute byte moves**. A 1-bit
+glyph has its pixels in plane 0 and colour 2 is plane 1, so the alternate tile
+is the normal one PLANE-SWAPPED — one artwork, cannot drift. UI palette entry
+2 was free because the interface frame tiles draw in indices 0 and 1 only;
+that is measured and a host test pins it, so a future frame tile using colour
+2 fails loudly instead of turning grey.
+
+**$27 AND $28 ARE ADJACENT NES ENTRIES AND READ AS ONE ORANGE AT 8×8.** The
+battlefield pointer's fill is $27 and MEADOW's enemy body is $28, so the
+pointer was hard to see beside a grub until it got a CLOSED BLACK OUTLINE.
+There was no brighter option: all four sprite palettes are `0F <body> 27 0F`,
+entry 3 is black in every one and all four character sheets use it for their
+outlines. **Check the rendered frame against the thing the cursor sits next
+to, not against the background alone.**
+
+**A $00-$3F PALETTE INDEX IS NOT AN RGB VALUE, AND COMPARING THEM MAKES A
+RENDERED-PIXEL ORACLE VACUOUS.** `H.ppu8(0x3F1E)` against
+`emu.getScreenBuffer()` reported **0 of 4 cursors drawn** on a build where all
+four plainly were; Mesen exposes no index-to-RGB mapping here. Prove a sprite
+reaches the screen by DIFFERENCE instead: hash the pixels of its own OAM box
+with it up and with it down and require them to differ. That needs no mapping
+and cannot pass on a build that draws nothing.
+
+**`BT_F_ALL` IS SCENE STATE AND AN ABILITY CAN INHERIT IT.** Choosing a
+single-target-only ability after casting an all-target one entered targeting
+with four pointers up and SELECT unable to clear them — measured, 4 where 1
+was expected. Clear the flag on entry unless the ability permits the mode.
+**And the previous single target is restored at ZERO RAM** by ignoring
+directional input while all-target is set: `bt_target` is unused in that mode,
+so not writing it leaves exactly what the player chose. A remembered copy
+would cost a byte and could disagree with `bt_target`.
+
+**THE RESONANCE MARK WAS THE "STRANGE BROWN GRAPHIC", AND IT HAD THREE FAULTS
+AT ONCE.** Reproduced: tile 241 at (80,60) with `bt_phase` back at MENU.
+(1) It never expired — nothing cleared `bt_mark`, and `bt_ehit` was "cleared"
+to **0**, which is ENEMY 0 rather than none (`BT_NO_MARK` is `$FF`).
+(2) An ALLY action marked an unrelated enemy, because `bt_mark` took
+`bt_target` whatever side was chosen while `bt_mark_pos` resolves through the
+ENEMY table. (3) Icon colour 1 is sprite palette 3's `$18`, a dark olive.
+**020-E.2 removed it from ordinary playback entirely** — a mark nothing earns
+cannot be read — and the CAPABILITY is deliberately kept: the artwork, the
+state, the position helper and the draw path all remain and an injected mark
+still renders. **Nothing in M2-D sets it, so a test must inject one**, or an
+unreachable path rots unnoticed. **`bt_ehit` is written in three places and
+never read: no damage reaction renders at all.**
+
+
+**TWO CONTROL CHECKS ARE MANDATORY FOR ANY MILESTONE QUALIFICATION** —
+020-G §4, and `HostNegativeControlAnchors` enforces both from the GATE:
+**every negative control's patch must still apply to the current sources**,
+and **every control key must select a non-zero number of tests**. A
+qualification report may not quote a control count without them. The control
+sweep is the expensive place to learn a control verified nothing — M2-D paid
+an hour to find two of three.
+
+**A MUST-FAIL KEY THAT SELECTS NO TESTS PASSED THE CONTROL.** `unittest -k`
+with a name nothing matches exits NON-ZERO under discovery, and
+`run_farcall_controls.sh` read that as "FAILED as required" — so a key naming
+a RENAMED test reported a control as discriminating while **Ran 0 tests**.
+Measured on TWO controls during M2-D's final qualification: `btstalecur` and
+`btformcursor`. **The ninth vacuous shape found in this project.** The driver
+now prints `SELECTED NO TESTS -- STALE KEY` for must-pass keys as well.
+
+**AND TWO CONTROLS COULD NOT APPLY THEIR PATCHES AT ALL**, for the reason
+`break_wtext_range.py` already records: they anchored on code a later
+assignment rewrote. They printed `BUILD FAILED` an HOUR into the sweep.
+`HostNegativeControlAnchors` now applies every control's patch to a COPY of
+the sources, checks every driver key names a class or method that EXISTS, and
+asserts the zero-test guard is present — it caught the third stale key within
+a second of being written. **Run the controls' patches in the gate, not only
+in the control sweep.**
+
+**AND ONE MUST-FAIL KEY NAMED A TEST THE DEFECT COULD NOT REACH.**
+`btstalecur` listed `EmulatedBattleTargetMode`, which tests the single/all
+toggle and the BATTLEFIELD pointer — neither touched by a stale MENU cursor —
+so it legitimately passed and was reported as non-discriminating. A must-fail
+key must name something the defect actually breaks; otherwise move it to the
+must-pass half, where it says something.
+
+**"19 CONTROLS" WAS TRUE AND THREE OF THEM VERIFIED NOTHING.** A passing
+summary line is not a result: read the per-control halves.
+
 
 **OCCUPIED, RESERVED AND UNALLOCATED CHR UNITS ARE THREE DIFFERENT STATES.**
 Five units hold data — **0, 4, 8, 10, 12**, 3,264 bytes, verified by reading
