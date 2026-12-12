@@ -1,0 +1,36 @@
+BASELINE RESOURCE REPORT -- assignment 021-A / 021-A.1
+revision: fad70a8d082cadeebc5cf80f835b3889a7abd380
+
+INTERNAL RAM -- 2 KiB, from the build's own ld65 map
+  ZEROPAGE        166
+  BSS             686
+  OAM             256
+  PPUQUEUE        256
+  stack page      256
+  committed      1620 of 2048
+  unallocated     428   (20.9%)
+
+  M1-D.0 reservation: 512 bytes, of which 97 drawn (assignment 019 §3 approves up to 124)
+  remaining reservation     415
+  unreserved surplus         13   (§3: must stay 13)
+  VERDICT: HELD -- the draw is authorised and the surplus is intact
+
+PRG ROM -- linked code and data
+  HEADER           16
+  VECTORS           6
+  CODE           1493
+  RODATA           64
+  DMCSAMPLE        65
+  WORLD          6541
+  WORLDRO         328
+  WORLD2         2492
+  WORLDRO2        183
+  RESTILE         119
+  RESSPR           16
+  RESMAP         6351
+  BANK04         6020
+  total used    23694
+
+CHR ROM         262144
+
+ROM file        786448 bytes (jrpg-engine-demo.nes)

@@ -1,0 +1,79 @@
+exploration: demo_map=1 cam_x=24 cam_y=32 cam_max_x=256 str_cols=2 str_rows=2 str_staged=255
+battle: bt_phase=2
+resumed: demo_map=1 cam_x=24 cam_y=32 str_cols=16 str_rows=16 str_staged=255
+
+========================================================================
+1. ACCESSES DURING THE BATTLE (§9)
+========================================================================
+  NONE. No instruction executed while the battle owned the
+  scene read or wrote any of the 432 candidate bytes.
+
+  entity table (assessed separately, NOT proposed): 23 accesses during battle
+    via anim_advance                 x12
+    via ent_update_all               x6
+    via behaviour                    x3
+    via pace_h                       x2
+
+========================================================================
+2. READ BEFORE WRITTEN SINCE THE LAST load_scene (§8)
+========================================================================
+
+  distinct candidate bytes involved: 0
+
+========================================================================
+3. CANDIDATE BYTES NEVER TOUCHED BY THIS WORKLOAD (§5)
+========================================================================
+  $0400 row_buf_top       32 of  32 bytes touched
+  $0420 row_buf_bot       32 of  32 bytes touched
+  $0440 attr_buf           0 of  64 bytes touched  <-- NEVER TOUCHED
+  $0480 scene_tmp          1 of  16 bytes touched
+  $04A2 attr_shadow      128 of 128 bytes touched
+  $0522 attr_mirror      128 of 128 bytes touched
+  $05A2 attr_stage        16 of  16 bytes touched
+  $05B2 attr_stage_part   16 of  16 bytes touched
+
+========================================================================
+4. EVERY ROUTINE THAT TOUCHED THE CANDIDATE, BY PHASE
+========================================================================
+
+  boot:
+    (no candidate access)
+
+  exploration:
+    ppu_write_vram               reads    2048  writes       0
+    stream_prepare_scene         reads       0  writes    1920
+    ap_done                      reads     480  writes     480
+    copy_mirror                  reads     128  writes     128
+    staged_byte                  reads       0  writes     186
+    queue_write_bytes            reads     150  writes       0
+    stream_init                  reads       0  writes     128
+    attr_merge_field             reads      48  writes      48
+    attr_queue_byte              reads      70  writes      16
+    row_ready                    reads       0  writes      64
+    own_got                      reads      32  writes       0
+    m                            reads      32  writes       0
+    mirror_row                   reads      16  writes      16
+    v                            reads       0  writes      32
+    accumulate                   reads      16  writes       0
+
+  battle:
+    (no candidate access)
+
+  post-battle:
+    ppu_write_vram               reads    2048  writes       0
+    stream_prepare_scene         reads       0  writes    1920
+    staged_byte                  reads       0  writes    1240
+    queue_write_bytes            reads    1136  writes       0
+    ap_done                      reads     480  writes     480
+    attr_merge_field             reads     384  writes     384
+    row_ready                    reads       0  writes     512
+    attr_queue_byte              reads     432  writes       0
+    copy_mirror                  reads     128  writes     128
+    own_got                      reads     256  writes       0
+    m                            reads     256  writes       0
+    mirror_row                   reads     128  writes     128
+    v                            reads       0  writes     256
+    accumulate                   reads     128  writes       0
+    stream_init                  reads       0  writes     128
+    swap_capture                 reads       0  writes     124
+    no_capture                   reads       0  writes     124

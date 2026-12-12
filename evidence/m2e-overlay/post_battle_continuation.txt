@@ -1,0 +1,161 @@
+
+======================================================================
+SCENARIO 1 -- the boot map (16x15, cannot scroll)
+======================================================================
+demo_map=0 cam_x=0 cam_max_x=0 str_staged=0 (battle composed after 25 frames)
+battle_restore reached after 95695 instructions; load_scene 2439 instructions later
+
+exploration routines entered AFTER battle release and BEFORE load_scene
+reconstructed anything, in first-entry order:
+
+  player_update      x1
+  interact_update    x1
+  npc_tick           x1
+  ent_update_all     x1
+  camera_update      x1
+  stream_update      x1
+  attr_track_owner   x1
+  camera_commit      x1
+  ms_begin           x1
+  player_draw        x1
+  ent_draw_all       x1
+  ms_end             x1
+  load_scene         x1   <-- RECONSTRUCTION BOUNDARY
+
+zero-page gate state on the first post-battle consumer:
+  str_staged     = 0
+  str_vcol       = 0
+  str_col        = 0
+  player_step    = 0
+  demo_redraw    = 1
+  ppubuf_len     = 0
+  cam_x          = 0
+  cam_max_x      = 0
+
+candidate ranges altered between battle and load_scene: none
+(both samples are EXPLORATION values on this build: no overlay exists yet)
+
+======================================================================
+SCENARIO 2 -- a scrolling map, with a column crossing staged
+======================================================================
+demo_map=1 cam_x=24 cam_max_x=256 str_staged=255 (battle composed after 25 frames)
+battle_restore reached after 95695 instructions; load_scene 1917 instructions later
+
+exploration routines entered AFTER battle release and BEFORE load_scene
+reconstructed anything, in first-entry order:
+
+  player_update      x1
+  interact_update    x1
+  npc_tick           x1
+  ent_update_all     x1
+  camera_update      x1
+  stream_update      x1
+  attr_track_owner   x1
+  attr_set_owner     x1
+  camera_commit      x1
+  ms_begin           x1
+  player_draw        x1
+  ent_draw_all       x1
+  ms_end             x1
+  load_scene         x1   <-- RECONSTRUCTION BOUNDARY
+
+zero-page gate state on the first post-battle consumer:
+  str_staged     = 255
+  str_vcol       = 3
+  str_col        = 3
+  player_step    = 0
+  demo_redraw    = 1
+  ppubuf_len     = 0
+  cam_x          = 24
+  cam_max_x      = 256
+
+candidate ranges altered between battle and load_scene: none
+(both samples are EXPLORATION values on this build: no overlay exists yet)
+
+======================================================================
+SCENARIO 3 -- the same, with a DIRECTION HELD through the exit
+======================================================================
+demo_map=1 cam_x=24 cam_max_x=256 str_staged=255 (battle composed after 25 frames)
+battle_restore reached after 95695 instructions; load_scene 2124 instructions later
+
+exploration routines entered AFTER battle release and BEFORE load_scene
+reconstructed anything, in first-entry order:
+
+  player_update      x1
+  interact_update    x1
+  npc_tick           x1
+  ent_update_all     x1
+  camera_update      x1
+  stream_update      x1
+  attr_track_owner   x1
+  attr_set_owner     x1
+  camera_commit      x1
+  ms_begin           x1
+  player_draw        x1
+  ent_draw_all       x1
+  ms_end             x1
+  load_scene         x1   <-- RECONSTRUCTION BOUNDARY
+
+zero-page gate state on the first post-battle consumer:
+  str_staged     = 255
+  str_vcol       = 3
+  str_col        = 3
+  player_step    = 0
+  demo_redraw    = 1
+  ppubuf_len     = 0
+  cam_x          = 24
+  cam_max_x      = 256
+
+candidate ranges altered between battle and load_scene: none
+(both samples are EXPLORATION values on this build: no overlay exists yet)
+
+======================================================================
+RESULT
+======================================================================
+
+SCENARIO 1 -- the boot map (16x15, cannot scroll)
+  exploration routines before reconstruction: 12
+  str_staged at the first one: 0
+  attr_track_owner reached: True
+  stream_attr_quadrants reached (reads attr_stage): False
+  -> the gate is clear, so the hazard is LATENT here: present and
+     invisible. Not evidence that an overlay is safe.
+
+SCENARIO 2 -- a scrolling map, with a column crossing staged
+  exploration routines before reconstruction: 13
+  str_staged at the first one: 255
+  attr_track_owner reached: True
+  stream_attr_quadrants reached (reads attr_stage): False
+  -> the zero-page gate authorising a read of overlaid attr_stage IS SET,
+     but ownership did not CHANGE on this frame, so the read did not
+     happen. The reason is arithmetic, not a guard: §5 requires entry
+     at a completed step, so cam_x is a multiple of 8 at rest, and one
+     pixel of continuation movement crosses neither a tile boundary nor
+     an 8-pixel ownership boundary. SAFE BY COINCIDENCE, NOT BY DESIGN.
+
+SCENARIO 3 -- the same, with a DIRECTION HELD through the exit
+  exploration routines before reconstruction: 13
+  str_staged at the first one: 255
+  attr_track_owner reached: True
+  stream_attr_quadrants reached (reads attr_stage): False
+  -> the zero-page gate authorising a read of overlaid attr_stage IS SET,
+     but ownership did not CHANGE on this frame, so the read did not
+     happen. The reason is arithmetic, not a guard: §5 requires entry
+     at a completed step, so cam_x is a multiple of 8 at rest, and one
+     pixel of continuation movement crosses neither a tile boundary nor
+     an 8-pixel ownership boundary. SAFE BY COINCIDENCE, NOT BY DESIGN.
+
+WHAT THIS DOES AND DOES NOT ESTABLISH.
+  ESTABLISHED: twelve to thirteen exploration routines execute after battle
+  release and before `load_scene` reconstructs anything, on both a
+  non-scrolling and a scrolling map, with and without held input.
+  ESTABLISHED: none of them READ a byte of the 432-byte candidate on that
+  frame, and the three zero-page gates that prevent it (`str_staged`, the
+  contested-quadrant test, and the ownership no-change test) were not
+  written as an overlay boundary and are not asserted anywhere.
+  NOT ESTABLISHED: that an overlay would be safe. The continuation frame
+  demonstrably does real work on exploration working memory -- the
+  separately-assessed entity table is read and written on it -- so any
+  overlay member a post-battle consumer reads UNCONDITIONALLY would be
+  exposed. A STRUCTURAL return boundary is required rather than reliance
+  on that arithmetic coincidence. 021-A does not implement one.
