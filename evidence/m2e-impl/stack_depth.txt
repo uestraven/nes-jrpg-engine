@@ -1,0 +1,97 @@
+revision: f382b3e4ab48ec085e0961f201f41b77dcdcc6b4
+production ROM: 3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba
+date: 2026-12-12T07:20:20Z
+command: tools/measure_stack_depth.py
+
+6502 HARDWARE STACK DEPTH, instruction level
+  the stack is one page: $0100-$01FF, 256 bytes
+  SP points at the NEXT FREE byte and grows down, so with SP = $FF
+  the stack is empty and 255 - SP bytes are in use.
+  NMI handler at $E0B6, from the vector
+  SAMPLED, NOT EXHAUSTIVE: a call chain no workload reaches is
+  not measured. The figures bound OBSERVED use.
+
+-- PRODUCTION: overworld, crossings, clamp, interaction --
+   instructions sampled              6563013
+   MINIMUM stack pointer             $F3 -> 12 byte(s) in use at the deepest point
+     at read_raw+0 ($E4BE), leg 'approach'
+   deepest OUTSIDE the NMI           $F5 -> 10 byte(s)
+     at attr_shift+0 ($C581)
+   deepest INSIDE the NMI            $F3 -> 12 byte(s)
+     at read_raw+0 ($E4BE)
+   conservative sum (main + NMI)     10 + 2 = see the note below
+   depth distribution (bytes in use):
+      0- 7    6229803   94.9%  ######################################
+      8-15     333210    5.1%  ##
+
+-- SYNTHETIC state 0: 'player only' --
+   instructions sampled              2449127
+   MINIMUM stack pointer             $F3 -> 12 byte(s) in use at the deepest point
+     at read_raw+0 ($E4BE), leg 'state 0 east'
+   deepest OUTSIDE the NMI           $F5 -> 10 byte(s)
+     at attr_shift+0 ($C581)
+   deepest INSIDE the NMI            $F3 -> 12 byte(s)
+     at read_raw+0 ($E4BE)
+   conservative sum (main + NMI)     10 + 2 = see the note below
+   depth distribution (bytes in use):
+      0- 7    2311935   94.4%  ######################################
+      8-15     137192    5.6%  ##
+
+-- SYNTHETIC state 1: '+2 NPCs' --
+   instructions sampled              2468716
+   MINIMUM stack pointer             $F3 -> 12 byte(s) in use at the deepest point
+     at read_raw+0 ($E4BE), leg 'state 1 east'
+   deepest OUTSIDE the NMI           $F5 -> 10 byte(s)
+     at attr_shift+0 ($C581)
+   deepest INSIDE the NMI            $F3 -> 12 byte(s)
+     at read_raw+0 ($E4BE)
+   conservative sum (main + NMI)     10 + 2 = see the note below
+   depth distribution (bytes in use):
+      0- 7    2331524   94.4%  ######################################
+      8-15     137192    5.6%  ##
+
+-- SYNTHETIC state 9: '8 active / 3 rendered, moving' --
+   instructions sampled              2483562
+   MINIMUM stack pointer             $F3 -> 12 byte(s) in use at the deepest point
+     at read_raw+0 ($E4BE), leg 'state 9 east'
+   deepest OUTSIDE the NMI           $F5 -> 10 byte(s)
+     at attr_shift+0 ($C581)
+   deepest INSIDE the NMI            $F3 -> 12 byte(s)
+     at read_raw+0 ($E4BE)
+   conservative sum (main + NMI)     10 + 2 = see the note below
+   depth distribution (bytes in use):
+      0- 7    2342315   94.3%  ######################################
+      8-15     141247    5.7%  ##
+
+-- BOOT AND THE FIRST SCENE LOAD --
+   instructions sampled              364221
+   MINIMUM stack pointer             $F3 -> 12 byte(s) in use at the deepest point
+     at read_raw+0 ($E4BE), leg 'boot and scene load'
+   deepest OUTSIDE the NMI           $F7 -> 8 byte(s)
+     at ppu_set_addr+0 ($E196)
+   deepest INSIDE the NMI            $F3 -> 12 byte(s)
+     at read_raw+0 ($E4BE)
+   conservative sum (main + NMI)     8 + 4 = see the note below
+   depth distribution (bytes in use):
+      0- 7     359496   98.7%  #######################################
+      8-15       4725    1.3%  #
+
+======================================================================
+  deepest observed, any workload      12 bytes
+  deepest MAIN-THREAD nesting         10 bytes
+  deepest NMI frame observed          12 bytes total depth while in the handler
+
+  THE TWO ARE NOT INDEPENDENT. The NMI's frame is pushed on top of
+  whatever the main thread was doing, so a conservative worst case
+  is the deepest main-thread nesting PLUS the handler's own frame
+  -- not the larger of the two. The handler's own frame is the
+  interrupt's 3 bytes plus its 3 pushes plus its deepest internal
+  call, which is queue_flush.
+
+  stack page                          256 bytes
+  observed headroom                   at most 243 bytes
+
+  SAMPLED, NOT EXHAUSTIVE. This bounds observed use; a deeper call
+  chain that no workload reached is not measured, and any future
+  system's own nesting adds to these figures rather than fitting
+  inside them.

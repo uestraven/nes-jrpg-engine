@@ -540,3 +540,75 @@ class EmulatedOverlayPoisonInstrumented(unittest.TestCase):
         # R1 holds the font and must never be switched; R0 is the water
         # animation's and may legitimately be 0, 8, 10 or 12.
         self.assertIn(s.u8_at(s.addr("mmc3_banks") + 0), (0, 8, 10, 12))
+
+
+class EmulatedOverlayArrivalRecord(unittest.TestCase):
+    """FIXTURE-AUTHENTIC. The return comes back through the arrival mechanism.
+
+    §4.5: "Retain the current map, region, coordinates and facing through the
+    established arrival mechanism."
+
+    THE OVERLAY MUST NOT REACH `entry_*`. `battle_restore` writes the live
+    player position into the EXISTING arrival record and lets `load_scene`
+    replay it -- which is why the return costs zero RAM, and why the 021-A
+    assessment recorded that an overlay clobbering `entry_*` or `trans_sup_*`
+    "breaks the return itself". `entry_valid` is at $0622, 96 bytes above the
+    overlay's end, so only a write that escaped the range could reach it.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        support.require_overlay_build()
+
+    def test_the_player_returns_to_the_tile_and_facing_it_left(self):
+        s = support.OverlaySession()
+        s.nes.run_frames(60)
+        for _ in range(8):
+            if s.u16("cam_max_x") != 0:
+                break
+            s.cycle_map()
+
+        # Move off the authored spawn first, so a return that silently used
+        # the map's own spawn instead of the arrival record would be visible.
+        for _ in range(3):
+            s.nes.set_buttons(0, support.BUTTON_RIGHT)
+            s.nes.run_frames(2)
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(22)
+
+        before = (s.u8("demo_map"), s.u8("demo_region"), s.u8("player_mt_x"),
+                  s.u8("player_mt_y"), s.u8("player_dir"))
+        self.assertNotEqual((before[2], before[3]),
+                            (s.u8("map_init_mt_x"), s.u8("map_init_mt_y")),
+                            "the player is still on the authored spawn, so a "
+                            "return that ignored the arrival record would "
+                            "look correct")
+
+        for round_no in range(3):
+            s.enter_battle()
+            s.nes.run_frames(12)
+            s.leave_battle()
+            after = (s.u8("demo_map"), s.u8("demo_region"),
+                     s.u8("player_mt_x"), s.u8("player_mt_y"),
+                     s.u8("player_dir"))
+            self.assertEqual(
+                after, before,
+                f"round {round_no}: the return did not restore "
+                f"(map, region, x, y, dir)")
+
+    def test_the_transition_suppression_is_armed_at_the_arrival_tile(self):
+        """`player_init` arms `trans_sup_*` at the arrival tile, so the
+        player does not immediately re-trigger whatever they are standing
+        on. If the overlay reached `trans_sup_*` this would be wrong."""
+        s = support.OverlaySession()
+        s.nes.run_frames(60)
+        s.enter_battle()
+        s.nes.run_frames(12)
+        s.leave_battle()
+        self.assertNotEqual(s.u8("trans_sup_valid"), 0,
+                            "transition suppression is not armed after a "
+                            "return")
+        self.assertEqual(s.u8("trans_sup_x"), s.u8("player_mt_x"))
+        self.assertEqual(s.u8("trans_sup_y"), s.u8("player_mt_y"))
+        self.assertEqual(s.u8("trans_pending"), 0,
+                         "a transition is pending straight after a return")

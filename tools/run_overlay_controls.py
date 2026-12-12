@@ -88,7 +88,14 @@ CONTROLS = {
     "party": (
         "break_overlay_party.py", "overlay-fixture",
         [unit("test_the_party_survives_every_transition")],
-        [unit("EmulatedOverlayBattleSideWrites")],
+        # NARROW ON PURPOSE. Diverting the writer's second chunk means the
+        # overlay's upper 32 bytes are never written, so the probe's own
+        # coverage checks fail too -- a first version used the whole
+        # `EmulatedOverlayBattleSideWrites` class and reported the control as
+        # too broad when it was the must-pass set that was wrong.
+        # Reconstruction is genuinely unaffected: chunk A still writes the
+        # shadow and the mirror.
+        [unit("test_the_attribute_shadow_is_rebuilt_after_every_transition")],
     ),
     "early_claim": (
         "break_overlay_early_claim.py", "overlay-fixture",
@@ -118,16 +125,25 @@ CONTROLS = {
         [tool("qualify_overlay_ownership.py")],
         [unit("EmulatedOverlayBattleSideWrites")],
     ),
+    # THE MUST-FAIL HAS TO RUN ON THE FIXTURE. The patch is in
+    # `overlay_probe.s`, which only the fixture links, so a selection from
+    # `test_emulated_battle.py` -- which boots the PRODUCTION ROM -- would
+    # pass whatever the patch did. `EmulatedOverlayArrivalRecord` is the
+    # fixture-side return test.
     "arrival": (
         "break_overlay_arrival.py", "overlay-fixture",
-        [unit("EmulatedOverlayRestoration")],
-        [unit("test_the_probe_runs_and_reports_no_mismatch")],
+        [unit("EmulatedOverlayArrivalRecord")],
+        [unit("test_nothing_immediately_outside_the_range_is_overwritten")],
     ),
     "uninitialised": (
         "break_overlay_uninitialised.py", "overlay-fixture",
         [unit("test_the_probe_runs_and_reports_no_mismatch"),
          unit("test_the_whole_range_holds_the_pattern_the_probe_reports")],
-        [battle("EmulatedBattleEntryExit")],
+        # ON THE FIXTURE, not the production ROM: a production selection
+        # would pass trivially because the production build links no probe.
+        # Reconstruction and the return are genuinely unaffected -- the
+        # consumer merely reads bytes it never wrote.
+        [unit("EmulatedOverlayRestoration")],
     ),
 }
 

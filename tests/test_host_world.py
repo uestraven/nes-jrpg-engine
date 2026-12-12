@@ -6873,3 +6873,100 @@ class HostOverlayProbeContract(unittest.TestCase):
         self.assertIn("BOV_SIZE - 256", code,
                       "the second chunk's length is not derived from the "
                       "approved capacity")
+
+
+class HostBaselineRamAddresses(unittest.TestCase):
+    """Every pre-existing RAM declaration keeps its baseline address.
+
+    ASSIGNMENT 021-B §6.1 and binding condition C2: "No relocated allocations
+    or duplicate reservations." The overlay is an ALIAS, so nothing should have
+    moved -- and the way to know is to compare against the addresses recorded
+    before it existed, not against the current build's own arithmetic.
+
+    THE BASELINE IS THE PRESERVED 021-A EVIDENCE,
+    `evidence/m2e-overlay/ld65_symbol_reconciliation.txt`, generated at
+    `fad70a8` before any M2-E change. It carries all 224 exported RAM symbols
+    with the address ld65 gave each one.
+
+    `str_sel` IS THE CASE §6.1 SINGLES OUT. It is declared and `.globalzp` but
+    has no reader or writer anywhere, so ld65 omits it from the map entirely --
+    the debug record is the only independent source that still carries its
+    address, which is why `maplib.symbols` has to be able to see it.
+    """
+
+    BASELINE = REPO / "evidence" / "m2e-overlay" / \
+        "ld65_symbol_reconciliation.txt"
+
+    def baseline(self):
+        if not self.BASELINE.exists():
+            self.skipTest("the preserved 021-A reconciliation is missing")
+        out = {}
+        for line in self.BASELINE.read_text().splitlines():
+            m = re.match(r"^(\w+)\s+\$([0-9A-F]{4})\s+\w+", line)
+            if m:
+                out[m.group(1)] = int(m.group(2), 16)
+        return out
+
+    def test_the_baseline_evidence_is_the_whole_ram_map(self):
+        """A baseline with a handful of symbols would make the comparison
+        below pass while checking almost nothing."""
+        base = self.baseline()
+        self.assertGreaterEqual(
+            len(base), 224,
+            f"the preserved baseline carries only {len(base)} symbols; it "
+            f"should carry every exported RAM symbol")
+
+    def test_no_pre_existing_declaration_moved(self):
+        base = self.baseline()
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        now = maplib.symbols(str(WORLD_MAP_FILE), str(WORLD_DBG))
+        moved, missing = [], []
+        for name, addr in sorted(base.items()):
+            if name not in now:
+                missing.append(name)
+            elif now[name] != addr:
+                moved.append(f"{name}: ${addr:04X} -> ${now[name]:04X}")
+        self.assertEqual(moved, [],
+                         f"{len(moved)} allocation(s) were RELOCATED, which "
+                         f"condition C2 forbids: {moved[:8]}")
+        self.assertEqual(missing, [],
+                         f"{len(missing)} baseline symbol(s) vanished: "
+                         f"{missing[:8]}")
+
+    def test_the_unexported_declaration_is_compared_too(self):
+        """`str_sel` is absent from the map and so absent from the baseline
+        file; §6.1 requires it be compared through an independent record."""
+        if not WORLD_DBG.exists():
+            self.skipTest("run `make world` first")
+        now = maplib.symbols(str(WORLD_MAP_FILE), str(WORLD_DBG))
+        self.assertNotIn("str_sel", self.baseline(),
+                         "str_sel is in the map now, so this test is "
+                         "checking the wrong thing")
+        self.assertEqual(now["str_sel"], 0x0087,
+                         "str_sel moved, and only the debug record can say "
+                         "so")
+
+    def test_the_only_new_ram_symbols_are_the_overlay_aliases(self):
+        """Condition C1: zero additional permanent RAM. A new NAME is allowed
+        -- that is what an alias is -- but a new ADDRESS is not."""
+        base = self.baseline()
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        now = maplib.symbols(str(WORLD_MAP_FILE), str(WORLD_DBG))
+        new = {n: a for n, a in now.items()
+               if a < 0x0800 and n not in base and n != "str_sel"}
+        # EVERY NEW NAME MUST LIE INSIDE THE APPROVED RANGE. Comparing
+        # against the baseline's declaration BASES was too strict and failed
+        # on a correct build: `bov_last` is $05C1, the last byte of
+        # `attr_stage_part`, which the baseline records at its base $05B2.
+        # What D4 authorises is the RANGE, so that is what this tests --
+        # `$05C2` is admitted because `BOV_END` is the exclusive bound and is
+        # address-valued.
+        for name, addr in sorted(new.items()):
+            self.assertTrue(
+                0x04A2 <= addr <= 0x05C2,
+                f"{name} at ${addr:04X} is a new RAM address outside the "
+                f"approved overlay range $04A2-$05C2")
+        self.assertEqual(sorted(new), ["BOV_END", "bov_base", "bov_last"],
+                         f"unexpected new RAM symbols: {sorted(new)}")

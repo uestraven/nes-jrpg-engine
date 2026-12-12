@@ -1,0 +1,115 @@
+======================================================================
+CONTROL: bounds  (break_overlay_bounds.py -> overlay-fixture)
+======================================================================
+  ok  MUST FAIL  static:bov_last is above the approved overlay range: rejected by the NAMED assertion
+  -> DISCRIMINATING
+  worktree kept at /tmp/overlay-control-bounds
+
+======================================================================
+CONTROL: party  (break_overlay_party.py -> overlay-fixture)
+======================================================================
+  built: :...
+  ok  MUST FAIL  unit:test_the_party_survives_every_transition: 1 genuine assertion failure(s) of 1
+  *** MUST PASS  unit:EmulatedOverlayBattleSideWrites: 6 test(s) FAILED -- too broad (1f/0e)
+  -> NOT PROVEN
+  worktree kept at /tmp/overlay-control-party
+
+======================================================================
+CONTROL: early_claim  (break_overlay_early_claim.py -> overlay-fixture)
+======================================================================
+  built: :...
+  ok  MUST FAIL  tool:qualify_overlay_ownership.py: the oracle reported FAIL
+  ok  MUST PASS  unit:EmulatedOverlayRestoration: 5 test(s) passed
+  -> DISCRIMINATING
+  worktree kept at /tmp/overlay-control-early_claim
+
+======================================================================
+CONTROL: no_boundary  (break_overlay_no_boundary.py -> world)
+======================================================================
+  built: :...
+  ok  MUST FAIL  tool:qualify_scene_lifecycle.py: the oracle reported FAIL
+  ok  MUST FAIL  unit:test_battle_restore_leaves_the_phase_set_and_asks_for_a_reload: 1 genuine assertion failure(s) of 1
+  ok  MUST PASS  unit:EmulatedBattleReturnLifecycle: 10 test(s) passed
+  -> DISCRIMINATING
+  worktree kept at /tmp/overlay-control-no_boundary
+
+======================================================================
+CONTROL: no_shadow_rebuild  (break_overlay_no_shadow_rebuild.py -> overlay-fixture)
+======================================================================
+  built: :...
+  ok  MUST FAIL  tool:qualify_overlay_reconstruction.py: the oracle reported FAIL
+  ok  MUST FAIL  unit:test_the_attribute_shadow_is_rebuilt_after_every_transition: 1 genuine assertion failure(s) of 1
+  ok  MUST PASS  unit:EmulatedOverlayBattleSideWrites: 6 test(s) passed
+  -> DISCRIMINATING
+  worktree kept at /tmp/overlay-control-no_shadow_rebuild
+
+======================================================================
+CONTROL: stale_staging  (break_overlay_stale_staging.py -> overlay-fixture)
+======================================================================
+  built: :...
+  ok  MUST FAIL  tool:qualify_overlay_reconstruction.py: the oracle reported FAIL
+  ok  MUST FAIL  unit:test_the_staging_arrays_are_invalidated_not_merely_left: 1 genuine assertion failure(s) of 1
+  ok  MUST PASS  unit:EmulatedOverlayBattleSideWrites: 6 test(s) passed
+  -> DISCRIMINATING
+  worktree kept at /tmp/overlay-control-stale_staging
+
+======================================================================
+CONTROL: shared_service  (break_overlay_shared_service.py -> overlay-fixture)
+======================================================================
+  built: :...
+  ok  MUST FAIL  tool:qualify_overlay_ownership.py: the oracle reported FAIL
+  ok  MUST PASS  unit:EmulatedOverlayBattleSideWrites: 6 test(s) passed
+  -> DISCRIMINATING
+  worktree kept at /tmp/overlay-control-shared_service
+
+======================================================================
+CONTROL: arrival  (break_overlay_arrival.py -> overlay-fixture)
+======================================================================
+  built: :...
+  ok  MUST FAIL  unit:EmulatedOverlayRestoration: 4 genuine assertion failure(s) of 5
+  ok  MUST PASS  unit:test_the_probe_runs_and_reports_no_mismatch: 1 test(s) passed
+  -> DISCRIMINATING
+  worktree kept at /tmp/overlay-control-arrival
+
+======================================================================
+CONTROL: uninitialised  (break_overlay_uninitialised.py -> overlay-fixture)
+======================================================================
+  built: :...
+  ok  MUST FAIL  unit:test_the_probe_runs_and_reports_no_mismatch: 1 genuine assertion failure(s) of 1
+  ok  MUST FAIL  unit:test_the_whole_range_holds_the_pattern_the_probe_reports: 1 genuine assertion failure(s) of 1
+  ok  MUST PASS  unit:EmulatedBattleEntryExit: 4 test(s) passed
+  -> DISCRIMINATING
+  worktree kept at /tmp/overlay-control-uninitialised
+
+======================================================================
+SUMMARY
+======================================================================
+  bounds               DISCRIMINATING
+  party                *** NOT PROVEN ***
+  early_claim          DISCRIMINATING
+  no_boundary          DISCRIMINATING
+  no_shadow_rebuild    DISCRIMINATING
+  stale_staging        DISCRIMINATING
+  shared_service       DISCRIMINATING
+  arrival              DISCRIMINATING
+  uninitialised        DISCRIMINATING
+
+1 of 9 control(s) not proven: ['party']
+
+=== party RE-RUN with the narrowed must-pass selection ===
+======================================================================
+CONTROL: party  (break_overlay_party.py -> overlay-fixture)
+======================================================================
+  built: :...
+  ok  MUST FAIL  unit:test_the_party_survives_every_transition: 1 genuine assertion failure(s) of 1
+  ok  MUST PASS  unit:test_the_attribute_shadow_is_rebuilt_after_every_transition: 1 test(s) passed
+  -> DISCRIMINATING
+  worktree kept at /tmp/overlay-control-party
+
+======================================================================
+SUMMARY
+======================================================================
+  party                DISCRIMINATING
+
+all 1 controls discriminate, both halves.
+revision: f382b3e4ab48ec085e0961f201f41b77dcdcc6b4
