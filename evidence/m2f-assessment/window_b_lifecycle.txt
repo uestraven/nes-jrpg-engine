@@ -1,0 +1,11 @@
+entered battle: True  bt_phase=2
+returned to exploration: bt_phase=0
+
+phase                                             reads   distinct
+------------------------------------------------------------------
+1. exploration steady (CONTROL)                    1155        270
+2-6. entry: fade_out, init_state, compose, fade_in        0          0
+7. interactive battle frames                          0          0
+8. recomposition (SELECT)                             0          0
+9-10. exit: fade_out, restore, load_scene, reconstruction     2206        316
+11. exploration after return                          3          3

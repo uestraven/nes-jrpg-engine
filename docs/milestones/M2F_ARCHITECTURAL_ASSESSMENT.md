@@ -16,6 +16,29 @@ turn-based combat and the Resonance mechanic.
 | **[PROPOSED]** | a design proposal requiring Headquarters approval |
 | **[ASSUMED]** | an unverified premise, called out so it can be challenged |
 
+> ## REVISED under assignment 022-A.1
+>
+> The Milestone Manager reviewed this assessment at `7b5cece` and returned ten
+> findings. **Three were real defects in the proposed architecture**, four were
+> arithmetic or call-graph errors, two documentary, and one changed a
+> recommendation. All ten are corrected in this document;
+> **`M2F_ASSESSMENT_RECONCILIATION.md` carries the finding-by-finding
+> derivation, the counterexamples and the resource deltas** and is the
+> authoritative record of what changed and why.
+>
+> The three that matter most to a reader of this document:
+>
+> 1. **§9's Resonance algorithm consumed a mark before evaluating elemental
+>    immunity.** Restructured: eligibility, accuracy and negation now precede
+>    any reaction commitment.
+> 2. **§11.1's claim that attribute-quadrant alignment isolates a palette
+>    flash is WITHDRAWN.** All four enemies use background palette 2, which is
+>    also the entire ground.
+> 3. **Relocating bank 4's data is NO LONGER SUFFICIENT on its own.** The
+>    corrected code estimate is 6,300 bytes and overflows bank 4 during
+>    M2-F.6; a second switchable bank with an alternating far-call target is
+>    now part of the recommendation.
+
 ---
 
 ## 1. Executive summary and feasibility verdict
@@ -38,21 +61,26 @@ by cutting scope.
    tens of thousands. **Timing is not the binding constraint, and the
    assessment's main job was to stop people assuming it was.**
 
-2. **A complete combat state for eight combatants fits in 217 of the 288
-   overlay bytes, leaving 71 spare** [CALCULATED, §4]. That is with every field
+2. **A complete combat state for eight combatants fits in 227 of the 288
+   overlay bytes, leaving 61 spare** [CALCULATED, §4]. That is with every field
    assignment 022-A §5 enumerates, a complete simultaneous-lifetime ledger, and
    no overlay expansion. Two decisions make it fit: **party HP/MP are updated
    directly in persistent party state** rather than staged, and **maximum HP/MP
    are derived** rather than cached.
 
-3. **Bank 4 has only 2,172 bytes free, and combat code will not fit in it**
-   [MEASURED free space; CALCULATED shortfall]. But **3,365 of bank 4's 6,020
+3. **Bank 4 has only 2,172 bytes free, and combat code will not fit in it —
+   and relocation alone does not close the gap.** **3,365 of bank 4's 6,020
    bytes are DATA, not code** [MEASURED] — generated battlefield tiles,
-   attributes and palettes. Relocating that data to a resource bank read
-   through **window B** raises bank 4's free space to about **5,274 bytes**
-   [CALCULATED] while preserving one scene-level far call per frame and no
-   nesting. `load_scene` already calls `world_configure_banks`, which restores
-   window B to bank 1, so **the return path needs no new code** [MEASURED].
+   attributes, palettes and interface strings. Relocating **all** of it to a
+   resource bank read through **window B** raises bank 4's free space to
+   **5,537 bytes** [CALCULATED], and `load_scene` already calls
+   `world_configure_banks`, so **the return path needs no new code**
+   [MEASURED]. But the corrected code estimate is **6,300 bytes**
+   (§5.1), which **overflows bank 4 during M2-F.6 by 763 bytes**. The
+   resolution is a **second switchable bank (bank 5) for combat logic with the
+   single per-frame far call ALTERNATING its target** — which preserves one
+   call per frame, no nesting, and consumes **no additional fixed-bank
+   capacity**, since banks 2–61 hold 466,944 unused bytes. §5.6.
 
 4. **The CHR discrepancies are an accounting artifact, fully reconciled**
    [MEASURED, §3.4]. The assignment's figures (122 / 109 / 118 distinct tiles)
@@ -65,11 +93,12 @@ by cutting scope.
 
 | # | condition | why |
 |---|---|---|
-| **C1** | **Headquarters approves relocating the generated battle resource data out of bank 4 into a window-B resource bank** (D3) | without it combat code does not fit, and the alternatives are worse: splitting combat across banks needs a second far call per frame, and spending bank 63's 3,709 bytes consumes the scarcest fixed capacity in the project |
-| **C2** | **Headquarters approves the 8-byte persistent RES/LCK allocation** (D2) | the numerical model uses both. The draw becomes **105 of the 124 authorized**, leaving **19**, with the **13-byte protected surplus untouched** [CALCULATED]. Not allocated by this assessment |
-| **C3** | **Headquarters settles the Resonance precedence decisions in §9**, above all **trigger-before-apply ordering** and **whether a refresh reassigns creator identity** | the mechanic is not implementable without them, and §9 shows that the wrong choice permits same-action self-reaction |
-| **C4** | **The all-target-plus-eight-marks worst case is resolved by vertical staggering, enforced at compile time** (D8) | §11 finds a genuine case reaching **9 sprites on one scanline** against the hardware's 8. The fix is placement, not scope, but it must be a build-time check rather than an authoring convention |
-| **C5** | **ITEM is qualified through an explicitly temporary adapter, not a placeholder described as inventory** (D9) | M3 owns inventory. §12 defines the minimal interface and what may and may not be claimed |
+| **C1** | **Relocate ALL 3,365 bytes of bank-4 data into a window-B resource bank** (D3) | without it combat code does not fit at all |
+| **C2** | **A second switchable bank (bank 5) for combat logic, with the single per-frame far call alternating its target** (D3) | **relocation alone overflows bank 4 by 763 bytes in F.6.** Bank 5 preserves one far call per frame and no nesting, and spends no fixed-bank capacity. The alternatives all reduce approved functionality |
+| **C3** | **Headquarters approves the 8-byte persistent RES/LCK allocation** (D2) | the numerical model uses both. The draw becomes **105 of the 124 authorized**, leaving **19**, with the **13-byte protected surplus untouched** [CALCULATED]. Not allocated by this assessment |
+| **C4** | **Headquarters settles the Resonance precedence decisions in §9** — **negation before reaction**, reaction before application, **creator reassignment on refresh**, and **first-successful-qualifying-hit** eligibility | the mechanic is not implementable without them, and §9.11 shows the wrong choice permits a mark surviving its bearer or an immune target losing one |
+| **C5** | **BOTH a compile-time per-scanline band check AND a runtime occupancy oracle** (D8) | §11.4's constructed worst case reaches **12 sprites on one scanline** against the hardware's 8. A static check cannot see a transient burst whose position depends on play; a runtime oracle only sees frames it sampled. **Neither substitutes for the other** |
+| **C6** | **ITEM is qualified through an explicitly temporary adapter, not a placeholder described as inventory** (D9) | M3 owns inventory. §12 defines the minimal interface and what may and may not be claimed |
 
 **No blocker was found.** Every condition is a decision or a bounded piece of
 engineering, not a wall.
@@ -82,7 +111,7 @@ engineering, not a wall.
 * **A general-purpose status/modifier event system.** §9 of the assignment
   forbids it and the 288 bytes would not survive it. Statuses are a fixed,
   mutually-exclusive-grouped set.
-* **Treating the 71 spare overlay bytes as capacity for future systems.** They
+* **Treating the 61 spare overlay bytes as capacity for future systems.** They
   are the margin that makes the layout safe to implement, in a project whose
   own history includes a 288-byte range being exactly right only after two
   corrections.
@@ -408,7 +437,7 @@ Three honest limits on this measurement:
 > **THE 109-CYCLE MARGIN IS NOT DISCRETIONARY CAPACITY.** It is a sampled
 > minimum that **moved 111 → 109 at M2-D purely from code relocation** — an
 > indexed read costs one extra cycle when its index carries across a page.
-> **M2-F must re-measure it**, because relocating 3,102 bytes out of bank 4
+> **M2-F must re-measure it**, because relocating 3,365 bytes out of bank 4
 > (D3) and adding code to bank 62/63 will move exactly the kind of boundary
 > that moved it last time. M2-F must add **no** work to the NMI.
 
@@ -469,7 +498,7 @@ enemy, maximum HP is in its ROM definition. A uniform accessor branches on
 side. **Saves 16 bytes** and removes a cache that could disagree with its
 source.
 
-### 4.2 The layout — 217 of 288 bytes, 71 spare
+### 4.2 The layout — 227 of 288 bytes, 61 spare
 
 `bov_base = $04A2`. All offsets are from `bov_base`; every address below is
 inside `$04A2–$05C1` and nothing moves the boundary.
@@ -525,18 +554,30 @@ One action is in flight at a time.
 | 171 | `$054D` | `act_actor` | acting combatant index |
 | 172 | `$054E` | `act_ability` | ability id |
 | 173 | `$054F` | `act_target` | primary target index |
-| 174 | `$0550` | `act_tmask` | target bitmask — one bit per combatant, so group and multi-hit share one representation |
-| 175 | `$0551` | `act_kind` | ATTACK / MAGIC / SKILL / DEFEND / ITEM / FLEE |
-| 176 | `$0552` | `act_stage` | the resolution state machine's position (§6.4) |
-| 177 | `$0553` | `act_hit_idx` | which hit of a multi-hit |
-| 178 | `$0554` | `act_hits` | total hits |
-| 179 | `$0555` | `act_dmg_lo` | this hit's resolved magnitude, low |
-| 180 | `$0556` | `act_dmg_hi` | high |
-| 181 | `$0557` | `act_flags` | bit0 missed, bit1 critical, bit2 fully negated, bit3 reaction triggered, bit4 mark applied, bit5 all-target, bit6 healing, bit7 spare |
-| 182 | `$0558` | `act_mark_roll` | the application roll's outcome, kept for the one-roll-per-target rule |
-| 183 | `$0559` | `act_react_src` | whose mark the reaction consumed |
-| 184 | `$055A` | `act_cost_paid` | **the cost-deduction guard** — nonzero once cost is deducted for this action |
-| 185 | `$055B` | `act_committed` | **the double-execution guard** — nonzero once the action is committed |
+| 174 | `$0550` | `act_kind` | ATTACK / MAGIC / SKILL / DEFEND / ITEM / FLEE |
+| 175 | `$0551` | `act_stage` | the resolution state machine's position (§6.4) |
+| 176 | `$0552` | `act_hit_idx` | index into `act_tseq` — the current entry |
+| 177 | `$0553` | `act_hits` | authored hit count |
+| 178 | `$0554` | `act_dmg_lo` | this entry's resolved magnitude, low |
+| 179 | `$0555` | `act_dmg_hi` | high |
+| 180 | `$0556` | `act_flags` | bit0 missed, bit1 critical, bit2 fully negated, bit3 reaction triggered, bit4 mark applied, bit5 all-target, bit6 healing, bit7 spare |
+| 181 | `$0557` | `act_mark_roll` | the application roll's outcome |
+| 182 | `$0558` | `act_react_src` | whose mark the reaction consumed |
+| 183 | `$0559` | `act_cost_paid` | **the cost-deduction guard** — nonzero once cost is deducted for this action |
+| 184 | `$055A` | `act_committed` | **the double-execution guard** — nonzero once the action is committed |
+| 185 | `$055B` | `act_react_done` | **bitmask**: a reaction has been taken against this combatant this action |
+| 186 | `$055C` | `act_apply_done` | **bitmask**: a mark application roll has been made against this combatant this action |
+| 187 | `$055D` | `act_done` | **bitmask**: resolution completed for this combatant — the **playback re-entry** guard |
+| 188 | `$055E` | `act_tseq` | **8 bytes** — the resolved target SEQUENCE, one combatant index per hit in execution order; `$FF` marks a consumed or dropped entry |
+
+> **`act_tmask` IS GONE, AND THAT WAS FINDING 3 OF 022-A.1.** An eight-bit
+> mask is one bit per combatant, so **three hits on one target are one bit** —
+> it could not say how many hits remained, and a random-target ability that
+> selected the same target twice would have silently collapsed two authored
+> hits into one. `act_tseq` holds the sequence explicitly and may repeat an
+> index freely; the three masks make "at most one reaction and one application
+> roll per target per action" an explicit fact rather than a consequence of hit
+> indexing. **+10 bytes.**
 
 **`act_cost_paid` and `act_committed` are the two bytes that answer §7's
 "animation playback cannot repeat a committed action or deduct its cost
@@ -547,8 +588,8 @@ animation must not re-resolve, and a re-entered resolution must not re-deduct.
 
 | off | address | name | size | what |
 |--:|---|---|--:|---|
-| 186 | `$055C` | `cmb_a`…`cmb_h` | 8 | the damage pipeline's operands and intermediates |
-| 194 | `$0564` | `cmb_prod` | 4 | multiply/divide accumulator, 16×8 → 24-bit |
+| 196 | `$0566` | `cmb_a`…`cmb_h` | 8 | the damage pipeline's operands and intermediates |
+| 204 | `$056E` | `cmb_prod` | 4 | 16-bit products and the division accumulator |
 
 **Combat arithmetic must NOT use `tmp0`–`tmp7`, `ptr`, `cnt0` or `cnt1`.**
 `wtext_cursor` stores its row in `cnt0`, `wtext_dec` its digit count in `cnt1`,
@@ -562,31 +603,44 @@ hazard entirely.
 
 | off | address | name | size | what |
 |--:|---|---|--:|---|
-| 198 | `$0568` | `rng_state` | 4 | 32-bit xorshift state (§7.9) |
-| 202 | `$056C` | `rng_calls` | 1 | consumption counter, for deterministic testing |
+| 208 | `$0572` | `rng_state` | 4 | 32-bit generator state (§7.12) |
+| 212 | `$0576` | `rng_calls` | 1 | consumption counter, for deterministic testing |
 
 #### Presentation — 17 bytes
 
 | off | address | name | size | what |
 |--:|---|---|--:|---|
-| 203 | `$056D` | `anm_stage` | 1 | playback sub-state |
-| 204 | `$056E` | `anm_timer` | 1 | frames remaining in the current step |
-| 205 | `$056F` | `anm_subject` | 1 | combatant being animated |
-| 206 | `$0570` | `anm_kind` | 1 | which animation |
-| 207 | `$0571` | `anm_shake` | 1 | damage-reaction phase (§11.1) |
-| 208 | `$0572` | `dmg_show` | 3 | displayed magnitude low/high + anchor column |
-| 211 | `$0575` | `mark_draw` | 1 | bitmask of marks needing a redraw |
-| 212 | `$0576` | `q_plan` | 4 | pending partial VRAM update descriptor (§11.2) |
-| 216 | `$057A` | `q_cursor` | 1 | position within that plan |
+| 213 | `$0577` | `anm_stage` | 1 | playback sub-state |
+| 214 | `$0578` | `anm_timer` | 1 | frames remaining in the current step |
+| 215 | `$0579` | `anm_subject` | 1 | combatant being animated |
+| 216 | `$057A` | `anm_kind` | 1 | which animation |
+| 217 | `$057B` | `anm_shake` | 1 | damage-reaction frames remaining (§11.1) |
+| 218 | `$057C` | `dmg_show` | 3 | displayed magnitude low/high + anchor column |
+| 221 | `$057F` | `mark_draw` | 1 | bitmask of marks needing a redraw |
+| 222 | `$0580` | `q_pending` | 1 | **bitmask of enemies awaiting removal** (§11.2) |
+| 223 | `$0581` | `q_which` | 1 | the enemy currently being removed |
+| 224 | `$0582` | `q_row` | 1 | next tile row within that enemy |
+| 225 | `$0583` | `q_stage` | 1 | 0 tiles, 1 attributes, 2 done |
+| 226 | `$0584` | `q_cursor` | 1 | reserved — for a future partial-row split |
+
+> **`q_plan` WAS A SINGLE CONTIGUOUS DESCRIPTOR AND COULD NOT EXPRESS FOUR
+> PENDING ENEMIES** — 022-A.1 finding 7. The five bytes are the same five; what
+> changed is that they now describe a **row-wise schedule over a set** rather
+> than one contiguous run. **No ledger change.**
 
 #### The remainder
 
 | off | address | | bytes |
 |--:|---|---|--:|
-| 217 | **`$057B–$05C1`** | **SPARE** | **71** |
+| 227 | **`$0585–$05C1`** | **SPARE** | **61** |
 
-**The arithmetic closes exactly**: offset 287 is `$05C1`, the overlay's last
-byte. Total proposed **217**, spare **71** (24.7%) [CALCULATED].
+**The arithmetic closes exactly**: offset 226 is the last byte used, `$0584`,
+and offset 287 is `$05C1`, the overlay's last byte. Total proposed **227**,
+spare **61** (21.2%) [CALCULATED].
+
+**022-A proposed 217 with 71 spare.** Finding 3 added 10 bytes
+(`act_tseq` + three masks, less the removed `act_tmask`). **No overlay
+expansion, no permanent RAM, boundaries untouched.**
 
 ### 4.3 What is deliberately NOT in the overlay
 
@@ -698,6 +752,15 @@ bytes of presentation, `party.s`'s 396, `stream.s`'s streaming logic]:
 | presentation hooks (damage reaction, KO, sigils) | 400–600 |
 | **total** | **3,610–5,150** |
 
+> **THIS TABLE IS SUPERSEDED. THE ADOPTED ESTIMATE IS 6,300 BYTES, band
+> 5,600–7,000** — 022-A.1 finding 10. The figure above omitted three things:
+> **F.1 plumbing** (the `mmc3_set_prg_b` call, the overlay aliases,
+> `battle_init_state`'s expansion to eight slots, ~300 B), **relocation
+> overhead** (a `lda table, x` becomes a pointer setup plus `lda (ptr), y`,
+> ~200 B), and **per-subsystem presentation hooks**, which it collapsed into a
+> single 400–600 line item where §13.1 charges them per stage. §13.1's staged
+> total of 6,300 is the honest one and is adopted.
+
 **Against bank 4's 2,172 free bytes, combat does not fit.** [CALCULATED]
 
 ### 5.2 Why the obvious alternatives are worse
@@ -711,41 +774,60 @@ bytes of presentation, `party.s`'s 396, `stream.s`'s streaming logic]:
 
 ### 5.3 The recommendation — relocate the DATA, not the code
 
-**Move the 3,102 bytes of generated battlefield data out of bank 4 into a
+**Move all 3,365 bytes of bank-4 data out of bank 4 into a
 resource bank read through window B (`$A000–$BFFF`).**
 
 | | now | proposed | change |
 |---|--:|--:|--:|
-| bank 4 code | 2,655 | 2,655 + combat | |
-| bank 4 data | 3,365 | **263** (interface strings stay) | **−3,102** |
-| **bank 4 free** | **2,172** | **5,274** | **+3,102** |
-| combat estimate | — | 3,610–5,150 | |
-| **margin** | — | **124 to 1,664 bytes** | |
+| bank 4 code | 2,655 | 2,655 + presentation hooks | |
+| bank 4 data | 3,365 | **0** — **both** blocks relocate | **−3,365** |
+| **bank 4 free** | **2,172** | **5,537** | **+3,365** |
+| adopted combat estimate | — | **6,300** | |
+| **margin** | — | **−763 — DOES NOT FIT** | |
 
 [CALCULATED]
 
-**It fits, and the low end of the estimate is uncomfortably tight** — 124
-bytes of margin against the pessimistic estimate. §16 carries this as risk R1
-with two named relief valves: the 263-byte string block can follow the data
-into window B, and `bt_fade_apply`'s 133 bytes could move to bank 63.
+> **022-A.1 FINDING 11 RECONCILED 3,102 AGAINST 3,365.** 022-A recommended
+> relocating the 3,102-byte generated block at `$8000–$8C1D` while reporting
+> 3,365 bytes of total data — the difference being the 263-byte interface
+> string block at `$95F8–$96FE`. **Both blocks now relocate**: they are read by
+> the same far-called routines, and §5.6's forecast depends on it.
+
+**Relocation alone is NOT sufficient.** It overflows bank 4 during **M2-F.6**.
+`bt_fade_apply`'s 133 bytes **cannot** move to bank 63 — 022-A.1 §10 forbids
+additional fixed-bank consumption — so the only relief valve 022-A named is
+gone. §5.6 is the resolution.
 
 **Why window B works here** [MEASURED]:
 
 * `mmc3_set_prg_b` already exists and `world_configure_banks` maps bank 1 into
   window B once per scene load.
-* **Nothing in the battle path reads window B — MEASURED, not inferred.**
-  `tools/probe_window_b.py` wraps the reference emulator's `cpu_read` to count
-  every read in `$A000–$BFFF` (observation only: no state injected, no memory
-  written, ROM unmodified). Across **192 battle frames** spanning MENU,
-  SUBMENU, TARGET, ANIM and a SELECT recomposition: **0 reads, 0 distinct
-  addresses.** The same probe over **60 exploration frames** records **1,158
-  reads at 270 distinct addresses**, which is what proves the probe
-  discriminating rather than silently broken — the project's rule that a
-  control whose effect is invisible proves nothing. A source-level `grep` for
-  `$A000`-range operands and map-pointer symbols in `battle.s` and
-  `battle_entry.s` independently finds nothing, but **the grep could not see a
-  computed pointer and the measurement can.** Evidence:
-  `evidence/m2f-assessment/window_b_reads.txt`.
+* **Nothing in the battle path reads window B — MEASURED ACROSS THE WHOLE
+  LIFECYCLE.** 022-A's probe armed only *after* the fade-in completed, so it
+  covered the interactive frames and nothing else — not entry, not
+  composition, not either fade, not the exit.
+  `tools/probe_window_b_lifecycle.py` arms across every phase and attributes
+  each read to the phase it happened in (observation only: no state injected,
+  no memory written, ROM unmodified):
+
+  | phase | reads in `$A000–$BFFF` | distinct |
+  |---|--:|--:|
+  | exploration steady (**control**) | **1,155** | 270 |
+  | entry: `fade_out`, `init_state`, `compose`, `fade_in` | **0** | 0 |
+  | interactive battle frames | **0** | 0 |
+  | recomposition (SELECT) | **0** | 0 |
+  | exit: `fade_out`, `restore`, `load_scene`, reconstruction | **2,206** | 316 |
+  | exploration after return | 3 | 3 |
+
+  The control's 1,155 reads are what prove the probe discriminating rather
+  than silently broken. **The exit's 2,206 reads are `load_scene`'s map reads
+  and they are correct** — window B must be bank 1 by then, and it is (below).
+  The measurement does **not** separate `battle_fade_out` and `battle_restore`
+  from `load_scene`; the argument that neither reads window B is that
+  `battle_fade_out` calls the **same** `battle_apply_palettes` as
+  `battle_fade_in`, whose phase measured **0**. [MEASURED + inferred, labelled
+  as such — uncertainty U4.] Evidence:
+  `evidence/m2f-assessment/window_b_lifecycle.txt`.
 * The **streamer is not running** during a battle, so nothing else needs bank
   1 mapped.
 * **`load_scene` calls `world_configure_banks`**, which restores bank 1 to
@@ -764,22 +846,61 @@ bank throughout the battle and bank 1 afterwards.
 
 **Unchanged from M2-D: exactly one scene-level far call per frame.**
 
+> **022-A SHOWED THE EXPLORATION LOOP HERE, AND THAT WAS WRONG** — 022-A.1
+> finding 5. The battle has **its own loop inside `battle_enter`**
+> (`src/world/battle_entry.s`), and it **deliberately does not call
+> `water_tick`**: the source says so at the site, because `water_tick` writes
+> MMC3 R0, which is the battle's background bank. `main_loop` is not running
+> during a battle at all — `battle_enter` does not return until it is over,
+> which is also what makes the overlay transfer structural.
+
+The production sequence, traced from source, with every mapper transition:
+
 ```
-main_loop (fixed bank 63)
+battle_enter (fixed bank 63)                      window A   window B
+  jsr fade_out            exploration palettes      bank 0     bank 1
+  ; ---- overlay acquisition: $04A2-$05C1 is the battle's from here ----
+  jsr mmc3_set_prg_b      <-- NEW, AND IT MUST BE HERE            battle
+  jsr battle_init_state   8 combatant slots         bank 0     battle   READS
+  jsr battle_compose      forced blank, far_call    4 -> 0     battle   READS
+  jsr battle_fade_in      apply_palettes + wait     4 per call battle   READS
+loop:
   jsr wait_frame
-  jsr water_tick                 <-- immediately after wait_frame; see §3.8
-  jsr handle_input
-  lda bt_phase / bne  ...        <-- the M2-E return boundary, unchanged
+  ; NO water_tick -- deliberate
   far_bank = 4 ; far_addr = battle_frame
-  jsr far_call                   <-- THE ONE CALL, 149 cycles
+  jsr far_call            <-- THE ONE CALL, 149 cycles
       battle_frame (bank 4, window A)
-        bt_input                 read pad1, advance the selection interface
-        combat_tick              <-- NEW: the turn/action state machine
-        bt_update                at most ONE queued text write per frame
-        presentation             ms_begin / draw / ms_end
+        bt_input          read pad1, advance the selection interface
+        combat_tick       <-- NEW: the turn/action state machine
+        bt_update         at most ONE queued text write per frame
+        presentation      ms_begin / draw / ms_end
       rts
   (far_call restores window A from mmc3_banks + 6)
+  ; recomposition, when SELECT changed the pair:
+  jsr battle_compose                                4 per call battle   READS
+  jsr battle_fade_out     apply_palettes + wait     4 per call battle   READS
+battle_restore            leaves bt_phase = EXIT
+  -> main_loop's reload branch -> load_scene ->
+     world_configure_banks                          bank 0     bank 1
+     world_load_map                                            READS maps
 ```
+
+**Three consequences 022-A missed:**
+
+* **The mapping must precede `battle_init_state`**, not merely composition —
+  initialization reads enemy records.
+* **It must survive until after `battle_fade_out`**, which still reads
+  palettes.
+* **Restoration is automatic AND correctly ordered**: `world_configure_banks`
+  runs at `src/world/demo.s:380` and `world_load_map` at `:382`, so banks are
+  re-asserted **before the first map read**. The battle needs no explicit
+  restore. [MEASURED, source order.]
+
+**Resource-pointer lifetimes**: every pointer into the relocated data is built
+and consumed **within one routine** — `bt_load`, `bt_palettes`, `bt_field`,
+`bt_formation` — all inside a single far call. **No pointer into window B
+outlives a far call**, so none can be dereferenced while the window holds
+something else.
 
 **Preserved** [all MEASURED as true of the accepted build, and unchanged by
 this proposal]:
@@ -795,6 +916,78 @@ this proposal]:
 
 **Window B is read through computed pointers only, never executed** —
 invariant 11 is satisfied because no code is placed there.
+
+### 5.6 The second switchable bank — required, and it costs no fixed capacity
+
+**Cumulative bank-4 forecast under relocation alone** [CALCULATED], starting
+from code 2,655 and free 5,537:
+
+| after stage | code added | bank 4 used | free |
+|---|--:|--:|--:|
+| baseline (post-relocation) | — | 2,655 | 5,537 |
+| F.1 | +300 | 2,955 | 5,237 |
+| F.2 | +900 | 3,855 | 4,337 |
+| F.3 | +1,400 | 5,255 | 2,937 |
+| F.4 | +1,000 | 6,255 | 1,937 |
+| F.5 | +1,000 | 7,255 | 937 |
+| **F.6** | **+1,200** | **8,455** | **−263 — OVERFLOW** |
+| F.7 | +500 | 8,955 | **−763** |
+
+> **RECOMMENDED: bank 5 holds combat logic, and the single per-frame far call
+> ALTERNATES its target bank.**
+
+```
+battle_enter's interactive loop (fixed bank 63):
+    jsr wait_frame
+    lda bt_tick ; and #1
+    bne present
+compute:  far_bank = 5 ; far_addr = combat_tick     <-- ONE far call
+          jsr far_call
+          jmp next
+present:  far_bank = 4 ; far_addr = battle_frame    <-- ONE far call
+          jsr far_call
+next:     inc bt_tick
+```
+
+| constraint | preserved? |
+|---|---|
+| **one scene-level far call per frame** | **yes** — exactly one every frame; only the *target* alternates |
+| **no nested far calls** | **yes** — neither bank calls the other; both return to bank 63 |
+| no mapper writes from NMI | yes, unchanged |
+| no switchable-bank dependency in NMI | yes, unchanged |
+| mapper restoration | yes — `far_call` already restores window A from `mmc3_banks + 6`, so two target banks need no new logic |
+| 84-byte queue budget | yes — only the presentation frame queues |
+| **no additional FIXED-bank consumption** | **yes** — bank 5 is switchable, and banks 2–61 hold **466,944** unused bytes |
+
+**Forecast under the alternative** [CALCULATED]:
+
+| | used | of 8,192 |
+|---|--:|--:|
+| bank 4 — presentation + its new hooks (~400 from F.6) | **3,055** | 37.3% |
+| bank 5 — combat logic, F.2–F.7 (~5,900, incl. ~200 of duplicated helpers) | **5,900** | 72.0% |
+| window-B resource bank — relocated 3,365 + demo tables 2,668 | **6,033** | 73.6% |
+
+**What it costs, stated plainly:**
+
+* **The battle scene updates on alternate frames** — effectively 30 Hz for the
+  interface. For a turn-based battle with no real-time input that is
+  acceptable: a cursor move responds in 2 frames instead of 1. **Nobody has
+  seen this** — uncertainty U2.
+* **OAM is unaffected.** The NMI DMAs from the shadow buffer every frame, so a
+  frame that does not rebuild the shadow leaves the sprites where they were.
+* **Shared helpers must live in bank 5, not bank 63**, which is forbidden. The
+  RNG and arithmetic helpers are combat's; anything both sides need is
+  **duplicated**, and the estimate allows ~200 bytes for it.
+* **It must be qualified**: a test asserting window A at a frame boundary is
+  **4 or 5 and never anything else**, and the resource bank afterwards. The
+  existing lesson — a frame boundary can legitimately fall inside a per-frame
+  far call — now applies to two banks.
+
+**If Headquarters declines bank 5**: (a) authorize the 133-byte bank-63 move
+and cut ~630 bytes of scope — plausibly the status set or the AI condition
+kinds; (b) defer F.6's Resonance presentation to a later milestone; (c) accept
+a reduced ability and status set. **All three reduce approved functionality**,
+which is why bank 5 is recommended.
 
 ### 5.5 Complete-frame accounting for the proposed battle frame [CALCULATED]
 
@@ -914,25 +1107,36 @@ base statistics; presentation must not write combat state at all; and
 
 Ordered, and **the order is the contract** that §9 proves things about.
 
+**CORRECTED under 022-A.1 finding 2.** The 022-A ordering consumed a mark
+before elemental immunity was evaluated, so an action against an immune target
+consumed a mark it was never entitled to. Eligibility, accuracy and negation
+are now **all** established before any reaction is committed.
+
 | stage | what happens | may it repeat? |
 |--:|---|---|
-| 0 `VALIDATE` | re-validate the target against current state; a dead or absent target is re-selected per §6.6 | yes, idempotent |
+| 0 `BUILD` | build `act_tseq` — one entry per hit; a group lists its living targets, a random-target ability draws `act_hits` entries **which may repeat** | **no** |
 | 1 `COST` | deduct MP/HP/limited-use **once**, guarded by `act_cost_paid` | **no** |
 | 2 `ANNOUNCE` | queue the message line (≤ 30 queue bytes, one write) | yes |
 | 3 `WINDUP` | actor animation; the 8-pixel ready displacement | yes |
-| 4 `PER_TARGET_HIT` | accuracy roll for the current `act_tmask` bit | **no**, per target |
-| 5 `PER_TARGET_REACT` | **Resonance REACTION check — before application** (§9.3) | **no**, per target |
-| 6 `PER_TARGET_RESOLVE` | damage/healing arithmetic, saturation, apply to HP | **no**, per target |
-| 7 `PER_TARGET_APPLY` | **Resonance APPLICATION roll** (§9.3) | **no**, per target |
-| 8 `PER_TARGET_STATUS` | status application roll | **no**, per target |
-| 9 `PER_TARGET_SHOW` | damage reaction, number, KO check for this target | yes |
-| 10 `NEXT_TARGET` | advance to the next `act_tmask` bit, or the next hit of a multi-hit; back to stage 4 | — |
-| 11 `SETTLE` | actor returns; clear `mark_draw` | yes |
-| 12 `DONE` | terminal | — |
+| | **per entry of `act_tseq`, stages 4–13:** | |
+| 4 `ELIGIBILITY` | re-validate: present, alive. Invalid → redirect (single) or **drop the entry** (group), §6.6 | yes, idempotent |
+| 5 `ACCURACY` | the hit roll. **Miss → straight to 13.** No reaction, no application | **no**, per entry |
+| 6 `NEGATION` | element affinity. **IMMUNE → `fully_negated`, straight to 13.** No reaction, no application, **mark retained** | **no**, per entry |
+| 7 `BASE_EFFECT` | compute the magnitude — **not yet applied** | yes, pure |
+| 8 `REACT_QUALIFY` | `act_react_done` bit clear, mark present, creator valid, creator ≠ actor, compatible. **No mutation** | yes, pure |
+| 9 `REACT_COMMIT` | **only now**: consume the mark, set `act_react_done`, scale the magnitude | **no**, per combatant |
+| 10 `HP_MUTATE` | apply the magnitude, saturating | **no**, per entry |
+| 11 `KO` | HP reached 0 → clear alive, clear battle-only statuses, **clear the mark** | **no** |
+| 12 `STATUS` + `MARK_APPLY` | the status roll (**skipped if KO'd at 11**); then the mark application roll if `act_apply_done` is clear, not missed, not negated and **the target is still alive** | **no**, per combatant |
+| 13 `SECONDARY` + `SHOW` | the reaction's extra effects, applied **as effects** that never re-enter 8–9; then the damage reaction and number; set `act_done` for this combatant | yes |
+| 14 `NEXT_ENTRY` | advance `act_hit_idx`; back to stage 4, or on to 15 | — |
+| 15 `OUTCOME` | **evaluate the outcome ONCE, after the whole action** — DEFEAT then VICTORY (§6.6) | **no** |
+| 16 `SETTLE` / `DONE` | actor returns; clear `mark_draw`; terminal | yes |
 
-**Stages 4–9 run once per (target, hit) pair** and the loop back is stage 10.
-**Stage 1 runs exactly once per action, whatever the target count** — a group
-spell pays its cost once (§7.7).
+**Stages 4–13 run once per entry of `act_tseq`**, and the loop back is stage
+14. **Stage 1 runs exactly once per action, whatever the entry count** — a
+group spell pays its cost once (§7.7). **Stage 15 runs once, after every
+entry**, which is what makes the outcome independent of iteration order.
 
 **Expensive stages take a frame each.** A four-target group spell therefore
 takes at least 4 × (stages 4–9) frames, which is also the readable
@@ -952,15 +1156,17 @@ presentation.
   consumed and ignored, exactly as `act_pending` coalesces presses in
   exploration.
 * Both are cleared **only at TURN COMPLETE**, never by the presentation.
-* A per-(target, hit) bit in `act_tmask` is **cleared as it is consumed**, so a
-  replayed stage cannot hit the same target twice within one action.
+* **`act_done` carries one bit per combatant**, set at stage 13, so a replayed
+  stage cannot resolve the same combatant twice within one action, and
+  `act_tseq`'s consumed entries are written `$FF`. (022-A relied on clearing an
+  `act_tmask` bit, which finding 3 removed along with the mask.)
 
 ### 6.6 The awkward cases, resolved [PROPOSED]
 
 | case | resolution |
 |---|---|
 | **skipped turn** (Sleep, Paralysis, KO at turn start) | TURN SELECT skips the actor without entering MENU. **The status still ticks** at round init, so a skipped turn is not a free turn. Confusion does **not** skip — it redirects targeting (§8.3) |
-| **KO during action processing** | the target's `cb_flags` alive bit clears at stage 9. Remaining `act_tmask` bits are **kept**: a group spell still resolves against the others. A *single*-target action whose target dies mid-multi-hit **stops**, remaining hits are discarded, and **no cost is refunded** |
+| **KO during action processing** | the target's `cb_flags` alive bit clears at **stage 11**. Remaining `act_tseq` entries are **kept**: a group spell still resolves against the others. A *single*-target action whose target dies mid-multi-hit **stops**, remaining entries are discarded, and **no cost is refunded** |
 | **actor KO'd mid-action** (a counter, or Poison at round init) | the action **completes**. Commitment already happened; unwinding it would need a transaction log the 288 bytes cannot afford, and traditional JRPGs resolve the committed action |
 | **simultaneous defeat** (last enemy and last party member fall in the same action) | **DEFEAT takes precedence.** Checked in the fixed order defeat → victory at stage 9, so the result is deterministic and not dependent on target order |
 | **invalidated target** (dead or absent by the time the action resolves) | stage 0 re-validates. **Single target** → redirect to the nearest live combatant on the same side; if none, the action is **fully negated** (cost already paid, `act_flags` bit 2 set, no reaction possible per §9). **Group** → the dead target's bit is cleared and the rest resolve |
@@ -1016,6 +1222,29 @@ screen past a passing qualification.
 * **Evaluation order is fixed and is part of the contract**, because
   truncation makes it observable: `base → attacker scaling → defender
   reduction → row → element → critical → clamp`.
+* **Clamp to `[1, 9999]` AFTER EACH MULTIPLICATIVE STAGE**, not once at the
+  end. That is what guarantees no 16-bit intermediate can overflow: the worst
+  input to any multiplier is then 9,999, and 9,999 × 3 = 29,997 fits.
+* **Three expressions are SIGNED and 022-A did not say so** — 022-A.1 finding
+  4b. Accuracy `90 + (agi_a − agi_t)/4 − BLIND_PENALTY` reaches **−13**, status
+  `chance − res/4` reaches **−63**, and flee `50 + (agi_a − agi_e)/2 + lck/8`
+  reaches **−77**. Each needs a **signed** intermediate with its `clamp`
+  applied **after all terms**, never term by term.
+
+**Full width audit** [022-A.1 finding 4b, reproduced here because an
+implementer needs it at the formulas]:
+
+| expression | worst intermediate | width | note |
+|---|--:|---|---|
+| `eff_agi * 3 / 2` | 765 | **16-bit** | then `/2`, then clamp 255 |
+| `cb_init` | 278 | 8-bit | **saturating add** (§7.3) |
+| accuracy | −13 … +153 | **signed** | clamp(5, 99) last |
+| status apply | −63 … +95 | **signed** | clamp(0, 95) last |
+| flee | −77 … +206 | **signed** | clamp(5, 90) last |
+| `crit = 2 + lck/4` | 65 | 8-bit | unsigned; clamp(0, 25) |
+| `raw = atk * power / 16` | 65,025 | **16-bit** | `cmb_prod`'s 4 bytes suffice |
+| damage × element / critical | 29,997 | **16-bit** | safe **because** of the per-stage clamp |
+| `poison = hp_max / 16` | 624 | 16-bit in, 16-bit out | `max(1, …)`; cannot reduce HP below 1 |
 
 ### 7.2 Effective statistics
 
@@ -1033,11 +1262,20 @@ NOT folded in** (§4.4).
 ### 7.3 Initiative and tie-breaking
 
 ```
-cb_init[i] = eff_agi_with_speed(i) + rng_range(AGI_VARIANCE)
+cb_init[i] = SATURATING_ADD(eff_agi_with_speed(i), rng_range(AGI_VARIANCE))
+           = min(255, ...)
 eff_agi_with_speed(i) = clamp(1, 255,
-        cb_eagi[i] * speed_num(i) / speed_den(i))
+        (cb_eagi[i] * speed_num(i)) / speed_den(i))   ; 16-BIT intermediate
   where Haste = 3/2, Slow = 1/2, none = 1/1
 ```
+
+> **THE ADD MUST SATURATE — 022-A.1 FINDING 4.** `eff_agi` reaches 255 and
+> `rng_range(24)` yields 0–23, so the unguarded sum reaches **278** in a
+> one-byte array. Two combatants at a saturated 255 tie and break by index.
+> With the demonstration's AGI range of 8–40 **the clamp never binds**, so this
+> is a correctness guard rather than a balance decision; 16-bit `cb_init` would
+> cost 8 overlay bytes to buy resolution nothing in the demo can reach.
+> **`eff_agi * 3 / 2` also needs a 16-bit intermediate** — 255 × 3 = 765.
 
 | constant | provisional value | effect |
 |---|--:|---|
@@ -1235,17 +1473,71 @@ return the low byte
 
 | property | choice | why |
 |---|---|---|
-| algorithm | **32-bit xorshift** | ~40–60 cycles in 6502, period 2³²−1, no multiply, passes the bit-level tests that matter at this scale. An 8-bit LFSR has a 255-step period — a battle would visibly cycle |
+| algorithm | **32-bit xorshift**, **final triple deferred to F.2** | **~356 cycles, band 300–420** [CALCULATED below; 022-A's "40–60" was wrong by ~8×]. Period 2³²−1, no multiply. An 8-bit LFSR has a 255-step period — a battle would visibly cycle |
 | state | **4 bytes**, in the overlay | zero permanent RAM |
 | **seeding** | at battle entry, from `frame_count` ⊕ `cb_id[]` ⊕ a fixed odd constant, **never zero** | a zero state is a xorshift's fixed point. The seed is *not* `frame_count` alone, because a scripted encounter entered at a deterministic frame would repeat |
 | **deterministic testing** | a test-only entry point seeds a **known** value, and `rng_calls` makes consumption observable | the seed path is the only test hook; the generator is production code |
-| **range reduction** | **rejection sampling**: for `rng_range(n)`, reject values ≥ `256 - (256 mod n)` and redraw | `% n` biases low values — for `n = 100` the first 56 values are 1.5% likelier. A battle makes thousands of rolls and the bias would show up as a damage skew |
-| **distribution bias** | eliminated by rejection, bounded by a redraw cap of 8, after which the value is taken modulo `n` | an unbounded redraw loop has no worst-case frame cost; 8 redraws make the residual bias ~10⁻¹⁰ |
-| **consumption order** | **fixed and contractual**: initiative (one per combatant, index order) → accuracy → critical → element-free → Resonance application → status application → AI selection | a reordered consumption changes every outcome from the same seed, so it must be pinned by a test or no RNG test means anything |
+| **range reduction** | **rejection sampling**: for `rng_range(n)`, reject values ≥ `256 − (256 mod n)` and redraw. **Supported for n ≤ 100 only** | `% n` biases low values. A battle makes thousands of rolls and the bias would show up as a damage skew |
+| **distribution bias** | bounded by a redraw cap of 8, after which the value is taken modulo `n` | an unbounded redraw loop has no worst-case frame cost |
+| **consumption order** | a deterministic **PROTOCOL**, not a fixed count — see below | |
 
-**`rng_calls` is the oracle that makes the consumption order testable** — a
-test asserts both the outcome and the number of draws, so a refactor that adds
-a draw fails loudly.
+**The rejection analysis, corrected** — 022-A claimed a residual bias of
+~10⁻¹⁰ and **that was wrong by four orders of magnitude** [022-A.1 finding 4c]:
+
+| n | 256 mod n | rejected | expected draws | residual after 8 redraws |
+|--:|--:|--:|--:|--:|
+| 24 | 16 | 6.3% | 1.07 | 1.5 × 10⁻¹⁰ |
+| 100 | 56 | **21.9%** | 1.28 | 5.3 × 10⁻⁶ |
+| **86 — worst for n ≤ 100** | 84 | **32.8%** | **1.49** | **1.3 × 10⁻⁴** |
+| 129 — worst for n ≤ 256 | 127 | 49.6% | 1.98 | 3.7 × 10⁻³ |
+
+So **`rng_range` is specified for n ≤ 100**, worst case n = 86, and **AI weight
+totals must be normalised to ≤ 100** by the asset compiler so no caller reaches
+the n = 129 case and there is one range implementation.
+
+**Instruction-level cost, corrected by about 8×** [CALCULATED, **not
+measured**]. 022-A asserted "~40–60 cycles", which is not achievable for shift
+amounts of 13, 17 and 5: a 32-bit single-bit shift is four `asl`/`rol` on zero
+page at 5 cycles = **20**, a 32-bit `eor` is ~**36**, and only a shift by a
+multiple of 8 is free (a byte displacement).
+
+| step | decomposition | cycles |
+|---|---|--:|
+| `x ^= x << 13` | byte-shift 8 + 5 bit-shifts (100) + eor (36) | ~140 |
+| `x ^= x >> 17` | byte-shift 16 + 1 bit-shift (20) + eor (36) | ~60 |
+| `x ^= x << 5` | 5 bit-shifts (100) + eor (36) | ~136 |
+| entry/loop | | ~20 |
+| **per 8-bit draw** | | **~356, band 300–420** |
+
+**Affordable, with a caveat**: ~50 draws per turn is ~18,000 cycles spread over
+the many frames a turn occupies, against **19,873 idle per frame** — but it is
+**not** affordable to call casually inside a per-target loop without counting.
+A triple whose shifts are multiples of 8 would be substantially cheaper;
+**this assessment deliberately proposes no specific alternative triple**,
+because a xorshift triple must satisfy published full-period conditions and
+selecting one from memory is exactly the class of error CLAUDE.md forbids.
+**F.2 must choose the generator against a MEASURED cycle count and a verified
+period**, and that is now a stage acceptance criterion.
+
+**Consumption is a PROTOCOL, not a fixed count** [022-A.1 finding 4e]. 022-A's
+fixed order was unachievable: a miss skips the critical roll, an immune target
+skips the application roll, a multi-hit draws per hit, and AI draws once per
+enemy turn. The contract is instead:
+
+1. **Draw order follows §9.3's step numbering** — within an action, entries in
+   `act_tseq` order, and within an entry in step order: accuracy (2) →
+   critical (4, **only if the hit landed**) → mark application (10, **only if
+   `act_apply_done` is clear and the action qualified**) → status (9, **only if
+   not KO'd and not immune**). A reaction needs no draw.
+2. **Round initialization draws exactly one per present combatant**, ascending
+   index — this one *is* a fixed count.
+3. **AI selection draws exactly one per enemy turn** (two for a confused
+   actor), after eligibility is established.
+4. **Rejection redraws are part of the draw**, not separate events.
+5. **`rng_calls` is the oracle**: a test asserts the total for a **fully
+   specified** scenario — statuses, affinities, hit outcomes — so any change to
+   which branches draw fails loudly, even though the count is not predictable
+   from the ability alone.
 
 ### 7.13 Worked examples [CALCULATED from the proposed constants]
 
@@ -1444,7 +1736,7 @@ assignment asks explicitly:
 |---|---|---|
 | initiative | **rolled normally** and the actor occupies its place in `cb_order` | rolled normally |
 | turn | **skipped** at TURN SELECT | **taken**, with targeting overridden |
-| defending | a skipped turn **does not** clear a previously set DEFEND — it expires at the actor's next *taken* turn | cleared normally |
+| defending | **a skipped turn DOES clear DEFEND** — it expires when the actor's turn is **reached in `cb_order`**, acted on or not (§8.5a) | cleared normally |
 | status expiration | **ticks at round init regardless** — a skipped turn is not a free turn | ticks |
 | pending action | none can exist: commitment happens after TURN SELECT | the action commits with an overridden target |
 
@@ -1458,6 +1750,22 @@ assignment asks explicitly:
 
 Exported on **victory, escape and abort**. On **defeat**, M3 owns the
 consequence and M2-F writes nothing beyond `cb_outcome`.
+
+### 8.5a The eight lifecycle decisions — 022-A.1 finding 9
+
+022-A left eight points either contradictory or unstated. All eight are
+decided; the full reasoning is in `M2F_ASSESSMENT_RECONCILIATION.md` §9.
+
+| # | question | **DECISION** |
+|--:|---|---|
+| 1 | Defend expires on the next **scheduled** or next **taken** turn? | **SCHEDULED** — cleared when the actor's turn is reached in `cb_order`, acted on or not. The alternative makes being Sleeping or Paralysed *defensively advantageous* |
+| 2 | Is a combatant revived **before** its own initiative slot eligible this round? | **NO** — ineligible for the remainder of the round, via **`cb_flags` bit 7** (previously spare), cleared at round init. **Zero new bytes** |
+| 3 | Who chooses a **confused** actor's command? | **Nobody — it acts AUTONOMOUSLY.** 75% basic attack, 25% uniformly from its affordable abilities; target uniformly random among **all living combatants on both sides**. Two RNG draws. The player never enters MENU for it |
+| 4 | Poison/Blind **duration** versus **persistence** | **Duration in battle, flag outside.** Non-zero at exit → the `pty_status` bit is set; a set bit **seeds** the default duration on entry; cleansing in battle clears both. Out-of-battle cure is **M3's**. KO **retains** the bit so revival cannot launder it |
+| 5 | When is **simultaneous defeat** resolved? | **ONCE, after the entire committed action** (stage 15), in the fixed order DEFEAT then VICTORY — so the outcome is **independent of `act_tseq` order**. 022-A checked per target, which made it order-dependent |
+| 6 | Can cancellation return to a **completed** actor? | **NO.** The previous actor has always committed. B in TARGET → SUBMENU/MENU; B in SUBMENU → MENU; **B in MENU does nothing**; B after COMMIT does nothing |
+| 7 | Target invalidation **before** versus **after** commitment | **Before**: only living targets are offered, re-validated at COMMIT, and an invalid one returns to TARGET with **no cost paid**. **After**: stage 4 redirects a single target or **drops** a group entry — never redirects a group entry, which would hit someone twice. **Cost is never refunded** |
+| 8 | What constrains enemy abilities if enemies have **no MP**? | **free, HP or limited-use only — and the ASSET COMPILER refuses otherwise.** `validate_battle` rejects any ability referenced by an enemy behaviour whose `cost_kind` is MP, naming the behaviour, rule index and ability. Unrepresentable rather than runtime-checked |
 
 **No general-purpose event or modifier system is proposed**, per §9 of the
 assignment. The eight statuses are a closed set with hand-written handlers.
@@ -1511,75 +1819,103 @@ negative control breaks exactly this (§14).
 This is §6.4's stages 4–9 written out, and **the order is the contract**.
 
 ```
-for each target bit T set in act_tmask:            ; group: independent
-  for each hit H in 1..act_hits:                   ; multi-hit
+for i in 0 .. act_hits-1:              ; act_tseq, built at stage 0
+  T = act_tseq[i] ; if T == $FF: continue
 
-    ; ---- stage 4: HIT ----------------------------------------------
-    if not accuracy_roll(actor, T):
-        act_flags.missed = 1
-        goto next_hit                              ; rule 6: no reaction, no application
+  ; ---- 4  ELIGIBILITY -------------------------------------------------
+  if not present(T) or not alive(T):
+      T = redirect_or_drop(T)          ; single: nearest living same side
+      if T == NONE:                    ; group: drop the entry
+          act_flags.fully_negated = 1 ; continue
 
-    ; ---- stage 5: REACTION, BEFORE APPLICATION ---------------------
-    ; "at most ONE reaction per target per action" -> only on H == 1
-    if H == 1
-       and cb_mark[T] != BT_NO_MARK
-       and cb_mark_meta[T].valid
-       and cb_mark_meta[T].creator != actor         ; rule 5 (narrowed)
-       and compatible(cb_mark[T], ability_mark_of(act_ability))
-       and not act_flags.fully_negated:
-            reaction = lookup_reaction(cb_mark[T], ability_mark_of(act_ability))
-            act_react_src = T
-            act_flags.reaction = 1
-            CONSUME: cb_mark[T] = BT_NO_MARK ; meta.valid = 0
-            ; NO Resonance probability roll, NO accuracy roll (rule 7)
+  ; ---- 5  ACCURACY ----------------------------------------------------
+  if not accuracy_roll(actor, T):
+      act_flags.missed = 1 ; goto show  ; rule 6: no reaction, no application
 
-    ; ---- stage 6: RESOLVE ------------------------------------------
-    magnitude = damage_or_heal(actor, T, act_ability)
-    if act_flags.reaction:
-        magnitude = magnitude * react_num / react_den   ; §9.9
-        apply any non-damage reaction effect
-    if element_affinity(T, element) == IMMUNE:
-        magnitude = 0 ; act_flags.fully_negated = 1
-    apply magnitude to T's HP (saturating)
+  ; ---- 6  NEGATION ----  BEFORE ANY REACTION. THIS IS THE CORRECTION ---
+  if element_affinity(T, element) == IMMUNE:
+      act_flags.fully_negated = 1 ; goto show
+      ; the mark on T is NOT touched -- counterexample CE-1
 
-    ; ---- stage 7: APPLICATION --------------------------------------
-    ; "one application roll per target per action" -> only on H == 1
-    ; "requires a SUCCESSFUL qualifying action"
-    if H == 1
-       and ability_mark_of(act_ability) != NONE
-       and not act_flags.missed
-       and not act_flags.fully_negated:
-            p = base_probability(act_ability)
-                + cb_elck[actor] / 2
-                - (GROUP_MARK_MALUS if act_flags.all_target else 0)
-            p = clamp(0, MARK_CAP, p)
-            if rng_range(100) < p:
-                 ; rule 3 / rule 4
-                 if cb_mark[T] == ability_mark_of(act_ability):
-                     refresh duration                  ; §9.5 decides creator
-                 else:
-                     cb_mark[T] = ability_mark_of(act_ability)
-                 cb_mark_meta[T].creator = actor
-                 cb_mark_meta[T].valid   = 1
-                 cb_mark_meta[T].parity  = (cb_round + 1) & 3
-                 act_flags.applied = 1
-                 mark_draw |= bit(T)
-            ; else: FAILED -- the original action already resolved at stage 6
-            ;       and any existing mark was NOT touched
+  ; ---- 7  BASE EFFECT (computed, not applied) -------------------------
+  magnitude = damage_or_heal(actor, T, act_ability)
 
-    ; ---- stage 8: STATUS -------------------------------------------
-    status_application(actor, T, act_ability)
+  ; ---- 8  REACTION QUALIFICATION (pure) -------------------------------
+  react = false
+  if not bit(T) in act_react_done
+     and cb_mark[T] != BT_NO_MARK
+     and cb_mark_meta[T].valid
+     and cb_mark_meta[T].creator != actor            ; rule 5, narrowed
+     and compatible(cb_mark[T], ability_mark_of(act_ability)):
+         react = true
 
-    ; ---- stage 9: SHOW ---------------------------------------------
-    damage reaction, number, KO check, defeat-then-victory check
+  ; ---- 9  REACTION COMMIT ---------------------------------------------
+  if react:
+      r = lookup_reaction(cb_mark[T], ability_mark_of(act_ability))
+      magnitude = magnitude * r.num / r.den          ; sec.9.9
+      act_react_src = T ; act_flags.reaction = 1
+      act_react_done |= bit(T)                       ; at most ONE per target
+      CONSUME: cb_mark[T] = BT_NO_MARK ; meta.valid = 0
+      ; NO Resonance probability roll, NO accuracy roll (rule 7)
+
+  ; ---- 10 HP MUTATION -------------------------------------------------
+  apply magnitude to T's HP (saturating)
+
+  ; ---- 11 KO ----------------------------------------------------------
+  if hp(T) == 0:
+      clear alive(T) ; clear battle-only statuses(T)
+      cb_mark[T] = BT_NO_MARK ; meta.valid = 0       ; CE-2
+
+  ; ---- 12 STATUS, then MARK APPLICATION -------------------------------
+  if alive(T): status_application(actor, T, act_ability)
+
+  if not bit(T) in act_apply_done
+     and ability_mark_of(act_ability) != NONE
+     and not act_flags.missed
+     and not act_flags.fully_negated
+     and alive(T):                                   ; CE-2
+         p = base_probability(act_ability)
+             + cb_elck[actor] / 2
+             - (GROUP_MARK_MALUS if act_flags.all_target else 0)
+         p = clamp(0, MARK_CAP, p)                   ; signed, clamp last
+         act_apply_done |= bit(T)                    ; at most ONE per target
+         if rng_range(100) < p:
+             if cb_mark[T] != ability_mark_of(act_ability):
+                 cb_mark[T] = ability_mark_of(act_ability)   ; rule 4, replace
+             ; else rule 3, refresh
+             cb_mark_meta[T].creator = actor          ; sec.9.5: refresh REASSIGNS
+             cb_mark_meta[T].valid   = 1
+             cb_mark_meta[T].parity  = (cb_round + 1) & 3
+             act_flags.applied = 1 ; mark_draw |= bit(T)
+         ; else FAILED -- the action already resolved at 10, and any existing
+         ;      mark was NOT touched
+
+  ; ---- 13 SECONDARY EFFECTS, then SHOW --------------------------------
+show:
+  if act_flags.reaction: apply r.extra as EFFECTS     ; never re-enters 8-9, CE-3
+  damage reaction, number ; act_done |= bit(T)
+
+; ---- 15 OUTCOME, ONCE, AFTER EVERY ENTRY ------------------------------
+evaluate DEFEAT, then VICTORY                         ; order-independent
 ```
 
-**Why REACTION precedes APPLICATION.** It is the only order in which an action
-that both triggers and applies is well defined, and it is what makes
-same-action self-reaction impossible: the mark an action creates at stage 7
-cannot be consumed by stage 5 of the same (target, hit), because stage 5
-already ran. The opposite order would let one action apply a mark and
-immediately consume it. **§9.11 proves both properties.**
+**Three ordering properties, each load-bearing:**
+
+* **NEGATION (6) precedes REACTION (9).** This is 022-A.1 finding 2. An immune
+  target's action never reaches stage 8, so its mark survives — CE-1.
+* **REACTION (9) precedes APPLICATION (12).** The mark an action creates at 12
+  cannot be consumed by 8–9 of the same entry, because those already ran. The
+  opposite order would let one action apply a mark and immediately consume it
+  — CE-2' in §9.11 claim 2.
+* **KO (11) precedes APPLICATION (12).** A mark can never outlive its bearer —
+  CE-2.
+
+**Eligibility is governed by the first SUCCESSFUL QUALIFYING hit per target,
+not the first attempted hit** — 022-A.1 finding 3. 022-A guarded both with
+`H == 1`, which forfeits Resonance entirely when hit 1 of a multi-hit misses,
+for a reason the player cannot see. The `act_react_done` and `act_apply_done`
+masks are set **only when their step fires**, so a missed or negated hit leaves
+them clear and the next hit may try.
 
 ### 9.4 Provisional constants
 
@@ -1649,7 +1985,7 @@ is ever compared.
 | **group action** | each target evaluated **independently** (rule 8): its own accuracy roll, its own reaction check, its own application roll |
 | **multi-hit, same target** | **reaction on hit 1 only; application on hit 1 only.** Later hits deal damage and do nothing to marks. This is the assignment's "no more than one application roll and one reaction per target per action" |
 | **multi-hit where hit 1 misses** | no reaction and no application for that target, even if hits 2+ connect. Rule 6 applies to **the qualifying hit**, and hit 1 is the qualifying hit |
-| **random-target action** | each selected target is a separate bit in `act_tmask` and follows the group rule. A target selected twice gets **one** bit, so it cannot be double-marked |
+| **random-target action** | each hit is its own **entry in `act_tseq`** and may repeat a target freely — **the authored hit count is preserved** (finding 3; 022-A collapsed repeats into one mask bit and lost hits). Double-marking is prevented by `act_apply_done`, not by collapsing the target |
 | **group action where one target is immune** | that target is `fully_negated`: no reaction, no application. The others are unaffected |
 
 ### 9.8 Healing, immunity, resistance, KO and revival
@@ -1767,21 +2103,70 @@ B attacks T with an EMBER ability, T currently unmarked.
   stage 10: next target -- a DIFFERENT target bit. T's bit is cleared.
 ```
 Stage 5 for this (target, hit) has already executed and **cannot run again for
-the same target**, because `act_tmask`'s bit for T is cleared at stage 10 and
-hit 1 is the only hit permitted a reaction. ∎
+the same target**, because `act_react_done`'s bit for T is set at stage 9 the
+moment a reaction commits. ∎
 
-**Claim 3 — repeated multi-hit application cannot occur.**
+**Claim 3 — repeated multi-hit application cannot occur, AND a first-hit miss
+does not forfeit Resonance.** *(Revised: 022-A.1 finding 3 replaced the
+`H == 1` guard with per-combatant masks.)*
 
 ```
-C uses a 3-hit FROST skill on T.
-  H = 1: stage 5 reaction check (allowed), stage 7 application roll (allowed).
-         Suppose the application succeeds: cb_mark[T] = FROST, creator = C.
-  H = 2: stage 5 guarded by `H == 1` -> SKIPPED.
-         stage 7 guarded by `H == 1` -> SKIPPED. Damage only.
-  H = 3: same.
+C uses a 3-hit FROST skill on T. act_tseq = [T, T, T].
+  i = 0: stage 5 MISSES -> goto show.
+         act_react_done and act_apply_done for T stay CLEAR.
+  i = 1: hit lands, not negated.
+         stage 8-9: reaction qualifies -> act_react_done |= bit(T)
+         stage 12 : application rolls   -> act_apply_done |= bit(T)
+  i = 2: stage 8 sees bit(T) in act_react_done  -> no reaction.
+         stage 12 sees bit(T) in act_apply_done -> no application.
+         Damage only.
 ```
-**One application roll and one reaction per target per action**, by
-construction rather than by a counter that could be miscleared. ∎
+**At most one reaction and one application roll per target per action**, and
+the masks are set only when their step fires — so a miss or a negation leaves
+the next hit free to qualify. Under 022-A's `H == 1` guard, `i = 0`'s miss
+would have forfeited Resonance for the whole skill. ∎
+
+**Claim 6 (CE-1) — an immune target retains its mark.**
+
+```
+T bears FROST (creator E). D attacks T with a fire ability; T is fire-IMMUNE.
+  4  present and alive        -> continue
+  5  accuracy roll hits       -> continue
+  6  affinity == IMMUNE       -> fully_negated, GOTO SHOW
+  stages 8-9 are NEVER REACHED.
+  cb_mark[T] is still FROST, creator still E, parity unchanged.
+```
+Under the 022-A ordering stage 5 ran before negation and the mark was
+consumed. **This is the defect 022-A.1 finding 2 identified.** ∎
+
+**Claim 7 (CE-2) — lethal damage cannot leave a surviving mark on a KO'd
+target.**
+
+```
+B attacks T (HP 12) with an EMBER ability for 30.
+  10 HP 12 -> 0 (saturating)
+  11 alive cleared; battle-only statuses cleared; cb_mark[T] = BT_NO_MARK
+  12 status application skipped (not alive)
+     mark application guard `alive(T)` is FALSE -> NO application
+  Result: T is KO'd and UNMARKED.
+```
+Stage 11 precedes stage 12, which is the whole point of the ordering. ∎
+
+**Claim 8 (CE-3) — secondary reaction effects cannot recursively trigger
+reactions.**
+
+```
+B triggers A's STATIC on T with a water ability -> CONDUCT:
+   damage x3/2 to T, and half damage to all other enemies.
+  9  reaction committed for T; act_react_done |= bit(T)
+  10 T's HP mutated
+  13 the "all other enemies" effect is applied HERE, as an EFFECT:
+     for each other enemy, HP is mutated directly.
+     Stages 4-12 are NOT executed for them -- no accuracy roll, no
+     reaction qualification, no mark application.
+  A marked bystander keeps its mark; an unmarked one gains none.
+```
+∎
 
 **Claim 4 — recursive reaction chains cannot occur.**
 
@@ -1985,14 +2370,14 @@ boss**.
 | strings (names, messages) | ~600 |
 | **total** | **~6,060** |
 
-**Against the window-B resource bank's 8,192 bytes, alongside the 3,102 bytes
-of relocated battlefield data, this does NOT fit: 6,060 + 3,102 = 9,162.**
+**Against the window-B resource bank's 8,192 bytes, alongside the 3,365 bytes
+of relocated data, this does NOT fit: 6,060 + 3,365 = 9,425.**
 [CALCULATED]
 
 **Resolution**: the demo needs nothing like 64 enemies or 128 abilities.
 Sizing the tables to the demonstration — **16 enemies, 48 abilities, 12
 behaviours** — gives `384 + 768 + 576 + 100 + 120 + 56 + 64 + 600 = 2,668`,
-and `2,668 + 3,102 = 5,770` of 8,192, leaving **2,422**. The **index widths
+and `2,668 + 3,365 = 6,033` of 8,192, leaving **2,159**. The **index widths
 stay wide** (so the engine is not re-architected to grow content) while the
 **tables are sized by the resource compiler** from what is actually authored —
 which is how `RESMAP` already works. Risk R2, §16.
@@ -2019,20 +2404,53 @@ must redraw **only the names** (48 queue bytes), not the menu column.
 an enemy; M2-F's reaction must work for a **background-composited** enemy,
 which cannot move.
 
-| option | assessment |
-|---|---|
-| **A. Palette flash** — swap the enemy's background palette entry for 2–4 frames | **RECOMMENDED.** 4 queued bytes for a 4-entry palette write, no CHR, no OAM, no tile rewrite. **An attribute quadrant covers 32×32 pixels and selects a palette per 16×16 quadrant**, and `validate_battle` already refuses an enemy whose palette disagrees with any quadrant it covers — so **an enemy occupies whole quadrants of a single palette, and flashing that palette cannot touch its neighbours.** This is only true because of that existing validation rule |
-| B. Horizontal tile shift | rejected: rewriting an enemy's tiles costs its whole cell list in queue bytes, far over 84 |
-| C. A sprite overlay flashed on top | rejected: a 64×64 enemy needs 32 sprites |
-| D. CHR bank swap to a "hit" variant | rejected: a second 2 KiB background bank per environment, and R0 is already the water/battle bank |
+> ## THE PALETTE-ISOLATION CLAIM IS WITHDRAWN — 022-A.1 finding 6
+>
+> 022-A recommended flashing the struck enemy's background palette, arguing
+> that `validate_battle` forces an enemy into whole attribute quadrants of a
+> single palette, so the flash could not touch its neighbours.
+>
+> **The premise is false, and it is measured false.** From
+> `assets/world/battle/battle.json`: **GRUB, CRAWLER, WARDEN and COLOSSUS all
+> use background palette 2** — and the same file's code legend assigns palette
+> 2 to `horizon`, `grass`, `grass_tuft`, `cave_horizon`, `cave_floor` and
+> `floor_crack`: **the entire ground.** On MEADOW that is tile rows 6–17,
+> **384 of the battlefield's 576 tiles.** Writing palette 2 flashes all of it
+> and every other enemy.
+>
+> **And there is no spare palette.** All four background palettes are in
+> simultaneous use (0 backdrop, 1 sky/scenery, 2 ground+enemies, 3 interface),
+> and palette memory is global — repurposing palette 3 would recolour the
+> interface panel, which is on screen at the same time.
+>
+> Quadrant alignment constrains **authoring**; it does not isolate a palette
+> write, because the palette is shared by content.
 
-**Recommended mechanism**: `bt_ehit` holds the enemy index, `anm_shake` the
-remaining frames. At stage 9 the resolution sets both; the presentation writes
-the flash palette on the frame it starts and the normal palette when
-`anm_shake` reaches 0. **8 queue bytes total across the effect** — two 4-byte
-palette writes — against a budget of 84 with at most one text write (20) in the
-same frame. `bt_ehit` is cleared when the animation ends, **which is the
-lifecycle it already has**.
+| option | CHR | queue | OAM | scanline | readability | verdict |
+|---|--:|--:|--:|--:|---|---|
+| **A. sprite impact overlay** — a 16×16 burst over the struck enemy, built from **one 8×8 tile flipped four ways** via OAM's H/V flip bits | **1 tile**, shared with the Resonance burst | **0** | **+4** | +2 per band | **high** — a traditional impact, unmistakably located | **RECOMMENDED** |
+| B. per-enemy tile swap to a damaged variant | **doubles enemy CHR**; bank 0 has **6 free tiles** of 128 | 44–172 | 0 | 0 | high | **infeasible on CHR** |
+| C. momentarily erase the enemy and restore it | 0 | **2 × removal**, 88–344 | 0 | 0 | **poor** — reads as death | rejected |
+| D. full sprite overlay of the enemy | 0 | 0 | **16–100 sprites** | fatal | high | **infeasible on OAM** |
+| E. global palette flash or scroll shake | 0 | 4–8 | 0 | 0 | high **but global** | **retained for GROUP actions only** |
+
+**Recommended mechanism**: `bt_ehit` holds the struck enemy index and
+`anm_shake` the remaining frames. The presentation draws a **4-sprite impact
+burst** at the enemy's centre, **derived from `bt_ehit` every frame** so a
+stale burst is unrepresentable — the `bt_cursor_draw` pattern. **Zero queue
+bytes, zero new CHR** (the burst tile is shared with the Resonance reaction
+burst, §11.4), **4 OAM entries**. `bt_ehit`'s existing lifecycle — cleared when
+the animation ends — is unchanged, which is the part 022-A got right.
+
+**E is retained only where the recipient genuinely is everyone.** An
+all-target action may flash palette 2 or jitter the scroll, because then the
+global effect **is** the truth. **A host test must assert that a
+single-target resolution never writes a palette**, and negative control 48
+breaks exactly that.
+
+**The damage number is drawn in the background message line, not as sprites**
+— the font lives in the **background** pattern table (R1, CHR units 2–3), and
+sprite digits would need 10 sprite tiles the table does not have (§11.4).
 
 **A party member's damage reaction is different and cheaper**: party members
 are **sprites**, so a 2-pixel horizontal jitter via OAM costs **zero queue
@@ -2046,15 +2464,78 @@ bytes**.
 | B. A "defeated" composited variant | rejected: doubles the scene tile lists |
 | C. Leave the enemy drawn | rejected: unreadable |
 
-**The cost is the problem and partial updates are the answer.** An 80×80
-enemy is 10×10 = **100 tiles**. At the 84-byte budget with a 4-byte command
-header, a frame can carry **at most 80 payload bytes** and realistically ~60
-alongside other writes — so a large enemy's removal **must** span frames.
+> **022-A COMPUTED THIS AS IF VRAM WERE CONTIGUOUS, AND IT IS NOT** —
+> 022-A.1 finding 7. **A nametable row is 32 tiles**, so a `w × h` enemy is
+> **`h` separate runs** at `base + 32·row`, each needing its own 4-byte
+> command header. 022-A's "48 tiles as one command, 52 bytes" cannot be
+> emitted at all.
 
-`q_plan` (4 bytes) and `q_cursor` (1) exist for this: a plan is
-`(first_tile_index, count, env, cursor)` and each frame emits the next run of
-≤ 48 tiles as **one** byte-run command (52 queue bytes). A 100-tile enemy
-clears in **3 frames**; a 4×4 boss cell (16 tiles) in one.
+**The corrected cost model.** Per tile row: **`Q_CMD_HEADER + w` = `4 + w`**
+queue bytes. Attributes: the attribute table is **8 bytes per row**, so an
+enemy spanning `aw × ah` attribute bytes costs `ah · (4 + aw)`.
+`validate_battle` guarantees **even** tile positions and sizes — 16-px
+alignment, **not** 32-px — so an enemy can straddle an attribute column and the
+worst case is used below.
+
+**One small enemy — 32×32 px = 4×4 tiles**
+
+| | bytes |
+|---|--:|
+| 4 tile rows × (4 + 4) | 32 |
+| attributes, worst case 2 × (4 + 2) | 12 |
+| **total** | **44** |
+
+**1 frame**, and it still fits beside a 20-byte text write (64 of 84).
+
+**The 80×80 major enemy — 10×10 tiles**
+
+| | bytes |
+|---|--:|
+| 10 tile rows × (4 + 10) | **140** |
+| attributes, worst case 4 × (4 + 4) | 32 |
+| **total** | **172** — 022-A said 100 |
+
+| frame | content | bytes |
+|--:|---|--:|
+| 1 | tile rows 0–3 (4 × 14) + a 20-byte text write | 76 |
+| 2 | tile rows 4–8 (5 × 14) | 70 |
+| 3 | tile row 9 (14) + **all attribute runs** (32) | 46 |
+
+**3 frames.** The attribute runs are deliberately **last**, so no intermediate
+frame shows restored battlefield tiles still under the enemy's palette.
+
+**Four small enemies defeated by one action — 4 × 44 = 176 bytes**
+
+| frame | content | bytes |
+|--:|---|--:|
+| 1–4 | one enemy's 4 tile rows + its attributes, per frame | 44 each |
+
+**4 frames, one enemy per frame.** Packing two into a frame is 88 and exceeds
+the budget; sequential removal is also the more readable presentation — they
+vanish in turn rather than blinking out together.
+
+**So visible intermediate frames are a design commitment**, not an accident:
+**1 frame** for a small enemy, **3** for the boss, **4** for a wipe. The KO
+animation must be held at least that long, so the clearing is never the thing
+the eye follows.
+
+**`q_plan` re-specified for simultaneous removals** — 022-A's single
+contiguous descriptor could not express four pending enemies or a row-wise
+schedule. **The same five bytes**, re-purposed:
+
+| byte | name | what |
+|---|---|---|
+| 0 | `q_pending` | bitmask of enemies awaiting removal (4 bits used) |
+| 1 | `q_which` | the enemy currently being removed |
+| 2 | `q_row` | next tile row within that enemy |
+| 3 | `q_stage` | 0 tiles, 1 attributes, 2 done |
+| 4 | `q_cursor` | reserved, for a future partial-row split |
+
+Each frame the presentation emits as many **whole rows** as the remaining
+budget allows, advances `q_row`, and on completion clears that enemy's
+`q_pending` bit and selects the next. **A pending text update is emitted first
+and the row budget computed from what is left**, so a removal can never cause
+a refusal. **No ledger change.**
 
 **Visible intermediate frames are a presentation decision, not an accident.**
 Two frames of partial clearing read as a dissolve; three do too. The
@@ -2087,21 +2568,26 @@ strongly suggesting a spare pose slot per design already exists. A KO pose is 6
 tiles (16×24), so a 2-tile gap is **not** enough; the 14-tile run at 242–255
 can hold **two** 6-tile poses but not four.
 
-> **This is a real constraint and the honest answer is that four KO poses do
-> not fit in the current sprite table.** Three options, for D8: (a) one
-> **shared** KO pose, 6 tiles at 242–247, used by all four designs with each
-> member's own palette — cheapest, and distinguishes slot from identity poorly;
-> (b) **reuse** an existing pose (a "hurt" frame) tinted by palette — zero new
-> tiles; (c) **no KO sprite**: park the member's sprite entirely and show the
-> KO in the status panel, which is where a player looks for HP anyway — **zero
-> tiles, zero OAM, and it also frees sprites in exactly the frames where the
-> party is losing**.
+> **Four KO poses do not fit**: 24 tiles against 14 free.
 
-**Recommendation: (c) plus (a)** — park the sprite and draw a single shared
-6-tile "fallen" pose at 242–247, in the member's own palette. **Character
-identity comes from the palette and the panel name, not from slot-based
-artwork**, which is the distinction the assignment asks for: the artwork is
-shared, the identity is not.
+**REVISED under 022-A.1 finding 8 — option (c) alone: no KO sprite artwork.**
+Park the member's sprite entirely and show the KO in the **status panel**.
+
+022-A recommended "(c) plus (a)" — park the sprite *and* add a shared 6-tile
+fallen pose. **Combined with the six sigils and the burst that is 13 of the 14
+free tiles**, which 022-A never stated in one place and which leaves no margin
+for a second sigil set or anything M5 wants. Dropping the pose artwork brings
+the **combined** new CHR cost to **7 of 14** (§11.4).
+
+| | |
+|---|---|
+| CHR | **0 tiles** |
+| OAM | **0** — and parking frees sprites in exactly the frames where the party is losing |
+| readability | the panel is **where a player already looks for HP**; the name and figure go to zero together |
+| identity | carried by the **palette and the panel name**, not by slot-based artwork — the distinction the assignment asks for survives intact |
+
+**Revival** restores the normal pose and the panel figure. Final artwork is
+M5's, and if M5 wants a fallen pose the 7 remaining tiles can hold one.
 
 **Revival** restores the normal pose and the panel figure. Final artwork is
 M5's.
@@ -2123,41 +2609,75 @@ combatant.**
 | **reaction feedback** | on consumption the sigil is **replaced for 8 frames by a single shared "burst" tile**, then removed. One more tile |
 | **immediate removal** | `cb_mark = BT_NO_MARK` removes it on the next frame, because the draw is derived |
 
-**CHR cost: 7 tiles of the 14 free** (6 sigils + 1 burst). **Zero queue
-bytes** — sigils are sprites.
+### The UNIFIED CHR and OAM ledger — 022-A.1 finding 8
 
-**The eight-simultaneous-marks worst case** [CALCULATED]:
+022-A reported "7 tiles" as D8's cost **while also** proposing a 6-tile KO
+pose. The real total was **13 of 14**, never stated in one place.
 
-| | sprites |
-|---|--:|
-| party members, 4 × 16×24 | **24** |
-| current measured OAM occupancy | **28** of 64 |
-| **8 mark sigils, 8×8** | **+8** |
-| all-target selection pointers, up to 4 | **+4** |
-| **total** | **40 of 64** |
+**Validated against the existing allocations** [MEASURED]:
 
-**OAM is comfortable.** **Per-scanline is not, and this is the one genuine
-rendering risk.**
+| sprite tile index | status |
+|---|---|
+| 0–239 | the four 16×24 character designs (10 poses each) and interface artwork |
+| **240** | **`BT_TILE_IND_CURSOR`** — the selection pointer |
+| **241** | **`BT_TILE_IND_MARK`** — the **rejected** orange Resonance icon, retained in CHR and **not used** |
+| **242–255** | **free, 14 contiguous tiles** |
+| 48–49, 108–109, 168–169, 228–229 | blank 2-tile interior gaps, one per character design |
 
-The party's **28-pixel vertical stagger against a 24-pixel sprite** means no
-two party members share a scanline, so the party contributes **at most 2
-sprites** to any line [existing, compile-time-enforced]. But enemies are
-background tiles whose **tops can be at the same height**: a formation of four
-same-size enemies in a row has four mark anchors on **the same scanline**.
+| item | tiles | indices |
+|---|--:|---|
+| six Resonance mark sigils | **6** | 242–247 |
+| one shared burst — **BOTH** the Resonance reaction **and** the damage impact (§11.1), drawn 4× with OAM H/V flips to make a 16×16 | **1** | 248 |
+| party KO artwork | **0** | **dropped** (§11.3) |
+| **total new** | **7** | **7 of 14 remain** |
+
+**Zero queue bytes** — sigils and bursts are sprites.
+
+### Worst-case per-scanline occupancy — the comprehensive inventory
+
+022-A counted marks and pointers only. The complete list of what can occupy a
+scanline in a battle frame:
+
+| source | sprites | vertical extent |
+|---|--:|---|
+| four party members, 16×24, **28-px stagger** | 24 | 3 bands each; **no two members share a band** (compile-time enforced) |
+| **ready displacement**, 8 px | 0 extra | **moves** a member's bands by one — so it can push a member into a neighbour's mark band |
+| eight mark sigils, 8×8 | 8 | 1 band each |
+| all-target pointers, up to 4 | 4 | 1 band each |
+| **damage impact burst**, 16×16 | **4** | 2 bands, 2 sprites per band |
+| KO presentation | **0** | the sprite is parked |
+| **total possible** | **40 of 64** | |
+
+**OAM is comfortable at 40 of 64.** Per-scanline is not.
 
 ```
-worst case on one scanline:
-  4 enemy mark sigils          4
-  4 all-target pointers        4
-  party sprite on that line    2
-                             ---
-                               10   -- against the hardware's 8
+unstaggered worst band:
+  4 enemy mark sigils                         4
+  4 all-target pointers                       4
+  2 sprites of one party member (16 px wide)  2
+  2 sprites of a damage impact burst          2
+                                            ---
+                                             12   against the hardware's 8
 ```
 
-**Two of the four-sprite-per-scanline budget the project already observes
-would be exceeded, and the result is dropped sprites, not slowdown.**
+**022-A reported 10; the true figure is 12**, because it omitted the impact
+burst and the ready displacement's band shift. The 9th sprite on a line is
+**dropped silently** — no fault, no slowdown, only missing graphics, which is
+exactly the class of defect that reaches a playtest.
 
-**The fix is placement, enforced at build time** [PROPOSED, condition C4]:
+### Compile-time validation versus an exact runtime oracle — BOTH
+
+| | compile-time `validate_battle` | runtime per-scanline oracle |
+|---|---|---|
+| proves | **no formation can be authored** whose mark anchors, pointer positions and party bands collide | what a **particular frame** actually drew |
+| fails | at build time, naming the formation | during qualification, on a sampled frame |
+| blind spot | **transient effects whose position depends on play** — the impact burst follows the *struck* enemy | **only sees frames it sampled** |
+
+**Neither substitutes for the other** — the same three-oracle rule the project
+already applies, and this is condition **C5**.
+
+**The fix is placement, enforced at build time, PLUS the runtime oracle**
+[PROPOSED, condition C5]:
 
 1. **`mark_anchor_y` is a per-enemy field** (§10.1), so a formation's four
    anchors can be **staggered vertically by at least 8 pixels**.
@@ -2170,9 +2690,19 @@ would be exceeded, and the result is dropped sprites, not slowdown.**
    same kind of rule as the existing party-stagger check, which is the
    precedent for enforcing a scanline property at compile time.
 
-With staggering, the worst line carries **1 sigil + 1 pointer + 2 party
-sprites = 4**, which is exactly the budget the project already measures and
-accepts.
+3. **`validate_battle`'s static check requires at least 4 FREE sprite slots in
+   every 8-px band** of every formation in every environment, computed over
+   mark anchors, pointer anchors and the party **including the ready-displaced
+   position** — so a 4-sprite transient burst can always land.
+
+With staggering the worst line carries **1 sigil + 1 pointer + 2 party sprites
+= 4**, and the constructed worst case with a burst reaches **≤ 6**, keeping
+**2 slots of genuine margin** below the hardware's 8.
+
+**The hardware limit is 8 sprites per scanline. The project's conservative
+working limit is 4**, which is what the accepted record measures today; the
+proposal targets **≤ 6 in the deliberately constructed worst case** and says so
+rather than claiming it stays at 4.
 
 **Placement sketch** (MEADOW, four small enemies; `·` = 8-pixel band):
 
@@ -2290,8 +2820,8 @@ where the RNG contract is established and it is independently testable.
 
 | stage | resource implication | targeted tests | acceptance | escalate if |
 |---|---|---|---|---|
-| **F.1** | bank 4: −3,102 data, +~300 code; **+8 B RAM if D2 approved**; overlay 0 new bytes | host: the 13 existing overlay assertions **plus** new containment for every combat alias; window-B mapping; `HostBaselineRamAddresses` unchanged | ROM builds; resource verdict **HELD**; window B restored after a battle; **all 1,287 existing tests pass** | bank 4 free after relocation is below 4,000 B; any pre-existing RAM address moves |
-| **F.2** | ~900 B bank 4 | deterministic RNG from a fixed seed; `rng_calls` pinned; rejection-sampling distribution over 10⁶ draws; eligibility with empty/KO slots; round transitions | initiative is reproducible from a seed; **no eligible actor** terminates | the RNG costs more than 100 cycles per draw; a distribution test shows > 0.5% bias |
+| **F.1** | bank 4: **−3,365 data** (both blocks), +~300 code incl. ~200 of relocation overhead; **bank 5 established**; **+8 B RAM if D2 approved**; overlay 0 new bytes | host: the 13 existing overlay assertions **plus** new containment for every combat alias; **window-B mapping before `battle_init_state` and held through `battle_fade_out`**; window A is 4 **or 5** and nothing else at a frame boundary; `HostBaselineRamAddresses` unchanged | ROM builds; resource verdict **HELD**; window B is bank 1 before the first map read on return; **all 1,287 existing tests pass**; **the water-vblank margin RE-MEASURED and reported** | bank 4 free after relocation is below 4,000 B; any pre-existing RAM address moves; **the water-vblank margin falls below ~100 cycles** |
+| **F.2** | ~900 B **bank 5** | **generator selected against a MEASURED cycle count and a verified period** (§7.12); deterministic RNG from a fixed seed; `rng_calls` pinned per fully specified scenario; rejection distribution over 10⁶ draws at **n = 86**, the worst supported range; eligibility with empty/KO slots; round transitions | initiative is reproducible from a seed; **no eligible actor** terminates; **initiative saturates at 255 and does not wrap** | the chosen generator exceeds **450 cycles** per draw; a distribution test shows > 0.5% bias |
 | **F.3** | ~1,400 B | damage arithmetic boundaries (0, 1, 9,999, saturation); **cost deducted exactly once**; **action not executed twice**; minimum-damage clamp | worst battle frame idle **> 10,000 cycles**; queue high-water ≤ 84 | idle falls below 8,000; any arithmetic overflows 16 bits |
 | **F.4** | ~1,000 B | group halving and its rounding; cost kinds incl. HP-cost floor of 1; multi-hit; invalidated targets | a group spell pays one cost and halves per target | the four-target group action cannot resolve inside the frame budget |
 | **F.5** | ~1,000 B code + ~1,200 B resources | every status's lifecycle; simultaneous and mutually exclusive statuses; duration nibble bounds; weighted AI selection; boss phase thresholds; **AI cannot read `bt_cmd`** | five simultaneous effects behave; the phased boss transitions | a status needs a fifth storage byte; AI needs state the overlay cannot hold |
@@ -2302,6 +2832,37 @@ where the RNG contract is established and it is independently testable.
 > **The full formal gate runs at F.8, not after every change.** Iterate with
 > `make test-quick`; each stage runs its own targeted tests plus the host
 > suite. A 1,287-test gate per stage would cost more than the implementation.
+
+### 13.1a Cumulative bank forecast — 022-A.1 finding 10
+
+**The §5.1 subsystem estimate (3,610–5,150) and these staged figures (6,300)
+disagreed, and the staged total is the honest one** — §5.1 omitted F.1
+plumbing, relocation overhead and per-subsystem presentation hooks.
+**Adopted: 6,300, band 5,600–7,000.**
+
+Under **relocation alone** (code 2,655, free 5,537) it **overflows in F.6**:
+
+| after | added | bank 4 used | free |
+|---|--:|--:|--:|
+| baseline | — | 2,655 | 5,537 |
+| F.1 | +300 | 2,955 | 5,237 |
+| F.2 | +900 | 3,855 | 4,337 |
+| F.3 | +1,400 | 5,255 | 2,937 |
+| F.4 | +1,000 | 6,255 | 1,937 |
+| F.5 | +1,000 | 7,255 | 937 |
+| **F.6** | +1,200 | **8,455** | **−263** |
+| F.7 | +500 | 8,955 | **−763** |
+
+Under **relocation + bank 5** (§5.6), combat logic goes to bank 5 and bank 4
+keeps presentation plus F.6's ~400 bytes of hooks:
+
+| bank | used at F.8 | of 8,192 |
+|---|--:|--:|
+| 4 — presentation | **3,055** | 37.3% |
+| 5 — combat logic (incl. ~200 duplicated helpers) | **5,900** | 72.0% |
+| window B — relocated 3,365 + demo tables 2,668 | **6,033** | 73.6% |
+
+**Every bank has real margin, and no fixed-bank capacity is consumed.**
 
 ### 13.2 Demonstration-specific tests needing revision
 
@@ -2402,10 +2963,43 @@ must **execute a nonzero number of tests** — both enforced from the gate by
 | 42 | `combat_ai_peek` | let AI read `bt_cmd` | an AI-isolation test | the weighted-selection test |
 | 43 | `combat_scanline` | place two mark anchors in one 8-pixel band | the compile-time `validate_battle` check | every runtime test — **the defect must be caught at build time** |
 
+**Six more, for the 022-A.1 findings:**
+
+| # | control | the defect | must FAIL | must PASS |
+|--:|---|---|---|---|
+| 44 | `combat_react_before_negation` | commit the reaction before evaluating immunity | **§9.11 claim 6 / CE-1** — an immune target loses its mark | the ordinary reaction test |
+| 45 | `combat_mark_after_ko` | apply a mark without the still-alive guard | **claim 7 / CE-2** — a mark on a KO'd target | the KO test |
+| 46 | `combat_multihit_collapse` | represent targets as a bitmask instead of `act_tseq` | the repeated-random-target **hit-count** test | the single-target multi-hit test |
+| 47 | `combat_init_overflow` | non-saturating initiative add | the initiative width test at AGI 255 | ordinary initiative ordering |
+| 48 | `combat_single_target_palette` | flash palette 2 on a **single**-target hit | a **rendered** oracle showing the ground changed | the **group**-action flash test |
+| 49 | `combat_removal_stride` | emit an enemy's tiles as one contiguous run | the restored-background **rendered** oracle **and** a queue-refusal count | the tile-index test |
+
 **Control 41 is the sharpest** and is modelled on M2-D's flat-filler control,
 where **every tile index was correct and only rendered pixels saw the defect**.
 Control 43 is the inverse: a defect that must be impossible to build rather
 than detectable at runtime.
+
+**Control 48 is the finding-6 control and must be rendered-pixel based.** A
+tile-index or palette-register oracle would **pass**, because the palette write
+*is* the intended mechanism for group actions — only the ground's pixels
+distinguish the two cases. **Control 49 mirrors the flat-filler control
+again**: with a contiguous run the tile indices written are *correct* and the
+destination addresses are wrong, so only rendered output and the refusal
+counter see it.
+
+**Four more coverage areas this revision requires:**
+
+* **per-scanline occupancy** under the deliberately constructed worst case —
+  eight marks, all-target selection, a struck enemy and a displaced actor at
+  once — **plus** the static `validate_battle` band check. Two oracles,
+  neither substituting (condition C5);
+* **RNG consumption as a protocol**: `rng_calls` asserted for fully specified
+  scenarios including a miss, an immune target, a multi-hit and an AI turn;
+* **the window-B mapping lifecycle**: mapped before `battle_init_state`, held
+  through `battle_fade_out`, bank 1 before the first map read on return, and
+  window A **4 or 5 and never anything else** at a frame boundary;
+* **outcome independence from `act_tseq` order**: a group action producing
+  simultaneous defeat must report DEFEAT whatever order the entries hold.
 
 ---
 
@@ -2414,17 +3008,24 @@ than detectable at runtime.
 **Local to M2-F. These identifiers do not overwrite historical decision
 records (`docs/decisions/0001`–`0005`).** None is approved by this assessment.
 
+> **REVISED under 022-A.1.** D1, D3, D4, D5, D6, D8 and D10 all changed; D3
+> and D8 **materially**. The deltas are tabulated in
+> `M2F_ASSESSMENT_RECONCILIATION.md` §"Revised decision register" and are
+> reflected in the entries below.
+
 ### D1 — Combat memory representation and overlay layout
 
-**Recommended**: structure-of-arrays, **19 per-combatant arrays of 8 plus 65
-bytes of singletons = 217 of 288**, with party HP/MP updated **directly** and
-maximum HP/MP **derived**. §4.
+**Recommended**: structure-of-arrays, **19 per-combatant arrays of 8 plus 75
+bytes of singletons = 227 of 288**, with party HP/MP updated **directly** and
+maximum HP/MP **derived**. §4. **Revised +10 bytes**: `act_tmask` replaced by
+`act_tseq` (8) plus `act_react_done`, `act_apply_done` and `act_done`, because
+an 8-bit mask cannot represent repeated hits on one target.
 
 | | |
 |---|---|
 | alternatives | (a) stage party HP/MP in the overlay — +24 bytes and a writeback that can be missed; (b) array-of-structures — a 19-byte stride needs a multiply per access; (c) cache maximum HP/MP — +16 bytes and a cache that can disagree |
 | tradeoffs | direct update means an aborted battle persists damage. Deriving maxima costs a side branch per access |
-| resources | **217 of 288 bytes, 71 spare** [CALCULATED]. Zero new permanent RAM |
+| resources | **227 of 288 bytes, 61 spare** [CALCULATED]. Zero new permanent RAM |
 | risks | the layout is proposed, not implemented; a missed field would consume spare bytes |
 | **authorization requested** | the layout, the direct-update decision and the derivation decision |
 
@@ -2441,15 +3042,23 @@ maximum HP/MP **derived**. §4.
 
 ### D3 — Combat banking and execution model
 
-**Recommended**: **relocate the 3,102 bytes of generated battlefield data from
-bank 4 to a resource bank read through window B**, keep combat code in bank 4
-beside the presentation, and keep **one scene-level far call per frame with no
-nesting**. §5.
+**Recommended, MATERIALLY REVISED**: **relocate ALL 3,365 bytes of bank-4
+data** to a resource bank read through window B, **map it before
+`battle_init_state` and hold it through `battle_fade_out`**, **and establish a
+second switchable bank (bank 5) for combat logic with the single per-frame far
+call ALTERNATING its target**. §5.3, §5.4, §5.6.
+
+022-A recommended relocation alone and had the call graph wrong: the battle
+loop lives **inside `battle_enter`** and **calls no `water_tick`**. With the
+corrected 6,300-byte estimate, relocation alone **overflows bank 4 in F.6 by
+763 bytes**, and the 133-byte bank-63 relief valve is **unavailable** because
+022-A.1 §10 forbids additional fixed-bank consumption.
 
 | | |
 |---|---|
-| alternatives | (a) a second battle bank — needs two far calls per frame or nesting, both forbidden/unqualified; (b) combat in fixed bank 63 — fits, but spends the scarcest capacity in the project; (c) a multi-frame dispatcher — unnecessary at 19,873 idle cycles |
-| resources | bank 4 free **2,172 → 5,274** against a combat estimate of **3,610–5,150** [MEASURED + CALCULATED]. Restoration costs **no new code**: `load_scene` already calls `world_configure_banks` |
+| alternatives | (a) relocation alone — **overflows in F.6**; (b) combat in fixed bank 63 — **forbidden** by 022-A.1 §10; (c) cut ~630 bytes of scope, defer F.6's Resonance presentation, or reduce the ability and status set — **all three reduce approved functionality** |
+| cost of the recommendation | the battle interface updates on **alternate frames**, ~30 Hz. Acceptable for turn-based play with no real-time input; **nobody has seen it** (U2). OAM is unaffected — the NMI DMAs the shadow every frame. Shared helpers duplicate into bank 5 (~200 B) rather than using bank 63 |
+| resources | bank 4 free **2,172 → 5,537** against the adopted **6,300** estimate — **short by 763**, hence bank 5. Under C2: bank 4 **3,055**, bank 5 **5,900**, window B **6,033**, all of 8,192 [MEASURED + CALCULATED]. Window-B restoration costs **no new code**: `load_scene` calls `world_configure_banks` before `world_load_map` |
 | premise, measured | **0 window-B reads across 192 battle frames**, against **1,158 over 60 exploration frames** as the discriminating control [MEASURED] |
 | risks | **R1**: the pessimistic estimate leaves 124 bytes. Relief: move the 263-byte string block too, or `bt_fade_apply`'s 133 bytes to bank 63 |
 | **authorization requested** | the relocation and the execution model |
@@ -2464,16 +3073,23 @@ contractual consumption order**.
 | | |
 |---|---|
 | alternatives | (a) multiplicative damage — explodes at high statistics; (b) an 8-bit LFSR — a 255-step period would visibly cycle; (c) `% n` range reduction — a measurable low-value bias over thousands of rolls |
-| resources | ~810–1,150 bytes of bank 4; **5 overlay bytes** |
-| risks | every constant is provisional; real balance needs M2-G's encounter set |
-| **authorization requested** | the formulas, widths, order, bounds and the RNG strategy. **The constants are provisional** |
+| resources | ~810–1,150 bytes of **bank 5**; **5 overlay bytes** |
+| revised | **saturating** initiative (a plain add reaches 278 in a byte); **signed** intermediates for accuracy, status and flee; **clamp after each multiplicative stage**; `rng_range` specified for **n ≤ 100**, worst case n = 86 at 32.8% rejection; xorshift32 estimated at **~356 cycles, band 300–420** [CALCULATED] — 022-A's "40–60" was wrong by ~8×; consumption restated as a **protocol**, not a fixed count |
+| risks | every constant is provisional; real balance needs M2-G's encounter set; **the generator choice is deferred to F.2 against a measured cycle count and a verified period** |
+| **authorization requested** | the formulas, widths, signedness, clamp order, bounds and the RNG strategy. **The constants are provisional and the generator is not yet chosen** |
 
 ### D5 — Turn, action and status lifecycle
 
-**Recommended**: §6's machines and §8's status contract, with **`act_committed`
-and `act_cost_paid`** as the double-execution and double-cost guards, durations
-ticked **per round at round init**, and statuses stored in **mutually exclusive
-groups** so an illegal combination is unrepresentable.
+**Recommended, REVISED**: §6's machines and §8's status contract, with
+**`act_committed`, `act_cost_paid` and `act_done`** as the guards, durations
+ticked **per round at round init**, statuses in **mutually exclusive groups**,
+**and all eight of §8.5a's lifecycle decisions** — Defend on the next
+**scheduled** turn; revival ineligible for the current round via `cb_flags`
+bit 7; Confusion **autonomous**; Poison/Blind duration-in-battle and
+flag-outside; the outcome evaluated **once after the whole action** so it is
+independent of target order; cancellation confined to the current actor;
+invalidation handled differently before and after commitment; **enemy MP-cost
+abilities refused by the asset compiler**.
 
 | | |
 |---|---|
@@ -2484,19 +3100,29 @@ groups** so an illegal combination is unrepresentable.
 
 ### D6 — Resonance resolution contract and balance
 
-**Recommended**: §9 in full. Two precedence decisions need Headquarters
-specifically:
+**Recommended, REVISED**: §9 in full. **Four** precedence decisions need
+Headquarters:
 
-1. **Reaction is checked BEFORE application** (§9.3) — without this, an action
-   can apply a mark and immediately consume it.
-2. **A refresh REASSIGNS creator identity** (§9.5) — one rule instead of two,
+1. **NEGATION is evaluated BEFORE any reaction is committed** (§9.3) — 022-A
+   consumed the mark first, so an immune target lost a mark it should have
+   kept. **This was a real defect.**
+2. **KO is applied BEFORE mark application** — a mark can never outlive its
+   bearer.
+3. **Reaction is checked BEFORE application** — without this, an action can
+   apply a mark and immediately consume it.
+4. **A refresh REASSIGNS creator identity** (§9.5) — one rule instead of two,
    and the alternative permits a self-combo through refresh.
+
+Plus the eligibility rule: **the first SUCCESSFUL QUALIFYING hit per target
+governs**, tracked by `act_react_done` / `act_apply_done`, not by hit index —
+022-A's `H == 1` guard forfeited Resonance whenever hit 1 of a multi-hit
+missed.
 
 | | |
 |---|---|
 | constants | base **20–50** resource-defined, `+ floor(LCK/2)`, **`MARK_CAP` 85**, **`GROUP_MARK_MALUS` 20**, reaction bonus **×5/4 to ×3/2** |
 | alternatives | apply-then-react (rejected, §9.11 claim 2); creator preserved on refresh (rejected, §9.5); reaction ×2 (rejected — the assignment's range and §9.10's exploit analysis both argue against) |
-| resources | 16 overlay bytes; ~500–700 bytes of code; 72–120 bytes of combination table; **7 CHR tiles** |
+| resources | 16 overlay bytes + the 11 from finding 3; ~500–700 bytes of **bank 5**; 72–120 bytes of combination table; **6 CHR tiles** (the 7th, the burst, is shared with the damage impact) |
 | risks | §9.10's two-actor alternation; mitigated by the roll, consumption-without-replacement, the modest bonus, cost, **and a compile-time rule refusing a free ability with `mark_base > 25`** |
 | **authorization requested** | the algorithm, the transition table, both precedence decisions, the constants and the validation rule |
 
@@ -2509,24 +3135,28 @@ demo-sized tables**.
 | | |
 |---|---|
 | alternatives | (a) variable-length records — smaller, but no `abs,x` indexing; (b) narrow indices — re-architecting to grow content later; (c) scripted AI bytecode — an interpreter, and the design says resource-defined, not programmable |
-| resources | **~2,668 bytes** at demo sizes, **~6,060** at maximum index widths. With 3,102 bytes of relocated data, **5,770 of 8,192** [CALCULATED] |
+| resources | **~2,668 bytes** at demo sizes, **~6,060** at maximum index widths. With 3,365 bytes of relocated data, **6,033 of 8,192** [CALCULATED] |
 | risks | **R2**: the maximum table sizes do not fit beside the battlefield data. The tables must be sized from authored content, as `RESMAP` already is |
 | **authorization requested** | the formats, the limits, the validation rules and demo-sized tables |
 
 ### D8 — Presentation and CHR strategy
 
-**Recommended**: palette-flash damage reaction via `bt_ehit`; defeated enemies
-restored from the **existing un-composited battlefield tiles** through a
-multi-frame `q_plan`; **parked sprite plus one shared 6-tile fallen pose** for
-party KO; **persistent 8×8 sprite sigils** from the 14-tile free run; and a
-**compile-time scanline-stagger check in `validate_battle`**.
+**Recommended, MATERIALLY REVISED**: a **4-sprite impact burst** for
+single-target damage via `bt_ehit` — **the palette-flash recommendation is
+WITHDRAWN**, because all four enemies use background palette 2 and so does the
+entire ground; a global palette flash is **retained for group actions only**.
+Defeated enemies restored from the existing un-composited battlefield tiles
+through a **row-aware** multi-frame schedule. **Party KO has no sprite
+artwork** — parked sprite plus the status panel. **Persistent 8×8 sprite
+sigils** at tiles 242–247 with a shared burst at 248. **Both** a compile-time
+band check **and** a runtime per-scanline oracle.
 
 | | |
 |---|---|
 | alternatives | damage: tile shift, sprite overlay, CHR swap — all rejected on queue or sprite cost; KO: four distinct poses (**does not fit** — 24 tiles against 14 free), or no sprite at all; sigils: background glyphs (would fight the streamer's nametable ownership and cost queue bytes every frame) |
-| resources | **7 CHR tiles of the 14 free** at sprite indices 242–255; OAM **40 of 64** worst case; **8 queue bytes** for a flash, **52** per clearing frame; zero queue bytes for sigils [CALCULATED from MEASURED CHR and OAM] |
-| risks | **R3**: the eight-mark worst case reaches **10 sprites on one scanline** without staggering. The compile-time check is the mitigation and **condition C4** |
-| **authorization requested** | all four mechanisms and the new `validate_battle` rule |
+| resources | **7 CHR tiles of the 14 free**, indices 242–248 — **022-A reported 7 while also proposing a 6-tile KO pose, i.e. 13 of 14**; OAM **40 of 64** worst case; **0 queue bytes** for the impact and sigils; removal **44 B** (small), **172 B / 3 frames** (boss), **176 B / 4 frames** (a four-enemy wipe) [CALCULATED from MEASURED CHR, OAM and the queue format] |
+| risks | **R3**: the constructed worst case reaches **12 sprites on one scanline**, not 10 — 022-A omitted the impact burst and the ready displacement's band shift. Mitigated by the static band check **and** the runtime oracle, **condition C5** |
+| **authorization requested** | all four mechanisms, the new `validate_battle` rule, and the retention of a global flash **for group actions only** |
 
 ### D9 — M3 dependency boundaries and outcome interfaces
 
@@ -2545,9 +3175,11 @@ save integration.
 
 ### D10 — Implementation sequence and qualification strategy
 
-**Recommended**: §13's nine stages with the banking relocation in **F.1**, and
-§14's coverage and **14 new negative controls (30–43)**, with the **full formal
-gate reserved for F.8**.
+**Recommended, REVISED**: §13's nine stages with the relocation **and bank 5**
+established in **F.1**, the adopted **6,300-byte** estimate with §13.1a's
+cumulative per-bank forecast, §14's coverage and **20 new negative controls
+(30–49)**, with the **full formal gate reserved for F.8** and the water-vblank
+remeasurement an **F.1 escalation condition**.
 
 | | |
 |---|---|
@@ -2564,9 +3196,11 @@ gate reserved for F.8**.
 
 | # | risk | severity | mitigation |
 |--:|---|---|---|
-| **R1** | **Combat code may not fit even after relocation.** The estimate is 3,610–5,150 against 5,274 available; the pessimistic end leaves **124 bytes** | **high** | two relief valves measured and held in reserve: the 263-byte interface string block follows the data to window B, and `bt_fade_apply`'s 133 bytes move to bank 63 (3,709 free). Stage F.1's escalation condition is "bank 4 free below 4,000 after relocation" |
+| **R1** | **Combat code does NOT fit after relocation alone.** The corrected estimate is **6,300** (band 5,600–7,000) against **5,537** available — short by **763** at F.7, overflowing during **F.6**. 022-A's two relief valves are gone: the 263-byte string block is now counted inside the 3,365, and the bank-63 move is **forbidden** by 022-A.1 §10 | **high** | **condition C2: bank 5 for combat logic with an alternating far-call target** (§5.6), which preserves one call per frame and no nesting and spends no fixed capacity. Under it bank 4 ends at 3,055 and bank 5 at 5,900, both of 8,192. If Headquarters declines, the alternatives all **reduce approved functionality** |
+| **R7** | **The battle interface would update on alternate frames** under C2 — ~30 Hz. Acceptable in principle for turn-based play; **no one has seen it** | medium | measured during F.1 with the alternating dispatcher in place, before any combat depends on it. OAM is unaffected because the NMI DMAs the shadow every frame |
+| **R8** | **A single-target palette flash would misrepresent the recipient** — all four enemies share palette 2 with the whole ground | medium | the mechanism is a **4-sprite impact burst**; the global flash is retained **for group actions only**, and negative control 48 breaks exactly the misuse with a **rendered** oracle |
 | **R2** | **Maximum-width resource tables do not fit beside the relocated battlefield data** — 9,162 of 8,192 | medium | size tables from authored content with wide index widths, as `RESMAP` already does: demo sizes give 5,770 of 8,192 |
-| **R3** | **Eight simultaneous marks plus all-target pointers reach 10 sprites on one scanline** against the hardware's 8 | **high** | per-enemy `mark_anchor_y`, opposite-side pointer anchoring, and a **compile-time** `validate_battle` stagger check. Control 43 requires the defect be unbuildable |
+| **R3** | **The constructed worst case reaches 12 sprites on one scanline** against the hardware's 8 — four sigils, four pointers, two party sprites and two of a damage burst. 022-A reported 10, omitting the burst and the ready displacement's band shift | **high** | per-enemy `mark_anchor_y`, opposite-side pointer anchoring, a **compile-time** `validate_battle` band check requiring ≥ 4 free slots per band, **and** a runtime per-scanline oracle on a deliberately constructed frame. Target **≤ 6**, two below the hardware limit. Control 43 requires the authored case be unbuildable |
 | **R4** | **The temporary ITEM adapter outliving its label**, and being read as an inventory | medium | fixture-only storage in overlay spare bytes; a host test asserting absence from the production build; explicit wording about what may and may not be claimed |
 | **R5** | **M2-D's "no mechanic exists" tests will be contradicted**, and deleting them would silently drop real coverage | medium | §13.2 names each one and what must be preserved. Narrow, never delete |
 | **R6** | **`config/engine-demo.json`'s CHR table is stale** — it understates two background banks and calls occupied units 22–23 unallocated. A future allocation could collide | medium | §3.4 records the measured truth. **Not corrected here** — §4 of the assignment forbids silently modifying allocation policy. Recommended as a documentation change in F.1 |
@@ -2578,45 +3212,88 @@ gate reserved for F.8**.
 * **No combat code exists**, so every cost attributed to combat is an estimate
   derived from comparable modules.
 * **The water-vblank margin was not re-measured.** It is quoted from the
-  accepted record at **109 cycles**, and D3's relocation will move bank 62/63
-  layout — the exact change that moved it 111 → 109. **F.1 must re-measure
-  it.**
+  accepted record at **109 cycles**, and D3 now moves **more** code than
+  relocation alone — the exact kind of change that moved it 111 → 109. **F.1
+  must re-measure and report it, and escalate below ~100 cycles.**
+* **The exit-path window-B measurement does not separate** `battle_fade_out`
+  and `battle_restore` from `load_scene`. The attribution rests on the
+  **fade-in** path measuring zero, since both call the same
+  `battle_apply_palettes` (uncertainty U4).
+* **The 6,300-byte code estimate is calculated from comparable modules, not
+  measured.** If it is 30% low, bank 5 still holds it; if it doubles, it does
+  not.
+* **The xorshift32 cost is calculated, not measured**, and the generator choice
+  is deferred to F.2.
+* **The per-scanline worst case is constructed by reasoning.** Whether a real
+  formation can reach 12 depends on authored geometry nobody has authored yet.
 * **The 21-byte battle stack depth is deeper than the accepted 16-byte
   sample** and is still a sample, not a bound.
 * **Balance is analysed, not tested.** Real balance needs M2-G's encounters.
 
 ### Changed files, and working-tree status
 
+**022-A's commit `7b5cece` contained SEVEN files and §16 listed five** —
+022-A.1 finding 11.1. The complete inventory, 022-A plus this revision:
+
 | file | kind |
 |---|---|
-| `docs/milestones/M2F_ARCHITECTURAL_ASSESSMENT.md` | **new** — this assessment |
-| `tools/measure_battle_frame.py` | **new** — read-only measurement, non-production evidence |
-| `evidence/m2f-assessment/chr_occupancy.txt` | **new** — measured |
-| `evidence/m2f-assessment/prg_occupancy.txt` | **new** — measured |
-| `evidence/m2f-assessment/battle_frame.txt` | **new** — measured |
+| `docs/milestones/M2F_ARCHITECTURAL_ASSESSMENT.md` | 022-A, **revised here** |
+| **`docs/milestones/M2F_ASSESSMENT_RECONCILIATION.md`** | **new** — the 022-A.1 finding-by-finding record |
+| `tools/measure_battle_frame.py` | 022-A — read-only measurement |
+| `tools/probe_window_b.py` | 022-A — read-only measurement **(omitted from 022-A's §16)** |
+| **`tools/probe_window_b_lifecycle.py`** | **new** — read-only, covers the phases the first probe missed |
+| `evidence/m2f-assessment/chr_occupancy.txt` | 022-A — measured |
+| `evidence/m2f-assessment/prg_occupancy.txt` | 022-A — measured |
+| `evidence/m2f-assessment/battle_frame.txt` | 022-A — measured |
+| `evidence/m2f-assessment/window_b_reads.txt` | 022-A — measured **(omitted from 022-A's §16)** |
+| **`evidence/m2f-assessment/window_b_lifecycle.txt`** | **new** — measured |
 
 **No production assembly, linker configuration, build rule, asset, test or
-existing tool was modified.** No production RAM was allocated. The overlay
-contract is untouched. Dormant allocations were not reclaimed. No release
-package was modified. The accepted production ROM is **byte-identical** at
-`3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba`. Nothing was
-merged, tagged, rewritten or published.
+existing tool was modified.** No production RAM was allocated, no overlay
+expansion, no resource relocation, no CHR allocation. Dormant allocations were
+not reclaimed. No release package was modified. The accepted production ROM is
+**byte-identical** at
+`3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba`.
+
+**This assessment performed no merge, tag, history rewrite or push.** Remote
+publication is the Executive's, and **the state of any remote branch is outside
+this assessment's evidence** — 022-A's §16 claimed "nothing was published",
+which is a claim about remote state this work neither controls nor
+established. For the record, from **locally cached refs only**: `origin/main`
+is at `e1b1758`, the accepted revision, and `m2f-assessment` is a local
+branch.
 
 ---
 
-## VERDICT: CONDITIONALLY FEASIBLE
+## VERDICT: CONDITIONALLY FEASIBLE — six conditions
 
 Functional turn-based combat and Resonance fit the accepted architecture, with
-real margin on the two resources everyone expected to bind: **217 of 288
+real margin on the two resources everyone expected to bind: **227 of 288
 overlay bytes** and **19,873 of 29,781 cycles in the worst measured battle
-frame**. The binding constraint is **fixed PRG capacity in bank 4**, and it is
-resolved by relocating **3,365 bytes of data** that have no reason to occupy an
-executable bank.
+frame** [MEASURED].
 
-**Conditional on five Headquarters decisions**, all named in §1: the bank-4
-data relocation (C1/D3), the 8-byte RES/LCK allocation (C2/D2), the two
-Resonance precedence rules (C3/D6), the compile-time scanline stagger check
-(C4/D8) and the explicitly temporary ITEM adapter (C5/D9).
+**The binding constraint is switchable PRG**, and 022-A.1 sharpened it:
+relocating bank 4's **3,365 bytes of data** is necessary but **not
+sufficient** against the corrected **6,300-byte** estimate, which overflows
+bank 4 during M2-F.6. The resolution is a **second switchable bank with an
+alternating far-call target** — and switchable PRG is the one resource this
+project has in abundance: **banks 2–61 hold 466,944 unused bytes**, reached by
+an ABI already qualified at depth 1.
+
+**No finding in the 022-A.1 review touched a resource that is actually
+scarce.** Internal RAM, the overlay, the frame and CHR all absorbed their
+corrections.
+
+**Conditional on six Headquarters decisions**, all named in §1: relocating all
+3,365 bytes (C1/D3), **the second switchable bank** (C2/D3), the 8-byte
+RES/LCK allocation (C3/D2), the **four** Resonance precedence rules plus the
+first-successful-qualifying-hit eligibility rule (C4/D6), **both** the
+compile-time band check and the runtime per-scanline oracle (C5/D8), and the
+explicitly temporary ITEM adapter (C6/D9).
+
+**What would make it NOT feasible**: refusing both C1 and C2, which leaves
+2,172 bytes for 6,300 bytes of combat code with no relief valve that does not
+consume fixed bank 63.
 
 **Stopping at the architectural review gate.** This assessment is submitted to
 the M2-F Milestone Manager for review and escalation to Project Headquarters.
