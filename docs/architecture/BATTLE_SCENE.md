@@ -317,8 +317,11 @@ the whole of the available contrast and widening the shape was the only lever.
 **Two cues, and the name highlight is the primary one.** There is no arrow —
 020-E §4.1 removed it, and the `ind_active` icon with it.
 
-1. **The ready position.** The acting member stands `BT_READY_OFFSET` = 8
-   pixels toward the enemies. A presentation offset only: `bt_party_x` is
+1. **The ready position — APPROVED as the secondary cue.** The acting member
+   stands `BT_READY_OFFSET` = 8 pixels toward the enemies. The Executive
+   approved the eight pixels explicitly and confirmed the **name highlight is
+   the primary indicator**; the 16-pixel displacement, extra stance and
+   acting-character message that 020-E.1 §2 withdrew were never built. A presentation offset only: `bt_party_x` is
    never written, so the front/back row assignment is untouched and the offset
    applies equally to either row. It is withdrawn during the animation, which
    owns the position (§8) — compounding the two would make the advance start
@@ -383,9 +386,17 @@ approved mechanic whose rules are reserved, not dead code.
 injects a mark and requires it to render, because otherwise it would rot
 unnoticed.
 
-> **A separate finding, reported rather than fixed: `bt_ehit` is written in
-> three places and never read.** The "visual damage reaction" assignment 020
-> §8 described does not render anything. Implementing one is not in scope.
+> **THE VISUAL DAMAGE REACTION IS DEFERRED TO M2-F.** `bt_ehit` is written in
+> three places and **never read**: the reaction assignment 020 §8 described
+> renders nothing. Found while investigating the Resonance mark, reported
+> rather than quietly implemented, and the Executive deferred it as an
+> **authorized scope deferral, not an outstanding M2-D blocker** — a damage
+> reaction belongs with functional damage processing.
+>
+> `bt_ehit` is **retained** for that implementation. It costs one byte of the
+> scene's approved sixteen, it is cleared to `BT_NO_MARK` when an animation
+> ends, and nothing reads it — so M2-F inherits a byte that already has the
+> right lifecycle and needs only a consumer.
 
 ### Why the interface is at the bottom, and tile-aligned### Why the interface is at the bottom, and tile-aligned
 

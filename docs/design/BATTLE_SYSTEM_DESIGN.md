@@ -123,9 +123,16 @@ landed on an unrelated enemy. `BATTLE_SCENE.md` records all three faults.
 > section is reserved, and what exists is the ability to draw a mark once
 > something decides to set one.
 
-**`bt_ehit` is allocated and never read.** The "visual damage reaction" §8
-also described does not render anything — found while investigating the mark,
-reported rather than quietly implemented.
+**`bt_ehit` is allocated and never read, and the visual damage reaction is
+DEFERRED TO M2-F.** The reaction assignment 020 §8 also described renders
+nothing — found while investigating the mark and reported rather than quietly
+implemented. The Executive deferred it as an **authorized scope deferral, not
+an outstanding M2-D blocker**: a damage reaction belongs with functional damage
+processing, which is M2-F's subject.
+
+`bt_ehit` is **retained** for it. One byte of the scene's approved sixteen,
+cleared to `BT_NO_MARK` when an animation ends, with no consumer — so M2-F
+inherits a byte whose lifecycle is already right.
 
 **Rules 2, 3, 4 and 9 are the ones a future implementation will find hardest**
 and they are recorded verbatim for that reason. Rule 9 in particular is what

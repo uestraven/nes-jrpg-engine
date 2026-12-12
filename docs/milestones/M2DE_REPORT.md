@@ -325,6 +325,23 @@ entity invariants: require the settled state, do not widen the assertion.
 
 ---
 
+## 8b. Executive validation — COMPLETE, and two dispositions
+
+The Executive approved all three final validation items for the review ROM
+**`76f9d9fbc13428aab8429fe02108d6c1d23b5d35f2a642efdee10782ce708ba3`** with no
+additional observations, and froze the presentation and interface
+implementation.
+
+| item | disposition |
+|---|---|
+| **the eight-pixel ready position** | **RETAINED and approved** as the secondary cue. The yellow name highlight remains the primary active-character indicator. My reading in §3 was correct: the 16-pixel displacement, extra stance and acting-character message 020-E.1 §2 withdrew were never built |
+| **the missing visual damage reaction** | **DEFERRED TO M2-F.** An authorized scope deferral, **not** an outstanding M2-D blocker. `bt_ehit` is retained for the future implementation and the requirement is documented in `BATTLE_SCENE.md` §4 and `BATTLE_SYSTEM_DESIGN.md` §3 |
+
+Neither disposition changed any code: the first confirmed what was built and
+the second confirmed that nothing more should be.
+
+---
+
 ## 9. What is NOT claimed
 
 * **No full milestone qualification was run** and no release package
@@ -332,5 +349,6 @@ entity invariants: require the settled state, do not widen the assertion.
 * **`bt_ehit` is allocated and never read.** No damage reaction renders.
 * **The Resonance mark's draw path is unreachable in M2-D**, deliberately.
 * **The artwork is provisional.**
-* **The ready position's retention is my reading of 020-E.1 §2**, stated in §3
-  above so it can be corrected in one line if wrong.
+* **The ready position's retention was my reading of 020-E.1 §2** and the
+  Executive has since confirmed it — §8b.
+* **No damage reaction renders**, by decision rather than oversight — §8b.
