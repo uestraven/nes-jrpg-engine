@@ -1,0 +1,43 @@
+artifacts: this tree's build/
+ROM sha256: 3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba
+
+======================================================================
+boot map (16x15, cannot scroll)
+======================================================================
+window closed (load_scene reached): True
+instructions in the window: 247121
+
+PHASE A -- transfer window, prohibited: 0 entries
+    (none)
+
+PHASE B -- inside load_scene, reconstruction: 7 entries
+    camera_commit      x2
+    camera_update      x1
+    ent_draw_all       x1
+    ms_begin           x1
+    ms_end             x1
+    player_draw        x1
+
+  verdict: PASS
+
+======================================================================
+scrolling map, column staged, direction held through the exit
+======================================================================
+window closed (load_scene reached): True
+instructions in the window: 265881
+
+PHASE A -- transfer window, prohibited: 0 entries
+    (none)
+
+PHASE B -- inside load_scene, reconstruction: 7 entries
+    camera_commit      x2
+    camera_update      x1
+    ent_draw_all       x1
+    ms_begin           x1
+    ms_end             x1
+    player_draw        x1
+
+  verdict: PASS
+
+======================================================================
+PASS: 2 of 2 scenarios. No steady-state exploration routine executed in the transfer window, the window closed in every scenario, and reconstruction's inventory matched.

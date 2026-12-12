@@ -6419,3 +6419,116 @@ class HostM2dValidationPackage(unittest.TestCase):
         for gesture in ("SELECT held + A", "B held + SELECT", "START"):
             self.assertIn(gesture, text,
                           f"the instructions do not name {gesture!r}")
+
+
+class HostSceneReturnBoundary(unittest.TestCase):
+    """M2-E's structural scene-return boundary, as source.
+
+    ASSIGNMENT 021-B §4.1, architectural decision D2. The boundary stops a
+    complete frame of exploration simulation running after a battle releases
+    the scene and before `load_scene` reconstructs it -- measured on the
+    accepted baseline as ELEVEN steady-state routine entries,
+    `evidence/m2e-impl/lifecycle_oracle_baseline.txt`.
+
+    The execution evidence is the business of
+    `tools/qualify_scene_lifecycle.py`; what these tests pin is the SOURCE
+    structure the evidence depends on, so that a future edit which quietly
+    removes the coupling fails here rather than in a six-minute trace.
+    """
+
+    DEMO = REPO / "src" / "world" / "demo.s"
+    ENTRY = REPO / "src" / "world" / "battle_entry.s"
+
+    @staticmethod
+    def code_only(path):
+        return "\n".join(line.split(";")[0] for line in
+                         path.read_text().splitlines())
+
+    def test_the_guard_sits_between_handle_input_and_player_update(self):
+        """§4.1: no continuation into `player_update` after battle release.
+
+        The guard has to be AFTER `handle_input` -- which is what calls
+        `battle_enter` -- and BEFORE `player_update`, which is the first
+        steady-state consumer. Anywhere else and either the battle has not
+        happened yet or a consumer has already run.
+        """
+        code = self.code_only(self.DEMO)
+        hi = code.index("jsr handle_input")
+        pu = code.index("jsr player_update", hi)
+        between = code[hi:pu]
+        self.assertIn("lda bt_phase", between,
+                      "the scene-return guard is not between handle_input "
+                      "and player_update")
+        self.assertIn("bne main_loop", between,
+                      "the guard does not branch back to main_loop")
+
+    def test_nothing_is_added_before_water_tick(self):
+        """§4.1: no additional work before the timing-critical MMC3 R0 write.
+
+        `water_tick` must stay immediately after `wait_frame`: the position
+        one line earlier is a whole FRAME earlier and the bank write lands
+        mid-visible-frame. The guard is after `handle_input`, which is after
+        `water_tick`, and this asserts the two calls are still adjacent.
+        """
+        code = self.code_only(self.DEMO)
+        wf = code.index("jsr wait_frame", code.index("steady:"))
+        wt = code.index("jsr water_tick", wf)
+        between = [ln.strip() for ln in code[wf:wt].splitlines()[1:]
+                   if ln.strip()]
+        self.assertEqual(between, [],
+                         f"something was inserted between wait_frame and "
+                         f"water_tick: {between}")
+
+    def test_the_guard_does_not_use_trans_pending(self):
+        """§4.1 forbids misusing `trans_pending`, and its own early-out is
+        BELOW `player_update` and `interact_update` -- so overloading it would
+        have left two consumers running."""
+        code = self.code_only(self.DEMO)
+        hi = code.index("jsr handle_input")
+        pu = code.index("jsr player_update", hi)
+        self.assertNotIn("trans_pending", code[hi:pu])
+
+    def test_battle_restore_leaves_the_phase_set_and_asks_for_a_reload(self):
+        """THE TERMINATION ARGUMENT, asserted rather than trusted.
+
+        The guard branches BACKWARDS. It fires only while `bt_phase` is
+        non-zero outside a battle, and `main_loop` makes progress only if
+        `demo_redraw` is also non-zero. `battle_restore` is the single
+        producer of that state and must set `demo_redraw` itself; if a future
+        edit cleared the phase there, or stopped asking for the reload, the
+        loop would either lose the boundary or spin forever.
+        """
+        code = self.code_only(self.ENTRY)
+        restore = code[code.index(".proc battle_restore"):]
+        restore = restore[:restore.index(".endproc")]
+        self.assertIn("sta demo_redraw", restore,
+                      "battle_restore no longer asks for a scene reload, so "
+                      "the return guard would spin")
+        self.assertNotIn("BT_PHASE_OFF", restore,
+                         "battle_restore clears bt_phase again, which "
+                         "reopens the M2-E ownership hole: the guard cannot "
+                         "see the transfer window")
+
+    def test_the_phase_is_cleared_only_after_reconstruction_completes(self):
+        """§4.4 phase 8 -> 9. Clearing it before `load_scene` made `bt_phase`
+        read OFF through 27 frames of forced blank, and three M2-D tests
+        failed on a CORRECT boundary because `leave_battle` polls that byte.
+        The clear must come after `load_scene` returns."""
+        code = self.code_only(self.DEMO)
+        main = code[code.index("main_loop:"):code.index("steady:")]
+        self.assertIn("BT_PHASE_OFF", main,
+                      "nothing returns the overlay to exploration")
+        ls = main.index("jsr load_scene")
+        self.assertGreater(main.index("BT_PHASE_OFF"), ls,
+                           "bt_phase is cleared BEFORE load_scene, so it "
+                           "reads OFF while the scene is still in forced "
+                           "blank")
+
+    def test_the_guard_costs_no_permanent_ram(self):
+        """§4.1: no new permanent ownership variable. The boundary reuses
+        `bt_phase`, so `ram_world.s` must declare nothing for it."""
+        ram = self.code_only(REPO / "src" / "world" / "ram_world.s")
+        for forbidden in ("scene_owner", "ovl_owner", "bt_owner",
+                          "scene_valid", "ovl_valid"):
+            self.assertNotIn(forbidden, ram,
+                             f"{forbidden} is a new ownership variable")

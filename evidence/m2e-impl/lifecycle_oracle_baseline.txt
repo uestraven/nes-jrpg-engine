@@ -1,0 +1,67 @@
+artifacts: /tmp/m2e-base-20724/build
+ROM sha256: 76f9d9fbc13428aab8429fe02108d6c1d23b5d35f2a642efdee10782ce708ba3
+
+======================================================================
+boot map (16x15, cannot scroll)
+======================================================================
+window closed (load_scene reached): True
+instructions in the window: 247446
+
+PHASE A -- transfer window, prohibited: 11 entries
+    player_update      x1
+    interact_update    x1
+    npc_tick           x1
+    ent_update_all     x1
+    camera_update      x1
+    stream_update      x1
+    camera_commit      x1
+    ms_begin           x1
+    player_draw        x1
+    ent_draw_all       x1
+    ms_end             x1
+
+PHASE B -- inside load_scene, reconstruction: 7 entries
+    camera_commit      x2
+    camera_update      x1
+    ent_draw_all       x1
+    ms_begin           x1
+    ms_end             x1
+    player_draw        x1
+
+  VIOLATION: 11 prohibited entries in the transfer window
+
+  verdict: FAIL
+
+======================================================================
+scrolling map, column staged, direction held through the exit
+======================================================================
+window closed (load_scene reached): True
+instructions in the window: 266104
+
+PHASE A -- transfer window, prohibited: 11 entries
+    player_update      x1
+    interact_update    x1
+    npc_tick           x1
+    ent_update_all     x1
+    camera_update      x1
+    stream_update      x1
+    camera_commit      x1
+    ms_begin           x1
+    player_draw        x1
+    ent_draw_all       x1
+    ms_end             x1
+
+PHASE B -- inside load_scene, reconstruction: 7 entries
+    camera_commit      x2
+    camera_update      x1
+    ent_draw_all       x1
+    ms_begin           x1
+    ms_end             x1
+    player_draw        x1
+
+  VIOLATION: 11 prohibited entries in the transfer window
+
+  verdict: FAIL
+
+======================================================================
+EXPECTED FAILURE OBSERVED in 2 of 2 scenarios -- the oracle discriminates.

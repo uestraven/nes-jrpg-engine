@@ -165,6 +165,34 @@ faded:
         lda #0
         sta trans_was_walk
 
+        ; ---- M2-E: EXPLORATION TAKES THE OVERLAY BACK HERE (021-B §4.4) ----
+        ; The 8 -> 9 ownership boundary: reconstruction is COMPLETE. The scene
+        ; is drawn, `stream_init` and `stream_prepare_scene` have rebuilt every
+        ; overlaid field, the palettes are installed, OAM is flushed and the
+        ; fade has finished. Only now may steady-state exploration run, and
+        ; only now does the guard below `handle_input` stop firing.
+        ;
+        ; **CLEARED AT THE END OF RECONSTRUCTION, NOT AT THE START, AND THE
+        ; FIRST ATTEMPT GOT THAT WRONG.** Clearing it above -- before
+        ; `load_scene` -- made `bt_phase` read OFF while the scene was still
+        ; in forced blank for 27 frames, and `support.leave_battle` polls
+        ; exactly that byte to decide a battle is over. It then sampled
+        ; `ppu_mask` and the CHR bank mid-load and three M2-D tests failed on
+        ; a correct boundary: `ppu_mask` 0, `chr_r0` 8 against 10. That is the
+        ; "`demo_redraw` indicates a REQUESTED redraw, not a completed scene"
+        ; trap, reached from the other side -- `load_scene` clears
+        ; `demo_redraw` at its own top, so by then it is no readiness signal
+        ; either.
+        ;
+        ; TERMINATION, because this guard branches backwards. The guard fires
+        ; only while `bt_phase` is non-zero outside a battle, and the only
+        ; producer of that state is `battle_restore`, which sets `demo_redraw`
+        ; in the same routine -- so the redraw branch above always runs and
+        ; always reaches this line. `HostSceneReturnBoundary` asserts that
+        ; coupling, so it cannot be broken silently into a spin.
+        lda #BT_PHASE_OFF
+        sta bt_phase
+
 steady:
         ; ORDERING MATTERS, and Assignment 007 sections 8 and 12 are explicit
         ; about why. wait_frame comes first, so everything below runs with a
@@ -239,6 +267,33 @@ steady:
         .endif
 
         jsr handle_input
+
+        ; ---- M2-E: THE STRUCTURAL SCENE-RETURN BOUNDARY (021-B §4.1, D2) ----
+        ; `handle_input` can call `battle_enter`, which does not return until
+        ; the battle is over. On that frame the exploration working set is
+        ; STALE -- the battle owned the overlay -- and `demo_redraw` is
+        ; already set, so `main_loop` is about to reconstruct everything.
+        ; Simulating a frame first is work for a scene that no longer exists,
+        ; and with the overlay in place it would read battle-owned bytes.
+        ;
+        ; `bt_phase` is non-zero only here. During a battle this loop is not
+        ; running at all -- `battle_enter` owns the main thread -- and at boot
+        ; the RAM clear leaves BT_PHASE_OFF. So this branch is taken on
+        ; exactly one frame per battle and never otherwise, which is why the
+        ; map and region selectors are UNAFFECTED: they set `demo_redraw` and
+        ; leave `bt_phase` alone, and their frame runs out as it always has.
+        ;
+        ; PLACED AFTER `water_tick`, NOT BEFORE IT. §4.1 forbids adding work
+        ; ahead of the timing-critical MMC3 R0 write, and nothing may come
+        ; between `wait_frame` and `water_tick`.
+        ;
+        ; FOUR CYCLES AND A BRANCH, no new RAM, and `trans_pending` is
+        ; untouched -- it means "a map trigger fired" and overloading it would
+        ; also have left `player_update` and `interact_update` running,
+        ; because its own early-out is below them.
+        lda bt_phase
+        bne main_loop
+
         jsr player_update
 
         ; A TRANSITION ABANDONS THE REST OF THE FRAME. player_update sets

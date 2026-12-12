@@ -321,9 +321,35 @@ loop:
         lda #0
         sta act_pending
 
-        ; ---- the scene is no longer a battle ----
-        lda #BT_PHASE_OFF
-        sta bt_phase
+        ; ---- THE SCENE IS NOT A BATTLE ANY MORE, AND IT IS NOT EXPLORATION
+        ; ---- EITHER: THE OVERLAY HAS NO VALID OWNER UNTIL load_scene RUNS ----
+        ;
+        ; `bt_phase` IS DELIBERATELY LEFT AT BT_PHASE_EXIT here. It used to be
+        ; cleared to BT_PHASE_OFF on this line, and that was the whole of the
+        ; M2-E ownership hole: `battle_restore` returns through `handle_input`
+        ; into `world_main`'s steady path, which then ran a COMPLETE frame of
+        ; exploration simulation -- `player_update`, `interact_update`,
+        ; `npc_tick`, `ent_update_all`, `camera_update`, `stream_update`,
+        ; `camera_commit` and the whole OAM composition -- BEFORE `load_scene`
+        ; reconstructed anything. Measured instruction-level: twelve to
+        ; thirteen prohibited routine entries, 1,917 to 2,124 instructions
+        ; after this routine. M2E_ARCHITECTURAL_ASSESSMENT.md §7.
+        ;
+        ; Leaving the phase non-zero makes that window VISIBLE to the one
+        ; guard in `world_main`, which branches straight back to `main_loop`.
+        ; `load_scene`'s caller clears it, so exploration resumes at
+        ; BT_PHASE_OFF exactly as before.
+        ;
+        ; WHY NOT A NEW FLAG. Assignment 021-B §4.1 forbids a new permanent
+        ; ownership variable, and none is needed: `bt_phase` already means
+        ; "a battle scene exists" and the only thing that changes is WHEN it
+        ; stops meaning that -- at reconstruction rather than at this `rts`.
+        ;
+        ; WHY NOT `demo_redraw`. The assessment proposed testing that instead,
+        ; and it would also fire for the diagnostic map and region selectors,
+        ; which set it too. Those paths are accepted behaviour and must keep
+        ; running their frame out; `bt_phase` is battle-specific by
+        ; construction.
 
         ; ---- ask the exploration loop to reload ----
         ; `trans_was_walk` is left ZERO on purpose, so `main_loop` takes its
