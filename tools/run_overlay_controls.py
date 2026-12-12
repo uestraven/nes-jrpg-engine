@@ -116,10 +116,22 @@ CONTROLS = {
     "no_boundary": (
         "break_overlay_no_boundary.py", "world",
         [tool("qualify_scene_lifecycle.py"),
-         host("test_battle_restore_leaves_the_phase_set_and_asks_for_a_reload")],
+         host("test_battle_restore_leaves_the_phase_set_and_asks_for_a_reload"),
+         # A SECOND, INDEPENDENT CONSEQUENCE, found by running the sweep and
+         # moved here from the must-pass set rather than explained away.
+         # Without the boundary, `battle_restore` clears `bt_phase`
+         # immediately -- so there is a window in which `bt_phase` reads OFF
+         # and rendering is ON while `battle_fade_out`'s palette is still
+         # installed. Measured on the broken build: the first frame matching
+         # "exploration is back" has a UNIFORM $0F background, a black
+         # screen. The corrected build holds the phase until reconstruction
+         # finishes, so the same readiness condition identifies a real
+         # restored frame. This is a lifecycle defect with a visible
+         # consequence, not a memory one, which is why the memory and
+         # displayed-palette oracles below still pass.
+         lifecycle("EmulatedOverlayFirstRestoredFrame")],
         [battle("EmulatedBattleReturnLifecycle"),
          unit("EmulatedOverlayPoisonInstrumented"),
-         lifecycle("EmulatedOverlayFirstRestoredFrame"),
          lifecycle("EmulatedOverlayClampLifecycle")],
     ),
     "no_shadow_rebuild": (
@@ -155,9 +167,21 @@ CONTROLS = {
          unit("test_the_whole_range_holds_the_pattern_the_probe_reports")],
         # ON THE FIXTURE, not the production ROM: a production selection
         # would pass trivially because the production build links no probe.
-        # Reconstruction and the return are genuinely unaffected -- the
-        # consumer merely reads bytes it never wrote.
-        [unit("EmulatedOverlayRestoration")],
+        #
+        # NARROWED, because this control REMOVES THE PREMISE of one test in
+        # `EmulatedOverlayRestoration`.
+        # `test_the_attribute_shadow_is_rebuilt_after_every_transition`
+        # asserts the 256 reconstructed bytes CHANGED across the return, and
+        # that only means something if the battle left a hostile pattern
+        # there. With the write pass gone nothing poisons the overlay, so the
+        # before and after samples are legitimately identical and the
+        # assertion fails on correct bytes -- verified by dumping them. The
+        # three tests below keep their premises: the staging gate, the party
+        # block and the streamer do not depend on the probe having written
+        # anything.
+        [unit("test_the_staging_arrays_are_invalidated_not_merely_left"),
+         unit("test_the_party_survives_every_transition"),
+         unit("test_exploration_is_controllable_and_streams_after_every_round")],
     ),
 }
 
