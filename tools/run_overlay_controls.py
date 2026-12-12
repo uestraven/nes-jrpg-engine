@@ -33,6 +33,7 @@ EVERY RULE §7 ATTACHES IS ENFORCED HERE RATHER THAN ASSUMED:
   * NO control passes merely because a command returned non-zero
 """
 import argparse
+import os
 import pathlib
 import re
 import shutil
@@ -41,6 +42,7 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 OUT = pathlib.Path("/tmp/overlay-controls")
+RUN_ID = os.getpid()
 
 
 class Check:
@@ -289,11 +291,25 @@ def main():
         print("=" * 70)
         print(f"CONTROL: {name}  ({patch} -> {target})")
         print("=" * 70, flush=True)
-        wt = pathlib.Path(f"/tmp/overlay-control-{name}")
+        # A UNIQUE PATH PER RUN, because a fixed one is not reliably
+        # reclaimable. `isolated_build.sh` refuses an existing directory by
+        # design, and an aborted Mesen run leaves
+        # `build/mesen/*/.mesen-home/.config/Mesen2/Debugger` without owner
+        # write permission -- so `git worktree remove --force` reports "is not
+        # a working tree" (it was already deregistered) and `shutil.rmtree`
+        # raises PermissionError. With `ignore_errors=True` that failure was
+        # SILENT and every later run of the same control reported
+        # `BUILD FAILED` / `NOT PROVEN` for a reason that had nothing to do
+        # with the control. The run id makes a stale directory unable to
+        # block anything; cleanup is still attempted, and now reported.
+        wt = pathlib.Path(f"/tmp/overlay-control-{name}-{RUN_ID}")
         if wt.exists():
             subprocess.run(["git", "worktree", "remove", "--force", str(wt)],
                            cwd=REPO, capture_output=True)
-            shutil.rmtree(wt, ignore_errors=True)
+            try:
+                shutil.rmtree(wt)
+            except OSError as exc:
+                print(f"  cannot reclaim {wt}: {exc}", flush=True)
 
         verdicts = []
         rc, text = sh([str(REPO / "tools" / "isolated_build.sh"),
