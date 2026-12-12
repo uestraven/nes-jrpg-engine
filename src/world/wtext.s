@@ -304,6 +304,32 @@ out:    rts
 ; -> C clear on success, C set on refusal. Clobbers A, X, Y, ptr, tmp2, tmp3.
 ; -----------------------------------------------------------------------------
 .proc wtext_write
+        lda #0
+        sta tmp6                    ; the normal glyph set
+        jmp wtext_body
+.endproc
+
+; -----------------------------------------------------------------------------
+; wtext_write_alt -- `wtext_write` in the HIGHLIGHT glyph set.
+;
+; **020-E.1 §2.** The same shapes drawn in background colour 2 instead of
+; colour 1, so a string can be a different COLOUR without any attribute byte
+; changing. That is what lets the active party member's name be highlighted
+; when its attribute quadrant is shared with the member below it -- a quadrant
+; is two tile rows and the member rows are 24-27, so a palette change could
+; never affect one name alone.
+;
+; The ONLY difference is the tile base, carried in `tmp6`, so the two cannot
+; disagree about length bounds, refusals or the substitute glyph: they are one
+; routine. `wtext` already owns tmp6.
+; -----------------------------------------------------------------------------
+.proc wtext_write_alt
+        lda #(WTEXT_TILE_ALT_BASE - WTEXT_TILE_BASE)
+        sta tmp6
+        jmp wtext_body
+.endproc
+
+.proc wtext_body
         ldy #0
 copy:
         lda (ptr), y
@@ -319,6 +345,8 @@ in_range:
         sbc #WTEXT_FIRST_CHAR
         clc
         adc #WTEXT_TILE_BASE        ; THE PRODUCTION BASE, not 0
+        clc
+        adc tmp6                    ; and the highlight set's offset, or 0
         sta wtext_buf, y
         iny
         cpy #WTEXT_MAX

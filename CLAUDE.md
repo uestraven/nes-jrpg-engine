@@ -320,7 +320,7 @@ The project's credibility rests on these.
 | **M2-B** | **complete, pending the M2-B architectural review gate** — production text rendering. `src/world/wtext.s`, **287 bytes of bank 63 + 10 of table + 18 of BSS + 1,008 of CHR**, interface in `TEXT_RENDERING.md`, report in `M2B_REPORT.md`. **Production ROM is now `5b4c6ce4…`** and **nothing calls the renderer**, so its appearance is unchanged. **951/951, 42 Mesen items, 1,817 checks, both ROMs deterministic, six controls** — and the water-animation vblank margin is **still 111 cycles**, unmoved by the new CHR and bank-63 code. No dialogue, menus, windows or animated text |
 | **M2-B-A** | **complete, pending the M2-B architectural review gate** — assignment 018-A, a targeted correction. **An invalid starting column reached the attribute table**, and `wtext_clear` charged 6 queue bytes for a 5-byte fill. `+9 bytes of bank 63, ZERO new RAM`. 32 new tests, one new control. `M2BA_REPORT.md`, `TEXT_RENDERING.md` §4.1, §5a, §5.1 |
 | **M2-C** | **complete, pending the M2-C architectural review gate** — assignment 019, persistent party state. `src/world/party.s`, **396 bytes of bank 63 + 131 of tables + 81 of BSS**, architecture in `PARTY_STATE.md`, report in `M2C_REPORT.md`. **THE FIRST DELIBERATE DRAW ON THE 512-BYTE RESERVATION: 81 of the 124 authorised, 43 NOT taken, surplus still 13.** `party_init` runs once at boot and **nothing else calls the module**. 1,052/1,052, 43 Mesen items, 1,849 checks, **ten** negative controls, both ROMs deterministic, water margin still 111 cycles. Production ROM `97384f50…`. No combat, equipment effects, status mechanics, progression, inventory or save/load |
-| **M2-D** | **complete, pending the M2-D architectural review gate AND Executive playtesting** — assignment 020, the battle scene foundation. `src/world/battle.s` in **switchable bank 4** (3,642 bytes) via one far call per frame, `battle_entry.s` in bank 63 (209 bytes), **16 bytes of BSS**. Two environments, three formations incl. a four-tile-square boss, **four distinct 16×24 character designs** at six sprites each, a navigable six-command interface with a **visible `>` command cursor**. **NO MECHANIC EXISTS** — §14. Architecture in `BATTLE_SCENE.md`, design in `docs/design/BATTLE_SYSTEM_DESIGN.md`, report in `M2D_REPORT.md`, allocation in `docs/decisions/0005`. **1,126/1,126, 44 Mesen items, 1,893 checks, THIRTEEN controls, both ROMs deterministic.** Production ROM `52a3019a…`, and **the water vblank margin moved 111 → 109** on one workload — §7a. Validation package `release-m2d/`. **The Executive playtest returned items 2 and 8 FAIL and item 6 HOLD**, then the artistic review of 020-C approved the four enemy sizes, both environments and command navigation while confirming the visible enemy rectangles as a material artistic defect. 020-C added the size hierarchy (32/48/64/80), two-dimensional formations, the tile-row-6 horizon and per-quadrant attributes; **020-D replaced the matched filler colour with real BUILD-TIME COMPOSITING through explicit transparency masks**, made the CHR allocation unit an (environment, formation) SCENE, and suppressed leading zeros — which restored the eight-character roster name. `M2DC_REPORT.md`, `M2DD_REPORT.md`, review material in `evidence/m2d-art-review/`. **Stopped at the artistic review gate: no full qualification run and no regenerated release package** |
+| **M2-D** | **complete, pending the M2-D architectural review gate AND Executive playtesting** — assignment 020, the battle scene foundation. `src/world/battle.s` in **switchable bank 4** (3,642 bytes) via one far call per frame, `battle_entry.s` in bank 63 (209 bytes), **16 bytes of BSS**. Two environments, three formations incl. a four-tile-square boss, **four distinct 16×24 character designs** at six sprites each, a navigable six-command interface with a **visible `>` command cursor**. **NO MECHANIC EXISTS** — §14. Architecture in `BATTLE_SCENE.md`, design in `docs/design/BATTLE_SYSTEM_DESIGN.md`, report in `M2D_REPORT.md`, allocation in `docs/decisions/0005`. **1,126/1,126, 44 Mesen items, 1,893 checks, THIRTEEN controls, both ROMs deterministic.** Production ROM `52a3019a…`, and **the water vblank margin moved 111 → 109** on one workload — §7a. Validation package `release-m2d/`. **The Executive playtest returned items 2 and 8 FAIL and item 6 HOLD**, then the artistic review of 020-C approved the four enemy sizes, both environments and command navigation while confirming the visible enemy rectangles as a material artistic defect. 020-C added the size hierarchy (32/48/64/80), two-dimensional formations, the tile-row-6 horizon and per-quadrant attributes; **020-D replaced the matched filler colour with real BUILD-TIME COMPOSITING through explicit transparency masks**, made the CHR allocation unit an (environment, formation) SCENE, and suppressed leading zeros — which restored the eight-character roster name. `M2DC_REPORT.md`, `M2DD_REPORT.md`, review material in `evidence/m2d-art-review/`. Then the artistic review PASSED compositing, texture, horizon, HP/MP and composition, leaving one concern: active-character and target communication. **020-E** replaced both indicators with ONE phase-sensitive cursor system — the menu column *is* the current list, one 8×8 mirrored pointer on the battlefield, the ready position instead of an arrow; **020-E.1** added the FFIV-style yellow name highlight via a SECOND GLYPH SET (no attribute byte moves), moved the single/all toggle into target selection, and traced the "strange brown graphic" to the Resonance mark's **three** faults; **020-E.2** removed that mark from ordinary playback while PRESERVING its rendering capability. `M2DC_REPORT.md`, `M2DD_REPORT.md`, `M2DE_REPORT.md`. **Stopped at the Executive approval gate: no full qualification run and no regenerated release package** |
 | M2-E and later | **not authorised** |
 | **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
@@ -1294,6 +1294,75 @@ number, so the layout is exactly **8 + 4 + 4** and `BT_PANEL_NAME_MAX` equals
 refuses an authored maximum over 9999 — a value too wide renders WRONG rather
 than clipping. Two rows per member does not fit: four members from row 23
 reaches row 30, the attribute table.
+
+
+**ONE SELECTION CURSOR, PRESENTED BY PHASE, AND THE MENU COLUMN *IS* THE
+LIST.** `bt_menu_draw` writes six rows of `cursor + six-character label`
+derived from `bt_phase`, `bt_cmd` and `bt_sub` alone, so entering the ability
+list REPLACES the command labels and the command cursor is absent rather than
+hidden — a stale marker is unrepresentable at zero RAM. **The active-character
+arrow and the circular reticle are GONE** (020-E §4.1 and §5); three indicator
+tiles became two.
+
+**ANY TWO QUEUED TEXT WRITES IN ONE BATTLE FRAME EXCEED THE 84-BYTE BUDGET.**
+The menu column is 66, the four party names 48, a message line 30, and
+`stream_queue_bytes` refuses a command WHOLE — so one would simply not appear.
+`bt_update` writes at most one per frame and `bt_message` only PUBLISHES
+(`bt_msg` + `BT_F_MSG`); `bt_message_write` does the work. Three spare bits of
+`bt_flags`, no new RAM. **An actor change must redraw only the NAMES**: asking
+for the column too cost the highlight a frame for nothing, because the
+column's content does not depend on the actor.
+
+**THE NAME HIGHLIGHT IS A SECOND GLYPH SET, NOT A PALETTE CHANGE, AND THE
+QUADRANT DECIDED IT.** An attribute quadrant is TWO tile rows and the status
+panel's member rows are 24–27, so quadrant 24–25 covers ROWAN *and* SABLE —
+recolouring one name by palette recolours the one below it. So
+`WTEXT_TILE_ALT_BASE` = 191 holds the same 63 glyphs at a different colour
+INDEX, written by `wtext_write_alt`, and **no attribute byte moves**. A 1-bit
+glyph has its pixels in plane 0 and colour 2 is plane 1, so the alternate tile
+is the normal one PLANE-SWAPPED — one artwork, cannot drift. UI palette entry
+2 was free because the interface frame tiles draw in indices 0 and 1 only;
+that is measured and a host test pins it, so a future frame tile using colour
+2 fails loudly instead of turning grey.
+
+**$27 AND $28 ARE ADJACENT NES ENTRIES AND READ AS ONE ORANGE AT 8×8.** The
+battlefield pointer's fill is $27 and MEADOW's enemy body is $28, so the
+pointer was hard to see beside a grub until it got a CLOSED BLACK OUTLINE.
+There was no brighter option: all four sprite palettes are `0F <body> 27 0F`,
+entry 3 is black in every one and all four character sheets use it for their
+outlines. **Check the rendered frame against the thing the cursor sits next
+to, not against the background alone.**
+
+**A $00-$3F PALETTE INDEX IS NOT AN RGB VALUE, AND COMPARING THEM MAKES A
+RENDERED-PIXEL ORACLE VACUOUS.** `H.ppu8(0x3F1E)` against
+`emu.getScreenBuffer()` reported **0 of 4 cursors drawn** on a build where all
+four plainly were; Mesen exposes no index-to-RGB mapping here. Prove a sprite
+reaches the screen by DIFFERENCE instead: hash the pixels of its own OAM box
+with it up and with it down and require them to differ. That needs no mapping
+and cannot pass on a build that draws nothing.
+
+**`BT_F_ALL` IS SCENE STATE AND AN ABILITY CAN INHERIT IT.** Choosing a
+single-target-only ability after casting an all-target one entered targeting
+with four pointers up and SELECT unable to clear them — measured, 4 where 1
+was expected. Clear the flag on entry unless the ability permits the mode.
+**And the previous single target is restored at ZERO RAM** by ignoring
+directional input while all-target is set: `bt_target` is unused in that mode,
+so not writing it leaves exactly what the player chose. A remembered copy
+would cost a byte and could disagree with `bt_target`.
+
+**THE RESONANCE MARK WAS THE "STRANGE BROWN GRAPHIC", AND IT HAD THREE FAULTS
+AT ONCE.** Reproduced: tile 241 at (80,60) with `bt_phase` back at MENU.
+(1) It never expired — nothing cleared `bt_mark`, and `bt_ehit` was "cleared"
+to **0**, which is ENEMY 0 rather than none (`BT_NO_MARK` is `$FF`).
+(2) An ALLY action marked an unrelated enemy, because `bt_mark` took
+`bt_target` whatever side was chosen while `bt_mark_pos` resolves through the
+ENEMY table. (3) Icon colour 1 is sprite palette 3's `$18`, a dark olive.
+**020-E.2 removed it from ordinary playback entirely** — a mark nothing earns
+cannot be read — and the CAPABILITY is deliberately kept: the artwork, the
+state, the position helper and the draw path all remain and an injected mark
+still renders. **Nothing in M2-D sets it, so a test must inject one**, or an
+unreachable path rots unnoticed. **`bt_ehit` is written in three places and
+never read: no damage reaction renders at all.**
 
 
 **OCCUPIED, RESERVED AND UNALLOCATED CHR UNITS ARE THREE DIFFERENT STATES.**

@@ -62,6 +62,11 @@ BACKGROUND_UNITS = 4     # CHR units 0-3 are the background pattern table
 # practical, and it is entirely practical -- the glyphs are already authored,
 # already validated and already proven by the whole M0 suite.
 FONT_TILE_BASE = 128            # background tile index of the first glyph
+#: 020-E.1 §2's HIGHLIGHT font: the same glyphs in colour 2 instead of colour
+#: 1, so the active party member's name can be a different colour without any
+#: attribute byte changing. 63 glyphs at 191..253 of R1's window, which has 65
+#: tiles free after the normal font -- two spare.
+FONT_TILE_ALT_BASE = 191
 FONT_FIRST_CHAR = 32            # ASCII of the first glyph
 FONT_LAST_CHAR = 94             # ASCII of the last
 #: ASCII 95 ('_') has no glyph in the diagnostic font and gains none here.
@@ -2088,6 +2093,13 @@ def emit_text_inc(font: dict) -> str:
         ";",
         "; THE TILE INDEX OF A CHARACTER IS "
         f"{FONT_TILE_BASE} + (ascii - {FONT_FIRST_CHAR}).",
+        ";",
+        "; AND THERE IS A SECOND, HIGHLIGHT SET at "
+        f"{FONT_TILE_ALT_BASE}..{FONT_TILE_ALT_BASE + span - 1}: the same",
+        "; glyphs drawn in colour 2 rather than colour 1, for 020-E.1 §2's",
+        "; active-character name highlight. Same palette, same attribute",
+        "; bytes, different tile index -- which is why highlighting one name",
+        "; cannot recolour the one below it.",
         "; The diagnostic ROM's own renderer uses (ascii - 32) with no base,",
         "; and that encoding is unchanged -- §3 requires it preserved. The",
         "; two ROMs draw the same glyphs at different tile indices.",
@@ -2103,6 +2115,7 @@ def emit_text_inc(font: dict) -> str:
         "; for.",
         "",
         f"WTEXT_TILE_BASE       = {FONT_TILE_BASE}",
+        f"WTEXT_TILE_ALT_BASE   = {FONT_TILE_ALT_BASE}",
         f"WTEXT_FIRST_CHAR      = {FONT_FIRST_CHAR}",
         f"WTEXT_LAST_CHAR       = {FONT_LAST_CHAR}",
         f"WTEXT_GLYPHS          = {span}",
@@ -3561,8 +3574,14 @@ def emit_battle_inc(b: dict) -> str:
         cur = []
         for m in f["members"]:
             e = m["_enemy"]
-            # just left of the enemy, vertically centred
-            cur += [m["col"] * 8 - 8, m["row"] * 8 + e["_h"] * 4 - 4]
+            # **OFF THE ENEMY'S RIGHT EDGE, VERTICALLY CENTRED.** 020-E §4.3:
+            # the cursor must point TOWARD the enemy and must not sit behind
+            # or underneath its artwork. Enemies are on the left and the party
+            # on the right, so the cursor goes between them and points left --
+            # which is the artwork's own direction, so no flip. It used to sit
+            # to the LEFT of the enemy, where it pointed away from it.
+            cur += [m["col"] * 8 + e["_w"] * 8,
+                    m["row"] * 8 + e["_h"] * 4 - 4]
         L.append(f"bt_form_cursor_{i}:")
         L.append(f"        .byte {len(f['members'])}   ; enemy count")
         L += byte_rows(cur, 16)
@@ -3643,6 +3662,42 @@ def build_chr(ts: dict, tiles: dict, chr_bytes: int,
         for code, tile in sorted(font.items()):
             off = at + (code - FONT_FIRST_CHAR) * TILE_BYTES
             data[off:off + TILE_BYTES] = tile
+
+        # ---- 020-E.1 §2: A SECOND FONT SET, DRAWN IN COLOUR 2 ----
+        # The active party member's NAME is highlighted. Doing it with the
+        # attribute table is impossible cleanly: the four member rows are tile
+        # rows 24-27 and a quadrant is TWO tile rows, so quadrant 24-25 covers
+        # ROWAN *and* SABLE -- highlighting one would recolour its neighbour,
+        # which §2 forbids.
+        #
+        # So the highlight is a different COLOUR INDEX in the SAME palette,
+        # which §2 names as the preferred implementation: an alternate glyph
+        # set identical in shape and drawn in colour 2 instead of colour 1.
+        # **NO ATTRIBUTE BYTE CHANGES AT ALL** -- only the tile index does.
+        #
+        # The UI palette is `0F 30 10 00` and the interface frame tiles use
+        # only colour indices 0 and 1 (measured), so entry 2 was unused and
+        # becomes the highlight colour. Nothing existing changes appearance.
+        #
+        # A 1-bit glyph has its pixels in plane 0; colour 2 is plane 1, so the
+        # alternate tile is the same bitmap with the planes SWAPPED. That is
+        # why this needs no second artwork source and cannot drift from the
+        # first: it is the same glyph.
+        alt = FONT_TILE_ALT_BASE * TILE_BYTES
+        if FONT_TILE_ALT_BASE + len(font) > 256:
+            raise AssetError(
+                f"the highlight font needs tiles {FONT_TILE_ALT_BASE}.."
+                f"{FONT_TILE_ALT_BASE + len(font) - 1}, past 255")
+        if FONT_TILE_ALT_BASE < FONT_TILE_BASE + len(font):
+            raise AssetError(
+                f"the highlight font at tile {FONT_TILE_ALT_BASE} overlaps "
+                f"the normal font, which ends at tile "
+                f"{FONT_TILE_BASE + len(font) - 1}")
+        for code, tile in sorted(font.items()):
+            off = alt + (code - FONT_FIRST_CHAR) * TILE_BYTES
+            # plane 0 -> plane 1: the same shape in colour 2
+            data[off:off + 8] = bytes(8)
+            data[off + 8:off + TILE_BYTES] = tile[:8]
 
     #: The 2 KiB R0 window as frame 0 built it, kept for the copies below.
     # UNITS 0-1 ONLY, which is why the font in units 2-3 is identical in every

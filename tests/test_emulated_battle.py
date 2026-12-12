@@ -564,10 +564,14 @@ class EmulatedBattleComposition(_Battle):
                 self.assertLessEqual(
                     len(name), support.BT_PANEL_NAME_MAX,
                     f"{name} is wider than the panel's name field")
+                # THE ACTING MEMBER'S NAME IS IN THE HIGHLIGHT GLYPH SET --
+                # 020-E.1 §2 -- so the expectation depends on who is acting.
+                want = (support.wtext_expected_alt(name)
+                        if slot == s.u8("bt_actor")
+                        else support.wtext_expected(name))
                 self.assertEqual(
                     s.nt_span(support.BT_PANEL_NAME_COL, row, len(name)),
-                    support.wtext_expected(name),
-                    f"row {row} does not name {name}")
+                    want, f"row {row} does not name {name}")
                 for field, col in (("hp", support.BT_PANEL_HP_COL),
                                    ("mp", support.BT_PANEL_MP_COL)):
                     want = chars[cid][f"{field}_max"]
@@ -692,17 +696,21 @@ class EmulatedBattleCharacterRendering(_Battle):
     """§7 and §11: front and back rows, and the sprite budget."""
 
     def member_cells(self, slot):
-        """The six cells of one member, EXCLUDING the indicators.
+        """The six cells of one member, EXCLUDING any indicator.
 
-        A Y band alone is not enough: the active-character indicator is
-        placed at party_y + 8, inside the acting member's own band, so a
-        band filter returned seven cells and two palettes. The member's
-        cells are the two 8-pixel columns at its own X; the indicator is at
-        X + 16.
+        **THE X MUST FOLLOW THE READY POSITION** -- 020-E §6.1. The acting
+        member stands BT_READY_OFFSET pixels toward the enemies, so a filter
+        pinned to its assigned column found three of its six cells and
+        reported the member as malformed. A Y band alone is not enough
+        either: a battlefield pointer sits at party_y + 8, inside the band.
         """
         res = self.res
         back = set(res["party_back_row"])
         x0 = res["party_back_x"] if slot in back else res["party_front_x"]
+        if slot == self.s.u8("bt_actor") and self.s.u8("bt_phase") in (
+                support.BT_PHASE["MENU"], support.BT_PHASE["SUBMENU"],
+                support.BT_PHASE["TARGET"]):
+            x0 -= support.BT_READY_OFFSET
         y0 = res["party_y"][slot]
         return [sp for sp in self.s.live_sprites()
                 if y0 <= sp["y"] < y0 + support.BT_SPRITE_H
@@ -715,9 +723,12 @@ class EmulatedBattleCharacterRendering(_Battle):
         live = s.live_sprites()
         occupied = sum(1 for i in range(4)
                        if s.u8_at(s.addr("pty_id") + i) != 0xFF)
-        # six per member, plus the active-character indicator
+        # **SIX PER MEMBER AND NOTHING ELSE.** 020-E §4.1 removed the
+        # active-character arrow -- the acting member is identified by its
+        # READY POSITION -- so a menu-phase frame carries no indicator sprite,
+        # and this used to expect "+ 1".
         self.assertEqual(
-            len(live), occupied * support.BT_SPRITE_TILES + 1,
+            len(live), occupied * support.BT_SPRITE_TILES,
             f"{len(live)} sprites live for {occupied} member(s); six per "
             f"member plus one indicator is the contract")
 
@@ -757,10 +768,19 @@ class EmulatedBattleCharacterRendering(_Battle):
                 continue
             cells = self.member_cells(slot)
             want = back_x if slot in back else front_x
+            # THE ACTING MEMBER IS IN ITS READY POSITION -- 020-E §6.1 -- and
+            # the offset applies equally to either row, which is what keeps
+            # the row cue intact while it acts.
+            if slot == s.u8("bt_actor"):
+                want -= support.BT_READY_OFFSET
             with self.subTest(slot=slot):
                 self.assertTrue(cells, f"slot {slot} drew no cells")
                 self.assertEqual(min(c["x"] for c in cells), want,
                                  f"slot {slot} is not in its authored row")
+        # AND THE ROW ORDER SURVIVES THE OFFSET: a back-row member in its
+        # ready position is still behind a front-row member's column.
+        self.assertLess(front_x, back_x - support.BT_READY_OFFSET,
+                        "the ready offset destroys the row cue")
 
     def test_each_member_has_its_own_sprite_palette(self):
         s = self.s
@@ -870,15 +890,29 @@ class EmulatedBattleInterface(_Battle):
 
     def test_the_all_target_toggle_flips(self):
         """§9: single/all-target selection for an illustrative spell, WITHOUT
-        executing it."""
+        executing it.
+
+        **THE TOGGLE MOVED INTO TARGET SELECTION** -- 020-E.1 §3. It used to
+        live in the ability list, so changing targeting mode meant backing out
+        of the cursor, which is the interaction the Executive rejected. SELECT
+        in the ability list now does nothing, and this test follows the
+        interaction rather than pinning the old one.
+        `EmulatedBattleTargetMode` covers it in detail.
+        """
         s = self.s
         s.enter_battle()
         s.chord(support.BUTTON_DOWN)
-        s.chord(support.BUTTON_A)       # MAGIC submenu
+        s.chord(support.BUTTON_A)       # the ability list
         before = s.u8("bt_flags") & support.BT_F_ALL
         s.chord(support.BUTTON_SELECT)
+        self.assertEqual(s.u8("bt_flags") & support.BT_F_ALL, before,
+                         "SELECT in the ability list still toggles the mode")
+        s.chord(support.BUTTON_A)       # into target selection
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
+        s.chord(support.BUTTON_SELECT)
         self.assertNotEqual(s.u8("bt_flags") & support.BT_F_ALL, before,
-                            "SELECT did not toggle the all-target flag")
+                            "SELECT in target selection did not toggle the "
+                            "all-target flag")
 
     def test_a_dispatch_changes_no_party_state(self):
         """§9: no command may alter party HP, MP, experience, inventory or
@@ -952,7 +986,19 @@ class EmulatedBattleCommandCursor(_Battle):
                                   support.BT_UI_ROW + 1 + i) == self.GLYPH]
 
     def assert_exactly_on(self, expect, why):
-        """One glyph, on `expect`, and every other row blank."""
+        """One glyph, on `expect`, and every other row blank.
+
+        **IT WAITS, BOUNDED.** 020-E made the column 66 queue bytes and
+        `bt_update` writes at most one queued text update per frame, so a
+        phase change that also publishes a message lands the column one frame
+        and the message the next. Sampling immediately after the press read an
+        empty column and reported the cursor as lost. Polling with a bound
+        still fails if it never arrives, which is what the test is about.
+        """
+        for _ in range(12):
+            if self.cursor_rows() == [expect]:
+                break
+            self.s.nes.run_frames(1)
         rows = self.cursor_rows()
         self.assertEqual(rows, [expect], f"{why}: the cursor is on {rows}")
         for i in range(support.BT_CMD_COUNT):
@@ -1022,38 +1068,92 @@ class EmulatedBattleCommandCursor(_Battle):
                          "moving the command cursor moved a sprite")
         self.assert_exactly_on(1, "after one DOWN")
 
-    def test_the_cursor_survives_targeting_and_submenu_transitions(self):
-        """§2: visible and on the right command through every transition."""
+    def assert_no_cursor(self, why):
+        """No menu cursor on any row, bounded."""
+        for _ in range(12):
+            if self.cursor_rows() == []:
+                break
+            self.s.nes.run_frames(1)
+        self.assertEqual(self.cursor_rows(), [],
+                         f"{why}: a menu cursor is still on "
+                         f"{self.cursor_rows()}")
+
+    def test_the_menu_cursor_disappears_and_returns_across_every_phase(self):
+        """**020-E §4.3, §4.2 AND §4.6, WHICH REVERSED THE OLD CONTRACT.**
+
+        Through 020-C the command cursor stayed put while a battlefield cursor
+        was up, and this test asserted exactly that. 020-E §1 called two
+        simultaneous cursors clutter and §4 made the column phase-sensitive:
+        the menu cursor is ABSENT during targeting and during the action
+        animation, and in the ability list it marks `bt_sub` instead -- the
+        command labels having been replaced.
+        """
         s = self.s
         s.enter_battle()
+        self.assert_exactly_on(support.BT_CMD["ATTACK"], "on entry")
+
+        # ---- §4.3: targeting hides it entirely ----
         s.chord(support.BUTTON_A)               # ATTACK -> targeting
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
-        self.assert_exactly_on(support.BT_CMD["ATTACK"], "in targeting")
-        # **B FROM AN ATTACK RETURNS STRAIGHT TO THE COMMAND LIST** -- 020-C
-        # §6. It used to go to BT_PHASE_SUBMENU unconditionally, so cancelling
-        # an ATTACK landed in an ability list it had never opened and needed a
-        # second B press to escape. The cursor must stay on ATTACK either way,
-        # which is why this class caught the behaviour in the first place.
+        self.assert_no_cursor("while targeting an enemy")
+
+        # ---- cancelling restores it, on the command it was left on ----
         s.chord(support.BUTTON_B)
         self.assertEqual(
             s.u8("bt_phase"), support.BT_PHASE["MENU"],
             "cancelling an ATTACK did not return to the command list")
-        self.assert_exactly_on(support.BT_CMD["ATTACK"], "back from targeting")
+        self.assert_exactly_on(support.BT_CMD["ATTACK"],
+                               "back from targeting")
 
+        # ---- §4.2: the ability list, with its OWN selection ----
         s.chord(support.BUTTON_DOWN)            # MAGIC
-        s.chord(support.BUTTON_A)               # its submenu
+        self.assert_exactly_on(support.BT_CMD["MAGIC"], "on MAGIC")
+        s.chord(support.BUTTON_A)
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["SUBMENU"])
-        self.assert_exactly_on(support.BT_CMD["MAGIC"], "in the submenu")
+        self.assert_exactly_on(s.u8("bt_sub"), "in the ability list")
         sub = s.u8("bt_sub")
-        s.chord(support.BUTTON_DOWN)            # moves the ABILITY, not the
-        self.assertNotEqual(s.u8("bt_sub"), sub,  # command
-                            "DOWN in the submenu moved nothing")
-        self.assert_exactly_on(support.BT_CMD["MAGIC"],
-                               "after moving inside the submenu")
-        s.chord(support.BUTTON_B)               # cancel
+        s.chord(support.BUTTON_DOWN)
+        self.assertNotEqual(s.u8("bt_sub"), sub,
+                            "DOWN in the ability list moved nothing")
+        self.assert_exactly_on(s.u8("bt_sub"), "after moving in the list")
+
+        # ---- targeting from the list hides it again ----
+        s.chord(support.BUTTON_A)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
+        self.assert_no_cursor("while targeting from the ability list")
+
+        # ---- §4.2: cancellation restores the PRECEDING menu and selection --
+        s.chord(support.BUTTON_B)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["SUBMENU"])
+        self.assert_exactly_on(s.u8("bt_sub"),
+                               "back in the ability list")
+        s.chord(support.BUTTON_B)
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["MENU"])
         self.assert_exactly_on(support.BT_CMD["MAGIC"],
-                               "after cancelling the submenu")
+                               "after cancelling the ability list")
+
+    def test_no_cursor_of_any_kind_survives_into_the_animation(self):
+        """§4.6, and it is the one phase where BOTH must be absent."""
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_A)               # ATTACK -> targeting
+        s.chord(support.BUTTON_A)               # dispatch
+        s.nes.run_frames(4)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["ANIM"],
+                         "the dispatch did not start an animation")
+        self.assert_no_cursor("during the action animation")
+        pointers = [o for o in s.live_sprites()
+                    if o["tile"] == support.BT_TILE_IND_CURSOR]
+        self.assertEqual(pointers, [],
+                         f"{len(pointers)} battlefield pointer(s) survived "
+                         f"into the animation")
+        for _ in range(200):
+            s.nes.run_frames(1)
+            if s.u8("bt_phase") == support.BT_PHASE["MENU"]:
+                break
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["MENU"])
+        self.assert_exactly_on(support.BT_CMD["ATTACK"],
+                               "after the animation")
 
     def test_the_cursor_is_redrawn_after_a_recomposition(self):
         """SELECT reloads the whole scene in forced blank, so the cursor has
@@ -1105,16 +1205,428 @@ class EmulatedBattleCommandCursor(_Battle):
             drain(3)
             s.nes.set_buttons(0, 0)
             drain(3)
+        # **66, NOT 30.** 020-E made the column carry its LABELS as well as
+        # the cursor, so the ability list can replace the command list in
+        # place: six rows of BT_MENU_FIELD characters at payload-plus-four.
+        # That is also why `bt_message` had to become deferred -- 66 + 30 is
+        # over the 84-byte budget.
         self.assertEqual(
-            peak, support.BT_CMD_COUNT * (1 + 4),
+            peak, support.BT_CMD_COUNT * (support.BT_MENU_FIELD + 4),
             f"a cursor move asked the NMI for {peak} bytes; six "
-            f"one-character writes at payload-plus-four each is 30")
+            f"{support.BT_MENU_FIELD}-character writes at payload-plus-four "
+            f"each is 66")
         self.assertLessEqual(peak, 84,
                              f"a cursor move queued {peak} bytes of 84")
         self.assertEqual(s.u8("wtext_refused"), 0,
                          "a cursor write was refused by the queue budget")
         self.assertEqual(s.u8("wtext_bad"), 0,
                          "a cursor write was out of range")
+
+
+class EmulatedBattleActiveCharacter(_Battle):
+    """020-E §6 and 020-E.1 §2: identifying the acting party member.
+
+    TWO CUES, and the name highlight is the primary one. There is no arrow:
+    020-E §4.1 forbade a second persistent cursor.
+    """
+
+    def names(self):
+        """[(plain tiles, highlighted?)] for the four status rows."""
+        s = self.s
+        out = []
+        for slot in range(support.PTY_MAX):
+            row = support.BT_UI_ROW + 2 + slot
+            span = s.nt_span(support.BT_PANEL_NAME_COL, row,
+                             support.BT_PANEL_NAME_MAX)
+            hi = any(t >= support.WTEXT_TILE_ALT_BASE for t in span)
+            out.append((span, hi))
+        return out
+
+    def member_cells(self, slot):
+        """Every live sprite inside this member's 24-pixel band."""
+        y0 = self.res["party_y"][slot]
+        return [o for o in self.s.live_sprites() if y0 <= o["y"] <= y0 + 23]
+
+    def assigned_x(self, slot):
+        back = slot in self.res["party_back_row"]
+        return self.res["party_back_x"] if back else self.res["party_front_x"]
+
+    # ---- §6.1: the ready position -------------------------------------------
+
+    def test_the_acting_member_stands_forward_and_no_other_does(self):
+        """Every occupied slot, and the cue must be EXCLUSIVE: if two members
+        stood forward it would identify neither."""
+        s = self.s
+        s.enter_battle()
+        for _ in range(support.PTY_MAX):
+            actor = s.u8("bt_actor")
+            with self.subTest(actor=actor):
+                want = self.assigned_x(actor) - support.BT_READY_OFFSET
+                xs = sorted({o["x"] for o in self.member_cells(actor)})
+                self.assertIn(
+                    want, xs,
+                    f"slot {actor} is acting and its sprites are at {xs}; "
+                    f"the ready position is {want} "
+                    f"(assigned {self.assigned_x(actor)})")
+                for other in range(support.PTY_MAX):
+                    if other == actor:
+                        continue
+                    oxs = {o["x"] for o in self.member_cells(other)}
+                    self.assertNotIn(
+                        self.assigned_x(other) - support.BT_READY_OFFSET, oxs,
+                        f"slot {other} is not acting and stands forward too")
+            s.chord(support.BUTTON_RIGHT)
+
+    def test_the_ready_position_preserves_the_row_assignment(self):
+        """§6.1: the offset applies equally to either row, so a front-row
+        member in its ready position is still ahead of a back-row one."""
+        s = self.s
+        s.enter_battle()
+        off = support.BT_READY_OFFSET
+        front = self.res["party_front_x"]
+        back = self.res["party_back_x"]
+        self.assertLess(front, back, "the front row is not nearer the enemies")
+        self.assertLess(
+            front - off, back - off,
+            "the ready offset does not preserve the row order")
+        self.assertLess(
+            front, back - off,
+            f"a back-row member in its ready position ({back - off}) is at or "
+            f"ahead of a front-row member's assigned column ({front}), so the "
+            f"row cue is destroyed while it acts")
+
+    def test_the_ready_position_never_writes_the_formation(self):
+        """§6.1: it is a presentation offset, not formation state. The
+        authored table is in ROM, so what this checks is that the RENDERED
+        position returns exactly to the assigned column."""
+        s = self.s
+        s.enter_battle()
+        first = s.u8("bt_actor")
+        s.chord(support.BUTTON_RIGHT)
+        self.assertNotEqual(s.u8("bt_actor"), first)
+        xs = sorted({o["x"] for o in self.member_cells(first)})
+        self.assertIn(
+            self.assigned_x(first), xs,
+            f"slot {first} stopped acting and its sprites are at {xs}, not "
+            f"back at its assigned {self.assigned_x(first)}")
+        self.assertNotIn(self.assigned_x(first) - support.BT_READY_OFFSET, xs,
+                         "the previous actor is still standing forward")
+
+    # ---- 020-E.1 §2: the name highlight -------------------------------------
+
+    def test_exactly_one_name_is_highlighted_and_it_is_the_actor(self):
+        s = self.s
+        chars, _start = support.character_roster()
+        s.enter_battle()
+        for _ in range(support.PTY_MAX):
+            actor = s.u8("bt_actor")
+            with self.subTest(actor=actor):
+                rows = self.names()
+                hot = [i for i, (_t, hi) in enumerate(rows) if hi]
+                self.assertEqual(
+                    hot, [actor],
+                    f"slot {actor} is acting and the highlighted row(s) are "
+                    f"{hot}")
+                cid = s.u8_at(s.addr("pty_id") + actor)
+                name = chars[cid]["name"]
+                self.assertEqual(
+                    rows[actor][0][:len(name)],
+                    support.wtext_expected_alt(name),
+                    f"the highlighted row does not read {name} in the "
+                    f"highlight glyph set")
+            s.chord(support.BUTTON_RIGHT)
+
+    def test_an_inactive_name_uses_the_plain_glyphs(self):
+        s = self.s
+        chars, _start = support.character_roster()
+        s.enter_battle()
+        actor = s.u8("bt_actor")
+        for slot in range(support.PTY_MAX):
+            if slot == actor:
+                continue
+            cid = s.u8_at(s.addr("pty_id") + slot)
+            if cid == 0xFF:
+                continue
+            name = chars[cid]["name"]
+            with self.subTest(slot=slot):
+                self.assertEqual(
+                    self.names()[slot][0][:len(name)],
+                    support.wtext_expected(name),
+                    f"slot {slot} is not acting and is not in plain glyphs")
+
+    def test_the_figures_are_never_highlighted(self):
+        """§2: HP and MP keep their standard colours."""
+        s = self.s
+        s.enter_battle()
+        for slot in range(support.PTY_MAX):
+            row = support.BT_UI_ROW + 2 + slot
+            for col in (support.BT_PANEL_HP_COL, support.BT_PANEL_MP_COL):
+                span = s.nt_span(col, row, support.BT_PANEL_DIGITS)
+                with self.subTest(slot=slot, col=col):
+                    self.assertTrue(
+                        all(t < support.WTEXT_TILE_ALT_BASE for t in span),
+                        f"a figure at row {row} col {col} uses the highlight "
+                        f"glyphs: {span}")
+
+    def test_the_highlight_survives_every_selection_phase(self):
+        """§2: maintain it through command, ability and target selection."""
+        s = self.s
+        s.enter_battle()
+        actor = s.u8("bt_actor")
+        for label, press in (("command", None),
+                             ("ability", support.BUTTON_DOWN),
+                             ("ability-open", support.BUTTON_A),
+                             ("targeting", support.BUTTON_A)):
+            if press is not None:
+                s.chord(press)
+            s.nes.run_frames(4)
+            with self.subTest(phase=label):
+                hot = [i for i, (_t, hi) in enumerate(self.names()) if hi]
+                self.assertEqual(hot, [actor],
+                                 f"in the {label} phase the highlight is on "
+                                 f"{hot}, not on the acting slot {actor}")
+
+    def test_no_attribute_byte_differs_between_a_highlighted_row_and_a_plain_one(self):
+        """**THE WHOLE REASON THE HIGHLIGHT IS A GLYPH SET.** An attribute
+        quadrant is two tile rows, so 24-25 covers ROWAN AND SABLE: a palette
+        highlight could never affect one name alone. This asserts the
+        mechanism rather than the appearance -- every attribute byte over the
+        status panel must be identical whichever member is acting."""
+        s = self.s
+        s.enter_battle()
+
+        def attrs():
+            return [s.nes.ppu.vram_read(0x23C0 + arow * 8 + acol)
+                    for arow in range(6, 8) for acol in range(3, 8)]
+
+        first = attrs()
+        for _ in range(support.PTY_MAX):
+            s.chord(support.BUTTON_RIGHT)
+            s.nes.run_frames(4)
+            self.assertEqual(
+                attrs(), first,
+                "an attribute byte over the status panel changed when the "
+                "acting member did; that is the quadrant artifact §2 forbids")
+
+    def test_the_actor_cycles_only_through_occupied_slots(self):
+        """§7's demonstration controller, and §1 of 020-E.2: the highlight
+        follows MANUAL selection. There is no initiative."""
+        s = self.s
+        s.enter_battle()
+        seen = set()
+        for _ in range(support.PTY_MAX * 2):
+            a = s.u8("bt_actor")
+            seen.add(a)
+            self.assertNotEqual(
+                s.u8_at(s.addr("pty_id") + a), 0xFF,
+                f"the acting slot {a} is empty")
+            s.chord(support.BUTTON_RIGHT)
+        occupied = {i for i in range(support.PTY_MAX)
+                    if s.u8_at(s.addr("pty_id") + i) != 0xFF}
+        self.assertEqual(seen, occupied,
+                         f"the controller reached {sorted(seen)} of the "
+                         f"occupied slots {sorted(occupied)}")
+
+
+class EmulatedBattleTargetMode(_Battle):
+    """020-E.1 §3: single/all switching inside target selection."""
+
+    def cursors(self):
+        return [o for o in self.s.live_sprites()
+                if o["tile"] == support.BT_TILE_IND_CURSOR]
+
+    def enter_ability(self, index):
+        """Open the ability list and select `index`, then target."""
+        s = self.s
+        s.chord(support.BUTTON_DOWN)        # MAGIC
+        s.chord(support.BUTTON_A)
+        for _ in range(index):
+            s.chord(support.BUTTON_DOWN)
+        s.chord(support.BUTTON_A)
+
+    def test_select_toggles_all_targets_without_leaving_the_cursor(self):
+        """THE INTERACTION THE EXECUTIVE ASKED FOR: no backing out."""
+        s = self.s
+        s.enter_battle()
+        self.enter_ability(0)               # FLAME, enemies, group-capable
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
+        self.assertEqual(len(self.cursors()), 1)
+        s.chord(support.BUTTON_SELECT)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"],
+                         "SELECT left target selection")
+        self.assertGreater(len(self.cursors()), 1,
+                           "SELECT did not switch to all targets")
+        s.chord(support.BUTTON_SELECT)
+        self.assertEqual(len(self.cursors()), 1,
+                         "SELECT did not switch back to a single target")
+
+    def test_toggling_back_restores_the_previous_single_target(self):
+        s = self.s
+        s.enter_battle()
+        self.enter_ability(0)
+        s.chord(support.BUTTON_RIGHT)
+        s.chord(support.BUTTON_RIGHT)
+        want = s.u8("bt_target")
+        self.assertGreater(want, 0, "the target never moved, so this test "
+                                    "cannot tell restoration from luck")
+        s.chord(support.BUTTON_SELECT)
+        s.chord(support.BUTTON_SELECT)
+        self.assertEqual(s.u8("bt_target"), want,
+                         "the previous single target was not restored")
+
+    def test_both_sides_support_the_toggle(self):
+        s = self.s
+        s.enter_battle()
+        for index, side in ((0, 0), (2, 1)):
+            with self.subTest(ability=index, party_side=side):
+                self.enter_ability(index)
+                self.assertEqual(s.u8("bt_flags") & support.BT_F_TSIDE, side)
+                s.chord(support.BUTTON_SELECT)
+                self.assertGreater(len(self.cursors()), 1)
+                s.chord(support.BUTTON_SELECT)
+                self.assertEqual(len(self.cursors()), 1)
+                s.chord(support.BUTTON_B)
+                s.chord(support.BUTTON_B)
+
+    def test_an_ability_that_prohibits_group_targeting_refuses(self):
+        s = self.s
+        s.enter_battle()
+        self.enter_ability(support.BT_SUB_SINGLE_ONLY)
+        self.assertEqual(len(self.cursors()), 1)
+        s.chord(support.BUTTON_SELECT)
+        self.assertEqual(
+            s.u8("bt_flags") & support.BT_F_ALL, 0,
+            "a single-target-only ability switched to all targets")
+        self.assertEqual(len(self.cursors()), 1)
+
+    def test_a_single_only_ability_does_not_inherit_all_from_the_last_one(self):
+        """**MEASURED DEFECT.** BT_F_ALL is scene state, so choosing WARD
+        after casting FLAME at every enemy entered targeting with four cursors
+        up and SELECT unable to clear them."""
+        s = self.s
+        s.enter_battle()
+        self.enter_ability(0)
+        s.chord(support.BUTTON_SELECT)
+        self.assertGreater(len(self.cursors()), 1)
+        s.chord(support.BUTTON_B)
+        for _ in range(support.BT_SUB_SINGLE_ONLY):
+            s.chord(support.BUTTON_DOWN)
+        s.chord(support.BUTTON_A)
+        self.assertEqual(s.u8("bt_flags") & support.BT_F_ALL, 0,
+                         "WARD inherited the previous ability's all-target "
+                         "state")
+        self.assertEqual(len(self.cursors()), 1)
+
+    def test_ordinary_attack_stays_single_target(self):
+        s = self.s
+        s.enter_battle()
+        s.chord(support.BUTTON_A)           # ATTACK
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
+        s.chord(support.BUTTON_SELECT)
+        self.assertEqual(s.u8("bt_flags") & support.BT_F_ALL, 0,
+                         "SELECT switched an ordinary ATTACK to all targets")
+        self.assertEqual(len(self.cursors()), 1)
+
+    def test_no_cursor_marks_an_unoccupied_party_slot(self):
+        """§3: do not display targeting pointers on ineligible targets."""
+        s = self.s
+        s.enter_battle()
+        self.enter_ability(2)               # MEND, the party side
+        s.chord(support.BUTTON_SELECT)      # all allies
+        ys = {o["y"] for o in self.cursors()}
+        for slot in range(support.PTY_MAX):
+            occupied = s.u8_at(s.addr("pty_id") + slot) != 0xFF
+            band = self.res["party_y"][slot] + 8
+            with self.subTest(slot=slot):
+                self.assertEqual(
+                    band in ys, occupied,
+                    f"slot {slot} is "
+                    f"{'occupied' if occupied else 'EMPTY'} and "
+                    f"{'has no' if occupied else 'has a'} pointer")
+
+
+class EmulatedBattleResonanceMark(_Battle):
+    """020-E.1 §4 and 020-E.2 §2: the mark the Executive saw, and its removal.
+
+    The producer was tile 241, `ind_mark`. Reproduced on the defective build:
+    still on screen at (80,60) with `bt_phase` back at BT_PHASE_MENU and
+    `bt_mark` = 0 -- it never expired, an ALLY action marked an unrelated
+    enemy, and its colour was sprite palette 3's $18, a dark olive.
+    """
+
+    def marks(self):
+        return [o for o in self.s.live_sprites()
+                if o["tile"] == support.BT_TILE_IND_MARK]
+
+    def run_action(self, pre):
+        s = self.s
+        for b in pre:
+            s.chord(b)
+            s.nes.run_frames(2)
+        s.chord(support.BUTTON_A)           # into targeting
+        s.chord(support.BUTTON_A)           # confirm
+        worst = 0
+        for _ in range(120):
+            s.nes.run_frames(2)
+            worst = max(worst, len(self.marks()))
+            if s.u8("bt_phase") == support.BT_PHASE["MENU"]:
+                break
+        return worst
+
+    def test_no_ordinary_action_produces_a_resonance_mark(self):
+        """**020-E.2 §2.** Not during playback and not after it."""
+        s = self.s
+        s.enter_battle()
+        for label, pre in (
+                ("ATTACK", ()),
+                ("MAGIC at an enemy", (support.BUTTON_DOWN, support.BUTTON_A)),
+                ("MEND at an ally", (support.BUTTON_DOWN, support.BUTTON_A,
+                                     support.BUTTON_DOWN, support.BUTTON_DOWN)),
+        ):
+            with self.subTest(action=label):
+                during = self.run_action(pre)
+                self.assertEqual(
+                    during, 0,
+                    f"{label} drew {during} Resonance mark(s) during "
+                    f"playback; 020-E.2 §2 removed it from ordinary actions")
+                self.assertEqual(len(self.marks()), 0,
+                                 f"{label} left a mark on screen")
+                self.assertEqual(
+                    s.u8("bt_mark"), 0xFF,
+                    f"{label} left bt_mark at {s.u8('bt_mark')}")
+                self.assertEqual(s.u8("bt_ehit"), 0xFF,
+                                 "bt_ehit is not BT_NO_MARK; zero is ENEMY 0")
+
+    def test_no_indicator_sprite_of_any_kind_survives_an_action(self):
+        """§4: no unexplained graphic may remain after action execution. This
+        is deliberately broader than the mark -- it catches any sprite in the
+        indicator tile range."""
+        s = self.s
+        s.enter_battle()
+        self.run_action(())
+        left = [o for o in s.live_sprites()
+                if o["tile"] >= support.BT_TILE_IND_CURSOR]
+        self.assertEqual(
+            left, [],
+            f"{len(left)} indicator sprite(s) survived the action: {left}")
+
+    def test_the_rendering_capability_is_preserved(self):
+        """**020-E.2 §3.** The artwork and the draw path must remain for a
+        future functional implementation, so this injects a mark and requires
+        it to render. INSTRUMENTED: nothing in M2-D sets `bt_mark`, which is
+        exactly why the capability needs a test of its own -- otherwise it
+        would rot unnoticed."""
+        s = self.s
+        s.enter_battle()
+        self.assertEqual(len(self.marks()), 0)
+        s.nes.cpu_write(s.addr("bt_mark"), 0)
+        s.nes.run_frames(4)
+        drawn = self.marks()
+        self.assertEqual(
+            len(drawn), 1,
+            "injecting bt_mark = 0 drew no mark, so the rendering capability "
+            "020-E.2 §3 requires preserved has been lost")
+        self.assertGreater(drawn[0]["x"], 0)
 
 
 class EmulatedBattleVramBudget(_Battle):
@@ -1646,8 +2158,10 @@ class EmulatedBattlePartySizes(_Battle):
                     s.enter_battle()
                 s.nes.run_frames(4)
                 live = len(s.live_sprites())
+                # Six per member, with NO indicator: the active-character
+                # arrow is gone -- 020-E §4.1.
                 self.assertEqual(
-                    live, len(slots) * support.BT_SPRITE_TILES + 1,
+                    live, len(slots) * support.BT_SPRITE_TILES,
                     f"a party of {sorted(slots)} composed {live} sprites")
 
     def test_a_party_with_a_hole_draws_the_member_above_it(self):

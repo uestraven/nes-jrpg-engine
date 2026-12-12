@@ -21,7 +21,8 @@
 # THREE for party state, M2-D THREE for the battle scene, the M2-D review one
 # for the black return and the Executive playtest one for the missing command
 # cursor, 020-C one for the formation triple cursor and 020-D one for the
-# flat filler -- SEVENTEEN in all, driven the same way.
+# flat filler and 020-E two for the selection interface --
+# NINETEEN in all, driven the same way.
 set -u
 REV="${1:-HEAD}"
 # An optional NAME FILTER, so one control can be re-run without rebuilding
@@ -217,6 +218,20 @@ run btformcursor break_battle_formation_cursor.py \
 run btfiller break_battle_flat_filler.py \
     "test_the_terrain_survives_under_every_transparent_pixel" \
     "test_no_formation_writes_a_tile_outside_its_enemies test_every_formation_composites_its_authored_tiles" \
+    world test_emulated_battle.py
+
+# ---- 020-E and 020-E.1: the two selection-interface controls ----
+# BOTH MUST-PASS HALVES SAY THE SAME THING: these are DRAWING defects and no
+# variable reveals them. `bt_actor`, `bt_cmd`, `bt_sub` and `bt_phase` stay
+# correct in each, which is why 020-E §10 required rendered evidence.
+run btnamehl break_battle_name_highlight.py \
+    "test_exactly_one_name_is_highlighted_and_it_is_the_actor test_the_highlight_survives_every_selection_phase" \
+    "test_the_acting_member_stands_forward_and_no_other_does EmulatedBattleInterface" \
+    world test_emulated_battle.py
+
+run btstalecur break_battle_stale_cursor.py \
+    "test_the_cursor_survives_targeting_and_submenu_transitions EmulatedBattleTargetMode" \
+    "EmulatedBattleInterface test_the_acting_member_stands_forward_and_no_other_does" \
     world test_emulated_battle.py
 
 echo "logs in $OUT"

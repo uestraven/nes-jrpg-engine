@@ -35,6 +35,7 @@ local CMD_COL = 1
 local STATUS_COL = 15
 local SPRITE_H = 24
 local BT_PHASE_OFF, BT_PHASE_MENU, BT_PHASE_TARGET = 0, 2, 4
+local BT_PHASE_SUBMENU, BT_PHASE_ANIM = 3, 5
 local BATTLE_BANK = 4
 local BT_CHR_BG_UNIT, BT_CHR_SPR_UNIT = 14, 16
 local WORLD_SPR_CHR_UNIT = 4
@@ -520,6 +521,298 @@ H.run(function()
   H.check(waitBattleVisible(),
           "battle-selection-settled: the scene never settled after the sweep")
   checkCursor("battle-cursor-after-sweep", H.u8("bt_cmd"))
+
+  -- ===================== 020-E: THE UNIFIED SELECTION INTERFACE =========
+  -- §10 requires RENDERED-PIXEL evidence of cursor visibility and placement:
+  -- correct internal state or OAM coordinates alone are insufficient. So
+  -- every check below reads OAM to find where the cursor claims to be and
+  -- then reads the FRAMEBUFFER there to confirm it is actually drawn.
+  local IND_CURSOR, IND_MARK = 240, 241
+  local MENU_COL, UI_ROW_1 = 1, UI_ROW + 1
+  local READY_OFFSET = 8
+  -- The approved battle layout: front row 176, back row 200, slots 1 and 3 in
+  -- the back, 28 pixels apart. 020-E §3 locks all of it.
+  local PARTY_X = { 176, 200, 176, 200 }
+  local PARTY_Y = { 32, 60, 88, 116 }
+
+  local function cursorSprites()
+    local out = {}
+    for _, sp in ipairs(liveSprites()) do
+      if sp.tile == IND_CURSOR then out[#out + 1] = sp end
+    end
+    return out
+  end
+
+  local function menuCursorRows()
+    local rows = {}
+    for i = 0, CMD_COUNT - 1 do
+      if H.ppu8(NT + (UI_ROW_1 + i) * COLS + MENU_COL) == tileOf(">") then
+        rows[#rows + 1] = i
+      end
+    end
+    return rows
+  end
+
+  -- **RENDERED-PIXEL EVIDENCE BY DIFFERENCE, AND THE FIRST ATTEMPT WAS
+  -- VACUOUS.** §10 requires rendered pixels rather than OAM coordinates. The
+  -- obvious oracle -- "the cursor's own colour appears inside its box" --
+  -- compared `H.ppu8(0x3F1E)`, a $00-$3F PALETTE INDEX, against
+  -- `emu.getScreenBuffer()`, which holds RGB. They never match, so it
+  -- reported 0 of 4 cursors drawn on a build where all four plainly were.
+  -- Mesen exposes no index-to-RGB mapping here.
+  --
+  -- So the proof is a DIFFERENCE: hash the pixels of the boxes the cursor
+  -- occupies while it is up, hash the same boxes with it down, and require
+  -- them to differ. That needs no palette mapping and cannot pass on a build
+  -- that draws nothing.
+  local function boxKeyAt(boxes)
+    local buf = emu.getScreenBuffer()
+    local acc = 0
+    for _, b in ipairs(boxes) do
+      for py = b.y, math.min(b.y + 7, 239) do
+        for px = b.x, math.min(b.x + 7, 255) do
+          acc = (acc * 31 + (buf[py * 256 + px + 1] & 0xFFFFFF)) & 0x7FFFFFFF
+        end
+      end
+    end
+    return acc
+  end
+
+  local function boxesOf(sprites)
+    local out = {}
+    for _, sp in ipairs(sprites) do out[#out + 1] = { x = sp.x, y = sp.y } end
+    return out
+  end
+
+  --- Count the cursor sprites and PROVE they reach the screen.
+  --- `down` puts the scene into a state with no cursor; `up` restores it.
+  local function checkCursorsRendered(label, n, down, up)
+    local sp = cursorSprites()
+    H.check(#sp == n,
+            label .. ": " .. #sp .. " battlefield cursor sprite(s), expected "
+            .. n)
+    if n == 0 or down == nil then return end
+    local boxes = boxesOf(sp)
+    local withCursor = boxKeyAt(boxes)
+    down()
+    local without = boxKeyAt(boxes)
+    H.check(withCursor ~= without,
+            label .. ": the pixels inside the cursor sprites' own boxes are " ..
+            "IDENTICAL with the cursor up and down, so nothing is being " ..
+            "drawn there")
+    up()
+    H.check(#cursorSprites() == n,
+            label .. ": the state was not restored after the pixel proof")
+  end
+
+  -- ---- §4.1 and §6.1: command selection, and every member's ready position
+  local slug = { "rowan", "sable", "briar", "wren" }
+  for i = 1, 4 do
+    local actor = H.u8("bt_actor")
+    H.check(H.u8("bt_phase") == BT_PHASE_MENU,
+            "iface-menu-phase: bt_phase is " .. H.u8("bt_phase"))
+    checkCursor("iface-menu-cursor-" .. actor, H.u8("bt_cmd"))
+    checkCursorsRendered("iface-menu-no-target-cursor-" .. actor, 0)
+    -- THE READY POSITION, FROM THE FRAME. The acting member's leftmost sprite
+    -- column must be READY_OFFSET left of its assigned x, and no other
+    -- member's may be.
+    -- **THE APPROVED PARTY LAYOUT, HARDCODED, AND A HOST TEST PINS IT.**
+    -- `bt_party_x` and `bt_party_y` are ROM tables in the battle bank and the
+    -- Lua prelude exports RAM symbols only -- it raises on a symbol it does
+    -- not have, which is how this was caught rather than guessed. 020-E §3
+    -- locks the row positions and the vertical stagger, and
+    -- `HostBattleHarnessLayout` fails if battle.json ever disagrees with
+    -- these numbers.
+    local base = PARTY_X[actor + 1]
+    local want = base - READY_OFFSET
+    local found, strays = false, 0
+    for _, sp in ipairs(liveSprites()) do
+      for slot = 0, 3 do
+        if sp.y >= PARTY_Y[slot + 1] and sp.y <= PARTY_Y[slot + 1] + 23 then
+          if slot == actor and sp.x == want then found = true end
+          if slot ~= actor and sp.x == PARTY_X[slot + 1] - READY_OFFSET then
+            strays = strays + 1
+          end
+        end
+      end
+    end
+    H.check(found,
+            "iface-ready-position-" .. actor .. ": no sprite of the acting " ..
+            "member sits at x=" .. want .. " (assigned " .. base .. ")")
+    H.check(strays == 0,
+            "iface-ready-exclusive-" .. actor .. ": " .. strays ..
+            " sprite(s) of a NON-acting member sit at a ready position, so " ..
+            "the cue does not identify one character")
+    H.screenshot("iface-command-" .. (slug[actor + 1] or actor))
+    H.press("right")
+  end
+
+  -- ---- §4.2: the ability list, and the command cursor hidden ----
+  H.press("down")                       -- MAGIC
+  H.press("a")
+  H.check(H.u8("bt_phase") == BT_PHASE_SUBMENU,
+          "iface-submenu-phase: bt_phase is " .. H.u8("bt_phase"))
+  checkText("iface-submenu-list", MENU_COL + 1, UI_ROW_1, "FLAME")
+  checkCursor("iface-submenu-cursor", H.u8("bt_sub"))
+  checkCursorsRendered("iface-submenu-no-target-cursor", 0)
+  H.screenshot("iface-ability")
+
+  -- ---- §4.3: single-enemy targeting ----
+  H.press("a")
+  H.check(H.u8("bt_phase") == BT_PHASE_TARGET,
+          "iface-target-phase: bt_phase is " .. H.u8("bt_phase"))
+  H.check(#menuCursorRows() == 0,
+          "iface-target-menu-hidden: the menu cursor is still on row(s) {" ..
+          listStr(menuCursorRows()) .. "} while targeting")
+  checkCursorsRendered("iface-target-enemy", 1,
+                       function() H.press("b") end,
+                       function() H.press("a") end)
+  -- THE CURSOR POINTS AT THE ENEMY AND IS NOT BEHIND IT: it sits off the
+  -- enemy's RIGHT edge and is NOT horizontally flipped.
+  local sp = cursorSprites()[1]
+  H.check(sp and (sp.attr & 0x40) == 0,
+          "iface-target-orientation: the enemy cursor is flipped, so it " ..
+          "points away from the enemy")
+  H.screenshot("iface-target-small")
+
+  -- ---- §4.4: ally targeting, the same artwork mirrored ----
+  H.press("b")                          -- back to the ability list
+  H.press("down")
+  H.press("down")                       -- MEND, which targets the party
+  H.press("a")
+  H.check(H.u8("bt_phase") == BT_PHASE_TARGET,
+          "iface-ally-phase: bt_phase is " .. H.u8("bt_phase"))
+  H.check((H.u8("bt_flags") & 0x01) ~= 0,
+          "iface-ally-side: BT_F_TSIDE is clear, so MEND is aimed at the " ..
+          "enemies")
+  checkCursorsRendered("iface-target-ally", 1,
+                       function() H.press("b") end,
+                       function() H.press("a") end)
+  sp = cursorSprites()[1]
+  H.check(sp and (sp.attr & 0x40) ~= 0,
+          "iface-ally-orientation: the ally cursor is not mirrored, so it " ..
+          "points away from the party")
+  H.check(#menuCursorRows() == 0, "iface-ally-menu-hidden")
+  H.screenshot("iface-target-ally")
+
+  -- ---- 020-E.1 §3: SELECT toggles all-target INSIDE target selection ----
+  -- It used to live in the ability list, so changing targeting mode meant
+  -- backing out of the cursor -- the interaction the Executive rejected.
+  local singleTarget = H.u8("bt_target")
+  H.press("select")
+  H.check((H.u8("bt_flags") & 0x02) ~= 0,
+          "iface-all-toggle-on: SELECT in target selection did not switch " ..
+          "to all targets")
+  checkCursorsRendered("iface-all-ally", 4,
+                       function() H.press("select") end,
+                       function() H.press("select") end)
+  H.check(#menuCursorRows() == 0, "iface-all-ally-menu-hidden")
+  H.screenshot("iface-all-ally")
+  -- AND BACK, with the previous single target intact -- §3.
+  H.press("select")
+  H.check((H.u8("bt_flags") & 0x02) == 0,
+          "iface-all-toggle-off: SELECT did not return to single-target")
+  H.check(H.u8("bt_target") == singleTarget,
+          "iface-single-restored: bt_target is " .. H.u8("bt_target") ..
+          " and was " .. singleTarget .. " before the toggle")
+  checkCursorsRendered("iface-single-again", 1,
+                       function() H.press("b") end,
+                       function() H.press("a") end)
+  H.screenshot("iface-single-again")
+
+  -- the same on the ENEMY side
+  H.press("b")
+  H.press("up")
+  H.press("up")                         -- FLAME, which targets the enemies
+  H.press("a")
+  H.press("select")
+  checkCursorsRendered("iface-all-enemy", 4,
+                       function() H.press("select") end,
+                       function() H.press("select") end)
+  H.screenshot("iface-all-enemy")
+
+  -- **AN ABILITY THAT PROHIBITS GROUP TARGETING MUST REFUSE** -- §3 and §7.
+  H.press("b")
+  H.press("down")
+  H.press("down")
+  H.press("down")                       -- WARD, single-target only
+  H.press("a")
+  local before = H.u8("bt_flags") & 0x02
+  H.press("select")
+  H.check((H.u8("bt_flags") & 0x02) == before,
+          "iface-single-only: SELECT switched WARD to all targets, and it " ..
+          "is declared single-target only")
+  checkCursorsRendered("iface-single-only-cursor", 1,
+                       function() H.press("b") end,
+                       function() H.press("a") end)
+  H.screenshot("iface-single-only-cursor")
+  H.press("b")
+  H.press("up")
+  H.press("up")
+  H.press("up")                         -- back to FLAME
+  H.press("a")
+  H.press("select")                     -- all enemies, for the animation
+
+  -- ---- §4.6: no cursor survives into the animation ----
+  H.press("a")                          -- dispatch
+  H.wait(2)
+  H.check(H.u8("bt_phase") == BT_PHASE_ANIM,
+          "iface-anim-phase: bt_phase is " .. H.u8("bt_phase"))
+  checkCursorsRendered("iface-anim-no-target-cursor", 0)
+  H.check(#menuCursorRows() == 0,
+          "iface-anim-menu-hidden: a menu cursor survived into the " ..
+          "animation on row(s) {" .. listStr(menuCursorRows()) .. "}")
+  H.screenshot("iface-animation")
+  for _ = 1, 120 do
+    H.wait(1)
+    if H.u8("bt_phase") == BT_PHASE_MENU then break end
+  end
+  H.check(H.u8("bt_phase") == BT_PHASE_MENU,
+          "iface-anim-returns: the animation never returned to the menu")
+  H.wait(4)
+  checkCursor("iface-restored-cursor", H.u8("bt_cmd"))
+  checkCursorsRendered("iface-restored-no-target-cursor", 0)
+  H.screenshot("iface-restored")
+
+  -- ---- the big enemies, targeted ----
+  for _, want in ipairs({ { 2, "warden" }, { 3, "colossus" } }) do
+    for _ = 1, 8 do
+      if (H.u8("bt_sel") >> 4) == want[1] then break end
+      H.holdMany({ "b", "select" }, 2)
+      H.holdMany({}, 2)
+      H.wait(4)
+      waitBattleVisible()
+    end
+    H.check((H.u8("bt_sel") >> 4) == want[1],
+            "iface-formation-" .. want[2] .. ": could not reach it")
+    -- **MOVE TO ATTACK FIRST.** After the animation the selection is still
+    -- MAGIC, and A there opens the ability list rather than the cursor -- the
+    -- first version of this block asserted TARGET and read SUBMENU.
+    for _ = 1, CMD_COUNT do
+      if H.u8("bt_cmd") == 0 then break end
+      H.press("up")
+    end
+    H.check(H.u8("bt_cmd") == 0,
+            "iface-" .. want[2] .. "-attack: the cursor is on command " ..
+            H.u8("bt_cmd") .. ", not ATTACK")
+    H.press("a")                        -- ATTACK targets one enemy
+    H.check(H.u8("bt_phase") == BT_PHASE_TARGET,
+            "iface-" .. want[2] .. "-phase: bt_phase is " .. H.u8("bt_phase"))
+    checkCursorsRendered("iface-target-" .. want[2], 1,
+                         function() H.press("b") end,
+                         function() H.press("a") end)
+    H.screenshot("iface-target-" .. want[2])
+    H.press("b")
+  end
+  -- back to the first formation so the return checks are unaffected
+  for _ = 1, 8 do
+    if (H.u8("bt_sel") >> 4) == 0 then break end
+    H.holdMany({ "b", "select" }, 2)
+    H.holdMany({}, 2)
+    H.wait(4)
+    waitBattleVisible()
+  end
+  H.check((H.u8("bt_sel") >> 4) == 0, "iface-formation-restored")
 
   -- ============================================= RETURN TO EXPLORATION ===
   local mx, my = H.u8("player_mt_x"), H.u8("player_mt_y")

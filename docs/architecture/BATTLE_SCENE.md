@@ -252,42 +252,142 @@ the asset compiler modelled the battlefield as two fixed bands that changed
 only at row 12. See the correction below — the PPU allows a palette boundary
 on any even tile row.
 
-### The command cursor, and why it is a background glyph
+### The unified selection interface — 020-E, 020-E.1, 020-E.2
 
-**The Executive's playtest found there was no visible selection at all:**
-"there is no cursor telling me my current selection." `BT_F_CURSOR` was
-defined in `world.inc` and set by `bt_input`'s `redraw_cursor` on every move,
-and **nothing ever read it** — so the menu navigated perfectly and invisibly.
-`bt_cmd` was always correct, which is why `EmulatedBattleInterface`'s
-navigation tests and two Mesen checks that read it passed throughout.
+**ONE LOGICAL CURSOR, PRESENTED BY PHASE.** The Executive's playtest of M2-D
+found no visible selection at all, and the round after it rejected having two
+indicators on screen at once. The contract now:
 
-`bt_cursor_draw` writes a **`>` at column 1** of the command panel, one row
-per command, derived from `bt_cmd` alone:
+| phase | acting member | the only visible cursor |
+|---|---|---|
+| command selection | ready position | the selected command |
+| ability selection | ready position | the selected ability |
+| single-enemy targeting | ready position | a pointer at that enemy |
+| single-ally targeting | ready position | a pointer at that member |
+| all-enemy / all-ally | ready position | a pointer at each **eligible** target |
+| action animation | animation-controlled | **none** |
+| exploration | — | none |
+
+**The menu column IS whichever list the phase is choosing from.**
+`bt_menu_draw` writes six rows of `cursor + six-character label`, deriving
+every one from `bt_phase`, `bt_cmd` and `bt_sub` alone. Entering the ability
+list *replaces* the command labels in place; the command cursor is not hidden
+but absent. Nothing remembers a previous row or a previous list, so a stale
+marker is **unrepresentable** at zero RAM.
 
 | | |
 |---|---|
-| where | column 1 — the panel border is column 0 and the labels start at column 2 |
-| what | `>` on the selected row, a space on the other five |
-| when | once in `bt_static_text`, and on any frame `BT_F_CURSOR` is set |
-| cost | **six one-character writes = 30 of the 84-byte queue budget**, and only on a frame where the selection moved |
-| RAM | **none.** The selection is already in `bt_cmd` |
+| where | column 1 of the command panel; labels start at column 2 |
+| cost | 6 × (7 + `Q_CMD_HEADER`) = **66 of the 84-byte budget**, only when it changes |
+| RAM | **none.** The field is assembled in `wtext_buf`, which `wtext_emit` writes through the budgeted path already |
 
-**Why the whole column, every time.** Erasing only the previous row needs the
-previous row remembered, and a remembered row can disagree with `bt_cmd` —
-which is the stale-marker failure mode exactly. Rewriting all six from
-`bt_cmd` makes a stale cursor *unrepresentable*.
+#### One queued text write per frame, and the budget forced it
 
-**Why a background glyph rather than a sprite.** The acting-character arrow,
-the targeting indicator and the Resonance mark are **all sprites**, so a
-background character is unmistakably a different kind of thing from every one
-of them. It also costs no sprite, so §5's 64-sprite budget and the
-eight-per-scanline limit are untouched, and it cannot flicker.
+The column is 66 bytes, a message line is 30 and the four party names are 48.
+Any two exceed 84, and `stream_queue_bytes` refuses a command **whole** — so
+one of them would simply not appear. `bt_update` therefore writes at most one
+per frame, in priority order: the column, then the names, then the message.
+`bt_message` only *publishes* (`bt_msg` plus `BT_F_MSG`); `bt_message_write`
+does the work. All three flags are spare bits of `bt_flags` — §9 authorises no
+new RAM.
 
-**It does not change with the battlefield.** The command panel is background
-palette 3, which is identical in MEADOW and CAVERN — and the Mesen item reads
-the glyph out of the nametable in both rather than taking that on trust.
+> **An actor change redraws ONLY the names.** The column's content does not
+> depend on the actor, and asking for both cost the highlight a frame for
+> nothing.
 
-### Why the interface is at the bottom, and tile-aligned
+#### The battlefield pointer
+
+One 8 × 8 sprite, `ind_cursor`: a solid arrowhead with a **closed black
+outline**, pointing **left** by default.
+
+* an **enemy** is on the left, so the pointer sits off its **right** edge,
+  between it and the party, unflipped — never behind or underneath the
+  artwork;
+* an **ally** is on the right, so the pointer sits off its **left** edge with
+  OAM attribute bit 6 set, mirroring the same tile.
+
+The outline is not decoration: MEADOW's enemy body is `$28` and the pointer's
+fill is `$27`, **adjacent NES entries** that read as one orange at 8 × 8. All
+four sprite palettes are `0F <body> 27 0F`, entry 3 is black in every one and
+all four character sheets use it for their outlines, so `$27` over black is
+the whole of the available contrast and widening the shape was the only lever.
+
+#### Identifying the acting member
+
+**Two cues, and the name highlight is the primary one.** There is no arrow —
+020-E §4.1 removed it, and the `ind_active` icon with it.
+
+1. **The ready position.** The acting member stands `BT_READY_OFFSET` = 8
+   pixels toward the enemies. A presentation offset only: `bt_party_x` is
+   never written, so the front/back row assignment is untouched and the offset
+   applies equally to either row. It is withdrawn during the animation, which
+   owns the position (§8) — compounding the two would make the advance start
+   eight pixels further along.
+2. **The name highlight**, 020-E.1 §2. The acting member's name in the status
+   panel is **yellow**; the others and every figure stay white.
+
+> **THE HIGHLIGHT IS A SECOND GLYPH SET, NOT A PALETTE CHANGE, AND THE
+> HARDWARE DECIDED THAT.** An attribute quadrant is **two tile rows** and the
+> member rows are 24–27, so quadrant 24–25 covers ROWAN *and* SABLE.
+> Recolouring one name by palette would recolour the one below it — the
+> artifact §2 forbids. So the highlight is the **same shapes at a different
+> colour index**: `WTEXT_TILE_ALT_BASE` = 191, 63 glyphs in R1's window after
+> the normal font, written by `wtext_write_alt`. **No attribute byte moves.**
+>
+> | | |
+> |---|---|
+> | CHR | 1,008 bytes at tiles 191–253; R1's window had 65 free → **2 spare** |
+> | palette | UI palette 3 entry **2 was unused** — the frame tiles draw in indices 0 and 1 only — so it becomes `$28` and nothing existing changes appearance |
+> | VRAM | 4 × (8 + `Q_CMD_HEADER`) = **48 of 84**, all four names rewritten so a stale highlight is unrepresentable |
+>
+> A 1-bit glyph has its pixels in plane 0 and colour 2 is plane 1, so the
+> alternate tile is the normal one **plane-swapped**. The two sets cannot
+> drift apart: they are one artwork.
+
+#### Single and all targets
+
+`SELECT` toggles inside target selection (020-E.1 §3) — the player never backs
+out of the cursor to change mode. **Directional input is ignored while
+all-target is set**, and that is what restores the previous single selection at
+zero RAM: `bt_target` is unused in that mode, so not writing it leaves exactly
+the target the player chose.
+
+`bt_group_ok` decides whether the toggle is offered at all: ATTACK and the
+direct commands never, and one illustrative ability (`BT_SUB_SINGLE_ONLY`) is
+declared single-target only so the prohibited case exists to be tested.
+**`BT_F_ALL` is cleared on entry unless the ability permits the mode** — it is
+scene state, and WARD once inherited FLAME's all-target selection and entered
+with four pointers SELECT could not clear.
+
+#### The Resonance mark
+
+**Removed from ordinary action playback** — 020-E.2 §2. The Executive saw a
+"strange brown graphic" after every confirmation; it was `ind_mark`, and it had
+three faults at once:
+
+1. **it never expired** — nothing cleared `bt_mark`, and `bt_ehit` was
+   "cleared" to **0**, which is *enemy 0* rather than none (`BT_NO_MARK` is
+   `$FF`);
+2. **it appeared for ally actions**, on an unrelated enemy: `bt_mark` took
+   `bt_target` whatever side was chosen, and `bt_mark_pos` resolves through
+   the **enemy** table;
+3. **it did not read as a mark** — icon colour 1 is sprite palette 3's `$18`,
+   a dark olive.
+
+**The capability is deliberately kept** (§3): the artwork, the state, the
+position helper and the draw path all remain, and `bt_draw_indicators` still
+draws a mark whenever `bt_mark` is not `BT_NO_MARK`. **Nothing in M2-D sets
+it**, so that path is unreachable today — it is the rendering half of an
+approved mechanic whose rules are reserved, not dead code.
+`EmulatedBattleResonanceMark.test_the_rendering_capability_is_preserved`
+injects a mark and requires it to render, because otherwise it would rot
+unnoticed.
+
+> **A separate finding, reported rather than fixed: `bt_ehit` is written in
+> three places and never read.** The "visual damage reaction" assignment 020
+> §8 described does not render anything. Implementing one is not in scope.
+
+### Why the interface is at the bottom, and tile-aligned### Why the interface is at the bottom, and tile-aligned
 
 > **Correction, 020-C §7.** This section said *"the attribute table is one
 > byte per 16 × 16 pixel quadrant, so a region boundary that is not on a

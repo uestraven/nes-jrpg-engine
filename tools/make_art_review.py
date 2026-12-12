@@ -28,55 +28,97 @@ REPO = HERE.parent
 #: Accepted records, and the formal release package §8 defers.
 PROTECTED = {"release", "release-demo", "release-engine", "release-m2d"}
 
-#: 020-D §6: ALL FOUR FORMATIONS IN BOTH ENVIRONMENTS, because composited
-#: artwork depends on what is behind it -- the same creature over grass and
-#: over a stone floor are different CHR in different banks. Plus the menu,
-#: the targeting state and the returned exploration frame.
+#: 020-E §11's ten review states, then 020-D §6's eight scenes, which the
+#: Executive has already passed and which are kept so a regression is visible.
 WANTED = (
+    ("world-battle-iface-command-rowan.png", "command-rowan",
+     "COMMAND SELECTION, ROWAN acting -- the cursor is on the command and "
+     "ROWAN stands in its READY POSITION, eight pixels toward the enemies. "
+     "There is no arrow beside it: the displacement IS the cue"),
+    ("world-battle-iface-command-sable.png", "command-sable",
+     "SABLE acting -- the BACK row, so the ready position is 200 - 8 and the "
+     "row cue is preserved"),
+    ("world-battle-iface-command-briar.png", "command-briar",
+     "BRIAR acting -- front row"),
+    ("world-battle-iface-command-wren.png", "command-wren",
+     "WREN acting -- back row"),
+    ("world-battle-iface-ability.png", "ability",
+     "ABILITY SELECTION. The command list has been REPLACED by the ability "
+     "list in the same column and the cursor is in it; there is no second "
+     "cursor anywhere"),
+    ("world-battle-iface-target-small.png", "target-small",
+     "SINGLE-ENEMY TARGETING, a 32x32 grub. The menu cursor is GONE and the "
+     "pointer sits off the enemy's RIGHT edge, pointing left at it -- never "
+     "behind or underneath the artwork"),
+    ("world-battle-iface-target-warden.png", "target-warden",
+     "the 64x64 WARDEN targeted"),
+    ("world-battle-iface-target-colossus.png", "target-colossus",
+     "the 80x80 COLOSSUS targeted"),
+    ("world-battle-iface-target-ally.png", "target-ally",
+     "ALLY TARGETING. The same artwork MIRRORED, sitting off the member's "
+     "left edge and pointing right at it"),
+    ("world-battle-iface-all-enemy.png", "all-enemy",
+     "ALL-ENEMY targeting -- one pointer per eligible enemy, no menu cursor"),
+    ("world-battle-iface-all-ally.png", "all-ally",
+     "ALL-ALLY targeting, reached with SELECT from INSIDE target selection "
+     "-- 020-E.1 §3. One pointer per occupied party slot"),
+    ("world-battle-iface-single-again.png", "single-again",
+     "SELECT again returns to single-target, on the SAME enemy the cursor "
+     "was on before the toggle -- §3's restoration, at zero extra RAM"),
+    ("world-battle-iface-single-only-cursor.png", "single-only",
+     "WARD, an ability declared SINGLE-TARGET ONLY. SELECT does nothing and "
+     "one pointer remains -- §3's \"only allow toggling for abilities that "
+     "support it\""),
+    ("world-battle-iface-animation.png", "animation",
+     "ACTION ANIMATION. NO selection cursor of any kind: the menu column "
+     "carries none and no pointer is on the battlefield"),
+    ("world-battle-iface-restored.png", "restored",
+     "CURSOR RESTORED after the animation, on the command it was left on"),
     ("world-battle-battle-meadow-grubs.png", "meadow-grubs",
-     "FOUR GRUBS in MEADOW -- two rows and two columns, the high horizon, "
-     "and the grass texture running continuously THROUGH the creatures' "
-     "bounding boxes"),
-    ("world-battle-battle-meadow-mixed.png", "meadow-mixed",
-     "MIXED in MEADOW -- a 48x48 and two 32x32 at three depths"),
+     "FOUR GRUBS in MEADOW -- 020-D's compositing, unchanged"),
+    ("world-battle-battle-meadow-mixed.png", "meadow-mixed", "MIXED in MEADOW"),
     ("world-battle-battle-meadow-warden.png", "meadow-warden",
-     "THE WARDEN in MEADOW -- the 64x64 large boss"),
+     "THE WARDEN in MEADOW"),
     ("world-battle-battle-meadow-colossus.png", "meadow-colossus",
-     "COLOSSUS in MEADOW -- the 80x80 major-boss case, in its own "
-     "background CHR window"),
+     "COLOSSUS in MEADOW"),
     ("world-battle-battle-cavern-grubs.png", "cavern-grubs",
-     "FOUR GRUBS in CAVERN -- the same formation composited over stone, "
-     "with the floor's cracks preserved"),
-    ("world-battle-battle-cavern-mixed.png", "cavern-mixed",
-     "MIXED in CAVERN"),
+     "FOUR GRUBS in CAVERN"),
+    ("world-battle-battle-cavern-mixed.png", "cavern-mixed", "MIXED in CAVERN"),
     ("world-battle-battle-cavern-warden.png", "cavern-warden",
      "THE WARDEN in CAVERN"),
     ("world-battle-battle-cavern-colossus.png", "cavern-colossus",
-     "COLOSSUS in CAVERN -- the 80x80 qualified in the second environment, "
-     "which §4 asks for explicitly"),
+     "COLOSSUS in CAVERN"),
     ("world-battle-battle-menu.png", "menu",
-     "the command menu, with the visible selection cursor and the "
-     "right-aligned HP/MP figures"),
-    ("world-battle-battle-targeting.png", "targeting",
-     "target selection"),
+     "the command menu, HP and MP right-aligned"),
     ("world-battle-battle-returned.png", "returned",
      "the exploration frame after returning"),
 )
-#: Close-ups §6 asks for: enemy artwork over textured terrain, and near a
-#: scenery boundary. (slug, source slug, x, y, w, h)
+#: Close-ups. (slug, source slug, x, y, w, h, caption)
 CLOSEUPS = (
+    ("cursor-enemy", "target-small", 56, 44, 64, 40,
+     "the pointer at a grub's right edge. A closed black outline separates it "
+     "from the grass AND from the enemy -- MEADOW's enemy body is $28 and the "
+     "pointer's fill is $27, adjacent NES entries that read as one orange "
+     "without it"),
+    ("cursor-ally", "target-ally", 144, 24, 72, 40,
+     "the same tile MIRRORED beside a party member, pointing right"),
+    ("name-highlight", "command-sable", 112, 180, 144, 52,
+     "020-E.1 §2's ACTIVE-CHARACTER NAME HIGHLIGHT. SABLE is acting and its "
+     "name is yellow; ROWAN directly above it is unaffected, which is the "
+     "point -- an attribute quadrant is TWO tile rows, so a palette change "
+     "could never highlight one name alone. This is a different colour INDEX "
+     "in the same palette, so no attribute byte moves. HP and MP stay in "
+     "their standard colour"),
+    ("ready-position", "command-rowan", 152, 24, 72, 112,
+     "the acting member's READY POSITION. ROWAN and BRIAR are both FRONT "
+     "row, assigned the same column -- and ROWAN, which is acting, stands "
+     "eight pixels left of it while BRIAR does not. That displacement is the "
+     "whole of the active-character cue; §4.1 removed the arrow"),
     ("texture-meadow", "meadow-warden", 24, 48, 96, 88,
-     "the WARDEN's silhouette against grass. The stipple runs right up to "
-     "the creature's edge and through the gaps in its horns and arm -- there "
-     "is no rectangle, and no uniform patch where one would have been"),
+     "020-D's compositing, unchanged: the grass stipple runs through the "
+     "creature's bounding box"),
     ("texture-cavern", "cavern-warden", 24, 48, 96, 88,
-     "the same creature over stone. Different CHR, same preservation: the "
-     "floor's cracks survive inside its bounding box"),
-    ("horizon-meadow", "meadow-grubs", 24, 40, 128, 48,
-     "the HORIZON BOUNDARY behind the back-row grubs. Their boxes include "
-     "the horizon rim at tile row 6, and the rim is continuous across them"),
-    ("horizon-cavern", "cavern-grubs", 24, 40, 128, 48,
-     "the same boundary in CAVERN"),
+     "the same over stone"),
 )
 SCALE = 3
 
@@ -151,85 +193,157 @@ def main():
                or ln.lstrip().startswith(("GRUB", "CRAWLER", "WARDEN",
                                           "COLOSSUS"))]
 
+    import hashlib
+    rom = REPO / "build" / "jrpg-engine-demo.nes"
+    rom_sha = hashlib.sha256(rom.read_bytes()).hexdigest() \
+        if rom.exists() else "unknown"
     rev = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"],
                          capture_output=True, text=True).stdout.strip()
     dirty = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain"],
                            capture_output=True, text=True).stdout.strip()
 
-    doc = f"""# M2-D battlefield compositing — artistic review
+    doc = f"""# M2-D context-sensitive battle interface — review
 
-**Assignment 020-D §6.** This is the **artistic review gate**, not a release.
-The formal `release-m2d/` package is deliberately **not** regenerated, and the
-full milestone qualification deliberately **not** run: §6 says to stop here
-until the corrections are approved.
+**Assignment 020-E §11.** The Executive interface review gate. The full
+milestone qualification is deliberately **not** run and `release-m2d/` is
+deliberately **not** regenerated — §13 defers both until this revision is
+approved.
 
 | | |
 |---|---|
 | source revision | `{rev}` |
 | | {"**WITH UNCOMMITTED CHANGES**" if dirty else "clean"} |
-| captures | frames the independent emulator rendered during the authentic `world-battle` qualification item |
-| scaling | integer nearest-neighbour — {a.scale}x for full frames, 4x for close-ups. No filtering, so a pixel is a pixel |
+| ROM SHA-256 | `{rom_sha}` |
+| captures | frames the independent emulator rendered during the authentic `world-battle` item |
+| scaling | integer nearest-neighbour — {a.scale}x full frames, 4x close-ups |
 
 ---
 
-## §3 — the rectangles are gone, and not by colour matching
+## Controller instructions
 
-020-C matched each enemy's filler colour to a flat ground colour. You
-confirmed that is a material artistic defect, and it is: it hides the
-rectangle only where the ground happens to be that one flat colour, and it
-**erases every texture, scenery edge and horizon rim inside the enemy's
-bounding box**.
+### Reaching the battle scene
 
-Enemy artwork now carries an **explicit transparency mask** — `.` in the tile
-sheet — and the enemy is **composited over the battlefield at build time**.
-Three kinds of cell, and only one of them costs anything:
+| Input | Effect |
+|---|---|
+| **SELECT held + A** in exploration | enter the battle scene |
+| **START** | leave it |
 
-| cell | what it costs | what you see |
+### The command menu
+
+| Input | Effect |
+|---|---|
+| **UP / DOWN** | move the cursor; wraps both ways |
+| **LEFT / RIGHT** | **change the acting party member** — the demonstration controller of §7. It steps through OCCUPIED slots only |
+| **A** | choose |
+| **SELECT** | change the battlefield environment |
+| **B held + SELECT** | change the enemy formation |
+
+### Choosing a target
+
+| Input | Effect |
+|---|---|
+| **LEFT / RIGHT / UP / DOWN** | move between targets |
+| **A** | commit — plays the demonstration animation |
+| **B** | cancel back to whichever list this came from |
+
+### Which abilities aim where
+
+`ATTACK` targets one enemy. `MAGIC` and `SKILL` open the ability list, and in
+it **FLAME and FROST aim at the enemies while MEND and WARD aim at the
+party** — that is how ally targeting is reachable by hand. **SELECT** in the
+ability list toggles **all-target**. Nothing is executed: §12 excludes every
+mechanic.
+
+---
+
+## §4 — one cursor system, and only ever one cursor
+
+| phase | acting member | the only visible cursor |
 |---|---|---|
-| **clear** — every pixel transparent | **no tile and no VRAM write** | the battlefield, untouched |
-| **opaque** — no pixel transparent | one pattern, shared by both environments | the creature |
-| **partial** | one composite per (enemy cell, battlefield tile) pair | the creature with the terrain around it |
+| command selection | ready position | the selected command |
+| ability selection | ready position | the selected ability |
+| single-enemy targeting | ready position | a pointer at that enemy |
+| single-ally targeting | ready position | a pointer at that member |
+| all-enemy / all-ally | ready position | a pointer at each eligible target |
+| action animation | animation-controlled | **none** |
 
-So the terrain's texture runs continuously up to and between the creature's
-edges, and the horizon rim passes behind it. The close-ups below are the
-evidence.
+The menu column **is** whichever list the phase is choosing from: entering the
+ability list replaces the command labels in place, and the command cursor is
+not merely hidden but absent, because every row is rewritten from `bt_phase`,
+`bt_cmd` and `bt_sub` alone. A stale marker is unrepresentable.
 
-**No runtime compositing, no CHR-RAM, no extra framebuffer** — §4 forbids all
-three and none is used. Everything is in ROM, decided by the asset compiler.
+The old active-character arrow is **gone** (§4.1) and so is the circular
+reticle (§5).
 
-### The palette constraint, since §3 asked for it explicitly
+## §5 — the cursor artwork
 
-An attribute quadrant gives one palette to 16 × 16 pixels, so a composite
-has to be drawable in a single four-colour palette. **It always is, and that
-is enforced rather than lucky:** the compiler already refuses an enemy unless
-every quadrant it covers is *already* its own palette, in *every*
-environment. Both sides of a composite are therefore colour indices into the
-same four entries, and a composite can never need a fifth colour. An enemy
-that crossed a palette boundary would be a **build error**, not a rendering
-artifact.
+**One 8 × 8 sprite**, a solid arrowhead, original work. It points **left** by
+default — the enemies are on the left — and sits off the enemy's **right**
+edge, between it and the party, never behind or underneath the artwork. For an
+ally the same tile is drawn **mirrored** (OAM attribute bit 6) off the
+member's left edge. One tile serves both directions.
+
+> **On contrast.** The fill is `$27` over a **closed black outline**. The
+> first version outlined only the trailing diagonal and was hard to pick out
+> beside a grub, because MEADOW's enemy body is `$28` and the fill is `$27` —
+> adjacent NES entries that read as one orange at 8 × 8. There is no brighter
+> option: all four sprite palettes are `0F <body> 27 0F`, entry 3 is black in
+> every one and all four character sheets use it for their outlines, so
+> widening the shape and closing the outline was the only lever.
+
+## 020-E.1 §2 — the active character, by NAME HIGHLIGHT
+
+The acting member's name in the status panel is **yellow**; every other name
+and every figure stays white. It transfers the moment you press LEFT or RIGHT.
+
+> **It is a second glyph set, not a palette change, and the hardware decided
+> that.** An attribute quadrant is **two tile rows** and the member rows are
+> 24–27, so quadrant 24–25 covers ROWAN *and* SABLE — recolouring one name by
+> palette would recolour the one below it, which §2 forbids. So the highlight
+> is the same shapes at a different colour **index**: 63 glyphs at tiles
+> 191–253, inside R1's existing window with two tiles spare. **No attribute
+> byte moves.** The UI palette's entry 2 was unused — the frame tiles draw in
+> indices 0 and 1 only — so nothing that existed changes appearance.
+
+The 8-pixel ready position is kept as a **secondary** cue. If you meant that
+cancelled too, it is a two-line change.
+
+## 020-E.1 §3 — single/all switching inside the cursor
+
+**SELECT** toggles between one target and all eligible targets *without
+leaving target selection*. Toggling back lands on the same target you were on.
+`ATTACK` is always single-target, and `WARD` is declared single-target-only so
+SELECT does nothing there.
+
+## 020-E.2 §2 — the brown graphic is gone
+
+It was the Resonance demonstration mark, and it had three faults at once: it
+never expired, it appeared on an unrelated enemy even for ally actions, and
+its colour was a dark olive. **020-E.2 removed it from ordinary playback
+entirely** — a mark nothing earns cannot be read. The artwork and the
+rendering capability are preserved for the functional implementation; nothing
+in M2-D sets it.
+
+## §6 — the acting character
+
+The acting member stands **eight pixels toward the enemies**. It is a
+presentation offset: `bt_party_x` is never written, so the front/back row
+assignment is untouched and the offset applies equally to either row. The
+`closeup-ready-position` capture shows ROWAN and BRIAR, both front row, with
+only the acting one displaced.
+
+> **§6.2, the status-panel highlight: NOT DONE, and the reason is the
+> hardware.** The four member rows are tile rows 24–27 and an attribute
+> quadrant is **two tile rows**, so quadrant 24–25 covers ROWAN *and* SABLE
+> and quadrant 26–27 covers BRIAR *and* WREN. Highlighting one member by
+> palette would recolour its neighbour — precisely the palette-quadrant
+> artifact §6.2 says not to introduce — and §6.2 forbids another arrow beside
+> the name. So it is omitted and recorded as a limitation, which is what §6.2
+> asks for when clean highlighting is not possible.
 
 ---
 
-## §2 — the figures read as numbers now
-
-`0048` became `  48`. The fields are fixed width and right aligned, unused
-positions are the font's space glyph, zero shows a single `0`, and the field
-is rewritten whole so a shrinking value cannot leave a stale digit.
-
-**And that paid for the eight-character name.** 020-C spent two of the
-panel's sixteen interior columns on separators and could afford only six
-characters of name; §2 was right to refuse that as a permanent limitation.
-Right-aligned figures put the whitespace *inside* the number instead, so the
-layout is now exactly `8 + 4 + 4`, and the roster's original eight-character
-contract is intact.
-
-`wtext_dec`, `wtext_dec8` and `wtext_dec16` are **unchanged** — §2 requires
-existing behaviour preserved for other callers — and the new right-aligned
-entry point is a separate one.
-
----
-
-## The measured figures — §4 and §6
+## The measured figures
 
 ```
 {chr(10).join(figures)}
@@ -243,7 +357,7 @@ entry point is a separate one.
               f"* native — `{n}`{chr(10)}* {a.scale}x — `{s}`{chr(10)}"
               for slug, desc, n, s in rows)}
 
-## Close-ups — §6's textured terrain and scenery boundaries
+## Close-ups
 
 {chr(10).join(f"### {slug}{chr(10)}{chr(10)}{desc}.{chr(10)}{chr(10)}"
               f"* 4x — `{n}`{chr(10)}"
@@ -251,42 +365,25 @@ entry point is a separate one.
 
 ---
 
-## What to judge
+## Known limitations
 
-| | |
-|---|---|
-| **compositing** | does any enemy still sit in a visible rectangle, in either environment? |
-| **texture and scenery** | does the terrain read as continuous behind and between the creatures, including at the horizon? |
-| **numeric readability** | do HP and MP read as numbers at a glance? |
-| **the 80 × 80** | it is qualified in BOTH environments now. Is its presence right, or should the class change? |
-
----
-
-## Remaining limitations
-
-1. **HP and MP are four digits.** Party state holds them as 16-bit (0–65535);
-   five digits would need 18 of the panel's 16 columns. The asset compiler
-   **refuses** a character whose maximum exceeds 9999, so this is a
-   compile-time guarantee rather than a runtime clamp — but it is a reduction
-   against the stored range, and five-digit figures would need a wider panel
-   or two rows per member. Two rows per member does not fit: four members
-   from row 23 reaches row 30, which is the attribute table.
-2. **An enemy may not cross a palette boundary.** A build error, not an
-   artifact — see above.
-3. **The `major` (65–80 px) class is `subject to qualification`**, not
-   approved. The 80 × 80 works in both environments; nothing about its size
-   is an approved decision.
-4. **The artwork is provisional.** It establishes no character, setting,
-   title or style.
-5. **The full milestone qualification has not been re-run and the formal
-   release package has not been regenerated** — §6 defers both until these
-   corrections are approved.
+1. **No status-panel highlight** — the attribute-quadrant reason above.
+2. **No turn order.** The acting member is chosen with LEFT/RIGHT because
+   M2-D has nothing to derive one from; §12 excludes initiative and turns.
+3. **Nothing is executed.** Every command reports what it would do.
+4. **Four-digit HP and MP**, with the compiler refusing an authored maximum
+   over 9999 — carried over from 020-D.
+5. **The `major` 65–80 px enemy class is `subject to qualification`**, not
+   approved.
+6. **The artwork is provisional.**
+7. **The full qualification suite has not been run and `release-m2d/` has not
+   been regenerated** — §13 defers both.
 """
     (out / "ART_REVIEW.md").write_text(doc)
     (out / "figures.json").write_text(json.dumps(
         {"revision": rev, "dirty": bool(dirty), "scale": a.scale,
-         "figures": figures}, indent=2) + "\n")
-    print(f"artistic review package -> {out}/")
+         "rom_sha256": rom_sha, "figures": figures}, indent=2) + "\n")
+    print(f"review package -> {out}/")
     for p in sorted(out.iterdir()):
         print(f"    {p.name}")
     return 0

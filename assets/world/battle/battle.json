@@ -92,7 +92,7 @@
     {
       "name": "MEADOW",
       "grid": "battle/field_meadow.battlefield",
-      "$palette_comment": "1 = sky, clouds and distant foliage (tile rows 0-5). 2 = THE GROUND (rows 6-17): colour 1 is the flat grass an enemy's filler matches, 2 is the ground texture and 3 is the enemy body. 3 = the interface frame, identical in both environments.",
+      "$palette_comment": "1 = sky, clouds and distant foliage (tile rows 0-5). 2 = THE GROUND (rows 6-17): colour 1 is the flat grass an enemy's filler matches, 2 is the ground texture and 3 is the enemy body. 3 = the interface frame, identical in both environments -- colour 1 is the normal text, and COLOUR 2 IS THE ACTIVE-CHARACTER NAME HIGHLIGHT (020-E.1 section 2). Entry 2 was unused: the frame tiles draw in indices 0 and 1 only, so changing it alters nothing that existed.",
       "palettes": [
         [
           "0F",
@@ -115,7 +115,7 @@
         [
           "0F",
           "30",
-          "10",
+          "28",
           "00"
         ]
       ]
@@ -146,7 +146,7 @@
         [
           "0F",
           "30",
-          "10",
+          "28",
           "00"
         ]
       ]

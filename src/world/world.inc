@@ -248,7 +248,8 @@ FAR_ADDR_LAST       = $9FFF
 ; wtext.s includes -- they are a property of the compiled CHR, not of the
 ; engine source.
 .global wtext_buf, wtext_refused, wtext_bad
-.global wtext_cursor, wtext_write, wtext_clear
+.global wtext_emit
+.global wtext_cursor, wtext_write, wtext_write_alt, wtext_clear
 .global wtext_dec8, wtext_dec16
 ; **TWO EXPORTS FOR A FIELD WIDTH OTHER THAN 3 OR 5.** Both take the 16-bit
 ; value in tmp4/tmp5 and the digit count in cnt1, 1..5:
@@ -359,7 +360,28 @@ BT_F_TSIDE          = $01       ; 0 = targeting enemies, 1 = party
 BT_F_ALL            = $02       ; the single/all-target toggle
 BT_F_EXIT           = $04       ; an exit was requested this frame
 BT_F_REDRAW         = $08       ; the whole scene needs recomposing
-BT_F_CURSOR         = $10       ; the menu cursor column needs redrawing
+BT_F_CURSOR         = $10       ; the menu column needs redrawing
+; **020-E's DEFERRED MESSAGE, AND THE QUEUE IS WHY.** Redrawing the menu
+; column costs 66 of the 84-byte budget and a message line costs 30, so the
+; two cannot share a frame -- `stream_queue_bytes` would refuse one WHOLE and
+; count it in `wtext_refused`, leaving the display wrong. So `bt_message`
+; records the id in `bt_msg` and raises this flag, and `bt_update` writes at
+; most ONE of the two per frame. No new RAM: a spare bit of `bt_flags`.
+BT_F_MSG            = $20       ; bt_msg is published but not yet written
+BT_F_NAMES          = $40       ; the party names need rewriting
+
+; **THE READY POSITION, 020-E §6.1.** The acting party member steps this far
+; TOWARD THE ENEMIES, which are on the left, so it is subtracted from its x.
+; It is a presentation offset only: `bt_party_x` is untouched and the member's
+; front/back row assignment is preserved, because the offset applies equally
+; to either row.
+BT_READY_OFFSET     = 8
+
+; The menu column's field: one cursor character plus a six-character label,
+; written at column 1 of the command panel. Six rows at 7 characters is
+; 6 * (7 + Q_CMD_HEADER) = 66 of the 84-byte queue budget.
+BT_MENU_COL         = 1
+BT_MENU_FIELD       = 7
 
 ; How many frames a demonstration animation runs. Even, because the advance
 ; and the return are each half of it.
@@ -372,6 +394,17 @@ BT_NO_MARK          = $FF
 ; layout rather than an authored ability set -- a real list is
 ; resource-defined and BATTLE_SYSTEM_DESIGN.md §2 marks it RESERVED.
 BT_SUB_COUNT        = 4
+; **WHICH ABILITIES TARGET THE PARTY.** 020-E §4.4 and §7 need ally targeting
+; reachable by hand, and the illustrative list is where it comes from: the
+; first two abilities are offensive and target the enemy side, the rest are
+; restorative and target the party. Nothing executes an ability -- §12 -- so
+; this decides only who the cursor points at.
+BT_SUB_FIRST_ALLY   = 2
+; **ONE ILLUSTRATIVE ABILITY PROHIBITS GROUP TARGETING.** 020-E.1 §3 allows
+; the toggle only for abilities that support it, and §7 requires one that does
+; not be tested -- a list where every entry permitted it could not provide the
+; case. WARD, the last, is single-target only.
+BT_SUB_SINGLE_ONLY  = 3
 
 ; Demonstration message ids, dense from 0 and indexing bt_msg_lo/hi.
 BT_MSG_CHOOSE       = 0

@@ -722,6 +722,21 @@ BT_UI_PALETTE = 3
 #: survived here after the ROM moved to the 020-D layout, and the symptom was
 #: a numeric test reading one column left of the field and reporting the
 #: suppression as broken. `HostBattlePanelMirror` now pins them.
+#: 020-E's unified menu column: one cursor character plus a six-character
+#: label at column 1 of the command panel. The column is whichever list the
+#: current phase chooses from -- commands, or abilities.
+BT_MENU_COL, BT_MENU_FIELD = 1, 7
+#: The acting member's ready-position offset, toward the enemies.
+BT_READY_OFFSET = 8
+#: The battlefield cursor's sprite tile and the icon palette.
+BT_TILE_IND_CURSOR, BT_TILE_IND_MARK = 240, 241
+BT_F_MSG, BT_F_NAMES = 0x20, 0x40
+#: The highlight glyph set: the same shapes one colour index over. 020-E.1 §2.
+WTEXT_TILE_BASE, WTEXT_TILE_ALT_BASE = 128, 191
+#: The ability the illustrative list declares single-target only.
+BT_SUB_SINGLE_ONLY = 3
+#: The first ability in the illustrative list that targets the PARTY.
+BT_SUB_FIRST_ALLY = 2
 BT_PANEL_NAME_COL, BT_PANEL_NAME_MAX = 15, 8
 BT_PANEL_HP_COL, BT_PANEL_MP_COL = 23, 27
 BT_PANEL_DIGITS = 4
@@ -776,6 +791,16 @@ def render_background_colours(session, x0, y0, x1, y1):
     ent = render_background(session, x0, y0, x1, y1)
     return {k: session.nes.ppu.vram_read(0x3F00 + v) & 0x3F
             for k, v in ent.items()}
+
+
+def wtext_expected_alt(text):
+    """The HIGHLIGHT glyph indices for a string -- 020-E.1 §2's yellow name.
+
+    The same shapes one glyph set over, so a highlighted name and a plain one
+    differ ONLY in tile index and share every attribute byte.
+    """
+    return [t - WTEXT_TILE_BASE + WTEXT_TILE_ALT_BASE
+            for t in wtext_expected(text)]
 
 
 def battle_tile_patterns():

@@ -60,6 +60,11 @@
 
 .include "world.inc"
 .include "world_party.inc"      ; CONSTANTS ONLY -- the tables belong to party.s
+; THE FONT'S TILE BASE AND REPERTOIRE. `bt_menu_emit` forms tile indices
+; directly rather than converting a string, because it assembles its field in
+; `wtext_buf` -- §9 authorises no buffer of its own. Constants only; the font
+; artwork belongs to wtext.s.
+.include "world_text.inc"
 .include "world_battle.inc"
 ; THE DATA HALF, AND ONLY THIS MODULE MAY INCLUDE IT.
 .include "world_battle_data.inc"
@@ -539,11 +544,11 @@ cmd_loop:
         cmp #BT_CMD_COUNT
         bne cmd_loop
 
-        ; ---- the command cursor ----
-        ; Drawn here as well as on every move, so a freshly composed scene
-        ; already shows the selection. In forced blank this takes `wtext`'s
-        ; direct path and costs no queue bytes at all.
-        jsr bt_cursor_draw
+        ; ---- the command list and its cursor ----
+        ; Drawn here as well as on every move and every phase change, so a
+        ; freshly composed scene already shows the selection. In forced blank
+        ; this takes `wtext`'s direct path and costs no queue bytes at all.
+        jsr bt_menu_draw
 
         ; ---- the party status block ----
         jsr bt_status_all
@@ -553,67 +558,160 @@ cmd_loop:
 .endproc
 
 ; -----------------------------------------------------------------------------
-; bt_cursor_draw -- the current command selection, as a '>' in column 1.
+; bt_menu_draw -- the command/ability column: a cursor and six labels.
 ;
-; **THE EXECUTIVE PLAYTEST FOUND THERE WAS NO CURSOR AT ALL**: "there is no
-; cursor telling me my current selection." `BT_F_CURSOR` was defined and set
-; on every move and nothing ever consumed it, so the menu navigated invisibly.
+; **ONE LOGICAL CURSOR, 020-E §4.** The menu column is whichever list the
+; current phase is choosing from, and the cursor marks the selection in it:
 ;
-; WHY A BACKGROUND GLYPH AND NOT A SPRITE. The other three indicators -- the
-; acting-character arrow, the targeting diamond and the Resonance mark -- are
-; all SPRITES, so a background glyph is unmistakably a different thing from
-; every one of them, which §2's acceptance criteria require. It also costs no
-; sprite, so the 64-sprite budget and the eight-per-scanline limit are
-; untouched, and no new RAM: the selection is already in `bt_cmd`.
+;   BT_PHASE_MENU      the six commands, cursor on bt_cmd
+;   BT_PHASE_SUBMENU   the four abilities, cursor on bt_sub, rows 5-6 blank
+;   anything else      the commands with NO cursor -- §4.3 and §4.6 require
+;                      the menu cursor to disappear during targeting and
+;                      during an action animation
 ;
-; WHY THE WHOLE COLUMN, EVERY TIME. Erasing the old row would need the old
-; row remembered, and a remembered row can disagree with `bt_cmd` -- which is
-; exactly the "stale marker" failure the acceptance criteria name. Writing all
-; six rows from `bt_cmd` alone makes a stale cursor UNREPRESENTABLE.
+; So there is never a menu cursor and a battlefield cursor at once, and the
+; previous list's cursor cannot survive a phase change: every row is rewritten
+; from `bt_phase`, `bt_cmd` and `bt_sub` alone, which makes a stale marker
+; UNREPRESENTABLE at zero RAM.
 ;
-; THE COST: six one-character writes. A queued byte run costs its payload plus
-; four, so 6 * 5 = 30 of `Q_BUDGET_WORLD`'s 84, and only on a frame where the
-; selection moved. The message line's 30 is the only other queued write a
-; battle frame makes and `bt_input` takes at most one branch per frame, so the
-; two never share a frame.
+; **THE FIELD IS SEVEN CHARACTERS AND THE QUEUE DECIDED THAT.** One cursor
+; character plus a six-character label, six rows: 6 * (7 + Q_CMD_HEADER) = 66
+; of the 84-byte budget. Writing the labels too -- rather than only the cursor
+; column -- is what lets the ability list replace the command list in place
+; without a scene reload, and it is why `bt_message` had to become deferred.
 ;
-; COLUMN 1 IS FREE BY CONSTRUCTION: the panel border is column 0 and
-; `bt_static_text` writes the labels at `BT_CMD_COL + 1` = 2.
-;
-; The loop counter is in tmp7 -- `wtext_cursor` owns cnt0 and tmp0/tmp1 are
-; the live cursor. TEXT_RENDERING.md §1.
+; Clobbers A, X, Y, tmp0-tmp7, ptr, cnt0, cnt1.
 ; -----------------------------------------------------------------------------
-.proc bt_cursor_draw
+.proc bt_menu_draw
         lda #0
-        sta tmp7
+        sta tmp7                    ; the row, 0..BT_CMD_COUNT-1
 row_loop:
+        ; ---- assemble "cursor + label" into wtext_buf via a staged string --
+        ; The label pointer first, because `bt_cmd_string` and friends use ptr
+        ; and `wtext_cursor` must be the LAST thing before the write.
+        jsr bt_menu_label           ; ptr -> the label, or the blank string
         lda tmp7
         clc
         adc #BT_UI_ROW
         clc
         adc #1                      ; one row inside the panel border
         tax
-        lda #BT_CMD_COL             ; column 1, left of the labels
+        lda #BT_MENU_COL
         jsr wtext_cursor
-        lda tmp7
-        cmp bt_cmd
-        beq selected
-        lda #<bt_str_space
-        sta ptr
-        lda #>bt_str_space
-        sta ptr + 1
-        jmp emit
-selected:
-        lda #<bt_str_cursor
-        sta ptr
-        lda #>bt_str_cursor
-        sta ptr + 1
-emit:
-        jsr wtext_write
+        jsr bt_menu_emit
         inc tmp7
         lda tmp7
         cmp #BT_CMD_COUNT
         bne row_loop
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_menu_label -- tmp7 = row -> ptr = the label for it in the current phase.
+; -----------------------------------------------------------------------------
+.proc bt_menu_label
+        lda bt_phase
+        cmp #BT_PHASE_SUBMENU
+        beq ability
+        lda tmp7
+        jmp bt_cmd_string
+ability:
+        lda tmp7
+        cmp #BT_SUB_COUNT
+        bcc in_list
+        lda #<bt_str_blank          ; rows past the ability list are blank
+        sta ptr
+        lda #>bt_str_blank
+        sta ptr + 1
+        rts
+in_list:
+        lda tmp7
+        jmp bt_sub_string
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_menu_emit -- write "<cursor><label>" as one BT_MENU_FIELD-wide field.
+;
+; ONE WRITE PER ROW, not two: two writes per row would be
+; 6 * 2 * (payload + Q_CMD_HEADER) and far over the 84-byte budget.
+;
+; **THE FIELD IS ASSEMBLED IN `wtext_buf` AND NOT IN A BUFFER OF ITS OWN**,
+; because §9 authorises no additional internal RAM. `wtext_emit` writes
+; `wtext_buf` through the budgeted path already -- it is what `wtext_write`
+; and `wtext_dec` both end with -- so the only difference here is that the
+; TILE INDICES are formed directly instead of by converting a string. The
+; buffer is 16 bytes and the field is 7.
+;
+; A label is ASCII 32-94 by construction: the asset compiler refuses a
+; command or ability name outside the font's repertoire, and a host test
+; asserts the literals here are inside it. So the conversion is unconditional
+; rather than range-checked, and that is a documented assumption rather than
+; an oversight.
+; -----------------------------------------------------------------------------
+.proc bt_menu_emit
+        ; ---- the cursor character ----
+        jsr bt_menu_selected
+        bcc not_here
+        lda #(WTEXT_TILE_BASE + ('>' - WTEXT_FIRST_CHAR))
+        jmp store_cursor
+not_here:
+        lda #WTEXT_TILE_BASE        ; ' ' is the font's first glyph
+store_cursor:
+        sta wtext_buf
+
+        ; ---- the label, padded with spaces ----
+        ldy #0
+copy:
+        lda (ptr), y
+        beq pad
+        sec
+        sbc #WTEXT_FIRST_CHAR
+        clc
+        adc #WTEXT_TILE_BASE
+        sta wtext_buf + 1, y
+        iny
+        cpy #(BT_MENU_FIELD - 1)
+        bne copy
+        jmp emit
+pad:
+        lda #WTEXT_TILE_BASE
+pad_loop:
+        sta wtext_buf + 1, y
+        iny
+        cpy #(BT_MENU_FIELD - 1)
+        bne pad_loop
+emit:
+        lda #BT_MENU_FIELD
+        sta tmp3
+        jmp wtext_emit
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_menu_selected -- carry set if tmp7 is the selected row of this phase.
+;
+; **NO CURSOR OUTSIDE A MENU PHASE.** §4.3 and §4.6: while a battlefield
+; cursor is up, or an animation is playing, the menu has none.
+; -----------------------------------------------------------------------------
+.proc bt_menu_selected
+        lda bt_phase
+        cmp #BT_PHASE_MENU
+        beq on_cmd
+        cmp #BT_PHASE_SUBMENU
+        beq on_sub
+        clc
+        rts
+on_cmd:
+        lda bt_cmd
+        jmp compare
+on_sub:
+        lda bt_sub
+compare:
+        cmp tmp7
+        beq yes
+        clc
+        rts
+yes:
+        sec
         rts
 .endproc
 
@@ -687,13 +785,13 @@ slot_loop:
         cmp #PTY_EMPTY
         beq next_slot               ; an empty slot draws nothing
 
-        ; ---- the name ----
+        ; ---- the name, HIGHLIGHTED IF THIS MEMBER IS ACTING ----
         jsr bt_status_row
         lda #BT_PANEL_NAME_COL
         jsr wtext_cursor
         lda tmp7
         jsr bt_member_name
-        jsr wtext_write
+        jsr bt_name_emit
 
         ; ---- HP, from PARTY STATE and nowhere else ----
         jsr bt_status_row
@@ -732,6 +830,60 @@ next_slot:
 ;
 ; One row per member, starting one row inside the panel border.
 ; -----------------------------------------------------------------------------
+; -----------------------------------------------------------------------------
+; bt_name_emit -- write the name at ptr, in the highlight set if tmp7 is the
+;                 acting member.
+;
+; **020-E.1 §2's ACTIVE-CHARACTER IDENTIFICATION.** A different colour INDEX
+; in the same palette, not a different palette: the four member rows are tile
+; rows 24-27 and an attribute quadrant is TWO tile rows, so quadrant 24-25
+; covers ROWAN *and* SABLE. Changing a quadrant's palette to highlight one
+; name would recolour the one below it, which §2 forbids. An alternate glyph
+; set changes only the TILE INDEX, so no attribute byte moves at all.
+;
+; THE HP AND MP FIGURES ARE NOT HIGHLIGHTED -- §2 requires they stay in their
+; standard colours -- and they are written by their own calls, which use the
+; normal set.
+;
+; THE HIGHLIGHT IS CLEARED WHEN NO MEMBER IS ACTING: `bt_highlight_on` is
+; false outside a running battle phase, so every name goes out in the normal
+; set and nothing is left yellow.
+; -----------------------------------------------------------------------------
+.proc bt_name_emit
+        jsr bt_highlight_on
+        beq plain
+        lda tmp7
+        cmp bt_actor
+        bne plain
+        jmp wtext_write_alt
+plain:
+        jmp wtext_write
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_highlight_on -- Z CLEAR while a party member is acting.
+;
+; §2: maintain the highlight through command, ability and target selection,
+; and clear it when no member is active. The animation is kept too -- a member
+; IS acting then, and it is the same member.
+; -----------------------------------------------------------------------------
+.proc bt_highlight_on
+        lda bt_phase
+        cmp #BT_PHASE_MENU
+        beq yes
+        cmp #BT_PHASE_SUBMENU
+        beq yes
+        cmp #BT_PHASE_TARGET
+        beq yes
+        cmp #BT_PHASE_ANIM
+        beq yes
+        lda #0
+        rts
+yes:
+        lda #1
+        rts
+.endproc
+
 .proc bt_status_row
         lda tmp7
         clc
@@ -749,6 +901,28 @@ next_slot:
 ; LAST for the reason the exploration loop composes last: everything above it
 ; decides where things are.
 ; -----------------------------------------------------------------------------
+; -----------------------------------------------------------------------------
+; bt_ready_offset -- Z CLEAR if the acting member should stand forward.
+;
+; Every phase that is CHOOSING something: command, ability, target. Not during
+; the animation (the animation owns the position) and not while entering or
+; leaving. 020-E §8's table in one routine.
+; -----------------------------------------------------------------------------
+.proc bt_ready_offset
+        lda bt_phase
+        cmp #BT_PHASE_MENU
+        beq yes
+        cmp #BT_PHASE_SUBMENU
+        beq yes
+        cmp #BT_PHASE_TARGET
+        beq yes
+        lda #0                      ; Z set: assigned position
+        rts
+yes:
+        lda #1
+        rts
+.endproc
+
 .proc bt_update
         jsr bt_input
         ; **CONSUME BT_F_CURSOR.** It is set by every cursor move and, until
@@ -756,14 +930,38 @@ next_slot:
         ; the screen did not. Cleared before the draw so a refused queue write
         ; is not retried forever against a budget that is never going to free
         ; up within the frame; 30 bytes of 84 cannot be refused in practice.
+        ; **AT MOST ONE QUEUED TEXT WRITE PER FRAME, AND THE BUDGET DECIDED
+        ; IT.** The menu column costs 66 of the 84 bytes and a message line
+        ; costs 30; together they are 96 and `stream_queue_bytes` would refuse
+        ; one WHOLE, leaving the display wrong and `wtext_refused` non-zero.
+        ; So the menu goes first -- it is what the player is looking at -- and
+        ; a pending message waits one frame.
         lda bt_flags
         and #BT_F_CURSOR
-        beq no_cursor
+        beq try_names
         lda bt_flags
         and #<~BT_F_CURSOR
         sta bt_flags
-        jsr bt_cursor_draw
-no_cursor:
+        jsr bt_menu_draw
+        jmp drawn
+try_names:
+        lda bt_flags
+        and #BT_F_NAMES
+        beq try_message
+        lda bt_flags
+        and #<~BT_F_NAMES
+        sta bt_flags
+        jsr bt_names_draw
+        jmp drawn
+try_message:
+        lda bt_flags
+        and #BT_F_MSG
+        beq drawn
+        lda bt_flags
+        and #<~BT_F_MSG
+        sta bt_flags
+        jsr bt_message_write
+drawn:
         jsr bt_anim_tick
         jsr bt_compose
         rts
@@ -805,7 +1003,7 @@ dec_cmd:
         sec
         sbc #1
         sta bt_cmd
-        jmp redraw_cursor
+        jmp bt_menu_dirty
 :       lda pad1_new
         and #PAD_DOWN
         beq :+
@@ -817,7 +1015,24 @@ dec_cmd:
         lda #0
 store_cmd:
         sta bt_cmd
-        jmp redraw_cursor
+        jmp bt_menu_dirty
+:       ; **THE DEMONSTRATION CONTROLLER -- 020-E §7.** LEFT and RIGHT cycle
+        ; the acting member through the OCCUPIED party slots, so every
+        ; member's ready position, and front and back row behaviour, can be
+        ; evaluated by hand. M2-D has no turn order to derive an actor from;
+        ; §7 asks for a method and §12 forbids implementing turns.
+        lda pad1_new
+        and #(PAD_LEFT | PAD_RIGHT)
+        beq :+
+        jsr bt_next_actor
+        ; **THE HIGHLIGHT TRANSFERS IMMEDIATELY -- §2 -- AND ONLY THE NAMES
+        ; ARE REDRAWN.** The menu column's content does not depend on the
+        ; actor: the labels and `bt_cmd` are unchanged. Asking for both
+        ; redraws cost the names a frame, because 48 + 66 is over the 84-byte
+        ; budget and the per-frame chain writes one of them at a time -- so
+        ; the highlight arrived a frame late for no reason. 48 bytes alone
+        ; lands in the same frame as the press.
+        jmp bt_names_dirty
 :       lda pad1_new
         and #PAD_A
         beq :+
@@ -861,7 +1076,7 @@ dec_sub:
         sec
         sbc #1
         sta bt_sub
-        jmp redraw_cursor
+        jmp bt_menu_dirty
 :       lda pad1_new
         and #PAD_DOWN
         beq :+
@@ -873,35 +1088,62 @@ dec_sub:
         lda #0
 store_sub:
         sta bt_sub
-        jmp redraw_cursor
-:       lda pad1_new
-        and #PAD_SELECT
-        beq :+
-        ; The single/all-target toggle. §9 asks for it to be DEMONSTRATED for
-        ; an illustrative spell without executing the spell, so it flips a
-        ; flag and relabels the message line.
-        lda bt_flags
-        eor #BT_F_ALL
-        sta bt_flags
-        lda #BT_MSG_TOGGLE
-        jmp bt_message
+        jmp bt_menu_dirty
+        ; **THE SINGLE/ALL TOGGLE MOVED OUT OF HERE** -- 020-E.1 §3. It now
+        ; lives in target selection, where the player can see what they are
+        ; switching between; backing out to this list to change targeting mode
+        ; was the interaction the Executive rejected.
 :       lda pad1_new
         and #PAD_A
         beq :+
+        ; **WHICH SIDE AN ABILITY TARGETS COMES FROM THE ABILITY.** 020-E §4.4
+        ; and §7 need ALLY targeting reachable by hand, and the illustrative
+        ; list is the natural place: the two offensive abilities target the
+        ; enemy side and the two restorative ones target the party. Nothing
+        ; here executes an ability -- §12 -- it chooses who it would be aimed
+        ; at.
+        lda bt_flags
+        and #<~BT_F_TSIDE
+        sta bt_flags
+        lda bt_sub
+        cmp #BT_SUB_FIRST_ALLY
+        bcc enemy_side
+        lda bt_flags
+        ora #BT_F_TSIDE
+        sta bt_flags
+enemy_side:
+        ; **AN ABILITY THAT PROHIBITS GROUP TARGETING MUST NOT INHERIT IT.**
+        ; BT_F_ALL is scene state and survives between abilities, so choosing
+        ; WARD after casting FLAME at every enemy entered targeting with four
+        ; cursors up and SELECT unable to turn them off -- measured, 4 of 1
+        ; expected. The flag is cleared unless this ability permits the mode.
+        jsr bt_group_ok
+        bcs keeps_all
+        lda bt_flags
+        and #<~BT_F_ALL
+        sta bt_flags
+keeps_all:
         lda #BT_PHASE_TARGET
         sta bt_phase
         lda #0
         sta bt_target
+        ; ALLY TARGETING MUST START ON AN OCCUPIED SLOT, or the cursor points
+        ; at nothing. `bt_target_advance` walks to the first eligible one.
+        jsr bt_target_settle
         lda #BT_MSG_PICK_TARGET
-        jmp bt_message
+        jsr bt_message
+        jmp bt_menu_dirty           ; the menu cursor must disappear -- §4.3
 :       lda pad1_new
         and #PAD_B
         beq :+
-        ; CANCELLATION, which §9 requires alongside navigation and selection.
+        ; CANCELLATION, which §9 requires alongside navigation and selection,
+        ; and §4.2 requires it restore the PRECEDING menu AND its selection --
+        ; `bt_cmd` is untouched, so the command cursor comes back where it was.
         lda #BT_PHASE_MENU
         sta bt_phase
         lda #BT_MSG_CHOOSE
-        jmp bt_message
+        jsr bt_message
+        jmp bt_menu_dirty
 :       rts
 
 ; ---- target selection ----
@@ -913,33 +1155,51 @@ target:
         ; 248 in a four-enemy formation. Anonymous labels made the control
         ; flow impossible to follow, which is what CLAUDE.md §3 warns about:
         ; use named labels for anything a reader has to follow.
+        ;
+        ; 020-E moved the stepping into `bt_target_step`, which SKIPS HOLES:
+        ; the party side can be sparse -- slots 0 and 3 -- and a cursor on an
+        ; empty slot would point at nothing.
+        ; **NAVIGATION IS IGNORED WHILE ALL TARGETS ARE SELECTED, AND THAT
+        ; IS WHAT RESTORES THE PREVIOUS SINGLE TARGET AT ZERO RAM.** §3 asks
+        ; that toggling back restore the previous valid single selection.
+        ; `bt_target` is not used while BT_F_ALL is set -- the cursor loop
+        ; walks the whole eligible population -- so simply not writing it
+        ; leaves it holding exactly the target the player had chosen. A
+        ; remembered copy would have cost a byte §6 does not authorise, and
+        ; could disagree with `bt_target`.
+        lda bt_flags
+        and #BT_F_ALL
+        bne t_select
         lda pad1_new
         and #(PAD_LEFT | PAD_UP)
         beq t_right
-        lda bt_target
-        bne t_dec
-        jsr bt_target_count         ; wrap to the last target
-t_dec:
-        sec
-        sbc #1
-        sta bt_target
-        jmp t_action
+        lda #$FF
+        jsr bt_target_step
+        jmp t_select
 t_right:
         lda pad1_new
         and #(PAD_RIGHT | PAD_DOWN)
+        beq t_select
+        lda #1
+        jsr bt_target_step
+t_select:
+        ; **SELECT TOGGLES SINGLE AND ALL, IN PLACE** -- 020-E.1 §3.
+        lda pad1_new
+        and #PAD_SELECT
         beq t_action
-        lda bt_target
-        clc
-        adc #1
-        sta tmp6                    ; the candidate
-        jsr bt_target_count
-        cmp tmp6
-        bne t_store                 ; still inside the formation
-        lda #0
-        sta tmp6                    ; past the end: wrap to the first
-t_store:
-        lda tmp6
-        sta bt_target
+        jsr bt_group_ok
+        bcc t_action                ; this ability is single-target only
+        lda bt_flags
+        eor #BT_F_ALL
+        sta bt_flags
+        and #BT_F_ALL
+        beq to_single
+        lda #BT_MSG_CAST_ALL
+        jmp bt_message
+to_single:
+        lda #BT_MSG_PICK_TARGET
+        jmp bt_message
+
 t_action:
         lda pad1_new
         and #PAD_A
@@ -966,18 +1226,71 @@ t_action:
         lda #BT_PHASE_MENU
         sta bt_phase
         lda #BT_MSG_CHOOSE
-        jmp bt_message
+        jsr bt_message
+        jmp bt_menu_dirty
 t_to_sub:
         lda #BT_PHASE_SUBMENU
         sta bt_phase
         lda #BT_MSG_PICK_ABILITY
-        jmp bt_message
+        jsr bt_message
+        jmp bt_menu_dirty
 t_done: rts
 
-redraw_cursor:
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_menu_dirty -- ask for the menu column to be redrawn next frame.
+;
+; A ROUTINE RATHER THAN A LOCAL LABEL, because 020-E has phase changes in
+; `bt_command_chosen` and `bt_demo_dispatch` that must hide or restore the
+; menu cursor too, and a `.proc`-local label is not reachable from them.
+; -----------------------------------------------------------------------------
+.proc bt_menu_dirty
         lda bt_flags
         ora #BT_F_CURSOR
         sta bt_flags
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_names_dirty -- ask for the four party names to be rewritten next frame.
+;
+; The active-character highlight moves by REWRITING ALL FOUR NAMES, which
+; makes a stale highlight unrepresentable -- the same reasoning as the menu
+; column -- and costs 4 * (8 + Q_CMD_HEADER) = 48 of the 84-byte budget.
+; -----------------------------------------------------------------------------
+.proc bt_names_dirty
+        lda bt_flags
+        ora #BT_F_NAMES
+        sta bt_flags
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_names_draw -- the four party names, with the acting one highlighted.
+;
+; NAMES ONLY: §2 requires HP and MP stay in their standard colours, and
+; rewriting them would also cost 48 more queue bytes than the budget has.
+; -----------------------------------------------------------------------------
+.proc bt_names_draw
+        lda #0
+        sta tmp7
+slot_loop:
+        ldx tmp7
+        lda pty_id, x
+        cmp #PTY_EMPTY
+        beq next_slot
+        jsr bt_status_row
+        lda #BT_PANEL_NAME_COL
+        jsr wtext_cursor
+        lda tmp7
+        jsr bt_member_name
+        jsr bt_name_emit
+next_slot:
+        inc tmp7
+        lda tmp7
+        cmp #PTY_MAX
+        bne slot_loop
         rts
 .endproc
 
@@ -1133,6 +1446,143 @@ add_form:
 ; bounds for a cursor and NEITHER is an iteration bound over occupancy -- the
 ; same distinction `party_count`'s header draws.
 ; -----------------------------------------------------------------------------
+; -----------------------------------------------------------------------------
+; bt_next_actor -- advance `bt_actor` to the next OCCUPIED party slot.
+;
+; **IT MUST SKIP HOLES.** A party of two can occupy slots 0 and 3 --
+; `party_count` is a routine for exactly this reason -- so stepping by one
+; would put the ready position on an empty slot and nothing would move. The
+; search is bounded by PTY_MAX and leaves `bt_actor` alone if no other slot is
+; occupied, which is the honest answer for a party of one.
+; -----------------------------------------------------------------------------
+; -----------------------------------------------------------------------------
+; bt_target_settle -- move `bt_target` to the first ELIGIBLE target.
+;
+; Only the party side can have holes -- a party of two may occupy slots 0 and
+; 3 -- so an ally cursor starting at slot 0 would point at nothing. Enemies
+; are always contiguous, so the enemy side needs nothing and gets nothing.
+; Bounded by PTY_MAX.
+; -----------------------------------------------------------------------------
+; -----------------------------------------------------------------------------
+; bt_group_ok -- carry SET if the current command may target all.
+;
+; 020-E.1 §3: "only allow toggling for abilities that support it. Ordinary
+; ATTACK remains single-target." So ATTACK, DEFEND, ITEM and FLEE never reach
+; targeting as a group, and of the illustrative abilities one is deliberately
+; single-target-only -- §7 requires an ability that PROHIBITS group targeting
+; to be tested, and a list where every entry permits it could not provide one.
+; -----------------------------------------------------------------------------
+.proc bt_group_ok
+        lda bt_cmd
+        cmp #BT_CMD_MAGIC
+        beq ability
+        cmp #BT_CMD_SKILL
+        beq ability
+        clc                         ; ATTACK and the direct commands
+        rts
+ability:
+        lda bt_sub
+        cmp #BT_SUB_SINGLE_ONLY
+        beq no
+        sec
+        rts
+no:
+        clc
+        rts
+.endproc
+
+.proc bt_target_settle
+        lda bt_flags
+        and #BT_F_TSIDE
+        beq done                    ; enemies are contiguous
+        ldy #PTY_MAX
+scan:
+        ldx bt_target
+        cpx #PTY_MAX
+        bcs wrap
+        lda pty_id, x
+        cmp #PTY_EMPTY
+        bne done
+wrap:
+        lda bt_target
+        clc
+        adc #1
+        cmp #PTY_MAX
+        bcc store
+        lda #0
+store:
+        sta bt_target
+        dey
+        bne scan
+done:
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_target_step -- move `bt_target` by the signed step in A, skipping holes.
+;
+; A = 1 forward, A = $FF back. Wraps within the chosen side's population.
+; -----------------------------------------------------------------------------
+.proc bt_target_step
+        sta tmp6                    ; the step
+        jsr bt_target_count
+        sta cnt1
+        beq out                     ; no targets at all
+        ldy #PTY_MAX                ; the bound
+step:
+        lda bt_target
+        clc
+        adc tmp6
+        bpl positive
+        ; stepped below zero: wrap to the last
+        lda cnt1
+        sec
+        sbc #1
+positive:
+        cmp cnt1
+        bcc have
+        lda #0
+have:
+        sta bt_target
+        lda bt_flags
+        and #BT_F_TSIDE
+        beq out                     ; enemies are contiguous
+        ldx bt_target
+        lda pty_id, x
+        cmp #PTY_EMPTY
+        bne out
+        dey
+        bne step
+out:
+        rts
+.endproc
+
+.proc bt_next_actor
+        lda bt_actor
+        sta tmp6                    ; where we started
+        ldy #PTY_MAX                ; the bound: at most this many steps
+next:
+        lda bt_actor
+        clc
+        adc #1
+        cmp #PTY_MAX
+        bcc store
+        lda #0
+store:
+        sta bt_actor
+        tax
+        lda pty_id, x
+        cmp #PTY_EMPTY
+        bne done                    ; occupied: this is the new actor
+        dey
+        bne next
+        ; Nothing else is occupied. Restore and leave it alone.
+        lda tmp6
+        sta bt_actor
+done:
+        rts
+.endproc
+
 .proc bt_target_count
         lda bt_flags
         and #BT_F_TSIDE
@@ -1239,8 +1689,38 @@ have_offset:
 ; §9 requires clearly documented demonstration feedback for actions that are
 ; not implemented, and this is it: every message says what WOULD happen.
 ; -----------------------------------------------------------------------------
+; -----------------------------------------------------------------------------
+; bt_message -- A = message id. PUBLISH a line; `bt_update` writes it.
+;
+; **DEFERRED, 020-E.** Writing immediately would let a message share a frame
+; with the 66-byte menu redraw, and 96 bytes is over the 84-byte budget --
+; `stream_queue_bytes` refuses a command whole, so one of the two would simply
+; not appear. The id goes in `bt_msg` and BT_F_MSG says it is unwritten; no
+; new RAM, a spare bit of `bt_flags`.
+;
+; A second publication before the first is written REPLACES it, which is
+; correct: the line shows one message and the newest is the true one.
+; -----------------------------------------------------------------------------
 .proc bt_message
         sta bt_msg
+        lda bt_flags
+        ora #BT_F_MSG
+        sta bt_flags
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_message_write -- actually put `bt_msg` on the message line.
+;
+; THE ONLY QUEUED WRITE A BATTLE FRAME MAKES besides the menu column, and only
+; on a frame a message is pending. A clear is a FILL -- five queue bytes
+; whatever the width -- so clearing first and writing second costs 30 of 84.
+;
+; §9 of assignment 020 requires clearly documented demonstration feedback for
+; actions that are not implemented, and this is it: every message says what
+; WOULD happen.
+; -----------------------------------------------------------------------------
+.proc bt_message_write
         ; ---- clear the line first, IN TWO SPANS ----
         ; A stale longer message would otherwise show through. **THE CLEAR IS
         ; BOUNDED BY WTEXT_MAX TOO**, which the first version missed: a fill
@@ -1325,11 +1805,13 @@ have_offset:
         sta bt_target
         lda bt_flags
         and #<~BT_F_TSIDE           ; ATTACK targets the enemy side
+        and #<~BT_F_ALL             ; and one enemy, not all of them
         sta bt_flags
         lda #BT_PHASE_TARGET
         sta bt_phase
         lda #BT_MSG_PICK_TARGET
-        jmp bt_message
+        jsr bt_message
+        jmp bt_menu_dirty           ; the menu cursor must disappear -- §4.3
 not_attack:
         cmp #BT_CMD_DEFEND
         bne not_defend
@@ -1357,7 +1839,13 @@ open_sub:
         lda #BT_PHASE_SUBMENU
         sta bt_phase
         lda #BT_MSG_PICK_ABILITY
-        jmp bt_message
+        jsr bt_message
+        ; **THE COLUMN BECOMES THE ABILITY LIST** -- §4.2. Without this the
+        ; command labels and the COMMAND cursor stayed on screen while the
+        ; phase said SUBMENU: measured, the column still read `>MAGIC` with
+        ; `bt_sub` at 0. Every phase change that alters what the column shows
+        ; has to ask for the redraw.
+        jmp bt_menu_dirty
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -1391,13 +1879,27 @@ single:
         lda #BT_MSG_CAST_ONE
         jsr bt_message
 common:
-        ; The enemy reacts, and a Resonance mark becomes visible on it --
-        ; §8's illustrative mark and basic visual damage reaction. Both are
-        ; PRESENTATION: no mark is set, refreshed, replaced or consumed, and
-        ; no reaction is triggered. BATTLE_SYSTEM_DESIGN.md §3.
-        lda bt_target
-        sta bt_ehit
-        sta bt_mark
+        ; ---- NO RESONANCE MARK ON AN ORDINARY ACTION ----
+        ; **020-E.2 §2 REMOVED IT.** An ordinary attack, spell or skill must
+        ; produce no orange diamond, sparkle or other unexplained indicator:
+        ; a mark that nothing earns is a mark that cannot be read, and the
+        ; Executive saw one on every confirmation.
+        ;
+        ; THE CAPABILITY IS DELIBERATELY KEPT, which §3 requires. `ind_mark`
+        ; is still in the icon sheet, `bt_mark` and `bt_ehit` are still
+        ; allocated, `bt_mark_pos` still resolves a position and
+        ; `bt_draw_indicators` still draws a mark whenever `bt_mark` is not
+        ; BT_NO_MARK. **Nothing in M2-D sets it**, so that path is
+        ; unreachable today and is not dead code to be removed: it is the
+        ; rendering half of an approved mechanic whose RULES are reserved.
+        ; BATTLE_SYSTEM_DESIGN.md §3 keeps the design; assignment 020 §14
+        ; excludes the execution.
+        ;
+        ; What it looked like before is worth keeping written down, because
+        ; two of the three faults were in how it was SET rather than drawn:
+        ; it never expired, and an ally action marked an unrelated enemy
+        ; because `bt_mark` took `bt_target` whatever side was chosen while
+        ; `bt_mark_pos` resolves through the ENEMY table. 020-E.1 §4.
         jmp bt_begin_anim
 .endproc
 
@@ -1407,6 +1909,11 @@ common:
 .proc bt_begin_anim
         lda #BT_PHASE_ANIM
         sta bt_phase
+        ; **EVERY SELECTION CURSOR DISAPPEARS DURING THE ANIMATION** -- §4.6.
+        ; The battlefield cursor goes because `bt_draw_indicators` only draws
+        ; it in BT_PHASE_TARGET; the menu cursor needs the column redrawn,
+        ; because it is background tiles and nothing else would erase it.
+        jsr bt_menu_dirty
         lda #BT_ANIM_FRAMES
         sta bt_timer
         lda #0
@@ -1459,11 +1966,20 @@ running:
         bne :-
         lda #0
         sta bt_adv
+        ; **THE MARK AND THE DAMAGE REACTION EXPIRE HERE.** BT_NO_MARK, not
+        ; zero: zero is enemy 0 and left the reaction permanently applied to
+        ; it. 020-E.1 §4 -- no unexplained graphic may remain after action
+        ; execution, and this is where the action ends.
+        lda #BT_NO_MARK
         sta bt_ehit
+        sta bt_mark
         lda #BT_PHASE_MENU
         sta bt_phase
         lda #BT_MSG_CHOOSE
-        jmp bt_message
+        jsr bt_message
+        ; THE COMMAND CURSOR COMES BACK -- §4.6 -- on `bt_cmd`, which nothing
+        ; in the animation touched, so the selection is restored too.
+        jmp bt_menu_dirty
 
 moving:
         ; ADVANCE then RETURN -- §7's "basic advance and return movement".
@@ -1512,12 +2028,31 @@ party_loop:
         ldx cnt0
         lda bt_party_x, x
         sta tmp0
-        ; THE ACTING MEMBER ADVANCES TOWARD THE ENEMIES, which are on the
-        ; LEFT -- so the offset is subtracted.
+        ; **THE ACTING MEMBER STANDS IN ITS READY POSITION -- 020-E §6.1.**
+        ; It steps toward the enemies, which are on the LEFT, so the offset is
+        ; SUBTRACTED. This is how the acting character is identified; §4.1
+        ; removed the arrow that used to point at it.
+        ;
+        ; TWO OFFSETS, ADDED: `BT_READY_OFFSET` while a selection phase is
+        ; running, and `bt_adv` which the action animation drives. §8's table
+        ; says the animation controls the position, and during BT_PHASE_ANIM
+        ; the ready offset is withdrawn so the advance starts from the
+        ; assigned position and the two cannot compound into a lurch.
+        ;
+        ; **IT IS A PRESENTATION OFFSET, NOT FORMATION STATE.** `bt_party_x`
+        ; is never written, so the member's front/back row assignment is
+        ; untouched -- the offset applies equally to either row, which is what
+        ; preserves the row cue §6.1 requires.
         cpx bt_actor
         bne no_adv
         sec
         sbc bt_adv
+        sta tmp0
+        jsr bt_ready_offset
+        beq no_adv
+        lda tmp0
+        sec
+        sbc #BT_READY_OFFSET
         sta tmp0
 no_adv:
         lda #0
@@ -1568,38 +2103,45 @@ next_member:
 ;                       the Resonance mark. One sprite each.
 ; -----------------------------------------------------------------------------
 .proc bt_draw_indicators
-        ; ---- the active character, to the right of its sprite ----
-        ldx bt_actor
-        lda bt_party_x, x
-        clc
-        adc #16
-        sta tmp0
-        lda bt_party_y, x
-        clc
-        adc #8
-        sta tmp1
-        lda #BT_TILE_IND_ACTIVE
-        sta tmp2
-        lda #BT_ICON_PALETTE
-        sta tmp3
-        jsr ms_draw_8x8
-
-        ; ---- the targeting cursor, only while choosing one ----
+        ; **ONE CURSOR SYSTEM, 020-E §4.** There is no active-character arrow
+        ; any more -- §4.1 forbids a second persistent cursor and the acting
+        ; member is identified by its READY POSITION instead, in `bt_compose`.
+        ; So the only selection sprite is the battlefield cursor, and it exists
+        ; only while something on the battlefield is being chosen.
         lda bt_phase
         cmp #BT_PHASE_TARGET
         bne no_cursor
-        jsr bt_cursor_pos           ; tmp0/tmp1
-        lda #BT_TILE_IND_TARGET
-        sta tmp2
-        lda #BT_ICON_PALETTE
-        sta tmp3
-        jsr ms_draw_8x8
+
+        ; ALL-TARGET DRAWS ONE CURSOR PER ELIGIBLE TARGET -- §4.5 -- and
+        ; single-target exactly one. Nothing marks an INELIGIBLE target, which
+        ; §4.5 also requires: the loop walks `bt_target_count`, which is the
+        ; eligible population of the chosen side.
+        lda bt_flags
+        and #BT_F_ALL
+        beq single
+
+        jsr bt_target_count
+        sta cnt1
+        lda #0
+        sta cnt0
+all_loop:
+        lda cnt0
+        jsr bt_point_at
+        inc cnt0
+        lda cnt0
+        cmp cnt1
+        bne all_loop
+        jmp no_cursor
+single:
+        lda bt_target
+        jsr bt_point_at
 no_cursor:
 
         ; ---- the Resonance mark, over the marked enemy ----
-        ; §6 and §8 require it VISIBLE. Nothing sets, refreshes, replaces or
-        ; consumes it -- rule 11 of the approved design is M2-D's only
-        ; Resonance obligation.
+        ; §6 and §8 of assignment 020 require it VISIBLE. Nothing sets,
+        ; refreshes, replaces or consumes it -- rule 11 of the approved design
+        ; is M2-D's only Resonance obligation. It is NOT a selection cursor,
+        ; which is why it survives phases that hide every cursor.
         lda bt_mark
         cmp #BT_NO_MARK
         beq no_mark
@@ -1611,6 +2153,62 @@ no_cursor:
         jsr ms_draw_8x8
 no_mark:
         rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_point_at -- A = target index. Draw the directional cursor beside it.
+;
+; **THE CURSOR POINTS AT THE TARGET AND NEVER SITS ON IT** -- §4.3 and §4.4.
+;
+;   an ENEMY is on the LEFT, so the cursor sits off its RIGHT edge, between
+;   the enemy and the party, and points LEFT. That is the artwork's own
+;   direction, so no flip.
+;
+;   an ALLY is on the RIGHT, so the cursor sits off its LEFT edge and points
+;   RIGHT -- OAM attribute bit 6, a horizontal flip of the same tile. §5
+;   permits exactly this reuse.
+;
+; Clobbers A, X, Y, tmp0-tmp4, ptr. Preserves cnt0/cnt1, which the all-target
+; loop above keeps its counters in.
+; -----------------------------------------------------------------------------
+.proc bt_point_at
+        sta tmp5                    ; the target index
+        lda bt_flags
+        and #BT_F_TSIDE
+        bne on_party
+
+        ; ---- an enemy: off its right edge, pointing left ----
+        lda tmp5
+        jsr bt_enemy_cursor         ; tmp0/tmp1
+        lda #BT_ICON_PALETTE
+        sta tmp3
+        jmp draw
+
+on_party:
+        ; ---- an ally: off its left edge, pointing right ----
+        ldx tmp5
+        cpx #PTY_MAX
+        bcs off_screen
+        lda pty_id, x
+        cmp #PTY_EMPTY
+        beq off_screen              ; an empty slot is not a target
+        lda bt_party_x, x
+        sec
+        sbc #(8 + BT_READY_OFFSET)
+        sta tmp0
+        lda bt_party_y, x
+        clc
+        adc #8                      ; vertically centred on a 24-tall sprite
+        sta tmp1
+        lda #(BT_ICON_PALETTE | OAM_ATTR_FLIP_H)
+        sta tmp3
+        jmp draw
+off_screen:
+        rts
+draw:
+        lda #BT_TILE_IND_CURSOR
+        sta tmp2
+        jmp ms_draw_8x8
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -1682,9 +2280,10 @@ in_range:
 ; -----------------------------------------------------------------------------
 bt_str_blank:   .byte "        ", 0
 
-; THE COMMAND CURSOR, and its erasure. One character each, so a redraw of the
-; whole column is six one-character writes -- 30 of the 84-byte queue budget.
-; '>' is ASCII 62, inside the font's 32-94 repertoire.
+; THE CURSOR CHARACTERS. `>` is the menu cursor; the battlefield cursor is a
+; SPRITE, and §5 asks the two share a recognisable identity -- both are
+; arrowheads, and the sprite's direction is what differs because it points at
+; something rather than along a list.
 bt_str_cursor:  .byte ">", 0
 bt_str_space:   .byte " ", 0
 

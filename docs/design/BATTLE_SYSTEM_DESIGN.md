@@ -103,10 +103,29 @@ The approved rules, exactly:
 11. **active marks are visible**;
 12. **combinations are defined through game resources**, not code.
 
-**Rule 11 is M2-D's obligation.** §6 and §8 require a *visible Resonance mark
-demonstration* on a party member and an *illustrative mark* on an enemy. That
-is presentation only: no mark is set, refreshed, replaced or consumed, and no
-reaction occurs.
+**Rule 11 WAS M2-D's obligation, and 020-E.2 §2 WITHDREW THE DEMONSTRATION.**
+Assignment 020 §6 and §8 asked for a visible mark on a party member and an
+illustrative mark on an enemy. It was implemented and the Executive rejected
+it on sight: a mark that nothing earns cannot be read, and it appeared on
+every ordinary confirmation — including actions aimed at an ally, where it
+landed on an unrelated enemy. `BATTLE_SCENE.md` records all three faults.
+
+> **THE MECHANIC IS NOT WITHDRAWN — ONLY ITS PREMATURE DEMONSTRATION.**
+> 020-E.2 §3 requires the artwork and the rendering capability preserved for a
+> future functional implementation, and they are: `ind_mark`, `bt_mark`,
+> `bt_ehit`, `bt_mark_pos` and the draw path in `bt_draw_indicators` all
+> remain, and an injected mark still renders.
+> `EmulatedBattleResonanceMark.test_the_rendering_capability_is_preserved`
+> proves it, because **nothing in M2-D sets `bt_mark`** and an unreachable
+> path with no test would rot unnoticed.
+>
+> So rule 11 now has **no M2-D obligation at all**. Every rule in this
+> section is reserved, and what exists is the ability to draw a mark once
+> something decides to set one.
+
+**`bt_ehit` is allocated and never read.** The "visual damage reaction" §8
+also described does not render anything — found while investigating the mark,
+reported rather than quietly implemented.
 
 **Rules 2, 3, 4 and 9 are the ones a future implementation will find hardest**
 and they are recorded verbatim for that reason. Rule 9 in particular is what

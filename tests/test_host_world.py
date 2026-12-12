@@ -4016,11 +4016,35 @@ class HostProductionFont(unittest.TestCase):
         span = len(self.font()) * gw.TILE_BYTES
         self.assertNotEqual(data[at:at + span], bytes(span),
                             "the font is not in the background window")
-        # Unit 3 beyond the font is still zero.
-        end = at + span
+        # ---- AND THE HIGHLIGHT SET FOLLOWS IT ---- 020-E.1 §2.
+        # The active party member's name is drawn in a SECOND glyph set, the
+        # same shapes one colour index over, so a name can change colour
+        # without any attribute byte moving. Both sets share R1's window,
+        # which is what keeps them stable under animated water.
+        alt = gw.FONT_TILE_ALT_BASE * gw.TILE_BYTES
+        self.assertGreaterEqual(alt, at + span,
+                                "the highlight set overlaps the normal font")
+        self.assertNotEqual(data[alt:alt + span], bytes(span),
+                            "the highlight glyph set was not emitted")
+        # THE SAME SHAPES, PLANE-SWAPPED. A 1-bit glyph has its pixels in
+        # plane 0 and colour 2 is plane 1, so the alternate tile is the
+        # normal one with the planes exchanged -- which is why the two cannot
+        # drift apart: they are one artwork.
+        for i in range(len(self.font())):
+            a0 = at + i * gw.TILE_BYTES
+            a1 = alt + i * gw.TILE_BYTES
+            with self.subTest(glyph=i):
+                self.assertEqual(data[a1:a1 + 8], bytes(8),
+                                 "the highlight glyph has plane-0 pixels")
+                self.assertEqual(data[a1 + 8:a1 + 16], data[a0:a0 + 8],
+                                 "the highlight glyph is not the same shape")
+        # Nothing follows either set inside units 2-3.
+        end = alt + span
         bg = gw.BACKGROUND_UNITS * gw.CHR_UNIT_BYTES
+        self.assertLessEqual(end, bg,
+                             "the highlight set runs past R1's window")
         self.assertEqual(data[end:bg], bytes(bg - end),
-                         "something follows the font inside units 2-3")
+                         "something follows the two font sets in units 2-3")
 
     def test_the_tileset_region_is_untouched_by_the_font(self):
         """§3: the sprite graphics and the water banks must remain unchanged,
@@ -5142,15 +5166,19 @@ class HostBattleSceneContract(unittest.TestCase):
         """A FILL GOES THROUGH THE SAME CHECK, which the first version missed:
         a single 30-tile clear was refused and the line never cleared."""
         body = self.code_only(self.SRC)
-        body = body[body.index(".proc bt_message"):]
+        # **THE CLEAR MOVED TO `bt_message_write`** -- 020-E made publication
+        # deferred, because the 66-byte menu column and a 30-byte message line
+        # together exceed the 84-byte budget. `bt_message` now records the id
+        # and raises a flag; the write happens in its own routine.
+        body = body[body.index(".proc bt_message_write"):]
         body = body[:body.index(".endproc")]
         counts = [int(m) for m in re.findall(r"ldy #(\d+)", body)]
-        self.assertTrue(counts, "bt_message issues no clear at all")
+        self.assertTrue(counts, "bt_message_write issues no clear at all")
         for n in counts:
             self.assertLessEqual(
                 n, support.WTEXT_MAX,
-                f"bt_message clears {n} tiles in one call and WTEXT_MAX is "
-                f"{support.WTEXT_MAX}; the fill would be refused")
+                f"bt_message_write clears {n} tiles in one call and WTEXT_MAX "
+                f"is {support.WTEXT_MAX}; the fill would be refused")
 
     # ---- §10: the allocation ----------------------------------------------
 
@@ -5890,12 +5918,12 @@ class HostBattlePanelMirror(unittest.TestCase):
 
 
 class HostBattleCommandCursor(unittest.TestCase):
-    """THE EXECUTIVE PLAYTEST, DEFECT 2: a visible current-selection marker.
+    """020-E §4: ONE logical selection cursor, presented per phase.
 
-    "There is no cursor telling me my current selection." `BT_F_CURSOR` was
-    DEFINED in `world.inc` and SET by `redraw_cursor` on every move, and
-    nothing ever read it -- so the menu navigated invisibly while `bt_cmd` was
-    always right.
+    The Executive's playtest found there was no cursor at all --
+    `BT_F_CURSOR` was set on every move and consumed by nothing. 020-C added
+    it; 020-E made the whole column phase-dependent so the command list, the
+    ability list and "no cursor at all" are one routine.
     """
 
     SRC = REPO / "src" / "world" / "battle.s"
@@ -5903,102 +5931,310 @@ class HostBattleCommandCursor(unittest.TestCase):
     def src(self):
         return self.SRC.read_text()
 
+    def proc(self, name):
+        body = self.src()
+        body = body[body.index(f".proc {name}"):]
+        return body[:body.index(".endproc")]
+
     def test_the_cursor_flag_is_consumed(self):
-        """THE WHOLE DEFECT IN ONE ASSERTION. A set-only flag is the shape of
-        it, and a grep for the symbol's definition would not have caught it:
-        the flag existed."""
+        """THE WHOLE ORIGINAL DEFECT IN ONE ASSERTION: a set-only flag."""
         body = self.src()
         self.assertIn("ora #BT_F_CURSOR", body,
                       "nothing sets the cursor flag any more")
         self.assertIn("and #BT_F_CURSOR", body,
-                      "BT_F_CURSOR is set and never tested: the command "
-                      "cursor would not move on screen")
-        self.assertIn("jsr bt_cursor_draw", body,
-                      "nothing draws the command cursor")
+                      "BT_F_CURSOR is set and never tested")
+        self.assertIn("jsr bt_menu_draw", body,
+                      "nothing draws the menu column")
 
-    def test_the_composition_draws_the_cursor_too(self):
+    def test_the_composition_draws_the_column_too(self):
         """Otherwise a freshly entered or recomposed scene shows none until
         the Executive happens to press a direction."""
-        body = self.src()
-        static = body[body.index(".proc bt_static_text"):]
-        static = static[:static.index(".endproc")]
-        self.assertIn("jsr bt_cursor_draw", static,
-                      "bt_static_text does not draw the cursor, so a "
-                      "recomposed scene has none")
+        self.assertIn("jsr bt_menu_draw", self.proc("bt_static_text"),
+                      "bt_static_text does not draw the menu column")
 
-    def test_the_cursor_column_cannot_collide_with_a_label(self):
-        """The labels are written at `BT_CMD_COL + 1`; the cursor must be at
-        `BT_CMD_COL`, which the panel border at column 0 leaves free."""
-        body = self.src()
-        draw = body[body.index(".proc bt_cursor_draw"):]
-        draw = draw[:draw.index(".endproc")]
-        self.assertRegex(
-            draw, r"lda #BT_CMD_COL\s*(;|\n)",
-            "the cursor does not use the column left of the labels")
-        self.assertNotIn("BT_CMD_COL + 1", draw,
-                         "the cursor is written into the label column")
+    def test_the_column_cannot_collide_with_a_label(self):
+        """The cursor is column 1 and the label starts at column 2, inside
+        one seven-character field."""
+        draw = self.proc("bt_menu_draw")
+        self.assertRegex(draw, r"lda #BT_MENU_COL\s*(;|\n)",
+                         "the column does not start at BT_MENU_COL")
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        m = re.search(r"^BT_MENU_FIELD\s*=\s*(\d+)", inc, re.M)
+        self.assertIsNotNone(m)
+        self.assertEqual(int(m.group(1)), 7,
+                         "the field is no longer a cursor plus six "
+                         "characters, so the queue arithmetic below is stale")
 
-    def test_the_whole_column_is_rewritten_from_bt_cmd_alone(self):
-        """SO A STALE MARKER IS UNREPRESENTABLE. Erasing only the previous row
-        needs the previous row remembered, and a remembered row can disagree
-        with `bt_cmd` -- which is exactly the stale-marker failure the
-        acceptance criteria name. It also needs no new RAM."""
-        body = self.src()
-        draw = body[body.index(".proc bt_cursor_draw"):]
-        draw = draw[:draw.index(".endproc")]
+    def test_the_whole_column_is_rewritten_from_the_phase_alone(self):
+        """SO A STALE MARKER IS UNREPRESENTABLE. Every row is derived from
+        `bt_phase`, `bt_cmd` and `bt_sub`; nothing remembers a previous row,
+        and nothing remembers which list was last drawn."""
+        draw = self.proc("bt_menu_draw")
         self.assertIn("cmp #BT_CMD_COUNT", draw,
-                      "the draw does not loop over every command row")
-        self.assertIn("cmp bt_cmd", draw,
-                      "the draw does not derive the marked row from bt_cmd")
+                      "the draw does not loop over every row")
+        sel = self.proc("bt_menu_selected")
+        self.assertIn("lda bt_cmd", sel,
+                      "the command phase's selection is not read from bt_cmd")
+        self.assertIn("lda bt_sub", sel,
+                      "the ability phase's selection is not read from bt_sub")
+        self.assertIn("cmp tmp7", sel,
+                      "the selection is not compared against the row")
         ram = (REPO / "src" / "world" / "ram_world.s").read_text()
-        self.assertNotIn("bt_cursor", ram,
-                         "the cursor allocated RAM; the selection is already "
-                         "in bt_cmd")
+        for forbidden in ("bt_cursor", "bt_menu_buf", "bt_last"):
+            self.assertNotIn(forbidden, ram,
+                             f"{forbidden} allocates RAM; §9 authorises none")
 
-    def test_the_cursor_is_not_a_sprite(self):
-        """§2: it must not be confusable with the acting-character arrow, the
-        targeting diamond or the Resonance mark -- all three ARE sprites. A
-        background glyph also costs no sprite, so the 64-sprite budget and
-        the eight-per-scanline limit are untouched."""
+    def test_no_menu_cursor_outside_a_menu_phase(self):
+        """§4.3 and §4.6: while a battlefield cursor is up, or an animation is
+        playing, the menu has none. That is one routine, so the two cursors
+        cannot both appear."""
+        sel = self.proc("bt_menu_selected")
+        self.assertIn("cmp #BT_PHASE_MENU", sel)
+        self.assertIn("cmp #BT_PHASE_SUBMENU", sel)
+        self.assertRegex(sel, r"clc\s*\n\s*rts",
+                         "there is no 'no cursor' answer for other phases")
+
+    def test_the_field_is_assembled_without_a_buffer_of_its_own(self):
+        """§9: no additional internal RAM. The field is built in `wtext_buf`,
+        which `wtext_emit` writes through the budgeted path already."""
+        emit = self.proc("bt_menu_emit")
+        self.assertIn("sta wtext_buf", emit)
+        self.assertIn("jmp wtext_emit", emit)
+
+    def test_the_column_costs_sixty_six_of_the_eighty_four_byte_budget(self):
+        """Six rows of seven characters, each a byte run costing payload plus
+        `Q_CMD_HEADER`. This is why `bt_message` had to become deferred."""
+        self.assertEqual(support.BT_CMD_COUNT * (support.BT_MENU_FIELD + 4),
+                         66)
+        self.assertLessEqual(66, 84)
+        self.assertGreater(66 + 30, 84,
+                           "the column and a message line now fit one frame, "
+                           "so the deferral below is unnecessary")
+
+    def test_a_message_is_deferred_rather_than_written_immediately(self):
+        """The consequence of the arithmetic above: two queued writes in one
+        frame would have one refused WHOLE and the display left wrong."""
+        pub = self.proc("bt_message")
+        self.assertIn("ora #BT_F_MSG", pub,
+                      "bt_message does not defer; it writes immediately")
+        self.assertNotIn("wtext_clear", pub,
+                         "bt_message still writes, so it can collide with "
+                         "the menu column")
+        upd = self.proc("bt_update")
+        self.assertIn("and #BT_F_MSG", upd)
+        self.assertIn("and #BT_F_NAMES", upd)
+
+    def test_the_cursor_is_not_a_sprite_and_the_pointer_is(self):
+        """§5: the two share an identity and differ in implementation. The
+        menu cursor is a background glyph -- it costs no sprite and cannot
+        flicker -- and the battlefield pointer is one 8x8 sprite."""
+        emit = self.proc("bt_menu_emit")
+        for forbidden in ("ms_draw", "oam"):
+            self.assertNotIn(forbidden, emit,
+                             f"the menu cursor names {forbidden!r}")
+        point = self.proc("bt_point_at")
+        self.assertIn("jmp ms_draw_8x8", point,
+                      "the battlefield pointer is not one 8x8 sprite")
+        self.assertIn("BT_TILE_IND_CURSOR", point)
+
+    def test_the_pointer_is_mirrored_for_an_ally_and_not_for_an_enemy(self):
+        """§4.3, §4.4 and §5: one tile, two directions. Enemies are on the
+        left so the pointer sits off their RIGHT edge unflipped; allies are on
+        the right so it sits off their LEFT edge mirrored."""
+        point = self.proc("bt_point_at")
+        self.assertIn("OAM_ATTR_FLIP_H", point,
+                      "the ally pointer is not mirrored, so it points away "
+                      "from the party")
+        enemy = point[:point.index("on_party:")]
+        self.assertNotIn("OAM_ATTR_FLIP_H", enemy,
+                         "the enemy pointer is mirrored too")
+
+    def test_the_active_character_arrow_is_gone(self):
+        """§4.1: no additional active-character arrow is visible. The icon
+        itself was removed, so this cannot regress by accident."""
         body = self.src()
-        draw = body[body.index(".proc bt_cursor_draw"):]
-        draw = draw[:draw.index(".endproc")]
-        for forbidden in ("ms_draw", "oam", "bt_icon"):
-            self.assertNotIn(
-                forbidden, draw,
-                f"the cursor draw names {forbidden!r}, so it is a sprite")
-        self.assertIn("jsr wtext_write", draw,
-                      "the cursor is not drawn through the text renderer")
+        self.assertNotIn("BT_TILE_IND_ACTIVE", body,
+                         "the active-character arrow survived")
+        sheet = (REPO / "assets" / "world" / "battle"
+                 / "icons.battlesprites").read_text()
+        self.assertNotIn("icon ind_active", sheet)
+        self.assertNotIn("icon ind_target", sheet,
+                         "the circular reticle §5 rules out is still "
+                         "authored")
 
-    def test_the_cursor_costs_thirty_of_the_eighty_four_byte_budget(self):
-        """Six rows, one character each, and a queued byte run costs its
-        payload plus `Q_CMD_HEADER`. The arithmetic is the reason the whole
-        column is affordable at all."""
-        self.assertEqual(support.BT_CMD_COUNT * (1 + 4), 30)
-        self.assertLessEqual(30, 84)
-
-    def test_the_glyph_is_inside_the_fonts_repertoire(self):
-        body = self.src()
-        for lit in ('bt_str_cursor:  .byte ">", 0',
-                    'bt_str_space:   .byte " ", 0'):
-            self.assertIn(lit, body, f"{lit!r} is missing")
-        for ch in ">":
-            self.assertTrue(32 <= ord(ch) <= 94,
-                            f"{ch!r} is outside the font's ASCII 32-94")
-
-    def test_the_negative_control_exists_and_is_in_the_driver(self):
-        ctl = REPO / "tools" / "break_battle_cursor.py"
-        self.assertTrue(ctl.exists(), "the cursor's negative control is "
-                                      "missing")
-        self.assertIn("BT_F_CURSOR", ctl.read_text(),
-                      "the control does not target the cursor flag")
+    def test_the_negative_controls_exist_and_are_in_the_driver(self):
         driver = (REPO / "tools" / "run_farcall_controls.sh").read_text()
-        self.assertIn("break_battle_cursor.py", driver,
-                      "the control would never run")
-        # ITS DISCRIMINATING HALF. `test_the_command_cursor_moves_and_wraps`
-        # reads `bt_cmd` and passed throughout the defect, so it must survive
-        # the control -- that is what records why the defect was missed.
-        self.assertIn("test_the_command_cursor_moves_and_wraps", driver)
+        for name in ("break_battle_cursor.py",
+                     "break_battle_name_highlight.py",
+                     "break_battle_stale_cursor.py"):
+            ctl = REPO / "tools" / name
+            with self.subTest(control=name):
+                self.assertTrue(ctl.exists(), f"{name} is missing")
+                self.assertIn(name, driver, f"{name} would never run")
+        # EACH MUST-PASS HALF NAMES A TEST THAT STAYS GREEN, because all three
+        # are DRAWING defects that leave every variable correct.
+        self.assertIn("EmulatedBattleInterface", driver)
+
+
+class HostBattleActiveCharacter(unittest.TestCase):
+    """020-E §6 and 020-E.1 §2: the ready position and the name highlight."""
+
+    SRC = REPO / "src" / "world" / "battle.s"
+    INC = REPO / "src" / "world" / "world.inc"
+
+    def proc(self, name):
+        body = self.SRC.read_text()
+        body = body[body.index(f".proc {name}"):]
+        return body[:body.index(".endproc")]
+
+    def test_the_ready_offset_is_a_presentation_offset_only(self):
+        """§6.1: `bt_party_x` is the authored table and must never be
+        written -- the offset is applied when composing, not stored."""
+        body = self.SRC.read_text()
+        self.assertNotIn("sta bt_party_x", body,
+                         "the ready position writes the formation table")
+        comp = self.proc("bt_compose")
+        self.assertIn("sbc #BT_READY_OFFSET", comp,
+                      "bt_compose does not apply the ready offset")
+        self.assertIn("cpx bt_actor", comp,
+                      "the offset is not keyed on the acting member")
+
+    def test_the_ready_offset_is_withdrawn_during_the_animation(self):
+        """§8's table: the animation controls the position. Compounding the
+        two would make the advance start eight pixels further along."""
+        ro = self.proc("bt_ready_offset")
+        for phase in ("BT_PHASE_MENU", "BT_PHASE_SUBMENU", "BT_PHASE_TARGET"):
+            self.assertIn(f"cmp #{phase}", ro)
+        self.assertNotIn("BT_PHASE_ANIM", ro,
+                         "the ready offset applies during the animation too")
+
+    def test_the_highlight_is_a_glyph_set_and_not_a_palette(self):
+        """**020-E.1 §2, AND THE HARDWARE DECIDED IT.** An attribute quadrant
+        is two tile rows and the member rows are 24-27, so quadrant 24-25
+        covers ROWAN AND SABLE. A palette highlight could not affect one name
+        alone, which §2 forbids."""
+        emit = self.proc("bt_name_emit")
+        self.assertIn("wtext_write_alt", emit,
+                      "the name highlight does not use the alternate glyph "
+                      "set")
+        body = self.SRC.read_text()
+        self.assertNotIn("bt_env_attr", self.proc("bt_names_draw"),
+                         "the name redraw touches the attribute table")
+
+    def test_the_two_glyph_sets_share_one_window_and_one_artwork(self):
+        gen = REPO / "build" / "generated" / "world_text.inc"
+        if not gen.exists():
+            self.skipTest("run `make world-assets` first")
+        text = gen.read_text()
+        base = int(re.search(r"WTEXT_TILE_BASE\s*=\s*(\d+)", text).group(1))
+        alt = int(re.search(r"WTEXT_TILE_ALT_BASE\s*=\s*(\d+)",
+                            text).group(1))
+        span = int(re.search(r"WTEXT_GLYPHS\s*=\s*(\d+)", text).group(1)) \
+            if "WTEXT_GLYPHS" in text else 63
+        self.assertGreaterEqual(alt, base + span,
+                                "the two glyph sets overlap")
+        self.assertLessEqual(alt + span, 256,
+                             "the highlight set runs past tile 255")
+        # BOTH IN R1's WINDOW -- tiles 128-255 -- which is what keeps them
+        # stable under animated water. R1 never changes.
+        self.assertGreaterEqual(base, 128)
+
+    def test_the_highlight_colour_was_an_unused_palette_entry(self):
+        """So nothing that existed changes appearance. The interface frame
+        tiles draw in colour indices 0 and 1 only -- measured -- so entry 2
+        was free."""
+        b = support.battle_resources()
+        sheet = (REPO / "assets" / "world" / "battle"
+                 / "field.battletiles").read_text()
+        rows, name, out = [], None, {}
+        for line in sheet.splitlines():
+            t = line.strip()
+            if t.startswith("tile "):
+                if name is not None:
+                    out[name] = rows
+                name, rows = t[5:].strip(), []
+            elif re.fullmatch(r"[0-3.]{8}", t):
+                rows.append(t)
+        if name is not None:
+            out[name] = rows
+        used = set()
+        for n in out:
+            if n.startswith("box_") or n == "backdrop":
+                for r in out[n]:
+                    used |= set(r)
+        self.assertEqual(
+            used, {"0", "1"},
+            f"the interface frame uses colour indices {sorted(used)}, so "
+            f"entry 2 was NOT free and the highlight changes existing pixels")
+        for env in b["environments"]:
+            with self.subTest(environment=env["name"]):
+                self.assertEqual(
+                    env["palettes"][3][2], "28",
+                    "the UI palette's entry 2 is not the highlight yellow")
+                self.assertEqual(
+                    env["palettes"][3][:2], ["0F", "30"],
+                    "the UI palette's backdrop or text colour changed")
+
+    def test_an_actor_change_redraws_only_the_names(self):
+        """48 bytes lands in the frame of the press; asking for the menu too
+        is 114 and would cost the highlight a frame for nothing, because the
+        column's content does not depend on the actor."""
+        body = self.SRC.read_text()
+        at = body.index("jsr bt_next_actor")
+        after = body[at:at + 600]
+        self.assertIn("jmp bt_names_dirty", after)
+        self.assertNotIn("bt_menu_dirty", after[:after.index("rts")]
+                         if "rts" in after else after,
+                         "an actor change also redraws the menu column, which "
+                         "delays the highlight by a frame")
+        self.assertEqual(support.PTY_MAX * (support.BT_PANEL_NAME_MAX + 4), 48)
+
+
+class HostBattleResonanceMark(unittest.TestCase):
+    """020-E.1 §4 and 020-E.2 §2 and §3."""
+
+    SRC = REPO / "src" / "world" / "battle.s"
+
+    def test_no_ordinary_action_sets_the_mark(self):
+        """020-E.2 §2: removed from ordinary action playback."""
+        body = self.SRC.read_text()
+        disp = body[body.index(".proc bt_demo_dispatch"):]
+        disp = disp[:disp.index(".endproc")]
+        self.assertNotIn("sta bt_mark", disp,
+                         "the demonstration dispatch still sets a Resonance "
+                         "mark")
+        self.assertNotIn("sta bt_ehit", disp)
+
+    def test_the_rendering_capability_is_preserved(self):
+        """020-E.2 §3: keep the artwork and the draw path for a future
+        functional implementation. Nothing in M2-D sets `bt_mark`, so this is
+        the only thing standing between the capability and bit rot."""
+        body = self.SRC.read_text()
+        draw = body[body.index(".proc bt_draw_indicators"):]
+        draw = draw[:draw.index(".endproc")]
+        self.assertIn("lda bt_mark", draw,
+                      "the mark's draw path was removed; §3 requires it kept")
+        self.assertIn("BT_TILE_IND_MARK", draw)
+        sheet = (REPO / "assets" / "world" / "battle"
+                 / "icons.battlesprites").read_text()
+        self.assertIn("icon ind_mark", sheet,
+                      "the Resonance artwork was removed")
+        design = (REPO / "docs" / "design"
+                  / "BATTLE_SYSTEM_DESIGN.md").read_text()
+        self.assertIn("Resonance", design,
+                      "the approved Resonance mechanic left the design")
+
+    def test_the_mark_expires_with_the_animation(self):
+        """BT_NO_MARK, not zero. Zero is ENEMY 0 and left the reaction
+        permanently applied to it -- one of the three faults behind the
+        Executive's "strange brown graphic"."""
+        body = self.SRC.read_text()
+        tick = body[body.index(".proc bt_anim_tick"):]
+        tick = tick[:tick.index(".endproc")]
+        self.assertIn("lda #BT_NO_MARK", tick,
+                      "the animation does not clear the mark to BT_NO_MARK")
+        self.assertIn("sta bt_ehit", tick)
+        self.assertIn("sta bt_mark", tick)
 
 
 class HostM2dValidationPackage(unittest.TestCase):
