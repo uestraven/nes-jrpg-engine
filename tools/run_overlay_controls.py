@@ -67,6 +67,10 @@ def battle(key):
     return Check("unit", key, "test_emulated_battle.py")
 
 
+def lifecycle(key):
+    return Check("unit", key, "test_emulated_overlay_lifecycle.py")
+
+
 def tool(script):
     return Check("tool", script)
 
@@ -102,11 +106,21 @@ CONTROLS = {
         [tool("qualify_overlay_ownership.py")],
         [unit("EmulatedOverlayRestoration")],
     ),
+    # §8.2 ATTACHES A SPECIFIC REQUIREMENT HERE. The control must fail
+    # through the execution-lifecycle oracle, AND a MATCHED POISONED-MEMORY
+    # workload must be exercised on the broken build and shown to pass --
+    # demonstrating that the independent oracle detects the violation where
+    # the memory-integrity and visual-restoration oracles do not. The poison
+    # class injects all five patterns on exactly the scenarios the 021-A
+    # trace showed produce no overlay access on the continuation frame.
     "no_boundary": (
         "break_overlay_no_boundary.py", "world",
         [tool("qualify_scene_lifecycle.py"),
          host("test_battle_restore_leaves_the_phase_set_and_asks_for_a_reload")],
-        [battle("EmulatedBattleReturnLifecycle")],
+        [battle("EmulatedBattleReturnLifecycle"),
+         unit("EmulatedOverlayPoisonInstrumented"),
+         lifecycle("EmulatedOverlayFirstRestoredFrame"),
+         lifecycle("EmulatedOverlayClampLifecycle")],
     ),
     "no_shadow_rebuild": (
         "break_overlay_no_shadow_rebuild.py", "overlay-fixture",
