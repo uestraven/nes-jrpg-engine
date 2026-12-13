@@ -138,3 +138,100 @@ fixed-bank bytes**, which §5.4 prohibits explicitly.
   could grow by a few bytes if initialization needs an argument.
 * **If the measured total exceeds +68 at any point, §18 requires a stop**, and
   this document is the baseline the measurement will be compared against.
+
+---
+
+# §2 addendum — diagnostic formation replacement, reconciled before §12.3
+
+**Feasibility-gate disposition §2.** The 15-byte call-site figure covered
+battle **entry** only. Formation replacement needs the same initialization, so
+the two paths' dispatch infrastructure is reconciled here before §12.3 is
+written.
+
+## 1. Where formation replacement happens
+
+`bt_input` sets `BT_F_REDRAW` for both an environment change (SELECT) and a
+formation change (B held + SELECT). `battle_enter`'s loop then clears the flag
+and calls `battle_compose`.
+
+> **A REDRAW ITERATION ALREADY MAKES TWO FAR CALLS IN THE ACCEPTED BUILD** —
+> `battle_frame` and then `battle_compose`'s. [MEASURED by counting the call
+> sites between `loop:` and `no_reload:`.] So that iteration is **already a
+> forced-blank maintenance iteration rather than an interactive frame**, and
+> the "one scene-level far call per **interactive** frame" contract is about
+> the frames the player is driving. Adding initialization there makes three
+> sequential calls in a non-interactive iteration; **none is nested**, because
+> each returns to fixed bank 63 before the next is set up.
+
+## 2. Can entry and formation replacement share the infrastructure? Yes — and
+## sharing is what keeps it inside the ceiling
+
+Three designs were costed. **The second is adopted.**
+
+| design | bank-63 cost | verdict |
+|---|--:|---|
+| two inline call sites, each setting `far_bank`/`far_addr` and calling | 2 × 15 = **30** | rejected — duplicates the site |
+| **one `battle_init_combat` helper in bank 63, `jsr`'d from both** | 18 + 3 + 3 = **24** | **ADOPTED** |
+| a mode argument in Y, so the initializer branches | 18 + 2×5 = **28** | rejected — costs 4 more, and §3 below removes the need for a mode |
+| route a frame to bank 5 through the dispatcher on a pending-init bit | ≈ 30 | rejected — it would put initialization **inside an interactive frame**, breaking "presentation on every interactive frame" |
+
+**Revised projection** [CALCULATED]:
+
+| | bytes |
+|---|--:|
+| relocation (spent) | 10 |
+| RES/LCK | 32 |
+| **initialization helper + two call sites** | **24** |
+| **projected cumulative** | **66** |
+| permitted | **68** |
+| **projected remaining** | **2** |
+
+**This is 9 bytes worse than the 15-byte figure the disposition accepted**, and
+the margin is now 2 bytes rather than 11. It is reported here rather than
+discovered at link time. **If the measured total exceeds 68, §18 requires a
+stop**, and the measurement after each work package is the check.
+
+## 3. No mode argument is needed, because the initializer DERIVES what to do
+
+The entry path must initialize everything; the formation path must preserve the
+party and re-establish the enemies. Passing a mode costs bytes in fixed bank 63
+**and** creates two behaviours to qualify. Instead:
+
+* **Entry invalidates the combatant block first** — `cb_flags[0..7]` are
+  written with the empty sentinel in **bank 5**, where bytes are free. The
+  initializer then sees nothing present and builds everything.
+* **The initializer always derives.** For each slot it asks whether the state
+  already present is the state the current selection requires:
+  * **party slot:** present-and-matching `pty_id` → preserve; otherwise build.
+  * **enemy slot:** `cb_id` and presence matching the selected formation's
+    authored record → preserve; otherwise build from the record.
+
+**The derivation is exactly right rather than merely convenient**: the
+`cb_*` block holds **no positional or size data** — those live in the formation
+record and are consumed by the presentation. So combatant state is a function
+of `(definition id, presence)` alone, and if those already match the selection,
+the existing state **is** valid state for it. Two formations with identical
+id/presence vectors would legitimately share combatant state.
+
+That yields the three behaviours §12.3 requires, with no stored provenance byte
+and no new RAM:
+
+| operation | result |
+|---|---|
+| **environment-only** change | every enemy's id and presence still match → **all combatant state preserved**, including HP |
+| **formation** change | the id/presence vector differs → **the four enemy slots are rebuilt**; party slots still match `pty_id` → **party preserved** |
+| **battle entry** | the block was invalidated first → **everything built** |
+
+**No provenance byte is stored**, which also avoids the failure mode the
+project has recorded twice: a remembered copy that can disagree with the thing
+it describes.
+
+## 4. What §12.3's qualification must therefore prove
+
+* an environment change leaves all eight `cb_*` slots **byte-identical**;
+* a formation change leaves party slots **byte-identical** and replaces enemy
+  slots with the new formation's records, **with no stale enemy surviving**;
+* neither path writes `pty_*`;
+* the initializer runs **exactly once per transition**, not once per frame;
+* `battle_compose` continues to perform **no** combat-state mutation — it must
+  not acquire that responsibility, per §12.3.

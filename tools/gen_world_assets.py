@@ -2144,7 +2144,11 @@ PTY_VALUE_MAX = 65535
 #: One-byte fields.
 PTY_BYTE_MAX = 255
 
-PTY_STAT_FIELDS = ("attack", "defense", "agility", "magic")
+#: M2-F.1 (022-C §8.3) appends "resistance" and "luck". They are validated by
+#: the SAME loop and the same bounds as the original four, so a new attribute
+#: cannot acquire a weaker check by being newer.
+PTY_STAT_FIELDS = ("attack", "defense", "agility", "magic",
+                   "resistance", "luck")
 PTY_EQUIP_SLOTS = ("weapon", "armor", "accessory")
 
 
@@ -2391,6 +2395,11 @@ def emit_party_inc(roster: dict, chars: list) -> str:
         f"        .byte {col(lambda c: c['agility'])}",
         "chardef_mag:",
         f"        .byte {col(lambda c: c['magic'])}",
+        # ---- M2-F.1: the two attributes M2-C left unallocated ----
+        "chardef_res:",
+        f"        .byte {col(lambda c: c['resistance'])}",
+        "chardef_lck:",
+        f"        .byte {col(lambda c: c['luck'])}",
         "chardef_eq_wep:",
         f"        .byte {col(lambda c: c['equipment']['weapon'])}",
         "chardef_eq_arm:",
@@ -3978,6 +3987,7 @@ def main() -> int:
                ".global chardef_hpmax_lo, chardef_hpmax_hi\n"
                ".global chardef_mpmax_lo, chardef_mpmax_hi\n"
                ".global chardef_atk, chardef_def, chardef_agi, chardef_mag\n"
+               ".global chardef_res, chardef_lck\n"
                ".global chardef_eq_wep, chardef_eq_arm, chardef_eq_acc\n"
                ".global chardef_sprite, chardef_name\n")
     write_if_changed(out / "world_party.inc", _const)

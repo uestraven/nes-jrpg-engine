@@ -52,11 +52,15 @@
     }
   },
   "prg_bank_roles": {
-    "0": "compiled world resources: tilesets, palettes, metatile tables",
-    "1": "compiled world resources: demonstration maps",
-    "2-61": "unallocated, $FF filled -- reserved for future maps and resources",
-    "62": "fixed bank: world engine and demonstration application",
-    "63": "fixed bank: boot, runtime, hardware services, interrupt handlers, vectors"
+    "0": "compiled world resources, WINDOW A: tilesets, palettes, metatile tables. 135 of 8192 bytes",
+    "1": "compiled world resources, WINDOW B (linked at $A000): demonstration maps. 6351 of 8192 bytes",
+    "2-3": "unallocated, $FF filled -- reserved for future maps and resources",
+    "4": "switchable bank, WINDOW A: the battle scene's CODE, reached by one far call per frame. 2655 of 8192 bytes since assignment 022-B.2 relocated its data to bank 6",
+    "5": "switchable bank, WINDOW A: COMBAT EXECUTION, reached by far call. Holds the M2-F.1 combatant initializer; empty before that stage",
+    "6": "compiled battle resources, WINDOW B (linked at $A000): battlefield tiles, attribute tables, palettes, scene tile lists, interface strings and enemy combat definitions. 3365 of 8192 bytes before M2-F.1. Read through window B for the whole battle and NEVER executed",
+    "7-61": "unallocated, $FF filled -- reserved for future maps and resources",
+    "62": "fixed bank: world engine and demonstration application. 6879 of 8192 bytes",
+    "63": "fixed bank: boot, runtime, hardware services, interrupt handlers, vectors, the party accessors and the adopted state-driven battle dispatcher. World code plus DMCSAMPLE 65 and VECTORS 6 at fixed addresses near the top of the bank, which fragment the tail"
   },
   "chr_unit_roles": {
     "0": "world background tileset, OCCUPIED: 624 bytes of 39 tiles. PPU $0000-$03FF, the low half of MMC3 R0's 2 KiB window",
@@ -65,10 +69,11 @@
     "4": "production sprite set, OCCUPIED: 768 bytes of 12 frames of 16x16. PPU $1000-$13FF",
     "5-7": "RESERVED, zero filled: the rest of the sprite pattern table, R2-R5's remaining 1 KiB windows",
     "8-13": "M1-E ANIMATED WATER, OCCUPIED. Three 2 KiB banks selected by R0: units 8-9, 10-11 and 12-13 are animation frames 1, 2 and 3. The first unit of each holds 624 bytes and the second is the reserved remainder of the bank. THE SEQUENCE R0 TAKES IS 0, 8, 10, 12 AND IS NOT AN ARITHMETIC PROGRESSION: incrementing by two would select unit 2, which is R1's window, and swap 2 KiB of zeros into the background pattern table",
-    "14-15": "M2-D BATTLE BACKGROUND BANK 0, OCCUPIED: one 2 KiB window selected by R0 while a battle scene is composed. 1,824 bytes of 114 distinct tile patterns -- the shared terrain and interface frame plus the enemies of every formation that fits beside them. 020-C",
+    "14-15": "M2-D BATTLE BACKGROUND BANK 0, OCCUPIED: one 2 KiB window selected by R0 while a battle scene is composed. 122 ALLOCATED tile patterns of 128 -- the shared terrain and interface frame plus the enemies of every formation that fits beside them. 020-C. Measured from the built CHR image: 121 are non-blank and the 122nd is BT_TILE_BACKDROP, which is all-zero bits and is allocated and used. 6 tiles free",
     "16-19": "M2-D BATTLE SPRITES, OCCUPIED: the whole 4 KiB sprite pattern table, reached through R2-R5. Four distinct 16x24 character designs at ten poses and six tiles each, plus three indicator icons",
-    "20-21": "M2-D BATTLE BACKGROUND BANK 1, OCCUPIED: 1,216 bytes of 76 distinct tile patterns -- the same shared terrain and interface at the SAME indices, plus the 80x80 major-boss formation, which does not fit beside the other three. ABOVE the sprite region because a background bank may not overlap it. 020-C section 4",
-    "22-255": "UNALLOCATED, zero filled: 234 units, 239,616 bytes"
+    "20-21": "M2-D BATTLE BACKGROUND BANK 1, OCCUPIED: 109 ALLOCATED tile patterns of 128 -- the same shared terrain and interface at the SAME indices, plus the 80x80 major-boss formation, which does not fit beside the other three. ABOVE the sprite region because a background bank may not overlap it. 020-C section 4. 19 tiles free",
+    "22-23": "M2-D BATTLE BACKGROUND BANK 2, OCCUPIED: 118 ALLOCATED tile patterns of 128, the third (environment, formation) grouping. bt_scene_chr is [14,14,14,20,20,22,22,20], so THREE background banks are live and these units are NOT available. 10 tiles free",
+    "24-255": "UNALLOCATED, zero filled: 232 units, 237,568 bytes"
   },
   "chr_initial_mode": 0,
   "chr_initial_mode_note": "MMC3 $8000 bit 7 = 0: two 2 KiB windows at PPU $0000/$0800 (background), four 1 KiB windows at PPU $1000-$1FFF (sprites). The background tileset therefore occupies CHR units 0-3 via R0 and R1.",
@@ -117,5 +122,7 @@
     "resource_root": "assets/world",
     "resource_root_note": "A build parameter, not a fixed path. Decision record 0002 requires resource loading to be able to consume content from an external game repository; --resource-root is how that happens without the engine changing."
   },
-  "$chr_unit_roles_note": "OCCUPIED, RESERVED AND UNALLOCATED ARE THREE DIFFERENT STATES and assignment 015-A section 11 requires they be distinguished. This table said '8-255: unallocated, zero filled' after M1-E had put water animation frames in units 8-13. Five units hold data -- 0, 4, 8, 10, 12, 3,264 bytes in total -- verified by reading the built CHR image rather than by trusting this table. docs/milestones/M1_RESOURCE_LEDGER.md section 5 is the living ledger."
+  "$chr_unit_roles_note": "OCCUPIED, RESERVED AND UNALLOCATED ARE THREE DIFFERENT STATES and assignment 015-A section 11 requires they be distinguished. This table said '8-255: unallocated, zero filled' after M1-E had put water animation frames in units 8-13. Five units hold data -- 0, 4, 8, 10, 12, 3,264 bytes in total -- verified by reading the built CHR image rather than by trusting this table. docs/milestones/M1_RESOURCE_LEDGER.md section 5 is the living ledger.",
+  "$prg_bank_roles_note": "TWO BANKS ARE LINKED AT $A000 RATHER THAN $8000 AND THAT IS NOT A DETAIL: banks 1 and 6 are linked for WINDOW B, so an absolute `lda label, x` resolves to an $A0xx address and reads work unchanged once the bank is mapped there. That is what made relocating 3,365 bytes out of bank 4 cost ZERO pointer rewrites. Every other switchable bank is linked at $8000 and may only EXECUTE while it is in window A, which is invariant 11. Occupancy figures here are MEASURED from the linker map, not declared, and the previous record described banks 2-61 as unallocated after bank 4 had held the battle scene since M2-D.",
+  "$chr_unit_roles_measured_note": "EVERY TILE COUNT HERE IS MEASURED FROM THE BUILT CHR IMAGE, not declared. The previous values for units 14-15 and 20-21 understated them (114 and 76 against 122 and 109) and units 22-23 were described as unallocated while holding battle background bank 2 -- bt_scene_chr proves three banks are live. ALLOCATED AND NON-BLANK ARE DIFFERENT COUNTS: a blank-tile heuristic undercounts each background bank by exactly one, because BT_TILE_BACKDROP is all-zero bits and is nonetheless allocated and used. The R1 window (units 2-3) holds 126 ALLOCATED tiles of 128, of which two are blank -- the SPACE glyph of each of the two glyph sets -- leaving tiles 254-255 free. The battle sprite table (units 16-19) holds 234 of 256 with a 14-tile free run at 242-255. These records establish truthful metadata; they authorize no new CHR allocation."
 }

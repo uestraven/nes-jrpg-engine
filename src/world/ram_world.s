@@ -1029,6 +1029,35 @@ bt_ehit:        .res 1      ; which enemy shows a damage reaction
 
 .assert (bt_ehit + 1 - bt_phase) = 16, error, "the battle scene's allocation is no longer the 16 bytes assignment 020 §10 approved"
 
+; ================= M2-F.1: the eight authorized permanent bytes =========
+; RES and LCK, the two attributes BATTLE_SYSTEM_DESIGN.md §2 named and M2-C
+; deliberately did not allocate. Assignment 022-C §8 approves exactly eight
+; bytes and nothing else. They are BASE statistics exactly like
+; pty_atk..pty_mag: the EFFECTIVE value is derived into the battle overlay at
+; initialization and nothing derived is stored here.
+;
+; **THEY ARE AT THE END OF BSS, AND THAT IS NOT TIDINESS -- IT IS THE ONLY
+; PLACE THAT MOVES NOTHING.** Declared beside the other party arrays, where
+; they belong logically, they pushed the battle scene's sixteen bytes up by
+; eight: measured, `bt_phase` $069E -> $06A6 and twenty-three more.
+; `HostBaselineRamAddresses` caught all twenty-four, and §18 makes "any
+; existing RAM address moves" a STOP condition -- so the logical grouping
+; costs an escalation and the physical position at the end costs nothing.
+; BSS grows 686 -> 694, which §5.2 authorizes; RELOCATION is what is
+; forbidden.
+;
+; §8.1's rule is satisfied a fortiori: being past every 16-bit array, they
+; cannot lie between a low and a high half. The assertions below pin that
+; rather than trusting the order to survive an edit.
+pty_res:        .res PTY_MAX
+pty_lck:        .res PTY_MAX
+
+.assert pty_lck = pty_res + PTY_MAX, error, "pty_lck must follow pty_res"
+.assert pty_res > pty_mpmax_hi, error, "pty_res/pty_lck must lie PAST every 16-bit party array, never between a low and a high half (022-C §8.1)"
+.assert pty_res > bt_ehit, error, "pty_res/pty_lck must be the LAST BSS allocation: anything declared before an existing symbol relocates it, which §18 makes a stop condition"
+.assert pty_res >= ::BOV_END_ADDR, error, "pty_res/pty_lck must lie outside the scene overlay"
+
+
 ; Everything from here to $07FF is UNALLOCATED and stays that way. See
 ; PRODUCTION_MEMORY_MAP.md for how combat, inventory, dialogue, NPC and save
 ; state are expected to fit without disturbing the above.

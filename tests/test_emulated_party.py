@@ -724,3 +724,147 @@ class EmulatedPartyNoNvram(_Party):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EmulatedPartyResLck(_Party):
+    """M2-F.1: the eight authorized permanent bytes, through EXECUTED 6502.
+
+    §8.5 is explicit that host-side validation or direct memory injection is
+    not sufficient proof. Everything here drives the real `party_init`,
+    `party_add`, `party_remove` and `party_get`/`party_put` in the party
+    probe fixture, and reads the arrays the engine actually wrote.
+
+    THE AUTHORED VALUES ARE DELIBERATELY ALL DIFFERENT. `resistance` is
+    5/9/7/4 and `luck` 4/7/3/9 across the roster, and neither sequence equals
+    any other statistic's -- so a routine that copied `chardef_mag` into
+    `pty_res`, or `pty_res` into `pty_lck`, is caught rather than passing on a
+    coincidence. That is the same reason the probe's own patterns differ per
+    slot.
+    """
+
+    #: From assets/world/characters/roster.json -- PROVISIONAL M2-F.1 data.
+    AUTHORED_RES = (5, 9, 7, 4)
+    AUTHORED_LCK = (4, 7, 3, 9)
+
+    def call(self, routine, a=None, x=None):
+        s = self.s
+        if a is not None:
+            s.nes.cpu.a = a
+        if x is not None:
+            s.nes.cpu.x = x
+        self._call(routine)
+        return bool(s.nes.cpu.p & 0x01)
+
+    def test_party_init_writes_the_authored_res_and_lck(self):
+        """§8.3: authored DATA, not character-specific engine behaviour."""
+        s = self.s
+        self.settle(8)
+        self._call("party_init")
+        for slot in range(support.PTY_MAX):
+            with self.subTest(slot=slot):
+                self.assertEqual(s.field(slot, "RES"), self.AUTHORED_RES[slot],
+                                 f"slot {slot} RES is not the authored value")
+                self.assertEqual(s.field(slot, "LCK"), self.AUTHORED_LCK[slot],
+                                 f"slot {slot} LCK is not the authored value")
+
+    def test_res_and_lck_are_not_a_copy_of_another_statistic(self):
+        """A routine that copied the wrong chardef array would still pass a
+        test that only checked the values were non-zero."""
+        s = self.s
+        self.settle(8)
+        self._call("party_init")
+        res = [s.field(i, "RES") for i in range(support.PTY_MAX)]
+        lck = [s.field(i, "LCK") for i in range(support.PTY_MAX)]
+        self.assertNotEqual(res, lck, "RES and LCK are the same vector")
+        for other in ("ATK", "DEF", "AGI", "MAG", "LEVEL"):
+            vals = [s.field(i, other) for i in range(support.PTY_MAX)]
+            self.assertNotEqual(res, vals, f"RES equals {other}")
+            self.assertNotEqual(lck, vals, f"LCK equals {other}")
+
+    def test_party_clear_clears_res_and_lck(self):
+        """§8.4: an empty slot holds the documented cleared value."""
+        s = self.s
+        self.settle(8)
+        self._call("party_clear")
+        for slot in range(support.PTY_MAX):
+            with self.subTest(slot=slot):
+                self.assertEqual(s.field(slot, "RES"), 0)
+                self.assertEqual(s.field(slot, "LCK"), 0)
+
+    def test_party_remove_clears_res_and_lck(self):
+        s = self.s
+        self.settle(8)
+        self._call("party_init")
+        self.assertFalse(self.call("party_remove", x=1), "remove was refused")
+        self.assertEqual(s.field(1, "ID"), support.PTY_EMPTY)
+        self.assertEqual(s.field(1, "RES"), 0,
+                         "a removed member's RES is still findable")
+        self.assertEqual(s.field(1, "LCK"), 0,
+                         "a removed member's LCK is still findable")
+
+    def test_a_reused_slot_takes_the_new_character_s_attributes(self):
+        """§8.4: reusing a removed slot must not inherit the previous
+        occupant's values -- which is exactly what a missing clear in
+        `pty_wipe_slot` would look like, because `party_add` would overwrite
+        every field it copies and leave the ones it does not."""
+        s = self.s
+        self.settle(8)
+        self._call("party_init")
+        # slot 1 holds character 1 (RES 9, LCK 7). Remove it and put
+        # character 3's attributes (RES 4, LCK 9) in its place.
+        self.assertFalse(self.call("party_remove", x=1))
+        self.assertFalse(self.call("party_add", a=3, x=1),
+                         "party_add was refused")
+        self.assertEqual(s.field(1, "RES"), self.AUTHORED_RES[3],
+                         "the reused slot inherited the previous occupant's "
+                         "RES")
+        self.assertEqual(s.field(1, "LCK"), self.AUTHORED_LCK[3],
+                         "the reused slot inherited the previous occupant's "
+                         "LCK")
+
+    def test_a_write_to_res_cannot_reach_lck_or_anything_else(self):
+        """The adjacent-field hazard, for the two newest arrays.
+
+        `pty_res` and `pty_lck` are consecutive PTY_MAX-byte arrays, so
+        `sta pty_res, x` with X = 4 writes `pty_lck[0]`. `pty_resolve` is the
+        one place that is checked, and this drives a real `party_put`.
+        """
+        s = self.s
+        self.settle(8)
+        self._call("party_init")
+        before_lck = [s.field(i, "LCK") for i in range(support.PTY_MAX)]
+        # `put` takes the NUMERIC field id -- it writes it straight to A --
+        # and returns (carry, delta_bad), so it must be unpacked: a non-empty
+        # tuple is truthy, and `assertTrue(self.put(...))` would pass for an
+        # ACCEPTED write as readily as a refused one.
+        refused, _ = self.put(3, support.PF["RES"], 0x5A)
+        self.assertFalse(refused, "a valid RES write was refused")
+        self.assertEqual(s.field(3, "RES"), 0x5A)
+        self.assertEqual([s.field(i, "LCK") for i in range(support.PTY_MAX)],
+                         before_lck,
+                         "writing RES changed an LCK entry")
+
+    def test_an_out_of_range_slot_cannot_write_res_or_lck(self):
+        s = self.s
+        self.settle(8)
+        self._call("party_init")
+        snapshot = [(s.field(i, "RES"), s.field(i, "LCK"))
+                    for i in range(support.PTY_MAX)]
+        bad = s.u8("pty_bad")
+        for field in ("RES", "LCK"):
+            for slot in (support.PTY_MAX, 0x7F, 0xFF):
+                with self.subTest(field=field, slot=slot):
+                    refused, d_bad = self.put(slot, support.PF[field], 0x3C)
+                    self.assertTrue(
+                        refused,
+                        f"slot {slot} field {field} was ACCEPTED")
+                    self.assertEqual(
+                        d_bad, 1,
+                        f"slot {slot} field {field} was refused but not "
+                        f"counted")
+        self.assertEqual(
+            [(s.field(i, "RES"), s.field(i, "LCK"))
+             for i in range(support.PTY_MAX)], snapshot,
+            "a refused write still modified RES or LCK")
+        self.assertGreater(s.u8("pty_bad"), bad,
+                           "the refusals were not counted")

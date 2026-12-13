@@ -288,6 +288,7 @@ WTEXT_MAX           = 16
 ; GENERATED world_party.inc, which party.s includes, because they are
 ; CONTENT and belong to the resource root rather than to the engine
 ; (decision record 0002).
+.global pty_res, pty_lck
 .global pty_id, pty_level, pty_status, pty_bad
 .global pty_atk, pty_def, pty_agi, pty_mag
 .global pty_eq_wep, pty_eq_arm, pty_eq_acc
@@ -330,7 +331,11 @@ PF_EQ_WEAPON        = 11
 PF_EQ_ARMOR         = 12
 PF_EQ_ACCESSORY     = 13
 PF_STATUS           = 14
-PF_COUNT            = 15
+; ---- M2-F.1, assignment 022-C §8.2. Appended, so every existing field id
+; ---- keeps its value: a renumbering would silently repoint every caller.
+PF_RES              = 15
+PF_LCK              = 16
+PF_COUNT            = 17
 
 ; ---- M2-D: the battle scene ----
 ; The scene, its composition and its lifecycle are in

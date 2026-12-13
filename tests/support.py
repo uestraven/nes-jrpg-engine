@@ -577,8 +577,15 @@ PF = {
     "ID": 0, "LEVEL": 1, "XP": 2, "HP": 3, "HP_MAX": 4, "MP": 5,
     "MP_MAX": 6, "ATK": 7, "DEF": 8, "AGI": 9, "MAG": 10,
     "EQ_WEAPON": 11, "EQ_ARMOR": 12, "EQ_ACCESSORY": 13, "STATUS": 14,
+    # ---- M2-F.1, 022-C §8.2 ----
+    "RES": 15, "LCK": 16,
 }
-PF_COUNT = 15
+PF_RES = 15
+PF_LCK = 16
+#: 15 -> 17 at M2-F.1 (022-C §8.2): PF_RES and PF_LCK are APPENDED, so every
+#: existing field id keeps its value. A renumbering would silently repoint
+#: every caller.
+PF_COUNT = 17
 #: Which fields are two bytes wide, as `pf_width` in party.s states.
 PF_WIDE = {"XP", "HP", "HP_MAX", "MP", "MP_MAX"}
 #: The probe's known pattern, from src/world/party_probe.s.
@@ -594,6 +601,8 @@ PTY_ARRAYS = (
     "pty_xp_lo", "pty_xp_hi", "pty_hp_lo", "pty_hp_hi",
     "pty_hpmax_lo", "pty_hpmax_hi", "pty_mp_lo", "pty_mp_hi",
     "pty_mpmax_lo", "pty_mpmax_hi",
+    # ---- M2-F.1, the eight authorized bytes ----
+    "pty_res", "pty_lck",
 )
 
 
@@ -688,7 +697,9 @@ class PartySession(WorldSession):
                 "EQ_ACCESSORY": "pty_eq_acc", "STATUS": "pty_status",
                 "XP": "pty_xp_lo", "HP": "pty_hp_lo",
                 "HP_MAX": "pty_hpmax_lo", "MP": "pty_mp_lo",
-                "MP_MAX": "pty_mpmax_lo"}[name]
+                "MP_MAX": "pty_mpmax_lo",
+            # ---- M2-F.1, 022-C §8 ----
+            "RES": "pty_res", "LCK": "pty_lck"}[name]
         a = self.addr(base) + slot
         lo = self.nes.cpu_read(a)
         if name not in PF_WIDE:

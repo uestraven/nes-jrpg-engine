@@ -1,0 +1,1 @@
+unclassified segment(s) ['BTRES']: decide whether they live in internal RAM and add them to RAM_SEGMENTS or to the ROM list in this tool

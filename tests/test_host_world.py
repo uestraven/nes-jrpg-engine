@@ -4530,16 +4530,24 @@ class HostPartyStateContract(unittest.TestCase):
 
     # ---- §3 and §7: resources ----------------------------------------------
 
-    def test_the_ram_cost_is_exactly_eighty_one_bytes(self):
-        """§3: charge the allocation explicitly. 81 of the 124 authorised."""
+    def test_the_ram_cost_is_exactly_eighty_nine_bytes(self):
+        """Charge the allocation explicitly. 89 of the 124 authorised.
+
+        **81 AT M2-C, 89 AT M2-F.1**, and the eight-byte difference is
+        assignment 022-C §8's `pty_res` and `pty_lck`. The figure is amended
+        rather than the check relaxed: it is still an EXACT equality against a
+        named authorization, so a ninth byte fails, and the array-name set
+        below still has to match `tests/support.py` exactly.
+        """
         ram = self.RAM.read_text()
         arrays = re.findall(r"^(pty_\w+):\s*\.res (PTY_MAX|\d+)", ram, re.M)
         total = sum(support.PTY_MAX if n == "PTY_MAX" else int(n)
                     for _, n in arrays)
         self.assertEqual(
-            total, 81,
-            f"the party arrays total {total} bytes; M2C_REPORT.md records 81 "
-            f"and §3 authorises at most 124")
+            total, 89,
+            f"the party arrays total {total} bytes; M2-C recorded 81 and "
+            f"022-C §8 authorises exactly eight more, so 89 -- and §3's "
+            f"ceiling is 124")
         self.assertEqual(
             {name for name, _ in arrays},
             set(support.PTY_ARRAYS) | {"pty_bad"},
@@ -4566,6 +4574,11 @@ class HostPartyStateContract(unittest.TestCase):
         ("through M2-B", 589),
         ("M2-C party state", 81),
         ("M2-D battle scene state", 16),
+        # M2-F.1, 022-C §8: the eight authorized RES/LCK bytes, recorded here
+        # so the ledger still reconciles EXACTLY. An unrecorded allocation is
+        # what this test exists to catch, and growth is only legitimate when
+        # it appears on this list.
+        ("M2-F.1 persistent RES/LCK", 8),
     )
 
     def test_the_linked_bss_is_the_sum_of_its_recorded_allocations(self):
@@ -4585,9 +4598,10 @@ class HostPartyStateContract(unittest.TestCase):
               "recorded one has changed size.")
         free = 2048 - (166 + 256 + 256 + 256 + bss)
         self.assertEqual(
-            free, 428,
-            f"free internal RAM is {free}; decision 0005 records 428 after "
-            f"M2-D's 16-byte draw")
+            free, 420,
+            f"free internal RAM is {free}; decision 0005 recorded 428 after "
+            f"M2-D\'s 16-byte draw and 022-C §8 authorises eight more, "
+            f"so 420")
 
     def test_the_reservation_draw_is_inside_its_authorisation(self):
         """§3 approves at most 124 bytes and requires the surplus be left
@@ -6625,20 +6639,36 @@ class HostSceneOverlayDeclaration(unittest.TestCase):
         self.assertEqual(s["act_pending"] + 1, self.BASE)
         self.assertEqual(s["ent_def"], self.END)
 
-    def test_physical_ram_is_unchanged(self):
-        """§8: the overlay is LOGICAL capacity. Not one byte of physical RAM
-        may appear, and the committed total must stay 1,620 of 2,048."""
+    #: BSS at the M2-E baseline, and the ONLY authorized growth since.
+    BSS_BASELINE = 686
+    BSS_AUTHORIZED_GROWTH = 8        # 022-C §8: pty_res[4] + pty_lck[4]
+
+    def test_physical_ram_is_the_baseline_plus_the_authorized_eight(self):
+        """§8: the OVERLAY is logical capacity and adds no physical RAM.
+
+        **M2-E's figure was 686 BSS and 1,620 committed, and this asserted
+        both exactly.** 022-C §8 authorizes eight permanent bytes, so the
+        expected values move by eight and nothing else -- the point of the
+        test is unchanged and it is still an exact equality: the OVERLAY must
+        contribute zero, and the only non-zero contribution allowed is the
+        named eight bytes. A ninth fails, and so does any growth in zero page,
+        OAM or the queue.
+        """
         if not WORLD_MAP_FILE.exists():
             self.skipTest("run `make world` first")
         sizes = maplib.ram_usage(maplib.parse_segments(str(WORLD_MAP_FILE)))
         self.assertEqual(sizes["ZEROPAGE"], 166)
-        self.assertEqual(sizes["BSS"], 686)
+        self.assertEqual(sizes["BSS"],
+                         self.BSS_BASELINE + self.BSS_AUTHORIZED_GROWTH,
+                         "BSS must be the M2-E baseline plus exactly the "
+                         "eight bytes 022-C §8 authorizes")
         self.assertEqual(sizes["OAM"], 256)
         self.assertEqual(sizes["PPUQUEUE"], 256)
         committed = sum(sizes[k] for k in
                         ("ZEROPAGE", "BSS", "OAM", "PPUQUEUE")) + 256
-        self.assertEqual(committed, 1620,
-                         "the overlay added permanent RAM; it must add none")
+        self.assertEqual(committed, 1620 + self.BSS_AUTHORIZED_GROWTH,
+                         "the overlay must add no permanent RAM; the only "
+                         "authorized increase is the eight RES/LCK bytes")
 
 
 class HostAddressValuedAliasVisibility(unittest.TestCase):
@@ -6947,26 +6977,209 @@ class HostBaselineRamAddresses(unittest.TestCase):
                          "str_sel moved, and only the debug record can say "
                          "so")
 
+    #: The ONLY new permanent RAM addresses any assignment has authorized
+    #: since the M2-E baseline: assignment 022-C §8's eight bytes, and
+    #: nothing else. Each entry is (name, width in bytes).
+    AUTHORIZED_NEW_PERMANENT = (("pty_res", 4), ("pty_lck", 4))
+
     def test_the_only_new_ram_symbols_are_the_overlay_aliases(self):
-        """Condition C1: zero additional permanent RAM. A new NAME is allowed
-        -- that is what an alias is -- but a new ADDRESS is not."""
+        """M2-E condition C1, NARROWED rather than weakened for M2-F.1.
+
+        M2-E authorized **zero** additional permanent RAM, so this asserted
+        that every new RAM name lay inside the overlay -- a new NAME being
+        allowed, which is what an alias is, and a new ADDRESS not.
+
+        **022-C §8 authorizes exactly eight new permanent bytes**, so the
+        premise changed and the test is amended rather than relaxed. It is now
+        STRICTER in the way that matters: the eight bytes are named
+        individually with their widths, so a NINTH byte, a differently-named
+        array, or a width of five fails -- where a test that merely allowed
+        "some new RAM below $0800" would pass all three.
+        """
         base = self.baseline()
         if not WORLD_MAP_FILE.exists():
             self.skipTest("run `make world` first")
         now = maplib.symbols(str(WORLD_MAP_FILE), str(WORLD_DBG))
         new = {n: a for n, a in now.items()
                if a < 0x0800 and n not in base and n != "str_sel"}
-        # EVERY NEW NAME MUST LIE INSIDE THE APPROVED RANGE. Comparing
-        # against the baseline's declaration BASES was too strict and failed
-        # on a correct build: `bov_last` is $05C1, the last byte of
-        # `attr_stage_part`, which the baseline records at its base $05B2.
-        # What D4 authorises is the RANGE, so that is what this tests --
-        # `$05C2` is admitted because `BOV_END` is the exclusive bound and is
-        # address-valued.
+
+        authorized = dict(self.AUTHORIZED_NEW_PERMANENT)
+        # EVERY NEW NAME MUST LIE INSIDE THE APPROVED RANGE, unless it is one
+        # of the eight authorized bytes. Comparing against the baseline's
+        # declaration BASES was too strict and failed on a correct build:
+        # `bov_last` is $05C1, the last byte of `attr_stage_part`, which the
+        # baseline records at its base $05B2. What D4 authorises is the RANGE,
+        # so that is what this tests -- `$05C2` is admitted because `BOV_END`
+        # is the exclusive bound and is address-valued.
         for name, addr in sorted(new.items()):
+            if name in authorized:
+                continue
             self.assertTrue(
                 0x04A2 <= addr <= 0x05C2,
                 f"{name} at ${addr:04X} is a new RAM address outside the "
-                f"approved overlay range $04A2-$05C2")
-        self.assertEqual(sorted(new), ["BOV_END", "bov_base", "bov_last"],
-                         f"unexpected new RAM symbols: {sorted(new)}")
+                f"approved overlay range $04A2-$05C2, and is not one of the "
+                f"eight bytes 022-C §8 authorizes")
+        self.assertEqual(
+            sorted(new),
+            sorted(["BOV_END", "bov_base", "bov_last"] + list(authorized)),
+            f"unexpected new RAM symbols: {sorted(new)}")
+
+    def test_the_eight_authorized_bytes_are_exactly_eight_and_at_the_end(self):
+        """A09/A05: exactly eight new permanent bytes, and nothing relocated.
+
+        The widths are asserted from the SYMBOL SPACING, not from the source
+        text, so a `.res 5` would fail here even though it would assemble.
+        And they must be the LAST allocations in BSS: anything declared before
+        an existing symbol relocates it, which §18 makes a stop condition and
+        which this implementation hit once -- twenty-four `bt_*` addresses
+        moved by eight bytes before the arrays were placed at the end.
+        """
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        now = maplib.symbols(str(WORLD_MAP_FILE), str(WORLD_DBG))
+        for name, width in self.AUTHORIZED_NEW_PERMANENT:
+            self.assertIn(name, now, f"{name} is not linked")
+        res, lck = now["pty_res"], now["pty_lck"]
+        self.assertEqual(lck - res, 4,
+                         "pty_lck must begin exactly PTY_MAX bytes after "
+                         "pty_res; a different spacing means a different width")
+        total = (lck + 4) - res
+        self.assertEqual(total, 8,
+                         f"the authorized allocation is EXACTLY 8 bytes; "
+                         f"measured {total}")
+        # past every pre-existing BSS symbol
+        baseline_max = max(a for a in self.baseline().values() if a < 0x0800)
+        self.assertGreater(
+            res, baseline_max,
+            f"pty_res at ${res:04X} must lie past every pre-existing BSS "
+            f"symbol (highest ${baseline_max:04X}), or it relocates one")
+
+
+class HostResourceMetadataTruthful(unittest.TestCase):
+    """`config/engine-demo.json`'s resource records must match MEASURED reality.
+
+    THE RECORDS HAVE GONE STALE TWICE. `chr_unit_roles` said "8-255:
+    unallocated" after M1-E had put animated water in units 8-13, and it then
+    said "22-255: UNALLOCATED" while units 22-23 held battle background bank 2
+    -- understating two other banks at the same time. `prg_bank_roles` said
+    "2-61: unallocated" from M2-D, when bank 4 had held the battle scene since
+    `76f9d9fb`. Assignment 022-C §7 corrected all of it; this class is what
+    stops a third occurrence.
+
+    A stale record is not cosmetic: a future assignment reading "unallocated"
+    could place artwork over a live background bank or code into bank 4, and
+    **both would build cleanly**.
+
+    Measured against the built CHR image and the linker map, never against
+    another document.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        for f in (WORLD_CONFIG, WORLD_MAP_FILE):
+            if not f.exists():
+                raise unittest.SkipTest(f"{f} missing; run `make world`")
+        cls.cfg = json.loads(WORLD_CONFIG.read_text())
+        chrf = REPO / "build" / "jrpg-engine-demo.chr"
+        if not chrf.exists():
+            raise unittest.SkipTest("CHR image missing; run `make world`")
+        cls.chr = chrf.read_bytes()
+
+    # ---- CHR ------------------------------------------------------------
+    def _bank_counts(self, first_unit):
+        """-> (allocated, nonblank) for a 2 KiB background window.
+
+        ALLOCATED AND NON-BLANK ARE DIFFERENT COUNTS and conflating them is
+        how the one-tile discrepancy arose: `BT_TILE_BACKDROP` is tile 0 of
+        every background bank, is all-zero bits, and is allocated and used.
+        A blank-tile heuristic therefore undercounts every bank by exactly
+        one, so allocated = nonblank + 1 where tile 0 is blank.
+        """
+        base = first_unit * 64
+        tiles = [self.chr[(base + i) * 16:(base + i + 1) * 16] for i in range(128)]
+        nonblank = sum(1 for t in tiles if any(t))
+        backdrop_blank = 1 if not any(tiles[0]) else 0
+        return nonblank + backdrop_blank, nonblank
+
+    def test_every_declared_background_bank_tile_count_is_the_measured_one(self):
+        # the three live battle background banks, from bt_scene_chr
+        for key, unit, want in (("14-15", 14, 122), ("20-21", 20, 109),
+                                ("22-23", 22, 118)):
+            allocated, nonblank = self._bank_counts(unit)
+            with self.subTest(units=key):
+                self.assertEqual(
+                    allocated, want,
+                    f"units {key} hold {allocated} ALLOCATED tiles "
+                    f"({nonblank} non-blank plus the blank backdrop); "
+                    f"config/engine-demo.json's declared figure must say "
+                    f"{allocated}")
+                self.assertIn(
+                    str(want), self.cfg["chr_unit_roles"][key],
+                    f"chr_unit_roles['{key}'] must state the measured tile "
+                    f"count {want}")
+
+    def test_units_twenty_two_and_three_are_not_described_as_available(self):
+        """The record said UNALLOCATED while the bank was live."""
+        text = self.cfg["chr_unit_roles"]["22-23"]
+        self.assertIn("OCCUPIED", text)
+        self.assertNotIn("UNALLOCATED", text)
+        # and the first genuinely free unit is 24, not 22
+        self.assertIn("24-255", self.cfg["chr_unit_roles"])
+        self.assertNotIn("22-255", self.cfg["chr_unit_roles"])
+
+    def test_the_first_unallocated_unit_is_measurably_empty(self):
+        """Unit 24 onwards must actually be zero, or the record is wrong."""
+        start = 24 * 1024
+        self.assertEqual(
+            self.chr[start:].count(0), len(self.chr) - start,
+            "chr_unit_roles declares units 24-255 unallocated and zero "
+            "filled; the built image disagrees")
+
+    def test_the_r1_window_holds_the_two_glyph_sets_with_two_free_tiles(self):
+        """126 allocated of 128, two of them blank: each set's SPACE glyph."""
+        tiles = [self.chr[i * 16:(i + 1) * 16] for i in range(128, 256)]
+        blank = [128 + i for i, t in enumerate(tiles) if not any(t)]
+        self.assertEqual(blank, [128, 191, 254, 255],
+                         "the blank tiles in R1's window must be exactly the "
+                         "two SPACE glyphs and the two free tiles")
+        note = self.cfg["$chr_unit_roles_measured_note"]
+        self.assertIn("126", note)
+        self.assertIn("254-255", note)
+
+    # ---- PRG ------------------------------------------------------------
+    def test_no_bank_range_is_described_as_unallocated_while_it_holds_data(self):
+        roles = self.cfg["prg_bank_roles"]
+        live = {"0", "1", "4", "5", "6", "62", "63"}
+        for key, text in roles.items():
+            if "-" not in key:
+                continue
+            lo, hi = (int(x) for x in key.split("-"))
+            overlap = {b for b in live if lo <= int(b) <= hi}
+            with self.subTest(range=key):
+                self.assertFalse(
+                    overlap and "unallocated" in text.lower(),
+                    f"prg_bank_roles['{key}'] says unallocated but the range "
+                    f"covers live bank(s) {sorted(overlap)}")
+
+    def test_the_banks_that_hold_segments_are_each_named_individually(self):
+        """Every bank a segment lands in must have its own record."""
+        roles = self.cfg["prg_bank_roles"]
+        seg_bank = {"RESTILE": "0", "RESSPR": "0", "RESMAP": "1",
+                    "BANK04": "4", "BTRES": "6",
+                    "WORLD": "62", "WORLDRO": "62",
+                    "CODE": "63", "RODATA": "63",
+                    "WORLD2": "63", "WORLDRO2": "63"}
+        for seg, bank in seg_bank.items():
+            with self.subTest(segment=seg):
+                self.assertIn(
+                    bank, roles,
+                    f"segment {seg} is linked into bank {bank}, which has no "
+                    f"record of its own in prg_bank_roles")
+
+    def test_window_b_banks_are_named_and_the_count_is_right(self):
+        """Two banks are linked at $A000, and the note must say two."""
+        note = self.cfg["$prg_bank_roles_note"]
+        self.assertIn("TWO BANKS", note,
+                      "banks 1 and 6 are the only ones linked at $A000")
+        for bank in ("1", "6"):
+            self.assertIn("WINDOW B", self.cfg["prg_bank_roles"][bank])

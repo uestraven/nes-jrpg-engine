@@ -204,6 +204,8 @@ skip:   inx
         sta pty_eq_arm, x
         sta pty_eq_acc, x
         sta pty_status, x
+        sta pty_res, x              ; M2-F.1: §8.4 -- a REUSED slot must not
+        sta pty_lck, x              ; inherit the previous occupant's values
         sta pty_xp_lo, x
         sta pty_xp_hi, x
         sta pty_hp_lo, x
@@ -298,6 +300,14 @@ loop:   jsr pty_wipe_slot           ; preserves X, by construction and by test
         sta pty_agi, x
         lda chardef_mag, y
         sta pty_mag, x
+        ; ---- M2-F.1: the two attributes M2-C left unallocated ----
+        ; AUTHORED DATA, not character-specific engine behaviour: the values
+        ; come from the compiled roster exactly as atk..mag do, so a new
+        ; character needs no code change. 022-C §8.3.
+        lda chardef_res, y
+        sta pty_res, x
+        lda chardef_lck, y
+        sta pty_lck, x
 
         lda chardef_eq_wep, y
         sta pty_eq_wep, x
@@ -513,20 +523,29 @@ pf_base_lo:
         .byte <pty_id, <pty_level, <pty_xp_lo, <pty_hp_lo, <pty_hpmax_lo
         .byte <pty_mp_lo, <pty_mpmax_lo, <pty_atk, <pty_def, <pty_agi
         .byte <pty_mag, <pty_eq_wep, <pty_eq_arm, <pty_eq_acc, <pty_status
+        .byte <pty_res, <pty_lck                  ; PF_RES, PF_LCK (M2-F.1)
 pf_base_lo_end:
 
 pf_base_hi:
         .byte >pty_id, >pty_level, >pty_xp_lo, >pty_hp_lo, >pty_hpmax_lo
         .byte >pty_mp_lo, >pty_mpmax_lo, >pty_atk, >pty_def, >pty_agi
         .byte >pty_mag, >pty_eq_wep, >pty_eq_arm, >pty_eq_acc, >pty_status
+        .byte >pty_res, >pty_lck                  ; PF_RES, PF_LCK (M2-F.1)
 pf_base_hi_end:
 
 ; WIDTH IN BYTES, stated rather than computed. The 16-bit fields are the ones
 ; a JRPG needs to exceed 255: experience, and HP and MP whose conventional
 ; ceiling is 999. Everything else is a level, a small statistic, an
 ; identifier or a flag byte.
+;
+; PF_RES and PF_LCK are the last two entries, and the whole table is ONE
+; `.byte` LINE DELIBERATELY: `test_the_wide_fields_are_the_documented_ones`
+; reads it with a regex anchored on the line immediately after the label, so
+; both a continuation line AND a comment between the label and the data make
+; it see the wrong number of widths and compare the wrong set. It saw 15 of 17
+; twice while this was being written.
 pf_width:
-        .byte 1, 1, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1
+        .byte 1, 1, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
 pf_width_end:
 
 .assert pf_base_lo_end - pf_base_lo = PF_COUNT, error, "pf_base_lo must have exactly PF_COUNT entries, in PF_ order"
