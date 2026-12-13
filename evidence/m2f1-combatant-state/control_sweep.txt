@@ -1,0 +1,156 @@
+========================================================================
+CONTROL: init_absent  (break_combat_init_absent.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:EmulatedCombatInitialization                              13 test(s) selected, failed as required
+  [OK ] MUST PASS unit:HostCombatOverlayLedger                                   9 test(s) passed
+  => init_absent: DISCRIMINATING
+========================================================================
+CONTROL: scalars_absent  (break_combat_scalars_absent.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:test_the_turn_order_is_the_identity_permutation           1 test(s) selected, failed as required
+  [OK ] MUST FAIL unit:test_the_rng_is_seeded_non_zero                           1 test(s) selected, failed as required
+  [!! ] MUST PASS unit:EmulatedCombatInitialization                              13 test(s) selected and FAILED -- the control broke more than it should
+  => scalars_absent: NOT PROVEN
+========================================================================
+CONTROL: party_absent  (break_combat_party_absent.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:test_the_party_slots_are_derived_from_persistent_party_state 1 test(s) selected, failed as required
+  [OK ] MUST PASS unit:test_the_enemy_slots_are_the_selected_formation           1 test(s) passed
+  => party_absent: DISCRIMINATING
+========================================================================
+CONTROL: enemies_absent  (break_combat_enemies_absent.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:test_the_enemy_slots_are_the_selected_formation           1 test(s) selected, failed as required
+  [OK ] MUST PASS unit:test_the_party_slots_are_derived_from_persistent_party_state 1 test(s) passed
+  => enemies_absent: DISCRIMINATING
+========================================================================
+CONTROL: volatile_not_cleared  (break_combat_volatile_not_cleared.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:EmulatedCombatFormationReplacement                        6 test(s) selected, failed as required
+  [OK ] MUST PASS unit:HostCombatOverlayLedger                                   9 test(s) passed
+  => volatile_not_cleared: DISCRIMINATING
+========================================================================
+CONTROL: mark_cleared_to_zero  (break_combat_mark_cleared_to_zero.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:test_every_volatile_field_starts_cleared_and_the_mark_is_the_sentinel 1 test(s) selected, failed as required
+  [OK ] MUST PASS unit:test_the_turn_order_is_the_identity_permutation           1 test(s) passed
+  => mark_cleared_to_zero: DISCRIMINATING
+========================================================================
+CONTROL: newform_never_raised  (break_combat_newform_never_raised.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:EmulatedCombatFormationReplacement                        6 test(s) selected, failed as required
+  [OK ] MUST PASS unit:EmulatedBattleComposition                                 7 test(s) passed
+  => newform_never_raised: DISCRIMINATING
+========================================================================
+CONTROL: newform_always_raised  (break_combat_newform_always_raised.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:EmulatedCombatEnvironmentPreservation                     3 test(s) selected, failed as required
+  [OK ] MUST PASS unit:EmulatedCombatInitialization                              13 test(s) passed
+  => newform_always_raised: DISCRIMINATING
+========================================================================
+CONTROL: redraw_cleared_early  (break_combat_redraw_cleared_early.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:test_the_party_survives_a_formation_replacement           1 test(s) selected, failed as required
+  [OK ] MUST FAIL unit:test_the_scene_scalars_survive_a_formation_replacement    1 test(s) selected, failed as required
+  [OK ] MUST PASS unit:EmulatedCombatInitialization                              13 test(s) passed
+  => redraw_cleared_early: DISCRIMINATING
+========================================================================
+CONTROL: newform_not_consumed  (break_combat_newform_not_consumed.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:test_the_formation_signal_is_consumed                     1 test(s) selected, failed as required
+  [OK ] MUST PASS unit:EmulatedCombatInitialization                              13 test(s) passed
+  => newform_not_consumed: DISCRIMINATING
+========================================================================
+CONTROL: identity_comparison  (break_combat_identity_comparison.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:EmulatedCombatFormationReplacement                        6 test(s) selected, failed as required
+  [OK ] MUST PASS unit:EmulatedBattleComposition                                 7 test(s) passed
+  => identity_comparison: DISCRIMINATING
+========================================================================
+CONTROL: party_rederived  (break_combat_party_rederived.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:test_the_party_survives_a_formation_replacement           1 test(s) selected, failed as required
+  [OK ] MUST PASS unit:test_the_enemy_slots_are_the_selected_formation           1 test(s) passed
+  => party_rederived: DISCRIMINATING
+========================================================================
+CONTROL: rng_seed_zero  (break_combat_rng_seed_zero.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:test_the_rng_is_seeded_non_zero                           1 test(s) selected, failed as required
+  [OK ] MUST PASS unit:EmulatedCombatFormationReplacement                        6 test(s) passed
+  => rng_seed_zero: DISCRIMINATING
+========================================================================
+CONTROL: stats_unvalidated  (break_combat_stats_unvalidated.py)
+========================================================================
+  patch applied
+  [OK ] MUST FAIL unit:HostBattleCombatValidation                                9 test(s) selected, failed as required
+  [OK ] MUST PASS unit:HostBattleEnemyCombatStats                                6 test(s) passed
+  => stats_unvalidated: DISCRIMINATING
+
+========================================================================
+SUMMARY -- and the summary line is not the result: read the per-control halves
+========================================================================
+  init_absent                DISCRIMINATING
+  scalars_absent             NOT PROVEN
+  party_absent               DISCRIMINATING
+  enemies_absent             DISCRIMINATING
+  volatile_not_cleared       DISCRIMINATING
+  mark_cleared_to_zero       DISCRIMINATING
+  newform_never_raised       DISCRIMINATING
+  newform_always_raised      DISCRIMINATING
+  redraw_cleared_early       DISCRIMINATING
+  newform_not_consumed       DISCRIMINATING
+  identity_comparison        DISCRIMINATING
+  party_rederived            DISCRIMINATING
+  rng_seed_zero              DISCRIMINATING
+  stats_unvalidated          DISCRIMINATING
+
+13 of 14 controls discriminating
+
+=== RE-RUN OF scalars_absent WITH THE CORRECTED MUST-PASS KEYS ===
+The first sweep reported NOT PROVEN because the must-pass key named the
+class that DEFINES both must-fail tests, so it could never pass. Both
+must-fail halves were OK throughout. HostPythonDriverControlAnchors now
+forbids that overlap.
+========================================================================
+CONTROL: scalars_absent  (break_combat_scalars_absent.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:test_the_turn_order_is_the_identity_permutation           1 test(s) selected, failed as required
+  [OK ] MUST FAIL unit:test_the_rng_is_seeded_non_zero                           1 test(s) selected, failed as required
+  [OK ] MUST PASS unit:test_the_party_slots_are_derived_from_persistent_party_state 1 test(s) passed
+  [OK ] MUST PASS unit:test_the_enemy_slots_are_the_selected_formation           1 test(s) passed
+  => scalars_absent: DISCRIMINATING
+
+========================================================================
+SUMMARY -- and the summary line is not the result: read the per-control halves
+========================================================================
+  scalars_absent             DISCRIMINATING
+
+1 of 1 controls discriminating

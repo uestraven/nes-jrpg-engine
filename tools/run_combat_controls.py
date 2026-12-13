@@ -92,7 +92,16 @@ CONTROLS = {
         # cannot reach reports as non-discriminating. 020-G's lesson.
         [E("test_the_turn_order_is_the_identity_permutation"),
          E("test_the_rng_is_seeded_non_zero")],
-        [E("EmulatedCombatInitialization")]),
+        # **NOT `EmulatedCombatInitialization`, WHICH CONTAINS BOTH MUST-FAIL
+        # TESTS.** The first version used the class and the control reported
+        # NOT PROVEN with "the control broke more than it should" -- while
+        # both must-fail halves were OK. A must-pass key that is a superset
+        # of a must-fail key can never pass, and the verdict says nothing
+        # about the control. `HostPythonDriverControlAnchors` now forbids the
+        # overlap. The per-combatant tests are what the defect genuinely
+        # cannot reach: `init_scalars` writes no per-slot array.
+        [E("test_the_party_slots_are_derived_from_persistent_party_state"),
+         E("test_the_enemy_slots_are_the_selected_formation")]),
     "party_absent": (
         "break_combat_party_absent.py", ["world"],
         [E("test_the_party_slots_are_derived_from_persistent_party_state")],

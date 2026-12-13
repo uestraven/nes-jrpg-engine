@@ -8055,6 +8055,56 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
                 self.assertTrue(fail, f"{name} has no must-fail check")
                 self.assertTrue(passes, f"{name} has no must-pass check")
 
+    def test_no_must_pass_key_contains_a_must_fail_key(self):
+        """**A MUST-PASS CLASS THAT CONTAINS A MUST-FAIL TEST CAN NEVER
+        PASS**, and its verdict says nothing about the control.
+
+        M2-F.1's `scalars_absent` listed `EmulatedCombatInitialization` as
+        must-pass and two of that class's own tests as must-fail, so the
+        control reported NOT PROVEN with "the control broke more than it
+        should" -- while both must-fail halves were OK. Same family as
+        020-G's two findings: a key that cannot say what it is supposed to
+        say.
+
+        A `unittest -k` key matches a class name OR a method name as a
+        substring, so a method key inside a class named as must-pass is the
+        overlap to catch.
+        """
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "rcc", self.TOOLS / "run_combat_controls.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        bodies = {p.name: p.read_text()
+                  for p in sorted((REPO / "tests").glob("test_*.py"))}
+
+        def owning_classes(key):
+            """-> the class names whose body defines `key` as a method."""
+            out = set()
+            for text in bodies.values():
+                for m in re.finditer(r"^class (\w+)\(", text, re.M):
+                    start = m.end()
+                    nxt = text.find("\nclass ", start)
+                    body = text[start:nxt if nxt != -1 else len(text)]
+                    if f"def {key}(" in body:
+                        out.add(m.group(1))
+            return out
+
+        for name, (_p, _t, fail, passes) in mod.CONTROLS.items():
+            pass_keys = {c.key for c in passes}
+            for c in fail:
+                with self.subTest(control=name, must_fail=c.key):
+                    self.assertNotIn(
+                        c.key, pass_keys,
+                        f"{name} lists {c.key!r} in BOTH halves")
+                    overlap = owning_classes(c.key) & pass_keys
+                    self.assertEqual(
+                        overlap, set(),
+                        f"{name}'s must-pass key(s) {sorted(overlap)} name "
+                        f"the class that defines the must-fail test "
+                        f"{c.key!r}, so the must-pass half can never pass "
+                        f"and the control's verdict is uninformative")
+
     def test_a_retired_control_is_recorded_with_its_reason(self):
         """A control that vanishes from a driver and a control nobody noticed
         was stale look identical in a diff.
@@ -8079,3 +8129,161 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
                                 f"traced to the patch that produced it")
                 self.assertGreater(len(why), 30,
                                    f"{name} is retired without a reason")
+
+
+class HostM2f1ResourceMetadata(unittest.TestCase):
+    """022-C interim review §6: the records M2-F.1 changed, against MEASURED
+    reality.
+
+    **AND ONE OF THEM CONTRADICTED ITS OWN FOOTNOTE FOR TWO MILESTONES.**
+    `chr_unit_roles["2-3"]` read "RESERVED, zero filled" while
+    `$chr_unit_roles_measured_note` recorded 126 allocated font tiles in the
+    same window -- M2-B put the font at tile 128, which is unit 2's first
+    byte. A reader who trusted the entry would have placed artwork over the
+    production font and the build would have succeeded.
+    """
+
+    #: 022-C §5's ceiling, and the accepted M2-E baseline it is measured from.
+    BANK63_BASELINE, BANK63_CEILING = 4227, 4295
+
+    @classmethod
+    def setUpClass(cls):
+        for f in (WORLD_CONFIG, WORLD_MAP_FILE):
+            if not f.exists():
+                raise unittest.SkipTest(f"{f} missing; run `make world`")
+        cls.cfg = json.loads(WORLD_CONFIG.read_text())
+        cls.segs = maplib.parse_segments(str(WORLD_MAP_FILE))
+
+    def size(self, *names):
+        return sum(self.segs.get(n, {}).get("size", 0) for n in names)
+
+    def test_the_r1_window_is_recorded_as_occupied_not_reserved(self):
+        entry = self.cfg["chr_unit_roles"]["2-3"]
+        self.assertIn("OCCUPIED", entry,
+                      "units 2-3 are still recorded as reserved; the "
+                      "production font has been there since M2-B")
+        # **THE CLASSIFICATION IS THE LEADING TOKEN, NOT A SUBSTRING
+        # ANYWHERE.** The corrected entry quotes its own former wording so a
+        # reader can see what changed, so a bare `assertNotIn("RESERVED")`
+        # fails on a correct record -- which is what happened when this test
+        # was first written. What must hold is that the entry CLASSIFIES the
+        # window as occupied and mentions the old wording only as history.
+        self.assertTrue(entry.startswith("PRODUCTION FONT, OCCUPIED"),
+                        f"the entry's leading classification is "
+                        f"{entry.split(':')[0]!r}, not an occupancy")
+        head = entry.split("**THIS ENTRY SAID")[0]
+        self.assertNotIn("RESERVED", head,
+                         "the entry classifies the R1 window as reserved "
+                         "before it gets to the history")
+        self.assertNotIn("zero filled", head,
+                         "the entry still claims the R1 window is zero "
+                         "filled")
+        self.assertIn("126", entry,
+                      "the entry does not state the measured allocation")
+
+    def test_the_r1_entry_and_its_footnote_agree(self):
+        """The contradiction itself, as a claim.
+
+        Two records describing one window is how this went wrong; a test that
+        checked only the entry would pass on a build whose footnote had
+        drifted instead.
+        """
+        entry = self.cfg["chr_unit_roles"]["2-3"]
+        note = self.cfg["$chr_unit_roles_measured_note"]
+        self.assertIn("126", entry)
+        self.assertIn("126", note)
+        self.assertIn("254-255", entry,
+                      "the entry does not say which tiles are free")
+        self.assertIn("254-255", note)
+
+    def test_the_font_window_really_holds_the_glyphs(self):
+        """Measured, not read: the records must describe the CHR image.
+
+        Tile 128 is byte 2,048 of the background pattern table, which is
+        unit 2's first byte. If the font moved, both records are wrong and
+        this is what says so.
+        """
+        chrf = REPO / "build" / "jrpg-engine-demo.chr"
+        if not chrf.exists():
+            self.skipTest("CHR image missing; run `make world`")
+        data = chrf.read_bytes()
+        window = data[2 * 1024:4 * 1024]
+        nonblank = sum(1 for i in range(0, len(window), 16)
+                       if any(window[i:i + 16]))
+        self.assertEqual(
+            nonblank, 124,
+            f"the R1 window holds {nonblank} non-blank tiles; the records "
+            f"claim 126 allocated of which two are blank, so 124 non-blank")
+        self.assertEqual(window[-32:], bytes(32),
+                         "tiles 254-255 are not free, so the records "
+                         "overstate the headroom")
+
+    def test_bank_five_occupancy_is_measured(self):
+        """M2-F.1 ADDED THE FIRST EXECUTABLE CODE TO BANK 5."""
+        got = self.size("BANK05")
+        self.assertGreater(got, 0, "BANK05 is empty")
+        entry = self.cfg["prg_bank_roles"]["5"]
+        self.assertIn(str(got), entry,
+                      f"bank 5 holds {got} bytes and the record does not say "
+                      f"so")
+        self.assertIn("COMBAT", entry)
+
+    def test_bank_four_and_six_occupancy_is_measured(self):
+        for bank, segs in (("4", ("BANK04",)), ("6", ("BTRES",))):
+            with self.subTest(bank=bank):
+                got = self.size(*segs)
+                self.assertIn(str(got), self.cfg["prg_bank_roles"][bank],
+                              f"bank {bank} holds {got} bytes and the record "
+                              f"does not say so")
+
+    def test_bank_sixty_three_records_its_draw_against_the_ceiling(self):
+        """A figure with no ceiling beside it is not a resource record.
+
+        §18 makes exceeding the authorisation a stop condition, so the record
+        must carry both numbers -- a reader who sees only 4,290 cannot tell
+        whether that is comfortable or one byte from the limit.
+        """
+        got = self.size("WORLD2", "WORLDRO2", "CODE", "RODATA")
+        entry = self.cfg["prg_bank_roles"]["63"]
+        self.assertIn(str(got), entry,
+                      f"bank 63 holds {got} bytes and the record does not "
+                      f"say so")
+        self.assertIn(str(self.BANK63_CEILING), entry,
+                      "the record does not state the authorised ceiling")
+        self.assertLessEqual(got, self.BANK63_CEILING)
+        drawn = got - self.BANK63_BASELINE
+        self.assertIn(f"{drawn} of 68", entry,
+                      f"the record does not state the draw as {drawn} of 68")
+
+    def test_no_bank_is_described_as_unallocated_while_holding_data(self):
+        """The stale-record defect, generalised.
+
+        `prg_bank_roles` said "2-61: unallocated" while bank 4 held the
+        battle scene. A reader could have placed code there and the build
+        would have succeeded.
+        """
+        live = set()
+        for name, seg in self.segs.items():
+            bank = maplib.segment_bank(name)
+            if bank is not None and seg["size"]:
+                live.add(bank)
+        for key, text in self.cfg["prg_bank_roles"].items():
+            lo, _, hi = key.partition("-")
+            span = range(int(lo), int(hi or lo) + 1)
+            if "unallocated" in text.lower():
+                for b in span:
+                    self.assertNotIn(
+                        b, live,
+                        f"bank {b} is described as unallocated and holds "
+                        f"linked data")
+
+    def test_m2f1_allocates_no_new_chr(self):
+        """Stated as a claim, because the records would not show it.
+
+        The model is RAM and the definitions are PRG; nothing M2-F.1 did
+        touches the pattern tables, so the CHR image must be unchanged. A
+        milestone that quietly spent CHR would have to say so.
+        """
+        note = self.cfg["$chr_unit_roles_measured_note"]
+        self.assertIn("byte-identical", note,
+                      "the records do not state that M2-F.1 added no CHR")
