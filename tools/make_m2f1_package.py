@@ -172,9 +172,10 @@ obligation rather than a defect.
 |---|---|
 | any combat mechanic | M2-F.2 and later; not authorised |
 | visible HP changing during a battle | nothing applies damage |
-| turn order or initiative | the slots act in index order because nothing sorts them |
+| turn order or initiative | the slots act in index order because nothing sorts them. **The battle's actor selector is a DEMONSTRATION of the name highlight, not a turn-order system** — it does not decide who acts, because nothing acts |
 | enemy behaviour | the AI class is recorded in the ROM and nothing dispatches on it |
-| victory, defeat or rewards | M2-F.6; not authorised |
+| victory, defeat and battle outcomes | **M2-F.7**; not authorised |
+| rewards and drops | M2-F.6; not authorised |
 
 The enemies' numbers — HP, attack and the rest — are **provisional and
 unbalanced placeholders**. Every balance parameter needs Headquarters

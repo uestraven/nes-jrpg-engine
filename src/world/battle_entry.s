@@ -246,16 +246,35 @@ no_reload:
         ;
         ; **INSIDE FORCED BLANK, AFTER `ppu_render_off`, BEFORE THE SCENE IS
         ; BUILT.** Interim review §4 requires the replacement path's frames
-        ; be classified rather than relabelled: a recomposition's
-        ; initialization runs in the SAME forced-blank maintenance frame as
-        ; `bt_load`, not in the interactive frame that requested it, so no
-        ; interactive frame is made to carry it. §12.1's ordering -- acquire
-        ; the overlay, map the resource bank, establish state, THEN compose
-        ; -- holds on both paths, because this precedes the `bt_load` call
-        ; below.
+        ; be classified rather than relabelled, and the MEASUREMENT is
+        ; `tools/measure_combat_lifecycle.py` --
+        ; `evidence/m2f1-combatant-state/lifecycle.txt`:
         ;
-        ; TWO SEQUENTIAL FAR CALLS IN ONE FRAME, NEVER NESTED. This one
-        ; returns before the `bt_load` one is set up; `far_bank` and
+        ;   frame 0  interactive   the press
+        ;   frame 1  BOUNDARY      rendering turned off mid-frame;
+        ;                          `cb_initialize` entered with rendering OFF
+        ;   frame 2  maintenance   rendering off for the whole frame; bt_load
+        ;   frame 3  BOUNDARY      rendering turned back on
+        ;   frame 4+ interactive
+        ;
+        ; **SO INITIALIZATION AND `bt_load` ARE IN DIFFERENT FRAMES**, and an
+        ; earlier version of this comment said they shared one. They do not:
+        ; `battle_compose` spans a frame boundary, so the initializer runs at
+        ; the end of the boundary frame in which `ppu_render_off` took effect
+        ; and `bt_load` runs in the maintenance frame after it. What the
+        ; measurement does establish is the thing that matters -- rendering
+        ; was OFF at the instruction `cb_initialize` was entered, and **no
+        ; fully interactive frame carries any of the replacement**. 022-C §3
+        ; required this comment be corrected rather than the trace
+        ; reinterpreted.
+        ;
+        ; §12.1's ordering -- acquire the overlay, map the resource bank,
+        ; establish state, THEN compose -- holds on both paths, because this
+        ; precedes the `bt_load` call below.
+        ;
+        ; TWO SEQUENTIAL FAR CALLS, NEVER NESTED -- measured nesting peak 1
+        ; across the whole trace, and a stack peak of 21 bytes of 256. This
+        ; one returns before the `bt_load` one is set up; `far_bank` and
         ; `far_addr` are written again below, which is why the order of these
         ; two blocks is not interchangeable.
         jsr battle_init_combat
