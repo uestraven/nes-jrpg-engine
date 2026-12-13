@@ -1,0 +1,64 @@
+M2-F.2 E.1-C -- PHASE ENCODING, PROVED UNAMBIGUOUS
+==============================================================================
+
+  THE CONTRADICTION, CONFIRMED FROM THE ACCEPTED SOURCE:
+    bt_flags bits 0-7 are TSIDE, ALL, EXIT, REDRAW, CURSOR, MSG,
+    NAMES, NEWFORM. None is spare. The prototype's BT_F_SCHED
+    value $40 IS BT_F_NAMES.
+    And ten phases cannot be encoded in two bits.
+
+  THE RESOLUTION: four stages stored in cb_turn's high nibble,
+  six phases DERIVED, no new storage, no bt_flags bit.
+
+  representable tuples enumerated ......... 11,340
+  classified to exactly one phase ......... 10,998
+  structurally unreachable ................ 342
+
+  distinct phases reached: 9
+    ENEMY_PLACEHOLDER         432 tuple(s)
+    NO_ELIGIBLE_HOLD        5,670 tuple(s)
+    PARTY_INPUT               216 tuple(s)
+    PLAYBACK                  144 tuple(s)
+    ROUND_COMPLETE            567 tuple(s)
+    ROUND_INIT              1,134 tuple(s)
+    ROUND_ROLL              1,134 tuple(s)
+    ROUND_SORT              1,134 tuple(s)
+    TURN_SELECT               567 tuple(s)
+
+  conceptual phases not reachable in this tuple space: none
+
+  TURN_COMPLETE is deliberately absent from the tuple space: it is
+  transient INSIDE one invocation -- the scheduler sets the acted
+  flag, clears the actor and the witness, and leaves stage 4 for
+  stage 3 before returning -- so it is never observable between
+  invocations and needs no representation.
+
+  THE DISPATCH REQUEST IS ONE COMPARISON
+
+      lda cb_turn
+      cmp #$40          ; stage 4 in the high nibble
+      bcs no_work       ; stage 4: presentation owns the frame
+
+    the comparison agrees with 'stage < 4' for all 45 (stage, cursor) pairs: True
+
+  NON-INTERFERENCE, BY CONSTRUCTION RATHER THAN BY ARGUMENT
+
+    A presentation redraw request cannot trigger scheduler work:
+    the dispatch condition reads `cb_turn` and NOTHING ELSE, and
+    no redraw flag lives in `cb_turn`. BT_F_REDRAW, BT_F_CURSOR,
+    BT_F_MSG and BT_F_NAMES are bits of `bt_flags`, a different
+    byte in a different region with a different owner.
+
+    Scheduler execution cannot suppress a redraw: the scheduler
+    writes `cb_turn`, `cb_*`, `act_actor` and `anm_subject`, and
+    writes NO bit of `bt_flags`. The one exception is
+    BT_F_NEWFORM, which `cb_initialize` already consumes under the
+    accepted M2-F.1 contract and which the scheduler does not
+    touch.
+
+    BT_F_REDRAW keeps its accepted meaning and its accepted
+    ordering -- cleared AFTER `battle_compose`, because
+    `cb_initialize` reads it to tell a recomposition from an
+    entry. The scheduler adds no reader and no writer.
+
+  VERDICT: PASS

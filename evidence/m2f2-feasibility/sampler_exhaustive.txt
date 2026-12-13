@@ -1,0 +1,43 @@
+M2-F.2 E.1-E -- EXHAUSTIVE RANGE-MAPPER QUALIFICATION
+==============================================================================
+
+  47 bounds x 256 raw bytes = 12,032 combinations
+  executed through the assembled 6502 acceptance and reduction
+  paths, compared against an independent Python oracle.
+
+  THE ORACLE (§10.2):
+    threshold = floor(256 / n) * n        # may equal 256
+    accepted  = raw < threshold
+    result    = raw % n
+
+      n   pow2  threshold  accepted  rejected    preimages    verdict
+  --------------------------------------------------------------------------
+      5               255       255         1       51..51         ok
+      6               252       252         4       42..42         ok
+      8    yes        256       256         0       32..32         ok
+     16    yes        256       256         0       16..16         ok
+     17               255       255         1       15..15         ok
+     32    yes        256       256         0         8..8         ok
+     33               231       231        25         7..7         ok
+     43               215       215        41         5..5         ok
+     48               240       240        16         5..5         ok
+     49               245       245        11         5..5         ok
+     86               172       172        84         2..2         ok
+    100               200       200        56         2..2         ok
+
+  RESULTS
+    wrong accept/reject decisions ............ 0
+    wrong reduced values .................... 0
+    accepted values out of range ............ 0
+    bounds with unequal preimage counts ..... none
+    rejections for bounds dividing 256 ...... 0
+
+  **THE THRESHOLD IS 256 FOR THREE BOUNDS AND THE ASSEMBLY NEVER
+  REPRESENTS IT.** For n = 8, 16 and 32 the oracle's threshold is
+  exactly 256, which cannot be held in a byte; the assembly takes
+  a separate unconditional-acceptance path and reduces by masking,
+  so acceptance semantics are preserved without the truncation
+  that made the first prototype reject every draw for exactly
+  those bounds.
+
+  VERDICT: PASS

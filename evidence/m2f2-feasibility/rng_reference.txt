@@ -1,0 +1,33 @@
+M2-F.2 E.1-D -- EXECUTED RNG AGAINST AN INDEPENDENT REFERENCE
+==============================================================================
+
+  x ^= x << 8 ; x ^= x >> 9 ; x ^= x << 23   (unsigned 32-bit)
+  returns the LOW BYTE of the updated state
+
+  FULL STATE compared after EVERY step, not just the output byte.
+
+  seed                               steps mismatches      verdict
+  ------------------------------------------------------------------
+  the accepted M2-F.1 fixed seed      1500          0           ok
+  single bit, lowest                  1500          0           ok
+  single bit, byte 1                  1500          0           ok
+  single bit, byte 2                  1500          0           ok
+  single bit, highest                 1500          0           ok
+  all ones                            1500          0           ok
+  high byte only                      1500          0           ok
+  low byte only                       1500          0           ok
+  mixed A                             1500          0           ok
+  mixed B                             1500          0           ok
+
+  ZERO STATE: a linear map sends 0 to 0, so a seed of zero is a
+  fixed point and must be prevented at seeding, not detected later.
+    five steps from a zero state leave it zero: True (must be True -- it is the defect NC01 demonstrates)
+
+  REGISTER AND SCRATCH CLOBBERS (§9.2)
+    zero-page bytes clobbered: $10, $11, $12, $13
+    Y preserved: True   X preserved: False
+    The generator owns tmp0-tmp3 ($10-$13). **NO CALLER MAY KEEP
+    STATE THERE** -- the first planning mapper did and its modulo
+    loop spun on rubbish.
+
+  VERDICT: PASS
