@@ -25,6 +25,13 @@ tmp3      = $13
 ; clobbers to be ESTABLISHED, and this is what establishing them found.
 rng_n     = $14
 rng_thr   = $15
+rng_v     = $16
+rng_m     = $17
+rng_nm1   = $18
+
+;: The per-slice retry budget. Four is a planning value, not an approved one:
+;: §6.4 requires a bounded schedule and D3 reserves the number.
+RNG_RETRY_BUDGET = 4
 
         .segment "PLAN1"
 
@@ -242,45 +249,114 @@ rng_thr   = $15
 ; ---------------------------------------------------------------------------
 ; THE RANGE MAPPER -- unbiased rejection, bounded retries, resumable.
 ;
-; A = the exclusive bound n (spread + 1). Returns C set on acceptance with the
-; value in A, C clear when the retry budget for this slice was exhausted --
-; which the CALLER resumes later, and which is unbiased because the state has
-; simply advanced.
+; A = the exclusive bound n (spread + 1), 2 <= n <= 128. Returns C SET on
+; acceptance with the value in A; C CLEAR when the slice's retry budget was
+; exhausted, which the caller RESUMES later and which is unbiased because the
+; generator state has simply advanced and nothing was discarded.
 ;
-; THE THRESHOLD IS floor(256 / n) * n, computed by repeated subtraction
-; because the 6502 has no divide. n <= 49, so the loop runs at most 5 times
-; for the smallest n -- bounded and small.
+; **THRESHOLD 256 IS NOT REPRESENTABLE IN A BYTE, AND THE FIRST VERSION OF
+; THIS ROUTINE REJECTED EVERY DRAW FOR THE THREE BOUNDS THAT NEED NO
+; REJECTION AT ALL.** For n dividing 256 -- n = 8, 16, 32, 64, 128 -- the
+; acceptance threshold floor(256/n)*n is exactly 256, which stored in eight
+; bits is 0, so `cmp thr / bcc accept` could never accept and the budget
+; exhausted every single time. The planning table meanwhile reported
+; P(accept) = 1.00000 for those bounds, because it was computed in Python
+; from the mathematical model while the assembly did the opposite. Nothing
+; compared the two. The fix is a separate unconditional-acceptance path, and
+; the lesson is that a model and an implementation agree only when something
+; checks.
+;
+; The reduction is a BOUNDED SUBTRACT-SHIFT, not repeated subtraction:
+; repeated subtraction costs O(256/n) and is therefore WORST at the smallest
+; bound, which is the lowest agility -- measured at 12,555 cycles for a
+; round at agility 1 against 6,958 at agility 100. The ladder below is at
+; most eight iterations whatever n is.
 ; ---------------------------------------------------------------------------
 .export range_reject
 .proc range_reject
-        sta rng_n               ; n
-        ; threshold = 256 - (256 mod n) == (-n mod n) computed as below
+        sta rng_n
+        sec
+        sbc #1
+        sta rng_nm1             ; n - 1, for the power-of-two mask
+        and rng_n
+        bne has_rem             ; n & (n-1) != 0  ->  not a power of two
+
+        ; ---- n DIVIDES 256: every byte is acceptable ----
+        ; The reduction is a mask, the acceptance is unconditional, and no
+        ; retry can occur. This is the path the first version could never
+        ; reach because its threshold was 256 stored as 0.
+        jsr xorshift32_c
+        and rng_nm1
+        sec
+        rts
+
+has_rem:
+        ; threshold = 256 - (256 mod n), computed entirely in eight bits:
+        ; (256 - n) mod n == 256 mod n, and 256 - n always fits.
         lda #0
         sec
-        sbc rng_n                ; A = 256 - n
-:       sec
         sbc rng_n
-        bcs :-
-        adc rng_n                ; A = 256 mod n  (back up one)
+        jsr reduce
         sta rng_thr
         lda #0
         sec
         sbc rng_thr
-        sta rng_thr                ; tmp1 = 256 - (256 mod n) = threshold
-        ldy #4                  ; retry budget for this slice
+        sta rng_thr
+        ldy #RNG_RETRY_BUDGET
 retry:  jsr xorshift32_c
         cmp rng_thr
         bcc accept
         dey
         bne retry
-        clc                     ; budget exhausted: the caller resumes
+        ; ---- BUDGET EXHAUSTED ----
+        ; C clear, and the caller must treat this as "no sample yet": no
+        ; initiative is computed, the roll cursor does not advance and the
+        ; tie byte is not drawn. Resuming later is unbiased because the
+        ; generator state advanced and nothing was discarded.
+        clc
         rts
-accept: ; A < threshold: reduce modulo n by repeated subtraction
-:       cmp rng_n
-        bcc done
+accept: jsr reduce
         sec
-        sbc rng_n
-        jmp :-
-done:   sec
+        rts
+.endproc
+
+; ---------------------------------------------------------------------------
+; reduce -- A = A mod rng_n, in at most eight compare-subtract steps.
+;
+; A SUBTRACT-SHIFT LADDER, NOT REPEATED SUBTRACTION. Repeated subtraction
+; costs O(256/n) and is therefore most expensive at the SMALLEST bound, which
+; is the lowest agility -- the measured 12,555-cycle round at agility 1
+; against 6,958 at agility 100 was that cost and nothing else. This ladder's
+; cost depends on the magnitude of n only through the number of shifts, which
+; is at most seven.
+;
+; Clobbers A, X, rng_v, rng_m. Preserves rng_n.
+; ---------------------------------------------------------------------------
+.export reduce
+.proc reduce
+        sta rng_v
+        lda rng_n
+        sta rng_m
+        ldx #0
+        ; Shift n left while doubling it would still not exceed the value.
+up:     lda rng_m
+        cmp #$80
+        bcs down                ; one more shift would leave eight bits
+        asl a
+        cmp rng_v
+        beq take
+        bcs down                ; m*2 > v: stop
+take:   sta rng_m
+        inx
+        cpx #8
+        bcc up
+down:   lda rng_v
+loop:   cmp rng_m
+        bcc skip
+        sec
+        sbc rng_m
+skip:   lsr rng_m
+        dex
+        bpl loop
         rts
 .endproc

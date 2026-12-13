@@ -1,8 +1,12 @@
 # M2-F.2 — Initiative and Turn Lifecycle: architecture proposal
 
-> **STATUS: ARCHITECTURE PLANNING. PRODUCTION IMPLEMENTATION NOT
-> AUTHORIZED.** Prepared against the M2-F Milestone Manager's proposal
-> revision 0.1. No production source, artifact or allocation is changed by
+> **STATUS: ARCHITECTURE PLANNING, REVISION 0.2. PRODUCTION IMPLEMENTATION
+> NOT AUTHORIZED.** Prepared against the M2-F Milestone Manager's proposal
+> revision 0.1 and revised against the M2-F.2-P1 planning reconciliation
+> direction. **Fourteen findings were corrected, nine of them defects in this
+> document's own planning evidence** —
+> `docs/milestones/M2F2_PLANNING_RECONCILIATION.md` records each one and its
+> impact on D1–D10. Figures below are the corrected ones. No production source, artifact or allocation is changed by
 > this document; the production ROM remains
 > `d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe`.
 > Every §20 decision is **requested, not presumed**.
@@ -23,11 +27,14 @@ should be approved.
 
 | § | the proposal's position | what the calculation shows |
 |---|---|---|
-| 3.3 | asks whether odd spreads are centred | **They are not: odd spreads bias the mean by exactly +0.5**, with no saturation involved, for 44 of the 255 agility values |
-| 4 | "do not claim the 0.08% figure universally" | Correct to doubt it. The exact figure ranges **0.2231% to 4.7313%** across the agility range — the *best* case is already 2.8× the quoted figure, and the worst is 59× |
-| 4 | expects saturation to be the worst case | **Low agility is worse than high**: 4.73% at agi 1 against 2.91% at agi 255 |
-| 6.4 | names spread 48 as the worst rejection case by implication | **The worst spread is 42**, at P(accept) 0.840 — spread 48 accepts 0.957 |
-| 13.2 | ~900-byte estimate, "cannot be treated as occupancy" | An itemized estimate with 559 bytes **measured** lands at **1,059**; bank 5 has 7,662 free so PRG is not the constraint. **The fixed bank is**, and even the cheapest dispatch arrangement exceeds the five remaining bytes |
+| 3.3 | asks whether odd spreads are centred | **They are not: odd spreads bias the mean by exactly +0.5**, with no saturation involved, for 44 of the 255 agility values — and in the interior, not at the boundaries |
+| 4 | "do not claim the 0.08% figure universally" | Correct to doubt it. The **exact** figure ranges **0.2230% to 4.7120%** across the agility range — the *best* case is already 2.8× the quoted figure |
+| 4 | expects saturation to be the worst case | **Low agility is worse than high**: 4.7120% at agi 1 against 2.9108% at agi 255 |
+| 6.4 | names spread 48 as the worst rejection case by implication | **The worst bound is n = 43**, at P(accept) 0.83984; n = 49 accepts 0.95703 |
+| 6.4 | — | **Three bounds need no rejection at all** (n = 8, 16, 32) and the first implementation of the mapper **rejected every draw for exactly those three** |
+| 13.2 | ~900-byte estimate, "cannot be treated as occupancy" | An itemized estimate with **632 bytes measured** lands at **1,132**; bank 5 has 7,662 free, so PRG is not the constraint |
+| 13.3 | five bytes beneath the ceiling, "not automatically authorized" | **The best arrangement needs 20.** A quantified request for **+15** is made at §7.2 |
+| 4 (MM) | recommends candidate B | **B is not strictly better**: it removes the +0.5 bias and *raises* the tie rate while losing all three free bounds |
 
 ---
 
@@ -129,16 +136,23 @@ Deterministic for a fixed seed and state, no rerolls, no unbounded cost.
 For eight combatants at identical agility, P(the slot index decides **some**
 pair):
 
-| agi | P(slot decides some pair) |
-|--:|--:|
-| 1 | **4.7313%** |
-| 4 | 2.1781% |
-| 10 | 1.8167% |
-| 20 | 0.9927% |
-| 50 | 0.4204% |
-| **100–231** | **0.2231%** ← the minimum |
-| 240 | 0.6311% |
-| 255 | **2.9124%** |
+| agi | exact | the earlier union bound |
+|--:|--:|--:|
+| 1 | **4.7120%** | 4.7313% |
+| 4 | 2.1679% | 2.1781% |
+| 10 | 1.8093% | 1.8167% |
+| 20 | 0.9903% | 0.9927% |
+| 50 | 0.4199% | 0.4204% |
+| **100–231** | **0.2230%** ← the minimum | 0.2231% |
+| 240 | 0.6306% | 0.6311% |
+| 255 | **2.9108%** | 2.9124% |
+
+**The earlier figures were a union bound, not the event's probability** —
+a sum of per-score-group collision probabilities, which double-counts rounds
+where two groups collide at once. Computed exactly by an
+exponential-generating-function product; the bound overstated by at most
+0.019 percentage points, so the conclusion is unchanged and the numbers are
+now the probability.
 
 **The 0.08% figure does not survive.** It described a single *pair* drawing
 from 256 with distinct initiatives already likely. For a full eight-combatant
@@ -212,22 +226,49 @@ encounter. No claim beyond that is made.
 
 Rejection sampling, threshold `floor(256/n) · n`:
 
-| spread | n | P(accept) | E[draws] | P(≥4 rejections) |
-|--:|--:|--:|--:|--:|
-| 4 | 5 | 0.99609 | 1.004 | 2.3e−10 |
-| 7, 15, 31 | 8, 16, 32 | **1.00000** | 1.000 | 0 |
-| **42** | **43** | **0.83984** | **1.191** | **6.6e−04** |
-| 48 | 49 | 0.95703 | 1.045 | 3.4e−06 |
+| bound n | P(accept) | E[draws] | cycles, measured |
+|--:|--:|--:|--:|
+| 5 | 0.99609 | 1.004 | 675 |
+| **8, 16, 32** | **1.00000** | 1.000 | **320** (mask path) |
+| **43** | **0.83984** | **1.191** | 541 |
+| 49 | 0.95703 | 1.045 | 541 |
+| 86 *(future)* | 0.67188 | 1.488 | 466 |
+| 100 *(future)* | 0.78125 | 1.280 | 466 |
 
-**The worst spread is 42, not 48.** Over sixteen logical samples at the worst
-spread, E[raw draws] = 19.05 and P(any sample needs ≥ 4 retries) ≈ 1.05%.
+**The worst bound is 43, not 48.**
+
+**AND THRESHOLD 256 IS NOT REPRESENTABLE IN A BYTE.** For the three bounds
+that need no rejection at all, `floor(256/n)·n` is exactly 256, which stored
+in eight bits is 0 — so the first implementation's `cmp thr / bcc accept`
+could never accept and **the retry budget exhausted on every call for bounds
+8, 16 and 32**. The table above claimed `P(accept) = 1.00000` for exactly
+those three because it was computed from the model while the assembly did the
+opposite, and the harness **ignored the returned carry**, so an exhausted
+budget looked like an accepted sample. A separate unconditional-acceptance
+path with mask reduction is required, and is the cheapest path at 320 cycles.
+
+**Verified** over bounds 5–49 plus 86 and 100: every bound produces its
+complete value range with no gaps and no out-of-range value; the power-of-two
+bounds take 0 rejections in 5,000 calls; exhaustion at n = 43 measures
+**0.0595%** against a predicted 0.0658%; and the reduced value is uniform by
+chi-square at every bound tested.
+
+**The reduction is a bounded subtract-shift ladder, not repeated
+subtraction.** Repeated subtraction costs O(256/n) and was the entire reason a
+round at agility 1 cost 12,555 cycles against agility 100's 6,958. The ladder
+is at most eight compare-subtract steps. A 25% residual spread remains — 675
+cycles at n = 5 against 541 at n = 43, because a small n needs more shifts in
+the up-phase — and is reported rather than claimed away.
 
 Lemire multiply-shift without rejection would remove the tail at a relative
-bias up to **16.8%** at the worst spread — quantified here so it can be
-rejected on evidence rather than on taste. **Rejection with a bounded
-per-frame retry schedule is recommended for D3.** It is unbiased because an
-exhausted budget simply resumes: the state has advanced and nothing is
-discarded.
+bias up to **16.8%** at the worst bound. **Rejection with a bounded per-frame
+retry schedule is recommended for D3**, unbiased because an exhausted budget
+resumes: the state has advanced and nothing was discarded.
+
+**The exhausted-budget contract**, which §1 of the reconciliation requires and
+the harness now enforces: no completed logical sample, no initiative computed
+from a rejected byte, no advance of the roll cursor, and no tie byte drawn.
+The slice resumes at the same slot.
 
 ### 4.4 Consumption contract
 
@@ -241,10 +282,55 @@ Superseding the addendum's contradictions, as §6.5 recommends:
 `rng_calls` counts **completed logical samples, modulo 256**, so a full
 eight-combatant round advances it by 16 and it wraps every 16 rounds. Raw
 advances including rejections are observable only in qualification traces.
+
+**Expected raw draws at the worst bound: 8 / 0.83984 + 8 = 17.5256.** Only the
+eight range samples can reject; the eight tie bytes are unrestricted. An
+earlier figure of 19.051 applied the rejection factor to all sixteen.
 **Requested as D3; §6.5 requires Headquarters approval before
 implementation.**
 
 No presentation routine may consume a random value — control 20.
+
+### 4.4a Seed mixing — the concrete procedure
+
+§6.3 asks for production variability without new persistent state, and §5 of
+the reconciliation direction asks for the procedure rather than the intent.
+
+```
+battle entry, in bank 5, before the first draw:
+
+    s = $2C9EA17B                      ; the fixed base, as M2-F.1 seeds it
+    s ^= frame_count                   ; 1 byte, free-running, NMI-advanced
+    s ^= (pad1_hold  << 8)             ; how long the entry gesture was held
+    s ^= (cb_round   << 16)            ; 0 at entry; non-zero on a later seed
+    s ^= (demo_map   << 24)            ; which map the battle began from
+    if s == 0: s = $2C9EA17B           ; the deterministic non-zero fallback
+```
+
+**Every input already exists.** `frame_count` is the runtime's own counter,
+`pad1_hold` is the existing hold counter, `cb_round` and `demo_map` are
+existing state. **No new persistent byte, no new overlay field, no entropy
+source outside the machine, no wall clock and no save data** — §6.3's
+prohibitions.
+
+**The non-zero guard is mandatory and deterministic.** Zero is a fixed point
+for every candidate generator, so a mix that happened to cancel would produce
+a battle in which every random outcome is the same one. The fallback is the
+base constant, not an arbitrary value, so the degenerate case is reproducible.
+
+**THE QUALIFICATION OVERRIDE IS A BUILD-TIME SWITCH, NOT A RUNTIME ONE.**
+A deterministic run needs the mixing skipped entirely, and a runtime flag
+would be a new byte and a path that could be taken in production. The
+proposal is a `.ifdef` around the mixing in `combat.s`, so the production
+build contains no override at all and the isolated qualification build seeds
+the base constant alone — the same mechanism `OVERLAY_PROBE` already uses.
+
+**Variability is modest and is not claimed otherwise.** `frame_count` and the
+hold counter together supply perhaps twelve or thirteen bits of practical
+entropy at a battle boundary, so two battles entered at the same frame phase
+from the same map with the same gesture duration will share a sequence. For a
+demonstration battle that is acceptable; it is recorded as a limitation rather
+than presented as randomness.
 
 ### 4.5 A scratch conflict the planning found
 
@@ -283,15 +369,40 @@ special case.
 
 ### 5.3 Sorting
 
-Insertion sort over at most eight indices: **60 bytes for the sort plus 49
-for the comparator**, measured. §8.2's 28-comparison bound holds.
+Insertion sort over the **valid compact prefix** of `cb_order`: 28
+comparisons and 35 movements worst case for eight in reverse order, measured,
+matching §8.2's bound.
 
-**MEASURED ANOMALY, AND IT IS A FINDING.** The sort is **most expensive when
-nothing is eligible**: 2,553–2,617 cycles for an all-sentinel array against
-568–632 for a populated one. An empty array doing four times the work of a
-full one is backwards, and it is the shape §10.2 and control 15 warn about.
-An implementation should **return early when the order is empty** rather than
-sort sentinels.
+**THE FIRST PROTOTYPE WAS BROKEN IN FOUR WAYS AND ITS TIMINGS MEASURED
+NOTHING.** Its outer cursor lived in `tmp3`, never initialised and clobbered
+by both the initiative arithmetic and the generator; `before($FF, $FF)`
+returned **true**, so the relation was reflexive on sentinels and not a strict
+order; the slot-index tie-break produced no defined answer; and it sorted all
+eight entries with no early return. The timings were recorded **without
+comparing the resulting order against anything**, so they described a routine
+that terminated rather than one that sorted.
+
+Verified now: ten named cases — empty, single, two sorted, two reversed, eight
+sorted, eight reversed, equal initiative, equal initiative *and* tie, sparse
+identities, four valid with four sentinels — plus all 24 permutations of four
+distinct initiatives, each compared against an independently computed
+expectation. The comparator is checked directly for irreflexivity, sentinel
+handling and the slot tie-break.
+
+| case | cycles | comparisons | movements |
+|---|--:|--:|--:|
+| empty order | **26** | 0 | 0 |
+| single element | 41 | 0 | 0 |
+| eight, already sorted | 830 | 7 | 7 |
+| **eight, reverse order** | **2,573** | **28** | **35** |
+| eight, equal initiative and tie | 998 | 7 | 7 |
+| sparse slot identities | 374 | 3 | 4 |
+
+**THE EMPTY-ORDER ANOMALY IS RESOLVED, NOT EXPLAINED AWAY.** The broken
+prototype cost 2,553 cycles with nothing eligible against 604 with a full
+roster, because it sorted sentinels. With the prefix count and the early
+return it costs **26**. The original figures are retained in
+`round_cycles.txt` and superseded by `round_cycles_v2.txt`.
 
 ### 5.4 Turn completion
 
@@ -303,96 +414,227 @@ without §11.2's prohibited borrowing.
 
 ---
 
-## 6. Worst-case execution and scheduling
+## 6. The bounded scheduler
 
-### 6.1 Measured round cost
+§6 of the reconciliation direction is explicit that a three-column timing
+breakdown is not a scheduling architecture. This is the architecture.
 
-Assembled, linked and executed on the verification CPU:
+### 6.1 Phases, and what each may do
 
-| scenario | roll | build+sort | select+complete | total |
-|---|--:|--:|--:|--:|
-| eight at agi 100 | 6,958 | 604 | 1,339 | 8,901 |
-| eight at agi 255 | 6,938 | 604 | 1,339 | 8,881 |
-| **eight at agi 1** | **12,555** | 593 | 1,339 | **14,487** |
-| eight at agi 84 (worst spread) | 7,558 | 582 | 1,339 | 9,479 |
-| four live, four empty | 3,426 | 568 | 691 | 4,685 |
-| one live only | 1,057 | 505 | 199 | 1,761 |
-| none eligible | 250 | **2,553** | 35 | 2,838 |
-| all present, all KO | 250 | **2,617** | 35 | 2,902 |
+| phase | work | bounded by |
+|---|---|---|
+| `ROUND_INIT` | flag maintenance, clear `cb_init`/`cb_tie`, `cb_turn = 0` | one pass over 8 slots |
+| `ROUND_ROLL` | up to **two** combatants' samples per invocation | the retry budget, below |
+| `ROUND_SORT` | build the prefix, then sort it to completion | 28 comparisons |
+| `TURN_SELECT` | scan forward to the next schedulable entry | 8 entries |
+| `PARTY_INPUT` | interactive; the existing command interface | one frame |
+| `PLAYBACK` | the existing 26-frame presentation | unchanged |
+| `ENEMY_PLACEHOLDER` | publish, do nothing, complete | one frame |
+| `TURN_COMPLETE` | consume the turn, clear the actor | one invocation |
+| `ROUND_COMPLETE` | nothing eligible remains; go to `ROUND_INIT` | one test |
+| `NO_ELIGIBLE_HOLD` | a side has no available living combatant | one test, then idle |
 
-**Worst measured whole round: 14,487 cycles** — 48.6% of an NTSC frame and
-72.9% of the worst sampled M2-F.1 battle-frame idle.
+**`ROUND_SORT` is deliberately not split.** It is 2,573 cycles worst case and
+splitting an insertion sort requires preserving an outer cursor, an inner
+cursor and a key across the boundary — three bytes that would have to come
+from somewhere, for a saving the frame does not need.
 
-### 6.2 Why low agility is the expensive case
+### 6.2 Maximum work per invocation, and the retry budget
 
-Not the RNG: the modulo. Reducing a byte modulo `n` by **repeated
-subtraction** costs `O(256/n)` — up to 51 subtractions at `n = 5`, which is
-the smallest spread and therefore the *lowest* agility. agi 1 costs 12,555
-cycles against agi 100's 6,958 for that reason alone.
+**Two combatants per `ROUND_ROLL` invocation.** Each combatant costs one
+range sample (≤ 4 raw draws), one initiative calculation and one tie draw.
+Measured worst per combatant at the worst bound:
 
-**An implementation should not use repeated subtraction.** For the five
-power-of-two spreads (8, 16, 32) the reduction is a mask and free; for the
-rest, a small reciprocal table indexed by spread, or a subtract-shift ladder,
-removes the asymmetry. Costing that is F.2-A work.
+```
+  range_reject, 4 raw draws   4 x 288 + overhead   ~1,300
+  init_one                                            ~190
+  xorshift32_c for the tie                             288
+  ------------------------------------------------------
+  per combatant, worst                              ~1,780
+  two per invocation                                ~3,560
+```
 
-### 6.3 Scheduling recommendation
+**The retry budget is four draws per sample per invocation**, and an exhausted
+budget **ends the invocation** rather than the sample: the phase stays
+`ROUND_ROLL`, the roll cursor does not advance, and the next invocation
+retries the same slot. This is what makes the per-invocation cost bounded
+while the rejection tail remains unbounded in principle — the tail becomes
+*latency in frames*, not cycles in a frame. P(a slot needs more than four
+draws) is 6.6e−4 at the worst bound, so the expected added latency is under
+one frame per thousand rounds.
 
-**The worst round fits inside the sampled idle and that is not permission to
-put it in one frame.** §14.1 says the sampled figures are not budgets and
-§14.3 forbids the inference. Three costs are **not** in the 14,487:
+### 6.3 What must survive a frame or far-call boundary
 
-* the scheduler state machine and its dispatch, which do not exist yet;
-* **149 cycles of far-call overhead per slice**, paid once per crossing;
-* the rejection tail, which has no unconditional bound.
+| value | lives in | why it survives |
+|---|---|---|
+| the phase | **a spare `bt_flags` bit pair** | `bt_flags` is permanent BSS |
+| the roll cursor | **`cb_turn`** | §11.2 permits the dual use; it becomes the order cursor at `ROUND_SORT` |
+| `cb_init`, `cb_tie`, `cb_order` | the overlay | already per-combatant state |
+| `rng_state` | the overlay | already allocated |
+| `act_actor`, `anm_subject` | the overlay | already allocated |
 
-**Recommended: three bounded slices**, matching the three measured columns,
-because they are separately schedulable and separately measured —
-ROUND_ROLL, ROUND_SORT, TURN_SELECT. Each has a measured bound; the roll
-slice additionally needs the retry budget of §4.3 so its own bound holds.
+**Nothing else.** The sort's four working bytes (`sort_n`, `sort_i`,
+`sort_j`, `sort_key`) live in `cmb_a..cmb_h` and are **not** required to
+survive anything, because `ROUND_SORT` runs to completion inside one
+invocation. The range mapper's `rng_n`, `rng_thr`, `rng_v`, `rng_m` are
+likewise invocation-local.
 
-**Requested as D7.**
+**THE SCRATCH CONFLICT IS RESOLVED BY OWNERSHIP, NOT BY CONVENTION.** The
+generator clobbers `tmp0`–`tmp3` on its first instruction, so no caller of it
+may keep state there. The mapper's four bytes and the sort's four come from
+`cmb_a..cmb_h` — eight bytes of existing arithmetic scratch, used by one
+phase at a time. §6's instruction not to assume general scratch survives a
+frame or a banked call is satisfied by **never requiring it to**.
+
+**No additional allocation is requested.** The phase needs two bits of
+`bt_flags`; three of its eight bits are spare after `BT_F_NEWFORM`.
+
+### 6.4 The remaining transitions
+
+* **Roll → tie** is not a transition: both happen for one combatant inside
+  one `ROUND_ROLL` step, and the tie draw occurs only after the range sample
+  has been accepted.
+* **Sort completion** moves to `TURN_SELECT` unconditionally; an empty prefix
+  goes to `NO_ELIGIBLE_HOLD`.
+* **Actor publication** sets `act_actor` and clears `anm_subject`;
+  presentation claims the actor by setting `anm_subject`.
+* **Turn completion** requires `anm_subject == act_actor`, consumes the turn
+  once, and does **not** advance the cursor.
+* **Empty-population hold** terminates the attempt, consumes no RNG, publishes
+  no actor, and leaves the diagnostic exit reachable. **It is not victory,
+  defeat or any battle outcome.**
+* **Formation replacement** invalidates the order — `cb_order` filled with
+  sentinels and the phase forced to `ROUND_INIT` — before the enemy slots are
+  re-established. An **environment-only** change preserves the model, the
+  order and the phase, exactly as M2-F.1 preserves the model today.
+* **The diagnostic exit (START)** is honoured in every phase including the
+  non-interactive ones, because a scheduler that could trap the Executive in a
+  hold would be worse than one that schedules badly.
+
+### 6.5 Input policy during non-interactive phases
+
+Directional and confirm edges arriving during `ROUND_*` or `TURN_SELECT` are
+**discarded, not deferred**. Deferring them is what made Candidate A
+unacceptable — it dropped a press whenever two different buttons arrived on
+consecutive frames — and a queued confirm that fires when the menu appears is
+an input the player did not make for the actor they can now see. START is the
+single exception.
 
 ---
+
+## 6a. Execution cost, re-measured
+
+§7 requires the timings repeated after functional correctness. These are the
+figures of record; `round_cycles.txt` holds the superseded ones.
+
+| scenario | roll | build+sort | select+complete | whole round |
+|---|--:|--:|--:|--:|
+| eight at agi 100 | 8,291 | 2,329 | 1,440 | 12,060 |
+| eight at agi 255 | 8,271 | 2,674 | 1,440 | 12,385 |
+| **eight at agi 1** | **10,098** | 2,785 | 1,440 | **14,323** |
+| eight at agi 84 (worst bound) | 8,954 | 2,392 | 1,440 | 12,786 |
+| four live, four empty | 4,063 | 1,101 | 976 | 6,140 |
+| one live only | 1,221 | 442 | 622 | 2,285 |
+| none eligible | 243 | **418** | 504 | 1,165 |
+| four live, four FLED | 4,063 | 1,165 | 976 | 6,204 |
+
+**AGGREGATE WHOLE-ROUND WORK IS NOT MAXIMUM PER-FRAME WORK, AND §7 IS RIGHT
+TO SEPARATE THEM.** The 14,323 is the sum across a whole round, and the turn
+selections and completions in it are spread over as many frames as the party
+takes to choose commands. The figure that matters for a frame deadline is the
+**maximum single invocation**:
+
+| invocation | cycles | note |
+|---|--:|---|
+| `ROUND_INIT` | 243 | measured |
+| **`ROUND_ROLL`, two combatants at the worst bound** | **~3,560** | calculated from measured parts |
+| **`ROUND_SORT`, eight in reverse order** | **2,573** | measured |
+| `TURN_SELECT` through seven unavailable entries | ~500 | measured |
+| `TURN_COMPLETE` | ~180 | measured |
+| far-call overhead, per invocation | **149** | measured, M2-A |
+| **worst single invocation** | **~3,709** | ROUND_ROLL + far call |
+
+**The 19,873-cycle sampled idle is not an allowance and is not used as one.**
+It is a sampled figure from a different workload, and §14.1 of the original
+proposal says so. What the numbers above establish is that **no invocation
+needs more than about 3,700 cycles**, which is a bound derived from measured
+parts rather than a sampled maximum — and that remains to be confirmed against
+a real frame once the dispatch exists.
+
+**No claim is made that 3,709 is a proven worst case.** It is the worst
+*composition of measured parts*; the scheduler state machine and the input
+policy are not yet written, and the rejection tail is bounded only in cycles
+per invocation, not in invocations.
 
 ## 7. Resource assessment
 
 ### 7.1 PRG, itemized
 
-**MEASURED — 559 bytes.** RNG 133, range mapper 45, eligibility 25 + 21,
-initiative arithmetic 87, order construction 30, insertion sort 60,
-comparator 49, actor selection 47, turn completion 32, round boundary 30.
+**MEASURED — 632 bytes.** RNG 133, range mapper 46, bounded reduction 43,
+eligibility 25 + 21, initiative arithmetic 87, order construction 30,
+insertion sort 85, comparator 41, actor selection 51, turn completion 40,
+round boundary 30. The figure rose from the earlier 559 because four of those
+routines were **corrected rather than optimised** — the sort gained a prefix
+count and an early return, the comparator a strict ordering, actor selection
+lost its out-of-range read, and turn completion gained the stale-event guard.
 
 **ESTIMATED — 500 bytes.** Roll driver 90, scheduler state machine 180, actor
 publication 70, empty-population hold 60, order invalidation 40, bank-4
 consumption 60.
 
-**Total 1,059 bytes**, against **7,662 free in bank 5 in one run**. PRG is not
+**Total 1,132 bytes**, against **7,662 free in bank 5 in one run**. PRG is not
 the constraint. The earlier ~900-byte figure is in the same region, which is
 reassuring and is **not** confirmation: it was for a different design on a
 different baseline.
 
-### 7.2 The fixed bank is the constraint, and five bytes will not do
+### 7.2 The fixed bank — a quantified request for 15 bytes
 
-Bank 63 world-code occupancy is **4,290 of the ratified 4,295** — five bytes,
-which §13.3 says are not automatically authorized.
+Bank 63 world-code occupancy is **4,290 of the ratified 4,295** — five bytes.
 
-The M2-F.1 precedent is exact: `battle_init_combat` is an 18-byte trampoline
-plus one 3-byte `jsr` = **21 bytes**, and the Y-mode variant with two call
-sites cost **28** and would have breached the ceiling. A second far-call
-target for the scheduler costs the same shape:
+**Bank 4 cannot call bank 5 itself**: that is a nested far call and §12.4
+forbids it. A fixed-bank crossing is therefore unavoidable, and the question
+is only its shape. Four alternatives were written out and measured
+(`evidence/m2f2-planning/dispatch_candidates.s`, `dispatch_cost.txt`):
 
-| arrangement | fixed-bank cost |
+| arrangement | fixed-bank increase |
 |---|--:|
-| a second trampoline | ~18 + 3 per site |
-| **a parameterised entry reusing the existing one** — `far_addr` from a two-entry table indexed by a mode byte | **~8 + 3 per site** |
-| dispatching a scheduler tick through `battle_compose`'s existing call with a mode byte the callee reads | **~8** |
+| a second trampoline (18) + conditional block (10) | **+28** |
+| **a parameterised entry (24, replacing the existing 18) + conditional block with a mode (12)** | **+20** |
 
-**Even the cheapest arrangement exceeds five bytes.** An explicit additional
-fixed-bank authorization request is therefore **expected to be necessary**,
-and §13.3 requires it be submitted rather than worked around. The third row
-is the one worth costing first.
+**The recommendation is the parameterised entry.** It replaces
+`battle_init_combat`'s 18 bytes with a 24-byte routine that selects the bank-5
+target from a two-entry address table, so a third entry point later costs
+**two table bytes** instead of another 18-byte trampoline. The 24 bytes buy
+extensibility the 18 do not.
 
-**Requested as D10.** No arrangement is recommended here.
+| | 1+3 | **2+3** |
+|---|---|---|
+| fixed-bank increase | +28 | **+20** |
+| switchable-bank increase | 0 | 0 |
+| phase/mode storage | a spare `bt_flags` bit | a spare `bt_flags` bit |
+| interactive frame | one flag test, 7 cycles | one flag test, 7 cycles |
+| non-interactive frame | one extra far call, 149 cycles | one extra far call, 149 cycles |
+| mapper restoration | `far_call` restores window A | `far_call` restores window A |
+| input handling | unchanged | unchanged |
+| far-call depth | 1, sequential | 1, sequential |
+| transition compatibility | unchanged | unchanged |
+| extensibility | 18 bytes per entry | 2 table bytes per entry |
+
+> **ADDITIONAL FIXED-BANK AUTHORIZATION REQUESTED: 15 BYTES.**
+> Five remain beneath the ceiling; the recommended arrangement needs twenty.
+> The request is quantified against a concrete instruction sequence, as §8
+> requires, and is not a reservation.
+
+**THE EARLIER ESTIMATE OF "ABOUT EIGHT BYTES" WAS WRONG, AND SO WAS ITS FIRST
+MEASUREMENT.** The planning file declared `far_bank`, `far_addr` and
+`bt_flags` in **zero page**, where every `sta` is two bytes instead of three —
+which measured a trampoline identical to M2-F.1's at 13 bytes against the 18
+it actually occupies, understating the deciding figure by 28%.
+
+**AND ROUTING PROGRESSION THROUGH `battle_compose` IS WITHDRAWN.** The earlier
+proposal suggested it because the call site already existed; §8 excludes it,
+and correctly — that routine runs in forced blank to recompose a scene, and an
+ordinary interactive scheduler tick has no business there.
 
 ### 7.3 Everything else holds at zero
 
@@ -433,40 +675,164 @@ M2-F.1 controls that patch it are size-neutral for the same reason.
 
 ## 9. Qualification and control plan
 
-The §16 matrix and the §17 twenty controls are adopted as written, with three
-additions the calculations imply:
+The §16 matrix and the §17 twenty controls are adopted, extended to **twenty-
+nine objectives**. The six the reconciliation direction names are added, plus
+three the calculations imply.
 
-| addition | why |
-|---|---|
-| a control that reads `uniform_integer` as **exclusive** | the inclusive/exclusive reading changes every distribution figure, and nothing else would catch a silent switch |
-| a control that makes the **modulo** biased (plain `& (n−1)` for non-power-of-two n) | §6.4 forbids an undocumented modulo shortcut; a bias of up to 16.8% must fail a distribution test |
-| a control that **sorts an empty order** instead of returning early | §5.3's measured anomaly; without it the early-out could be removed and only a cycle measurement would notice |
+**The six from §9 of the direction:**
 
-Reuse where genuine: `break_combat_rng_seed_zero` already covers control 1,
-and `break_combat_redraw_cleared_early` and `break_combat_newform_never_raised`
-already cover the formation-replacement half of controls 16 and 17.
+| # | objective | why no existing control reaches it |
+|--:|---|---|
+| 21 | **incorrect power-of-two range handling** | the exact defect that shipped in the first prototype: threshold 256 stored as 0, every draw rejected for bounds 8, 16 and 32 |
+| 22 | **ignored rejection-budget exhaustion** | a harness that does not check the carry cannot tell an exhausted budget from a sample, which is how 21 survived |
+| 23 | **stale sort cursor** | the outer cursor in clobbered scratch; terminates successfully and sorts wrongly |
+| 24 | **incorrect sort order despite successful termination** | the order must be compared against an independent expectation, not merely produced |
+| 25 | **out-of-range actor access** | reading `cb_order[8]`, which is a byte of the next field |
+| 26 | **stale completion event** | a completion migrating to a subsequently published actor |
 
-**Every new control must be size-neutral if it patches `init_party`**, and
-must not anchor on text shared between `init_party` and `init_enemies` — both
-M2-F.1 lessons.
+**Three more the calculations imply:**
+
+| # | objective | why |
+|--:|---|---|
+| 27 | `uniform_integer` read as **exclusive** | the reading changes every distribution figure and nothing else would catch a silent switch |
+| 28 | a **biased modulo shortcut** (`& (n−1)` for non-power-of-two n) | §6.4 forbids it; a bias up to 16.8% must fail a distribution test |
+| 29 | the **empty-order early return removed** | it is a 26-vs-2,553-cycle difference that only a cycle measurement sees |
+
+**Reuse where it is genuine**: `break_combat_rng_seed_zero` covers objective 1
+as written, and `break_combat_redraw_cleared_early` with
+`break_combat_newform_never_raised` cover the formation-replacement half of
+objectives 16 and 17.
+
+**Every new control must be size-neutral if it patches `init_party`** — the
+closing `bpl` is at exactly −128 — and must not anchor on text shared between
+`init_party` and `init_enemies`, which differ only in a trailing comment. Both
+are M2-F.1 lessons and both cost a sweep to learn.
+
+**An isolated prototype returning successfully is not evidence of
+correctness**, which this planning round demonstrated at its own expense: four
+of the prototypes terminated cleanly and were wrong.
+
+## 10. Decision register — recommendations and conditions
+
+Each decision carries a recommendation, the conditions attached to it, and the
+evidence it rests on. **No decision is presumed approved.**
+
+### D1 — initiative formula
+
+**Recommend candidate A** (inclusive range, floor offset), **with the
++0.5 odd-spread bias accepted and recorded**, rather than candidate B.
+
+*Condition:* D1 must also settle whether `uniform_integer(0, spread)` is
+**inclusive**. Every figure in this document assumes inclusive; an exclusive
+reading changes all of them.
+
+*Why not B, which the Milestone Manager recommends:* B removes the bias by
+construction and costs two things it has not been credited with — its range is
+one value narrower wherever A's spread was odd, so the tie rate **rises**
+(1.8093% → 2.1679% at agility 10); and an even spread makes every bound odd,
+so **B loses the three power-of-two bounds entirely** and every initiative
+draw becomes a rejection candidate where A gets three free at 320 cycles.
+
+*If Headquarters prefers an exactly centred mean*, B is implementable at those
+costs and nothing else changes. **Ceiling-offset rounding is not an
+alternative**: it reverses the bias to −0.5 rather than removing it.
+
+### D2 — tie resolution
+
+**Recommend as stated**: initiative desc, tie byte desc, slot index asc.
+
+*Condition:* the residual bias is **0.2230% to 4.7120%**, not 0.08%, and the
+approval should be of those figures. What a player can observe is smaller —
+the slot decides the *lead* in 0.03% of rounds at agility 100 and 0.80% at
+255.
+
+### D3 — RNG architecture
+
+**Recommend xorshift32 (8,9,23)**, low byte, rejection mapping with a
+four-draw per-invocation budget, and `rng_calls` counting completed logical
+samples modulo 256.
+
+*Conditions:* the power-of-two bounds **must** take the unconditional
+acceptance path; the reduction **must not** be repeated subtraction; and the
+seed-mixing procedure of §4.4a with its deterministic non-zero fallback and
+build-time qualification override is part of what is approved.
+
+*Evidence:* period verified by GF(2) matrix order; the executed 6502 verified
+against an independent reference over six seeds and 12,000 steps with zero
+mismatches; output uniform at every bound.
+
+### D4 — eligibility and round lifecycle
+
+**Recommend as §5**, with the cursor contract **selection advances,
+completion never does** and completion gated on `anm_subject == act_actor`.
+
+*Condition:* no new allocation. `anm_subject` is an existing declared field
+and the dual use of `cb_turn` requires the explicit, separately qualified
+transition §11.2 demands.
+
+### D5 — temporary enemy turns
+
+**Recommend as proposed**: publish, no effect, complete through the same
+contract. *Condition:* the publication state must distinguish "no party
+actor" from "party actor 0" — a scheduled enemy is slot 4–7 and is not a
+valid party index.
+
+### D6 — empty-population safety
+
+**Recommend the hold as specified.** *Condition:* it is explicitly **not**
+victory, defeat, escape or any battle outcome, and the diagnostic exit must
+remain reachable from it.
+
+### D7 — execution architecture
+
+**Recommend the ten phases of §6**, three non-interactive slices, two
+combatants per roll invocation, a four-draw retry budget that ends the
+invocation rather than the sample, and the sort not split.
+
+*Condition:* the worst single invocation is **~3,709 cycles**, composed from
+measured parts. **It is not a proven worst case** and must be confirmed
+against a real frame once the dispatch exists.
+
+### D8 — presentation integration
+
+**Recommend** that the scheduled actor be the only authority. *Open question
+for Headquarters:* whether the inherited left/right actor-cycle inputs become
+**inert** or are **reassigned**. The proposal does not choose; §15.1 reserves
+it.
+
+### D9 — diagnostic formation replacement
+
+**Recommend**: invalidate the order and force `ROUND_INIT` before
+re-establishing the enemy slots; preserve model, order and phase on an
+environment-only change.
+
+### D10 — resource authorization
+
+> **REQUESTED: 15 ADDITIONAL FIXED-BANK BYTES.** Recommended arrangement +20,
+> five available. Quantified against the instruction sequences in
+> `dispatch_candidates.s`.
+
+Everything else at zero: no permanent RAM, no zero page, no overlay
+expansion, no new overlay field, no CHR.
 
 ---
 
-## 10. Decisions requested
+## 11. Unresolved feasibility questions
 
-D1 initiative formula **and the inclusive/exclusive reading of
-`uniform_integer`, plus whether the +0.5 odd-spread bias is accepted**.
-D2 tie resolution as stated, **with the 0.2231%–4.7313% bias accepted**.
-D3 xorshift32 (8,9,23), low byte, rejection mapping with a bounded retry
-schedule, and the `rng_calls` semantics of §4.4.
-D4 eligibility and round lifecycle as §5.
-D5 deterministic no-effect enemy turns.
-D6 the empty-population safe hold.
-D7 three bounded slices and their bank placement.
-D8 initiative-driven actor selection and the fate of the manual selector.
-D9 formation-replacement order invalidation.
-D10 **the additional fixed-bank authorization, which the arithmetic says will
-be needed.**
+Recorded explicitly, as §9 requires.
 
-**No decision is presumed approved.** Stopping at the M2-F.2 architecture
-approval gate.
+1. **The scheduler state machine is not written**, so its own byte and cycle
+   cost is an estimate (180 bytes) rather than a measurement.
+2. **The worst single invocation is composed, not measured end to end.** No
+   frame has executed it.
+3. **The input policy's cost is unmeasured.** Discarding edges is cheap, but
+   the frame it runs in is not yet defined.
+4. **Candidate A versus B is a genuine trade and is not resolved here** —
+   centred mean against three free bounds and a lower tie rate.
+5. **Seed variability is modest** — roughly twelve or thirteen practical bits
+   at a battle boundary — so two battles entered identically share a sequence.
+6. **`init_party`'s closing branch is at exactly −128.** Any F.2 change to
+   seeding that adds a byte to that routine breaks the build.
+
+**No production implementation is authorized. Stopping at the M2-F.2
+architecture approval gate.**

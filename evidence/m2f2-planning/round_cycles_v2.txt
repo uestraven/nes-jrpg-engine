@@ -1,0 +1,38 @@
+M2-F.2 PLANNING -- MEASURED COST OF ONE ROUND'S SCHEDULING
+==========================================================================
+
+Assembled, LINKED and executed on the verification CPU. The NTSC
+frame is 29,781 cycles; the worst sampled M2-F.1 battle frame left
+19,873 idle, which §14.1 says is not a budget available for reuse.
+
+  scenario                                          roll build+sort select+done
+  --------------------------------------------------------------------------
+  eight combatants, agi 100 (mid range)             8291      2329      1440
+  eight combatants, agi 255 (upper saturation)      8271      2674      1440
+  eight combatants, agi 1 (lower saturation)       10098      2785      1440
+  eight combatants, agi 84 (worst spread 42)        8954      2392      1440
+  four live, four empty                             4063      1101       976
+  one live only                                     1221       442       622
+  none eligible                                      243       418       504
+  all present, all KO                                243       482       504
+  four live, four FLED                              4063      1165       976
+
+  WORST MEASURED WHOLE ROUND                      14,323
+
+  As a share of one NTSC frame: 48.1%
+  As a share of the worst sampled battle-frame idle: 72.1%
+
+  **THIS FITS IN THE SAMPLED IDLE AND THAT IS NOT PERMISSION TO
+  PUT IT IN ONE FRAME.** §14.1 says the sampled figures are not
+  budgets available for unconditional reuse and §14.3 forbids
+  exactly that inference. Three further costs are NOT in the
+  figure above:
+    - the scheduler state machine and its dispatch, which do not
+      exist yet;
+    - the far-call overhead, 149 cycles per crossing, which a
+      multi-slice design pays once per slice;
+    - the rejection tail, which has no unconditional bound.
+
+  A bounded-slice design is therefore the recommendation, and the
+  natural slice boundaries are the three columns above: they are
+  separately measured here because they are separately schedulable.

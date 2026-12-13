@@ -57,6 +57,7 @@ def main():
     measured = [
         ("RNG: xorshift32 (8,9,23)", rng["xorshift32_c"]),
         ("unbiased range mapper, bounded retries", rng["range_reject"]),
+        ("bounded subtract-shift reduction", rng["reduce"]),
         ("eligibility: participate", sch["eligible"]),
         ("eligibility: schedulable", sch["schedulable"]),
         ("initiative arithmetic, 16-bit signed", sch["init_one"]),

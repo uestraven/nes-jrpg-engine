@@ -1,0 +1,103 @@
+M2-F.2 PLANNING §1 -- RANGE SAMPLER VERIFICATION
+==============================================================================
+
+1. THE EXECUTED 6502 AGAINST AN INDEPENDENT REFERENCE (§5)
+
+   The GF(2) period proof is about a transition; it says nothing
+   about whether the assembly implements that transition. Checked
+   here over several seeds and long sequences.
+
+   seed $2C9EA17B: 2,000 steps, 0 mismatch(es)
+   seed $00000001: 2,000 steps, 0 mismatch(es)
+   seed $FFFFFFFF: 2,000 steps, 0 mismatch(es)
+   seed $80000000: 2,000 steps, 0 mismatch(es)
+   seed $0000FF00: 2,000 steps, 0 mismatch(es)
+   seed $DEADBEEF: 2,000 steps, 0 mismatch(es)
+
+   TOTAL MISMATCHES: 0
+   The returned A is the low byte of the new state in every case,
+   which is the output-byte selection the proposal recommends.
+
+2. EVERY SUPPORTED BOUND, CARRY CHECKED, OUTPUT VERIFIED
+
+   Bounds n = spread + 1 for spread in 4..48, plus the future
+   n = 86 and n = 100 cases §1 names. 20,000 attempts each.
+
+       n    pow2  accepted  rejected       min       max    verdict
+   ----------------------------------------------------------------------
+       5             20000         0         0         4         ok
+       6             20000         0         0         5         ok
+       8     yes     20000         0         0         7         ok
+      16     yes     20000         0         0        15         ok
+      17             20000         0         0        16         ok
+      32     yes     20000         0         0        31         ok
+      33             19998         2         0        32         ok
+      43             19985        15         0        42         ok
+      49             20000         0         0        48         ok
+      86             19759       241         0        85         ok
+     100             19953        47         0        99         ok
+
+   Every bound 5..49 plus 86 and 100 produced the complete
+   value range with no gaps and no out-of-range value.
+
+3. UNIFORMITY OF THE REDUCED VALUE
+
+       n      samples   chi-square        verdict
+   --------------------------------------------------
+       5        60000          1.2        uniform
+       8        60000          6.7        uniform
+      16        60000         10.8        uniform
+      32        60000         23.0        uniform
+      43        60000         38.8        uniform
+      49        60000         32.9        uniform
+      86        60000         66.4        uniform
+     100        60000         79.6        uniform
+
+4. THE EXHAUSTED-BUDGET CONTRACT (§1)
+
+   An exhausted budget must produce no completed sample. With the
+   threshold defect present it exhausted on EVERY call for n = 8,
+   16 and 32; with it corrected those bounds cannot reject at all.
+
+   n = 43 (worst bound), 200,000 calls:
+     accepted 199,881   budget-exhausted 119   (0.0595%)
+   Expected exhaustion with a 4-draw budget: 0.0658%
+
+   n =   8 (power of two): 0 rejection(s) in 5,000 -- must be 0
+   n =  16 (power of two): 0 rejection(s) in 5,000 -- must be 0
+   n =  32 (power of two): 0 rejection(s) in 5,000 -- must be 0
+
+5. COST, MEASURED -- SUBTRACT-SHIFT AGAINST THE OLD O(256/n)
+
+       n cycles (accept)           note
+   --------------------------------------------
+       5            675               
+       8            320      mask path
+      16            320      mask path
+      32            320      mask path
+      43            541               
+      49            541               
+      86            466               
+     100            466               
+
+   THE COST NO LONGER RISES AS n FALLS. Repeated subtraction made
+   n = 5 the most expensive bound; the ladder makes the power-of-
+   two bounds the cheapest and leaves the rest flat.
+
+--------------------------------------------------------------------------
+CORRECTION TO SECTION 5's CONCLUDING SENTENCE
+--------------------------------------------------------------------------
+
+The sentence "THE COST NO LONGER RISES AS n FALLS" is WRONG, and the table
+directly above it says so: n = 5 costs 675 cycles against n = 43's 541.
+
+What is true: the ladder's up-phase shifts n left until doubling would
+exceed the value, so a small n needs more shifts -- seven for n = 5 against
+two for n = 43. The residual spread is 25%, where repeated subtraction
+produced a 2x spread at the ROUND level (12,555 cycles at agility 1 against
+6,958 at agility 100). The power-of-two bounds are cheapest because they
+skip the threshold computation and the ladder alike.
+
+The measurements are unchanged; only the sentence drawing a conclusion from
+them is corrected. `range_verify.py` now prints the corrected text, so a
+re-run will not reintroduce it.

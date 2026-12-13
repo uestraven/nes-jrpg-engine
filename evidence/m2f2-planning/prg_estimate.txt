@@ -10,17 +10,18 @@ quoted as occupancy.
   component                                         bytes      class
   --------------------------------------------------------------------
   RNG: xorshift32 (8,9,23)                            133   MEASURED
-  unbiased range mapper, bounded retries               45   MEASURED
+  unbiased range mapper, bounded retries               46   MEASURED
+  bounded subtract-shift reduction                     43   MEASURED
   eligibility: participate                             25   MEASURED
   eligibility: schedulable                             21   MEASURED
   initiative arithmetic, 16-bit signed                 87   MEASURED
   order construction                                   30   MEASURED
-  insertion sort                                       60   MEASURED
-  total-order comparator                               49   MEASURED
-  actor selection with skip                            47   MEASURED
-  turn completion, single-consume                      32   MEASURED
+  insertion sort                                       85   MEASURED
+  total-order comparator                               41   MEASURED
+  actor selection with skip                            51   MEASURED
+  turn completion, single-consume                      40   MEASURED
   round-boundary maintenance                           30   MEASURED
-  subtotal, measured                                  559           
+  subtotal, measured                                  632           
 
   component                                         bytes      class
   --------------------------------------------------------------------
@@ -32,7 +33,7 @@ quoted as occupancy.
   bank 4: consume published actor, drop the manual selector       60   ESTIMATE
   subtotal, estimated                                 500           
 
-  TOTAL (measured + estimated)                       1059
+  TOTAL (measured + estimated)                       1132
 
   Bank 5 holds 530 of 8,192 bytes today, so 7,662 are free in one
   contiguous run. The whole figure above fits with room to spare,

@@ -1,0 +1,47 @@
+M2-F.2 PLANNING §2 and §3 -- SORT AND ACTOR PROGRESSION, VERIFIED
+==============================================================================
+
+1. THE SORT: ORDER FIRST, TIMING ONLY IF THE ORDER IS RIGHT
+
+  case                                    cycles    cmps   moves     order
+  ------------------------------------------------------------------------
+  empty order                                 26       0       0        ok
+  single element                              41       0       0        ok
+  two elements, already sorted               162       1       1        ok
+  two elements, reversed                     186       1       2        ok
+  all eight, already sorted                  830       7       7        ok
+  all eight, reverse order                  2573      28      35        ok
+  all eight, equal initiative                914       7       7        ok
+  all eight, equal initiative AND tie        998       7       7        ok
+  sparse slot identities                     374       3       4        ok
+  four valid, four sentinels                 661       6       8        ok
+
+  Every case matches the independently computed order.
+
+  EXHAUSTIVE: every permutation of four distinct initiatives
+    24 permutations, 0 wrong
+
+  THE COMPARATOR IS A STRICT ORDER
+    before($FF, $FF) = False  (must be False: two sentinels)
+    before(3, 3)     = False  (must be False: irreflexive)
+    before(2, $FF)   = True  (must be True)
+    before($FF, 2)   = False  (must be False)
+    before(2, 5)     = True  (equal init+tie, lower slot precedes)
+    before(5, 2)     = False  (must be the opposite)
+    STRICT TOTAL ORDER: yes
+
+2. ACTOR PROGRESSION (§3)
+
+  all eight eligible: published 8, acted [0, 1, 2, 3, 4, 5, 6, 7]
+    every slot exactly once: True
+  mixed availability: acted [0, 4, 7]
+    expected [0, 4, 7]: True
+  empty order: published 0 (must be 0), act_actor=$FF
+  duplicate completion: first True (must be True), second False (must be False)
+  STALE completion after a new publication: False (must be False -- it must not migrate from slot 0 to 1)
+    slot 1's ACTED bit: False (must be False)
+  then a CLAIMED completion for slot 1: True (must be True)
+
+  cursor after an exhausted order: cb_turn = 2
+  THE CURSOR CONTRACT: selection advances it, completion never
+  does -- so a cancelled command cannot disturb it.

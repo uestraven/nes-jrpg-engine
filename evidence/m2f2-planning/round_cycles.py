@@ -95,7 +95,7 @@ def call(bus, cpu, at, a=0, x=0, y=0):
     for _ in range(300000):
         used += cpu.step()
         if cpu.pc == 0xFFFF:
-            return used
+            return used, cpu.a, bool(cpu.p & 0x01)
     raise AssertionError(f"routine at ${at:04X} did not return")
 
 
@@ -149,30 +149,45 @@ def main():
         cpu = cpu_mod.CPU(bus)
         setup(bus, agis, flags)
 
-        roll = call(bus, cpu, addr["round_begin"])
-        # sixteen logical samples: one range roll and one tie byte per
-        # ELIGIBLE combatant, in ascending slot order (§6.5).
+        roll = call(bus, cpu, addr["round_begin"])[0]
+        # EIGHT initiative-range samples and EIGHT unrestricted tie bytes,
+        # in ascending slot order, for ELIGIBLE combatants only (§6.5).
+        #
+        # **THE CARRY IS HONOURED.** An exhausted budget yields no sample: no
+        # initiative is computed from the rejected byte, the roll cursor does
+        # not advance and the tie byte is not drawn. The slice simply resumes
+        # at the same slot, which is what makes resumption unbiased.
+        exhausted = 0
         for slot in range(8):
             f = bus.mem[CB_FLAGS + slot]
             if not (f & LIVE) or not (f & ALIVE) or (f & FLED):
                 continue
             agi = bus.mem[CB_EAGI + slot]
             spread = max(4, min(48, agi // 2))
-            roll += call(bus, cpu, addr["range_reject"], a=spread + 1)
-            got = cpu.a
-            roll += call(bus, cpu, addr["init_one"], a=got, x=slot)
-            roll += call(bus, cpu, addr["xorshift32_c"])
-            bus.mem[CB_TIE + slot] = cpu.a
+            while True:
+                c, got, carry = call(bus, cpu, addr["range_reject"],
+                                     a=spread + 1)
+                roll += c
+                if carry:
+                    break
+                exhausted += 1          # resume: no sample was produced
+            roll += call(bus, cpu, addr["init_one"], a=got, x=slot)[0]
+            c, tie, _f = call(bus, cpu, addr["xorshift32_c"])
+            roll += c
+            bus.mem[CB_TIE + slot] = tie
 
-        bs = call(bus, cpu, addr["build_order"])
-        bs += call(bus, cpu, addr["sort_order"])
+        bs = call(bus, cpu, addr["build_order"])[0]
+        bs += call(bus, cpu, addr["sort_order"])[0]
 
         sel = 0
         for _ in range(9):
-            sel += call(bus, cpu, addr["next_actor"])
-            if bus.mem[ACT_ACTOR] == 0xFF:
+            c, carry, _h = call(bus, cpu, addr["next_actor"])
+            sel += c
+            if not carry:
                 break
-            sel += call(bus, cpu, addr["complete_turn"])
+            # the presentation claims the actor before completing it
+            bus.mem[0x0664] = bus.mem[ACT_ACTOR]
+            sel += call(bus, cpu, addr["complete_turn"])[0]
         total = roll + bs + sel
         worst = max(worst, total)
         print("  %-44s %9d %9d %9d" % (name, roll, bs, sel))
