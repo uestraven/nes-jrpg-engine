@@ -1,17 +1,27 @@
 # M2-F.1 — Combatant Initialization and Battle State: qualification
 
-> **STATUS: qualification in progress.** Assignment 022-C, its interim
-> implementation review, and the final qualification authorization. The
+> **STATUS: technical qualification COMPLETE. Awaiting the M2-F.1 acceptance
+> gate.** Assignment 022-C, its interim implementation review, the final
+> qualification authorization and the final qualification disposition. The
 > implementation is **provisionally accepted**; this document is the
-> qualification record and is not an acceptance.
+> qualification record and is **not** an acceptance. Nothing is merged,
+> tagged or published.
 
 | | |
 |---|---|
-| implementation revision | **`78ed83b`** — the last revision in which production source changed |
-| documentation revision | `6571598` and later — comment and record corrections only |
-| production ROM | **`d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe`** |
-| clean-build reproduction | a clean isolated build of `6571598` reproduces the ROM **byte-identically** |
+| **qualified implementation revision** | **`78ed83b`** — the last revision in which production *behaviour* changed |
+| last production-source change | `6571598` — a comment correction only; the ROM is unmoved |
+| **final documentation revision** | **`81c7c2a`** |
+| **production ROM** | **`d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe`** |
+| production PRG / CHR | `ab86c9fb…` / `c14cf5ea…` |
+| diagnostic ROM | `57f26168…` |
+| working tree | **clean** at the packaged revision |
+| clean-build reproduction | a clean isolated build of `6571598` reproduces the ROM **byte-identically**; `make validate` and `check_determinism --target world` both pass |
 | Executive validation | **PASS, ten of ten criteria, no observations or reported defects** |
+| regression gate | **1,394 / 1,394, zero failed, zero errored, zero skipped** |
+| authentic Mesen | **48 items, 3,325 checks, 0 items failed** |
+| negative controls | **17 of 17 discriminating** |
+| acceptance criteria | **A01–A30 all PASS** |
 
 **THE EXECUTIVE-VALIDATED ROM AND THE FINAL ROM ARE THE SAME BYTES.** The
 validated SHA-256 above was produced by a build from a *dirty* tree at
