@@ -148,6 +148,30 @@ made available.
 | 62 | fixed | 6,879 | world engine |
 | **63** | fixed | **4,290** | ceiling **4,295**; draw **63 of 68**, **5 spare** |
 
+### 3.3a Contiguous free runs, measured
+
+The directive requires actual occupancy **and** contiguous free runs, because
+a bank with room in two fragments is not a bank with room.
+
+| bank | used | free | largest run | runs |
+|---|--:|--:|--:|---|
+| 0 | 135 | 8,057 | 8,057 | `$8087` + 8,057 |
+| 1 | 6,351 | 1,841 | 1,841 | `$B8CF` + 1,841 |
+| 4 | 2,663 | 5,529 | 5,529 | `$8A67` + 5,529 |
+| **5** | **530** | **7,662** | **7,662** | `$8212` + 7,662 |
+| 6 | 3,417 | 4,775 | 4,775 | `$AD59` + 4,775 |
+| 62 | 6,879 | 1,313 | 1,313 | `$DADF` + 1,313 |
+| **63** | **4,361** | 3,831 | **3,646** | `$F0C2` + 3,646, `$FF41` + **185** |
+
+**TWO FIGURES FOR BANK 63 AND THEY ARE NOT THE SAME NUMBER.** The 4,361 is
+every byte linked into the bank; the **4,290** the authorisation is measured
+against is the **world-code occupancy** — `WORLD2` + `WORLDRO2` + `CODE` +
+`RODATA` — and excludes `DMCSAMPLE` (65) and `VECTORS` (6), which sit at fixed
+addresses near the top of the bank and are what fragment its tail into a
+3,646-byte run and a 185-byte one. The directive names world-code occupancy,
+so **4,290 of 4,295** is the figure against the ceiling. Quoting 4,361 against
+it would report a breach that does not exist.
+
 **Bank 63's 21 bytes** are the 18-byte `battle_init_combat` trampoline plus its
 one 3-byte `jsr`. A variant taking a mode in Y needs two call sites, costs 28,
 and would have put the milestone at 70 of 68 — the authorisation would have
@@ -532,3 +556,56 @@ when the ROM is present.
 12. **Far-call nesting remains designed-safe and unqualified.** M2-F.1 adds a
     second far call per `battle_compose` and both are sequential; the measured
     nesting peak is 1.
+
+---
+
+## 9. Acceptance matrix — A01–A30
+
+Assignment 022-C §17. **A partially completed criterion is not reported as
+passed**: three criteria were partial when the matrix was first drafted and
+are recorded in §9.1 with what was added to close them.
+
+| ID | Criterion | Verdict | Evidence |
+|---|---|---|---|
+| A01 | Candidate B architecture adopted in ordinary production builds | **PASS** | `src/world/battle_entry.s` — the state-driven rule is the production dispatch, adopted at `0248031`; `HostBattleSceneContract`; §2 above |
+| A02 | Synthetic execution probe absent from production execution | **PASS** | `src/world/combat_probe.s` deleted at `0248031`; **zero** `cp_resolve` / `cp_frames` / `combat_probe` symbols in `build/jrpg-engine-demo.map`, measured; `qualify_dispatch_ordering.py` reports the bank-5 column as ABSENT rather than zero |
+| A03 | Corrected resource metadata applied and verified | **PASS** | `config/engine-demo.json`; `HostResourceMetadataTruthful` (7 tests), `HostM2f1ResourceMetadata` (8) — measured against the linker map and the built CHR, never against another document |
+| A04 | Bank-6 resource relocation preserved | **PASS** | `BTRES` 3,417 bytes in bank 6 linked at `$A000`; the lifecycle trace observes **window B holding bank 6 for every frame of the battle**; `evidence/m2f1-combatant-state/lifecycle.txt` |
+| A05 | Exactly eight additional permanent RAM bytes allocated | **PASS** | BSS 686 → **694**; `HostBaselineRamAddresses.test_the_eight_authorized_bytes_are_exactly_eight_and_at_the_end`; `tools/resource_report.py` |
+| A06 | RES/LCK initialized, validated and persistent | **PASS** | `EmulatedPartyResLck` (7 tests); persistence across a whole battle by `EmulatedCombatPartyPersistence` |
+| A07 | Existing RAM addresses preserved | **PASS** | `HostBaselineRamAddresses` — the eight bytes are at the END of BSS **because** declaring them beside the other party arrays relocated 24 `bt_*` addresses, which §18 makes a stop condition |
+| A08 | Overlay boundary remains exactly 288 bytes | **PASS** | `ram_world.s` link-time assertions on `$04A2`, `$05C2` and `$0120`; `HostCombatOverlayLedger.test_the_model_is_entirely_inside_the_m2e_overlay` |
+| A09 | Combat layout occupies exactly 235 bytes | **PASS** | `.assert CBV_SIZE = 235` and `cbv_last = $058C`; `HostCombatOverlayLedger` — 9 tests including no-two-fields-share-a-byte and no-gap |
+| A10 | Remaining 53 overlay bytes preserved | **PASS** | `.assert CBV_SIZE + CBV_SPARE = BOV_SIZE`; the ledger test asserts `bov_last − cbv_last == 53` |
+| A11 | Protected 13-byte unreserved surplus preserved | **PASS** | `tools/resource_report.py` — surplus **13**, VERDICT **HELD**; `test_internal_ram_still_has_documented_headroom` |
+| A12 | All eight combatant slots correctly initialized | **PASS** | `EmulatedCombatInitialization` (13 tests), including the whole-model completeness check by poison difference; the `world-combat` Mesen item on an unrelated emulator |
+| A13 | Sparse and empty slots handled correctly | **PASS** | enemy half reachable (WARDEN, COLOSSUS leave three slots empty) — `test_an_enemy_slot_beyond_the_formation_is_empty`; party half **injected**, because the shipped roster fills all four slots — `test_an_unoccupied_party_slot_becomes_an_empty_combatant`, `test_the_occupied_slots_either_side_are_unaffected`. See §9.1 |
+| A14 | Independent enemy-instance state established | **PASS** | `test_a_formation_that_repeats_a_definition_gets_independent_instances` — FOUR GRUBS is four instances of one definition, and the test refuses to pass if no authored formation repeats one |
+| A15 | Persistent party HP and MP preserved | **PASS** | `EmulatedCombatPartyPersistence` (4 tests) — entry, replacement and a whole battle, plus the absence of any `cb_mp_*` symbol. See §9.1 |
+| A16 | Initial alive/KO state correct | **PASS** | `test_a_member_at_zero_hp_enters_incapacitated` (LIVE and not ALIVE) with `test_a_member_above_zero_hp_enters_alive` as the discriminating other side; **injected**, because nobody in the roster is at zero HP. See §9.1 |
+| A17 | Status, mark, action and round state initialized safely | **PASS** | `test_every_volatile_field_starts_cleared_and_the_mark_is_the_sentinel`, `test_no_action_is_in_flight_and_the_slot_fields_are_the_sentinel`, `test_the_turn_order_is_the_identity_permutation` — and every slot-valued field is `$FF`, not 0, because 0 names a real combatant |
+| A18 | Real bank-5 initialization execution demonstrated | **PASS** | `evidence/m2f1-combatant-state/lifecycle.txt` — window A observed holding **bank 5**, `cb_initialize` executed, **2,156 cycles** at entry and **844** at a replacement; `HostCombatBankDiscipline` |
+| A19 | Existing far-call and NMI constraints preserved | **PASS** | nesting peak **1** across the whole trace; `test_the_initializer_makes_no_far_call` forbids `combat.s` naming `far_call`/`far_bank`/`far_addr` at all; the NMI's call tree is untouched and reads no PRG window |
+| A20 | Overlay acquisition and reconstruction qualified | **PASS** | inherited and re-run: `qualify_scene_lifecycle.py`, `qualify_overlay_ownership.py`, `qualify_overlay_reconstruction.py`, `EmulatedBattleReturnLifecycle`, the `overlay-fixture` Mesen item |
+| A21 | Diagnostic formation replacement correctly synchronized | **PASS** | the frame classification in §4.2; `EmulatedCombatFormationReplacement` (6); the `world-combat` item's repeated-replacement loop; `break_combat_redraw_cleared_early` as the control |
+| A22 | Existing battle interface preserved | **PASS** | `test_emulated_battle` 86 tests unchanged in the gate; the `world-battle` Mesen item's rendered captures of all eight scenes; playback still **26 ANIM frames** (§4.6) |
+| A23 | Complete inherited regression obligations satisfied | **PASS** | §4a — 1,287 + 100 − 2 = **1,394** after the A13/A15/A16 additions, reconciled as set algebra, zero skips |
+| A24 | Required negative controls discriminating | **PASS** | §5 — **fourteen of fourteen**, `evidence/m2f1-combatant-state/control_sweep.txt`; §14 requires thirteen |
+| A25 | No observed rendering-enabled writes outside vblank | **PASS** | **0 of 1,308**, and 0 after a partial drain; `evidence/m2f1-combatant-state/water_vblank_full.txt` |
+| A26 | Water-vblank margin at least 100 cycles | **PASS** | **112 cycles**, the minimum across all four workloads, against a threshold of 100 (§4.5) |
+| A27 | No material timing regression | **PASS** | worst battle frame 19,873 idle with zero deadline misses; queue high-water **48 of 84** unchanged; water margin **improved** 109 → 112; playback duration unchanged at 26 |
+| A28 | No unauthorized fixed-bank or CHR consumption | **PASS** | bank 63 **4,290 of 4,295** — draw **63 of 68**; CHR **byte-identical**; `HostCombatBankDiscipline.test_the_fixed_bank_draw_is_inside_its_authorisation` |
+| A29 | Reproducible production ROM and verified artifact identities | **PASS** | clean isolated build of `6571598` → `d0f4dab7…`, byte-identical to the Executive-validated artifact; `make all` reproduces it again; all prior release packages verified unchanged |
+| A30 | No implementation of M2-F.2 or later gameplay mechanics | **PASS** | `rng_calls` **0** after a full dispatch; no production module names a `BT_AI_*` constant (host test); `cb_order` is the identity permutation; `bt_ehit` still written and never read; §8 limitations 1–6 |
+
+### 9.1 The three criteria that were partial, and what closed them
+
+**None of these was a defect in the implementation.** All three were gaps in
+the *evidence*, and each was found by working the matrix rather than by a
+failing test — which is the matrix doing its job.
+
+| ID | why it was partial | what closed it |
+|---|---|---|
+| **A13** | `init_party`'s `empty:` branch is **unreachable through gameplay**: the shipped roster occupies all four party slots. Tests that looped over occupied slots would have reported A13 passed while never entering the branch | `EmulatedCombatSparseAndIncapacitated` vacates slot 2 by injection, **poisons its twenty model bytes with `$5A` first** so that "written" is distinguishable from "already zero", and separately asserts slots 0, 1 and 3 are unaffected — a hole must not skip the slots above it |
+| **A16** | `init_party`'s `down:` branch is likewise unreachable: nobody in the roster is at zero HP, so `CB_F_ALIVE` was always set and a test asserting the HP/ALIVE correspondence never exercised the false case | an injected zero-HP member, asserted **LIVE and not ALIVE**, with `test_a_member_above_zero_hp_enters_alive` as the discriminating other side so the pair cannot both pass on a build that never sets the bit |
+| **A15** | every existing test compared `cb_*` against `pty_*`, which is **symmetric**: it would pass equally if the initializer had written the party arrays to match the model. Nothing asserted the direction | `EmulatedCombatPartyPersistence` snapshots every party byte across an entry, a replacement and a whole battle. **MP is the sharpest case**: the model has no MP field, so the test also asserts the absence of `cb_mp_*` — without that, "unchanged" would only mean "not changed this run" |
