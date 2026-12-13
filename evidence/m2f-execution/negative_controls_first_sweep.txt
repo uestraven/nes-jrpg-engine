@@ -1,0 +1,111 @@
+========================================================================
+CONTROL: res_bank_wrong  (break_res_bank_wrong.py)
+========================================================================
+  patch applied
+  built: world
+  ok  MUST FAIL  tool:qualify_battle_res_bank.py: failed naming 'is bank 1, want 6'
+  ok  MUST PASS  unit:HostBattleSceneContract: 16 test(s) passed
+  -> DISCRIMINATING
+
+  worktree kept at /tmp/dispatch-control-res_bank_wrong-30235
+
+========================================================================
+CONTROL: res_bank_stale  (break_res_bank_stale.py)
+========================================================================
+  patch applied
+  built: world
+  BAD MUST FAIL  tool:qualify_battle_res_bank.py: the tool exited 0 -- not discriminating
+  ok  MUST PASS  unit:HostBattleSceneContract: 16 test(s) passed
+  -> NOT PROVEN
+
+  worktree kept at /tmp/dispatch-control-res_bank_stale-30235
+
+========================================================================
+CONTROL: dispatch_every_frame  (break_dispatch_every_frame.py)
+========================================================================
+  patch applied
+  built: world, candidate-b
+  BAD MUST FAIL  tool:qualify_dispatch_ordering.py --roms build/jrpg-engine-demo.nes build/jrpg-candidate-b.nes: the tool exited 0 -- not discriminating
+  ok  MUST PASS  unit:HostBattleSceneContract: 16 test(s) passed
+  -> NOT PROVEN
+
+  worktree kept at /tmp/dispatch-control-dispatch_every_frame-30235
+
+========================================================================
+CONTROL: dispatch_two_far_calls  (break_dispatch_two_far_calls.py)
+========================================================================
+  patch applied
+  ok  MUST FAIL  unit:HostBattleSceneContract: 16 test(s) selected, failed as required
+  ok  MUST PASS  unit:HostApprovedFadeRamp: 5 test(s) passed
+  -> DISCRIMINATING
+
+  worktree kept at /tmp/dispatch-control-dispatch_two_far_calls-30235
+
+========================================================================
+CONTROL: latch_absent  (break_latch_absent.py)
+========================================================================
+  patch applied
+  built: world, candidate-a
+  ok  MUST FAIL  tool:qualify_dispatch_input.py --roms build/jrpg-engine-demo.nes build/jrpg-candidate-a.nes: failed naming 'PROBLEM'
+  ok  MUST PASS  unit:HostBattleSceneContract: 16 test(s) passed
+  -> DISCRIMINATING
+
+  worktree kept at /tmp/dispatch-control-latch_absent-30235
+
+========================================================================
+CONTROL: latch_not_cleared  (break_latch_not_cleared.py)
+========================================================================
+  patch applied
+  built: world, candidate-a
+  ok  MUST FAIL  tool:qualify_dispatch_input.py --roms build/jrpg-engine-demo.nes build/jrpg-candidate-a.nes: failed naming 'PROBLEM'
+  ok  MUST PASS  unit:HostBattleSceneContract: 16 test(s) passed
+  -> DISCRIMINATING
+
+  worktree kept at /tmp/dispatch-control-latch_not_cleared-30235
+
+========================================================================
+CONTROL: playback_input_deferred  (break_playback_input_deferred.py)
+========================================================================
+  patch applied
+  built: world, candidate-a
+  ok  MUST FAIL  tool:qualify_dispatch_input.py --roms build/jrpg-engine-demo.nes build/jrpg-candidate-a.nes: failed naming 'DEFERRED'
+  ok  MUST PASS  unit:HostBattleSceneContract: 16 test(s) passed
+  -> DISCRIMINATING
+
+  worktree kept at /tmp/dispatch-control-playback_input_deferred-30235
+
+========================================================================
+CONTROL: publication_stale  (break_publication_stale.py)
+========================================================================
+  patch applied
+  built: world, candidate-b
+  BAD MUST FAIL  tool:qualify_dispatch_presentation.py --roms build/jrpg-engine-demo.nes build/jrpg-candidate-b.nes: the tool exited 0 -- not discriminating
+  ok  MUST PASS  unit:HostBattleSceneContract: 16 test(s) passed
+  -> NOT PROVEN
+
+  worktree kept at /tmp/dispatch-control-publication_stale-30235
+
+========================================================================
+CONTROL: animation_cadence  (break_animation_cadence.py)
+========================================================================
+  patch applied
+  built: world, candidate-b
+  BAD MUST FAIL  tool:qualify_dispatch_ordering.py --roms build/jrpg-engine-demo.nes build/jrpg-candidate-b.nes: the tool exited 0 -- not discriminating
+  ok  MUST PASS  unit:HostBattleSceneContract: 16 test(s) passed
+  -> NOT PROVEN
+
+  worktree kept at /tmp/dispatch-control-animation_cadence-30235
+
+========================================================================
+  DISCRIMINATING  res_bank_wrong
+  NOT PROVEN      res_bank_stale
+  NOT PROVEN      dispatch_every_frame
+  DISCRIMINATING  dispatch_two_far_calls
+  DISCRIMINATING  latch_absent
+  DISCRIMINATING  latch_not_cleared
+  DISCRIMINATING  playback_input_deferred
+  NOT PROVEN      publication_stale
+  NOT PROVEN      animation_cadence
+
+5 of 9 controls discriminating
+=== rc=1

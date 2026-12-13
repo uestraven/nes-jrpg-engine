@@ -1,0 +1,60 @@
+========================================================================
+CONTROL: res_bank_stale  (break_res_bank_stale.py)
+========================================================================
+  patch applied
+  built: world
+  ok  MUST FAIL  tool:qualify_battle_res_bank.py: failed naming 'is bank 6, want 1'
+  ok  MUST PASS  unit:HostBattleSceneContract: 16 test(s) passed
+  -> DISCRIMINATING
+
+  worktree kept at /tmp/dispatch-control-res_bank_stale-27577
+
+========================================================================
+  DISCRIMINATING  res_bank_stale
+
+1 of 1 controls discriminating
+========================================================================
+CONTROL: dispatch_every_frame  (break_dispatch_every_frame.py)
+========================================================================
+  patch applied
+  built: world, candidate-b
+  ok  MUST FAIL  tool:qualify_dispatch_ordering.py --roms build/jrpg-engine-demo.nes build/jrpg-candidate-b.nes: failed naming 'never left'
+  ok  MUST PASS  unit:HostBattleSceneContract: 16 test(s) passed
+  -> DISCRIMINATING
+
+  worktree kept at /tmp/dispatch-control-dispatch_every_frame-28238
+
+========================================================================
+  DISCRIMINATING  dispatch_every_frame
+
+1 of 1 controls discriminating
+========================================================================
+CONTROL: publication_stale  (break_publication_stale.py)
+========================================================================
+  patch applied
+  built: world, candidate-b
+  ok  MUST FAIL  tool:qualify_dispatch_presentation.py --roms build/jrpg-engine-demo.nes build/jrpg-candidate-b.nes: failed naming 'PROBLEMS'
+  ok  MUST PASS  unit:HostBattleSceneContract: 16 test(s) passed
+  -> DISCRIMINATING
+
+  worktree kept at /tmp/dispatch-control-publication_stale-30230
+
+========================================================================
+  DISCRIMINATING  publication_stale
+
+1 of 1 controls discriminating
+========================================================================
+CONTROL: animation_cadence  (break_animation_cadence.py)
+========================================================================
+  patch applied
+  built: world, candidate-b
+  ok  MUST FAIL  tool:qualify_dispatch_ordering.py --roms build/jrpg-engine-demo.nes build/jrpg-candidate-b.nes: failed naming 'CADENCE FAIL'
+  ok  MUST PASS  unit:HostBattleSceneContract: 16 test(s) passed
+  -> DISCRIMINATING
+
+  worktree kept at /tmp/dispatch-control-animation_cadence-1048
+
+========================================================================
+  DISCRIMINATING  animation_cadence
+
+1 of 1 controls discriminating
