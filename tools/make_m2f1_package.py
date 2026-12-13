@@ -81,7 +81,14 @@ def main():
     digest = sha256(rom)
     rev = git("rev-parse", "HEAD")
     short = git("rev-parse", "--short", "HEAD")
-    dirty = git("status", "--porcelain")
+    # **THE PACKAGE'S OWN OUTPUT IS NOT A DIRTY SOURCE TREE.** The first run
+    # of this tool reported `dirty: true` for the only reason it possibly
+    # could -- it had just written the directory it was asked to write. The
+    # question §6 asks is whether the SOURCE the ROM was built from is
+    # committed, so the output path is excluded and nothing else is.
+    dirty = "\n".join(
+        ln for ln in git("status", "--porcelain").splitlines()
+        if ln[3:].strip().strip('"').split("/")[0] != out.name)
 
     # ---- representative captures from the AUTHENTIC qualification run ----
     # THE FILENAMES ARE PREFIXED WITH THE ITEM NAME: `run.py` writes a blob
