@@ -1,0 +1,40 @@
+M2-F.2 PLANNING -- OUTPUT BYTE QUALITY, xorshift32 (8,9,23)
+==========================================================================
+
+1,048,576 consecutive outputs from the M2-F.1 seed $2C9EA17B.
+
+  byte-position chi-square over 256 bins, 255 d.o.f.
+  (99.9%% band is roughly 186.0 .. 330.5; both tails matter --
+   a suspiciously LOW value is as much a finding as a high one)
+
+  byte               chi-square      verdict
+  bits 0-7                279.6      uniform
+  bits 8-15               236.1      uniform
+  bits 16-23              241.4      uniform
+  bits 24-31              261.3      uniform
+
+  SERIAL CORRELATION of the low byte, lag 1..4
+    lag 1: r = +0.00154
+    lag 2: r = -0.00075
+    lag 3: r = +0.00026
+    lag 4: r = -0.00076
+
+  A 32-BIT XORSHIFT IS NOT A CRYPTOGRAPHIC GENERATOR AND THIS DOES
+  NOT CLAIM IT IS. What these figures establish is that the output
+  byte is uniform and has no gross serial structure at the scale a
+  battle uses -- at most a few hundred draws per encounter. They
+  are not a substitute for the published spectral analysis, and no
+  claim beyond uniformity at this scale is made.
+
+  END-TO-END: eight combatants at identical agility, 100,000
+  rounds, counting how often each SLOT acts first.
+
+    agi 100: first-actor counts [12630, 12395, 12560, 12645, 12183, 12434, 12454, 12699]
+             spread 516 of 12,500 expected (4.13% of the mean), slot decided the LEAD in 0.03% of rounds
+    agi 255: first-actor counts [12650, 12518, 12535, 12639, 12504, 12322, 12473, 12359]
+             spread 328 of 12,500 expected (2.62% of the mean), slot decided the LEAD in 0.80% of rounds
+
+  THE LEAD-POSITION FIGURE IS NOT THE SAME AS 'SOME PAIR WAS
+  DECIDED BY SLOT', which initiative_math.txt §4 computes exactly.
+  This one counts only collisions at the TOP of the order, which is
+  the case a player could actually notice.

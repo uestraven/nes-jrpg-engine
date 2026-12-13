@@ -1,0 +1,74 @@
+M2-F.2 PLANNING -- ITEMIZED PRG ESTIMATE
+==========================================================================
+
+MEASURED means ca65 assembled a written-out candidate and this
+counted its bytes. ESTIMATE means no code exists yet and the figure
+is a judgement. The two are never added without saying which is
+which, because §13.2 exists precisely because an older estimate got
+quoted as occupancy.
+
+  component                                         bytes      class
+  --------------------------------------------------------------------
+  RNG: xorshift32 (8,9,23)                            133   MEASURED
+  unbiased range mapper, bounded retries               45   MEASURED
+  eligibility: participate                             25   MEASURED
+  eligibility: schedulable                             21   MEASURED
+  initiative arithmetic, 16-bit signed                 87   MEASURED
+  order construction                                   30   MEASURED
+  insertion sort                                       60   MEASURED
+  total-order comparator                               49   MEASURED
+  actor selection with skip                            47   MEASURED
+  turn completion, single-consume                      32   MEASURED
+  round-boundary maintenance                           30   MEASURED
+  subtotal, measured                                  559           
+
+  component                                         bytes      class
+  --------------------------------------------------------------------
+  round-roll driver loop (16 samples, resumable)       90   ESTIMATE
+  scheduler state machine in bank 5                   180   ESTIMATE
+  party/enemy actor publication to bank 4              70   ESTIMATE
+  empty-population safe hold (§10.2)                   60   ESTIMATE
+  formation-replacement order invalidation (§10.3)       40   ESTIMATE
+  bank 4: consume published actor, drop the manual selector       60   ESTIMATE
+  subtotal, estimated                                 500           
+
+  TOTAL (measured + estimated)                       1059
+
+  Bank 5 holds 530 of 8,192 bytes today, so 7,662 are free in one
+  contiguous run. The whole figure above fits with room to spare,
+  and bank 5 is where §12.1 puts all of it except the last row.
+
+  THE EARLIER ~900-BYTE ASSESSMENT FIGURE IS IN THE SAME REGION,
+  which is reassuring and is not confirmation: that figure was for
+  a different design on a different baseline, and this one is
+  itemized against the accepted field layout.
+
+FIXED BANK -- THE ACTUAL DECISION GATE (§13.3)
+
+  Bank 63 world-code occupancy is 4,290 of the ratified 4,295
+  ceiling: FIVE BYTES, and §13.3 says they are not automatically
+  authorized.
+
+  The M2-F.1 precedent is exact and is the reason to expect this to
+  be tight: `battle_init_combat` is an 18-byte trampoline plus one
+  3-byte `jsr` = 21 bytes, and a variant taking a mode in Y needed
+  two call sites at 28 bytes, which would have breached the
+  ceiling. A SECOND far-call target in bank 5 -- the scheduler
+  entry, distinct from the initializer -- costs the same shape:
+
+    18 bytes  a second trampoline, or
+     ~8 bytes a parameterised entry reusing the existing one
+              (set far_addr from a table indexed by a mode byte)
+     +3 bytes per call site
+
+  **EVEN THE CHEAPEST ARRANGEMENT EXCEEDS FIVE BYTES.** An explicit
+  additional fixed-bank authorization request is therefore expected
+  to be necessary, and §13.3 requires it be submitted rather than
+  worked around. The alternative §13.3 lists -- reusing the
+  existing transition infrastructure -- is the one worth costing
+  first, because `battle_compose` already calls bank 5 and a
+  scheduler tick could be dispatched through a mode byte the
+  callee reads, at a cost of roughly 8 fixed bytes rather than 21.
+
+  No arrangement is recommended here. §20 D7 and D10 reserve both
+  the execution architecture and the resource authorization.

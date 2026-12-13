@@ -1,0 +1,41 @@
+M2-F.2 PLANNING -- MEASURED CANDIDATE RNG COST
+==========================================================================
+
+Assembled by the pinned ca65 and executed on the project's own
+verification CPU, which raises on an undocumented opcode.
+
+  candidate                bytes     cycles   per byte  state after
+  --------------------------------------------------------------------
+  xorshift32_a               163        450        450  43 19 86 EE
+  xorshift32_c               133        288        288  96 C5 66 79
+  lfsr32_byte                 33        432        432  8 x bit step
+    (the bit step alone costs 42 cycles; the byte figure is eight
+     of them plus the measured loop and wrapper overhead, because
+     ca65 emitted the `jsr` relocatably and this harness does not
+     link -- stated rather than hidden)
+
+  range_reject is 45 bytes and its cost depends on the bound and
+  on how many draws are rejected; see initiative_math.txt §5 for
+  the acceptance probabilities.
+
+A WHOLE ROUND'S RNG COST, at sixteen completed logical samples
+
+  candidate                  1 sample     16 samples      +19.05 raw*
+  --------------------------------------------------------------------
+  xorshift32_a                    450           7200             8573
+  xorshift32_c                    288           4608             5487
+  lfsr32_byte                     432           6912             8230
+
+  * 19.05 is the EXPECTED raw draw count for sixteen logical
+    samples at the worst spread (42), from initiative_math.txt §5.
+    It is an expectation, not a bound: the rejection tail has no
+    unconditional fixed limit, which is why §6.4 requires a
+    bounded per-frame retry schedule.
+
+  CHEAPEST PER SAMPLE: xorshift32_c at 288 cycles.
+
+  **AND THE LFSR IS THE TRAP §6.2 NAMES.** Its bit step is the
+  smallest and cheapest routine here by a wide margin, and a whole
+  output byte needs eight of them -- so per SAMPLE it is the most
+  expensive candidate measured. Selecting it because it is small
+  is exactly the mistake the proposal forbids.
