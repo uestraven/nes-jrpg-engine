@@ -84,7 +84,15 @@ def main():
     unknown = set(segs) - set(RAM_SEGMENTS) - set(CHR_SEGMENTS) - switchable - {
         "HEADER", "VECTORS", "CODE", "RODATA", "DMCSAMPLE",
         "WORLD", "WORLDRO", "WORLD2", "WORLDRO2",
-        "RESTILE", "RESSPR", "RESMAP"}
+        # BTRES is the battle resource bank, assignment 022-B.2: 3,365 bytes
+        # of battlefield tiles, attributes, palettes, scene tile lists and
+        # interface strings relocated out of bank 4 into bank 6, which the
+        # linker places at $A000 so it can be read through window B. It is
+        # ROM, read-only and never executed. The tool has refused to run since
+        # that relocation because an unclassified segment is deliberately
+        # fatal here -- falling through to "ROM" would quietly stop counting a
+        # new RAM segment against the reservation.
+        "RESTILE", "RESSPR", "RESMAP", "BTRES"}
     # A NEW SEGMENT MUST BE CLASSIFIED DELIBERATELY. Falling through to "ROM"
     # would quietly stop counting a new RAM segment against the reservation,
     # which is the one number this report exists to protect.
@@ -137,7 +145,7 @@ def main():
     prg = 0
     for name in ["HEADER", "VECTORS", "CODE", "RODATA", "DMCSAMPLE",
                  "WORLD", "WORLDRO", "WORLD2", "WORLDRO2",
-                 "RESTILE", "RESSPR", "RESMAP"] + sorted(switchable):
+                 "RESTILE", "RESSPR", "RESMAP", "BTRES"] + sorted(switchable):
         size = segs.get(name, {"size": 0})["size"]
         if not size:
             continue
