@@ -59,10 +59,6 @@
 ; -----------------------------------------------------------------------------
 
 .include "world.inc"
-
-.ifdef ::DISPATCH_A
-.import cp_latch
-.endif
 .include "world_party.inc"      ; CONSTANTS ONLY -- the tables belong to party.s
 ; THE FONT'S TILE BASE AND REPERTOIRE. `bt_menu_emit` forms tile indices
 ; directly rather than converting a string, because it assembles its field in
@@ -928,26 +924,6 @@ yes:
 .endproc
 
 .proc bt_update
-        ; ---- CANDIDATE A ONLY: fold the latched edges into this frame's ----
-        ; Candidate A skipped bank 4 on the previous frame, so any edge made
-        ; then is in `cp_latch` and no longer in `pad1_new`. Folding it in here
-        ; means the fifteen `lda pad1_new` sites in `bt_input` are untouched --
-        ; which matters, because 022-B §7 forbids altering the approved
-        ; interaction model to accommodate a dispatcher.
-        ;
-        ; IT WRITES `pad1_new`, WHICH `input_poll` OWNS. That is deliberate and
-        ; is a CANDIDATE-ONLY mechanism: it is contained to one frame, it can
-        ; only ever ADD an edge the player really made, and it is reported for
-        ; review rather than proposed for production.
-        .ifdef ::DISPATCH_A
-        lda cp_latch
-        beq :+
-        ora pad1_new
-        sta pad1_new
-        lda #0
-        sta cp_latch
-:
-        .endif
 
         jsr bt_input
         ; **CONSUME BT_F_CURSOR.** It is set by every cursor move and, until

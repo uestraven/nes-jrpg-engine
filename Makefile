@@ -385,34 +385,18 @@ overlay-fixture:
 	    GEN=$(OVERLAY_GEN) OBJ=$(OVERLAY_OBJ) \
 	    WORLD_CA65EXTRA=-DOVERLAY_PROBE=1
 
-# ------------------------------- the 022-B.3 dispatcher candidates ---------
-# TWO ISOLATED QUALIFICATION BUILDS, NOT PRODUCTION. Assignment 022-B §3
-# permits candidate dispatcher changes to be evaluated in isolated builds and
-# is explicit that qualifying one does not approve its fixed-bank cost. Each
-# links src/world/combat_probe.s -- a SYNTHETIC workload, not combat -- into
-# switchable bank 5 and selects its dispatcher with a define.
+# THE 022-B.3 DISPATCHER CANDIDATE TARGETS ARE RETIRED. Headquarters
+# formally accepted Candidate B on 2026-12-12 and 022-C §6 requires it adopted
+# into the ORDINARY production build rather than left behind a build flag, so
+# the dispatcher is now unconditional in `battle_entry.s` and there is no
+# candidate-specific source left to link. `src/world/combat_probe.s` -- the
+# synthetic bank-5 workload -- is removed from this branch entirely, which is
+# the strongest form of §6.2's "must not be linked into ordinary production
+# builds".
 #
-# All four overrides matter, for the reason HostAxisFixtureIsolation records:
-# missing any one lets a candidate build overwrite a production artifact. The
-# production ROM must stay byte-identical across both candidate builds.
-CANDA_NAME := jrpg-candidate-a
-CANDB_NAME := jrpg-candidate-b
-
-candidate-a:
-	$(MAKE) --no-print-directory world \
-	    WORLD_EXTRA=src/world/combat_probe.s \
-	    WORLD_NAME=$(CANDA_NAME) \
-	    GEN=$(BUILD)/generated-canda OBJ=$(BUILD)/obj-canda \
-	    WORLD_CA65EXTRA=-DDISPATCH_A=1
-
-candidate-b:
-	$(MAKE) --no-print-directory world \
-	    WORLD_EXTRA=src/world/combat_probe.s \
-	    WORLD_NAME=$(CANDB_NAME) \
-	    GEN=$(BUILD)/generated-candb OBJ=$(BUILD)/obj-candb \
-	    WORLD_CA65EXTRA=-DDISPATCH_B=1
-
-candidates: candidate-a candidate-b
+# NOTHING IS LOST: branch `m2f-execution` at 4ed30bb preserves the exact
+# sources that build both candidate ROMs, and `release-m2f-candidates/` holds
+# the artifacts with their checksums. That branch is not modified.
 
 # Every isolated test build. `make all` builds them so that a gate run, which
 # must report zero skips, finds them present.

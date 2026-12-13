@@ -74,16 +74,6 @@
 ; Clobbers everything. Sets `demo_redraw` so the exploration loop reloads the
 ; scene on its next pass.
 ; -----------------------------------------------------------------------------
-.ifdef ::DISPATCH_A
-.import cp_frame_a, cp_latch
-COMBAT_DISPATCH = 1
-.endif
-.ifdef ::DISPATCH_B
-.import cp_tick, cp_resolve, cp_prev_phase
-.importzp CP_RESOLVE_FRAMES
-COMBAT_DISPATCH = 1
-.endif
-
 .proc battle_enter
         ; ---- the approved B2 fade, out ----
         ; §5 names it as the presentation baseline. The ramp is owner-approved
@@ -143,94 +133,32 @@ loop:
         ; requires water animation suspended during battle and this is where
         ; that is true.
         ; ---- THE SCENE-LEVEL DISPATCH, ONE FAR CALL PER FRAME ----
-        ; Production links neither candidate and calls `battle_frame`
-        ; unconditionally, exactly as M2-D did.
-        .ifdef ::DISPATCH_A
-        ; CANDIDATE A -- UNCONDITIONAL ALTERNATION. bt_flags bit 7 was the one
-        ; free bit of an already-allocated byte, so the dispatcher costs ZERO
-        ; new RAM. On a compute frame bank 4 does not run, so `bt_input` never
-        ; sees `pad1_new`; `cp_frame_a` latches the edge instead (see
-        ; combat_probe.s for the buffer's contract).
-        lda bt_flags
-        eor #$80
-        sta bt_flags
-        and #$80
-        beq present_a
-        lda #COMBAT_BANK
-        sta far_bank
-        lda #<cp_frame_a
-        sta far_addr
-        lda #>cp_frame_a
-        sta far_addr + 1
-        jmp do_far                  ; ONE far-call site; see below
-present_a:
-        jsr battle_frame
-        jmp dispatched
-        .endif
-
-        .ifdef ::DISPATCH_B
-        ; CANDIDATE B -- STATE-DRIVEN, with a BOUNDED RESOLVE WINDOW.
         ;
-        ; **THE FIRST DRAFT DISPATCHED EVERY ANIM FRAME TO BANK 5 AND HUNG.**
-        ; Measured: `bt_timer` froze at 31 and `bt_phase` never left ANIM,
-        ; because in M2-D the non-interactive playback phase is ENTIRELY
-        ; presentation work -- `bt_anim_tick` is the only thing that decrements
-        ; the timer, and it lives in bank 4. There is no combat computation to
-        ; put there yet, so handing the phase to bank 5 removed the only thing
-        ; that advanced it. The baseline leaves ANIM after ~25 frames; the
-        ; first draft never left.
+        ; **CANDIDATE B, ADOPTED INTO PRODUCTION** -- assignment 022-C §6,
+        ; Headquarters Executive decision of 2026-12-12. State-driven: the
+        ; far-call target is DERIVED from what work actually exists, so there
+        ; is no dispatcher state to fall out of step with the scene and no
+        ; free-running alternation. **Presentation therefore runs on EVERY
+        ; interactive frame**, which is what made Candidate A unacceptable:
+        ; A dropped a press whenever two different buttons arrived on
+        ; consecutive frames, and doubled the playback animation from 26
+        ; frames to 58.
         ;
-        ; So bank 5 runs for a BOUNDED WINDOW at the START of playback -- which
-        ; is exactly where an action's resolution will go -- and presentation
-        ; runs on every other frame of every phase, interactive or not. The
-        ; window is armed on the EDGE into ANIM, so it cannot re-arm while
-        ; playback continues.
+        ; **THE SYNTHETIC FOUR-FRAME RESOLVE WINDOW IS NOT ADOPTED** -- §6.3.
+        ; It existed to make bank 5 execute during a qualification run, and
+        ; M2-F.1 has no action resolution to put there. Bank 5 performs REAL
+        ; work at battle entry (`battle_init_combat`, a non-interactive far
+        ; call before composition) and nothing during interactive playback,
+        ; so the accepted 26-frame presentation animation duration is restored
+        ; exactly. §6.3 requires that change be reported rather than absorbed.
         ;
-        ; WHY THIS IS STILL "STATE-DRIVEN": the target is a function of the
-        ; scene's own phase plus a countdown that the phase itself arms. There
-        ; is no free-running alternation, so **presentation is never skipped on
-        ; a frame the player could be interacting with** -- which is the whole
-        ; point of the candidate.
-        lda bt_phase
-        cmp cp_prev_phase
-        beq same_phase
-        sta cp_prev_phase
-        cmp #BT_PHASE_ANIM
-        bne same_phase
-        lda #CP_RESOLVE_FRAMES      ; arm, once, on entry to playback
-        sta cp_resolve
-same_phase:
-        lda cp_resolve
-        beq present_b
-        dec cp_resolve
-        lda #COMBAT_BANK
-        sta far_bank
-        lda #<cp_tick
-        sta far_addr
-        lda #>cp_tick
-        sta far_addr + 1
-        jmp do_far                  ; ONE far-call site; see below
-present_b:
+        ; Consequently this frame's dispatch is `battle_frame` every time
+        ; during M2-F.1. That is the state-driven rule evaluating to
+        ; "presentation" because no resolution work exists yet -- NOT a
+        ; reversion to M2-D's unconditional call. When M2-F.3 introduces
+        ; action resolution, the branch it needs is the one place this routine
+        ; will change.
         jsr battle_frame
-        jmp dispatched
-        .endif
-
-        jsr battle_frame
-        .ifdef ::COMBAT_DISPATCH
-        jmp dispatched
-        ; ---- THE SINGLE far_call SITE IN THIS PROC ----
-        ; `HostBattleSceneContract.test_no_single_path_makes_two_far_calls`
-        ; counts `jsr far_call` occurrences per routine and allows at most
-        ; one, because a routine with two sites risks the nesting §4 forbids.
-        ; The first draft put a call in each candidate's bank-5 branch, which
-        ; is TWO sites on mutually exclusive paths -- harmless dynamically and
-        ; indistinguishable from the real hazard to a static counter. Rather
-        ; than teach the guard about exclusive branches, the branches now set
-        ; `far_bank`/`far_addr` and converge HERE. One site, and the guard
-        ; keeps its full strength.
-do_far:
-        jsr far_call
-        .endif
 dispatched:
 
         ; ---- M2-E OVERLAY QUALIFICATION HOOK. ABSENT FROM PRODUCTION ----
