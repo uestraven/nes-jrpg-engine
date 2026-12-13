@@ -9,9 +9,18 @@
 
 | | |
 |---|---|
-| **qualified implementation revision** | **`78ed83b`** — the last revision in which production *behaviour* changed |
+| **behavioural implementation revision** | **`78ed83b`** — the last revision in which production *behaviour* changed |
 | last production-source change | `6571598` — a comment correction only; the ROM is unmoved |
-| **final documentation revision** | **`81c7c2a`** |
+| **packaged source revision** | **`662a273`** — the clean tree the candidate package was built from |
+| qualification documentation revision | `2032b92` |
+| administrative closure revision | recorded in `M2F1_CLOSURE.md`, which cannot name its own commit |
+
+**A DOCUMENT CANNOT NAME THE COMMIT THAT CONTAINS IT.** An earlier revision of
+this table gave a "final documentation revision" of `81c7c2a`, which was the
+commit then being written — a self-referential identity that is false the
+moment anything else is committed. The five revision kinds are now
+distinguished and the closure revision is reported in the closure submission
+rather than embedded in the file.
 | **production ROM** | **`d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe`** |
 | production PRG / CHR | `ab86c9fb…` / `c14cf5ea…` |
 | diagnostic ROM | `57f26168…` |
@@ -364,11 +373,22 @@ accounted for and **zero unexplained failures and zero unexplained skips**.
 | | tests |
 |---|--:|
 | M2-E-C qualification (`33c1f17`) | **1,287** |
-| added by M2-F.1 and 022-C.2 | **+100** |
-| renamed (same test, new name — not a net change) | 2 |
-| **final inventory** | **1,385** |
+| added by M2-F.1 and 022-C.2, first tranche | **+100** |
+| renamed (same test, new name — **not lost coverage**) | −2 |
+| added for A13, A15 and A16 after the first gate launch | **+9** |
+| **final inventory** | **1,394** |
 
-1,287 + 100 − 2 = 1,385, and the arithmetic closes exactly. The authoritative
+**1,287 + 100 − 2 + 9 = 1,394.** An earlier revision of this table wrote
+"1,287 + 100 − 2 = 1,394", which is arithmetically wrong — that expression is
+1,385 — and omitted the nine tests added for the A13/A15/A16 branch coverage
+after the first gate launch was abandoned. The total was right and the
+arithmetic was not; 022-D §4 required it reconciled.
+
+**THE TWO RENAMES ARE NOT LOST COVERAGE.** Both tests still exist and still
+run; only their identifiers changed, because each carried a figure in its name
+that the eight authorised bytes invalidated. A rename shows up in a
+set-difference as one removal and one addition, which is why the two are
+listed separately from the additions rather than netted against them. The authoritative
 count is `tools/gate_runner.py --list`, which reconciles the inventory as set
 algebra over test identifiers where missing, duplicated and unexpected are
 each fatal.
@@ -407,9 +427,17 @@ production ROM — the hash is recorded in every item's JSON.
 
 | | |
 |---|--:|
-| items | **48** |
-| checks | **3,325** |
+| items | **48** — 40 authentic, 6 host-side, 2 instrumented |
+| checks | **3,325** — the sum of the per-item figures |
 | **items failed** | **0** |
+
+**THE TWO WORLD-COMBAT CHECK FIGURES DIFFER BY TEN AND BOTH ARE CORRECT.**
+The summary records **915**; the harness's own `meta.checks` records **925**.
+`run.py` counts PASS and FAIL report lines, which is the number of
+**assertions**; the Lua side's counter also counts the ten `H.screenshot`
+INFO lines, which is the number of **recorded events**. 915 + 10 = 925. The
+figure to cite for assertions is 915, and 022-D §4 required the difference
+explained from the reporting implementation rather than reconciled away.
 
 | item | checks | failed |
 |---|--:|--:|

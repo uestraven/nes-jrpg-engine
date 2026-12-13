@@ -1,0 +1,26 @@
+=== ACCEPTED ARTIFACT PRESERVATION, verified before the closure gate ===
+
+production ROM:
+d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe  build/jrpg-engine-demo.nes
+expected d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe
+
+candidate package ROM:
+d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe  release-m2f1-candidate/jrpg-engine-demo.nes
+
+candidate package checksum set:
+0
+  (0 = all 40 verify)
+
+earlier release packages:
+  release: 127
+  release-demo: 8
+  release-m2d: 32
+  release-m2e: 7
+  release-m2f-candidates: 5
+
+git status of accepted records (empty = unchanged):
+(end)
+
+production sources unchanged since the accepted implementation revision 78ed83b:
+ src/world/battle_entry.s | 37 ++++++++++++++++++++++++++++---------
+ 1 file changed, 28 insertions(+), 9 deletions(-)

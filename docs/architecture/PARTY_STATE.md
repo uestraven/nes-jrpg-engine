@@ -38,25 +38,84 @@ adds the call to prove the emulated tests notice.
 
 ## 2. The memory layout
 
-**81 bytes, and they are the first deliberate draw on the 512-byte gameplay
+**89 bytes, and they were the first deliberate draw on the 512-byte gameplay
 reservation.** Every allocation before M2-C came out of the *surplus* above
 the reservation; this one does not.
 
-| | |
-|---|--:|
-| free internal RAM before | 525 |
-| **the party arrays** | **81** |
-| free internal RAM after | **444** |
-| remaining protected reservation | **431** |
-| **unreserved surplus** | **13 — untouched** |
-| §3's authorisation | 124 |
-| **not taken** | **43** |
+> **THIS SECTION SAID 81 UNTIL M2-F.1's CLOSURE, AND 81 WAS RIGHT WHEN IT WAS
+> WRITTEN.** M2-C allocated 81; assignment 022-C §8 then authorised **eight
+> further bytes** for RESISTANCE and LUCK, which M2-F.1 drew. The figure of
+> record is **89**, and the eight are counted here rather than left as an
+> addendum somewhere else.
 
-**§3 approved 124 and M2-C allocates 81.** The remaining 43 are deliberately
-*not* taken: there is no inventory buffer, no quest-flag region and no battle
-working memory, because §3 forbids allocating them merely because the ceiling
-permits it. `resource_report.py` asserts the draw stays inside its
-authorisation **and** that the surplus is not consumed.
+| | M2-C | **after M2-F.1** |
+|---|--:|--:|
+| free internal RAM before | 525 | — |
+| the party arrays | 81 | **89** |
+| free internal RAM after | 444 | **420** |
+| remaining protected reservation | 431 | **407** |
+| cumulative reservation draw | 81 of 124 | **105 of 124** |
+| **unreserved surplus** | 13 — untouched | **13 — untouched** |
+| **not taken** | 43 | **19** |
+
+**§3 approved 124 and the cumulative draw is 105.** The remaining 19 are
+deliberately *not* taken: there is no inventory buffer, no quest-flag region
+and no battle working memory, because §3 forbids allocating them merely
+because the ceiling permits it. `resource_report.py` asserts the draw stays
+inside its authorisation **and** that the surplus is not consumed.
+
+### 2a. What the 89 bytes are
+
+| group | arrays | bytes |
+|---|---|--:|
+| identity and progression | `pty_id`, `pty_level`, `pty_xp_lo/hi` | 16 |
+| **the six base statistics** | `pty_atk`, `pty_def`, `pty_agi`, `pty_mag`, **`pty_res`**, **`pty_lck`** | **24** |
+| equipment identifiers | `pty_eq_wep`, `pty_eq_arm`, `pty_eq_acc` | 12 |
+| persistent status | `pty_status` | 4 |
+| HP and MP, current and maximum | `pty_hp_lo/hi`, `pty_hpmax_lo/hi`, `pty_mp_lo/hi`, `pty_mpmax_lo/hi` | 32 |
+| **the refusal counter** | `pty_bad` | **1** |
+| **total** | | **89** |
+
+**THE REFUSAL COUNTER IS PART OF THE 89 AND IS EASY TO FORGET.** `pty_bad`
+is a single saturating byte, not an array, and it is the only one of the 89
+that is not per-member.
+
+### 2b. Where RES and LCK sit, and why they are not beside the others
+
+**At the END of BSS, after `bt_ehit`** — not adjacent to `pty_mag` where they
+belong logically. Declaring them beside the other statistics **relocated
+twenty-four `bt_*` addresses by eight bytes** (`bt_phase` `$069E` → `$06A6`),
+which `HostBaselineRamAddresses` caught on all twenty-four and which 022-C
+§18 makes a stop condition. The accepted inherited addresses are preserved
+precisely because the eight bytes went to the end.
+
+`ram_world.s` asserts their placement: `pty_lck` immediately follows
+`pty_res`, both lie **past every 16-bit party array** so neither can fall
+between a low and a high half, both lie past `bt_ehit`, and both lie outside
+the scene overlay.
+
+### 2c. The accessor interface is seventeen fields
+
+`PF_COUNT` is **17**: the fifteen M2-C fields plus `PF_RES` (15) and
+`PF_LCK` (16), appended so every inherited field id keeps its value.
+`pty_resolve` is still the single validation site and still checks `PF_ID`'s
+**value** as well as its index, because the engine dereferences it.
+
+### 2d. Persistent authority against battle-local snapshots
+
+**`pty_hp_*` and `pty_mp_*` are the authority and nothing else is.** The
+battle's `cb_hp_lo/hi` is a snapshot taken at initialization and discarded
+with the scene; `EmulatedCombatPartyPersistence` asserts that a whole battle
+— entry, formation replacement, environment change and exit — writes **no
+persistent party byte at all**.
+
+**There is no `cb_mp_*` and that is deliberate**: no mechanic spends MP, so
+the model declares HP alone, and the same test asserts the symbol's absence
+so a future mirror cannot appear unnoticed.
+
+The six `cb_e*` effective statistics are likewise battle-local. They equal
+the base values today because §4 forbids finalizing equipment effects, and a
+test pins that identity so that adding a formula cannot silently do nothing.
 
 ### Struct of arrays
 
