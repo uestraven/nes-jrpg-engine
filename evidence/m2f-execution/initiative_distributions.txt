@@ -1,0 +1,30 @@
+INITIATIVE DISTRIBUTIONS -- M2F_SPECIFICATION_ADDENDUM.md section 3.4
+
+PROPOSED: agility-scaled, centred window. spread = clamp(4,48,AGI/2),
+roll = rng_range(spread+1), init = AGI + roll - spread/2, saturating.
+Ties broken by cb_tie, a 3-bit draw, modelled here as 50%.
+
+AGI  spread  window         P(beat 20)  P(beat 40)
+  8      4     6 .. 10           0.0%        0.0%
+ 20     10    15 .. 25          50.0%        0.0%
+ 28     14    21 .. 35          92.4%        5.7%
+ 40     20    30 .. 50         100.0%       50.0%
+ 44     22    33 .. 55         100.0%       66.5%
+ 60     30    45 .. 75         100.0%       97.2%
+ 90     45    68 .. 113        100.0%      100.0%
+
+WITHDRAWN: fixed additive 0..23 variance (assessment section 7.3).
+AGI pair         P(first beats second)
+   8 vs 20          12.5%
+  20 vs 40           1.4%
+  28 vs 40          12.5%
+  44 vs 40          65.3%
+  60 vs 40          98.6%
+
+WHY THE FIXED FORM WAS WITHDRAWN: it gives 8-vs-20 and 28-vs-40 the
+SAME 12.5% despite very different gaps, because the window does not
+scale with the statistic. The scaled form separates them: 0.0% and 5.7%.
+
+Four figures in an earlier draft of the addendum's table were written
+from intuition rather than computed (87.1, 0.0, 71.2, 99.5 against the
+computed 92.4, 5.7, 66.5, 97.2) and were corrected from this script.
