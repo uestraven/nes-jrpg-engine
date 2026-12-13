@@ -1,0 +1,21 @@
+=== REPRODUCIBLE BUILD, isolated clean worktree of 24f998f ===
+
+nes  isolated: d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe
+nes  accepted: d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe
+prg  isolated: ab86c9fb79ab04726dc63a72ad055c497f847127a3fe2e6af57127826e81db1d
+prg  accepted: ab86c9fb79ab04726dc63a72ad055c497f847127a3fe2e6af57127826e81db1d
+chr  isolated: c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+chr  accepted: c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+
+match:
+  jrpg-engine-demo.nes IDENTICAL
+  jrpg-engine-demo.prg IDENTICAL
+  jrpg-engine-demo.chr IDENTICAL
+
+=== production sources and build configuration unchanged since 78ed83b
+ src/world/battle_entry.s | 37 ++++++++++++++++++++++++++++---------
+ 1 file changed, 28 insertions(+), 9 deletions(-)
+
+comment-only check on the one differing file:
+0
+  (0 = every changed line is a comment or blank)

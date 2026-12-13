@@ -189,6 +189,100 @@ inherited addresses preserved, the **17-field** accessor interface, persistent
 HP/MP authority, and battle-local snapshots with their separate lifetime —
 including that **no `cb_mp_*` exists** and that a test asserts its absence.
 
+## 3a. Final closure qualification — §6
+
+### Regression gate
+
+| | |
+|---|--:|
+| tests expected / executed | **1,402 / 1,402** |
+| passed | **1,402** |
+| failed / errored | **0 / 0** |
+| **skipped** | **0** |
+| expected failures / unexpected successes | 0 / 0 |
+| wall clock, 4 workers | 1,644.8 s |
+| parallel efficiency | 0.85 |
+| ROM SHA-256 before and after | `d0f4dab7…`, **unchanged** |
+| verdict | **PASS** |
+
+`evidence/m2f1-closure/gate_1402.log`. Inventory reconciled as set algebra
+with duplicates fatal; **zero skips is what makes this a gate run** rather
+than the `test-quick` tier.
+
+### Reproducible build
+
+A clean isolated worktree of `24f998f` reproduces every artifact
+byte-identically:
+
+| artifact | SHA-256 | match |
+|---|---|---|
+| ROM | `d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe` | **IDENTICAL** |
+| PRG | `ab86c9fb79ab04726dc63a72ad055c497f847127a3fe2e6af57127826e81db1d` | **IDENTICAL** |
+| CHR | `c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1` | **IDENTICAL** |
+
+`evidence/m2f1-closure/reproducibility.txt`. The repository's own `build/`
+was not touched by the verification, and **the accepted artifact was not
+replaced**.
+
+### Production sources and configuration
+
+Since the accepted implementation revision `78ed83b`, exactly **one**
+production file differs — `src/world/battle_entry.s` — and **every changed
+line in it is a comment or blank**, verified by filtering the diff. No
+configuration, resource definition, generator, Makefile or linker script
+differs at all.
+
+### Package preservation
+
+| | |
+|---|---|
+| candidate package checksum set | **40 of 40 verify** |
+| `release/` | 127 verify |
+| `release-demo/` | 8 verify |
+| `release-m2d/` | 32 verify |
+| `release-m2e/` | 7 verify |
+| `release-m2f-candidates/` | 5 verify |
+| git status of every accepted record | **empty — unmodified** |
+
+### Mesen
+
+**No Mesen rerun was performed and none was required.** §6 is explicit that a
+complete rerun is unnecessary for documentation or test changes, and 022-D
+changed nothing else: the ROM is byte-identical, so the 48-item / 3,325-check
+result of the M2-F.1 qualification stands unchanged and is cited rather than
+repeated.
+
+### Serialisation
+
+022-D and 022-E.1 runs were serialised: no feasibility build, measurement or
+prototype execution ran while the closure gate or the reproducibility build
+was reading or writing shared build outputs.
+
+---
+
+## 3b. Supplemental acceptance matrix — §7
+
+| ID | criterion | verdict | evidence |
+|---|---|---|---|
+| **S01** | sparse and non-contiguous enemies | **PASS** | `EmulatedClosureSparseEnemies`, 3 fixtures — holes between live instances, last-slot-only, and all-empty; each self-discriminating against the authored `[0,0,0,0]` |
+| **S02** | entirely empty party | **PASS** | `EmulatedClosureEmptyParty`, 2 fixtures — every field written, poisoned `$5A` first; the enemy half still established |
+| **S03** | entirely KO occupied party | **PASS** | `EmulatedClosureKoParty.test_an_entirely_ko_party_is_live_and_not_alive` — LIVE set, ALIVE clear, identity and statistics preserved |
+| **S04** | mixed living, KO and absent | **PASS** | `…test_a_mixed_roster_classifies_each_slot_independently` — all three states distinguishable from the flags alone |
+| **S05** | independent presence and availability | **PASS** | **cited, not duplicated**: `EmulatedCombatSparseAndIncapacitated.test_a_member_at_zero_hp_enters_incapacitated` with `test_a_member_above_zero_hp_enters_alive` |
+| **S06** | persistent party preservation | **PASS** | `EmulatedCombatPartyPersistence` (4) and `…test_persistent_party_state_survives_every_mixed_case` |
+| **S07** | production initializer execution | **PASS** | every fixture drives `cb_initialize` in bank 5 of the accepted ROM; the injection sets up its inputs and does not replace it |
+| **S08** | accurate evidence classification | **PASS** | §2.4 — all instrumented execution of production routines; no host calculation presented as 6502 qualification; nothing cited as authentic |
+| **S09** | final regression qualification | **PASS** | 1,402 / 1,402, zero skips, artifacts unchanged |
+| **S10** | accepted production ROM unchanged | **PASS** | `d0f4dab7…` before, after and from a clean isolated rebuild |
+| **S11** | earlier release packages unchanged | **PASS** | all five verify; git reports no modification |
+| **S12** | administrative reconciliation complete | **PASS** | §3.1–§3.5 — arithmetic, Mesen reporting, revisions, package status, `PARTY_STATE.md` |
+| **S13** | production sources unchanged | **PASS** | one comment-only file; nothing else differs |
+| **S14** | repository and authorization restrictions | **PASS** | branch only; `main` at `e1b1758`; no tag, no push, no history rewrite, no E.2/E.3 work |
+
+**14 PASS, 0 FAIL, 0 BLOCKED.**
+
+---
+
 ## 4. Preserved limitations — §5
 
 All twelve limitations of the accepted qualification report are retained
@@ -219,3 +313,17 @@ unchanged. Eight further items are recorded:
 3. The 022-E.1 interim disposition's requirements are acknowledged and are
    **not** addressed here; F15, F18 and F25 remain BLOCKED pending integrated
    feasibility evidence.
+
+## 6. Final state
+
+| | |
+|---|---|
+| branch | `m2f-combatant-state` |
+| closure revision | reported in the submission; this file cannot name its own commit |
+| `main` | `e1b1758` — **unchanged** |
+| working tree | clean at submission |
+| accepted ROM | `d0f4dab7…` — **byte-identical throughout** |
+| M2-F.2 planning and feasibility evidence | **preserved**: `evidence/m2f2-planning/`, `evidence/m2f2-feasibility/`, `M2F2_ARCHITECTURE_PROPOSAL.md`, `M2F2_PLANNING_RECONCILIATION.md`, `M2F2_IMPLEMENTATION_FEASIBILITY.md` |
+
+**No genuine production defect was discovered.** Every correction in §3 is to
+a document; the implementation is untouched.
