@@ -376,7 +376,7 @@ a stop condition rather than a judgement call.
    surplus is a floor rather than a pool. M2-F.1 took none of it.
 2. **NMI duration.** The water-animation vblank margin is a **sampled
    minimum**, not an allowance, and it is **not a constant**: 111 at M2-C, 109
-   at M2-D, **113 at M2-F.1**. It moves because bank 62/63 code and tables
+   at M2-D, **112 at M2-F.1**. It moves because bank 62/63 code and tables
    relocate and an indexed read costs one extra cycle when the index carries
    across a page. Re-measure after any change that moves fixed-bank code. The
    escalation threshold is 100.

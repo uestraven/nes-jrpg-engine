@@ -1163,7 +1163,7 @@ a 35-byte margin, and the 35 is the margin rather than the budget. **The
 vblank margin is a SAMPLED MINIMUM, not an allowance** for future NMI work --
 **and it is not a constant.** It measured 111 at M2-C and **109 at M2-D**,
 on one of four workloads only (synthetic state 9; the production route, state
-0 and state 1 are unchanged at 113, 115 and 113). M2-D adds NO work to the
+0 and state 1 were unchanged at 113, 115 and 113). M2-D adds NO work to the
 steady exploration frame -- its gesture check sits inside `handle_input`'s
 A-press branch -- but `metasprite.s` gained two procs and `battle_entry.s`
 209 bytes of WORLD2, so bank 62/63 code and tables RELOCATED, and on the 6502
@@ -1171,6 +1171,16 @@ an indexed read costs **+1 cycle when the index carries across a page**. That
 is the understood cause of a two-cycle shift and why only one workload moved;
 **the specific access has not been isolated.** Re-measure this figure after
 any change that moves bank 62 or 63 code.
+
+**AT M2-F.1 IT IS 112, AND THE BINDING WORKLOAD CHANGED.** 1,308
+rendering-enabled writes, **0 outside vblank**, 0 after a partial drain. Per
+workload: production **112**, state 0 **112**, state 1 113, state 9 113 --
+so the binding figure is the PRODUCTION route and state 0, not state 9, which
+has been binding in every measurement since 014-C. **An earlier draft of the
+M2-F.1 record said 113** because the first run's output was read through
+`tail`, which cut the first three workload sections and left only state 9's.
+Read the whole sweep: the workload that was binding last time is the one you
+will assume is binding again. The escalation threshold is **100**.
 
 **A BACKGROUND ENEMY HAS NO TRANSPARENCY, AND ITS BODY COLOUR MUST NOT BE THE
 BATTLEFIELD'S.** M2-D's enemies drew their bodies in background palette 1's

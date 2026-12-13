@@ -208,6 +208,56 @@ class WorldSession(Session):
     ARTIFACTS = staticmethod(lambda: (WORLD_ROM, WORLD_MAP, WORLD_DBG))
     REQUIRE = staticmethod(lambda: require_world_build())
 
+    # **ON `WorldSession`, NOT `PartySession`, AND THAT MATTERS.**
+    # `party.s` is linked into the PRODUCTION ROM, so the party arrays exist
+    # in every world session -- and the battle scene reads them. These lived
+    # on `PartySession` while only the fixture used them, so a battle test
+    # could not reach them at all.
+    def party_addresses(self):
+        """-> frozenset of EVERY byte the party arrays occupy.
+
+        **A SET AND NOT A RANGE, AND THAT IS A CORRECTION.** `party_block`
+        returned `(min, max + PTY_MAX)` over all of `PTY_ARRAYS`, which was
+        right while the arrays were one run. 022-C §8 moved `pty_res` and
+        `pty_lck` to the end of BSS, so that span came to cover **every
+        `bt_*` battle variable** -- 25 bytes of unrelated state. Two oracles
+        were reading it: the isolation test excluded those bytes from
+        "outside the party", so a `party_put` that corrupted `bt_flags`
+        would have passed; and a battle test compared the whole span and
+        failed on `bt_pose` changing during an animation, which is correct
+        behaviour.
+
+        Both symptoms are the same mistake -- a RANGE standing in for a SET
+        after the set stopped being contiguous -- and the set cannot make it.
+        """
+        return frozenset(
+            self.addr(n) + i for n in PTY_ARRAYS for i in range(PTY_MAX))
+
+    def party_core_block(self):
+        """-> (first, last_exclusive) of the TWENTY CONSECUTIVE M2-C arrays.
+
+        For the one question that really is about a contiguous run: whether
+        the fixture's canary sits immediately above the arrays it watches.
+        Contiguity is ASSERTED rather than assumed, so the day someone
+        inserts a declaration into the middle this raises instead of
+        silently widening.
+        """
+        # **THE TWENTY ARRAYS M2-C DECLARED, WHICH ARE CONSECUTIVE.**
+        # `pty_res` and `pty_lck` are not among them: 022-C §8 put the eight
+        # authorized bytes at the END of BSS, because declaring them beside
+        # the others relocated twenty-four `bt_*` addresses and §18 makes
+        # that a stop condition. Resolved HERE rather than as a class
+        # attribute because `PTY_ARRAYS` is defined further down the module
+        # than `WorldSession` is.
+        addrs = sorted(self.addr(n) for n in PTY_ARRAYS[:20])
+        for a, b in zip(addrs, addrs[1:]):
+            if b != a + PTY_MAX:
+                raise AssertionError(
+                    f"the twenty M2-C party arrays are no longer "
+                    f"consecutive: ${a:04X} is followed by ${b:04X}, not "
+                    f"${a + PTY_MAX:04X}")
+        return addrs[0], addrs[-1] + PTY_MAX
+
     def __init__(self, boot_frames=10, **kwargs):
         self.REQUIRE()
         rom, mapfile, dbg = self.ARTIFACTS()
@@ -672,50 +722,6 @@ class PartySession(WorldSession):
 
     ARTIFACTS = staticmethod(lambda: (PARTY_ROM, PARTY_MAP, PARTY_DBG))
     REQUIRE = staticmethod(lambda: require_party_build())
-
-    #: The twenty arrays M2-C declared, which ARE consecutive. `pty_res` and
-    #: `pty_lck` are not among them: 022-C §8 put the eight authorized bytes
-    #: at the END of BSS, because declaring them beside the others relocated
-    #: twenty-four `bt_*` addresses and §18 makes that a stop condition.
-    PTY_CORE_ARRAYS = PTY_ARRAYS[:20]
-
-    def party_addresses(self):
-        """-> frozenset of EVERY byte the party arrays occupy.
-
-        **A SET AND NOT A RANGE, AND THAT IS A CORRECTION.** `party_block`
-        returned `(min, max + PTY_MAX)` over all of `PTY_ARRAYS`, which was
-        right while the arrays were one run. 022-C §8 moved `pty_res` and
-        `pty_lck` to the end of BSS, so that span came to cover **every
-        `bt_*` battle variable** -- 25 bytes of unrelated state. Two oracles
-        were reading it: the isolation test excluded those bytes from
-        "outside the party", so a `party_put` that corrupted `bt_flags`
-        would have passed; and a battle test compared the whole span and
-        failed on `bt_pose` changing during an animation, which is correct
-        behaviour.
-
-        Both symptoms are the same mistake -- a RANGE standing in for a SET
-        after the set stopped being contiguous -- and the set cannot make it.
-        """
-        return frozenset(
-            self.addr(n) + i for n in PTY_ARRAYS for i in range(PTY_MAX))
-
-    def party_core_block(self):
-        """-> (first, last_exclusive) of the TWENTY CONSECUTIVE M2-C arrays.
-
-        For the one question that really is about a contiguous run: whether
-        the fixture's canary sits immediately above the arrays it watches.
-        Contiguity is ASSERTED rather than assumed, so the day someone
-        inserts a declaration into the middle this raises instead of
-        silently widening.
-        """
-        addrs = sorted(self.addr(n) for n in self.PTY_CORE_ARRAYS)
-        for a, b in zip(addrs, addrs[1:]):
-            if b != a + PTY_MAX:
-                raise AssertionError(
-                    f"the twenty M2-C party arrays are no longer "
-                    f"consecutive: ${a:04X} is followed by ${b:04X}, not "
-                    f"${a + PTY_MAX:04X}")
-        return addrs[0], addrs[-1] + PTY_MAX
 
     def field(self, slot, name):
         """Read one field straight out of RAM, bypassing party_get.

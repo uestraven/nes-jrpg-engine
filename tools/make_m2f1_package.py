@@ -119,9 +119,19 @@ def main():
 
     readme = f"""# M2-F.1 combatant state — Executive validation CANDIDATE
 
-> **THIS IS A QUALIFICATION CANDIDATE, NOT AN ACCEPTED RELEASE.** Assignment
-> 022-C §19. Executive validation has **not** begun, M2-F.1 is **not** closed,
-> and nothing here has been merged, tagged or published.
+> **EXECUTIVE VALIDATION: PASS — ten of ten criteria, no observations and no
+> reported defects**, on the ROM below. Recorded per the 022-C Executive
+> validation result.
+>
+> **THIS IS STILL A QUALIFICATION CANDIDATE, NOT AN ACCEPTED RELEASE.**
+> Assignment 022-C §19. M2-F.1 is **not** closed, the technical qualification
+> is not complete, and nothing here has been merged, tagged or published.
+>
+> **THE VALIDATED BYTES AND THESE BYTES ARE THE SAME.** The SHA-256 below was
+> produced by a build from a dirty tree; the final clean build from a
+> committed revision reproduces it exactly, so Executive acceptance carries
+> forward without resubmission. Every documentation commit since has been
+> verified not to move the ROM.
 
 **NO COMBAT MECHANIC IS IMPLEMENTED, AND NONE IS AUTHORISED.** No damage, no
 turn order, no initiative, no statuses, no AI, no victory or defeat. M2-F.2
@@ -265,11 +275,24 @@ ROM and its checksum, for hands-on validation.
     (out / "README.md").write_text(readme)
     (out / "PACKAGE.json").write_text(json.dumps({
         "milestone": "M2-F.1",
-        "status": "qualification candidate; Executive validation not begun",
+        "status": "qualification candidate; Executive validation PASS, "
+                  "technical qualification in progress; not closed, not "
+                  "merged, not tagged, not published",
+        "executive_validation": {
+            "verdict": "PASS",
+            "criteria_passed": 10,
+            "criteria_total": 10,
+            "observations": 0,
+            "validated_sha256": "d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882"
+                                "afb63c9dbee2a49172fe",
+        },
+        "implementation_revision": "78ed83b",
         "rom": rom.name,
         "sha256": digest,
         "revision": rev,
         "dirty": bool(dirty),
+        "rom_matches_validated": digest ==
+            "d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe",
         "captures": shots,
         "combat_mechanics_implemented": False,
     }, indent=2) + "\n")

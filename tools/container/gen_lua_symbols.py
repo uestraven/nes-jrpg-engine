@@ -252,8 +252,15 @@ COMBAT_SYMBOLS = (
     "q_pending", "q_which", "q_row", "q_stage", "q_cursor",
     #: The initializer itself, so a script can watch bank 5 execute.
     "cb_initialize", "battle_init_combat",
-    #: The two persistent bytes M2-F.1 added, which the model derives from.
-    "pty_res", "pty_lck",
+    #: The persistent party statistics the model derives its six effective
+    #: values from. **THE BASE FOUR WERE NEVER IN ANY PROFILE**: M2-D added
+    #: `pty_id`, `pty_hp_*`, `pty_mp_*` and `pty_level` because the status
+    #: panel reads them, and nothing had needed `pty_atk` until a script
+    #: wanted to check `cb_eatk` against its source. `world-combat` failed
+    #: with "symbol not in the prelude: pty_atk" -- which is
+    #: `gen_lua_symbols` doing its job rather than letting the script read
+    #: address zero.
+    "pty_atk", "pty_def", "pty_agi", "pty_mag", "pty_res", "pty_lck",
 )
 
 WORLD_NEEDED = (WORLD_NEEDED + BATTLE_SYMBOLS + M2_PRODUCTION_SYMBOLS

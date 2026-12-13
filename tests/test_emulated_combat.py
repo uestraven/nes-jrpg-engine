@@ -687,3 +687,263 @@ class EmulatedCombatRepeatedEntry(_Combat):
         s.nes.run_frames(40)
         s.enter_battle()
         self.assertTrue(s.in_battle(), "the second battle never started")
+
+
+class EmulatedCombatPartyPersistence(_Combat):
+    """A15/A06: the initializer READS `pty_*` and must never WRITE it.
+
+    **THIS IS THE ONE DIRECTION NOTHING ELSE CHECKED.**
+    `EmulatedCombatInitialization` compares `cb_*` against `pty_*` and would
+    pass just as well if the initializer had written the party arrays to
+    match whatever it put in the model -- the comparison is symmetric. And
+    `test_a_dispatch_changes_no_party_state` covers a dispatch, not an entry
+    or a formation replacement.
+
+    **MP IS THE SHARPEST CASE BECAUSE THE MODEL HAS NO MP FIELD AT ALL.**
+    `cb_hp_lo`/`cb_hp_hi` exist and there is no `cb_mp_*`; §9 of
+    `BATTLE_SCENE.md` records that as deliberate, since no mechanic spends MP
+    yet. So `pty_mp_*` must come through a whole battle untouched, and a
+    build that had started mirroring MP into the model would show up here as
+    a changed persistent byte rather than as a new field nobody declared.
+    """
+
+    def snapshot(self):
+        """-> {address: value} for every byte of every party array.
+
+        The SET of party addresses, not the span they lie in: 022-C §8 put
+        `pty_res` and `pty_lck` at the end of BSS, so a range would sweep in
+        every `bt_*` byte and this test would fail on correct battle state.
+        """
+        s = self.s
+        return {a: s.nes.cpu_read(a) for a in sorted(s.party_addresses())}
+
+    def changed(self, before, after):
+        s = self.s
+        names = {}
+        for n in support.PTY_ARRAYS:
+            for i in range(support.PTY_MAX):
+                names[s.addr(n) + i] = f"{n}[{i}]"
+        return [f"{names.get(a, hex(a))}: {before[a]} -> {after[a]}"
+                for a in before if before[a] != after[a]]
+
+    def test_battle_entry_writes_no_persistent_party_byte(self):
+        s = self.s
+        before = self.snapshot()
+        s.enter_battle()
+        # The model must actually have been established, or an initializer
+        # that did nothing at all would pass this trivially.
+        self.assertNotEqual(s.u8("cb_id", 0), support.CB_EMPTY,
+                            "slot 0 was not initialized, so this test "
+                            "asserted nothing about an initializer that ran")
+        diff = self.changed(before, self.snapshot())
+        self.assertEqual(diff, [],
+                         f"battle entry changed persistent party state: "
+                         f"{diff}")
+
+    def test_a_formation_replacement_writes_no_persistent_party_byte(self):
+        s = self.s
+        s.enter_battle()
+        before = self.snapshot()
+        was = s.u8("bt_sel") >> 4
+        self.select_formation_by_gesture()
+        self.assertNotEqual(s.u8("bt_sel") >> 4, was,
+                            "the formation did not change")
+        diff = self.changed(before, self.snapshot())
+        self.assertEqual(diff, [],
+                         f"a formation replacement changed persistent party "
+                         f"state: {diff}")
+
+    def test_a_whole_battle_writes_no_persistent_party_byte(self):
+        """Entry, a formation change, an environment change, and the exit."""
+        s = self.s
+        before = self.snapshot()
+        s.enter_battle()
+        self.select_formation_by_gesture()
+        self.select_environment_by_gesture()
+        s.leave_battle()
+        s.nes.run_frames(40)
+        self.assertFalse(s.in_battle(), "the battle never ended")
+        diff = self.changed(before, self.snapshot())
+        self.assertEqual(diff, [],
+                         f"a whole battle changed persistent party state: "
+                         f"{diff}")
+
+    def test_mp_is_untouched_and_the_model_has_no_mp_field(self):
+        """The model declares HP and NOT MP, and that is checked both ways.
+
+        A future mirror of MP into the model would be a new field outside the
+        approved 235-byte ledger; asserting the ABSENCE of the symbol is what
+        makes the persistent-byte check above mean "nothing mirrors MP"
+        rather than merely "nothing changed this run".
+        """
+        s = self.s
+        for name in ("cb_mp_lo", "cb_mp_hi", "cb_emp", "cb_mpmax_lo"):
+            with self.subTest(symbol=name):
+                self.assertNotIn(
+                    name, s.sym,
+                    f"{name} exists; the approved §6 ledger declares HP and "
+                    f"no MP, so this is a field outside it")
+        before = [s.u8(n, i) for n in ("pty_mp_lo", "pty_mp_hi",
+                                       "pty_mpmax_lo", "pty_mpmax_hi")
+                  for i in range(support.PTY_MAX)]
+        self.assertTrue(any(before),
+                        "every MP byte is zero before the battle, so an "
+                        "unchanged comparison would prove nothing")
+        s.enter_battle()
+        self.select_formation_by_gesture()
+        after = [s.u8(n, i) for n in ("pty_mp_lo", "pty_mp_hi",
+                                      "pty_mpmax_lo", "pty_mpmax_hi")
+                 for i in range(support.PTY_MAX)]
+        self.assertEqual(after, before, "a battle changed persistent MP")
+
+
+class EmulatedCombatSparseAndIncapacitated(_Combat):
+    """A13/A16: the two initializer branches no reachable state exercises.
+
+    **THE SHIPPED ROSTER OCCUPIES ALL FOUR PARTY SLOTS AND NOBODY IS AT ZERO
+    HP**, so `init_party`'s `empty:` path and its `down:` path are both
+    unreachable through gameplay. Reporting A13 and A16 as passed on the
+    strength of tests that never enter either branch would be the vacuous
+    shape this project has found nine times -- a test whose loop body does
+    not run.
+
+    So both are reached by INSTRUMENTED injection, and each test asserts the
+    precondition it depends on before asserting the outcome.
+    """
+
+    def test_an_unoccupied_party_slot_becomes_an_empty_combatant(self):
+        """A13. Not a SKIPPED slot: all twenty fields are written.
+
+        An initializer that simply skipped an empty slot would leave
+        exploration's attribute-streaming data in it, and `cb_flags` could
+        then read as `LIVE` -- a combatant with no identity that a later
+        population scan would count.
+        """
+        s = self.s
+        # INSTRUMENTED: vacate slot 2 before the battle starts.
+        s.nes.cpu_write(s.addr("pty_id") + 2, support.PTY_EMPTY)
+        # And poison the slot's model bytes, so "written" is distinguishable
+        # from "already zero".
+        for n in support.CB_ARRAYS:
+            s.nes.cpu_write(s.addr(n) + 2, 0x5A)
+        self.assertEqual(s.u8("pty_id", 2), support.PTY_EMPTY,
+                         "the slot was not vacated, so this test asserts "
+                         "nothing about an empty one")
+        s.enter_battle()
+
+        self.assertEqual(s.u8("cb_id", 2), support.CB_EMPTY,
+                         f"slot 2 holds id {s.u8('cb_id', 2)} for a vacated "
+                         f"party member")
+        self.assertEqual(s.u8("cb_flags", 2), 0,
+                         "an empty slot is flagged; a population scan would "
+                         "count it")
+        for n in ("cb_hp_lo", "cb_hp_hi", "cb_eatk", "cb_edef", "cb_eagi",
+                  "cb_emag", "cb_eres", "cb_elck", "cb_ai", "cb_init",
+                  "cb_tie", "cb_st_incap", "cb_st_speed", "cb_st_pois_sil",
+                  "cb_st_blind", "cb_mark_meta", "cb_limit"):
+            with self.subTest(field=n):
+                self.assertEqual(s.u8(n, 2), 0,
+                                 f"{n} of the empty slot is "
+                                 f"{s.u8(n, 2)}; 0x5A means it was never "
+                                 f"written at all")
+        self.assertEqual(s.u8("cb_mark", 2), support.CB_NO_MARK,
+                         "cb_mark of the empty slot is not the sentinel")
+
+    def test_the_occupied_slots_either_side_are_unaffected(self):
+        """A13's other half: a hole does not disturb its neighbours.
+
+        `party_count` is deliberately a routine and nothing may iterate on
+        it, because a prefix bound would skip every occupied slot above a
+        hole. `init_party` walks a literal count downward, so slot 3 must be
+        correct with slot 2 empty.
+        """
+        s = self.s
+        s.nes.cpu_write(s.addr("pty_id") + 2, support.PTY_EMPTY)
+        s.enter_battle()
+        for i in (0, 1, 3):
+            with self.subTest(slot=i):
+                self.assertNotEqual(
+                    s.u8("cb_id", i), support.CB_EMPTY,
+                    f"slot {i} is empty though its party member is "
+                    f"occupied -- a hole at 2 skipped it")
+                self.assertTrue(s.u8("cb_flags", i) & support.CB_F_LIVE)
+                self.assertEqual(s.u8("cb_eatk", i), s.u8("pty_atk", i))
+
+    def test_a_member_at_zero_hp_enters_incapacitated(self):
+        """A16. LIVE but not ALIVE, which is the only answer that invents
+        no healing rule.
+
+        Exploration can reduce a member to zero and `party_put` accepts it,
+        so a battle must be able to represent it. `CB_F_LIVE` says the slot
+        holds someone; `CB_F_ALIVE` says they can act.
+        """
+        s = self.s
+        s.nes.cpu_write(s.addr("pty_hp_lo") + 1, 0)
+        s.nes.cpu_write(s.addr("pty_hp_hi") + 1, 0)
+        self.assertEqual(s.u8("pty_hp_lo", 1) | s.u8("pty_hp_hi", 1), 0,
+                         "the member was not reduced to zero HP")
+        self.assertNotEqual(s.u8("pty_id", 1), support.PTY_EMPTY,
+                           "the slot is unoccupied, so this tests the empty "
+                           "branch rather than the KO branch")
+        s.enter_battle()
+        f = s.u8("cb_flags", 1)
+        self.assertTrue(f & support.CB_F_LIVE,
+                        f"flags are {f}: a member at zero HP is not LIVE, so "
+                        f"the slot reads as holding nobody")
+        self.assertFalse(f & support.CB_F_ALIVE,
+                         f"flags are {f}: a member at zero HP is ALIVE")
+        self.assertFalse(f & support.CB_F_ENEMY)
+        # The identity and the statistics are still established.
+        self.assertEqual(s.u8("cb_id", 1), s.u8("pty_id", 1))
+        self.assertEqual(s.u8("cb_eatk", 1), s.u8("pty_atk", 1))
+
+    def test_a_member_above_zero_hp_enters_alive(self):
+        """The discriminating other side.
+
+        Without it the KO test would pass on a build that never set
+        `CB_F_ALIVE` for anyone.
+        """
+        s = self.s
+        s.enter_battle()
+        seen = 0
+        for i in range(support.PTY_MAX):
+            if s.u8("pty_id", i) == support.PTY_EMPTY:
+                continue
+            if s.u8("pty_hp_lo", i) | s.u8("pty_hp_hi", i):
+                seen += 1
+                self.assertTrue(
+                    s.u8("cb_flags", i) & support.CB_F_ALIVE,
+                    f"slot {i} has HP and is not ALIVE")
+        self.assertGreater(seen, 0,
+                           "no member had HP, so this asserted nothing")
+
+    def test_an_enemy_slot_beyond_the_formation_is_empty(self):
+        """A13 for the enemy half, which IS reachable: the WARDEN and
+        COLOSSUS formations have one member each, so three slots are empty.
+        """
+        s = self.s
+        s.enter_battle()
+        singles = [i for i, f in enumerate(self.res["formations"])
+                   if len(f["members"]) < support.CB_ENEMY_MAX]
+        self.assertTrue(singles,
+                        "every authored formation fills all four enemy "
+                        "slots, so this test cannot discriminate")
+        for _ in range(len(self.res["formations"]) + 1):
+            if self.form() in singles:
+                break
+            self.select_formation_by_gesture()
+        self.assertIn(self.form(), singles,
+                      "could not reach a short formation")
+        want = support.formation_roster(self.form())
+        holes = 0
+        for i, d in enumerate(want):
+            slot = support.CB_ENEMY_BASE + i
+            if d != support.CB_EMPTY:
+                continue
+            holes += 1
+            self.assertEqual(s.u8("cb_id", slot), support.CB_EMPTY)
+            self.assertEqual(s.u8("cb_flags", slot), 0)
+            self.assertEqual(s.u8("cb_hp_lo", slot), 0)
+            self.assertEqual(s.u8("cb_hp_hi", slot), 0)
+            self.assertEqual(s.u8("cb_mark", slot), support.CB_NO_MARK)
+        self.assertGreater(holes, 0, "the formation had no empty slot")

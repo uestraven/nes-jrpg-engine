@@ -259,16 +259,29 @@ synthetic states 0, 1 and 9 over sixteen phase offsets:
 | rendering-enabled R0 animation writes | **1,308** |
 | writes OUTSIDE vertical blank | **0** |
 | writes whose preceding NMI drained partially | **0** |
-| minimum remaining vblank | **113 cycles** of 2,276 |
+| minimum remaining vblank, ALL workloads | **112 cycles** of 2,276 |
 | escalation threshold | 100 — **not reached** |
 
-Every workload produced a non-zero count, so none of the four was silently
-skipped: 734 production, 184 state 0, 191 state 1, 199 state 9. The binding
-write coincides with the 48-byte queue drain, as it has in every measurement
-since 014-C.
+Per workload, and every one non-zero so none was silently skipped:
+
+| workload | writes | inside vblank | minimum remaining |
+|---|--:|--:|--:|
+| production: overworld, held movement, crossing, clamp | 734 | 734 | **112** |
+| synthetic state 0, player only | 184 | 184 | **112** |
+| synthetic state 1, +2 NPCs | 191 | 191 | 113 |
+| synthetic state 9, 8 active / 3 rendered, moving | 199 | 199 | 113 |
+
+**THE BINDING FIGURE IS 112 AND AN EARLIER DRAFT OF THIS SECTION SAID 113.**
+The first run's output was read through `tail`, which cut the first three
+workload sections and left only state 9's 113 — the workload that has been
+the binding one in every measurement since 014-C, and therefore the one it
+was easiest to assume was binding again. It is not: this time the production
+route and state 0 are each a cycle lower. The figure of record is **112**.
+
+The binding write still coincides with the 48-byte queue drain.
 
 **THE MARGIN MOVED, AND THAT IS EXPECTED RATHER THAN ALARMING.** It measured
-111 at M2-C, **109 at M2-D** and **113 now. It is a sampled minimum, not an
+111 at M2-C, **109 at M2-D** and **112 now. It is a sampled minimum, not an
 allowance, and it is not a constant**: M2-F.1 adds 21 bytes to `WORLD2`, so
 every bank 62/63 label after it relocated, and on the 6502 an indexed read
 costs one extra cycle when the index carries across a page. The direction
