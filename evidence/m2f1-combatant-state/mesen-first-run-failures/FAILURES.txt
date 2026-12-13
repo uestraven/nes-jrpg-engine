@@ -1,0 +1,5 @@
+48 items, 2213 checks, 2 items failed
+  FAILED overlay-fixture
+  FAILED world-combat
+     FAIL lua error: /work/test.lua:585: symbol not in the prelude: pty_atk
+summary written to build/evidence-combat-trial/qualification-summary.json

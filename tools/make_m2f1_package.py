@@ -57,6 +57,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="release-m2f1-candidate")
     ap.add_argument("--build", default="build")
+    ap.add_argument("--evidence",
+                    help="the Mesen evidence directory, if not <build>/evidence")
+    ap.add_argument("--capture-keys", default="combat-,battle-,iface-",
+                    help="substrings a capture name must contain")
     a = ap.parse_args()
 
     out = pathlib.Path(a.out)
@@ -85,26 +89,45 @@ def main():
     # nothing -- which is how the M2-E tool reported "0 capture(s)" with five
     # PNGs sitting in the directory.
     #
-    # **AND A CAPTURE MUST POST-DATE THE ROM, OR IT IS ANOTHER BUILD's
-    # FRAME.** The first run of this tool collected 78 PNGs -- every one from
-    # the 022-B dispatcher-candidate runs, rendered against ROMs that no
-    # longer exist. The README claims these are frames the emulator rendered
-    # while the item was passing; citing an older build's output would make
-    # that claim false, which is precisely the honesty rule §9 of CLAUDE.md
-    # exists for. So a capture older than the ROM is SKIPPED AND REPORTED,
-    # not silently included.
-    shots, stale = [], 0
-    src = build / "evidence" / "authentic"
-    rom_mtime = rom.stat().st_mtime
+    # **A CAPTURE IS ATTRIBUTED BY THE ROM HASH ITS OWN RUN RECORDED, NOT BY
+    # ITS MTIME.** The first version of this tool took every PNG in the
+    # directory and the README called them frames the emulator rendered while
+    # the item was passing -- 78 of them were from the 022-B dispatcher
+    # candidate runs against ROMs that no longer exist. The mtime guard that
+    # replaced it was better and still wrong: `make validate` performs a
+    # complete second build, so the ROM becomes NEWER than captures that are
+    # perfectly valid for it, and every one would be silently dropped.
+    #
+    # Each Mesen item writes its own `rom_sha256`. That is the attribution
+    # question answered exactly: was this frame rendered from THESE bytes.
+    shots, foreign, orphan = [], 0, 0
+    src = pathlib.Path(a.evidence) if a.evidence else build / "evidence"
+    src = src / "authentic"
     if src.is_dir():
-        for pattern in ("*-combat-*.png", "*-battle-*.png",
-                        "*-overlay-battle-*.png"):
-            for p in sorted(src.glob(pattern)):
-                if p.stat().st_mtime < rom_mtime:
-                    stale += 1
+        for meta in sorted(src.glob("*.json")):
+            try:
+                rec = json.loads(meta.read_text())
+            except (OSError, ValueError):
+                continue
+            item = meta.stem
+            pngs = sorted(src.glob(f"{item}-*.png"))
+            if not pngs:
+                continue
+            if rec.get("rom_sha256") != digest:
+                foreign += len(pngs)
+                continue
+            if not rec.get("ok"):
+                continue
+            for png in pngs:
+                if not any(k in png.name for k in a.capture_keys.split(",")):
                     continue
-                shutil.copy2(p, out / p.name)
-                shots.append(p.name)
+                shutil.copy2(png, out / png.name)
+                shots.append(png.name)
+        # A PNG with no JSON beside it cannot be attributed at all.
+        known = {m.stem for m in src.glob("*.json")}
+        for png in src.glob("*.png"):
+            if not any(png.name.startswith(k + "-") for k in known):
+                orphan += 1
 
     (out / "SHA256SUMS.txt").write_text(
         "\n".join(f"{sha256(p)}  {p.name}"
@@ -112,9 +135,9 @@ def main():
                   if p.suffix in (".nes", ".png", ".json")) + "\n")
 
     shot_rows = "\n".join(f"| `{n}` | |" for n in shots) or (
-        f"| *(none yet: {stale} capture(s) in `build/evidence/authentic/` "
-        f"predate this ROM and belong to an earlier build. Run "
-        f"`make mesen-qualify` against THIS ROM.)* | |" if stale else
+        f"| *(none: {foreign} capture(s) in the evidence directory were "
+        f"rendered from a DIFFERENT ROM and are excluded. Run "
+        f"`make mesen-qualify` against THIS ROM.)* | |" if foreign else
         "| *(none: run `make mesen-qualify` first)* | |")
 
     readme = f"""# M2-F.1 combatant state — Executive validation CANDIDATE
@@ -294,13 +317,17 @@ ROM and its checksum, for hands-on validation.
         "rom_matches_validated": digest ==
             "d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe",
         "captures": shots,
+        "captures_excluded_foreign_rom": foreign,
         "combat_mechanics_implemented": False,
     }, indent=2) + "\n")
     print(f"wrote {out}/ -- ROM {digest[:16]}..., {len(shots)} capture(s)")
-    if stale:
-        print(f"  {stale} capture(s) SKIPPED: older than the ROM, so they "
-              f"are an earlier build's frames and may not be cited as this "
-              f"build's evidence")
+    if foreign:
+        print(f"  {foreign} capture(s) EXCLUDED: their run recorded a "
+              f"different ROM hash, so they are another build's frames and "
+              f"may not be cited as this build's evidence")
+    if orphan:
+        print(f"  {orphan} PNG(s) have no item record beside them and "
+              f"therefore cannot be attributed to any ROM at all")
     if dirty:
         print("  NOTE: the working tree has uncommitted changes, and the "
               "README says so")

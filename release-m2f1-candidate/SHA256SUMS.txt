@@ -1,2 +1,0 @@
-0f5c47bb00b66fb3970c81cce6fd71d248082cd4339eaea50fef3ff6734b9e7a  jrpg-engine-demo-manifest.json
-d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe  jrpg-engine-demo.nes

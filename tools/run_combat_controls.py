@@ -159,6 +159,32 @@ CONTROLS = {
         "break_combat_rng_seed_zero.py", ["world"],
         [E("test_the_rng_is_seeded_non_zero")],
         [E("EmulatedCombatFormationReplacement")]),
+    # ---- the three paths 022-C's final disposition item 4 asked about ----
+    # **REUSED WHERE APPLICABLE, NEW WHERE NOT.** `party_absent` already
+    # breaks the A13 and A16 tests, but for the WRONG REASON -- it removes
+    # `init_party` entirely, so the slot is never written at all and the
+    # tests fail on an absent initializer rather than on a wrong decision.
+    # A control must break the thing the test is about.
+    "alive_unconditional": (
+        "break_combat_alive_unconditional.py", ["world"],
+        [E("test_a_member_at_zero_hp_enters_incapacitated")],
+        # The alive case must STILL PASS: the defect sets the bit always, so
+        # a control that broke both halves would not distinguish "the test
+        # reads the bit" from "the test reads nothing".
+        [E("test_a_member_above_zero_hp_enters_alive"),
+         E("test_the_party_slots_are_derived_from_persistent_party_state")]),
+    "party_writeback": (
+        "break_combat_party_writeback.py", ["world"],
+        [E("EmulatedCombatPartyPersistence")],
+        # **EVERY SYMMETRIC COMPARISON STILL PASSES**, which is the finding:
+        # `cb_hp_lo` equals `pty_hp_lo` either way, because the defect makes
+        # the party match the model instead of the other way round.
+        [E("test_the_effective_statistic_currently_equals_the_base")]),
+    "empty_slot_skipped": (
+        "break_combat_empty_slot_skipped.py", ["world"],
+        [E("test_an_unoccupied_party_slot_becomes_an_empty_combatant")],
+        [E("test_the_occupied_slots_either_side_are_unaffected")]),
+
     "stats_unvalidated": (
         "break_combat_stats_unvalidated.py", [],
         [Unit("HostBattleCombatValidation")],

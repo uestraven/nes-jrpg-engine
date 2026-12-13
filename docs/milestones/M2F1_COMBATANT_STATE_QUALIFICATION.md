@@ -363,6 +363,69 @@ count is `tools/gate_runner.py --list`, which reconciles the inventory as set
 algebra over test identifiers where missing, duplicated and unexpected are
 each fatal.
 
+### The result
+
+| | |
+|---|--:|
+| tests expected / executed | **1,394 / 1,394** |
+| passed | **1,394** |
+| failed | **0** |
+| errored | **0** |
+| **skipped** | **0** |
+| expected failures / unexpected successes | 0 / 0 |
+| wall clock, 4 workers | 1,843.5 s |
+| parallel efficiency | 0.87 |
+| ROM SHA-256 before and after | `d0f4dab7…`, **unchanged** |
+| verdict | **PASS** |
+
+`evidence/m2f1-combatant-state/gate_1394.log`. **Zero skips is the thing that
+makes this a gate run**: `make test-quick` exists precisely so a development
+loop can skip the three 36,230-frame stability runs and say so, and a run
+reporting `OK (skipped=3)` is not a gate.
+
+**THE GATE WAS RESTARTED ONCE, DELIBERATELY.** The first launch began before
+the nine A13/A15/A16 tests existed, so its inventory would have been 1,385
+against a final tree of 1,394 — and reporting a gate whose inventory predates
+the implementation is the thing §2 of the final direction forbids. It was
+killed three minutes in and relaunched. No result from the abandoned run is
+cited anywhere.
+
+### Authentic Mesen qualification
+
+Pinned Mesen 2.1.1, containerised reference configuration, against the final
+production ROM — the hash is recorded in every item's JSON.
+
+| | |
+|---|--:|
+| items | **48** |
+| checks | **3,325** |
+| **items failed** | **0** |
+
+| item | checks | failed |
+|---|--:|--:|
+| **`world-combat`** (new) | **925** | 0 |
+| `overlay-fixture` | 205 | 0 |
+| `world-battle` | 173 | 0 |
+| `world-overlay` | 58 | 0 |
+| `world-party` | 32 | 0 |
+
+`world-combat` reports `mutating_calls: 0` — the authentic mode guard held, so
+nothing wrote emulated memory, injected state, added a cheat or loaded a save
+state — across 231 frames, **four formation replacements over four
+formations**, with the model re-checked after each. Its captures cover
+exploration, entry, the environment change, all four formations, targeting,
+the animation and the restored exploration frame.
+
+**THE FIRST RUN FAILED TWO ITEMS AND BOTH ARE RETAINED**, in
+`evidence/m2f1-combatant-state/mesen-first-run-failures/`:
+`world-combat` raised `symbol not in the prelude: pty_atk`, because the world
+Lua profile carried only the party symbols M2-D's status panel reads; and
+`overlay-fixture` failed in 1.2 s because its ROM predated `combat.s`, so no
+prelude could be generated for it at all. **Both were defects in the
+qualification machinery, not in the ROM**, whose hash is identical across both
+runs — and the first is `gen_lua_symbols` doing its job rather than letting a
+script read address zero.
+
 ### Where the 100 came from
 
 | count | class | why |
@@ -565,6 +628,19 @@ Assignment 022-C §17. **A partially completed criterion is not reported as
 passed**: three criteria were partial when the matrix was first drafted and
 are recorded in §9.1 with what was added to close them.
 
+**A20, A22 AND A23 WERE BLOCKED AND ARE NOW RESOLVED.** An earlier draft of
+this matrix marked all three PASS from the inventory reconciliation and from
+partial evidence; per the final disposition item 5 they were demoted to
+**BLOCKED** until their runs existed, and the runs have now landed:
+
+| | result |
+|---|---|
+| complete regression gate | **1,394 / 1,394, 0 failed, 0 errored, 0 skipped**, inventory reconciled, artifacts unchanged, 1,843.5 s |
+| authentic Mesen qualification | **48 items, 3,325 checks, 0 items failed** |
+
+Both ran against ROM `d0f4dab7…`, recorded in the gate report and in every
+Mesen item's JSON.
+
 | ID | Criterion | Verdict | Evidence |
 |---|---|---|---|
 | A01 | Candidate B architecture adopted in ordinary production builds | **PASS** | `src/world/battle_entry.s` — the state-driven rule is the production dispatch, adopted at `0248031`; `HostBattleSceneContract`; §2 above |
@@ -578,7 +654,7 @@ are recorded in §9.1 with what was added to close them.
 | A09 | Combat layout occupies exactly 235 bytes | **PASS** | `.assert CBV_SIZE = 235` and `cbv_last = $058C`; `HostCombatOverlayLedger` — 9 tests including no-two-fields-share-a-byte and no-gap |
 | A10 | Remaining 53 overlay bytes preserved | **PASS** | `.assert CBV_SIZE + CBV_SPARE = BOV_SIZE`; the ledger test asserts `bov_last − cbv_last == 53` |
 | A11 | Protected 13-byte unreserved surplus preserved | **PASS** | `tools/resource_report.py` — surplus **13**, VERDICT **HELD**; `test_internal_ram_still_has_documented_headroom` |
-| A12 | All eight combatant slots correctly initialized | **PASS** | `EmulatedCombatInitialization` (13 tests), including the whole-model completeness check by poison difference; the `world-combat` Mesen item on an unrelated emulator |
+| A12 | All eight combatant slots correctly initialized | **PASS** | `EmulatedCombatInitialization` (13 tests) in the gate, including the whole-model completeness check by poison difference; corroborated on an unrelated emulator by **`world-combat`, 925 checks, 0 failed**, which compares the party half against `pty_*` read from the same RAM on the same frame |
 | A13 | Sparse and empty slots handled correctly | **PASS** | enemy half reachable (WARDEN, COLOSSUS leave three slots empty) — `test_an_enemy_slot_beyond_the_formation_is_empty`; party half **injected**, because the shipped roster fills all four slots — `test_an_unoccupied_party_slot_becomes_an_empty_combatant`, `test_the_occupied_slots_either_side_are_unaffected`. See §9.1 |
 | A14 | Independent enemy-instance state established | **PASS** | `test_a_formation_that_repeats_a_definition_gets_independent_instances` — FOUR GRUBS is four instances of one definition, and the test refuses to pass if no authored formation repeats one |
 | A15 | Persistent party HP and MP preserved | **PASS** | `EmulatedCombatPartyPersistence` (4 tests) — entry, replacement and a whole battle, plus the absence of any `cb_mp_*` symbol. See §9.1 |
@@ -586,10 +662,10 @@ are recorded in §9.1 with what was added to close them.
 | A17 | Status, mark, action and round state initialized safely | **PASS** | `test_every_volatile_field_starts_cleared_and_the_mark_is_the_sentinel`, `test_no_action_is_in_flight_and_the_slot_fields_are_the_sentinel`, `test_the_turn_order_is_the_identity_permutation` — and every slot-valued field is `$FF`, not 0, because 0 names a real combatant |
 | A18 | Real bank-5 initialization execution demonstrated | **PASS** | `evidence/m2f1-combatant-state/lifecycle.txt` — window A observed holding **bank 5**, `cb_initialize` executed, **2,156 cycles** at entry and **844** at a replacement; `HostCombatBankDiscipline` |
 | A19 | Existing far-call and NMI constraints preserved | **PASS** | nesting peak **1** across the whole trace; `test_the_initializer_makes_no_far_call` forbids `combat.s` naming `far_call`/`far_bank`/`far_addr` at all; the NMI's call tree is untouched and reads no PRG window |
-| A20 | Overlay acquisition and reconstruction qualified | **PASS** | inherited and re-run: `qualify_scene_lifecycle.py`, `qualify_overlay_ownership.py`, `qualify_overlay_reconstruction.py`, `EmulatedBattleReturnLifecycle`, the `overlay-fixture` Mesen item |
-| A21 | Diagnostic formation replacement correctly synchronized | **PASS** | the frame classification in §4.2; `EmulatedCombatFormationReplacement` (6); the `world-combat` item's repeated-replacement loop; `break_combat_redraw_cleared_early` as the control |
-| A22 | Existing battle interface preserved | **PASS** | `test_emulated_battle` 86 tests unchanged in the gate; the `world-battle` Mesen item's rendered captures of all eight scenes; playback still **26 ANIM frames** (§4.6) |
-| A23 | Complete inherited regression obligations satisfied | **PASS** | §4a — 1,287 + 100 − 2 = **1,394** after the A13/A15/A16 additions, reconciled as set algebra, zero skips |
+| A20 | Overlay acquisition and reconstruction qualified | **PASS** | gate: `EmulatedBattleReturnLifecycle` and `EmulatedOverlay*` inside 1,394/1,394. Mesen: **`overlay-fixture` 205 checks, 0 failed** and `world-overlay` 58/0 — the fixture item **failed on the first run** because its ROM predated `combat.s`, and that failure is retained in `evidence/m2f1-combatant-state/mesen-first-run-failures/` |
+| A21 | Diagnostic formation replacement correctly synchronized | **PASS** | the frame classification in §4.2 and `EmulatedCombatFormationReplacement` (6), both run and observed; `break_combat_redraw_cleared_early` and `break_combat_newform_never_raised` as discriminating controls; `world-combat` drove **four replacements across four formations** with the model re-checked after each |
+| A22 | Existing battle interface preserved | **PASS** | gate: `test_emulated_battle`'s 86 tests inside 1,394/1,394. Mesen: **`world-battle` 173 checks, 0 failed**, with rendered captures of all eight environment/formation scenes. Playback still **26 ANIM frames** (§4.6) |
+| A23 | Complete inherited regression obligations satisfied | **PASS** | **1,394 / 1,394, zero failed, zero errored, ZERO SKIPPED**, inventory reconciled as set algebra with duplicates fatal, artifacts verified unchanged before and after. `evidence/m2f1-combatant-state/gate_1394.log`. §4a reconciles 1,287 + 100 − 2 = 1,394 |
 | A24 | Required negative controls discriminating | **PASS** | §5 — **fourteen of fourteen**, `evidence/m2f1-combatant-state/control_sweep.txt`; §14 requires thirteen |
 | A25 | No observed rendering-enabled writes outside vblank | **PASS** | **0 of 1,308**, and 0 after a partial drain; `evidence/m2f1-combatant-state/water_vblank_full.txt` |
 | A26 | Water-vblank margin at least 100 cycles | **PASS** | **112 cycles**, the minimum across all four workloads, against a threshold of 100 (§4.5) |
