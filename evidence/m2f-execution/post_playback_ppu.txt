@@ -1,0 +1,40 @@
+AFTER a completed playback, baseline vs Candidate B:
+  nametable 0 differing bytes : 0 of 960
+  attribute table             : 0 of 64
+  OAM                         : 24 of 256
+  differing OAM byte indices  : [1, 5, 9, 13, 17, 21, 25, 29, 33, 37, 41, 45, 49, 53, 57, 61]
+  byte roles (i%%4: 0=Y 1=tile 2=attr 3=X): [1]
+
+=== RENDERED MESEN FRAMES, baseline vs Candidate B (022-B.1R section 3)
+Same script, qualify_world_battle.lua, 173 checks and 0 failed on each.
+26 frames captured on each. IDENTICAL crc32: 15. DIFFERING: 11.
+
+IDENTICAL -- every frame captured BEFORE any playback has run:
+    battle-cavern-mixed
+    battle-cavern-warden
+    battle-meadow-colossus
+    battle-meadow-grubs
+    battle-meadow-warden
+    battle-menu
+    battle-targeting
+    iface-all-ally
+    iface-command-briar
+    iface-command-sable
+    iface-restored
+    iface-single-again
+    iface-single-only-cursor
+    iface-target-colossus
+    iface-target-warden
+
+DIFFERING -- every frame captured AFTER at least one playback:
+    battle-cavern-colossus         base C2C62841  candB 38C6DCE8
+    battle-cavern-grubs            base 42E1CA45  candB 661FDAB0
+    battle-meadow-mixed            base 35220B0E  candB 907A0326
+    battle-returned                base 1E6C358C  candB 36411F3D
+    iface-ability                  base E1D71968  candB 35FF7D90
+    iface-all-enemy                base 4188AB34  candB 855EEEF9
+    iface-animation                base D2C780CD  candB 8E91E8F6
+    iface-command-rowan            base 0732534B  candB 5461E3AE
+    iface-command-wren             base DB83079E  candB 4765446F
+    iface-target-ally              base 85C78BE2  candB EFC557A4
+    iface-target-small             base AF5E8A36  candB 328EA177

@@ -534,6 +534,24 @@ def main() -> int:
                             "in the script from the documented font "
                             "contract.")
 
+    # ---- 022-B.1R §3: THE SAME SCRIPT ON CANDIDATE B ----
+    # Rendered Mesen output for the recommended dispatcher, captured by the
+    # SAME script that captures the baseline's, so the two screenshot sets are
+    # frame-for-frame comparable. This is an ISOLATED QUALIFICATION BUILD, not
+    # production: the dispatcher candidates are never linked into the shipped
+    # ROM. The PPU-state comparison of the qualification report §6 is retained
+    # as a SEPARATE oracle -- it reads nametable, attribute and OAM bytes,
+    # where this reads the framebuffer an unrelated emulator actually drew.
+    if want("world-battle-candb"):
+        suite.run_item("qualify_world_battle.lua", "authentic",
+                       name="world-battle-candb", timeout=1800,
+                       rom_name="jrpg-candidate-b", symbols="world",
+                       note="022-B Candidate B, AUTHENTIC, FIXTURE-ISOLATED "
+                            "BUILD: the same battle script as world-battle, "
+                            "run against the state-driven dispatcher so the "
+                            "rendered frames can be compared against the "
+                            "baseline's frame for frame.")
+
     # ---- M2-C persistent party state, a FIFTH ROM target ----
     if want("world-party"):
         suite.run_item("qualify_world_party.lua", "authentic",

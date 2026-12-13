@@ -1,0 +1,33 @@
+AUTHORITATIVE FINAL NEGATIVE-CONTROL RECORD -- 022-B section 10
+Consolidated per 022-B.1R section 2. The initial NOT PROVEN evidence is
+retained in negative_controls_first_sweep.txt and is NOT replaced.
+
+control first sweep final
+---------------------------------------------------------------------------
+res_bank_wrong             DISCRIMINATING   DISCRIMINATING   must-fail named 'is bank 1, want 6'
+res_bank_stale             NOT PROVEN       DISCRIMINATING   must-fail named 'is bank 6, want 1'
+dispatch_every_frame       NOT PROVEN       DISCRIMINATING   must-fail named 'never left'
+dispatch_two_far_calls     DISCRIMINATING   DISCRIMINATING   must-fail named 16 tests failed as required
+latch_absent               DISCRIMINATING   DISCRIMINATING   must-fail named 'PROBLEM'
+latch_not_cleared          DISCRIMINATING   DISCRIMINATING   must-fail named 'PROBLEM'
+playback_input_deferred    DISCRIMINATING   DISCRIMINATING   must-fail named 'DEFERRED'
+publication_stale          NOT PROVEN       DISCRIMINATING   must-fail named 'PROBLEMS'
+animation_cadence          NOT PROVEN       DISCRIMINATING   must-fail named 'CADENCE FAIL'
+
+FINAL: 9 of 9 DISCRIMINATING.
+
+Four were NOT PROVEN in the first sweep and all four were holes in the
+ORACLES, not weak controls -- the defects were real and the tools were
+watching them happen while exiting 0. What changed:
+  dispatch_every_frame   a playback that never completes now FAILS
+  animation_cadence      the same
+  publication_stale      publication is now sampled in the two frames
+                         immediately after a phase change; settled
+                         frames cannot see a stale publication
+  res_bank_stale         the control now removes BOTH window-B restores;
+                         removing one of two independent guards proved
+                         only that the other one works
+
+Every patch applied. Every must-fail named its intended assertion rather
+than merely exiting non-zero. Every must-pass key selected a non-zero
+number of tests (16, or 5 for HostApprovedFadeRamp).

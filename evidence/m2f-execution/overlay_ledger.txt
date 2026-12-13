@@ -1,0 +1,20 @@
+BYTE-LEVEL OVERLAY LEDGER -- recomputed component by component
+
+  per-combatant arrays, 20 x 8        160   (20 items)
+  cb_order                              8   (1 item)
+  cb_vis_pose                           8   (1 item)
+  act_tseq                              8   (1 item)
+  round/turn singletons                 3   (3 items)
+  action singletons                    14   (14 items)
+  the three execution guards            3   (3 items)
+  arithmetic scratch                   12   (2 items)
+  RNG                                   5   (2 items)
+  presentation                         14   (12 items)
+  --------------------------------------------
+  TOTAL                               235
+  overlay capacity                    288
+  SPARE                                53
+
+022-A.1's section 6 table listed components summing to 239 while
+claiming 235, and its 'presentation 17' and 'per-combatant 152' rows
+were both wrong. Recomputed: the figure IS 235, and now the rows add up.

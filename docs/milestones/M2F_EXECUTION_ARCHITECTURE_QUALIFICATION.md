@@ -339,6 +339,62 @@ the static layout does not depend on time.
 > presentation animation duration are separated and reported separately, as
 > the interim direction requires.
 
+### 6.2a Rendered Mesen output — baseline and Candidate B (022-B.1R §3)
+
+**Independent-emulator evidence, pinned Mesen 2.1.1, production-authentic
+driving.** `qualify_world_battle.lua` — the **same script** on both ROMs, so
+the frames are comparable one for one. It captures command selection, ability
+selection, targeting (single, all-target, ally and each enemy), **animation
+playback**, every environment and formation, and **battle restoration**.
+
+| | items | checks | failed | frames captured |
+|---|--:|--:|--:|--:|
+| baseline (relocation build) | 1 | **173** | **0** | 26 |
+| **Candidate B** | 1 | **173** | **0** | 26 |
+
+Evidence: `mesen_world_battle_baseline.log`,
+`mesen_world_battle_candidate_b.log`, with the PNGs under
+`build/evidence/authentic/`.
+
+**15 of 26 frames are crc32-identical; 11 differ — and the split is not
+arbitrary.** Every identical frame is captured **before any playback has run**;
+every differing frame is captured **after at least one**.
+
+> **THE DIFFERENCE IS THE PARTY'S IDLE-ANIMATION PHASE, AND IT IS MEASURED
+> RATHER THAN ASSUMED.** Comparing the two builds' PPU state **after a
+> completed playback** [MEASURED, `post_playback_ppu.txt`]:
+>
+> | | differing bytes |
+> |---|--:|
+> | nametable 0 | **0 of 960** |
+> | attribute table | **0 of 64** |
+> | OAM | **24 of 256** |
+>
+> **All 24 differing OAM bytes are at index `i mod 4 == 1` — the TILE byte.**
+> Not one Y, attribute or X byte differs. So the party sprites are at
+> **identical positions** with **identical palettes and flips**, showing a
+> **different frame of the same walk cycle**: 24 bytes is exactly the four
+> 16×24 members at six sprites each.
+>
+> Candidate B inserts 4 frames before playback begins, so after a playback the
+> absolute frame number — and therefore the idle-animation phase — is offset
+> by four. **This is the bounded resolution window being visible in a
+> screenshot, not a rendering or layout difference.**
+
+**§6's PPU-state comparison is retained as a separate oracle**, as §3 requires.
+The two answer different questions: §6 reads nametable, attribute and OAM bytes
+from a software model and found **0 OAM differences** across eight settled menu
+scenes; this reads the framebuffer **an unrelated emulator actually drew**, and
+found the animation phase that §6's settled sampling could not reach. **Neither
+substitutes for the other, and the second is what caught the phase offset.**
+
+**A limitation, stated:** "baseline" here is the **relocation-only** build
+(`1da1f31d…`), which is the reference every candidate comparison in this report
+uses. Rendered Mesen output for the **accepted M2-E ROM** (`3a78f482…`) is not
+captured, because its linker map and debug file are not in this tree; the
+relocation's equivalence to it rests on §7's banking qualification, the
+byte-identical CHR and the 86 passing emulated battle tests.
+
 ### 6.3 Publication
 
 | | `oam_dirty` longest run across frame boundaries | queue peak |
@@ -528,8 +584,13 @@ any build: 9 of 9 apply exactly once.**
 
 **Every patch applied. Every must-fail named its intended assertion rather
 than merely exiting non-zero. Every must-pass key selected a non-zero number
-of tests.** Evidence: `negative_controls_first_sweep.txt` (which retains the
-four initial NOT PROVEN results) and `negative_controls_rerun.txt`.
+of tests** — 16, or 5 for `HostApprovedFadeRamp`.
+
+**The authoritative final record is
+`evidence/m2f-execution/negative_controls_final.txt`**, which carries both
+columns side by side. **The initial NOT PROVEN evidence is retained, not
+replaced**: `negative_controls_first_sweep.txt` holds the first sweep verbatim
+and `negative_controls_rerun.txt` the four re-runs.
 
 ### 10.3 Four controls initially proved nothing, and all four were my oracles
 
@@ -559,10 +620,19 @@ All figures **[MEASURED]** unless marked.
 |---|---|---|---|
 | **input latency, internal** | 0 frames | **0 or 1** — 1 on half of presses | **0 frames** |
 | **input latency, visible** | 1 frame | **1 or 2** — 2 on half of presses | **1 frame** |
-| **lost eligible input events** | 0 | **0** | **0** |
-| **duplicate input events** | 0 | **0** | **0** |
-| **incorrectly deferred input** | 0 | **0** | **0** |
+| **lost eligible input events — ISOLATED single-edge trials** | 0 of 24 | 0 of 24 | 0 of 24 |
+| **lost eligible input events — ORDERED sequences** | **0** | **2 PRESSES DROPPED** — a confirm and a cancel | **0** |
+| **duplicate input events** | 0 | 0 | 0 |
+| **incorrectly deferred input** | 0 | 0 | 0 |
 | **ordered interaction semantics** | reference | **FAILS 4 of 5 sequences** | **matches all 5** |
+
+> **THE TWO LOSS ROWS MUST BE READ TOGETHER.** Candidate A loses **zero**
+> isolated single-frame edges — that row is a genuine pass and it is also the
+> row most likely to be misread. Its latch preserves every *button bit*. What
+> it does not preserve is *order*, and two of the five ordered sequences
+> therefore **lose a press outright**: `direction then confirm` drops the
+> confirm and `confirm then cancel` drops the cancel. **A single-edge loss
+> count of 0 is not evidence that input is not lost.**
 | presentation cadence | every frame | **every other frame** | **every frame of every interactive phase** |
 | **animation timing** | 26 presentation frames | **58 playback frames — more than doubles** | **26 presentation + 4 resolution** |
 | nametable / attribute equality, 8 scenes | reference | 0 / 0 | **0 / 0** |
@@ -614,9 +684,44 @@ correctness and presentation fidelity**, where the difference is not marginal.
 | the relocation's two `mmc3_set_prg_b` calls | **63 (fixed)** | **+10** | **implemented**; authorization requested |
 | Candidate B's dispatcher | **63 (fixed)** | **+58** | isolated build only; **authorization requested if B is adopted** |
 | **total if B is adopted** | **63** | **+68** | |
-| bank 63 after | — | **4,295 of 8,192** | 3,826 free, two runs |
+| bank 63 after | — | **4,295 of 8,192** | **3,826 unused — see below** |
 | bank 5 combat execution | 5 (switchable) | 51 (probe only) | no fixed-bank implication |
 | bank 6 battle resources | 6 (switchable) | 3,365 | no fixed-bank implication |
+
+### 13.1 The bank-63 arithmetic, reconciled
+
+**4,295 and 3,826 do not sum to 8,192, and the missing 71 bytes are
+allocated.** [MEASURED, Candidate B's own map]
+
+| | range | bytes |
+|---|---|--:|
+| `CODE` | `$E000–$E5D4` | 1,493 |
+| `RODATA` | `$E5D5–$E614` | 64 |
+| `WORLD2` | `$E615–$F00F` | 2,555 |
+| `WORLDRO2` | `$F010–$F0C6` | 183 |
+| **subtotal — what the ledger's "bank 63" row counts** | | **4,295** |
+| `DMCSAMPLE` | `$FF00–$FF40` | **65** |
+| `VECTORS` | `$FFFA–$FFFF` | **6** |
+| **total allocated** | | **4,366** |
+| **total unused** | | **3,826** |
+
+**The 71 bytes are `DMCSAMPLE` (65) and `VECTORS` (6)** — both allocated at
+fixed addresses near the top of the bank, and both excluded from the ledger's
+world-code row because they are not world code.
+
+**Total unused capacity and usable free runs happen to be equal here, and that
+is not guaranteed:**
+
+| free run | range | bytes |
+|---|---|--:|
+| run 1 | `$F0C7–$FEFF` | **3,641** |
+| run 2 | `$FF41–$FFF9` | **185** |
+| **total in runs** | | **3,826** |
+
+So **nothing is stranded** in Candidate B's layout: every unused byte is in one
+of two contiguous runs. But `DMCSAMPLE` and `VECTORS` **fragment** the bank,
+and a future allocation larger than 3,641 bytes would not fit despite 3,826
+being free. **The usable figure is the largest run, 3,641 — not 3,826.**
 
 **Qualifying a candidate does not approve its fixed-bank cost** — §3 is
 explicit, and this request is separate from the qualification result.
@@ -691,5 +796,78 @@ emulator upgrade.
 combat mechanics. No new CHR. No merge, tag, history rewrite or publication.**
 `main` is untouched at the accepted revision; all work is on
 **`m2f-execution`**.
+
+---
+
+## 17. 022-B.1R closeout record
+
+The Milestone Manager accepted `429e822` for review, recommended **Candidate
+B**, rejected Candidate A, and set five closeout requirements. All five are
+complete. **No ROM changed**, so no qualification result was invalidated:
+
+| | SHA-256 | status |
+|---|---|---|
+| relocation-only production ROM | `1da1f31d…` | **unchanged** |
+| Candidate A | `05ce6324…` | **unchanged** |
+| Candidate B | `1e8b39d8…` | **unchanged** |
+| accepted M2-E | `3a78f482…` | preserved, untouched |
+
+### §1 — specification consistency: nine corrections, in the addendum
+
+| # | correction |
+|--:|---|
+| 1 | **§1.5's primary guard was per combatant and is now per ENTRY.** It would have suppressed hits 2 and 3 of a three-hit attack. Three guards now: `act_entry_done` (per entry), `act_res_done` (per combatant per action), `act_sec_done` (**per recipient per entry**, so secondary-effect completion cannot suppress a later primary hit) |
+| 2 | **One per-target Resonance evaluation guard**, consumed on the first successful qualifying hit **whatever the outcome** — including when neither a reaction nor an application occurs. It replaces two masks and makes rule 2 automatic |
+| 3 | **All five per-entry `act_flags` bits are cleared per entry** — `critical` and `reaction` were missing, and a stale `reaction` bit would both scale a later entry and re-run secondary effects |
+| 4 | **Status before mark, throughout** — §2.1's draw protocol listed mark first, contradicting §2.2 |
+| 5 | **Initiative is TWO draws per combatant per round**, reconciled in §2.1 and §3.5 |
+| 6 | **Initiative clamped `[1, 255]`** at both ends; the formula showed only the upper |
+| 7 | **Index bias quantified**: a 3-bit tie left **0.47–2.50%** of rounds index-decided. **Recommended: a full-byte draw**, under **0.08%**, at **zero cost** — `cb_tie` is already a byte and `rng_next()` needs no rejection sampling |
+| 8 | **Intermediate clamps are UPPER-bound only, `[0, 9999]`**; the minimum of 1 is applied **once, last**. The earlier `[1, 9999]` contradicted that |
+| 9 | **The ledger recomputed component by component.** Its rows summed to **239** against a stated 235, with two rows wrong. The total **is** 235 of 288, 53 spare, and the rows now add to it |
+
+### §2 — qualification record
+
+* The comparative table **splits the loss row**: Candidate A loses **0 of 24
+  isolated single-frame edges** *and* **drops 2 presses in ordered sequences**,
+  with a note that a single-edge count of 0 is not evidence input is not lost.
+* **The bank-63 arithmetic is reconciled** (§13.1): the missing 71 bytes are
+  `DMCSAMPLE` (65) and `VECTORS` (6). Total unused **3,826**; the **largest
+  usable run is 3,641**, and that is the figure a future allocation must fit.
+* **An authoritative final control record** is
+  `negative_controls_final.txt`, carrying both columns; the initial NOT PROVEN
+  evidence is **retained, not replaced**.
+* **The Executive guide's two superseded statements are corrected** — it said
+  playback lasts the same time on all four builds (false: A is 26 → 58) and
+  that A costs "one extra frame" (it costs one on **half** of presses **and can
+  drop a press**).
+
+### §3 — rendered presentation evidence
+
+§6.2a. Both builds, same script, **173 checks and 0 failed each**, 26 frames
+each. The 11 differing frames are the party's **idle-animation phase**, proved
+by 0 nametable and 0 attribute differences with all 24 OAM differences at the
+**tile byte only**. The PPU-state comparison is retained as a separate oracle.
+
+### §4 — resource metadata
+
+`docs/milestones/M2F_RESOURCE_METADATA_CORRECTIONS.md` carries the **exact
+proposed JSON** for `prg_bank_roles` and `chr_unit_roles`.
+**`config/engine-demo.json` is unmodified** — the corrections are prepared, and
+applying them is left for approval. No allocation policy changed and no
+resource was allocated.
+
+### §5 — authorization request, retained
+
+| item | bank | bytes |
+|---|---|--:|
+| resource relocation | 63 (fixed) | **+10** |
+| Candidate B dispatcher | 63 (fixed) | **+58** |
+| **total cumulative bank-63 increase** | | **+68** |
+
+**The four-frame synthetic workload is not a permanent combat requirement** —
+stated in §4, §5 of the addendum and §12 here.
+
+---
 
 **Stopping at the execution architecture qualification gate.**

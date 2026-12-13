@@ -41,11 +41,32 @@ about thirty seconds.
 
 ## What to look for
 
-**The question is responsiveness.** Candidate A deliberately gives the battle
-screen half the frames; Candidate B gives it every frame while you are
-choosing. The engineering measurements say A costs one frame of input latency
-and B costs none — **this package exists to find out whether that is something
-you can feel.**
+**The question is responsiveness — and the measurements have since gone
+further than they had when this guide was first written.** Candidate A
+deliberately gives the battle screen half the frames; Candidate B gives it
+every frame while you are choosing.
+
+> **TWO STATEMENTS IN THE FIRST VERSION OF THIS GUIDE ARE NOW SUPERSEDED BY
+> MEASUREMENT.**
+>
+> It said *"the measurements say playback lasts the same wall-clock time on all
+> four"*. **That is false for Candidate A.** Measured: the attack animation
+> takes **26 frames on the baseline and 58 on Candidate A** — more than twice
+> as long — because A advances every scene-side timer at half rate. Candidate B
+> is 26 presentation frames plus a bounded 4-frame pause before the animation
+> starts.
+>
+> And it said A costs *"one extra frame of latency"*. Measured more precisely:
+> A costs **one extra frame on about half of all presses** — whichever land on
+> a frame the battle screen is not running — and, more seriously, **it can drop
+> a press entirely** when two different buttons are pressed on consecutive
+> frames. Pressing a direction and then A quickly loses the A; pressing A and
+> then B loses the B.
+>
+> **So Candidate A is already recommended against on measured evidence.** This
+> package is still worth playing: what the measurements cannot tell us is
+> whether Candidate B's 4-frame pause before an animation, or its unchanged
+> feel elsewhere, reads as right to you.
 
 Play `00` or `01` first to set your expectation, then `02`, then `03`.
 
@@ -64,15 +85,20 @@ Play `00` or `01` first to set your expectation, then `02`, then `03`.
 
 **The two things most worth your attention:**
 
-1. **A single, deliberate tap.** This is where Candidate A is theoretically
-   weakest: a press made on a frame the battle screen is not running has to be
-   remembered. The measurements say it is remembered correctly — but a
-   measurement of "the edge was not lost" is not the same as "it felt
-   immediate".
-2. **Animation duration.** Candidate A runs the scene every other frame, so a
-   timer counted in scene frames would run at half speed. The measurements say
-   playback lasts the same wall-clock time on all four; if an animation feels
-   slower on `02`, that is a finding and the measurements missed it.
+1. **Two buttons in quick succession** — a direction then A, or A then B. This
+   is where Candidate A is measurably broken: it remembers *which* buttons you
+   pressed but not the *order*, and the battle screen acts on only one of them
+   per frame, so one press is discarded. On `02` this should be reproducible by
+   hand; on `00`, `01` and `03` it should never happen.
+2. **The pause before an attack animation on `03`.** Candidate B spends four
+   frames computing before the animation begins — about a fifteenth of a
+   second, in a moment that already ignores your input. The measurements say
+   the animation itself then runs at exactly the baseline's speed. **If that
+   pause is noticeable, that is a finding the measurements cannot make for
+   us.**
+
+On `02`, the attack animation taking roughly twice as long is **expected** and
+measured; it is not something to hunt for.
 
 **Known and unchanged from the baseline:** villagers return to their starting
 positions after a battle; the Resonance indicator is absent; enemies do not

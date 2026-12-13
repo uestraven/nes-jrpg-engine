@@ -1,0 +1,30 @@
+[world-battle-candb] authentic: exit 0 (all assertions passed), 173 checks, 0 failed, 3.9s
+   blob battle-cavern-colossus: 3594 bytes crc32=38C6DCE8
+   blob battle-cavern-grubs: 3540 bytes crc32=661FDAB0
+   blob battle-cavern-mixed: 3688 bytes crc32=E991F4EF
+   blob battle-cavern-warden: 3589 bytes crc32=04249E3B
+   blob battle-meadow-colossus: 3759 bytes crc32=7AE82077
+   blob battle-meadow-grubs: 3654 bytes crc32=D2FC191E
+   blob battle-meadow-mixed: 3817 bytes crc32=907A0326
+   blob battle-meadow-warden: 3731 bytes crc32=30AE3FFA
+   blob battle-menu: 3689 bytes crc32=5461E3AE
+   blob battle-returned: 3962 bytes crc32=36411F3D
+   blob battle-targeting: 3695 bytes crc32=3C2AA77C
+   blob iface-ability: 3586 bytes crc32=35FF7D90
+   blob iface-all-ally: 3736 bytes crc32=980AA492
+   blob iface-all-enemy: 3633 bytes crc32=855EEEF9
+   blob iface-animation: 3617 bytes crc32=8E91E8F6
+   blob iface-command-briar: 3704 bytes crc32=2EEDF546
+   blob iface-command-rowan: 3689 bytes crc32=5461E3AE
+   blob iface-command-sable: 3690 bytes crc32=6164C2CB
+   blob iface-command-wren: 3713 bytes crc32=4765446F
+   blob iface-restored: 3664 bytes crc32=B67506C1
+   blob iface-single-again: 3690 bytes crc32=85C78BE2
+   blob iface-single-only-cursor: 3687 bytes crc32=EFC557A4
+   blob iface-target-ally: 3687 bytes crc32=EFC557A4
+   blob iface-target-colossus: 3812 bytes crc32=8E65164D
+   blob iface-target-small: 3682 bytes crc32=328EA177
+   blob iface-target-warden: 3723 bytes crc32=0EC86078
+
+1 items, 173 checks, 0 items failed
+summary written to build/evidence/qualification-summary.json
