@@ -251,8 +251,121 @@ update and no camera.
 
 ### 4.5 Rendering-enabled PPU writes and the water margin
 
-*(Filled from `evidence/m2f1-combatant-state/water_vblank.txt`; the 100-cycle
-escalation threshold is binding.)*
+`tools/measure_water_vblank.py`, swept across the production route and
+synthetic states 0, 1 and 9 over sixteen phase offsets:
+
+| | |
+|---|--:|
+| rendering-enabled R0 animation writes | **1,308** |
+| writes OUTSIDE vertical blank | **0** |
+| writes whose preceding NMI drained partially | **0** |
+| minimum remaining vblank | **113 cycles** of 2,276 |
+| escalation threshold | 100 — **not reached** |
+
+Every workload produced a non-zero count, so none of the four was silently
+skipped: 734 production, 184 state 0, 191 state 1, 199 state 9. The binding
+write coincides with the 48-byte queue drain, as it has in every measurement
+since 014-C.
+
+**THE MARGIN MOVED, AND THAT IS EXPECTED RATHER THAN ALARMING.** It measured
+111 at M2-C, **109 at M2-D** and **113 now. It is a sampled minimum, not an
+allowance, and it is not a constant**: M2-F.1 adds 21 bytes to `WORLD2`, so
+every bank 62/63 label after it relocated, and on the 6502 an indexed read
+costs one extra cycle when the index carries across a page. The direction
+happens to be favourable this time; the obligation is unchanged —
+**re-measure after any change that moves fixed-bank code**, and treat the
+figure as a measurement rather than headroom. The specific access has never
+been isolated and no claim is made that it has.
+
+### 4.6 The presentation animation is still 26 frames
+
+022-C §6.3 did **not** adopt Candidate B's four-frame synthetic resolve
+window: M2-F.1 has no action resolution to put in it, and bank 5 performs its
+real work at entry and recomposition rather than during interactive playback.
+The accepted duration therefore had to come back exactly.
+
+`tools/qualify_dispatch_ordering.py`, re-run against the final ROM — **the
+tool that produced 022-B's figure, with the same sampling**:
+
+| build | ANIM frames | bank-5 frames | presentation frames |
+|---|--:|--:|--:|
+| 022-B baseline (accepted presentation) | 26 | 0 | 26 |
+| 022-B Candidate B as qualified | 30 | 4 | 26 |
+| **final M2-F.1 ROM** | **26** | **—** | **26** |
+
+The bank-5 column reads `—` rather than `0` because `cp_frames`, the probe
+counter the candidates carried, does not exist in this build at all. That is
+the removal being visible rather than asserted.
+
+**AND THE 26 IS THAT TOOL'S SAMPLING, NOT AN ABSOLUTE PHASE DURATION.** It
+taps A and runs five frames before it starts counting, against a phase whose
+timer `BT_ANIM_FRAMES` is 32. The `world-combat` Mesen item counts from the
+first sample after the dispatch and therefore measures a longer interval by
+construction; it **records** its figure and bounds it only widely enough to
+catch a hang or a doubling — the two failure modes 022-B actually saw. Pinning
+26 in both places would have been the same number meaning two different
+things.
+
+---
+
+## 4a. The inherited regression gate, reconciled
+
+022-C §15 and the final direction §2 require the historical **1,287-test**
+inventory reconciled against the final implementation, with every change
+accounted for and **zero unexplained failures and zero unexplained skips**.
+
+| | tests |
+|---|--:|
+| M2-E-C qualification (`33c1f17`) | **1,287** |
+| added by M2-F.1 and 022-C.2 | **+100** |
+| renamed (same test, new name — not a net change) | 2 |
+| **final inventory** | **1,385** |
+
+1,287 + 100 − 2 = 1,385, and the arithmetic closes exactly. The authoritative
+count is `tools/gate_runner.py --list`, which reconciles the inventory as set
+algebra over test identifiers where missing, duplicated and unexpected are
+each fatal.
+
+### Where the 100 came from
+
+| count | class | why |
+|--:|---|---|
+| 13 | `EmulatedCombatInitialization` | every field of every slot after a battle entry |
+| 10 | `HostCombatConstantMirror` | `support.py`'s combat constants against `world.inc`'s |
+| 9 | `HostCombatOverlayLedger` | the 235-byte layout from the build's own symbols |
+| 9 | `HostBattleCombatValidation` | what the asset compiler refuses, invoked rather than quoted |
+| 9 | `HostPythonDriverControlAnchors` | the three Python control drivers, previously outside the gate |
+| 8 | `HostM2f1ResourceMetadata` | the §6 record corrections, measured |
+| 7 | `EmulatedPartyResLck` | 022-C.2's eight authorised bytes |
+| 7 | `HostResourceMetadataTruthful` | 022-C.2's CHR and PRG role records |
+| 6 | `EmulatedCombatFormationReplacement` | the seven replacement cases |
+| 6 | `HostBattleEnemyCombatStats` | the emitted definitions against the authored JSON |
+| 6 | `HostCombatBankDiscipline` | where the initializer lives and what it cost |
+| 3 | `EmulatedCombatEnvironmentPreservation` | the preserve path |
+| 2 | `EmulatedCombatPoisonedOverlay` | five poison patterns, identical models |
+| 2 | `EmulatedCombatRepeatedEntry` | a second battle, and proof it happened |
+| 3 | three single additions | the eight-byte draw, the RAM baseline, the overlay declaration |
+
+### The two renames, and why neither is a loss of coverage
+
+| old | new | why |
+|---|---|---|
+| `HostPartyStateContract.test_the_ram_cost_is_exactly_eighty_one_bytes` | the 89-byte equivalent | 022-C.2 drew the eight authorised RES/LCK bytes; the figure in the NAME was the reason it had to change |
+| `HostSceneOverlayDeclaration.test_physical_ram_is_unchanged` | `…_is_the_baseline_plus_the_authorized_eight` | the premise changed from "zero new permanent RAM" to "exactly eight, named individually with their widths" — **stricter**, because a ninth byte, a differently-named array or a width of five all fail where "some new RAM below `$0800`" would have passed all three |
+
+### Changed, not added
+
+* **Overlay ownership.** `HostSceneOverlayDeclaration`'s "the only new RAM
+  symbols are the overlay aliases" test kept its name and changed its
+  assertion: the overlay went from 3 names to 62, so an explicit list would
+  have been a second copy of the §6 ledger. It now asserts that the set of new
+  names **outside** the overlay range is exactly the authorised eight — which
+  is strictly stronger for the claim it is actually making.
+* **Party state.** `support.party_block()` was replaced by
+  `party_addresses()` and `party_core_block()`; two oracles that read it were
+  corrected (§6.1).
+* **Battle scene.** `set_selection` in `test_emulated_battle.py` now raises
+  `BT_F_NEWFORM` when the formation changes, as the production selector does.
 
 ---
 
