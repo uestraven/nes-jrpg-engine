@@ -137,11 +137,36 @@ outcome**:
 | the entry **missed** | no — the evaluation was never reached |
 | the entry was **fully negated** | no — likewise |
 
-**Setting it unconditionally is what makes rule 2 automatic.** Reaction and
-application are both inside one evaluation for one combatant, so an action that
-consumes a mark cannot reach the application step again for that target — there
-is no second evaluation to reach it from. Rule 2 stops being a separate check
-that could be forgotten.
+> **THE GUARD PREVENTS A LATER EVALUATION. IT DOES NOT SUPPRESS THE STEPS OF
+> THE EVALUATION THAT SET IT.** **[BINDING clarification, 022-B.1R supplement
+> §2.]** `act_res_done` is set **on entry to** the evaluation, and the
+> reaction and application steps **of that same evaluation then run
+> normally** — the bit is read only by a *subsequent* entry deciding whether to
+> evaluate at all.
+>
+> Written out, so there is no ambiguity about which test sees what:
+>
+> ```
+> ; stage 12, for combatant T
+> if bit(T) in act_res_done:  goto show      ; a LATER entry: no evaluation
+> act_res_done |= bit(T)                     ; claim the evaluation
+> ; --- everything below belongs to THIS evaluation and is NOT gated on
+> ; --- act_res_done, which has just been set
+> if reaction_qualifies(T):
+>      consume the mark; scale the magnitude      ; rule 1
+> else:
+>      roll the application                       ; may set or refresh a mark
+> ```
+>
+> **A reading in which the newly-set bit suppressed the application step would
+> make an unmarked target unmarkable** — the first qualifying hit would claim
+> the evaluation and then refuse to use it. That is the opposite of the intent.
+
+**Rule 2 is a consequence of the `if`/`else`, not of the guard.** Reaction and
+application are the two branches of **one** evaluation, so an action that
+consumes a mark takes the first branch and never reaches the application
+step — and there is no second evaluation to reach it from. Rule 2 stops being a
+separate check that could be forgotten.
 
 **It also closes a hole in the earlier design**: with two masks set only by
 their own steps, an entry that qualified but did nothing left both clear, so a
@@ -217,9 +242,18 @@ roll, a multi-hit draws per entry. What is fixed is the **order**:
    it two, and both statements are reconciled to two here.**
 2. **per entry, in stage order** — accuracy (5) → critical (7, only if the hit
    landed) → **status (12a, only if the target is alive and not immune)** →
-   **mark application (12b, only if `act_res_done` is clear and the action
-   qualified)**. **022-A.1 listed mark before status, which contradicts §2.2;
-   status is first.**
+   **mark application (12b, only if THIS entry CLAIMED the evaluation and no
+   reaction fired)**. **022-A.1 listed mark before status, which contradicts
+   §2.2; status is first.**
+
+   > **THE MARK-APPLICATION DRAW CONDITION IS "THIS ENTRY CLAIMED THE
+   > EVALUATION", NOT "`act_res_done` IS CLEAR"** — 022-B.1R supplement §2.
+   > By the time the application step runs, the claiming entry has **already
+   > set** the bit (§1.5a), so a condition phrased as "`act_res_done` is clear"
+   > would be false for the very entry entitled to roll, and **no mark would
+   > ever be applied**. The draw happens when: the entry claimed the
+   > evaluation, **and** no reaction fired (rule 2), **and** the ability
+   > carries a mark, **and** the target is still alive.
 3. **AI selection** — exactly one draw per enemy turn; **two** for a confused
    actor (ability class, then target).
 4. **rejection redraws are part of the draw**, not separate events.

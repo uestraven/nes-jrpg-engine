@@ -552,6 +552,24 @@ def main() -> int:
                             "rendered frames can be compared against the "
                             "baseline's frame for frame.")
 
+    # ---- 022-B.1R SUPPLEMENT §1: THE ACCEPTED M2-E ROM ITSELF ----
+    # The accepted artifact is PRESERVED, not rebuilt, so its map and debug
+    # file are not in the tree; the supplement asks for them to be recovered
+    # through an isolated reproducible build of e1b1758 and for the SAME
+    # rendering qualification to run against it. That is what distinguishes
+    # "the relocation changed nothing visible" from "the relocation was never
+    # compared".
+    if want("world-battle-accepted"):
+        suite.run_item("qualify_world_battle.lua", "authentic",
+                       name="world-battle-accepted", timeout=1800,
+                       rom_name="jrpg-accepted-m2e", symbols="world",
+                       note="THE ACCEPTED M2-E ROM 3a78f482..., rebuilt "
+                            "byte-identically from e1b1758 in an isolated "
+                            "worktree. The same battle script as "
+                            "world-battle and world-battle-candb, so all "
+                            "three rendered sets are comparable frame for "
+                            "frame.")
+
     # ---- M2-C persistent party state, a FIFTH ROM target ----
     if want("world-party"):
         suite.run_item("qualify_world_party.lua", "authentic",

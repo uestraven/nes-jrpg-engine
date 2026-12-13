@@ -1,0 +1,42 @@
+THREE-WAY RENDERED FRAME COMPARISON -- same script, pinned Mesen 2.1.1
+
+  accepted M2-E 3a78f482...  : 26 frames
+  relocation-only 1da1f31d...: 26 frames
+  Candidate B 1e8b39d8...    : 26 frames
+
+  accepted vs relocation-only : 2 of 26 frames DIFFER
+  accepted vs Candidate B     : 9 of 26 frames DIFFER
+  relocation-only vs Cand B   : 11 of 26 frames DIFFER
+
+  accepted vs relocation-only, differing:
+    battle-cavern-colossus         acc 38C6DCE8  rel C2C62841
+    iface-command-rowan            acc 5461E3AE  rel 0732534B
+
+  accepted vs Candidate B, differing (9):
+    battle-cavern-grubs            acc 42E1CA45  candB 661FDAB0
+    battle-meadow-mixed            acc 35220B0E  candB 907A0326
+    battle-returned                acc 1E6C358C  candB 36411F3D
+    iface-ability                  acc E1D71968  candB 35FF7D90
+    iface-all-enemy                acc 4188AB34  candB 855EEEF9
+    iface-animation                acc D2C780CD  candB 8E91E8F6
+    iface-command-wren             acc DB83079E  candB 4765446F
+    iface-target-ally              acc 85C78BE2  candB EFC557A4
+    iface-target-small             acc AF5E8A36  candB 328EA177
+
+  Is the accepted-vs-B difference set the SAME as rel-vs-B? NO -- {'iface-command-rowan', 'battle-cavern-colossus'}
+OAM TILE-BYTE STATES visited over 48 consecutive post-playback frames
+
+  accepted      4 distinct states
+  relocation    4 distinct states
+  candidate-b   4 distinct states
+
+  relocation   states also seen in accepted: 4 of 4 ; unique to it: 0
+  candidate-b  states also seen in accepted: 4 of 4 ; unique to it: 0
+
+  >>> ALL THREE BUILDS VISIT THE IDENTICAL SET OF SPRITE STATES.
+      The difference between any two captures is WHICH state the
+      screenshot caught, i.e. PHASE -- not content.
+ACCEPTED M2-E vs RELOCATION-ONLY, after a completed playback:
+  nametable 0          0 of 960 differ
+  attribute table      0 of 64 differ
+  OAM                  0 of 256 differ

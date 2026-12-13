@@ -870,4 +870,122 @@ stated in §4, §5 of the addendum and §12 here.
 
 ---
 
+## 18. 022-B.1R supplement — the exact accepted-baseline comparison
+
+### 18.1 The isolated reproducible build
+
+`tools/isolated_build.sh e1b17584b4de61463b1fab829e3db07bc40af694` in its own
+detached worktree, leaving the repository's `build/` untouched:
+
+| | |
+|---|---|
+| ROM SHA-256 | **`3a78f48201cce2ed00aa0b196156a997626a8f5ace00d2b54151de91b6f2b1ba`** |
+| **matches the accepted value** | **yes, exactly** |
+| size | 786,448 bytes |
+| recovered | the linker map **and** the debug symbols |
+
+[MEASURED, `evidence/m2f-execution/isolated_build_accepted.log`] So §6.2a's
+stated limitation — "rendered Mesen output for the accepted M2-E ROM is not
+captured" — **is now closed**.
+
+### 18.2 Three-way rendered comparison
+
+The **same** script, `qualify_world_battle.lua`, pinned Mesen 2.1.1,
+production-authentic driving, on all three ROMs. **173 checks and 0 failed on
+each; 26 frames captured from each.**
+
+| comparison | frames differing of 26 |
+|---|--:|
+| **accepted M2-E vs relocation-only** | **2** |
+| accepted M2-E vs Candidate B | 9 |
+| relocation-only vs Candidate B | 11 |
+
+### 18.3 Did the relocation introduce a rendered difference?
+
+**Two frames differ**, and the question the supplement asks has to be answered
+about those two rather than waved past:
+
+| frame | accepted | relocation-only | Candidate B |
+|---|---|---|---|
+| `battle-cavern-colossus` | `38C6DCE8` | `C2C62841` | **`38C6DCE8`** |
+| `iface-command-rowan` | `5461E3AE` | `0732534B` | **`5461E3AE`** |
+
+> **ON BOTH FRAMES THE ACCEPTED ROM MATCHES CANDIDATE B AND THE
+> RELOCATION-ONLY BUILD IS THE ODD ONE OUT.** That pattern already argues
+> against a *content* difference — a relocation defect would not be repaired by
+> adding a dispatcher — but it is not proof, so two further measurements were
+> made.
+
+**First: the PPU state at a settled post-playback point** [MEASURED,
+`rendered_threeway.txt`]:
+
+| accepted vs relocation-only | differing bytes |
+|---|--:|
+| nametable 0 | **0 of 960** |
+| attribute table | **0 of 64** |
+| OAM | **0 of 256** |
+
+**Byte-identical in all three** — so there is no persistent state difference to
+find.
+
+**Second: the SET of sprite states each build passes through.** Sampling the
+OAM tile bytes over 48 consecutive post-playback frames:
+
+| build | distinct sprite states | states not seen in the accepted ROM |
+|---|--:|--:|
+| accepted M2-E | **4** | — |
+| relocation-only | **4** | **0** |
+| Candidate B | **4** | **0** |
+
+> **ALL THREE BUILDS VISIT THE IDENTICAL SET OF FOUR SPRITE STATES.** Every
+> rendered-frame difference among the three is therefore **which phase of the
+> same four-state idle cycle the screenshot caught** — not what any build is
+> capable of drawing.
+
+**So: the relocation introduced NO rendered presentation difference.** What it
+introduced is a timing shift of a few cycles per frame — consistent with the
+battle-frame idle moving 19,873 → 19,878 and the scene load by one cycle — and
+two of twenty-six screenshots landed on a different frame of the party's idle
+animation as a result.
+
+### 18.4 The Candidate B explanation is preserved, and refined
+
+The supplement asks that §6.2a's animation-phase explanation be preserved
+unless contradicted. **It is not contradicted; it is extended.**
+
+| §6.2a said | the supplement adds |
+|---|---|
+| the 11 differing frames are the party's idle-animation phase, offset by B's 4 inserted frames | correct — **and the relocation shifts phase slightly too**, which is why the accepted-vs-B difference set (9) is not the same as relocation-vs-B (11); the two frames in the symmetric difference are exactly §18.3's two |
+
+So **§6.2a's conclusion stands and its arithmetic is sharpened**: B's window is
+the large phase shift, the relocation's few cycles a small one, and all three
+builds draw from the same four states.
+
+### 18.5 Evidence package
+
+| | |
+|---|---|
+| **`evidence/m2f-execution/rendered/`** | **27 actual PNG captures** — nine frames × three builds, covering command selection, ability selection, targeting, **animation playback**, a battlefield, **battle restoration** and the restored interface, with `SHA256SUMS.txt` |
+| `rendered_threeway.txt` | the three-way crc32 comparison, the sprite-state-set measurement and the accepted-vs-relocation PPU comparison |
+| `mesen_world_battle_accepted.log` | the accepted ROM's Mesen run |
+| `isolated_build_accepted.log` | the reproducible build |
+
+The PNGs are named `<frame>--<build>.png`, so the three builds of a frame sort
+adjacently — `battle-cavern-colossus--accepted.png`,
+`--relocation.png`, `--candidateB.png` are the pair of frames §18.3 is about.
+
+### 18.6 What was NOT redone
+
+Per §4 of the supplement: the regression suites, the nine negative controls,
+the resource ledgers, the timing measurements and the controller qualification
+were **not** repeated — none is affected by adding a rendered comparison. **No
+candidate ROM was modified**; all three identities are unchanged.
+
+`build/jrpg-accepted-m2e.{nes,map,dbg}` are staged copies from the isolated
+build so the harness could address the accepted artifact by name. They are
+build-directory artifacts, not a new release package, and
+`release-m2e/jrpg-engine-demo.nes` is untouched.
+
+---
+
 **Stopping at the execution architecture qualification gate.**

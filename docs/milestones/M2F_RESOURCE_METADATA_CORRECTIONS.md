@@ -45,7 +45,7 @@ which is the distinction that made the relocation nearly free.
   "6": "compiled battle resources, WINDOW B (linked at $A000): battlefield tiles, attribute tables, palettes, scene tile lists and interface strings. 3365 of 8192 bytes. Read through window B for the whole battle and NEVER executed",
   "7-61": "unallocated, $FF filled -- reserved for future maps and resources",
   "62": "fixed bank: world engine and demonstration application. 6879 of 8192 bytes",
-  "63": "fixed bank: boot, runtime, hardware services, interrupt handlers, vectors. 4237 of 8192 bytes of world code, plus DMCSAMPLE 65 and VECTORS 6 at fixed addresses near the top of the bank; largest contiguous free run 3709 bytes"
+  "63": "fixed bank: boot, runtime, hardware services, interrupt handlers, vectors. 4237 of 8192 bytes of world code, plus DMCSAMPLE 65 and VECTORS 6 at fixed addresses near the top of the bank; largest contiguous free run 3699 bytes, because DMCSAMPLE at $FF00 and VECTORS at $FFFA fragment the tail"
 }
 ```
 
@@ -55,7 +55,7 @@ The existing file uses `$`-prefixed keys for explanatory notes. Proposed
 addition:
 
 ```json
-"$prg_bank_roles_note": "THREE BANKS ARE LINKED AT $A000 RATHER THAN $8000 AND THAT IS NOT A DETAIL: banks 1 and 6 are linked for WINDOW B, so an absolute `lda label, x` resolves to an $A0xx address and reads work unchanged once the bank is mapped there. That is what made relocating 3,365 bytes out of bank 4 cost ZERO pointer rewrites. Every other switchable bank is linked at $8000 and may only EXECUTE while it is in window A, which is invariant 11. Occupancy figures are measured from the linker map, not declared."
+"$prg_bank_roles_note": "TWO BANKS ARE LINKED AT $A000 RATHER THAN $8000 AND THAT IS NOT A DETAIL: banks 1 and 6 are linked for WINDOW B, so an absolute `lda label, x` resolves to an $A0xx address and reads work unchanged once the bank is mapped there. That is what made relocating 3,365 bytes out of bank 4 cost ZERO pointer rewrites. Every other switchable bank is linked at $8000 and may only EXECUTE while it is in window A, which is invariant 11. Occupancy figures are measured from the linker map, not declared."
 ```
 
 ### 1.4 Measured basis
@@ -69,6 +69,14 @@ addition:
 | 6 | 3,365 | `BTRES` |
 | 62 | 6,879 | `WORLD` 6,551 + `WORLDRO` 328 |
 | 63 | 4,237 | `CODE` 1,493 + `RODATA` 64 + `WORLD2` 2,487 + `WORLDRO2` 183 |
+
+**Bank 63's free space on the relocation-only build, reconciled** [MEASURED]:
+world-code occupancy **4,237**, plus `DMCSAMPLE` 65 and `VECTORS` 6 = **4,308
+allocated**, leaving **3,884 unused** in two runs — **`$F08D–$FEFF` = 3,699**
+and `$FF41–$FFF9` = 185. **The largest usable run is 3,699, not 3,709**; an
+earlier draft of the proposed text above carried 3,709 and is corrected.
+(Candidate B's figures differ because its dispatcher grows `WORLD2`: 4,295
+occupied, 3,826 unused, largest run **3,641** — qualification report §13.1.)
 
 ---
 
