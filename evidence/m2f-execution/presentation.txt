@@ -1,0 +1,65 @@
+PRESENTATION, PUBLICATION AND STACK -- 022-B §8, §9
+
+The oracle is EQUALITY WITH THE ACCEPTED BASELINE across all eight
+(environment, formation) scenes: nametable 0, the attribute table
+and all 256 OAM bytes, byte for byte. Read from emulated PPU and
+RAM state -- a software model, not an emulator's video output.
+
+  build                      scenes    nt diff  attr diff OAM diff     live     scan
+  --------------------------------------------------------------------------------------
+  jrpg-engine-demo                8          0          0        0       24        2
+  jrpg-candidate-a                8          0          0        5       24        2
+  jrpg-candidate-b                8          0          0        0       24        2
+
+  distinct bt_sel values visited per build (must be > 1, or the
+  scene sweep proved nothing):
+    jrpg-engine-demo         8 distinct of 8 captured
+    jrpg-candidate-a         8 distinct of 8 captured
+    jrpg-candidate-b         8 distinct of 8 captured
+
+  PUBLICATION AND BUDGETS
+  build                     oam_dirty longest run     queue peak      stack
+  --------------------------------------------------------------------------
+  jrpg-engine-demo                              0             66         16
+  jrpg-candidate-a                              0             66         16
+  jrpg-candidate-b                              0             66         16
+
+  oam_dirty left SET across consecutive frame boundaries would mean
+  a pending OAM update the NMI never published. The baseline's own
+  run length is the reference: a candidate must not exceed it.
+
+  TOTAL PROBLEMS: 5
+
+================================================================================
+CHARACTERISING CANDIDATE A's OAM DIVERGENCE -- it is NOT a sampling artifact
+================================================================================
+
+The table above records Candidate A differing from the baseline in OAM on 5 of
+8 scenes while nametable 0 and the attribute table match byte for byte on all
+eight. Measured, sampling A's OAM at three consecutive frame offsets against
+the same baseline capture:
+
+  scene 0   A@t vs base:   0   A@t+1:   0   A@t+2:   7
+  scene 1   A@t vs base:   0   A@t+1:   0   A@t+2:   0
+  scene 2   A@t vs base:   0   A@t+1:   0   A@t+2:   7
+
+So the difference is SEVEN BYTES and appears at some frame offsets and not
+others. Seven bytes is about two sprites' worth of attributes.
+
+THE CAUSE IS THE SAME ONE THAT DOUBLED PLAYBACK. Candidate A runs the scene on
+every other frame, so every scene-side timer advances at half rate -- including
+the party's sprite animation. At a given absolute frame the baseline has
+advanced its pose cycle twice as far as Candidate A has, so the two OAM buffers
+hold different poses. It is not my sampling landing on a compute frame: the
+difference persists and reappears periodically.
+
+Candidate B shows ZERO OAM differences across all eight scenes, because its
+presentation runs on every frame of every interactive phase.
+
+WHAT THIS MEANS FOR §8's TIME-BASE REQUIREMENT. 022-B §8 asks that
+"presentation timers and animation durations have defined time bases and do not
+unintentionally double under alternating execution". Under Candidate A they DO
+double -- measured twice, independently: playback 26 -> 58 frames, and the
+sprite animation phase. Under Candidate B playback is 26 presentation frames
+plus a bounded 4-frame resolution window, and the sprite animation is
+unchanged.
