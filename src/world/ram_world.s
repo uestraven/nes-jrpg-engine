@@ -694,6 +694,278 @@ BOV_END       = bov_base + BOV_SIZE
 .assert act_pending + 1 = bov_base, error, "act_pending is no longer the byte below the overlay: the lower boundary sentinel would watch the wrong address"
 .assert ent_def = BOV_END, error, "ent_def is no longer the byte above the overlay: the upper boundary sentinel would watch the wrong address"
 
+; ================== M2-F.1: THE COMBAT MODEL, INSIDE THE OVERLAY ============
+; TWO HUNDRED AND THIRTY-FIVE BYTES OF THE OVERLAY'S 288, AND NOT ONE BYTE OF
+; NEW STORAGE. Assignment 022-C §9; the ledger is
+; `M2F_SPECIFICATION_ADDENDUM.md` §6 and it is reproduced byte for byte below.
+;
+; EVERY NAME HERE IS AN `=` ALIAS onto `bov_base`, which is itself an alias
+; onto `attr_shadow`. Nothing below reserves anything, so invariant 1 holds
+; and the 021-B §4.2 prohibition on an alias creating an additional `.res`
+; holds with it. The lifetime argument is M2-E's and is unchanged: these bytes
+; are exploration's attribute-streaming state except while `battle_enter` is
+; on the stack, and `battle_enter` does not return until the battle is over.
+;
+; WHY OFFSETS FROM `bov_base` AND NOT FROM EACH OTHER. A chain of
+; `cb_flags = cb_id + CB_MAX` expressions is shorter to write and silently
+; absorbs a mistake: insert one field and every later address shifts, and the
+; containment assertions still pass because the whole chain moved together.
+; An explicit offset per field makes the ledger and the code the same
+; statement -- change one without the other and the field lands somewhere the
+; ledger does not describe, where `HostCombatOverlayLedger` fails.
+;
+; THE LEDGER. Offsets are from `bov_base` = $04A2.
+;
+;   off  size  field(s)                                     group
+;   ---  ----  -------------------------------------------  ---------------
+;     0   160  cb_id .. cb_limit, 20 arrays of CB_MAX        per-combatant
+;   160     8  cb_order                                     turn order
+;   168     8  cb_vis_pose                                  presentation
+;   176     8  act_tseq                                     target sequence
+;   184     3  cb_round, cb_turn, cb_outcome                 round / turn
+;   187    14  act_actor .. act_committed                    action singletons
+;   201     3  act_entry_done, act_res_done, act_sec_done    execution guards
+;   204    12  cmb_a .. cmb_h, cmb_prod                      arithmetic scratch
+;   216     5  rng_state, rng_calls                          RNG
+;   221    14  anm_* , dmg_show, mark_draw, q_*              presentation
+;   ---  ----
+;   235        TOTAL, against a 288-byte overlay: 53 spare
+;
+; WHAT M2-F.1 INITIALIZES AND WHAT IT ONLY DECLARES. §9 asks for the
+; declaration; §11 asks for initialization; the mechanics are M2-F.2 and
+; later and are NOT AUTHORISED. So `cb_initialize` establishes every one of
+; these 235 bytes -- a field with no mechanic yet gets its documented initial
+; representation, never whatever the previous owner left -- and nothing in
+; this milestone writes any of them again. A field that is declared and never
+; re-written is deliberate here and is not dead allocation: it costs no
+; storage, because the storage is exploration's.
+
+;: The combat model's first byte, and the overlay's. Named separately so a
+;: test can state "the model starts at the overlay base" as a claim rather
+;: than assume it.
+.export cbv_base
+cbv_base        = bov_base
+
+; ---- the twenty per-combatant arrays, 20 x CB_MAX = 160 bytes -------------
+; **THE ADJACENT-FIELD HAZARD IS THE PARTY LESSON AND IT APPLIES HERE.** The
+; arrays are CB_MAX bytes each and consecutive, so `sta cb_id, x` with X = 8
+; writes the first byte of `cb_flags` -- a different field of the same
+; combatant, no fault, plausible result. Every write must come from an index
+; that has been bounded against CB_MAX; `cb_initialize` is the only writer in
+; M2-F.1 and it iterates a literal count rather than a variable.
+;
+; **AND THE TWO HALVES OF THE 16-BIT FIELD ARE ADJACENT, LOW FIRST**, for the
+; reason `pty_hp_lo`/`pty_hp_hi` are: a future accessor reaching the high byte
+; at `base + CB_MAX` is correct only while that holds. An assertion below
+; pins it.
+.export cb_id, cb_flags, cb_hp_lo, cb_hp_hi
+cb_id           = cbv_base +   0    ; character id or enemy definition id; CB_EMPTY = none
+cb_flags        = cbv_base +   8    ; CB_F_* -- liveness, side, and the round bits
+cb_hp_lo        = cbv_base +  16    ; current HP, low
+cb_hp_hi        = cbv_base +  24    ; current HP, high
+
+; THE SIX EFFECTIVE COMBAT STATISTICS, and "effective" is the whole point.
+; `PARTY_STATE.md` forbids storing a derived statistic in PERSISTENT RAM
+; because base-plus-equipment has no finalized formula yet; a BATTLE-LOCAL
+; snapshot is a different thing -- it is established once at initialization,
+; read many times per round, and discarded with the scene. The party's
+; persistent base values in `pty_*` remain the source of truth and are never
+; written from here.
+.export cb_eatk, cb_edef, cb_eagi, cb_emag, cb_eres, cb_elck
+cb_eatk         = cbv_base +  32
+cb_edef         = cbv_base +  40
+cb_eagi         = cbv_base +  48
+cb_emag         = cbv_base +  56
+cb_eres         = cbv_base +  64
+cb_elck         = cbv_base +  72
+
+; Initiative and its tie-breaker. **`cb_tie` IS A FULL BYTE**, not three bits:
+; addendum §3.2 measured a 3-bit draw leaving up to 2.5% of rounds decided by
+; slot index, and a full byte takes that under 0.08% at no cost, because the
+; byte is allocated either way.
+.export cb_init, cb_tie
+cb_init         = cbv_base +  80
+cb_tie          = cbv_base +  88
+
+; The four status bytes. Packed by DURATION rather than one byte per status,
+; which is what keeps twelve statuses inside four bytes; `cb_st_pois_sil`
+; carries poison and silence in one byte because neither needs more than a
+; nibble of duration.
+.export cb_st_incap, cb_st_speed, cb_st_pois_sil, cb_st_blind
+cb_st_incap     = cbv_base +  96
+cb_st_speed     = cbv_base + 104
+cb_st_pois_sil  = cbv_base + 112
+cb_st_blind     = cbv_base + 120
+
+; The Resonance mark and its metadata. `cb_mark_meta` carries the round the
+; mark was applied, which is what makes expiry `(cb_round - p) & 3` rather
+; than a per-combatant countdown.
+.export cb_mark, cb_mark_meta
+cb_mark         = cbv_base + 128    ; mark id, or CB_NO_MARK
+cb_mark_meta    = cbv_base + 136    ; the round of application
+
+; The enemy AI class and the limit gauge. Declared, not used: M2-F.1 has no
+; AI and no limit mechanic, and §9 asks for the model to be complete so the
+; ledger can be checked once rather than renegotiated per milestone.
+.export cb_ai, cb_limit
+cb_ai           = cbv_base + 144
+cb_limit        = cbv_base + 152
+
+; ---- turn order, pose, target sequence: 3 x CB_MAX = 24 bytes -------------
+; **`cb_count` IS DELIBERATELY ABSENT**, and it is the `ent_count` /
+; `party_count` lesson for the third time: a stored population invites a
+; prefix bound that skips every live combatant above a hole. Population is
+; derived by scanning `cb_flags` for CB_F_LIVE, and nothing may iterate on
+; the result.
+.export cb_order, cb_vis_pose, act_tseq
+cb_order        = cbv_base + 160    ; slot indices in initiative order
+cb_vis_pose     = cbv_base + 168    ; the pose each combatant is DISPLAYED in
+act_tseq        = cbv_base + 176    ; resolved target SEQUENCE, one per hit; $FF = consumed
+
+; ---- round and turn singletons, 3 bytes -----------------------------------
+.export cb_round, cb_turn, cb_outcome
+cb_round        = cbv_base + 184    ; round counter; mark expiry reads it modulo 4
+cb_turn         = cbv_base + 185    ; cursor into cb_order
+cb_outcome      = cbv_base + 186    ; none / victory / defeat / escape / abort
+
+; ---- the fourteen action singletons, 14 bytes ------------------------------
+; One action is in flight at a time, which is what makes these singletons
+; rather than arrays. `act_cost_paid` and `act_committed` are ACTION-WIDE
+; one-way latches and are counted here; the three PER-ENTRY guards are the
+; group below.
+.export act_actor, act_ability, act_target, act_kind, act_stage
+.export act_hit_idx, act_hits, act_dmg_lo, act_dmg_hi, act_flags
+.export act_mark_roll, act_react_src, act_cost_paid, act_committed
+act_actor       = cbv_base + 187    ; acting combatant slot
+act_ability     = cbv_base + 188
+act_target      = cbv_base + 189    ; the primary target slot
+act_kind        = cbv_base + 190    ; ATTACK / MAGIC / SKILL / DEFEND / ITEM / FLEE
+act_stage       = cbv_base + 191    ; the resolution state machine's position
+act_hit_idx     = cbv_base + 192    ; cursor into act_tseq
+act_hits        = cbv_base + 193    ; authored hit count
+act_dmg_lo      = cbv_base + 194    ; this entry's resolved magnitude, low
+act_dmg_hi      = cbv_base + 195    ; high
+act_flags       = cbv_base + 196    ; per-entry outcome bits 0-4, action-wide 5-6
+act_mark_roll   = cbv_base + 197
+act_react_src   = cbv_base + 198    ; whose mark a reaction consumed
+act_cost_paid   = cbv_base + 199    ; the cost-deduction latch
+act_committed   = cbv_base + 200    ; the double-execution latch
+
+; ---- the three execution guards, 3 bytes -----------------------------------
+; **THE PRIMARY GUARD IS PER SEQUENCE ENTRY, NOT PER COMBATANT** -- addendum
+; §1.5, and getting that wrong would suppress hits 2 and 3 of a three-hit
+; attack on one target. These three replace 022-A.1's `act_done`,
+; `act_react_done` and `act_apply_done`: the same three bytes with different
+; and now correct semantics.
+.export act_entry_done, act_res_done, act_sec_done
+act_entry_done  = cbv_base + 201    ; HP applied by the CURRENT entry's primary hit
+act_res_done    = cbv_base + 202    ; this entry claimed the evaluation
+act_sec_done    = cbv_base + 203    ; secondary effects done for this entry
+
+; ---- arithmetic scratch, 12 bytes -----------------------------------------
+; `cmb_a` is the base of EIGHT consecutive scratch bytes, named as one array
+; so a routine can index them; `cmb_prod` is a 32-bit product, which is what a
+; 16-bit multiply needs and what the initiative formula's intermediate uses.
+.export cmb_a, cmb_prod
+cmb_a           = cbv_base + 204    ; cmb_a .. cmb_h, 8 bytes
+cmb_prod        = cbv_base + 212    ; 4 bytes
+
+; ---- the RNG, 5 bytes ------------------------------------------------------
+; **THE RNG STATE LIVES IN THE OVERLAY AND THAT IS A DECISION.** It means a
+; battle's random sequence does not survive the battle, which is correct for a
+; combat RNG and wrong for anything exploration would want -- so exploration
+; must not acquire one here. `rng_calls` is a counter a qualification run
+; reads to prove the draws happened at all.
+.export rng_state, rng_calls
+rng_state       = cbv_base + 216    ; 4 bytes
+rng_calls       = cbv_base + 220
+
+; ---- presentation, 14 bytes ------------------------------------------------
+; Separate from the model on purpose: `anm_*` and `q_*` are what the
+; presentation side may advance while the resolution side may not write a
+; `cb_*` field -- addendum §1.9's read/write split -- and keeping them in one
+; contiguous run makes that split checkable by ADDRESS.
+.export anm_stage, anm_timer, anm_subject, anm_kind, anm_shake
+.export dmg_show, mark_draw, q_pending, q_which, q_row, q_stage, q_cursor
+anm_stage       = cbv_base + 221
+anm_timer       = cbv_base + 222
+anm_subject     = cbv_base + 223
+anm_kind        = cbv_base + 224
+anm_shake       = cbv_base + 225
+dmg_show        = cbv_base + 226    ; 3 bytes
+mark_draw       = cbv_base + 229
+q_pending       = cbv_base + 230
+q_which         = cbv_base + 231
+q_row           = cbv_base + 232
+q_stage         = cbv_base + 233
+q_cursor        = cbv_base + 234
+
+;: The model's last byte, INCLUSIVE. Named so a boundary test can reach the
+;: final byte without recomputing the arithmetic it is trying to check --
+;: `bov_last` exists for the same reason and is 53 bytes higher.
+.export cbv_last
+cbv_last        = cbv_base + CBV_SIZE - 1
+
+; ---- the approved footprint, pinned as literals ---------------------------
+; §9 requires the model's extent be proven EXACTLY, and these are literals
+; rather than derived expressions for the reason M2-E's are: a derived
+; assertion follows the declarations if they move, which is the failure it is
+; supposed to catch.
+.assert cbv_base = $04A2, error, "the combat model's base moved: it must start at the overlay base $04A2"
+.assert cbv_last = $058C, error, "the combat model's last byte moved: 022-C approves exactly 235 bytes ending at $058C"
+.assert CBV_SIZE = 235, error, "the combat model's size changed: the addendum section 6 ledger approves exactly 235 bytes"
+.assert CBV_SIZE + CBV_SPARE = BOV_SIZE, error, "235 + 53 must be the overlay's 288: the ledger and the capacity disagree"
+
+; ---- COMPLETE CONTAINMENT IN THE OVERLAY ----------------------------------
+; The whole point of declaring the model as aliases is that it cannot escape
+; the overlay without the build failing. Both ends, so an off-by-one in either
+; direction fails.
+.assert cbv_base >= bov_base, error, "the combat model starts below the M2-E overlay"
+.assert cbv_last <= bov_last, error, "the combat model ENDS PAST THE M2-E OVERLAY: it would alias ent_def and the entity table"
+.assert cbv_last <  $05C2, error, "the combat model's last byte is outside the approved overlay range"
+
+; ---- the field layout itself, field by field ------------------------------
+; Each of these fails if a field moves, is resized, or is inserted between
+; two others. Without them the ledger above would be prose: the code could
+; disagree with it and nothing would notice until a routine wrote one field
+; and a test read another.
+.assert cb_flags       = cb_id + CB_MAX,          error, "cb_flags must follow cb_id"
+.assert cb_hp_lo       = cb_flags + CB_MAX,       error, "cb_hp_lo must follow cb_flags"
+.assert cb_hp_hi       = cb_hp_lo + CB_MAX,       error, "cb_hp_hi must be ADJACENT TO cb_hp_lo AND HIGHER: a 16-bit accessor reaches the high byte at base + CB_MAX"
+.assert cb_eatk        = cb_hp_hi + CB_MAX,       error, "cb_eatk must follow cb_hp_hi"
+.assert cb_edef        = cb_eatk + CB_MAX,        error, "cb_edef must follow cb_eatk"
+.assert cb_eagi        = cb_edef + CB_MAX,        error, "cb_eagi must follow cb_edef"
+.assert cb_emag        = cb_eagi + CB_MAX,        error, "cb_emag must follow cb_eagi"
+.assert cb_eres        = cb_emag + CB_MAX,        error, "cb_eres must follow cb_emag"
+.assert cb_elck        = cb_eres + CB_MAX,        error, "cb_elck must follow cb_eres"
+.assert cb_init        = cb_elck + CB_MAX,        error, "cb_init must follow cb_elck"
+.assert cb_tie         = cb_init + CB_MAX,        error, "cb_tie must follow cb_init"
+.assert cb_st_incap    = cb_tie + CB_MAX,         error, "cb_st_incap must follow cb_tie"
+.assert cb_st_speed    = cb_st_incap + CB_MAX,    error, "cb_st_speed must follow cb_st_incap"
+.assert cb_st_pois_sil = cb_st_speed + CB_MAX,    error, "cb_st_pois_sil must follow cb_st_speed"
+.assert cb_st_blind    = cb_st_pois_sil + CB_MAX, error, "cb_st_blind must follow cb_st_pois_sil"
+.assert cb_mark        = cb_st_blind + CB_MAX,    error, "cb_mark must follow cb_st_blind"
+.assert cb_mark_meta   = cb_mark + CB_MAX,        error, "cb_mark_meta must follow cb_mark"
+.assert cb_ai          = cb_mark_meta + CB_MAX,   error, "cb_ai must follow cb_mark_meta"
+.assert cb_limit       = cb_ai + CB_MAX,          error, "cb_limit must follow cb_ai"
+.assert cb_order       = cb_limit + CB_MAX,       error, "cb_order must follow the twenty per-combatant arrays"
+.assert cb_vis_pose    = cb_order + CB_MAX,       error, "cb_vis_pose must follow cb_order"
+.assert act_tseq       = cb_vis_pose + CB_MAX,    error, "act_tseq must follow cb_vis_pose"
+.assert cb_round       = act_tseq + CB_MAX,       error, "cb_round must follow act_tseq"
+.assert cb_round + 3   = act_actor,               error, "the three round/turn singletons must exactly precede act_actor"
+.assert act_actor + 14 = act_entry_done,          error, "the fourteen action singletons must exactly precede the three guards"
+.assert act_entry_done + 3 = cmb_a,               error, "the three execution guards must exactly precede the arithmetic scratch"
+.assert cmb_a + 8      = cmb_prod,                error, "cmb_prod must follow the eight cmb_a..cmb_h scratch bytes"
+.assert cmb_prod + 4   = rng_state,               error, "rng_state must follow cmb_prod's four bytes"
+.assert rng_state + 4  = rng_calls,               error, "rng_calls must follow rng_state's four bytes"
+.assert rng_calls + 1  = anm_stage,               error, "the presentation group must follow the RNG"
+.assert q_cursor       = cbv_last,                error, "q_cursor must be the model's LAST byte: the ledger ends with it"
+
+; ---- the twenty per-combatant arrays occupy exactly 160 bytes -------------
+; Stated as its own claim because "20 arrays" is the figure the addendum
+; ledger quotes and the figure a reader checks first.
+.assert cb_order - cb_id = 20 * CB_MAX, error, "the per-combatant arrays no longer occupy exactly 20 * CB_MAX = 160 bytes"
+
 ; ---- the entity table's per-entity arrays (M1-D.0) ----
 ; Working memory rather than zero page: these are indexed with `lda arr, x`,
 ; which is 4 cycles absolute and 4 cycles zero-page-indexed on a 6502 -- the

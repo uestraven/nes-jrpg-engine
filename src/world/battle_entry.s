@@ -178,10 +178,19 @@ dispatched:
         ; An environment or formation change needs a recomposition, which
         ; needs forced blank. Doing it here rather than inside the scene body
         ; is what keeps every direct PPU write in a blanked frame.
+        ;
+        ; **THE RECOMPOSITION RUNS WITH `BT_F_REDRAW` STILL SET, AND THE
+        ; ORDER IS LOAD BEARING.** `battle_compose` calls `cb_initialize`,
+        ; which reads that bit to tell a recomposition from a battle ENTRY --
+        ; at entry `battle_init_state` has just zeroed `bt_flags`, so the bit
+        ; is the discriminator and clearing it first would make every
+        ; recomposition look like an entry and reinitialize the party
+        ; mid-battle. The clear therefore happens AFTER, and this reordering
+        ; costs zero bytes. 022-C interim review §1.
+        jsr battle_compose
         lda bt_flags
         and #<~BT_F_REDRAW
         sta bt_flags
-        jsr battle_compose
 no_reload:
 
         lda bt_phase
@@ -226,6 +235,31 @@ no_reload:
         jsr ms_init
         OAM_DMA_NOW
 
+        ; ---- M2-F.1: ESTABLISH THE COMBATANT MODEL ----
+        ; 022-C §11, §12.1 and the interim review §1 and §4. **ONE CALL SITE
+        ; FOR BOTH CASES**, which is what keeps the fixed-bank cost at 21
+        ; bytes: `battle_compose` is called from exactly two places -- once
+        ; from `battle_enter` at entry and once from the loop on a requested
+        ; recomposition -- and `cb_initialize` reads `bt_flags` to tell which
+        ; it is. A second call site with a mode argument was costed at 28
+        ; bytes and would have breached §5's 68-byte ceiling.
+        ;
+        ; **INSIDE FORCED BLANK, AFTER `ppu_render_off`, BEFORE THE SCENE IS
+        ; BUILT.** Interim review §4 requires the replacement path's frames
+        ; be classified rather than relabelled: a recomposition's
+        ; initialization runs in the SAME forced-blank maintenance frame as
+        ; `bt_load`, not in the interactive frame that requested it, so no
+        ; interactive frame is made to carry it. §12.1's ordering -- acquire
+        ; the overlay, map the resource bank, establish state, THEN compose
+        ; -- holds on both paths, because this precedes the `bt_load` call
+        ; below.
+        ;
+        ; TWO SEQUENTIAL FAR CALLS IN ONE FRAME, NEVER NESTED. This one
+        ; returns before the `bt_load` one is set up; `far_bank` and
+        ; `far_addr` are written again below, which is why the order of these
+        ; two blocks is not interchangeable.
+        jsr battle_init_combat
+
         lda #BATTLE_BANK
         sta far_bank
         lda #<bt_load
@@ -253,6 +287,36 @@ no_reload:
         ; authored battlefield.
         lda #(PPUMASK_BG_ON | PPUMASK_SPR_ON | PPUMASK_SPR_LEFT | PPUMASK_BG_LEFT)
         jmp ppu_render_on
+.endproc
+
+; -----------------------------------------------------------------------------
+; battle_init_combat -- far call into bank 5 to establish the combatant model.
+;
+; M2-F.1, 022-C §11. **EIGHTEEN BYTES OF BANK 63 PLUS THE ONE THREE-BYTE
+; `jsr` THAT REACHES IT = 21**, against §5's 68-byte ceiling for the whole
+; milestone. Everything the initializer actually does is in bank 5, which has
+; 8,192 free bytes and from which no code could execute at all before 022-A.
+;
+; NO ARGUMENTS, AND THAT IS THE CHEAP PART. The far-call ABI clobbers A and X
+; before the callee runs, so a mode would have to travel in Y or in RAM;
+; `cb_initialize` reads `bt_flags` instead, which the selector that caused the
+; change has already written. A Y-mode variant was costed at 28 bytes --
+; 18 here plus `ldy #mode` and `jsr` at each of two call sites -- which would
+; have put the milestone at 70 of 68. Reading the flag that already exists is
+; both cheaper and has one fewer place for two facts to disagree.
+;
+; `jmp far_call` AND NOT `jsr far_call` + `rts`: the trampoline's return
+; value and flags are the caller's, and tail-calling saves three bytes and
+; five bytes of stack.
+; -----------------------------------------------------------------------------
+.proc battle_init_combat
+        lda #COMBAT_BANK
+        sta far_bank
+        lda #<cb_initialize
+        sta far_addr
+        lda #>cb_initialize
+        sta far_addr + 1
+        jmp far_call
 .endproc
 
 ; -----------------------------------------------------------------------------

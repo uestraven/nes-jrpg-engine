@@ -40,21 +40,33 @@ class _Battle(unittest.TestCase):
         selections, and BT_F_REDRAW is what the fixed-bank loop watches.
         """
         s = self.s
-        # **WAIT FOR R0, NOT FOR THE FLAG.** `battle_entry` clears
-        # BT_F_REDRAW *before* it calls `battle_compose`, so "the flag is
-        # clear and rendering is on" can be true while the recomposition has
-        # not started -- and the only observed failure was the LAST scene of a
-        # sweep still holding the PREVIOUS scene's background bank. 020-D made
-        # that visible by giving each scene its own bank; before then every
-        # formation shared one and the race was invisible.
+        # **WAIT FOR R0, NOT FOR THE FLAG.** The only observed failure was the
+        # LAST scene of a sweep still holding the PREVIOUS scene's background
+        # bank. 020-D made that visible by giving each scene its own bank;
+        # before then every formation shared one and the race was invisible.
         #
-        # The background CHR unit the scene wants is the thing that proves
-        # `bt_load` ran for THIS selection, so that is what is waited on.
+        # **THE FLAG IS NOW CLEARED AFTER `battle_compose`, NOT BEFORE** --
+        # 022-C interim review §1, because `cb_initialize` reads it to tell a
+        # recomposition from a battle entry. So flag-clear is a LATER signal
+        # than it used to be and this wait is strictly safer than before.
+        # The background CHR unit the scene wants is still the thing that
+        # proves `bt_load` ran for THIS selection, so that is also waited on.
         want = support.battle_scene_chr()[
             env * len(self.res["formations"]) + form]
+        # **A FORMATION CHANGE MUST RAISE BT_F_NEWFORM, AS THE GESTURE DOES.**
+        # `bt_next_form` sets it and `bt_next_env` does not, and
+        # `cb_initialize` reinitializes the enemy slots only when it is set.
+        # An instrumented helper that wrote `bt_sel` without it would drive a
+        # formation change the engine treated as an environment change -- and
+        # every composition test here would still pass, because composition
+        # does not read the combatant model. That is the shape of defect this
+        # project has found eight times.
+        was_form = s.u8("bt_sel") >> 4
+        flags = s.u8("bt_flags") | support.BT_F_REDRAW
+        if form != was_form:
+            flags |= support.BT_F_NEWFORM
         s.nes.cpu_write(s.addr("bt_sel"), (form << 4) | env)
-        s.nes.cpu_write(s.addr("bt_flags"),
-                        s.u8("bt_flags") | support.BT_F_REDRAW)
+        s.nes.cpu_write(s.addr("bt_flags"), flags)
         for _ in range(240):
             s.nes.run_frames(1)
             if s.u8("bt_flags") & support.BT_F_REDRAW == 0 \
@@ -920,15 +932,25 @@ class EmulatedBattleInterface(_Battle):
         byte-identical across a dispatch."""
         s = self.s
         s.enter_battle()
-        addrs = [s.addr(n) for n in support.PTY_ARRAYS]
-        lo, hi = min(addrs), max(addrs) + support.PTY_MAX
-        before = [s.nes.cpu_read(a) for a in range(lo, hi)]
+        # **THE PARTY ARRAYS, NOT THE SPAN THEY LIE IN.** This read
+        # `min..max + PTY_MAX`, which was the party block until 022-C §8 put
+        # `pty_res` and `pty_lck` at the end of BSS -- after which the span
+        # covered every `bt_*` variable, and the test failed on `bt_pose`
+        # advancing during the dispatch animation. That is the scene's own
+        # presentation state changing correctly, and §9 says nothing about
+        # it: the claim is about HP, MP, experience, inventory and
+        # progression. `party_addresses` is the set of exactly those bytes.
+        addrs = sorted(s.party_addresses())
+        before = [s.nes.cpu_read(a) for a in addrs]
         s.chord(support.BUTTON_A)       # ATTACK
         s.chord(support.BUTTON_A)       # dispatch
         s.nes.run_frames(support.BT_ANIM_FRAMES + 8)
-        after = [s.nes.cpu_read(a) for a in range(lo, hi)]
-        self.assertEqual(after, before,
-                         "a demonstration dispatch changed party state")
+        after = [s.nes.cpu_read(a) for a in addrs]
+        self.assertEqual(
+            after, before,
+            "a demonstration dispatch changed party state at "
+            + ", ".join(f"${a:04X}" for a, x, y in
+                        zip(addrs, before, after) if x != y))
 
     def test_a_dispatch_plays_an_animation_and_returns_to_the_menu(self):
         s = self.s

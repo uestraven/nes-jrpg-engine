@@ -1052,6 +1052,21 @@ store_cmd:
         jmp ask_reload
 next_form:
         jsr bt_next_form
+        ; **THE FORMATION SIGNAL, 022-C INTERIM REVIEW §1.** `BT_F_REDRAW`
+        ; below says "recompose"; this says "and the COMBATANTS changed". The
+        ; environment path above deliberately does not set it, because an
+        ; environment change must preserve every combatant gameplay field
+        ; while a formation change must re-establish every enemy instance --
+        ; including one whose definition id and slot position are identical
+        ; to the outgoing formation's, which is why `cb_initialize` compares
+        ; nothing and simply rewrites all four slots.
+        ;
+        ; SET HERE, IN BANK 4, AND CONSUMED IN BANK 5. Both are switchable
+        ; banks with thousands of free bytes, so distinguishing the two cases
+        ; costs ZERO of the 68 fixed-bank bytes 022-C §5 budgets.
+        lda bt_flags
+        ora #BT_F_NEWFORM
+        sta bt_flags
 ask_reload:
         lda bt_flags
         ora #BT_F_REDRAW

@@ -223,7 +223,41 @@ M2_PRODUCTION_SYMBOLS = (
     "pty_level", "pty_bad",
     "wtext_refused", "wtext_bad",
 )
-WORLD_NEEDED = WORLD_NEEDED + BATTLE_SYMBOLS + M2_PRODUCTION_SYMBOLS
+#: M2-F.1 combatant state. **IN THE "world" PROFILE FOR THE SAME REASON THE
+#: BATTLE SCENE IS**: the model is established by production code in the
+#: shipped ROM.
+#:
+#: **EVERY ONE OF THESE IS AN `=` ALIAS, WHICH IS WHY 021-B's
+#: `parse_exports` CORRECTION MATTERS HERE.** An address-valued alias exports
+#: with ld65 map type `REA` and appears in the debug file as `type=equ` with
+#: a `seg=` field; before that correction `maplib.symbols` could not see one
+#: at all, and a script naming any of these would have raised "symbol not in
+#: the prelude" -- or worse, if the raise had been missing, read address zero.
+COMBAT_SYMBOLS = (
+    "cbv_base", "cbv_last",
+    "cb_id", "cb_flags", "cb_hp_lo", "cb_hp_hi",
+    "cb_eatk", "cb_edef", "cb_eagi", "cb_emag", "cb_eres", "cb_elck",
+    "cb_init", "cb_tie",
+    "cb_st_incap", "cb_st_speed", "cb_st_pois_sil", "cb_st_blind",
+    "cb_mark", "cb_mark_meta", "cb_ai", "cb_limit",
+    "cb_order", "cb_vis_pose", "act_tseq",
+    "cb_round", "cb_turn", "cb_outcome",
+    "act_actor", "act_ability", "act_target", "act_kind", "act_stage",
+    "act_hit_idx", "act_hits", "act_dmg_lo", "act_dmg_hi", "act_flags",
+    "act_mark_roll", "act_react_src", "act_cost_paid", "act_committed",
+    "act_entry_done", "act_res_done", "act_sec_done",
+    "cmb_a", "cmb_prod", "rng_state", "rng_calls",
+    "anm_stage", "anm_timer", "anm_subject", "anm_kind", "anm_shake",
+    "dmg_show", "mark_draw",
+    "q_pending", "q_which", "q_row", "q_stage", "q_cursor",
+    #: The initializer itself, so a script can watch bank 5 execute.
+    "cb_initialize", "battle_init_combat",
+    #: The two persistent bytes M2-F.1 added, which the model derives from.
+    "pty_res", "pty_lck",
+)
+
+WORLD_NEEDED = (WORLD_NEEDED + BATTLE_SYMBOLS + M2_PRODUCTION_SYMBOLS
+                + COMBAT_SYMBOLS)
 TEXT_NEEDED = TEXT_NEEDED + BATTLE_SYMBOLS + M2_PRODUCTION_SYMBOLS
 PARTY_NEEDED = PARTY_NEEDED + BATTLE_SYMBOLS
 

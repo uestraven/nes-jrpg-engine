@@ -7019,10 +7019,21 @@ class HostBaselineRamAddresses(unittest.TestCase):
                 f"{name} at ${addr:04X} is a new RAM address outside the "
                 f"approved overlay range $04A2-$05C2, and is not one of the "
                 f"eight bytes 022-C §8 authorizes")
+        # **THE SET OF NEW NAMES OUTSIDE THE OVERLAY IS THE CLAIM, AND AN
+        # EXPLICIT LIST OF THE INSIDE ONES IS NOT.** Until M2-F.1 the overlay
+        # held three names and listing all three was free; it now holds 62,
+        # and copying them here would be a second copy of the §6 ledger --
+        # which `HostCombatOverlayLedger` owns and checks field by field.
+        # What this test is for is NEW PERMANENT RAM, so it asserts the set of
+        # new names that are NOT aliases is exactly the authorized set. That
+        # is strictly stronger than the old equality for that claim: a 63rd
+        # alias is somebody else's test, a ninth permanent byte fails here.
+        outside = sorted(n for n, a in new.items()
+                         if not 0x04A2 <= a <= 0x05C2)
         self.assertEqual(
-            sorted(new),
-            sorted(["BOV_END", "bov_base", "bov_last"] + list(authorized)),
-            f"unexpected new RAM symbols: {sorted(new)}")
+            outside, sorted(authorized),
+            f"new PERMANENT RAM symbols outside the overlay: {outside}; "
+            f"only 022-C §8's eight bytes are authorized")
 
     def test_the_eight_authorized_bytes_are_exactly_eight_and_at_the_end(self):
         """A09/A05: exactly eight new permanent bytes, and nothing relocated.
@@ -7183,3 +7194,888 @@ class HostResourceMetadataTruthful(unittest.TestCase):
                       "banks 1 and 6 are the only ones linked at $A000")
         for bank in ("1", "6"):
             self.assertIn("WINDOW B", self.cfg["prg_bank_roles"][bank])
+
+
+# =============================================================================
+# M2-F.1 -- the combatant model: the ledger, the enemy definitions, the banks.
+# =============================================================================
+
+#: The §6 ledger of `M2F_SPECIFICATION_ADDENDUM.md`, as (name, offset, size)
+#: from the overlay base. **THIS IS THE ONE COPY OUTSIDE ram_world.s** and it
+#: is deliberately the whole thing rather than a summary: a ledger that only
+#: states the total passes on a build whose fields overlap.
+COMBAT_LEDGER = (
+    # the twenty per-combatant arrays, 20 x CB_MAX
+    ("cb_id", 0, 8), ("cb_flags", 8, 8), ("cb_hp_lo", 16, 8),
+    ("cb_hp_hi", 24, 8), ("cb_eatk", 32, 8), ("cb_edef", 40, 8),
+    ("cb_eagi", 48, 8), ("cb_emag", 56, 8), ("cb_eres", 64, 8),
+    ("cb_elck", 72, 8), ("cb_init", 80, 8), ("cb_tie", 88, 8),
+    ("cb_st_incap", 96, 8), ("cb_st_speed", 104, 8),
+    ("cb_st_pois_sil", 112, 8), ("cb_st_blind", 120, 8),
+    ("cb_mark", 128, 8), ("cb_mark_meta", 136, 8), ("cb_ai", 144, 8),
+    ("cb_limit", 152, 8),
+    # the three eight-entry scene arrays
+    ("cb_order", 160, 8), ("cb_vis_pose", 168, 8), ("act_tseq", 176, 8),
+    # round and turn
+    ("cb_round", 184, 1), ("cb_turn", 185, 1), ("cb_outcome", 186, 1),
+    # the fourteen action singletons
+    ("act_actor", 187, 1), ("act_ability", 188, 1), ("act_target", 189, 1),
+    ("act_kind", 190, 1), ("act_stage", 191, 1), ("act_hit_idx", 192, 1),
+    ("act_hits", 193, 1), ("act_dmg_lo", 194, 1), ("act_dmg_hi", 195, 1),
+    ("act_flags", 196, 1), ("act_mark_roll", 197, 1),
+    ("act_react_src", 198, 1), ("act_cost_paid", 199, 1),
+    ("act_committed", 200, 1),
+    # the three execution guards
+    ("act_entry_done", 201, 1), ("act_res_done", 202, 1),
+    ("act_sec_done", 203, 1),
+    # arithmetic scratch
+    ("cmb_a", 204, 8), ("cmb_prod", 212, 4),
+    # RNG
+    ("rng_state", 216, 4), ("rng_calls", 220, 1),
+    # presentation
+    ("anm_stage", 221, 1), ("anm_timer", 222, 1), ("anm_subject", 223, 1),
+    ("anm_kind", 224, 1), ("anm_shake", 225, 1), ("dmg_show", 226, 3),
+    ("mark_draw", 229, 1), ("q_pending", 230, 1), ("q_which", 231, 1),
+    ("q_row", 232, 1), ("q_stage", 233, 1), ("q_cursor", 234, 1),
+)
+
+#: The twenty per-combatant array names, as the addendum §6 lists them. Named
+#: separately so "twenty arrays" is a checkable claim rather than a count of
+#: whatever happens to be eight bytes wide.
+COMBAT_ARRAYS = tuple(n for n, _o, s in COMBAT_LEDGER[:20])
+
+COMBAT_BASE = 0x04A2
+COMBAT_SIZE = 235
+OVERLAY_SIZE = 288
+
+
+class HostCombatOverlayLedger(unittest.TestCase):
+    """022-C §9: the combatant model's layout, from the BUILD's own symbols.
+
+    **THE LEDGER AND THE LINKED ADDRESSES MUST BE THE SAME STATEMENT.** The
+    model is 62 `=` aliases over the M2-E overlay, so there is no `.res` for
+    ld65 to overlap-check and no segment for it to size -- the only thing
+    standing between a mis-typed offset and two fields sharing a byte is this
+    arithmetic. `ram_world.s` carries 30-odd link-time assertions on the same
+    facts; this class is the host-side half and reads the MAP, so it fails on
+    a build whose source assertions were deleted.
+    """
+
+    def syms(self):
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        return maplib.symbols(str(WORLD_MAP_FILE), str(WORLD_DBG))
+
+    def test_every_field_is_at_its_authored_offset(self):
+        s = self.syms()
+        missing = [n for n, _o, _w in COMBAT_LEDGER if n not in s]
+        self.assertEqual(missing, [],
+                         f"the build does not export {missing}; a symbol the "
+                         f"Lua prelude needs and does not have makes every "
+                         f"Mesen combat item raise")
+        for name, off, _w in COMBAT_LEDGER:
+            self.assertEqual(
+                s[name], COMBAT_BASE + off,
+                f"{name} is at ${s[name]:04X}, not ${COMBAT_BASE + off:04X} "
+                f"(overlay base + {off}); the §6 ledger and the build "
+                f"disagree")
+
+    def test_no_two_fields_share_a_byte(self):
+        """The defect the aliases make possible, stated directly.
+
+        A wrong offset does not fail to link and does not fault: two fields
+        simply become one byte, and a routine writing the first is read as
+        the second. Nothing else in the build would notice.
+        """
+        owner = {}
+        for name, off, width in COMBAT_LEDGER:
+            for b in range(off, off + width):
+                self.assertNotIn(
+                    b, owner,
+                    f"offset {b} is claimed by BOTH {owner.get(b)} and "
+                    f"{name}")
+                owner[b] = name
+        self.assertEqual(len(owner), COMBAT_SIZE,
+                         f"the ledger covers {len(owner)} bytes, not "
+                         f"{COMBAT_SIZE}")
+
+    def test_the_fields_are_contiguous_with_no_gap(self):
+        """A GAP IS NOT HARMLESS: it is a byte no initializer establishes.
+
+        `cb_initialize` writes the model field by field, so a byte inside the
+        model's extent that belongs to no field keeps whatever exploration's
+        attribute streaming left there -- and the reconstruction contract
+        would call it initialized because it is inside the range.
+        """
+        covered = set()
+        for _n, off, width in COMBAT_LEDGER:
+            covered |= set(range(off, off + width))
+        self.assertEqual(sorted(covered), list(range(COMBAT_SIZE)),
+                         "the model's 235 bytes are not exactly covered")
+
+    def test_the_model_is_two_hundred_and_thirty_five_bytes(self):
+        s = self.syms()
+        self.assertEqual(s["cbv_base"], COMBAT_BASE)
+        self.assertEqual(s["cbv_last"], COMBAT_BASE + COMBAT_SIZE - 1)
+        self.assertEqual(s["cbv_last"], 0x058C,
+                         "the model's last byte is not $058C")
+
+    def test_the_model_is_entirely_inside_the_m2e_overlay(self):
+        """The containment claim, and BOTH ends of it.
+
+        An alias that ran past `bov_last` would land on `ent_def` and the
+        entity table -- permanent exploration state with no overlay
+        protection, written by a battle that believes it owns the bytes.
+        """
+        s = self.syms()
+        self.assertGreaterEqual(s["cbv_base"], s["bov_base"])
+        self.assertLessEqual(s["cbv_last"], s["bov_last"])
+        self.assertEqual(s["bov_last"] - s["cbv_last"],
+                         OVERLAY_SIZE - COMBAT_SIZE,
+                         "the spare tail is not 53 bytes")
+
+    def test_the_twenty_per_combatant_arrays_occupy_exactly_one_sixty(self):
+        s = self.syms()
+        self.assertEqual(len(COMBAT_ARRAYS), 20)
+        self.assertEqual(s["cb_order"] - s["cb_id"], 20 * 8,
+                         "the per-combatant arrays no longer occupy 160 "
+                         "bytes")
+        for name in COMBAT_ARRAYS:
+            self.assertIn(name, s)
+
+    def test_the_sixteen_bit_pair_is_adjacent_low_first(self):
+        """The M2-C adjacent-field hazard, for the combatant model.
+
+        `party_get` reaches a 16-bit field's high byte at `base + PTY_MAX`;
+        any combat accessor will do the same at `base + CB_MAX`. Separate the
+        pair or swap it and every value still looks plausible.
+        """
+        s = self.syms()
+        self.assertEqual(s["cb_hp_hi"], s["cb_hp_lo"] + 8,
+                         "cb_hp_hi must be exactly CB_MAX above cb_hp_lo")
+
+    def test_the_model_adds_no_permanent_ram(self):
+        """Stated as its own claim, because it is the authorisation.
+
+        022-C prohibits new permanent RAM beyond §8's eight bytes, and all 62
+        of these names are aliases. The addresses prove it: every one is
+        inside a range that already existed.
+        """
+        s = self.syms()
+        for name, _o, _w in COMBAT_LEDGER:
+            self.assertTrue(
+                0x04A2 <= s[name] <= 0x05C1,
+                f"{name} at ${s[name]:04X} is outside the overlay, so it is "
+                f"new permanent RAM rather than an alias")
+
+    def test_ram_world_carries_the_link_time_assertions(self):
+        """The host check must not be the ONLY check.
+
+        If the source assertions were deleted, this class would still pass on
+        a correct build and would say nothing about an incorrect one that
+        nobody built. §9 requires the build itself refuse a wrong layout.
+        """
+        src = (REPO / "src" / "world" / "ram_world.s").read_text()
+        block = src[src.index("M2-F.1: THE COMBAT MODEL"):]
+        for claim in ("cbv_base = $04A2", "cbv_last = $058C",
+                      "CBV_SIZE = 235", "cb_hp_hi       = cb_hp_lo + CB_MAX",
+                      "cbv_last <= bov_last",
+                      "cb_order - cb_id = 20 * CB_MAX"):
+            self.assertIn(claim, block,
+                          f"ram_world.s no longer asserts {claim!r} at link "
+                          f"time")
+        # One assertion per adjacency, so an inserted field fails.
+        self.assertGreaterEqual(
+            block.count(".assert"), 30,
+            "the per-field adjacency assertions have been thinned out")
+
+
+class HostBattleEnemyCombatStats(unittest.TestCase):
+    """022-C §10: the enemy combat definitions and the compiler that validates
+    them.
+
+    **AN ENEMY WITH ARTWORK AND NO STATISTICS MUST BE A BUILD ERROR.** The
+    alternative -- a default of 1 HP and 0 attack -- composites, renders and
+    plays perfectly, and is wrong in a way only combat would reveal. Combat
+    does not exist yet, so nothing would reveal it for two milestones.
+    """
+
+    ROOT = REPO / "assets" / "world" / "battle"
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        cls.battle = json.loads((cls.ROOT / "battle.json").read_text())
+        cls.data = (REPO / "build" / "generated" /
+                    "world_battle_data.inc")
+        cls.inc = (REPO / "build" / "generated" / "world_battle.inc")
+
+    def table(self, name):
+        """One generated `.byte` table, as integers."""
+        if not self.data.exists():
+            self.skipTest("run `make world-assets` first")
+        lines = self.data.read_text().splitlines()
+        for i, ln in enumerate(lines):
+            if ln.strip() == f"{name}:":
+                out = []
+                for row in lines[i + 1:]:
+                    row = row.split(";")[0].strip()
+                    if not row.startswith(".byte"):
+                        break
+                    out += [int(v) for v in row[5:].split(",")]
+                return out
+        self.fail(f"{name} is not in the generated battle data")
+
+    def test_every_enemy_authors_every_statistic(self):
+        for e in self.battle["enemies"]:
+            self.assertIn("combat", e, f"{e['name']} has no combat object")
+            for f in ("hp", "attack", "defense", "agility", "magic",
+                      "resistance", "luck", "ai"):
+                self.assertIn(f, e["combat"],
+                              f"{e['name']} does not author {f}")
+
+    def test_the_six_statistics_are_the_party_s_six(self):
+        """One set of arrays serves both sides, so the vocabulary must match.
+
+        A different enemy vocabulary would need a second set of `cb_e*`
+        arrays -- 48 more overlay bytes -- or a translation at
+        initialization. 022-C §8.1 authorised the roster's RES and LCK for
+        exactly this.
+        """
+        import json
+        roster = json.loads(
+            (REPO / "assets" / "world" / "characters" /
+             "roster.json").read_text())
+        pstats = {"attack", "defense", "agility", "magic", "resistance",
+                  "luck"}
+        who = roster["characters"] if isinstance(roster, dict) else roster
+        for c in (who if isinstance(who, list) else who.values()):
+            self.assertTrue(pstats <= set(c),
+                            f"a roster entry is missing {pstats - set(c)}")
+        for e in self.battle["enemies"]:
+            self.assertTrue(pstats <= set(e["combat"]),
+                            f"{e['name']} is missing {pstats - set(e['combat'])}")
+
+    def test_the_emitted_tables_match_the_authored_values(self):
+        """The ROM, re-derived from the JSON rather than from the generator.
+
+        The generator could be right and the emitter wrong, which is why
+        `EmulatedBattleComposition` re-derives all 64 attribute bytes from
+        the authored text. Same principle, far cheaper.
+        """
+        order = [e["name"] for e in self.battle["enemies"]]
+        by = {e["name"]: e["combat"] for e in self.battle["enemies"]}
+        for tbl, field in (("bt_edef_att", "attack"),
+                           ("bt_edef_def", "defense"),
+                           ("bt_edef_agi", "agility"),
+                           ("bt_edef_mag", "magic"),
+                           ("bt_edef_res", "resistance"),
+                           ("bt_edef_luc", "luck")):
+            self.assertEqual(self.table(tbl),
+                             [by[n][field] for n in order],
+                             f"{tbl} does not match the authored {field}")
+        self.assertEqual(self.table("bt_edef_hp_lo"),
+                         [by[n]["hp"] & 0xFF for n in order])
+        self.assertEqual(self.table("bt_edef_hp_hi"),
+                         [by[n]["hp"] >> 8 for n in order])
+        classes = ("passive", "aggressive", "caster", "support")
+        self.assertEqual(self.table("bt_edef_ai"),
+                         [classes.index(by[n]["ai"]) for n in order])
+
+    def test_the_formation_roster_pads_with_the_empty_sentinel(self):
+        """**$FF AND NOT ZERO**, because zero is definition 0.
+
+        The `bt_mark` and `ent_def` lessons said the same thing and both were
+        learned the hard way: a mark "cleared" to 0 named enemy 0, and a
+        benchmark entity's `ent_def` of 0 resolved authored record 0.
+        """
+        got = self.table("bt_form_edef")
+        forms = self.battle["formations"]
+        self.assertEqual(len(got), 4 * len(forms),
+                         "the roster is not four entries per formation")
+        order = [e["name"] for e in self.battle["enemies"]]
+        for i, f in enumerate(forms):
+            row = got[i * 4:(i + 1) * 4]
+            want = [order.index(m["enemy"]) for m in f["members"]]
+            want += [0xFF] * (4 - len(want))
+            self.assertEqual(row, want,
+                             f"formation {f['name']} has roster {row}")
+
+    def test_the_roster_carries_no_population_count(self):
+        """`ent_count` and `party_count`, for the third time.
+
+        A stored count invites a prefix bound that skips every live
+        combatant above a hole. The roster is padded to four so the
+        initializer walks a constant and needs no count at all.
+        """
+        if not self.data.exists():
+            self.skipTest("run `make world-assets` first")
+        text = self.data.read_text()
+        self.assertNotIn("bt_form_count", text,
+                         "a per-formation population count has appeared; "
+                         "nothing may iterate on one")
+
+    def test_the_ai_class_is_recorded_and_nothing_dispatches_on_it(self):
+        """M2-F.1 implements no behaviour, and that must stay visible.
+
+        The class is in the ROM so that adding behaviour in M2-F.4 is a code
+        change rather than a resource change. If something starts branching
+        on it inside this milestone, that is scope.
+        """
+        if not self.inc.exists():
+            self.skipTest("run `make world-assets` first")
+        self.assertIn("BT_AI_PASSIVE", self.inc.read_text())
+        for mod in ("combat.s", "battle.s", "battle_entry.s"):
+            src = (REPO / "src" / "world" / mod).read_text()
+            code = "\n".join(ln.split(";")[0] for ln in src.splitlines())
+            self.assertNotIn("BT_AI_", code,
+                             f"{mod} dispatches on an AI class; enemy "
+                             f"behaviour is M2-F.4 and is not authorised")
+
+
+class HostCombatBankDiscipline(unittest.TestCase):
+    """022-C §5 and §11: where the initializer lives, and what it cost.
+
+    The fixed banks are the project's scarcest resource and §5 budgets 68
+    bytes for the whole of M2-F.1. The initializer is an order of magnitude
+    larger than that, so it lives in bank 5 and the fixed banks pay only for
+    the trampoline.
+    """
+
+    #: Bank 63's size on the accepted M2-E baseline, and the ceiling 022-C §5
+    #: authorises. WORLD2 + WORLDRO2 + CODE + RODATA.
+    BANK63_BASELINE = 4227
+    BANK63_CEILING = 4295
+
+    def bank63(self):
+        if not WORLD_MAP_FILE.exists():
+            self.skipTest("run `make world` first")
+        segs = maplib.parse_segments(str(WORLD_MAP_FILE))
+        return sum(segs[s]["size"] for s in
+                   ("WORLD2", "WORLDRO2", "CODE", "RODATA"))
+
+    def test_the_fixed_bank_draw_is_inside_its_authorisation(self):
+        got = self.bank63()
+        drawn = got - self.BANK63_BASELINE
+        self.assertLessEqual(
+            got, self.BANK63_CEILING,
+            f"bank 63 is {got} bytes, {drawn} over the M2-E baseline; §5 "
+            f"authorises {self.BANK63_CEILING - self.BANK63_BASELINE} and "
+            f"§18 makes exceeding it a stop condition")
+        self.assertGreater(drawn, 0,
+                           "bank 63 did not grow at all, so the trampoline "
+                           "is not linked and this test proves nothing")
+
+    def test_the_initializer_is_in_bank_five(self):
+        src = (REPO / "src" / "world" / "combat.s").read_text()
+        self.assertIn('.segment "BANK05"', src)
+        self.assertNotIn('.segment "WORLD', src,
+                         "combat.s puts code in a fixed bank")
+        if WORLD_MAP_FILE.exists():
+            segs = maplib.parse_segments(str(WORLD_MAP_FILE))
+            self.assertGreater(segs.get("BANK05", {}).get("size", 0), 0,
+                               "BANK05 is empty, so the initializer is not "
+                               "linked where this claims")
+
+    def test_the_initializer_makes_no_far_call(self):
+        """022-B §4: nesting is designed safe and is NOT QUALIFIED.
+
+        `cb_initialize` is itself the callee of a far call, so a far call
+        from inside it would be the first nested one ever executed.
+        """
+        code = "\n".join(
+            ln.split(";")[0]
+            for ln in (REPO / "src" / "world" /
+                       "combat.s").read_text().splitlines())
+        for name in ("far_call", "far_bank", "far_addr"):
+            self.assertNotIn(name, code,
+                             f"combat.s names {name}: a nested far call has "
+                             f"never executed and is not qualified")
+
+    def test_the_two_fixed_bank_far_calls_are_sequential_not_nested(self):
+        """`battle_compose` sets up two far calls, one after the other.
+
+        The order is not interchangeable: the combat call must complete
+        before `far_bank` and `far_addr` are rewritten for `bt_load`.
+        """
+        src = (REPO / "src" / "world" / "battle_entry.s").read_text()
+        body = src[src.index(".proc battle_compose"):]
+        body = body[:body.index(".endproc")]
+        code = "\n".join(ln.split(";")[0] for ln in body.splitlines())
+        self.assertLess(code.index("battle_init_combat"),
+                        code.index("far_bank"),
+                        "the combat far call must precede the bt_load setup")
+        self.assertEqual(code.count("jsr far_call"), 1,
+                         "battle_compose makes more than one direct far call")
+
+    def test_the_formation_signal_is_raised_in_a_switchable_bank(self):
+        """Distinguishing the two recomposition cases must cost no fixed bank.
+
+        `bt_next_form` is in bank 4 and `cb_initialize` in bank 5; both have
+        thousands of free bytes, so the discriminator is free.
+        """
+        b = (REPO / "src" / "world" / "battle.s").read_text()
+        self.assertIn("BT_F_NEWFORM", b,
+                      "bank 4 does not raise the formation signal")
+        entry = (REPO / "src" / "world" / "battle_entry.s").read_text()
+        code = "\n".join(ln.split(";")[0] for ln in entry.splitlines())
+        self.assertNotIn("BT_F_NEWFORM", code,
+                         "bank 63 reads or writes the formation signal; the "
+                         "whole point is that it costs no fixed bank")
+
+    def test_the_redraw_bit_survives_until_the_recomposition_has_run(self):
+        """The ordering the interim review §1 depends on.
+
+        `cb_initialize` tells a recomposition from a battle ENTRY by that
+        bit, so clearing it before `battle_compose` would make every
+        recomposition look like an entry and reinitialize the party
+        mid-battle.
+        """
+        src = (REPO / "src" / "world" / "battle_entry.s").read_text()
+        loop = src[src.index("beq no_reload"):src.index("no_reload:")]
+        code = "\n".join(ln.split(";")[0] for ln in loop.splitlines())
+        self.assertLess(code.index("jsr battle_compose"),
+                        code.index("BT_F_REDRAW"),
+                        "BT_F_REDRAW is cleared before the recomposition, so "
+                        "cb_initialize cannot tell a redraw from an entry")
+
+
+class HostBattleCombatValidation(unittest.TestCase):
+    """022-C §10: what the asset compiler REFUSES, invoked rather than quoted.
+
+    `HostBattleEnemyCombatStats` asserts the shipped data is right. This
+    class asserts the compiler would not accept data that is wrong -- which
+    is a different claim, and the one that protects a future author. The
+    pattern is the one `HostSupportedMapDimensions` uses: deep-copy the real
+    resource, break one field, and require a named error.
+    """
+
+    ROOT = REPO / "assets" / "world" / "battle"
+    #: `validate_battle` resolves the tile sheet under <root>/battle/, so the
+    #: root it wants is the RESOURCE root, not the battle directory.
+    RES_ROOT = REPO / "assets" / "world"
+
+    def battle(self, **mutate):
+        """The real battle resource with one enemy's combat object mutated.
+
+        **THE REAL RESOURCE, NOT A MINIMAL ONE.** A hand-built fixture would
+        pass or fail for reasons about the fixture; this way the only
+        difference from a building resource is the field under test.
+        """
+        import json
+        b = json.loads((self.ROOT / "battle.json").read_text())
+        b["_path"] = str(self.ROOT / "battle.json")
+        cmb = b["enemies"][0]["combat"]
+        for k, v in mutate.items():
+            if v is None:
+                cmb.pop(k, None)
+            else:
+                cmb[k] = v
+        return b
+
+    def refuses(self, expect, **mutate):
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_battle(self.battle(**mutate), self.RES_ROOT)
+        self.assertIn(expect, str(ctx.exception),
+                      f"the error does not mention {expect!r}: "
+                      f"{ctx.exception}")
+        return str(ctx.exception)
+
+    def test_the_unmodified_resource_still_validates(self):
+        """THE MUST-PASS HALF, and it is not decoration.
+
+        A `refuses` helper that raised for a reason unrelated to the mutation
+        would make every test below pass while proving nothing. This is the
+        ninth-vacuous-shape guard: if the baseline does not validate, the
+        negative cases say nothing.
+        """
+        gw.validate_battle(self.battle(), self.RES_ROOT)
+
+    def test_an_enemy_with_no_combat_object_is_refused(self):
+        b = self.battle()
+        del b["enemies"][0]["combat"]
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_battle(b, self.RES_ROOT)
+        self.assertIn("combat", str(ctx.exception))
+
+    def test_each_missing_statistic_is_refused_by_name(self):
+        for f in ("hp", "attack", "defense", "agility", "magic",
+                  "resistance", "luck"):
+            with self.subTest(field=f):
+                self.refuses(f, **{f: None})
+
+    def test_a_statistic_past_its_storage_width_is_refused(self):
+        """The range is a STORAGE claim, not a balance judgement.
+
+        A value past the field's width would be TRUNCATED at initialization
+        rather than refused at run time -- 300 attack would arrive as 44.
+        """
+        self.refuses("255", attack=256)
+        self.refuses("9999", hp=10000)
+
+    def test_an_hp_of_zero_is_refused(self):
+        """`init_enemies` has no incapacitated-on-arrival branch.
+
+        It does not need one BECAUSE of this check, so this test is what
+        makes the absence of that branch correct rather than an omission.
+        """
+        self.refuses("1-9999", hp=0)
+
+    def test_an_agility_of_zero_is_refused(self):
+        """Zero agility would clamp every enemy to CB_INIT_MIN.
+
+        Initiative is agility-scaled and clamped at both ends, so an enemy
+        at zero would always land on the floor and turn order among such
+        enemies would be decided by slot index -- the very thing the
+        full-byte `cb_tie` draw exists to avoid.
+        """
+        self.refuses("1-255", agility=0)
+
+    def test_a_non_integer_statistic_is_refused(self):
+        self.refuses("integer", attack="9")
+        self.refuses("integer", attack=9.5)
+
+    def test_an_unrecognised_ai_class_is_refused(self):
+        msg = self.refuses("ai", ai="berserker")
+        self.assertIn("passive", msg,
+                      "the error does not name the supported classes")
+
+    def test_a_field_m2f1_does_not_define_is_refused(self):
+        """A field the build ignores silently is how a resource drifts.
+
+        Rewards and drops are M2-F.6 and are not authorised; an author who
+        writes `exp` and sees a successful build has been told the engine
+        supports it.
+        """
+        for stale in ("exp", "gold", "drop", "hp_lo", "hp_hi"):
+            with self.subTest(field=stale):
+                self.refuses(stale, **{stale: 1})
+
+
+class HostCombatConstantMirror(unittest.TestCase):
+    """`support.py`'s combat constants against `world.inc`'s.
+
+    **`HostBattlePanelMirror` EXISTS BECAUSE THIS DRIFTED ONCE ALREADY.**
+    support kept 020-C's panel columns after the ROM moved them, and a
+    numeric test then read one column left of the field and reported correct
+    leading-zero suppression as broken. A constant that disagrees with the
+    source makes a test lie in the ROM's favour or against it, and neither is
+    visible from the test's own output.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        import sys
+        sys.path.insert(0, str(REPO / "tests"))
+        cls.sup = importlib.import_module("support")
+        cls.inc = (REPO / "src" / "world" / "world.inc").read_text()
+
+    def constant(self, name):
+        import re
+        m = re.search(rf"^{name}\s*=\s*(\$[0-9A-Fa-f]+|\d+)",
+                      self.inc, re.M)
+        self.assertIsNotNone(m, f"world.inc no longer defines {name}")
+        v = m.group(1)
+        return int(v[1:], 16) if v.startswith("$") else int(v)
+
+    def test_the_slot_layout_matches(self):
+        for name in ("CB_MAX", "CB_PARTY_BASE", "CB_ENEMY_BASE",
+                     "CB_ENEMY_MAX"):
+            self.assertEqual(getattr(self.sup, name), self.constant(name),
+                             f"support.{name} disagrees with world.inc")
+
+    def test_the_sentinels_match(self):
+        self.assertEqual(self.sup.CB_EMPTY, self.constant("CB_EMPTY"))
+        self.assertEqual(self.sup.CB_NO_MARK, self.constant("CB_NO_MARK"))
+        self.assertEqual(self.sup.CB_EMPTY, 0xFF,
+                         "the empty sentinel is not $FF; a power-on fill "
+                         "would read as a plausible combatant")
+
+    def test_the_flag_bits_match(self):
+        for name in ("CB_F_LIVE", "CB_F_ENEMY", "CB_F_ALIVE", "CB_F_DEFEND",
+                     "CB_F_ACTED", "CB_F_FLED", "CB_F_SPARE",
+                     "CB_F_REVIVED"):
+            self.assertEqual(getattr(self.sup, name), self.constant(name),
+                             f"support.{name} disagrees with world.inc")
+
+    def test_the_formation_signal_bit_matches_and_is_bit_seven(self):
+        self.assertEqual(self.sup.BT_F_NEWFORM,
+                         self.constant("BT_F_NEWFORM"))
+        self.assertEqual(self.sup.BT_F_NEWFORM, 0x80)
+
+    def test_no_two_bt_flags_bits_collide(self):
+        """The signal reuses Candidate A's retired alternation bit.
+
+        Reusing a bit is correct and is the reason it costs nothing; reusing
+        a bit something else still uses would make two unrelated facts one.
+        """
+        import re
+        bits = {}
+        for m in re.finditer(r"^(BT_F_\w+)\s*=\s*\$([0-9A-Fa-f]+)",
+                             self.inc, re.M):
+            name, v = m.group(1), int(m.group(2), 16)
+            self.assertNotIn(v, bits,
+                             f"{name} and {bits.get(v)} are both ${v:02X}")
+            bits[v] = name
+        self.assertEqual(len(bits), 8, "bt_flags no longer has eight bits "
+                                       "defined, so one is unaccounted for")
+
+    def test_the_rng_seed_matches_low_byte_first(self):
+        lo = self.constant("CB_RNG_SEED_LO16")
+        hi = self.constant("CB_RNG_SEED_HI16")
+        self.assertEqual(
+            self.sup.CB_RNG_SEED,
+            (lo & 0xFF, lo >> 8, hi & 0xFF, hi >> 8),
+            "support's seed is not world.inc's, byte order included")
+        self.assertNotEqual(self.sup.CB_RNG_SEED, (0, 0, 0, 0))
+        for b in self.sup.CB_RNG_SEED:
+            self.assertNotEqual(b, 0,
+                                "a seed byte is zero, so a draw that fails "
+                                "to shift that byte would be unobservable")
+
+    def test_the_model_extent_matches(self):
+        self.assertEqual(self.sup.CBV_SIZE, self.constant("CBV_SIZE"))
+        self.assertEqual(self.sup.CBV_SPARE, self.constant("CBV_SPARE"))
+        self.assertEqual(self.sup.BOV_SIZE, self.constant("BOV_SIZE"))
+        self.assertEqual(self.sup.BOV_BASE_ADDR,
+                         self.constant("BOV_BASE_ADDR"))
+        self.assertEqual(self.sup.CBV_SIZE + self.sup.CBV_SPARE,
+                         self.sup.BOV_SIZE)
+
+    def test_the_twenty_array_names_match_the_ledger(self):
+        self.assertEqual(list(self.sup.CB_ARRAYS), list(COMBAT_ARRAYS),
+                         "support's array list and the ledger disagree")
+
+    def test_the_statistic_pairings_name_real_arrays(self):
+        s = maplib.symbols(str(WORLD_MAP_FILE), str(WORLD_DBG)) \
+            if WORLD_MAP_FILE.exists() else None
+        if s is None:
+            self.skipTest("run `make world` first")
+        for cb, pty in self.sup.CB_STAT_FROM_PARTY:
+            self.assertIn(cb, s)
+            self.assertIn(pty, s)
+        fields = {f for _c, f in self.sup.CB_STAT_FROM_EDEF}
+        self.assertEqual(
+            fields,
+            {"attack", "defense", "agility", "magic", "resistance", "luck"},
+            "the enemy statistic pairing does not cover the six")
+
+    def test_the_lua_prelude_carries_every_model_symbol(self):
+        """A SCRIPT RAISES ON A SYMBOL THE PROFILE LACKS.
+
+        Which is the tool doing its job -- but it means a model symbol
+        missing from the profile is a Mesen item that cannot be written, not
+        a script that reads address zero. Every one of these is an `=` alias,
+        the exact shape `maplib.parse_exports` could not see until 021-B.
+        """
+        import importlib.util
+        path = REPO / "tools" / "container" / "gen_lua_symbols.py"
+        spec = importlib.util.spec_from_file_location("gls", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        world = set(mod.PROFILES["world"])
+        for name, _o, _w in COMBAT_LEDGER:
+            self.assertIn(name, world,
+                          f"{name} is not in the world Lua profile")
+        for name in ("cbv_base", "cbv_last", "cb_initialize",
+                     "battle_init_combat"):
+            self.assertIn(name, world)
+
+
+class HostPythonDriverControlAnchors(unittest.TestCase):
+    """The same mandatory validation, for the PYTHON control drivers.
+
+    **`HostNegativeControlAnchors` ONLY READS `run_farcall_controls.sh`**, so
+    every control the three Python drivers run -- M2-B's dispatch set, M2-E's
+    overlay set and M2-F.1's combat set -- was outside the gate's reach. 020-G
+    §4 makes two checks mandatory for any qualification and does not restrict
+    them to one driver, and the whole reason they are mandatory is that the
+    sweep is the expensive place to learn a control verified nothing.
+
+    So this applies every Python driver's patch to a COPY, and requires every
+    test key name something that exists. It caught nothing on the day it was
+    written, which is the only acceptable outcome for a check like this.
+    """
+
+    TOOLS = REPO / "tools"
+    DRIVERS = ("run_dispatch_controls.py", "run_overlay_controls.py",
+               "run_combat_controls.py")
+    #: **THE FIXTURE-ONLY MODULES ARE PATCHABLE TOO.** The overlay controls
+    #: patch `src/world/overlay_probe.s`, which the inherited list omits
+    #: because the farcall controls never touch it -- and a missing file
+    #: reads as a stale anchor, which is exactly the false alarm this class
+    #: must not raise.
+    PATCHABLE = HostNegativeControlAnchors.PATCHABLE + (
+        "src/world/combat.s", "src/world/ram_world.s",
+        "src/world/overlay_probe.s", "src/world/party_probe.s",
+        "src/world/text_probe.s", "tools/container/qualify.py")
+
+    def driver_controls(self, driver):
+        """-> (patches, keys) named by one driver's CONTROLS table.
+
+        Parsed from the SOURCE rather than imported, so a driver that cannot
+        import -- a syntax error, a missing module -- fails here with a
+        readable message instead of at the start of an hour-long sweep.
+        """
+        text = (self.TOOLS / driver).read_text()
+        # **THE RETIRED TABLE IS EXCLUDED, DELIBERATELY AND VISIBLY.** 022-C.1
+        # retired both dispatcher candidates, so seven of 022-B's nine
+        # controls patch code that no longer exists. They are kept in a
+        # `RETIRED` table with a reason rather than deleted -- a control that
+        # quietly vanishes is indistinguishable from a stale one nobody
+        # noticed -- and anchor-checking them would fail for the one reason
+        # that is correct.
+        live = text.split("\nRETIRED = {")[0]
+        patches = set(re.findall(r'"(break_[A-Za-z0-9_]+\.py)"', live))
+        # **THREE DRIVERS, THREE CONSTRUCTOR SPELLINGS.** The dispatch and
+        # combat drivers use `Unit(...)`/`Tool(...)` plus the combat driver's
+        # one-letter `E(...)`/`B(...)` shorthands; the overlay driver uses
+        # lower-case `unit(...)`/`tool(...)`/`static(...)` factory functions.
+        # A parser that knew only one spelling reported ZERO keys for the
+        # overlay driver -- which would have passed silently had the test not
+        # also required the count be non-zero.
+        keys = set(re.findall(
+            r'\b(?:Unit|Tool|unit|tool|static|E|B)\(\s*"([A-Za-z0-9_]+)"',
+            live))
+        return patches, keys
+
+    def test_every_driver_names_at_least_one_control(self):
+        for d in self.DRIVERS:
+            with self.subTest(driver=d):
+                self.assertTrue((self.TOOLS / d).exists(),
+                                f"{d} is missing")
+                patches, keys = self.driver_controls(d)
+                self.assertGreater(len(patches), 0,
+                                   f"no control patches parsed out of {d}; "
+                                   f"the parser has drifted from the table")
+                self.assertGreater(len(keys), 0,
+                                   f"no test keys parsed out of {d}")
+
+    def test_every_control_patch_exists(self):
+        for d in self.DRIVERS:
+            patches, _k = self.driver_controls(d)
+            for name in sorted(patches):
+                with self.subTest(driver=d, control=name):
+                    self.assertTrue(
+                        (self.TOOLS / name).exists(),
+                        f"{d} runs {name}, which does not exist")
+
+    def test_every_control_applies_to_the_current_sources(self):
+        """THE ONE THAT WOULD HAVE CAUGHT BOTH OF M2-D's STALE ANCHORS."""
+        import shutil
+        import subprocess
+        import tempfile
+        for d in self.DRIVERS:
+            patches, _k = self.driver_controls(d)
+            for name in sorted(patches):
+                with self.subTest(driver=d, control=name):
+                    with tempfile.TemporaryDirectory() as tmp:
+                        tmp = pathlib.Path(tmp)
+                        for rel in self.PATCHABLE:
+                            src = REPO / rel
+                            if not src.exists():
+                                continue
+                            (tmp / rel).parent.mkdir(parents=True,
+                                                     exist_ok=True)
+                            shutil.copy(src, tmp / rel)
+                        r = subprocess.run(
+                            [sys.executable, "-I", str(self.TOOLS / name)],
+                            cwd=tmp, capture_output=True, text=True)
+                        self.assertEqual(
+                            r.returncode, 0,
+                            f"{name} could not apply its patch, so it would "
+                            f"report BUILD FAILED rather than "
+                            f"discriminating:\n"
+                            f"{(r.stderr or r.stdout).strip()[-400:]}")
+                        self.assertIn(
+                            "negative control applied", r.stdout,
+                            f"{name} applied without announcing it; the "
+                            f"driver tests for that string and would treat "
+                            f"it as a failed patch")
+
+    def test_every_control_key_names_something_that_exists(self):
+        """**A MUST-FAIL KEY THAT SELECTS NO TESTS PASSES THE CONTROL.**
+
+        `unittest -k` with a name nothing matches exits non-zero under
+        discovery, so a renamed test turns a control into a report of its own
+        absence. Two of M2-D's did exactly that. A qualification tool's
+        script name is not a test key and is excluded.
+        """
+        bodies = "\n".join(p.read_text() for p in
+                           sorted((REPO / "tests").glob("test_*.py")))
+        checked = 0
+        for d in self.DRIVERS:
+            _p, keys = self.driver_controls(d)
+            for k in sorted(keys):
+                if k.endswith(".py") or k.startswith("qualify_"):
+                    continue
+                with self.subTest(driver=d, key=k):
+                    self.assertTrue(
+                        f"class {k}(" in bodies or f"def {k}(" in bodies,
+                        f"{d}'s control key {k!r} names no class or test "
+                        f"method, so it would select nothing and the driver "
+                        f"would read a non-zero exit as 'failed as "
+                        f"required'")
+                    checked += 1
+        self.assertGreater(checked, 25,
+                           f"only {checked} keys were checked; the parser "
+                           f"has drifted from the drivers' tables")
+
+    def test_every_driver_refuses_a_key_that_selects_no_tests(self):
+        for d in self.DRIVERS:
+            with self.subTest(driver=d):
+                text = (self.TOOLS / d).read_text()
+                self.assertIn(
+                    "SELECTED NO TESTS", text,
+                    f"{d} does not detect a key that matches nothing")
+
+    def test_the_combat_driver_runs_the_fourteen_controls(self):
+        """§14 requires thirteen; fourteen are written and all must run."""
+        patches, _k = self.driver_controls("run_combat_controls.py")
+        combat = sorted(p.name for p in self.TOOLS.glob("break_combat_*.py"))
+        self.assertGreaterEqual(len(combat), 13,
+                                f"only {len(combat)} combat controls exist; "
+                                f"§14 requires thirteen")
+        self.assertEqual(
+            sorted(patches), combat,
+            "a break_combat_*.py control exists that the driver never runs, "
+            "or the driver names one that does not exist")
+
+    def test_every_combat_control_has_both_halves(self):
+        """A control with no must-pass half cannot distinguish "the oracle
+        noticed" from "nothing worked"."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "rcc", self.TOOLS / "run_combat_controls.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        for name, (_p, _t, fail, passes) in mod.CONTROLS.items():
+            with self.subTest(control=name):
+                self.assertTrue(fail, f"{name} has no must-fail check")
+                self.assertTrue(passes, f"{name} has no must-pass check")
+
+    def test_a_retired_control_is_recorded_with_its_reason(self):
+        """A control that vanishes from a driver and a control nobody noticed
+        was stale look identical in a diff.
+
+        022-C.1 retired both dispatcher candidates, so seven of 022-B's nine
+        controls patch code that no longer exists. A qualification report may
+        cite 022-B's nine only alongside this table.
+        """
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "rdc", self.TOOLS / "run_dispatch_controls.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(len(mod.CONTROLS) + len(mod.RETIRED), 9,
+                         "022-B qualified nine controls; the live and retired "
+                         "tables must still account for all nine")
+        for name, (patch, why) in mod.RETIRED.items():
+            with self.subTest(control=name):
+                self.assertTrue((self.TOOLS / patch).exists(),
+                                f"{patch} was deleted rather than retired; "
+                                f"the 022-B evidence can no longer be "
+                                f"traced to the patch that produced it")
+                self.assertGreater(len(why), 30,
+                                   f"{name} is retired without a reason")

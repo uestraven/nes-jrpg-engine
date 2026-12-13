@@ -84,6 +84,25 @@ class Unit:
 
 
 # name -> (patch, targets to build, must-fail checks, must-pass checks)
+#
+# **SEVEN OF 022-B's NINE CONTROLS ARE RETIRED, NOT DELETED, AND NOT BROKEN.**
+# 022-C.1 adopted Candidate B into production and RETIRED BOTH DISPATCHER
+# CANDIDATES -- the `candidate-a` and `candidate-b` make targets, Candidate
+# B's `cp_resolve` resolve window and Candidate A's input latch are all gone,
+# along with `src/world/combat_probe.s`. Every control that patched one of
+# them therefore cannot apply, and would print `BUILD FAILED` an hour into a
+# sweep.
+#
+# They are listed in RETIRED below WITH THE REASON, because a control that
+# quietly vanishes from a driver is indistinguishable from one nobody noticed
+# was stale -- and because their FIRST-SWEEP EVIDENCE IS THE 022-B
+# QUALIFICATION RECORD and stands: nine of nine discriminating, logged in
+# `evidence/m2f-execution/`. What is no longer true is that they can be
+# RE-RUN, and that is a consequence of the Executive's decision to retire the
+# candidates, not a defect in the controls.
+#
+# `HostPythonDriverControlAnchors` found all seven in about a second, in the
+# gate, which is that class's entire purpose.
 CONTROLS = {
     "res_bank_wrong": (
         "break_res_bank_wrong.py", ["world"],
@@ -93,40 +112,37 @@ CONTROLS = {
         "break_res_bank_stale.py", ["world"],
         [Tool("qualify_battle_res_bank.py", "is bank 6, want 1")],
         [Unit("HostBattleSceneContract")]),
+}
+
+#: **RETIRED WITH THE THING THEY TESTED.** Each entry is (patch, why). The
+#: driver does not run these and `HostPythonDriverControlAnchors` does not
+#: anchor-check them, because the code they patch no longer exists -- but a
+#: qualification report that cites 022-B's nine controls must cite this table
+#: with them.
+RETIRED = {
     "dispatch_every_frame": (
-        "break_dispatch_every_frame.py", ["world", "candidate-b"],
-        [Tool("qualify_dispatch_ordering.py", "never left",
-              roms=["build/jrpg-engine-demo.nes", "build/jrpg-candidate-b.nes"])],
-        [Unit("HostBattleSceneContract")]),
+        "break_dispatch_every_frame.py",
+        "patches Candidate B's `cp_resolve` resolve window, which 022-C "
+        "§6.3 did not adopt: M2-F.1 has no action resolution to put in it"),
     "dispatch_two_far_calls": (
-        "break_dispatch_two_far_calls.py", [],
-        [Unit("HostBattleSceneContract")],
-        [Unit("HostApprovedFadeRamp")]),
+        "break_dispatch_two_far_calls.py",
+        "patches the two-candidate dispatch branch, which no longer exists"),
     "latch_absent": (
-        "break_latch_absent.py", ["world", "candidate-a"],
-        [Tool("qualify_dispatch_input.py", "PROBLEM",
-              roms=["build/jrpg-engine-demo.nes", "build/jrpg-candidate-a.nes"])],
-        [Unit("HostBattleSceneContract")]),
+        "break_latch_absent.py",
+        "patches Candidate A's input latch; Candidate A was REJECTED and its "
+        "make target is gone"),
     "latch_not_cleared": (
-        "break_latch_not_cleared.py", ["world", "candidate-a"],
-        [Tool("qualify_dispatch_input.py", "PROBLEM",
-              roms=["build/jrpg-engine-demo.nes", "build/jrpg-candidate-a.nes"])],
-        [Unit("HostBattleSceneContract")]),
+        "break_latch_not_cleared.py",
+        "patches Candidate A's input latch; see latch_absent"),
     "playback_input_deferred": (
-        "break_playback_input_deferred.py", ["world", "candidate-a"],
-        [Tool("qualify_dispatch_input.py", "DEFERRED",
-              roms=["build/jrpg-engine-demo.nes", "build/jrpg-candidate-a.nes"])],
-        [Unit("HostBattleSceneContract")]),
+        "break_playback_input_deferred.py",
+        "patches Candidate A's deferred-input path; see latch_absent"),
     "publication_stale": (
-        "break_publication_stale.py", ["world", "candidate-b"],
-        [Tool("qualify_dispatch_presentation.py", "PROBLEMS",
-              roms=["build/jrpg-engine-demo.nes", "build/jrpg-candidate-b.nes"])],
-        [Unit("HostBattleSceneContract")]),
+        "break_publication_stale.py",
+        "patches Candidate B's resolve window; see dispatch_every_frame"),
     "animation_cadence": (
-        "break_animation_cadence.py", ["world", "candidate-b"],
-        [Tool("qualify_dispatch_ordering.py", "CADENCE FAIL",
-              roms=["build/jrpg-engine-demo.nes", "build/jrpg-candidate-b.nes"])],
-        [Unit("HostBattleSceneContract")]),
+        "break_animation_cadence.py",
+        "patches Candidate B's resolve window; see dispatch_every_frame"),
 }
 
 

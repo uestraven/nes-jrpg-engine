@@ -1369,6 +1369,42 @@ unreachable path rots unnoticed. **`bt_ehit` is written in three places and
 never read: no damage reaction renders at all.**
 
 
+**`HostNegativeControlAnchors` ONLY READ ONE OF THE FOUR DRIVERS, AND THE
+OTHER THREE WERE OUTSIDE THE GATE FOR THREE MILESTONES.** It parses
+`run_farcall_controls.sh`; the dispatch (022-B), overlay (021-B) and combat
+(022-C) sets live in Python drivers with a `CONTROLS` dict, and nothing
+anchor-checked them. `HostPythonDriverControlAnchors` now does, and found two
+things in about a second: **`break_overlay_early_claim.py` has been stale
+since 022-B.2** — it required `jsr fade_out` be immediately followed by
+`jsr battle_init_state` and the window-B mapping went between them — and
+**seven of 022-B's nine dispatch controls can no longer apply at all**,
+because 022-C.1 retired both dispatcher candidates along with `cp_resolve`,
+the Candidate A latch and the `candidate-a`/`candidate-b` make targets. The
+seven are **RETIRED, NOT DELETED**: `run_dispatch_controls.py` carries a
+`RETIRED` table naming each patch and why, because a control that quietly
+vanishes from a driver is indistinguishable from one nobody noticed was
+stale, and their first-sweep evidence IS the 022-B record. A qualification
+citing 022-B's nine must cite that table with them. **The three drivers also
+spell their checks three ways** — `Unit`/`Tool`, lower-case
+`unit`/`tool`/`static`, and the combat driver's `E`/`B` shorthands — and a
+parser that knew only one reported **zero keys** for the overlay driver,
+which would have passed silently had the test not also required the count be
+non-zero.
+
+**A RANGE STOOD IN FOR A SET AND TWO ORACLES WENT QUIET.**
+`support.party_block()` returned `(min, max + PTY_MAX)` over `PTY_ARRAYS`,
+which was the party block until 022-C §8 put `pty_res` and `pty_lck` at the
+**end of BSS** — after which the span covered **every `bt_*` battle
+variable**, 25 bytes of unrelated state. Two oracles read it and both became
+wrong in opposite directions: `test_a_party_write_changes_nothing_outside_
+the_party_block` **excluded** those bytes, so a `party_put` that corrupted
+`bt_flags` would have passed; and `test_a_dispatch_changes_no_party_state`
+**compared** them and failed on `bt_pose` advancing during the dispatch
+animation, which is correct behaviour. `party_addresses()` is now the SET and
+`party_core_block()` is the contiguous run of the **twenty M2-C arrays only**,
+with contiguity **asserted** rather than assumed. When a declaration moves out
+of a run, search for every oracle that derived an extent from it.
+
 **TWO CONTROL CHECKS ARE MANDATORY FOR ANY MILESTONE QUALIFICATION** —
 020-G §4, and `HostNegativeControlAnchors` enforces both from the GATE:
 **every negative control's patch must still apply to the current sources**,
@@ -1404,6 +1440,68 @@ must-pass half, where it says something.
 **"19 CONTROLS" WAS TRUE AND THREE OF THEM VERIFIED NOTHING.** A passing
 summary line is not a result: read the per-control halves.
 
+
+**THE COMBATANT MODEL IS 235 BYTES OF `=` ALIASES AND NO NEW RAM, AND THE
+LEDGER IS PINNED IN TWO PLACES.** M2-F.1 lays `cb_*`, `act_*`, `cmb_*`,
+`rng_*`, `anm_*`, `dmg_show`, `mark_draw` and `q_*` over the M2-E overlay at
+`$04A2-$058C`, 53 bytes spare of the 288. There is **no `.res`**, so there is
+no segment for ld65 to size and no overlap for it to catch: the only thing
+between a mistyped offset and two fields sharing a byte is arithmetic, so
+`ram_world.s` carries **30-odd link-time assertions** on per-field adjacency
+and `HostCombatOverlayLedger` re-derives the same ledger from the MAP, asserts
+no two fields share a byte **and** that the 235 bytes are covered with **no
+gap** — a gap being a byte no initializer establishes that a containment check
+still calls inside the model. **Every one of these symbols is an `=` alias**,
+the exact `REA` / `type=equ` shape `maplib.parse_exports` could not see until
+021-B, and all 66 are in the world Lua profile because a script raises on a
+symbol the profile lacks.
+
+**THE FORMATION-REPLACEMENT CONTRACT COMPARES NOTHING, AND THE REJECTED
+DESIGN IS THE SHARPEST CONTROL IN M2-F.1.** 022-C's interim review rejected
+comparing the incoming formation's `(definition id, slot presence)` against
+the outgoing one's: two instances may share **both** and differ in every
+mutable field, so the comparison carries a wounded creature forward under a
+fresh one's identity. `cb_initialize` therefore reads two bits and writes
+unconditionally — `BT_F_REDRAW` clear means **battle entry** (establish all
+235 bytes), set with `BT_F_NEWFORM` means **formation replacement**
+(re-establish all four enemy slots, leave the party and the scene scalars
+alone), set without it means **environment only** (write nothing at all).
+Bit 7 is free because it was Candidate A's retired alternation bit; it is
+raised in `bt_next_form` (bank 4) and consumed in bank 5, so distinguishing
+the two cases costs **zero fixed-bank bytes**. `break_combat_identity_
+comparison.py` reintroduces the rejected design and **every composition
+oracle still passes** — only the injected-state tests see it.
+
+**`BT_F_REDRAW` IS NOW CLEARED *AFTER* `battle_compose`, AND THE ORDER IS THE
+DISCRIMINATOR.** `battle_init_state` sets `bt_phase` to MENU, not ENTER, so
+the phase cannot tell an entry from a recomposition; the redraw bit can, and
+only if it survives until the recomposition has run. Clearing it first makes
+**every** recomposition look like an entry and reinitializes the party
+mid-battle with a correct-looking screen. The reorder costs zero bytes and
+`break_combat_redraw_cleared_early.py` restores the old order as a control.
+**`set_selection` in `test_emulated_battle.py` must raise `BT_F_NEWFORM` when
+the formation changes**, as `bt_next_form` does — an instrumented helper that
+wrote `bt_sel` alone drove a formation change the engine read as an
+environment change, and every composition test would still have passed.
+
+**THE INITIALIZER IS 530 BYTES IN BANK 5 AND THE FIXED BANKS PAY 21.** One
+call site inside `battle_compose` (after `ppu_render_off`, before the
+`bt_load` far call, so both recomposition paths run it in the same forced-blank
+maintenance frame) plus an 18-byte trampoline. A Y-argument variant with two
+call sites costs **28** and would have put M2-F.1 at **70 of the 68** bytes
+022-C §5 authorises; reading a flag that already exists is cheaper and has one
+fewer place for two facts to disagree. Bank 63 finished at **4,290 of the
+4,295 ceiling — 63 drawn, 5 spare.** Two far calls per compose, **sequential
+and never nested**; `combat.s` may not name `far_call`, `far_bank` or
+`far_addr` and a test asserts it does not.
+
+**A CAPTURE OLDER THAN THE ROM IS ANOTHER BUILD's FRAME.** The first run of
+`make_m2f1_package.py` collected **78 PNGs**, every one from the 022-B
+dispatcher-candidate runs against ROMs that no longer exist — while the README
+claimed they were frames the emulator rendered while the item was passing. The
+packager now skips a capture whose mtime predates the ROM **and says how many
+it skipped**, so an empty capture table is visibly "the run has not happened"
+rather than invisibly "these belong to something else".
 
 **OCCUPIED, RESERVED AND UNALLOCATED CHR UNITS ARE THREE DIFFERENT STATES.**
 Five units hold data — **0, 4, 8, 10, 12**, 3,264 bytes, verified by reading

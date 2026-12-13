@@ -2566,6 +2566,48 @@ def bt_ink_bounds(grid, tiles) -> dict:
 BT_UI_PALETTE = 3                # rows 18..29 -> palette 3
 BT_NAME_MAX = 10
 
+# ===========================================================================
+# M2-F.1 §10: THE ENEMY COMBAT DEFINITION
+#
+# **THE SIX STATISTICS ARE THE PARTY'S SIX, AND THAT IS NOT A COINCIDENCE.**
+# `cb_eatk`..`cb_elck` are one set of arrays serving both sides of the battle,
+# so an enemy that carried a different vocabulary would need either a second
+# set of arrays -- 48 more overlay bytes -- or a translation at initialization.
+# The roster's RES and LCK were authorised in 022-C §8.1 for exactly this.
+#
+# HP IS SIXTEEN BITS AND THE REST ARE EIGHT, which is what the model declares:
+# `cb_hp_lo`/`cb_hp_hi` are a pair and the six statistics are single bytes.
+# The ranges below are those storage widths, not balance judgements.
+BT_ENEMY_STATS = ("hp", "attack", "defense", "agility", "magic",
+                  "resistance", "luck")
+BT_ENEMY_STAT_RANGE = {
+    "hp":         (1, 9999),     # 16-bit, and 9999 is the panel's four digits
+    "attack":     (0, 255),
+    "defense":    (0, 255),
+    "agility":    (1, 255),      # 1, not 0: initiative divides by nothing but
+                                 # an agility of zero would clamp every enemy
+                                 # to CB_INIT_MIN and make order index-decided
+    "magic":      (0, 255),
+    "resistance": (0, 255),
+    "luck":       (0, 255),
+}
+
+#: The AI classes, in the order the generated constants number them.
+#: **M2-F.1 IMPLEMENTS NONE OF THEM.** The class is recorded so that adding
+#: behaviour in M2-F.4 is a code change and not a resource change; a test
+#: asserts nothing dispatches on it yet.
+BT_ENEMY_AI = ("passive", "aggressive", "caster", "support")
+
+#: `cb_id` holds an enemy DEFINITION index for an enemy slot, and CB_EMPTY is
+#: $FF, so 255 definitions are representable and the 256th would read as an
+#: empty slot.
+BT_ENEMY_DEF_MAX = 255
+
+#: Four enemy slots, which is CB_ENEMY_MAX in `world.inc`. The formation
+#: validator already refuses a fifth member; this is the same number named
+#: where the roster tables are sized.
+BT_FORM_MEMBERS_MAX = 4
+
 
 #: An enemy pixel that is SEE-THROUGH. 020-C matched an enemy's filler colour
 #: to a flat ground colour, which the Executive confirmed is insufficient: it
@@ -3080,9 +3122,65 @@ def validate_battle(b: dict, root: pathlib.Path) -> dict:
                 f"side. A declared size whose silhouette does not use it "
                 f"reads as a smaller enemy with a margin, which is the defect "
                 f"the Executive reported as 'the boss actually feels small'.")
+        # ---- M2-F.1 §10: THE COMBAT DEFINITION ----
+        # **AN ENEMY WITH ARTWORK AND NO STATISTICS IS A BUILD ERROR, NOT A
+        # DEFAULT.** The alternative is a compiler that invents 1 HP and 0
+        # attack for an unauthored enemy, which composites and renders
+        # perfectly and is wrong in a way only combat would reveal -- and
+        # combat does not exist yet, so nothing would reveal it for two
+        # milestones. Every field is required and every field is range
+        # checked here, so `cb_initialize` can copy a ROM byte into the model
+        # without validating it at run time.
+        cmb = e.get("combat")
+        if not isinstance(cmb, dict):
+            raise AssetError(
+                f"{where}: enemy {name!r} has no `combat` object. M2-F.1 §10 "
+                f"requires every enemy carry its combat definition: "
+                f"{', '.join(BT_ENEMY_STATS)} and `ai`.")
+        for f in BT_ENEMY_STATS:
+            v = cmb.get(f)
+            if not isinstance(v, int) or isinstance(v, bool):
+                raise AssetError(f"{where}: enemy {name!r} combat field {f!r} "
+                                 f"must be an integer")
+            lo, hi = BT_ENEMY_STAT_RANGE[f]
+            if not lo <= v <= hi:
+                raise AssetError(
+                    f"{where}: enemy {name!r} has {f} = {v}, outside the "
+                    f"supported range {lo}-{hi}. `{f}` is stored as "
+                    f"{'two bytes' if f == 'hp' else 'one byte'} in the "
+                    f"combatant model, so a value past the range would be "
+                    f"TRUNCATED rather than refused at run time.")
+        ai = cmb.get("ai")
+        if ai not in BT_ENEMY_AI:
+            raise AssetError(
+                f"{where}: enemy {name!r} has ai = {ai!r}; the supported "
+                f"classes are {', '.join(sorted(BT_ENEMY_AI))}. M2-F.1 "
+                f"implements NO behaviour for any of them -- the class is "
+                f"stored so that a later milestone cannot need a resource "
+                f"change -- but an unrecognised name would be stored as a "
+                f"number no dispatcher has a branch for.")
+        for stale in ("hp_lo", "hp_hi", "exp", "gold", "drop"):
+            if stale in cmb:
+                raise AssetError(
+                    f"{where}: enemy {name!r} declares `combat.{stale}`, "
+                    f"which M2-F.1 does not define. Rewards and drops are "
+                    f"M2-F.6 and are NOT AUTHORISED; a field the build "
+                    f"ignores silently is how a resource and its consumer "
+                    f"drift apart.")
+        e["_combat"] = cmb
         enemies[name] = e
     if not enemies:
         raise AssetError(f"{where}: no enemies")
+    if len(enemies) > BT_ENEMY_DEF_MAX:
+        raise AssetError(f"{where}: {len(enemies)} enemies; `cb_id` holds a "
+                         f"definition index and CB_EMPTY is $FF, so at most "
+                         f"{BT_ENEMY_DEF_MAX} are representable")
+    # THE DEFINITION ORDER IS THE AUTHORED ORDER, FIXED ONCE HERE. Determinism
+    # (CLAUDE.md §8) requires a generator enumerate in a fixed order, and
+    # `cb_id` is an index into these tables -- so the order is part of the
+    # ROM's meaning, not a presentation detail.
+    b["_enemy_order"] = [e["name"] for e in b["enemies"]]
+    b["_enemies"] = enemies
 
     # ---- formations ----
     forms = b.get("formations")
@@ -3432,6 +3530,21 @@ def emit_battle_inc(b: dict) -> str:
         f"BT_NAME_MAX           = {BT_NAME_MAX}",
         f"BT_FIELD_TILES        = {BT_COLS * BT_FIELD_ROWS}",
         "",
+        "; ---- M2-F.1 §10: the enemy combat definitions ----",
+        "; How many definitions bt_edef_* carries, and the stride of",
+        "; bt_form_edef. The roster is padded to CB_ENEMY_MAX, so the stride",
+        "; is a constant and not the member count of the longest formation.",
+        f"BT_ENEMY_DEF_COUNT    = {len(b['_enemy_order'])}",
+        f"BT_FORM_EDEF_STRIDE   = {BT_FORM_MEMBERS_MAX}",
+        "",
+        "; The AI classes, numbered as bt_edef_ai stores them.",
+        "; **NOTHING DISPATCHES ON THESE IN M2-F.1.** Enemy behaviour is",
+        "; M2-F.4 and is not authorised; the class is in the ROM so that",
+        "; adding behaviour later is a code change, not a resource change.",
+    ] + [
+        f"BT_AI_{n.upper():<15} = {i}" for i, n in enumerate(BT_ENEMY_AI)
+    ] + [
+        "",
         "; The pose a frame name denotes, as an index into bt_pose_tile.",
     ]
     for i, name in enumerate(frames):
@@ -3624,6 +3737,69 @@ def emit_battle_inc(b: dict) -> str:
     L.append("        .byte " + ", ".join(f"<bt_form_name_{i}" for i in range(len(forms))))
     L.append("bt_form_name_hi:")
     L.append("        .byte " + ", ".join(f">bt_form_name_{i}" for i in range(len(forms))))
+
+    # ======================= M2-F.1 §10: THE COMBAT DEFINITIONS =============
+    # **IN BTRES, WHICH IS BANK 6, WHICH IS WINDOW B.** `cb_initialize` runs
+    # from bank 5 in window A and reads these through window B, which
+    # `battle_enter` maps to BATTLE_BANK_RES before initialization -- 022-B.2
+    # moved the mapping ahead of `battle_init_state` for exactly this reason.
+    # Nothing here is executed and nothing here is reachable while
+    # exploration owns window B.
+    #
+    # ONE TABLE PER FIELD, INDEXED BY DEFINITION, rather than a record per
+    # enemy. `lda bt_edef_atk, y` is one instruction; a record stride needs a
+    # multiply or a pointer, and the initializer would pay it six times per
+    # enemy slot.
+    edefs = [b["_enemies"][n] for n in b["_enemy_order"]]
+    L += ["",
+          "; EXPORTED, unlike every table above it: `cb_initialize` lives in",
+          "; bank 5 and reads these through window B, so they cross a module",
+          "; boundary. `.global` rather than `.export` so the declaration is",
+          "; the same shape the rest of the project uses.",
+          ".global bt_edef_hp_lo, bt_edef_hp_hi, bt_edef_att, bt_edef_def",
+          ".global bt_edef_agi, bt_edef_mag, bt_edef_res, bt_edef_luc",
+          ".global bt_edef_ai, bt_form_edef",
+          "",
+          "; ---- the enemy combat definitions, one table per field ----",
+          "; Indexed by the definition id `cb_id` holds for an enemy slot.",
+          f"; {len(edefs)} definitions: "
+          + ", ".join(e["name"] for e in edefs)]
+    L.append("bt_edef_hp_lo:")
+    L.append("        .byte " + ", ".join(
+        str(e["_combat"]["hp"] & 0xFF) for e in edefs))
+    L.append("bt_edef_hp_hi:")
+    L.append("        .byte " + ", ".join(
+        str(e["_combat"]["hp"] >> 8) for e in edefs))
+    for f in ("attack", "defense", "agility", "magic", "resistance", "luck"):
+        L.append(f"bt_edef_{f[:3]}:")
+        L.append("        .byte " + ", ".join(
+            str(e["_combat"][f]) for e in edefs))
+    L.append("bt_edef_ai:")
+    L.append("        .byte " + ", ".join(
+        str(BT_ENEMY_AI.index(e["_combat"]["ai"])) for e in edefs))
+
+    # ---- the per-formation enemy roster ----
+    # **`$FF` IS AN ABSENT SLOT AND IT IS CB_EMPTY, NOT ZERO.** Zero is
+    # definition 0, which is a real enemy; the `bt_mark` and `ent_def`
+    # lessons both say the same thing and both were learned the hard way.
+    # A formation with fewer than four members pads with CB_EMPTY, so
+    # `cb_initialize` iterates a CONSTANT four slots and needs no count --
+    # which is also why there is no `bt_form_count` table: a count would be
+    # a population figure something could take a prefix bound on.
+    L += ["",
+          "; ---- the per-formation enemy roster, CB_ENEMY_MAX per formation -",
+          "; Definition id per enemy slot, $FF = no enemy in that slot.",
+          "; FOUR ENTRIES WHATEVER THE MEMBER COUNT: the initializer walks a",
+          "; constant four slots, so a short formation is padded rather than",
+          "; counted. A count is a population figure and nothing may iterate",
+          "; on one."]
+    L.append("bt_form_edef:")
+    for i, f in enumerate(forms):
+        row = [b["_enemy_order"].index(m["_enemy"]["name"])
+               for m in f["members"]]
+        row += [0xFF] * (BT_FORM_MEMBERS_MAX - len(row))
+        L.append("        .byte " + ", ".join(str(v) for v in row)
+                 + f"    ; {f['name']}")
     L += ["", ".popseg", ""]
     return "\n".join(L) + "\n"
 

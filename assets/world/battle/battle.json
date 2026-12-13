@@ -157,6 +157,17 @@
     {
       "name": "GRUB",
       "palette": 2,
+      "$combat_comment": "PROVISIONAL AND UNBALANCED. 022-C section 8.1 authorises the FIELDS, not the numbers: every balance parameter needs Headquarters authorisation (M2F_HANDOFF.md section 7.4) and no mechanic consumes any of these yet. They are internally ordered by size class so that a future measurement has something monotonic to read, and nothing more should be inferred from them. `ai` records a class; M2-F.1 implements no behaviour for any class.",
+      "combat": {
+        "hp": 18,
+        "attack": 9,
+        "defense": 4,
+        "agility": 7,
+        "magic": 0,
+        "resistance": 2,
+        "luck": 3,
+        "ai": "aggressive"
+      },
       "$comment": "small: 32x32 px, 4x4 tiles.",
       "tiles": [
         [
@@ -188,6 +199,17 @@
     {
       "name": "CRAWLER",
       "palette": 2,
+      "$combat_comment": "PROVISIONAL AND UNBALANCED. 022-C section 8.1 authorises the FIELDS, not the numbers: every balance parameter needs Headquarters authorisation (M2F_HANDOFF.md section 7.4) and no mechanic consumes any of these yet. They are internally ordered by size class so that a future measurement has something monotonic to read, and nothing more should be inferred from them. `ai` records a class; M2-F.1 implements no behaviour for any class.",
+      "combat": {
+        "hp": 46,
+        "attack": 14,
+        "defense": 9,
+        "agility": 5,
+        "magic": 6,
+        "resistance": 6,
+        "luck": 4,
+        "ai": "caster"
+      },
       "$comment": "medium: 48x48 px, 6x6 tiles.",
       "tiles": [
         [
@@ -243,6 +265,17 @@
     {
       "name": "WARDEN",
       "palette": 2,
+      "$combat_comment": "PROVISIONAL AND UNBALANCED. 022-C section 8.1 authorises the FIELDS, not the numbers: every balance parameter needs Headquarters authorisation (M2F_HANDOFF.md section 7.4) and no mechanic consumes any of these yet. They are internally ordered by size class so that a future measurement has something monotonic to read, and nothing more should be inferred from them. `ai` records a class; M2-F.1 implements no behaviour for any class.",
+      "combat": {
+        "hp": 120,
+        "attack": 22,
+        "defense": 16,
+        "agility": 6,
+        "magic": 10,
+        "resistance": 12,
+        "luck": 5,
+        "ai": "aggressive"
+      },
       "$comment": "large: 64x64 px, 8x8 tiles.",
       "tiles": [
         [
@@ -330,6 +363,17 @@
     {
       "name": "COLOSSUS",
       "palette": 2,
+      "$combat_comment": "PROVISIONAL AND UNBALANCED. 022-C section 8.1 authorises the FIELDS, not the numbers: every balance parameter needs Headquarters authorisation (M2F_HANDOFF.md section 7.4) and no mechanic consumes any of these yet. They are internally ordered by size class so that a future measurement has something monotonic to read, and nothing more should be inferred from them. `ai` records a class; M2-F.1 implements no behaviour for any class.",
+      "combat": {
+        "hp": 240,
+        "attack": 30,
+        "defense": 22,
+        "agility": 4,
+        "magic": 14,
+        "resistance": 18,
+        "luck": 6,
+        "ai": "passive"
+      },
       "$comment": "major: 80x80 px, 10x10 tiles.",
       "tiles": [
         [

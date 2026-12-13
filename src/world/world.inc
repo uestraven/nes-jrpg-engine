@@ -371,10 +371,12 @@ BATTLE_BANK_RES     = 6
 ; ---------------------------------------------------------------------------
 ; COMBAT_BANK -- switchable bank 5, reserved by 022-B §3 for combat execution.
 ;
-; QUALIFICATION ONLY SO FAR. The production ROM links nothing into it; the two
-; dispatcher candidates of 022-B.3 link `src/world/combat_probe.s`, a synthetic
-; workload that is not combat. It is linked at $8000 and reached only through
-; `far_call` with the bank in window A, as invariant 11 requires.
+; **M2-F.1 LINKS REAL WORK INTO IT.** `src/world/combat.s` holds
+; `cb_initialize`, the combatant-state initializer, and it is the only thing
+; in bank 5. It is linked at $8000 and reached only through `far_call` with
+; the bank in window A, as invariant 11 requires. 022-B.3's synthetic
+; `combat_probe.s` is gone: the retired dispatcher candidates were its only
+; caller.
 COMBAT_BANK         = 5
 
 ; Scene phases. **ZERO MEANS NOT IN A BATTLE AT ALL**, which is what the
@@ -420,6 +422,128 @@ BT_F_CURSOR         = $10       ; the menu column needs redrawing
 ; most ONE of the two per frame. No new RAM: a spare bit of `bt_flags`.
 BT_F_MSG            = $20       ; bt_msg is published but not yet written
 BT_F_NAMES          = $40       ; the party names need rewriting
+
+; **THE FORMATION-REPLACEMENT SIGNAL, 022-C INTERIM REVIEW §1.** Bit 7 was
+; Candidate A's alternation bit and is free since 022-C.1 retired it.
+;
+; WHY A SECOND BIT IS NEEDED AT ALL. `BT_F_REDRAW` says "recompose the scene"
+; and BOTH selectors raise it -- SELECT changes the environment, B held +
+; SELECT changes the formation. The two have OPPOSITE combatant-state
+; requirements: an environment change must preserve every combatant gameplay
+; field, a formation change must reinitialize every enemy instance. One bit
+; cannot say which, so `bt_next_form` raises this one and `bt_next_env` does
+; not. It is set in bank 4 -- free space -- and consumed and cleared in bank
+; 5, so distinguishing the two costs ZERO fixed-bank bytes.
+;
+; THE THREE CASES, AND NOTHING COMPARES ANYTHING. `cb_initialize` reads the
+; pair (`BT_F_REDRAW`, `BT_F_NEWFORM`) at the top of its one call site:
+;
+;   REDRAW clear                 -> battle ENTRY: establish every field of
+;                                   every slot unconditionally.
+;   REDRAW set, NEWFORM set      -> FORMATION REPLACEMENT: re-establish every
+;                                   enemy slot unconditionally -- including a
+;                                   slot whose definition id and position are
+;                                   identical to the outgoing formation's --
+;                                   and leave every party slot alone.
+;   REDRAW set, NEWFORM clear    -> ENVIRONMENT ONLY: touch nothing.
+;
+; **NO (id, presence) COMPARISON EXISTS**, which is the correction the interim
+; review required: two instances may share a definition id and a slot position
+; and still differ in every mutable field, so a comparison would preserve the
+; outgoing instance's depleted HP, expired mark and applied statuses under the
+; incoming one's identity. Unconditional re-establishment makes that
+; unrepresentable rather than merely unlikely.
+BT_F_NEWFORM        = $80       ; the pending recomposition CHANGES THE FORMATION
+
+; ===========================================================================
+; M2-F.1 COMBATANT STATE -- the overlay-resident battle model.
+;
+; Assignment 022-C §9. The storage is `ram_world.s`'s M2-F.1 alias block, laid
+; over the M2-E scene overlay at $04A2-$05C1; nothing here reserves anything
+; and no permanent RAM is involved. `M2F_SPECIFICATION_ADDENDUM.md` §6 is the
+; approved ledger and `docs/architecture/BATTLE_SCENE.md` §9 the contract.
+; ---------------------------------------------------------------------------
+
+; EIGHT COMBATANTS: four party slots and four enemy slots. The number is in
+; the interface because a caller iterating the model needs it, exactly as
+; PTY_MAX and ENT_MAX are.
+;
+; **THE SPLIT IS FIXED AND LOW-PARTY**: slots 0-3 are the party in party-slot
+; order, slots 4-7 the enemy instances in formation-member order. Fixed so
+; that `cb_party_slot(i) = i` and `cb_enemy_slot(i) = CB_ENEMY_BASE + i` are
+; identities rather than lookups, and low-party so that a party index taken
+; from `pty_*` needs no adjustment at all.
+CB_MAX              = 8
+CB_PARTY_BASE       = 0
+CB_ENEMY_BASE       = 4
+CB_ENEMY_MAX        = 4
+
+; THE EMPTY-SLOT REPRESENTATION, and it is chosen for the reason PTY_EMPTY and
+; ENT_FREE are: a power-on RAM fill of $FF reads as "empty" rather than as a
+; plausible combatant, so a missing initializer cannot look like a live one.
+; It is stored in `cb_id`.
+CB_EMPTY            = $FF
+
+; cb_flags bits. Bit 7 is the revived-this-round bit the addendum §2.1 names;
+; the rest are the M2-F.1 identity and liveness bits.
+CB_F_LIVE           = $01       ; the slot holds a combatant at all
+CB_F_ENEMY          = $02       ; 0 = party member, 1 = enemy instance
+CB_F_ALIVE          = $04       ; not incapacitated
+CB_F_DEFEND         = $08       ; defending; cleared when its turn is reached
+CB_F_ACTED          = $10       ; has acted this round
+CB_F_FLED           = $20       ; has left the battle
+CB_F_SPARE          = $40
+CB_F_REVIVED        = $80       ; revived THIS round -- addendum §2.1 step 1
+
+; `cb_mark` when no Resonance mark is held. The same sentinel `bt_mark` uses,
+; and for the same reason: zero is enemy 0, not "none".
+CB_NO_MARK          = $FF
+
+; The initiative floor and ceiling the addendum §3.2 clamps to at BOTH ends.
+; Declared here so the clamp cannot be written from memory a second time.
+CB_INIT_MIN         = 1
+CB_INIT_MAX         = 255
+
+; **THE COMBAT MODEL'S FOOTPRINT INSIDE THE OVERLAY, AS A LITERAL.**
+; `M2F_SPECIFICATION_ADDENDUM.md` §6 approves exactly 235 bytes of the 288,
+; leaving 53 spare. A constant rather than a derived expression for the reason
+; BOV_SIZE is one: a derived figure follows the declarations when they move,
+; which is precisely the mistake the assertion exists to catch. The 53 spare
+; bytes are NOT a pool -- §6 records them as the approved remainder and no
+; M2-F.1 field may be added without a new ledger.
+CBV_SIZE            = 235
+CBV_SPARE           = 53        ; 288 - 235, and the assertion proves it
+
+; **THE COMBAT RNG's FIXED SEED, AND ITS TWO PROPERTIES ARE BOTH LOAD
+; BEARING.** NON-ZERO, because the state is an LFSR-shaped 32-bit word and
+; zero is a fixed point -- a battle seeded with zero would draw zero for ever
+; and every random outcome would be the same one. FIXED, because M2-F.1 has
+; no entropy source it is entitled to use: seeding from `frame_count` would
+; make a battle's sequence depend on when it started, which is the obvious
+; choice, is NOT authorised, and would make the qualification's exact-byte
+; assertions unwritable. **M2-F.2 must decide the entropy source when the
+; first mechanic draws.** The value is arbitrary beyond being non-zero and
+; having bits set in all four bytes, so that a draw that fails to shift one
+; of them is observable.
+CB_RNG_SEED_LO16    = $A17B
+CB_RNG_SEED_HI16    = $2C9E
+
+.global cb_initialize
+.global cb_id, cb_flags, cb_hp_lo, cb_hp_hi
+.global cb_eatk, cb_edef, cb_eagi, cb_emag, cb_eres, cb_elck
+.global cb_init, cb_tie
+.global cb_st_incap, cb_st_speed, cb_st_pois_sil, cb_st_blind
+.global cb_mark, cb_mark_meta, cb_ai, cb_limit
+.global cb_order, cb_vis_pose, act_tseq
+.global cb_round, cb_turn, cb_outcome
+.global act_actor, act_ability, act_target, act_kind, act_stage
+.global act_hit_idx, act_hits, act_dmg_lo, act_dmg_hi, act_flags
+.global act_mark_roll, act_react_src, act_cost_paid, act_committed
+.global act_entry_done, act_res_done, act_sec_done
+.global cmb_a, cmb_prod, rng_state, rng_calls
+.global anm_stage, anm_timer, anm_subject, anm_kind, anm_shake
+.global dmg_show, mark_draw, q_pending, q_which, q_row, q_stage, q_cursor
+.global cbv_base, cbv_last
 
 ; **THE READY POSITION, 020-E §6.1.** The acting party member steps this far
 ; TOWARD THE ENEMIES, which are on the left, so it is subtracted from its x.

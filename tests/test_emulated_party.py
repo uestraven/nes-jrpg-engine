@@ -325,11 +325,20 @@ class EmulatedPartyMemoryIsolation(_Party):
     STACK_PAGE = (0x0100, 0x0200)
 
     def ram_outside_party(self):
+        """Every internal-RAM byte that is NOT a party byte.
+
+        **THE PARTY IS A SET OF ADDRESSES, NOT A RANGE.** 022-C §8 put
+        `pty_res` and `pty_lck` at the end of BSS, so `min..max` over the
+        arrays came to cover every `bt_*` variable in between -- 25 bytes
+        that this oracle would then have excluded from "outside the party",
+        making a `party_put` that corrupted `bt_flags` invisible to it.
+        `party_addresses` is the set, so those 25 bytes are watched again.
+        """
         s = self.s
-        lo, hi = s.party_block()
+        party = s.party_addresses()
         return {a: s.nes.cpu_read(a)
                 for a in range(0x0000, 0x0800)
-                if not lo <= a < hi
+                if a not in party
                 and not self.STACK_PAGE[0] <= a < self.STACK_PAGE[1]}
 
     def test_a_party_write_changes_nothing_outside_the_party_block(self):
@@ -388,7 +397,7 @@ class EmulatedPartyMemoryIsolation(_Party):
         overran `pty_mpmax_hi` -- and the comment would quietly be wrong.
         """
         s = self.s
-        _lo, hi = s.party_block()
+        _lo, hi = s.party_core_block()
         canary = s.addr("ptp_canary")
         self.assertLess(
             abs(canary - hi), 64,

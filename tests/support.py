@@ -673,16 +673,49 @@ class PartySession(WorldSession):
     ARTIFACTS = staticmethod(lambda: (PARTY_ROM, PARTY_MAP, PARTY_DBG))
     REQUIRE = staticmethod(lambda: require_party_build())
 
-    def party_block(self):
-        """-> (first, last_exclusive) address of the contiguous party arrays.
+    #: The twenty arrays M2-C declared, which ARE consecutive. `pty_res` and
+    #: `pty_lck` are not among them: 022-C §8 put the eight authorized bytes
+    #: at the END of BSS, because declaring them beside the others relocated
+    #: twenty-four `bt_*` addresses and §18 makes that a stop condition.
+    PTY_CORE_ARRAYS = PTY_ARRAYS[:20]
 
-        Derived from the symbols, not assumed: the block is only contiguous
-        because ram_world.s declares the arrays consecutively, and a test
-        that hard-coded the extent would stop meaning anything after a
-        reorder.
+    def party_addresses(self):
+        """-> frozenset of EVERY byte the party arrays occupy.
+
+        **A SET AND NOT A RANGE, AND THAT IS A CORRECTION.** `party_block`
+        returned `(min, max + PTY_MAX)` over all of `PTY_ARRAYS`, which was
+        right while the arrays were one run. 022-C §8 moved `pty_res` and
+        `pty_lck` to the end of BSS, so that span came to cover **every
+        `bt_*` battle variable** -- 25 bytes of unrelated state. Two oracles
+        were reading it: the isolation test excluded those bytes from
+        "outside the party", so a `party_put` that corrupted `bt_flags`
+        would have passed; and a battle test compared the whole span and
+        failed on `bt_pose` changing during an animation, which is correct
+        behaviour.
+
+        Both symptoms are the same mistake -- a RANGE standing in for a SET
+        after the set stopped being contiguous -- and the set cannot make it.
         """
-        addrs = [self.addr(n) for n in PTY_ARRAYS]
-        return min(addrs), max(addrs) + PTY_MAX
+        return frozenset(
+            self.addr(n) + i for n in PTY_ARRAYS for i in range(PTY_MAX))
+
+    def party_core_block(self):
+        """-> (first, last_exclusive) of the TWENTY CONSECUTIVE M2-C arrays.
+
+        For the one question that really is about a contiguous run: whether
+        the fixture's canary sits immediately above the arrays it watches.
+        Contiguity is ASSERTED rather than assumed, so the day someone
+        inserts a declaration into the middle this raises instead of
+        silently widening.
+        """
+        addrs = sorted(self.addr(n) for n in self.PTY_CORE_ARRAYS)
+        for a, b in zip(addrs, addrs[1:]):
+            if b != a + PTY_MAX:
+                raise AssertionError(
+                    f"the twenty M2-C party arrays are no longer "
+                    f"consecutive: ${a:04X} is followed by ${b:04X}, not "
+                    f"${a + PTY_MAX:04X}")
+        return addrs[0], addrs[-1] + PTY_MAX
 
     def field(self, slot, name):
         """Read one field straight out of RAM, bypassing party_get.
@@ -742,6 +775,11 @@ BT_READY_OFFSET = 8
 #: The battlefield cursor's sprite tile and the icon palette.
 BT_TILE_IND_CURSOR, BT_TILE_IND_MARK = 240, 241
 BT_F_MSG, BT_F_NAMES = 0x20, 0x40
+#: **THE FORMATION-REPLACEMENT SIGNAL, 022-C interim review §1.** Bit 7 was
+#: Candidate A's alternation bit and is free since the dispatcher was retired.
+#: `bt_next_form` raises it and `bt_next_env` does not, which is how
+#: `cb_initialize` tells "the combatants changed" from "the backdrop changed".
+BT_F_NEWFORM = 0x80
 #: The highlight glyph set: the same shapes one colour index over. 020-E.1 §2.
 WTEXT_TILE_BASE, WTEXT_TILE_ALT_BASE = 128, 191
 #: The ability the illustrative list declares single-target only.
@@ -887,6 +925,87 @@ BT_SPRITE_W, BT_SPRITE_H, BT_SPRITE_TILES = 16, 24, 6
 BT_CHR_BG_UNIT, BT_CHR_SPR_UNIT = 14, 16
 #: What world_configure_banks restores on return.
 WORLD_SPR_CHR_UNIT = 4
+
+
+# ===========================================================================
+# M2-F.1: THE COMBATANT MODEL
+#
+# **THESE MIRROR `world.inc` AND A HOST TEST PINS THEM.** `HostBattlePanelMirror`
+# exists because support's panel columns kept 020-C's layout after the ROM
+# moved, and a numeric test then read one column left of the field and
+# reported correct behaviour as broken. The same hazard applies to every
+# constant below, so `HostCombatConstantMirror` asserts each against
+# `world.inc`.
+# ---------------------------------------------------------------------------
+
+#: Eight combatants: slots 0-3 the party in party-slot order, 4-7 the enemy
+#: instances in formation-member order. The split is FIXED and low-party, so
+#: a party index needs no adjustment.
+CB_MAX, CB_PARTY_BASE, CB_ENEMY_BASE, CB_ENEMY_MAX = 8, 0, 4, 4
+
+#: The empty-slot and no-mark sentinels. **BOTH ARE $FF AND NEITHER IS ZERO**,
+#: for the reason PTY_EMPTY and ENT_FREE are: a power-on fill of $FF reads as
+#: "empty" rather than as a plausible combatant, and zero is slot 0 / enemy 0.
+CB_EMPTY, CB_NO_MARK = 0xFF, 0xFF
+
+CB_F_LIVE, CB_F_ENEMY, CB_F_ALIVE, CB_F_DEFEND = 0x01, 0x02, 0x04, 0x08
+CB_F_ACTED, CB_F_FLED, CB_F_SPARE, CB_F_REVIVED = 0x10, 0x20, 0x40, 0x80
+
+#: The combat RNG's fixed 32-bit seed, LOW BYTE FIRST as `rng_state` holds it.
+#: Fixed because M2-F.1 has no entropy source it is entitled to use, and
+#: non-zero because a zero LFSR state is a fixed point.
+CB_RNG_SEED = (0x7B, 0xA1, 0x9E, 0x2C)
+
+#: The twenty per-combatant arrays, as the addendum §6 ledger names them.
+CB_ARRAYS = (
+    "cb_id", "cb_flags", "cb_hp_lo", "cb_hp_hi", "cb_eatk", "cb_edef",
+    "cb_eagi", "cb_emag", "cb_eres", "cb_elck", "cb_init", "cb_tie",
+    "cb_st_incap", "cb_st_speed", "cb_st_pois_sil", "cb_st_blind",
+    "cb_mark", "cb_mark_meta", "cb_ai", "cb_limit",
+)
+
+#: The six effective combat statistics, paired with the persistent party array
+#: each is derived from. **DERIVED, NOT COPIED BACK**: `pty_*` stays the
+#: source of truth and the snapshot dies with the scene.
+CB_STAT_FROM_PARTY = (
+    ("cb_eatk", "pty_atk"), ("cb_edef", "pty_def"), ("cb_eagi", "pty_agi"),
+    ("cb_emag", "pty_mag"), ("cb_eres", "pty_res"), ("cb_elck", "pty_lck"),
+)
+
+#: The six statistics paired with the enemy definition table each comes from.
+CB_STAT_FROM_EDEF = (
+    ("cb_eatk", "attack"), ("cb_edef", "defense"), ("cb_eagi", "agility"),
+    ("cb_emag", "magic"), ("cb_eres", "resistance"), ("cb_elck", "luck"),
+)
+
+#: The scene overlay, which the model lies inside.
+BOV_BASE_ADDR, BOV_SIZE = 0x04A2, 288
+#: The model's own extent inside it: 235 bytes, 53 spare.
+CBV_SIZE, CBV_SPARE = 235, 53
+
+
+def enemy_definitions(root=None):
+    """-> [(name, combat_dict)] in AUTHORED ORDER, from battle.json.
+
+    THE INDEPENDENT EXPECTATION. The order is the ROM's meaning -- `cb_id`
+    holds an index into `bt_edef_*` -- so it is read from the resource rather
+    than from the generated table the ROM was built from.
+    """
+    b = battle_resources(root)
+    return [(e["name"], e["combat"]) for e in b["enemies"]]
+
+
+def formation_roster(form, root=None):
+    """-> the four enemy definition indices of formation `form`, $FF padded.
+
+    Derived from the authored formation members and the authored enemy order,
+    not read from `bt_form_edef`: asking the build what it emitted and
+    checking it against the build would pass whatever it did.
+    """
+    b = battle_resources(root)
+    order = [e["name"] for e in b["enemies"]]
+    row = [order.index(m["enemy"]) for m in b["formations"][form]["members"]]
+    return row + [CB_EMPTY] * (CB_ENEMY_MAX - len(row))
 
 
 def battle_resources(root=None):

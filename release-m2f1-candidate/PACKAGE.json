@@ -1,0 +1,10 @@
+{
+  "milestone": "M2-F.1",
+  "status": "qualification candidate; Executive validation not begun",
+  "rom": "jrpg-engine-demo.nes",
+  "sha256": "d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe",
+  "revision": "3efed2d3e89a764a644d911e58c42490a72096da",
+  "dirty": true,
+  "captures": [],
+  "combat_mechanics_implemented": false
+}

@@ -248,7 +248,9 @@ class EmulatedOverlayRestoration(unittest.TestCase):
         # DERIVED FROM THE SYMBOLS, not hard-coded: the block is contiguous
         # only because `ram_world.s` declares the arrays consecutively, and a
         # literal extent would stop meaning anything after a reorder. Same
-        # rule `PartySession.party_block` follows.
+        # rule `WorldSession.party_core_block` follows -- and it ASSERTS the
+        # contiguity rather than assuming it, because 022-C §8's `pty_res`
+        # and `pty_lck` are deliberately NOT part of the run.
         #
         # ALL EIGHTY-ONE, AND THE EIGHTY-FIRST IS `pty_bad`. The twenty
         # arrays are 20 x PTY_MAX = 80 bytes; `pty_bad` is the single

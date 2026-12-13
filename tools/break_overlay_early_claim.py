@@ -40,9 +40,14 @@ hook = """        .ifdef ::OVERLAY_PROBE
 assert t.count(hook) == 1, f"hook not found exactly once ({t.count(hook)})"
 t = t.replace(hook, "", 1)
 
-fade = """        jsr fade_out
-
-        jsr battle_init_state"""
+# **ANCHORED ON `jsr fade_out` ALONE, AND THAT IS A CORRECTION.** The anchor
+# used to require `jsr fade_out` be immediately followed by
+# `jsr battle_init_state`; 022-B.2 inserted the window-B mapping between them
+# and this control has reported BUILD FAILED ever since -- found by
+# `HostPythonDriverControlAnchors`, in the gate, in a second, which is the
+# whole reason that class exists. What the control needs is to run the probe
+# BEFORE the fade, so the fade is the only thing it has to locate.
+fade = """        jsr fade_out"""
 assert t.count(fade) == 1, f"fade target not found exactly once ({t.count(fade)})"
 t = t.replace(fade, """        ; DEFECT: the battle claims the overlay BEFORE the exploration
         ; fade-out, while exploration still owns it.
@@ -50,9 +55,7 @@ t = t.replace(fade, """        ; DEFECT: the battle claims the overlay BEFORE th
         .import ovp_init
         jsr ovp_init
         .endif
-        jsr fade_out
-
-        jsr battle_init_state""", 1)
+        jsr fade_out""", 1)
 
 p.write_text(t)
 print("negative control applied: the battle side writes the overlay before "
