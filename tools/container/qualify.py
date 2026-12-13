@@ -252,8 +252,8 @@ def main() -> int:
                          "clamp-capture, "
                          "capture-transition, world-timing, "
                          "world-stress, world-text, world-party, "
-                         "world-battle, world-overlay, overlay-fixture, "
-                         "world-overlay-poison")
+                         "world-battle, world-combat, world-overlay, "
+                         "overlay-fixture, world-overlay-poison")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
@@ -534,6 +534,41 @@ def main() -> int:
                             "in the script from the documented font "
                             "contract.")
 
+    # ---- M2-F.1 combatant state, 022-C §4 and §16 ----
+    # A SEPARATE ITEM FROM `world-battle`, and the split is deliberate.
+    # `world-battle` drives the PRESENTATION surface and captures all eight
+    # environment/formation scenes; this drives the MODEL -- 235 bytes of
+    # combatant state read on an unrelated emulator -- and the two cases a
+    # gesture can reach without injection: an environment change preserving
+    # every byte, and repeated formation replacement re-establishing the
+    # enemy half while the party is untouched.
+    #
+    # **IT CANNOT PROVE THE STALE-STATE CASES AND DOES NOT CLAIM TO.** No
+    # mechanic writes a combatant field after initialization, so no gesture
+    # can produce a wounded enemy, a stale mark or an applied status;
+    # demonstrating that a replacement CLEARS those needs injection, which is
+    # instrumented, and lives in `test_emulated_combat.py` and the fourteen
+    # negative controls. The script says so at the top.
+    if want("world-combat"):
+        suite.run_item("qualify_world_combat.lua", "authentic",
+                       name="world-combat", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M2-F.1 combatant state, AUTHENTIC: entry, an "
+                            "environment change, repeated formation "
+                            "replacement, command navigation, the dispatch "
+                            "animation, the exit and the restored "
+                            "exploration frame, all driven through the "
+                            "controller. The party half of the model is "
+                            "compared against `pty_*` read from the same RAM "
+                            "on the same frame, so the script needs no "
+                            "authored expectation and the two sides are "
+                            "written by different code in different banks. "
+                            "Also measures the presentation animation's "
+                            "duration, which 022-C §6.3 requires restored to "
+                            "the accepted 26 frames after Candidate B's "
+                            "four-frame synthetic resolve window was not "
+                            "adopted.")
+
     # ---- 022-B.1R §3: THE SAME SCRIPT ON CANDIDATE B ----
     # Rendered Mesen output for the recommended dispatcher, captured by the
     # SAME script that captures the baseline's, so the two screenshot sets are
@@ -542,7 +577,17 @@ def main() -> int:
     # ROM. The PPU-state comparison of the qualification report §6 is retained
     # as a SEPARATE oracle -- it reads nametable, attribute and OAM bytes,
     # where this reads the framebuffer an unrelated emulator actually drew.
-    if want("world-battle-candb"):
+    # **RETIRED WITH THE CANDIDATES THEY RENDER, AND OPT-IN ONLY.**
+    # 022-C.1 adopted Candidate B into production and deleted both candidate
+    # make targets, so `build/jrpg-candidate-b.nes` and
+    # `build/jrpg-accepted-m2e.nes` cannot be rebuilt from a clean tree --
+    # a default run on a fresh clone would fail on a MISSING ROM and the
+    # failure would say nothing about this milestone. Their rendered evidence
+    # IS the 022-B.1R record and stands, in `evidence/m2f-execution/`; what is
+    # no longer true is that they can be re-run without first recreating the
+    # candidate builds by hand. Named explicitly with --only, they still work
+    # if the ROM is present.
+    if want("world-battle-candb") and groups is not None:
         suite.run_item("qualify_world_battle.lua", "authentic",
                        name="world-battle-candb", timeout=1800,
                        rom_name="jrpg-candidate-b", symbols="world",
@@ -559,7 +604,7 @@ def main() -> int:
     # rendering qualification to run against it. That is what distinguishes
     # "the relocation changed nothing visible" from "the relocation was never
     # compared".
-    if want("world-battle-accepted"):
+    if want("world-battle-accepted") and groups is not None:
         suite.run_item("qualify_world_battle.lua", "authentic",
                        name="world-battle-accepted", timeout=1800,
                        rom_name="jrpg-accepted-m2e", symbols="world",

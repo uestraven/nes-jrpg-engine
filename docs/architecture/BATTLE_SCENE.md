@@ -846,3 +846,179 @@ untouched: one call per frame at the scene level, never nested. And no shared
 service reads overlaid storage — `stream_queue_bytes` is the case that matters,
 because it lives in the overlay's owning module and the *battle* calls it, and
 it touches only `ppubuf_len` and `tmp3`.
+
+---
+
+## 9. M2-F.1: the combatant model, and who establishes it
+
+Assignment 022-C, as corrected by its interim implementation review. This
+section is the living description; `M2F1_COMBATANT_STATE_QUALIFICATION.md` is
+the qualification record and `M2F_SPECIFICATION_ADDENDUM.md` §6 the approved
+ledger.
+
+**NO MECHANIC EXISTS.** No damage, no initiative, no turn lifecycle, no status
+processing, no Resonance mechanics, no AI, no victory or defeat. What M2-F.1
+delivers is the *state* those mechanics will read, established correctly at
+every point a player can reach, and nothing that reads it.
+
+### 9.1 What it is, and where it lives
+
+**235 bytes of `=` aliases over the M2-E scene overlay at `$04A2–$058C`, 53
+bytes spare of the 288, and ZERO new permanent RAM.** The declaration is in
+`src/world/ram_world.s`, the names are in `src/world/world.inc`, and every one
+of the 62 symbols is an alias onto storage that already existed.
+
+| group | fields | bytes |
+|---|--:|--:|
+| per-combatant arrays, 20 × `CB_MAX` | 20 | 160 |
+| `cb_order`, `cb_vis_pose`, `act_tseq` | 3 × 8 | 24 |
+| round and turn singletons | 3 | 3 |
+| action singletons | 14 | 14 |
+| the three execution guards | 3 | 3 |
+| arithmetic scratch | `cmb_a`…`cmb_h`, `cmb_prod` | 12 |
+| RNG | `rng_state`, `rng_calls` | 5 |
+| presentation | `anm_*`, `dmg_show`, `mark_draw`, `q_*` | 14 |
+| **total** | | **235** |
+
+**There is no `.res`, so there is no segment for ld65 to size and no overlap
+for it to catch.** The only thing between a mistyped offset and two fields
+sharing one byte is arithmetic, so the layout is pinned twice: about thirty
+link-time assertions in `ram_world.s` on per-field adjacency and the extent,
+and `HostCombatOverlayLedger`, which re-derives the ledger from the linker map
+and asserts that no two fields share a byte **and** that the 235 bytes are
+covered with no gap. A gap matters because it is a byte no initializer
+establishes that a containment check still calls "inside the model".
+
+**Eight combatants, split low-party.** Slots 0–3 are the party in party-slot
+order and 4–7 the enemy instances in formation-member order, so a party index
+taken from `pty_*` needs no adjustment. **`cb_count` is deliberately absent**
+— population is derived by scanning `cb_flags`, for the reason `ent_count` and
+`party_count` exist as routines, and nothing may iterate on the result.
+
+### 9.2 Who establishes it, and when
+
+`cb_initialize`, in **switchable bank 5**, reached by one far call from
+`battle_init_combat` in bank 63. The initializer is **530 bytes**; the fixed
+banks pay **21** — an 18-byte trampoline and its one 3-byte call site, inside
+`battle_compose` after `ppu_render_off` and before the `bt_load` far call.
+
+**One call site serves both paths**, which is what keeps the cost at 21 bytes.
+A variant taking a mode in Y needs two call sites and costs 28, which would
+have put M2-F.1 at 70 of the 68 fixed-bank bytes 022-C §5 authorises.
+
+### 9.3 The three cases, and why nothing is compared
+
+The interim review rejected an earlier design that compared the incoming
+formation's `(definition id, slot presence)` against the outgoing one's and
+reinitialized only what differed. **Two instances may share a definition id
+AND a slot position and still differ in every mutable field**, so the
+comparison carries a wounded creature forward under a fresh one's identity:
+the player sees a new formation of full-health creatures that is in fact the
+wounded previous one.
+
+So `cb_initialize` compares nothing. It reads two bits of `bt_flags` and
+writes unconditionally:
+
+| `BT_F_REDRAW` | `BT_F_NEWFORM` | case | what it writes |
+|---|---|---|---|
+| clear | — | **battle entry** | all 235 bytes |
+| set | set | **formation replacement** | all four enemy slots, whatever they held |
+| set | clear | **environment only** | nothing at all |
+
+**The environment case writes nothing, and that is the strongest form of
+"preserve every combatant gameplay field".** A version that rewrote the
+fields it believed unchanged would preserve them only as well as its belief;
+not executing is not a belief.
+
+**`BT_F_NEWFORM` is bit 7**, free since 022-C.1 retired Candidate A's
+alternation bit. It is raised in `bt_next_form` (bank 4) and consumed in bank
+5 — both switchable banks with thousands of free bytes — so distinguishing the
+two recomposition cases costs **zero fixed-bank bytes**. `bt_next_env` does
+not raise it.
+
+**`BT_F_REDRAW` is cleared AFTER `battle_compose`, not before**, and the order
+is the discriminator. `battle_init_state` sets `bt_phase` to `BT_PHASE_MENU`,
+not `ENTER`, so the phase cannot tell an entry from a recomposition; the
+redraw bit can, and only while it survives until the recomposition has run.
+Clearing it first makes every recomposition look like an entry and
+reinitializes the party mid-battle, with a correct-looking screen.
+
+### 9.4 It never trusts what was there
+
+At battle entry those 288 bytes hold exploration's attribute-streaming state,
+which is perfectly capable of reading as a plausible combatant: `cb_id` could
+hold 2, `cb_flags` could hold `LIVE|ENEMY|ALIVE`, `cb_hp_lo` could hold 90.
+**Nothing in `cb_initialize` reads a model byte before writing it** — not as a
+flag, not as an identity, not as provenance. `EmulatedCombatPoisonedOverlay`
+fills all 288 bytes with five patterns and requires the resulting model
+byte-identical across every one.
+
+### 9.5 The party half is derived; the enemy half comes from the ROM
+
+A party slot is established from `pty_*` — identity, current HP and the six
+statistics. **The six `cb_e*` values are a battle-local snapshot, not a stored
+derivation**: `PARTY_STATE.md` forbids storing a derived statistic in
+*persistent* RAM because base-plus-equipment has no finalized formula, and a
+snapshot that dies with the scene is a different thing. Today it equals the
+base value because there is no formula to apply, and a test pins that
+identity so that adding one cannot silently do nothing.
+
+An enemy slot is established from the compiled definitions in **bank 6, read
+through window B** — which is why 022-B.2 moved the window-B mapping ahead of
+`battle_init_state`. Each enemy authors HP and the party's six statistics plus
+an AI class; the asset compiler refuses a missing field, an out-of-range
+value, an unrecognised class and a field M2-F.1 does not define. **The numbers
+are provisional and unbalanced placeholders**: every balance parameter needs
+Headquarters authorisation and none has been given.
+
+**The AI class is recorded and nothing dispatches on it.** A host test asserts
+that no production module names a `BT_AI_*` constant, so enemy behaviour
+arriving in a later milestone is a code change and not a resource change.
+
+### 9.6 What it costs, measured
+
+`tools/measure_combat_lifecycle.py`, instruction-level, rendering read from
+the **physical `$2001`** rather than the `ppu_mask` shadow:
+
+| | cycles in `cb_initialize` |
+|---|--:|
+| battle entry | **2,156** |
+| formation replacement | **844** |
+| environment only | **23** (7 instructions: two flag tests and an `rts`) |
+
+The far-call round trip at entry is 2,320, so the trampoline costs 164 — the
+149-cycle `far_call` overhead plus the 15 cycles of `battle_init_combat`'s own
+register setup. **None of it lands on an interactive frame.** The replacement
+path measures
+
+```
+interactive → BOUNDARY (rendering off mid-frame; cb_initialize entered
+              with rendering OFF) → maintenance (bt_load) → BOUNDARY
+              (rendering back on) → interactive
+```
+
+so initialization and `bt_load` are in **different** frames, and no fully
+interactive frame carries any part of the replacement. Far-call nesting peak
+**1** across the whole trace — the two calls per compose are sequential, never
+nested — and the stack peak is 21 bytes of 256.
+
+### 9.7 What is deliberately absent
+
+| | |
+|---|---|
+| any combat mechanic | M2-F.2 and later; not authorised |
+| initiative, turn order | nothing sorts `cb_order`, which is the identity permutation |
+| an RNG algorithm | `rng_state` is seeded and never drawn from; `rng_calls` stays 0 |
+| enemy behaviour | the class is stored and nothing dispatches on it |
+| victory, defeat, outcomes | M2-F.7 |
+| rewards and drops | M2-F.6 |
+
+**The RNG seed is fixed and non-zero, and both halves matter.** Non-zero
+because a zero LFSR state is a fixed point, so every draw would return the
+same value for ever — and a missing initializer would leave attribute data
+there, usually non-zero, so the defect would hide until the one battle whose
+overlay happened to be zero. Fixed because M2-F.1 has no entropy source it is
+entitled to use: seeding from `frame_count` would make a battle's sequence
+depend on when it started, which is the obvious choice, is not authorised, and
+would make the qualification's exact-byte assertions unwritable. **M2-F.2 must
+decide the entropy source when the first mechanic draws.**

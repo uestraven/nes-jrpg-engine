@@ -1,0 +1,73 @@
+=== BATTLE FRAME, complete-frame accounting ===
+
+BATTLE FRAME, complete-frame accounting, NMI entry to NMI entry.
+Nominal NTSC frame = 29781 cycles. 'idle' is wait_frame's spin.
+
+entered the battle scene: bt_phase = 2 (MENU), fade_level = 0
+
+  condition                frame NMI side main side   other     idle  idle%  phases
+  ---------------------------------------------------------------------------------
+  steady menu             29,778    1,275     4,310      52   24,141   81.1%  MENU
+  cursor moves            29,781    1,274     8,319      44   20,144   67.6%  MENU
+  actor change            29,780    1,274     8,581      52   19,873   66.7%  MENU/TARGET
+  into ability list       29,781    1,274     8,579      41   19,887   66.8%  MENU/TARGET
+  targeting               29,780    1,274     8,567      44   19,895   66.8%  MENU/TARGET/ANIM
+  all-target toggle       29,781    1,275     4,310      44   24,152   81.1%  MENU
+  action playback         29,781    1,275     8,581      41   19,884   66.8%  MENU/TARGET
+  recompose (SELECT)      29,781    1,275     4,582      49   23,875   80.2%  TARGET
+
+WORST MEASURED BATTLE FRAME
+  condition           actor change
+  idle                19,873 cycles (66.7% of a frame)
+  reclaimable         19,856 cycles (idle less wait_frame's own fixed entry/exit)
+
+  For comparison, from the accepted record: the worst
+  EXPLORATION condition of 70 leaves 1,328 cycles idle.
+  These are different frames -- a battle frame runs no
+  streamer, no entity update and no camera.
+
+  deepest stack reached during the measurement: $EA -> 21 bytes
+
+=== QUEUE DISTRIBUTION ===
+     THE WHOLE HANDLER, NOT THE PPU-WRITE WINDOW. Invariant 5 of
+     CLAUDE.md: input_poll, apu_tick and the frame counters run
+     after the last PPU register write and may legitimately
+     continue once rendering has resumed, so this figure
+     OVERSTATES the vertical-blank cost by about 610 cycles.
+     tools/measure_water_vblank.py measures the window.
+   ROM's str_qpeak at the end         48
+   refused required operations         0   (str_overflow; any non-zero value is a defect)
+
+======================================================================
+  frames sampled, all workloads      1830
+  overall maximum                    48 of 84
+  overall median                     0
+  frames over the budget             0
+
+VERDICT: every sampled frame's queue occupancy was inside Q_BUDGET_WORLD,
+         every vertical blank drained the queue completely, every
+         workload queued traffic, and the measured maximum agrees
+         with the ROM's own str_qpeak.
+         SAMPLED, NOT EXHAUSTIVE: these are the frames measured.
+
+=== STACK DEPTH ===
+
+======================================================================
+  deepest observed, any workload      12 bytes
+  deepest MAIN-THREAD nesting         10 bytes
+  deepest NMI frame observed          12 bytes total depth while in the handler
+
+  THE TWO ARE NOT INDEPENDENT. The NMI's frame is pushed on top of
+  whatever the main thread was doing, so a conservative worst case
+  is the deepest main-thread nesting PLUS the handler's own frame
+  -- not the larger of the two. The handler's own frame is the
+  interrupt's 3 bytes plus its 3 pushes plus its deepest internal
+  call, which is queue_flush.
+
+  stack page                          256 bytes
+  observed headroom                   at most 243 bytes
+
+  SAMPLED, NOT EXHAUSTIVE. This bounds observed use; a deeper call
+  chain that no workload reached is not measured, and any future
+  system's own nesting adds to these figures rather than fitting
+  inside them.

@@ -42,4 +42,15 @@ FINDINGS
   window B banks seen: [6]
   frame classes across the replacement: boundary 2, interactive 9, maintenance 1
 
+INITIALIZATION COST -- 022-C §3, cycles of the CALLEE alone
+  The far-call trampoline's 149 cycles are the price of the
+  ARCHITECTURE and are reported separately, for the reason 022-A
+  separated the 184-cycle round trip from the 149 that generalises.
+
+  BATTLE ENTRY           2,156 cycles in cb_initialize
+    round trip           2,320 cycles including the trampoline
+    trampoline             164 cycles
+  FORMATION REPLACE        844 cycles, 231 instructions
+  ENVIRONMENT ONLY          23 cycles, 7 instructions
+
 No problems: initialization ran in forced blank, no far call nested, window B held the resource bank throughout, and no interactive frame carried the replacement.

@@ -424,6 +424,46 @@ entity table is read *and written* on the post-battle continuation frame — 23
 accesses measured — so it is not free when the battle releases; and `bt_sel`'s
 lifetime crosses scene boundaries by design.
 
+### 3b. M2-F.1: the combatant model, inside that overlay
+
+**235 of the overlay's 288 bytes, and again not one byte of new storage.**
+Assignment 022-C §9, as corrected by its interim implementation review.
+`BATTLE_SCENE.md` §9 is the living description and
+`M2F_SPECIFICATION_ADDENDUM.md` §6 the approved ledger.
+
+| | |
+|---|---|
+| range | **`$04A2-$058C`**, 235 bytes, 53 spare of the overlay's 288 |
+| battle-side names | `cbv_base` = `$04A2`, `cbv_last` = `$058C`; `CBV_SIZE` and `CBV_SPARE` in `world.inc` |
+| mechanism | **`=` aliases onto `bov_base`**, which is itself an alias. No `.res` |
+| symbols | 62, all address-valued aliases, all in the world Lua profile |
+| physical RAM added | **zero.** ZEROPAGE 166, BSS 694, committed 1,628, unallocated 420 — unchanged from M2-C's RES/LCK draw |
+
+**EVERY FIELD CARRIES AN EXPLICIT OFFSET FROM `cbv_base`, NOT A CHAIN.** A
+chain of `cb_flags = cb_id + CB_MAX` expressions is shorter and silently
+absorbs a mistake: insert one field and every later address shifts together,
+so the containment assertions still pass. An explicit offset per field makes
+the ledger and the code the same statement.
+
+**AND THE LEDGER IS PINNED TWICE, BECAUSE ld65 CANNOT HELP HERE.** There is no
+`.res`, so there is no segment to size and no overlap to detect — the same
+reason 021-B rejected a second `MEMORY` region for the overlay. About thirty
+link-time assertions in `ram_world.s` pin the base, the last byte, the
+capacity, the 160-byte per-combatant block and every field's adjacency to its
+predecessor; `HostCombatOverlayLedger` re-derives the whole ledger from the
+linker map and asserts that no two fields share a byte and that the 235 bytes
+are covered with **no gap**. A gap is a byte no initializer establishes that a
+containment check still calls inside the model.
+
+**The 16-bit pair is adjacent, low first.** `cb_hp_hi` is exactly `CB_MAX`
+above `cb_hp_lo`, for the reason `pty_hp_hi` is above `pty_hp_lo`: an accessor
+reaches the high byte at `base + CB_MAX`, and separating the pair leaves every
+value looking plausible.
+
+**The 53 spare bytes are the approved remainder, not a pool.** No M2-F.1 field
+may be added without a new ledger, and the spare tail is asserted at exactly
+`BOV_SIZE - CBV_SIZE`.
+
 ### Why there are two attribute shadows and not one
 
 `attr_shadow` is what the attributes **should** be; `attr_mirror` is what VRAM

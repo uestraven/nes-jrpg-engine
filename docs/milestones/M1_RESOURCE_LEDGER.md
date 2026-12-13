@@ -336,3 +336,53 @@ and no figure measured on one may be quoted as a production measurement.**
 3. **Fixed PRG bank capacity — 6,645 fragmented bytes** across banks 62 and
    63, with banks 2-61 holding 491,520 bytes that **no code can execute from
    today** because no bank-switched code or trampoline convention exists.
+
+---
+
+## 10. M2-F.1: what the combatant model cost, measured
+
+Assignment 022-C. Every figure here is measured from the final linked ROM's
+linker map and the built CHR image, not declared.
+
+| resource | before M2-F.1 | after | change |
+|---|--:|--:|---|
+| zero page | 166 | **166** | — |
+| BSS | 694 | **694** | — |
+| physically unallocated RAM | 420 | **420** | — |
+| reservation draw | 105 of 124 | **105 of 124** | — |
+| protected surplus | 13 | **13** | untouched |
+| bank 63 (fixed) | 4,269 | **4,290** | **+21** |
+| bank 62 (fixed) | 6,879 | 6,879 | — |
+| bank 4 (battle code) | 2,655 | **2,663** | +8 |
+| bank 5 (combat) | 0 | **530** | **+530** |
+| bank 6 (battle resources) | 3,365 | **3,417** | +52 |
+| CHR | 262,144 | 262,144 | **byte-identical** |
+
+**ZERO NEW PERMANENT RAM.** The 235-byte combatant model is 62 `=` aliases
+over the M2-E scene overlay; the only permanent bytes M2-F.1 uses are the
+eight `pty_res`/`pty_lck` bytes drawn in 022-C.2 under the §8 authorisation.
+
+**BANK 63's CEILING IS 4,295 AND THE DRAW IS 63 OF 68.** 022-C §5 authorised
+68 bytes of new fixed bank for the whole milestone, measured from the accepted
+M2-E baseline of 4,227. Five bytes remain, and §18 makes exceeding the ceiling
+a stop condition rather than a judgement call.
+
+### The three resource conflicts, re-ranked
+
+§9's ordering is unchanged in kind and two of the three figures moved:
+
+1. **Internal RAM.** 420 bytes physically unallocated, 407 of the reservation
+   remaining, **19 of the authorised 124-byte draw left**, and the 13-byte
+   surplus is a floor rather than a pool. M2-F.1 took none of it.
+2. **NMI duration.** The water-animation vblank margin is a **sampled
+   minimum**, not an allowance, and it is **not a constant**: 111 at M2-C, 109
+   at M2-D, **113 at M2-F.1**. It moves because bank 62/63 code and tables
+   relocate and an indexed read costs one extra cycle when the index carries
+   across a page. Re-measure after any change that moves fixed-bank code. The
+   escalation threshold is 100.
+3. **Fixed PRG bank capacity.** Banks 62 and 63 are the constraint and bank 63
+   has five authorised bytes left. **What changed in kind is that banks 2–61
+   are no longer unreachable**: M2-F.1 linked the first executable code into
+   bank 5 and it runs through the qualified far-call convention. 491,520 bytes
+   that no code could execute from now have a sanctioned way in — one that
+   costs 149 cycles a call and may not nest.

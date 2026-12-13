@@ -368,3 +368,73 @@ the honest arithmetic is sharper than the old framing:
 charged to the 4,500-cycle reservation — which is what the reservation is
 for, and which is a decision to take explicitly rather than a cost to hide in
 a percentage. **The "4.0% of idle slack" framing is withdrawn.**
+
+---
+
+## 11. M2-F.1: bank 5, and the second call per compose
+
+Assignment 022-C. **The convention now has a second production consumer, and
+the first that executes from a bank other than 4.**
+
+| | |
+|---|---|
+| bank | **5**, `COMBAT_BANK`, linked at `$8000` like every switchable bank |
+| contents | `src/world/combat.s` and nothing else — `cb_initialize`, **530 of 8,192 bytes** |
+| caller | `battle_init_combat`, bank 63, **18 bytes**, plus one 3-byte `jsr` |
+| cadence | **once per `battle_compose`**, which is once at battle entry and once per recomposition — NOT per frame |
+
+**Before M2-F.1, banks 2–61 held 491,520 bytes no code could execute from.**
+022-B §3 reserved bank 5 for combat execution and linked a synthetic probe
+into it for the dispatcher qualification; 022-C.1 deleted that probe with the
+candidates. This is the first real work in it.
+
+### Two sequential far calls in one routine, and why that is not nesting
+
+`battle_compose` sets up two far calls back to back: `cb_initialize` in bank 5,
+then `bt_load` in bank 4. **The first returns before the second is set up** —
+`far_bank` and `far_addr` are written again between them, which is why the
+order of the two blocks is not interchangeable.
+
+**Measured nesting peak 1 across the whole replacement trace**, with a stack
+peak of 21 bytes of 256. §8's prohibition is intact: no nested far call has
+ever executed, and `combat.s` may not name `far_call`, `far_bank` or
+`far_addr` at all — a host test asserts it does not, so the callee cannot
+become the first nester by accident.
+
+### What the callee may and may not read
+
+`cb_initialize` runs with **window A holding bank 5** and **window B holding
+bank 6**, the battle resource bank — which 022-B.2 maps before
+`battle_init_state` precisely because initialization is the first thing to
+read a relocated byte. So:
+
+* it reads the compiled enemy definitions through **window B**;
+* it reads `pty_*`, `bt_flags` and `bt_sel` from **internal RAM**;
+* it writes the combatant model in **internal RAM**;
+* it reads **no tileset, no map and no terrain**, which is what makes it safe
+  where a far call from inside the streamer would not be.
+
+**Window A legitimately holds bank 0 between far calls**, because `far_call`
+restores it from `mmc3_banks + 6` — the exploration resource bank. A frame
+boundary can fall anywhere, including inside a call, so the invariant is that
+window A is only ever the resource bank, the battle bank or the combat bank.
+A measurement tool asserted bank 4 at every boundary once and blamed
+`far_call` for a correct restore; `measure_combat_lifecycle.py` carries the
+corrected check.
+
+### The trampoline's cost, separated from the callee's
+
+| | cycles |
+|---|--:|
+| `cb_initialize` at battle entry | 2,156 |
+| round trip including the trampoline | 2,320 |
+| **trampoline** | **164** |
+
+The 164 is the 149-cycle `far_call` overhead plus the 15 cycles of
+`battle_init_combat`'s own register setup. §9's 149 is still the figure that
+generalises to another callee; 164 is what *this* caller pays, and the two are
+kept apart for the reason 022-A separated 149 from the probe's 184.
+
+**None of it is charged against the exploration reservation.** All of it runs
+inside `battle_compose`'s forced blank, with the exploration loop not running
+at all.

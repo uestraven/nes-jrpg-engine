@@ -197,6 +197,75 @@ class Lifecycle:
         return out
 
 
+    # ---- cycle cost of one initialization ---------------------------------
+
+    def cost_of_next_init(self, limit=600000):
+        """Run until `cb_initialize` is entered, then charge its cycles.
+
+        -> (cycles, instructions) for the callee ALONE, or None if it was not
+        reached inside `limit` instructions.
+
+        **THE CALLEE ALONE, NOT THE ROUND TRIP.** The far-call trampoline
+        costs a measured 149 cycles and that is the price of the
+        ARCHITECTURE, not of initialization -- 022-A made the same
+        distinction when the 184-cycle figure turned out to include 41 cycles
+        of the probe's own work. The trampoline is reported separately.
+        """
+        nes = self.nes
+        target = self.sym["cb_initialize"]
+        for _ in range(limit):
+            pc = nes.cpu.pc
+            if (pc == target
+                    and nes.mapper.prg_bank_for(0x8000) == 5):
+                entry_sp = nes.cpu.sp
+                cyc0 = nes.cpu.cycles
+                instrs = 0
+                # The callee has returned when SP is back ABOVE the value it
+                # held at entry -- the `rts` pops the return address. A fixed
+                # instruction count would stop mid-routine on the cheap path
+                # and overrun on the expensive one.
+                while True:
+                    nes.step_instruction()
+                    instrs += 1
+                    if nes.cpu.sp > entry_sp:
+                        break
+                    if instrs > limit:
+                        return None
+                return nes.cpu.cycles - cyc0, instrs
+            nes.step_instruction()
+        return None
+
+    def trampoline_cost(self, limit=600000):
+        """-> cycles from `jsr battle_init_combat` to the callee's first
+        instruction, plus the return, measured as the round trip minus the
+        callee."""
+        nes = self.nes
+        site = self.sym["battle_init_combat"]
+        for _ in range(limit):
+            if nes.cpu.pc == site:
+                entry_sp = nes.cpu.sp
+                cyc0 = nes.cpu.cycles
+                inner = 0
+                target = self.sym["cb_initialize"]
+                while True:
+                    if (nes.cpu.pc == target
+                            and nes.mapper.prg_bank_for(0x8000) == 5):
+                        isp = nes.cpu.sp
+                        c0 = nes.cpu.cycles
+                        while True:
+                            nes.step_instruction()
+                            if nes.cpu.sp > isp:
+                                break
+                        inner = nes.cpu.cycles - c0
+                        continue
+                    nes.step_instruction()
+                    if nes.cpu.sp > entry_sp:
+                        break
+                return nes.cpu.cycles - cyc0, inner
+            nes.step_instruction()
+        return None
+
+
 def classify(rec):
     """-> the frame class, FROM THE OBSERVED PHYSICAL REGISTER.
 
@@ -367,6 +436,104 @@ def main():
         counts[classify(r)] = counts.get(classify(r), 0) + 1
     print(f"  frame classes across the replacement: "
           + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+
+    # ---- §3: THE THREE INITIALIZATION COSTS, IN CYCLES ----
+    print()
+    print("INITIALIZATION COST -- 022-C §3, cycles of the CALLEE alone")
+    print("  The far-call trampoline's 149 cycles are the price of the")
+    print("  ARCHITECTURE and are reported separately, for the reason 022-A")
+    print("  separated the 184-cycle round trip from the 149 that generalises.")
+    print()
+    costs = {}
+    C = Lifecycle(a.rom, sym)
+
+    # **THE BUTTONS ARE SET AND THEN THE STEPPER RUNS.** A `press_mask` here
+    # would advance whole frames and step straight past the initialization it
+    # is trying to measure -- the first version of this block did exactly
+    # that and reported all three costs as "never observed" on a build where
+    # the trace above plainly shows the initializer running. `pad1_new` is
+    # edge-triggered, so holding a button fires once.
+    C.nes.set_buttons(0, BUTTON_SELECT | BUTTON_A)
+    got = C.trampoline_cost(limit=4_000_000)
+    C.nes.set_buttons(0, 0)
+    if got:
+        roundtrip, inner = got
+        costs["entry"] = inner
+        print(f"  BATTLE ENTRY        {inner:>8,} cycles in cb_initialize")
+        print(f"    round trip        {roundtrip:>8,} cycles including the "
+              f"trampoline")
+        print(f"    trampoline        {roundtrip - inner:>8,} cycles")
+    else:
+        problems.append("the entry initialization was never observed")
+
+    # Finish entering before asking for a replacement.
+    for _ in range(600):
+        C.nes.run_frames(1)
+        if C.u8("fade_level") == 0 and C.u8("bt_phase") not in (0, 1):
+            break
+    for _ in range(200):
+        C.nes.run_frames(1)
+        if C.u8("pad1") == 0:
+            break
+    C.nes.run_frames(4)
+
+    was_form = C.u8("bt_sel") >> 4
+    C.nes.set_buttons(0, BUTTON_B | BUTTON_SELECT)
+    got = C.cost_of_next_init(limit=4_000_000)
+    C.nes.set_buttons(0, 0)
+    if got:
+        costs["formation"] = got[0]
+        print(f"  FORMATION REPLACE   {got[0]:>8,} cycles, {got[1]:,} "
+              f"instructions")
+    else:
+        problems.append("a formation replacement's initialization was never "
+                        "observed")
+
+    # Let the recomposition finish and the pad clear, then change only the
+    # environment. A held B would make this a second formation change.
+    for _ in range(600):
+        C.nes.run_frames(1)
+        if C.u8("ppu_mask") and not (C.u8("bt_flags") & 0x08):
+            break
+    for _ in range(200):
+        C.nes.run_frames(1)
+        if C.u8("pad1") == 0:
+            break
+    C.nes.run_frames(4)
+    if (C.u8("bt_sel") >> 4) == was_form:
+        problems.append("the formation never changed, so the replacement "
+                        "cost above is not a replacement's")
+
+    was_env = C.u8("bt_sel") & 0x0F
+    C.nes.set_buttons(0, BUTTON_SELECT)
+    got = C.cost_of_next_init(limit=4_000_000)
+    C.nes.set_buttons(0, 0)
+    if got:
+        costs["environment"] = got[0]
+        print(f"  ENVIRONMENT ONLY    {got[0]:>8,} cycles, {got[1]:,} "
+              f"instructions")
+        if "formation" in costs and got[0] >= costs["formation"]:
+            problems.append(
+                f"an environment change cost {got[0]} cycles against a "
+                f"formation replacement's {costs['formation']}: the "
+                f"preserve path is supposed to write NOTHING")
+    else:
+        problems.append("an environment-only change's initialization was "
+                        "never observed")
+    for _ in range(600):
+        C.nes.run_frames(1)
+        if C.u8("ppu_mask") and not (C.u8("bt_flags") & 0x08):
+            break
+    if (C.u8("bt_sel") & 0x0F) == was_env:
+        problems.append("the environment never changed, so the cost above is "
+                        "not an environment change's")
+
+    if "entry" in costs and "formation" in costs:
+        if costs["formation"] >= costs["entry"]:
+            problems.append(
+                f"a formation replacement cost {costs['formation']} against "
+                f"an entry's {costs['entry']}: the replacement path is "
+                f"supposed to skip the party and the scene scalars")
 
     print()
     if problems:
