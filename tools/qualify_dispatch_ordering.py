@@ -314,12 +314,42 @@ def main():
                 print("  %s adds %+d frames of playback against the baseline's %d"
                       % (label, n - base, base))
     print()
+    # ---- THE CADENCE ASSERTION, and control 9 is why it exists ----------
+    # Without this the playback figures were PRINTED and nothing was
+    # asserted, so `break_animation_cadence.py` would have proved nothing:
+    # the tool would have reported a changed duration and exited 0.
+    #
+    # Candidate B must preserve the APPROVED animation duration exactly: its
+    # presentation frames must equal the baseline's ANIM frames, with the
+    # resolution window accounted for separately. Candidate A's figures are
+    # reported and deliberately NOT asserted -- A's doubling is a measured
+    # property of the candidate under evaluation, not a regression in a build
+    # that is supposed to pass, and conflating the two would make the control
+    # fire on an unpatched tree.
+    cadence_bad = 0
+    bn = rows.get("jrpg-engine-demo", (None, None))[0]
+    cb = rows.get("jrpg-candidate-b", (None, None))
+    if bn is not None and cb[0] is not None and cb[1] is not None:
+        pres = cb[0] - cb[1]
+        if pres != bn:
+            cadence_bad += 1
+            print("  CADENCE FAIL: Candidate B shows %d presentation frames of"
+                  % pres)
+            print("    playback against the baseline's %d -- the approved" % bn)
+            print("    animation duration is not preserved.")
+        else:
+            print("  CADENCE OK: Candidate B's %d presentation frames equal the"
+                  % pres)
+            print("    baseline's %d; the %d extra frames are the bounded"
+                  % (bn, cb[1]))
+            print("    resolution window and nothing else.")
+    print()
     print("  RESOLUTION LATENCY and PRESENTATION ANIMATION DURATION ARE")
     print("  DIFFERENT THINGS. The bank-5 column is a QUALIFICATION workload")
     print("  standing in for an action's resolution; the presentation column")
     print("  is the approved animation. Four frames is the probe's window and")
     print("  is NOT a combat execution requirement.")
-    return 1 if mismatches else 0
+    return 1 if (mismatches or cadence_bad) else 0
 
 
 if __name__ == "__main__":

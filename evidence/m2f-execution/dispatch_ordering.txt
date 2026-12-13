@@ -54,6 +54,10 @@ DISPATCH ORDERING AND DUAL LATENCY -- 022-B interim §1-§3
   jrpg-candidate-a adds +32 frames of playback against the baseline's 26
   jrpg-candidate-b adds +4 frames of playback against the baseline's 26
 
+  CADENCE OK: Candidate B's 26 presentation frames equal the
+    baseline's 26; the 4 extra frames are the bounded
+    resolution window and nothing else.
+
   RESOLUTION LATENCY and PRESENTATION ANIMATION DURATION ARE
   DIFFERENT THINGS. The bank-5 column is a QUALIFICATION workload
   standing in for an action's resolution; the presentation column
