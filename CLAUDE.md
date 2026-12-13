@@ -326,7 +326,7 @@ The project's credibility rests on these.
 | **M2-E** | **CLOSED. HEADQUARTERS-ACCEPTED at `d1ca441`, Executive validation COMPLETE — ten of ten checks PASS** — assignment 021-F, `M2E_CLOSURE.md`. **Integrated into `main` by FAST-FORWARD** (pre-integration `main` and `origin/main` both `fad70a8`, zero divergence, 20 commits, no merge commit manufactured), annotated tag **`m2e-complete`**. Clean rebuild reproduces `3a78f482…` byte-identically to `release-m2e/jrpg-engine-demo.nes`; resource verdict **HELD**; all five prior release packages verified **unchanged**. One Executive observation — **SELECT cycles the diagnostic NPC benchmark populations** — verified as **expected inherited behaviour**, carried forward as a maintenance obligation: **diagnostic controls must be separated from gameplay controls before a demo release**. **TWELVE recorded limitations**, incl. **no functional production consumer of the overlay** and **the visibility accessor needing hardening before an emulator upgrade**. `M2F_HANDOFF.md` transfers knowledge and **authorises nothing**. **Nothing is published — publication is reserved for the Executive** |
 | **M2-E-C** | **formal technical qualification complete** — 021-C, 021-C.1 and 021-C.2. `M2E_QUALIFICATION.md` at `33c1f17`, production ROM `3a78f482…` **byte-identical across every qualification revision**. **1,287 gate tests zero skips, 47 Mesen items / 2,410 checks / 0 failed, 29 negative controls, 614 host tests, three reproducibility passes.** The inherited `world-visibility` item **failed first and that failure is retained, not erased**: 021-C.1 diagnosed it as a frame-granular PROXY, 021-C.2 replaced it with the PHYSICAL-REGISTER criterion — **stricter, not looser** — and the 29th control objective holds the corrected oracle honest. Superseded by the M2-E row above, which records closure |
 | **M2-F.0** | **CLOSED** — 022-A, 022-A.1, 022-B, 022-B.1R. The combat architecture assessment and the execution-architecture validation. **Candidate B accepted, Candidate A REJECTED**; the battle resources relocated to bank 6 (window B) at **zero pointer rewrites**; `M2F_ARCHITECTURAL_ASSESSMENT.md`, `M2F_ASSESSMENT_RECONCILIATION.md`, `M2F_SPECIFICATION_ADDENDUM.md`, `M2F_EXECUTION_ARCHITECTURE_QUALIFICATION.md`. **Seven of its nine negative controls and two of its Mesen items are RETIRED with the candidates they test** — retired with a recorded reason, not deleted, and their first-sweep evidence stands |
-| **M2-F.1** | **implementation provisionally accepted, final qualification authorised** — assignment 022-C and its interim implementation review. **Executive validation PASS, ten of ten, no observations**, on ROM `d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe`, reproduced byte-identically by a clean build of `6571598`. Combatant initialization and battle state: **235 bytes of `=` aliases over the M2-E overlay at `$04A2-$058C`**, 53 spare, **ZERO new permanent RAM**; `cb_initialize` in **switchable bank 5, 530 bytes**, reached by one far call per `battle_compose`; **21 bytes of fixed bank, total draw 63 of the 68 authorised, bank 63 at 4,290 of 4,295**. Enemy combat definitions and the per-formation roster compiled into bank 6 (+52). **NO MECHANIC EXISTS.** Living description `BATTLE_SCENE.md` §9, memory `PRODUCTION_MEMORY_MAP.md` §3b, banking `BANKED_EXECUTION.md` §11, qualification `M2F1_COMBATANT_STATE_QUALIFICATION.md`. **Fourteen of fourteen negative controls discriminating** |
+| **M2-F.1** | **implementation provisionally accepted, final qualification authorised** — assignment 022-C and its interim implementation review. **Executive validation PASS, ten of ten, no observations**, on ROM `d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe`, reproduced byte-identically by a clean build of `6571598`. Combatant initialization and battle state: **235 bytes of `=` aliases over the M2-E overlay at `$04A2-$058C`**, 53 spare, **ZERO new permanent RAM**; `cb_initialize` in **switchable bank 5, 530 bytes**, reached by one far call per `battle_compose`; **21 bytes of fixed bank, total draw 63 of the 68 authorised, bank 63 at 4,290 of 4,295**. Enemy combat definitions and the per-formation roster compiled into bank 6 (+52). **NO MECHANIC EXISTS.** Living description `BATTLE_SCENE.md` §9, memory `PRODUCTION_MEMORY_MAP.md` §3b, banking `BANKED_EXECUTION.md` §11, qualification `M2F1_COMBATANT_STATE_QUALIFICATION.md`. **Seventeen of seventeen negative controls discriminating**, gate **1,394/1,394 zero skips**, Mesen **48 items / 3,325 checks / 0 failed**, both ROMs deterministic, water margin **112** |
 | M2-F.2 and later | **not authorised.** No initiative, RNG algorithm, turn lifecycle, damage, status processing or Resonance mechanics. The visual damage reaction is deferred here with `bt_ehit` retained. `M2F_HANDOFF.md` transfers knowledge and **authorises nothing** — §7.4 lists what still needs Headquarters authorisation, including **every numerical balance parameter**, **Resonance mark storage**, **any further permanent RAM draw against the 19-byte remaining headroom**, **far-call nesting** and **simultaneous text rendering and world streaming**. RES and LCK are no longer on that list: 022-C §8 authorised the eight bytes and M2-F.1 drew them |
 | **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
@@ -1506,6 +1506,36 @@ fewer place for two facts to disagree. Bank 63 finished at **4,290 of the
 4,295 ceiling — 63 drawn, 5 spare.** Two far calls per compose, **sequential
 and never nested**; `combat.s` may not name `far_call`, `far_bank` or
 `far_addr` and a test asserts it does not.
+
+**`init_party`'s CLOSING `bpl slot` SITS AT EXACTLY −128, THE BRANCH LIMIT.**
+A five-byte insert in a negative control produced
+`Range error (-133 not in [-128..127])` and the control reported BUILD FAILED
+rather than discriminating. **Any patch inside that routine must replace
+instructions rather than add them**, and the three M2-F.1 controls that touch
+it are size-neutral for that reason. It is deliberately NOT fixed — converting
+it to `bmi :+ / jmp slot` is a production change and 022-C authorises no
+implementation scope — so the next change inside `init_party` will hit it.
+
+**TWO `.proc`s THAT DIFFER ONLY IN A COMMENT MAKE "THE TARGET APPEARS EXACTLY
+ONCE" USELESS.** `init_party` and `init_enemies` each carry an `empty:` label
+with a near-identical body; the only textual difference is a trailing
+comment. `break_combat_empty_slot_skipped.py`'s first anchor omitted the
+comment, matched the ENEMY path, broke that instead — and the PARTY test it
+was meant to discriminate passed exactly as it should have, so the control
+reported NOT PROVEN while both the implementation and the test were correct.
+The count assertion fired, found one match, and was satisfied. **Anchor on the
+text that distinguishes the two, and when a control reports NOT PROVEN, check
+which site it actually patched before believing anything about the oracle.**
+
+**A CAPTURE IS ATTRIBUTED BY THE ROM HASH ITS RUN RECORDED, NOT BY ITS
+MTIME.** The first packager took every PNG in the evidence directory — 78 of
+them from the 022-B candidate runs against ROMs that no longer exist — while
+the README called them frames the emulator rendered as the item passed. The
+mtime guard that replaced it was better and still wrong: `make validate`
+performs a complete second build, so the ROM becomes NEWER than captures that
+are perfectly valid for it and every one is dropped silently. Every Mesen item
+writes its own `rom_sha256`; compare that. Print the number excluded rather
+than hiding it.
 
 **A CAPTURE OLDER THAN THE ROM IS ANOTHER BUILD's FRAME.** The first run of
 `make_m2f1_package.py` collected **78 PNGs**, every one from the 022-B

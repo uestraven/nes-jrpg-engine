@@ -469,10 +469,13 @@ script read address zero.
 
 ---
 
-## 5. Negative controls — fourteen, all discriminating
+## 5. Negative controls — seventeen, all discriminating
 
-022-C §14 requires thirteen; fourteen were written and the sweep is recorded
-in `evidence/m2f1-combatant-state/control_sweep.txt`.
+022-C §14 requires thirteen; **seventeen** exist. Fourteen were written for
+§14 (`evidence/m2f1-combatant-state/control_sweep.txt`) and three more for the
+final disposition's item 4
+(`control_sweep_new_three.txt`, with the first attempt retained as
+`control_sweep_new_three_first_attempt.txt`).
 
 | control | what it breaks | must fail | must pass |
 |---|---|---|---|
@@ -490,6 +493,9 @@ in `evidence/m2f1-combatant-state/control_sweep.txt`.
 | `party_rederived` | re-derives the party on replacement | the party-preservation test | the enemy-roster test |
 | `rng_seed_zero` | seeds the RNG with zero | the RNG test | `EmulatedCombatFormationReplacement` |
 | `stats_unvalidated` | the compiler's §10 validation | `HostBattleCombatValidation` | `HostBattleEnemyCombatStats` |
+| `alive_unconditional` | sets `LIVE\|ALIVE` regardless of HP | the KO test | **the alive test**, which must still pass |
+| `party_writeback` | reverses the HP copy's direction | `EmulatedCombatPartyPersistence` | the base-equals-effective test |
+| `empty_slot_skipped` | fills an empty slot instead of clearing it | the empty-slot test | the neighbours test |
 
 **`identity_comparison` is the sharpest control in this milestone.** With the
 rejected design applied, **all seven `EmulatedBattleComposition` tests pass**
@@ -497,6 +503,40 @@ and all six formation-replacement tests fail. Every composition oracle, every
 tile-index check and every rendered frame is blind to a wounded creature
 carried forward under a fresh one's identity — only the injected-state tests
 see it.
+
+### 5.0 The three added for item 4, and why the obvious reuse was not enough
+
+The disposition asked for the newly added tests to be shown discriminating,
+reusing existing controls where applicable. **`party_absent` does break the
+A13 and A16 tests — for the wrong reason.** It removes `init_party` entirely,
+so the slot is never written at all and the tests fail on an absent
+initializer rather than on a wrong decision. A control has to break the thing
+the test is about:
+
+| control | what stays correct | what the test must catch |
+|---|---|---|
+| `alive_unconditional` | identity, HP and all six statistics | a member at zero HP flagged ALIVE. The alive case must still **pass**, which separates "the test reads the bit" from "the test reads nothing" |
+| `party_writeback` | **every symmetric `cb_*`-against-`pty_*` comparison**, because the party is overwritten to match the model | the persistent array changing at all |
+| `empty_slot_skipped` | every occupied slot | an unoccupied slot holding a non-zero value |
+
+**TWO OF THE THREE FAILED THEIR FIRST SWEEP, AND BOTH FAILURES ARE RETAINED.**
+
+**`init_party`'s closing `bpl slot` sits at EXACTLY −128, the 6502 branch
+limit.** A five-byte insert produced `Range error (-133 not in [-128..127])`
+and the control reported `BUILD FAILED`. All three patches are now
+size-neutral — they replace instructions rather than add them. **This is
+recorded as a finding and is NOT fixed**: converting the branch to
+`bmi :+ / jmp slot` is a production change and no implementation scope is
+authorised. The next change inside that routine will hit it.
+
+**And `empty_slot_skipped` patched the WRONG PROC.** `init_party` and
+`init_enemies` each carry an `empty:` label with a near-identical body whose
+only textual difference is a trailing comment, so an anchor that omitted the
+comment matched the ENEMY path, broke that instead, and the party test passed
+exactly as it should have. The control reported NOT PROVEN while the
+implementation and the test were both correct. **"The patch target appears
+exactly once" was never the protection it looked like** when two procs differ
+only in a comment.
 
 ### 5.1 One control reported NOT PROVEN first, and the failure is retained
 
@@ -622,6 +662,47 @@ when the ROM is present.
 
 ---
 
+## 8a. Reproducibility and artifact identity
+
+`make validate` performs a complete second build and compares byte for byte.
+Both targets pass:
+
+| artifact | SHA-256 | second build |
+|---|---|---|
+| production ROM | `d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe` | **identical** |
+| production PRG | `ab86c9fb79ab04726dc63a72ad055c497f847127a3fe2e6af57127826e81db1d` | identical |
+| production CHR | `c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1` | identical |
+| diagnostic ROM | `57f26168983c9f01ffc6ebd7047cef63f079acc0d75bad1418750faebe1c21bd` | identical |
+
+**THE CHR HASH IS THE A28 EVIDENCE.** `c14cf5ea…` is the value from before
+M2-F.1, so "no CHR allocation" is established byte-for-byte rather than by
+inspecting a table.
+
+### The Executive candidate package
+
+`release-m2f1-candidate/` — ROM, manifest, `PACKAGE.json`, `SHA256SUMS.txt`,
+README with the playtest guide and reproducible build instructions, and
+**38 captures**.
+
+**A CAPTURE IS ATTRIBUTED BY THE ROM HASH ITS OWN RUN RECORDED.** The first
+version of the packager took every PNG in the evidence directory, and 78 were
+from the 022-B dispatcher-candidate runs against ROMs that no longer exist,
+while the README called them frames the emulator rendered as the item passed.
+The mtime guard that replaced it was better and still wrong: `make validate`
+rebuilds, so the ROM becomes *newer* than captures that are perfectly valid
+for it and every one would have been dropped silently. Each Mesen item records
+its own `rom_sha256`, which answers the attribution question exactly — were
+these frames rendered from **these** bytes. This run: **38 accepted, 60
+excluded as another build's**, and the count of exclusions is printed and
+recorded in `PACKAGE.json` rather than hidden.
+
+Two statements in the playtest guide were corrected per item 7: the battle's
+actor selector is a **demonstration of the name highlight, not a turn-order
+system**, and victory, defeat and battle outcomes belong to **M2-F.7** rather
+than M2-F.6, which is rewards and drops.
+
+---
+
 ## 9. Acceptance matrix — A01–A30
 
 Assignment 022-C §17. **A partially completed criterion is not reported as
@@ -666,12 +747,12 @@ Mesen item's JSON.
 | A21 | Diagnostic formation replacement correctly synchronized | **PASS** | the frame classification in §4.2 and `EmulatedCombatFormationReplacement` (6), both run and observed; `break_combat_redraw_cleared_early` and `break_combat_newform_never_raised` as discriminating controls; `world-combat` drove **four replacements across four formations** with the model re-checked after each |
 | A22 | Existing battle interface preserved | **PASS** | gate: `test_emulated_battle`'s 86 tests inside 1,394/1,394. Mesen: **`world-battle` 173 checks, 0 failed**, with rendered captures of all eight environment/formation scenes. Playback still **26 ANIM frames** (§4.6) |
 | A23 | Complete inherited regression obligations satisfied | **PASS** | **1,394 / 1,394, zero failed, zero errored, ZERO SKIPPED**, inventory reconciled as set algebra with duplicates fatal, artifacts verified unchanged before and after. `evidence/m2f1-combatant-state/gate_1394.log`. §4a reconciles 1,287 + 100 − 2 = 1,394 |
-| A24 | Required negative controls discriminating | **PASS** | §5 — **fourteen of fourteen**, `evidence/m2f1-combatant-state/control_sweep.txt`; §14 requires thirteen |
+| A24 | Required negative controls discriminating | **PASS** | §5 — **seventeen of seventeen**: fourteen for §14 (which requires thirteen) and three more for the final disposition's item 4, covering the A13, A15 and A16 paths no existing control reached |
 | A25 | No observed rendering-enabled writes outside vblank | **PASS** | **0 of 1,308**, and 0 after a partial drain; `evidence/m2f1-combatant-state/water_vblank_full.txt` |
 | A26 | Water-vblank margin at least 100 cycles | **PASS** | **112 cycles**, the minimum across all four workloads, against a threshold of 100 (§4.5) |
 | A27 | No material timing regression | **PASS** | worst battle frame 19,873 idle with zero deadline misses; queue high-water **48 of 84** unchanged; water margin **improved** 109 → 112; playback duration unchanged at 26 |
 | A28 | No unauthorized fixed-bank or CHR consumption | **PASS** | bank 63 **4,290 of 4,295** — draw **63 of 68**; CHR **byte-identical**; `HostCombatBankDiscipline.test_the_fixed_bank_draw_is_inside_its_authorisation` |
-| A29 | Reproducible production ROM and verified artifact identities | **PASS** | clean isolated build of `6571598` → `d0f4dab7…`, byte-identical to the Executive-validated artifact; `make all` reproduces it again; all prior release packages verified unchanged |
+| A29 | Reproducible production ROM and verified artifact identities | **PASS** | clean isolated build of `6571598` → `d0f4dab7…`, byte-identical to the Executive-validated artifact; `make all` reproduces it again; **`make validate` passes and `check_determinism --target world` reports `nes/prg/chr` all identical across a complete second build**; all prior release packages verified unchanged |
 | A30 | No implementation of M2-F.2 or later gameplay mechanics | **PASS** | `rng_calls` **0** after a full dispatch; no production module names a `BT_AI_*` constant (host test); `cb_order` is the identity permutation; `bt_ehit` still written and never read; §8 limitations 1–6 |
 
 ### 9.1 The three criteria that were partial, and what closed them

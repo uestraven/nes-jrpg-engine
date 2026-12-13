@@ -1,0 +1,31 @@
+========================================================================
+CONTROL: alive_unconditional  (break_combat_alive_unconditional.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:test_a_member_at_zero_hp_enters_incapacitated             1 test(s) selected, failed as required
+  [OK ] MUST PASS unit:test_a_member_above_zero_hp_enters_alive                  1 test(s) passed
+  [OK ] MUST PASS unit:test_the_party_slots_are_derived_from_persistent_party_state 1 test(s) passed
+  => alive_unconditional: DISCRIMINATING
+========================================================================
+CONTROL: party_writeback  (break_combat_party_writeback.py)
+========================================================================
+  patch applied
+  *** BUILD FAILED for target world
+========================================================================
+CONTROL: empty_slot_skipped  (break_combat_empty_slot_skipped.py)
+========================================================================
+  patch applied
+  built: world
+  [!! ] MUST FAIL unit:test_an_unoccupied_party_slot_becomes_an_empty_combatant  1 test(s) selected and ALL PASSED
+  [OK ] MUST PASS unit:test_the_occupied_slots_either_side_are_unaffected        1 test(s) passed
+  => empty_slot_skipped: NOT PROVEN
+
+========================================================================
+SUMMARY -- and the summary line is not the result: read the per-control halves
+========================================================================
+  alive_unconditional        DISCRIMINATING
+  party_writeback            NOT PROVEN
+  empty_slot_skipped         NOT PROVEN
+
+1 of 3 controls discriminating
