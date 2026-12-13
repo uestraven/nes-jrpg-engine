@@ -134,7 +134,7 @@ def capture(rom, sym, label):
     p = Probe(rom, sym)
     if not p.reach_battle():
         return None
-    out = {"scenes": [], "oam_dirty_max_run": 0, "queue_peak": 0,
+    out = {"scenes": [], "cross": [], "oam_dirty_max_run": 0, "queue_peak": 0,
            "live_max": 0, "scanline_max": 0}
     od = p.sym.get("oam_dirty")
     qp = p.sym.get("str_qpeak")
@@ -158,9 +158,19 @@ def capture(rom, sym, label):
                     out["oam_dirty_max_run"] = max(out["oam_dirty_max_run"], run)
                 else:
                     run = 0
-        # the queue high-water while the menu is REDRAWN, which is the
-        # expensive case: ask for a redraw and sample across it
-        p.tap(BUTTON_A)
+        # ---- PUBLICATION ACROSS A PHASE CHANGE ----
+        # **SETTLED FRAMES CANNOT SEE A STALE PUBLICATION.** The
+        # `publication_stale` control arms the resolve window on every phase
+        # change, so the presentation is skipped for a few frames right AFTER
+        # a transition -- and this tool settled twenty frames before
+        # capturing, by which time everything had caught up. It reported 0
+        # differences on the broken build and the control was NOT PROVEN.
+        # So: cross a phase boundary and capture the very next frames.
+        p.tap(BUTTON_A)                      # MENU -> SUBMENU or TARGET
+        p.nes.run_frames(1)
+        out["cross"].append((p.u8("bt_phase"), p.nt(), p.oam()))
+        p.nes.run_frames(1)
+        out["cross"].append((p.u8("bt_phase"), p.nt(), p.oam()))
         out["queue_peak"] = max(out["queue_peak"], p.queue_at_nmi(24))
         p.tap(BUTTON_B)
         p.settle_to_menu()
@@ -256,6 +266,23 @@ def main():
     print("  oam_dirty left SET across consecutive frame boundaries would mean")
     print("  a pending OAM update the NMI never published. The baseline's own")
     print("  run length is the reference: a candidate must not exceed it.")
+    print()
+    print("  PUBLICATION ACROSS A PHASE CHANGE -- the frames right after a")
+    print("  transition, where a skipped presentation shows as a stale")
+    print("  nametable or OAM. Settled frames cannot see this.")
+    print("  %-24s %18s %18s" % ("build", "nt diff", "OAM diff"))
+    print("  " + "-" * 62)
+    for label, c in caps.items():
+        if not c:
+            continue
+        bc = base["cross"]
+        nd = sum(1 for i, s in enumerate(c["cross"])
+                 if i < len(bc) and s[1] != bc[i][1])
+        od = sum(1 for i, s in enumerate(c["cross"])
+                 if i < len(bc) and s[2] != bc[i][2])
+        print("  %-24s %18d %18d" % (label, nd, od))
+        if label != "jrpg-engine-demo":
+            bad += nd + od
     print()
     for label, c in caps.items():
         if c and c["queue_peak"] > 84:

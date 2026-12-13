@@ -329,6 +329,18 @@ def main():
     cadence_bad = 0
     bn = rows.get("jrpg-engine-demo", (None, None))[0]
     cb = rows.get("jrpg-candidate-b", (None, None))
+    # A PLAYBACK THAT NEVER COMPLETES IS A FAILURE, NOT A PRINTED NOTE. Two
+    # negative controls -- dispatch_every_frame and animation_cadence -- made
+    # playback hang, this tool printed "never left" and EXITED 0, and both
+    # controls were reported NOT PROVEN. The hang was the defect and the
+    # oracle was watching it happen.
+    for label, (n, _b5) in rows.items():
+        if label == "jrpg-engine-demo":
+            continue
+        if n is None:
+            cadence_bad += 1
+            print("  CADENCE FAIL: %s never left the playback phase -- the" % label)
+            print("    animation does not complete at all.")
     if bn is not None and cb[0] is not None and cb[1] is not None:
         pres = cb[0] - cb[1]
         if pres != bn:
