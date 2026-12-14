@@ -14,6 +14,7 @@
         .setcpu "6502"
 
 rng_state = $0100               ; a planning stand-in; the real alias is in the overlay
+        .export rng_state       ; so the scheduler prototype shares ONE definition
 tmp0      = $10                 ; the GENERATOR's scratch: it clobbers all four
 tmp1      = $11
 tmp2      = $12
