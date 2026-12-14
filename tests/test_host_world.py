@@ -8086,10 +8086,22 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
         EVERY `break_combat_*.py`, so a production control named into that
         family would have had to join a driver it has nothing to do with.
         """
-        patches, _k = self.driver_controls("run_production_controls.py")
+        # **A `break_prod_*` SCRIPT MAY BELONG TO EITHER PRODUCTION DRIVER.**
+        # `break_prod_index_bounds.py` is NC25's, and NC25 is reconciled
+        # against the MODULE by `run_nc_production.py`, which needs two
+        # textual edits and therefore a script rather than a table entry. The
+        # requirement is that every production control is run by SOME driver,
+        # not that one driver runs them all.
+        patches = set()
+        for d in ("run_production_controls.py", "run_nc_production.py"):
+            patches |= self.driver_controls(d)[0]
+            patches |= set(re.findall(r'"(break_[A-Za-z0-9_]+\.py)"',
+                                      (self.TOOLS / d).read_text()))
+        patches = sorted(patches)
         expected = sorted(
             [p.name for p in self.TOOLS.glob("break_prod_*.py")] +
-            [p.name for p in self.TOOLS.glob("break_integ_*.py")])
+            [p.name for p in self.TOOLS.glob("break_integ_*.py")] +
+            ["break_sched_nc.py"])
         self.assertGreaterEqual(len(expected), 6,
                                 f"only {len(expected)} production controls "
                                 f"exist; 022-E.2 names six objectives")

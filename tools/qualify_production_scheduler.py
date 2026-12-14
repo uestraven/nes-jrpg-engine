@@ -294,6 +294,51 @@ def main():
          "nothing here reads one"],
         bad_part == 0 and bad_sched == 0))
 
+    # ---- S12: unsafe publication, driven DIRECTLY and placed EARLY --------
+    # **IT HAS TO RUN BEFORE ANY FULL-ROUND DRIVE.** With both order-index
+    # bounds removed the round machine does not terminate, so S5 raises and
+    # S6 -- which carries the invalid-index assertions -- is never reached.
+    # Measured: `cb_schedule did not return` at S5 while the condition NC25
+    # is about was plainly present. This drive sets the stage, fills the
+    # order with one invalid value and makes a SINGLE invocation, so it
+    # executes whatever a later drive would do.
+    unsafe = []
+    for bad in (0x08, 0x5A, 0xFE, CB_EMPTY):
+        s = Sched(img, addr).setup([LIVE | ALIVE] * CB_MAX, [60] * CB_MAX)
+        s.put("cb_turn", ST_SELECT)
+        for i in range(CB_MAX):
+            s.put("cb_order", bad, i)
+        s.put("act_actor", CB_EMPTY)
+        s.put("anm_subject", CB_EMPTY)
+        try:
+            s.call("cb_schedule")
+        except AssertionError:
+            unsafe.append((bad, "cb_schedule did not return"))
+            continue
+        a_ = s.g("act_actor")
+        order_now = [s.g("cb_order", i) for i in range(CB_MAX)]
+        if a_ == CB_EMPTY:
+            continue
+        if a_ >= CB_MAX:
+            unsafe.append((bad, f"out-of-range actor ${a_:02X}"))
+        elif a_ not in order_now:
+            unsafe.append((bad, f"actor ${a_:02X} published from beyond the "
+                                f"order"))
+    r.append(say(
+        "S12", "an invalid order index publishes no actor and reads nothing "
+               "beyond the order",
+        [f"entries driven: $08, $5A, $FE and the $FF sentinel, each filling "
+         f"all eight positions, one invocation apiece",
+         f"unsafe publications **{len(unsafe)}** {unsafe if unsafe else ''}",
+         "An unsafe publication is an out-of-range actor OR an in-range one "
+         "that is not among the order's own eight entries -- the second is "
+         "the case an 'invalid actor' count is blind to, and it is what "
+         "removing BOTH bounds produces: measured, actor $00 published while "
+         "every entry was $08",
+         "`do_select` bounds the index twice, and removing either alone "
+         "cannot reach this condition"],
+        not unsafe))
+
     # ---- S5: the compact order ---------------------------------------------
     # **ACTED IS PER-ROUND AND `do_init` CLEARS IT, so a slot carrying it
     # into a new round is NOT excluded** -- the first version of this fixture
@@ -317,6 +362,12 @@ def main():
     expect = sorted(persistent,
                     key=lambda i: (-s.g("cb_init", i), -s.g("cb_tie", i), i))
     filled = [v for v in order if v != CB_EMPTY]
+    # **NO ENTRY MAY APPEAR TWICE.** Order membership equal to the eligible
+    # SET does not exclude a duplicate -- a sorted comparison of a list with
+    # a repeat against a set would differ in length only, which is why this
+    # is asserted explicitly. 022-E.3 §4 B3 wants duplicate-order prevention
+    # discriminated separately from bounded execution.
+    dupes = sorted({v for v in filled if filled.count(v) > 1})
     keys = [(s.g("cb_init", v), s.g("cb_tie", v), v) for v in filled]
     strictly = all((keys[i][0], keys[i][1], -keys[i][2])
                    > (keys[i + 1][0], keys[i + 1][1], -keys[i + 1][2])
@@ -348,6 +399,7 @@ def main():
          f"`cb_order` = {order}",
          f"entries filled **{len(filled)}**, expected **{len(expect)}**; "
          f"order matches the comparator: **{filled == expect}**",
+         f"entries appearing more than once **{dupes}**",
          f"the sort keys descend strictly on (initiative, tie, -slot): "
          f"**{strictly}** -- {keys}",
          f"slot 7's stale ACTED did NOT exclude it, because `do_init` clears "
@@ -360,7 +412,7 @@ def main():
          "Unused entries stay at the $FF sentinel, and ties are NOT "
          "rerolled: the full-byte tie key breaks them and the slot index "
          "breaks the tie key"],
-        filled == expect and strictly and skipped
+        filled == expect and strictly and skipped and not dupes
         and all(v == CB_EMPTY for v in order[len(filled):])))
 
     # ---- S6: invalid order entries -----------------------------------------
@@ -373,8 +425,18 @@ def main():
         s.put("act_actor", CB_EMPTY)
         s.call("cb_schedule")
         a = s.g("act_actor")
+        order_now = [s.g("cb_order", i) for i in range(CB_MAX)]
         if a != CB_EMPTY and a >= CB_MAX:
-            escapes.append((bad, a))
+            escapes.append((bad, a, "out-of-range actor"))
+        # **AND THE ACTOR MUST COME FROM INSIDE THE ORDER.** With BOTH index
+        # bounds removed the cursor walks past `cb_order`'s eight bytes and
+        # reads whatever follows, which can be a VALID-LOOKING index -- so a
+        # published actor that is in range but is not one of the eight entries
+        # is still unsafe access, and an "invalid actor" count alone is blind
+        # to it. Measured: NC25 published actor 0 from beyond the array while
+        # every entry was $08.
+        elif a != CB_EMPTY and a not in order_now:
+            escapes.append((bad, a, "published from beyond the order"))
     # **AND THE ROUND MUST END AT A SENTINEL.** NC29 removes `do_select`'s
     # `bcs round_done`, so the cursor walks past the end instead of returning
     # to ROUND_INIT -- no invalid actor is published, so a
@@ -392,8 +454,10 @@ def main():
     r.append(say(
         "S6", "an invalid order entry publishes no actor and indexes nothing",
         [f"invalid entries driven **{len(list(range(CB_MAX, 0xFF, 7))) + 1}** "
-         f"across $08-$FE; invalid actors published **{len(escapes)}** "
-         f"{escapes if escapes else ''}",
+         f"across $08-$FE; unsafe publications **{len(escapes)}** "
+         f"{escapes[:4] if escapes else ''}",
+         "an unsafe publication is an out-of-range actor OR an in-range one "
+         "that is not among the order's own eight entries",
          "$00-$07 are valid indices, $FF is the end-of-order sentinel and "
          "$08-$FE are invalid. `do_select`'s `cmp #CB_MAX / bcs round_done` "
          "treats BOTH the sentinel and an invalid entry as the end of the "
@@ -565,6 +629,46 @@ def main():
         filled10 == eligible10 and victim not in acted10
         and sorted(acted10) == sorted(expect10)
         and len(acted10) == len(set(acted10)) and not unrolled10))
+
+    # ---- S11: a stale or foreign completion claim is refused -------------
+    # **S7 CANNOT SEE A COLLAPSED WITNESS.** Its driver publishes
+    # `anm_subject = act_actor`, so the comparison always matches and
+    # removing it changes nothing -- measured, NC26 applied and S7 passed.
+    # The condition needs a claim for a DIFFERENT actor.
+    s = Sched(img, addr).setup([LIVE | ALIVE] * CB_MAX, [90] * CB_MAX)
+    for _ in range(40):
+        if s.stage == ST_ACTIVE:
+            break
+        s.invoke()
+    owner = s.g("act_actor")
+    foreign = next(i for i in range(CB_MAX) if i != owner)
+    s.put("anm_subject", foreign)              # a claim for someone else
+    s.put("cb_turn", (s.g("cb_turn") & 0x0F) | ST_SELECT)
+    s.call("cb_schedule")
+    owner_acted = bool(s.g("cb_flags", owner) & ACTED)
+    foreign_acted = bool(s.g("cb_flags", foreign) & ACTED)
+    # and the legitimate claim must still be honoured
+    s2 = Sched(img, addr).setup([LIVE | ALIVE] * CB_MAX, [90] * CB_MAX)
+    for _ in range(40):
+        if s2.stage == ST_ACTIVE:
+            break
+        s2.invoke()
+    own2 = s2.g("act_actor")
+    s2.publish_completion()
+    s2.put("cb_turn", (s2.g("cb_turn") & 0x0F) | ST_SELECT)
+    s2.call("cb_schedule")
+    legit = bool(s2.g("cb_flags", own2) & ACTED)
+    r.append(say(
+        "S11", "a completion claim for another actor consumes no turn",
+        [f"actor {owner} owned the turn and `anm_subject` was forged to "
+         f"{foreign}: actor {owner} marked ACTED **{owner_acted}**, actor "
+         f"{foreign} marked ACTED **{foreign_acted}**",
+         f"the legitimate claim is still honoured: actor {own2} marked ACTED "
+         f"**{legit}**",
+         "`complete_turn` compares `act_actor` against `anm_subject` and "
+         "rejects a mismatch rather than migrating it -- and the second half "
+         "is what stops this passing on a build that consumes NOTHING"],
+        not owner_acted and not foreign_acted and legit))
 
     print("  RESULTS")
     print(f"    {sum(1 for x in r if x)} of {len(r)} checks pass")

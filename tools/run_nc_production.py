@@ -41,6 +41,21 @@ SCHED = "qualify_production_scheduler.py"
 #: objective -> (harness, must-fail check ids, must-pass check ids)
 #: An empty must-fail list means the condition is expected not to arise.
 OBJECTIVES = {
+    # ---- 022-E.3 §4 B1: the mandatory outstanding objectives ----
+    "NC01": (RNG, ["R3"], ["R1", "R2"]),
+    "NC24": (SCHED, ["S5", "S9"], ["S4"]),
+    # NC25 needs TWO textual edits, so it has its own script rather than a
+    # table entry; `SCRIPTED` names it.
+    "NC25": (SCHED, ["S12"], ["S4"], "break_prod_index_bounds.py"),
+    "NC26": (SCHED, ["S11"], ["S4", "S7"]),
+    # NC05's SECOND half: duplicate consumption without nontermination, so
+    # bounded execution and duplicate prevention are separate objectives with
+    # separate mutations, as §4 B3 requires.
+    # **S7 IS NOT AN UNAFFECTED MUST-PASS HERE.** A duplicated order entry
+    # produces duplicate CONSUMPTION, which S7 legitimately detects -- so
+    # naming it would make the verdict unreadable. S4 and S6 are blind to the
+    # duplicate: one drives the predicates and the other invalid indices.
+    "NC05B": (SCHED, ["S5"], ["S4", "S6"]),
     "NC02": (RNG, ["R2"], ["R1", "R3"]),
     "NC21": (RNG, ["R2"], ["R1", "R3"]),
     "NC28": (RNG, ["R2"], ["R1", "R3"]),
@@ -106,7 +121,7 @@ OBJECTIVES = {
 #: reason. **RECORDED, NOT DROPPED** -- a control that quietly vanishes is
 #: indistinguishable from one nobody noticed was stale.
 NOT_APPLICABLE = {
-    "NC01": "the zero-state RNG defect is an INPUT-conditioned fallback, and "
+    "_NC01_superseded": "the zero-state RNG defect is an INPUT-conditioned fallback, and "
             "the production fallback is tested on the ASSEMBLED state. "
             "`qualify_production_rng.py` R3 drives non-zero inputs that "
             "assemble to zero, which is the discriminating case, and needs no "
@@ -141,13 +156,13 @@ NOT_APPLICABLE = {
     "NC20": "presentation ownership is a two-bank claim. Reconciled by "
             "`qualify_phase_authority.py` -- 105 `act_actor` writes, all from "
             "bank 5, 0 from bank 4",
-    "NC24": "a split construction/sort is a prototype shape; production builds "
+    "_NC24_superseded": "a split construction/sort is a prototype shape; production builds "
             "and sorts in one stage. `qualify_production_scheduler.py` S5 "
             "asserts the order is never published partially constructed",
-    "NC25": "actor-index protection is reconciled by "
+    "_NC25_superseded": "actor-index protection is reconciled by "
             "`qualify_production_scheduler.py` S6 -- 37 invalid values across "
             "$08-$FE, 0 published",
-    "NC26": "stale-completion migration is a two-bank claim. Reconciled by "
+    "_NC26_superseded": "stale-completion migration is a two-bank claim. Reconciled by "
             "`qualify_phase_authority.py` and `qualify_integrated_lifecycle."
             "py` L02",
 }
@@ -222,16 +237,20 @@ def main():
 
     results = {}
     for nc in names:
-        script, must_fail, must_pass = OBJECTIVES[nc]
+        spec = OBJECTIVES[nc]
+        script, must_fail, must_pass = spec[0], spec[1], spec[2]
+        patcher = spec[3] if len(spec) > 3 else None
         print("=" * 72)
         print(f"OBJECTIVE: {nc}  ({script})")
         print("=" * 72, flush=True)
         with tempfile.TemporaryDirectory() as d:
             copy = pathlib.Path(d) / "combat_sched.s"
             shutil.copy(MODULE, copy)
-            p = subprocess.run(
-                [sys.executable, "-I", str(REPO / "tools" / "break_sched_nc.py"),
-                 nc, str(copy)], capture_output=True, text=True)
+            cmd = ([sys.executable, "-I", str(REPO / "tools" / patcher),
+                    str(copy)] if patcher else
+                   [sys.executable, "-I",
+                    str(REPO / "tools" / "break_sched_nc.py"), nc, str(copy)])
+            p = subprocess.run(cmd, capture_output=True, text=True)
             if p.returncode:
                 print(f"  *** THE PATCH DID NOT APPLY: "
                       f"{(p.stderr or p.stdout).strip()[-160:]}")

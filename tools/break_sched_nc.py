@@ -26,6 +26,36 @@ TARGET = {"NC02": RNGSRC, "NC21": RNGSRC, "NC28": RNGSRC}
 
 #: NC id -> (description, anchor, replacement)
 PATCHES = {
+    # ---- 022-E.3 §4 B1: the mandatory outstanding objectives ----
+    # Each mutation is chosen so it REACHES the intended condition rather than
+    # merely touching the routine, and each names the assertion that sees it.
+    "NC01": (
+        "the deterministic non-zero fallback is removed, so a zero-assembling "
+        "seed is left at the generator's fixed point",
+        "        bne ok\n        lda #<::CB_RNG_SEED_LO16\n",
+        "        bne ok\n        jmp ok                  ; CONTROL: no fallback\n"
+        "        lda #<::CB_RNG_SEED_LO16\n"),
+    "NC24": (
+        "the strict comparator always reports 'before', so construction and "
+        "sorting both terminate and the order comes out UNSORTED",
+        "        lda cb_init, x\n        cmp cb_init, y\n        bcc no\n",
+        "        lda cb_init, x\n        cmp cb_init, y\n"
+        "        jmp yes                 ; CONTROL: always 'before'\n"
+        "        bcc no\n"),
+    # **A TERMINATING DUPLICATE, SEPARATE FROM NC05's NONTERMINATION.**
+    # Pinning the SELECTION cursor was tried first and is masked by the ACTED
+    # check: the entry is marked consumed, so the next scan skips it and the
+    # round progresses normally. Inserting each eligible index TWICE during
+    # construction produces the duplicate the objective is about, and the
+    # routine still terminates.
+    "NC05B": (
+        "each eligible index is inserted TWICE, so the order carries "
+        "duplicates -- duplicate insertion WITHOUT nontermination",
+        "        txa\n        sta cb_order, y\n        iny\n",
+        "        txa\n        sta cb_order, y\n        iny\n"
+        "        sta cb_order, y         ; CONTROL: insert it again\n"
+        "        iny\n"),
+
     # ---- RNG and range mapping ----
     "NC02": (
         "the rejection threshold is ignored: every byte is accepted",

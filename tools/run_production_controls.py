@@ -150,6 +150,27 @@ CONTROLS = {
         # The composition is unaffected either way, which is why it stays.
         [Unit("EmulatedBattleComposition", "test_emulated_battle.py")]),
 
+    # ---- 022-E.3 §4 B1: the ROM-level mandatory objectives ----------------
+    "cancel_consumes": (
+        "break_prod_cancel_consumes.py", ["world"],
+        [rom_tool("qualify_integrated_lifecycle.py")],
+        # The composition is untouched by when a turn is consumed.
+        [Unit("EmulatedBattleComposition", "test_emulated_battle.py")]),
+    "enemy_to_party": (
+        "break_prod_enemy_to_party.py", ["world"],
+        [rom_tool("qualify_integrated_lifecycle.py"),
+         Unit("test_an_enemy_actor_never_becomes_a_party_array_index",
+              "test_emulated_scheduler.py")],
+        [Unit("EmulatedBattleComposition", "test_emulated_battle.py")]),
+    "no_invalidation": (
+        "break_prod_no_invalidation.py", ["world"],
+        [Unit("EmulatedCombatFormationReplacement",
+              "test_emulated_combat.py")],
+        # An environment-only recomposition is unaffected: the mutation only
+        # redirects the FORMATION case, so the preservation half still holds.
+        [Unit("EmulatedCombatEnvironmentPreservation",
+              "test_emulated_combat.py")]),
+
     # ---- P09, banked execution --------------------------------------------
     "double_scene_call": (
         "break_integ_double_scene_call.py", ["world"],

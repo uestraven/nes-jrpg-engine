@@ -1,0 +1,27 @@
+A3 -- ACCEPTED ARTIFACT PROTECTION (022-E.3 §3 A3)
+==================================================
+recorded (UTC) 2026-12-14T16:05:21Z
+
+  accepted M2-F.1 ROM        d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe
+  required                   d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe
+  match                      YES
+
+  release packages and owner validation, changed files:
+    release                      0
+    release-demo                 0
+    release-engine               0
+    release-m2d                  0
+    release-m2e                  0
+    release-m2f1-candidate       0
+    release-m2f-candidates       0
+    evidence/owner-validation    0
+
+  protected main             e1b17584b4de61463b1fab829e3db07bc40af694
+  required                   e1b17584b4de61463b1fab829e3db07bc40af694
+
+  PRESERVED HISTORICAL EVIDENCE
+    the FAILED implementation gate   evidence/m2f2-production/gate_1427.log
+      19753 bytes
+    the superseded candidate 53c84c50, recorded in Part I section 25
+    the six ROUND_SORT harness investigations, retained in the tools
+    the feasibility archive m2f2-feasibility-review-83719eb.zip
