@@ -1,0 +1,45 @@
+THE PRODUCTION RANDOM SOURCE, ON THE SHIPPING ROUTINE
+==============================================================================
+
+  module under test  src/world/combat_sched.s, 3,584 bytes
+                     linked at $0200; imports stubbed as equates
+  exports reached    xorshift32_c, range_reject, cb_seed
+
+  R1. the generator reproduces the xorshift32 (8, 9, 23) reference
+       64 successive states from $2C9EA17B: mismatches **0**; zero states observed 0
+       first three: $7966C596 $002C823F $1C38EA61
+       The model carries the (8, 9, 23) triple READ FROM THE ROUTINE. A model written from the familiar (13, 17, 5) xorshift32 would disagree on the very first draw -- the reference is the module, not the textbook
+       -> PASS
+
+  R2. the range mapper, exhaustive, on the REAL routine
+       (bound, byte) pairs driven **12,032** over 47 bounds (5..49, 86, 100)
+       wrong acceptance decisions **0**; wrong reductions **0**; results outside [0, n) **0**
+       power-of-two bounds rejecting a byte **0** (such a bound divides 256, so no byte may be rejected)
+       bounds whose accepted preimages are not all equal **0** 
+       `range_reject` calls the generator internally, so the byte is chosen by replacing the generator with a ten-byte stub -- the reason the feasibility's parallel transcription existed, removed rather than reproduced
+       -> PASS
+
+  R3. the deterministic non-zero fallback, tested on the ASSEMBLED state
+       all inputs zero -> [123, 161, 158, 44] (the designated seed [123, 161, 158, 44])
+       non-zero inputs that still assemble to zero (counter $005A, map $5A, column $5A) -> [123, 161, 158, 44]
+       an ordinary live state -> [63, 21, 55, 26] (no fallback)
+       states that came out zero **0**
+       The test is on the state, not the inputs: solving the mix shows input combinations with NON-ZERO inputs that assemble to zero, so an input-conditioned guard would pass them to a fixed point
+       -> PASS
+
+  R4. P05 -- the coherent 16-bit read, with an NMI injected at every instruction boundary
+       boundaries exercised **14**, every one with the injection VERIFIED to have fired, each with the engine's own increment order (lo $FF -> $00, then hi $20 -> $21)
+       assembled pairs that were neither ($20, $FF) nor ($21, $00): **0** 
+       The defect this excludes is the 256-TOO-HIGH pair ($21, $FF), which the feasibility's two independent reads produce whenever the wrap lands between them
+       The procedure re-reads at most once: `hi` changes once per 256 NMIs, so a second wrap cannot occur inside it and there is no retry loop to bound
+       -> PASS
+
+  R5. the counter wrap reaches the seed in both bytes
+       counter values driven: $00FE->[254, 0], $00FF->[255, 0], $0100->[0, 1], $0101->[1, 1], $FFFF->[255, 255], $0000->[123, 161]
+       values whose seed does not carry the counter pair **0** 
+       distinct assembled states over 6 counter values **6**
+       counter values that took the fallback **['$0000']** -- $0000 with map and position zero assembles to zero, which is the one input combination in this set that must NOT carry the pair
+       -> PASS
+
+  RESULTS
+    5 of 5 checks pass

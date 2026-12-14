@@ -1,0 +1,40 @@
+PRODUCTION PLAYBACK -- FOUR FIGURES, KEPT APART
+==============================================================================
+
+  samples            6
+
+  1. timer CONSTANT                  32 frames  (`BT_ANIM_FRAMES`, src/world/world.inc)
+  2. historical COMPARATIVE figure   26 frames  (a different build, a different purpose)
+  3. observed ANIM-PHASE duration    31-31 frames  (mean 31.0)
+  4. input-to-COMPLETION latency     33-33 frames  (mean 33.0)
+
+  frames inside ANIM carrying MORE THAN ONE tick: [1, 1, 1, 1, 1, 1]
+
+  WHY THEY DIFFER, rather than being averaged into one number:
+
+    (1) is what `bt_begin_anim` stores into `bt_timer`. It is a
+        source constant and no measurement can disagree with it.
+    (2) was measured on a build with no scheduler, to compare two
+        presentation candidates. It is NOT a production figure and
+        022-E.2 §10.5 forbids restating it as one.
+    (3) counts the frame boundaries at which `bt_phase` reads
+        ANIM, with the confirming edge delivered in ONE frame.
+        **IT IS ONE SHORT OF THE TIMER CONSTANT, AND THE REASON IS
+        THE REASON P03 EXISTS**: the timer was observed stepping
+        32, 31, 29 across consecutive frame boundaries, so one
+        video frame carried TWO logical battle-loop iterations and
+        therefore two `bt_anim_tick` calls. 022-E.2 §10.2 says not
+        to assume one logical iteration per NMI; this is that
+        assumption failing, measured, on the shipping build -- and
+        it is why the input edge is consumed on the COMMON path.
+    (4) adds the confirming press's own frame and the scheduler
+        work after the animation: `bt_anim_tick` publishes the
+        completion claim and the ACTED bit is set by the NEXT
+        bank-5 invocation's `complete_turn`. It is therefore
+        strictly larger than (3) and is the figure a player feels.
+
+  the observed phase never exceeds the timer constant: True
+  the latency strictly exceeds the phase: True
+  the historical comparative figure is not reproduced and is not claimed: True
+
+VERDICT: the four figures are consistent and distinct

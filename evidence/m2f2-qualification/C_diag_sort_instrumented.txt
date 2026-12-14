@@ -1,0 +1,84 @@
+D03 -- ROUND_SORT's DIAGNOSTIC AUTHORITY, INSTRUMENTED
+==============================================================================
+
+  EVIDENCE CLASSIFICATION: **INSTRUMENTED execution of the actual
+  production routines.** Not authentic controller-driven execution.
+  The harness controls exactly one thing: it returns early from
+  bank-5 scheduler invocations while the stage is ROUND_SORT, until
+  a live SELECT edge has reached the diagnostic decision boundary.
+  It writes no scheduler field and patches no instruction.
+
+  S00. the fixture begins from a NATURALLY REACHED, VALID ROUND_SORT
+        stage ROUND_SORT, cursor 0, round 1
+        `cb_order` is still UNBUILT (all $FF): **True** -- so sorting has NOT executed and this is a pre-sort state, not a stage nibble restored over post-sort state
+        initiative DRAWN for 8 of 8 participants: [4, 7, 2, 31, 9, 6, 6, 7]
+        `rng_state` [8, 15, 131, 170], `act_actor` $FF, `anm_subject` $FF
+        reached by authentic play: SELECT+A to enter and A to answer owned turns; no state was written to get here
+        -> PASS
+
+  S01. the actual diagnostic decision observes ROUND_SORT
+        `cb_diag_request` ran 1 time(s); **1** of them with the stage at ROUND_SORT
+        bank-5 invocations the harness returned early from: **1**
+        the stage is read AT the routine's first instruction, not at a frame boundary
+        -> PASS
+
+  S02. a genuine SELECT input edge is live at that boundary
+        entries in ROUND_SORT whose `pad1_new` carried SELECT: **1** of 1
+        edges observed: ['0x20']
+        the edge comes from `set_buttons` and `input_poll`'s own NMI computation of `pad1 & ~pad1_prev` -- it is not written into `pad1_new`
+        -> PASS
+
+  S03. the presentation phase permits diagnostic authority
+        phases observed at the ROUND_SORT entries: ['MENU']
+        `cb_diag_request` acts only while `bt_phase` is MENU, which is the phase every scheduler stage runs in
+        -> PASS
+
+  S04. the environment-only request is ACCEPTED
+        requests accepted with the stage at ROUND_SORT: **1**
+        acceptance is the routine's own carry at its RTS, detected by the stack pointer rising above its value at entry
+        -> PASS
+
+  S05. REDRAW is asserted WITHOUT NEWFORM
+        `bt_flags` after the accepted request: 0x08 (REDRAW True, NEWFORM False)
+        `bt_sel` is now 0x01; its LOW nibble is the environment index and its HIGH nibble the formation index
+        an environment change must not raise NEWFORM: NEWFORM is what tells `cb_initialize` to re-establish every enemy instance
+        -> PASS
+
+  S06. the request is consumed exactly once
+        accepted requests in ROUND_SORT: **1**
+        accepted requests in any stage: **1**
+        `bt_update` clears `pad1_new` on the COMMON path after the input decision, so a second logical iteration in the same video frame cannot consume the same edge
+        -> PASS
+
+  S07. no incompatible scheduler work follows the accepted request in that logical iteration
+        bank-5 invocations beginning in the same logical iteration after the acceptance: **0**
+        the request is recognised at the approved safe boundary: the recomposition runs through the existing transition machinery in forced blank, not inside the accepting iteration
+        -> PASS
+
+  S08. environment recomposition preserves the scheduler's own state
+        the maintenance call was observed: **True** -- `cb_entry` service 0, the one call a recomposition makes
+        preserved across it: round=yes, order=yes, init=yes, tie=yes, rng=yes, actor=yes, subject=yes, flags=yes, turn=yes
+        `cb_order` [3, 4, 1, 7, 6, 5, 0, 2] -> [3, 4, 1, 7, 6, 5, 0, 2]
+        `rng_state` [8, 15, 131, 170] -> [8, 15, 131, 170]; `cb_round` 1 -> 1; `act_actor` $FF -> $FF; `cb_turn` $30 -> $30
+        §4.6: an environment-only transition is not a battle entry and not a new round. `cb_initialize` reads REDRAW set with NEWFORM clear and writes NOTHING AT ALL -- which is why the comparison is taken across the call rather than across the frames around it, where the scheduler legitimately resumes
+        -> PASS
+
+  S09. scheduler execution subsequently resumes normally
+        after the recomposition the scheduler reached ACTIVE with `act_actor` $03
+        the harness suppresses nothing after the acceptance -- 1 suppressed invocation(s), all before it
+        stage reached a published turn: **True**
+        -> PASS
+
+  S10. no ordinary command authority is granted by the diagnostic request
+        `bt_sub` 0; every accepted ROUND_SORT request was taken with the phase at MENU
+        `cb_diag_request` cannot reach `bt_command_chosen`, move `bt_cmd` or open a submenu -- it writes `bt_phase` only to BT_PHASE_EXIT, and `bt_flags` only REDRAW and NEWFORM
+        -> PASS
+
+  RESULTS
+    11 of 11 checks pass
+
+  CLASSIFICATION, RESTATED: instrumented execution of the actual
+  production routines. The authentic corroboration is
+  `qualify_diag_authority.py` D04 -- TURN_SELECT, equally
+  transient, qualified with an unmodified controller edge -- and
+  the shared `cb_diag_request` source both stages reach.

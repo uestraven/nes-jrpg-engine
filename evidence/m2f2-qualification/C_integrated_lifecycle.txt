@@ -1,0 +1,38 @@
+M2-F.2 -- THE RECONCILED BATTLE INTERFACE, QUALIFIED
+==============================================================================
+
+  The scheduler is ADAPTED INTO the inherited controller: one
+  `cb_sync_actor` call, one publication at `bt_anim_tick`'s real
+  completion boundary, the manual actor cycle inert. There is no
+  second presentation controller and no second animation timer.
+
+  L01. a command confirmation does not bypass its selection stages
+       ATTACK confirmed in the MENU goes to **TARGET**, not ANIM; a second confirmation in TARGET then starts the animation (ANIM). The earlier parallel controller set BT_PHASE_ANIM straight from an A edge and skipped target selection entirely
+       -> PASS
+
+  L08. the INHERITED animation runs, not a replacement timer
+       the ANIM phase was observed for **30 frames**. `BT_ANIM_FRAMES` = 32 is the TIMER CONSTANT and M2-D's historical comparative measurement is **26 observed ANIM frames** -- two different quantities, which §5 requires be distinguished. This is `bt_anim_tick` counting down `bt_timer`, the inherited animation itself; the retired `cb_present` ran its own 32-frame timer that merely resembled it
+       -> PASS
+
+  L02. completion at the real boundary is published and consumed
+       actor 3's ACTED bit is set after `bt_anim_tick` reached zero and returned the phase to MENU (True). Bank 4 wrote only `anm_subject` and the stage nibble
+       -> PASS
+
+  L03. F15 -- every eligible actor takes exactly one turn per round
+       completed turns recorded BY ROUND AND ACTOR from ACTED transitions: {2: [0, 1, 2, 3, 4, 5, 6, 7], 3: [0, 1, 2, 3, 4, 5, 6, 7], 4: [0, 1, 2, 3, 4, 5, 6, 7], 5: [0, 1, 2, 3, 4, 5, 6, 7]}; eligible PARTY per round {2: [0, 1, 2, 3], 3: [0, 1, 2, 3], 4: [0, 1, 2, 3], 5: [0, 1, 2, 3]}, party actually completing {2: [0, 1, 2, 3], 3: [0, 1, 2, 3], 4: [0, 1, 2, 3], 5: [0, 1, 2, 3]}. Duplicate (round, actor) consumptions **0**; eligible actors that did NOT take their turn **0**; rounds in which all 8 combatants completed: **4 of 4**. Only rounds a boundary both OPENED and CLOSED are evaluated -- a partial round cannot be compared against an eligible set
+       -> PASS
+
+  L04. cancellation before commitment consumes no turn
+       ATTACK confirmed into TARGET (True), then B: the phase returns to **MENU** and **not one flag byte changed**. No animation started, so no completion boundary was reached and no turn was consumed
+       -> PASS
+
+  L05. an enemy actor never becomes a party-array index
+       52 frames observed with an ENEMY published as `act_actor`; `bt_actor` left the party range 0 times. `bt_actor` indexes `pty_id`, `bt_pose` and the name highlight, all PTY_MAX long, so 4..7 would read past every one of them
+       -> PASS
+
+  L06. the former manual actor cycle is inert
+       LEFT, RIGHT, LEFT tapped in the MENU: `bt_actor`, `act_actor` and `cb_turn` all unchanged (3, 3, 65). M2-D cycled the acting member by hand because it had no turn order; under the scheduler that would contradict the sole active-combatant authority
+       -> PASS
+
+  RESULTS
+    7 of 7 checks pass

@@ -1,0 +1,45 @@
+M2-F.2 -- THE INPUT-OWNERSHIP BOUNDARY
+==============================================================================
+
+  Every case delivers a REAL controller edge and compares the
+  command-selection state, the scheduler state, the claim, the
+  ACTED bits and the animation timer before and after.
+
+  G01. a confirmation during ROUND_INIT reaches no ordinary input [INSTRUMENTED]
+       ROUND_INIT: an entry in the NAMED stage with a LIVE A edge **True**; `bt_input` reached while unowned **False**. gate saw stage $00 with act $FF, phase MENU, and a LIVE `pad1_new` $80 carrying A; INSTRUMENTED: 1 bank-5 invocation(s) returned early to hold the stage open; supplementary: 2 gate entries in ANY unowned stage. Judged at the instruction where `cb_sync_actor` runs, and the fixture FAILS if it never met the named stage with the intended edge
+       -> PASS
+
+  G02. a confirmation during ROUND_ROLL reaches no ordinary input [AUTHENTIC]
+       ROUND_ROLL: an entry in the NAMED stage with a LIVE A edge **True**; `bt_input` reached while unowned **False**. gate saw stage $10 with act $FF, phase MENU, and a LIVE `pad1_new` $80 carrying A; supplementary: 1 gate entries in ANY unowned stage. Judged at the instruction where `cb_sync_actor` runs, and the fixture FAILS if it never met the named stage with the intended edge
+       -> PASS
+
+  G03. a confirmation during ROUND_SORT reaches no ordinary input [INSTRUMENTED]
+       ROUND_SORT: an entry in the NAMED stage with a LIVE A edge **True**; `bt_input` reached while unowned **False**. gate saw stage $20 with act $FF, phase MENU, and a LIVE `pad1_new` $80 carrying A; INSTRUMENTED: 1 bank-5 invocation(s) returned early to hold the stage open; supplementary: 1 gate entries in ANY unowned stage. Judged at the instruction where `cb_sync_actor` runs, and the fixture FAILS if it never met the named stage with the intended edge
+       -> PASS
+
+  G04. a confirmation during TURN_SELECT reaches no ordinary input [INSTRUMENTED]
+       TURN_SELECT: an entry in the NAMED stage with a LIVE A edge **True**; `bt_input` reached while unowned **False**. gate saw stage $30 with act $FF, phase MENU, and a LIVE `pad1_new` $80 carrying A; INSTRUMENTED: 1 bank-5 invocation(s) returned early to hold the stage open; supplementary: 1 gate entries in ANY unowned stage. Judged at the instruction where `cb_sync_actor` runs, and the fixture FAILS if it never met the named stage with the intended edge
+       -> PASS
+
+  G05. a confirmation during an enemy placeholder reaches no ordinary input [AUTHENTIC]
+       an enemy placeholder: an entry in the NAMED stage with a LIVE A edge **True**; `bt_input` reached while unowned **False**. gate saw stage $40 with act $05, phase MENU, and a LIVE `pad1_new` $80 carrying A; supplementary: 2 gate entries in ANY unowned stage. Judged at the instruction where `cb_sync_actor` runs, and the fixture FAILS if it never met the named stage with the intended edge
+       -> PASS
+
+  G06. ordinary input is rejected during the empty-population hold [INSTRUMENTED]
+       an entry in ROUND_INIT with a live A edge and no interface movement **True**; `bt_input` reached while unowned **False**. gate saw ROUND_INIT with act $FF and a LIVE `pad1_new` $80; interface fields that moved none; INSTRUMENTED -- the enemy side is emptied by writing `cb_flags`, because no mechanic removes a combatant
+       -> PASS
+
+  G07. consecutive confirmations across a scheduler boundary
+       six confirmations tapped from TURN_SELECT onward: the phase ended at **ANIM** with `act_actor` $03. The phase may only have left MENU if an eligible PARTY actor owns the turn -- otherwise a confirmation crossed the boundary into unowned selection
+       -> PASS
+
+  G08. the diagnostic START exit works during noninteractive work
+       START delivered during **ROUND_ROLL** set BT_PHASE_EXIT (True). The gate refuses ordinary input and honours the exit, which the approved lifecycle contract requires from any phase
+       -> PASS
+
+  G09. a legitimate edge in an authorized phase still acts
+       with party actor 3 owning MENU, one A edge moved the phase to **TARGET**. **THIS IS WHAT SEPARATES A GATE FROM A DEAF INTERFACE** -- every refusal above is a refusal, not an unresponsive build
+       -> PASS
+
+  RESULTS
+    9 of 9 checks pass

@@ -1,0 +1,108 @@
+=== D1  BINDING RESOURCE CONTRACT, re-derived from the final link
+ROM     4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85
+PRG     6e9dd5291bae0db2529e18528869c0d97f77503c1ae9767a50762383c5ef457d
+CHR     c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+
+--- internal RAM ledger (tools/resource_report.py)
+INTERNAL RAM -- 2 KiB, from the build's own ld65 map
+  ZEROPAGE        166
+  BSS             694
+  OAM             256
+  PPUQUEUE        256
+  stack page      256
+  committed      1628 of 2048
+  unallocated     420   (20.5%)
+
+  M1-D.0 reservation: 512 bytes, of which 105 drawn (assignment 019 §3 approves up to 124)
+  remaining reservation     407
+  unreserved surplus         13   (§3: must stay 13)
+  VERDICT: HELD -- the draw is authorised and the surplus is intact
+
+PRG ROM -- linked code and data
+  HEADER           16
+  VECTORS           6
+  CODE           1493
+  RODATA           64
+  DMCSAMPLE        65
+  WORLD          6551
+  WORLDRO         328
+  WORLD2         2551
+  WORLDRO2        197
+  RESTILE         119
+  RESSPR           16
+  RESMAP         6351
+  BTRES          3417
+  BANK04         2773
+  BANK05         1556
+  total used    25503
+
+CHR ROM         262144
+
+ROM file        786448 bytes (jrpg-engine-demo.nes)
+
+--- fixed and switchable bank extents (ld65 map)
+  WORLD        6551
+  WORLDRO       328
+  WORLD2       2551
+  WORLDRO2      197
+  CODE         1493
+  RODATA         64
+  BANK04       2773
+  BANK05       1556
+  BTRES        3417
+  RESMAP       6351
+  RESTILE       119
+  RESSPR         16
+
+  bank 63 world code (WORLD2+WORLDRO2+CODE+RODATA) = 4305
+    M2-E baseline                4227
+    M2-F.1 ceiling (022-C §5)    4295   -- retained, not replaced
+    ceiling in force (022-E.2 §4) 4310
+    cumulative draw              78 of 83 authorised (78 accounted: 63 M2-F.1 + 15 ratified)
+    unratified and UNSPENT         5
+  bank 62 (WORLD+WORLDRO)       6879 of 8192, 1313 free
+  bank 4  (BANK04)              2773 of 8192
+  bank 5  (BANK05)              1556 of 8192
+
+  NO NEW PERMANENT RAM: the scheduler's working state is `=` aliases
+  inside the M2-F.1 combat model at $04A2-$058C.
+
+=== D1 supplement -- aliases, ownership boundaries, linker assertions, zero new permanent state
+
+--- the combat overlay, re-derived from ram_world.s
+  `=` aliases declared in ram_world.s: 65
+  link-time .assert directives:        63
+  .res reservations:                   190  (total 1180 bytes)
+
+--- M2-F.2 added no .res, no .segment and no new label to ram_world.s
+ src/world/ram_world.s | 383 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 383 insertions(+)
+  no added .res, .segment or label since the M2-F.1 source revision 6571598
+
+--- zero new CHR
+  CHR at M2-F.1 (accepted) c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+  CHR at this candidate   c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+
+--- scheduler working state is inside the M2-F.1 model extent
+  model base   $04A2   size 235  exclusive end $058D
+  M2-F.1 ratified extent  $04A2-$058C  (235 bytes)
+  M2-E overlay            $04A2-$05C1  (288 bytes), 53 bytes spare
+  symbols inside the model: 75
+  lowest / highest offset:  0 / 234
+  base matches the ratified base: True
+  size matches the ratified 235:  True
+
+  THE SCHEDULER DECLARED NO NEW FIELD. Its working state is eleven
+  aliases laid over `cmb_a` (8 bytes) and the first 3 of `cmb_prod`,
+  both of which M2-F.1 already established:
+    sort_n     offset 204  ($056E)
+    sort_i     offset 205  ($056F)
+    sort_j     offset 206  ($0570)
+    sort_key   offset 207  ($0571)
+    roll_slot  offset 208  ($0572)
+    roll_left  offset 209  ($0573)
+    rng_n      offset 210  ($0574)
+    rng_thr    offset 211  ($0575)
+    rng_v      offset 212  ($0576)
+    rng_m      offset 213  ($0577)
+    rng_nm1    offset 214  ($0578)

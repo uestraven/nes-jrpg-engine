@@ -53,6 +53,44 @@ def git(*args):
         return "unknown"
 
 
+def collect_captures(evidence_root, out, digest, keys):
+    """Copy the authentic captures THIS ROM's own runs rendered.
+
+    022-E.3's candidate packager needs exactly this, and the logic has been
+    wrong twice already (mtime attribution, then an mtime guard that
+    `make validate` defeats), so it lives here once and both packagers call
+    it. Returns `(names, foreign, orphan)`.
+    """
+    shots, foreign, orphan = [], 0, 0
+    src = pathlib.Path(evidence_root) / "authentic"
+    if not src.is_dir():
+        return shots, foreign, orphan
+    for meta in sorted(src.glob("*.json")):
+        try:
+            rec = json.loads(meta.read_text())
+        except (OSError, ValueError):
+            continue
+        pngs = sorted(src.glob(f"{meta.stem}-*.png"))
+        if not pngs:
+            continue
+        if rec.get("rom_sha256") != digest:
+            foreign += len(pngs)
+            continue
+        if not rec.get("ok"):
+            continue
+        for png in pngs:
+            if not any(k in png.name for k in keys):
+                continue
+            shutil.copy2(png, out / png.name)
+            shots.append(png.name)
+    # A PNG with no JSON beside it cannot be attributed at all.
+    known = {m.stem for m in src.glob("*.json")}
+    for png in src.glob("*.png"):
+        if not any(png.name.startswith(k + "-") for k in known):
+            orphan += 1
+    return shots, foreign, orphan
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="release-m2f1-candidate")
@@ -107,34 +145,9 @@ def main():
     #
     # Each Mesen item writes its own `rom_sha256`. That is the attribution
     # question answered exactly: was this frame rendered from THESE bytes.
-    shots, foreign, orphan = [], 0, 0
-    src = pathlib.Path(a.evidence) if a.evidence else build / "evidence"
-    src = src / "authentic"
-    if src.is_dir():
-        for meta in sorted(src.glob("*.json")):
-            try:
-                rec = json.loads(meta.read_text())
-            except (OSError, ValueError):
-                continue
-            item = meta.stem
-            pngs = sorted(src.glob(f"{item}-*.png"))
-            if not pngs:
-                continue
-            if rec.get("rom_sha256") != digest:
-                foreign += len(pngs)
-                continue
-            if not rec.get("ok"):
-                continue
-            for png in pngs:
-                if not any(k in png.name for k in a.capture_keys.split(",")):
-                    continue
-                shutil.copy2(png, out / png.name)
-                shots.append(png.name)
-        # A PNG with no JSON beside it cannot be attributed at all.
-        known = {m.stem for m in src.glob("*.json")}
-        for png in src.glob("*.png"):
-            if not any(png.name.startswith(k + "-") for k in known):
-                orphan += 1
+    shots, foreign, orphan = collect_captures(
+        pathlib.Path(a.evidence) if a.evidence else build / "evidence",
+        out, digest, a.capture_keys.split(","))
 
     (out / "SHA256SUMS.txt").write_text(
         "\n".join(f"{sha256(p)}  {p.name}"

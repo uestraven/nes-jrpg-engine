@@ -1,0 +1,59 @@
+M2-F.2 -- OWNERSHIP, REACHABLE PHASES, PHASE-SENSITIVE FAR CALLS
+==============================================================================
+
+  A01. F16 -- bank 4 cannot forge a selection
+       writes to `act_actor` by the bank executing in window A: {5: 105}. **Writes from bank 4: 0.** Writes to `anm_subject`: {5: 129, 4: 23} -- bank 4 writes the CLAIM and only the claim. That split is what prevents stale publication: the presentation can assert whom it finished, never who is current, so a claim that no longer matches is refused on the witness
+       -> PASS
+
+  A02. F18 -- the reachable (bt_phase, scheduler stage) pairs
+
+       bt_phase   stage         frames
+       ANIM       ACTIVE           734
+       MENU       TURN_SELECT       46
+       TARGET     ACTIVE            42
+       MENU       ACTIVE            37
+       MENU       ROUND_ROLL        30
+       MENU       ROUND_SORT         6
+       MENU       ROUND_INIT         5
+
+       7 distinct pairs observed over 900 frames; contradictory pairs **0**; ANIM observed **True**
+       -> PASS
+
+       ANIM can only coexist with ACTIVE: the publication that
+       ends an animation is the same write that leaves stage 4, so
+       a playback running while the scheduler thinks nothing is
+       published would mean two authorities again.
+
+  A03. F27/NC19 -- BANK-5 ENTRIES PER FRAME, BY PHASE CLASS
+
+       **TOTAL FAR CALLS PER FRAME CANNOT EXPRESS THE INVARIANT,
+       AND THE FIRST VERSION TRIED.** A scene call that begins just
+       before a frame boundary is counted in the next frame's walk,
+       so consecutive playback frames read 0 then 2 while the stage
+       never changed -- the pair totals two and averages one. And a
+       frame in which the publication lands mid-frame legitimately
+       dispatches the scheduler afterwards.
+
+       What §4 actually asks is that the scheduler is NOT
+       dispatched while the presentation owns the frame. BANK-5
+       ENTRIES answer that exactly and are immune to the scene
+       call's boundary drift.
+
+       class                 frames  bank-5 entries  far calls
+       ordinary interactive      72  0x72            1x71, 2x1
+       outstanding playback     711  0x711           1x711
+       scheduler frame           38  1x38            2x38
+       enemy placeholder          4  1x4             2x4
+       stage transition          75  0x23, 1x52      1x24, 2x51
+
+       -> PASS
+
+       **A UNIVERSAL CEILING STILL CANNOT ESTABLISH THIS.** An
+       ordinary interactive frame and an outstanding-playback frame
+       must make ZERO bank-5 entries; a scheduler frame must make
+       at least one. A universal 'at most two far calls' is
+       satisfied by a frame that dispatches the scheduler while a
+       playback is outstanding, which is the defect.
+
+  RESULTS
+    3 of 3 checks pass

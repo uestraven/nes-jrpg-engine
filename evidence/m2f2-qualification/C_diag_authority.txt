@@ -1,0 +1,109 @@
+THE DIAGNOSTIC TRANSITION AUTHORITY, ON THE PRODUCTION CANDIDATE
+==============================================================================
+
+  ROM jrpg-engine-demo.nes
+  Every verdict is taken at the instruction where `cb_diag_request` runs.
+
+  D01. environment selection during ROUND_ROLL
+        `cb_diag_request` ran 1 time(s), **1** of them with the stage at ROUND_ROLL
+        requests ACCEPTED in that stage: **1**
+        `bt_cmd` 0 -> 0
+        the edge is delivered on a frame that BEGINS in ROUND_ROLL, and the verdict counts only entries whose own stage was ROUND_ROLL; §4.7 forbids qualifying a named phase with evidence from another
+        -> PASS
+
+  D02. formation selection during ROUND_ROLL
+        `cb_diag_request` ran 1 time(s), **1** of them with the stage at ROUND_ROLL
+        requests ACCEPTED in that stage: **1**
+        `bt_cmd` 0 -> 0
+        the edge is delivered on a frame that BEGINS in ROUND_ROLL, and the verdict counts only entries whose own stage was ROUND_ROLL; §4.7 forbids qualifying a named phase with evidence from another
+        -> PASS
+
+  D03. environment selection during ROUND_SORT
+        `cb_diag_request` ran 540 time(s), **3** of them with the stage at ROUND_SORT
+        requests ACCEPTED in that stage: **0**
+        `bt_cmd` 0 -> 0
+        the edge is delivered on a frame that BEGINS in ROUND_SORT, and the verdict counts only entries whose own stage was ROUND_SORT; §4.7 forbids qualifying a named phase with evidence from another
+        -> FAIL
+
+  D04. environment selection during TURN_SELECT
+        `cb_diag_request` ran 34 time(s), **1** of them with the stage at TURN_SELECT
+        requests ACCEPTED in that stage: **1**
+        `bt_cmd` 0 -> 0
+        the edge is delivered on a frame that BEGINS in TURN_SELECT, and the verdict counts only entries whose own stage was TURN_SELECT; §4.7 forbids qualifying a named phase with evidence from another
+        -> PASS
+
+  D05. environment selection during an enemy placeholder
+        `cb_diag_request` ran 143 time(s), **131** of them with the stage at ACTIVE and an enemy owning the turn
+        requests ACCEPTED in that stage: **1**
+        `bt_cmd` 0 -> 0
+        the edge is delivered on a frame that BEGINS in ACTIVE, and the verdict counts only entries whose own stage was ACTIVE; §4.7 forbids qualifying a named phase with evidence from another
+        -> PASS
+
+  D06. both maintenance requests during the empty-population hold
+        INSTRUMENTED: the enemy side is emptied by writing `cb_flags`, because no mechanic removes a combatant
+        SELECT: 12 entries in ROUND_INIT, 4 accepted, `act_actor` $FF
+        B+SELECT: 5 entries in ROUND_INIT, 4 accepted, `act_actor` $FF
+        the hold must publish no actor while accepting maintenance
+        -> PASS
+
+  D07. an accepted exit outranks a simultaneous maintenance request
+        START and SELECT delivered on the same edge during ROUND_ROLL
+        resulting phase **EXIT**; REDRAW/NEWFORM bits changed: **0x00**
+        §4.3 requires an accepted exit to outrank every other diagnostic request. **THE INHERITED ORDER WAS THE OPPOSITE** -- `bt_input` tested SELECT first and returned from the recomposition arm, so START was never reached
+        -> PASS
+
+  D08. B + SELECT resolves to formation replacement, not environment
+        B held with a SELECT edge, during ROUND_ROLL: 2 request(s) accepted
+        `bt_sel` 0x00 -> 0x20: formation index moved **True**, environment index moved **False**
+        B is read from `pad1`, the HELD state; SELECT from `pad1_new`, the EDGE. The chord must resolve to formation replacement and must NOT also read as environment selection
+        -> PASS
+
+  D09. an accepted formation chord triggers no cancellation
+        after the accepted chord the phase is MENU (was MENU) and `bt_sub` is 0
+        cancellation is the B EDGE in the submenu and target arms, which `cb_diag_request` never reaches -- so a held B cannot cancel anything while it is selecting a formation
+        -> PASS
+
+  D10. SELECT keeps its group-targeting meaning during legitimate target selection
+        in TARGET with a party actor: BT_F_ALL toggled **True** (flags 0x20 -> 0x02)
+        `cb_diag_request` entries observed with the phase at TARGET: **0** -- it must be none, because the owned path never calls it and the routine refuses any phase but MENU
+        §4.3: do not globally intercept SELECT in a way that breaks inherited targeting
+        -> PASS
+
+  D11. the ability submenu keeps its inherited behaviour
+        in SUBMENU: phase SUBMENU, `bt_sub` 0 -> 0
+        entries with the phase at SUBMENU: **0**; requests accepted: **0**
+        the matrix requires inherited behaviour preserved here, and inherited behaviour is that SELECT does nothing
+        -> PASS
+
+  D12. diagnostic requests are rejected during unfinished playback
+        START and SELECT delivered during ANIM: entries with the phase at ANIM **9**, of which accepted **0**
+        REDRAW/NEWFORM changed **0x00**; the battle exited **False**
+        **THE FIRST VERSION OF THE GATE HONOURED START IN EVERY UNOWNED PHASE, INCLUDING PLAYBACK**, which extends START into a phase M2-D did not authorise it in -- `bt_input` returns immediately for ANIM. §4.2 forbids that by name
+        -> PASS
+
+  D13. a held button produces exactly one accepted request
+        SELECT HELD for 20 frames: `cb_diag_request` ran 17 time(s) and accepted **1**
+        accepted per video frame: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        `input_poll` computes `pad1_new` as `pad1 & ~pad1_prev` once per NMI, so a held button produces exactly one edge frame whatever the phase -- no edge arithmetic is needed and none was written
+        -> PASS
+
+  D14. an accepted diagnostic edge is consumed exactly once per video frame
+        18 entries over 36 frames, 6 accepted; frames accepting MORE THAN ONE request: **0**
+        The feasibility measured `bt_timer` stepping 32, 31, 29 across consecutive frame boundaries, so one video frame can carry two logical battle-loop iterations; the edge is therefore consumed on the COMMON path in `bt_update`, which is the same clear the ordinary command path uses
+        -> PASS
+
+  D15. no ordinary command authority during an unauthorized scheduler phase
+        A and DOWN delivered for 7 frame(s), the window closing at the first OWNED iteration (owned observed: True)
+        `bt_input` reached while unowned **0** time(s); `bt_cmd` 0 -> 0
+        diagnostic authority is not command authority, and this is the half of the separation that must NOT have moved
+        -> PASS
+
+  D16. no obsolete scheduler dispatch follows an invalidating transition
+        after an accepted START during ROUND_ROLL, bank-5 entries made while `bt_phase` was EXIT: **0**
+        the battle reached phase OFF
+        §4.4: no obsolete scheduler work may execute after an invalidating request. The loop tests `bt_phase` after `battle_frame` returns, so the request is recognised at the approved safe boundary
+        -> PASS
+
+  RESULTS
+    15 of 16 checks pass
+    FAILED: D03

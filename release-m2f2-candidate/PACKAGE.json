@@ -1,0 +1,27 @@
+{
+  "milestone": "M2-F.2",
+  "status": "PROPOSED Executive validation candidate; Executive validation has NOT begun and may not begin before Headquarters technical acceptance; not closed, not merged, not tagged, not published",
+  "assignment": "022-E.3 \u00a710",
+  "rom": "jrpg-engine-demo.nes",
+  "sha256": "4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85",
+  "production_source_revision": "e5b4bd3",
+  "package_revision": "8ca050230ab8e02b053719dc3898addcba1ad5eb",
+  "dirty": true,
+  "protected_m2f1_rom": "d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe",
+  "is_not_the_protected_m2f1_rom": true,
+  "captures": [],
+  "captures_excluded_foreign_rom": 130,
+  "captures_unattributable": 0,
+  "combat_mechanics_implemented": false,
+  "mechanics_absent": [
+    "damage",
+    "healing",
+    "enemy AI",
+    "victory",
+    "defeat",
+    "rewards",
+    "status effects",
+    "visual damage reaction"
+  ],
+  "checklist_items": 12
+}

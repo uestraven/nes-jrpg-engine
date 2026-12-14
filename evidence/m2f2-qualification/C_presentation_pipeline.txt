@@ -1,0 +1,36 @@
+THE VISIBLE PRESENTATION PIPELINE, ONE SCHEDULED ACTOR CHANGE
+==============================================================================
+
+  frame  stage
+  -----  ------------------------------------------------------------------
+      0  start
+         act_actor $FF, bt_actor 0, highlighted rows [0]
+      6  1. scheduler published act_actor
+         $FF -> $03 (bank 5)
+      6  2. cb_sync_actor wrote bt_actor
+         0 -> 3 (bank 4)
+      6  3. names-dirty raised BT_F_NAMES
+         bt_flags $00 -> $40
+      7  4. the VRAM queue accepted the names redraw
+         ppubuf_len 0 -> 12 of 84
+      7  4. the VRAM queue accepted the names redraw
+         ppubuf_len 12 -> 24 of 84
+      7  4. the VRAM queue accepted the names redraw
+         ppubuf_len 24 -> 36 of 84
+      7  4. the VRAM queue accepted the names redraw
+         ppubuf_len 36 -> 48 of 84
+      7  5. the NMI drained the queue
+         ppubuf_len 48 -> 0
+      8  6. the highlight transferred in the nametable
+         rows [0] -> [3]; bt_actor 3
+      8  7. OAM positions changed
+         [168, 176, 184, 200, 208] -> [176, 184, 192, 200, 208]
+
+  stages observed: ['1', '2', '3', '4', '5', '6', '7']
+  stages NEVER observed: none
+
+  bt_actor written on frame 6; highlight visible on frame 8 -- a 2-frame pipeline
+  The redraw goes through `stream_queue_bytes` and the NMI
+  drains it in the next vertical blank, so the nametable
+  cannot show the new highlight in the same frame the
+  actor changed. That is a rendering-pipeline boundary.
