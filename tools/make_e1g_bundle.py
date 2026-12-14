@@ -152,7 +152,14 @@ def main():
     (out / "MANIFEST.txt").write_text("\n".join(lines) + "\n")
 
     print("\n".join(lines[:28]))
-    print(f"  bundle written to {out.relative_to(REPO)}/")
+    # `relative_to` raises when the bundle is written OUTSIDE the repository,
+    # which is the normal case: keeping it out of the tree is what lets the
+    # working tree stay clean after the evidence commits.
+    try:
+        shown = out.relative_to(REPO)
+    except ValueError:
+        shown = out
+    print(f"  bundle written to {shown}/")
     return 1 if prod else 0
 
 
