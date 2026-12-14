@@ -1,0 +1,168 @@
+M2-F.2 E.1-G -- THE SCHEDULER, DRIVEN THROUGH COMPLETE TRANSITIONS
+==============================================================================
+
+  The driver calls `cb_schedule` and nothing else. The
+  presentation's part is played by publishing a completion the way
+  bank 4 would: set the witness, request re-entry, consume nothing.
+
+  1. ONE COMPLETE ROUND, eight eligible
+
+     ROUND_INIT:0 -> ROUND_ROLL:0 -> ROUND_ROLL:2 -> ROUND_ROLL:4 -> ROUND_ROLL:6 -> ROUND_ROLL:8 -> ROUND_SORT:0 -> TURN_SELECT:0 -> ACTIVE(4) -> TURN_SELECT:1 -> ACTIVE(0) -> TURN_SELECT:2 -> ACTIVE(1) -> TURN_SELECT:3 -> ACTIVE(2) -> TURN_SELECT:4 -> ACTIVE(5) -> TURN_SELECT:5 -> ACTIVE(6) -> TURN_SELECT:6 -> ACTIVE(3) -> TURN_SELECT:7 -> ACTIVE(7) -> TURN_SELECT:8 -> ROUND_INIT
+
+     acting order: [4, 0, 1, 2, 5, 6, 3, 7]
+     initiative:   [80, 78, 57, 26, 82, 56, 30, 17]
+     tie:          [63, 36, 15, 57, 249, 0, 236, 183]
+     expected:     [4, 0, 1, 2, 5, 6, 3, 7]
+     every slot exactly once: True
+     round counter: 1
+
+  2. FIVE CONSECUTIVE ROUNDS
+     round 1: [4, 0, 1, 2, 5, 6, 3, 7]
+     round 2: [0, 4, 5, 2, 1, 3, 6, 7]
+     round 3: [0, 4, 5, 2, 1, 3, 6, 7]
+     round 4: [4, 1, 0, 2, 5, 6, 3, 7]
+     round 5: [4, 0, 5, 1, 2, 6, 3, 7]
+     every round consumed all eight exactly once: True
+     orders differ between rounds: True
+     cb_round after five: 5
+
+  3. POPULATIONS
+     sparse party, full enemies         acted [4, 0, 2, 5, 6, 7]  ok
+     one party member, one enemy        acted [0, 4]  ok
+     KO party member excluded           acted [4, 0, 2, 5, 6, 7]  ok
+     FLED enemy excluded                acted [0, 1, 2, 5, 3]  ok
+
+  4. THE EMPTY-POPULATION HOLD
+     no enemies       stage=ROUND_INIT  actor=$FF  no RNG consumed=True  stable=True
+     no party         stage=ROUND_INIT  actor=$FF  no RNG consumed=True  stable=True
+     all KO           stage=ROUND_INIT  actor=$FF  no RNG consumed=True  stable=True
+     all fled         stage=ROUND_INIT  actor=$FF  no RNG consumed=True  stable=True
+     nothing at all   stage=ROUND_INIT  actor=$FF  no RNG consumed=True  stable=True
+
+     **THE HOLD CONSUMES NO RNG**, which is what makes it stable
+     rather than merely idle: `both_sides_live` reads flags and
+     draws nothing, so ten invocations leave the seed untouched.
+
+  5. COMPLETION-EVENT FRESHNESS (E.1-H)
+
+     **THE UNCLAIMED CASE NEEDS A PARTY ACTOR.** The first entry
+     of the order above is slot 4, an ENEMY -- and the scheduler
+     self-claims an enemy placeholder by design, so `anm_subject`
+     already matches and 'no claim' is unreachable there. The
+     first version of this check sampled exactly that actor and
+     reported the implementation as consuming an unclaimed turn.
+
+     party actor 0 reached with anm_subject = $FF
+     completion before the claim consumed nothing: True
+     a claimed completion consumes the turn:      True
+     a duplicate consumes nothing further:        True
+     a stale claim for actor 4 changed slots [4]
+       -- no OTHER slot consumed a turn:          True
+
+     **A WELL-FORMED CLAIM IS NOT REJECTED BY AGE, AND THAT IS
+     THE OPEN QUESTION FOR §13.** `complete_turn` validates the
+     witness and the ACTED bit, neither of which carries a round
+     number -- so a completion published last round, delivered
+     this round, names a legitimately schedulable actor and is
+     honoured. It consumes that actor's turn EARLY rather than
+     some other actor's, so no turn is duplicated or lost, but
+     the actor is skipped at its scheduled position. Whether the
+     frame-level design can deliver such a completion at all is
+     F18's subject and is NOT resolved here.
+
+  6. INVOCATION COST BY STAGE (item 9 / Q2)
+
+     Every crossing is charged whole: entry at `cb_schedule` to
+     the `rts`, exclusive of the 149-cycle far-call trampoline the
+     caller pays on top. Swept over the populations above and
+     eight rounds each.
+
+     stage           calls     min     max    mean
+     ROUND_INIT         40     657     753     716
+     ROUND_ROLL        144      53   2,853   1,745
+     ROUND_SORT         40     626   1,897   1,223
+     TURN_SELECT       256     125     237     213
+     ACTIVE              0       -       -       -
+
+     WORST SINGLE INVOCATION: 2,853 cycles, plus 149 for the
+     far call = 3,002.
+
+     **THIS IS AN ISOLATED FIGURE AND IS NOT A FRAME BUDGET.** It
+     is measured on a RAM-linked prototype with no MMC3, no NMI,
+     no streaming and no presentation; the production layout moves
+     code across page boundaries and F25 is BLOCKED pending an
+     integrated measurement. Do not compose it with the 4,500-cycle
+     reservation to claim headroom.
+
+  7. REJECTION EXHAUSTION, RESUMPTION AND RNG ACCOUNTING (item 4)
+
+     (a) GENERATOR ENTRIES PER ROUND, eight eligible combatants
+         per round: [17, 17, 17, 16, 16, 17, 16, 16, 17, 16]
+         minimum 16, maximum 17
+         Sixteen is the floor: one accepted range draw and one tie
+         byte for each of the eight. Anything above is a retry.
+
+     (b) NATURAL EXHAUSTION over 200 seeded rounds
+         roll invocations that exhausted the budget: 0
+         Zero is EXPECTED, not reassuring. The worst bound in the
+         reachable range 5..49 is n = 43, whose rejection region is
+         256 mod 43 = 41 of 256 = 0.1602, so four consecutive
+         rejections run 6.58e-4 and 1,600 samples predict about 1.
+         These rounds use agilities whose bounds reject less, and
+         none exhausted -- so the resumption path below is reached
+         BY FORCE rather than by luck. A measurement of zero here
+         would be indistinguishable from a path that cannot run.
+
+     (c) FORCED EXHAUSTION AND RESUMPTION
+         agility 90 -> bound n = 46, not a power of two,
+         so the mask path cannot absorb it
+         returned C clear (no work done):     True
+         cb_turn unchanged ($10):          True
+         no initiative written:               True
+         no tie byte written:                 True
+         after restoring the generator, the round completed
+         from the SAME cursor: acted [4, 0, 1, 2, 5, 6, 3, 7]
+         every slot exactly once:             True
+
+     **THE EXHAUSTED CURSOR IS THE WHOLE POINT.** `roll_one`
+     writes `cb_init` and `cb_tie` only after acceptance, and
+     `do_roll` advances the cursor only on a C-set return -- so an
+     exhausted slice leaves a slot with NO initiative and the
+     cursor pointing AT it. Advancing on exhaustion would leave a
+     zero initiative that sorts last and looks like a slow
+     combatant rather than a missing measurement.
+
+  8. AN ENTRY THAT BECOMES INELIGIBLE MID-ROUND (NC11)
+
+     **THE SKIP PATH IN `do_select` HAD NO FIXTURE AT ALL.** With
+     every slot eligible, no order entry is ever unavailable, so
+     `iny / jmp loop` never executes -- and objective NC11,
+     premature round completion, applied a defect to code nothing
+     reached. The path is only live when a combatant becomes
+     ineligible AFTER its entry was placed in the order.
+
+     order at the boundary: [4, 0, 1, 2, 5, 6, 3, 7]
+     slot 2 (position 3) loses ALIVE after the build
+     actors that then acted:  [4, 0, 1, 5, 6, 3, 7]
+     the victim acted:        False
+     entries AFTER it reached: 4 of 4
+     -> PASS
+
+     The round must SKIP the ineligible entry and continue, not
+     end at it. Both halves are asserted: the victim does not act,
+     and every entry after it still does.
+
+  RESULTS
+    no problems
+
+
+  THE BINDING STAGE IS ROUND_ROLL, AND THE TWO-COMBATANT BUDGET IS
+  WHY. 2,853 cycles for two samples is about 1,426 each -- the
+  generator, the rejection-sampled range reduction and the
+  initiative formula. A budget of ONE combatant per invocation
+  would roughly halve the worst crossing and double the number of
+  invocations a round costs, from 4 to 8. **WHICH TRADE IS RIGHT
+  DEPENDS ON THE INTEGRATED FRAME MEASUREMENT F25 IS BLOCKED ON**,
+  so this prototype keeps 2 and reports the figure rather than
+  choosing. ROUND_ROLL's 53-cycle minimum is the exhausted-cursor
+  exit, not a sample.

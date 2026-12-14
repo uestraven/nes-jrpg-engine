@@ -1,0 +1,145 @@
+M2-F.2 SCHEDULER PROTOTYPE -- NEGATIVE CONTROL SWEEP
+==============================================================================
+
+  MANDATORY ANCHOR CHECKS (020-G §4)
+    10 controls: every patch applies to the current sources,
+    every key selects at least one check.
+
+  BASELINE -- the unpatched prototype must PASS
+
+    Without this a control cannot attribute a failure to its own
+    patch. The first sweep read four `ModuleNotFoundError` exits
+    as four working controls; a baseline run would have shown the
+    tree was broken before any patch touched it.
+
+    scheduler_drive.py       exit=0 -> PASS
+    scheduler_budget.py      exit=0 -> PASS
+    scheduler_freshness.py   exit=0 -> PASS
+    seed_qualification.py    exit=0 -> PASS
+    ordering_extended.py     exit=0 -> PASS
+    lifecycle_recomposition.py exit=0 -> PASS
+    input_policy.py          exit=0 -> PASS
+    freshness_authoritative.py exit=0 -> PASS
+
+------------------------------------------------------------------------------
+  CONTROL budget -- the per-invocation bound vanishes while every functional result stays correct
+
+    patch: scheduler control applied: the roll budget is back in tmp2, which the generator clobbers
+    must FAIL: scheduler_budget.py exit=1 -> DISCRIMINATING
+      !! maximum-retry invocation did not complete two samples (att=3, comp=2, draws=14, turn=$12)
+      !! alternating holes: 4 samples attempted in one invocation, budget is 2
+    must PASS: scheduler_drive.py exit=0 -> PASS
+      FUNCTIONAL CORRECTNESS IS UNAFFECTED: scheduler_drive.py still passes
+
+------------------------------------------------------------------------------
+  CONTROL anonlabel -- stage 3 branches into do_init and no actor is ever published
+
+    patch: scheduler control applied: the dispatcher uses anonymous labels and stage 3 branches out of the routine
+    must FAIL: scheduler_drive.py exit=1 -> DISCRIMINATING
+      acting order: []
+      raise AssertionError("no party actor reached")
+      AssertionError: no party actor reached
+    must PASS: scheduler_budget.py exit=0 -> PASS
+      the budget qualification's roll sections still pass
+
+------------------------------------------------------------------------------
+  CONTROL overlap -- the state stand-ins overlap the code image and execution runs off the end of init_one
+
+    patch: scheduler control applied: 14 stand-ins moved back onto the code image at $0600
+    must FAIL: scheduler_drive.py exit=1 -> DISCRIMINATING
+      f"undocumented opcode ${opcode:02X} at ${(self.pc - 1) & 0xFFFF:04X}")
+      nesemu.cpu.IllegalOpcode: undocumented opcode $07 at $0604
+    must PASS: NONE DECLARED -- n/a -- breaks everything
+      this defect stops execution, so no half of the evidence can survive it
+
+------------------------------------------------------------------------------
+  CONTROL presowner -- the presentation writes act_actor, collapsing step 1 of the structural freshness argument
+
+    patch: scheduler control applied: the presentation writes act_actor, so a claim can match a selection that never happened
+    must FAIL: scheduler_freshness.py exit=1 -> DISCRIMINATING
+      !! F07 a claim naming a different actor is rejected, whoever makes it: host forgery: live actor 4, claim for 0, 0 flag bytes changed. presentation forgery: a presentation publishing for un-acted slot 0 while act_actor = $FF granted it a turn it was never selected for
+    must PASS: scheduler_drive.py exit=0 -> PASS
+      the functional driver is unaffected: it never reads the ownership split
+
+------------------------------------------------------------------------------
+  CONTROL splitsort -- construction and sorting split across invocations, so a built but unsorted order is visible at a frame boundary
+
+    patch: scheduler control applied: do_sort returns between building and sorting, exposing a partial order at a frame boundary
+    must FAIL: scheduler_freshness.py exit=1 -> DISCRIMINATING
+      !! F02 exactly one publication per playback episode: 11 episodes produced 10 publications over 60 frames
+      !! F13: 59 partial orders observed, e.g. [{'order': [0, 1, 2, 3, 4, 5, 6, 7], 'stage': 32, 'init': [80, 78, 57, 26, 82, 56, 30, 17], 'tie': [63, 36, 15, 57, 249, 0, 236, 183]}]
+    must PASS: scheduler_drive.py exit=0 -> PASS
+      the functional driver still passes: it samples cb_order only at stage transitions, never mid-sort
+
+------------------------------------------------------------------------------
+  CONTROL seedinputs -- the non-zero fallback tests the inputs, letting 255 of 256 zero-producing combinations reach a fixed-point generator state
+
+    patch: scheduler control applied: the seed fallback tests the inputs, so 255 of 256 zero-producing combinations pass through
+    must FAIL: seed_qualification.py exit=1 -> DISCRIMINATING
+      !! fallback not installed for non-zero inputs cancelling to zero: [0, 0, 0, 0]
+      !! fallback not installed for another cancellation: [0, 0, 0, 0]
+    must PASS: scheduler_drive.py exit=0 -> PASS
+      the functional driver is unaffected: it seeds directly, never through cb_seed
+
+------------------------------------------------------------------------------
+  CONTROL indexguard -- the invalid-index guard removed, so $08-$FE reaches the combatant arrays and can be published as an actor
+
+    patch: scheduler control applied: the order entry is tested against the sentinel only, so $08-$FE reaches the combatant arrays
+    must FAIL: ordering_extended.py exit=1 -> DISCRIMINATING
+      !! invalid entry 200 was not contained
+      !! invalid entry 254 was not contained
+      !! invalid path 265 != sentinel path 97
+    must PASS: scheduler_drive.py exit=0 -> PASS
+      the functional driver still passes: a well-formed order never contains an invalid entry
+
+------------------------------------------------------------------------------
+  CONTROL envresets -- environment-only recomposition falls through and resets the round
+
+    patch: scheduler control applied: environment-only recomposition falls through to the fresh-round arm
+    must FAIL: lifecycle_recomposition.py exit=1 -> DISCRIMINATING
+      !! environment-only from ACTIVE changed 11 bytes
+      !! environment-only from ACTIVE (playing) changed 11 bytes
+      !! the interrupted turn did not complete after an environment-only recomposition
+    must PASS: scheduler_drive.py exit=0 -> PASS
+      the functional driver never recomposes, so it is unaffected
+
+------------------------------------------------------------------------------
+  CONTROL inputreplay -- a discarded edge is not consumed and replays as a stale confirmation on the next interactive frame
+
+    patch: scheduler control applied: a discarded edge is left intact and replays on the next interactive frame
+    must FAIL: input_policy.py exit=1 -> DISCRIMINATING
+      !! I03 held-button behaviour across phase boundaries: A held down for 12 frames spanning ROLL -> SORT -> SELECT -> PARTY_INPUT: on arrival the phase is ANIM -- CONFIRMED and 1 edges were accepted. **THE EDGE WAS CONSUMED BY THE DISCARD**, which is why holding a button through a transition does not act on arrival
+    must PASS: scheduler_drive.py exit=0 -> PASS
+      the functional driver plays the presentation's part itself and never calls cb_input
+
+------------------------------------------------------------------------------
+  CONTROL enemyfixture -- a fixture placed on a self-claimed enemy reports a correct implementation as broken
+
+    patch: scheduler control applied: the unclaimed-completion fixture accepts an enemy actor, which the scheduler self-claims
+    must FAIL: scheduler_drive.py exit=1 -> DISCRIMINATING
+      !! an unclaimed completion changed flags [5, 5, 5, 5, 7, 7, 7, 7] -> [5, 5, 5, 5, 23, 7, 7, 7]
+    must PASS: scheduler_budget.py exit=0 -> PASS
+      the budget qualification is untouched: it drives no completion
+
+==============================================================================
+  SUMMARY -- read the halves above, not this line (020-G §4)
+
+    control          must-fail                      must-pass
+    budget           DISCRIMINATING                 PASS
+    anonlabel        DISCRIMINATING                 PASS
+    overlap          DISCRIMINATING                 n/a -- breaks everything
+    presowner        DISCRIMINATING                 PASS
+    splitsort        DISCRIMINATING                 PASS
+    seedinputs       DISCRIMINATING                 PASS
+    indexguard       DISCRIMINATING                 PASS
+    envresets        DISCRIMINATING                 PASS
+    inputreplay      DISCRIMINATING                 PASS
+    enemyfixture     DISCRIMINATING                 PASS
+
+    10 of 10 discriminating
+    9 of 10 ALSO shown to be targeted, by a must-pass half
+
+    `overlap` is the exception and is reported as one: it stops the
+    prototype executing, so there is no half of the evidence left
+    to pass. It proves the hazard is real; it does NOT prove the
+    oracle is specific.

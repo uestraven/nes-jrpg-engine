@@ -1,0 +1,22 @@
+M2-F.2 §3 / §4 -- DIAGNOSTIC TRANSITIONS AND PHASE AUTHORITY
+==============================================================================
+
+  D01. formation replacement invalidates obsolete state
+       before the replacement 1 combatants had ACTED and the round was 1; afterwards ACTED count is 0 and the round is 2. `cb_recompose` runs AHEAD of `cb_initialize` in `cb_entry` because the initializer CONSUMES `BT_F_NEWFORM` -- reading it afterwards would see it cleared and treat every replacement as an environment change
+       -> PASS
+
+  D02. environment-only recomposition preserves scheduling state
+       bracketed from the `BT_F_REDRAW` request to the completed reload. Fields that changed: **none**. pre turn $43 round 1 order [3, 4, 1, 7, 6, 5, 0, 2]; post turn $43 round 1 order [3, 4, 1, 7, 6, 5, 0, 2]. `cb_recompose`'s environment arm is an `rts`, and the environment selector deliberately does not set `BT_F_NEWFORM`
+       -> PASS
+
+  D03. the diagnostic START exit completes through BT_PHASE_EXIT
+       START in the MENU set **BT_PHASE_EXIT** (True); the scene faded, spent **25 frames in forced blank** while `load_scene` rebuilt exploration, and returned to **BT_PHASE_OFF** with rendering on and map 0 -> 0 (True). **SETTING `BT_F_EXIT` WOULD NOT HAVE DONE THIS** -- the inherited fixed-bank loop tests `BT_PHASE_EXIT`, and the retired `cb_input` set a flag bit that nothing anywhere reads, so the earlier G11 fixture asserted on state with no consumer
+       -> PASS
+
+  D04. `bt_phase` has exactly one authority
+       writes to `bt_phase` by the bank executing in window A: {4: 74}. **Writes from bank 5: 0.** The inherited controller in bank 4 and `battle_init_state` in the fixed bank are the only writers; the scheduler reads the phase and never writes it. The retired `cb_input` wrote it directly, which is what gave it two authorities
+       -> PASS
+
+  RESULTS
+    4 of 4 checks pass
+DIAG EXIT=0

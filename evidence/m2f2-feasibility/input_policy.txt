@@ -1,0 +1,59 @@
+M2-F.2 Q3 / §5 -- INPUT POLICY
+==============================================================================
+
+  I01. ordinary interactive input responsiveness
+       an A edge in PARTY_INPUT for actor 0 moved the phase to ANIM in the SAME frame and counted one accepted edge (1 total)
+       -> PASS
+
+  I02. discarded noninteractive directional and confirmation edges
+       A plus all four directions pressed in each noninteractive phase. ROUND_ROLL: discarded 1, accepted 0; ROUND_SORT: discarded 1, accepted 0; TURN_SELECT: discarded 1, accepted 0; enemy placeholder: discarded 1, accepted 0. No phase changed and no flag byte moved
+       -> PASS
+
+  I03. held-button behaviour across phase boundaries
+       A held down for 12 frames spanning ROLL -> SORT -> SELECT -> PARTY_INPUT: on arrival the phase is still MENU and 0 edges were accepted. **THE EDGE WAS CONSUMED BY THE DISCARD**, which is why holding a button through a transition does not act on arrival
+       -> PASS
+
+  I04. no stale confirmation replay
+       A held continuously across the playback and into the next actor (1): 0 further edges accepted, phase MENU. A release is required before another confirmation can be made
+       -> PASS
+
+  I05. inert former actor-selection input
+       SELECT pressed and released six times in PARTY_INPUT changed nothing at all -- not the actor, the phase, the cursor, or even the accepted/discarded counters. **IT IS INERT, NOT DISCARDED**: under a scheduler the actor is chosen by initiative, so the M2-D member-cycling input must do nothing rather than something harmless-looking
+       -> PASS
+
+  I06. diagnostic START exit, from every phase
+       ROUND_INIT: set; ROUND_ROLL: set; ROUND_SORT: set; TURN_SELECT: set; PARTY_INPUT: set; PLAYBACK: set; enemy placeholder: set. START is tested FIRST and unconditionally, so a prototype cannot be wedged in a phase that refuses to release it
+       -> PASS
+
+  I07. playback input isolation
+       A, B and all four directions pressed during playback: the phase, the frames remaining, the actor and every flag byte are unchanged, 0 edges accepted and 1 discarded. **B IS NOT A CANCEL HERE** -- once playback has begun there is nothing left to cancel, and accepting it would create a completion with no episode
+       -> PASS
+
+==============================================================================
+  COMPLETE-FRAME BEHAVIOUR (§5 requires it recorded)
+
+     Every frame charged whole: `cb_input` + `cb_present` +
+     `cb_schedule`, plus TWO far calls at 149 cycles each, because
+     the scene and the scheduler are in different banks.
+
+     phase                 worst frame   +2 far calls
+     ROUND_ROLL                  2,883          3,181
+     ROUND_SORT                  2,026          2,324
+     ROUND_INIT                    831          1,129
+     PLAYBACK                      361            659
+     TURN_SELECT                   279            577
+     PARTY_INPUT                   155            453
+     ENEMY_PLACEHOLDER             120            418
+
+     WORST COMPLETE FRAME OF THE SCHEDULED WORK: 2,883 cycles,
+     3,181 with both far calls.
+
+     **THIS IS THE SCHEDULED WORK ONLY AND IS NOT A FRAME BUDGET.**
+     It excludes the NMI, the presentation's actual drawing, the
+     queue drain, OAM and everything exploration does. §8 forbids
+     combining it with historical sampled idle measurements as
+     though those were allowances, and F29 stays BLOCKED until an
+     integrated build measures a real frame.
+
+  RESULTS
+    7 of 7 input-policy requirements pass

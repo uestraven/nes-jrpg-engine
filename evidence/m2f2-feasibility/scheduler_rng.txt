@@ -1,0 +1,95 @@
+M2-F.2 E.1-G -- SCHEDULER RNG ACCOUNTING (022-E.1 §4)
+==============================================================================
+
+  1. THE ZERO EXHAUSTION OBSERVATION, RECONCILED
+
+     §4(b) of the functional driver ran 200 rounds and observed 0
+     exhaustions. That figure is about the AGILITIES IT USED, and
+     those were never stated alongside it.
+
+     slot  agi   n   reject   P(exhaust)
+        0   90  46   0.1016    1.064e-04
+        1   70  36   0.0156    5.960e-08
+        2   50  26   0.0859    5.454e-05
+        3   30  16   0.0000    0.000e+00  <- power of two: NO retry is possible
+        4   80  41   0.0391    2.328e-06
+        5   60  31   0.0312    9.537e-07
+        6   40  21   0.0156    5.960e-08
+        7   20  11   0.0117    1.886e-08
+
+     expected exhaustions in 200 rounds (1600 range samples): 0.0329
+
+     **SO ZERO WAS THE MOST LIKELY SINGLE OUTCOME AND SAYS ALMOST
+     NOTHING.** One of the eight bounds is 16, a power of two,
+     whose mask path cannot retry at all -- so that slot
+     contributes exactly zero to the figure, by construction and
+     not by luck. The measurement was consistent with a correct
+     implementation AND with an implementation that could not
+     exhaust.
+
+  2. THE WORST REACHABLE DISTRIBUTION, SAMPLED TO SIGNIFICANCE
+
+     Every slot at agility 84 -> n = 43, the worst
+     bound in the reachable range 5..49: 256 mod 43 = 41 of 256
+     = 0.1602 rejected, exhaustion 6.579e-04 per sample.
+     1500 rounds is 12000 samples, predicting 7.90.
+
+     attempted samples:   12,004
+     completed samples:   12,000
+     exhausted slices:    4   (predicted 7.90)
+     raw generator draws: 26,331
+     within four standard deviations (0.0..19.1): True
+
+     **THIS IS THE OBSERVATION THAT MAKES THE FORCED CONTROL
+     MEAN SOMETHING.** The forced test proves the handling is
+     correct when exhaustion happens; this proves exhaustion
+     happens at the rate the arithmetic predicts, so the forced
+     path is not a path the real generator can never enter.
+
+  3. LOGICAL AND RAW ACCOUNTING
+
+     over 200 rounds at the driver's agilities:
+       attempted samples               1,600
+       completed samples               1,600
+       exhausted slices                    0
+       LOGICAL draws (2 x completed)   3,200
+       raw draws inside range_reject   1,672
+       raw tie draws                   1,600
+       RAW draws total                 3,272
+       retries (raw range - completed)    72
+
+     raw = range + tie:                   True
+     one tie draw per completed sample:   True
+     attempted = completed + exhausted:   True
+     all four identities hold:            True
+
+     **THE LOGICAL AND RAW FIGURES DIFFER BY THE RETRIES AND BY
+     NOTHING ELSE**, which is the only statement that makes the
+     stream auditable. A sample consumes one tie draw and at least
+     one range draw; the difference between the raw range count
+     and the completed count IS the retry total.
+
+  4. COUNTER WRAP
+
+     cb_round forced to $FE, then four rounds: [255, 0, 1, 2]
+     wraps $FF -> $00:                        True
+     every round still consumed all eight:    True
+
+     `cb_round` is one byte and WRAPS SILENTLY at 256. Nothing in
+     the scheduler reads it, so the wrap is harmless HERE -- and
+     that is exactly why it is worth recording: the moment
+     anything derives a decision from the round number, or
+     compares two round numbers for freshness, 255 -> 0 becomes a
+     correctness boundary. **A ROUND NUMBER IS NOT A MONOTONIC
+     CLOCK.** §3's freshness contract must not be built on one.
+
+     The generator's state is 32-bit with a verified full period
+     of 2^32 - 1 (E.1-D), so it has no wrap a battle can reach:
+     at the measured 16 draws per round it would
+     take 268,435,455 rounds.
+     The retry counter lives in Y and is bounded at 4 by
+     `dey / bne`, which cannot wrap because it starts at 4
+     and only decrements.
+
+  RESULTS
+    no problems

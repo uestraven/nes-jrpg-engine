@@ -1,0 +1,129 @@
+M2-F.2 §7 -- ISOLATED NES/MMC3 INTEGRATION, MEASURED
+==============================================================================
+
+  1. BANK OCCUPANCY, from the link map
+
+     segment       baseline  integrated   delta
+     WORLD            6,551       6,551      +0
+     WORLDRO            328         328      +0
+     WORLD2           2,536       2,551     +15
+     WORLDRO2           197         197      +0
+     CODE             1,493       1,493      +0
+     RODATA              64          64      +0
+     BANK04           2,663       2,845    +182
+     BANK05             530       1,524    +994
+
+     FIXED-BANK TOTAL (62 and 63): 11,169 -> 11,184, **+15 bytes**
+     against the 20-byte authorization: 5 spare
+     SWITCHABLE BANK 5: 530 -> 1,524 of 8,192 (18.6%)
+
+     **THE PLANNING ESTIMATE SAID +20 WITH ZERO MARGIN AND THE
+     MEASURED FIGURE IS LOWER.** `dispatch_e1j.s` costed a
+     24-byte parameterised fixed-bank entry plus a 4-byte table;
+     the integration needs neither, because **Y survives
+     `far_call`** and the service selector is read in bank 5,
+     where a byte is abundant. The existing 18-byte trampoline is
+     re-pointed and costs nothing.
+
+  2. INHERITED RAM ADDRESSES -- every alias unmoved
+
+     243 combat, party, battle and overlay symbols checked
+     moved:  36 ['bt_fade_apply', 'bt_enemy_cursor', 'bt_mark_pos', 'bt_cursor_pos', 'bt_point_at', 'bt_draw_indicators']
+     absent: 0 []
+     -> ADDRESSES MOVED
+
+     overlay base `cbv_base` = $04A2 (accepted $04A2)
+
+  3. INTEGRATED EXECUTION
+
+     battle entered: True
+     frames run:                     600
+     confirmations pressed:          98
+     distinct `cb_turn` values:      ['0x0', '0x10', '0x12', '0x14', '0x16', '0x18', '0x20', '0x30', '0x31', '0x32', '0x33', '0x34', '0x35', '0x36', '0x37', '0x38', '0x41', '0x42', '0x43', '0x44', '0x45', '0x46', '0x47', '0x48']
+     combatants that took a turn:    [0, 1, 2, 3, 4, 5, 6, 7]
+     `cb_round` reached:             13
+
+  4. MAPPER RESTORATION
+
+     R6 (window A) values seen at frame boundaries: [4]
+     R7 (window B) values seen:                     [6]
+     R0 (CHR, animated water) values seen:          [14]
+     R6 only ever the resource bank or a battle bank: True
+     **R0 CANNOT BE COMPARED TO A REMEMBERED VALUE** -- animated
+     water switches it among the asset compiler's approved banks,
+     which CLAUDE.md records as a stale-check hazard.
+
+  5. STACK AND QUEUE
+
+     peak stack depth at frame boundaries: 17 bytes of 256
+     `ppubuf_len` at frame boundaries:     11 (always 0 -- the flush has happened)
+
+  6. INSTRUCTION-LEVEL: DEPTH, NMI, COST, FRAME CLASSIFICATION
+
+     **DEPTH IS COUNTED BY THE STACK POINTER AT ENTRY, NOT BY A
+     COUNTER.** The first version of this pass incremented on
+     every `far_call` entry and never decremented, reported a peak
+     of 330, and then printed that this proved the calls were
+     SEQUENTIAL -- a figure and a conclusion that contradicted
+     each other. `measure_combat_lifecycle.py` already had the
+     right method: record SP at entry and pop when SP rises above
+     it, so a call that returns normally cannot inflate the peak.
+
+     frames classified:              240
+       interactive (rendering on all frame)   240
+       maintenance (rendering off all frame)  0
+       boundary (changed mid-frame)           0
+
+     `far_call` entries:             318
+     PEAK FAR-CALL NESTING DEPTH:    1
+     NMIs observed:                  240
+     NMIs during bank-5 execution:   0
+     peak stack depth:               17 bytes of 256
+
+     **ZERO NMIs INSIDE BANK-5 EXECUTION IS AN OBSERVATION, NOT A
+     SAFETY RESULT.** It says none occurred in 240 frames, which
+     is what a short invocation inside a long frame predicts -- the
+     same arithmetic that gave 0 of 600 for the 008-C probe hook.
+     What covers the hazard is the INHERITED M2-A evidence: 99 NMIs
+     during banked execution and 7 inside the bank-switch sequence,
+     0 failures, plus invariant 3 forbidding the handler any mapper
+     write. This run neither strengthens nor weakens that.
+
+     bank-5 invocations measured:    79
+     cheapest invocation:            61 cycles
+     COSTLIEST INVOCATION:           2,956 cycles
+     mean:                           1,029
+
+     Measured from `cb_entry` to the instruction that returns
+     the stack above its entry value -- the callee only. The
+     149-cycle trampoline is the CALLER's and is not included
+     here; the isolated calculated bound of 4,062 cycles for a
+     maximum-retry roll invocation is the figure to reconcile
+     against, and §8 requires the overheads be stated rather
+     than folded together.
+
+     **DEPTH 1.** 022-B §4 forbids a nested far call. The
+     integration adds a SECOND far call per battle frame and
+     the question is whether the two are sequential; a peak of
+     1 over every call in 240 frames says they are.
+
+  7. WHAT THIS TOOL DOES **NOT** ESTABLISH
+
+     Stated rather than implied, because a frame-boundary sampler
+     cannot see any of it:
+
+       * complete-frame deadline behaviour -- needs
+         `frame_budget.py`'s complete-frame accounting, which
+         charges every cycle including the NMI;
+       * PPU write timing relative to vblank -- needs the
+         instruction-level vblank window, as
+         `measure_water_vblank.py` does;
+       * the real VRAM queue high-water -- needs sampling at NMI
+         ENTRY, which `measure_queue_distribution.py` does;
+       * NMI behaviour during banked execution and inside the
+         bank-switch sequence -- needs a per-instruction hook;
+       * far-call nesting depth -- the same.
+
+     **F29 THEREFORE REMAINS BLOCKED** and no figure here may be
+     composed with the 4,500-cycle reservation.
+

@@ -1,0 +1,22 @@
+THE RANGE MAPPER, EXHAUSTIVE, ON THE REAL ROUTINE
+==============================================================================
+
+  routine under test: `range_reject` + `reduce`, from
+  `evidence/m2f2-planning/rng_candidates.s` -- the code the
+  scheduler and the isolated integration call.
+
+  (bound, byte) pairs driven      12,032
+  wrong acceptance decisions      0
+  wrong reduced values            0
+  values outside [0, n)           0
+  rejections at a power-of-two n  0
+  bounds with unequal preimages   0 []
+
+  RESULTS
+    no problems
+
+  **THIS DOES NOT RETIRE `sampler_exhaustive.py`.** That script
+  qualifies `range_decide`/`reduce_a` over a wider bound set and
+  its result stands for what it tested. What it does is remove the
+  gap: the routine the scheduler calls is now exhaustively
+  qualified too, over the bounds `roll_one` can actually produce.

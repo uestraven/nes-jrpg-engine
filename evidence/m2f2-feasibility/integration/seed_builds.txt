@@ -1,0 +1,67 @@
+M2-F.2 §5 -- F05: THE DETERMINISTIC QUALIFICATION OVERRIDE
+==============================================================================
+
+  build A (ordinary)      1956e800e590232042ec29baeb3485960ddc1495b3d9d7409ac4233df8e4a07b
+  build B (qualification) 3db8e7514d37c9acdf780f9c6488ad52a5904ad4d75d8b4307436a81f38f3a43
+  distinct artifacts:     True
+
+  S01. both builds use the qualified RNG transition
+       64 steps from the same state: build A matches the independent reference (True), build B matches (True), and the two builds agree with each other (True). The override changes the SEED, not the transition
+       -> PASS
+
+  S02. ordinary seeding uses the approved available inputs
+       the five aliases resolve to `frame_count`, `frame_count + 1`, `demo_map`, `player_mt_x`, `player_mt_y` (True), and the seed actually differs between two entry conditions: ['0x10', '0x7', '0x18', '0x8'] vs ['0x35', '0x7', '0x3d', '0x8'] (True)
+       -> PASS
+
+  S03. frame-counter sampling is coherent across NMI activity
+       `cb_seed` executed (True); NMIs observed DURING its execution: 0. **THE HAZARD IS REAL AND THE ANSWER IS STRUCTURAL**: `cb_seed` reads `frame_count` then `frame_count + 1` as two instructions, so an NMI landing between them when the low byte is $FF would pair a pre-increment low byte with a post-increment high byte. It runs inside `battle_compose`'s forced-blank maintenance frame; measured, no NMI occurred inside it. **AND THE CONSEQUENCE WOULD BE A DIFFERENT SEED, NOT AN INVALID ONE** -- the only requirement on the mix is that it be non-zero, which the fallback guarantees independently
+       -> PASS
+
+  S04. the qualification build uses the designated deterministic seed
+       build B's `rng_state` after battle entry is ['0x7b', '0xa1', '0x9e', '0x2c'], against the designated ['0x7b', '0xa1', '0x9e', '0x2c'] ($2C9E$A17B)
+       -> PASS
+
+  S05. identical seeds and inputs reproduce the same sequences
+       two runs of build B with the same inputs produced identical RNG, initiative and order sequences over 240 samples (True), and the initiative vector actually changed 11 times, so the comparison is not of a constant
+       -> PASS
+
+  S06. the non-zero fallback is exercised explicitly
+       inputs (5, 0, 5, 5, 0) -- non-zero, cancelling to a zero state -- left `rng_state` = ['0x7b', '0xa1', '0x9e', '0x2c'], the designated literal. **255 of the 256 zero-producing combinations have non-zero inputs**, which is why the test is on the assembled state and not on the inputs
+       -> PASS
+
+  S07. no runtime override flag exists
+       the selector is an ASSEMBLER symbol: `CB_QUALIFY_SEED = 1` is present in build B's source and absent from build A's, and no instruction in either build reads a qualification byte (True). There is nothing a running game could set
+       -> PASS
+
+  S08. the ordinary build excludes the qualification override path
+       BANK05 is 1,538 bytes in build A and 1,558 in build B, a difference of 20 -- exactly the four `lda #imm / sta abs` pairs the `.ifdef` block contains. The path is ABSENT from build A's ROM, not merely unreachable in it
+       -> PASS
+
+  S09. no new storage is allocated
+       98 combat, party, battle and overlay symbols: 0 moved in build A, 0 in build B. Both builds use only addresses that already existed
+       -> PASS
+
+  S10. the accepted production ROM remains untouched
+       `build/jrpg-engine-demo.nes` is d0f4dab77c1e5aa8…, expected d0f4dab77c1e5aa8…
+       -> PASS
+
+==============================================================================
+  BUILD FLAGS AND ARTIFACT IDENTITIES (§5 requires them recorded)
+
+     Build A, ordinary:
+       tools/isolated_build.sh HEAD <path> \
+           tools/integrate_sched_e1g.py world
+       ROM 1956e800e590232042ec29baeb3485960ddc1495b3d9d7409ac4233df8e4a07b
+       BANK05 1,538 bytes
+
+     Build B, deterministic qualification:
+       tools/isolated_build.sh HEAD <path> \
+           tools/integrate_sched_e1g_qualify.py world
+       adds `CB_QUALIFY_SEED = 1` ahead of the module's include;
+       no ca65 command-line flag differs between the two builds.
+       ROM 3db8e7514d37c9acdf780f9c6488ad52a5904ad4d75d8b4307436a81f38f3a43
+       BANK05 1,558 bytes
+
+  RESULTS
+    10 of 10 verifications pass
+SEED EXIT=0

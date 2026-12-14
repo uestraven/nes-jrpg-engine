@@ -1,0 +1,160 @@
+M2-F.2 §7 -- NC OBJECTIVE CONTROL EXECUTION
+==============================================================================
+
+  BASELINE -- the unpatched tree must pass every script
+    all 12 scripts pass unpatched
+
+------------------------------------------------------------------------------
+  NC02 -- the rejection threshold is ignored: every byte is accepted
+    patch: NC02 applied: the rejection threshold is ignored: every byte is accepted
+    OBSERVED FAILURE in sampler_real.py
+      !! 10198 wrong acceptance decisions
+
+------------------------------------------------------------------------------
+  NC03 -- the initiative add's carry is ignored, so the sum wraps
+    patch: NC03 applied: the initiative add's carry is ignored, so the sum wraps
+    OBSERVED FAILURE in initiative_exhaustive.py
+      !! agility 1, roll 255: routine 1, expected 255
+
+------------------------------------------------------------------------------
+  NC04 -- the tie comparison is dropped: equal initiative falls to slot order
+    patch: NC04 applied: the tie comparison is dropped: equal initiative falls to slot order
+    OBSERVED FAILURE in ordering_extended.py
+      !! all initiative equal: members [1, 2, 3, 7] init [100, 100, 100, 100, 100, 100, 100, 100] tie [46, 10, 161, 233, 63, 101, 19, 232] -> [2, 3, 7, 1, 2
+
+------------------------------------------------------------------------------
+  NC05 -- the order-construction cursor does not advance, inserting duplicates
+    patch: NC05 applied: the order-construction cursor does not advance, inserting duplicates
+    OBSERVED FAILURE in ordering_extended.py
+          raise AssertionError("cb_schedule did not return")
+
+------------------------------------------------------------------------------
+  NC06 -- a sparse slot is skipped: the roll cursor jumps past a hole
+    patch: NC06 applied: a sparse slot is skipped: the roll cursor jumps past a hole
+    OBSERVED FAILURE in scheduler_budget.py
+      !! alternating holes: completed 1 of 4
+
+------------------------------------------------------------------------------
+  NC07 -- an absent combatant is selected: participation is unconditional
+    patch: NC07 applied: an absent combatant is selected: participation is unconditional
+    OBSERVED FAILURE in ordering_extended.py
+      !! distinct initiative: members [6] init [165, 203, 50, 153, 215, 15, 66, 63] tie [91, 173, 213, 71, 37, 145, 213, 185] -> [4, 1, 0, 3, 6, 7, 2, 5], e
+
+------------------------------------------------------------------------------
+  NC08 -- a KO combatant is selected: the ALIVE bit is not required
+    patch: NC08 applied: a KO combatant is selected: the ALIVE bit is not required
+    OBSERVED FAILURE in scheduler_drive.py
+      !! KO party member excluded: acted [4, 0, 1, 2, 5, 6, 7]
+
+------------------------------------------------------------------------------
+  NC09 -- a combatant that already acted is selected again
+    patch: NC09 applied: a combatant that already acted is selected again
+    !! NOT DISCRIMINATING -- no script failed
+
+------------------------------------------------------------------------------
+  NC10 -- a revived combatant receives a prohibited same-round turn
+    patch: NC10 applied: a revived combatant receives a prohibited same-round turn
+    !! NOT DISCRIMINATING -- no script failed
+
+------------------------------------------------------------------------------
+  NC11 -- the round completes prematurely, at the first unavailable entry
+    patch: NC11 applied: the round completes prematurely, at the first unavailable entry
+    OBSERVED FAILURE in scheduler_drive.py
+      !! mid-round ineligibility: victim 2 acted=False, 0 of 4 later entries reached
+
+------------------------------------------------------------------------------
+  NC12 -- a turn completion is consumed twice: the ACTED re-check is gone
+    patch: NC12 applied: a turn completion is consumed twice: the ACTED re-check is gone
+    !! NOT DISCRIMINATING -- no script failed
+
+------------------------------------------------------------------------------
+  NC13 -- a cancelled command consumes a turn: B confirms during playback
+    patch: NC13 applied: a cancelled command consumes a turn: B confirms during playback
+    OBSERVED FAILURE in freshness_authoritative.py
+      !! G04 completion after cancellation: B pressed during playback: `pres_state` still PLAYING (True), phase still ANIM (False), and the turn still compl
+
+------------------------------------------------------------------------------
+  NC14 -- an enemy index reaches the party presentation path
+    patch: NC14 applied: an enemy index reaches the party presentation path
+    OBSERVED FAILURE in freshness_authoritative.py
+          raise AssertionError("no party actor reached PARTY_INPUT")
+
+------------------------------------------------------------------------------
+  NC15 -- an empty roster enters the scheduling loop instead of holding
+    patch: NC15 applied: an empty roster enters the scheduling loop instead of holding
+    OBSERVED FAILURE in scheduler_drive.py
+      !! hold no enemies: stage 64, rng (57, 176, 71, 128)
+
+------------------------------------------------------------------------------
+  NC16 -- formation replacement retains the obsolete order
+    patch: NC16 applied: formation replacement retains the obsolete order
+    OBSERVED FAILURE in freshness_authoritative.py
+      !! G09 completion during formation invalidation: a formation replacement during actor 0's playback: order [4, 0, 1, 2]... -> all sentinels, stage $40 
+
+------------------------------------------------------------------------------
+  NC21 -- a power-of-two bound takes the threshold path instead of the mask
+    patch: NC21 applied: a power-of-two bound takes the threshold path instead of the mask
+    OBSERVED FAILURE in sampler_real.py
+      !! 768 wrong acceptance decisions
+
+------------------------------------------------------------------------------
+  NC22 -- rejection-budget exhaustion is ignored: the cursor advances anyway
+    patch: NC22 applied: rejection-budget exhaustion is ignored: the cursor advances anyway
+    OBSERVED FAILURE in scheduler_budget.py
+      !! first-combatant exhaustion wrong (did=True, att=2, comp=0, draws=8)
+
+------------------------------------------------------------------------------
+  NC23 -- the sort's outer cursor is left uninitialised
+    patch: NC23 applied: the sort's outer cursor is left uninitialised
+    OBSERVED FAILURE in ordering_extended.py
+      !! distinct initiative: members [6, 7] init [48, 154, 125, 104, 249, 231, 206, 134] tie [160, 212, 248, 107, 164, 226, 246, 145] -> [7, 0, 255, 255, 2
+
+------------------------------------------------------------------------------
+  NC27 -- the inclusive initiative range is treated as exclusive
+    patch: NC27 applied: the inclusive initiative range is treated as exclusive
+    OBSERVED FAILURE in scheduler_rng.py
+      !! no exhaustion observed in 12000 samples at the worst bound, where 7.90 were predicted
+
+------------------------------------------------------------------------------
+  NC28 -- the range reduction becomes a biased mask over a non-power-of-two n
+    patch: NC28 applied: the range reduction becomes a biased mask over a non-power-of-two n
+    OBSERVED FAILURE in sampler_real.py
+      !! 9022 wrong reduced values
+
+------------------------------------------------------------------------------
+  NC29 -- the empty-order early return is removed
+    patch: NC29 applied: the empty-order early return is removed
+    OBSERVED FAILURE in ordering_extended.py
+      !! invalid entry 8 was not contained
+
+==============================================================================
+  SUMMARY -- read the per-objective entries above, not this line
+
+    objective  verdict              discriminated by
+    NC02       DISCRIMINATING       sampler_real.py
+    NC03       DISCRIMINATING       initiative_exhaustive.py
+    NC04       DISCRIMINATING       ordering_extended.py
+    NC05       DISCRIMINATING       ordering_extended.py
+    NC06       DISCRIMINATING       scheduler_budget.py
+    NC07       DISCRIMINATING       ordering_extended.py
+    NC08       DISCRIMINATING       scheduler_drive.py
+    NC09       NOT DISCRIMINATING   
+    NC10       NOT DISCRIMINATING   
+    NC11       DISCRIMINATING       scheduler_drive.py
+    NC12       NOT DISCRIMINATING   
+    NC13       DISCRIMINATING       freshness_authoritative.py
+    NC14       DISCRIMINATING       freshness_authoritative.py
+    NC15       DISCRIMINATING       scheduler_drive.py
+    NC16       DISCRIMINATING       freshness_authoritative.py
+    NC21       DISCRIMINATING       sampler_real.py
+    NC22       DISCRIMINATING       scheduler_budget.py
+    NC23       DISCRIMINATING       ordering_extended.py
+    NC27       DISCRIMINATING       scheduler_rng.py
+    NC28       DISCRIMINATING       sampler_real.py
+    NC29       DISCRIMINATING       ordering_extended.py
+
+    18 of 21 objectives discriminated by an executed control
+
+  DEFERRED OBJECTIVES, with the reason recorded (§7.2)
+    NC19: Excessive or nested far-call execution. **The prototype cannot nest a far call because it contains no far call at all** -- it is linked flat and calls its own routines with `jsr`. Nesting is a property of the INTEGRATED build, where depth was measured at 1 over 318 calls and 801 entries across two separate runs. A control would have to add a `far_call` inside bank-5 code, which 022-B §4 forbids and which §11 does not authorise in a committed source. **Outstanding production obligation: a nesting control belongs with the E.2 integration, where `combat.s` is already asserted not to name `far_call`.**
+NC EXIT=1

@@ -1,0 +1,136 @@
+M2-F.2 E.1-G -- THE TWO-COMBATANT INVOCATION BUDGET, QUALIFIED
+==============================================================================
+
+  Bounds in play (n = clamp(agi >> 1, 4, 48) + 1):
+    slot 0  agility  90  n = 46  threshold 230  rejects bytes >= 230
+    slot 1  agility  70  n = 36  threshold 252  rejects bytes >= 252
+    slot 2  agility  50  n = 26  threshold 234  rejects bytes >= 234
+    slot 3  agility  30  n = 16  threshold 256  rejects bytes >= 256
+    slot 4  agility  80  n = 41  threshold 246  rejects bytes >= 246
+    slot 5  agility  60  n = 31  threshold 248  rejects bytes >= 248
+    slot 6  agility  40  n = 21  threshold 252  rejects bytes >= 252
+    slot 7  agility  20  n = 11  threshold 253  rejects bytes >= 253
+
+  1. MAXIMUM PERMITTED RETRIES, both combatants
+
+     The budget is 4 draws per sample. Each
+     combatant is given 3 rejections and then
+     an acceptance -- the most retries that may still succeed --
+     followed by its tie byte.
+
+     C set (work done):          True
+     attempted samples:          2
+     completed samples:          2
+     generator draws:            10 (expected 10)
+     cb_turn:                    $12 (expected $12)
+     cycles:                     1,244
+     correct:                    True
+
+     **THIS IS THE ENGINEERED WORST CASE FOR THE BOUND, AND IT IS
+     NOT WHAT THE SAMPLED SWEEP FOUND.** The functional driver's
+     2,853-cycle maximum came from whatever retries the real
+     generator happened to produce; this invocation pays the most
+     retries the budget permits, on both combatants, by
+     construction.
+
+  2. EXHAUSTION ON THE FIRST COMBATANT
+     C clear (no work):          True
+     attempted / completed:      1 / 0
+     generator draws:            4 (= the budget, no tie byte)
+     state unchanged:            True
+     cycles:                     467
+     correct:                    True
+
+  3. EXHAUSTION ON THE SECOND COMBATANT
+
+     The first combatant accepts and is committed; the second
+     exhausts. The invocation must keep the first's work and
+     leave the cursor ON the second.
+
+     C clear (no further work):  True
+     attempted / completed:      2 / 1
+     cb_turn:                    $11 (expected $11 -- cursor ON the unsampled slot)
+     slot 0 initiative kept:     True (68)
+     slot 1 initiative absent:   True
+     slot 1 tie absent:          True
+     cycles:                     965
+     correct:                    True
+
+     **ATTEMPTED 2, COMPLETED 1 IS THE WHOLE POINT OF RECORDING
+     THEM SEPARATELY.** A single 'samples this invocation' counter
+     reading 1 cannot distinguish this from an invocation that
+     sampled one combatant and stopped at the budget -- which
+     leaves the cursor one further on and a slot silently
+     unmeasured.
+
+  4. SPARSE POPULATIONS
+
+     A non-participant costs no draw and no sample. The budget
+     counts COMBATANTS SAMPLED, not slots visited, so an
+     invocation may walk the whole table and still sample two.
+
+     alternating holes    participants 4  invocations 3  attempted 4  completed 4  ok
+     participants last    participants 2  invocations 2  attempted 2  completed 2  ok
+     one each end         participants 2  invocations 2  attempted 2  completed 2  ok
+
+  5. TERMINAL CURSOR CONDITIONS
+
+     $17 cursor 7, the last slot          -> $20  attempted 1  completed 1  639 cycles
+     $18 cursor 8, one past the last slot -> $20  attempted 0  completed 0  53 cycles
+
+     Cursor 7 samples ONE combatant and stops at the end of the
+     table rather than spending its second allowance, so the
+     budget is an upper bound and not a quota. Cursor 8 samples
+     nothing and hands straight to SORT -- 0 attempted, which is
+     the one case where 0 completed is correct.
+
+  6. A CALCULATED BOUND, not a sampled one (§2)
+
+     **A STUBBED CYCLE COUNT IS NOT A CYCLE COUNT, AND THE FIRST
+     VERSION OF THIS SECTION REPORTED ONE AS IF IT WERE.** The
+     programmable stub is ten bytes; the real generator is a
+     32-bit xorshift. So the engineered maximum-retry invocation
+     measured 1,382 cycles against the functional sweep's sampled
+     2,853 -- an 'upper bound' BELOW the thing it was meant to
+     bound. The guard that caught it is retained below.
+
+     real generator, entry to rts:   288 cycles
+     programmable stub, same span:    20 cycles
+     correction per draw:            268 cycles
+
+     The stub and the generator differ in COST ONLY -- same entry,
+     same return, A carries the byte, Y preserved -- and the number
+     of draws is known exactly, because the stub counts them. So a
+     stubbed invocation converts to a real one EXACTLY:
+       real = stubbed + draws x (generator - stub)
+     This is a composition and is labelled as one. It is not a
+     measurement of a real maximum-retry invocation, because the
+     real generator cannot be made to reject on demand: arranging
+     the ten specific draws this case needs has probability about
+     4e-9 per seed.
+
+       cursor   stubbed   draws   corrected
+            0     1,244      10       3,924
+            1     1,286      10       3,966
+            2       953       7       2,829
+            3       843       5       2,183
+            4     1,261      10       3,941
+            5     1,307      10       3,987
+            6     1,382      10       4,062
+
+     CALCULATED WORST ROLL INVOCATION: 4,062 cycles at cursor 6
+     (1,382 stubbed + 10 draws x 268), against
+     the functional sweep's sampled 2,853.
+     With the 149-cycle far call: 4,211.
+
+     **THE BOUND IS STILL NOT PROVEN AND IS NOT CLAIMED AS SUCH.**
+     It is exhaustive over retries, cursor position and the
+     populations above, on a RAM-linked image, and composed across
+     the generator substitution. It is NOT exhaustive over bound
+     values, and the production layout moves code across page
+     boundaries, which costs a cycle per carried index. F25 remains
+     BLOCKED and this figure may not be composed with the
+     4,500-cycle reservation.
+
+  RESULTS
+    no problems

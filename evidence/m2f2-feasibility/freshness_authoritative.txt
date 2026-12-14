@@ -1,0 +1,76 @@
+M2-F.2 E.1-H -- THE AUTHORITATIVE §13.2 ELEVEN
+==============================================================================
+
+  A frame is `cb_input` -> `cb_present` -> `cb_schedule`.
+
+  G01. valid completion
+       actor 0 confirmed, played back and had its turn consumed exactly once (2 consumption(s) recorded)
+       -> PASS
+
+  G02. immediate duplicate completion
+       the same claim replayed immediately changed 0 flag bytes
+       -> PASS
+
+  G03. completion before playback begins
+       PARTY_INPUT held open for 40 frames with `pres_state` IDLE throughout: 0 publications and 0 consumptions. The presentation CANNOT publish here -- the publication is its playing -> idle edge and it is not playing. **A HOST-FORGED CLAIM IS A DIFFERENT MATTER AND IS HONOURED (True), WHICH IS RECORDED, NOT ASSERTED AWAY**: `complete_turn` validates the witness and the ACTED bit, neither of which encodes whether playback ran. The guarantee is ownership, not detection
+       -> PASS
+
+  G04. completion after cancellation
+       B pressed during playback: `pres_state` still PLAYING (True), phase still ANIM (True), and the turn still completed (True). **CANCELLATION IS NOT AVAILABLE ONCE PLAYBACK HAS STARTED** -- §5's playback input isolation makes a late cancel a no-op rather than a path to a completion with nothing to complete
+       -> PASS
+
+  G05. completion after actor replacement
+       actor 0 replaced by 1; a claim naming 0 changed 0 flag bytes. The comparison `act_actor == anm_subject` fails because the scheduler moved the target and the presentation cannot
+       -> PASS
+
+  G06. stale completion from a different actor
+       live actor 0, claim for 1: 0 flag bytes changed
+       -> PASS
+
+  G07. stale completion from the same actor in a subsequent round
+       22 rounds, 179 consumptions, 0 party turns consumed without a publication in their own round, and 0 round boundaries crossed with a playback outstanding. **A PENDING COMPLETION CANNOT CROSS A ROUND BOUNDARY**: stage 4 blocks the scheduler, so the round cannot end until every episode has published
+       -> PASS
+
+  G08. repeated turns by the same sole eligible party actor
+       69 rounds with exactly one eligible party member; actor 0 took 69 turns, at most 1 in any single round. The same actor every round is the case a freshness bug would survive -- a claim from the previous round names an actor that is eligible again
+       -> PASS
+
+  G09. completion during formation invalidation
+       a formation replacement during actor 0's playback: order [4, 0, 1, 2]... -> all sentinels, stage $00 at the boundary, ACTED bits all clear, `act_actor` = $FF, presentation reset to IDLE, and the next frame consumed nothing. **THE OBSOLETE ORDER NAMES SLOTS WHOSE OCCUPANTS WERE REPLACED**, so it is discarded unconditionally rather than checked
+       -> PASS
+
+  G10. completion during environment-only recomposition
+       an environment-only recomposition mid-playback preserved the order, the cursor, the stage, the published actor, the ACTED bits and the playback (True), and the interrupted turn then completed normally (True). `cb_recompose` WRITES NOTHING on this path
+       -> PASS
+
+  G11. completion after diagnostic exit begins
+       START during playback set BT_F_EXIT (True) and the turn in flight still completed (True). **THE EXIT IS A REQUEST, NOT A HALT**: the scheduler and presentation finish the frame they are in, and the scene tears down at its own boundary. A completion arriving after the request is therefore ordinary, not stale -- and the exit bit reaching the scene is what §5 requires, not the suppression of work already in flight
+       -> PASS
+
+==============================================================================
+  RECONCILIATION AGAINST THE DERIVED ELEVEN
+
+     authoritative                          derived      status
+     G01 valid completion                   F02, F04     equivalent
+     G02 immediate duplicate                F05          equivalent
+     G03 completion before playback         F01          EXTENDED
+     G04 completion after cancellation      -            NEW
+     G05 completion after replacement       -            NEW
+     G06 stale, different actor             F07          equivalent
+     G07 stale, same actor, later round     F09          EXTENDED
+     G08 repeated, sole party actor         -            NEW
+     G09 during formation invalidation      -            NEW
+     G10 during environment-only recomp     -            NEW
+     G11 after diagnostic exit begins       -            NEW
+
+     3 equivalent, 2 extended, 6 new; 11 obligations in total.
+       equivalent: G01, G02, G06
+       extended:   G03, G07
+       new:        G04, G05, G08, G09, G10, G11
+
+     The derived F03, F08, F10 and F13 cover ground the
+     authoritative list does not and are retained as supplementary
+     in `scheduler_freshness.py`, not renumbered into it.
+
+  RESULTS
+    11 of 11 authoritative fixtures pass

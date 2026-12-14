@@ -1,0 +1,112 @@
+M2-F.2 E.1-H -- COMPLETION-EVENT FRESHNESS, ELEVEN FIXTURES
+==============================================================================
+
+  A frame is `cb_present` then `cb_schedule`. The presentation's
+  entire authority is `anm_subject` and the stage nibble; it never
+  writes `act_actor`, never sets an ACTED bit, never moves the
+  cursor.
+
+  F01. no publication without an active playback
+       0 publications and 0 consumptions across the INIT/ROLL/SORT stages, where the presentation is idle
+       -> PASS
+
+  F02. exactly one publication per playback episode
+       11 episodes produced 11 publications over 60 frames
+       -> PASS
+
+  F03. a publication names the actor the scheduler published
+       11 publications, 0 naming an actor other than the live `act_actor`
+       -> PASS
+
+  F04. consumption clears the claim
+       after the first consumption anm_subject = $FF and act_actor = $00 (the next actor, selected in the same invocation)
+       -> PASS
+
+  F05. a duplicate claim for a consumed actor consumes nothing
+       re-publishing actor 4 after its turn was consumed changed 0 flag bytes
+       -> PASS
+
+  F06. a claim injected during construction consumes nothing
+       at stage $10 with act_actor = $FF, a forged claim for actor 0 changed 0 flag bytes
+       -> PASS
+
+  F07. a claim naming a different actor is rejected, whoever makes it
+       host forgery: live actor 4, claim for 0, 0 flag bytes changed. presentation forgery: a presentation publishing for un-acted slot 0 while act_actor = $FF was refused it a turn it was never selected for
+       -> PASS
+
+  F08. no outstanding playback crosses a round boundary
+       15 round boundaries observed, 0 with the presentation still playing. **THE STAGE-4 BLOCK IS WHY**: the scheduler is not called at all while ACTIVE, so the round cannot reach its end until every episode has published
+       -> PASS
+
+  F09. the same actor acting in consecutive rounds is not consumed early
+       120 consumptions over 15 rounds, every party consumption matched to a publication in its own round; 0 duplicate (round, actor) consumptions
+       -> PASS
+
+  F10. an actor incapacitated mid-playback still releases the stage
+       actor 4 lost ALIVE during its episode; its publication did release stage 4 and the current actor is now $01, not 4. Its turn was consumed -- **the scheduler does not re-check eligibility at consumption, only at selection**, which is recorded here, not asserted: re-checking would strand the stage with a claim nothing can consume
+       -> PASS
+
+  F11. freshness holds over repeated turns of the same actor
+       60 rounds, 480 episodes, 480 publications, 0 publications not matching the episode immediately preceding them
+       -> PASS
+
+==============================================================================
+  F13 -- NO PARTIAL ORDER IS EVER OBSERVABLE
+
+     2,400 frame-boundary observations over 60 rounds:
+       sentinels        360
+       complete       2,040
+       PARTIAL            0
+     -> PASS
+
+     `do_sort` BUILDS AND SORTS IN ONE INVOCATION, which is what
+     makes this hold at zero cost. Splitting construction from
+     sorting across invocations would put a partial order in
+     `cb_order` at a frame boundary, and `do_select` reads
+     `cb_order` without knowing which it is looking at. **BOTH
+     CLASSES MUST APPEAR**: a run that observed only sentinels
+     would pass while never building an order at all.
+
+==============================================================================
+  THE STRUCTURAL ARGUMENT, stated plainly
+
+  A completion from an earlier playback cannot consume a later turn
+  of the same actor, and the reason is OWNERSHIP plus the STAGE-4
+  BLOCK, not a timestamp:
+
+   1. `act_actor` is written only by the scheduler's selection and
+      cleared only by its consumption. The presentation cannot
+      write it, so it cannot make a claim match by moving the
+      target.
+   2. The presentation's only claim is `anm_subject`, and its only
+      value is the actor of the episode it is finishing.
+   3. A publication IS the playing -> idle transition, so there is
+      exactly one per episode and no second edge to fire on.
+   4. Stage 4 blocks the scheduler entirely, so a round cannot
+      reach its end while an episode is unpublished -- F08, 0 of
+      15 boundaries dirty.
+   5. Therefore an unconsumed publication cannot exist at the
+      start of a later round, and a claim arriving later names an
+      actor that is no longer current -- F07.
+
+  **WHAT THIS DOES NOT PROVE.** It is a property of the modelled
+  presentation, which has bank 4's authority by construction. If
+  the shipped scene ever writes `act_actor`, publishes outside the
+  playing -> idle edge, or runs the scheduler while a playback is
+  outstanding, every step above fails. F16 and F18 remain BLOCKED
+  and the production-side obligation is to hold bank 4 to exactly
+  these three restrictions.
+
+  **AND A ROUND NUMBER IS NOT AVAILABLE AS A FRESHNESS TOKEN.**
+  `cb_round` is one byte and wraps at 256 (RNG accounting §4), so
+  a design that compared round numbers would have a correctness
+  boundary at 255 -> 0. The contract above needs no counter and
+  no new storage.
+
+  RESULTS
+    11 of 11 fixtures pass
+
+    **ELEVEN FIXTURES RUN; §13.2's ELEVEN ARE NOT KNOWN TO BE
+    THESE ELEVEN.** The assignment's enumeration is not recorded in
+    this repository. Reconciliation is outstanding and E.1-H is NOT
+    claimed complete.

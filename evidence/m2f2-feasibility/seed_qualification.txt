@@ -1,0 +1,56 @@
+M2-F.2 -- SEED PROCEDURE AND NON-ZERO FALLBACK (F05)
+==============================================================================
+
+  1. THE MIXING, against an independent model
+     38,400 input combinations executed, 0 wrong
+
+  2. HOW MANY INPUTS ASSEMBLE TO A ZERO STATE
+
+     solving the four equations gives: fc_hi = 0, py = 0,
+     px = fc_lo and demo_map = fc_lo -- so there are exactly
+     256 zero-producing combinations, ONE FOR EVERY VALUE
+     OF `frame_count` low byte, and 255 of them have
+     NON-ZERO INPUTS.
+
+     **SO A FALLBACK CONDITIONED ON THE INPUTS WOULD MISS 255 OF
+     THE 256.** The implementation tests the ASSEMBLED
+     STATE with `ora` across all four bytes, which catches every
+     cancellation regardless of how it arose. This is the whole
+     justification for the design and it is arithmetic, not taste.
+
+     Reachability is a separate matter. The joint condition is
+     `frame_count` high byte = 0, `frame_count` low byte =
+     `demo_map`, player metatile x = `demo_map`, player metatile
+     y = 0 -- so the player must stand on row 0 at column 0..5 AND
+     the 16-bit frame counter must be under 256 with its low byte
+     equal to the map id. `frame_count` is free-running, so the
+     counter condition holds on 1 frame in 65,536; the position
+     condition depends on the map and is not quantified here.
+     **RARE IS NOT THE SAME AS IMPOSSIBLE, AND A FIXED POINT IS
+     PERMANENT ONCE ENTERED** -- every battle for the rest of the
+     session would deal the same order.
+
+  3. THE FALLBACK, EXERCISED
+     all inputs zero                      -> $7B $A1 $9E $2C  ok
+     non-zero inputs cancelling to zero   -> $7B $A1 $9E $2C  ok
+     another cancellation                 -> $7B $A1 $9E $2C  ok
+     the installed literals are M2-F.1's accepted seed $2C9E$A17B
+
+  4. THE FALLBACK STATE IS A WORKING STATE, not merely non-zero
+     400 steps from the fallback state visited 400 distinct states
+     not a fixed point:                       True
+
+     A non-zero check alone would accept any value; this confirms
+     the specific literal installed is one the generator advances
+     from. E.1-D proved the full period for this seed, so 400
+     distinct states is a consistency check, not the period proof.
+
+  RESULTS
+    no problems
+
+    **WHAT IS STILL NOT QUALIFIED: THE INPUTS.** §7.1 stands --
+    `frame_count` is 16-bit and not exported, `pad1_hold` does not
+    exist, and `cb_round` is 0 at entry. The stand-ins here
+    establish the mixing and the fallback only. The build-time
+    `.ifdef` qualification override is NOT exercised: it needs an
+    isolated build, which is resumption item 8.

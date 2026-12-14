@@ -1,0 +1,75 @@
+WHY NC09, NC10 AND NC12 ARE NOT DISCRIMINATED
+==============================================================================
+
+  NC09 -- 'already acted actor selected'
+
+     `schedulable` calls observed:           200
+     calls whose subject had ACTED set:      0
+     -> the condition never arises
+
+     **THE CURSOR MAKES IT UNREACHABLE.** `do_select` scans
+     FORWARD from the stored cursor and `found:` advances it before
+     publishing, so an entry is examined exactly once per round;
+     `do_init` clears every ACTED bit at the round boundary. An
+     already-acted combatant is therefore never offered to
+     `schedulable` at all, which is why removing its ACTED test
+     changes nothing observable.
+
+     **DISPOSITION: the check is DEFENCE IN DEPTH, four bytes,
+     retained deliberately.** Its necessity cannot be demonstrated
+     while the cursor is monotonic, and it becomes load-bearing the
+     moment anything re-enters an order -- a forced turn, a
+     reordering ability, a restored battle. That is an outstanding
+     PRODUCTION obligation, not a feasibility gap.
+
+  NC10 -- 'revived actor receives prohibited same-round turn'
+
+     frames in which any REVIVED bit was set: 0
+     with REVIVED injected on slot 1: skipped = True
+     actors that acted: [4, 0, 2, 5, 6, 3, 7]
+     -> the bit is never set by any mechanic
+
+     **NOTHING SETS THE BIT, BECAUSE NO REVIVAL MECHANIC EXISTS.**
+     M2-F.2 and later are not authorised, so there is no code path
+     that revives a combatant and no authorized transition that
+     produces the condition. The check itself is CORRECT -- an
+     injected REVIVED combatant is skipped, shown above -- so what
+     is missing is a producer, not a guard.
+
+     **DISPOSITION: DEFERRED to the authorized production path that
+     introduces revival.** A control cannot establish the objective
+     when the defect's precondition cannot be reached by any
+     authorized transition.
+
+  NC12 -- 'turn completion consumed twice'
+
+     actor 4 consumed:                    True
+     `act_actor` immediately after consumption: $00 (the NEXT actor, selected in the same invocation)
+     duplicate claim for 4 changed flags:        False
+     -> rejected on the WITNESS, before the ACTED test
+
+     **THE ACTED TEST IS MASKED BY `act_actor`.** `complete_turn`
+     clears `act_actor` on consumption and `do_select` immediately
+     writes the NEXT actor, so a duplicate claim fails the
+     `act_actor == anm_subject` comparison and never reaches the
+     ACTED test at all. Removing that test therefore changes
+     nothing any authorized producer can observe.
+
+     Reaching it requires a FORGED `act_actor`, which only a host
+     can write -- bank 4 cannot, by the §3 ownership contract, and
+     that contract is what control `presowner` discriminates.
+
+     **DISPOSITION: DEFENCE IN DEPTH, and the objective is
+     satisfied by a DIFFERENT control.** NC12's condition is
+     prevented rather than rejected, and what establishes the
+     prevention is `presowner` plus G02's executed duplicate.
+
+  RESULTS
+    no problems
+
+  **A CONTROL THAT DOES NOT FIRE IS A RESULT ABOUT REACHABILITY,
+  NOT A MISSING TEST** -- but only when the reason is established.
+  All three reasons above are measured: zero `schedulable` calls
+  with ACTED set, zero frames with REVIVED set and an injected one
+  correctly skipped, and a duplicate claim rejected on the witness
+  with `act_actor` already advanced.

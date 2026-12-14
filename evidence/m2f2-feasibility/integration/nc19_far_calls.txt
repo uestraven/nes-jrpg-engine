@@ -1,0 +1,51 @@
+M2-F.2 §5 -- NC19: EXCESSIVE AND NESTED FAR CALLS, QUALIFIED
+==============================================================================
+
+  Two disposable integrated control builds. **A DELIBERATELY INTRODUCED
+  DEFECT IN AN ISOLATED CONTROL AUTHORIZES NOTHING IN PRODUCTION.**
+
+  Assertions, in tools/measure_sched_frames.py:
+    * peak far-call nesting depth must be 1   (022-B s4 forbids nesting)
+    * at most FAR_CALLS_PER_FRAME_MAX = 2 per frame
+      (one scene-level call plus the conditional scheduler dispatch)
+    Depth is counted by the STACK POINTER AT ENTRY, never by a counter.
+
+  build                        verdict   depth  worst/fr  over bound
+  ---------------------------- -------- ------ --------- -----------
+  accepted timing (clean)      PASS          1         2           0
+     ROM bf6f585f90955fdebd8ee47cdd221c8a79611d9808950327765407f0de81b133
+  NC19-A prohibited nesting    FAIL          2         3          14
+     ROM a0fe0bd42b8595070c07f05e61bf24767ffe6c3f20fc9f71f01578a04453bdfb
+  NC19-B excessive calls       FAIL          1         6         238
+     ROM 38a0d018d0d5dbbb87f85b2c18e40717da4d99e9bbe18bd143f6f2a405603753
+
+  OBSERVED MUST-FAIL ASSERTIONS
+
+    NEST: !! a far call reached nesting depth 2: 022-B §4 forbids nesting
+    NEST: !! 14 frames made more than 2 far calls, worst 3
+    EXCESS: !! 238 frames made more than 2 far calls, worst 6
+
+  **THE TWO ASSERTIONS ARE INDEPENDENT, AND CONTROL B PROVES IT.**
+  The excessive-call build has nesting depth 1 -- its four scene calls are
+  SEQUENTIAL -- so a depth check alone passes it completely. Only the
+  per-frame bound catches it: 6 calls in one frame, 238 of 240 frames over
+  the bound. Conversely the nesting build exceeds the bound only
+  incidentally, on 14 frames; what NAMES it is the depth of 2.
+
+  MUST-PASS COVERAGE RETAINED
+
+  The clean accepted-timing build passes both assertions and every other
+  check in the same tool: buckets summing to the frame in 240 of 240, zero
+  missed deadlines, peak stack 17 of 256. Neither control is applied to
+  any committed source and both worktrees are discarded after measurement.
+
+  THE EARLIER DEFERRAL WAS WRONG, AND FOR A SPECIFIC REASON
+
+  It reasoned about the FLAT prototype, which contains no far call at all,
+  and did not consider that the isolated NES/MMC3 build contains the real
+  banked execution path. Nothing of NC19 remains impossible to execute
+  during feasibility.
+
+  The outstanding production obligation is unchanged and narrower:
+  src/world/combat.s must continue to name neither far_call, far_bank nor
+  far_addr, which a committed host test already asserts.

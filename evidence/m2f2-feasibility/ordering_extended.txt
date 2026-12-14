@@ -1,0 +1,90 @@
+M2-F.2 E.1-F §11.3 / §11.4 -- ORDERING AND INVALID-INDEX
+==============================================================================
+
+  1. EXTENDED ORDERING COVERAGE (§11.3)
+
+     Every case builds and sorts through `do_sort` -- the real
+     routine, not a reimplementation -- and the result is compared
+     against an independently written key.
+
+     distinct initiative          250 cases, 0 wrong
+     all initiative equal         250 cases, 0 wrong
+     initiative and tie equal     250 cases, 0 wrong
+     two-way initiative ties      250 cases, 0 wrong
+     tie broken only by slot      250 cases, 0 wrong
+     extremes                     250 cases, 0 wrong
+
+     1500 orderings built and sorted, 0 classes with a mismatch
+
+     **THE TIE CLASSES ARE THE POINT.** A comparator that is
+     merely 'mostly right' sorts distinct initiatives correctly;
+     the earlier version of this sort returned true for
+     before($FF,$FF) and had an incoherent slot tie-break, and
+     distinct-value cases could not see either.
+
+  2. INVALID-INDEX PROTECTION (§11.4 / 022-E.1 §4)
+
+     `do_select` reads an entry from `cb_order`, puts it in X and
+     subscripts `cb_flags, x`, then publishes it as `act_actor`.
+     022-E.1 §4 requires three cases be distinguished:
+       $00-$07  a valid combatant index
+       $FF      the end-of-order sentinel
+       $08-$FE  invalid
+
+     **ONE UNSIGNED BOUND SEPARATES ALL THREE**, because $FF and
+     $08-$FE are both 'not a combatant index'. `cmp #CB_MAX / bcs`
+     replaces `cmp #CB_EMPTY / beq` at **ZERO ADDITIONAL BYTES**:
+     `do_select` is 77 bytes before and after, the prototype 693.
+
+     Bounded handling: an invalid entry ENDS THE ORDER, exactly as
+     the sentinel does.
+
+      entry  cursor   stage  act_actor  turns consumed  verdict
+          8       0    $00       $FF               0  ok
+          8       7    $00       $FF               0  ok
+          9       0    $00       $FF               0  ok
+          9       7    $00       $FF               0  ok
+         15       0    $00       $FF               0  ok
+         15       7    $00       $FF               0  ok
+         64       0    $00       $FF               0  ok
+         64       7    $00       $FF               0  ok
+        127       0    $00       $FF               0  ok
+        127       7    $00       $FF               0  ok
+        128       0    $00       $FF               0  ok
+        128       7    $00       $FF               0  ok
+        200       0    $00       $FF               0  ok
+        200       7    $00       $FF               0  ok
+        254       0    $00       $FF               0  ok
+        254       7    $00       $FF               0  ok
+
+     64 probes: 8 invalid values x 8 cursor positions,
+     0 that published an invalid actor or reached ACTIVE
+
+     Every invalid entry ends the round at ROUND_INIT with
+     `act_actor = $FF`. **No combatant array is read at the
+     invalid index and no turn is consumed for it.**
+
+     EXECUTION COST (§4 requires it measured, not asserted)
+
+       valid entry at cursor 0          201 cycles
+       sentinel $FF at cursor 0          97 cycles
+       invalid $C8 at cursor 0           97 cycles
+
+     **THE INVALID AND SENTINEL PATHS COST THE SAME** (identical),
+     because they are the same path: one bound, one branch, one
+     destination. `cmp #imm` is 2 cycles either way and a taken
+     branch is 3, so substituting `bcs` for `beq` changes neither
+     the byte count nor the cycle count. **The guard is free on
+     both axes** -- which is the strongest argument for it and
+     would be worth nothing if it were asserted rather than
+     measured.
+
+     **WHAT IS NOT DONE, AND IS A PRODUCTION OBLIGATION.** The
+     handling is SILENT: counting an invalid entry would need a
+     byte and §11 authorizes no allocation. So a corrupted order
+     truncates the round with no trace. A one-byte counter, or a
+     spare bit of an existing flag byte, is the obvious remedy and
+     is NOT proposed here.
+
+  RESULTS
+    no problems

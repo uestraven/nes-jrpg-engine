@@ -1,0 +1,84 @@
+M2-F.2 §6 -- FORMATION REPLACEMENT AND ENVIRONMENT RECOMPOSITION
+==============================================================================
+
+  THE SIGNAL CONTRACT, inherited unchanged from M2-F.1:
+
+    BT_F_REDRAW clear             battle ENTRY
+    set, with BT_F_NEWFORM        FORMATION REPLACEMENT
+    set, without BT_F_NEWFORM     ENVIRONMENT ONLY
+
+  `cb_recompose` reads those two bits and writes none of them. It
+  adds no signal, consumes no `bt_flags` bit and allocates nothing.
+
+  1. FORMATION REPLACEMENT, DRIVEN FROM EVERY STAGE
+
+     Must invalidate the obsolete order and completion state and
+     establish a fresh scheduling round.
+
+     from                        order       stage   ACTED   actor   claim   pres
+     ROUND_INIT                  clear  ROUND_INIT   clear     $FF     $FF   idle  
+     ROUND_ROLL                  clear  ROUND_INIT   clear     $FF     $FF   idle  
+     ROUND_SORT                  clear  ROUND_INIT   clear     $FF     $FF   idle  
+     TURN_SELECT                 clear  ROUND_INIT   clear     $FF     $FF   idle  
+     ACTIVE                      clear  ROUND_INIT   clear     $FF     $FF   idle  
+     ACTIVE (playing)            clear  ROUND_INIT   clear     $FF     $FF   idle  
+
+     **THE ORDER IS DISCARDED UNCONDITIONALLY, NOT CHECKED.**
+     022-C's interim review rejected comparing an incoming
+     formation against the outgoing one: two instances may share a
+     definition id and slot presence and differ in every mutable
+     field. An order is worse -- it names SLOTS, and the occupants
+     of those slots have been replaced, so there is nothing in it
+     that could be validated.
+
+  2. ENVIRONMENT-ONLY RECOMPOSITION, FROM EVERY STAGE
+
+     Must preserve the current combatant and scheduling state.
+
+     from                    bytes changed   verdict
+     ROUND_INIT                          0   preserved whole
+     ROUND_ROLL                          0   preserved whole
+     ROUND_SORT                          0   preserved whole
+     TURN_SELECT                         0   preserved whole
+     ACTIVE                              0   preserved whole
+     ACTIVE (playing)                    0   preserved whole
+
+     Measured over the whole 128-byte combatant region, not just
+     the fields a reader thinks matter: **zero bytes change**.
+     `cb_recompose`'s environment arm is an `rts`.
+
+  3. BATTLE ENTRY -- BT_F_REDRAW CLEAR
+
+     entry from TURN_SELECT establishes a fresh round: True
+
+     Entry and formation replacement share the scheduling half --
+     both need a fresh round -- and differ in what ELSE they
+     establish, which is M2-F.1's `cb_initialize` business and is
+     not duplicated here.
+
+  4. THE PRECISE PERMITTED TRANSITION BOUNDARIES
+
+     `cb_recompose` may be called ONLY from inside
+     `battle_compose`, after `ppu_render_off` and before the
+     `bt_load` far call -- the same forced-blank maintenance frame
+     `cb_initialize` already runs in, and for the same reasons:
+
+       * rendering is OFF, so a torn nametable cannot be seen;
+       * `BT_F_REDRAW` is still set, because M2-F.1 clears it
+         AFTER `battle_compose` -- clearing it earlier makes every
+         recomposition look like an entry;
+       * no far call is in flight, so the two sequential far calls
+         per compose stay sequential and never nest.
+
+     **IT MAY NOT BE CALLED FROM A STEADY-STATE BATTLE FRAME.**
+     Nothing in the routine prevents it -- the table in section 1
+     shows it behaving correctly from all five stages, which is
+     evidence of robustness and NOT a licence. A steady frame has
+     rendering enabled and would show the reset mid-screen.
+
+     **AND NO ORDINARY GAMEPLAY ENCOUNTER REPLACEMENT IS
+     INTRODUCED.** The only caller is the existing diagnostic
+     selector. Nothing triggers a formation change from combat.
+
+  RESULTS
+    no problems

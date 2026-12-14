@@ -1,0 +1,33 @@
+M2-F.2 E.1-F §11.1 -- INITIATIVE ARITHMETIC, EXHAUSTIVE
+==============================================================================
+
+  pairs executed:      65,536
+  mismatches:          0
+
+  ordinary results:    32,886
+  floored to 1:        10
+  saturated to 255:    32,640
+
+
+  **BOTH SATURATION ARMS ARE REACHED, AND THAT IS NOT A GIVEN.**
+  Covering only the reachable rolls (0 .. spread) would exercise
+  the high arm at no agility below 208 and would never reach it at
+  all for the slowest combatants -- so a defect in the carry test
+  would be invisible across most of the domain.
+
+  **THE HIGH ARM IS DECIDED BEFORE THE SUBTRACTION, DELIBERATELY.**
+  `bcs over` runs on the add's carry, so a pair that overflows is
+  pinned at 255 even though subtracting the bias would have
+  returned it to range. Testing the arms after the subtraction
+  would call that a defect; it is the routine's definition and the
+  model above encodes it the same way.
+
+  **A ZERO RESULT BECOMES 1, NOT 0, VIA A FALL-THROUGH.** `bcc
+  under / bne store` means an exact zero takes neither branch and
+  lands on `under`. An initiative of 0 would sort last and read as
+  a valid slow combatant rather than an error, so the floor is
+  load bearing and is the kind of thing an off-by-one in the
+  branch order would silently remove.
+
+  RESULTS
+    no problems

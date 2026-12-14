@@ -14,7 +14,7 @@ verification CPU, which raises on an undocumented opcode.
      ca65 emitted the `jsr` relocatably and this harness does not
      link -- stated rather than hidden)
 
-  range_reject is 45 bytes and its cost depends on the bound and
+  range_reject is 46 bytes and its cost depends on the bound and
   on how many draws are rejected; see initiative_math.txt §5 for
   the acceptance probabilities.
 

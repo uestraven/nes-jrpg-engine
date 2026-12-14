@@ -1,0 +1,38 @@
+M2-F.2 §3 -- THE LIFECYCLE AT THE ACCEPTED PLAYBACK TIMING
+==============================================================================
+
+  P01. actual party command selection
+       a party actor (3) waited in PARTY_INPUT with the presentation idle; one real A edge started its playback (`anm_stage` PLAYING = True)
+       -> PASS
+
+  P02. accepted demonstration playback duration
+       playback ran 31 frames against the accepted `BT_ANIM_FRAMES` = 32. **THE EARLIER INTEGRATED EVIDENCE RAN THREE**, which is the accelerated stress workload and is retained separately
+       -> PASS
+
+  P03. completion publication and consumption
+       actor 3's ACTED bit is set after its playback published (True); the scheduler consumed the turn, the presentation did not
+       -> PASS
+
+  P04. repeated turns by the same actor
+       4 rounds observed at the accepted timing; actors taking a turn in more than one round: {1: 3, 0: 3, 2: 3, 3: 3}
+       -> PASS
+
+  P05. input isolation during playback
+       A, B and DOWN tapped during a 32-frame playback: the phase, the actor and every flag byte are unchanged and the playback is still running (True). **A LONG PLAYBACK IS WHERE ISOLATION ACTUALLY MATTERS** -- three frames barely gives a player time to press anything
+       -> PASS
+
+  P06. no scheduler progression during unfinished playback
+       25 frames of outstanding playback walked instruction by instruction: **0 entries into bank 5**. `battle_frame`'s conditional dispatch skips it entirely while `cb_turn >= $40`
+       -> PASS
+
+  P07. no stale completion surviving into a later turn
+       the last claim ($07) re-asserted after its turn closed: slots whose flags changed over the next 20 frames: [] -- at most the one actor legitimately acting. The witness comparison rejects a claim whose actor is no longer current
+       -> PASS
+
+==============================================================================
+  RESULTS
+    7 of 7 verifications pass
+
+    **THE ACCELERATED THREE-FRAME WORKLOAD IS RETAINED AS SEPARATE
+    STRESS EVIDENCE** and is not offered as gameplay
+    qualification. This run is the ordinary one.
