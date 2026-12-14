@@ -616,6 +616,83 @@ Use the `::` global qualifier. An ordinary *instruction* operand is resolved
 later and does not need it. `src/world/water.s` and `src/world/renderer.s`
 both carry the note at the site.
 
+**AN EXHAUSTIVE ORACLE CAN QUALIFY A TRANSCRIPTION INSTEAD OF THE ROUTINE.**
+`sampler_exhaustive.py`'s 12,032-of-12,032 result tested `range_decide` and
+`reduce_a` in `sampler_e1e.s` — a parallel implementation of the acceptance
+decision and the modulo ladder, written so the raw byte could be controlled,
+whose own header says "the same … logic the scheduler would use". **The
+scheduler calls `range_reject` and `reduce` in `rng_candidates.s`.** A biased
+modulo injected into the REAL mapper passed every oracle: the exhaustive test
+examines different code, and the scheduler-level tests check the cursor, the
+counts and the order's internal consistency, never the roll VALUE. The fix was
+to remove the reason the copy existed — stub the generator so the real routine
+can be fed a chosen byte — giving **11,520 pairs, 0 wrong** on the shipping
+code. **Fourth second-copy defect here**, after the palette oracle, `tile_path`
+and `bench_labels`. When a routine is hard to test because it calls something,
+stub the something; do not transcribe the routine.
+
+**A CONTROL THAT DOES NOT FIRE IS A RESULT ABOUT REACHABILITY — BUT ONLY ONCE
+THE REASON IS MEASURED.** Three M2-F.2 objectives' defects changed nothing
+observable, and "the oracles are weak" would have been the wrong conclusion in
+all three: the already-acted check is unreachable because the selection cursor
+is monotonic (**200 `schedulable` calls, 0 with ACTED set**), the revived check
+because no mechanic sets the bit (**0 frames, and an injected bit is correctly
+skipped**), and the duplicate-consumption check because clearing `act_actor`
+rejects a duplicate before it is reached. Each is defence in depth or a
+deferred producer, not a missing test — and **two other objectives failed to
+fire for the opposite reason**: one patch bypassed a check that the next check
+masked (an absent slot has LIVE *and* ALIVE clear, so they are not
+independent), and one targeted a path **no fixture reached at all**, because
+with every slot eligible `do_select`'s skip arm never executes. Before
+believing an oracle is at fault, check whether the patch changed behaviour and
+whether anything drives the path.
+
+**A FRAME TOTAL ABOVE 29,781 IS THE STRADDLING INSTRUCTION, NOT A MISSED
+DEADLINE.** Charging every cycle of an instruction to the frame it STARTED in
+pushes 118 of 600 frames a few cycles past the nominal length — largest
+overshoot **5 cycles**. Comparing the total against 29,781 reported missed
+deadlines on a build that missed none. **`missed_count` is the engine's own
+oracle**; use it. And in complete-frame accounting the main-loop bucket
+contains `wait_frame`'s idle spin, so a ~29,780 total means only that the frame
+happened.
+
+**`pad1_new` ALREADY IS THE EDGE SET, AND `Y` ALREADY SURVIVES `far_call`.**
+Two prototype mechanisms evaporated at integration: `input_poll` computes
+`pad1 & ~pad1_prev` every frame in the NMI, so a battle input policy needs no
+edge arithmetic and no "the discard must consume the edge" rule — a held button
+produces exactly one edge frame whatever the phase. And because Y survives the
+trampoline, a parameterised bank entry costs the FIXED BANK NOTHING: read the
+service selector in the switchable bank. That alone is why M2-F.2's dispatch
+measured **+15 against a planning estimate of +20 with zero margin**. Check
+what the engine already provides before building it in a prototype.
+
+**A BARE `cpu.pc = <switchable-bank address>` EXECUTES WHATEVER THE WINDOW
+HOLDS.** Every switchable bank is linked at `$8000` (invariant 11), so a
+measurement tool that jumps straight to a bank-5 routine while window A holds
+the resource bank runs resource data — measured, `undocumented opcode $FF at
+$8496`. Drive it through `far_call` the way the engine does; the trampoline
+maps the bank first, which is the entire point of the convention.
+
+**AN ANONYMOUS LABEL IS FILE-SCOPED, NOT `.proc`-SCOPED, AND A DISPATCHER WITH
+ONE MORE `bne :+` THAN `:` LABELS ASSEMBLES CLEANLY AND JUMPS INTO ANOTHER
+ROUTINE.** `:+` resolves to the next `:` **anywhere later in the file**, so a
+chain of `cmp` / `bne :+` / `jmp` that runs out of labels does not fail to
+assemble — it branches into whatever proc defines the next one. Measured in
+the M2-F.2 scheduler prototype: the stage-3 arm of a four-way dispatch landed
+inside `do_init`, every stage-3 invocation silently restarted the round, no
+actor was ever published, and the machine cycled
+INIT → ROLL → SORT → SELECT → ROLL forever — **40 invocations, 0 reaching
+ACTIVE**, with no diagnostic from ca65. **Engineering convention for scheduler
+and dispatch work: a multi-way dispatch uses NAMED labels, one per arm.**
+CLAUDE.md §3 already prefers named labels for anything a reader follows across
+more than a few lines; this is the case where the *assembler* cannot follow it
+either. `tools/break_sched_anonymous_label.py` is the control and it is
+discriminating. The companion hazard is in the same prototype: a RAM-linked
+test build has **one segment**, so ld65 has no boundary to check and nothing
+but arithmetic keeps state stand-ins off the code image — the stand-ins sat at
+`$0600`, the image reached `$0615`, and execution ran off the end of a routine
+into them.
+
 **`water_tick` MUST BE CALLED IMMEDIATELY AFTER `jsr wait_frame`, AND ONE LINE
 EARLIER IS A WHOLE FRAME EARLIER.** The position above `wait_frame` is the
 *end* of the previous iteration's work, i.e. mid-visible-frame: the MMC3 R0
