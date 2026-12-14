@@ -1,0 +1,26 @@
+D -- REGRESSION RECONCILIATION (022-E.7 §7)
+==========================================================================
+
+  discovered now                 1432
+  protected baseline             1432
+
+  --- removed (baseline minus now)
+    - test_emulated_battle.EmulatedBattleActiveCharacter.test_the_acting_member_stands_forward_and_no_other_does
+    - test_emulated_battle.EmulatedBattleActiveCharacter.test_the_ready_position_never_writes_the_formation
+    - test_emulated_battle.EmulatedBattleActiveCharacter.test_the_ready_position_preserves_the_row_assignment
+    - test_host_world.HostBattleActiveCharacter.test_the_ready_offset_is_a_presentation_offset_only
+    - test_host_world.HostBattleActiveCharacter.test_the_ready_offset_is_withdrawn_during_the_animation
+  --- added
+    + test_emulated_battle.EmulatedBattleActiveCharacter.test_a_transfer_moves_nobody
+    + test_emulated_battle.EmulatedBattleActiveCharacter.test_every_member_stands_at_its_authored_position_while_choosing
+    + test_emulated_battle.EmulatedBattleActiveCharacter.test_the_row_cue_is_the_authored_columns_alone
+    + test_host_world.HostBattleActiveCharacter.test_no_automatic_ready_displacement_remains
+    + test_host_world.HostBattleActiveCharacter.test_the_authored_positions_are_never_written
+
+  removed 5, added 5, unchanged 1427
+
+  **FIVE IDENTITIES ARE REPLACED AND THE COUNT IS PRESERVED AT 1,432.**
+  §7 authorises replacing obsolete displacement assertions and requires a
+  ledger row for each; these five are those replacements and nothing
+  else. 1,427 identities are untouched. No assertion was DELETED: every
+  one became an explicit normal-resting-position assertion.
