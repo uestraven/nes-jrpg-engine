@@ -1,0 +1,71 @@
+========================================================================
+CONTROL: incoherent_seed  (break_prod_incoherent_seed.py)
+========================================================================
+  patch applied
+  [OK ] MUST FAIL tool:qualify_production_rng.py                       1 check(s) selected, failed as required
+  [OK ] MUST FAIL unit:test_the_seed_reads_the_frame_counter_coherently 1 check(s) selected, failed as required
+  [OK ] MUST PASS unit:HostCombatOverlayLedger                         9 check(s) passed
+  => incoherent_seed: DISCRIMINATING
+========================================================================
+CONTROL: edge_on_refusal_only  (break_prod_edge_on_refusal_only.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:test_one_logical_iteration_consumes_at_most_one_input_edge 1 check(s) selected, failed as required
+  [OK ] MUST PASS tool:qualify_input_ownership.py                      1 check(s) passed
+  => edge_on_refusal_only: DISCRIMINATING
+========================================================================
+CONTROL: input_gate  (break_integ_input_gate.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL tool:qualify_input_ownership.py                      1 check(s) selected, failed as required
+  [OK ] MUST PASS tool:qualify_integrated_lifecycle.py                 1 check(s) passed
+  => input_gate: DISCRIMINATING
+========================================================================
+CONTROL: manual_cycle  (break_prod_manual_cycle.py)
+========================================================================
+  patch applied
+  built: world
+  [!! ] MUST FAIL unit:test_the_retired_actor_cycle_cannot_alter_ownership 1 check(s) selected and ALL PASSED
+  [!! ] MUST FAIL tool:qualify_integrated_lifecycle.py                 1 check(s) selected and ALL PASSED
+  [OK ] MUST PASS unit:EmulatedBattleComposition                       7 check(s) passed
+  => manual_cycle: NOT PROVEN
+========================================================================
+CONTROL: double_scene_call  (break_integ_double_scene_call.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL tool:qualify_scene_calls.py                          1 check(s) selected, failed as required
+  [!! ] MUST PASS tool:qualify_integrated_lifecycle.py                 1 check(s) selected and FAILED -- the control broke more than it should
+  => double_scene_call: NOT PROVEN
+========================================================================
+CONTROL: far_nesting  (break_integ_far_nesting.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL tool:measure_sched_frames.py                         1 check(s) selected, failed as required
+  [!! ] MUST PASS unit:HostSchedulerDiscipline                         9 check(s) selected and FAILED -- the control broke more than it should
+  => far_nesting: NOT PROVEN
+========================================================================
+CONTROL: far_excess  (break_integ_far_excess.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL tool:measure_sched_frames.py                         1 check(s) selected, failed as required
+  [OK ] MUST PASS unit:HostSchedulerDiscipline                         9 check(s) passed
+  => far_excess: DISCRIMINATING
+
+========================================================================
+SUMMARY -- READ THE PER-CONTROL HALVES ABOVE, NOT THIS LINE
+========================================================================
+  incoherent_seed              DISCRIMINATING
+  edge_on_refusal_only         DISCRIMINATING
+  input_gate                   DISCRIMINATING
+  manual_cycle                 NOT PROVEN
+  double_scene_call            NOT PROVEN
+  far_nesting                  NOT PROVEN
+  far_excess                   DISCRIMINATING
+
+  4 of 7 discriminating
+  6 retired objectives, each with a recorded reason

@@ -24,6 +24,39 @@ import support
 
 
 class _Battle(unittest.TestCase):
+    # **MOVED TO THE SHARED BASE, 022-E.2-R.** The B1 replacement needs
+    # it too: a retired input must queue NOTHING, and that is only
+    # visible at NMI entry.
+    def press_through(self, run, mask, frames=6):
+        """Deliver `mask` for two frames inside an instrumented run."""
+        s = self.s
+        s.nes.set_buttons(0, mask)
+        run(2)
+        s.nes.set_buttons(0, 0)
+        run(frames)
+
+    def peak_at_nmi_entry(self, drive):
+        """The largest `ppubuf_len` the NMI was ever ASKED to transfer.
+
+        `drive(step)` is called with a function that advances one instruction
+        and samples; it decides what input to apply and how long to run.
+        """
+        s = self.s
+        nmi = s.nes.cpu_read(0xFFFA) | (s.nes.cpu_read(0xFFFB) << 8)
+        peak = 0
+
+        def run(frames):
+            nonlocal peak
+            target = s.nes.frame + frames
+            while s.nes.frame < target:
+                if s.nes.cpu.pc == nmi:
+                    peak = max(peak, s.u8("ppubuf_len"))
+                s.nes.step_instruction()
+
+        drive(run)
+        return peak
+
+
     def setUp(self):
         self.s = support.BattleSession()
         self.s.nes.run_frames(40)
@@ -1740,6 +1773,21 @@ class EmulatedBattleActiveCharacter(_Battle):
             "LEFT/RIGHT altered actor ownership or turn state in an owned "
             "menu")
 
+        # **(d) WAS WRITTEN AND REMOVED, AND THAT IS A RESULT.** It asserted
+        # that a retired LEFT press queues nothing. Measured on the UNPATCHED
+        # production build: it queues **48 bytes**. The retirement keeps the
+        # names-dirty request deliberately -- "so the press is not silently
+        # dead", as the arm itself says -- so the redraw happens with or
+        # without the defect and the queue cannot discriminate it. Asserting
+        # 0 would have contradicted the ratified design.
+        #
+        # `break_prod_manual_cycle.py` is therefore NOT discriminating, for a
+        # measured reason rather than a weak oracle: `cb_sync_actor` rewrites
+        # `bt_actor` from `act_actor` whenever they differ, so even a LIVE
+        # manual cycle is corrected on the next frame and (a) to (c) pass
+        # unchanged with it applied. The authority is enforced by the sync,
+        # not only by the retired arm.
+
         # (c) the legitimate directional meaning survives in TARGET
         s.nes.set_buttons(0, support.BUTTON_A)      # ATTACK -> TARGET
         s.nes.run_frames(2)
@@ -2030,27 +2078,6 @@ class EmulatedBattleVramBudget(_Battle):
     approached. Found while qualifying the command cursor, whose own peak
     read 0 of 84 until it was sampled at the right moment.
     """
-
-    def peak_at_nmi_entry(self, drive):
-        """The largest `ppubuf_len` the NMI was ever ASKED to transfer.
-
-        `drive(step)` is called with a function that advances one instruction
-        and samples; it decides what input to apply and how long to run.
-        """
-        s = self.s
-        nmi = s.nes.cpu_read(0xFFFA) | (s.nes.cpu_read(0xFFFB) << 8)
-        peak = 0
-
-        def run(frames):
-            nonlocal peak
-            target = s.nes.frame + frames
-            while s.nes.frame < target:
-                if s.nes.cpu.pc == nmi:
-                    peak = max(peak, s.u8("ppubuf_len"))
-                s.nes.step_instruction()
-
-        drive(run)
-        return peak
 
     def reach_actor_change(self, actor, limit=600):
         """Advance until `bt_actor` leaves `actor`. NOT instrumented.

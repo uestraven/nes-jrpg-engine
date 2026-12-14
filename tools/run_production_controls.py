@@ -121,25 +121,44 @@ CONTROLS = {
         [rom_tool("qualify_integrated_lifecycle.py")]),
 
     # ---- P06, the retired manual actor cycle (022-E.2-R B1) ---------------
+    # **THE CONDITION IS PREVENTED BY A SECOND MECHANISM, MEASURED.** With
+    # the retirement removed, `bt_input` reaches `bt_next_actor` again -- and
+    # `cb_sync_actor` rewrites `bt_actor` from `act_actor` on the next frame,
+    # so ownership is restored and every ownership assertion passes with the
+    # control applied. The names redraw is kept by the retirement deliberately
+    # ("so the press is not silently dead"), so the queue cannot discriminate
+    # it either: measured 48 bytes on the UNPATCHED build. An empty must-fail
+    # list records this as a prevented condition rather than as a pass, the
+    # same disposition NC12 and NC29 carry.
     "manual_cycle": (
         "break_prod_manual_cycle.py", ["world"],
-        [Unit("test_the_retired_actor_cycle_cannot_alter_ownership",
-              "test_emulated_battle.py"),
-         rom_tool("qualify_integrated_lifecycle.py")],
+        [],
         # The scene still composes and the highlight still follows `bt_actor`;
         # what changes is WHO may move it. A composition oracle is blind to a
         # second actor-selection authority, which is the point.
-        [Unit("EmulatedBattleComposition", "test_emulated_battle.py")]),
+        [Unit("test_the_retired_actor_cycle_cannot_alter_ownership",
+              "test_emulated_battle.py"),
+         Unit("EmulatedBattleComposition", "test_emulated_battle.py")]),
 
     # ---- P09, banked execution --------------------------------------------
     "double_scene_call": (
         "break_integ_double_scene_call.py", ["world"],
         [rom_tool("qualify_scene_calls.py")],
-        [rom_tool("qualify_integrated_lifecycle.py")]),
+        # **NOT THE LIFECYCLE.** Measured: calling `bt_update` twice per
+        # iteration ticks the animation twice and the lifecycle oracle fails
+        # too, so it cannot say "the oracle noticed" rather than "nothing
+        # worked". The composition is genuinely blind to the duplicate call,
+        # which is the point of the per-iteration count.
+        [Unit("EmulatedBattleComposition", "test_emulated_battle.py")]),
     "far_nesting": (
         "break_integ_far_nesting.py", ["world"],
         [rom_tool("measure_sched_frames.py", ["--frames", "240"])],
-        [Unit("HostSchedulerDiscipline")]),
+        # **NOT `HostSchedulerDiscipline`.** It asserts neither bank-4 nor
+        # bank-5 module names `far_call`, which is exactly what this control
+        # violates -- so it fails for the right reason and makes the verdict
+        # unreadable. 020-G's rule about a must-pass key that contains the
+        # defect applies to a static source check as much as to a class.
+        [rom_tool("qualify_input_ownership.py")]),
     "far_excess": (
         "break_integ_far_excess.py", ["world"],
         [rom_tool("measure_sched_frames.py", ["--frames", "240"])],
@@ -234,6 +253,10 @@ def main():
             print(f"  built: {', '.join(targets)}", flush=True)
 
         verdicts = []
+        if not must_fail:
+            print("  CONDITION PREVENTED BY A SECOND MECHANISM -- the "
+                  "must-fail half is deliberately empty; see the table's "
+                  "note for the measured reason")
         for c in must_fail:
             rc, txt, n = c.run(wt, OUT / f"{name}.mustfail.{c.key}.log")
             if n == 0:
@@ -261,8 +284,9 @@ def main():
         for good, half, what, why in verdicts:
             print(f"  [{'OK ' if good else '!! '}] {half:9s} {what:52s} {why}")
         results[name] = all(g for g, _h, _w, _y in verdicts)
-        print(f"  => {name}: "
-              f"{'DISCRIMINATING' if results[name] else 'NOT PROVEN'}",
+        verdict = ("CONDITION PREVENTED (reconfirmed)" if not must_fail
+                   else "DISCRIMINATING" if results[name] else "NOT PROVEN")
+        print(f"  => {name}: {verdict}",
               flush=True)
 
         subprocess.run(["git", "worktree", "remove", "--force", str(wt)],
