@@ -1,0 +1,21 @@
+I -- CLOSURE REVIEW ARCHIVE IDENTITY (022-E.5 §10)
+
+  path      /local/home/paulcoh/workplace/m2f2-closure-review-734a3ea.zip
+  size      1549098 bytes
+  SHA-256   2f5c2acc4725b24fa038945c8a33e0c37b8570b39f9db7fa32887e30b9b95bab
+  built at  734a3ea (the revision whose tree it contains)
+
+  verified TWICE and differently:
+    manifest   319 entries, every one verified after a CLEAN
+               EXTRACTION, 0 problems
+    inventory  59 of 59 required deliverables, checked against the
+               deliverable list and NOT against the manifest alone
+
+  manifest entries 319, unique files 317, duplicated names 2
+    (each duplicate carries ONE hash -- a file collected by both the
+     explicit deliverable list and a tool glob, as L01 records)
+       tools/break_prod_rng_accounting.py  x2, 1 distinct hash(es)
+       tools/qualify_rng_accounting.py  x2, 1 distinct hash(es)
+
+  A document cannot contain the hash of the archive that contains it,
+  so this file is written after the archive and is not in it.
