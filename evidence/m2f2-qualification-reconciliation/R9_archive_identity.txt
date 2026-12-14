@@ -1,12 +1,12 @@
 R9 -- SUPPLEMENT ARCHIVE IDENTITY (022-E.3-R §11)
 
-  path      /local/home/paulcoh/workplace/m2f2-reconciliation-review-8c527bc.zip
-  size      1360790 bytes
-  SHA-256   93d7c39d527a5540bf8ecb2862bc8ce4df91fd25f783f7934b9bdce84540752b
-  built at  8c527bc (the revision whose tree it contains)
+  path      /local/home/paulcoh/workplace/m2f2-reconciliation-review-14e2de4.zip
+  size      1361829 bytes
+  SHA-256   33a6294c2db912f981c557f9e0dec87c446f8af110da6ebd02d7d9792c9df712
+  built at  14e2de4 (the revision whose tree it contains)
 
   verification, performed TWICE and differently:
-    manifest   272 entries, every one verified after a CLEAN EXTRACTION, 0 problems
+    manifest   273 entries, every one verified after a CLEAN EXTRACTION, 0 problems
     inventory  36 of 36 required deliverables present, checked against the
                deliverable list rather than against the manifest alone
 
