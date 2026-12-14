@@ -41,9 +41,13 @@ sys.path.insert(0, str(HERE))
 from make_m2f1_package import collect_captures, sha256  # noqa: E402
 
 #: Accepted records and prior candidate packages. Every one preserved.
+#: **AND THE PREVIOUS M2-F.2 CANDIDATE JOINED THE LIST IN 022-E.3-R2.** §11
+#: forbids overwriting any previous candidate, and `release-m2f2-candidate/`
+#: describes `4e186eeb...`; the accounting correction is a NEW artifact
+#: identity and gets its own directory.
 PROTECTED = {"release", "release-demo", "release-engine", "release-m2d",
              "release-m2e", "release-m2f-candidates", "release-m2f1-candidate",
-             "evidence"}
+             "release-m2f2-candidate", "evidence"}
 
 #: The accepted M2-F.1 artifact, which this build must NOT be mistaken for
 #: and must NOT replace. 022-E.3 §12.
