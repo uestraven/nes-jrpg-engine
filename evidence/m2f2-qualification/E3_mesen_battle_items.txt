@@ -1,0 +1,2 @@
+wrote config/reference-emulator/settings.json with 23 pinned settings
+reference emulator configuration valid: 23 pinned settings, schema 2.1.1

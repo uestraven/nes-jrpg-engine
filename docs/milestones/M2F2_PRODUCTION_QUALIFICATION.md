@@ -459,3 +459,47 @@ or removed without that approval.
 
 Evidence: `E1_baseline_identities.txt`, `E1_final_identities.txt`,
 `E1_identity_reconciliation.txt`.
+
+### 6.2 The gate
+
+`make test-parallel`, the complete inventory under the **corrected
+subtest-aware outcome recorder**, 4 workers, 1,670.7 s wall clock, parallel
+efficiency 0.84.
+
+| required condition | result |
+|---|---|
+| every discovered test started | **1,430 of 1,430** |
+| exactly one terminal outcome each | **1,430 terminal outcomes recorded** |
+| failures | **0** |
+| errors | **0** |
+| skipped | **0** |
+| expected failures | **0** (fatal to a full qualification) |
+| unexpected successes | **0** |
+| missing identities | **0** |
+| duplicated identities | **0** |
+| unexpected identities | **0** |
+| nonterminal outcomes | **0** |
+| protected artifact identities | all six **unchanged** |
+
+**The recorder is the correction the implementation gate forced.**
+`RecordingResult` had no `addSubTest`, so seven subtest-only failures were
+recorded as *nonterminal* — 37 reported failures plus 7 nonterminal summing to
+the 44 that actually failed. `HostGateSubTestOutcomes` pins the hook so a
+subtest failure can never again be invisible to the inventory.
+
+**The gate recipe begins `unset JRPG_QUICK`**, so the three 36,230-frame
+stability runs cannot be skipped silently: a gate run reports zero skips and
+this one does.
+
+| artifact | after the gate |
+|---|---|
+| `jrpg-engine-demo.nes` | unchanged — `4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85` |
+| `jrpg-engine-demo.map` / `.dbg` | unchanged |
+| `m0-diagnostics.nes` / `.map` / `.dbg` | unchanged |
+
+Evidence: `E2_gate.log`, plus `build/gate-parallel/worker-*.log`.
+
+**Reproduce any parallel failure serially before believing it.** The serial
+`make test` is preserved permanently as the reference and does not delegate to
+the runner; `HostGateTargets` asserts that. No failure arose on this run, so
+nothing needed serial reproduction.
