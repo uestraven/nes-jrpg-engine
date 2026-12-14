@@ -6101,26 +6101,57 @@ class HostBattleActiveCharacter(unittest.TestCase):
         body = body[body.index(f".proc {name}"):]
         return body[:body.index(".endproc")]
 
-    def test_the_ready_offset_is_a_presentation_offset_only(self):
-        """§6.1: `bt_party_x` is the authored table and must never be
-        written -- the offset is applied when composing, not stored."""
+    def test_the_authored_positions_are_never_written(self):
+        """§6.1, PRESERVED: `bt_party_x` is the authored table and must never
+        be written.
+
+        **THIS HALF OF THE OLD ASSERTION IS UNCHANGED.** 022-E.7 removed the
+        automatic ready displacement, not the rule that the formation table is
+        read-only -- `bt_adv`, the playback advance, is still applied when
+        composing rather than stored, and a routine that wrote the table would
+        move a member's row assignment permanently.
+        """
         body = self.SRC.read_text()
         self.assertNotIn("sta bt_party_x", body,
-                         "the ready position writes the formation table")
-        comp = self.proc("bt_compose")
-        self.assertIn("sbc #BT_READY_OFFSET", comp,
-                      "bt_compose does not apply the ready offset")
-        self.assertIn("cpx bt_actor", comp,
-                      "the offset is not keyed on the acting member")
+                         "something writes the authored formation table")
 
-    def test_the_ready_offset_is_withdrawn_during_the_animation(self):
-        """§8's table: the animation controls the position. Compounding the
-        two would make the advance start eight pixels further along."""
-        ro = self.proc("bt_ready_offset")
-        for phase in ("BT_PHASE_MENU", "BT_PHASE_SUBMENU", "BT_PHASE_TARGET"):
-            self.assertIn(f"cmp #{phase}", ro)
-        self.assertNotIn("BT_PHASE_ANIM", ro,
-                         "the ready offset applies during the animation too")
+    def test_no_automatic_ready_displacement_remains(self):
+        """022-E.7 §5: every member stands at its authored position while
+        CHOOSING, and the acting member is identified by its name alone.
+
+        | field | |
+        |---|---|
+        | original requirement | the acting member stands `BT_READY_OFFSET` pixels forward during the command, ability and target phases |
+        | original assertion | `bt_compose` contains `sbc #BT_READY_OFFSET`, and `bt_ready_offset` names the three selection phases and not `BT_PHASE_ANIM` |
+        | authorized change | 022-E.7 §5, Executive-authorized: remove automatic active-turn forward displacement |
+        | replacement | `bt_compose` applies NO constant displacement, and the predicate that gated it does not exist |
+        | preserved obligation | the playback advance `bt_adv` is still applied, still keyed on the acting member, and still subtracts |
+        """
+        # **CODE, NOT PROSE.** The first version of this assertion searched the
+        # whole proc and matched the COMMENT that explains the removal, so it
+        # failed on the very build it was written for. Comments are stripped
+        # the way every other source assertion here strips them.
+        comp = "\n".join(ln.split(";")[0]
+                         for ln in self.proc("bt_compose").splitlines())
+        body = "\n".join(ln.split(";")[0]
+                         for ln in self.SRC.read_text().splitlines())
+        self.assertNotIn("BT_READY_OFFSET", comp,
+                         "bt_compose still applies a constant displacement to "
+                         "the acting member")
+        self.assertNotIn("bt_ready_offset", comp,
+                         "bt_compose still consults the ready-position "
+                         "predicate")
+        self.assertNotIn(".proc bt_ready_offset", body,
+                         "the ready-position predicate is retained dormant; "
+                         "§4 prefers eliminating it")
+        # **AND THE PLAYBACK ADVANCE MUST STILL BE THERE.** Asserting only the
+        # absence would pass just as well on a build that composed every
+        # member at its authored position and never animated one.
+        self.assertIn("sbc bt_adv", comp,
+                      "the action playback's advance is gone too, which is "
+                      "not what was authorized")
+        self.assertIn("cpx bt_actor", comp,
+                      "the advance is no longer keyed on the acting member")
 
     def test_the_highlight_is_a_glyph_set_and_not_a_palette(self):
         """**020-E.1 §2, AND THE HARDWARE DECIDED IT.** An attribute quadrant

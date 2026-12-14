@@ -1,0 +1,33 @@
+F -- ARCHITECTURE EQUIVALENCE (022-E.7 §9)
+==========================================================================
+
+  EXACT SOURCE COMPARISON against the accepted production-source revision
+  57c52aa. A file with NO diff cannot have changed any behaviour it owns.
+
+    src/world/combat_sched.s           IDENTICAL
+    src/world/combat_adapt.s           IDENTICAL
+    src/world/combat.s                 IDENTICAL
+    src/world/ram_world.s              IDENTICAL
+    src/world/world.inc                IDENTICAL
+    src/world/battle_entry.s           IDENTICAL
+    src/world/battle.s                 IDENTICAL
+
+  WHAT EACH IDENTICAL FILE OWNS, AND THEREFORE WHAT IS UNCHANGED BY
+  CONSTRUCTION RATHER THAN BY MEASUREMENT:
+    combat_sched.s  Candidate A initiative arithmetic, tie-breaking,
+                    xorshift32 (8,9,23), resumable unbiased range
+                    sampling, runtime logical RNG accounting, eligibility,
+                    initiative-order construction, turn and round
+                    progression, completion freshness
+    combat_adapt.s  actor ownership publication, input-ownership verdict,
+                    diagnostic maintenance precedence (cb_diag_request)
+    combat.s        the three initialization paths and counter lifetime
+    ram_world.s     every RAM declaration and the overlay ledger
+    world.inc       the stage encoding and every shared constant
+
+  THE ONE CHANGED FILE
+(eval):1: command not found: bt_compose
+    and it is the PRESENTATION controller: 's displacement
+(eval):1: command not found: bt_ready_offset
+    block and the  predicate. Nothing in it computes an
+    initiative, consumes a sample, selects an actor or decides ownership.

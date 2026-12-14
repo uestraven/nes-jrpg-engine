@@ -902,26 +902,23 @@ yes:
 ; decides where things are.
 ; -----------------------------------------------------------------------------
 ; -----------------------------------------------------------------------------
-; bt_ready_offset -- Z CLEAR if the acting member should stand forward.
+; `bt_ready_offset` WAS HERE, AND 022-E.7 §5 DELETED IT RATHER THAN LEAVING IT
+; DORMANT.
 ;
-; Every phase that is CHOOSING something: command, ability, target. Not during
-; the animation (the animation owns the position) and not while entering or
-; leaving. 020-E §8's table in one routine.
+; It answered "should the acting member stand forward?" -- Z clear in the
+; command, ability and target phases, Z set during the animation and the
+; entry/exit. Its only caller was `bt_compose`, which no longer applies an
+; automatic displacement at all, so retaining the predicate would have left a
+; routine nothing calls and a behaviour nothing performs. §4 prefers
+; eliminating redundant instructions over dormant behaviour or a configuration
+; switch, and this is that preference applied.
+;
+; **THE PHASE TABLE IT ENCODED IS NOT LOST, BECAUSE THE ANIMATION NEVER USED
+; IT.** `bt_adv` is zero outside a playback -- `battle_entry.s` clears it and
+; `bt_anim_tick` returns it to zero -- so the acting member sits at its
+; authored position in every selection phase without any predicate deciding
+; so.
 ; -----------------------------------------------------------------------------
-.proc bt_ready_offset
-        lda bt_phase
-        cmp #BT_PHASE_MENU
-        beq yes
-        cmp #BT_PHASE_SUBMENU
-        beq yes
-        cmp #BT_PHASE_TARGET
-        beq yes
-        lda #0                      ; Z set: assigned position
-        rts
-yes:
-        lda #1
-        rts
-.endproc
 
 .proc bt_update
 
@@ -2111,31 +2108,29 @@ party_loop:
         ldx cnt0
         lda bt_party_x, x
         sta tmp0
-        ; **THE ACTING MEMBER STANDS IN ITS READY POSITION -- 020-E §6.1.**
-        ; It steps toward the enemies, which are on the LEFT, so the offset is
-        ; SUBTRACTED. This is how the acting character is identified; §4.1
-        ; removed the arrow that used to point at it.
+        ; **ONE OFFSET NOW: `bt_adv`, WHICH THE ACTION ANIMATION DRIVES.**
+        ; 022-E.7 §5 removes the automatic ready displacement -- the acting
+        ; member no longer steps toward the enemies while it is merely
+        ; CHOOSING. Every party member stands at its authored position in the
+        ; command, ability and target phases, and the acting member is
+        ; identified by its highlighted NAME alone.
         ;
-        ; TWO OFFSETS, ADDED: `BT_READY_OFFSET` while a selection phase is
-        ; running, and `bt_adv` which the action animation drives. §8's table
-        ; says the animation controls the position, and during BT_PHASE_ANIM
-        ; the ready offset is withdrawn so the advance starts from the
-        ; assigned position and the two cannot compound into a lurch.
+        ; **THE PLAYBACK ADVANCE IS UNTOUCHED AND IS WHY THIS IS A DELETION
+        ; RATHER THAN A REWRITE.** `bt_adv` is the animation's own offset,
+        ; written by `bt_anim_tick` and cleared on entry; it still applies to
+        ; the acting member only, still subtracts (the enemies are on the
+        ; LEFT), and still returns to zero when the playback ends. What is
+        ; gone is the SECOND offset that used to stack onto it during the
+        ; selection phases, and the `bt_ready_offset` predicate that gated it.
         ;
-        ; **IT IS A PRESENTATION OFFSET, NOT FORMATION STATE.** `bt_party_x`
-        ; is never written, so the member's front/back row assignment is
-        ; untouched -- the offset applies equally to either row, which is what
-        ; preserves the row cue §6.1 requires.
+        ; **IT WAS A PRESENTATION OFFSET, NOT FORMATION STATE**, which is what
+        ; makes its removal safe: `bt_party_x` was never written, so the
+        ; front/back row assignment this reads was never affected by it and is
+        ; not affected by its absence.
         cpx bt_actor
         bne no_adv
         sec
         sbc bt_adv
-        sta tmp0
-        jsr bt_ready_offset
-        beq no_adv
-        lda tmp0
-        sec
-        sbc #BT_READY_OFFSET
         sta tmp0
 no_adv:
         lda #0

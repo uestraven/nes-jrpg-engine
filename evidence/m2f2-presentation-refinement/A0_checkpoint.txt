@@ -1,0 +1,54 @@
+022-E.7 §2 -- IMMEDIATE REPOSITORY CHECKPOINT
+==========================================================================
+
+  branch                      m2f-combatant-state
+  HEAD                        cf14647311e78f49d8ba73fe0595bfdd82d2954f
+  local main                  0be57e5ffad52dc88ae0befd5e9a1c658915fdb5
+  remote main                 e1b17584b4de61463b1fab829e3db07bc40af694
+  local milestone branch      cf14647311e78f49d8ba73fe0595bfdd82d2954f
+  remote milestone branch     275a771427fd6c2880f5ed6cdfd3ca83469f777e
+  working tree                1 uncommitted path(s)
+
+  LOCAL STAGE TAGS
+    m0-complete -> 6537dbde1c91
+    m1a-complete -> a1518f2da6c7
+    M1-A-release-demo -> 095d2aec56d2
+    m1b-complete -> 2a64aa7b06ff
+    m1c-complete -> 9161f6c0e166
+    m1-complete -> e54e4d4fdfd1
+    M1-D.1-release-demo -> 6a9412c8f741
+    M1-D.1-release-demo-2 -> 6a9412c8f741
+    M1-D.3-release-demo -> 1fa84122c3db
+    M1-D.4-A -> 1fa84122c3db
+    M1-D.4-release-demo -> 1fa84122c3db
+    M1-D.5-release-demo -> 1fa84122c3db
+    M1-E-A-release-demo -> 1fa84122c3db
+    m2d-complete -> fad70a8d082c
+    m2e-complete -> e1b17584b4de
+    m2f1-complete -> 21c4c7113719
+    m2f2-complete -> 0be57e5ffad5
+
+  REMOTE STAGE TAGS
+    m2f*: 0   all remote tags: 8
+
+  **DID 022-E.6 PHASE B OCCUR? YES -- IT DID, AND IT IS PRESERVED.**
+    The Phase B gate was released and the operations were executed before
+    this directive arrived. Exact status:
+      local main fast-forwarded to  0be57e5ffad52dc88ae0befd5e9a1c658915fdb5
+      merge commits created          0
+      m2f1-complete  tag object 4d726790969f6bbabcb6d44a2007efcdb1fe5830
+                     peels to   21c4c7113719a65245d8d98846958edfb3e443f3
+      m2f2-complete  tag object 5751ce7523330320042f995f94c8f2dfb465bfae
+                     peels to   0be57e5ffad52dc88ae0befd5e9a1c658915fdb5
+      publication                   NONE -- the remote refs above are unchanged
+
+    NOTHING IS REVERSED, MOVED OR DELETED. §2 forbids it and no reference
+    is touched by this assignment. All remaining 022-E.6 operations --
+    there were none outstanding beyond the submitted report -- are
+    SUSPENDED.
+
+  PROTECTED BASELINE, VERIFIED NOW
+    M2-F.2 ROM                   943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+    PRG                          0f1aec6fed8ab179e54ef90e9b49018af7f9f0ec1b5174b1b24c9aa6971f0636
+    CHR                          c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+    production-source revision   57c52aa83a7760ae4b841c4df23a2ddd67ea6adf
