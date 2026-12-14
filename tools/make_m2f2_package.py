@@ -339,10 +339,6 @@ def main():
         pathlib.Path(a.evidence) if a.evidence else build / "evidence",
         out, digest, a.capture_keys.split(","))
 
-    (out / "SHA256SUMS.txt").write_text(
-        "\n".join(f"{sha256(p)}  {p.name}"
-                  for p in sorted(out.iterdir())
-                  if p.suffix in (".nes", ".png", ".json")) + "\n")
 
     shot_rows = "\n".join(f"| `{n}` | |" for n in shots) or (
         f"| *(none: {foreign} capture(s) in the evidence directory were "
@@ -401,6 +397,21 @@ def main():
                              "visual damage reaction"],
         "checklist_items": 12,
     }, indent=2) + "\n")
+    # **THE MANIFEST IS WRITTEN LAST, AND IT COVERS THE PROSE TOO.** 022-E.5
+    # §7 asks for the package manifest to be verified independently of the
+    # required-content inventory, and doing that caught two defects this line
+    # fixes. The manifest used to be written BEFORE `PACKAGE.json`, so its
+    # entry for that file was the PREVIOUS run's hash -- stale in every
+    # package this tool has produced. And the filter was `.nes`, `.png`,
+    # `.json`, so `README.md` -- the document the package is about, and the
+    # one carrying the Executive record -- was never checksummed at all.
+    # Earlier packages are PROTECTED records and are deliberately NOT
+    # regenerated; the defect is recorded against them instead.
+    (out / "SHA256SUMS.txt").write_text(
+        "\n".join(f"{sha256(f)}  {f.name}"
+                  for f in sorted(out.iterdir())
+                  if f.is_file() and f.name != "SHA256SUMS.txt") + "\n")
+
     print(f"wrote {out}/ -- ROM {digest[:16]}..., {len(shots)} capture(s)")
     if foreign:
         print(f"  {foreign} capture(s) EXCLUDED: their run recorded a "
