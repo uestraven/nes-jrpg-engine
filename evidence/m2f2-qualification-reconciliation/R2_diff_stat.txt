@@ -1,0 +1,5 @@
+ tools/break_prod_index_bounds.py                 |  10 +-
+ tools/container/harness/qualify_world_battle.lua | 202 +++++++++-
+ tools/container/harness/qualify_world_combat.lua | 477 ++++++++++++++++++++---
+ tools/container/qualify.py                       |  17 +-
+ 4 files changed, 651 insertions(+), 55 deletions(-)

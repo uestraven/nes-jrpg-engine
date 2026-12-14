@@ -1,0 +1,627 @@
+diff --git a/tools/container/harness/qualify_world_combat.lua b/tools/container/harness/qualify_world_combat.lua
+index 0c74474..b3e7194 100644
+--- a/tools/container/harness/qualify_world_combat.lua
++++ b/tools/container/harness/qualify_world_combat.lua
+@@ -52,8 +52,23 @@ local BT_F_REDRAW, BT_F_NEWFORM = 0x08, 0x80
+ 
+ -- The approved fixed seed, LOW BYTE FIRST as `rng_state` holds it. A literal
+ -- here and in `world.inc`; `HostCombatConstantMirror` pins the pair.
++--
++-- **UNDER M2-F.2 IT IS THE DESIGNATED NON-ZERO FALLBACK, NOT A RESTING
++-- STATE.** M2-F.1 required `rng_state` to EQUAL this at every observable
++-- point, because no draw existed. The scheduler seeds from the frame counter
++-- and consumes the generator, so the surviving obligations are that the state
++-- is never the zero fixed point and that the fallback is what an all-zero
++-- assembly produces -- the latter is qualified exhaustively by
++-- `qualify_production_rng.py` R3, which can drive the assembly inputs; an
++-- authentic run cannot.
+ local RNG_SEED = { 0x7B, 0xA1, 0x9E, 0x2C }
+ 
++-- The packed turn word and the eligibility bits the scheduler reads.
++local CB_STAGE_MASK, CB_CURSOR_MASK = 0xF0, 0x0F
++local CB_STAGE_INIT, CB_STAGE_ROLL = 0x00, 0x10
++local CB_STAGE_SORT, CB_STAGE_SELECT, CB_STAGE_ACTIVE = 0x20, 0x30, 0x40
++local BT_F_NAMES = 0x40
++
+ -- The twenty per-combatant arrays, in ledger order.
+ local CB_ARRAYS = {
+   "cb_id", "cb_flags", "cb_hp_lo", "cb_hp_hi", "cb_eatk", "cb_edef",
+@@ -176,7 +191,20 @@ end
+ 
+ -- ---- the model's invariants, checked wherever a player can stand ---------
+ 
+-local function checkParty(tag)
++-- `roundActive` -- 022-E.3-R §6.1's initialization-boundary / active-round
++-- distinction. ACTED is set by `complete_turn` when a combatant's turn ends
++-- and cleared at the next round boundary, so it is a DEFECT before a round
++-- has run and CORRECT inside one. DEFEND, FLED and REVIVED have no producer
++-- in M2-F.2 and stay forbidden either way -- the inherited assertion for them
++-- is unchanged.
++local function roundBitMask(roundActive)
++  if roundActive then
++    return CB_F_DEFEND | CB_F_FLED | CB_F_REVIVED
++  end
++  return CB_F_DEFEND | CB_F_ACTED | CB_F_FLED | CB_F_REVIVED
++end
++
++local function checkParty(tag, roundActive)
+   local seen = 0
+   for i = 0, PTY_MAX - 1 do
+     local pid = H.u8("pty_id", i)
+@@ -208,9 +236,9 @@ local function checkParty(tag)
+               tag .. "-party-live-" .. i .. ": flags are " .. f)
+       H.check((f & CB_F_ENEMY) == 0,
+               tag .. "-party-not-enemy-" .. i .. ": flags are " .. f)
+-      H.check((f & (CB_F_DEFEND | CB_F_ACTED | CB_F_FLED | CB_F_REVIVED)) == 0,
++      H.check((f & roundBitMask(roundActive)) == 0,
+               tag .. "-party-round-bits-" .. i .. ": flags are " .. f ..
+-              "; a round bit is set at a point no round has begun")
++              "; a round bit with no producer in M2-F.2 is set")
+       H.check(H.u8("cb_ai", i) == 0,
+               tag .. "-party-no-ai-" .. i .. ": cb_ai is " ..
+               H.u8("cb_ai", i))
+@@ -223,7 +251,7 @@ local function checkParty(tag)
+           "party checks asserted nothing")
+ end
+ 
+-local function checkEnemies(tag)
++local function checkEnemies(tag, roundActive)
+   local live = 0
+   for i = 0, CB_ENEMY_MAX - 1 do
+     local s = CB_ENEMY_BASE + i
+@@ -246,7 +274,7 @@ local function checkEnemies(tag)
+       H.check(H.u8("cb_hp_lo", s) ~= 0 or H.u8("cb_hp_hi", s) ~= 0,
+               tag .. "-enemy-hp-" .. s .. ": a live enemy has zero HP, so " ..
+               "the combat definition was not read")
+-      H.check((f & (CB_F_DEFEND | CB_F_ACTED | CB_F_FLED | CB_F_REVIVED)) == 0,
++      H.check((f & roundBitMask(roundActive)) == 0,
+               tag .. "-enemy-round-bits-" .. s .. ": flags are " .. f)
+     end
+     -- Volatile fields are cleared whatever the slot holds.
+@@ -254,7 +282,13 @@ local function checkEnemies(tag)
+             tag .. "-enemy-mark-" .. s .. ": cb_mark is " ..
+             H.u8("cb_mark", s) .. ", not the no-mark sentinel; zero would " ..
+             "name enemy 0")
+-    for _, n in ipairs({ "cb_init", "cb_tie", "cb_st_incap", "cb_st_speed",
++    -- **`cb_init` AND `cb_tie` LEFT THIS LIST IN 022-E.3-R §6.1.** They were
++    -- here because M2-F.1 cleared them and nothing rolled; M2-F.2 rolls an
++    -- initiative for every participant, so requiring zero here is the "R0 is
++    -- not a constant any more" shape. They are now qualified positively by
++    -- `checkInitiative`, against an independently derived expectation, rather
++    -- than removed from the script.
++    for _, n in ipairs({ "cb_st_incap", "cb_st_speed",
+                          "cb_st_pois_sil", "cb_st_blind", "cb_mark_meta",
+                          "cb_limit" }) do
+       H.check(H.u8(n, s) == 0,
+@@ -267,22 +301,105 @@ local function checkEnemies(tag)
+   return live
+ end
+ 
++-- ======================================================================
++-- 022-E.3-R §6.1 -- INITIATIVE, ORDER AND ROUND STATE, derived independently.
++--
++-- **THE EXPECTED ORDER IS NOT READ OUT OF `cb_order`.** §6.1 forbids that
++-- explicitly, and it would be the exhaustive-sampler mistake again: an
++-- expectation taken from the thing under test cannot fail. The order is
++-- recomputed here from `cb_flags` (who participates) and `cb_init` / `cb_tie`
++-- (their rolls), using the comparator written out below from
++-- `combat_sched.s`'s `before` -- initiative descending, then the tie key
++-- descending, then the slot index ascending. `cb_order` is then compared
++-- against that, entry for entry.
++local function eligibleSlots()
++  local out = {}
++  for s = 0, CB_MAX - 1 do
++    local f = H.u8("cb_flags", s)
++    if (f & CB_F_LIVE) ~= 0 and (f & CB_F_ALIVE) ~= 0
++       and (f & CB_F_FLED) == 0 then
++      out[#out + 1] = s
++    end
++  end
++  return out
++end
++
++local function derivedOrder()
++  local slots = eligibleSlots()
++  table.sort(slots, function(x, y)
++    local ix, iy = H.u8("cb_init", x), H.u8("cb_init", y)
++    if ix ~= iy then return ix > iy end
++    local tx, ty = H.u8("cb_tie", x), H.u8("cb_tie", y)
++    if tx ~= ty then return tx > ty end
++    return x < y
++  end)
++  return slots
++end
++
++local function checkInitiative(tag)
++  -- Every participant carries a rolled initiative in 1..255. Zero is the
++  -- cleared value `cb_initialize` leaves and would mean nothing rolled; the
++  -- saturation at both ends is qualified exhaustively in
++  -- `qualify_production_scheduler.py` S1.
++  local rolled = 0
++  for _, s in ipairs(eligibleSlots()) do
++    local v = H.u8("cb_init", s)
++    H.check(v >= 1,
++            tag .. "-initiative-rolled-" .. s .. ": cb_init is " .. v ..
++            ", which is the cleared value -- no initiative was rolled for an " ..
++            "eligible combatant")
++    if v >= 1 then rolled = rolled + 1 end
++  end
++  H.check(rolled > 0,
++          tag .. "-initiative-populated: no eligible combatant carried a " ..
++          "rolled initiative, so this check asserted nothing")
++
++  local want = derivedOrder()
++  local got, filled = {}, 0
++  for i = 0, CB_MAX - 1 do
++    got[i + 1] = H.u8("cb_order", i)
++    if got[i + 1] ~= CB_EMPTY then filled = filled + 1 end
++  end
++  local agree = (filled == #want)
++  for i = 1, #want do
++    if got[i] ~= want[i] then agree = false end
++  end
++  for i = #want + 1, CB_MAX do
++    if got[i] ~= CB_EMPTY then agree = false end
++  end
++  H.check(agree,
++          tag .. "-order-derived: cb_order is {" .. listStr(got) ..
++          "} and the order derived from cb_flags, cb_init and cb_tie is {" ..
++          listStr(want) .. "} followed by the end sentinel")
++  return want
++end
++
+ local function checkScalars(tag)
+   local order = {}
+   for i = 0, CB_MAX - 1 do order[i + 1] = H.u8("cb_order", i) end
+-  local identity = true
+-  for i = 1, CB_MAX do
+-    if order[i] ~= i - 1 then identity = false end
+-  end
+-  -- A DEFINED PERMUTATION, AND NOT A TURN ORDER. M2-F.1 has no initiative,
+-  -- so there is nothing to sort; the day one lands, this fails and says so.
+-  H.check(identity,
+-          tag .. "-order-identity: cb_order is {" .. listStr(order) ..
+-          "}, not the identity permutation")
+-  H.check(H.u8("cb_turn") == 0 and H.u8("cb_round") == 0
+-          and H.u8("cb_outcome") == 0,
+-          tag .. "-round-state: round=" .. H.u8("cb_round") .. " turn=" ..
+-          H.u8("cb_turn") .. " outcome=" .. H.u8("cb_outcome"))
++  -- **ROUND STATE UNDER M2-F.2.** M2-F.1 required round, turn and outcome all
++  -- zero, because none of the three advanced. The round and the packed turn
++  -- word now advance; `cb_outcome` does NOT, because no outcome mechanic
++  -- exists and §9.6 forbids one -- so that half of the inherited assertion is
++  -- kept exactly as it was.
++  local stage = H.u8("cb_turn") & CB_STAGE_MASK
++  local cursor = H.u8("cb_turn") & CB_CURSOR_MASK
++  local stageOk = (stage == CB_STAGE_INIT or stage == CB_STAGE_ROLL
++                   or stage == CB_STAGE_SORT or stage == CB_STAGE_SELECT
++                   or stage == CB_STAGE_ACTIVE)
++  H.check(stageOk,
++          tag .. "-turn-stage: cb_turn is " .. H.u8("cb_turn") ..
++          ", whose stage nibble $" .. string.format("%02X", stage) ..
++          " is not one of the five defined stages")
++  H.check(cursor < CB_MAX,
++          tag .. "-turn-cursor: the selection cursor is " .. cursor ..
++          ", outside the eight order positions")
++  H.check(H.u8("cb_outcome") == 0,
++          tag .. "-no-outcome: cb_outcome is " .. H.u8("cb_outcome") ..
++          "; no victory or defeat mechanic exists and none is authorised")
++  H.check(H.u8("cb_round") >= 1,
++          tag .. "-round-begun: cb_round is " .. H.u8("cb_round") ..
++          " inside a visible battle, so no round has been constructed")
+   for i = 0, CB_MAX - 1 do
+     H.check(H.u8("act_tseq", i) == CB_EMPTY,
+             tag .. "-tseq-" .. i .. ": a target-sequence entry is " ..
+@@ -291,7 +408,35 @@ local function checkScalars(tag)
+             tag .. "-pose-" .. i .. ": displayed pose is " ..
+             H.u8("cb_vis_pose", i) .. ", not IDLE_A")
+   end
+-  for _, n in ipairs({ "act_actor", "act_target", "act_react_src" }) do
++  -- **`act_actor` IS PUBLISHED NOW, AND THE OBLIGATION BECAME A MEMBERSHIP
++  -- TEST.** M2-F.1 required the sentinel, because nothing granted a turn.
++  -- M2-F.2 publishes the scheduled actor -- but only ever one the order
++  -- itself names, which is the property worth keeping and is strictly
++  -- stronger than "is a valid index": an in-range actor absent from the
++  -- order is exactly what removing the index bounds produces.
++  local actor = H.u8("act_actor")
++  local inOrder = (actor == CB_EMPTY)
++  for i = 0, CB_MAX - 1 do
++    if H.u8("cb_order", i) == actor then inOrder = true end
++  end
++  H.check(inOrder,
++          tag .. "-act_actor-in-order: act_actor is " .. actor ..
++          " and cb_order is {" .. listStr(order) ..
++          "}, so a combatant the order does not name holds the turn")
++  if actor ~= CB_EMPTY then
++    local f = H.u8("cb_flags", actor)
++    H.check((f & CB_F_LIVE) ~= 0 and (f & CB_F_ALIVE) ~= 0,
++            tag .. "-act_actor-eligible: the acting slot " .. actor ..
++            " carries flags " .. f)
++    if actor < PTY_MAX then
++      H.check(H.u8("bt_actor") == actor,
++              tag .. "-presentation-actor: bt_actor is " .. H.u8("bt_actor") ..
++              " while the scheduler granted the turn to " .. actor)
++    end
++  end
++  -- The action-resolution singletons are still unused: no mechanic resolves
++  -- an action, so these keep their inherited expectation unchanged.
++  for _, n in ipairs({ "act_target", "act_react_src" }) do
+     H.check(H.u8(n) == CB_EMPTY,
+             tag .. "-" .. n .. ": holds slot " .. H.u8(n) ..
+             "; zero or any live index would name a real combatant")
+@@ -306,21 +451,110 @@ local function checkScalars(tag)
+   -- ever. Non-zero AND the approved value.
+   local seed = {}
+   for i = 0, 3 do seed[i + 1] = H.u8("rng_state", i) end
+-  local seedOk = true
++  local nonZero = false
+   for i = 1, 4 do
+-    if seed[i] ~= RNG_SEED[i] then seedOk = false end
++    if seed[i] ~= 0 then nonZero = true end
+   end
+-  H.check(seedOk,
+-          tag .. "-rng-seed: rng_state is {" .. listStr(seed) ..
+-          "}, not the approved fixed seed")
++  -- **THE ZERO FIXED POINT IS STILL FORBIDDEN; EQUALITY WITH THE SEED IS
++  -- NOT THE OBLIGATION ANY MORE.** M2-F.1 required `rng_state` to equal the
++  -- approved literal and `rng_calls` to be zero. The scheduler seeds from the
++  -- frame counter and draws, so the state legitimately differs from the
++  -- literal and from battle to battle -- which is the whole point of seeding
++  -- from a counter. What must still hold is that it is never all zero, since
++  -- xorshift32 would then return zero for ever, and that draws are actually
++  -- being made.
++  H.check(nonZero,
++          tag .. "-rng-nonzero: rng_state is {" .. listStr(seed) ..
++          "}, the zero fixed point -- every subsequent draw would be zero")
++  -- **`rng_calls` IS STILL ZERO AND THAT IS NOT A STATEMENT ABOUT DRAWS.**
++  -- The inherited assertion is RETAINED unchanged, because it is still true:
++  -- `cb_initialize` clears the byte and **nothing in `combat_sched.s` writes
++  -- it** -- grep it. So it is not a draw counter under M2-F.2 and must not be
++  -- read as one; a "> 0" expectation here would have been invented rather
++  -- than derived, and would have failed on a correct build. The evidence that
++  -- draws happen is the rolled initiative values above.
+   H.check(H.u8("rng_calls") == 0,
+-          tag .. "-rng-unused: rng_calls is " .. H.u8("rng_calls") ..
+-          "; a draw has been made, so a mechanic exists")
++          tag .. "-rng-calls-unmaintained: rng_calls is " ..
++          H.u8("rng_calls") .. "; the scheduler does not maintain this " ..
++          "counter, so a non-zero value means something else now writes it")
+   H.check(H.u8("mark_draw") == CB_NO_MARK,
+           tag .. "-mark-draw: " .. H.u8("mark_draw") ..
+           "; zero would draw a mark over enemy 0")
+ end
+ 
++-- ======================================================================
++-- 022-E.3-R §5.1 -- INPUT READINESS. **MENU ALONE IS INSUFFICIENT.**
++--
++-- The same five conditions `qualify_world_battle.lua` checks: an ACTIVE
++-- scheduler stage, a PARTY actor published, that combatant eligible, the
++-- command menu as the interaction phase, and the presentation agreeing
++-- before the two-frame highlight pipeline has drained.
++--
++-- **THIS IS A SECOND COPY AND THE SINGLE DEFINITION BELONGS IN
++-- `harness.lua`.** 022-E.3-R §4 authorises modifications to this file and to
++-- `qualify_world_battle.lua` only, and the shared library is not in that
++-- list -- so the duplication is a consequence of the authorization boundary
++-- and is recorded here rather than hidden. The project has found four
++-- second-copy defects; this one is declared, its two copies are identical in
++-- the conditions they test, and consolidating them into `H` is carried as a
++-- follow-up for whoever is authorised to touch the library.
++local function ownedActor()
++  if (H.u8("cb_turn") & CB_STAGE_MASK) ~= CB_STAGE_ACTIVE then return nil end
++  local a = H.u8("act_actor")
++  if a >= PTY_MAX then return nil end
++  local f = H.u8("cb_flags", a)
++  if (f & CB_F_LIVE) == 0 or (f & CB_F_ALIVE) == 0
++     or (f & CB_F_ACTED) ~= 0 then
++    return nil
++  end
++  return a
++end
++
++local function waitForOwnedTurn(label, limit)
++  limit = limit or 600
++  for _ = 1, limit do
++    local ph = H.u8("bt_phase")
++    if ph == BT_PHASE_OFF then
++      H.check(false, label .. "-unexpected-exit: the battle left to phase " ..
++              "OFF while waiting for a scheduled turn")
++      return nil
++    end
++    local a = ownedActor()
++    if a ~= nil and ph == BT_PHASE_MENU and H.u8("bt_actor") == a
++       and (H.u8("bt_flags") & BT_F_NAMES) == 0 then
++      H.wait(3)
++      if ownedActor() == a and H.u8("bt_actor") == a
++         and H.u8("bt_phase") == BT_PHASE_MENU then
++        return a
++      end
++    end
++    H.wait(1)
++  end
++  H.check(false, label .. "-ready: no scheduled party turn became owned " ..
++          "within " .. limit .. " frames (phase=" .. H.u8("bt_phase") ..
++          " stage=$" ..
++          string.format("%02X", H.u8("cb_turn") & CB_STAGE_MASK) ..
++          " act_actor=" .. H.u8("act_actor") .. ")")
++  return nil
++end
++
++local function waitMenuPhase(label, limit)
++  limit = limit or 400
++  for _ = 1, limit do
++    local ph = H.u8("bt_phase")
++    if ph == BT_PHASE_MENU then return true end
++    if ph == BT_PHASE_OFF then
++      H.check(false, label .. "-unexpected-exit: the battle left to phase " ..
++              "OFF while waiting for the command menu")
++      return false
++    end
++    H.wait(1)
++  end
++  H.check(false, label .. "-menu: the command menu never came back within " ..
++          limit .. " frames (phase=" .. H.u8("bt_phase") .. ")")
++  return false
++end
++
+ H.mode("authentic")
+ 
+ H.run(function()
+@@ -350,7 +584,16 @@ H.run(function()
+ 
+   checkParty("entry")
+   checkEnemies("entry")
++  -- **THE ROUND MUST BE OWNED BEFORE THE SCALARS ARE JUDGED.** The scheduler
++  -- needs several invocations to seed, roll, sort and publish; sampling
++  -- between them would read a half-built round and report it as a defect.
++  -- Waiting for an owned turn is the observation boundary §6.1 asks for, and
++  -- an unexpected transition is reported rather than waited through.
++  local entryActor = waitForOwnedTurn("entry")
++  H.check(entryActor ~= nil,
++          "entry-turn-owned: no party actor owned a scheduled turn at entry")
+   checkScalars("entry")
++  checkInitiative("entry")
+   H.screenshot("combat-entry")
+ 
+   -- The model is established INSIDE the overlay, so the bytes above its end
+@@ -368,8 +611,93 @@ H.run(function()
+   -- **THE PRESERVATION HALF NEEDS NO INJECTION**, which is what makes it
+   -- checkable authentically: all 235 bytes must be byte-identical across a
+   -- SELECT, because `cb_initialize` writes nothing at all on that path.
++  -- **022-E.3-R §6.2: THE OBLIGATION IS BINDING AND THE OBSERVATION HAD TO
++  -- CHANGE, NOT THE OBLIGATION.** A whole-model byte comparison across the
++  -- maintenance boundary now spans frames in which the scheduler legitimately
++  -- progresses, so "all 235 bytes identical" conflates two different things.
++  -- §6.2 forbids exempting scheduler fields merely because they accounted for
++  -- the historical 15-byte difference, so nothing is exempted. Instead:
++  --
++  --   1. every COMBATANT GAMEPLAY field is required byte-identical across the
++  --      change -- identity, HP, all six statistics, statuses, mark, AI and
++  --      limit, per slot, by name. That is the inherited obligation, intact;
++  --   2. the whole-model difference is still taken and CLASSIFIED by address,
++  --      so a byte that belongs to no field cannot hide;
++  --   3. an AUTONOMOUS CONTROL INTERVAL of the same length, with no gesture at
++  --      all, establishes that the scheduler-owned bytes move anyway. Without
++  --      that control, "those offsets are allowed to change" would be an
++  --      assumption; with it, it is a measurement.
++  local GAMEPLAY = {}
++  for _, n in ipairs(CB_ARRAYS) do
++    if n ~= "cb_init" and n ~= "cb_tie" then GAMEPLAY[#GAMEPLAY + 1] = n end
++  end
++
++  local function gameplaySnapshot()
++    local out = {}
++    for s = 0, CB_MAX - 1 do
++      out[s] = {}
++      for _, n in ipairs(GAMEPLAY) do out[s][n] = H.u8(n, s) end
++    end
++    return out
++  end
++
++  local function checkGameplayPreserved(tag, before)
++    local moved = 0
++    for s = 0, CB_MAX - 1 do
++      for _, n in ipairs(GAMEPLAY) do
++        if H.u8(n, s) ~= before[s][n] then
++          moved = moved + 1
++          H.check(false,
++                  tag .. "-gameplay-" .. n .. "-" .. s .. ": " ..
++                  H.u8(n, s) .. " was " .. before[s][n])
++        end
++      end
++    end
++    H.check(moved == 0,
++            tag .. "-gameplay-preserved: " .. moved ..
++            " combatant gameplay field(s) changed")
++    return moved
++  end
++
++  -- **THE AUTONOMOUS CONTROL HAD TO BE A COMPLETED TURN, NOT IDLE FRAMES,
++  -- AND THE FIRST VERSION OF IT MEASURED NOTHING.** Forty frames with no
++  -- input changed **zero** model bytes -- measured, and correct: with a party
++  -- actor waiting, the scheduler is parked in ACTIVE and has nothing to do
++  -- until the turn is consumed. So the control interval now CONSUMES a turn
++  -- through the controller and lets the next one be granted, which is the
++  -- progression this classification is about. A control that cannot move the
++  -- thing it is controlling for proves nothing -- 020-G §4's rule, reached
++  -- here by failing first.
++  local autoBefore = modelBytes()
++  for _ = 1, 8 do
++    if H.u8("bt_cmd") == 0 then break end
++    H.press("up")
++  end
++  H.press("a")                           -- ATTACK -> targeting
++  H.press("a")                           -- dispatch
++  for _ = 1, 160 do
++    H.wait(1)
++    local ph = H.u8("bt_phase")
++    if ph ~= BT_PHASE_ANIM and ph ~= BT_PHASE_TARGET then break end
++  end
++  local progressed = waitForOwnedTurn("env-autonomous")
++  local autoDiff = diffOffsets(autoBefore, modelBytes())
++  H.check(progressed ~= nil,
++          "env-autonomous-progressed: the round did not grant another turn " ..
++          "after a confirmed action, so the control interval is not a " ..
++          "progression")
++  H.check(#autoDiff > 0,
++          "env-autonomous-control: the model did not change at all across a " ..
++          "completed turn, so 'the scheduler progresses by itself' is " ..
++          "unproven and the classification below would be untested")
++  local autonomous = {}
++  for _, o in ipairs(autoDiff) do autonomous[o] = true end
++  H.meta("autonomous_offsets", #autoDiff)
++
++  local gameBefore = gameplaySnapshot()
+   local beforeEnv = modelBytes()
+   local wasEnv = H.u8("bt_sel") & 0x0F
++  waitMenuPhase("env-gesture")
+   H.check(nextEnvironment(), "env-recomposed: the environment change never "
+           .. "settled")
+   H.check((H.u8("bt_sel") & 0x0F) ~= wasEnv,
+@@ -377,9 +705,17 @@ H.run(function()
+           ", so this check asserted nothing")
+   local afterEnv = modelBytes()
+   local envDiff = diffOffsets(beforeEnv, afterEnv)
+-  H.check(#envDiff == 0,
+-          "env-preserves-model: an environment change wrote " .. #envDiff ..
+-          " model byte(s) at offset(s) {" .. listStr(envDiff) .. "}")
++  checkGameplayPreserved("env", gameBefore)
++  local outside = {}
++  for _, o in ipairs(envDiff) do
++    if not autonomous[o] then outside[#outside + 1] = o end
++  end
++  H.check(#outside == 0,
++          "env-preserves-model: an environment change wrote " .. #outside ..
++          " model byte(s) at offset(s) {" .. listStr(outside) ..
++          "} that ordinary play does not touch; the whole difference was {" ..
++          listStr(envDiff) .. "} and the autonomous set was {" ..
++          listStr(autoDiff) .. "}")
+   H.check((H.u8("bt_flags") & BT_F_NEWFORM) == 0,
+           "env-no-formation-signal: SELECT raised BT_F_NEWFORM, so the two " ..
+           "selectors would be indistinguishable")
+@@ -389,17 +725,12 @@ H.run(function()
+   -- Walk the whole cycle and re-check the model after every change. The
+   -- cycle returns to the starting formation, which is the shared-definition
+   -- case at its strongest: the incoming formation is one already seen.
+-  local partyBefore = {}
+-  for i = 0, PTY_MAX - 1 do
+-    partyBefore[i] = {}
+-    for _, n in ipairs(CB_ARRAYS) do
+-      partyBefore[i][n] = H.u8(n, i)
+-    end
+-  end
++  local partyBefore = gameplaySnapshot()
+ 
+   local seenForms, changes = {}, 0
+   local startForm = H.u8("bt_sel") >> 4
+   for _ = 1, 5 do
++    waitMenuPhase("form-gesture-" .. changes)
+     H.check(nextFormation(),
+             "form-recomposed-" .. changes .. ": the formation change never " ..
+             "settled")
+@@ -408,20 +739,64 @@ H.run(function()
+     seenForms[form] = true
+     local tag = "form" .. form
+     checkEnemies(tag)
++    -- **THE RECOMPOSITION BOUNDARY IS NOT THE ROUND BOUNDARY.** A replaced
++    -- formation settles its scene several frames before the scheduler has
++    -- seeded, rolled, sorted and published a new round; judging the scalars
++    -- or the order in between reads a half-built round. §6.3 asks for the
++    -- relevant lifecycle boundary and this is it.
++    local formActor = waitForOwnedTurn(tag)
++    H.check(formActor ~= nil,
++            tag .. "-actor-republished: no actor was granted a turn after " ..
++            "the formation replacement")
+     checkScalars(tag)
+-    -- **THE PARTY IS PRESERVED, BYTE FOR BYTE.** Nothing here can prove it
+-    -- was not simply re-derived -- the values would be identical either way
+-    -- while no mechanic writes a party `cb_*` field -- and
+-    -- `break_combat_party_rederived.py` is the control that distinguishes
++    -- **THE PARTY'S GAMEPLAY STATE IS PRESERVED, BYTE FOR BYTE.** Nothing
++    -- here can prove it was not simply re-derived -- the values would be
++    -- identical either way while no mechanic writes a party `cb_*` field --
++    -- and `break_combat_party_rederived.py` is the control that distinguishes
+     -- them, with an injected value, instrumented. This is the observable
+     -- half.
++    --
++    -- **INITIATIVE AND THE TIE KEY ARE DELIBERATELY NOT IN THIS COMPARISON,
++    -- AND NOT BECAUSE THEY MOVED.** 022-E.3-R §6.3 requires the opposite
++    -- obligation for them: a formation replacement must INVALIDATE the
++    -- obsolete round and construct a fresh one, which is asserted below. A
++    -- preservation check over `cb_init` would require the engine to carry a
++    -- dead round's rolls forward -- the behaviour §6.3 forbids.
++    --
++    -- **`cb_flags` IS COMPARED WITH ITS ROUND BITS MASKED, AND ONLY HERE.**
++    -- Measured: slot 3 held flags 21 (LIVE|ALIVE|ACTED) before the first
++    -- replacement, because the control interval above consumed its turn, and
++    -- 5 (LIVE|ALIVE) afterwards. Requiring byte equality would require the
++    -- engine to carry a dead round's completion forward -- the exact
++    -- behaviour §6.3 requires INVALIDATED, and which
++    -- `-completion-invalidated` asserts positively two lines below. The
++    -- gameplay bits (LIVE, ENEMY, ALIVE) are still compared exactly, and the
++    -- ENVIRONMENT comparison stays strict: there nothing may change at all.
++    local ROUND_BITS = CB_F_ACTED | CB_F_REVIVED
+     for i = 0, PTY_MAX - 1 do
+-      for _, n in ipairs(CB_ARRAYS) do
+-        H.check(H.u8(n, i) == partyBefore[i][n],
++      for _, n in ipairs(GAMEPLAY) do
++        local got, was = H.u8(n, i), partyBefore[i][n]
++        if n == "cb_flags" then
++          got = got & ~ROUND_BITS
++          was = was & ~ROUND_BITS
++        end
++        H.check(got == was,
+                 tag .. "-party-preserved-" .. n .. "-" .. i .. ": " ..
+-                H.u8(n, i) .. " was " .. partyBefore[i][n])
++                got .. " was " .. was ..
++                (n == "cb_flags" and " (round bits masked)" or ""))
+       end
+     end
++    -- ---- §6.3: obsolete round invalidated, fresh round constructed ----
++    -- No combatant may carry a completion from the replaced round, and the
++    -- published order must be the one derived from the NEW rolls.
++    local acted = 0
++    for s = 0, CB_MAX - 1 do
++      if (H.u8("cb_flags", s) & CB_F_ACTED) ~= 0 then acted = acted + 1 end
++    end
++    H.check(acted == 0,
++            tag .. "-completion-invalidated: " .. acted .. " combatant(s) " ..
++            "still carry the ACTED bit from the replaced round")
++    checkInitiative(tag)
+     H.check((H.u8("bt_flags") & BT_F_NEWFORM) == 0,
+             tag .. "-signal-consumed: BT_F_NEWFORM is still set after the " ..
+             "replacement, so a later environment change would wipe the " ..
+@@ -441,6 +816,10 @@ H.run(function()
+   -- because 022-C §6.3 did NOT adopt Candidate B's four-frame synthetic
+   -- resolve window: M2-F.1 has no action resolution to put in it, so the
+   -- accepted duration must be restored exactly rather than approximately.
++  local animActor = waitForOwnedTurn("anim")
++  H.check(animActor ~= nil,
++          "anim-turn-owned: no party actor owned a turn before the " ..
++          "demonstration dispatch, so every press below would be refused")
+   for _ = 1, 8 do
+     if H.u8("bt_cmd") == 0 then break end
+     H.press("up")
+@@ -495,13 +874,21 @@ H.run(function()
+   end
+ 
+   -- The model must be untouched by a whole dispatch: no mechanic exists.
+-  checkEnemies("after-anim")
++  checkEnemies("after-anim", true)
++  waitForOwnedTurn("after-anim")
+   checkScalars("after-anim")
++  checkInitiative("after-anim")
+   H.check(H.u8("rng_calls") == 0,
+           "after-anim-rng-unused: rng_calls is " .. H.u8("rng_calls") ..
+           " after a dispatch; nothing may draw yet")
+ 
+   -- ==================== EXIT AND EXPLORATION RESTORATION =================
++  -- **START IS MENU-ONLY AND THAT SCOPE IS RETAINED, NOT WIDENED.** §6.4:
++  -- `cb_diag_request` compares `bt_phase` against the command menu, exactly
++  -- as `bt_input` did at `6571598`. The gesture is delivered in that phase
++  -- rather than the harness asserting a wider authority than the engine has
++  -- ever had.
++  waitMenuPhase("combat-exit-gesture")
+   H.press("start")
+   local back = false
+   for _ = 1, 400 do

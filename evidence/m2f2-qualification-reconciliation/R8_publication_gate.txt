@@ -1,0 +1,30 @@
+R8 -- PUBLICATION-AUTHORIZATION GATE
+==========================================================================
+
+--- self-test (the gate's own discrimination)
+  [OK ] an absent record authorizes nothing
+  [OK ] a revision with no assignment named is not authorized
+  [OK ] naming a branch rather than a revision is not authorization
+  [OK ] a grant OUTSIDE the authorized section does not count
+  [OK ] a revision named beside its assignment INSIDE the authorized section is authorized
+  [OK ] a NONCONFORMANCE record is not a grant -- the defect this case exists for, measured on the first version of this gate
+
+6 of 6 self-test case(s) pass
+  exit 0
+
+--- the nonconforming revision must be REFUSED
+REFUSED: publication of 275a771427fd to refs/heads/m2f-combatant-state is not authorized.
+  docs/PUBLICATION_AUTHORIZATION.md does not name that revision beside an
+  authorizing assignment. Publication is reserved to Headquarters;
+  obtain authorization and record it there before pushing.
+  exit 1  (1 = refused, which is correct: the record lists it as a NONCONFORMANCE, never as a grant)
+
+--- an unrelated revision is refused too
+REFUSED: publication of e8806a705c6c to refs/heads/m2f-combatant-state is not authorized.
+  docs/PUBLICATION_AUTHORIZATION.md does not name that revision beside an
+  authorizing assignment. Publication is reserved to Headquarters;
+  obtain authorization and record it there before pushing.
+  exit 1
+
+--- hook installation (local only; .git/hooks is not version controlled)
+installed /local/home/paulcoh/workplace/jrpg-engine/.git/hooks/pre-push

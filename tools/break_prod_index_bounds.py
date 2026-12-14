@@ -23,10 +23,16 @@ VALUE = """        lda cb_order, y
         bcs round_done"""
 
 
+#: `run_nc_production.py` names the module explicitly; `isolated_build.sh`
+#: runs a patch with NO arguments from the worktree root, so the production
+#: module is the default. Both callers reach the same source.
+DEFAULT = "src/world/combat_sched.s"
+
+
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) > 2:
         raise SystemExit(__doc__)
-    p = pathlib.Path(sys.argv[1])
+    p = pathlib.Path(sys.argv[1] if len(sys.argv) == 2 else DEFAULT)
     t = p.read_text()
     for name, anchor, repl in (
             ("the cursor bound", CURSOR,

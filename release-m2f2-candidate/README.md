@@ -84,9 +84,9 @@ mechanism working, not a balance decision.
 | ROM | `jrpg-engine-demo.nes` |
 | **SHA-256** | `4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85` |
 | production-source revision | `e5b4bd3` |
-| package revision | `018a850d984ded71af4f1f8a7c7ad4694719aa02` |
+| package revision | `e8806a705c6c48d7dc61fbaebcceefdfe34fac35` |
 | build manifest | `jrpg-engine-demo-manifest.json` |
-| working tree | **clean** |
+| working tree | **has uncommitted changes** at packaging time |
 
 To rebuild from source:
 
@@ -151,6 +151,94 @@ Each is attributed by the **ROM hash its own run recorded**.
 
 | file | what it shows |
 |---|---|
+| `world-battle-accepted-battle-cavern-colossus.png` | |
+| `world-battle-accepted-battle-cavern-grubs.png` | |
+| `world-battle-accepted-battle-cavern-mixed.png` | |
+| `world-battle-accepted-battle-cavern-warden.png` | |
+| `world-battle-accepted-battle-meadow-colossus.png` | |
+| `world-battle-accepted-battle-meadow-grubs.png` | |
+| `world-battle-accepted-battle-meadow-mixed.png` | |
+| `world-battle-accepted-battle-meadow-warden.png` | |
+| `world-battle-accepted-battle-menu.png` | |
+| `world-battle-accepted-battle-returned.png` | |
+| `world-battle-accepted-battle-targeting.png` | |
+| `world-battle-accepted-iface-ability.png` | |
+| `world-battle-accepted-iface-all-ally.png` | |
+| `world-battle-accepted-iface-all-enemy.png` | |
+| `world-battle-accepted-iface-animation.png` | |
+| `world-battle-accepted-iface-command-briar.png` | |
+| `world-battle-accepted-iface-command-rowan.png` | |
+| `world-battle-accepted-iface-command-sable.png` | |
+| `world-battle-accepted-iface-command-wren.png` | |
+| `world-battle-accepted-iface-restored.png` | |
+| `world-battle-accepted-iface-single-again.png` | |
+| `world-battle-accepted-iface-single-only-cursor.png` | |
+| `world-battle-accepted-iface-target-ally.png` | |
+| `world-battle-accepted-iface-target-colossus.png` | |
+| `world-battle-accepted-iface-target-small.png` | |
+| `world-battle-accepted-iface-target-warden.png` | |
+| `world-battle-battle-cavern-colossus.png` | |
+| `world-battle-battle-cavern-grubs.png` | |
+| `world-battle-battle-cavern-mixed.png` | |
+| `world-battle-battle-cavern-warden.png` | |
+| `world-battle-battle-meadow-colossus.png` | |
+| `world-battle-battle-meadow-grubs.png` | |
+| `world-battle-battle-meadow-mixed.png` | |
+| `world-battle-battle-meadow-warden.png` | |
+| `world-battle-battle-menu.png` | |
+| `world-battle-battle-returned.png` | |
+| `world-battle-battle-targeting.png` | |
+| `world-battle-candb-battle-cavern-colossus.png` | |
+| `world-battle-candb-battle-cavern-grubs.png` | |
+| `world-battle-candb-battle-cavern-mixed.png` | |
+| `world-battle-candb-battle-cavern-warden.png` | |
+| `world-battle-candb-battle-meadow-colossus.png` | |
+| `world-battle-candb-battle-meadow-grubs.png` | |
+| `world-battle-candb-battle-meadow-mixed.png` | |
+| `world-battle-candb-battle-meadow-warden.png` | |
+| `world-battle-candb-battle-menu.png` | |
+| `world-battle-candb-battle-returned.png` | |
+| `world-battle-candb-battle-targeting.png` | |
+| `world-battle-candb-iface-ability.png` | |
+| `world-battle-candb-iface-all-ally.png` | |
+| `world-battle-candb-iface-all-enemy.png` | |
+| `world-battle-candb-iface-animation.png` | |
+| `world-battle-candb-iface-command-briar.png` | |
+| `world-battle-candb-iface-command-rowan.png` | |
+| `world-battle-candb-iface-command-sable.png` | |
+| `world-battle-candb-iface-command-wren.png` | |
+| `world-battle-candb-iface-restored.png` | |
+| `world-battle-candb-iface-single-again.png` | |
+| `world-battle-candb-iface-single-only-cursor.png` | |
+| `world-battle-candb-iface-target-ally.png` | |
+| `world-battle-candb-iface-target-colossus.png` | |
+| `world-battle-candb-iface-target-small.png` | |
+| `world-battle-candb-iface-target-warden.png` | |
+| `world-battle-iface-ability.png` | |
+| `world-battle-iface-all-ally.png` | |
+| `world-battle-iface-all-enemy.png` | |
+| `world-battle-iface-animation.png` | |
+| `world-battle-iface-command-briar.png` | |
+| `world-battle-iface-command-rowan.png` | |
+| `world-battle-iface-command-sable.png` | |
+| `world-battle-iface-command-wren.png` | |
+| `world-battle-iface-restored.png` | |
+| `world-battle-iface-single-again.png` | |
+| `world-battle-iface-single-only-cursor.png` | |
+| `world-battle-iface-target-ally.png` | |
+| `world-battle-iface-target-colossus.png` | |
+| `world-battle-iface-target-small.png` | |
+| `world-battle-iface-target-warden.png` | |
+| `world-combat-combat-animation.png` | |
+| `world-combat-combat-entry.png` | |
+| `world-combat-combat-environment-changed.png` | |
+| `world-combat-combat-exploration-restored.png` | |
+| `world-combat-combat-exploration.png` | |
+| `world-combat-combat-formation-0.png` | |
+| `world-combat-combat-formation-1.png` | |
+| `world-combat-combat-formation-2.png` | |
+| `world-combat-combat-formation-3.png` | |
+| `world-combat-combat-targeting.png` | |
 | `world-overlay-overlay-battle-composed.png` | |
 | `world-overlay-overlay-battle-recomposed.png` | |
 

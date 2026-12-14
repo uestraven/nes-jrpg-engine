@@ -53,11 +53,29 @@ exit 0
 """
 
 
+#: Only this section grants authority. Everything after the next heading --
+#: including the nonconformance table -- is a RECORD, not a grant.
+SECTION = "## Authorized revisions"
+
+
 def authorized(rev, text=None):
-    """True when `rev` is named beside an assignment identifier."""
+    """True when `rev` is named beside an assignment identifier, IN THE
+    AUTHORIZED SECTION.
+
+    **THE SECTION BOUND IS THE WHOLE CHECK AND THE FIRST VERSION LACKED IT.**
+    Measured: `275a771…` is named in the nonconformance table beside the
+    assignment that forbade publishing it, so a whole-file search reported it
+    as AUTHORIZED -- the record of a violation read as a permission. A gate
+    that cannot tell "this was published without authority" from "this may be
+    published" is worse than no gate, because it reports approval.
+    """
     if text is None:
         text = RECORD.read_text() if RECORD.exists() else ""
-    for line in text.splitlines():
+    if SECTION not in text:
+        return False
+    body = text.split(SECTION, 1)[1]
+    body = re.split(r"^##\s", body, maxsplit=1, flags=re.M)[0]
+    for line in body.splitlines():
         if rev.lower() in line.lower() and re.search(r"\b0\d{2}-[A-Z]", line):
             return True
     return False
@@ -87,8 +105,15 @@ def main():
              "a revision with no assignment named is not authorized"),
             ("- 022-E.3-R authorizes the branch\n", False,
              "naming a branch rather than a revision is not authorization"),
-            (f"- `{rev}` -- authorized for publication by 022-E.3-R\n", True,
-             "a revision named beside its assignment is authorized"),
+            (f"- `{rev}` -- authorized for publication by 022-E.3-R\n", False,
+             "a grant OUTSIDE the authorized section does not count"),
+            (SECTION + f"\n\n- `{rev}` -- authorized by 022-E.3-R\n", True,
+             "a revision named beside its assignment INSIDE the authorized "
+             "section is authorized"),
+            (SECTION + "\n\n*(none)*\n\n## Published without authorization\n"
+             + f"\n| `{rev}` | ref | 022-E.3 | nonconformance |\n", False,
+             "a NONCONFORMANCE record is not a grant -- the defect this case "
+             "exists for, measured on the first version of this gate"),
         ]
         bad = 0
         for text, want, what in cases:

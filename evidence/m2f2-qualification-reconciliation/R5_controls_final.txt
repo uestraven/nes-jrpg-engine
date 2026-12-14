@@ -1,0 +1,46 @@
+R5 -- DISCRIMINATION FOR THE RECONCILED ASSERTIONS
+==========================================================================
+
+CONTROL: enemy_to_party  (break_prod_enemy_to_party.py -> world-combat)
+  an enemy actor published into a party-owned turn -- the §6.1 ownership obligation that replaced `act_actor == $FF`
+========================================================================
+  built: :...
+  item exit 1, 6 failing check(s)
+    FAIL env-autonomous-ready: no scheduled party turn became owned within 600 frames (phase=2 stage=$40 act_actor=5)
+    FAIL env-autonomous-progressed: the round did not grant another turn after a confirmed action, so the control interval is not a progression
+    FAIL after-anim-ready: no scheduled party turn became owned within 600 frames (phase=2 stage=$40 act_actor=7)
+    FAIL env-autonomous-ready: no scheduled party turn became owned within 600 frames (phase=2 stage=$40 act_actor=5)
+    FAIL env-autonomous-progressed: the round did not grant another turn after a confirmed action, so the control interval is not a progression
+    FAIL after-anim-ready: no scheduled party turn became owned within 600 frames (phase=2 stage=$40 act_actor=7)
+  => enemy_to_party: DISCRIMINATING
+
+========================================================================
+SUMMARY -- READ THE PER-CONTROL HALVES ABOVE, NOT THIS LINE
+========================================================================
+  enemy_to_party       DISCRIMINATING
+
+  1 of 1 discriminating
+
+--- the first attempt, preserved: the attribution was mine, not the oracle's
+  item exit 1, 27 failing check(s)
+  => no_invalidation: DISCRIMINATING
+  item exit 1, 6 failing check(s)
+  => enemy_to_party: FAILED, BUT NOT ATTRIBUTED -- no failure named 'presentation-actor'
+
+--- no_invalidation, from the first sweep
+  built: :...
+  item exit 1, 27 failing check(s)
+    FAIL form1-completion-invalidated: 1 combatant(s) still carry the ACTED bit from the replaced round
+    FAIL form1-initiative-rolled-4: cb_init is 0, which is the cleared value -- no initiative was rolled for an eligible combatant
+    FAIL form1-initiative-rolled-5: cb_init is 0, which is the cleared value -- no initiative was rolled for an eligible combatant
+    FAIL form1-initiative-rolled-6: cb_init is 0, which is the cleared value -- no initiative was rolled for an eligible combatant
+    FAIL form1-order-derived: cb_order is {3,5,1,4,7,2,0,6} and the order derived from cb_flags, cb_init and cb_tie is {3,1,2,0,4,5,6} followed by the end sentinel
+    FAIL form2-completion-invalidated: 1 combatant(s) still carry the ACTED bit from the replaced round
+    FAIL form2-initiative-rolled-4: cb_init is 0, which is the cleared value -- no initiative was rolled for an eligible combatant
+    FAIL form2-order-derived: cb_order is {3,5,1,4,7,2,0,6} and the order derived from cb_flags, cb_init and cb_tie is {3,1,2,0,4} followed by the end sentinel
+  => no_invalidation: DISCRIMINATING
+
+--- index_bounds: MEASURED NOT APPLICABLE (see tools/run_reconciliation_controls.py NOT_APPLICABLE)
+  built: :...
+  item exit 0, 0 failing check(s)
+  => index_bounds: NOT DISCRIMINATING -- the item PASSED

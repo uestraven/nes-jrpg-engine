@@ -47,16 +47,38 @@ CONTROLS = {
         "completion-invalidated",
         "a formation replacement that does not invalidate the obsolete round "
         "-- the §6.3 obligation the reconciled formation block added"),
+    # **THE ATTRIBUTION WAS WRONG FIRST AND THE ORACLE WAS NOT.** This control
+    # was expected to be named by `-presentation-actor`; measured, the item
+    # fails six checks and names `-ready` -- `act_actor=5` and `act_actor=7`
+    # with the stage ACTIVE and the phase MENU, i.e. an ENEMY slot holding a
+    # turn the party interface is waiting for. That is readiness condition 2
+    # ("act_actor names a PARTY slot") refusing it, which is exactly the
+    # obligation that replaced `act_actor == $FF`, so the expectation moved to
+    # the assertion that actually sees the defect rather than the one I
+    # guessed. `-presentation-actor` cannot fire, because it is guarded on
+    # `actor < PTY_MAX` and an enemy actor is not.
     "enemy_to_party": (
         "break_prod_enemy_to_party.py", "world", "world-combat",
-        "presentation-actor",
-        "an enemy actor published into the party-indexed presentation -- the "
-        "§6.1 ownership obligation that replaced `act_actor == $FF`"),
+        "ready: no scheduled party turn became owned",
+        "an enemy actor published into a party-owned turn -- the §6.1 "
+        "ownership obligation that replaced `act_actor == $FF`"),
+}
+
+#: **MEASURED NOT APPLICABLE, AND RETAINED WITH ITS REASON RATHER THAN
+#: DELETED.** A control that does not fire is a result about reachability --
+#: but only once the reason is measured, which is why it was run first.
+NOT_APPLICABLE = {
     "index_bounds": (
-        "break_prod_index_bounds.py", "world", "world-combat",
-        "order-derived",
-        "an unbounded order index, against the INDEPENDENTLY DERIVED order "
-        "that replaced the identity-permutation expectation"),
+        "break_prod_index_bounds.py", "world-combat",
+        "The patch applied and the ROM built, and the item passed with 0 "
+        "failing checks. Removing both order-index bounds only changes "
+        "behaviour when `cb_order` HOLDS an invalid entry, and in ordinary "
+        "play every entry the scheduler writes is a valid slot -- so the "
+        "defect is unreachable without injecting one, which is instrumented "
+        "work an authentic item may not do. Its discrimination is retained at "
+        "`qualify_production_scheduler.py` S12, where the entries are driven "
+        "directly and it DID discriminate (022-E.3 work package B). This is "
+        "defence in depth, not a weak oracle."),
 }
 
 

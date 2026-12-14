@@ -1,0 +1,28 @@
+QF01-QF18 MATRIX -- TOTALS DERIVED FROM THE TABLE
+======================================================================
+
+  identifier-shaped rows found      18
+  rows with a classifiable verdict  18
+  missing identifiers               0 
+  duplicated identifiers            0 
+  identifiers outside the range     0 
+
+  PASS      18
+  FAIL       0
+  BLOCKED    0
+
+VERDICT: the matrix is complete and every verdict is classifiable
+I01-I42 MATRIX -- TOTALS DERIVED FROM THE TABLE
+======================================================================
+
+  identifier-shaped rows found      42
+  rows with a classifiable verdict  42
+  missing identifiers               0 
+  duplicated identifiers            0 
+  identifiers outside the range     0 
+
+  PASS      42
+  FAIL       0
+  BLOCKED    0
+
+VERDICT: the matrix is complete and every verdict is classifiable

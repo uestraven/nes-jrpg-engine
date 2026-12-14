@@ -1,0 +1,20 @@
+R7 -- REGRESSION PRESERVATION
+==========================================================================
+
+  discovered identities  1430  (protected baseline 1,430)
+  identity set difference against the E.3 final list:
+    none -- the inventory is byte-identical
+
+--- the host suite, which is what reads the control drivers and patches
+Ran 692 tests in 7.247s
+
+OK
+
+    JRPG_QUICK_EFFECTIVE=False
+
+--- the control anchors, which apply every patch to a copy of the sources
+...............
+----------------------------------------------------------------------
+Ran 15 tests in 1.537s
+
+OK

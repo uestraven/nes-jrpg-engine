@@ -1,0 +1,42 @@
+========================================================================
+CONTROL: no_invalidation  (break_prod_no_invalidation.py -> world-combat)
+  a formation replacement that does not invalidate the obsolete round -- the §6.3 obligation the reconciled formation block added
+========================================================================
+  built: :...
+  item exit 1, 27 failing check(s)
+    FAIL form1-completion-invalidated: 1 combatant(s) still carry the ACTED bit from the replaced round
+    FAIL form1-initiative-rolled-4: cb_init is 0, which is the cleared value -- no initiative was rolled for an eligible combatant
+    FAIL form1-initiative-rolled-5: cb_init is 0, which is the cleared value -- no initiative was rolled for an eligible combatant
+    FAIL form1-initiative-rolled-6: cb_init is 0, which is the cleared value -- no initiative was rolled for an eligible combatant
+    FAIL form1-order-derived: cb_order is {3,5,1,4,7,2,0,6} and the order derived from cb_flags, cb_init and cb_tie is {3,1,2,0,4,5,6} followed by the end sentinel
+    FAIL form2-completion-invalidated: 1 combatant(s) still carry the ACTED bit from the replaced round
+    FAIL form2-initiative-rolled-4: cb_init is 0, which is the cleared value -- no initiative was rolled for an eligible combatant
+    FAIL form2-order-derived: cb_order is {3,5,1,4,7,2,0,6} and the order derived from cb_flags, cb_init and cb_tie is {3,1,2,0,4} followed by the end sentinel
+  => no_invalidation: DISCRIMINATING
+========================================================================
+CONTROL: enemy_to_party  (break_prod_enemy_to_party.py -> world-combat)
+  an enemy actor published into the party-indexed presentation -- the §6.1 ownership obligation that replaced `act_actor == $FF`
+========================================================================
+  built: :...
+  item exit 1, 6 failing check(s)
+    FAIL env-autonomous-ready: no scheduled party turn became owned within 600 frames (phase=2 stage=$40 act_actor=5)
+    FAIL env-autonomous-progressed: the round did not grant another turn after a confirmed action, so the control interval is not a progression
+    FAIL after-anim-ready: no scheduled party turn became owned within 600 frames (phase=2 stage=$40 act_actor=7)
+    FAIL env-autonomous-ready: no scheduled party turn became owned within 600 frames (phase=2 stage=$40 act_actor=5)
+    FAIL env-autonomous-progressed: the round did not grant another turn after a confirmed action, so the control interval is not a progression
+    FAIL after-anim-ready: no scheduled party turn became owned within 600 frames (phase=2 stage=$40 act_actor=7)
+  => enemy_to_party: FAILED, BUT NOT ATTRIBUTED -- no failure named 'presentation-actor'
+========================================================================
+CONTROL: index_bounds  (break_prod_index_bounds.py -> world-combat)
+  an unbounded order index, against the INDEPENDENTLY DERIVED order that replaced the identity-permutation expectation
+========================================================================
+  THE PATCH DID NOT APPLY -- stale anchor
+
+========================================================================
+SUMMARY -- READ THE PER-CONTROL HALVES ABOVE, NOT THIS LINE
+========================================================================
+  no_invalidation      DISCRIMINATING
+  enemy_to_party       FAILED, BUT NOT ATTRIBUTED -- no failure named 'presentation-actor'
+  index_bounds         THE PATCH DID NOT APPLY
+
+  1 of 3 discriminating

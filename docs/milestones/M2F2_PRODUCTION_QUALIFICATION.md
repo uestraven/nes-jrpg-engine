@@ -24,8 +24,9 @@ read.
 | protected M2-F.1 ROM | `d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe`, unchanged |
 | clean-build reproduction | an isolated build of `e5b4bd3` reproduces the ROM, PRG and CHR **byte-identically** |
 | regression gate | see §6 |
-| negative controls | **29 of 29 NC objectives reconciled, nothing unproven**; 11 production controls all discriminating |
-| acceptance matrix | **QF01–QF18**, see §7; **I01–I42** retained and reconciled |
+| negative controls | **29 of 29 NC objectives reconciled, nothing unproven**; 11 production controls all discriminating; 2 reconciliation controls discriminating, 1 measured not applicable |
+| independent emulator | **3 of 3 inherited items, 1,172 checks, 0 failed** — after the 022-E.3-R reconciliation; the first run's 118 failures are preserved |
+| acceptance matrix | **QF01–QF18: 18 PASS**, see §7; **I01–I42** retained and reconciled |
 
 ---
 
@@ -39,11 +40,14 @@ qualifies the functional behaviour against independently derived expected
 state, runs the complete regression gate under the corrected subtest-aware
 recorder, and reconciles every identifier.
 
-**What it does not claim is independent-emulator agreement for these exact
-bytes.** §6.4 records that plainly rather than quietly: the Mesen items are
-inherited coverage, they were last executed against an earlier ROM, and this
-document does not quote a figure from that run as though it described this
-build.
+**Independent-emulator agreement was the one thing this qualification could
+not claim when it was first submitted, and it is now established.** §6.3
+records the first run verbatim — two inherited items failing 118 checks — and
+assignment **022-E.3-R** authorized their reconciliation; the result is
+3 of 3 items passing 1,172 checks against this exact ROM, recorded in
+`M2F2_MESEN_RECONCILIATION.md`. **The failures are preserved rather than
+erased**, because what they showed is worth keeping: inherited coverage can
+encode a superseded contract and read as a defect report.
 
 ---
 
@@ -568,9 +572,16 @@ weakening or semantically replacing an inherited test without separate
 Headquarters approval, and §11 makes that a stopping condition. **No Mesen
 harness has been modified.** A disposition request is at §9.
 
-Consequently **QF03 is BLOCKED, not PASS**, and this qualification is
-therefore **not unconditional** (§8's instruction). The failing output is
-retained verbatim at `E3_mesen_battle_items.txt`.
+Consequently **QF03 was BLOCKED at the close of 022-E.3**, and this
+qualification was **not unconditional**. The failing output is retained
+verbatim at `E3_mesen_battle_items.txt`.
+
+> **RESOLVED BY 022-E.3-R.** Headquarters authorized the reconciliation; the
+> two harnesses now assert M2-F.2's contract, all three items pass with 1,172
+> checks and 0 failures against this same ROM, and **no assertion was removed
+> or weakened** — 118 of 118 occurrences are ledgered, 0 classified as a
+> production defect. QF03 is **PASS**. See
+> `docs/milestones/M2F2_MESEN_RECONCILIATION.md`.
 
 **And nothing here is evidence of a production defect.** START's menu-only
 scope is not new — `6571598`'s `bt_input` already handled START in the menu
@@ -592,7 +603,7 @@ Totals are derived programmatically by
 |---|---|---|---|---|---|---|---|---|
 | QF01 | The production source revision is identified and nothing in `src/`, `config/` or the `Makefile` has moved since | `git diff` over the three trees; artifact hashing | `4e186eeb…` | host-verified | an empty diff and one named revision | `e5b4bd3`; `git diff e5b4bd3 HEAD -- src/ config/ Makefile` empty | **PASS** | the evidence revision is deliberately later; a document cannot name its own commit |
 | QF02 | A clean build of that revision reproduces the designated candidate | isolated detached-worktree build via `tools/isolated_build.sh` | `4e186eeb…` | host-verified | byte-identical ROM, PRG and CHR | all three byte-identical; manifest differs only in the embedded commit identifier | **PASS** | `build_id` tracks the commit by design (CLAUDE.md §8); an earlier delivered manifest misdescribed its provenance and that is recorded, not erased |
-| QF03 | No inherited coverage removed, weakened or semantically replaced without approval, and inherited coverage still executes | gate set algebra; re-execution of three inherited Mesen battle items | `4e186eeb…` | host-verified + independent | inherited items execute and agree | gate: 29 added / 1 removed, the removal a Headquarters-approved semantic replacement. **Mesen: `world-overlay` passes; `world-battle` and `world-combat` FAIL, 128 checks of 1,145** | **BLOCKED** | correcting those items would semantically replace inherited independent-emulator coverage; **disposition requested, §9**. No harness modified |
+| QF03 | No inherited coverage removed, weakened or semantically replaced without approval, and inherited coverage still executes | gate set algebra; re-execution of three inherited Mesen battle items; after 022-E.3-R, their authorized reconciliation | `4e186eeb…` | host-verified + independent | inherited items execute and agree | gate: 29 added / 1 removed, the removal a Headquarters-approved semantic replacement. Mesen, **first run: `world-battle` and `world-combat` FAILED, 118 occurrences of 1,145 checks** — preserved, not erased. **After the 022-E.3-R reconciliation: 3 of 3 items pass, 1,172 checks, 0 failed**, every changed assertion ledgered, **0 removed or weakened** | **PASS** | was **BLOCKED** at the close of 022-E.3 and is resolved by `M2F2_MESEN_RECONCILIATION.md`; the readiness predicate exists in two copies because the shared library was outside that assignment's authorized file list |
 | QF04 | The complete production regression gate, all eleven zero-conditions, subtest-aware recorder | `make test-parallel`, 4 workers | `4e186eeb…` | host + emulation | 1,430 discovered, started, terminal, passing; zero of everything else; artifacts unchanged | **1,430 / 1,430 / 1,430 / 1,430**; 0 failures, errors, skips, expected failures, unexpected successes, missing, duplicated, unexpected, nonterminal; all six artifacts unchanged | **PASS** | parallel equivalence is established against passing runs only; the serial `make test` is retained as the reference |
 | QF05 | The generator is the specified xorshift32 and the range mapper is unbiased, measured on the shipped routine | exhaustive drive of the real `rng_candidates` path with a stubbed generator | `4e186eeb…` | emulation | zero wrong acceptance decisions and zero out-of-range results | **12,032** (bound, byte) pairs over 47 bounds: 0 wrong acceptances, 0 wrong reductions, 0 outside `[0, n)`; 64 states, 0 mismatches against the (8, 9, 23) reference; the all-zero fallback reaches the designated seed | **PASS** | exhaustive over the 47 bounds the engine can request, not all 256; R2 drives the real routine precisely because 022-E.1 qualified a transcription instead |
 | QF06 | Initiative is correct for every input and eligibility keeps its meanings | exhaustive over `(agility, raw byte)` and over all flag values | `4e186eeb…` | emulation | zero wrong values, zero outside 1..255 | **65,536** pairs, 0 wrong, 0 out of range, **5,880** saturating and **514** floored; **256** flag values with 0 wrong `participates` or `schedulable` verdicts | **PASS** | an absent slot has LIVE and ALIVE both clear, so those two checks are not independent on real data — which is why all 256 values are driven |
@@ -610,12 +621,14 @@ Totals are derived programmatically by
 | QF18 | A proposed Executive candidate exists with exact identities and a checklist of the twelve observable behaviours | an isolated candidate package with ROM, manifest, checksums, checklist and attributable captures | `4e186eeb…` | host-verified | the exact ROM hash, the source revision, twelve checklist items, and no capture from another build | `release-m2f2-candidate/`, ROM `4e186eeb…`, source revision `e5b4bd3`, **12** checklist items, **2** attributable captures, **52 excluded** as another build's frames | **PASS** | the two captures come from `world-overlay`, the one inherited Mesen item that passes; a capture from a failing item may not be cited, so there are no battle-scene frames from this ROM. **Validation may not begin before Headquarters accepts this qualification** |
 
 **Derived totals: 18 identifier rows, 18 classifiable verdicts, 0 missing, 0
-duplicated, 0 outside the range — 17 PASS, 0 FAIL, 1 BLOCKED.**
+duplicated, 0 outside the range — 18 PASS, 0 FAIL, 0 BLOCKED.**
 `F_matrix_totals.txt` carries both derivations; I01–I42 remains **42 of 42**.
 
-**This qualification is therefore conditional, and §8's instruction is
-obeyed**: one mandatory category is unresolved and no unconditional claim is
-made.
+**The totals were 17 PASS / 1 BLOCKED when this qualification was first
+submitted** and that is recorded rather than overwritten: QF03's row carries
+both the failing first run and its resolution, and §6.3 keeps the finding in
+full. Every mandatory category is now supported by evidence, so the 18/18 is
+reported without a qualifier.
 
 ---
 
@@ -744,8 +757,12 @@ output stands as evidence, QF03 is **BLOCKED**, and this qualification is
 
 ## 10. Outstanding conditions, assumptions and limitations
 
-1. **QF03 is BLOCKED** — two inherited Mesen items fail against this ROM and
-   correcting them needs Headquarters authority (§9.3).
+1. **QF03 was BLOCKED and is now PASS** — 022-E.3-R authorized the
+   reconciliation and all three inherited items pass against this ROM. What
+   remains outstanding from it is listed in
+   `M2F2_MESEN_RECONCILIATION.md` §10: the readiness predicate exists in two
+   copies, the reconciliation control driver is not anchored in the gate, and
+   the publication gate is procedural rather than technical.
 2. **D03 (ROUND_SORT) is qualified instrumented, not authentically**, under
    explicit Headquarters authorization. The stage does not survive to a frame
    boundary an unmodified controller edge can reach; D04 is the authentic
@@ -783,8 +800,10 @@ output stands as evidence, QF03 is **BLOCKED**, and this qualification is
 
 ## 11. Verdict
 
-**The M2-F.2 production implementation is technically qualified, conditionally,
-with one mandatory category BLOCKED pending a Headquarters disposition.**
+**The M2-F.2 production implementation is technically qualified.** It was
+submitted conditionally, with QF03 BLOCKED pending a Headquarters disposition;
+022-E.3-R authorized the inherited-harness reconciliation and QF03 is now
+PASS, with the original finding preserved in full.
 
 | | |
 |---|---|
@@ -795,8 +814,8 @@ with one mandatory category BLOCKED pending a Headquarters disposition.**
 | functional qualification | 5/5, 12/12, 7/7, 9/9, 4/4, 3/3, 11/11 instrumented, 15/16 authentic |
 | resources | every ratified figure matched; **zero** new RAM, zero page, overlay field or CHR |
 | timing | 0 missed deadlines; 1,308 water writes, 0 outside vertical blank, binding minimum **109** |
-| acceptance matrix | **QF01–QF18: 17 PASS, 1 BLOCKED**; I01–I42: 42 PASS |
-| independent emulator | `world-overlay` passes; **`world-battle` and `world-combat` fail on stale inherited expectations** |
+| acceptance matrix | **QF01–QF18: 18 PASS**; I01–I42: 42 PASS |
+| independent emulator | **3 of 3 inherited items, 1,172 checks, 0 failed**, after the 022-E.3-R reconciliation; the first run's 118 failures on stale inherited expectations are preserved in §6.3 |
 
 Nothing is merged, tagged or published. `main` is unmoved at `e1b17584…`, the
 accepted M2-F.1 ROM `d0f4dab7…` is untouched, and Executive validation has not
