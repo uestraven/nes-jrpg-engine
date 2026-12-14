@@ -659,15 +659,37 @@ H.run(function()
     return moved
   end
 
-  -- the autonomous control: no gesture, a comparable number of frames
+  -- **THE AUTONOMOUS CONTROL HAD TO BE A COMPLETED TURN, NOT IDLE FRAMES,
+  -- AND THE FIRST VERSION OF IT MEASURED NOTHING.** Forty frames with no
+  -- input changed **zero** model bytes -- measured, and correct: with a party
+  -- actor waiting, the scheduler is parked in ACTIVE and has nothing to do
+  -- until the turn is consumed. So the control interval now CONSUMES a turn
+  -- through the controller and lets the next one be granted, which is the
+  -- progression this classification is about. A control that cannot move the
+  -- thing it is controlling for proves nothing -- 020-G §4's rule, reached
+  -- here by failing first.
   local autoBefore = modelBytes()
-  H.wait(40)
+  for _ = 1, 8 do
+    if H.u8("bt_cmd") == 0 then break end
+    H.press("up")
+  end
+  H.press("a")                           -- ATTACK -> targeting
+  H.press("a")                           -- dispatch
+  for _ = 1, 160 do
+    H.wait(1)
+    local ph = H.u8("bt_phase")
+    if ph ~= BT_PHASE_ANIM and ph ~= BT_PHASE_TARGET then break end
+  end
+  local progressed = waitForOwnedTurn("env-autonomous")
   local autoDiff = diffOffsets(autoBefore, modelBytes())
+  H.check(progressed ~= nil,
+          "env-autonomous-progressed: the round did not grant another turn " ..
+          "after a confirmed action, so the control interval is not a " ..
+          "progression")
   H.check(#autoDiff > 0,
-          "env-autonomous-control: the model did not change at all across " ..
-          "40 frames of ordinary play, so 'the scheduler progresses by " ..
-          "itself' is unproven and the classification below would be " ..
-          "untested")
+          "env-autonomous-control: the model did not change at all across a " ..
+          "completed turn, so 'the scheduler progresses by itself' is " ..
+          "unproven and the classification below would be untested")
   local autonomous = {}
   for _, o in ipairs(autoDiff) do autonomous[o] = true end
   H.meta("autonomous_offsets", #autoDiff)
@@ -740,11 +762,28 @@ H.run(function()
     -- obsolete round and construct a fresh one, which is asserted below. A
     -- preservation check over `cb_init` would require the engine to carry a
     -- dead round's rolls forward -- the behaviour §6.3 forbids.
+    --
+    -- **`cb_flags` IS COMPARED WITH ITS ROUND BITS MASKED, AND ONLY HERE.**
+    -- Measured: slot 3 held flags 21 (LIVE|ALIVE|ACTED) before the first
+    -- replacement, because the control interval above consumed its turn, and
+    -- 5 (LIVE|ALIVE) afterwards. Requiring byte equality would require the
+    -- engine to carry a dead round's completion forward -- the exact
+    -- behaviour §6.3 requires INVALIDATED, and which
+    -- `-completion-invalidated` asserts positively two lines below. The
+    -- gameplay bits (LIVE, ENEMY, ALIVE) are still compared exactly, and the
+    -- ENVIRONMENT comparison stays strict: there nothing may change at all.
+    local ROUND_BITS = CB_F_ACTED | CB_F_REVIVED
     for i = 0, PTY_MAX - 1 do
       for _, n in ipairs(GAMEPLAY) do
-        H.check(H.u8(n, i) == partyBefore[i][n],
+        local got, was = H.u8(n, i), partyBefore[i][n]
+        if n == "cb_flags" then
+          got = got & ~ROUND_BITS
+          was = was & ~ROUND_BITS
+        end
+        H.check(got == was,
                 tag .. "-party-preserved-" .. n .. "-" .. i .. ": " ..
-                H.u8(n, i) .. " was " .. partyBefore[i][n])
+                got .. " was " .. was ..
+                (n == "cb_flags" and " (round bits masked)" or ""))
       end
     end
     -- ---- §6.3: obsolete round invalidated, fresh round constructed ----

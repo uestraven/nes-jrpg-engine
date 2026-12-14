@@ -1,0 +1,48 @@
+[world-overlay] authentic: exit 0 (all assertions passed), 58 checks, 0 failed, 5.2s
+   blob overlay-battle-composed: 3683 bytes crc32=0732534B
+   blob overlay-battle-recomposed: 3542 bytes crc32=20115055
+   blob overlay-explore-after-streaming: 3283 bytes crc32=C6E74F8A
+   blob overlay-explore-east-clamp: 2475 bytes crc32=E15A98B4
+   blob overlay-explore-restored-first-frame: 2475 bytes crc32=E15A98B4
+[world-battle] authentic: exit 0 (all assertions passed), 189 checks, 0 failed, 4.3s
+   blob battle-cavern-colossus: 3612 bytes crc32=BAF330F9
+   blob battle-cavern-grubs: 3554 bytes crc32=FB4A2739
+   blob battle-cavern-mixed: 3702 bytes crc32=DDA0F245
+   blob battle-cavern-warden: 3587 bytes crc32=60123F21
+   blob battle-meadow-colossus: 3803 bytes crc32=CDE899DF
+   blob battle-meadow-grubs: 3652 bytes crc32=52F4EDBA
+   blob battle-meadow-mixed: 3852 bytes crc32=E6E08A9D
+   blob battle-meadow-warden: 3761 bytes crc32=40343B31
+   blob battle-menu: 3689 bytes crc32=5461E3AE
+   blob battle-returned: 3989 bytes crc32=1E6C358C
+   blob battle-targeting: 3713 bytes crc32=93B05584
+   blob iface-ability: 3585 bytes crc32=E226FC06
+   blob iface-all-ally: 3739 bytes crc32=80D73B90
+   blob iface-all-enemy: 3665 bytes crc32=9DAD9602
+   blob iface-animation: 3613 bytes crc32=3CFFCB15
+   blob iface-command-briar: 3675 bytes crc32=B804C231
+   blob iface-command-rowan: 3661 bytes crc32=B4A36BE0
+   blob iface-command-sable: 3652 bytes crc32=52F4EDBA
+   blob iface-command-wren: 3720 bytes crc32=DB83079E
+   blob iface-restored: 3670 bytes crc32=9D56B93F
+   blob iface-single-again: 3700 bytes crc32=33272C0E
+   blob iface-single-only-cursor: 3700 bytes crc32=33272C0E
+   blob iface-target-ally: 3700 bytes crc32=33272C0E
+   blob iface-target-colossus: 3818 bytes crc32=042D07D8
+   blob iface-target-small: 3705 bytes crc32=58305670
+   blob iface-target-warden: 3750 bytes crc32=43B67739
+[world-combat] authentic: exit 0 (all assertions passed), 925 checks, 0 failed, 1.7s
+   blob combat-animation: 3491 bytes crc32=3DEF30A2
+   blob combat-entry: 3713 bytes crc32=4765446F
+   blob combat-environment-changed: 3529 bytes crc32=2D117265
+   blob combat-exploration: 3962 bytes crc32=36411F3D
+   blob combat-exploration-restored: 3973 bytes crc32=E526B1C9
+   blob combat-formation-0: 3542 bytes crc32=20115055
+   blob combat-formation-1: 3702 bytes crc32=DDA0F245
+   blob combat-formation-2: 3587 bytes crc32=60123F21
+   blob combat-formation-3: 3612 bytes crc32=BAF330F9
+   blob combat-targeting: 3549 bytes crc32=204539BE
+
+3 items, 1172 checks, 0 items failed
+summary written to build/evidence/qualification-summary.json
+qualify exit 0

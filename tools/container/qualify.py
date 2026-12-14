@@ -752,10 +752,23 @@ def main() -> int:
     # ---------------------------------------------------------------- summary
     total_checks = sum(i.get("checks", 0) or 0 for i in suite.items)
     failed_items = [i for i in suite.items if not i["ok"]]
+    # **PER-ITEM ROM PROVENANCE, 022-E.3-R §8.** The top level used to carry
+    # the DIAGNOSTIC ROM's path and hash unconditionally, whatever the items in
+    # the run actually booted -- so a run of the three production items
+    # reported `cd02c56a...`, the diagnostic artifact, as though it were the
+    # qualified one. A reader comparing that against a production candidate's
+    # SHA-256 would find a mismatch that means nothing. The identity is now
+    # recorded per ROM NAME, for exactly the ROMs this run used, and each item
+    # already carries its own `rom_sha256` in its own result file.
+    roms = {}
+    for i in suite.items:
+        name = i.get("rom") or "m0-diagnostics"
+        path = REPO / "build" / f"{name}.nes"
+        if name not in roms and path.exists():
+            roms[name] = {"path": str(path), "sha256": sha256(path)}
     summary = {
         "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
-        "rom": str(REPO / "build" / "m0-diagnostics.nes"),
-        "rom_sha256": sha256(REPO / "build" / "m0-diagnostics.nes"),
+        "roms_used": roms,
         "items": suite.items,
         "item_count": len(suite.items),
         "total_checks": total_checks,

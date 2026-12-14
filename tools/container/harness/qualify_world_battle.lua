@@ -546,21 +546,31 @@ H.run(function()
   H.screenshot("battle-targeting")
 
   -- The demonstration dispatch: an animation, and NO party state change.
+  --
+  -- **THE POSE BELONGS TO THE ACTING MEMBER, NOT TO SLOT 0.** M2-D's actor
+  -- was whoever the player had cycled to and the script's own sequence left
+  -- that at slot 0, so reading `bt_pose[0]` was the acting member's pose by
+  -- coincidence. The scheduler grants the turn by initiative, so the acting
+  -- slot varies from battle to battle: reading slot 0 watches a member who is
+  -- standing still and reports a correct animation as absent. This is an
+  -- observation-boundary correction -- the obligation (the actor's pose
+  -- changes during playback) is unchanged.
+  local dispatchActor = H.u8("bt_actor")
   local hp0 = H.u8("pty_hp_lo", 0) + H.u8("pty_hp_hi", 0) * 256
   H.press("a")
   local sawPose = false
-  local poseAtRest = H.u8("bt_pose", 0)
+  local poseAtRest = H.u8("bt_pose", dispatchActor)
   local peakLine = 0
   for _ = 1, 48 do
     H.wait(1)
-    if H.u8("bt_pose", 0) ~= poseAtRest then sawPose = true end
+    if H.u8("bt_pose", dispatchActor) ~= poseAtRest then sawPose = true end
     local n = worstScanline()
     if n > peakLine then peakLine = n end
     if H.u8("bt_phase") == BT_PHASE_MENU then break end
   end
   H.check(sawPose,
-          "battle-animation-played: the actor's pose never changed during " ..
-          "the demonstration dispatch")
+          "battle-animation-played: the pose of the ACTING member (slot " ..
+          dispatchActor .. ") never changed during the demonstration dispatch")
   H.check(peakLine <= 8,
           "battle-anim-sprites-per-scanline: " .. peakLine ..
           " sprites on one scanline during the animation, over 8 -- §7 " ..
