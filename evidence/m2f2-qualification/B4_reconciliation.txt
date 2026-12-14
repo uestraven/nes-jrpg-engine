@@ -11,7 +11,7 @@ CONTROL INVENTORY RECONCILIATION -- 022-E.3 §4 B4
   NC05B    -> NC05   must-fail S5         DISCRIMINATING
 
 ------------------------------------------------------------------------------
-1. EXECUTED DISCRIMINATING MUTATIONS, on the production module  (24)
+1. EXECUTED DISCRIMINATING MUTATIONS, on the production module  (26)
 ------------------------------------------------------------------------------
   NC01     must-fail R3         DISCRIMINATING
   NC02     must-fail R2         DISCRIMINATING
@@ -36,7 +36,9 @@ CONTROL INVENTORY RECONCILIATION -- 022-E.3 §4 B4
   NC13     must-fail ROM-level  DISCRIMINATING via cancel_consumes
   NC14     must-fail ROM-level  DISCRIMINATING via enemy_to_party
   NC16     must-fail ROM-level  DISCRIMINATING via no_invalidation
+  NC17     must-fail ROM-level  DISCRIMINATING via newform_always_raised (combat driver)
   NC18     must-fail ROM-level  DISCRIMINATING via edge_on_refusal_only
+  NC20     must-fail ROM-level  DISCRIMINATING via presentation_advances
 
 ------------------------------------------------------------------------------
 2. DEMONSTRABLY PREVENTED CONDITIONS, with a measured reason  (2)
@@ -54,10 +56,9 @@ CONTROL INVENTORY RECONCILIATION -- 022-E.3 §4 B4
 ------------------------------------------------------------------------------
 
 ------------------------------------------------------------------------------
-5. UNPROVEN -- must be resolved or escalated  (2)
+5. UNPROVEN  (0)
 ------------------------------------------------------------------------------
-  NC17     NOT EXECUTED via newform_always_raised (combat driver)
-  NC20     NOT EXECUTED via presentation_advances
+  none
 
 ------------------------------------------------------------------------------
 THE SEVEN-PLUS PRODUCTION CONTROLS
@@ -72,18 +73,18 @@ THE SEVEN-PLUS PRODUCTION CONTROLS
   input_gate             DISCRIMINATING                     (discriminating)
   manual_cycle           DISCRIMINATING                     (discriminating)
   no_invalidation        DISCRIMINATING                     (discriminating)
-  presentation_advances  NOT EXECUTED                       (discriminating)
+  presentation_advances  DISCRIMINATING                     (discriminating)
 
 ------------------------------------------------------------------------------
 TOTALS, DERIVED FROM THE TABLES ABOVE
 ------------------------------------------------------------------------------
-  executed discriminating        24
+  executed discriminating        26
   demonstrably prevented         2
   reused, revalidated            1
   positive only, OBLIGATION OPEN 0
-  unproven                       2
+  unproven                       0
   TOTAL NC OBJECTIVES            29
   production controls            11
   additional mutations           1 (counted against an existing objective)
 
-VERDICT: THE INVENTORY DOES NOT RECONCILE
+VERDICT: the 29 NC objectives reconcile with nothing unproven

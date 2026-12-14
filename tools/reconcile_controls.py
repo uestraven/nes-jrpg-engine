@@ -48,7 +48,8 @@ def main():
     sweep = verdicts(EV / "B4_nc_sweep.txt", r"^  => (\S+): (.+)$")
     sweep.update(verdicts(EV / "B4_nc_sweep_rerun.txt", r"^  => (\S+): (.+)$"))
     rom = {}
-    for f in ("B1_rom_controls.txt", "production_controls.txt",
+    for f in ("B1_rom_controls.txt", "B2_nc20_control.txt",
+              "B4_combat_control.txt", "production_controls.txt",
               "control_manual_cycle.txt", "control_input_gate.txt"):
         rom.update(verdicts(EV / f, r"^  => (\S+): (.+)$"))
         rom.update(verdicts(REPO / "evidence/m2f2-production" / f,

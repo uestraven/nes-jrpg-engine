@@ -3,14 +3,14 @@ CONTROL: presentation_advances  (break_prod_presentation_advances.py)
 ========================================================================
   patch applied
   built: world
-  [!! ] MUST FAIL tool:qualify_presentation_isolation.py               1 check(s) selected and ALL PASSED
+  [OK ] MUST FAIL tool:qualify_presentation_isolation.py               1 check(s) selected, failed as required
   [OK ] MUST PASS unit:EmulatedBattleComposition                       7 check(s) passed
-  => presentation_advances: NOT PROVEN
+  => presentation_advances: DISCRIMINATING
 
 ========================================================================
 SUMMARY -- READ THE PER-CONTROL HALVES ABOVE, NOT THIS LINE
 ========================================================================
-  presentation_advances        NOT PROVEN
+  presentation_advances        DISCRIMINATING
 
-  0 of 1 discriminating
+  1 of 1 discriminating
   6 retired objectives, each with a recorded reason

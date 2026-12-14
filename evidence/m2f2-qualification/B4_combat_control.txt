@@ -1,0 +1,15 @@
+========================================================================
+CONTROL: newform_always_raised  (break_combat_newform_always_raised.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:EmulatedCombatEnvironmentPreservation                     3 test(s) selected, failed as required
+  [OK ] MUST PASS unit:EmulatedCombatInitialization                              13 test(s) passed
+  => newform_always_raised: DISCRIMINATING
+
+========================================================================
+SUMMARY -- and the summary line is not the result: read the per-control halves
+========================================================================
+  newform_always_raised      DISCRIMINATING
+
+1 of 1 controls discriminating
