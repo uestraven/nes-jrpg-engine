@@ -84,7 +84,7 @@ mechanism working, not a balance decision.
 | ROM | `jrpg-engine-demo.nes` |
 | **SHA-256** | `4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85` |
 | production-source revision | `e5b4bd3` |
-| package revision | `e8806a705c6c48d7dc61fbaebcceefdfe34fac35` |
+| package revision | `f50d7eab17543ebb25c83d2aaf80fda95ac4dfb9` |
 | build manifest | `jrpg-engine-demo-manifest.json` |
 | working tree | **has uncommitted changes** at packaging time |
 
