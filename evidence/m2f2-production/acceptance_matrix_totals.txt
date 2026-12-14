@@ -1,0 +1,14 @@
+I01-I42 ACCEPTANCE MATRIX -- TOTALS DERIVED FROM THE TABLE
+======================================================================
+
+  identifier-shaped rows found      42
+  rows with a classifiable verdict  42
+  missing identifiers               0 
+  duplicated identifiers            0 
+  identifiers outside I01-I42       0 
+
+  PASS      42
+  FAIL       0
+  BLOCKED    0
+
+VERDICT: the matrix is complete and every verdict is classifiable

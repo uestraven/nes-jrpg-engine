@@ -1,0 +1,39 @@
+IDENTITY-LEVEL REGRESSION INVENTORY RECONCILIATION -- 022-E.2-R §8.2
+==============================================================================
+
+  final discovered inventory   1430
+  inherited baseline           1402
+  net change                   +28
+
+  NEW TEST IDENTITIES, by module
+  ------------------------------------------------------------
+    test_emulated_scheduler             15  (the module is new)
+    HostSchedulerDiscipline              9
+    HostGateSubTestOutcomes              3  (D05)
+    the production-driver anchor check   1
+    TOTAL NEW                           28
+
+  RENAMED (one identity retired, one added -- NET ZERO)
+  ------------------------------------------------------------
+    retired  EmulatedBattleActiveCharacter.test_the_actor_cycles_only_through_occupied_slots
+    added    EmulatedBattleActiveCharacter.test_the_retired_actor_cycle_cannot_alter_ownership
+    022-E.2-R B1, APPROVED. The original assertion and its measured
+    failure are preserved in the assertion-change record.
+
+  RECONCILIATION
+  ------------------------------------------------------------
+    1402 inherited + 28 new + 0 net from the rename = 1430
+    discovered                                  = 1430
+    reconciles: True
+
+  TESTS WHOSE OBSERVATION BOUNDARY OR READINESS CHANGED (identity
+  UNCHANGED, so they are not inventory changes -- they are recorded
+  in the assertion-change record instead):
+    20  per-test readiness waits (D01)
+     6  scheduler-owned-field observation boundaries (§3)
+     3  presentation boundaries (§2)
+     1  queue observation boundary (§3)
+     1  chr_r0 restoration expectation (§6)
+     1  B2's naturally scheduled transfer (approved)
+     3  seed, identity-order and controlled-seed reconciliations
+    35  total, none of them an identity change
