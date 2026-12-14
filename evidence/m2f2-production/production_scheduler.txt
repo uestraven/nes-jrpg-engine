@@ -43,6 +43,7 @@ INITIATIVE AND ORDERING, ON THE SHIPPING ROUTINES
   S6. an invalid order entry publishes no actor and indexes nothing
        invalid entries driven **37** across $08-$FE; invalid actors published **0** 
        $00-$07 are valid indices, $FF is the end-of-order sentinel and $08-$FE are invalid. `do_select`'s `cmp #CB_MAX / bcs round_done` treats BOTH the sentinel and an invalid entry as the end of the round, which is bounded and introduces no victory or defeat processing -- §8.5
+       a wholly sentinel-filled order returned the stage to ROUND_INIT with no actor published: **True** (cb_turn $00)
        An invalid entry reaching `act_actor` would then reach `bt_actor` and index `pty_id`, `bt_pose` and the name highlight, all four entries long
        -> PASS
 
@@ -59,5 +60,21 @@ INITIATIVE AND ORDERING, ON THE SHIPPING ROUTINES
        The hold publishes `$FF` and nothing else, does not reinitialize the round repeatedly -- `cb_round` never advances -- and consumes no generator work. **IT IS NOT VICTORY**: §9.6 forbids victory and defeat, and normal exhaustion of a completed round is a different state that returns to ROUND_INIT with a living opponent
        -> PASS
 
+  S9. an exact initiative tie is broken by the tie key, then the slot
+       every agility 100 and every raw byte $07: initiatives [83, 83, 83, 83, 83, 83, 83, 83] -- all equal **True**
+       tie keys [7, 7, 7, 7, 7, 7, 7, 7]; order [0, 1, 2, 3, 4, 5, 6, 7]
+       strictly descending on (tie, -slot): **True**
+       The tie key is a FULL BYTE from the generator and is never rerolled; where two combatants share it the LOWER SLOT comes first. S5's population has distinct initiatives, so this is the only check that reaches the comparison at all
+       -> PASS
+
+  S10. holes, a KO slot and mid-round ineligibility
+       population: slots 1 and 5 absent, slots 3 and 7 LIVE but not ALIVE -- eligible [0, 2, 4, 6]
+       order [6, 4, 0, 2, 255, 255, 255, 255]; eligible entries present **[0, 2, 4, 6]**, expected **[0, 2, 4, 6]**
+       slot 4 made ineligible after the order was built; actors published afterwards [6, 0, 2], expected [6, 0, 2]
+       duplicates among them **0**
+       initiative drawn for every eligible slot: {0: 80, 2: 78, 4: 118, 6: 124}; slots left UNROLLED **[]**
+       A KO slot must never be ordered, a hole must not be skipped past, and an entry that becomes ineligible must be SKIPPED rather than ending the round
+       -> PASS
+
   RESULTS
-    8 of 8 checks pass
+    10 of 10 checks pass

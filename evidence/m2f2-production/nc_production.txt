@@ -1,0 +1,158 @@
+========================================================================
+BASELINE -- the unpatched production module
+========================================================================
+  qualify_production_rng.py              rc=0 failed=none
+  qualify_production_scheduler.py        rc=0 failed=none
+  baseline clean
+
+========================================================================
+OBJECTIVE: NC02  (qualify_production_rng.py)
+========================================================================
+  NC02 applied: the rejection threshold is ignored: every byte is accepted
+  [OK ] MUST FAIL  R2           failed: ['R2']
+  [OK ] MUST PASS  R1,R3        all passed
+  => NC02: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC21  (qualify_production_rng.py)
+========================================================================
+  NC21 applied: a power-of-two bound takes the threshold path instead of the mask
+  [OK ] MUST FAIL  R2           failed: ['R2']
+  [OK ] MUST PASS  R1,R3        all passed
+  => NC21: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC28  (qualify_production_rng.py)
+========================================================================
+  NC28 applied: the range reduction becomes a biased mask over a non-power-of-two n
+  [OK ] MUST FAIL  R2           failed: ['R2']
+  [OK ] MUST PASS  R1,R3        all passed
+  => NC28: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC03  (qualify_production_scheduler.py)
+========================================================================
+  NC03 applied: the initiative add's carry is ignored, so the sum wraps
+  [OK ] MUST FAIL  S1           failed: ['S1']
+  [OK ] MUST PASS  S4,S6        all passed
+  => NC03: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC27  (qualify_production_scheduler.py)
+========================================================================
+  NC27 applied: the inclusive initiative range is treated as exclusive
+  [OK ] MUST FAIL  S1           failed: ['S1']
+  [OK ] MUST PASS  S4,S6        all passed
+  => NC27: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC22  (qualify_production_scheduler.py)
+========================================================================
+  NC22 applied: rejection-budget exhaustion is ignored: the cursor advances anyway
+  [OK ] MUST FAIL  S2,S3        failed: ['S2']
+  [OK ] MUST PASS  S4           all passed
+  => NC22: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC04  (qualify_production_scheduler.py)
+========================================================================
+  NC04 applied: the tie comparison is dropped: equal initiative falls to slot order
+  [OK ] MUST FAIL  S9           failed: ['S9']
+  [OK ] MUST PASS  S4           all passed
+  => NC04: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC23  (qualify_production_scheduler.py)
+========================================================================
+  NC23 applied: the sort's outer cursor is left uninitialised
+  [OK ] MUST FAIL  S9           failed: ['S9']
+  [OK ] MUST PASS  S4           all passed
+  => NC23: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC05  (qualify_production_scheduler.py)
+========================================================================
+  NC05 applied: the order-construction cursor does not advance, inserting duplicates
+  __raised__ after S4: AssertionError: cb_schedule did not return
+  [OK ] MUST FAIL  S5,S10       failed: ['S10', 'S5']
+  [OK ] MUST PASS               all passed
+  => NC05: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC06  (qualify_production_scheduler.py)
+========================================================================
+  NC06 applied: a sparse slot is skipped: the roll cursor jumps past a hole
+  [OK ] MUST FAIL  S10          failed: ['S10']
+  [OK ] MUST PASS  S4           all passed
+  => NC06: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC08  (qualify_production_scheduler.py)
+========================================================================
+  NC08 applied: a KO combatant is selected: the ALIVE bit is not required
+  [OK ] MUST FAIL  S10          failed: ['S10']
+  [OK ] MUST PASS  S1           all passed
+  => NC08: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC11  (qualify_production_scheduler.py)
+========================================================================
+  NC11 applied: the round completes prematurely, at the first unavailable entry
+  [OK ] MUST FAIL  S10          failed: ['S10']
+  [OK ] MUST PASS  S4           all passed
+  => NC11: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC29  (qualify_production_scheduler.py)
+========================================================================
+  NC29 applied: the empty-order early return is removed
+  [OK ] CONDITION CANNOT ARISE  nothing failed: True 
+  => NC29: CONDITION CANNOT ARISE (reconfirmed)
+
+========================================================================
+OBJECTIVE: NC07  (qualify_production_scheduler.py)
+========================================================================
+  NC07 applied: an absent combatant is selected: participation is unconditional
+  [OK ] MUST FAIL  S5,S7        failed: ['S5']
+  [OK ] MUST PASS  S1           all passed
+  => NC07: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC15  (qualify_production_scheduler.py)
+========================================================================
+  NC15 applied: an empty roster enters the scheduling loop instead of holding
+  [OK ] MUST FAIL  S8           failed: ['S8']
+  [OK ] MUST PASS  S4           all passed
+  => NC15: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC09  (qualify_production_scheduler.py)
+========================================================================
+  NC09 applied: a combatant that already acted is selected again
+  [OK ] MUST FAIL  S4           failed: ['S4']
+  [OK ] MUST PASS  S1           all passed
+  => NC09: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC10  (qualify_production_scheduler.py)
+========================================================================
+  NC10 applied: a revived combatant receives a prohibited same-round turn
+  [OK ] MUST FAIL  S4           failed: ['S4']
+  [OK ] MUST PASS  S1           all passed
+  => NC10: DISCRIMINATING
+
+========================================================================
+OBJECTIVE: NC12  (qualify_production_scheduler.py)
+========================================================================
+  NC12 applied: a turn completion is consumed twice: the ACTED re-check is gone
+  [OK ] CONDITION CANNOT ARISE  nothing failed: True 
+  => NC12: CONDITION CANNOT ARISE (reconfirmed)
+
+========================================================================
+SUMMARY -- READ THE PER-OBJECTIVE HALVES ABOVE, NOT THIS LINE
+========================================================================
+  discriminating on the production module   16: NC02, NC03, NC04, NC05, NC06, NC07, NC08, NC09, NC10, NC11, NC15, NC21, NC22, NC23, NC27, NC28
+  condition cannot arise, reconfirmed        2: NC12, NC29
+  not proven                                0: none
+  reconciled by a ROM-level oracle instead   11: NC01, NC13, NC14, NC16, NC17, NC18, NC19, NC20, NC24, NC25, NC26
+  TOTAL OBJECTIVES ACCOUNTED FOR             29 of 29

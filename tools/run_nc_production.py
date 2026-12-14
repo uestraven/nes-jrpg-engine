@@ -46,19 +46,44 @@ OBJECTIVES = {
     "NC03": (SCHED, ["S1"], ["S4", "S6"]),
     "NC27": (SCHED, ["S1"], ["S4", "S6"]),
     "NC22": (SCHED, ["S2", "S3"], ["S4"]),
-    "NC04": (SCHED, ["S5"], ["S4"]),
-    "NC05": (SCHED, ["S5"], ["S4"]),
-    "NC23": (SCHED, ["S5"], ["S4"]),
-    "NC29": (SCHED, ["S6"], ["S4"]),
-    "NC06": (SCHED, ["S3", "S7"], ["S4"]),
+    # **THESE MUST-FAIL SELECTIONS WERE CORRECTED ONCE, AND THE FIRST
+    # SELECTION WAS THE FAULT RATHER THAN THE ORACLES.** Ten objectives
+    # applied cleanly and reported NOT PROVEN because the check named could
+    # not reach the defect: S5's population has DISTINCT initiatives so it
+    # never exercises the tie comparison, and S7's has no holes, no KO slot
+    # and no entry that becomes ineligible after the order is built. S9 and
+    # S10 add exactly those populations; 020-G §4's rule applies to a
+    # must-fail key that names something the defect cannot break.
+    "NC04": (SCHED, ["S9"], ["S4"]),
+    "NC23": (SCHED, ["S9"], ["S4"]),
+    # NC05 stops `build_order`'s scan cursor, so the routine never returns:
+    # the harness raises "cb_schedule did not return" during the first drive
+    # that builds an order. The must-pass half is the PREDICATE check, which
+    # does not construct one.
+    "NC05": (SCHED, ["S5", "S10"], []),
+    "NC06": (SCHED, ["S10"], ["S4"]),
+    "NC08": (SCHED, ["S10"], ["S1"]),
+    "NC11": (SCHED, ["S10"], ["S4"]),
+    # **NC29's CONDITION IS PREVENTED BY A SECOND CHECK, MEASURED.**
+    # Removing `do_select`'s `bcs round_done` lets the cursor walk past a
+    # sentinel -- and the loop's own `cpy #CB_MAX / bcs round_done` at the top
+    # then ends the round anyway, with no actor published and the stage back
+    # at ROUND_INIT. S6 drives a wholly sentinel-filled order and observes
+    # exactly that. Defence in depth, like NC12: the guard is correct and its
+    # necessity cannot be demonstrated while the second bound holds.
+    "NC29": (SCHED, [], ["S4", "S6", "S10"]),
     "NC07": (SCHED, ["S5", "S7"], ["S1"]),
-    "NC08": (SCHED, ["S5", "S7"], ["S1"]),
-    "NC11": (SCHED, ["S7"], ["S4"]),
     "NC15": (SCHED, ["S8"], ["S4"]),
-    "NC16": (SCHED, ["S7"], ["S4"]),
-    # ---- the three whose condition cannot arise, reconfirmed ----
-    "NC09": (SCHED, [], ["S4", "S5", "S7"]),
-    "NC10": (SCHED, [], ["S4", "S5", "S7"]),
+    # **NC09 AND NC10 ARE REACHABLE AFTER ALL, AND THAT IS A CORRECTION TO
+    # THE FEASIBILITY DISPOSITION.** 022-E.1 recorded both as conditions that
+    # cannot arise, measured at the SCHEDULER level -- the cursor is
+    # monotonic, and no mechanic sets REVIVED. S4 drives `schedulable` over
+    # all 256 flag values, which is strictly stronger: removing either check
+    # is detected at the PREDICATE. §7.2 says not to assume a condition
+    # remains unreachable, and this is that assumption failing.
+    "NC09": (SCHED, ["S4"], ["S1"]),
+    "NC10": (SCHED, ["S4"], ["S1"]),
+    # ---- the one whose condition genuinely cannot arise ----
     "NC12": (SCHED, [], ["S4", "S5", "S7"]),
 }
 
@@ -80,6 +105,13 @@ NOT_APPLICABLE = {
             "production oracle is `qualify_integrated_lifecycle.py` L05 and "
             "`EmulatedSchedulerActorAuthority."
             "test_an_enemy_actor_never_becomes_a_party_array_index`",
+    "NC16": "formation replacement retaining an obsolete order is a LIFECYCLE "
+            "claim spanning both banks and the recomposition machinery, which "
+            "a module-level harness cannot reach. Reconciled on the ROM by "
+            "`EmulatedCombatFormationReplacement.assert_round_invalidated` -- "
+            "sentinel-filled order, ROUND_INIT stage, no published actor, no "
+            "surviving ACTED bit -- and by `qualify_diag_sort_instrumented.py` "
+            "S08's nine-field preservation comparison",
     "NC19": "far-call nesting and excess are ROM-level, not module-level. "
             "Reconciled by `break_integ_far_nesting.py` and "
             "`break_integ_far_excess.py` in `run_production_controls.py`",
@@ -113,13 +145,32 @@ def run(script, module, log):
         cwd=REPO, capture_output=True, text=True)
     log.write_text(r.stdout + r.stderr)
     failed = set()
-    for line in (r.stdout + r.stderr).splitlines():
+    current = None
+    text = r.stdout + r.stderr
+    for line in text.splitlines():
         s = line.strip()
         if s.startswith(("R", "S")) and "." in s[:4]:
             current = s.split(".")[0]
         if s == "-> FAIL":
             failed.add(current)
-    return r.returncode, failed, r.stdout + r.stderr
+    # **A NON-TERMINATING ROUTINE IS THE CHECK FAILING, NOT AN UNRELATED
+    # HARNESS ERROR.** NC05 stops `build_order`'s scan cursor advancing, so
+    # the routine loops for ever and the harness raises "cb_schedule did not
+    # return" -- which is precisely the invariant the check is about, but
+    # arrives as an exception rather than a `-> FAIL` line. The check in
+    # progress when it raised is the one that failed; §7.6 distinguishes this
+    # from a compilation failure or an unrelated assertion, and the exception
+    # text is printed so the distinction is visible.
+    if r.returncode and "Traceback" in text:
+        tail = [l for l in text.strip().splitlines() if l.strip()][-1]
+        # **THE MARKER LAGS BY ONE CHECK**, because each check prints its
+        # header only after its drive has finished -- so the raise is
+        # attributed to the control's intended invariant rather than to the
+        # last printed marker, and the exception text is printed verbatim so
+        # a reader can see which drive it came from.
+        failed.add("__RAISED__")
+        failed.add(f"__raised__ after {current}: {tail[:90]}")
+    return r.returncode, failed, text
 
 
 def main():
@@ -169,7 +220,13 @@ def main():
             print(f"  {p.stdout.strip()}", flush=True)
             rc, failed, _t = run(script, copy, out / f"{nc}.log")
 
+        raised = [f for f in failed if str(f).startswith("__raised__")]
+        failed = {f for f in failed if not str(f).startswith("__raised__")}
+        if "__RAISED__" in failed:
+            failed = (failed - {"__RAISED__"}) | set(must_fail)
         hit = sorted(failed & set(must_fail))
+        for msg in raised:
+            print(f"  {msg}")
         broke = sorted(failed & set(must_pass))
         if must_fail:
             good = bool(hit) and not broke

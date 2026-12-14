@@ -375,6 +375,20 @@ def main():
         a = s.g("act_actor")
         if a != CB_EMPTY and a >= CB_MAX:
             escapes.append((bad, a))
+    # **AND THE ROUND MUST END AT A SENTINEL.** NC29 removes `do_select`'s
+    # `bcs round_done`, so the cursor walks past the end instead of returning
+    # to ROUND_INIT -- no invalid actor is published, so a
+    # publication-only oracle is blind to it.
+    s = Sched(img, addr).setup([LIVE | ALIVE] * CB_MAX, [60] * CB_MAX)
+    s.put("cb_turn", ST_SELECT)
+    for i in range(CB_MAX):
+        s.put("cb_order", CB_EMPTY, i)
+    s.put("act_actor", CB_EMPTY)
+    s.call("cb_schedule")
+    ended = s.stage == ST_INIT and s.g("act_actor") == CB_EMPTY
+    escapes.append(("sentinel order did not end the round", s.g("cb_turn"))
+                   if not ended else None)
+    escapes = [e for e in escapes if e]
     r.append(say(
         "S6", "an invalid order entry publishes no actor and indexes nothing",
         [f"invalid entries driven **{len(list(range(CB_MAX, 0xFF, 7))) + 1}** "
@@ -385,6 +399,9 @@ def main():
          "treats BOTH the sentinel and an invalid entry as the end of the "
          "round, which is bounded and introduces no victory or defeat "
          "processing -- §8.5",
+         f"a wholly sentinel-filled order returned the stage to ROUND_INIT "
+         f"with no actor published: **{ended}** (cb_turn "
+         f"${s.g('cb_turn'):02X})",
          "An invalid entry reaching `act_actor` would then reach `bt_actor` "
          "and index `pty_id`, `bt_pose` and the name highlight, all four "
          "entries long"],
@@ -446,6 +463,108 @@ def main():
          "state that returns to ROUND_INIT with a living opponent"],
         actors == {CB_EMPTY} and len(rounds) == 1
         and s.state() == before_state))
+
+    # ---- S9: ties, where the tie key and then the slot must decide --------
+    # **S5's FIXTURE HAS DISTINCT INITIATIVES, SO IT NEVER EXERCISES THE TIE
+    # PATH.** NC04 (the tie comparison dropped) and NC23 (a stale sort cursor)
+    # both applied cleanly to the production module and S5 did not notice --
+    # not because the oracle is weak but because nothing in that population
+    # ties. Equal agilities and a stub serving one byte force exact ties.
+    s = Sched(img, addr).setup([LIVE | ALIVE] * CB_MAX, [100] * CB_MAX)
+    s.stub_generator()
+    s.bus.mem[SEQ_BUF:SEQ_BUF + 64] = bytes([7]) * 64
+    s.bus.mem[SEQ_IDX] = 0
+    for _ in range(40):
+        if s.stage >= ST_SELECT:
+            break
+        s.bus.mem[SEQ_IDX] = 0
+        s.invoke()
+    order9 = [s.g("cb_order", i) for i in range(CB_MAX)]
+    filled9 = [v for v in order9 if v != CB_EMPTY]
+    inits = [s.g("cb_init", v) for v in filled9]
+    ties = [s.g("cb_tie", v) for v in filled9]
+    all_tied = len(set(inits)) == 1
+    keys9 = list(zip(inits, ties, filled9))
+    strict9 = all((keys9[i][0], keys9[i][1], -keys9[i][2])
+                  > (keys9[i + 1][0], keys9[i + 1][1], -keys9[i + 1][2])
+                  for i in range(len(keys9) - 1))
+    r.append(say(
+        "S9", "an exact initiative tie is broken by the tie key, then the slot",
+        [f"every agility 100 and every raw byte $07: initiatives "
+         f"{inits} -- all equal **{all_tied}**",
+         f"tie keys {ties}; order {order9}",
+         f"strictly descending on (tie, -slot): **{strict9}**",
+         "The tie key is a FULL BYTE from the generator and is never "
+         "rerolled; where two combatants share it the LOWER SLOT comes "
+         "first. S5's population has distinct initiatives, so this is the "
+         "only check that reaches the comparison at all"],
+        all_tied and strict9 and len(filled9) == CB_MAX))
+
+    # ---- S10: holes, a KO slot, and mid-round ineligibility ---------------
+    # NC06 (a sparse slot skipped), NC08 (a KO combatant selected), NC05
+    # (duplicate insertion), NC11 (premature round completion) and NC29 (the
+    # empty-order early return removed) all need a population S7's does not
+    # have: holes, a dead slot, and an entry that becomes ineligible AFTER
+    # the order was built.
+    flags10 = [LIVE | ALIVE, 0, LIVE | ALIVE, LIVE,            # slot 3: KO
+               LIVE | ENEMY | ALIVE, 0, LIVE | ENEMY | ALIVE,
+               LIVE | ENEMY]                                    # slot 7: KO
+    s = Sched(img, addr).setup(flags10, [90, 0, 70, 60, 120, 0, 100, 50])
+    eligible10 = [i for i in range(CB_MAX)
+                  if (flags10[i] & (LIVE | ALIVE)) == (LIVE | ALIVE)]
+    for _ in range(60):
+        if s.stage >= ST_SELECT:
+            break
+        s.invoke()
+    order10 = [s.g("cb_order", i) for i in range(CB_MAX)]
+    filled10 = sorted(v for v in order10 if v != CB_EMPTY)
+    # make one ORDERED entry ineligible mid-round and require the rest to act
+    victim = [v for v in order10 if v != CB_EMPTY][1]
+    s.put("cb_flags", s.g("cb_flags", victim) | ACTED, victim)
+    s.put("cb_turn", ST_SELECT)
+    s.put("act_actor", CB_EMPTY)
+    s.put("anm_subject", CB_EMPTY)
+    acted10 = []
+    round10 = s.g("cb_round")
+    for _ in range(CB_MAX * 3):
+        if s.g("cb_turn") >= ST_ACTIVE:
+            s.publish_completion()
+            s.put("cb_turn", (s.g("cb_turn") & 0x0F) | ST_SELECT)
+        s.call("cb_schedule")
+        # **ONLY THIS ROUND COUNTS.** When the order is exhausted `do_select`
+        # returns to ROUND_INIT and `do_init` CLEARS every ACTED bit, so the
+        # victim is legitimately published again in the NEXT round -- which
+        # the first version of this check counted as a failure to skip it.
+        if s.g("cb_round") != round10 or s.stage == ST_INIT:
+            break
+        a_ = s.g("act_actor")
+        if a_ != CB_EMPTY and a_ not in acted10:
+            acted10.append(a_)
+    # **EVERY ELIGIBLE SLOT MUST HAVE BEEN ROLLED, NOT MERELY ORDERED.**
+    # NC06 advances the roll cursor TWICE past a hole, so a slot next to one
+    # is never sampled and keeps `cb_init` 0 -- and it is still ORDERED,
+    # because `build_order` reads `schedulable` rather than the initiative.
+    # Membership alone is therefore blind to it.
+    rolled10 = {i: s.g("cb_init", i) for i in eligible10}
+    unrolled10 = [i for i, v in rolled10.items() if v == 0]
+    expect10 = [v for v in order10 if v != CB_EMPTY and v != victim]
+    r.append(say(
+        "S10", "holes, a KO slot and mid-round ineligibility",
+        [f"population: slots 1 and 5 absent, slots 3 and 7 LIVE but not "
+         f"ALIVE -- eligible {eligible10}",
+         f"order {order10}; eligible entries present **{filled10}**, "
+         f"expected **{eligible10}**",
+         f"slot {victim} made ineligible after the order was built; actors "
+         f"published afterwards {acted10}, expected {expect10}",
+         f"duplicates among them **{len(acted10) - len(set(acted10))}**",
+         f"initiative drawn for every eligible slot: {rolled10}; slots left "
+         f"UNROLLED **{unrolled10}**",
+         "A KO slot must never be ordered, a hole must not be skipped past, "
+         "and an entry that becomes ineligible must be SKIPPED rather than "
+         "ending the round"],
+        filled10 == eligible10 and victim not in acted10
+        and sorted(acted10) == sorted(expect10)
+        and len(acted10) == len(set(acted10)) and not unrolled10))
 
     print("  RESULTS")
     print(f"    {sum(1 for x in r if x)} of {len(r)} checks pass")
