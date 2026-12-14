@@ -33,6 +33,20 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 #: from the archive. An enumeration has to be updated every time a tool is
 #: added and silently drops the ones nobody remembers; a glob cannot.
 ITEMS = [
+    ("docs/milestones/M2F2_PRODUCTION_QUALIFICATION.md",
+     "the formal production qualification report (022-E.3)"),
+    ("evidence/m2f2-qualification", "all qualification evidence, raw"),
+    ("src/world/battle.s", "the battle scene, as shipped -- 022-E.3 §9 names it"),
+    ("src/world/battle_entry.s",
+     "the fixed-bank entry and dispatch -- 022-E.3 §9 names it"),
+    ("src/world/combat.s", "the M2-F.1 initializer the scheduler is reached through"),
+    ("src/world/world.inc", "the shared constants, including the stage encoding"),
+    ("src/world/ram_world.s", "the RAM ledger and its link-time assertions"),
+    ("config/engine-demo.json", "the final configuration -- 022-E.3 §9 names it"),
+    ("Makefile", "the build definition"),
+    ("build/jrpg-engine-demo.map", "the ACTUAL linked production map"),
+    ("build/jrpg-engine-demo-manifest.json",
+     "artifact identities and the pinned toolchain"),
     ("docs/milestones/M2F2_PRODUCTION_IMPLEMENTATION.md",
      "the production implementation report, Parts I and II"),
     ("docs/milestones/M2F2_IMPLEMENTATION_FEASIBILITY.md",
@@ -55,8 +69,74 @@ TOOL_GLOBS = ("qualify_*.py", "measure_sched*.py",
               "run_production_controls.py", "break_sched_nc.py",
               "break_prod_*.py", "break_integ_*.py", "break_combat_*.py")
 
+#: **THE REQUIRED DELIVERABLE INVENTORY, 022-E.3 §9.** Verified SEPARATELY
+#: from the manifest: an archive that is internally consistent and missing a
+#: deliverable passes a manifest check and fails this one. Each entry is
+#: `(what §9 asks for, a glob that must match inside the archive)`.
+REQUIRED = [
+    ("modified production sources, incl. battle.s", "src/world/battle.s"),
+    ("modified production sources, incl. battle_entry.s",
+     "src/world/battle_entry.s"),
+    ("the scheduler itself", "src/world/combat_sched.s"),
+    ("the bank-4 adapter", "src/world/combat_adapt.s"),
+    ("final configuration", "config/engine-demo.json"),
+    ("the actual linked production map", "build/jrpg-engine-demo.map"),
+    ("pinned toolchain and artifact identities",
+     "build/jrpg-engine-demo-manifest.json"),
+    ("reproducible build instructions", "MANIFEST.txt"),
+    ("the qualification report", "docs/milestones/M2F2_PRODUCTION_QUALIFICATION.md"),
+    ("the implementation report", "docs/milestones/M2F2_PRODUCTION_IMPLEMENTATION.md"),
+    ("qualification drivers", "tools/qualify_production_scheduler.py"),
+    ("independent reference implementations", "tools/qualify_production_rng.py"),
+    ("negative-control mutations", "tools/break_prod_*.py"),
+    ("negative-control drivers", "tools/run_production_controls.py"),
+    ("raw qualification outputs", "evidence/m2f2-qualification/C_*.txt"),
+    ("resource evidence", "evidence/m2f2-qualification/D1_resources.txt"),
+    ("timing evidence", "evidence/m2f2-qualification/D3_water_vblank.txt"),
+    ("complete regression identity inventories",
+     "evidence/m2f2-qualification/E1_*_identities.txt"),
+    ("the raw gate output", "evidence/m2f2-qualification/E2_gate.log"),
+    ("retained failing independent-emulator output",
+     "evidence/m2f2-qualification/E3_mesen_battle_items.txt"),
+    ("final acceptance matrices", "evidence/m2f2-qualification/F_matrix_totals.txt"),
+    ("symbols and address evidence", "build/jrpg-engine-demo.map"),
+    ("the complete artifact and evidence manifest", "MANIFEST.txt"),
+]
+
+
 def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def verify_archive(zip_path, out_name):
+    """Extract to a scratch directory and verify BOTH ways.
+
+    022-E.3 §9: "Verify archive completeness against the required deliverable
+    inventory, not merely against its own manifest" and "verify every manifest
+    entry after clean extraction". Those are two checks and this runs both.
+    """
+    import re
+    import tempfile
+    import zipfile
+    bad, missing = [], []
+    with tempfile.TemporaryDirectory() as td:
+        with zipfile.ZipFile(zip_path) as z:
+            z.extractall(td)
+        root = pathlib.Path(td) / out_name
+        if not root.is_dir():
+            return [f"the archive does not contain {out_name}/"], [], 0
+        text = (root / "MANIFEST.txt").read_text()
+        entries = re.findall(r"^  ([0-9a-f]{64})  (.+)$", text, re.M)
+        for digest, rel in entries:
+            f = root / rel
+            if not f.is_file():
+                bad.append(f"MISSING after extraction: {rel}")
+            elif sha(f) != digest:
+                bad.append(f"HASH MISMATCH after extraction: {rel}")
+        for what, pattern in REQUIRED:
+            if not list(root.glob(pattern)):
+                missing.append(f"{what}  ({pattern})")
+    return bad, missing, len(entries)
 
 
 def main():
@@ -66,6 +146,10 @@ def main():
     # this repository IS an accepted package. A bundle named `release-…`
     # would read as one at a glance.
     ap.add_argument("--out", default="review-m2f2-feasibility")
+    ap.add_argument("--zip", action="store_true",
+                    help="also write <out>.zip and verify it after a clean "
+                         "extraction, both against its manifest and against "
+                         "the required deliverable inventory")
     a = ap.parse_args()
     out = REPO / a.out
     if out.exists():
@@ -171,6 +255,34 @@ def main():
     except ValueError:
         shown = out
     print(f"  bundle written to {shown}/")
+
+    if not a.zip:
+        return 1 if prod else 0
+
+    import zipfile
+    zip_path = out.parent / (out.name + ".zip")
+    if zip_path.exists():
+        zip_path.unlink()
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(out.rglob("*")):
+            if f.is_file():
+                z.write(f, str(pathlib.Path(out.name) / f.relative_to(out)))
+    bad, missing, n = verify_archive(zip_path, out.name)
+    print()
+    print("  ARCHIVE")
+    print(f"    path        {zip_path}")
+    print(f"    size        {zip_path.stat().st_size} bytes")
+    print(f"    SHA-256     {sha(zip_path)}")
+    print(f"    manifest    {n} entries verified after clean extraction, "
+          f"{len(bad)} problem(s)")
+    for b in bad:
+        print(f"      !! {b}")
+    print(f"    inventory   {len(REQUIRED) - len(missing)} of "
+          f"{len(REQUIRED)} required deliverables present")
+    for m in missing:
+        print(f"      !! MISSING DELIVERABLE: {m}")
+    if bad or missing:
+        return 1
     return 1 if prod else 0
 
 
