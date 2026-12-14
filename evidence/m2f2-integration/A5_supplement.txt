@@ -1,0 +1,43 @@
+A5 -- PRE-INTEGRATION EVIDENCE SUPPLEMENT (022-E.6 supplement)
+==========================================================================
+
+  path      /local/home/paulcoh/workplace/m2f2-preintegration-supplement-ec7ccf3.zip
+  size      421787 bytes
+  SHA-256   4b9414471b042d823816046936ea1fea73ddd315dfdc01c7f469f7def837bc7c
+  built at  ec7ccf39c49d46c1389b17f54a708ff9197b06fd
+  files     105
+
+  verified TWICE and differently, after a CLEAN EXTRACTION:
+    manifest   105 of 105 entries, 0 problems
+    inventory  9 of 9 required items, checked against the five requested
+               deliverables and not against the manifest alone
+    the packaged ROM is byte-identical to the build output
+
+  THE FIVE REQUESTED ITEMS
+    1  release-m2f2/ complete -- the accepted ROM, 90 framebuffer captures,
+       README.md, PACKAGE.json, the build manifest and SHA256SUMS.txt
+    2  tools/make_m2f2_package.py and A3_packaging_correction.diff
+    3  tools/run_reconciliation_controls.py
+    4  the four Phase A records and A4_descendant.diff
+    5  C_acceptance_matrix.md, expanded to CRITERION LEVEL, plus
+       tools/build_closure_matrix.py which derives it
+
+  NOTHING REGENERATED. No qualification re-run, no production change, no
+  gate execution, no historical archive modified. Every file is a copy of
+  an accepted artifact or an existing record.
+
+  CRITERION-LEVEL EXPANSION
+    P01-P11    11 conditions, each listed individually, all SATISFIED
+    I01-I42    42 of 42 rows, requirement text and verdict read from
+               M2F2_PRODUCTION_IMPLEMENTATION.md
+    QF01-QF18  18 of 18 rows, from M2F2_PRODUCTION_QUALIFICATION.md
+    RC01-RC14  14 of 14 rows, from M2F2_RNG_ACCOUNTING_CORRECTION.md
+    NC01-NC29  30 rows parsed from the accepted B4_reconciliation.txt
+               (29 objectives plus NC05B, the additional mutation)
+    controls   12 supplemental controls, each named with its objective
+    130 criterion rows in total; NO disposition changed.
+
+    **THE FIRST EXPANSION SILENTLY DROPPED HALF OF I01-I42**: the per-row
+    pattern required five columns and the I-table has four, so it emitted
+    21 of 42 and said nothing. The row count is now asserted against the
+    family size, which is how it was caught.
