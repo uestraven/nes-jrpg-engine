@@ -503,3 +503,76 @@ Evidence: `E2_gate.log`, plus `build/gate-parallel/worker-*.log`.
 `make test` is preserved permanently as the reference and does not delegate to
 the runner; `HostGateTargets` asserts that. No failure arose on this run, so
 nothing needed serial reproduction.
+
+### 6.3 Independent-emulator coverage, and a STOPPING CONDITION
+
+**The inherited Mesen battle items had never been executed against an M2-F.2
+ROM, and three of them were run here. Two FAIL, 128 checks of 1,145, and the
+failures are preserved rather than repaired.**
+
+| item | checks | result |
+|---|---:|---|
+| `world-overlay` | 58 | **PASS** |
+| `world-battle` | 173 | **FAIL** |
+| `world-combat` | 914 | **FAIL** |
+
+#### What the 128 failing checks assert
+
+| failing checks | the assertion |
+|---:|---|
+| 67 | a combatant's initiative or tie key is **non-zero** — M2-F.1 required them cleared |
+| 35 | cursor, target or indicator state after a press the scheduler did not own |
+| 6 | `cb_order` is **not** the identity permutation |
+| 6 | `cb_round` / `cb_turn` have **advanced** |
+| 6 | `rng_state` is **not** the approved fixed seed |
+| 5 | `bt_phase` is not what a pre-scheduler driver assumed |
+| 1 | an environment change wrote model bytes |
+| 1 | an actor singleton is published |
+| 1 | the driver never returned to MENU, so its START never applied |
+
+**Every one of these is a statement of the M2-F.1 contract that M2-F.2's
+accepted implementation deliberately replaces.** `qualify_world_combat.lua`
+asserts, in the source, that `cb_init` and `cb_tie` are zero, that `cb_order`
+is the identity permutation, that `cb_turn` and `cb_round` are 0, that
+`act_actor` is cleared and that `rng_state` equals a literal approved seed.
+M2-F.2 rolls initiative, sorts an order, advances rounds and consumes the
+generator. **This is the same shape as "R0 is not a constant any more, and a
+test assumed it was"** — correct behaviour failing a stale check.
+
+The remaining 35 follow from a driver, not from a contract:
+`qualify_world_battle.lua` presses as soon as `bt_phase == BT_PHASE_MENU`,
+and under the scheduler **the MENU phase no longer means the input is
+yours** — `cb_sync_actor` must first publish a scheduled *party* actor. The
+Python side needed `support.wait_for_a_turn()` for exactly this reason and the
+Lua side has no equivalent. `EmulatedBattleCommandCursor`, which awaits
+ownership and reads the **nametable**, passes inside the 1,430-test gate.
+
+#### The one check worth separating, because it looks like a contract breach
+
+`env-preserves-model` reports that an environment change wrote **15 model
+bytes at offsets {160–167, 185, 187, 204–207, 209}**. Resolved against the
+symbol table those are **`cb_order[0..7]`, `cb_turn`, `act_actor` and the
+sort/roll scratch** — the scheduler's own state, and **not one combatant
+gameplay field**. The M2-F.1 obligation is that an environment change
+preserves *every combatant gameplay field*, and no `cb_hp*`, `cb_flags` or
+statistic byte moved. The item compares all 235 bytes, so it cannot express
+that distinction; `EmulatedCombatEnvironmentPreservation`, which samples at
+the initializer's return, passes in the gate and in the control sweep's
+must-pass half.
+
+#### Why this stops here
+
+Correcting these items means **replacing inherited independent-emulator
+coverage with assertions about new behaviour**. 022-E.3 §7 forbids removing,
+weakening or semantically replacing an inherited test without separate
+Headquarters approval, and §11 makes that a stopping condition. **No Mesen
+harness has been modified.** A disposition request is at §9.
+
+Consequently **QF03 is BLOCKED, not PASS**, and this qualification is
+therefore **not unconditional** (§8's instruction). The failing output is
+retained verbatim at `E3_mesen_battle_items.txt`.
+
+**And nothing here is evidence of a production defect.** START's menu-only
+scope is not new — `6571598`'s `bt_input` already handled START in the menu
+arm alone — and every behaviour the items dispute is covered, under the
+verification emulator, by tests that await ownership and that passed.
