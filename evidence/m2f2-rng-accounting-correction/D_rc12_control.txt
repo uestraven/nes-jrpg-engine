@@ -2,11 +2,23 @@
 CONTROL: rng_accounting  (break_prod_rng_accounting.py -> world-combat)
   the completed-logical-sample counts removed size-neutrally, which reproduces the previous candidate's dormant counter
 ========================================================================
-  THE PATCH DID NOT APPLY -- stale anchor
+  built: :...
+  item exit 1, 10 failing check(s)
+    FAIL entry-rng-accounting: rng_calls is 0 and the contract gives 2 x 8 = 16 completed logical samples for the first round after a battle entry
+    FAIL form1-rng-accounting: rng_calls is 0, and the previous value plus 2 x 7 eligible combatant(s), modulo 256, is 14
+    FAIL form2-rng-accounting: rng_calls is 0, and the previous value plus 2 x 5 eligible combatant(s), modulo 256, is 24
+    FAIL form3-rng-accounting: rng_calls is 0, and the previous value plus 2 x 5 eligible combatant(s), modulo 256, is 34
+    FAIL form0-rng-accounting: rng_calls is 0, and the previous value plus 2 x 8 eligible combatant(s), modulo 256, is 50
+    FAIL entry-rng-accounting: rng_calls is 0 and the contract gives 2 x 8 = 16 completed logical samples for the first round after a battle entry
+    FAIL form1-rng-accounting: rng_calls is 0, and the previous value plus 2 x 7 eligible combatant(s), modulo 256, is 14
+    FAIL form2-rng-accounting: rng_calls is 0, and the previous value plus 2 x 5 eligible combatant(s), modulo 256, is 24
+    MUST PASS qualify_production_rng.py: exit 0 5 of 5 checks pass
+    MUST PASS qualify_production_scheduler.py: exit 0 12 of 12 checks pass
+  => rng_accounting: DISCRIMINATING
 
 ========================================================================
 SUMMARY -- READ THE PER-CONTROL HALVES ABOVE, NOT THIS LINE
 ========================================================================
-  rng_accounting       THE PATCH DID NOT APPLY
+  rng_accounting       DISCRIMINATING
 
-  0 of 1 discriminating
+  1 of 1 discriminating

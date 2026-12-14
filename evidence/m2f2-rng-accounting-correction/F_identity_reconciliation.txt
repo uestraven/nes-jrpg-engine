@@ -1,0 +1,15 @@
+F -- IDENTITY RECONCILIATION against the protected 1,430
+
+  protected baseline   1430  (evidence/m2f2-qualification/E1_final_identities.txt)
+  discovered now       1432
+
+--- added
+  + test_emulated_combat.EmulatedCombatRngAccounting.test_a_battle_entry_samples_every_eligible_combatant_twice
+  + test_emulated_combat.EmulatedCombatRngAccounting.test_a_completed_round_leaves_a_whole_number_of_sample_pairs
+--- removed
+
+  duplicates: 0
+
+  022-E.3-R2 §8 permits additional targeted accounting tests with explicit
+  identity reconciliation. Two are added and NOTHING is removed: every one
+  of the protected 1,430 identities is present.

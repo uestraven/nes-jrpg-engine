@@ -528,8 +528,15 @@ class EmulatedCombatInitialization(_Combat):
             got, want,
             f"rng_state is {got}; the approved mix of the frame counter, the "
             f"map and the player position gives {want}")
+        # **AT THE SEEDING BOUNDARY NO LOGICAL SAMPLE HAS COMPLETED YET**, and
+        # that is what this asserts now. 022-E.3-R2 made `rng_calls` a live
+        # counter of completed logical samples, so "it is zero" is no longer a
+        # statement that nothing draws -- it is a statement about WHERE this
+        # observation sits: the service-0 call that mixes the seed runs in
+        # ROUND_INIT, before the first range sample of ROUND_ROLL.
         self.assertEqual(s.u8("rng_calls"), 0,
-                         "a draw has already been made, so a mechanic exists")
+                         "a logical sample completed before the seed was "
+                         "mixed, so the counter is being advanced too early")
 
     def test_the_presentation_group_starts_cleared(self):
         s = self.s
@@ -1271,3 +1278,59 @@ class EmulatedCombatSparseAndIncapacitated(_Combat):
             self.assertEqual(s.u8("cb_hp_hi", slot), 0)
             self.assertEqual(s.u8("cb_mark", slot), support.CB_NO_MARK)
         self.assertGreater(holes, 0, "the formation had no empty slot")
+
+
+class EmulatedCombatRngAccounting(_Combat):
+    """022-E.3-R2: `rng_calls` counts COMPLETED LOGICAL SAMPLES, modulo 256.
+
+    One initiative range sample and one full-byte tie sample per combatant
+    eligible at round initialization -- `M2F2_ARCHITECTURE_PROPOSAL.md` §4.4 --
+    so a full eight-combatant round advances the counter by exactly 16.
+
+    **THE EXPECTATION IS DERIVED FROM `cb_flags`, NOT FROM THE COUNTER.** The
+    eligible population is read from the eligibility bits the scheduler itself
+    reads; nothing here consults `rng_calls` to decide what `rng_calls` should
+    be. The exhaustive and boundary cases -- rejections, an exhausted retry
+    budget, resumption, wrapping, the empty-population hold -- are driven on
+    the module in `tools/qualify_rng_accounting.py`, where the generator can be
+    given chosen bytes; this is the ROM-level case that no gesture can avoid.
+    """
+
+    def eligible(self):
+        s = self.s
+        out = []
+        for slot in range(support.CB_MAX):
+            f = s.u8("cb_flags", slot)
+            if (f & support.CB_F_LIVE) and (f & support.CB_F_ALIVE) \
+                    and not (f & support.CB_F_FLED):
+                out.append(slot)
+        return out
+
+    def test_a_battle_entry_samples_every_eligible_combatant_twice(self):
+        s = self.s
+        s.enter_battle()
+        s.wait_for_a_turn()
+        eligible = self.eligible()
+        self.assertGreater(len(eligible), 0,
+                           "no combatant was eligible, so this test would "
+                           "assert 0 == 0 and mean nothing")
+        self.assertEqual(
+            s.u8("rng_calls"), 2 * len(eligible),
+            f"rng_calls is {s.u8('rng_calls')} and the contract gives "
+            f"2 x {len(eligible)} = {2 * len(eligible)} completed logical "
+            f"samples for the first round after a battle entry")
+
+    def test_a_completed_round_leaves_a_whole_number_of_sample_pairs(self):
+        """Every completed combatant sample is a range sample AND a tie byte.
+
+        `roll_one` cannot store a tie without having accepted a range sample
+        first -- nothing branches between them -- so a settled round can only
+        ever leave an even count behind. An implementation that counted raw
+        draws, or counted once per combatant, would fail this on the rounds
+        where a rejection occurs.
+        """
+        s = self.s
+        s.enter_battle()
+        s.wait_for_a_turn()
+        self.assertEqual(s.u8("rng_calls") % 2, 0,
+                         f"rng_calls is {s.u8('rng_calls')}, an odd count")
