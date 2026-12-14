@@ -397,3 +397,27 @@ historical evidence describes, and it is preserved, not overwritten.**
    behaviour, victory, defeat, reward or drop. The counter corrected here
    records how many random samples the *schedule* consumed, and nothing
    consumes a random value for any other purpose.
+
+---
+
+## 11. The regression gate and the reproduction
+
+| | |
+|---|---|
+| **gate** | **1,432 discovered / 1,432 started / 1,432 terminal outcomes / 1,432 PASSING** |
+| failures, errors, skips, expected failures, unexpected successes | **0 each** |
+| missing, duplicated, unexpected identities, nonterminal outcomes | **0 each** |
+| artifacts after the run | all six **unchanged** |
+| **clean isolated reproduction** | a build of the corrected revision in its own detached worktree reproduces **ROM, PRG and CHR byte-identically** |
+
+**The first gate run of this correction FAILED two host records, and both are
+preserved rather than smoothed over.** `HostM2f1ResourceMetadata` pinned bank 5
+at 1,556 and `HostPythonDriverControlAnchors` required every `break_prod_*`
+script to be driven by one of two drivers. Neither was a production defect:
+the first is a record the authorized +6 bytes invalidated, and the second is
+the new RC12 control living in a third driver. Both were corrected — the
+record states 1,562 **and keeps 1,556**, and the anchor scans the third
+driver, which also anchors it — rather than relaxed. Raw output: `F_gate_first_run_summary.txt`, which carries the failing
+VERDICT and both test identities. **The first run's full log was
+overwritten by the re-run and that is stated rather than implied** --
+`F_gate.log` is the passing run.

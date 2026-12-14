@@ -1,0 +1,32 @@
+20:33
+=== gate
+make exit 2
+  available CPUs             8
+  slowest worker             1850.3 s
+  fastest worker             990.2 s
+  worker time spread         860.2 s   (46% idle on the least loaded)
+  sum of worker time         6263.2 s
+  TOTAL WALL CLOCK           1850.8 s
+  parallel efficiency        0.85  (sum of worker time / wall x workers)
+  peak child RSS             111 MiB (sum over workers, as the kernel reports it)
+  ROM SHA-256                943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+  worker logs                build/gate-parallel/worker-*.log
+
+==============================================================================
+VERDICT: FAIL -- 7 condition(s)
+==============================================================================
+  worker 0 exited 1
+  worker 0 reported its own run unsuccessful
+  FAILURE: test_host_world.HostM2f1ResourceMetadata.test_bank_five_occupancy_is_measured
+  worker 3 exited 1
+  worker 3 reported its own run unsuccessful
+  FAILURE: test_host_world.HostPythonDriverControlAnchors.test_the_production_driver_runs_every_production_control
+  the set of PASSING tests is not the expected inventory: 1430 passing against 1432 expected; 2 expected test(s) did not pass: ['test_host_world.HostM2f1ResourceMetadata.test_bank_five_occupancy_is_measured', 'test_host_world.HostPythonDriverControlAnchors.test_the_production_driver_runs_every_production_control']
+make: *** [test-parallel] Error 1
+
+=== frame accounting
+exit 0
+=== water vblank
+exit 0
+
+[exited with code 0]

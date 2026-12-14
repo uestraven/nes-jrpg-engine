@@ -1,0 +1,18 @@
+H -- CLEAN ISOLATED REPRODUCIBLE BUILD
+
+  revision  973eeb28d66d8c1462c63c8476c75e29ecd0d0c9
+    --map build/jrpg-engine-demo.map --out build/jrpg-engine-demo-manifest.json --ca65 /home/paulcoh/.local/cc65-2.19/bin/ca65 --ld65 /home/paulcoh/.local/cc65-2.19/bin/ld65
+
+ROM             : /tmp/m2f2-r2-repro-7326/build/jrpg-engine-demo.nes
+sha256          : 943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+size            : 786448 bytes
+
+The repository's own build/ directory was NOT touched.
+Remove this worktree with: git worktree remove --force /tmp/m2f2-r2-repro-7326
+
+  nes  worktree 943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+      repo     943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+  prg  worktree 0f1aec6fed8ab179e54ef90e9b49018af7f9f0ec1b5174b1b24c9aa6971f0636
+      repo     0f1aec6fed8ab179e54ef90e9b49018af7f9f0ec1b5174b1b24c9aa6971f0636
+  chr  worktree c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+      repo     c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
