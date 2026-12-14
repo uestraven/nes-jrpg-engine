@@ -520,15 +520,46 @@ CBV_SPARE           = 53        ; 288 - 235, and the assertion proves it
 ; and every random outcome would be the same one. FIXED, because M2-F.1 has
 ; no entropy source it is entitled to use: seeding from `frame_count` would
 ; make a battle's sequence depend on when it started, which is the obvious
-; choice, is NOT authorised, and would make the qualification's exact-byte
-; assertions unwritable. **M2-F.2 must decide the entropy source when the
-; first mechanic draws.** The value is arbitrary beyond being non-zero and
-; having bits set in all four bytes, so that a draw that fails to shift one
-; of them is observable.
+; choice and was NOT authorised at M2-F.1. The value is arbitrary beyond being
+; non-zero and having bits set in all four bytes, so that a draw that fails to
+; shift one of them is observable.
+;
+; **022-E.2 §7.2 DECIDED THE ENTROPY SOURCE AND THIS SEED KEPT BOTH ITS JOBS.**
+; `cb_seed` now mixes the frame counter, the map and the player's metatile
+; coordinates over `rng_state` at battle entry -- so the paragraph above
+; describes M2-F.1's state and not the current one. The literal remains
+; because it is still (a) the DETERMINISTIC FALLBACK when the mix happens to
+; produce zero, which 1 input combination in 2^40 does, and (b) the value the
+; `CB_QUALIFY_SEED` build-time override installs so the exact-byte assertions
+; stay writable. A production battle does not use it.
 CB_RNG_SEED_LO16    = $A17B
 CB_RNG_SEED_HI16    = $2C9E
 
+; **THE FIVE ROUND STAGES, PACKED INTO `cb_turn`'s HIGH NIBBLE.**
+; `cb_turn` is `(stage << 4) | cursor`: one byte carries both where the round
+; is and how far through the order it has got, which is why the progression
+; costs no additional overlay field.
+;
+; They are declared HERE, and not in bank 5 where the scheduler implements
+; them, because the per-frame dispatch in `battle_entry.s` (fixed bank 63)
+; must distinguish ACTIVE from every other stage to decide whether to enter
+; bank 5 at all. Two banks reading one constant is the whole reason this is a
+; shared declaration rather than a local one.
+CB_STAGE_INIT       = $00       ; establish the round: clear ACTED, bump cb_round
+CB_STAGE_ROLL       = $10       ; draw each participant's initiative
+CB_STAGE_SORT       = $20       ; build and order the turn list
+CB_STAGE_SELECT     = $30       ; choose the next eligible combatant
+CB_STAGE_ACTIVE     = $40       ; a turn is in progress; the presentation owns it
+CB_STAGE_MASK       = $F0
+CB_CURSOR_MASK      = $0F
+
 .global cb_initialize
+; 022-E.2: the bank-5 service entry, the bank-4 actor synchroniser, and the
+; inherited names-redraw request the synchroniser publishes through.
+.global cb_entry, cb_sync_actor, bt_names_dirty
+; 022-E.2-R: the diagnostic transition authority, and the two inherited
+; transition requesters it is now the single caller of.
+.global cb_diag_request, bt_next_env, bt_next_form
 .global cb_id, cb_flags, cb_hp_lo, cb_hp_hi
 .global cb_eatk, cb_edef, cb_eagi, cb_emag, cb_eres, cb_elck
 .global cb_init, cb_tie

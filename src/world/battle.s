@@ -925,7 +925,67 @@ yes:
 
 .proc bt_update
 
+        ; ---- THE SCHEDULED ACTOR DRIVES THE INHERITED INTERFACE ----
+        ; `cb_sync_actor` publishes the scheduled actor into `bt_actor` --
+        ; which is what the inherited name highlight and ready displacement
+        ; already read, so the visible acting member is the scheduled one at
+        ; ZERO additional presentation state -- and returns C SET only when an
+        ; ELIGIBLE SCHEDULED PARTY ACTOR OWNS AN INTERACTIVE PHASE.
+        ;
+        ; **THAT CARRY IS THE INPUT-OWNERSHIP BOUNDARY (P02).** Without it
+        ; `bt_input` stays reachable during ROUND_INIT, ROUND_ROLL, ROUND_SORT,
+        ; TURN_SELECT, an enemy placeholder turn, the no-eligible-combatant
+        ; hold and every entry, exit and maintenance transition -- so a
+        ; confirmation in any of those could move `bt_cmd`, open a submenu, or
+        ; reach `bt_command_chosen` and start an animation with no authorized
+        ; actor. Measured on the ungated build: `bt_input` REACHED while
+        ; unowned, with the gate observing stage $10 and `act_actor` $FF.
+        ;
+        ; **IT IS NOT A SECOND INPUT CONTROLLER** -- 022-E.1 §5 rejected one.
+        ; `bt_input` keeps every responsibility it has: the command menu, the
+        ; ability submenus, target selection, cancellation and playback
+        ; isolation. What the unowned branch honours is the diagnostic exit
+        ; ALONE, which the lifecycle contract requires work from any phase.
+        ; One comparison and one store, not a parallel input machine.
+        jsr cb_sync_actor
+        bcs ordinary_input
+        ; ---- DIAGNOSTIC TRANSITION AUTHORITY, NOT COMMAND AUTHORITY ----
+        ; 022-E.2-R §4.1 separates the two. An unowned scheduler phase may
+        ; still accept the three approved DIAGNOSTIC transitions -- START,
+        ; SELECT and B + SELECT -- and may not accept a command, open a
+        ; submenu, move a cursor or publish a combatant.
+        ;
+        ; `cb_diag_request` enforces the activation matrix itself, including
+        ; the rows where nothing new is activated: it acts only while
+        ; `bt_phase` is MENU, which is the phase every scheduler stage runs
+        ; in, so playback, entry, exit and forced-blank maintenance are
+        ; untouched and SELECT is never intercepted during target selection.
+        jsr cb_diag_request
+        jmp after_input
+ordinary_input:
         jsr bt_input
+after_input:
+        ; ---- ONE LOGICAL ITERATION CONSUMES AT MOST ONE EDGE (P03) ----
+        ; `pad1_new` is recomputed once per NMI and therefore stays set for a
+        ; whole video frame, while the battle loop may complete more than one
+        ; logical iteration within one frame. Measured on the gated build
+        ; before this clear existed: at TURN_SELECT with no actor one
+        ; iteration refused the press, the conditional dispatch then published
+        ; actor 3, and A LATER ITERATION IN THE SAME FRAME accepted the
+        ; still-live edge -- `bt_phase` went MENU -> TARGET on a turn the
+        ; player pressed A before anyone owned.
+        ;
+        ; It is placed on the COMMON path, so an ACCEPTED edge is consumed
+        ; exactly as a refused one is: an accepted press advancing two phases
+        ; in one frame is the same defect wearing the other outcome.
+        ;
+        ; **IT ADDS NO STORAGE AND CANNOT LEAK INTO EXPLORATION.**
+        ; `input_poll` rewrites `pad1_new` from `pad1` and `pad1_prev` on the
+        ; next NMI, so the clear reaches only consumers later in the same
+        ; frame; and `bt_update` runs only while `battle_enter` owns the
+        ; machine, where `handle_input` is not called at all.
+        lda #0
+        sta pad1_new
         ; **CONSUME BT_F_CURSOR.** It is set by every cursor move and, until
         ; the Executive playtest, was read by nothing -- the menu moved and
         ; the screen did not. Cleared before the draw so a refused queue write
@@ -1025,6 +1085,15 @@ store_cmd:
         lda pad1_new
         and #(PAD_LEFT | PAD_RIGHT)
         beq :+
+        ; **RETIRED UNDER THE SCHEDULER (P06).** M2-D cycled the acting member
+        ; by hand because it had no turn order to derive one from; the
+        ; scheduler derives it from initiative, so a manual cycle would
+        ; contradict the sole active-combatant authority rather than merely
+        ; duplicate it. The redraw request is kept so the press is not
+        ; silently dead, and `bt_next_actor` is retained unreferenced rather
+        ; than deleted -- it is inherited M2-D code and removing it is a
+        ; presentation change 022-E.2 does not authorise.
+        jmp bt_names_dirty
         jsr bt_next_actor
         ; **THE HIGHLIGHT TRANSFERS IMMEDIATELY -- §2 -- AND ONLY THE NAMES
         ; ARE REDRAWN.** The menu column's content does not depend on the
@@ -1038,47 +1107,18 @@ store_cmd:
         and #PAD_A
         beq :+
         jmp bt_command_chosen
-:       lda pad1_new
-        and #PAD_SELECT
-        beq :+
-        ; SELECT cycles the environment, B held + SELECT the formation. Both
-        ; need a full recomposition, so they ask the fixed-bank caller for one
-        ; rather than doing it here: bt_load runs in FORCED BLANK and this
-        ; routine does not.
-        lda pad1
-        and #PAD_B
-        bne next_form
-        jsr bt_next_env
-        jmp ask_reload
-next_form:
-        jsr bt_next_form
-        ; **THE FORMATION SIGNAL, 022-C INTERIM REVIEW §1.** `BT_F_REDRAW`
-        ; below says "recompose"; this says "and the COMBATANTS changed". The
-        ; environment path above deliberately does not set it, because an
-        ; environment change must preserve every combatant gameplay field
-        ; while a formation change must re-establish every enemy instance --
-        ; including one whose definition id and slot position are identical
-        ; to the outgoing formation's, which is why `cb_initialize` compares
-        ; nothing and simply rewrites all four slots.
+:       ; ---- THE DIAGNOSTIC TRANSITIONS, ONE DEFINITION (022-E.2-R §4) ----
+        ; SELECT cycles the environment, B held + SELECT the formation and
+        ; START leaves the battle. All three were handled INLINE here until
+        ; 022-E.2-R authorised them in the scheduler's own phases as well; a
+        ; second copy in `cb_diag_request` would have been a second definition
+        ; of the formation signal and the exit, so the inline blocks were
+        ; replaced by a call to the one that both paths now share.
         ;
-        ; SET HERE, IN BANK 4, AND CONSUMED IN BANK 5. Both are switchable
-        ; banks with thousands of free bytes, so distinguishing the two cases
-        ; costs ZERO of the 68 fixed-bank bytes 022-C §5 budgets.
-        lda bt_flags
-        ora #BT_F_NEWFORM
-        sta bt_flags
-ask_reload:
-        lda bt_flags
-        ora #BT_F_REDRAW
-        sta bt_flags
-        rts
-:       lda pad1_new
-        and #PAD_START
-        beq :+
-        ; START leaves the battle. §9 requires an explicit demonstration exit.
-        lda #BT_PHASE_EXIT
-        sta bt_phase
-:       rts
+        ; `cb_diag_request` returns C set when it accepted a request. Nothing
+        ; follows it in this chain, so the carry is not examined here -- it is
+        ; the UNOWNED caller in `bt_update` that needs the verdict.
+        jmp cb_diag_request
 
 ; ---- a MAGIC or SKILL list ----
 submenu:
@@ -1275,6 +1315,7 @@ t_done: rts
 ; makes a stale highlight unrepresentable -- the same reasoning as the menu
 ; column -- and costs 4 * (8 + Q_CMD_HEADER) = 48 of the 84-byte budget.
 ; -----------------------------------------------------------------------------
+.export bt_names_dirty
 .proc bt_names_dirty
         lda bt_flags
         ora #BT_F_NAMES
@@ -1421,6 +1462,7 @@ add_form:
 ; caller for a recomposition rather than doing one: `bt_load` needs FORCED
 ; BLANK and these run with rendering enabled.
 ; -----------------------------------------------------------------------------
+.export bt_next_env
 .proc bt_next_env
         jsr bt_env_index
         clc
@@ -1436,6 +1478,7 @@ add_form:
         rts
 .endproc
 
+.export bt_next_form
 .proc bt_next_form
         jsr bt_form_index
         clc
@@ -1991,6 +2034,30 @@ running:
         sta bt_mark
         lda #BT_PHASE_MENU
         sta bt_phase
+        ; ---- THE COMPLETION PUBLICATION, AT THE REAL BOUNDARY (P07) ----
+        ; This is where the inherited animation ENDS: `bt_timer` reached zero,
+        ; the poses are back to idle and the phase returns to the menu. The
+        ; publication belongs here and nowhere else -- a parallel timer
+        ; reaching zero elsewhere is a different event that merely happens to
+        ; take a similar number of frames.
+        ;
+        ; **ANCHORED ON THE MARK EXPIRY ABOVE IT, NOT ON THE PHASE RESTORE.**
+        ; The four lines `lda #BT_PHASE_MENU / sta bt_phase /
+        ; lda #BT_MSG_CHOOSE / jsr bt_message` occur THREE times in this file
+        ; -- here and in two cancel paths -- so a change anchored on them
+        ; would put a completion publication on a CANCELLATION.
+        ;
+        ; Bank 4's entire authority here is the claim and the stage nibble: it
+        ; reports WHOSE turn finished and returns the round to TURN_SELECT. It
+        ; does not set an ACTED bit, move the cursor or choose the next actor
+        ; -- all three are bank 5's, so there is exactly one place each is
+        ; decided.
+        lda act_actor
+        sta anm_subject
+        lda cb_turn
+        and #CB_CURSOR_MASK
+        ora #CB_STAGE_SELECT
+        sta cb_turn
         lda #BT_MSG_CHOOSE
         jsr bt_message
         ; THE COMMAND CURSOR COMES BACK -- §4.6 -- on `bt_cmd`, which nothing

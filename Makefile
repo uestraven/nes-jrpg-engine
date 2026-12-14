@@ -126,6 +126,8 @@ WORLD_OWN := \
   src/world/battle.s \
   src/world/battle_entry.s \
   src/world/combat.s \
+  src/world/combat_sched.s \
+  src/world/combat_adapt.s \
   src/world/demo.s \
   src/world/resources.s \
   src/world/chr_data.s

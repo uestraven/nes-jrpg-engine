@@ -277,6 +277,7 @@ no_reload:
         ; one returns before the `bt_load` one is set up; `far_bank` and
         ; `far_addr` are written again below, which is why the order of these
         ; two blocks is not interchangeable.
+        ldy #0                  ; cb_entry service 0: recompose + initialize
         jsr battle_init_combat
 
         lda #BATTLE_BANK
@@ -331,9 +332,15 @@ no_reload:
 .proc battle_init_combat
         lda #COMBAT_BANK
         sta far_bank
-        lda #<cb_initialize
+        ; **THE TRAMPOLINE NOW TARGETS `cb_entry`, NOT `cb_initialize`.**
+        ; `cb_entry` dispatches on Y and reaches the initializer as its
+        ; service 0, so ONE trampoline serves both the composition call and
+        ; the per-frame scheduled call. A second trampoline would have cost
+        ; 18 more fixed-bank bytes for nothing: Y survives `far_call`, so a
+        ; service selector is free to the fixed bank.
+        lda #<cb_entry
         sta far_addr
-        lda #>cb_initialize
+        lda #>cb_entry
         sta far_addr + 1
         jmp far_call
 .endproc
@@ -421,7 +428,23 @@ loop:
         sta far_addr
         lda #>bt_update
         sta far_addr + 1
-        jmp far_call
+        jsr far_call            ; was `jmp`: a second call may follow
+
+        ; ---- THE CONDITIONAL SCHEDULER DISPATCH ----
+        ; One comparison and no new flag. Stage ACTIVE ($4x) means the
+        ; inherited presentation owns the frame, so bank 5 is not entered at
+        ; all and the frame pays one far call rather than two.
+        ;
+        ; **THE TWO CALLS ARE SEQUENTIAL AND NEVER NESTED** -- `far_call`
+        ; returns before the second is set up, which is what keeps 022-B §4's
+        ; prohibition on nesting intact with two callees per frame.
+        lda cb_turn
+        cmp #CB_STAGE_ACTIVE
+        bcs no_sched
+        ldy #1                  ; cb_entry service 1: one scheduled frame
+        jmp battle_init_combat  ; the SAME trampoline, tail-called
+no_sched:
+        rts
 .endproc
 
 ; -----------------------------------------------------------------------------
