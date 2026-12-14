@@ -1,0 +1,14 @@
+H -- FOCUSED REVIEW ARCHIVE IDENTITY (022-E.3-R2 §10)
+
+  path      /local/home/paulcoh/workplace/m2f2-rng-accounting-review-171a3c7.zip
+  size      1455570 bytes
+  SHA-256   b74c3ed68bae37ae10edf21de87013f270ee74765ca0aecd92b0ba34e651053f
+  built at  171a3c7 (the revision whose tree it contains)
+
+  verified TWICE and differently:
+    manifest   298 entries, every one verified after a CLEAN EXTRACTION, 0 problems
+    inventory  47 of 47 required deliverables, checked against the deliverable
+               list and not against the manifest alone
+
+  A document cannot contain the hash of the archive that contains it, so this
+  file is written after the archive and is deliberately not in it.
