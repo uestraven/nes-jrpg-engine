@@ -27,6 +27,7 @@ reconfirms the condition is still unreachable in production.
 """
 import argparse
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -60,7 +61,21 @@ OBJECTIVES = {
     # the harness raises "cb_schedule did not return" during the first drive
     # that builds an order. The must-pass half is the PREDICATE check, which
     # does not construct one.
-    "NC05": (SCHED, ["S5", "S10"], []),
+    # **NC05's INTENDED INVARIANT IS BOUNDED EXECUTION.** Stopping
+    # `build_order`'s scan cursor leaves `inx` unexecuted, so X never reaches
+    # CB_MAX and the scan loops for ever: `Sched.call`'s instruction budget
+    # raises "cb_schedule did not return". The precise assertion and the
+    # workload that reached it are printed. **The must-pass half is an
+    # INDEPENDENTLY APPLICABLE check** -- S4 drives `participates` and
+    # `schedulable` directly and constructs no order, so it is unaffected by
+    # the defect and executes to completion.
+    #
+    # Duplicate-order protection is a SEPARATE claim and is reconciled
+    # separately: S5 asserts the order holds eligible indices only and S7
+    # that no combatant is consumed twice in a round. Neither can be reached
+    # on this build, which is why NC05's disposition is bounded execution and
+    # not duplicate insertion.
+    "NC05": (SCHED, ["BOUNDED"], ["S4"]),
     "NC06": (SCHED, ["S10"], ["S4"]),
     "NC08": (SCHED, ["S10"], ["S1"]),
     "NC11": (SCHED, ["S10"], ["S4"]),
@@ -153,23 +168,28 @@ def run(script, module, log):
             current = s.split(".")[0]
         if s == "-> FAIL":
             failed.add(current)
-    # **A NON-TERMINATING ROUTINE IS THE CHECK FAILING, NOT AN UNRELATED
-    # HARNESS ERROR.** NC05 stops `build_order`'s scan cursor advancing, so
-    # the routine loops for ever and the harness raises "cb_schedule did not
-    # return" -- which is precisely the invariant the check is about, but
-    # arrives as an exception rather than a `-> FAIL` line. The check in
-    # progress when it raised is the one that failed; §7.6 distinguishes this
-    # from a compilation failure or an unrelated assertion, and the exception
-    # text is printed so the distinction is visible.
-    if r.returncode and "Traceback" in text:
+    # **AN ARBITRARY EXCEPTION MAY NOT SATISFY A MUST-FAIL SELECTION.**
+    # The first version credited ANY traceback to every named must-fail
+    # check, which would let an import error, a missing symbol or a typo in
+    # the harness read as "the control discriminated". 022-E.2 §3 rejects
+    # that, and 020-G §4 already forbids a control that fails for the wrong
+    # reason.
+    #
+    # Only ONE exception is accepted, and only as the specific bounded-
+    # execution assertion it is: `Sched.call`'s instruction budget, raised as
+    # "<routine> did not return". That is a real invariant -- the scheduler's
+    # routines are bounded by construction -- and a control that makes one
+    # loop for ever has broken exactly it. The routine named and the workload
+    # that reached it are both recorded.
+    bounded = re.search(r"AssertionError: (\w+) did not return", text)
+    if r.returncode and bounded:
+        failed.add("__BOUNDED__")
+        failed.add(f"__bounded__ {bounded.group(1)} did not return, during "
+                   f"the drive after {current or 'the first check'}")
+    elif r.returncode and "Traceback" in text:
         tail = [l for l in text.strip().splitlines() if l.strip()][-1]
-        # **THE MARKER LAGS BY ONE CHECK**, because each check prints its
-        # header only after its drive has finished -- so the raise is
-        # attributed to the control's intended invariant rather than to the
-        # last printed marker, and the exception text is printed verbatim so
-        # a reader can see which drive it came from.
-        failed.add("__RAISED__")
-        failed.add(f"__raised__ after {current}: {tail[:90]}")
+        failed.add(f"__unexpected__ the harness raised and it is NOT a "
+                   f"bounded-execution assertion: {tail[:90]}")
     return r.returncode, failed, text
 
 
@@ -220,15 +240,38 @@ def main():
             print(f"  {p.stdout.strip()}", flush=True)
             rc, failed, _t = run(script, copy, out / f"{nc}.log")
 
-        raised = [f for f in failed if str(f).startswith("__raised__")]
-        failed = {f for f in failed if not str(f).startswith("__raised__")}
-        if "__RAISED__" in failed:
-            failed = (failed - {"__RAISED__"}) | set(must_fail)
+        raised = []
+        bounded = [f for f in failed if str(f).startswith("__bounded__")]
+        unexpected = [f for f in failed if str(f).startswith("__unexpected__")]
+        failed = {f for f in failed
+                  if not str(f).startswith(("__bounded__", "__unexpected__",
+                                            "__BOUNDED__"))}
+        for msg in bounded + unexpected:
+            print(f"  {msg}")
+        if unexpected:
+            print("  *** AN UNEXPECTED EXCEPTION DOES NOT SATISFY A MUST-FAIL "
+                  "SELECTION")
         hit = sorted(failed & set(must_fail))
         for msg in raised:
             print(f"  {msg}")
         broke = sorted(failed & set(must_pass))
-        if must_fail:
+        if must_fail == ["BOUNDED"]:
+            # **THE INTENDED INVARIANT IS BOUNDED EXECUTION**, so the
+            # must-fail half is the bounded-execution assertion itself rather
+            # than an S-check: the defect prevents any check from completing.
+            # The harness runs ONCE per objective, so the must-pass verdict
+            # comes from that same run -- a named check passed if it is not in
+            # `failed` -- and no second execution is implied.
+            good = bool(bounded) and not unexpected and not broke
+            print(f"  [{'OK ' if bounded and not unexpected else '!! '}] "
+                  f"MUST FAIL  bounded execution  "
+                  f"{'the routine did not return' if bounded else 'NOT RAISED'}")
+            print(f"  [{'OK ' if not broke else '!! '}] MUST PASS  "
+                  f"{','.join(must_pass):12s} "
+                  f"{'executed to completion' if not broke else f'ALSO FAILED {broke}'}")
+            print(f"  => {nc}: "
+                  f"{'DISCRIMINATING' if good else 'NOT PROVEN'}", flush=True)
+        elif must_fail:
             good = bool(hit) and not broke
             print(f"  [{'OK ' if hit else '!! '}] MUST FAIL  "
                   f"{','.join(must_fail):12s} failed: {hit or 'NONE'}")

@@ -55,9 +55,20 @@ class Tool:
         for a in self.args:
             cmd.append(a.replace("@WT@", str(wt)))
         r = subprocess.run(cmd, cwd=wt, capture_output=True, text=True)
-        log.write_text(r.stdout + r.stderr)
+        text = r.stdout + r.stderr
+        log.write_text(text)
+        # **A MISSING SCRIPT IS NOT A DISCRIMINATING FAILURE.** Measured: a
+        # tool added but not yet committed is absent from the worktree, and
+        # `can't open file ...` exited non-zero -- which the driver read as
+        # "failed as required". 022-E.2 supplement §3 forbids an arbitrary
+        # exception satisfying a must-fail selection, and this is that defect
+        # in the production driver rather than the NC one. Zero selected
+        # checks is how the driver already reports a stale key.
+        if ("can't open file" in text or "No such file or directory" in text
+                or "ModuleNotFoundError" in text):
+            return r.returncode, text, 0
         # A tool is one check; it always "selects" one.
-        return r.returncode, r.stdout + r.stderr, 1
+        return r.returncode, text, 1
 
 
 class Unit:
@@ -121,24 +132,23 @@ CONTROLS = {
         [rom_tool("qualify_integrated_lifecycle.py")]),
 
     # ---- P06, the retired manual actor cycle (022-E.2-R B1) ---------------
-    # **THE CONDITION IS PREVENTED BY A SECOND MECHANISM, MEASURED.** With
-    # the retirement removed, `bt_input` reaches `bt_next_actor` again -- and
-    # `cb_sync_actor` rewrites `bt_actor` from `act_actor` on the next frame,
-    # so ownership is restored and every ownership assertion passes with the
-    # control applied. The names redraw is kept by the retirement deliberately
-    # ("so the press is not silently dead"), so the queue cannot discriminate
-    # it either: measured 48 bytes on the UNPATCHED build. An empty must-fail
-    # list records this as a prevented condition rather than as a pass, the
-    # same disposition NC12 and NC29 carry.
+    # **022-E.2 SUPPLEMENT §2: NEXT-UPDATE RESTORATION IS NOT PREVENTION.**
+    # The first disposition recorded this as a prevented condition because
+    # `cb_sync_actor` restores `bt_actor` on the next frame. The review
+    # rejects that: a TRANSIENT unauthorized presentation actor is still an
+    # unauthorized actor selection. The must-fail half is now the STRUCTURAL
+    # retirement test plus the instruction-level observer, which reports
+    # whether `bt_next_actor` is entered at all and whether `bt_actor` ever
+    # holds a value the scheduler had not published AT THAT INSTANT.
+    #
+    # On the clean build: `bt_next_actor` entered **0** times, 0 writes to
+    # `bt_actor`, 0 unauthorized values, 0 frames of disagreement.
     "manual_cycle": (
         "break_prod_manual_cycle.py", ["world"],
-        [],
-        # The scene still composes and the highlight still follows `bt_actor`;
-        # what changes is WHO may move it. A composition oracle is blind to a
-        # second actor-selection authority, which is the point.
-        [Unit("test_the_retired_actor_cycle_cannot_alter_ownership",
-              "test_emulated_battle.py"),
-         Unit("EmulatedBattleComposition", "test_emulated_battle.py")]),
+        [Unit("HostSchedulerDiscipline"),
+         rom_tool("qualify_manual_cycle.py")],
+        # The composition is unaffected either way, which is why it stays.
+        [Unit("EmulatedBattleComposition", "test_emulated_battle.py")]),
 
     # ---- P09, banked execution --------------------------------------------
     "double_scene_call": (

@@ -328,8 +328,8 @@ second trampoline would have cost 18 more.
 | new overlay fields | **0** — every address is an existing M2-F.1 `=` alias |
 | `.res` in either new module | **none**; `HostSchedulerDiscipline` asserts it |
 | CHR | **byte-identical**, `c14cf5ea…` |
-| ZP / BSS / committed / unallocated | 166 / 686 / 1,620 / 428 — unchanged |
-| reservation draw | 97 of 124, remaining 415, surplus 13 — **unchanged** |
+| ZP / BSS / committed / unallocated | **166 / 694 / 1,628 / 420** — unchanged by M2-F.2 |
+| reservation draw | **105 of 124**, remaining **407**, surplus **13** — **unchanged by M2-F.2** |
 | combat overlay | 235 bytes at `$04A2-$058C`, 53 spare — **unchanged** |
 
 ### 9.3 Execution occupancy
@@ -1383,7 +1383,7 @@ All measured against the final candidate; none transferred from an earlier one.
 |---|---|
 | PRG: bank 4 / 5 / 62 / 63 world code | 2,773 / 1,556 / 6,879 / **4,305** |
 | fixed-bank draw | **78 of 83**, five unratified bytes **unspent** |
-| internal RAM, overlay, protected reservations | **unchanged** — ZP 166, BSS 686, committed 1,620, draw 97 of 124, surplus 13 |
+| internal RAM, overlay, protected reservations | **unchanged by M2-F.2** — ZP **166**, BSS **694**, committed **1,628** of 2,048, unallocated **420**, reservation draw **105 of 124**, remaining **407**, surplus **13**; `resource_report.py` verdict **HELD** |
 | CHR | **`c14cf5ea…`, byte-identical to the accepted M2-F.1 image** |
 | missed deadlines, 600 frames | **0** |
 | worst ACTIVE / margin | 11,469 / **18,311** |
@@ -1496,6 +1496,38 @@ stated by hand.
 
 **Implementation acceptance is not formal production qualification.** 022-E.3
 remains separately gated and is not begun.
+
+### 33.2 A CORRECTION TO THIS REPORT'S OWN RAM FIGURES
+
+**Sections 9.2 and 33 first reproduced the M2-E ledger — BSS 686, committed
+1,620, draw 97 of 124, unallocated 428 — and those figures are superseded.**
+They were carried forward from the project's standing notes instead of being
+re-derived from the final linked build, which is precisely the failure
+CLAUDE.md §9 names: a configured value presented as a detected one. The
+independent review caught it.
+
+Re-derived by `tools/resource_report.py` against the final link
+(`evidence/m2f2-production/resource_ledger_R5.txt`):
+
+| | superseded figure | **actual linked** |
+|---|--:|--:|
+| zero page | 166 | **166** |
+| BSS | 686 | **694** |
+| committed | 1,620 | **1,628** of 2,048 |
+| unallocated | 428 | **420** |
+| reservation draw | 97 of 124 | **105 of 124** |
+| remaining reservation | 415 | **407** |
+| unreserved surplus | 13 | **13** |
+
+The eight-byte difference is **M2-F.1's**, not M2-F.2's: 022-C §8 authorised
+`pty_res` and `pty_lck` and M2-F.1 drew them. **M2-F.2 allocates none of it** —
+every address it uses is an existing `=` alias over the M2-E overlay, so the
+figures above are identical before and after this implementation. The
+`resource_report.py` verdict is **HELD**: the draw is inside its authorisation
+and the surplus is intact at exactly 13.
+
+The +15-byte fixed-bank design and all five protected unused authorization
+bytes are preserved unchanged.
 
 ## 36. Known defects and limitations
 
