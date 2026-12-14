@@ -466,17 +466,28 @@ local function checkScalars(tag)
   H.check(nonZero,
           tag .. "-rng-nonzero: rng_state is {" .. listStr(seed) ..
           "}, the zero fixed point -- every subsequent draw would be zero")
-  -- **`rng_calls` IS STILL ZERO AND THAT IS NOT A STATEMENT ABOUT DRAWS.**
-  -- The inherited assertion is RETAINED unchanged, because it is still true:
-  -- `cb_initialize` clears the byte and **nothing in `combat_sched.s` writes
-  -- it** -- grep it. So it is not a draw counter under M2-F.2 and must not be
-  -- read as one; a "> 0" expectation here would have been invented rather
-  -- than derived, and would have failed on a correct build. The evidence that
-  -- draws happen is the rolled initiative values above.
-  H.check(H.u8("rng_calls") == 0,
-          tag .. "-rng-calls-unmaintained: rng_calls is " ..
-          H.u8("rng_calls") .. "; the scheduler does not maintain this " ..
-          "counter, so a non-zero value means something else now writes it")
+  -- **THE DORMANT-COUNTER ASSERTION IS CORRECTED, 022-E.3-R2 §7.** The
+  -- inherited expectation was `rng_calls == 0`, and 022-E.3-R RETAINED it
+  -- because it was then still true -- nothing in `combat_sched.s` wrote the
+  -- byte. Headquarters selected Disposition A: the runtime counter is
+  -- maintained rather than retired, so the expectation is now the contract of
+  -- `M2F2_ARCHITECTURE_PROPOSAL.md` §4.4 -- **completed logical samples,
+  -- modulo 256**: one initiative range sample and one full-byte tie sample per
+  -- combatant eligible at round initialization.
+  --
+  -- **THE EXPECTATION IS DERIVED FROM `cb_flags`, NOT FROM THE COUNTER.** A
+  -- round that has reached an owned turn has sampled every eligible
+  -- combatant, so the advance is twice the eligible population -- a number
+  -- this script computes from the eligibility bits it already reads for the
+  -- order. The per-boundary accounting (entry, environment, formation,
+  -- navigation) is asserted at those boundaries below; what belongs HERE is
+  -- the invariant that holds wherever the scalars are judged: at a settled
+  -- round the counter is a whole number of completed PAIRS.
+  H.check(H.u8("rng_calls") % 2 == 0,
+          tag .. "-rng-calls-paired: rng_calls is " .. H.u8("rng_calls") ..
+          ", an odd count -- every completed combatant sample is a range " ..
+          "sample AND a tie sample, so a settled round can only leave an " ..
+          "even number behind")
   H.check(H.u8("mark_draw") == CB_NO_MARK,
           tag .. "-mark-draw: " .. H.u8("mark_draw") ..
           "; zero would draw a mark over enemy 0")
@@ -594,6 +605,23 @@ H.run(function()
           "entry-turn-owned: no party actor owned a scheduled turn at entry")
   checkScalars("entry")
   checkInitiative("entry")
+
+  -- ---- 022-E.3-R2 §7: RUNTIME ACCOUNTING AT THE ENTRY BOUNDARY ----
+  -- Battle entry clears the counter (`init_scalars`), and the first round
+  -- then samples every eligible combatant twice. The expectation is computed
+  -- from the eligibility bits, so a build that counted raw draws, or counted
+  -- per invocation, or did not count at all, each gives a different number.
+  local eligibleAtEntry = #eligibleSlots()
+  local rngExpected = 2 * eligibleAtEntry
+  H.check(H.u8("rng_calls") == rngExpected,
+          "entry-rng-accounting: rng_calls is " .. H.u8("rng_calls") ..
+          " and the contract gives 2 x " .. eligibleAtEntry ..
+          " = " .. rngExpected .. " completed logical samples for the " ..
+          "first round after a battle entry")
+  H.check(eligibleAtEntry > 0,
+          "entry-rng-population: no combatant was eligible, so the " ..
+          "accounting expectation above asserted nothing")
+  H.meta("rng_calls_at_entry", H.u8("rng_calls"))
   H.screenshot("combat-entry")
 
   -- The model is established INSIDE the overlay, so the bytes above its end
@@ -695,6 +723,7 @@ H.run(function()
   H.meta("autonomous_offsets", #autoDiff)
 
   local gameBefore = gameplaySnapshot()
+  local rngBeforeEnv = H.u8("rng_calls")
   local beforeEnv = modelBytes()
   local wasEnv = H.u8("bt_sel") & 0x0F
   waitMenuPhase("env-gesture")
@@ -719,6 +748,15 @@ H.run(function()
   H.check((H.u8("bt_flags") & BT_F_NEWFORM) == 0,
           "env-no-formation-signal: SELECT raised BT_F_NEWFORM, so the two " ..
           "selectors would be indistinguishable")
+  -- **STRICT PRESERVATION INCLUDING `rng_calls`, 022-E.3-R2 §7/§10.** An
+  -- environment change writes no model byte at all, so the counter must be
+  -- exactly what the autonomous interval left it at -- not merely "even", and
+  -- not merely inside the autonomous set.
+  H.check(H.u8("rng_calls") == rngBeforeEnv,
+          "env-rng-preserved: rng_calls is " .. H.u8("rng_calls") ..
+          " and was " .. rngBeforeEnv ..
+          " before the environment change; environment-only maintenance " ..
+          "consumes no sample and resets nothing")
   H.screenshot("combat-environment-changed")
 
   -- ==================== REPEATED FORMATION REPLACEMENT ===================
@@ -727,6 +765,12 @@ H.run(function()
   -- case at its strongest: the incoming formation is one already seen.
   local partyBefore = gameplaySnapshot()
 
+  -- Re-anchor the running expectation on the measured value: the autonomous
+  -- control interval above consumed a turn and may have started a new round,
+  -- and §7 asks for the FORMATION boundary to be qualified rather than for a
+  -- single total to be carried across every preceding gesture. From here the
+  -- expectation advances by the contract at each replacement.
+  rngExpected = H.u8("rng_calls")
   local seenForms, changes = {}, 0
   local startForm = H.u8("bt_sel") >> 4
   for _ = 1, 5 do
@@ -748,6 +792,19 @@ H.run(function()
     H.check(formActor ~= nil,
             tag .. "-actor-republished: no actor was granted a turn after " ..
             "the formation replacement")
+    -- **FORMATION LIFETIME, 022-E.3-R2 §7: THE COUNTER IS NOT RESET.**
+    -- `cb_initialize` re-establishes the four enemy slots only and leaves the
+    -- scalars alone, so a replacement does not clear `rng_calls`; the new
+    -- round then samples its own eligible population. The expectation is
+    -- therefore the PREVIOUS value plus twice the NEW eligible count, modulo
+    -- 256 -- which distinguishes "preserved and advanced" from both "reset to
+    -- zero" and "left untouched".
+    local formEligible = #eligibleSlots()
+    rngExpected = (rngExpected + 2 * formEligible) % 256
+    H.check(H.u8("rng_calls") == rngExpected,
+            tag .. "-rng-accounting: rng_calls is " .. H.u8("rng_calls") ..
+            ", and the previous value plus 2 x " .. formEligible ..
+            " eligible combatant(s), modulo 256, is " .. rngExpected)
     checkScalars(tag)
     -- **THE PARTY'S GAMEPLAY STATE IS PRESERVED, BYTE FOR BYTE.** Nothing
     -- here can prove it was not simply re-derived -- the values would be
@@ -820,6 +877,23 @@ H.run(function()
   H.check(animActor ~= nil,
           "anim-turn-owned: no party actor owned a turn before the " ..
           "demonstration dispatch, so every press below would be refused")
+  -- ---- 022-E.3-R2 §7 / RC08: navigation and cancellation draw nothing ----
+  -- Moving the command cursor, entering the ability list and backing out of
+  -- it are not logical samples. Measured across the whole gesture sequence:
+  -- the counter must not move at all, and the turn must not pass either.
+  local rngBeforeNav = H.u8("rng_calls")
+  H.press("down")
+  H.press("up")
+  H.press("a")                           -- into targeting or the ability list
+  H.press("b")                           -- and back out
+  H.check(H.u8("rng_calls") == rngBeforeNav,
+          "nav-rng-unchanged: rng_calls moved from " .. rngBeforeNav ..
+          " to " .. H.u8("rng_calls") ..
+          " across cursor movement, a confirmation and a cancellation; none " ..
+          "of those is a completed logical sample")
+  H.check(ownedActor() == animActor,
+          "nav-turn-retained: the turn left slot " .. tostring(animActor) ..
+          " after a cancellation, which must not consume it")
   for _ = 1, 8 do
     if H.u8("bt_cmd") == 0 then break end
     H.press("up")
@@ -832,6 +906,8 @@ H.run(function()
   H.screenshot("combat-targeting")
   H.press("a")
 
+  local rngBeforeDispatch = H.u8("rng_calls")
+  local roundBeforeDispatch = H.u8("cb_round")
   local started = H.frame()
   H.check(H.u8("bt_phase") == BT_PHASE_ANIM,
           "anim-phase: bt_phase is " .. H.u8("bt_phase") ..
@@ -878,9 +954,24 @@ H.run(function()
   waitForOwnedTurn("after-anim")
   checkScalars("after-anim")
   checkInitiative("after-anim")
-  H.check(H.u8("rng_calls") == 0,
-          "after-anim-rng-unused: rng_calls is " .. H.u8("rng_calls") ..
-          " after a dispatch; nothing may draw yet")
+  -- **THE SECOND DORMANT-COUNTER ASSERTION, CORRECTED THE SAME WAY.** It read
+  -- `rng_calls == 0` after a dispatch, which was true while nothing
+  -- maintained the byte. The obligation it was protecting is that **the
+  -- dispatch itself draws nothing** -- and that survives precisely: across
+  -- the playback the counter may advance only if a NEW ROUND was constructed,
+  -- and then by exactly twice that round's eligible population. If `cb_round`
+  -- did not move, the advance must be zero.
+  local roundsAdvanced = H.u8("cb_round") - roundBeforeDispatch
+  local expectedAdvance = 0
+  if roundsAdvanced > 0 then
+    expectedAdvance = (roundsAdvanced * 2 * #eligibleSlots()) % 256
+  end
+  H.check(((H.u8("rng_calls") - rngBeforeDispatch) % 256) == expectedAdvance,
+          "after-anim-rng-accounting: rng_calls advanced by " ..
+          ((H.u8("rng_calls") - rngBeforeDispatch) % 256) ..
+          " across the dispatch while cb_round advanced by " ..
+          roundsAdvanced .. ", so the contract gives " .. expectedAdvance ..
+          "; the dispatch itself is not a logical sample")
 
   -- ==================== EXIT AND EXPLORATION RESTORATION =================
   -- **START IS MENU-ONLY AND THAT SCOPE IS RETAINED, NOT WIDENED.** §6.4:

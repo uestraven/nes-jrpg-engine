@@ -1,0 +1,12 @@
+========================================================================
+CONTROL: rng_accounting  (break_prod_rng_accounting.py -> world-combat)
+  the completed-logical-sample counts removed size-neutrally, which reproduces the previous candidate's dormant counter
+========================================================================
+  THE PATCH DID NOT APPLY -- stale anchor
+
+========================================================================
+SUMMARY -- READ THE PER-CONTROL HALVES ABOVE, NOT THIS LINE
+========================================================================
+  rng_accounting       THE PATCH DID NOT APPLY
+
+  0 of 1 discriminating

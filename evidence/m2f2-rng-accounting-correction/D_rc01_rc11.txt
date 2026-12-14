@@ -1,0 +1,71 @@
+M2-F.2 RNG ACCOUNTING -- COMPLETED LOGICAL SAMPLES (022-E.3-R2)
+==============================================================================
+
+  RC01. an eight-combatant round advances the counter by 16
+       eligible combatants 8; `init_one` entries (accepted range samples) **8**; raw generator draws 17
+       expected advance, derived from the instruction trace and NOT from the counter: 2 x 8 = **16**
+       rng_calls = **16**
+       the contract is one range sample and one full-byte tie sample per combatant eligible at round initialization (M2F2_ARCHITECTURE_PROPOSAL.md §4.4)
+       -> PASS
+
+  RC02. smaller and sparse populations advance by twice the participating population
+       population [0, 4] -> rng_calls **4**, expected 2 x 2 = 4, `init_one` entries 2
+       population [0, 1, 5] -> rng_calls **6**, expected 2 x 3 = 6, `init_one` entries 3
+       population [3, 7] -> rng_calls **4**, expected 2 x 2 = 4, `init_one` entries 2
+       population [0, 1, 2, 3, 4] -> rng_calls **10**, expected 2 x 5 = 10, `init_one` entries 5
+       -> PASS
+
+  RC03. rejected raw draws do not increment the counter
+       the generator served $F5, $F5 (both above the 245 threshold for bound 49) and then $07
+       raw generator draws **6**, accepted range samples **2**
+       rng_calls advanced by **4**, which is 2 x 2 and not 2 x 6
+       a rejection advances the raw state and is NOT a completed logical sample -- §4.4
+       -> PASS
+
+  RC04. an exhausted retry budget does not falsely complete a sample
+       every served byte rejects; raw draws **4**, accepted **0**
+       rng_calls 0 -> **0**
+       stage ROUND_ROLL, roll cursor 0 -> 0, cb_init[0] = 0
+       the sample is SUSPENDED: no initiative, no tie byte, no cursor advance -- and no count
+       -> PASS
+
+  RC05. resumed sampling increments exactly once upon completion
+       after the exhausted invocation, the next one served an acceptable byte
+       accepted range samples in this invocation **2**, rng_calls advanced by **4**
+       cb_init[0] = 83, cb_tie[0] = 7
+       the resumption counts the sample once, when it completes, and not once per attempt
+       -> PASS
+
+  RC06. modulo-256 wrapping is the natural representation
+       rng_calls seeded at 250, one eight-combatant round driven
+       accepted samples 8, so the advance is 16; (250 + 16) mod 256 = **10**
+       rng_calls = **10**
+       the contract is explicit that it wraps every sixteen rounds; no saturation and no second byte
+       -> PASS
+
+  RC07. an empty-population hold consumes no samples
+       200 invocations with no living enemy
+       raw generator draws **0**, accepted samples **0**, rng_calls **0**
+       rng_state unchanged: **True**
+       stage ROUND_INIT, cb_round 0
+       the hold is bounded and draws nothing, so it cannot be mistaken for a round -- and it is NOT victory
+       -> PASS
+
+  RC11. controlled-seed RNG, initiative, tie and ordering equivalence between the previous and corrected modules
+       seed $2C9EA17B agi 1: 8 step(s) identical -- state, initiative, ties, order, flags, turn, round, actor, raw draws and accepted samples
+       seed $2C9EA17B agi 100: 8 step(s) identical -- state, initiative, ties, order, flags, turn, round, actor, raw draws and accepted samples
+       seed $2C9EA17B agi 255: 8 step(s) identical -- state, initiative, ties, order, flags, turn, round, actor, raw draws and accepted samples
+       seed $00000001 agi 1: 8 step(s) identical -- state, initiative, ties, order, flags, turn, round, actor, raw draws and accepted samples
+       seed $00000001 agi 100: 8 step(s) identical -- state, initiative, ties, order, flags, turn, round, actor, raw draws and accepted samples
+       seed $00000001 agi 255: 8 step(s) identical -- state, initiative, ties, order, flags, turn, round, actor, raw draws and accepted samples
+       seed $DEADBEEF agi 1: 8 step(s) identical -- state, initiative, ties, order, flags, turn, round, actor, raw draws and accepted samples
+       seed $DEADBEEF agi 100: 8 step(s) identical -- state, initiative, ties, order, flags, turn, round, actor, raw draws and accepted samples
+       seed $DEADBEEF agi 255: 8 step(s) identical -- state, initiative, ties, order, flags, turn, round, actor, raw draws and accepted samples
+       seed $13572468 agi 1: 8 step(s) identical -- state, initiative, ties, order, flags, turn, round, actor, raw draws and accepted samples
+       seed $13572468 agi 100: 8 step(s) identical -- state, initiative, ties, order, flags, turn, round, actor, raw draws and accepted samples
+       seed $13572468 agi 255: 8 step(s) identical -- state, initiative, ties, order, flags, turn, round, actor, raw draws and accepted samples
+       scenarios compared **12**; the ONLY intended difference is `rng_calls`, which is excluded from the snapshot and asserted separately above
+       -> PASS
+
+  RESULTS
+    8 of 8 checks pass

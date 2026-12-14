@@ -62,6 +62,9 @@ STUB_ABS = [
     ("cb_turn", 0x0A42), ("act_actor", 0x0A43), ("anm_subject", 0x0A44),
     ("bt_flags", 0x0A45), ("cmb_a", 0x0A50), ("cmb_prod", 0x0A58),
     ("rng_state", 0x0A60),
+    # 022-E.3-R2: `roll_one` now maintains the completed-logical-sample
+    # counter, so the stub must provide it or the module will not link.
+    ("rng_calls", 0x0A64),
 ]
 STUB_DATA = STUB_ZP + STUB_ABS
 SYM = dict(STUB_DATA)

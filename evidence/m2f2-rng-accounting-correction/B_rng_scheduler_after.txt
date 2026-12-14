@@ -1,0 +1,13 @@
+=== qualify_production_rng (corrected build)
+       counter values that took the fallback **['$0000']** -- $0000 with map and position zero assembles to zero, which is the one input combination in this set that must NOT carry the pair
+       -> PASS
+
+  RESULTS
+    5 of 5 checks pass
+
+=== qualify_production_scheduler (corrected build)
+       `complete_turn` compares `act_actor` against `anm_subject` and rejects a mismatch rather than migrating it -- and the second half is what stops this passing on a build that consumes NOTHING
+       -> PASS
+
+  RESULTS
+    12 of 12 checks pass

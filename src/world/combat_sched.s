@@ -245,11 +245,39 @@ exhausted:
         adc #1                  ; the bound n = spread + 1
         jsr range_reject        ; C set on acceptance, A = roll
         bcc no
+        ; **COMPLETED LOGICAL SAMPLE 1 OF 2: the initiative range sample.**
+        ; 022-E.3-R2 §4 and the consumption contract in
+        ; `M2F2_ARCHITECTURE_PROPOSAL.md` §4.4: `rng_calls` counts COMPLETED
+        ; LOGICAL SAMPLES, modulo 256 -- one range sample and one full-byte
+        ; tie sample per combatant eligible at round initialization, so a
+        ; full eight-combatant round advances it by exactly 16 and it wraps
+        ; every sixteen rounds.
+        ;
+        ; **IT IS COUNTED HERE AND NOT INSIDE `range_reject`, AND THAT IS
+        ; WHAT MAKES A REJECTION FREE.** `range_reject` advances the raw
+        ; generator once per retry and can return with C clear after four of
+        ; them; this instruction is past `bcc no`, so a rejected draw, an
+        ; exhausted budget and a suspended slice increment nothing. A
+        ; resumption therefore increments exactly once, when the sample
+        ; finally completes, which is the contract's "retry and resumption"
+        ; clause.
+        ;
+        ; `inc abs` touches N and Z and leaves A, X, Y and **C** alone -- and
+        ; C is the acceptance flag this routine is in the middle of acting
+        ; on. The `ldx` that follows sets N and Z itself, so nothing reads a
+        ; flag this clobbers.
+        inc rng_calls
         ldx roll_slot
         jsr init_one
         jsr xorshift32_c
         ldx roll_slot
         sta cb_tie, x
+        ; **COMPLETED LOGICAL SAMPLE 2 OF 2: the full-byte tie sample.** It
+        ; is unrestricted -- every byte is acceptable, so it cannot reject
+        ; and cannot be suspended. Counted after the byte is stored, so the
+        ; counter never leads the state it describes. The `sec` below sets
+        ; the return flag explicitly, so this `inc`'s N and Z are dead.
+        inc rng_calls
         sec
         rts
 no:     clc

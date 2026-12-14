@@ -40,8 +40,19 @@ OUT = pathlib.Path("/tmp/reconciliation-controls")
 RUN_ID = os.getpid()
 
 #: name -> (patch script, make target, Mesen item, the assertion that must
-#: name the failure, what the control is about)
+#: name the failure, what the control is about[, tools that must still pass])
+#: A sixth element, when present, is a list of module-level qualification
+#: tools that must CONTINUE TO PASS inside the mutated worktree -- 022-E.3-R2
+#: §6 requires both halves for RC12: the accounting assertion must fail and
+#: the unaffected RNG and scheduler assertions must execute and pass.
 CONTROLS = {
+    # RC12 -- 022-E.3-R2 §6
+    "rng_accounting": (
+        "break_prod_rng_accounting.py", "world", "world-combat",
+        "rng-accounting",
+        "the completed-logical-sample counts removed size-neutrally, which "
+        "reproduces the previous candidate's dormant counter",
+        ["qualify_production_rng.py", "qualify_production_scheduler.py"]),
     "no_invalidation": (
         "break_prod_no_invalidation.py", "world", "world-combat",
         "completion-invalidated",
@@ -92,7 +103,9 @@ def main():
     results = {}
 
     for name in names:
-        patch, target, item, expect, about = CONTROLS[name]
+        entry = CONTROLS[name]
+        patch, target, item, expect, about = entry[:5]
+        must_pass = entry[5] if len(entry) > 5 else []
         print("=" * 72)
         print(f"CONTROL: {name}  ({patch} -> {item})")
         print(f"  {about}")
@@ -138,6 +151,17 @@ def main():
         print(f"  item exit {r['rc']}, {len(r['fails'])} failing check(s)")
         for f in r["fails"][:8]:
             print(f"    {f}")
+        # the MUST-PASS half: unaffected qualification must still execute and
+        # pass inside the very same mutated worktree
+        for tool in must_pass:
+            trc, ttext = sh(["python3", "-I", f"tools/{tool}"], cwd=wt,
+                            log=OUT / f"{name}.{tool}")
+            tail = [l for l in ttext.splitlines() if "checks pass" in l]
+            print(f"    MUST PASS {tool}: exit {trc} "
+                  f"{tail[-1].strip() if tail else '(no result line)'}")
+            if trc != 0:
+                results[name] = (f"MUST-PASS {tool} FAILED inside the "
+                                 f"mutated worktree")
         print(f"  => {name}: {results[name]}")
         subprocess.run(["git", "worktree", "remove", "--force", str(wt)],
                        cwd=REPO, capture_output=True)
