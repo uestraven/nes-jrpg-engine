@@ -7542,10 +7542,22 @@ class HostCombatBankDiscipline(unittest.TestCase):
     the trampoline.
     """
 
-    #: Bank 63's size on the accepted M2-E baseline, and the ceiling 022-C §5
-    #: authorises. WORLD2 + WORLDRO2 + CODE + RODATA.
+    #: Bank 63's size on the accepted M2-E baseline, and the ceiling in force.
+    #: WORLD2 + WORLDRO2 + CODE + RODATA.
+    #:
+    #: **THE CEILING MOVED ONCE AND BOTH FIGURES ARE KEPT.** 022-C §5
+    #: authorised 68 bytes over the M2-E baseline, putting the ceiling at
+    #: 4,295, and M2-F.1 finished at 4,290 -- 63 drawn, 5 spare. 022-E.2 §4
+    #: authorises a further **20 bytes** for the production scheduler, of
+    #: which **15 are ratified and 5 must not be spent without a disposition**,
+    #: so the ceiling is 4,310 and the cumulative draw ceiling is 83.
+    #: Replacing 4,295 rather than recording it would erase the fact that
+    #: M2-F.1 was measured against a tighter one.
     BANK63_BASELINE = 4227
-    BANK63_CEILING = 4295
+    BANK63_CEILING_M2F1 = 4295
+    BANK63_CEILING = 4310
+    BANK63_CUMULATIVE_CEILING = 83
+    BANK63_RATIFIED_INCREMENT = 15
 
     def bank63(self):
         if not WORLD_MAP_FILE.exists():
@@ -7559,9 +7571,19 @@ class HostCombatBankDiscipline(unittest.TestCase):
         drawn = got - self.BANK63_BASELINE
         self.assertLessEqual(
             got, self.BANK63_CEILING,
-            f"bank 63 is {got} bytes, {drawn} over the M2-E baseline; §5 "
-            f"authorises {self.BANK63_CEILING - self.BANK63_BASELINE} and "
-            f"§18 makes exceeding it a stop condition")
+            f"bank 63 is {got} bytes, {drawn} over the M2-E baseline; the "
+            f"authorisations total {self.BANK63_CUMULATIVE_CEILING} bytes "
+            f"(022-C §5's 68 plus 022-E.2 §4's 20) and exceeding the total "
+            f"is a stop condition")
+        self.assertEqual(
+            drawn, self.BANK63_CUMULATIVE_CEILING - 5,
+            f"bank 63's draw is {drawn}, not the "
+            f"{self.BANK63_CUMULATIVE_CEILING - 5} this implementation "
+            f"accounts for (63 at M2-F.1 plus "
+            f"{self.BANK63_RATIFIED_INCREMENT} ratified for the scheduler). "
+            f"**THE FIVE UNRATIFIED BYTES MUST NOT BE SPENT WITHOUT A "
+            f"DISPOSITION**, so this is an equality and not a bound -- a "
+            f"`<=` would let them be taken silently")
         self.assertGreater(drawn, 0,
                            "bank 63 did not grow at all, so the trampoline "
                            "is not linked and this test proves nothing")
@@ -7614,9 +7636,20 @@ class HostCombatBankDiscipline(unittest.TestCase):
         `bt_next_form` is in bank 4 and `cb_initialize` in bank 5; both have
         thousands of free bytes, so the discriminator is free.
         """
-        b = (REPO / "src" / "world" / "battle.s").read_text()
+        # **022-E.2-R §4 MOVED THE RAISE INTO `combat_adapt.s`, STILL BANK 4.**
+        # The three diagnostic transitions became one shared definition in
+        # `cb_diag_request`, so the signal is raised there rather than in
+        # `bt_input`'s menu arm. The claim is unchanged and is what matters:
+        # a SWITCHABLE bank raises it, and the fixed bank never sees it.
+        b = "".join((REPO / "src" / "world" / f).read_text()
+                    for f in ("battle.s", "combat_adapt.s"))
         self.assertIn("BT_F_NEWFORM", b,
-                      "bank 4 does not raise the formation signal")
+                      "no bank-4 module raises the formation signal")
+        self.assertIn(
+            "BT_F_NEWFORM",
+            (REPO / "src" / "world" / "combat_adapt.s").read_text(),
+            "`cb_diag_request` is the one definition of the diagnostic "
+            "transitions and must be where the signal is raised")
         entry = (REPO / "src" / "world" / "battle_entry.s").read_text()
         code = "\n".join(ln.split(";")[0] for ln in entry.splitlines())
         self.assertNotIn("BT_F_NEWFORM", code,
@@ -7900,7 +7933,7 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
 
     TOOLS = REPO / "tools"
     DRIVERS = ("run_dispatch_controls.py", "run_overlay_controls.py",
-               "run_combat_controls.py")
+               "run_combat_controls.py", "run_production_controls.py")
     #: **THE FIXTURE-ONLY MODULES ARE PATCHABLE TOO.** The overlay controls
     #: patch `src/world/overlay_probe.s`, which the inherited list omits
     #: because the farcall controls never touch it -- and a missing file
@@ -7908,6 +7941,7 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
     #: must not raise.
     PATCHABLE = HostNegativeControlAnchors.PATCHABLE + (
         "src/world/combat.s", "src/world/ram_world.s",
+        "src/world/combat_sched.s", "src/world/combat_adapt.s",
         "src/world/overlay_probe.s", "src/world/party_probe.s",
         "src/world/text_probe.s", "tools/container/qualify.py")
 
@@ -8042,6 +8076,28 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
             "a break_combat_*.py control exists that the driver never runs, "
             "or the driver names one that does not exist")
 
+    def test_the_production_driver_runs_every_production_control(self):
+        """022-E.2's six objectives, and nothing written but unrun.
+
+        The production set is `break_prod_*.py` plus the four `break_integ_*`
+        controls that 022-E.1 wrote against the isolated integration and that
+        now apply to committed production source. Naming them separately from
+        `break_combat_*` is deliberate: the combat driver asserts it runs
+        EVERY `break_combat_*.py`, so a production control named into that
+        family would have had to join a driver it has nothing to do with.
+        """
+        patches, _k = self.driver_controls("run_production_controls.py")
+        expected = sorted(
+            [p.name for p in self.TOOLS.glob("break_prod_*.py")] +
+            [p.name for p in self.TOOLS.glob("break_integ_*.py")])
+        self.assertGreaterEqual(len(expected), 6,
+                                f"only {len(expected)} production controls "
+                                f"exist; 022-E.2 names six objectives")
+        self.assertEqual(
+            sorted(patches), expected,
+            "a production control exists that the driver never runs, or the "
+            "driver names one that does not exist")
+
     def test_every_combat_control_has_both_halves(self):
         """A control with no must-pass half cannot distinguish "the oracle
         noticed" from "nothing worked"."""
@@ -8143,8 +8199,16 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     production font and the build would have succeeded.
     """
 
-    #: 022-C §5's ceiling, and the accepted M2-E baseline it is measured from.
-    BANK63_BASELINE, BANK63_CEILING = 4227, 4295
+    #: The accepted M2-E baseline, and the ceiling now in force. 022-C §5
+    #: authorised 68 bytes over the baseline (ceiling 4,295) and 022-E.2 §4 a
+    #: further 20 (ceiling 4,310), of which **15 are ratified and 5 are not**.
+    #: Both ceilings are kept: replacing 4,295 would erase the fact that
+    #: M2-F.1 was measured against a tighter one, and the record must carry
+    #: both so a reader can see which milestone spent what.
+    BANK63_BASELINE = 4227
+    BANK63_CEILING_M2F1 = 4295
+    BANK63_CEILING = 4310
+    BANK63_TOTAL_AUTHORISED = 83
 
     @classmethod
     def setUpClass(cls):
@@ -8250,10 +8314,18 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
                       f"say so")
         self.assertIn(str(self.BANK63_CEILING), entry,
                       "the record does not state the authorised ceiling")
+        self.assertIn(str(self.BANK63_CEILING_M2F1), entry,
+                      "the record drops M2-F.1's tighter ceiling, so a reader "
+                      "cannot tell which milestone spent what")
         self.assertLessEqual(got, self.BANK63_CEILING)
         drawn = got - self.BANK63_BASELINE
-        self.assertIn(f"{drawn} of 68", entry,
-                      f"the record does not state the draw as {drawn} of 68")
+        self.assertIn(f"{drawn} of {self.BANK63_TOTAL_AUTHORISED}", entry,
+                      f"the record does not state the draw as {drawn} of "
+                      f"{self.BANK63_TOTAL_AUTHORISED}")
+        self.assertIn(
+            "UNRATIFIED", entry.upper(),
+            "the record does not say that five of the authorised bytes are "
+            "unratified; a reader would read the 5 spare as spendable")
 
     def test_no_bank_is_described_as_unallocated_while_holding_data(self):
         """The stale-record defect, generalised.
@@ -8287,3 +8359,192 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
         note = self.cfg["$chr_unit_roles_measured_note"]
         self.assertIn("byte-identical", note,
                       "the records do not state that M2-F.1 added no CHR")
+
+
+class HostSchedulerDiscipline(unittest.TestCase):
+    """022-E.2 -- the production scheduler's placement and resource contract.
+
+    The scheduler is the first production system to run in TWO switchable
+    banks at once: the round machine in bank 5 and the interface adapter in
+    bank 4, reached by two sequential far calls per composition and at most
+    two per frame. Every claim below is one a wrong edit would break
+    silently -- a module drifting into a fixed bank, a nested far call, a
+    second copy of a stage value, or a qualification override surviving into
+    the ordinary ROM.
+    """
+
+    SCHED = REPO / "src" / "world" / "combat_sched.s"
+    ADAPT = REPO / "src" / "world" / "combat_adapt.s"
+
+    @staticmethod
+    def code(path):
+        """The source with comments stripped, so prose cannot satisfy a test."""
+        return "\n".join(ln.split(";")[0] for ln in path.read_text().splitlines())
+
+    def test_the_round_machine_is_in_bank_five_and_the_adapter_in_bank_four(self):
+        self.assertIn('.segment "BANK05"', self.SCHED.read_text())
+        self.assertNotIn('.segment "WORLD', self.SCHED.read_text(),
+                         "combat_sched.s puts code in a fixed bank")
+        self.assertIn('.segment "BANK04"', self.ADAPT.read_text())
+        self.assertNotIn('.segment "WORLD', self.ADAPT.read_text(),
+                         "combat_adapt.s puts code in a fixed bank")
+
+    def test_neither_module_makes_a_far_call(self):
+        """022-B §4 forbids nesting, and both modules are far-call CALLEES.
+
+        A far call from inside either would be the first nested one ever
+        executed. 6,374 calls have all been at depth 1.
+        """
+        for path in (self.SCHED, self.ADAPT):
+            code = self.code(path)
+            for name in ("far_call", "far_bank", "far_addr"):
+                self.assertNotIn(
+                    name, code,
+                    f"{path.name} names {name}: a nested far call has never "
+                    f"executed and is not qualified")
+
+    def test_neither_module_reserves_any_storage(self):
+        """**ZERO NEW PERMANENT RAM** -- 022-E.2's resource contract.
+
+        Invariant 1 already confines reservations to `ram_world.s`, so a
+        `.res` here would be a second violation; what this catches is the
+        cheaper mistake of adding one in the module that needs the byte.
+        """
+        for path in (self.SCHED, self.ADAPT):
+            self.assertNotIn(".res ", self.code(path),
+                             f"{path.name} reserves storage")
+            self.assertNotIn(".segment \"BSS", path.read_text(),
+                             f"{path.name} opens a BSS segment")
+
+    def test_the_five_stage_values_have_exactly_one_definition(self):
+        """The fixed-bank dispatch and bank 5 must agree, so they SHARE.
+
+        `battle_entry.s` compares against `CB_STAGE_ACTIVE` to decide whether
+        to enter bank 5 at all. A local literal in the scheduler would be a
+        second definition of the one value two banks read -- the
+        `bench_labels` / `tile_path` / palette-oracle shape, caught before it
+        could happen.
+        """
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        for name, value in (("CB_STAGE_INIT", "$00"), ("CB_STAGE_ROLL", "$10"),
+                            ("CB_STAGE_SORT", "$20"),
+                            ("CB_STAGE_SELECT", "$30"),
+                            ("CB_STAGE_ACTIVE", "$40")):
+            defs = re.findall(rf"^{name}\s*=\s*(\S+)", inc, re.M)
+            self.assertEqual(
+                defs, [value],
+                f"{name} is not defined exactly once in world.inc as {value}")
+        sched = self.code(self.SCHED)
+        self.assertNotIn("ST_ACTIVE = $40", sched,
+                         "the scheduler redefines a stage value as a literal")
+        self.assertIn("CB_STAGE_ACTIVE", self.code(
+            REPO / "src" / "world" / "battle_entry.s"),
+            "the fixed-bank dispatch does not read the shared constant")
+
+    def test_the_qualification_override_is_an_assembler_symbol(self):
+        """P05 / §7.3: a build-time `.ifdef`, never a runtime selector.
+
+        No byte anywhere chooses between the mixed seed and the designated
+        one, so nothing a running game could set reaches the override. The
+        ordinary ROM excludes the instructions entirely rather than merely
+        leaving them unreachable.
+        """
+        src = self.SCHED.read_text()
+        self.assertIn(".ifdef CB_QUALIFY_SEED", src)
+        self.assertNotIn("CB_QUALIFY_SEED = 1", src,
+                         "the module defines the override itself, so the "
+                         "ordinary build would contain it")
+        self.assertNotIn("lda CB_QUALIFY_SEED", src,
+                         "the override is read as storage, not as an "
+                         "assembler symbol")
+
+    def test_the_seed_reads_the_frame_counter_coherently(self):
+        """P05 pinned IN THE SOURCE, the way the 128-row cap is pinned.
+
+        022-E.2 §7.2 rejects two independent reads of `frame_count`. The
+        hazard is one instruction wide -- measured, 1 of 14 injected NMI
+        boundaries produces the 256-too-high pair -- which is exactly why a
+        sampled "no NMI occurred" argument is not a guarantee and why this
+        has to be a structural check rather than an observation.
+        """
+        body = self.SCHED.read_text()
+        body = body[body.index(".proc cb_seed"):]
+        body = body[:body.index(".endproc")]
+        code = [ln.split(";")[0].strip() for ln in body.splitlines()]
+        code = [ln for ln in code if ln and not ln.startswith(".")]
+        self.assertEqual(
+            code.count("cpx frame_count + 1"), 1,
+            "cb_seed does not re-compare the frame counter's high byte, so "
+            "the low and high reads are independent again")
+        self.assertEqual(
+            code.index("ldx frame_count + 1"), 0,
+            "the high byte is not read FIRST, which is what makes the "
+            "comparison a coherence test rather than a guess")
+
+    def test_the_completion_publication_is_anchored_on_the_mark_expiry(self):
+        """The four-line phase restore occurs THREE times in battle.s.
+
+        Here and in two cancel paths. A completion publication anchored on
+        it would land on a cancellation -- which consumes no turn -- so the
+        mark expiry immediately above it is the only unique anchor, and this
+        test fails if a later change makes that anchor ambiguous too.
+        """
+        src = self.code(REPO / "src" / "world" / "battle.s")
+        tail = ("        lda #BT_PHASE_MENU\n        sta bt_phase\n")
+        self.assertGreaterEqual(
+            src.count(tail), 2,
+            "the phase restore is no longer repeated, so this test's premise "
+            "has gone and the anchor advice in the source is stale")
+        expiry = ("        lda #BT_NO_MARK\n        sta bt_ehit\n"
+                  "        sta bt_mark\n")
+        self.assertEqual(src.count(expiry), 1,
+                         "the mark expiry is no longer unique, so the "
+                         "completion publication has no unambiguous anchor")
+        after = src[src.index(expiry) + len(expiry):]
+        after = after[:after.index("jsr bt_message")]
+        self.assertIn("sta anm_subject", after,
+                      "the completion publication is not at the animation's "
+                      "real completion boundary")
+
+    def test_one_logical_iteration_consumes_at_most_one_input_edge(self):
+        """P03, on the COMMON path and not only on the refusal.
+
+        `pad1_new` is recomputed once per NMI and stays set for a whole video
+        frame; the battle loop can complete more than one logical iteration
+        inside one. The feasibility cleared it only when the gate refused,
+        which leaves an ACCEPTED press free to advance two phases in one
+        frame -- the same defect wearing the other outcome.
+        """
+        src = (REPO / "src" / "world" / "battle.s").read_text()
+        body = src[src.index(".proc bt_update"):]
+        body = body[:body.index(".endproc")]
+        code = [ln.split(";")[0].strip() for ln in body.splitlines()]
+        code = [ln for ln in code if ln]
+        self.assertIn("after_input:", code,
+                      "the common rejoin point is gone")
+        i = code.index("after_input:")
+        self.assertEqual(
+            code[i + 1:i + 3], ["lda #0", "sta pad1_new"],
+            "the edge is not consumed on the common path immediately after "
+            "the input decision")
+        self.assertEqual(
+            code.count("sta pad1_new"), 1,
+            "pad1_new is cleared more than once in bt_update, so two places "
+            "decide one thing")
+
+    def test_the_manual_actor_cycle_is_retired_not_deleted(self):
+        """P06: one active-combatant authority, and `bt_next_actor` kept.
+
+        Deleting inherited M2-D code is a presentation change 022-E.2 does
+        not authorise; making it unreachable is the authorised half.
+        """
+        src = (REPO / "src" / "world" / "battle.s").read_text()
+        self.assertIn(".proc bt_next_actor",
+                      (REPO / "src" / "world" / "battle.s").read_text(),
+                      "bt_next_actor was deleted rather than retired")
+        code = self.code(REPO / "src" / "world" / "battle.s")
+        i = code.index("and #(PAD_LEFT | PAD_RIGHT)")
+        arm = code[i:i + 400]
+        self.assertLess(arm.index("jmp bt_names_dirty"),
+                        arm.index("jsr bt_next_actor"),
+                        "the manual cycle is still reachable")

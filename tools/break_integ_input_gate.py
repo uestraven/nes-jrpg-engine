@@ -12,8 +12,10 @@ animation with no authorized actor owning the turn.
 **A DELIBERATE DEFECT IN A DISPOSABLE CONTROL BUILD. IT AUTHORIZES NOTHING IN
 PRODUCTION.**
 
-Runs with the throwaway worktree as its working directory; apply AFTER
-`integrate_sched_e1g.py`.
+Runs with the throwaway worktree as its working directory. **022-E.2 moved
+the integration into production source**, so it no longer needs a patch
+applied ahead of it -- `src/world/combat_sched.s`, `combat_adapt.s` and
+the four production edits are committed.
 """
 import pathlib
 
@@ -33,4 +35,4 @@ t = t.replace(a, """        jsr cb_sync_actor
         nop
 ordinary_input_unused:""", 1)
 p.write_text(t)
-print("control applied: ordinary input is reachable in every scheduler stage")
+print("negative control applied: ordinary input is reachable in every scheduler stage")

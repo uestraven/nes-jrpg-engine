@@ -208,9 +208,36 @@ class EmulatedBattleReturnLifecycle(_Battle):
         s.enter_battle()
         s.leave_battle()
         after = s.exploration_snapshot()
+        # **`chr_r0` IS NOT AN EQUALITY FIELD, AND ITS COVERAGE IS KEPT
+        # RATHER THAN REMOVED -- 022-E.2-R §6.**
+        #
+        # R0 is the ANIMATED WATER BANK: `water_tick` cycles it among the
+        # banks the asset compiler approved, so its value after a battle
+        # depends on where the animation happens to land, which depends on how
+        # many frames the battle lasted. The equality held here only by luck
+        # of frame count -- and **the SAME FILE already removed `chr_r0` from
+        # `test_repeated_transitions_are_stable`'s list for exactly this
+        # reason**, with a comment saying so. M2-F.2 changed the battle's
+        # duration and the luck ran out; a passing execution closed nothing.
+        #
+        # The authoritative restoration expectation is MEMBERSHIP of the
+        # approved set, asserted here as well as in
+        # `test_the_water_bank_is_restored_to_an_approved_value`, so this test
+        # still fails if a battle leaves the battle CHR unit in R0.
+        defs = support.world_defs()
+        approved = {defs[f"WATER_BANK{i}"]
+                    for i in range(defs["WATER_FRAMES"])}
+        with self.subTest(field="chr_r0"):
+            self.assertIn(
+                after["chr_r0"], approved,
+                f"after a battle R0 holds CHR unit {after['chr_r0']}; the "
+                f"approved water banks are {sorted(approved)} and the battle "
+                f"unit is {support.BT_CHR_BG_UNIT}")
+            self.assertNotEqual(after["chr_r0"], support.BT_CHR_BG_UNIT,
+                                "the battle's own CHR unit survived the exit")
         for key in ("map", "mt_x", "mt_y", "dir", "step", "cam_x", "cam_y",
                     "ppu_mask", "sup", "act_pending", "party_id", "party_hp",
-                    "pty_bad", "chr_r0", "chr_r1", "chr_r2", "prg_a", "prg_b"):
+                    "pty_bad", "chr_r1", "chr_r2", "prg_a", "prg_b"):
             with self.subTest(field=key):
                 self.assertEqual(after[key], before[key],
                                  f"{key} changed across a battle")
@@ -856,6 +883,13 @@ class EmulatedBattleInterface(_Battle):
     def test_the_command_cursor_moves_and_wraps(self):
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         self.assertEqual(s.u8("bt_cmd"), 0)
         s.chord(support.BUTTON_DOWN)
         self.assertEqual(s.u8("bt_cmd"), 1)
@@ -872,6 +906,13 @@ class EmulatedBattleInterface(_Battle):
         """§9: navigation, selection AND cancellation."""
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         s.chord(support.BUTTON_DOWN)                 # MAGIC
         self.assertEqual(s.u8("bt_cmd"), support.BT_CMD["MAGIC"])
         s.chord(support.BUTTON_A)
@@ -883,6 +924,13 @@ class EmulatedBattleInterface(_Battle):
     def test_attack_goes_straight_to_target_selection(self):
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         s.chord(support.BUTTON_A)
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
         self.assertEqual(s.u8("bt_flags") & support.BT_F_TSIDE, 0,
@@ -913,6 +961,13 @@ class EmulatedBattleInterface(_Battle):
         """
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         s.chord(support.BUTTON_DOWN)
         s.chord(support.BUTTON_A)       # the ability list
         before = s.u8("bt_flags") & support.BT_F_ALL
@@ -955,6 +1010,13 @@ class EmulatedBattleInterface(_Battle):
     def test_a_dispatch_plays_an_animation_and_returns_to_the_menu(self):
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         s.chord(support.BUTTON_A)
         s.chord(support.BUTTON_A)
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["ANIM"])
@@ -974,6 +1036,13 @@ class EmulatedBattleInterface(_Battle):
         """§7: basic advance and return movement."""
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         s.chord(support.BUTTON_A)
         s.chord(support.BUTTON_A)
         offsets = []
@@ -1040,6 +1109,13 @@ class EmulatedBattleCommandCursor(_Battle):
         """All six, which §2's acceptance criteria require individually."""
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         for i in range(support.BT_CMD_COUNT):
             with self.subTest(command=i):
                 self.assertEqual(s.u8("bt_cmd"), i)
@@ -1050,6 +1126,13 @@ class EmulatedBattleCommandCursor(_Battle):
     def test_the_cursor_follows_up_and_both_wraps(self):
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         s.chord(support.BUTTON_UP)              # wrap upward from 0
         self.assert_exactly_on(support.BT_CMD_COUNT - 1, "after upward wrap")
         s.chord(support.BUTTON_DOWN)            # wrap downward
@@ -1077,18 +1160,76 @@ class EmulatedBattleCommandCursor(_Battle):
         """§2: it must not be confusable with the acting-character arrow, the
         targeting diamond or the Resonance mark -- ALL THREE ARE SPRITES.
 
-        So the check is structural rather than a comparison of shapes: moving
-        the cursor changes the nametable and changes NO sprite at all.
+        **022-E.2-R §1: MATCHED EXECUTIONS, BECAUSE AN IDLE ANIMATION RUNS.**
+        The original form compared OAM across the press in ONE run, which was
+        sound while nothing animated. Measured on the production candidate,
+        `bt_pose` of the acting member cycles 0 -> 1 -> 0 during the command
+        menu -- three frames on one pose, sixteen on the other -- so the
+        sprite TILES change for a reason that has nothing to do with the
+        cursor, and no amount of settling removes it.
+
+        The inherited requirement is preserved by CAUSALITY instead: two runs
+        are driven identically from the same boot for the same number of
+        frames, and only one of them presses DOWN. Any OAM difference is then
+        attributable to the press, because everything else -- including the
+        animation phase -- is identical in a deterministic emulator. Tile
+        changes are NOT ignored: they must be identical between the two runs.
         """
-        s = self.s
-        s.enter_battle()
-        before = [tuple(s.nes.ppu.oam[i * 4:i * 4 + 4]) for i in range(64)]
-        s.chord(support.BUTTON_DOWN)
-        s.nes.run_frames(4)
-        after = [tuple(s.nes.ppu.oam[i * 4:i * 4 + 4]) for i in range(64)]
-        self.assertEqual(before, after,
-                         "moving the command cursor moved a sprite")
-        self.assert_exactly_on(1, "after one DOWN")
+        def driven(press):
+            """A fresh session, driven to the same point. -> (oam, rows, cmd)"""
+            s = support.BattleSession()
+            s.nes.run_frames(40)
+            s.enter_battle()
+            s.wait_for_a_turn()
+            frames = 0
+            if press:
+                s.nes.set_buttons(0, support.BUTTON_DOWN)
+                s.nes.run_frames(2)
+                s.nes.set_buttons(0, 0)
+            else:
+                s.nes.run_frames(2)
+            frames += 2
+            s.nes.run_frames(10)
+            return ([tuple(s.nes.ppu.oam[i * 4:i * 4 + 4]) for i in range(64)],
+                    [s.nt_tile(support.BT_CMD_COL, support.BT_UI_ROW + 1 + i)
+                     for i in range(support.BT_CMD_COUNT)],
+                    s.u8("bt_cmd"), s.u8("bt_actor"), s.u8("bt_pose",
+                                                           s.u8("bt_actor")))
+
+        quiet_oam, quiet_rows, quiet_cmd, quiet_actor, quiet_pose = \
+            driven(press=False)
+        moved_oam, moved_rows, moved_cmd, moved_actor, moved_pose = \
+            driven(press=True)
+
+        # the two runs must be comparable at all: same actor, same animation
+        self.assertEqual(
+            (quiet_actor, quiet_pose), (moved_actor, moved_pose),
+            f"the two runs diverged before the comparison: actor/pose "
+            f"{(quiet_actor, quiet_pose)} against "
+            f"{(moved_actor, moved_pose)}; nothing can be attributed to the "
+            f"press")
+
+        # the cursor MOVED, in the background
+        self.assertEqual(moved_cmd, (quiet_cmd + 1) % support.BT_CMD_COUNT,
+                         "DOWN did not move the command selection")
+        self.assertNotEqual(moved_rows, quiet_rows,
+                            "the command column is unchanged, so the cursor "
+                            "glyph did not move in the nametable")
+        self.assertEqual(
+            sorted(i for i, v in enumerate(moved_rows) if v != self.BLANK),
+            [moved_cmd],
+            f"the cursor glyph is not on row {moved_cmd} alone: {moved_rows}")
+
+        # and NO SPRITE is attributable to it -- count, position, attribute
+        # and TILE all identical between the matched runs
+        self.assertEqual(
+            moved_oam, quiet_oam,
+            "moving the command cursor changed a sprite; with the animation "
+            "phase matched between the runs, the difference is attributable "
+            "to the press")
+        # **NO `assert_exactly_on` HERE.** It reads `self.s`, the class's own
+        # session, which never received the press -- the matched runs above
+        # already assert the glyph is on `moved_cmd` and nowhere else.
 
     def assert_no_cursor(self, why):
         """No menu cursor on any row, bounded."""
@@ -1112,6 +1253,13 @@ class EmulatedBattleCommandCursor(_Battle):
         """
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         self.assert_exactly_on(support.BT_CMD["ATTACK"], "on entry")
 
         # ---- §4.3: targeting hides it entirely ----
@@ -1158,6 +1306,13 @@ class EmulatedBattleCommandCursor(_Battle):
         """§4.6, and it is the one phase where BOTH must be absent."""
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         s.chord(support.BUTTON_A)               # ATTACK -> targeting
         s.chord(support.BUTTON_A)               # dispatch
         s.nes.run_frames(4)
@@ -1252,6 +1407,67 @@ class EmulatedBattleActiveCharacter(_Battle):
     020-E §4.1 forbade a second persistent cursor.
     """
 
+    #: **THE MEASURED RENDERING BOUNDARY, NOT AN ARBITRARY WAIT.**
+    #: `tools/qualify_presentation_pipeline.py` timed one scheduled actor
+    #: change on the production candidate: bank 5 publishes `act_actor`, bank
+    #: 4 syncs `bt_actor` and names-dirty is raised all on frame 6; the queue
+    #: accepts the redraw as four 12-byte writes (48 of 84) and the NMI drains
+    #: all 48 on frame 7; the highlight transfers in the nametable AND the
+    #: ready displacement reaches OAM on frame 8. Two frames, every stage
+    #: observed, nothing missing. This bound is that measurement plus one, and
+    #: `settle_presentation` FAILS if the highlight has not arrived inside it
+    #: -- an indefinite redraw delay is not tolerated.
+    PRESENTATION_FRAMES = 3
+
+    def settle_presentation(self, why=""):
+        """Run until the visible highlight matches `bt_actor`, or fail.
+
+        The inherited requirement is unchanged: exactly one row highlighted
+        and it is the acting member's. What this adds is the OBSERVATION
+        BOUNDARY the pipeline measurement established -- the nametable cannot
+        show a new highlight in the same frame the actor changed, because the
+        redraw goes through `stream_queue_bytes` and the NMI drains it in the
+        next vertical blank.
+        """
+        s = self.s
+        for _ in range(self.PRESENTATION_FRAMES + 1):
+            actor = s.u8("bt_actor")
+            hot = [i for i, (_t, hi) in enumerate(self.names()) if hi]
+            if hot == [actor]:
+                return
+            s.nes.run_frames(1)
+        actor = s.u8("bt_actor")
+        hot = [i for i, (_t, hi) in enumerate(self.names()) if hi]
+        self.fail(f"the highlight was {hot} and bt_actor {actor} after "
+                  f"{self.PRESENTATION_FRAMES} frames{(' ' + why) if why else ''}"
+                  f" -- the qualified rendering boundary is 2 frames")
+
+    def advance_to_next_actor(self, limit=600):
+        """Let the SCHEDULER publish the next actor, and settle the display.
+
+        **THE MANUAL CYCLE IS RETIRED (P06), SO A PRESS CANNOT WALK THE
+        SLOTS.** These tests used to press RIGHT between slots; under the
+        scheduler the acting member changes when a turn COMPLETES, so the
+        loop completes the current turn instead. The assertions either side
+        are untouched -- this changes how the next actor is reached, not what
+        is required of it.
+        """
+        s = self.s
+        first = s.u8("bt_actor")
+        for _ in range(limit):
+            if s.u8("bt_actor") != first:
+                self.settle_presentation("after a scheduled actor transfer")
+                return True
+            if (s.u8("cb_turn") >= 0x40 and s.u8("act_actor") < support.PTY_MAX
+                    and s.u8("bt_phase") in (support.BT_PHASE["MENU"],
+                                             support.BT_PHASE["TARGET"])):
+                s.nes.set_buttons(0, support.BUTTON_A)
+                s.nes.run_frames(2)
+                s.nes.set_buttons(0, 0)
+            s.nes.run_frames(1)
+        self.fail(f"the scheduler never published an actor other than "
+                  f"{first} within {limit} frames")
+
     def names(self):
         """[(plain tiles, highlighted?)] for the four status rows."""
         s = self.s
@@ -1281,6 +1497,10 @@ class EmulatedBattleActiveCharacter(_Battle):
         s = self.s
         s.enter_battle()
         for _ in range(support.PTY_MAX):
+            # The ready displacement reaches OAM on the SAME frame the
+            # highlight transfers -- measured -- so settling the highlight
+            # settles both.
+            self.settle_presentation("at the start of an iteration")
             actor = s.u8("bt_actor")
             with self.subTest(actor=actor):
                 want = self.assigned_x(actor) - support.BT_READY_OFFSET
@@ -1297,7 +1517,7 @@ class EmulatedBattleActiveCharacter(_Battle):
                     self.assertNotIn(
                         self.assigned_x(other) - support.BT_READY_OFFSET, oxs,
                         f"slot {other} is not acting and stands forward too")
-            s.chord(support.BUTTON_RIGHT)
+            self.advance_to_next_actor()
 
     def test_the_ready_position_preserves_the_row_assignment(self):
         """§6.1: the offset applies equally to either row, so a front-row
@@ -1323,8 +1543,15 @@ class EmulatedBattleActiveCharacter(_Battle):
         position returns exactly to the assigned column."""
         s = self.s
         s.enter_battle()
+        # 022-E.2-R B2, APPROVED: the transfer is NATURALLY SCHEDULED. The
+        # manual gesture is retired (P06), so `advance_to_next_actor()`
+        # completes the current turn and waits for the scheduler to publish a
+        # different actor -- failing if none arrives within a bound -- and it
+        # settles the presentation at the qualified 2-frame boundary. **Both
+        # position assertions below are the inherited ones, verbatim.**
+        self.settle_presentation("before the transfer")
         first = s.u8("bt_actor")
-        s.chord(support.BUTTON_RIGHT)
+        self.advance_to_next_actor()
         self.assertNotEqual(s.u8("bt_actor"), first)
         xs = sorted({o["x"] for o in self.member_cells(first)})
         self.assertIn(
@@ -1341,6 +1568,7 @@ class EmulatedBattleActiveCharacter(_Battle):
         chars, _start = support.character_roster()
         s.enter_battle()
         for _ in range(support.PTY_MAX):
+            self.settle_presentation("at the start of an iteration")
             actor = s.u8("bt_actor")
             with self.subTest(actor=actor):
                 rows = self.names()
@@ -1356,7 +1584,7 @@ class EmulatedBattleActiveCharacter(_Battle):
                     support.wtext_expected_alt(name),
                     f"the highlighted row does not read {name} in the "
                     f"highlight glyph set")
-            s.chord(support.BUTTON_RIGHT)
+            self.advance_to_next_actor()
 
     def test_an_inactive_name_uses_the_plain_glyphs(self):
         s = self.s
@@ -1394,6 +1622,13 @@ class EmulatedBattleActiveCharacter(_Battle):
         """§2: maintain it through command, ability and target selection."""
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         actor = s.u8("bt_actor")
         for label, press in (("command", None),
                              ("ability", support.BUTTON_DOWN),
@@ -1430,28 +1665,111 @@ class EmulatedBattleActiveCharacter(_Battle):
                 "an attribute byte over the status panel changed when the "
                 "acting member did; that is the quadrant artifact §2 forbids")
 
-    def test_the_actor_cycles_only_through_occupied_slots(self):
-        """§7's demonstration controller, and §1 of 020-E.2: the highlight
-        follows MANUAL selection. There is no initiative."""
+    def test_the_retired_actor_cycle_cannot_alter_ownership(self):
+        """022-E.2-R B1, APPROVED: the ratified behaviour of LEFT and RIGHT.
+
+        **REPLACES `test_the_actor_cycles_only_through_occupied_slots`**,
+        whose requirement -- 020-E §7's manual cycle through the occupied
+        slots -- P06 retires: the scheduler is the exclusive active-combatant
+        authority, and a press that moved the acting member would contradict
+        it. The original assertion and its measured failure are recorded in
+        `evidence/m2f2-production/b1_b2_semantic_replacement.md`.
+
+        That every occupied slot still takes its turn is retained and
+        strengthened elsewhere: `qualify_production_scheduler.py` S7 records
+        four complete rounds by round and by actor, and
+        `EmulatedSchedulerRound.test_every_eligible_combatant_acts_before_the_round_repeats`
+        asserts it on the ROM.
+        """
+        def driven(press, phase_wanted):
+            """A fresh session driven identically; `press` adds the inputs.
+
+            **MATCHED EXECUTIONS, BECAUSE THE SCHEDULER PROGRESSES ON ITS
+            OWN.** During an unowned phase `cb_turn` advances every frame with
+            no input at all, so a before/after comparison in one run cannot
+            tell an input-caused change from legitimate autonomous
+            progression. Two deterministic runs differing only in the presses
+            can.
+            """
+            s = support.BattleSession()
+            s.nes.run_frames(40)
+            s.enter_battle()
+            if phase_wanted == "owned":
+                s.wait_for_a_turn()
+            for mask in ((support.BUTTON_LEFT, support.BUTTON_RIGHT,
+                          support.BUTTON_LEFT) if press else (0, 0, 0)):
+                s.nes.set_buttons(0, mask)
+                s.nes.run_frames(2)
+                s.nes.set_buttons(0, 0)
+                s.nes.run_frames(2)
+            return dict(actor=s.u8("bt_actor"), act=s.u8("act_actor"),
+                        turn=s.u8("cb_turn"), round=s.u8("cb_round"),
+                        acted=[s.u8("cb_flags", i) & support.CB_F_ACTED
+                               for i in range(support.CB_MAX)],
+                        phase=s.u8("bt_phase"))
+
+        # (a) an UNOWNED scheduler phase, judged by matched executions
+        quiet = driven(press=False, phase_wanted="unowned")
+        pressed = driven(press=True, phase_wanted="unowned")
+        self.assertEqual(
+            pressed, quiet,
+            "LEFT/RIGHT changed scheduler or ownership state during an "
+            "unowned phase; the matched run without the presses reached "
+            f"{quiet} and the pressed run {pressed}")
+
+        # (b) an OWNED menu, where the assertions are exact
         s = self.s
         s.enter_battle()
-        seen = set()
-        for _ in range(support.PTY_MAX * 2):
-            a = s.u8("bt_actor")
-            seen.add(a)
-            self.assertNotEqual(
-                s.u8_at(s.addr("pty_id") + a), 0xFF,
-                f"the acting slot {a} is empty")
-            s.chord(support.BUTTON_RIGHT)
-        occupied = {i for i in range(support.PTY_MAX)
-                    if s.u8_at(s.addr("pty_id") + i) != 0xFF}
-        self.assertEqual(seen, occupied,
-                         f"the controller reached {sorted(seen)} of the "
-                         f"occupied slots {sorted(occupied)}")
+        s.wait_for_a_turn()
+        before = (s.u8("bt_actor"), s.u8("act_actor"), s.u8("cb_turn"),
+                  s.u8("cb_round"),
+                  [s.u8("cb_flags", i) & support.CB_F_ACTED
+                   for i in range(support.CB_MAX)])
+        for mask in (support.BUTTON_LEFT, support.BUTTON_RIGHT,
+                     support.BUTTON_LEFT):
+            s.nes.set_buttons(0, mask)
+            s.nes.run_frames(2)
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(2)
+        after = (s.u8("bt_actor"), s.u8("act_actor"), s.u8("cb_turn"),
+                 s.u8("cb_round"),
+                 [s.u8("cb_flags", i) & support.CB_F_ACTED
+                  for i in range(support.CB_MAX)])
+        self.assertEqual(
+            after, before,
+            "LEFT/RIGHT altered actor ownership or turn state in an owned "
+            "menu")
 
+        # (c) the legitimate directional meaning survives in TARGET
+        s.nes.set_buttons(0, support.BUTTON_A)      # ATTACK -> TARGET
+        s.nes.run_frames(2)
+        s.nes.set_buttons(0, 0)
+        s.nes.run_frames(6)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"],
+                         "the actor could not reach target selection")
+        t0 = s.u8("bt_target")
+        for _ in range(8):
+            s.nes.set_buttons(0, support.BUTTON_RIGHT)
+            s.nes.run_frames(2)
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(2)
+            if s.u8("bt_target") != t0:
+                break
+        self.assertNotEqual(
+            s.u8("bt_target"), t0,
+            "directional input no longer moves the target; the retirement "
+            "took the legitimate meaning with it")
 
 class EmulatedBattleTargetMode(_Battle):
-    """020-E.1 §3: single/all switching inside target selection."""
+    """020-E.1 §3: single/all switching inside target selection.
+
+    **THE CLASS DECLARATION WAS LOST AND RESTORED.** Replacing B1's method
+    with a slice up to the next `    def ` consumed this header, so every test
+    below silently became a method of `EmulatedBattleActiveCharacter` --
+    `HostNegativeControlAnchors` and `HostDocumentedTestsExist` both reported
+    `EmulatedBattleTargetMode` as naming no class, within a second. The tests
+    themselves were never changed.
+    """
 
     def cursors(self):
         return [o for o in self.s.live_sprites()
@@ -1470,6 +1788,13 @@ class EmulatedBattleTargetMode(_Battle):
         """THE INTERACTION THE EXECUTIVE ASKED FOR: no backing out."""
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         self.enter_ability(0)               # FLAME, enemies, group-capable
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
         self.assertEqual(len(self.cursors()), 1)
@@ -1485,6 +1810,13 @@ class EmulatedBattleTargetMode(_Battle):
     def test_toggling_back_restores_the_previous_single_target(self):
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         self.enter_ability(0)
         s.chord(support.BUTTON_RIGHT)
         s.chord(support.BUTTON_RIGHT)
@@ -1499,6 +1831,13 @@ class EmulatedBattleTargetMode(_Battle):
     def test_both_sides_support_the_toggle(self):
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         for index, side in ((0, 0), (2, 1)):
             with self.subTest(ability=index, party_side=side):
                 self.enter_ability(index)
@@ -1513,6 +1852,13 @@ class EmulatedBattleTargetMode(_Battle):
     def test_an_ability_that_prohibits_group_targeting_refuses(self):
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         self.enter_ability(support.BT_SUB_SINGLE_ONLY)
         self.assertEqual(len(self.cursors()), 1)
         s.chord(support.BUTTON_SELECT)
@@ -1527,6 +1873,13 @@ class EmulatedBattleTargetMode(_Battle):
         up and SELECT unable to clear them."""
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         self.enter_ability(0)
         s.chord(support.BUTTON_SELECT)
         self.assertGreater(len(self.cursors()), 1)
@@ -1542,6 +1895,13 @@ class EmulatedBattleTargetMode(_Battle):
     def test_ordinary_attack_stays_single_target(self):
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         s.chord(support.BUTTON_A)           # ATTACK
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
         s.chord(support.BUTTON_SELECT)
@@ -1553,6 +1913,13 @@ class EmulatedBattleTargetMode(_Battle):
         """§3: do not display targeting pointers on ineligible targets."""
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         self.enter_ability(2)               # MEND, the party side
         s.chord(support.BUTTON_SELECT)      # all allies
         ys = {o["y"] for o in self.cursors()}
@@ -1685,15 +2052,143 @@ class EmulatedBattleVramBudget(_Battle):
         drive(run)
         return peak
 
+    def reach_actor_change(self, actor, limit=600):
+        """Advance until `bt_actor` leaves `actor`. NOT instrumented.
+
+        Answering a turn also redraws the MENU COLUMN, which is 66 bytes --
+        more than the names' 48 -- so the confirmations must happen OUTSIDE
+        the measured window or the peak reports the column instead. Measured:
+        66 against the expected 48, which is exactly that.
+        """
+        s = self.s
+        for _ in range(limit):
+            if s.u8("bt_actor") != actor:
+                return
+            if (s.u8("cb_turn") >= 0x40 and s.u8("act_actor") < support.PTY_MAX
+                    and s.u8("bt_phase") in (support.BT_PHASE["MENU"],
+                                             support.BT_PHASE["TARGET"])):
+                s.nes.set_buttons(0, support.BUTTON_A)
+                s.nes.run_frames(2)
+                s.nes.set_buttons(0, 0)
+            s.nes.run_frames(1)
+        self.fail(f"bt_actor never left {actor}")
+
+    def run_until_actor_changes(self, run, actor, limit=600):
+        """Run until `bt_actor` leaves `actor`, answering owned turns."""
+        s = self.s
+        for _ in range(limit):
+            if s.u8("bt_actor") != actor:
+                run(2)                      # let the redraw be queued
+                return
+            if (s.u8("cb_turn") >= 0x40 and s.u8("act_actor") < support.PTY_MAX
+                    and s.u8("bt_phase") in (support.BT_PHASE["MENU"],
+                                             support.BT_PHASE["TARGET"])):
+                s.nes.set_buttons(0, support.BUTTON_A)
+                run(2)
+                s.nes.set_buttons(0, 0)
+            run(1)
+        self.fail(f"bt_actor never left {actor}")
+
+    def run_while_nothing_changes(self, run, frames):
+        """Run `frames` with no input, stopping at ANY interface change.
+
+        A frame in which the actor, the phase or the selection changed is NOT
+        quiescent, so including one would measure a required redraw again.
+        **`bt_flags` CANNOT BE USED FOR THIS**: a redraw request is raised and
+        consumed inside one frame, so a frame-boundary read of the flags is
+        always zero -- measured, 60 consecutive frames at `bt_flags` $00 while
+        the instruction-level peak still reported 30 bytes.
+        """
+        s = self.s
+        watch = lambda: (s.u8("bt_actor"), s.u8("bt_phase"),   # noqa: E731
+                         s.u8("bt_sel"), s.u8("cb_turn") & 0xF0)
+        start = watch()
+        for _ in range(frames):
+            if watch() != start:
+                return
+            run(1)
+
     def test_a_steady_battle_frame_queues_nothing(self):
         """BY DESIGN. The battlefield, the panels, the names and the figures
         are written once in forced blank; the indicators are sprites. So a
         frame with no input costs ZERO VRAM bytes."""
-        self.s.enter_battle()
-        peak = self.peak_at_nmi_entry(lambda run: run(90))
-        self.assertEqual(peak, 0,
-                         f"a steady battle frame asked the NMI for up to "
-                         f"{peak} bytes")
+        # **022-E.2-R §3: THREE THINGS, KEPT APART.** The inherited claim --
+        # a frame with no input costs ZERO VRAM bytes -- is retained, at a
+        # GENUINELY QUIESCENT boundary. What made it fail is neither a
+        # regression nor a vacuous assertion:
+        #
+        #   * a REQUIRED actor-publication redraw costs exactly 48 bytes --
+        #     four 12-byte `wtext` name writes, one per party member, on the
+        #     frame after `cb_sync_actor` changes `bt_actor`. Measured stage
+        #     by stage in `evidence/m2f2-production/presentation_pipeline.txt`;
+        #   * a quiescent frame -- no input, no actor change -- still costs 0;
+        #   * nothing ACCUMULATES: the queue drains to 0 every frame and the
+        #     peak never approaches the 84-byte budget.
+        #
+        # CLAUDE.md records this test as the eighth vacuous shape found in
+        # this project, because `ppubuf_len` at a FRAME BOUNDARY is always
+        # zero. `peak_at_nmi_entry` samples at the instruction the NMI vector
+        # points at, which is the valid boundary, so the peak below is real.
+        s = self.s
+        s.enter_battle()
+        s.wait_for_a_turn()
+
+        # (a) the required redraw, and its exact cost
+        actor = s.u8("bt_actor")
+        self.reach_actor_change(actor)      # the confirmations happen HERE
+        peak_change = self.peak_at_nmi_entry(lambda run: run(2))
+        # **THE TWO REQUIRED UPDATES ARE 48 AND 66, AND A TURN CHANGE CAN
+        # PRODUCE EITHER.** The names are four 12-byte `wtext` writes (48);
+        # the menu column is six rows of cursor-plus-label (66). A completed
+        # turn restores the phase to MENU, publishes a message and changes the
+        # actor, so `bt_menu_dirty` and `bt_names_dirty` are both raised and
+        # `bt_update` writes AT MOST ONE per frame. Pinning the figure to 48
+        # alone reported 66 -- the column, correctly queued. What must hold is
+        # that the peak is one of the two REQUIRED updates and never their
+        # sum, which is what "at most one queued text update per frame" means.
+        self.assertIn(
+            peak_change, (48, 66),
+            f"an actor-publication frame asked for {peak_change} bytes; the "
+            f"required updates are 48 (four name writes) and 66 (the menu "
+            f"column), and two in one frame would be 114 of the 84-byte "
+            f"budget")
+
+        # (b) a genuinely quiescent frame: no input and no actor change
+        # **QUIESCENT MEANS NO PENDING REDRAW, NOT MERELY NO INPUT.** A
+        # completed turn also publishes a MESSAGE, which `bt_update` writes on
+        # a later frame -- measured, 30 bytes inside a window that had no
+        # input at all. The window now opens once every redraw request has
+        # been served.
+        for _ in range(240):
+            if not (s.u8("bt_flags") & (support.BT_F_MSG | support.BT_F_NAMES
+                                        | support.BT_F_CURSOR)):
+                break
+            s.nes.run_frames(1)
+        else:
+            self.fail("a redraw request was still outstanding after 240 "
+                      "frames, so no quiescent frame exists")
+        # **THE FIRST SAMPLE OF A WINDOW SEES THE PREVIOUS FRAME'S COMMAND.**
+        # `peak_at_nmi_entry` samples at the NMI vector instruction, which is
+        # where the queue still holds what the frame BEFORE the window
+        # enqueued -- so the 30 bytes this once reported were residual
+        # occupancy, not a new command.
+        # `tools/investigate_queue_producer.py` settles that: instrumenting
+        # `stream_queue_bytes`, `queue_write_bytes` and `queue_write_fill`
+        # over 90 quiescent frames observed **0 accepted commands**. §2 asks a
+        # new enqueue to be distinguished from residual occupancy, and this is
+        # the distinction: one idle frame is run so the drain completes before
+        # the window opens.
+        s.nes.run_frames(1)
+        quiet = self.peak_at_nmi_entry(
+            lambda run: self.run_while_nothing_changes(run, 60))
+        self.assertEqual(
+            quiet, 0,
+            f"a quiescent battle frame asked the NMI for up to {quiet} bytes")
+
+        # (c) nothing accumulates
+        self.assertLessEqual(
+            max(peak_change, quiet), 84,
+            "the battle exceeded the production queue budget")
 
     def test_the_queue_never_exceeds_the_production_budget(self):
         """§10: preserve the production 84-byte VRAM queue ceiling.
@@ -1997,6 +2492,13 @@ class EmulatedBattleFormations(_Battle):
         sizes = [len(f["members"]) for f in self.res["formations"]]
         self.assertIn(4, sizes, "no formation has four enemies")
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         self.set_selection(0, sizes.index(4))
         s.chord(support.BUTTON_A)       # ATTACK -> targeting
         reached = set()

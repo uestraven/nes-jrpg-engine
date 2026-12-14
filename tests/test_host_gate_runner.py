@@ -796,3 +796,107 @@ class B(unittest.TestCase):
         self.assertIsNotNone(par)
         self.assertNotIn("--tests-dir", par.group(0),
                          "the qualification gate runs a synthetic inventory")
+
+
+class HostGateSubTestOutcomes(unittest.TestCase):
+    """022-E.2-R D05 -- A SUBTEST-ONLY FAILURE MUST RECORD A FAILURE.
+
+    `TestCase.subTest` reports each failing block through `addSubTest`, and
+    when any block failed the test method's own outcome is never fed to
+    `addSuccess`. `RecordingResult` did not override `addSubTest`, so
+    `outcomes[test.id()]` stayed unwritten and the reconciliation reported the
+    test as having "reached NO terminal outcome".
+
+    **MEASURED ON THE 022-E.2 GATE: seven tests, every one of them
+    subtest-parameterised, were reported that way while they had plainly
+    FAILED.** The gate was right to treat it as fatal -- it fails closed -- but
+    the diagnosis pointed at the harness instead of at the tests, and the
+    arithmetic only reconciled once this was found: 37 recorded failures plus
+    7 nonterminal is 44, which is the 41 affected emulated tests plus the 3
+    resource-metadata tests.
+
+    This runs a synthetic two-test suite through the real result class, so it
+    fails if the hook is removed or if a future Python changes when
+    `addSuccess` fires.
+    """
+
+    def result_class(self):
+        spec = importlib.util.spec_from_file_location(
+            "gate_runner_probe", REPO / "tools" / "gate_runner.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        found = [getattr(mod, n) for n in dir(mod)
+                 if isinstance(getattr(mod, n), type)
+                 and issubclass(getattr(mod, n), unittest.TestResult)
+                 and getattr(mod, n) is not unittest.TestResult]
+        self.assertEqual(len(found), 1,
+                         f"expected one recording result class, found "
+                         f"{[c.__name__ for c in found]}")
+        return found[0]
+
+    @classmethod
+    def setUpClass(cls):
+        cls._probe = None
+
+    def run_probe(self):
+        """Run the synthetic suite once per class and cache it.
+
+        **ONCE, BECAUSE THE MODULE NAME STICKS IN `sys.modules`.** Running it
+        per test imported `test_probe_subtests` from a second temporary
+        directory and unittest refused with "incorrectly imported from" --
+        a harness fault that would read as the hook being broken.
+        """
+        if self._probe is not None:
+            return self._probe
+        import io
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "test_probe_subtests.py").write_text(
+                "import unittest\n"
+                "class Probe(unittest.TestCase):\n"
+                "    def test_fails_only_in_a_subtest(self):\n"
+                "        for i in range(3):\n"
+                "            with self.subTest(i=i):\n"
+                "                self.assertEqual(i, 0)\n"
+                "    def test_all_subtests_pass(self):\n"
+                "        for i in range(2):\n"
+                "            with self.subTest(i=i):\n"
+                "                self.assertEqual(i, i)\n")
+            sys.path.insert(0, str(d))
+            try:
+                suite = unittest.TestLoader().discover(
+                    str(d), pattern="test_probe_subtests.py",
+                    top_level_dir=str(d))
+                res = self.result_class()(io.StringIO(), True, 0)
+                suite.run(res)
+                type(self)._probe = (list(res.started), dict(res.outcomes))
+                return self._probe
+            finally:
+                sys.path.remove(str(d))
+                sys.modules.pop("test_probe_subtests", None)
+
+    def test_a_subtest_only_failure_is_recorded_as_a_failure(self):
+        started, outcomes = self.run_probe()
+        key = "test_probe_subtests.Probe.test_fails_only_in_a_subtest"
+        self.assertIn(key, started)
+        self.assertEqual(
+            outcomes.get(key), "fail",
+            f"a test that fails only inside subTest recorded "
+            f"{outcomes.get(key)!r}; the gate would report it as reaching no "
+            f"terminal outcome and blame the harness")
+
+    def test_a_test_whose_subtests_all_pass_is_recorded_as_a_pass(self):
+        """The other half: the hook must not mark a clean test as failed."""
+        _started, outcomes = self.run_probe()
+        key = "test_probe_subtests.Probe.test_all_subtests_pass"
+        self.assertEqual(outcomes.get(key), "pass",
+                         f"an all-passing subtest test recorded "
+                         f"{outcomes.get(key)!r}")
+
+    def test_no_test_reaches_no_terminal_outcome(self):
+        started, outcomes = self.run_probe()
+        self.assertEqual(
+            sorted(set(started) - set(outcomes)), [],
+            "a test started and recorded no outcome, which is the exact "
+            "condition the 022-E.2 gate reported seven times")

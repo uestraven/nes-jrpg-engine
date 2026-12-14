@@ -171,10 +171,21 @@ DEFERRED = {
 
 
 def main():
-    if len(sys.argv) != 2:
-        print(f"usage: {sys.argv[0]} <NCxx>", file=sys.stderr)
+    # **A SECOND ARGUMENT RETARGETS THE PATCH AT THE PRODUCTION MODULE.**
+    # 022-E.2 §13.3 requires every NC objective reconciled against the actual
+    # production implementation, and 19 of these 22 anchors apply to
+    # `src/world/combat_sched.s` VERBATIM -- the scheduler and the range
+    # mapper were transferred unchanged, so the defect each objective
+    # describes is reachable in the shipping routine by the same edit. The
+    # three that do not are named in `run_nc_production.py`.
+    #
+    # The production module holds the range mapper too, so `TARGET`'s
+    # four-objectives-live-elsewhere split collapses to one file.
+    if len(sys.argv) not in (2, 3):
+        print(f"usage: {sys.argv[0]} <NCxx> [module]", file=sys.stderr)
         return 2
     nc = sys.argv[1]
+    override = pathlib.Path(sys.argv[2]) if len(sys.argv) == 3 else None
     if nc in DEFERRED:
         print(f"{nc} is DEFERRED: {DEFERRED[nc][0][:60]}...", file=sys.stderr)
         return 3
@@ -183,7 +194,7 @@ def main():
               file=sys.stderr)
         return 2
     desc, anchor, repl = PATCHES[nc]
-    mod = TARGET.get(nc, SCHED)
+    mod = override or TARGET.get(nc, SCHED)
     t = mod.read_text()
     n = t.count(anchor)
     assert n == 1, (f"{nc}: anchor matched {n} times in {mod}, "

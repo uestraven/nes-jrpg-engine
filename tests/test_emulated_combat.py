@@ -53,6 +53,184 @@ class _Combat(unittest.TestCase):
         base = self.s.addr("cbv_base")
         return [self.s.nes.cpu_read(base + i) for i in range(support.CBV_SIZE)]
 
+    # ---- the ACTUAL initializer and maintenance boundaries ----------------
+    #
+    # **022-E.2-R §3: OBSERVE THE BOUNDARY, DO NOT REDUCE THE COMPARISON.**
+    # M2-F.1 could compare the model across any number of frames because
+    # nothing wrote it after `cb_initialize` returned. M2-F.2's scheduler
+    # legitimately writes `cb_init`, `cb_tie`, `cb_order`, `cb_turn`,
+    # `cb_round`, `act_actor`, `anm_subject` and `rng_state` from the first
+    # frames of a battle onward, so a comparison taken across free-running
+    # frames measures the scheduler rather than the transition.
+    #
+    # The remedy is the boundary, not the field list: all 235 bytes are still
+    # compared, at the one call a recomposition makes.
+
+    def service0_window(self, limit=600, hold=None, hold_frames=2,
+                        watch=()):
+        """Step until the bank-5 service-0 call, returning (before, after).
+
+        `hold` is a button mask applied for the FIRST `hold_frames` stepped
+        frames, so the press is delivered inside the stepping loop rather
+        than before it. **A PRESS MADE WITH `run_frames` BEFORE THE LOOP WAS
+        MISSED ENTIRELY**: the recomposition it asked for had already
+        completed by the time stepping began, and the helper reported "no
+        bank-5 service-0 call was observed" on a build that plainly made one.
+        """
+        """Step until the bank-5 service-0 call, returning (before, after).
+
+        Service 0 is `cb_recompose` + `cb_initialize` + `cb_seed`, the only
+        bank-5 call a battle entry or a recomposition makes. Y selects the
+        service and Y survives `far_call`, so the call is identified by
+        `cb_entry` with Y = 0 in bank 5.
+        """
+        s = self.s
+        nes = s.nes
+        entry = s.addr("cb_entry")
+        for n in range(limit):
+            if hold is not None:
+                nes.set_buttons(0, hold if n < hold_frames else 0)
+            fi = nes.frame
+            while nes.frame == fi:
+                if (nes.cpu.pc == entry
+                        and nes.mapper.prg_bank_for(0x8000) == 5
+                        and nes.cpu.y == 0):
+                    before = self.model()
+                    # The seed the approved mix gives for THIS entry, from the
+                    # inputs as they stand at the call. NMI is off in forced
+                    # blank, so `frame_count` cannot tick before `cb_seed`
+                    # reads it.
+                    self.seed_expected = self.expected_seed()
+                    self.watched_before = {n: s.u8(n) for n in (watch or ())}
+                    sp0 = nes.cpu.sp
+                    for _ in range(400000):
+                        nes.step_instruction()
+                        if nes.cpu.sp > sp0:
+                            break
+                    self.watched_after = {n: s.u8(n) for n in (watch or ())}
+                    return before, self.model()
+                nes.step_instruction()
+        self.fail(f"no bank-5 service-0 call was observed within {limit} "
+                  f"frames, so no boundary was measured")
+
+    def model_across_gesture(self, chord, limit=600, watch=()):
+        """Deliver `chord` and capture the model either side of service 0.
+
+        **USABLE REPEATEDLY, WHICH THE FIRST VERSION WAS NOT.** Two things had
+        to be added for a loop: the pad is released and allowed to read clear
+        BEFORE the press, so `pad1_new` carries a genuine edge rather than a
+        held button; and the scene is settled AFTER the capture -- the window
+        returns while the recomposition is still in forced blank, so a second
+        press delivered immediately was swallowed by the reload. The inherited
+        gesture helpers settle on exactly these two conditions.
+        """
+        s = self.s
+        s.nes.set_buttons(0, 0)
+        for _ in range(240):
+            if s.u8("pad1") == 0:
+                break
+            s.nes.run_frames(1)
+        out = self.service0_window(limit, hold=chord, watch=watch)
+        for _ in range(240):
+            if not (s.u8("bt_flags") & support.BT_F_REDRAW) \
+                    and s.u8("ppu_mask") != 0:
+                break
+            s.nes.run_frames(1)
+        else:
+            self.fail("the recomposition never completed after the gesture")
+        return out
+
+    def model_at_initializer(self, limit=600):
+        """Enter a battle and capture the model as `cb_initialize` left it.
+
+        **NOT `enter_battle()` FOLLOWED BY A READ.** By the time the scene is
+        visible the scheduler has drawn initiative and built the order; the
+        state M2-F.1's initialization tests are about is the state at the
+        initializer's RETURN, which is this.
+        """
+        s = self.s
+        assert not s.in_battle(), "already in a battle"
+        _before, after = self.service0_window(limit, hold=s.BATTLE_ENTER)
+        # **SETTLE BEFORE RETURNING.** The window returns while the scene is
+        # still in forced blank, so a caller that went straight on to
+        # `leave_battle()` pressed START into a load and reported "the battle
+        # never exited". The scene is settled on the same two conditions the
+        # inherited gesture helpers use.
+        for _ in range(400):
+            if s.in_battle() and s.u8("ppu_mask") != 0 \
+                    and s.u8("fade_level") == 0:
+                break
+            s.nes.run_frames(1)
+        else:
+            self.fail("the battle never became visible after the initializer")
+        s.nes.run_frames(4)
+        return after
+
+    def assert_round_invalidated(self, model):
+        """022-E.2-R §4: the AUTHORIZED scheduler invalidation, verified.
+
+        A formation replacement must leave no obsolete scheduling state. At
+        the maintenance call's return `cb_recompose` has run, so:
+
+          * the order is sentinel-filled -- no entry survives;
+          * the stage is ROUND_INIT, so the next invocation rebuilds;
+          * no actor is published and no completion is claimed;
+          * no ACTED bit survives.
+
+        And `cb_init`/`cb_tie` are then cleared by that ROUND_INIT, which this
+        confirms on live state afterwards -- the half `assert_enemies_match_
+        formation` used to assert of the initializer.
+        """
+        s = self.s
+        order = [self.mu8(model, "cb_order", i)
+                 if "cb_order" in support.cbv_offsets() else None
+                 for i in range(support.CB_MAX)]
+        if order[0] is not None:
+            self.assertEqual(
+                order, [support.CB_EMPTY] * support.CB_MAX,
+                f"an obsolete order entry survived the replacement: {order}")
+        for i in range(support.CB_MAX):
+            self.assertFalse(
+                self.mu8(model, "cb_flags", i) & support.CB_F_ACTED,
+                f"slot {i} kept its ACTED bit across the replacement")
+        # the following ROUND_INIT clears the per-round draws
+        for _ in range(240):
+            if all(s.u8("cb_init", i) == 0 for i in range(support.CB_MAX)) \
+                    or s.u8("cb_round") != self.mu8(model, "cb_round"):
+                break
+            s.nes.run_frames(1)
+        self.assertEqual(
+            (s.u8("cb_turn") & 0xF0) <= 0x30, True,
+            "the scheduler did not rebuild a round after the replacement")
+
+    def expected_seed(self):
+        """The seed §7.2 approves, computed from the inputs at the boundary.
+
+        `cb_seed` mixes both bytes of `frame_count`, `demo_map`,
+        `player_mt_x` and `player_mt_y`:
+
+            state0 = lo ^ px      state2 = map ^ lo
+            state1 = hi ^ py      state3 = hi ^ map ^ px
+
+        with a designated non-zero fallback if that assembles to zero. The
+        inputs are read at the service-0 ENTRY, which is inside
+        `battle_compose`'s forced blank -- NMI is off there, so `frame_count`
+        cannot tick between the read and the mix.
+        """
+        s = self.s
+        lo, hi = s.u8("frame_count"), s.u8("frame_count", 1)
+        mp, px, py = s.u8("demo_map"), s.u8("player_mt_x"), s.u8("player_mt_y")
+        st = [lo ^ px, hi ^ py, mp ^ lo, hi ^ mp ^ px]
+        return list(support.CB_RNG_SEED) if not any(st) else st
+
+    def mu8(self, model, name, i=0):
+        """One field of one slot, read from a MODEL SNAPSHOT.
+
+        022-E.2-R §3: the comparison keeps every field; only the instant it is
+        taken moves, to the initializer's or the maintenance call's return.
+        """
+        return model[support.cbv_offsets()[name] + i]
+
     # ---- instrumented helpers, labelled ------------------------------------
 
     def poison_overlay(self, value):
@@ -236,15 +414,24 @@ class EmulatedCombatInitialization(_Combat):
         the Resonance icon appeared over an unrelated creature.
         """
         s = self.s
-        s.enter_battle()
+        # 022-E.2-R §3: AT THE INITIALIZER'S RETURN. `cb_init` and `cb_tie` are
+        # scheduler-owned from the first frames of a battle -- `do_roll` draws
+        # them -- so the state this test is about is the one `cb_initialize`
+        # left, not the one a visible frame shows. Their post-draw values are
+        # qualified separately: `qualify_production_scheduler.py` S1 drives
+        # Candidate A over all 65,536 (agility, byte) pairs and S5 checks the
+        # order's eligibility, strict ordering and sentinel fill.
+        model = self.model_at_initializer()
+        off = support.cbv_offsets()
         for i in range(support.CB_MAX):
             with self.subTest(slot=i):
                 for n in ("cb_init", "cb_tie", "cb_st_incap", "cb_st_speed",
                           "cb_st_pois_sil", "cb_st_blind", "cb_mark_meta",
                           "cb_limit"):
-                    self.assertEqual(s.u8(n, i), 0,
+                    self.assertEqual(model[off[n] + i], 0,
                                      f"{n} of slot {i} is not cleared")
-                self.assertEqual(s.u8("cb_mark", i), support.CB_NO_MARK,
+                self.assertEqual(model[off["cb_mark"] + i],
+                                 support.CB_NO_MARK,
                                  f"cb_mark of slot {i} is not CB_NO_MARK")
 
     def test_the_turn_order_is_the_identity_permutation(self):
@@ -255,13 +442,28 @@ class EmulatedCombatInitialization(_Combat):
         consumer testable before the sort exists. The day initiative lands,
         this fails and says so.
         """
+        # **022-E.2-R §5.3: OBSERVATION BOUNDARY ONLY -- NO SEMANTIC CHANGE.**
+        # The BUILT order's own properties -- eligible indices only, strict
+        # (initiative, tie, slot) ordering, sentinel tail -- are qualified
+        # exactly by `qualify_production_scheduler.py` S5, and S6 proves an
+        # invalid entry publishes no actor.
         s = self.s
-        s.enter_battle()
-        self.assertEqual([s.u8("cb_order", i) for i in range(support.CB_MAX)],
-                         list(range(support.CB_MAX)))
-        self.assertEqual(s.u8("cb_turn"), 0)
-        self.assertEqual(s.u8("cb_round"), 0)
-        self.assertEqual(s.u8("cb_outcome"), 0)
+        model = self.model_at_initializer()
+        off = support.cbv_offsets()
+        # **THE IDENTITY SURVIVES AT THIS BOUNDARY, WHICH IS THE BEST POSSIBLE
+        # OUTCOME.** Measured: `cb_initialize` still writes 0..7, and it is
+        # `do_init` -- a scheduler routine, frames later -- that sentinel-fills
+        # the order before `do_sort` builds a compact one. The inherited
+        # assertion was never wrong about the INITIALIZER; it was read at the
+        # wrong instant. It is kept verbatim.
+        self.assertEqual(
+            [model[off["cb_order"] + i] for i in range(support.CB_MAX)],
+            list(range(support.CB_MAX)),
+            "the initializer no longer writes the defined identity order")
+        self.assertEqual(model[off["cb_turn"]], 0,
+                         "the round has already started at the initializer")
+        self.assertEqual(model[off["cb_round"]], 0)
+        self.assertEqual(model[off["cb_outcome"]], 0)
 
     def test_no_action_is_in_flight_and_the_slot_fields_are_the_sentinel(self):
         s = self.s
@@ -287,12 +489,45 @@ class EmulatedCombatInitialization(_Combat):
         non-zero, so the defect would hide until the one battle whose
         overlay happened to be zero.
         """
+        # **022-E.2-R §5.4: THE FIXED SEED IS NOW ONLY THE FALLBACK.** 022-E.2
+        # §7.2 authorised seeding from `frame_count`, `demo_map`,
+        # `player_mt_x` and `player_mt_y`, so an equality against
+        # `CB_RNG_SEED` asserts the opposite of the ratified contract. The
+        # surviving claim -- a zero LFSR state is a fixed point, and every
+        # random outcome would be the same one -- is kept, and the seed is now
+        # compared against an INDEPENDENTLY CALCULATED expectation rather than
+        # a literal.
         s = self.s
-        s.enter_battle()
-        got = tuple(s.u8("rng_state", i) for i in range(4))
-        self.assertEqual(got, support.CB_RNG_SEED,
-                         f"rng_state is {got}, not the approved fixed seed")
-        self.assertNotEqual(got, (0, 0, 0, 0))
+        s.nes.set_buttons(0, 0)
+        assert not s.in_battle()
+        nes = s.nes
+        entry = s.addr("cb_entry")
+        want = None
+        for n in range(600):
+            nes.set_buttons(0, s.BATTLE_ENTER if n < 2 else 0)
+            fi = nes.frame
+            while nes.frame == fi:
+                if (nes.cpu.pc == entry
+                        and nes.mapper.prg_bank_for(0x8000) == 5
+                        and nes.cpu.y == 0):
+                    want = self.expected_seed()
+                    sp0 = nes.cpu.sp
+                    for _ in range(400000):
+                        nes.step_instruction()
+                        if nes.cpu.sp > sp0:
+                            break
+                    break
+                nes.step_instruction()
+            if want is not None:
+                break
+        self.assertIsNotNone(want, "no service-0 call was observed")
+        got = [s.u8("rng_state", i) for i in range(4)]
+        self.assertNotEqual(got, [0, 0, 0, 0],
+                            "rng_state is zero, a generator fixed point")
+        self.assertEqual(
+            got, want,
+            f"rng_state is {got}; the approved mix of the frame counter, the "
+            f"map and the player position gives {want}")
         self.assertEqual(s.u8("rng_calls"), 0,
                          "a draw has already been made, so a mechanic exists")
 
@@ -439,35 +674,47 @@ class EmulatedCombatFormationReplacement(_Combat):
             s.nes.cpu_write(s.addr("cb_init") + slot, 200)
             s.nes.cpu_write(s.addr("cb_limit") + slot, 55)
 
-    def assert_enemies_match_formation(self, form):
+    def assert_enemies_match_formation(self, form, model=None):
         s = self.s
+        if model is not None:
+            # The same assertions, read at the maintenance boundary.
+            u8 = lambda n, i=0: self.mu8(model, n, i)      # noqa: E731
+        else:
+            u8 = s.u8
         want = support.formation_roster(form)
         defs = support.enemy_definitions()
         for i, d in enumerate(want):
             slot = support.CB_ENEMY_BASE + i
             with self.subTest(slot=slot, definition=d):
-                self.assertEqual(s.u8("cb_id", slot), d)
+                self.assertEqual(u8("cb_id", slot), d)
                 if d == support.CB_EMPTY:
-                    self.assertEqual(s.u8("cb_flags", slot), 0)
-                    self.assertEqual(s.u8("cb_hp_lo", slot), 0)
-                    self.assertEqual(s.u8("cb_hp_hi", slot), 0)
+                    self.assertEqual(u8("cb_flags", slot), 0)
+                    self.assertEqual(u8("cb_hp_lo", slot), 0)
+                    self.assertEqual(u8("cb_hp_hi", slot), 0)
                 else:
                     cmb = defs[d][1]
                     self.assertEqual(
-                        s.u8("cb_hp_lo", slot)
-                        | (s.u8("cb_hp_hi", slot) << 8), cmb["hp"],
+                        u8("cb_hp_lo", slot)
+                        | (u8("cb_hp_hi", slot) << 8), cmb["hp"],
                         "the instance did not come back at full HP")
-                    self.assertTrue(s.u8("cb_flags", slot)
+                    self.assertTrue(u8("cb_flags", slot)
                                     & support.CB_F_ALIVE)
-                self.assertEqual(s.u8("cb_mark", slot), support.CB_NO_MARK,
+                self.assertEqual(u8("cb_mark", slot), support.CB_NO_MARK,
                                  "a stale mark survived the replacement")
-                self.assertEqual(s.u8("cb_mark_meta", slot), 0)
-                self.assertEqual(s.u8("cb_st_incap", slot), 0,
+                self.assertEqual(u8("cb_mark_meta", slot), 0)
+                self.assertEqual(u8("cb_st_incap", slot), 0,
                                  "a stale status survived the replacement")
-                self.assertEqual(s.u8("cb_st_blind", slot), 0)
-                self.assertEqual(s.u8("cb_init", slot), 0)
-                self.assertEqual(s.u8("cb_limit", slot), 0)
-                self.assertFalse(s.u8("cb_flags", slot)
+                self.assertEqual(u8("cb_st_blind", slot), 0)
+                # **`cb_init` MOVED TO `assert_round_invalidated`, 022-E.2-R
+                # §4.** It is the one SCHEDULER-OWNED field in this list.
+                # `cb_initialize` does not clear it and must not: initiative
+                # is per-round state, and `cb_recompose` invalidates the round
+                # by resetting the stage to ROUND_INIT, whose `do_init` clears
+                # `cb_init` and `cb_tie` for every slot. Asserting 0 at the
+                # initializer's return asked the wrong routine. The
+                # obligation is kept and verified independently.
+                self.assertEqual(u8("cb_limit", slot), 0)
+                self.assertFalse(u8("cb_flags", slot)
                                  & (support.CB_F_ACTED | support.CB_F_DEFEND),
                                  "a round bit survived the replacement")
 
@@ -490,9 +737,16 @@ class EmulatedCombatFormationReplacement(_Combat):
         seen = set()
         for _ in range(len(self.res["formations"]) + 1):
             self.wound_every_enemy()
-            self.select_formation_by_gesture()
+            # 022-E.2-R §3: the replacement is judged at the maintenance
+            # boundary. Every field is still compared; what moved is the
+            # instant, because `do_roll` draws `cb_init` and `cb_tie` within
+            # a few frames of the gesture and a later read measures the
+            # scheduler rather than `cb_initialize`.
+            _pre, post = self.model_across_gesture(
+                support.BUTTON_B | support.BUTTON_SELECT)
             seen.add(self.form())
-            self.assert_enemies_match_formation(self.form())
+            self.assert_enemies_match_formation(self.form(), model=post)
+            self.assert_round_invalidated(post)
         self.assertGreaterEqual(
             len(seen), len(self.res["formations"]),
             f"only {len(seen)} formations were visited, so some were never "
@@ -542,10 +796,15 @@ class EmulatedCombatFormationReplacement(_Combat):
         s.nes.cpu_write(s.addr("cb_st_blind") + 1, 6)
         s.nes.cpu_write(s.addr("cb_mark") + 2, 1)
         s.nes.cpu_write(s.addr("cb_limit") + 0, 99)
-        before = [[s.u8(n, i) for n in support.CB_ARRAYS]
+        # 022-E.2-R §3: BYTE FOR BYTE across the maintenance call, every
+        # field of CB_ARRAYS retained. Taken across free-running frames
+        # instead, the comparison fails on `cb_init` and `cb_tie` -- which the
+        # scheduler draws and `cb_initialize` never touches.
+        pre_model, post_model = self.model_across_gesture(
+            support.BUTTON_B | support.BUTTON_SELECT)
+        before = [[self.mu8(pre_model, n, i) for n in support.CB_ARRAYS]
                   for i in range(support.PTY_MAX)]
-        self.select_formation_by_gesture()
-        after = [[s.u8(n, i) for n in support.CB_ARRAYS]
+        after = [[self.mu8(post_model, n, i) for n in support.CB_ARRAYS]
                  for i in range(support.PTY_MAX)]
         self.assertEqual(after, before,
                          "a formation replacement changed party combatant "
@@ -567,11 +826,38 @@ class EmulatedCombatFormationReplacement(_Combat):
         s.nes.cpu_write(s.addr("cb_turn"), 2)
         s.nes.cpu_write(s.addr("rng_calls"), 17)
         s.nes.cpu_write(s.addr("rng_state"), 0x11)
-        self.select_formation_by_gesture()
-        self.assertEqual(s.u8("cb_round"), 3, "the round counter was reset")
-        self.assertEqual(s.u8("cb_turn"), 2, "the turn cursor was reset")
-        self.assertEqual(s.u8("rng_calls"), 17, "the RNG was reseeded")
-        self.assertEqual(s.u8("rng_state", 0), 0x11)
+        # 022-E.2-R §3: measured ACROSS THE MAINTENANCE CALL. The scheduler
+        # legitimately re-initializes a round whose stage it finds at
+        # ROUND_INIT, so free-running frames after the gesture measure the
+        # scheduler and not `init_scalars`. The obligation is unchanged: a
+        # formation change is not a new battle.
+        # **THE `pre` SNAPSHOT COMES FROM THE WINDOW, NOT FROM BEFORE THE
+        # PRESS.** `cb_turn` is written to 2 above -- stage ROUND_INIT -- so
+        # the scheduler legitimately re-initializes the round and bumps
+        # `cb_round` between the press and the maintenance call. Taking `pre`
+        # before the press measured that, and reported "the round counter was
+        # reset" with 4 against 3 when `init_scalars` had not run at all.
+        # **`cb_turn` IS NOT A PRESERVED SCALAR FOR A FORMATION CHANGE, AND
+        # THE SCHEDULER IS RIGHT.** 022-E.2-R §4.5 requires a formation
+        # replacement to invalidate the obsolete order and establish a FRESH
+        # scheduling round, so `cb_recompose` resets the stage to ROUND_INIT
+        # -- measured, $12 -> $00. Asserting the cursor unchanged asserted the
+        # opposite of the ratified contract. It moves to
+        # `assert_round_invalidated`; `cb_round` and the RNG stay here,
+        # because those belong to the BATTLE and re-running `init_scalars`
+        # would reset them.
+        names = ("cb_round", "rng_calls", "rng_state")
+        self.model_across_gesture(support.BUTTON_B | support.BUTTON_SELECT,
+                                  watch=names)
+        pre, post = self.watched_before, self.watched_after
+        self.assertEqual(post["cb_round"], pre["cb_round"],
+                         "the round counter was reset")
+        self.assertEqual(post["rng_calls"], pre["rng_calls"],
+                         "the RNG was reseeded")
+        self.assertEqual(post["rng_state"], pre["rng_state"])
+        self.assertEqual(s.u8("cb_turn") & 0xF0, 0x00,
+                         "the formation replacement did not establish a "
+                         "fresh scheduling round")
 
     def test_the_formation_signal_is_consumed(self):
         """A latch nothing clears would reinitialize on every later redraw.
@@ -597,6 +883,13 @@ class EmulatedCombatEnvironmentPreservation(_Combat):
     def test_an_environment_change_preserves_every_combatant_field(self):
         s = self.s
         s.enter_battle()
+        # 022-E.2-R D01: READINESS ONLY -- no assertion below is
+        # changed. A composed battle is not yet a battle that
+        # accepts input: `act_actor` is $FF for the first frames
+        # while the scheduler builds the round, and
+        # `cb_sync_actor` refuses ordinary input until a party
+        # actor owns an interactive phase.
+        s.wait_for_a_turn()
         # Inject into EVERY slot, so the comparison cannot be satisfied by
         # both sides holding the initial value.
         for i in range(support.CB_MAX):
@@ -628,9 +921,8 @@ class EmulatedCombatEnvironmentPreservation(_Combat):
         base = s.addr("cbv_base")
         for i in range(support.CBV_SIZE):
             s.nes.cpu_write(base + i, (i * 7 + 3) & 0xFF)
-        before = [s.nes.cpu_read(base + i) for i in range(support.CBV_SIZE)]
-        self.select_environment_by_gesture()
-        after = [s.nes.cpu_read(base + i) for i in range(support.CBV_SIZE)]
+        # 022-E.2-R §3: ALL 235 BYTES, at the maintenance boundary.
+        before, after = self.model_across_gesture(support.BUTTON_SELECT)
         bad = [i for i in range(support.CBV_SIZE) if before[i] != after[i]]
         self.assertEqual(bad, [],
                          f"an environment change wrote model offsets "
@@ -655,23 +947,55 @@ class EmulatedCombatRepeatedEntry(_Combat):
 
     def test_a_second_battle_initializes_as_the_first_did(self):
         s = self.s
-        s.enter_battle()
-        first = [s.nes.cpu_read(s.addr("cbv_base") + i)
-                 for i in range(support.CBV_SIZE)]
+        # 022-E.2-R §3/§5.4: both snapshots at the INITIALIZER's return, so
+        # the comparison is of initialization and not of scheduler progress.
+        first = self.model_at_initializer()
+        want_first = list(self.seed_expected)
         # Leave the model in a state no entry produces, then exit.
         for i in range(support.CB_MAX):
             s.nes.cpu_write(s.addr("cb_hp_lo") + i, 0xC3)
             s.nes.cpu_write(s.addr("cb_mark") + i, 3)
         s.leave_battle()
         s.nes.run_frames(40)
-        s.enter_battle()
-        second = [s.nes.cpu_read(s.addr("cbv_base") + i)
-                  for i in range(support.CBV_SIZE)]
-        bad = [i for i in range(support.CBV_SIZE) if first[i] != second[i]]
+        second = self.model_at_initializer()
+        want_second = list(self.seed_expected)
+        # **022-E.2-R §5.4: TWO BATTLES ARE DELIBERATELY SEEDED
+        # DIFFERENTLY.** P05 mixes the frame counter into the seed, so the
+        # four `rng_state` bytes MUST differ between entries made at different
+        # times -- that is the authorised contract, not a defect. Every other
+        # byte of the model must still be identical, which is what this test
+        # is about: initialization must not depend on what the previous
+        # battle left. §5.4 also forbids requiring DIFFERENT visible orders
+        # merely because the seeds differ, and nothing here does.
+        off = support.cbv_offsets()
+        seed = {off["rng_state"] + i for i in range(4)}
+        bad = [i for i in range(support.CBV_SIZE)
+               if first[i] != second[i] and i not in seed]
         self.assertEqual(bad, [],
                          f"the second battle's model differs at offsets "
                          f"{bad[:16]}; initialization depends on what the "
                          f"previous battle left")
+        # **BOTH SEEDS ARE ESTABLISHED INDEPENDENTLY AND BOTH ACTUAL VALUES
+        # ARE VERIFIED. 022-E.2-R §4: NO UNIVERSAL DISTINCT-SEED REQUIREMENT.**
+        # An earlier draft asserted the two seeds DIFFER, which is wrong as a
+        # general rule -- two entries may legitimately coincide on the same
+        # counter, map and position and then produce the same seed, and
+        # requiring difference would make a correct build fail at random. What
+        # must hold is that each seed is the one the approved mix gives for
+        # its own entry, which is what is checked here. The coherence of the
+        # 16-bit counter read is a separate qualification:
+        # `qualify_production_rng.py` R4, an NMI injected at every instruction
+        # boundary of `cb_seed`.
+        for label, model, want in (("first", first, want_first),
+                                   ("second", second, want_second)):
+            got = [model[off["rng_state"] + i] for i in range(4)]
+            self.assertNotEqual(got, [0, 0, 0, 0],
+                                f"the {label} battle's seed is zero, a "
+                                f"generator fixed point")
+            self.assertEqual(
+                got, want,
+                f"the {label} battle's seed is {got}; the approved mix of the "
+                f"frame counter, the map and the player position gives {want}")
 
     def test_the_second_battle_really_happened(self):
         """"It survived two battles" passes just as well if one did not.

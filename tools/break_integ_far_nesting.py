@@ -10,8 +10,10 @@ This makes bank-5 code issue a far call of its own, so the scheduler's own
 invocation nests inside the scene's. It is applied to a throwaway worktree and
 the resulting ROM is discarded.
 
-Runs with the throwaway worktree as its working directory; apply AFTER
-`integrate_sched_e1g.py`.
+Runs with the throwaway worktree as its working directory. **022-E.2 moved
+the integration into production source**, so it no longer needs a patch
+applied ahead of it -- `src/world/combat_sched.s`, `combat_adapt.s` and
+the four production edits are committed.
 """
 import pathlib
 
@@ -34,5 +36,5 @@ t = t.replace(a, """frame:  ; CONTROL: a far call FROM INSIDE banked execution -
         jsr far_call
         rts""", 1)
 p.write_text(t)
-print("NC19 control A applied: bank-5 code issues its own far call, nesting "
-      "inside the scene's")
+print("negative control applied (NC19-A): bank-5 code issues its own far "
+      "call, nesting inside the scene's")

@@ -949,6 +949,13 @@ WORLD_SPR_CHR_UNIT = 4
 #: a party index needs no adjustment.
 CB_MAX, CB_PARTY_BASE, CB_ENEMY_BASE, CB_ENEMY_MAX = 8, 0, 4, 4
 
+#: `cb_turn`'s packed stage nibble -- `world.inc`'s `CB_STAGE_*`. ACTIVE is
+#: the one the fixed-bank dispatch compares against and the one a readiness
+#: check needs: below it the scheduler owns the frame and ordinary input is
+#: refused.
+CB_STAGE_INIT, CB_STAGE_ROLL = 0x00, 0x10
+CB_STAGE_SORT, CB_STAGE_SELECT, CB_STAGE_ACTIVE = 0x20, 0x30, 0x40
+
 #: The empty-slot and no-mark sentinels. **BOTH ARE $FF AND NEITHER IS ZERO**,
 #: for the reason PTY_EMPTY and ENT_FREE are: a power-on fill of $FF reads as
 #: "empty" rather than as a plausible combatant, and zero is slot 0 / enemy 0.
@@ -1090,6 +1097,53 @@ class BattleSession(WorldSession):
             f"no battle frame became visible within {limit} frames "
             f"(phase={self.u8('bt_phase')} mask={self.u8('ppu_mask')} "
             f"fade={self.u8('fade_level')})")
+
+    def wait_for_a_turn(self, limit=240):
+        """Wait until a scheduled party actor owns an interactive phase.
+
+        **A COMPOSED BATTLE IS NOT YET A BATTLE THAT ACCEPTS INPUT**, and
+        M2-F.2 is where those two became different states. The scheduler
+        initializes the round, draws initiative, sorts the order and selects
+        an actor over the first several frames; until one is published,
+        `cb_sync_actor` refuses ordinary command input, so a press made on the
+        frame the scene becomes visible does nothing at all.
+
+        Measured on the production candidate: `act_actor` was `$FF` for six
+        frames after the scene became visible and became 3 on the seventh.
+        Thirty inherited battle and combat tests pressed inside that window
+        and read an unchanged interface.
+
+        **IT IS DELIBERATELY NOT CALLED FROM `enter_battle`, AND THAT WAS
+        TRIED.** Putting it there fixed the inherited INPUT tests and broke the
+        inherited INITIALIZATION tests, which legitimately examine the model in
+        its just-established state: by the time a turn is owned the scheduler
+        has drawn initiative, built the order and published an actor, so
+        `cb_init`, `cb_tie`, `cb_order` and `rng_state` have all moved on.
+        Both sets are right about their own subject and one readiness
+        definition cannot serve them, which is precisely why 022-E.2 §13.1
+        requires the conflict submitted rather than patched.
+
+        Callers that need an owned turn ask for one.
+
+        -> the frames waited. Raises if no actor is ever published, because a
+        silent return would put every caller back inside the window.
+        """
+        if "cb_turn" not in self.sym:
+            return 0                      # a build with no scheduler
+        for i in range(limit):
+            actor = self.u8("act_actor")
+            if (actor < CB_ENEMY_BASE
+                    and self.u8("cb_turn") & 0xF0 == CB_STAGE_ACTIVE
+                    and self.u8("bt_phase") in (BT_PHASE["MENU"],
+                                                BT_PHASE["SUBMENU"],
+                                                BT_PHASE["TARGET"])):
+                return i
+            self.nes.run_frames(1)
+        raise AssertionError(
+            f"no scheduled party actor owned an interactive phase within "
+            f"{limit} frames (act_actor={self.u8('act_actor')} "
+            f"cb_turn={self.u8('cb_turn'):#04x} "
+            f"bt_phase={self.u8('bt_phase')})")
 
     def leave_battle(self, limit=360):
         assert self.in_battle(), "not in a battle"
@@ -1245,3 +1299,20 @@ class OverlaySession(BattleSession):
         """-> (magic, pattern_index, mismatches, frames) from the overlay."""
         at = BOV_BASE + OVP_RESULT
         return tuple(self.nes.cpu_read(at + i) for i in range(4))
+
+
+def cbv_offsets():
+    """{combat field name: its offset inside the 235-byte model}.
+
+    022-E.2-R §3 needs model bytes read at the initializer's or the
+    maintenance call's return rather than from live RAM, and a snapshot is a
+    flat list. **EVERY symbol inside the model's extent is included, not just
+    `CB_ARRAYS`** -- the first version covered the arrays only and a lookup of
+    `cb_round` raised `KeyError` in the middle of a formation test. The extent
+    comes from the live symbol table, so it cannot drift from `ram_world.s`;
+    `HostCombatOverlayLedger` is what proves the ledger itself.
+    """
+    sym = world_symbols()
+    base = sym["cbv_base"]
+    return {n: v - base for n, v in sym.items()
+            if isinstance(v, int) and base <= v < base + CBV_SIZE}

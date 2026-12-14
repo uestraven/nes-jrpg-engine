@@ -238,6 +238,33 @@ class RecordingResult(unittest.TextTestResult):
         self.outcomes[test.id()] = "skip"
         super().addSkip(test, reason)
 
+    def addSubTest(self, test, subtest, outcome):
+        """**A TEST THAT FAILS ONLY INSIDE `subTest` NEVER REACHES
+        `addSuccess`, AND WITHOUT THIS IT RECORDED NO OUTCOME AT ALL.**
+
+        `TestCase.subTest` reports each failing block through `addSubTest`
+        and, when any block failed, the test method's own outcome is never
+        fed to `addSuccess` -- so `outcomes[test.id()]` stayed unwritten and
+        the reconciliation reported the test as having "reached NO terminal
+        outcome". Measured on the 022-E.2 gate: **seven** tests, every one of
+        them subtest-parameterised, were reported that way while they had in
+        fact plainly FAILED. The gate was right to treat it as fatal -- it
+        fails closed -- but the diagnosis pointed at the harness rather than
+        at the tests, and 37 + 7 = 44 only reconciled once this was found.
+
+        A failing block assigns unconditionally so it cannot be overwritten
+        by a later passing one; a passing block only fills a gap, because
+        `addSuccess` still fires when every block passed.
+        """
+        if outcome is not None:
+            kind = ("fail"
+                    if issubclass(outcome[0], test.failureException)
+                    else "error")
+            self.outcomes[test.id()] = kind
+        else:
+            self.outcomes.setdefault(test.id(), "pass")
+        super().addSubTest(test, subtest, outcome)
+
     def addExpectedFailure(self, test, err):
         self.outcomes[test.id()] = "expected_failure"
         super().addExpectedFailure(test, err)
