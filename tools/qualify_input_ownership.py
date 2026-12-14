@@ -140,10 +140,25 @@ def main():
     # saw TURN_SELECT, then the scheduler published actor 3, and the gate
     # then authorized input on a legitimately owned turn. The engine was
     # right and the oracle was reading the wrong moment.
-    def probe_unowned(rom, sym, stage, label, enemy=False):
-        """Deliver an A edge and judge by what the GATE saw, instruction-level.
+    def probe_unowned(rom, sym, stage, label, enemy=False, suppress=False):
+        """Deliver an A edge INTO the named stage and judge at the gate.
 
-        -> (reached, gate_saw_unowned, phase_moved_while_unowned, detail)
+        **022-E.2 SUPPLEMENT §1: THE NAMED STAGE AND A LIVE EDGE, BOTH
+        REQUIRED, BOTH RECORDED.** The first version alternated taps over 60
+        frames and asked only whether the gate had ever seen an unowned stage
+        -- so a case could pass on an edge delivered into a DIFFERENT unowned
+        stage than the one it names. Each case now requires an entry whose own
+        `cb_turn` stage is the named one AND whose `pad1_new` carries the A
+        edge at that instant.
+
+        `suppress=True` is the approved ROUND_SORT method, explicitly
+        classified: bank-5 invocations are returned from early while the
+        stage is the target, holding a one-frame stage open long enough for a
+        real controller edge to reach the gate. It writes no scheduler field
+        and patches no instruction.
+
+        -> (reached, matched, leaked, detail) where `matched` means an entry
+        in the named stage WITH a live intended edge.
         """
         b = B(rom, sym)
         if not b.enter_battle():
@@ -151,22 +166,104 @@ def main():
         if not b.reach_stage(stage, enemy=enemy):
             return False, False, False, f"could not reach {label}"
         nes = b.nes
-        sync = sym["cb_sync_actor"]
-        inp = sym["bt_input"]
-        # **A SINGLE EDGE OVER FOUR FRAMES DOES NOT RELIABLY MEET THE
-        # TARGET STAGE AT THE GATE.** The gate sees whatever stage the
-        # previous iteration's dispatch left, and some stages survive only
-        # briefly; with one tap the probe reported "the gate never observed an
-        # unowned stage", which the vacuity guard correctly refused to pass.
-        # Alternating taps over a longer window give the gate repeated
-        # opportunities to meet a live edge in the target stage.
-        saw_unowned = False
-        moved_unowned = False
+        sync, inp, entry = sym["cb_sync_actor"], sym["bt_input"], sym["cb_entry"]
+        matched, leaked, suppressed = [], 0, 0
+        general_unowned = 0
         detail = []
-        pressed = False
-        for f in range(60):
-            nes.set_buttons(0, 0 if pressed else BUTTON_A)
-            pressed = not pressed
+        for _ in range(400):
+            st = b.u8("cb_turn") & 0xF0
+            want = st == stage and (not enemy or b.u8("act_actor") >= PTY_MAX)
+            nes.set_buttons(0, BUTTON_A if want else 0)
+            fi = nes.frame
+            gate_unowned = None
+            while nes.frame == fi:
+                pc = nes.cpu.pc
+                bank = nes.mapper.prg_bank_for(0x8000)
+                if pc == sync and bank == 4:
+                    st_at = b.u8("cb_turn") & 0xF0
+                    act = b.u8("act_actor")
+                    edge = b.u8("pad1_new")
+                    gate_unowned = (st_at != 0x40 or act == CB_EMPTY
+                                    or act >= PTY_MAX)
+                    if gate_unowned:
+                        general_unowned += 1
+                    if gate_unowned and st_at == stage and (edge & BUTTON_A):
+                        matched.append((st_at, act, edge, b.phase()))
+                if pc == inp and bank == 4 and gate_unowned:
+                    leaked += 1
+                    detail.append("bt_input REACHED while unowned")
+                if (suppress and pc == entry and bank == 5 and not matched
+                        and (b.u8("cb_turn") & 0xF0) == stage):
+                    sp = nes.cpu.sp
+                    lo = nes.cpu_read(0x0100 + ((sp + 1) & 0xFF))
+                    hi = nes.cpu_read(0x0100 + ((sp + 2) & 0xFF))
+                    nes.cpu.sp = (sp + 2) & 0xFF
+                    nes.cpu.pc = ((hi << 8) | lo) + 1
+                    suppressed += 1
+                    continue
+                nes.step_instruction()
+            if matched:
+                break
+            if (b.u8("cb_turn") >= 0x40 and b.u8("act_actor") < PTY_MAX
+                    and b.phase() in (MENU, TARGET) and not want):
+                b.tap(BUTTON_A)
+        nes.set_buttons(0, 0)
+        if matched:
+            st_at, act, edge, ph = matched[0]
+            detail.insert(0, f"gate saw stage ${st_at:02X} with act "
+                             f"${act:02X}, phase {PHASE[ph]}, and a LIVE "
+                             f"`pad1_new` ${edge:02X} carrying A")
+        if suppress:
+            detail.append(f"INSTRUMENTED: {suppressed} bank-5 invocation(s) "
+                          f"returned early to hold the stage open")
+        detail.append(f"supplementary: {general_unowned} gate entries in ANY "
+                      f"unowned stage")
+        return True, bool(matched), leaked > 0, "; ".join(detail[:4])
+
+    # **ROUND_INIT IS AS TRANSIENT AS ROUND_SORT.** It lasts one frame per
+    # round -- `do_init` moves straight to ROUND_ROLL -- so an authentic edge
+    # met it 0 times in 400 frames while 35 entries landed in OTHER unowned
+    # stages. That is exactly the case §1 refuses to accept as qualifying it,
+    # so it takes the approved instrumented method. **G06 is the contrast
+    # worth noting**: the empty-population hold is also ROUND_INIT, and there
+    # the stage persists indefinitely because `both_sides_live` refuses, so
+    # the edge lands without any instrumentation of the stage itself.
+    cases = [(1, 0x00, "ROUND_INIT", False, True),
+             (2, 0x10, "ROUND_ROLL", False, False),
+             (3, 0x20, "ROUND_SORT", False, True),
+             (4, 0x30, "TURN_SELECT", False, True),
+             (5, 0x40, "an enemy placeholder", True, False)]
+    for n, stage, label, enemy, suppress in cases:
+        reached, matched, leaked, detail = probe_unowned(
+            a.rom, sym, stage, label, enemy, suppress)
+        kind = "INSTRUMENTED" if suppress else "AUTHENTIC"
+        check(n, f"a confirmation during {label} reaches no ordinary input "
+                 f"[{kind}]",
+              reached and matched and not leaked,
+              f"{label}: an entry in the NAMED stage with a LIVE A edge "
+              f"**{matched}**; `bt_input` reached while unowned **{leaked}**. "
+              f"{detail}. Judged at the instruction where `cb_sync_actor` "
+              f"runs, and the fixture FAILS if it never met the named stage "
+              f"with the intended edge")
+
+    # ---- G06 the empty-population hold, under the SAME contract ----------
+    def probe_hold(rom, sym):
+        """INSTRUMENTED: the hold has no authored route, so it is injected."""
+        b = B(rom, sym)
+        if not b.enter_battle():
+            return False, False, False, "battle did not start"
+        b.reach_stage(0x30)
+        for i in range(4, CB_MAX):               # empty the enemy side
+            addr = sym["cb_flags"] + i
+            b.nes.cpu_write(addr, b.nes.cpu_read(addr) & 0xFE)
+        b.reach_stage(0x00)
+        nes = b.nes
+        sync, inp = sym["cb_sync_actor"], sym["bt_input"]
+        matched, leaked = [], 0
+        before = b.snap()
+        for _ in range(60):
+            nes.set_buttons(0, BUTTON_A if (b.u8("cb_turn") & 0xF0) == 0x00
+                            else 0)
             fi = nes.frame
             gate_unowned = None
             while nes.frame == fi:
@@ -175,35 +272,37 @@ def main():
                 if pc == sync and bank == 4:
                     st = b.u8("cb_turn") & 0xF0
                     act = b.u8("act_actor")
+                    edge = b.u8("pad1_new")
                     gate_unowned = (st != 0x40 or act == CB_EMPTY
                                     or act >= PTY_MAX)
-                    if gate_unowned:
-                        saw_unowned = True
-                        ph_before = b.phase()
-                        detail.append(f"gate saw ${st:02X}/act ${act:02X}, "
-                                      f"phase {PHASE[ph_before]}")
+                    if gate_unowned and st == 0x00 and (edge & BUTTON_A):
+                        matched.append((st, act, edge))
                 if pc == inp and bank == 4 and gate_unowned:
-                    # bt_input reached despite an unowned stage
-                    moved_unowned = True
-                    detail.append("bt_input REACHED while unowned")
+                    leaked += 1
                 nes.step_instruction()
+            if matched:
+                break
         nes.set_buttons(0, 0)
-        return True, saw_unowned, moved_unowned, "; ".join(detail[:3])
+        after = b.snap()
+        moved = [k for k in ("cmd", "sub", "target", "phase")
+                 if before[k] != after[k]]
+        d = (f"gate saw ROUND_INIT with act ${matched[0][1]:02X} and a LIVE "
+             f"`pad1_new` ${matched[0][2]:02X}" if matched else
+             "never met ROUND_INIT with a live edge")
+        return True, bool(matched) and not moved, leaked > 0, (
+            f"{d}; interface fields that moved {moved or 'none'}; "
+            f"INSTRUMENTED -- the enemy side is emptied by writing "
+            f"`cb_flags`, because no mechanic removes a combatant")
 
-    cases = [(1, 0x00, "ROUND_INIT", False), (2, 0x10, "ROUND_ROLL", False),
-             (3, 0x20, "ROUND_SORT", False), (4, 0x30, "TURN_SELECT", False),
-             (5, 0x40, "an enemy placeholder", True)]
-    for n, stage, label, enemy in cases:
-        reached, saw, leaked, detail = probe_unowned(a.rom, sym, stage, label,
-                                                     enemy)
-        check(n, f"a confirmation during {label} reaches no ordinary input",
-              reached and saw and not leaked,
-              f"{label}: the gate observed an unowned stage **{saw}**; "
-              f"`bt_input` was reached while unowned **{leaked}**. {detail}. "
-              f"Judged at the instruction where `cb_sync_actor` runs, not at "
-              f"a frame-boundary sample")
+    reached, matched, leaked, detail = probe_hold(a.rom, sym)
+    check(6, "ordinary input is rejected during the empty-population hold "
+             "[INSTRUMENTED]",
+          reached and matched and not leaked,
+          f"an entry in ROUND_INIT with a live A edge and no interface "
+          f"movement **{matched}**; `bt_input` reached while unowned "
+          f"**{leaked}**. {detail}")
 
-    # ---- G06 consecutive confirmations across a scheduler boundary ----
+    # ---- G07 consecutive confirmations across a scheduler boundary ----
     b = B(a.rom, sym)
     assert b.enter_battle()
     assert b.reach_stage(0x30)
@@ -212,7 +311,7 @@ def main():
         b.tap(BUTTON_A)
     post = b.snap()
     unauthorized = (post["phase"] != MENU and post["act"] >= PTY_MAX)
-    check(6, "consecutive confirmations across a scheduler boundary",
+    check(7, "consecutive confirmations across a scheduler boundary",
           not unauthorized,
           f"six confirmations tapped from TURN_SELECT onward: the phase "
           f"ended at **{PHASE[post['phase']]}** with `act_actor` "
@@ -220,7 +319,7 @@ def main():
           f"eligible PARTY actor owns the turn -- otherwise a confirmation "
           f"crossed the boundary into unowned selection")
 
-    # ---- G07 START during noninteractive work ----
+    # ---- G08 START during noninteractive work ----
     b = B(a.rom, sym)
     assert b.enter_battle()
     assert b.reach_stage(0x10)
@@ -234,13 +333,13 @@ def main():
         if b.phase() == EXIT:
             saw = True
             break
-    check(7, "the diagnostic START exit works during noninteractive work",
+    check(8, "the diagnostic START exit works during noninteractive work",
           saw,
           f"START delivered during **{stage_at}** set BT_PHASE_EXIT "
           f"({saw}). The gate refuses ordinary input and honours the exit, "
           f"which the approved lifecycle contract requires from any phase")
 
-    # ---- G08 a legitimate edge in an authorized phase still acts ----
+    # ---- G09 a legitimate edge in an authorized phase still acts ----
     b = B(a.rom, sym)
     assert b.enter_battle()
     ok = False
@@ -254,7 +353,7 @@ def main():
     b.tap(BUTTON_A)
     post = b.snap()
     advanced = post["phase"] in (SUBMENU, TARGET) or post["phase"] == ANIM
-    check(8, "a legitimate edge in an authorized phase still acts",
+    check(9, "a legitimate edge in an authorized phase still acts",
           ok and advanced,
           f"with party actor {pre['act']} owning MENU, one A edge moved the "
           f"phase to **{PHASE[post['phase']]}**. **THIS IS WHAT SEPARATES A "

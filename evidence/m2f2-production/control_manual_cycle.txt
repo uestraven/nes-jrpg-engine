@@ -1,0 +1,17 @@
+========================================================================
+CONTROL: manual_cycle  (break_prod_manual_cycle.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:HostSchedulerDiscipline                         9 check(s) selected, failed as required
+  [OK ] MUST FAIL tool:qualify_manual_cycle.py                         1 check(s) selected, failed as required
+  [OK ] MUST PASS unit:EmulatedBattleComposition                       7 check(s) passed
+  => manual_cycle: DISCRIMINATING
+
+========================================================================
+SUMMARY -- READ THE PER-CONTROL HALVES ABOVE, NOT THIS LINE
+========================================================================
+  manual_cycle                 DISCRIMINATING
+
+  1 of 1 discriminating
+  6 retired objectives, each with a recorded reason
