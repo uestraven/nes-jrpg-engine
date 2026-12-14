@@ -1,0 +1,61 @@
+G -- RESOURCES, re-derived from the CORRECTED linked production build
+==========================================================================
+
+  ROM  943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+  PRG  0f1aec6fed8ab179e54ef90e9b49018af7f9f0ec1b5174b1b24c9aa6971f0636
+  CHR  c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+
+INTERNAL RAM -- 2 KiB, from the build's own ld65 map
+  ZEROPAGE        166
+  BSS             694
+  OAM             256
+  PPUQUEUE        256
+  stack page      256
+  committed      1628 of 2048
+  unallocated     420   (20.5%)
+
+  M1-D.0 reservation: 512 bytes, of which 105 drawn (assignment 019 §3 approves up to 124)
+  remaining reservation     407
+  unreserved surplus         13   (§3: must stay 13)
+  VERDICT: HELD -- the draw is authorised and the surplus is intact
+
+PRG ROM -- linked code and data
+  HEADER           16
+  VECTORS           6
+  CODE           1493
+  RODATA           64
+  DMCSAMPLE        65
+  WORLD          6551
+  WORLDRO         328
+  WORLD2         2551
+  WORLDRO2        197
+  RESTILE         119
+  RESSPR           16
+  RESMAP         6351
+  BTRES          3417
+  BANK04         2773
+  BANK05         1562
+  total used    25509
+
+CHR ROM         262144
+
+ROM file        786448 bytes (jrpg-engine-demo.nes)
+
+--- bank extents against the protected positions
+  bank 4 (BANK04)              2773   protected   2773   ok
+  bank 5 (BANK05)              1562   protected   1556   DELTA +6
+  bank 63 world code           4305   protected   4305   ok
+  bank 62 (WORLD+WORLDRO)      6879   protected   6879   ok
+  BTRES                        3417   protected   3417   ok
+  RESMAP                       6351   protected   6351   ok
+
+  THE ONLY AUTHORIZED CONSUMPTION IS NARROWLY ATTRIBUTABLE BANK-5 CODE:
+    incremental bank-5 code  6 bytes
+    attribution              two `inc rng_calls` in `roll_one`,
+                             3 bytes each, absolute addressing
+    execution cost           6 cycles each = 12 cycles per COMPLETED
+                             combatant sample pair; 96 per full
+                             eight-combatant round; at most 24 per
+                             roll invocation, whose budget is two
+    registers / flags        A, X, Y and C untouched; N and Z dead at
+                             both sites

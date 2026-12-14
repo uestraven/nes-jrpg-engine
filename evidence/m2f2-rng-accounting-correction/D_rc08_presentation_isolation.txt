@@ -1,0 +1,25 @@
+NC20 -- PRESENTATION ISOLATION, THE TWO OBLIGATIONS SEPARATELY
+==============================================================================
+
+  ROM jrpg-engine-demo.nes, 400 frames with real confirmations
+
+  P1. presentation processing consumes no combat RNG
+       `xorshift32_c` entries by bank: {5: 48}
+       `rng_state` mutations by bank: {5: 356}
+       `rng_state` WRITES from bank 4 (hooked, not inferred): **0**
+       bank 4 entries **0**, bank-4 state mutations **0**
+       the generator lives in bank 5 and is reachable from bank 4 only through a far call, which `combat_adapt.s` does not make -- a host test asserts it names no far-call symbol
+       -> PASS
+
+  P2. presentation processing cannot independently advance the scheduler
+       `cb_turn` writes by bank: {4, 5}, 90 in total
+       bank-4 stage writes that are the SANCTIONED release (ACTIVE -> TURN_SELECT): **18**
+       bank-4 stage writes that are anything else: **0** 
+       `act_actor` WRITES from bank 4 **0** and `cb_flags` writes **0** -- hooked at the CPU's write path, so a republication of the SAME value is counted
+       the full bank-4 write ledger: {'anm_subject': 9, 'cb_turn': 18}
+       phases observed [2, 4, 5] -- ANIM reached **True**, so the completion boundary bank 4 writes from was actually exercised
+       publication, order consumption, round progression and ACTED are bank 5's alone; bank 4's entire authority is the completion claim and the stage release
+       -> PASS
+
+  RESULTS
+    2 of 2 checks pass
