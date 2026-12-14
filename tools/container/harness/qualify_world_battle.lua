@@ -802,25 +802,33 @@ H.run(function()
     -- locks the row positions and the vertical stagger, and
     -- `HostBattleHarnessLayout` fails if battle.json ever disagrees with
     -- these numbers.
+    -- **THE LEFTMOST COLUMN, NOT "A SPRITE AT THE AUTHORED X".** A member is
+    -- a 16-pixel-wide metasprite, so it occupies TWO sprite columns: x and
+    -- x+8. Displaced eight pixels left it occupies x-8 and x -- which still
+    -- includes the authored column, so a check for "is there a sprite at the
+    -- authored x" passes on a displaced member. Measured: with the
+    -- displacement restored by the negative control, that weaker form
+    -- reported all four bands at rest and only the companion check fired.
+    -- The leftmost column is the discriminating quantity.
     local base = PARTY_X[actor + 1]
     local atRest, displaced, examined = 0, 0, 0
     for slot = 0, 3 do
       local assigned = PARTY_X[slot + 1]
-      local here, forward = false, false
+      local leftmost, forward = nil, false
       for _, sp in ipairs(liveSprites()) do
         if sp.y >= PARTY_Y[slot + 1] and sp.y <= PARTY_Y[slot + 1] + 23 then
-          if sp.x == assigned then here = true end
+          if leftmost == nil or sp.x < leftmost then leftmost = sp.x end
           if sp.x == assigned - READY_OFFSET then forward = true end
         end
       end
-      if here then atRest = atRest + 1 end
+      if leftmost == assigned then atRest = atRest + 1 end
       if forward then displaced = displaced + 1 end
       examined = examined + 1
     end
     H.check(atRest == examined,
             "iface-resting-position-" .. actor .. ": only " .. atRest ..
-            " of " .. examined .. " member bands show a sprite at the " ..
-            "authored column; the acting member is slot " .. actor ..
+            " of " .. examined .. " member bands have their LEFTMOST sprite " ..
+            "column at the authored x; the acting member is slot " .. actor ..
             " (assigned " .. base .. ")")
     H.check(displaced == 0,
             "iface-none-displaced-" .. actor .. ": " .. displaced ..

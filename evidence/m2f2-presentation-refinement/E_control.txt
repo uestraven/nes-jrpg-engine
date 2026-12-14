@@ -1,0 +1,24 @@
+========================================================================
+CONTROL: ready_displacement  (break_prod_ready_displacement.py -> world-battle)
+  the automatic active-turn forward displacement put back
+========================================================================
+  built: :...
+  item exit 1, 8 failing check(s)
+    FAIL iface-none-displaced-3: 1 member band(s) show a sprite at the RETIRED ready position, which 022-E.7 removed
+    FAIL iface-none-displaced-1: 1 member band(s) show a sprite at the RETIRED ready position, which 022-E.7 removed
+    FAIL iface-none-displaced-0: 1 member band(s) show a sprite at the RETIRED ready position, which 022-E.7 removed
+    FAIL iface-none-displaced-2: 1 member band(s) show a sprite at the RETIRED ready position, which 022-E.7 removed
+    FAIL iface-none-displaced-3: 1 member band(s) show a sprite at the RETIRED ready position, which 022-E.7 removed
+    FAIL iface-none-displaced-1: 1 member band(s) show a sprite at the RETIRED ready position, which 022-E.7 removed
+    FAIL iface-none-displaced-0: 1 member band(s) show a sprite at the RETIRED ready position, which 022-E.7 removed
+    FAIL iface-none-displaced-2: 1 member band(s) show a sprite at the RETIRED ready position, which 022-E.7 removed
+    MUST PASS qualify_production_rng.py: exit 0 5 of 5 checks pass
+    MUST PASS qualify_production_scheduler.py: exit 0 12 of 12 checks pass
+  => ready_displacement: FAILED, BUT NOT ATTRIBUTED -- no failure named 'iface-resting-position'
+
+========================================================================
+SUMMARY -- READ THE PER-CONTROL HALVES ABOVE, NOT THIS LINE
+========================================================================
+  ready_displacement   FAILED, BUT NOT ATTRIBUTED -- no failure named 'iface-resting-position'
+
+  0 of 1 discriminating

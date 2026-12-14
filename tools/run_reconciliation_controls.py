@@ -51,6 +51,9 @@ CONTROLS = {
     # scheduler assertions must still pass.
     "ready_displacement": (
         "break_prod_ready_displacement.py", "world", "world-battle",
+        # Both resting-position checks must now name it; this is the one whose
+        # weaker first form could NOT see a displaced 16-wide metasprite, so
+        # it is the attribution worth pinning.
         "iface-resting-position",
         "the automatic active-turn forward displacement put back",
         ["qualify_production_rng.py", "qualify_production_scheduler.py"]),
