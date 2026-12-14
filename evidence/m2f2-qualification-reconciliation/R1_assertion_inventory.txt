@@ -1,0 +1,119 @@
+R1 -- COMPLETE INHERITED ASSERTION INVENTORY
+==========================================================================
+
+  Every H.check tag literal in the two authorized harnesses, as they
+  stood at 275a771. A tag inside a loop yields one inventory entry and
+  many runtime occurrences -- which is the distinction R1 asks for.
+
+  qualify_world_battle.lua
+    H.check call sites        79
+    distinct tag literals     66
+      battle-anim-sprites-per-scanline
+      battle-animation-played
+      battle-chr-r0
+      battle-chr-r2
+      battle-cursor-down
+      battle-cursor-up
+      battle-entered
+      battle-entered-twice
+      battle-environment-count
+      battle-exited
+      battle-exited-twice
+      battle-field-composed
+      battle-font-window-intact
+      battle-formation-count
+      battle-menu-phase
+      battle-no-bad-party-request
+      battle-no-bad-text
+      battle-no-party-write
+      battle-no-text-refusal
+      battle-oam-occupancy
+      battle-rendered-commands
+      battle-rendered-enemies
+      battle-rendered-region
+      battle-scene-chr
+      battle-scene-index
+      battle-selection-cycled
+      battle-selection-settled
+      battle-selection-start
+      battle-separator-row
+      battle-slot0-occupied
+      battle-sprite-columns
+      battle-sprites-live
+      battle-sprites-per-scanline
+      battle-target-moves
+      battle-targeting
+      byte
+      environment
+      exploration-has-sprites
+      exploration-is-rendered
+      iface-all-toggle-off
+      iface-all-toggle-on
+      iface-ally-orientation
+      iface-ally-phase
+      iface-ally-side
+      iface-anim-menu-hidden
+      iface-anim-phase
+      iface-anim-returns
+      iface-menu-phase
+      iface-single-only
+      iface-single-restored
+      iface-submenu-phase
+      iface-target-menu-hidden
+      iface-target-orientation
+      iface-target-phase
+      return-facing
+      return-frame-matches-exploration
+      return-framebuffer-not-black
+      return-map
+      return-palette-restored
+      return-position
+      return-position-twice
+      return-render-mask
+      return-sprite-bank
+      return-sprites-live
+      return-suppression-armed
+      return-window-a
+
+  qualify_world_combat.lua
+    H.check call sites        52
+    distinct tag literals     23
+      after-anim-rng-unused
+      anim-attack-selected
+      anim-duration
+      anim-phase
+      anim-returns
+      anim-target-phase
+      battle-entered
+      battle-exited
+      battle-menu-phase
+      env-changed
+      env-no-formation-signal
+      env-preserves-model
+      env-recomposed
+      exploration-has-sprites
+      exploration-is-rendered
+      exploration-no-battle
+      exploration-restored
+      exploration-restored-sprites
+      form-coverage
+      form-repeats
+      model-base
+      model-contained
+      model-last
+
+  qualify_world_overlay.lua
+    H.check call sites        17
+    distinct tag literals     10
+      overlay-alias-present
+      overlay-eastern-clamp-reached
+      overlay-party-intact
+      overlay-pre-battle-frame-is-not-blank
+      overlay-recomposition-selection-observed
+      overlay-return-background-pixels-identical-to-pre-battle
+      overlay-return-background-sample-is-large
+      overlay-return-frame-is-not-blank
+      overlay-return-oam-composed
+      overlay-scrolling-map
+
+  TOTAL H.check call sites across the three harnesses: 148

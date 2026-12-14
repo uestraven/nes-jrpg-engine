@@ -1,0 +1,177 @@
+wrote config/reference-emulator/settings.json with 23 pinned settings
+reference emulator configuration valid: 23 pinned settings, schema 2.1.1
+[world-overlay] authentic: exit 0 (all assertions passed), 58 checks, 0 failed, 6.0s
+   blob overlay-battle-composed: 3683 bytes crc32=0732534B
+   blob overlay-battle-recomposed: 3542 bytes crc32=20115055
+   blob overlay-explore-after-streaming: 3283 bytes crc32=C6E74F8A
+   blob overlay-explore-east-clamp: 2475 bytes crc32=E15A98B4
+   blob overlay-explore-restored-first-frame: 2475 bytes crc32=E15A98B4
+[world-battle] authentic: exit 1 (at least one assertion failed (see the report)), 173 checks, 32 failed, 3.8s
+   FAIL battle-cursor-down: bt_cmd is 0, expected 1
+   FAIL battle-cursor-drawn-down: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 1, so it should be on exactly that row and nowhere else
+   FAIL battle-cursor-up: bt_cmd is 5, expected 0
+   FAIL battle-cursor-drawn-up: the cursor glyph is on row(s) {5} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+   FAIL battle-cursor-wrap-up: the cursor glyph is on row(s) {4} with 0 other non-blank cell(s); bt_cmd is 5, so it should be on exactly that row and nowhere else
+   FAIL battle-cursor-wrap-down: the cursor glyph is on row(s) {5} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+   FAIL battle-targeting: bt_phase is 5, expected target selection
+   FAIL battle-target-moves: the target cursor did not move
+   FAIL iface-submenu-phase: bt_phase is 4
+   FAIL iface-submenu-list: row 23 col 2 reads 161,180,180,161,163 for FLAME; the font contract says 166,172,161,173,165
+   FAIL iface-submenu-cursor: the cursor glyph is on row(s) {} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+   FAIL iface-submenu-no-target-cursor: 1 battlefield cursor sprite(s), expected 0
+   FAIL iface-target-phase: bt_phase is 5
+   FAIL iface-target-enemy: 0 battlefield cursor sprite(s), expected 1
+   FAIL iface-target-enemy: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-target-enemy: the state was not restored after the pixel proof
+   FAIL iface-target-orientation: the enemy cursor is flipped, so it points away from the enemy
+   FAIL iface-ally-phase: bt_phase is 2
+   FAIL iface-ally-side: BT_F_TSIDE is clear, so MEND is aimed at the enemies
+   FAIL iface-target-ally: 0 battlefield cursor sprite(s), expected 1
+   FAIL iface-target-ally: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-ally-orientation: the ally cursor is not mirrored, so it points away from the party
+   FAIL iface-all-toggle-on: SELECT in target selection did not switch to all targets
+   FAIL iface-all-ally: 1 battlefield cursor sprite(s), expected 4
+   FAIL iface-all-ally: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-all-ally: the state was not restored after the pixel proof
+   FAIL iface-all-enemy: 0 battlefield cursor sprite(s), expected 4
+   FAIL iface-all-enemy: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-all-enemy: the state was not restored after the pixel proof
+   FAIL iface-single-only-cursor: 0 battlefield cursor sprite(s), expected 1
+   FAIL iface-single-only-cursor: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-single-only-cursor: the state was not restored after the pixel proof
+   blob battle-cavern-colossus: 3605 bytes crc32=17207FC1
+   blob battle-cavern-grubs: 3550 bytes crc32=E2D8293C
+   blob battle-cavern-mixed: 3734 bytes crc32=6B5667EE
+   blob battle-cavern-warden: 3598 bytes crc32=64499DC9
+   blob battle-meadow-colossus: 3816 bytes crc32=FDBECA8C
+   blob battle-meadow-grubs: 3674 bytes crc32=63C022BB
+   blob battle-meadow-mixed: 3864 bytes crc32=502611B3
+   blob battle-meadow-warden: 3763 bytes crc32=DA57B917
+   blob battle-menu: 3689 bytes crc32=5461E3AE
+   blob battle-returned: 3989 bytes crc32=1E6C358C
+   blob battle-targeting: 3674 bytes crc32=51E5079F
+   blob iface-ability: 3711 bytes crc32=204E7C90
+   blob iface-all-ally: 3691 bytes crc32=BB48B34F
+   blob iface-all-enemy: 3636 bytes crc32=A13AB536
+   blob iface-animation: 3656 bytes crc32=303BCAFE
+   blob iface-command-wren: 3731 bytes crc32=2198A272
+   blob iface-restored: 3670 bytes crc32=48D1B081
+   blob iface-single-again: 3682 bytes crc32=DED490C8
+   blob iface-single-only-cursor: 3629 bytes crc32=C2AEE31D
+   blob iface-target-ally: 3682 bytes crc32=DED490C8
+   blob iface-target-colossus: 3818 bytes crc32=042D07D8
+   blob iface-target-small: 3683 bytes crc32=4D1EB8E1
+   blob iface-target-warden: 3750 bytes crc32=43B67739
+[world-combat] authentic: exit 1 (at least one assertion failed (see the report)), 914 checks, 86 failed, 3.0s
+   FAIL entry-enemy-cb_init-4: 8
+   FAIL entry-enemy-cb_tie-4: 235
+   FAIL entry-enemy-cb_init-5: 9
+   FAIL entry-enemy-cb_tie-5: 144
+   FAIL entry-enemy-cb_init-6: 5
+   FAIL entry-enemy-cb_tie-6: 108
+   FAIL entry-enemy-cb_init-7: 7
+   FAIL entry-enemy-cb_tie-7: 61
+   FAIL entry-order-identity: cb_order is {255,255,255,255,255,255,255,255}, not the identity permutation
+   FAIL entry-round-state: round=1 turn=24 outcome=0
+   FAIL entry-rng-seed: rng_state is {61,152,237,82}, not the approved fixed seed
+   FAIL env-preserves-model: an environment change wrote 15 model byte(s) at offset(s) {160,161,162,163,164,165,166,167,185,187,204,205,206,207,209}
+   FAIL form1-enemy-cb_init-4: 5
+   FAIL form1-enemy-cb_tie-4: 147
+   FAIL form1-enemy-cb_init-5: 5
+   FAIL form1-enemy-cb_tie-5: 70
+   FAIL form1-enemy-cb_init-6: 6
+   FAIL form1-enemy-cb_tie-6: 9
+   FAIL form1-order-identity: cb_order is {255,255,255,255,255,255,255,255}, not the identity permutation
+   FAIL form1-round-state: round=2 turn=32 outcome=0
+   FAIL form1-rng-seed: rng_state is {9,196,148,254}, not the approved fixed seed
+   FAIL form1-party-preserved-cb_init-0: 8 was 5
+   FAIL form1-party-preserved-cb_tie-0: 23 was 116
+   FAIL form1-party-preserved-cb_tie-1: 72 was 40
+   FAIL form1-party-preserved-cb_tie-2: 180 was 119
+   FAIL form1-party-preserved-cb_init-3: 39 was 29
+   FAIL form1-party-preserved-cb_tie-3: 131 was 201
+   FAIL form2-enemy-cb_init-4: 5
+   FAIL form2-enemy-cb_tie-4: 173
+   FAIL form2-order-identity: cb_order is {3,1,4,0,2,255,255,255}, not the identity permutation
+   FAIL form2-round-state: round=3 turn=48 outcome=0
+   FAIL form2-rng-seed: rng_state is {173,18,85,29}, not the approved fixed seed
+   FAIL form2-party-preserved-cb_tie-0: 42 was 116
+   FAIL form2-party-preserved-cb_init-1: 8 was 9
+   FAIL form2-party-preserved-cb_tie-1: 242 was 40
+   FAIL form2-party-preserved-cb_init-2: 4 was 5
+   FAIL form2-party-preserved-cb_tie-2: 14 was 119
+   FAIL form2-party-preserved-cb_init-3: 38 was 29
+   FAIL form2-party-preserved-cb_tie-3: 173 was 201
+   FAIL form3-enemy-cb_init-4: 4
+   FAIL form3-enemy-cb_tie-4: 26
+   FAIL form3-order-identity: cb_order is {255,255,255,255,255,255,255,255}, not the identity permutation
+   FAIL form3-round-state: round=4 turn=32 outcome=0
+   FAIL form3-rng-seed: rng_state is {26,194,214,233}, not the approved fixed seed
+   FAIL form3-party-preserved-cb_init-0: 8 was 5
+   FAIL form3-party-preserved-cb_tie-0: 133 was 116
+   FAIL form3-party-preserved-cb_init-1: 6 was 9
+   FAIL form3-party-preserved-cb_tie-1: 187 was 40
+   FAIL form3-party-preserved-cb_tie-2: 190 was 119
+   FAIL form3-party-preserved-cb_init-3: 35 was 29
+   FAIL form3-party-preserved-cb_tie-3: 255 was 201
+   FAIL form0-enemy-cb_init-4: 7
+   FAIL form0-enemy-cb_tie-4: 57
+   FAIL form0-enemy-cb_init-5: 7
+   FAIL form0-enemy-cb_tie-5: 217
+   FAIL form0-enemy-cb_init-6: 5
+   FAIL form0-enemy-cb_tie-6: 122
+   FAIL form0-enemy-cb_init-7: 9
+   FAIL form0-enemy-cb_tie-7: 148
+   FAIL form0-order-identity: cb_order is {255,255,255,255,255,255,255,255}, not the identity permutation
+   FAIL form0-round-state: round=5 turn=24 outcome=0
+   FAIL form0-rng-seed: rng_state is {148,240,139,193}, not the approved fixed seed
+   FAIL form0-party-preserved-cb_init-0: 7 was 5
+   FAIL form0-party-preserved-cb_tie-0: 228 was 116
+   FAIL form0-party-preserved-cb_init-1: 6 was 9
+   FAIL form0-party-preserved-cb_tie-1: 248 was 40
+   FAIL form0-party-preserved-cb_init-2: 2 was 5
+   FAIL form0-party-preserved-cb_tie-2: 43 was 119
+   FAIL form0-party-preserved-cb_init-3: 37 was 29
+   FAIL form0-party-preserved-cb_tie-3: 215 was 201
+   FAIL anim-target-phase: bt_phase is 2
+   FAIL anim-phase: bt_phase is 4 immediately after the dispatch
+   FAIL anim-returns: the animation never returned to the menu
+   FAIL after-anim-enemy-cb_init-4: 7
+   FAIL after-anim-enemy-cb_tie-4: 57
+   FAIL after-anim-enemy-cb_init-5: 7
+   FAIL after-anim-enemy-cb_tie-5: 217
+   FAIL after-anim-enemy-cb_init-6: 5
+   FAIL after-anim-enemy-cb_tie-6: 122
+   FAIL after-anim-enemy-cb_init-7: 9
+   FAIL after-anim-enemy-cb_tie-7: 148
+   FAIL after-anim-order-identity: cb_order is {3,7,0,5,4,1,6,2}, not the identity permutation
+   FAIL after-anim-round-state: round=5 turn=65 outcome=0
+   FAIL after-anim-act_actor: holds slot 3; zero or any live index would name a real combatant
+   FAIL after-anim-rng-seed: rng_state is {148,240,139,193}, not the approved fixed seed
+   FAIL battle-exited: exploration never came back (phase=4 mask=30 fade=0)
+   blob combat-animation: 3549 bytes crc32=204539BE
+   blob combat-entry: 3689 bytes crc32=5461E3AE
+   blob combat-environment-changed: 3542 bytes crc32=20115055
+   blob combat-exploration: 3962 bytes crc32=36411F3D
+   blob combat-exploration-restored: 3557 bytes crc32=7B627F5D
+   blob combat-formation-0: 3554 bytes crc32=FB4A2739
+   blob combat-formation-1: 3702 bytes crc32=DDA0F245
+   blob combat-formation-2: 3604 bytes crc32=D12A9C08
+   blob combat-formation-3: 3612 bytes crc32=BAF330F9
+   blob combat-targeting: 3542 bytes crc32=20115055
+
+3 items, 1145 checks, 2 items failed
+  FAILED world-battle
+     FAIL battle-cursor-down: bt_cmd is 0, expected 1
+     FAIL battle-cursor-drawn-down: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 1, so it should be on exactly that row and nowhere else
+     FAIL battle-cursor-up: bt_cmd is 5, expected 0
+     FAIL battle-cursor-drawn-up: the cursor glyph is on row(s) {5} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+     FAIL battle-cursor-wrap-up: the cursor glyph is on row(s) {4} with 0 other non-blank cell(s); bt_cmd is 5, so it should be on exactly that row and nowhere else
+  FAILED world-combat
+     FAIL entry-enemy-cb_init-4: 8
+     FAIL entry-enemy-cb_tie-4: 235
+     FAIL entry-enemy-cb_init-5: 9
+     FAIL entry-enemy-cb_tie-5: 144
+     FAIL entry-enemy-cb_init-6: 5
+summary written to build/evidence/qualification-summary.json
+qualify exit 1

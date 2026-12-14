@@ -1,0 +1,18 @@
+R1 -- HISTORICAL FAILURE ACCOUNTING, RECONCILED
+==========================================================================
+
+  FAIL lines in the run body            118
+  FAIL lines re-printed in the SUMMARY  10
+  total FAIL lines in the file          128
+
+  **THE PREVIOUSLY REPORTED 128 WAS A DOUBLE COUNT.** The summary block
+  re-prints the first five failures of each failing item, so a grep over
+  the whole output counts ten of them twice. Headquarters' 118 is
+  correct: 118 + 10 = 128, and 10 are echoes.
+
+  failure occurrences per item (run body only):
+    world-battle       32
+    world-combat       86
+
+  distinct assertion TAGS that failed    109
+  tags failing more than once           5 {'iface-target-enemy': 3, 'iface-target-ally': 2, 'iface-all-ally': 3, 'iface-all-enemy': 3, 'iface-single-only-cursor': 3}

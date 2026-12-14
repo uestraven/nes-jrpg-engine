@@ -1,0 +1,16 @@
+R1 -- BASELINE PRESERVATION
+==========================================================================
+
+  production ROM (designated) 4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85
+  production ROM (measured)   4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85
+  match                       YES
+  PRG                         6e9dd5291bae0db2529e18528869c0d97f77503c1ae9767a50762383c5ef457d
+  CHR                         c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+
+  production-source revision  e5b4bd3319f861949e68dd417e23677306bbab26
+  src/config/Makefile diff    0 line(s) -- expected 0
+  starting evidence revision  275a771427fd6c2880f5ed6cdfd3ca83469f777e
+  local HEAD                  275a771427fd6c2880f5ed6cdfd3ca83469f777e
+  branch                      m2f-combatant-state
+  protected main (local)      e1b17584b4de61463b1fab829e3db07bc40af694
+  protected main (required)   e1b17584b4de61463b1fab829e3db07bc40af694

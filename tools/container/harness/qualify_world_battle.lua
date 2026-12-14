@@ -229,6 +229,136 @@ local function waitBattleVisible()
   return false
 end
 
+-- ======================================================================
+-- 022-E.3-R §5.1 -- INPUT READINESS. **MENU ALONE IS INSUFFICIENT.**
+--
+-- Before M2-F.2 the command menu phase WAS the readiness condition: nothing
+-- decided who acted, so a press in MENU was always honoured. Under the
+-- scheduler `cb_sync_actor` must first publish a scheduled PARTY actor, and
+-- every one of this script's 32 historical input failures is that difference.
+-- The Python side needed `support.wait_for_a_turn()` for the same reason.
+--
+-- **THE SAME PREDICATE EXISTS IN `qualify_world_combat.lua` AND THE SINGLE
+-- DEFINITION BELONGS IN `harness.lua`.** §4 authorises these two files only
+-- and not the shared library, so the duplication is a consequence of the
+-- authorization boundary; it is declared in both copies rather than hidden,
+-- and consolidating it into `H` is a recorded follow-up.
+--
+-- Readiness is FIVE conditions and each is checked, not inferred:
+--   1. the scheduler stage is ACTIVE -- a turn exists at all;
+--   2. `act_actor` names a PARTY slot (0-3), not `$FF` and not an enemy;
+--   3. that combatant is eligible -- LIVE and ALIVE and not already ACTED;
+--   4. `bt_phase` is the command menu, the phase that accepts the input;
+--   5. the presentation agrees -- `bt_actor` equals `act_actor` and the name
+--      redraw request has been consumed, then the two-frame publication
+--      pipeline has drained.
+--
+-- **AN UNEXPECTED TRANSITION IS REPORTED, NOT WAITED THROUGH.** A battle that
+-- leaves to phase OFF while this waits is a finding and fails here rather than
+-- becoming a timeout somewhere later. An ANIM phase is expected -- an enemy
+-- placeholder turn plays one -- and is counted rather than treated as an
+-- error.
+local CB_STAGE_MASK, CB_STAGE_ACTIVE = 0xF0, 0x40
+local CB_F_LIVE, CB_F_ALIVE, CB_F_ACTED = 0x01, 0x04, 0x10
+local BT_F_NAMES = 0x40
+local PARTY_SLOTS = 4
+local enemyTurns = 0
+
+local function ownedActor()
+  if (H.u8("cb_turn") & CB_STAGE_MASK) ~= CB_STAGE_ACTIVE then return nil end
+  local a = H.u8("act_actor")
+  if a >= PARTY_SLOTS then return nil end
+  local f = H.u8("cb_flags", a)
+  if (f & CB_F_LIVE) == 0 or (f & CB_F_ALIVE) == 0
+     or (f & CB_F_ACTED) ~= 0 then
+    return nil
+  end
+  return a
+end
+
+local function readyState(label)
+  return label .. " (phase=" .. H.u8("bt_phase") .. " stage=$" ..
+         string.format("%02X", H.u8("cb_turn") & CB_STAGE_MASK) ..
+         " act_actor=" .. H.u8("act_actor") ..
+         " bt_actor=" .. H.u8("bt_actor") .. ")"
+end
+
+local function waitForOwnedTurn(label, limit)
+  limit = limit or 600
+  for _ = 1, limit do
+    local ph = H.u8("bt_phase")
+    if ph == BT_PHASE_OFF then
+      H.check(false, label .. "-unexpected-exit: " ..
+              readyState("the battle left to phase OFF while waiting for a " ..
+                         "scheduled turn"))
+      return nil
+    end
+    if ph == BT_PHASE_ANIM then enemyTurns = enemyTurns + 1 end
+    local a = ownedActor()
+    if a ~= nil and ph == BT_PHASE_MENU and H.u8("bt_actor") == a
+       and (H.u8("bt_flags") & BT_F_NAMES) == 0 then
+      -- the highlight follows the actor by two frames; settle past it
+      H.wait(3)
+      if ownedActor() == a and H.u8("bt_actor") == a
+         and H.u8("bt_phase") == BT_PHASE_MENU then
+        return a
+      end
+    end
+    H.wait(1)
+  end
+  H.check(false, label .. "-ready: " ..
+          readyState("no scheduled party turn became owned within " ..
+                     limit .. " frames"))
+  return nil
+end
+
+-- The diagnostic selectors and START are MENU-only -- `cb_diag_request`
+-- compares `bt_phase` against the command menu before honouring any of them,
+-- which 022-E.3-R §6.4 requires retained. An enemy placeholder turn puts the
+-- scene in ANIM for a few frames, so a gesture delivered blind can land in a
+-- phase that correctly ignores it.
+local function waitMenuPhase(label, limit)
+  limit = limit or 400
+  for _ = 1, limit do
+    local ph = H.u8("bt_phase")
+    if ph == BT_PHASE_MENU then return true end
+    if ph == BT_PHASE_OFF then
+      H.check(false, label .. "-unexpected-exit: the battle left to phase " ..
+              "OFF while waiting for the command menu")
+      return false
+    end
+    H.wait(1)
+  end
+  H.check(false, label .. "-menu: the command menu never came back within " ..
+          limit .. " frames (phase=" .. H.u8("bt_phase") .. ")")
+  return false
+end
+
+-- Confirm the currently selected command with ATTACK's two presses and let
+-- the playback finish. Used to ADVANCE the round naturally, where M2-D's
+-- script pressed RIGHT to cycle the acting member by hand.
+local function confirmAttackAndSettle(label)
+  for _ = 1, 8 do
+    if H.u8("bt_cmd") == 0 then break end
+    H.press("up")
+  end
+  H.check(H.u8("bt_cmd") == 0,
+          label .. "-attack-selected: the cursor is on command " ..
+          H.u8("bt_cmd"))
+  H.press("a")
+  H.check(H.u8("bt_phase") == BT_PHASE_TARGET,
+          label .. "-target-phase: " .. readyState("bt_phase is not target " ..
+                                                   "selection after A"))
+  H.press("a")
+  for _ = 1, 160 do
+    H.wait(1)
+    if H.u8("bt_phase") ~= BT_PHASE_ANIM and H.u8("bt_phase") ~= BT_PHASE_TARGET
+    then
+      break
+    end
+  end
+end
+
 H.run(function()
   -- The first scene load is 27.7 frames of forced blank; wait it out before
   -- touching the controller at all.
@@ -382,6 +512,13 @@ H.run(function()
   H.screenshot("battle-menu")
 
   -- ====================================== THE INTERFACE, AUTHENTICALLY ===
+  -- **READINESS FIRST.** 022-E.3-R §5.1: the command menu's phase is no
+  -- longer sufficient authority for a press.
+  local firstActor = waitForOwnedTurn("battle-first-turn")
+  H.check(firstActor ~= nil,
+          "battle-turn-owned: no party actor owned a scheduled turn, so " ..
+          "every input check below would assert the engine's refusal rather " ..
+          "than its behaviour")
   H.press("down")
   H.check(H.u8("bt_cmd") == 1,
           "battle-cursor-down: bt_cmd is " .. H.u8("bt_cmd") .. ", expected 1")
@@ -496,6 +633,7 @@ H.run(function()
       H.screenshot("battle-" .. (envSlug[env + 1] or ("env" .. env)) .. "-"
                    .. (formSlug[form + 1] or ("form" .. form)))
       nForm = form + 1
+      waitMenuPhase("battle-form-gesture-" .. env .. "-" .. form)
       H.holdMany({ "b", "select" }, 2)
       H.holdMany({}, 2)
       H.wait(4)
@@ -506,6 +644,7 @@ H.run(function()
             "battle-formation-count: only " .. nForm ..
             " formation(s) were visited in environment " .. env)
     nEnv = env + 1
+    waitMenuPhase("battle-env-gesture-" .. env)
     H.press("select")
     H.wait(4)
     if not waitBattleVisible() then break end
@@ -606,9 +745,35 @@ H.run(function()
   end
 
   -- ---- §4.1 and §6.1: command selection, and every member's ready position
+  --
+  -- **022-E.3-R §5.2: THE MANUAL ACTOR CYCLE IS RETIRED AND THE TURNS ARE
+  -- SCHEDULED NOW.** M2-D pressed RIGHT at the bottom of this loop to put the
+  -- next member in the ready position, because nothing decided who acted. The
+  -- scheduler decides it, so the loop CONFIRMS AN ACTION and waits for the
+  -- next owned turn instead -- which exercises a real actor transfer and
+  -- keeps every inherited obligation in the loop body: the menu phase, the
+  -- command cursor, the absence of a battlefield cursor, the ready position
+  -- and its exclusivity, and the per-member capture.
+  --
+  -- The transfer is VERIFIED, not assumed: the actor observed on each
+  -- iteration must differ from the previous one, and the distinct actors
+  -- seen are counted so a round that granted the same member twice fails.
   local slug = { "rowan", "sable", "briar", "wren" }
+  local actorsSeen, lastActor, transfers = {}, nil, 0
   for i = 1, 4 do
-    local actor = H.u8("bt_actor")
+    local actor = waitForOwnedTurn("iface-turn-" .. i)
+    if actor == nil then break end
+    if lastActor ~= nil then
+      H.check(actor ~= lastActor,
+              "iface-actor-transferred-" .. i .. ": the turn passed back to " ..
+              "slot " .. actor .. ", the member that had just acted")
+      transfers = transfers + 1
+    end
+    H.check(actorsSeen[actor] == nil,
+            "iface-actor-unique-" .. i .. ": slot " .. actor ..
+            " was granted a second turn inside one round")
+    actorsSeen[actor] = true
+    lastActor = actor
     H.check(H.u8("bt_phase") == BT_PHASE_MENU,
             "iface-menu-phase: bt_phase is " .. H.u8("bt_phase"))
     checkCursor("iface-menu-cursor-" .. actor, H.u8("bt_cmd"))
@@ -644,10 +809,23 @@ H.run(function()
             " sprite(s) of a NON-acting member sit at a ready position, so " ..
             "the cue does not identify one character")
     H.screenshot("iface-command-" .. (slug[actor + 1] or actor))
-    H.press("right")
+    -- advance by ACTING, not by cycling
+    if i < 4 then confirmAttackAndSettle("iface-advance-" .. i) end
   end
+  H.check(transfers >= 3,
+          "iface-actor-progression: only " .. transfers .. " scheduled " ..
+          "actor transfer(s) were observed across four turns")
+  H.meta("scheduled_actor_transfers", transfers)
+  H.meta("enemy_placeholder_turns_waited", enemyTurns)
 
   -- ---- §4.2: the ability list, and the command cursor hidden ----
+  -- The fourth member still owns its turn here: the loop above acts only on
+  -- its first three iterations, so the ability list is entered by the actor
+  -- the scheduler last granted rather than by whoever a RIGHT press reached.
+  local abilityActor = waitForOwnedTurn("iface-ability-turn")
+  H.check(abilityActor ~= nil,
+          "iface-ability-owned: no owned turn for the ability list, so the " ..
+          "submenu checks below would assert a refusal")
   H.press("down")                       -- MAGIC
   H.press("a")
   H.check(H.u8("bt_phase") == BT_PHASE_SUBMENU,
@@ -826,6 +1004,7 @@ H.run(function()
   -- and the first version of this check reported ppu_mask = 0 twenty frames
   -- later. Require the state to be STABLE instead: rendering on, no redraw
   -- pending, for several consecutive frames.
+  waitMenuPhase("battle-exit-gesture")
   H.press("start")
   local left = false
   local settled = 0
@@ -928,6 +1107,7 @@ H.run(function()
   -- rather than merely unchanged.
   enterGesture()
   H.check(waitBattleVisible(), "battle-entered-twice: the second entry failed")
+  waitMenuPhase("battle-exit-gesture-twice")
   H.press("start")
   local left2 = false
   local settled2 = 0
