@@ -40,6 +40,12 @@ ITEMS = [
     ("evidence/m2f2-production", "all production implementation evidence"),
     ("src/world/combat_sched.s", "the bank-5 round machine, as shipped"),
     ("src/world/combat_adapt.s", "the bank-4 adapter and diagnostic authority"),
+    ("tests/support.py", "the session readiness and combat-model accessors"),
+    ("tests/test_emulated_scheduler.py", "M2-F.2's gate-resident coverage"),
+    ("tests/test_emulated_battle.py", "the reconciled inherited battle suite"),
+    ("tests/test_emulated_combat.py", "the reconciled inherited combat suite"),
+    ("tests/test_host_world.py", "the resource, discipline and anchor checks"),
+    ("tests/test_host_gate_runner.py", "the D05 subtest-outcome correction"),
 ]
 
 #: every tool this work package produced, by pattern
@@ -107,22 +113,22 @@ def main():
     chr_ = REPO / "build/jrpg-engine-demo.chr"
 
     lines = [
-        "M2-F.2 FEASIBILITY REVIEW BUNDLE (022-E.1)",
+        "M2-F.2 PRODUCTION IMPLEMENTATION REVIEW ARCHIVE (022-E.2 / 022-E.2-R)",
         "=" * 78,
         "",
-        "  **LOCAL REVIEW BUNDLE. NOTHING IS PUSHED OR PUBLISHED.**",
-        "  The remote branch accessible to the Milestone Manager remains at",
-        "  21c4c71. This directory is a convenience copy; it is NOT a release",
-        "  package and the isolated ROMs it describes are NOT accepted",
-        "  artifacts.",
+        "  **LOCAL REVIEW ARCHIVE. NOTHING IS PUSHED OR PUBLISHED.**",
+        "  No push, no main integration, no milestone tag and no accepted",
+        "  artifact replacement. This directory is NOT a release package and",
+        "  the production candidate it describes is NOT an accepted artifact:",
+        "  the Executive validation applies to the accepted M2-F.1 ROM only.",
         "",
         f"  local commit          {head}",
         f"  working tree          {len(status.splitlines())} changed paths",
         f"  production paths      {len(prod)} "
         f"({'none' if not prod else 'SEE BELOW'})",
         "",
-        f"  accepted ROM          {sha(rom)}",
-        f"  accepted CHR          {sha(chr_)}",
+        f"  ACCEPTED M2-F.1 ROM   {sha(REPO / 'release-m2f1-candidate/jrpg-engine-demo.nes')}",
+        "                        preserved, unmodified, NOT replaced",
         "",
         "  THE PRODUCTION CANDIDATE",
         "",
