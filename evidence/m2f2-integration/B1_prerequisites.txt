@@ -1,0 +1,58 @@
+B1 -- FINAL PREREQUISITE CONFIRMATION (022-E.6 §3)
+==========================================================================
+
+  1. clean working tree
+     uncommitted paths  1
+       ?? evidence/m2f2-integration/B1_prerequisites.txt
+
+  2. local branch identities
+     HEAD                       0be57e5ffad52dc88ae0befd5e9a1c658915fdb5
+     authorized target          0be57e5ffad52dc88ae0befd5e9a1c658915fdb5
+     MATCH                      YES
+     m2f-combatant-state        0be57e5ffad52dc88ae0befd5e9a1c658915fdb5
+     main (before integration)  e1b17584b4de61463b1fab829e3db07bc40af694
+
+  3. protected remote identities
+     origin/main                e1b17584b4de61463b1fab829e3db07bc40af694
+     required                   e1b17584b4de61463b1fab829e3db07bc40af694
+     origin/m2f-combatant-state 275a771427fd6c2880f5ed6cdfd3ca83469f777e
+     required                   275a771427fd6c2880f5ed6cdfd3ca83469f777e
+
+  4. fast-forward ancestry
+     main IS an ancestor of the target -- fast-forward available
+     commits main..target       87
+     commits target..main       0  (0 = no divergence)
+     the M2-F.1 tag target IS an ancestor of the M2-F.2 target
+
+  5. both proposed tags absent
+     m2f1-complete  local absent  remote absent
+     m2f2-complete  local absent  remote absent
+
+  6. the two latest administrative descendants contain ONLY their reported
+     evidence and matrix-tool changes
+     ec7ccf39c49d46c1389b17f54a708ff9197b06fd
+              parent 288eab246f8c055146a6043ba5e9d3cb12fd9d92
+       evidence/m2f2-closure/C_acceptance_matrix.md
+       evidence/m2f2-integration/A3_packaging_correction.diff
+       evidence/m2f2-integration/A4_descendant.diff
+       tools/build_closure_matrix.py
+     0be57e5ffad52dc88ae0befd5e9a1c658915fdb5
+              parent ec7ccf39c49d46c1389b17f54a708ff9197b06fd
+       evidence/m2f2-integration/A5_supplement.txt
+
+     paths outside evidence/ and tools/build_closure_matrix.py:
+       (none listed above = scope confirmed)
+     production source, tests, config, Makefile or release packages touched:
+       0 path(s)
+
+  7. accepted artifacts unchanged
+     M2-F.2 ROM (release-m2f2)    943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+     M2-F.2 ROM (build)           943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+     PRG                          0f1aec6fed8ab179e54ef90e9b49018af7f9f0ec1b5174b1b24c9aa6971f0636
+     CHR                          c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+     M2-F.1 ROM                   d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe
+     previous M2-F.2 candidate    4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85
+
+     regression inventory  1432 identities
+
+  VERDICT: every prerequisite passes. Phase B may execute.
