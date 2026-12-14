@@ -788,9 +788,13 @@ H.run(function()
             "iface-menu-phase: bt_phase is " .. H.u8("bt_phase"))
     checkCursor("iface-menu-cursor-" .. actor, H.u8("bt_cmd"))
     checkCursorsRendered("iface-menu-no-target-cursor-" .. actor, 0)
-    -- THE READY POSITION, FROM THE FRAME. The acting member's leftmost sprite
-    -- column must be READY_OFFSET left of its assigned x, and no other
-    -- member's may be.
+    -- **THE RESTING POSITION, FROM THE FRAME -- 022-E.7 §5.** The automatic
+    -- forward displacement is removed, so what the frame must show is EVERY
+    -- member at its authored column, the acting one included, and NO member
+    -- at the retired ready position. That is the same two checks as before,
+    -- inverted: `iface-ready-position` became `iface-resting-position` and
+    -- `iface-ready-exclusive` became `iface-none-displaced`.
+    --
     -- **THE APPROVED PARTY LAYOUT, HARDCODED, AND A HOST TEST PINS IT.**
     -- `bt_party_x` and `bt_party_y` are ROM tables in the battle bank and the
     -- Lua prelude exports RAM symbols only -- it raises on a symbol it does
@@ -799,25 +803,29 @@ H.run(function()
     -- `HostBattleHarnessLayout` fails if battle.json ever disagrees with
     -- these numbers.
     local base = PARTY_X[actor + 1]
-    local want = base - READY_OFFSET
-    local found, strays = false, 0
-    for _, sp in ipairs(liveSprites()) do
-      for slot = 0, 3 do
+    local atRest, displaced, examined = 0, 0, 0
+    for slot = 0, 3 do
+      local assigned = PARTY_X[slot + 1]
+      local here, forward = false, false
+      for _, sp in ipairs(liveSprites()) do
         if sp.y >= PARTY_Y[slot + 1] and sp.y <= PARTY_Y[slot + 1] + 23 then
-          if slot == actor and sp.x == want then found = true end
-          if slot ~= actor and sp.x == PARTY_X[slot + 1] - READY_OFFSET then
-            strays = strays + 1
-          end
+          if sp.x == assigned then here = true end
+          if sp.x == assigned - READY_OFFSET then forward = true end
         end
       end
+      if here then atRest = atRest + 1 end
+      if forward then displaced = displaced + 1 end
+      examined = examined + 1
     end
-    H.check(found,
-            "iface-ready-position-" .. actor .. ": no sprite of the acting " ..
-            "member sits at x=" .. want .. " (assigned " .. base .. ")")
-    H.check(strays == 0,
-            "iface-ready-exclusive-" .. actor .. ": " .. strays ..
-            " sprite(s) of a NON-acting member sit at a ready position, so " ..
-            "the cue does not identify one character")
+    H.check(atRest == examined,
+            "iface-resting-position-" .. actor .. ": only " .. atRest ..
+            " of " .. examined .. " member bands show a sprite at the " ..
+            "authored column; the acting member is slot " .. actor ..
+            " (assigned " .. base .. ")")
+    H.check(displaced == 0,
+            "iface-none-displaced-" .. actor .. ": " .. displaced ..
+            " member band(s) show a sprite at the RETIRED ready position, " ..
+            "which 022-E.7 removed")
     H.screenshot("iface-command-" .. (slug[actor + 1] or actor))
     -- advance by ACTING, not by cycling
     if i < 4 then confirmAttackAndSettle("iface-advance-" .. i) end

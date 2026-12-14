@@ -10,24 +10,40 @@ F -- ARCHITECTURE EQUIVALENCE (022-E.7 §9)
     src/world/ram_world.s              IDENTICAL
     src/world/world.inc                IDENTICAL
     src/world/battle_entry.s           IDENTICAL
-    src/world/battle.s                 IDENTICAL
+    src/world/battle.s                 96 diff line(s)
+
+  **THE FIRST VERSION OF THIS TABLE WAS MEANINGLESS AND IT IS RECORDED.**
+  It ran `git diff 57c52aa HEAD` while the change was still UNCOMMITTED,
+  so it compared two commits neither of which contained the edit and
+  reported battle.s as IDENTICAL -- on a tree where battle.s was the one
+  file changed. A comparison that cannot see the change under test proves
+  nothing; the table above is against the committed revision.
 
   WHAT EACH IDENTICAL FILE OWNS, AND THEREFORE WHAT IS UNCHANGED BY
-  CONSTRUCTION RATHER THAN BY MEASUREMENT:
-    combat_sched.s  Candidate A initiative arithmetic, tie-breaking,
-                    xorshift32 (8,9,23), resumable unbiased range
-                    sampling, runtime logical RNG accounting, eligibility,
-                    initiative-order construction, turn and round
-                    progression, completion freshness
-    combat_adapt.s  actor ownership publication, input-ownership verdict,
-                    diagnostic maintenance precedence (cb_diag_request)
+  CONSTRUCTION RATHER THAN BY MEASUREMENT (§9's list, mapped):
+    combat_sched.s  Candidate A initiative arithmetic; tie-breaking rules;
+                    xorshift32 (8,9,23); resumable unbiased range
+                    sampling; runtime logical RNG accounting; eligibility;
+                    initiative-order construction; individual turn
+                    progression; round progression; completion freshness
+    combat_adapt.s  actor ownership publication; the input-ownership
+                    verdict; diagnostic maintenance precedence
     combat.s        the three initialization paths and counter lifetime
     ram_world.s     every RAM declaration and the overlay ledger
     world.inc       the stage encoding and every shared constant
+    battle_entry.s  the fixed-bank trampoline and conditional dispatch
 
-  THE ONE CHANGED FILE
-(eval):1: command not found: bt_compose
-    and it is the PRESENTATION controller: 's displacement
-(eval):1: command not found: bt_ready_offset
-    block and the  predicate. Nothing in it computes an
-    initiative, consumes a sample, selects an actor or decides ownership.
+  THE ONE CHANGED FILE, AND WHAT IT DOES NOT OWN
+     src/world/battle.s | 69 +++++++++++++++++++++++++-----------------------------
+     1 file changed, 32 insertions(+), 37 deletions(-)
+    battle.s is the PRESENTATION controller. The change touches
+    bt_compose's displacement block and deletes bt_ready_offset. Nothing
+    in either computes an initiative, consumes a sample, selects an actor,
+    advances a round or decides input ownership.
+
+  SCOPE OF THE CLAIM, STATED NARROWLY
+    Source identity establishes that the listed subsystems' CODE is
+    unchanged. It does not by itself establish identical RUNTIME
+    behaviour, because a presentation change could in principle perturb
+    shared state. That is why the controlled-state behavioural comparison
+    in PR11 is executed separately and is not inferred from this table.

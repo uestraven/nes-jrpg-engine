@@ -770,19 +770,24 @@ class EmulatedBattleCharacterRendering(_Battle):
     def member_cells(self, slot):
         """The six cells of one member, EXCLUDING any indicator.
 
-        **THE X MUST FOLLOW THE READY POSITION** -- 020-E §6.1. The acting
-        member stands BT_READY_OFFSET pixels toward the enemies, so a filter
-        pinned to its assigned column found three of its six cells and
-        reported the member as malformed. A Y band alone is not enough
-        either: a battlefield pointer sits at party_y + 8, inside the band.
+        **THE READY-POSITION COMPENSATION IS GONE, BECAUSE THE DISPLACEMENT
+        IS.** 022-E.7 §5 removed the automatic forward step, so every member
+        is at its authored column in the selection phases and a locator that
+        subtracted `BT_READY_OFFSET` for the actor would now look eight pixels
+        to the LEFT of the member and find nothing.
+
+        What the compensation existed for is preserved: the filter is still
+        two-dimensional, because a Y band alone catches a battlefield pointer
+        sitting at `party_y + 8` and would count it as a member cell.
+
+        **THE PLAYBACK ADVANCE IS DELIBERATELY NOT COMPENSATED FOR EITHER.**
+        `bt_adv` moves the acting member during `BT_PHASE_ANIM`, and callers
+        that need cells mid-playback must say so; every caller here reads them
+        in a selection phase, where `bt_adv` is zero.
         """
         res = self.res
         back = set(res["party_back_row"])
         x0 = res["party_back_x"] if slot in back else res["party_front_x"]
-        if slot == self.s.u8("bt_actor") and self.s.u8("bt_phase") in (
-                support.BT_PHASE["MENU"], support.BT_PHASE["SUBMENU"],
-                support.BT_PHASE["TARGET"]):
-            x0 -= support.BT_READY_OFFSET
         y0 = res["party_y"][slot]
         return [sp for sp in self.s.live_sprites()
                 if y0 <= sp["y"] < y0 + support.BT_SPRITE_H
@@ -840,19 +845,16 @@ class EmulatedBattleCharacterRendering(_Battle):
                 continue
             cells = self.member_cells(slot)
             want = back_x if slot in back else front_x
-            # THE ACTING MEMBER IS IN ITS READY POSITION -- 020-E §6.1 -- and
-            # the offset applies equally to either row, which is what keeps
-            # the row cue intact while it acts.
-            if slot == s.u8("bt_actor"):
-                want -= support.BT_READY_OFFSET
+            # **NO PER-ACTOR ADJUSTMENT ANY MORE.** 022-E.7 §5: the acting
+            # member stands at its authored column exactly like every other,
+            # so the row cue needs no qualification -- which is a stronger
+            # statement than the one it replaces, not a weaker one.
             with self.subTest(slot=slot):
                 self.assertTrue(cells, f"slot {slot} drew no cells")
                 self.assertEqual(min(c["x"] for c in cells), want,
                                  f"slot {slot} is not in its authored row")
-        # AND THE ROW ORDER SURVIVES THE OFFSET: a back-row member in its
-        # ready position is still behind a front-row member's column.
-        self.assertLess(front_x, back_x - support.BT_READY_OFFSET,
-                        "the ready offset destroys the row cue")
+        # The row cue no longer has an offset to survive: with the
+        # displacement gone, `front_x < back_x` IS the cue, asserted above.
 
     def test_each_member_has_its_own_sprite_palette(self):
         s = self.s
@@ -1522,77 +1524,117 @@ class EmulatedBattleActiveCharacter(_Battle):
         back = slot in self.res["party_back_row"]
         return self.res["party_back_x"] if back else self.res["party_front_x"]
 
-    # ---- §6.1: the ready position -------------------------------------------
+    # ---- 022-E.7 §5: the resting position ------------------------------------
+    #
+    # **THESE THREE TESTS REPLACE THE THREE READY-POSITION TESTS, AND THEY ARE
+    # REPLACEMENTS RATHER THAN DELETIONS.** §7 forbids simply deleting a
+    # positional check: each obsolete displacement expectation becomes an
+    # explicit normal-resting-position expectation over the same slots, the
+    # same frames and the same OAM reads, and the obligations that were
+    # BUNDLED with displacement -- exclusivity, the row cue, and the return to
+    # the authored column after a transfer -- are each preserved on their own
+    # terms.
 
-    def test_the_acting_member_stands_forward_and_no_other_does(self):
-        """Every occupied slot, and the cue must be EXCLUSIVE: if two members
-        stood forward it would identify neither."""
+    def test_every_member_stands_at_its_authored_position_while_choosing(self):
+        """Replaces `test_the_acting_member_stands_forward_and_no_other_does`.
+
+        | field | |
+        |---|---|
+        | original requirement | the acting member stands `BT_READY_OFFSET` forward, and no other member does |
+        | original assertion | the actor's cells include `assigned_x - 8`; no non-actor's cells do |
+        | authorized change | 022-E.7 §5: remove automatic active-turn forward displacement |
+        | replacement | EVERY occupied member's cells start at its authored column, the actor included, and NO member's cells appear at `assigned_x - 8` |
+        | preserved obligation | the cue is still exclusive -- previously "exactly one forward", now "none forward" -- and it is still checked for every occupied slot across a full cycle of actors |
+        """
         s = self.s
         s.enter_battle()
+        checked = 0
         for _ in range(support.PTY_MAX):
-            # The ready displacement reaches OAM on the SAME frame the
-            # highlight transfers -- measured -- so settling the highlight
-            # settles both.
             self.settle_presentation("at the start of an iteration")
             actor = s.u8("bt_actor")
             with self.subTest(actor=actor):
-                want = self.assigned_x(actor) - support.BT_READY_OFFSET
-                xs = sorted({o["x"] for o in self.member_cells(actor)})
-                self.assertIn(
-                    want, xs,
-                    f"slot {actor} is acting and its sprites are at {xs}; "
-                    f"the ready position is {want} "
-                    f"(assigned {self.assigned_x(actor)})")
-                for other in range(support.PTY_MAX):
-                    if other == actor:
+                for slot in range(support.PTY_MAX):
+                    if s.u8_at(s.addr("pty_id") + slot) == 0xFF:
                         continue
-                    oxs = {o["x"] for o in self.member_cells(other)}
+                    xs = sorted({o["x"] for o in self.member_cells(slot)})
+                    want = self.assigned_x(slot)
+                    self.assertTrue(xs, f"slot {slot} drew no cells")
+                    self.assertEqual(
+                        min(xs), want,
+                        f"slot {slot} (actor is {actor}) has its leftmost "
+                        f"cell at {min(xs)}, not its authored {want}")
                     self.assertNotIn(
-                        self.assigned_x(other) - support.BT_READY_OFFSET, oxs,
-                        f"slot {other} is not acting and stands forward too")
+                        want - support.BT_READY_OFFSET, xs,
+                        f"slot {slot} still has a cell at the retired ready "
+                        f"position {want - support.BT_READY_OFFSET}")
+                    checked += 1
             self.advance_to_next_actor()
+        self.assertGreater(checked, 0,
+                           "no occupied member was examined, so this test "
+                           "asserted nothing")
 
-    def test_the_ready_position_preserves_the_row_assignment(self):
-        """§6.1: the offset applies equally to either row, so a front-row
-        member in its ready position is still ahead of a back-row one."""
+    def test_the_row_cue_is_the_authored_columns_alone(self):
+        """Replaces `test_the_ready_position_preserves_the_row_assignment`.
+
+        | field | |
+        |---|---|
+        | original requirement | the offset applies equally to either row, so the row order survives the displacement |
+        | original assertion | `front < back`, `front - off < back - off`, and `front < back - off` |
+        | authorized change | 022-E.7 §5 |
+        | replacement | `front < back`, and the RENDERED columns are exactly the authored ones for every occupied slot |
+        | preserved obligation | the front row is nearer the enemies and the two rows are horizontally distinguishable -- now with nothing qualifying it |
+        """
         s = self.s
         s.enter_battle()
-        off = support.BT_READY_OFFSET
         front = self.res["party_front_x"]
         back = self.res["party_back_x"]
         self.assertLess(front, back, "the front row is not nearer the enemies")
-        self.assertLess(
-            front - off, back - off,
-            "the ready offset does not preserve the row order")
-        self.assertLess(
-            front, back - off,
-            f"a back-row member in its ready position ({back - off}) is at or "
-            f"ahead of a front-row member's assigned column ({front}), so the "
-            f"row cue is destroyed while it acts")
+        self.settle_presentation("before reading the columns")
+        back_row = set(self.res["party_back_row"])
+        seen = 0
+        for slot in range(support.PTY_MAX):
+            if s.u8_at(s.addr("pty_id") + slot) == 0xFF:
+                continue
+            xs = {o["x"] for o in self.member_cells(slot)}
+            self.assertTrue(xs, f"slot {slot} drew no cells")
+            self.assertEqual(min(xs), back if slot in back_row else front,
+                             f"slot {slot} is not rendered in its authored row")
+            seen += 1
+        self.assertGreater(seen, 0, "no occupied member was examined")
 
-    def test_the_ready_position_never_writes_the_formation(self):
-        """§6.1: it is a presentation offset, not formation state. The
-        authored table is in ROM, so what this checks is that the RENDERED
-        position returns exactly to the assigned column."""
+    def test_a_transfer_moves_nobody(self):
+        """Replaces `test_the_ready_position_never_writes_the_formation`.
+
+        | field | |
+        |---|---|
+        | original requirement | the rendered position returns exactly to the assigned column once a member stops acting |
+        | original assertion | after a transfer the previous actor's cells include `assigned_x` and not `assigned_x - 8` |
+        | authorized change | 022-E.7 §5, and §5's requirement that natural actor transfers cause no step forward OR backward |
+        | replacement | across a natural transfer, the previous actor's AND the new actor's columns are both the authored ones, and the previous actor's cell set is UNCHANGED by the transfer |
+        | preserved obligation | the authored table is never written -- asserted at source level by `HostBattleActiveCharacter` -- and the rendered column after a transfer is exactly the authored one |
+        """
         s = self.s
         s.enter_battle()
-        # 022-E.2-R B2, APPROVED: the transfer is NATURALLY SCHEDULED. The
-        # manual gesture is retired (P06), so `advance_to_next_actor()`
-        # completes the current turn and waits for the scheduler to publish a
-        # different actor -- failing if none arrives within a bound -- and it
-        # settles the presentation at the qualified 2-frame boundary. **Both
-        # position assertions below are the inherited ones, verbatim.**
         self.settle_presentation("before the transfer")
         first = s.u8("bt_actor")
+        before = sorted({o["x"] for o in self.member_cells(first)})
         self.advance_to_next_actor()
-        self.assertNotEqual(s.u8("bt_actor"), first)
-        xs = sorted({o["x"] for o in self.member_cells(first)})
-        self.assertIn(
-            self.assigned_x(first), xs,
-            f"slot {first} stopped acting and its sprites are at {xs}, not "
-            f"back at its assigned {self.assigned_x(first)}")
-        self.assertNotIn(self.assigned_x(first) - support.BT_READY_OFFSET, xs,
-                         "the previous actor is still standing forward")
+        second = s.u8("bt_actor")
+        self.assertNotEqual(second, first)
+        after = sorted({o["x"] for o in self.member_cells(first)})
+        self.assertEqual(
+            before, after,
+            f"slot {first} moved when the turn left it: {before} -> {after}")
+        self.assertIn(self.assigned_x(first), after,
+                      f"slot {first} is not at its authored column")
+        self.assertNotIn(
+            self.assigned_x(first) - support.BT_READY_OFFSET, after,
+            "the previous actor is standing at the retired ready position")
+        now = sorted({o["x"] for o in self.member_cells(second)})
+        self.assertEqual(
+            min(now), self.assigned_x(second),
+            f"slot {second} took the turn and stepped to {min(now)} instead of "
+            f"staying at its authored {self.assigned_x(second)}")
 
     # ---- 020-E.1 §2: the name highlight -------------------------------------
 
