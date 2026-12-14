@@ -1,0 +1,65 @@
+A3 -- FINAL RELEASE VERIFICATION (022-E.6 §3)
+==========================================================================
+
+  ACCEPTED ROM CONTENTS
+    sha256  943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+    bytes   786448
+    byte-for-byte equal to the build output: True
+
+  COMPLETE PACKAGE INVENTORY
+    files   95  by kind {'.json': 2, '.md': 1, '.txt': 1, '.nes': 1, '.png': 90}
+      PACKAGE.json
+      README.md
+      SHA256SUMS.txt
+      jrpg-engine-demo-manifest.json
+      jrpg-engine-demo.nes
+      + 90 attributable framebuffer captures
+
+  CHECKSUM VERIFICATION
+    entries verified   94 of 94
+    mismatches         0 
+    files not listed   0 
+
+  PACKAGE.json FINALIZED BEFORE CHECKSUM GENERATION
+    PACKAGE.json listed in the manifest: True
+    its recorded hash matches its content: True
+    README.md listed in the manifest:    True
+    its recorded hash matches its content: True
+
+  HISTORICAL PACKAGES PRESERVED
+    release-m2f1-candidate       unchanged  d0f4dab77c1e5aa8
+    release-m2f2-candidate       unchanged  4e186eeb48cf30de
+    release-m2f2-candidate-r2    unchanged  943ca55273c2785f
+
+  EXACT PACKAGING-TOOL CORRECTION SCOPE
+    One file, tools/make_m2f2_package.py. The diff that fixed the manifest:
+       evidence/m2f2-closure/F_release_package.txt | 31 +++++++++++++++++++++++++++++
+       release-m2f2/PACKAGE.json                   |  2 +-
+       release-m2f2/README.md                      |  2 +-
+       release-m2f2/SHA256SUMS.txt                 |  2 ++
+       tools/make_m2f2_package.py                  | 19 ++++++++++++++----
+       5 files changed, 50 insertions(+), 6 deletions(-)
+
+    Substantively, two things changed and nothing else:
+      1. SHA256SUMS.txt moved from before PACKAGE.json's write to AFTER
+         every file exists, so its PACKAGE.json entry is no longer the
+         PREVIOUS run's hash;
+      2. the filter '.nes/.png/.json' became 'every file except the
+         manifest itself', so README.md is covered.
+
+    IT TOUCHES NO PRODUCTION SOURCE AND NO BUILD INPUT:
+      evidence/m2f2-closure/F_release_package.txt
+      release-m2f2/PACKAGE.json
+      release-m2f2/README.md
+      release-m2f2/SHA256SUMS.txt
+      tools/make_m2f2_package.py
+
+  ORDINARY PRODUCTION BUILD BEHAVIOUR UNCHANGED
+    Is the packager reachable from the build at all?
+      references to make_m2f2_package in the Makefile: 0
+      the packager is run by hand, never by a make target.
+    And the artifacts it packages are unmoved:
+      src/, Makefile, assets/, config/ changed since the final
+      qualification revision d48a30c: 0 path(s)
+      ROM now 943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+      which is the accepted hash, unrebuilt since 21:15:09 (2026-12-14 21:15:09)

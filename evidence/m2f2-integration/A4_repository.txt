@@ -1,0 +1,99 @@
+A4 -- REPOSITORY PREREQUISITES (022-E.6 §3)
+==========================================================================
+
+  REVISIONS
+    local main                    e1b17584b4de61463b1fab829e3db07bc40af694
+    origin/main                   e1b17584b4de61463b1fab829e3db07bc40af694
+    local m2f-combatant-state     2703c098cb9153205ccb84d5d876183f6e979838
+    remote m2f-combatant-state    275a771427fd6c2880f5ed6cdfd3ca83469f777e
+    HEAD                          2703c098cb9153205ccb84d5d876183f6e979838 (m2f-combatant-state)
+
+  WORKING TREE
+    uncommitted paths             1
+      ?? evidence/m2f2-integration/
+
+  FAST-FORWARD ANCESTRY
+    local main IS an ancestor of HEAD -- a fast-forward is available
+    commits main..HEAD            84
+    commits HEAD..main            0  (0 = no divergence)
+    remote milestone branch is an ancestor of HEAD: YES
+
+  STAGE CLOSURE REVISIONS
+    accepted M2-F.1 closure       21c4c7113719a65245d8d98846958edfb3e443f3
+                                  2026-12-13 20:03  docs(m2f1): the 022-D closure report, gate and reproducibility evidence
+    proposed M2-F.2 closure       734a3ea9b43eb99ad84f1be2f14c9a23d09139e5
+                                  2026-12-14 22:32  docs(m2f2): the administrative closure record and its archive inventory
+
+  TAG INVENTORY
+    local tags:
+      M1-A-release-demo
+      M1-D.1-release-demo
+      M1-D.1-release-demo-2
+      M1-D.3-release-demo
+      M1-D.4-A
+      M1-D.4-release-demo
+      M1-D.5-release-demo
+      M1-E-A-release-demo
+      m0-complete
+      m1-complete
+      m1a-complete
+      m1b-complete
+      m1c-complete
+      m2d-complete
+      m2e-complete
+    remote tags:
+      095d2aec56d25f30f163d17286a1c56d2ab46263	refs/tags/M1-A-release-demo
+      6a9412c8f741a86c2dccf954d2f8ceb0f1cfd617	refs/tags/M1-D.1-release-demo
+      6a9412c8f741a86c2dccf954d2f8ceb0f1cfd617	refs/tags/M1-D.1-release-demo-2
+      1fa84122c3db4cabf5440a0d65b6fed385987198	refs/tags/M1-D.3-release-demo
+      1fa84122c3db4cabf5440a0d65b6fed385987198	refs/tags/M1-D.4-A
+      1fa84122c3db4cabf5440a0d65b6fed385987198	refs/tags/M1-D.4-release-demo
+      1fa84122c3db4cabf5440a0d65b6fed385987198	refs/tags/M1-D.5-release-demo
+      1fa84122c3db4cabf5440a0d65b6fed385987198	refs/tags/M1-E-A-release-demo
+
+  CONFLICT CHECK FOR THE PROPOSED TAGS
+    m2f1-complete  local: absent   remote: absent
+    m2f2-complete  local: absent   remote: absent
+
+  TAG DIVERGENCE, PRE-EXISTING AND NOT ACTED ON
+    m1-complete, m2d-complete and m2e-complete exist LOCALLY and are ABSENT
+    from the remote; the remote carries the eight M1-* release-demo tags only.
+    That divergence predates this assignment, is consistent with "no
+    publication", and nothing here changes it.
+
+  ANCESTRY OF THE PROPOSED TAG TARGETS
+    M2-F.1 closure revision 21c4c711 IS an ancestor of HEAD, so a tag there
+    will be reachable from main after the fast-forward.
+
+  DOCUMENTATION-ONLY DESCENDANT (§3.4)
+    One is necessary, and its scope is recorded here rather than discovered
+    later. The Phase A evidence this assignment produces --
+    evidence/m2f2-integration/A1..A4 -- must be committed to be deliverable,
+    and committing it creates a descendant of the REPORTED administrative
+    revision 2703c098.
+
+      scope      evidence/m2f2-integration/ only: four Phase A records. NO
+                 production source, no test, no tool, no configuration, no
+                 release package and no document outside that directory --
+                 measured: 0 pending paths outside it.
+      revision   recorded in the submission (a commit cannot name itself)
+      ancestry   descendant of 2703c098cb9153205ccb84d5d876183f6e979838,
+                 which is a descendant of the closure revision
+                 734a3ea9b43eb99ad84f1be2f14c9a23d09139e5
+      effect     it does NOT move the ROM, the PRG, the CHR, the regression
+                 inventory or any ratified figure
+
+    **CONSEQUENCE FOR PHASE B, AND IT NEEDS THE MANAGER'S DECISION:** §4.2
+    says to fast-forward main to "the approved final M2-F.2 closure
+    revision", and §2 reports that as 2703c098. After this commit, HEAD is a
+    documentation-only descendant of it. Either target is defensible:
+
+      (a) tag and fast-forward to 2703c098 exactly as §2 names it, leaving
+          the Phase A evidence on the branch only; or
+      (b) tag and fast-forward to the documentation-only descendant, so that
+          main contains the Phase A record too.
+
+    Engineering recommends (b) -- the integration record and the evidence
+    that authorised it then live in the same history -- but **the revision to
+    tag is the Manager's to confirm, and Phase B will use whichever is named
+    in the gate release.**

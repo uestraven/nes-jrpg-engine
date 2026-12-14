@@ -1,0 +1,110 @@
+A1 -- EXECUTIVE ARTIFACT PROVENANCE (022-E.6 §3)
+==========================================================================
+
+  COMMIT 5445242, COMPLETE IDENTITY
+    5445242626027e6a9bab235ae89b303dc1470591
+    author date    2026-12-14 22:00:01 +0000
+    commit date    2026-12-14 22:00:01 +0000
+    subject        docs(m2f2): 022-E.4 identity verification
+
+  WHAT IT CONTAINS
+     .../I_executive_identity.txt                       | 35 ++++++++++++++++++++++
+     1 file changed, 35 insertions(+)
+
+  THE RECORDED VERIFICATION EVIDENCE, VERBATIM AS COMMITTED AT 5445242
+  ------------------------------------------------------------------
+    022-E.4 -- MANDATORY IDENTITY VERIFICATION
+    ==========================================================================
+    
+      production-source revision (full 40)
+        57c52aa83a7760ae4b841c4df23a2ddd67ea6adf
+        dated 2026-12-14 20:31:19 +0000
+        feat(m2f2): rng_calls counts completed logical samples
+    
+      packaged ROM
+        path     /local/home/paulcoh/workplace/jrpg-engine/release-m2f2-candidate-r2/jrpg-engine-demo.nes
+        size     786448 bytes
+        sha256   943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+        required 943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+        MATCH    YES
+        byte-identical to build/jrpg-engine-demo.nes: YES
+    
+      subsequent production-source modifications
+        src/, Makefile, assets/ since 57c52aa: 0 change(s)
+        config/: ONE change, prg_bank_roles["5"], a human-readable bank-role
+                 string updated from 1556 to 1562 bytes. It reaches no
+                 generated source and no manifest field -- verified by
+                 rebuilding after the edit and by a clean isolated build of
+                 the current revision, both of which produce the SAME ROM,
+                 PRG and CHR (H_reproduction.txt)
+    
+      protected artifacts
+        main                        e1b17584b4de61463b1fab829e3db07bc40af694
+        M2-F.1 ROM                  d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe
+        previous M2-F.2 candidate   4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85
+        uncommitted changes in any protected package: 0
+        uncommitted in the evidence tree: 1 -- THIS FILE, which the check
+          itself was writing. No protected package or accepted record is
+          modified; a verification cannot be clean of its own output.
+    
+      VERDICT: every identity check passes.
+
+  RELATIONSHIP TO EXECUTIVE CANDIDATE DELIVERY
+    The 022-E.4 submission delivered the candidate. 5445242 is the commit
+    that records the verification that submission reports, and it was made
+    BEFORE the 022-E.5 closure work began. Order, from git alone:
+      0bf9ea3  2026-12-14 21:52  chore(m2f2): the corrected candidate package, in its OWN directory
+      171a3c7  2026-12-14 21:52  tools(m2f2): the correction's deliverables enter the archive inventory
+      d48a30c  2026-12-14 21:52  docs(m2f2): the focused review archive's identity
+      5445242  2026-12-14 22:00  docs(m2f2): 022-E.4 identity verification
+      db24ef0  2026-12-14 22:10  docs(m2f2): measure the enemy placeholder hold -- 1-4 frames, no timer
+
+  CANDIDATE ROM BLOB IDENTITY AND CONTINUITY
+    release-m2f2-candidate-r2/jrpg-engine-demo.nes
+      0bf9ea38d35e  2026-12-14 21:52  943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b  786448 bytes
+      commits touching this blob: 1
+    release-m2f2/jrpg-engine-demo.nes
+      4b133ba1ec64  2026-12-14 22:28  943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b  786448 bytes
+      commits touching this blob: 1
+
+  DELIVERED ROM PATH (exact, as submitted in 022-E.4)
+    /local/home/paulcoh/workplace/jrpg-engine/release-m2f2-candidate-r2/jrpg-engine-demo.nes
+
+  DIRECT HASH VERIFICATION, RECOMPUTED NOW
+    MATCH   release-m2f2-candidate-r2/jrpg-engine-demo.nes
+              943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+    MATCH   release-m2f2/jrpg-engine-demo.nes
+              943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+    MATCH   build/jrpg-engine-demo.nes
+              943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+    MATCH   build/jrpg-engine-demo.prg
+              0f1aec6fed8ab179e54ef90e9b49018af7f9f0ec1b5174b1b24c9aa6971f0636
+    MATCH   build/jrpg-engine-demo.chr
+              c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+    every binding hash matches: True
+
+  EVIDENCE FOR THE IDENTITY OF THE ACTUAL PLAYTESTED ARTIFACT
+    What the repository CAN establish, and does:
+      * the delivered path held one ROM content from its creation at 0bf9ea3
+        (21:52) to now, and that content is the accepted hash -- ONE commit
+        touches the blob, and the file's mtime is still 21:15:09, the
+        moment `make world` wrote it;
+      * the regeneration at 22:09 (db24ef0) rewrote README.md, PACKAGE.json
+        and SHA256SUMS.txt in that directory and did NOT rewrite the ROM;
+      * SHA256SUMS.txt in the delivered directory carries the same hash
+        independently of this verification;
+      * the pre-delivery verification at 5445242 recorded the path, the
+        786,448-byte size and the hash, and the 022-E.4 submission reported
+        all three to the Executive BEFORE validation.
+
+    What it CANNOT establish, stated plainly:
+      * which file an external emulator actually opened. No evidence in this
+        repository can speak to that, and none is manufactured here.
+
+    RESIDUAL ASSUMPTION: that the Executive loaded the delivered path. The
+    Milestone Manager obtains the Executive's confirmation separately, per
+    §3.1; the check they can run is to hash the file they played and
+    compare it with 943ca552...
+
+    NOTHING IS RETROSPECTIVELY DATED. Every timestamp above is git's own
+    author/commit date or the filesystem's mtime, not a reconstruction.

@@ -1,0 +1,31 @@
+A2 -- ADMINISTRATIVE ARCHIVE (022-E.6 §3)
+==========================================================================
+
+  path       /local/home/paulcoh/workplace/m2f2-closure-review-734a3ea.zip
+  exists     YES
+  size       1549098 bytes   expected 1549098   MATCH
+  SHA-256    2f5c2acc4725b24fa038945c8a33e0c37b8570b39f9db7fa32887e30b9b95bab
+  expected   2f5c2acc4725b24fa038945c8a33e0c37b8570b39f9db7fa32887e30b9b95bab
+  MATCH      YES
+  mtime      2026-12-14 22:32:38
+
+  PRESERVED UNCHANGED: the archive is not rebuilt, re-zipped or touched by
+  this assignment. The hash above is a read, not a regeneration.
+
+  WHAT THE MILESTONE MANAGER MUST INSPECT INDEPENDENTLY (§3.2) -- these are
+  the counts engineering observed, offered for confirmation, NOT as a
+  substitute for that inspection:
+    manifest entries                     319  (expected 319)
+    unique files                         317
+    duplicated names, one hash each      2
+    required deliverables                59 of 59, verified at build
+    present  consolidated acceptance matrix
+    present  recovered RC12 documentary evidence
+    present  provenance reconciliation
+    present  documentary limitation dispositions
+    present  the closure record
+    present  the integration strategy
+
+  **ENGINEERING VERIFICATION ALONE DOES NOT SATISFY THIS PREREQUISITE.**
+  §3.2 is explicit; this record exists so the Manager's inspection has
+  something to check against, and the gate at §3.5 is not released by it.
