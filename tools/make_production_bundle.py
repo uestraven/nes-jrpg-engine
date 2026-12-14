@@ -43,6 +43,10 @@ ITEMS = [
     ("src/world/world.inc", "the shared constants, including the stage encoding"),
     ("src/world/ram_world.s", "the RAM ledger and its link-time assertions"),
     ("config/engine-demo.json", "the final configuration -- 022-E.3 §9 names it"),
+    ("release-m2f2-candidate/README.md",
+     "the proposed Executive checklist, twelve observable behaviours"),
+    ("release-m2f2-candidate/PACKAGE.json", "the candidate's machine identity"),
+    ("release-m2f2-candidate/SHA256SUMS.txt", "its checksums"),
     ("Makefile", "the build definition"),
     ("build/jrpg-engine-demo.map", "the ACTUAL linked production map"),
     ("build/jrpg-engine-demo-manifest.json",
@@ -101,6 +105,8 @@ REQUIRED = [
     ("final acceptance matrices", "evidence/m2f2-qualification/F_matrix_totals.txt"),
     ("symbols and address evidence", "build/jrpg-engine-demo.map"),
     ("the complete artifact and evidence manifest", "MANIFEST.txt"),
+    ("the proposed Executive candidate and its checklist",
+     "release-m2f2-candidate/README.md"),
 ]
 
 
