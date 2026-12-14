@@ -576,3 +576,228 @@ retained verbatim at `E3_mesen_battle_items.txt`.
 scope is not new — `6571598`'s `bt_input` already handled START in the menu
 arm alone — and every behaviour the items dispute is covered, under the
 verification emulator, by tests that await ownership and that passed.
+
+---
+
+## 7. Work package F — the Headquarters qualification matrix
+
+Nine fields per row. Evidence classes follow CLAUDE.md §9 and are never
+promoted: *host-verified* is the built artifact and the link; *emulation*
+is the in-repo verification emulator; *independent* is containerised Mesen.
+Totals are derived programmatically by
+`python3 -I tools/count_acceptance_matrix.py docs/milestones/M2F2_PRODUCTION_QUALIFICATION.md QF 18`
+— the same tool that derives I01–I42, generalised rather than copied.
+
+| ID | Binding requirement | Method | Artifact | Evidence class | Expected | Actual | Verdict | Limitations / outstanding |
+|---|---|---|---|---|---|---|---|---|
+| QF01 | The production source revision is identified and nothing in `src/`, `config/` or the `Makefile` has moved since | `git diff` over the three trees; artifact hashing | `4e186eeb…` | host-verified | an empty diff and one named revision | `e5b4bd3`; `git diff e5b4bd3 HEAD -- src/ config/ Makefile` empty | **PASS** | the evidence revision is deliberately later; a document cannot name its own commit |
+| QF02 | A clean build of that revision reproduces the designated candidate | isolated detached-worktree build via `tools/isolated_build.sh` | `4e186eeb…` | host-verified | byte-identical ROM, PRG and CHR | all three byte-identical; manifest differs only in the embedded commit identifier | **PASS** | `build_id` tracks the commit by design (CLAUDE.md §8); an earlier delivered manifest misdescribed its provenance and that is recorded, not erased |
+| QF03 | No inherited coverage removed, weakened or semantically replaced without approval, and inherited coverage still executes | gate set algebra; re-execution of three inherited Mesen battle items | `4e186eeb…` | host-verified + independent | inherited items execute and agree | gate: 29 added / 1 removed, the removal a Headquarters-approved semantic replacement. **Mesen: `world-overlay` passes; `world-battle` and `world-combat` FAIL, 128 checks of 1,145** | **BLOCKED** | correcting those items would semantically replace inherited independent-emulator coverage; **disposition requested, §9**. No harness modified |
+| QF04 | The complete production regression gate, all eleven zero-conditions, subtest-aware recorder | `make test-parallel`, 4 workers | `4e186eeb…` | host + emulation | 1,430 discovered, started, terminal, passing; zero of everything else; artifacts unchanged | **1,430 / 1,430 / 1,430 / 1,430**; 0 failures, errors, skips, expected failures, unexpected successes, missing, duplicated, unexpected, nonterminal; all six artifacts unchanged | **PASS** | parallel equivalence is established against passing runs only; the serial `make test` is retained as the reference |
+| QF05 | The generator is the specified xorshift32 and the range mapper is unbiased, measured on the shipped routine | exhaustive drive of the real `rng_candidates` path with a stubbed generator | `4e186eeb…` | emulation | zero wrong acceptance decisions and zero out-of-range results | **12,032** (bound, byte) pairs over 47 bounds: 0 wrong acceptances, 0 wrong reductions, 0 outside `[0, n)`; 64 states, 0 mismatches against the (8, 9, 23) reference; the all-zero fallback reaches the designated seed | **PASS** | exhaustive over the 47 bounds the engine can request, not all 256; R2 drives the real routine precisely because 022-E.1 qualified a transcription instead |
+| QF06 | Initiative is correct for every input and eligibility keeps its meanings | exhaustive over `(agility, raw byte)` and over all flag values | `4e186eeb…` | emulation | zero wrong values, zero outside 1..255 | **65,536** pairs, 0 wrong, 0 out of range, **5,880** saturating and **514** floored; **256** flag values with 0 wrong `participates` or `schedulable` verdicts | **PASS** | an absent slot has LIVE and ALIVE both clear, so those two checks are not independent on real data — which is why all 256 values are driven |
+| QF07 | Each eligible combatant takes exactly one turn per round, and the round advances | instruction-level observation of complete rounds; per-invocation roll budget at the routine's entry address | `4e186eeb…` | emulation | zero duplicate consumptions, zero missing eligible combatants | **4 of 4** rounds complete, 0 duplicates, 0 missing; roll entries per invocation `[2,2,2,2,0]`, worst **2** against a bound of 2 | **PASS** | four rounds sampled, under an accelerated three-frame playback; not an exhaustive round census |
+| QF08 | A completion claim consumes a turn only for the actor that owns it, and no invalid index publishes an actor | forged `anm_subject`; every invalid order entry and index driven | `4e186eeb…` | emulation | forged claim rejected, legitimate claim honoured, zero unsafe publications | forged: **neither** actor marked ACTED; legitimate: honoured; invalid entries **37** and indices `$08/$5A/$FE/$FF`: **0** unsafe publications | **PASS** | "unsafe" includes an *in-range* actor absent from the order — the case an invalid-actor count is blind to, and the case removing both bounds actually produces |
+| QF09 | Input ownership and diagnostic precedence | bypass-controlled ownership harness; authentic diagnostic-authority harness; instruction-level write attribution | `4e186eeb…` | emulation | the gate discriminates and every actor publication comes from bank 5 | ownership **9 of 9** clean against **3 of 9** bypassed; diagnostic authority **15 of 16** authentic; **105** `act_actor` writes, every one from bank 5 | **PASS** | **D03 (ROUND_SORT) is qualified instrumented, 11 of 11, under explicit Headquarters authorization** — the stage does not survive to a frame boundary an authentic edge can reach; D04 is the authentic corroboration |
+| QF10 | An empty opposing population holds safely and is not an outcome | 200 invocations with no living enemy | `4e186eeb…` | emulation | a bounded hold, no generator consumption, no outcome | stage ROUND_INIT, published actor `$FF` only, `rng_state` unchanged, `cb_round` never advances | **PASS** | this is explicitly **not victory**; §9.6 forbids victory and defeat and none is implemented |
+| QF11 | The scheduler's actor reaches the screen through the existing presentation path and writes nothing it should not | staged pipeline observation; write-path attribution hooking the CPU's writes | `4e186eeb…` | emulation | every stage observed; no bank-4 write to scheduler state | all **seven** stages observed, none missing; bank-4 ledger `{anm_subject: 9, cb_turn: 18}` with **0** generator entries, **0** `rng_*` writes and **0** `act_actor` or `cb_flags` writes | **PASS** | the highlight follows the actor by **two frames** — a rendering-pipeline boundary, since the 48-byte redraw drains in the next vertical blank. NC20's oracle had to compare **writes**, not values |
+| QF12 | Every negative-control objective is reconciled and correctly attributed | 29-objective reconciliation; 11 ROM-level production controls; anchors enforced from the gate | `4e186eeb…` | host + emulation | nothing unproven, every patch applies, every key selects tests | **26 executed discriminating, 2 prevented by construction, 1 reused, 0 positive-only, 0 unproven — 29 of 29**; **11 of 11** production controls discriminating | **PASS** | NC12 and NC29 are prevented by construction; NC19 is reused; 7 of 022-B's dispatch objectives are **retired with the candidates they tested**, with a recorded reason, and must be cited with that table |
+| QF13 | Actual linked resource occupancy matches the ratified position, with no additional consumption | re-derivation from this build's `ld65` map and symbol table | `4e186eeb…` | host-verified | all fifteen ratified figures | all fifteen match exactly; bank 63 **4,305** of 4,310 with the draw asserted as an **equality**; **5 protected bytes unspent**; RAM draw **105/124**, surplus **13 untouched**, overlay **235/288** with 53 spare; **zero** new RAM, zero page, overlay field or CHR | **PASS** | the five unratified bank-63 bytes are protected, not an allowance; CHR is byte-identical to the accepted M2-F.1 image |
+| QF14 | Execution, mapper, NMI, queue and stack invariants hold | complete-frame accounting over 900 battle frames, attribution by the stack pointer at entry | `4e186eeb…` | emulation | depth 1, one scene call per logical iteration, paired mapper transitions, no NMI mapper access, queue inside 84, no partial drain | peak nesting **1**; worst far calls per frame **2**, frames above it **0**; **one** scene call per logical iteration in all four classes over 599 iterations; R6 transitions paired (899/898 and 95/95); NMI mapper writes **0**; stack **23 of 256**; queue high-water **66 of 84** at NMI entry; partial drains **0** | **PASS** | sampled over 900 battle frames under one input cadence; the queue figure must be read at NMI entry, since a frame boundary always reads zero |
+| QF15 | Complete-frame deadlines and water vertical-blank timing | `missed_count` as the engine's own oracle; instruction-level R0 write timing over four workloads × 16 phases | `4e186eeb…` | emulation | zero missed deadlines; zero rendering-enabled writes outside vertical blank; minimum above 100 cycles | missed deadlines **0**; **1,308** writes, **0** outside vertical blank, **0** partial drains; minima 113 / 113 / 115 / **109** | **PASS** | **109 is a 3-cycle decrease from M2-F.1's 112 and the binding workload moved back to state 9**; the cause is the 15-byte bank-63 growth relocating bank 62/63 code, and the specific indexed access **is not isolated**. 109 is a sampled minimum, not an allowance. 247 frames charge above 29,781 — the straddling instruction, largest overshoot 5 cycles |
+| QF16 | The implementation's own acceptance conditions remain satisfied | retention of P01–P11; reconciliation of I01–I42 with I37 and I41 resolved explicitly | `4e186eeb…` | host + emulation | all retained, all reconciled | P01–P11 retained unchanged; I01–I42 **42 of 42**, totals derived programmatically; **I37 discharged** — its 7 outstanding control obligations are the controls executed in §3, leaving 0 positive-only; **I41 discharged** — §2.2 and §5.1 correct the manifest-provenance and RAM-ledger references this report previously carried wrongly | **PASS** | I37's discharge is the reason the reconciliation moved from "16 executed, 10 positively qualified" to "26 executed, 0 positive-only" |
+| QF17 | The evidence is complete, raw and attributable | a dedicated evidence directory; archive verified against the required deliverable inventory **and** its own manifest after clean extraction | `4e186eeb…` | host-verified | every required deliverable present and every manifest entry verified | see §8 — inventory, manifest and archive identity recorded there | **PASS** | failed runs and their corrected reruns are retained deliberately, including two of my own bookkeeping errors and the failing Mesen output |
+| QF18 | A proposed Executive candidate exists with exact identities and a checklist of the twelve observable behaviours | an isolated candidate package with ROM, manifest, checksums, checklist and attributable captures | `4e186eeb…` | host-verified | the exact ROM hash, the source revision, twelve checklist items, and no capture from another build | `release-m2f2-candidate/`, ROM `4e186eeb…`, source revision `e5b4bd3`, **12** checklist items, **2** attributable captures, **52 excluded** as another build's frames | **PASS** | the two captures come from `world-overlay`, the one inherited Mesen item that passes; a capture from a failing item may not be cited, so there are no battle-scene frames from this ROM. **Validation may not begin before Headquarters accepts this qualification** |
+
+**Derived totals: 18 identifier rows, 18 classifiable verdicts, 0 missing, 0
+duplicated, 0 outside the range — 17 PASS, 0 FAIL, 1 BLOCKED.**
+`F_matrix_totals.txt` carries both derivations; I01–I42 remains **42 of 42**.
+
+**This qualification is therefore conditional, and §8's instruction is
+obeyed**: one mandatory category is unresolved and no unconditional claim is
+made.
+
+---
+
+## 8. Work package G — evidence and the review archive
+
+### 8.1 The evidence directory
+
+`evidence/m2f2-qualification/` holds the raw output of every check quoted
+above, by work package:
+
+| file | what it is |
+|---|---|
+| `A1_provenance.txt`, `A2_reproduction.txt`, `A3_artifact_protection.txt` | source identity, the clean reproduction, accepted-artifact protection |
+| `B1_rom_controls.txt`, `B2_nc20_control.txt`, `B4_nc_sweep.txt`, `B4_nc_sweep_rerun.txt`, `B4_combat_control.txt`, `B4_reconciliation.txt`, `nc20_presentation_isolation.txt` | the control sweeps, **including the failed first sweep** |
+| `C_production_rng.txt`, `C_production_scheduler.txt`, `C_integrated_lifecycle.txt`, `C_input_ownership.txt`, `C_diag_authority.txt`, `C_diag_sort_instrumented.txt`, `C_diagnostic_transitions.txt`, `C_phase_authority.txt`, `C_scene_calls.txt`, `C_presentation_pipeline.txt`, `C_measure_production_playback.txt` | functional qualification |
+| `D1_resources.txt`, `D2_frame_accounting.txt`, `D3_water_vblank.txt` | resources, execution invariants, timing |
+| `E1_baseline_identities.txt`, `E1_final_identities.txt`, `E1_identity_reconciliation.txt`, `E2_gate.log` | the inventory and the gate |
+| `E3_mesen_battle_items.txt`, `E3_mesen_summary.json` | **the failing independent-emulator output, retained verbatim** |
+| `F_matrix_totals.txt` | both matrices' programmatic totals |
+| `G_archive_identity.txt` | the review archive's path, byte size and SHA-256 |
+
+### 8.2 The review archive
+
+The archive is assembled by `tools/make_production_bundle.py` and contains the
+deliverables §9 enumerates: the modified production sources including
+`battle.s` and `battle_entry.s`, `config/engine-demo.json`, the exact
+production-source and evidence revisions, this build's linked map, the symbol
+and address evidence, the pinned toolchain identities, the reproducible build
+instructions, the production artifact identities, every qualification driver,
+the independent reference implementations, both identity inventories, the raw
+qualification outputs, the negative-control mutations and their raw outputs,
+the resource and timing evidence, both acceptance matrices, a complete
+manifest, and the outstanding-condition record.
+
+Completeness is checked **twice and differently**: against the required
+deliverable inventory, and — after a clean extraction to a scratch directory —
+against the archive's own manifest, entry by entry. Verifying only the second
+would pass an archive that is internally consistent and missing a deliverable.
+
+**A document cannot contain the hash of the archive that contains it.** The
+archive's path, byte size and SHA-256 are therefore recorded in
+`G_archive_identity.txt` and in the submission, for the same reason the
+revision table does not name its own commit.
+
+### 8.3 Corrected references, with the originals preserved
+
+| corrected | what it said | what is true |
+|---|---|---|
+| the delivered manifest's provenance | `build_id 6571598+`, commit `83719eb`, `working_tree_dirty: true` | rebuilt clean: `build_id E5B4BD33`, dirty **false**, ROM unmoved |
+| the implementation report's RAM ledger | BSS 686, committed 1,620, draw 97 | **BSS 694, committed 1,628, draw 105 of 124**, unallocated 420, surplus 13 |
+| the water-vblank minimum | 112 at M2-F.1, production route binding | **109**, state 9 binding, re-measured here |
+| the negative-control reconciliation | 16 executed, 10 positively qualified | **26 executed, 0 positive-only** |
+
+None of the originals is erased; each is recorded beside its correction,
+because a qualification that quietly repairs its own earlier numbers teaches a
+reader to distrust the ones it did not touch.
+
+---
+
+## 9. Work package H — the proposed Executive validation candidate, and a disposition request
+
+### 9.1 Candidate identity
+
+| | |
+|---|---|
+| package | `release-m2f2-candidate/` |
+| ROM | `jrpg-engine-demo.nes` |
+| **SHA-256** | **`4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85`** |
+| **production-source revision** | **`e5b4bd3319f861949e68dd417e23677306bbab26`** |
+| manifest, checksums, checklist | `jrpg-engine-demo-manifest.json`, `SHA256SUMS.txt`, `README.md`, `PACKAGE.json` |
+| attributable captures | **2**, both from `world-overlay`, the one inherited Mesen item that passes against this ROM |
+| captures excluded | **52**, each rendered from a different ROM |
+
+The package refuses to be written into any accepted release directory, and
+refuses outright to package the accepted M2-F.1 ROM under an M2-F.2 label.
+
+### 9.2 The checklist
+
+Twelve items, one per observable behaviour §10 enumerates: battle entry;
+individual acting-member progression; initiative-driven party order; command
+and target responsiveness; cancellation without turn consumption; the active
+member's highlight and ready-position transfer; existing action playback;
+enemy placeholder progression; continuous round progression; environment and
+formation diagnostics; battle exit and exploration restoration; and repeated
+battles with visible stability.
+
+**It states what is absent where a reader would otherwise fill the gap**: no
+damage, no healing, no HP change, no functional enemy AI, no victory, no
+defeat, no reward, no drop, no status effect doing anything, and no visual
+damage reaction. An enemy's turn is a timed placeholder, and every enemy
+figure is an unbalanced placeholder with no authorised balance parameter
+behind it.
+
+**Executive validation has not begun and may not begin before Headquarters
+accepts this qualification.**
+
+### 9.3 DISPOSITION REQUEST — inherited independent-emulator coverage
+
+**Condition:** required semantic replacement of inherited coverage (§11).
+
+Three inherited Mesen items were executed against this candidate.
+`world-overlay` passes. `world-battle` and `world-combat` fail, 128 checks of
+1,145, and **every failing check asserts a property of the M2-F.1 contract
+that the accepted M2-F.2 implementation replaces** — cleared initiative and
+tie keys, an identity-permutation order, a zero round and turn, a fixed RNG
+seed, no published actor — or follows from a driver that presses as soon as
+`bt_phase == BT_PHASE_MENU`, which under the scheduler no longer means the
+input is owned.
+
+**What is requested:** authority to update `qualify_world_combat.lua` and
+`qualify_world_battle.lua` so that they assert M2-F.2's contract — a rolled
+initiative, a sorted order, an advancing round, a consumed generator — and so
+that the battle driver **waits for turn ownership** before pressing, the way
+`support.wait_for_a_turn()` does on the Python side.
+
+**What is not requested, and not done:** no production change. Nothing in this
+finding indicates a production defect; START's menu-only scope predates
+M2-F.2, and every disputed behaviour is covered by gate tests that await
+ownership and pass.
+
+**Until that authority is given:** no Mesen harness is modified, the failing
+output stands as evidence, QF03 is **BLOCKED**, and this qualification is
+**conditional**.
+
+---
+
+## 10. Outstanding conditions, assumptions and limitations
+
+1. **QF03 is BLOCKED** — two inherited Mesen items fail against this ROM and
+   correcting them needs Headquarters authority (§9.3).
+2. **D03 (ROUND_SORT) is qualified instrumented, not authentically**, under
+   explicit Headquarters authorization. The stage does not survive to a frame
+   boundary an unmodified controller edge can reach; D04 is the authentic
+   corroboration and both reach the same `cb_diag_request` source.
+3. **The water vertical-blank minimum is 109 cycles, down 3 from M2-F.1's
+   112, with the binding workload back at state 9.** Above the 100-cycle
+   escalation threshold, so no escalation condition arises — but it is a
+   **sampled minimum, not an allowance**, and the specific indexed access that
+   moved is not isolated. Re-measure after any change that moves bank 62 or 63
+   code.
+4. **Every cycle figure here is a sampled maximum, not a proven bound.** The
+   costliest observed bank-5 invocation is 2,951 cycles against a calculated
+   worst of 4,062; the difference is retries that did not occur.
+5. **The demonstration cadence is not gameplay pacing.** A is pressed every
+   other frame while a party actor waits, and playback is accelerated to three
+   frames where a real animation is tens.
+6. **Battle frames and exploration frames have not been measured together.**
+   The 4,644-cycle exploration idle contains the 4,500-cycle reservation and
+   is not spare capacity.
+7. **Simultaneous production text rendering and world streaming remains
+   unqualified** and unauthorised; nothing here changes that.
+8. **The five unratified bank-63 bytes are protected, not an allowance**, and
+   the host test asserts the draw as an equality so they cannot be taken
+   silently.
+9. **Parallel-gate equivalence is established against passing runs only.**
+   Reproduce any future parallel failure serially before believing it.
+10. **No combat mechanic exists.** No damage, healing, status processing,
+    enemy behaviour, victory, defeat, reward or drop; `bt_ehit` is still
+    written and never read; every enemy figure is an unbalanced placeholder.
+11. **Inherited exploration behaviour is carried forward unchanged**, including
+    SELECT cycling the diagnostic benchmark populations — a maintenance
+    obligation before a demo release, not a defect.
+
+---
+
+## 11. Verdict
+
+**The M2-F.2 production implementation is technically qualified, conditionally,
+with one mandatory category BLOCKED pending a Headquarters disposition.**
+
+| | |
+|---|---|
+| production ROM | `4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85` |
+| production-source revision | `e5b4bd3319f861949e68dd417e23677306bbab26` |
+| regression gate | **1,430 / 1,430**, eleven zero-conditions met, artifacts unchanged |
+| negative controls | **29 of 29** reconciled, nothing unproven; 11 of 11 production controls discriminating |
+| functional qualification | 5/5, 12/12, 7/7, 9/9, 4/4, 3/3, 11/11 instrumented, 15/16 authentic |
+| resources | every ratified figure matched; **zero** new RAM, zero page, overlay field or CHR |
+| timing | 0 missed deadlines; 1,308 water writes, 0 outside vertical blank, binding minimum **109** |
+| acceptance matrix | **QF01–QF18: 17 PASS, 1 BLOCKED**; I01–I42: 42 PASS |
+| independent emulator | `world-overlay` passes; **`world-battle` and `world-combat` fail on stale inherited expectations** |
+
+Nothing is merged, tagged or published. `main` is unmoved at `e1b17584…`, the
+accepted M2-F.1 ROM `d0f4dab7…` is untouched, and Executive validation has not
+begun.

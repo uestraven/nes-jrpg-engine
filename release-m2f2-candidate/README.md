@@ -84,9 +84,9 @@ mechanism working, not a balance decision.
 | ROM | `jrpg-engine-demo.nes` |
 | **SHA-256** | `4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85` |
 | production-source revision | `e5b4bd3` |
-| package revision | `8ca050230ab8e02b053719dc3898addcba1ad5eb` |
+| package revision | `018a850d984ded71af4f1f8a7c7ad4694719aa02` |
 | build manifest | `jrpg-engine-demo-manifest.json` |
-| working tree | **has uncommitted changes** at packaging time |
+| working tree | **clean** |
 
 To rebuild from source:
 
@@ -151,7 +151,8 @@ Each is attributed by the **ROM hash its own run recorded**.
 
 | file | what it shows |
 |---|---|
-| *(none: 130 capture(s) in the evidence directory were rendered from a DIFFERENT ROM and are excluded. Run `make mesen-qualify` against THIS ROM.)* | |
+| `world-overlay-overlay-battle-composed.png` | |
+| `world-overlay-overlay-battle-recomposed.png` | |
 
 ---
 
