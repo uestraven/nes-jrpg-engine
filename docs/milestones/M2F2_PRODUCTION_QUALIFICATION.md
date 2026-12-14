@@ -23,9 +23,9 @@ read.
 | protected `main` | `e1b17584b4de61463b1fab829e3db07bc40af694`, unchanged |
 | protected M2-F.1 ROM | `d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe`, unchanged |
 | clean-build reproduction | an isolated build of `e5b4bd3` reproduces the ROM, PRG and CHR **byte-identically** |
-| regression gate | see §7 |
+| regression gate | see §6 |
 | negative controls | **29 of 29 NC objectives reconciled, nothing unproven**; 11 production controls all discriminating |
-| acceptance matrix | **QF01–QF18**, see §8; **I01–I42** retained and reconciled |
+| acceptance matrix | **QF01–QF18**, see §7; **I01–I42** retained and reconciled |
 
 ---
 
@@ -40,7 +40,7 @@ state, runs the complete regression gate under the corrected subtest-aware
 recorder, and reconciles every identifier.
 
 **What it does not claim is independent-emulator agreement for these exact
-bytes.** §7.4 records that plainly rather than quietly: the Mesen items are
+bytes.** §6.4 records that plainly rather than quietly: the Mesen items are
 inherited coverage, they were last executed against an earlier ROM, and this
 document does not quote a figure from that run as though it described this
 build.
@@ -308,3 +308,154 @@ bytes at `$04A2–$05C1`; 75 symbols lie inside it; `ram_world.s` carries
 **Zero new CHR**: `c14cf5ea…` is byte-identical to the accepted M2-F.1 CHR.
 
 Evidence: `D1_resources.txt`.
+
+### 5.2 D2 — execution invariants
+
+Measured over **900 battle frames** with complete-frame accounting, every
+cycle charged to exactly one bucket by the **stack pointer at entry**, never
+by a counter. The buckets sum to the frame in **900 of 900** frames.
+
+| invariant | requirement | measured |
+|---|---|---|
+| far-call nesting | depth 1; nesting forbidden (022-B §4) | **peak depth 1**; frames above the 2-call bound **0** |
+| far calls per frame | 1 scene call + the conditional dispatch = 2 | worst **2** |
+| **scene calls per logical iteration** | exactly 1, whatever the class | **1×64 interactive, 1×489 playback, 1×16 enemy placeholder, 1×30 scheduler** over 599 logical iterations |
+| phase-sensitive bank-5 entry | only while the turn stage permits it | R6 `0→5` **95**, `5→0` **95** — every entry paired |
+| authorized maintenance dispatch | one initializer call inside `battle_compose`'s forced blank | confirmed by C2/C3's recomposition checks |
+| mapper restoration | window A returns to the resource bank | R6 `4→0` **899**, `0→4` **898** — every transition paired and accounted |
+| mapper access from the NMI | none (invariant 3) | **0** |
+| switchable-bank dependency in the NMI | none | **0**; the handler runs entirely from fixed bank 63 |
+| stack high-water | within the page | **23 of 256 bytes** |
+| complete VRAM queue drainage | no partial drain | **0** partial drains across 1,308 sampled vblanks (§5.3) |
+| the 84-byte queue ceiling | `Q_BUDGET_WORLD` = 84 | high-water **66 of 84**, sampled **at NMI entry** |
+| missed deadlines | zero | **`missed_count` delta 0** |
+
+**599 logical iterations over 600 frames, and that is the whole reason the
+unit is the iteration.** One video frame can carry **two** logical
+battle-loop iterations — measured directly, `bt_timer` stepping 32, 31, 29
+across consecutive frame boundaries — so "calls per frame" and "calls per
+iteration" are different questions and only the second is the convention's.
+
+**247 frames charge a total above 29,781, and none missed a deadline.** That
+is the straddling instruction: charging every cycle of an instruction to the
+frame it *started* in, largest overshoot **5 cycles**. `missed_count` is the
+engine's own oracle and it reports zero.
+
+**The banked-callee bucket is not trampoline overhead.** 994 far-call entries
+cost **148,106** cycles of trampoline (994 × the measured 149-cycle ABI); the
+remaining **4,069,121** cycles in that bucket are the M2-D battle scene's own
+body, which is bank-4 code executing inside a far call. Dividing the bucket by
+the entry count would read as a five-fold inflation of the ABI.
+
+Evidence: `D2_frame_accounting.txt`, `C_scene_calls.txt`.
+
+### 5.3 D3 — timing
+
+#### Workload identities, sample counts and extrema
+
+| workload | frames / samples | worst ACTIVE cycles | margin vs 29,780 | mean ACTIVE |
+|---|---:|---:|---:|---:|
+| presentation playback | 714 | 10,444 | 19,336 | 5,858 |
+| noninteractive scheduler work | 90 | **11,551** | **18,229** | 7,817 |
+| interactive party input (owned command) | 89 | 10,752 | 19,028 | 9,327 |
+| enemy placeholder progression | 7 | 8,915 | 20,865 | 8,902 |
+| **all classes** | **900** | **11,551** | **18,229** | 6,421 |
+
+ACTIVE is the frame total minus `wait_frame`, which is the idle spin by
+definition — it sets `nmi_ready` and spins on `nmi_count`, so separating it
+needs no heuristic. **Folding the spin into the main-loop bucket is what used
+to make every frame read as ~29,780 and hide the margin entirely.**
+
+| cost | measured |
+|---|---|
+| bank-5 scheduler invocations | 95; cheapest **61**, costliest **2,951**, mean **1,029** |
+| bank-4 presentation calls | 899; cheapest **19**, costliest **332** |
+| initiative construction | inside the costliest bank-5 invocation above |
+| diagnostic transitions | §4.4, D16: **0** obsolete bank-5 entries after an invalidating request |
+| exploration restoration | §4.4 L-series: the scene returns and the 288-byte overlay is reconstructed 256 + 32 |
+
+**The earlier "240 interactive frames" was a rendering classification, not a
+workload one.** Every battle frame has rendering enabled, so a
+rendering-based classifier calls them all interactive — true, and silent about
+what the frame did.
+
+#### Two limitations stated rather than implied
+
+**The sampled maximum is not a proven upper bound.** The costliest bank-5
+invocation measured **2,951** cycles; the *calculated* worst roll invocation
+is **4,062**. The 1,111-cycle difference is retries that did not occur — the
+calculated figure pays the maximum retries the budget permits on both
+combatants by construction, and this run paid whatever the real generator
+produced.
+
+**The demonstration's cadence is not a gameplay figure.** The confirmations
+are real controller presses through `set_buttons`, polled by the engine's own
+`input_poll` in the NMI, and no completion was injected — but A is pressed
+every other frame while a party actor waits, which no player sustains, and
+`PRES_FRAMES = 3` is an accelerated playback where a real animation is tens of
+frames. The round rate in that window must not be read as pacing.
+
+**No historical idle measurement is treated as an allowance.** The
+4,644-cycle measured idle is not spare capacity: the 4,500-cycle reservation
+sits inside it and the 144 cycles left over are already less than one far
+call. These are battle frames, not exploration frames, and **nothing here
+measured the two together**.
+
+#### Water vertical-blank timing
+
+`tools/measure_water_vblank.py`, instruction level, **16 authentic phase
+offsets per workload**, vblank window cycles 27,394–29,670:
+
+| workload | rendering-enabled R0 writes | outside vblank | minimum remaining vblank | partial drains |
+|---|---:|---:|---:|---:|
+| production route | 734 | **0** | 113 | 0 |
+| synthetic state 0, player only | 184 | **0** | 113 | 0 |
+| synthetic state 1, +2 NPCs | 191 | **0** | 115 | 0 |
+| **synthetic state 9, 8 active / 3 rendered, moving** | 199 | **0** | **109** | 0 |
+| total | **1,308** | **0** | **109** | **0** |
+
+**THE BINDING FIGURE IS 109 CYCLES AND THE BINDING WORKLOAD MOVED BACK TO
+STATE 9.** At M2-F.1 it was **112** with the production route and state 0
+binding; it is **109** here with state 9 binding, which is where it was at
+M2-D. The cause is understood and is the one CLAUDE.md records: M2-F.2 added
+15 bytes to bank 63, so bank 62/63 code and tables relocated, and on the 6502
+an indexed read costs one extra cycle when the index carries across a page.
+**The specific access has not been isolated.**
+
+**109 is above the 100-cycle escalation threshold, so no binding timing
+escalation condition arises** — and 109 is a **sampled minimum, not an
+allowance** for future vertical-blank work. Every minimum again coincides with
+the 48-byte queue drain, in all four workloads.
+
+Evidence: `D3_water_vblank.txt`.
+
+---
+
+## 6. Work package E — the complete regression gate
+
+### 6.1 Identity reconciliation, by set difference
+
+**A count would pass while running one test twice and omitting another**, so
+the runner reconciles the inventory as set algebra over test identifiers and
+treats missing, duplicated and unexpected as separately fatal.
+
+| | |
+|---|---|
+| protected baseline (`21c4c711`) | **1,402** identifiers |
+| final discovered inventory | **1,430** identifiers |
+| **added** | **29** |
+| **removed** | **1** |
+| duplicated identifiers | **0** |
+
+The one removal is
+`test_emulated_battle.EmulatedBattleActiveCharacter.test_the_actor_cycles_only_through_occupied_slots`,
+and it is a **Headquarters-approved semantic replacement** (the B1/B2 final
+disposition): M2-D's manual actor cycle is retired, so a test asserting that
+the player's LEFT/RIGHT walks the occupied slots asserts behaviour the
+scheduler now forbids. Its replacement,
+`test_the_retired_actor_cycle_cannot_alter_ownership`, is **stricter** — it
+requires the gesture to change nothing at all. No inherited test was weakened
+or removed without that approval.
+
+Evidence: `E1_baseline_identities.txt`, `E1_final_identities.txt`,
+`E1_identity_reconciliation.txt`.
