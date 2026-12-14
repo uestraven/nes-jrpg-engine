@@ -63,6 +63,65 @@ def git(*args):
         return "unknown"
 
 
+FINAL_HEADER = """# M2-F.2 initiative and individual turns — FINAL RELEASE PACKAGE
+
+> **TECHNICAL PRODUCTION ACCEPTANCE: GRANTED.**
+> **EXECUTIVE FUNCTIONAL VALIDATION: PASSED, 13 of 13, no observations.**
+>
+> **PENDING FINAL HEADQUARTERS ADMINISTRATIVE CLOSURE.** M2-F.2 is **not**
+> closed, **not** merged, **not** tagged and **not** published, and no
+> milestone tag exists. This package is the accepted artifact and its
+> record, prepared for that closure decision.
+
+**NO COMBAT MECHANIC EXISTS, AND NONE IS AUTHORISED.** Nothing takes
+damage, nothing is healed, no enemy decides anything, and there is no
+victory, defeat, reward or drop. M2-F.2 added **who acts, in what order,
+and when the round ends** — the schedule, not the actions it schedules.
+
+## Artifact identities
+
+| | |
+|---|---|
+| ROM | `jrpg-engine-demo.nes`, **{size} bytes** |
+| **ROM SHA-256** | `{digest}` |
+| PRG SHA-256 | `{prg}` |
+| CHR SHA-256 | `{chrsum}` |
+| **production-source revision** | `{src_rev}` |
+
+A clean isolated build of that revision reproduces the ROM, PRG **and**
+CHR byte-identically.
+
+## Technical acceptance summary
+
+| | |
+|---|---|
+| regression gate | **1,432 / 1,432 PASS** — zero failures, errors, skips, missing, duplicated or unexpected identities, and zero nonterminal outcomes |
+| independent emulator (Mesen, authentic) | **1,181 checks, 0 failures** across three inherited items |
+| acceptance matrices | **P01–P11 satisfied · I01–I42 PASS · QF01–QF18 PASS · RC01–RC14 PASS** |
+| negative controls | **NC01–NC29 reconciled, nothing unproven**; the RNG counter-removal control discriminating on both halves |
+| resources | bank 5 **1,562 B** (+6, the only movement); bank 4, bank 63, zero page, BSS, the combat overlay and CHR all unmoved; RAM verdict **HELD** |
+| timing | **0 missed deadlines**; water-vblank minimum **109 cycles**, 0 of 1,308 writes outside vblank |
+
+## Executive validation record
+
+All thirteen items **PASS**, no observations: battle entry ·
+initiative-driven ownership · active-member presentation · individual
+turns · command responsiveness · abilities and targeting · cancellation ·
+action playback · enemy placeholder turns · successive rounds · manual
+actor-cycle retirement · battle diagnostics · exploration restoration.
+
+## Known limitations
+
+| | |
+|---|---|
+| no combat mechanic | damage, healing, status effects, enemy AI, victory, defeat and rewards are all deferred |
+| enemy turns are a placeholder | released in **1–4 frames (17–67 ms)**, with no creature action — measured, and not a timer |
+| enemy figures | provisional and unbalanced; no balance parameter is authorised |
+| `rng_calls` | one byte, wrapping every sixteen full rounds, by contract |
+| timing figures | **sampled** maxima and minima, not transferable allowances |
+| the acting-member cue | the member steps forward; the arrow it replaced is gone |
+"""
+
 README = """# M2-F.2 initiative and individual turns — PROPOSED Executive \
 validation candidate
 
@@ -241,6 +300,10 @@ def main():
                     help="substrings a capture name must contain")
     ap.add_argument("--source-revision", default="e5b4bd3",
                     help="the revision production sources last changed at")
+    ap.add_argument("--final", action="store_true",
+                    help="022-E.5 §7: the FINAL release package -- Executive "
+                         "validation has passed, and the record says so, "
+                         "pending final Headquarters administrative closure")
     a = ap.parse_args()
 
     out = pathlib.Path(a.out)
@@ -287,18 +350,41 @@ def main():
         f"`make mesen-qualify` against THIS ROM.)* | |" if foreign else
         "| *(none: run `make mesen-qualify` first)* | |")
 
-    (out / "README.md").write_text(README.format(
+    readme = README.format(
         digest=digest, rev=rev, src_rev=a.source_revision,
         tree=("**clean**" if not dirty else
               "**has uncommitted changes** at packaging time"),
-        shot_rows=shot_rows))
+        shot_rows=shot_rows)
+    if a.final:
+        # 022-E.5 §7: the candidate banner is replaced, because validation has
+        # happened. Everything below the first rule is KEPT -- the checklist
+        # becomes the record of what was validated rather than a request.
+        _, _, rest = readme.partition("\n---\n")
+        readme = FINAL_HEADER.format(
+            digest=digest, src_rev=a.source_revision,
+            prg=sha256(build / "jrpg-engine-demo.prg"),
+            chrsum=sha256(build / "jrpg-engine-demo.chr"),
+            size=f"{(out / rom.name).stat().st_size:,}") + "---\n" + rest
+    (out / "README.md").write_text(readme)
     (out / "PACKAGE.json").write_text(json.dumps({
         "milestone": "M2-F.2",
-        "status": "PROPOSED Executive validation candidate; Executive "
-                  "validation has NOT begun and may not begin before "
-                  "Headquarters technical acceptance; not closed, not "
-                  "merged, not tagged, not published",
-        "assignment": "022-E.3 §10",
+        "status": (
+            "FINAL RELEASE PACKAGE -- technical production acceptance granted "
+            "and Executive functional validation PASSED 13/13 with no "
+            "observations. PENDING FINAL HEADQUARTERS ADMINISTRATIVE CLOSURE: "
+            "not closed, not merged, not tagged, not published"
+            if a.final else
+            "PROPOSED Executive validation candidate; Executive validation "
+            "has NOT begun and may not begin before Headquarters technical "
+            "acceptance; not closed, not merged, not tagged, not published"),
+        "assignment": "022-E.5 §7" if a.final else "022-E.3 §10",
+        "executive_validation": ({
+            "verdict": "PASS", "items_passed": 13, "items_total": 13,
+            "observations": 0,
+            "artifact_provenance": "evidence/m2f2-closure/A_provenance.txt",
+        } if a.final else None),
+        "prg_sha256": sha256(build / "jrpg-engine-demo.prg"),
+        "chr_sha256": sha256(build / "jrpg-engine-demo.chr"),
         "rom": rom.name,
         "sha256": digest,
         "production_source_revision": a.source_revision,
