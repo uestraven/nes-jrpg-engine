@@ -121,11 +121,6 @@ OBJECTIVES = {
 #: reason. **RECORDED, NOT DROPPED** -- a control that quietly vanishes is
 #: indistinguishable from one nobody noticed was stale.
 NOT_APPLICABLE = {
-    "_NC01_superseded": "the zero-state RNG defect is an INPUT-conditioned fallback, and "
-            "the production fallback is tested on the ASSEMBLED state. "
-            "`qualify_production_rng.py` R3 drives non-zero inputs that "
-            "assemble to zero, which is the discriminating case, and needs no "
-            "patch to make the point",
     "NC13": "patched the RETIRED feasibility presentation (`cb_present`'s "
             "cancellation arm). The inherited `bt_input` and `bt_anim_tick` "
             "own cancellation now; `qualify_integrated_lifecycle.py` L04 is "
@@ -156,15 +151,6 @@ NOT_APPLICABLE = {
     "NC20": "presentation ownership is a two-bank claim. Reconciled by "
             "`qualify_phase_authority.py` -- 105 `act_actor` writes, all from "
             "bank 5, 0 from bank 4",
-    "_NC24_superseded": "a split construction/sort is a prototype shape; production builds "
-            "and sorts in one stage. `qualify_production_scheduler.py` S5 "
-            "asserts the order is never published partially constructed",
-    "_NC25_superseded": "actor-index protection is reconciled by "
-            "`qualify_production_scheduler.py` S6 -- 37 invalid values across "
-            "$08-$FE, 0 published",
-    "_NC26_superseded": "stale-completion migration is a two-bank claim. Reconciled by "
-            "`qualify_phase_authority.py` and `qualify_integrated_lifecycle."
-            "py` L02",
 }
 
 

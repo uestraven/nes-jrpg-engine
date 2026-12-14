@@ -52,6 +52,27 @@ def main():
     subject = sym["anm_subject"]
     flags = sym["cb_flags"]
 
+    # **WRITES, NOT VALUE CHANGES.** The first version of P2 compared values
+    # before and after each instruction, so a republication of the SAME value
+    # was invisible: `break_prod_presentation_advances.py` adds
+    # `sta act_actor` right after `sta bt_actor`, writing back the byte it had
+    # just read, and the control PASSED the oracle. Re-asserting authority
+    # with an identical value is still the presentation advancing the
+    # scheduler, so the CPU's write path is hooked instead.
+    writes = []
+    watched = {actor: "act_actor", turn: "cb_turn", subject: "anm_subject"}
+    watched.update({flags + i: f"cb_flags[{i}]" for i in range(8)})
+    watched.update({rng_lo + i: f"rng_state[{i}]" for i in range(4)})
+    original_write = nes.cpu._write
+
+    def hooked_write(addr, value, _orig=original_write):
+        if addr in watched:
+            writes.append((nes.mapper.prg_bank_for(0x8000), watched[addr],
+                           value))
+        return _orig(addr, value)
+
+    nes.cpu._write = hooked_write
+
     gen_by_bank = {}
     rng_writes_by_bank = {}
     turn_writes = []
@@ -118,13 +139,26 @@ def main():
           f"confirmations")
     print()
 
+    # ---- the write ledger, by bank -----------------------------------------
+    by_bank = {}
+    for bank, name, value in writes:
+        by_bank.setdefault(bank, {}).setdefault(name, 0)
+        by_bank[bank][name] += 1
+    bank4 = by_bank.get(4, {})
+    rng_writes4 = sum(v for k, v in bank4.items() if k.startswith("rng_state"))
+    actor_writes4 = bank4.get("act_actor", 0)
+    acted_writes4 = sum(v for k, v in bank4.items()
+                        if k.startswith("cb_flags"))
+
     # ---- P1: no RNG consumption by the presentation ----------------------
     gen4 = gen_by_bank.get(4, 0)
     rng4 = rng_writes_by_bank.get(4, 0)
     check(1, "presentation processing consumes no combat RNG",
-          gen4 == 0 and rng4 == 0,
+          gen4 == 0 and rng4 == 0 and rng_writes4 == 0,
           [f"`xorshift32_c` entries by bank: {gen_by_bank or 'none'}",
            f"`rng_state` mutations by bank: {rng_writes_by_bank or 'none'}",
+           f"`rng_state` WRITES from bank 4 (hooked, not inferred): "
+           f"**{rng_writes4}**",
            f"bank 4 entries **{gen4}**, bank-4 state mutations **{rng4}**",
            "the generator lives in bank 5 and is reachable from bank 4 only "
            "through a far call, which `combat_adapt.s` does not make -- a "
@@ -146,8 +180,8 @@ def main():
     anim_seen = 5 in phases_seen
     check(2, "presentation processing cannot independently advance the "
              "scheduler",
-          not bad_turn and act4 == 0 and acted4 == 0 and anim_seen
-          and len(ok_turn) > 0,
+          not bad_turn and actor_writes4 == 0 and acted_writes4 == 0
+          and anim_seen and len(ok_turn) > 0,
           [f"`cb_turn` writes by bank: "
            f"{ {w[0] for w in turn_writes} or 'none'}, "
            f"{len(turn_writes)} in total",
@@ -155,8 +189,10 @@ def main():
            f"(ACTIVE -> TURN_SELECT): **{len(ok_turn)}**",
            f"bank-4 stage writes that are anything else: **{len(bad_turn)}** "
            f"{bad_turn[:4] if bad_turn else ''}",
-           f"`act_actor` writes from bank 4 **{act4}**; ACTED-bit changes "
-           f"from bank 4 **{acted4}**",
+           f"`act_actor` WRITES from bank 4 **{actor_writes4}** and "
+           f"`cb_flags` writes **{acted_writes4}** -- hooked at the CPU's "
+           f"write path, so a republication of the SAME value is counted",
+           f"the full bank-4 write ledger: {bank4 or 'none'}",
            f"phases observed {sorted(phases_seen)} -- ANIM reached "
            f"**{anim_seen}**, so the completion boundary bank 4 writes from "
            f"was actually exercised",

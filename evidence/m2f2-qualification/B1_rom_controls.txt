@@ -1,0 +1,35 @@
+========================================================================
+CONTROL: cancel_consumes  (break_prod_cancel_consumes.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL tool:qualify_integrated_lifecycle.py                 1 check(s) selected, failed as required
+  [OK ] MUST PASS unit:EmulatedBattleComposition                       7 check(s) passed
+  => cancel_consumes: DISCRIMINATING
+========================================================================
+CONTROL: enemy_to_party  (break_prod_enemy_to_party.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL tool:qualify_integrated_lifecycle.py                 1 check(s) selected, failed as required
+  [OK ] MUST FAIL unit:test_an_enemy_actor_never_becomes_a_party_array_index 1 check(s) selected, failed as required
+  [OK ] MUST PASS unit:EmulatedBattleComposition                       7 check(s) passed
+  => enemy_to_party: DISCRIMINATING
+========================================================================
+CONTROL: no_invalidation  (break_prod_no_invalidation.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL unit:EmulatedCombatFormationReplacement              6 check(s) selected, failed as required
+  [OK ] MUST PASS unit:EmulatedCombatEnvironmentPreservation           3 check(s) passed
+  => no_invalidation: DISCRIMINATING
+
+========================================================================
+SUMMARY -- READ THE PER-CONTROL HALVES ABOVE, NOT THIS LINE
+========================================================================
+  cancel_consumes              DISCRIMINATING
+  enemy_to_party               DISCRIMINATING
+  no_invalidation              DISCRIMINATING
+
+  3 of 3 discriminating
+  6 retired objectives, each with a recorded reason

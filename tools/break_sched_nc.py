@@ -42,6 +42,13 @@ PATCHES = {
         "        lda cb_init, x\n        cmp cb_init, y\n"
         "        jmp yes                 ; CONTROL: always 'before'\n"
         "        bcc no\n"),
+    "NC26": (
+        "the completion witness is collapsed, so a claim for ANY actor "
+        "consumes the current one's turn",
+        "        cmp anm_subject\n        bne none                ; unclaimed or stale: reject, never migrate\n",
+        "        cmp anm_subject\n        nop                     ; CONTROL: witness collapsed\n"
+        "        nop\n"),
+
     # **A TERMINATING DUPLICATE, SEPARATE FROM NC05's NONTERMINATION.**
     # Pinning the SELECTION cursor was tried first and is masked by the ACTED
     # check: the entry is marked consumed, so the next scan skips it and the

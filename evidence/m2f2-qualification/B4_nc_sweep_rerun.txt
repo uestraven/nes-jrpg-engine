@@ -1,0 +1,23 @@
+========================================================================
+BASELINE -- the unpatched production module
+========================================================================
+  qualify_production_rng.py              rc=0 failed=none
+  qualify_production_scheduler.py        rc=0 failed=none
+  baseline clean
+
+========================================================================
+OBJECTIVE: NC26  (qualify_production_scheduler.py)
+========================================================================
+  NC26 applied: the completion witness is collapsed, so a claim for ANY actor consumes the current one's turn
+  [OK ] MUST FAIL  S11          failed: ['S11']
+  [OK ] MUST PASS  S4,S7        all passed
+  => NC26: DISCRIMINATING
+
+========================================================================
+SUMMARY -- READ THE PER-OBJECTIVE HALVES ABOVE, NOT THIS LINE
+========================================================================
+  discriminating on the production module   1: NC26
+  condition cannot arise, reconfirmed        0: 
+  not proven                                0: none
+  reconciled by a ROM-level oracle instead   7: NC13, NC14, NC16, NC17, NC18, NC19, NC20
+  TOTAL OBJECTIVES ACCOUNTED FOR             8 of 29

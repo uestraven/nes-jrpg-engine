@@ -1,0 +1,89 @@
+CONTROL INVENTORY RECONCILIATION -- 022-E.3 §4 B4
+==============================================================================
+
+  Five dispositions, each objective in exactly one. Positive
+  qualification evidence is NOT a discriminating negative control
+  and is never counted as one.
+
+------------------------------------------------------------------------------
+1b. ADDITIONAL MUTATIONS FOR AN OBJECTIVE ALREADY COUNTED  (1)
+------------------------------------------------------------------------------
+  NC05B    -> NC05   must-fail S5         DISCRIMINATING
+
+------------------------------------------------------------------------------
+1. EXECUTED DISCRIMINATING MUTATIONS, on the production module  (24)
+------------------------------------------------------------------------------
+  NC01     must-fail R3         DISCRIMINATING
+  NC02     must-fail R2         DISCRIMINATING
+  NC03     must-fail S1         DISCRIMINATING
+  NC04     must-fail S9         DISCRIMINATING
+  NC05     must-fail BOUNDED    DISCRIMINATING
+  NC06     must-fail S10        DISCRIMINATING
+  NC07     must-fail S5,S7      DISCRIMINATING
+  NC08     must-fail S10        DISCRIMINATING
+  NC09     must-fail S4         DISCRIMINATING
+  NC10     must-fail S4         DISCRIMINATING
+  NC11     must-fail S10        DISCRIMINATING
+  NC15     must-fail S8         DISCRIMINATING
+  NC21     must-fail R2         DISCRIMINATING
+  NC22     must-fail S2,S3      DISCRIMINATING
+  NC23     must-fail S9         DISCRIMINATING
+  NC24     must-fail S5,S9      DISCRIMINATING
+  NC25     must-fail S12        DISCRIMINATING
+  NC26     must-fail S11        DISCRIMINATING
+  NC27     must-fail S1         DISCRIMINATING
+  NC28     must-fail R2         DISCRIMINATING
+  NC13     must-fail ROM-level  DISCRIMINATING via cancel_consumes
+  NC14     must-fail ROM-level  DISCRIMINATING via enemy_to_party
+  NC16     must-fail ROM-level  DISCRIMINATING via no_invalidation
+  NC18     must-fail ROM-level  DISCRIMINATING via edge_on_refusal_only
+
+------------------------------------------------------------------------------
+2. DEMONSTRABLY PREVENTED CONDITIONS, with a measured reason  (2)
+------------------------------------------------------------------------------
+  NC12     CONDITION CANNOT ARISE (reconfirmed)
+  NC29     CONDITION CANNOT ARISE (reconfirmed)
+
+------------------------------------------------------------------------------
+3. REUSED EVIDENCE, revalidated against production  (1)
+------------------------------------------------------------------------------
+  NC19     far-call nesting and excess are ROM-level, not module-level. Recon
+
+------------------------------------------------------------------------------
+4. POSITIVE QUALIFICATION ONLY -- an OUTSTANDING control obligation  (0)
+------------------------------------------------------------------------------
+
+------------------------------------------------------------------------------
+5. UNPROVEN -- must be resolved or escalated  (2)
+------------------------------------------------------------------------------
+  NC17     NOT EXECUTED via newform_always_raised (combat driver)
+  NC20     NOT EXECUTED via presentation_advances
+
+------------------------------------------------------------------------------
+THE SEVEN-PLUS PRODUCTION CONTROLS
+------------------------------------------------------------------------------
+  cancel_consumes        DISCRIMINATING                     (discriminating)
+  double_scene_call      DISCRIMINATING                     (discriminating)
+  edge_on_refusal_only   DISCRIMINATING                     (discriminating)
+  enemy_to_party         DISCRIMINATING                     (discriminating)
+  far_excess             DISCRIMINATING                     (discriminating)
+  far_nesting            DISCRIMINATING                     (discriminating)
+  incoherent_seed        DISCRIMINATING                     (discriminating)
+  input_gate             DISCRIMINATING                     (discriminating)
+  manual_cycle           DISCRIMINATING                     (discriminating)
+  no_invalidation        DISCRIMINATING                     (discriminating)
+  presentation_advances  NOT EXECUTED                       (discriminating)
+
+------------------------------------------------------------------------------
+TOTALS, DERIVED FROM THE TABLES ABOVE
+------------------------------------------------------------------------------
+  executed discriminating        24
+  demonstrably prevented         2
+  reused, revalidated            1
+  positive only, OBLIGATION OPEN 0
+  unproven                       2
+  TOTAL NC OBJECTIVES            29
+  production controls            11
+  additional mutations           1 (counted against an existing objective)
+
+VERDICT: THE INVENTORY DOES NOT RECONCILE

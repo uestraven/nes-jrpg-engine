@@ -171,6 +171,11 @@ CONTROLS = {
         [Unit("EmulatedCombatEnvironmentPreservation",
               "test_emulated_combat.py")]),
 
+    "presentation_advances": (
+        "break_prod_presentation_advances.py", ["world"],
+        [rom_tool("qualify_presentation_isolation.py")],
+        [Unit("EmulatedBattleComposition", "test_emulated_battle.py")]),
+
     # ---- P09, banked execution --------------------------------------------
     "double_scene_call": (
         "break_integ_double_scene_call.py", ["world"],
