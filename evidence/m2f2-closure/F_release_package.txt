@@ -1,20 +1,39 @@
 F -- FINAL RELEASE PACKAGE (022-E.5 §7)
 ==========================================================================
 
-  path  /local/home/paulcoh/workplace/jrpg-engine/release-m2f2/
-  collision check: the path did not exist before this assignment
+  path             /local/home/paulcoh/workplace/jrpg-engine/release-m2f2/
+  collision check  the path did not exist before this assignment
+  status           FINAL RELEASE PACKAGE, pending final Headquarters
+                   administrative closure -- stated in README.md and
+                   PACKAGE.json
 
-  --- manifest verification (independent of the content inventory)
-    entries              93
-    problems             1 ['HASH MISMATCH PACKAGE.json']
-    files not listed     1 ['README.md']
+  --- manifest verification, performed INDEPENDENTLY of the inventory
+    entries            94
+    stale entries      0 
+    files not listed   0 
 
-  --- required-content inventory (checked SEPARATELY)
-    present  release README                       README.md
-    present  package metadata                     PACKAGE.json
-    present  the accepted ROM                     jrpg-engine-demo.nes
-    present  build manifest / toolchain identity  jrpg-engine-demo-manifest.json
-    present  SHA-256 manifest                     SHA256SUMS.txt
+  **THIS CHECK FOUND TWO REAL DEFECTS AND THEY ARE RECORDED, NOT JUST
+  FIXED.** The manifest was written BEFORE `PACKAGE.json`, so its entry
+  for that file carried the PREVIOUS run's hash, and the filter covered
+  only .nes/.png/.json -- so `README.md`, which carries the Executive
+  validation record, was never checksummed at all. Measured across
+  every package this tool has produced:
+
+    release-m2f1-candidate       stale []  unlisted ['PACKAGE.json', 'README.md']
+    release-m2f2-candidate       stale ['PACKAGE.json']  unlisted ['README.md']
+    release-m2f2-candidate-r2    stale ['PACKAGE.json']  unlisted ['README.md']
+
+  Those are PROTECTED records and are deliberately NOT regenerated --
+  §7 forbids overwriting them and §5 forbids editing historical
+  archives to correct descriptive discrepancies. Their ROM entries are
+  correct and verified; what is stale is a metadata file's hash and
+  what is missing is the prose's.
+
+  --- required-content inventory, checked SEPARATELY
+    present  release README
+    present  package metadata
+    present  the accepted ROM, copied byte-for-byte
+    present  build manifest and pinned toolchain
     present  production-source identity
     present  ROM identity
     present  PRG identity
@@ -22,10 +41,13 @@ F -- FINAL RELEASE PACKAGE (022-E.5 §7)
     present  Executive validation record
     present  technical acceptance summary
     present  known limitations
-    present  controls and usage
+    present  practical controls and usage
     present  pending-closure status
-    present  attributable framebuffer captures: 90
+    present  SHA-256 manifest
+    present  attributable framebuffer captures: 90, each attributed by the rom_sha256 its own run recorded
 
-  ROM in the package  943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
-  bytes               786448
-  byte-for-byte equal to build/jrpg-engine-demo.nes: True
+  ROM    943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+  bytes  786448
+
+  PROTECTED, UNCHANGED: release-m2f2-candidate (4e186eeb...),
+  release-m2f1-candidate (d0f4dab7...) and every historical release.

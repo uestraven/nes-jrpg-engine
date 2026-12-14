@@ -888,3 +888,197 @@ authorisation to implement corrective changes now.**
 **And `CLAUDE.md`, which carries the project's accumulated defect lessons.**
 Most of what is in this document is there in compressed form; the ones that cost
 the most to learn are about **disbelieving a passing test**.
+
+---
+
+## 10. M2-F.2 — initiative and individual turn progression (ACCEPTED)
+
+> **Technical production acceptance granted; Executive functional validation
+> PASSED 13/13 with no observations; pending final Headquarters
+> administrative closure.** Accepted artifact
+> **`943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b`**,
+> production-source revision
+> **`57c52aa83a7760ae4b841c4df23a2ddd67ea6adf`**. The full record is
+> `M2F2_CLOSURE.md`; the living descriptions are `BATTLE_SCENE.md` §9 and
+> `BANKED_EXECUTION.md` §11.
+
+### 10.1 What M2-F.2 delivers
+
+**Who acts, in what order, and when the round ends — and nothing else.** There
+is still **no combat mechanic**: no damage, healing, status processing, enemy
+behaviour, victory, defeat, reward or drop. `bt_ehit` is still written and
+never read.
+
+| delivered | where |
+|---|---|
+| a seeded generator and an unbiased range sampler | `combat_sched.s`, bank 5 |
+| an initiative roll and tie key per eligible combatant | `roll_one` |
+| a sorted turn order and per-turn actor publication | `build_order`, `do_select` |
+| round progression with one turn per eligible combatant | `complete_turn` |
+| input ownership gated on the scheduled actor | `cb_sync_actor`, bank 4 |
+| diagnostic transition authority, MENU-only | `cb_diag_request`, bank 4 |
+| runtime logical-sample accounting | `rng_calls`, two `inc` in `roll_one` |
+
+### 10.2 LOCKED: the initiative arithmetic and tie-breaking
+
+**Do not re-derive these. They are qualified exhaustively and a change
+invalidates that evidence.**
+
+* **Generator: xorshift32 `(8, 9, 23)`**, in that order — `x ^= x<<8;
+  x ^= x>>9; x ^= x<<23`. **Not** the textbook `(13,17,5)`.
+* **Spread** = `clamp(agility >> 1, 4, 48)`; the bound `n = spread + 1`.
+* **Initiative** = `agility + roll`, **saturating at 255**, then
+  `− (spread >> 1)`, **floored at 1**. Qualified over all **65,536**
+  `(agility, raw byte)` pairs: 5,880 saturate, 514 floor.
+* **Range mapping** is rejection-based: a power-of-two bound takes the
+  **unconditional** mask path; otherwise the threshold is
+  `256 − (256 mod n)` and a byte at or above it is **rejected**. Retry budget
+  **four per invocation**; exhaustion **suspends** the sample. Qualified over
+  **12,032** `(bound, byte)` pairs on the real routine.
+* **Order comparator** (`before`): initiative **descending**, then the tie key
+  **descending**, then the slot index **ascending**. The tie key is a
+  full-byte sample, unrestricted.
+* **Roll budget: at most two combatants per invocation**, counted at
+  `roll_one`'s entry address.
+
+### 10.3 Round and turn progression, eligibility, ownership, freshness
+
+* Stages are packed into `cb_turn` as `(stage << 4) | cursor`:
+  `INIT $00 · ROLL $10 · SORT $20 · SELECT $30 · ACTIVE $40`. The **fixed
+  bank** compares against `CB_STAGE_ACTIVE` and does not enter bank 5 above
+  it — that conditional dispatch is part of the contract, not an
+  optimisation.
+* **Eligibility keeps six independent meanings** (`LIVE`, `ENEMY`, `ALIVE`,
+  `DEFEND`, `ACTED`, `FLED`, `REVIVED`), qualified over all 256 flag values.
+  **An absent slot has LIVE and ALIVE both clear, so those two checks are not
+  independent on real data** — that is why all 256 are driven.
+* `cb_order` holds **eligible slot indices only**, sentinel-filled with `$FF`.
+  Both order-index bounds matter and **each masks the other**: removing one
+  changes nothing observable.
+* **An in-range actor that the order does not name is the dangerous case**, not
+  an out-of-range one. S12 exists because S6 could not see it.
+* **Completion freshness:** `complete_turn` compares `act_actor` against
+  `anm_subject` and **rejects a mismatch rather than migrating it**. A forged
+  claim consumes nobody's turn.
+* **`both_sides_live` holds the round when one side has no living combatant**,
+  bounded, consuming no RNG, publishing `$FF` — and **it is not victory**.
+* **Enemy turns are a placeholder with no timer.** `cb_sync_actor`'s enemy arm
+  releases the stage in the same invocation it observes an enemy actor;
+  measured at **1–4 frames (17–67 ms, mean 2.1 frames)** over 32 observed
+  enemy turns. A player perceives no pause.
+
+### 10.4 Runtime logical RNG accounting
+
+**`rng_calls` counts COMPLETED LOGICAL SAMPLES, modulo 256** — one initiative
+range sample and one full-byte tie sample per combatant **eligible at round
+initialization**, so a full eight-combatant round advances it by **exactly
+16** and it wraps every sixteen rounds.
+
+* **A rejection is not a sample.** The counter is incremented *past* the
+  acceptance branch, so rejected draws, exhausted budgets and suspended
+  slices increment nothing; a resumption counts **once**, on completion.
+* **Lifetime:** battle entry clears it (`init_scalars`); a **formation
+  replacement preserves it** and the new round adds to it; an
+  **environment-only change preserves it exactly**.
+* **Nothing else may write it.** It is two `inc rng_calls` in `roll_one`,
+  6 bytes of bank 5, 12 cycles per completed pair.
+* **It is not a raw-draw counter**, and a test that reads it as one will be
+  wrong by the rejection rate.
+
+### 10.5 Diagnostic and maintenance authority
+
+* `cb_diag_request` is the **one definition** of START, SELECT and
+  `B + SELECT`, and all three are honoured **only while `bt_phase` is the
+  command menu**. That scope predates M2-F.2 — `bt_input`'s menu arm had it
+  at `6571598` — and must not be widened.
+* `cb_initialize`'s three paths are the maintenance contract: **entry**
+  establishes everything, a **formation replacement** re-establishes the four
+  enemy slots only, an **environment change writes nothing at all**. It
+  compares nothing and rewrites unconditionally; the rejected alternative —
+  comparing `(definition id, slot presence)` — carries a wounded creature
+  forward under a fresh one's identity.
+* **An input edge is consumed on the common path**, because one video frame
+  can carry **two** logical battle-loop iterations.
+
+### 10.6 Presentation integration
+
+* The scheduled actor reaches the screen through `bt_actor`, which the
+  inherited name highlight and ready displacement already read — **zero
+  additional presentation state**.
+* **The highlight follows the actor by two frames**: the 48-byte name redraw
+  goes through `stream_queue_bytes` and the NMI drains it in the next vertical
+  blank. That is a rendering-pipeline boundary, not latency to remove.
+* **Bank 4's entire authority is the completion claim and the stage release** —
+  measured write ledger `{anm_subject: 9, cb_turn: 18}`, with **zero** writes
+  to `act_actor`, `cb_flags` or `rng_state`.
+* **The manual actor cycle is retired.** LEFT/RIGHT no longer change who acts;
+  the gesture is inert by construction and a test asserts it cannot alter
+  ownership.
+
+### 10.7 Final memory and execution contracts
+
+| | |
+|---|---:|
+| Bank 4 / Bank 5 / Bank 63 world code | 2,773 / **1,562** / 4,305 B |
+| cumulative fixed-bank draw (ceiling 83) | **78 B**, 5 protected and unspent |
+| zero page / BSS / committed RAM | 166 / 694 / 1,628 B |
+| unallocated RAM · reservation draw · surplus | 420 B · 105/124 · **13 B** |
+| combat overlay | **235/288 B**, 53 spare |
+
+**M2-F.2 added no permanent RAM of any kind** — its working state is eleven
+`=` aliases over `cmb_a` and `cmb_prod`, which M2-F.1 established. CHR is
+byte-identical to M2-F.1's.
+
+Execution: **far-call nesting depth 1** (nesting remains forbidden), **one
+scene call per logical iteration** in every workload class, **two far calls
+per frame** at most, **stack 23/256**, **queue 66/84 at NMI entry**, **zero
+missed deadlines**, **water-vblank minimum 109 cycles** with the **100-cycle
+escalation threshold retained**. All sampled, none transferable.
+
+### 10.8 The protected regression baseline
+
+**1,432 test identities.** The 1,430 M2-F.2 inherited plus the two targeted
+accounting tests; **nothing was removed**, and the one B1 semantic replacement
+from 022-E.3-R is Headquarters-approved and preserved.
+
+### 10.9 Accepted qualification limitations
+
+1. **Controlled-seed equivalence extends through initial actor publication**,
+   not complete multi-round execution.
+2. **D03 (ROUND_SORT) is qualified instrumented**, not authentically — the
+   stage does not survive to a frame boundary an unmodified controller edge
+   can reach. D04 is the authentic corroboration.
+3. **`index_bounds` cannot discriminate authentically**; its defect needs an
+   injected order entry and its discrimination lives at S12.
+4. **The readiness predicate exists in two harness copies**, because
+   `harness.lua` was outside the authorized file list.
+5. **Sampled cycle figures are not proven bounds** — the costliest bank-5
+   invocation measured 2,975 against a calculated worst of 4,062.
+6. **Simultaneous production text rendering and world streaming remains
+   unqualified** and unauthorised.
+
+### 10.10 Deferred combat functionality, and what M2-F.3 depends on
+
+**Nothing below is authorised, and M2-F.3 design has not begun.**
+
+| deferred | note |
+|---|---|
+| action resolution and damage | the `act_*` singletons exist and are cleared; nothing resolves |
+| healing, status processing | the status bytes exist and nothing reads them |
+| functional enemy AI | `cb_ai` is stored and **nothing dispatches on it** |
+| victory, defeat, outcomes | `cb_outcome` exists and is required to stay 0 |
+| rewards and drops | M2-F.6 |
+| the visual damage reaction | `bt_ehit` retained, unread |
+| every numerical balance parameter | needs Headquarters authorisation |
+
+**Dependencies a successor inherits:** the locked arithmetic of §10.2; the
+stage encoding and its fixed-bank comparison; the completion-freshness
+comparison; the accounting contract of §10.4, which any new RNG consumer must
+either respect or explicitly extend; the MENU-only diagnostic scope; and the
+**19 bytes of permanent RAM headroom** left in the reservation.
+
+**Outstanding project-level risks, unchanged in kind:** internal RAM is the
+binding resource, the vertical-blank margin is **109 cycles** with an audio
+driver the obvious next claimant, and fixed PRG bank capacity remains
+fragmented. The publication-authorization gate is **procedural, not
+technical**, and no revision is authorized for publication.
