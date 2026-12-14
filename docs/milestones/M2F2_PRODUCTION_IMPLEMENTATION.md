@@ -1472,7 +1472,7 @@ a verdict that is not one of PASS, FAIL or BLOCKED.
 | I06 | Nonzero fallback and qualification override established | **PASS** | R3; `HostSchedulerDiscipline`; `qualify_seed_override.py` |
 | I07 | Actual mapper exhaustive qualification | **PASS** | R2 — **12,032** pairs, 0 wrong |
 | I08 | Rejection exhaustion and resumption | **PASS** | S2 — suspended with the cursor unmoved, resumed to the modelled value |
-| I09 | Logical RNG accounting and wrap | **PASS** | R5; S8 (no RNG consumed in the hold) |
+| I09 | Logical RNG accounting and wrap | **PASS** | **CORRECTED BY 022-E.3-R2.** Previously reported PASS on *R5; S8 (no RNG consumed in the hold)* -- and neither establishes it: R5 is the FRAME counter's wrap into the seed and S8 is the empty hold, while `rng_calls` itself was dormant. Now RC01-RC07 (16 per eight-combatant round, sparse populations, rejections free, suspension, resumption, modulo-256 wrap, the empty hold), RC09/RC10 (lifetime) and RC14. `M2F2_RNG_ACCOUNTING_CORRECTION.md` §8 |
 | I10 | Candidate A signed arithmetic and saturation | **PASS** | S1 — **65,536** pairs, 5,880 saturating high, 514 floored |
 | I11 | Eligibility and sparse population handling | **PASS** | S4 (all 256 flag values), S10 (holes, KO) |
 | I12 | Compact order and strict comparator | **PASS** | S5, S9 (exact ties broken by tie key then slot) |

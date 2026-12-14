@@ -195,3 +195,205 @@ and the per-item ROM identity is recorded per item.
 execution.** The module-level evidence in §4 is labelled as what it is:
 production routines under a host CPU model with a stubbed generator, which is
 how a rejection can be forced at all.
+
+---
+
+## 6. Work package G — resources and timing, re-derived from the corrected build
+
+### 6.1 Resources
+
+| resource | protected position | measured | |
+|---|---:|---:|---|
+| Bank 63 world code | 4,305 B | **4,305 B** | unmoved |
+| Cumulative fixed-bank consumption | 78 B | **78 B** | unmoved |
+| Protected unused fixed-bank bytes | 5 B | **5 B** | unspent |
+| Bank 4 | 2,773 B | **2,773 B** | unmoved |
+| Zero page | 166 B | **166 B** | unmoved |
+| BSS | 694 B | **694 B** | unmoved |
+| Committed internal RAM | 1,628 B | **1,628 B** | unmoved |
+| Physically unallocated RAM | 420 B | **420 B** | unmoved |
+| Permanent reservation draw | 105/124 B | **105/124 B** | unmoved |
+| Protected unreserved RAM surplus | 13 B | **13 B** | untouched |
+| Combat overlay | 235/288 B | **235/288 B** | unmoved |
+| Protected overlay surplus | 53 B | **53 B** | unmoved |
+| CHR | existing allocation | `c14cf5ea…` | **byte-identical** |
+| **Bank 5** | **the only authorized consumption** | **1,562 B** | **+6** |
+
+`resource_report.py`'s verdict is **HELD**. **No new RAM, zero page, overlay
+field or CHR byte of any kind.**
+
+**The incremental cost, attributed narrowly:**
+
+| | |
+|---|---|
+| code | **6 bytes** — two `inc rng_calls`, 3 bytes each, absolute addressing |
+| execution, derived | 6 cycles each: **12 per completed combatant sample pair**, 96 per full eight-combatant round, at most 24 per roll invocation (its budget is two combatants) |
+| execution, **measured** | the costliest bank-5 invocation moved **2,951 → 2,975 = +24**, which is exactly two pairs; the mean moved 1,029 → 1,036 |
+
+Two records the authorized bytes invalidated were corrected rather than
+relaxed: `config/engine-demo.json`'s bank-5 role string now states 1,562 **and
+keeps 1,556 as the prior figure**, and the production-control anchor test
+scans the third driver. `prg_bank_roles` reaches no generated source — verified
+by rebuilding: the ROM is byte-identical after the edit.
+
+### 6.2 Execution invariants, requalified
+
+Measured over **900 battle frames**, every cycle charged to one bucket by the
+stack pointer at entry; buckets sum to the frame in **900 of 900**.
+
+| invariant | measured | previous candidate |
+|---|---|---|
+| mapper and bank ownership | R6 transitions paired: `4→0` 899 / `0→4` 898, `0→5` 95 / `5→0` 95 | identical |
+| far-call nesting | **peak depth 1** | 1 |
+| far calls per frame | worst **2**, frames above the bound **0** | identical |
+| scene calls per logical iteration | **1**, every class | identical |
+| phase-sensitive dispatch | bank 5 entered only below `CB_STAGE_ACTIVE` | identical |
+| NMI isolation | **0** mapper writes, no window read | identical |
+| stack high-water | **23 of 256** | 23 |
+| queue occupancy at NMI entry | **66 of 84** | 66 |
+| complete VRAM queue drainage | **0** partial drains across 1,308 sampled vblanks | 0 |
+| complete-frame deadlines | **`missed_count` delta 0** | 0 |
+| worst ACTIVE cycles | **11,566**, margin 18,214 against 29,780 | 11,551 (**+15**) |
+
+### 6.3 Water vertical-blank timing
+
+| workload | rendering-enabled R0 writes | outside vblank | minimum remaining | partial drains |
+|---|---:|---:|---:|---:|
+| production route | 734 | **0** | 113 | 0 |
+| synthetic state 0 | 184 | **0** | 113 | 0 |
+| synthetic state 1 | 191 | **0** | 115 | 0 |
+| **synthetic state 9** | 199 | **0** | **109** | 0 |
+| total | **1,308** | **0** | **109** | **0** |
+
+**Identical to the previous candidate, and the reason is structural**: the
+correction adds bytes inside bank 5, and bank 62 and bank 63 — where the NMI
+handler and `water_tick` live — are byte-for-byte unmoved, so nothing that
+decides this margin relocated. **109 is above the 100-cycle escalation
+threshold, so no binding timing escalation arises**, and it remains a
+**sampled minimum, not a transferable allowance**: the previous candidate's
+margins are not treated as carried forward, they are re-measured here.
+
+---
+
+## 7. Work package F — regression and negative-control impact
+
+### 7.1 Identity reconciliation
+
+| | |
+|---|---|
+| protected baseline | **1,430** |
+| discovered | **1,432** |
+| added | **2** — `EmulatedCombatRngAccounting.test_a_battle_entry_samples_every_eligible_combatant_twice` and `…test_a_completed_round_leaves_a_whole_number_of_sample_pairs` |
+| removed | **0** — every one of the protected 1,430 identities is present |
+| duplicated | **0** |
+
+§8 permits additional targeted accounting tests with explicit identity
+reconciliation; these are them, and the authorized B1 replacement from
+022-E.3-R is preserved. Their expectation is derived from `cb_flags`, never
+from the counter.
+
+### 7.2 Impact assessment
+
+**What the correction can affect, mechanically:** two instructions inside
+`roll_one`, which move every later bank-5 address by 6 and advance one byte of
+the combat overlay. Nothing in a fixed bank moved; no RAM declaration moved;
+no CHR byte moved.
+
+| area | impact | disposition |
+|---|---|---|
+| NC01–NC29 | the module-level objectives are reconciled through `qualify_production_rng.py` and `qualify_production_scheduler.py` | **re-executed on the corrected module: 5/5 and 12/12** — newly executed evidence |
+| eleven supplemental production controls | their patches target routines the correction does not touch, and none asserts `rng_calls` | three **re-executed** (RC12's new control plus the two below); the remainder **retained with the rationale** that the correction adds no branch and changes no value they assert. **Their evidence is against `4e186eeb…` and is historical, not newly executed** |
+| RNG and initiative qualification | directly in scope | **re-executed**: R1–R5 5/5 (12,032 exhaustive mapper pairs), S1 65,536 exhaustive initiative pairs |
+| scheduler progression | directly in scope | **re-executed**: S2–S12 12/12 |
+| completion freshness | S11/S12 | **re-executed** |
+| input ownership | unaffected by a counter | retained; the Mesen battle item's readiness checks re-executed against the corrected ROM |
+| diagnostic authority | unaffected | retained with rationale; the MENU-only scope is re-exercised by the corrected combat item |
+| environment preservation | **directly in scope** — the counter is now part of what must be preserved | **re-executed and STRENGTHENED**: `env-rng-preserved` asserts strict equality |
+| formation replacement | **directly in scope** — lifetime semantics | **re-executed**: four `form*-rng-accounting` checks |
+| presentation integration | **directly in scope** — RC08 | **re-executed**: `qualify_presentation_isolation.py` 2/2, bank-4 ledger `{anm_subject: 9, cb_turn: 18}`, **0** `rng_state` writes from bank 4 |
+
+---
+
+## 8. Explicit dispositions: QF05, QF16 and I09
+
+### I09 — "Logical RNG accounting and wrap"
+
+**It was reported PASS on evidence that did not establish it, and that is the
+defect.** The implementation matrix cited **R5** and **S8**. R5 is the *frame
+counter's* wrap into the seed — `$00FE`, `$00FF`, `$0100`, `$FFFF` producing
+the expected seed pairs — and S8 is the empty-population hold consuming no
+RNG. Neither says anything about **completed logical samples**, and the
+counter the contract names was **dormant**: `cb_initialize` cleared it and
+nothing in `combat_sched.s` wrote it. A matrix row can be true of its evidence
+and false of its requirement; this one was.
+
+| | |
+|---|---|
+| **previous verdict** | PASS, on R5 and S8 |
+| **what was actually missing** | the runtime producer for `rng_calls` — the accounting contract of `M2F2_ARCHITECTURE_PROPOSAL.md` §4.4 had no implementation |
+| **now** | **PASS**, on RC01 (16 per eight-combatant round), RC02 (sparse populations), RC03 (rejections free), RC04/RC05 (suspension and resumption), RC06 (modulo-256 wrap), RC07 (the empty hold), RC09/RC10 (lifetime), RC14 (independent emulator) |
+| evidence | `evidence/m2f2-rng-accounting-correction/D_rc01_rc11.txt`, `E_mesen_run2.txt` |
+
+### QF05 — RNG and unbiased sampler correctness
+
+The sampler's correctness was and is established exhaustively — R2's 12,032
+(bound, byte) pairs on the real routine and S1's 65,536 initiative pairs, both
+**re-executed on the corrected module**. What QF05 lacked was the
+**consumption protocol** the architecture made part of the RNG design: a
+counter whose value is an oracle for how many logical samples a scenario
+consumed. **PASS**, now with that protocol implemented and qualified, and with
+the controlled-seed comparison establishing that the correction changed no RNG
+value, no acceptance decision and no branch.
+
+### QF16 — remaining implementation acceptance conditions
+
+**PASS.** I01–I42 are reconciled with I09's row corrected and its original
+verdict and evidence preserved beside it. P01–P11 are retained; none is
+affected by a counter that nothing read, and the two touching the RNG — the
+seed procedure and the rejection budget — are re-executed above. **The
+previous candidate `4e186eeb…` remains the artifact every piece of retained
+historical evidence describes, and it is preserved, not overwritten.**
+
+---
+
+## 9. Evidence-impact ledger
+
+| evidence | status against the corrected candidate |
+|---|---|
+| `qualify_production_rng.py` R1–R5 | **re-executed**, 5/5 |
+| `qualify_production_scheduler.py` S1–S12 | **re-executed**, 12/12 |
+| `qualify_rng_accounting.py` RC01–RC07, RC11 | **new**, 8/8 |
+| `qualify_presentation_isolation.py` | **re-executed**, 2/2 |
+| the three Mesen items | **re-executed**, 3/3, 1,181 checks |
+| RC12 counter-removal control | **new**, discriminating, both halves |
+| complete regression gate | **re-executed**, see §7 |
+| complete-frame accounting | **re-executed**, 900 frames |
+| water-vblank sweep | **re-executed**, 1,308 writes |
+| resource ledger | **re-derived** from the corrected link |
+| 022-E.3 work packages A–D evidence | **retained historical evidence against `4e186eeb…`**, applicable because the correction adds two instructions in bank 5 and moves nothing those checks read. It is **not** newly executed and is not presented as such |
+| 022-E.3-R reconciliation evidence | **superseded for the combat item only** (its 1,172-check run is against `4e186eeb…`); the battle and overlay items are re-executed here |
+| the eight remaining production controls | **retained historical evidence**, with the rationale in §7.2 |
+
+---
+
+## 10. Remaining defects, limitations and assumptions
+
+1. **`rng_calls` is one byte and wraps every sixteen full rounds.** That is the
+   approved contract, not a defect — but a qualification that wants an
+   absolute consumption total across a long battle must track the wraps
+   itself.
+2. **The sampled cycle figures are not proven bounds.** The costliest bank-5
+   invocation measured 2,975 against a calculated worst of 4,062; the
+   difference is retries that did not occur.
+3. **The water margin is 109 cycles, re-measured, and is a sampled minimum.**
+   Re-measure after any change that moves bank 62 or 63 code.
+4. **The readiness predicate still exists in two harness copies**, and
+   `harness.lua` remains outside the authorized file list.
+5. **`index_bounds` still cannot discriminate authentically** — its defect
+   needs an injected order entry; discrimination is retained at S12.
+6. **The publication gate remains procedural**, and no revision is authorized
+   for publication.
+7. **No combat mechanic exists.** No damage, healing, status processing, enemy
+   behaviour, victory, defeat, reward or drop. The counter corrected here
+   records how many random samples the *schedule* consumed, and nothing
+   consumes a random value for any other purpose.
