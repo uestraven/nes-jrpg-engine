@@ -1,0 +1,35 @@
+R9 -- SUPPLEMENT ARCHIVE IDENTITY (022-E.3-R §11)
+
+  path      /local/home/paulcoh/workplace/m2f2-reconciliation-review-8c527bc.zip
+  size      1360790 bytes
+  SHA-256   93d7c39d527a5540bf8ecb2862bc8ce4df91fd25f783f7934b9bdce84540752b
+  built at  8c527bc (the revision whose tree it contains)
+
+  verification, performed TWICE and differently:
+    manifest   272 entries, every one verified after a CLEAN EXTRACTION, 0 problems
+    inventory  36 of 36 required deliverables present, checked against the
+               deliverable list rather than against the manifest alone
+
+  contents by area:
+    MANIFEST.txt                                      1 file(s)
+    Makefile                                          1 file(s)
+    build/jrpg-engine-demo-manifest.json              1 file(s)
+    build/jrpg-engine-demo.map                        1 file(s)
+    config/engine-demo.json                           1 file(s)
+    docs/PUBLICATION_AUTHORIZATION.md                 1 file(s)
+    docs/milestones                                   4 file(s)
+    evidence/m2f2-production                         34 file(s)
+    evidence/m2f2-qualification                      33 file(s)
+    evidence/m2f2-qualification-reconciliation      117 file(s)
+    release-m2f2-candidate/PACKAGE.json               1 file(s)
+    release-m2f2-candidate/README.md                  1 file(s)
+    release-m2f2-candidate/SHA256SUMS.txt             1 file(s)
+    src/world                                         7 file(s)
+    tests/support.py                                  1 file(s)
+    tests/test_emulated_battle.py                     1 file(s)
+    tests/test_emulated_combat.py                     1 file(s)
+    tests/test_emulated_scheduler.py                  1 file(s)
+    tests/test_host_gate_runner.py                    1 file(s)
+    tests/test_host_world.py                          1 file(s)
+    tools/                                           63 file(s)
+    TOTAL                                           273 file(s)
