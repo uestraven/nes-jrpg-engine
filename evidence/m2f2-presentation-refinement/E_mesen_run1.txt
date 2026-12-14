@@ -1,0 +1,50 @@
+ROM BEFORE  a2bb55d30ff5a2fdf7ab83d89e368ee8b8a7a334a6fa4ce6ce559a9f89e5838b
+[world-overlay] authentic: exit 0 (all assertions passed), 58 checks, 0 failed, 6.0s
+   blob overlay-battle-composed: 3690 bytes crc32=DA7C0013
+   blob overlay-battle-recomposed: 3542 bytes crc32=B3766653
+   blob overlay-explore-after-streaming: 3283 bytes crc32=C6E74F8A
+   blob overlay-explore-east-clamp: 2475 bytes crc32=E15A98B4
+   blob overlay-explore-restored-first-frame: 2475 bytes crc32=E15A98B4
+[world-battle] authentic: exit 0 (all assertions passed), 189 checks, 0 failed, 4.4s
+   blob battle-cavern-colossus: 3609 bytes crc32=5E40E17D
+   blob battle-cavern-grubs: 3556 bytes crc32=9D905814
+   blob battle-cavern-mixed: 3702 bytes crc32=0938BDB1
+   blob battle-cavern-warden: 3589 bytes crc32=6197881D
+   blob battle-meadow-colossus: 3798 bytes crc32=FEA79F2F
+   blob battle-meadow-grubs: 3652 bytes crc32=27C05AC0
+   blob battle-meadow-mixed: 3838 bytes crc32=AF96055F
+   blob battle-meadow-warden: 3754 bytes crc32=1A99D510
+   blob battle-menu: 3695 bytes crc32=8022AADA
+   blob battle-returned: 3989 bytes crc32=1E6C358C
+   blob battle-targeting: 3707 bytes crc32=6273A24F
+   blob iface-ability: 3589 bytes crc32=0AB32710
+   blob iface-all-ally: 3747 bytes crc32=9FC6C1B3
+   blob iface-all-enemy: 3667 bytes crc32=DB3F7C5F
+   blob iface-animation: 3613 bytes crc32=3CFFCB15
+   blob iface-command-briar: 3675 bytes crc32=C3F1600D
+   blob iface-command-rowan: 3667 bytes crc32=A6C81505
+   blob iface-command-sable: 3652 bytes crc32=27C05AC0
+   blob iface-command-wren: 3712 bytes crc32=7C98ED3F
+   blob iface-restored: 3679 bytes crc32=FB5E75BE
+   blob iface-single-again: 3701 bytes crc32=87F06209
+   blob iface-single-only-cursor: 3701 bytes crc32=87F06209
+   blob iface-target-ally: 3701 bytes crc32=87F06209
+   blob iface-target-colossus: 3807 bytes crc32=6B79D5AD
+   blob iface-target-small: 3705 bytes crc32=8BA1FD65
+   blob iface-target-warden: 3738 bytes crc32=8FD679EC
+[world-combat] authentic: exit 0 (all assertions passed), 934 checks, 0 failed, 1.8s
+   blob combat-animation: 3491 bytes crc32=3DEF30A2
+   blob combat-entry: 3705 bytes crc32=638E7C13
+   blob combat-environment-changed: 3531 bytes crc32=A3D5E024
+   blob combat-exploration: 3962 bytes crc32=36411F3D
+   blob combat-exploration-restored: 3963 bytes crc32=F1091F1F
+   blob combat-formation-0: 3542 bytes crc32=B3766653
+   blob combat-formation-1: 3702 bytes crc32=0938BDB1
+   blob combat-formation-2: 3589 bytes crc32=6197881D
+   blob combat-formation-3: 3609 bytes crc32=5E40E17D
+   blob combat-targeting: 3550 bytes crc32=D3A81C2B
+
+3 items, 1181 checks, 0 items failed
+summary written to build/evidence/qualification-summary.json
+qualify exit 0
+ROM AFTER   a2bb55d30ff5a2fdf7ab83d89e368ee8b8a7a334a6fa4ce6ce559a9f89e5838b

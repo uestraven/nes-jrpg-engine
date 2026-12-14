@@ -46,6 +46,14 @@ RUN_ID = os.getpid()
 #: §6 requires both halves for RC12: the accounting assertion must fail and
 #: the unaffected RNG and scheduler assertions must execute and pass.
 CONTROLS = {
+    # PR -- 022-E.7 §8: restoring the retired displacement must FAIL the new
+    # resting-position qualification, and the unaffected playback and
+    # scheduler assertions must still pass.
+    "ready_displacement": (
+        "break_prod_ready_displacement.py", "world", "world-battle",
+        "iface-resting-position",
+        "the automatic active-turn forward displacement put back",
+        ["qualify_production_rng.py", "qualify_production_scheduler.py"]),
     # RC12 -- 022-E.3-R2 §6
     "rng_accounting": (
         "break_prod_rng_accounting.py", "world", "world-combat",
