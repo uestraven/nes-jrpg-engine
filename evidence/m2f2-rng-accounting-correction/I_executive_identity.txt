@@ -1,0 +1,35 @@
+022-E.4 -- MANDATORY IDENTITY VERIFICATION
+==========================================================================
+
+  production-source revision (full 40)
+    57c52aa83a7760ae4b841c4df23a2ddd67ea6adf
+    dated 2026-12-14 20:31:19 +0000
+    feat(m2f2): rng_calls counts completed logical samples
+
+  packaged ROM
+    path     /local/home/paulcoh/workplace/jrpg-engine/release-m2f2-candidate-r2/jrpg-engine-demo.nes
+    size     786448 bytes
+    sha256   943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+    required 943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+    MATCH    YES
+    byte-identical to build/jrpg-engine-demo.nes: YES
+
+  subsequent production-source modifications
+    src/, Makefile, assets/ since 57c52aa: 0 change(s)
+    config/: ONE change, prg_bank_roles["5"], a human-readable bank-role
+             string updated from 1556 to 1562 bytes. It reaches no
+             generated source and no manifest field -- verified by
+             rebuilding after the edit and by a clean isolated build of
+             the current revision, both of which produce the SAME ROM,
+             PRG and CHR (H_reproduction.txt)
+
+  protected artifacts
+    main                        e1b17584b4de61463b1fab829e3db07bc40af694
+    M2-F.1 ROM                  d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe
+    previous M2-F.2 candidate   4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85
+    uncommitted changes in any protected package: 0
+    uncommitted in the evidence tree: 1 -- THIS FILE, which the check
+      itself was writing. No protected package or accepted record is
+      modified; a verification cannot be clean of its own output.
+
+  VERDICT: every identity check passes.
