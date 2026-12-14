@@ -8092,8 +8092,16 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
         # textual edits and therefore a script rather than a table entry. The
         # requirement is that every production control is run by SOME driver,
         # not that one driver runs them all.
+        # **AND A THIRD DRIVER JOINED THE SET IN 022-E.3-R2.**
+        # `break_prod_rng_accounting.py` is RC12's, whose discrimination is an
+        # independent-emulator item rather than a unittest selection, so it is
+        # driven by `run_reconciliation_controls.py`. The rule is unchanged --
+        # every production control must be run by SOME driver -- and adding
+        # the driver here also anchors it, which the 022-E.3-R supplement
+        # carried as an outstanding item.
         patches = set()
-        for d in ("run_production_controls.py", "run_nc_production.py"):
+        for d in ("run_production_controls.py", "run_nc_production.py",
+                  "run_reconciliation_controls.py"):
             patches |= self.driver_controls(d)[0]
             patches |= set(re.findall(r'"(break_[A-Za-z0-9_]+\.py)"',
                                       (self.TOOLS / d).read_text()))
