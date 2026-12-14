@@ -1358,22 +1358,40 @@ evidence.
 
 ### 32.1 Inventory reconciliation, by identity
 
-`evidence/m2f2-production/inventory_reconciliation.txt`.
+**BY SET DIFFERENCE OVER ACTUAL IDENTITY LISTS, not by arithmetic.** The
+baseline list is discovered from the M2-F.1 administrative closure
+(`21c4c711`) and the final list from the submitted revision; both are
+committed in full, with their difference:
+
+| file | contents |
+|---|---|
+| `evidence/m2f2-production/identities_baseline.txt` | **1,402** identities at `21c4c711` |
+| `evidence/m2f2-production/identities_final.txt` | **1,430** identities, final |
+| `evidence/m2f2-production/identity_set_difference.txt` | the difference, enumerated |
 
 | | |
 |---|--:|
-| inherited baseline | 1,402 |
-| retained unchanged in identity | **1,402** |
-| new | **28** — `test_emulated_scheduler` (15), `HostSchedulerDiscipline` (9), `HostGateSubTestOutcomes` (3), the production-driver anchor check (1) |
-| renamed | **1 retired, 1 added, net 0** — B1, approved |
-| removed | **0** |
-| **final** | **1,430**, and 1,402 + 28 + 0 = 1,430 reconciles |
+| **added** | **29**, every one listed |
+| **removed** | **1**, listed |
+| net | **+28** |
+
+**The 29 added and the 1 removed, accounted for individually:**
+
+* **28 genuinely new** — `test_emulated_scheduler` (15: `EmulatedSchedulerRound` 4, `EmulatedSchedulerActorAuthority` 4, `EmulatedSchedulerInputOwnership` 2, `EmulatedSchedulerSeed` 3, `EmulatedSchedulerRecomposition` 2), `HostSchedulerDiscipline` (9), `HostGateSubTestOutcomes` (3, the D05 correction) and `HostPythonDriverControlAnchors.test_the_production_driver_runs_every_production_control` (1).
+* **1 is the authorized B1 replacement** —
+  `EmulatedBattleActiveCharacter.test_the_retired_actor_cycle_cannot_alter_ownership`
+  added, and
+  `EmulatedBattleActiveCharacter.test_the_actor_cycles_only_through_occupied_slots`
+  is the single removal. **This supersedes the earlier framing of "28 new and
+  a rename netting zero"**: the set difference is 29 added and 1 removed, and
+  that is the authoritative statement.
 
 **35 tests changed their observation boundary or readiness WITHOUT changing
-identity**, so they are not inventory changes: 20 readiness waits, 6
+identity**, so they appear in neither list's difference: 20 readiness waits, 6
 scheduler-owned-field boundaries, 3 presentation boundaries, 1 queue boundary,
 1 `chr_r0` expectation, 1 naturally scheduled transfer and 3 seed/order
-reconciliations. Each carries a seven-field record.
+reconciliations. Each carries a seven-field record in
+`evidence/m2f2-production/assertion_change_record.md`.
 
 ## 33. Production requalification — R7
 
@@ -1427,15 +1445,15 @@ corrective work, with the evidence that closed each.
 |---|---|---|---|---|---|
 | **P01** | `cb_diag_request`'s START arm; `battle_entry.s`'s loop | `qualify_diagnostic_transitions.py` 4/4, `qualify_diag_authority.py` D07/D16, `qualify_phase_authority.py` 3/3 | emulation-verified | **SATISFIED** | a Mesen item for the exit |
 | **P02** | `cb_sync_actor`'s carry; `battle.s`'s `bcs ordinary_input` | `qualify_input_ownership.py` **8/8** at the decision instruction; control `break_integ_input_gate.py` | emulation-verified + control | **SATISFIED** | none |
-| **P03** | the common-path `pad1_new` clear | D13, D14; `HostSchedulerDiscipline`; control `break_prod_edge_on_refusal_only.py` | emulation-verified + structural | **SATISFIED** — premise measured (`bt_timer` 32, 31, **29**) | none |
+| **P03** | the common-path `pad1_new` clear | **§40's G01–G06, each requiring its named stage AND a live edge**; D13, D14; control `break_prod_edge_on_refusal_only.py` | emulation-verified (3 of 6 stages instrumented and labelled) + structural | **SATISFIED** — premise measured (`bt_timer` 32, 31, **29**) | none |
 | **P04** | `do_init`'s `both_sides_live` arm | S8; D06 (both maintenance requests in the hold) | host-driven + emulation | **SATISFIED** | state the hold as injection-reachable |
 | **P05** | `cb_seed`'s bounded double-read | R4 (NMI injected at **all 14** instruction boundaries); control `break_prod_incoherent_seed.py` | host-driven on the shipping routine | **SATISFIED** | none |
-| **P06** | bank 5 owns the actor; bank 4 adapts | `qualify_phase_authority.py` A01 (**105 `act_actor` writes, all bank 5**), L06, B1's replacement | emulation-verified | **SATISFIED** | none |
+| **P06** | bank 5 owns the actor; bank 4 adapts | A01 (**105 `act_actor` writes, all bank 5**), L06, B1's replacement, **§41's instruction-level observer in both builds** | emulation-verified | **SATISFIED** — no transient unauthorized actor on the candidate | none |
 | **P07** | `complete_turn`'s witness; the publication at `bt_anim_tick` | L01–L04, S7, `EmulatedSchedulerRecomposition` | emulation + host-driven | **SATISFIED** for all seven §9.4 demonstrations | none |
 | **P08** | `cb_sync_actor`'s `bt_actor` write | the **nametable** oracle; `qualify_presentation_pipeline.py` | emulation-verified from VRAM | **SATISFIED** | a Mesen capture of the highlight |
 | **P09** | `battle_entry.s`'s conditional dispatch | three independent assertions, each with a control | emulation, instruction level | **SATISFIED** | none |
 | **P10** | the final linked build | the linker map, frame accounting, the water sweep | host-verified + emulation-measured | **SATISFIED** | re-measure water after any bank 62/63 relocation |
-| **P11** | this document and `evidence/m2f2-production/` | the three control sets kept apart; §32.1's identity reconciliation | documentary | **SATISFIED** | none |
+| **P11** | this document and `evidence/m2f2-production/` | the four control dispositions kept apart (§42.1); the actual identity lists (§44); §44.1's stale-reference resolution | documentary | **SATISFIED** | the seven outstanding control obligations in §42.1 |
 
 ## 35. I01–I42 — the implementation acceptance matrix
 
@@ -1468,8 +1486,8 @@ a verdict that is not one of PASS, FAIL or BLOCKED.
 | I20 | Completion freshness and lifecycle invalidation | **PASS** | L01–L04; `assert_round_invalidated` |
 | I21 | Inherited command and targeting integration | **PASS** | D10, D11; `EmulatedBattleTargetMode` |
 | I22 | Accepted and rejected input-edge lifetime | **PASS** | D13, D14; the gated/bypass control pair |
-| I23 | Actual decision-boundary fixture coverage | **PASS** | every fixture records the stage and edge it met; a fixture that never meets its phase FAILS |
-| I24 | Manual actor-cycle retirement | **PASS** | B1's replacement; `manual_cycle` recorded as a prevented condition |
+| I23 | Actual decision-boundary fixture coverage | **PASS** | §40 — G01–G06 require the NAMED stage **and** a live intended edge, both recorded; the bypass build scores 3 of 9 |
+| I24 | Manual actor-cycle retirement | **PASS** | §41 — `bt_next_actor` entered **0 / 60**, unauthorized `bt_actor` values **0 / 60** clean against control; `manual_cycle` DISCRIMINATING |
 | I25 | Visible highlight and ready displacement | **PASS** | the nametable oracle; the frame 6–8 pipeline |
 | I26 | Inherited animation behavior | **PASS** | the four playback figures, consistent and distinct |
 | I27 | Formation replacement | **PASS** | `EmulatedCombatFormationReplacement` at the maintenance boundary |
@@ -1477,16 +1495,16 @@ a verdict that is not one of PASS, FAIL or BLOCKED.
 | I29 | Exit precedence and exploration restoration | **PASS** | D07, D16; `EmulatedBattleReturnLifecycle` |
 | I30 | Field ownership and scratch lifetime | **PASS** | Part I §8; `HostCombatOverlayLedger` |
 | I31 | Fixed-bank authorization compliance | **PASS** | 4,305 of 4,310; draw asserted as an EQUALITY |
-| I32 | RAM, CHR and protected reservations preserved | **PASS** | 0 new RAM; CHR `c14cf5ea…` identical; surplus 13 untouched |
+| I32 | RAM, CHR and protected reservations preserved | **PASS** | §33.2 — re-derived: ZP 166, BSS 694, committed 1,628, unallocated 420, draw **105 of 124**, surplus 13, verdict HELD; 0 new RAM; CHR `c14cf5ea…` identical |
 | I33 | Mapper and NMI invariants | **PASS** | §33; neither module names a far-call symbol |
 | I34 | Independent far-call and phase assertions | **PASS** | three assertions, three controls |
 | I35 | Complete-frame and invocation measurements | **PASS** | 600 frames, buckets summing, 0 missed deadlines |
 | I36 | Water-vblank qualification | **PASS** | 1,308 writes, 0 outside vblank, binding 109 against the 100 threshold |
-| I37 | Negative-control applicability reconciled | **PASS** | 29 of 29 plus seven production controls; anchors enforced from the gate |
-| I38 | Inherited regression inventory preserved | **PASS** | §32.1 — 1,402 retained, 28 new, 0 removed, identity-level |
+| I37 | Negative-control applicability reconciled | **PASS** | §42.1 — 16 executed discriminating, 2 prevented, 1 reused, 10 positively qualified of which **7 carry an outstanding control obligation named in the table**; **7 of 7** production controls discriminating |
+| I38 | Inherited regression inventory preserved | **PASS** | §32.1, §44 — actual identity lists and their set difference: **29 added, 1 removed**, each accounted for |
 | I39 | Implementation regression gate passed | **PASS** | §32 — 1,430/1,430, zero of everything else |
 | I40 | P01–P11 fully dispositioned | **PASS** | §34 |
-| I41 | Evidence identities and documentation reconciled | **PASS** | §25 retained; six harness investigations and every superseded oracle preserved |
+| I41 | Evidence identities and documentation reconciled | **PASS** | §25 retained; §44.1 resolves every stale reference, including this report's own RAM figures |
 | I42 | No unauthorized mechanics or repository actions | **PASS** | no §18 exclusion implemented; local commits only on `m2f-combatant-state`; `main` unchanged; no tag, no publication |
 
 **Derived totals** (`evidence/m2f2-production/acceptance_matrix_totals.txt`):
@@ -1582,3 +1600,209 @@ identity.
 Part I §24's six stand. The diagnostic-selector question it raised as item 4
 is **closed by D02**: the selectors are authorized in the scheduler's own
 phases and rejected during playback, entry, exit and maintenance.
+
+---
+
+# PART III — the 022-E.2 independent-review evidence supplement
+
+> Five targeted reconciliations. **No production source changed**, so §6's
+> condition applies: the complete 1,430/1,430 gate result stands and the
+> corrected qualification tools are qualified separately below.
+
+## 40. Input-stage qualification — §1
+
+G01–G05 asked only whether the gate had ever seen an unowned stage, so a case
+could pass on an edge delivered into a **different** unowned stage from the one
+it names. Each now requires an entry whose own `cb_turn` stage is the named one
+**and** whose `pad1_new` carries the intended edge at that instant, and
+**records both**.
+
+| | stage | classification | result |
+|---|---|---|---|
+| G01 | ROUND_INIT | **INSTRUMENTED** | PASS |
+| G02 | ROUND_ROLL | AUTHENTIC | PASS |
+| G03 | ROUND_SORT | **INSTRUMENTED** | PASS |
+| G04 | TURN_SELECT | **INSTRUMENTED** | PASS |
+| G05 | enemy placeholder | AUTHENTIC | PASS |
+| **G06** | **empty-population hold** | **INSTRUMENTED** | **PASS** |
+| G07–G09 | the inherited boundary, exit and legitimate-edge cases | AUTHENTIC | PASS |
+
+**9 of 9 clean; the bypass build scores 3 of 9, failing G01–G06** — every
+stage case *and* the hold — which is what makes the qualification mean
+something (`input_ownership_control.txt`). The three that still pass are
+G07–G09, the inherited boundary, exit and legitimate-edge cases, which the
+bypass does not touch.
+
+**ROUND_INIT had to join the instrumented set, and the measurement is why.**
+An authentic edge met it **0 times in 400 frames** while **35** entries landed
+in other unowned stages — exactly the case §1 refuses to accept. It lasts one
+frame per round, like ROUND_SORT and TURN_SELECT, so it takes the approved
+method: bank-5 invocations returned from early while the stage is the target,
+writing no scheduler field and patching no instruction.
+
+**G06 is the instructive contrast.** The empty-population hold is *also*
+ROUND_INIT, but there the stage persists indefinitely because
+`both_sides_live` refuses — so the edge lands with no instrumentation of the
+stage at all, and the hold is qualified under the same ordinary-input
+rejection contract: an entry in ROUND_INIT with a live A edge, **no** interface
+field moved, and `bt_input` reached **0** times.
+
+The general unowned-stage count is retained on every case as supplementary
+coverage. **P03 and I23 are reconciled**: every fixture now demonstrably
+reaches its intended phase with the intended live input, and one that does not
+FAILS.
+
+## 41. The manual-cycle control — §2
+
+**Next-update restoration is not prevention, and the review was right to
+reject that classification.** `tools/qualify_manual_cycle.py` observes
+`bt_actor` writes at the instruction boundary in both builds:
+
+| | clean | control |
+|---|--:|--:|
+| `bt_next_actor` entered | **0** | **60** |
+| writes to `bt_actor` | **0** | **120** |
+| writes to a value the scheduler had not published **at that instant** | **0** | **60** |
+| frames where the presentation actor disagreed with the published actor | **0** | **60** |
+| `cb_turn` moved / ACTED changed | no / no | no / no |
+
+The trace is explicit: `(0, 3, 0, 4, 3)` — `bt_actor` driven from 3 to 0 while
+`act_actor` is 3, restored on the next frame, sixty times. **A transient
+unauthorized presentation actor is an unauthorized actor selection.**
+
+`manual_cycle` is now **DISCRIMINATING**, with `HostSchedulerDiscipline` added
+to its must-fail selection as directed and the composition coverage retained
+as must-pass. **Retired inputs are NOT required to enqueue zero bytes** — the
+retirement keeps the names-dirty request deliberately. **P06, I24 and the
+control disposition are reconciled.**
+
+## 42. Negative-control attribution — §3
+
+**An arbitrary exception can no longer satisfy a must-fail selection**, in
+either driver. Exactly one exception is accepted, and only as the specific
+bounded-execution assertion it is — `Sched.call`'s instruction budget, raised
+as `"<routine> did not return"` — with the routine and the workload that
+reached it recorded. Any other traceback is printed as an unexpected exception
+that **does not** satisfy the selection.
+
+**NC05, precisely.** `break_sched_nc.py NC05` replaces `build_order`'s
+`skip: inx` with `nop`, so X never advances, `cpx #CB_MAX / bcc scan` never
+exits, and the scan loops for ever. The assertion reached is
+**`cb_schedule did not return`**, during the first drive that constructs an
+order — recorded as "during the drive after S4", the check whose header had
+last printed, because each header prints only after its own drive completes.
+**No subsequent unexecuted check is credited.** The must-pass half is **S4**,
+which drives `participates` and `schedulable` directly, constructs no order,
+and is therefore independently applicable: it executed to completion.
+
+**Duplicate-order protection is reconciled separately**, as §3 requires: S5
+asserts the order holds eligible indices only and S7 that no combatant is
+consumed twice in a round. Neither can be reached on an NC05 build, which is
+why NC05's disposition is bounded execution and **not** duplicate insertion.
+
+**And the production driver had the same defect.** `qualify_manual_cycle.py`
+existed in the repository but not in the control worktree; `can't open file`
+exited non-zero and the driver read it as "failed as required" — a false
+DISCRIMINATING, caught in this supplement. It now reports **zero selected
+checks**, the way a stale key already is.
+
+### 42.1 NC01–NC29, with the four dispositions kept apart
+
+§3 forbids calling positive qualification a discriminating control, so the
+eleven ROM-reconciled objectives are listed with what actually covers them and
+whether a negative-control obligation remains outstanding.
+
+| | objectives | n |
+|---|---|--:|
+| **executed discriminating controls** on the production module | NC02–NC11, NC15, NC21–NC23, NC27, NC28 | **16** |
+| **genuinely prevented conditions**, with a measured reason | NC12 (`act_actor` cleared before a duplicate is reached), NC29 (`do_select`'s own `cpy #CB_MAX` bound) | **2** |
+| **positive ROM-level qualification, NO discriminating control** | NC01, NC13, NC14, NC16, NC17, NC18, NC20, NC24, NC25, NC26 | **10** |
+| **reused feasibility evidence** | NC19 — `break_integ_far_nesting.py` and `break_integ_far_excess.py`, both re-executed on the production candidate in R5 | **1** |
+
+**The ten in the third row carry an OUTSTANDING NEGATIVE-CONTROL
+OBLIGATION**, and naming it is the point of this table:
+
+| objective | what covers it now | obligation |
+|---|---|---|
+| NC01 zero RNG state | R3 — the fallback tested on the ASSEMBLED state, including non-zero inputs that assemble to zero | a control that removes the fallback |
+| NC13 cancelled command consumes a turn | L04 — ATTACK into TARGET, then B: no flag byte changed | a control that consumes on cancel |
+| NC14 enemy index reaches the party path | L05 — 52 frames, `bt_actor` left the party range 0 times | a control that lets it through |
+| NC16 formation replacement retains the order | `assert_round_invalidated` — sentinel order, ROUND_INIT, no actor, no ACTED | a control that skips invalidation |
+| NC17 environment change resets the order | all 235 bytes identical across service 0 | **covered** by `break_combat_newform_always_raised.py` |
+| NC18 eligible input lost or replayed | G07, G09, D13, D14 | **covered** by `break_prod_edge_on_refusal_only.py` |
+| NC20 presentation consumes RNG or advances the scheduler | A01 — 105 `act_actor` writes, all bank 5 | **covered** by `break_prod_manual_cycle.py` (§41) |
+| NC24 incorrect sort accepted because it terminates | S5, S9 | a control that splits construction from sorting |
+| NC25 out-of-range order access | S6 — 37 invalid values, 0 published | a control that removes the index guard |
+| NC26 stale completion migrates | L02, `complete_turn`'s witness | a control that collapses the witness |
+
+**Seven obligations remain outstanding** (NC01, NC13, NC14, NC16, NC24, NC25,
+NC26) and are carried into 022-E.3 rather than described as discriminated.
+
+### 42.2 The corrected production retry summary
+
+The first sweep reported **4 of 7 discriminating**. After the corrections the
+seven stand as: **6 discriminating** (`incoherent_seed`,
+`edge_on_refusal_only`, `input_gate`, `manual_cycle`, `double_scene_call`,
+`far_nesting`) **plus `far_excess`** — **7 of 7**, with no condition left in
+the "prevented" column, because `manual_cycle` moved out of it on the
+instruction-level evidence in §41.
+
+**I37 is reconciled** on that basis: 16 executed discriminating module
+controls, 2 prevented conditions, 1 reused (NC19, re-executed), 10 positively
+qualified of which **7 carry an outstanding control obligation**, and 7 of 7
+production controls discriminating.
+
+## 43. The resource ledger — §4
+
+See **§33.2**, which records the error, its cause and the re-derived figures:
+ZP **166**, BSS **694**, committed **1,628** of 2,048, unallocated **420**,
+reservation draw **105 of 124**, remaining **407**, protected surplus **13**,
+`resource_report.py` verdict **HELD**. The eight-byte difference from the
+figures first published is **M2-F.1's** `pty_res`/`pty_lck`; M2-F.2 allocates
+none of it. The +15-byte fixed-bank design and all five protected unused
+authorization bytes are preserved. **I32 is reconciled.**
+
+## 44. Identity and archive supplement — §5
+
+**§32.1 is rewritten on actual identity lists**, not arithmetic:
+`identities_baseline.txt` (1,402 at `21c4c711`), `identities_final.txt`
+(1,430) and `identity_set_difference.txt` — **29 added, 1 removed**, every one
+enumerated. The 28 genuinely new identities and the single authorized B1
+replacement are accounted for individually, and the earlier "28 new and a
+rename netting zero" framing is superseded by the set difference itself.
+
+The archive carries the final modified production sources
+(`combat_sched.s`, `combat_adapt.s`), the reconciled test files including
+`test_host_gate_runner.py` for the D05 gate-runner change, the configuration,
+the linker map and symbol evidence, every control log and script, and the
+exact revision identities. **I38, I41 and P11 are reconciled.**
+
+### 44.1 Stale references resolved
+
+| was | now |
+|---|---|
+| §9.2 and §33's RAM ledger | corrected in §33.2, with the superseded figures shown beside the actual ones |
+| §32.1's "28 new, net zero rename" | the set difference: 29 added, 1 removed |
+| Part I §24 item 4, the diagnostic-selector question | **settled by D02** |
+| `manual_cycle` as a prevented condition | **DISCRIMINATING** on instruction-level evidence (§41) |
+| NC09/NC10 as conditions that cannot arise | **predicate-level qualification** by S4's exhaustive 256-value drive |
+| "4 of 7 discriminating" | **7 of 7** (§42.2) |
+
+The five protected bytes remain protected. No new enemy presentation and no
+later combat mechanic is implemented or authorized.
+
+## 45. Production defects revealed by the corrected qualification
+
+**None.** Every correction in this supplement was to a qualification tool, a
+test's observation boundary, a control's attribution or this report's own
+figures. The production sources `combat_sched.s`, `combat_adapt.s`,
+`battle.s`, `battle_entry.s` and `world.inc` are **unchanged since the gate**,
+and the candidate remains `4e186eeb…`.
+
+**§6's condition therefore holds**: no production code and no gate-resident
+test behaviour changed, so the complete **1,430/1,430** gate result stands and
+the corrected tools are qualified separately above.
+
+> The one behavioural finding, `bt_actor` transiently holding an unpublished
+> value, exists **only on the control build**. On the production candidate it
+> is 0 writes, 0 unauthorized values and 0 frames of disagreement.

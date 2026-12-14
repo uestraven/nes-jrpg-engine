@@ -1,0 +1,16 @@
+========================================================================
+CONTROL: input_gate  (break_integ_input_gate.py)
+========================================================================
+  patch applied
+  built: world
+  [OK ] MUST FAIL tool:qualify_input_ownership.py                      1 check(s) selected, failed as required
+  [OK ] MUST PASS tool:qualify_integrated_lifecycle.py                 1 check(s) passed
+  => input_gate: DISCRIMINATING
+
+========================================================================
+SUMMARY -- READ THE PER-CONTROL HALVES ABOVE, NOT THIS LINE
+========================================================================
+  input_gate                   DISCRIMINATING
+
+  1 of 1 discriminating
+  6 retired objectives, each with a recorded reason
