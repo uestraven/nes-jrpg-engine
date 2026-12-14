@@ -1,0 +1,36 @@
+H -- REPOSITORY DISPOSITION (022-E.5 §9)
+==========================================================================
+
+  branch                 m2f-combatant-state
+  local HEAD             576349620d0fc388b5b1282bc4069a4490aebc0a
+  working tree           1 uncommitted path(s)
+
+  protected main (local) e1b17584b4de61463b1fab829e3db07bc40af694
+  protected main (req'd) e1b17584b4de61463b1fab829e3db07bc40af694
+
+  remote refs (recorded at Headquarters' direction, §9):
+    275a771427fd6c2880f5ed6cdfd3ca83469f777e	refs/heads/m2f-combatant-state
+    e1b17584b4de61463b1fab829e3db07bc40af694	refs/heads/main
+
+  preserved remote milestone revision 275a771427fd6c2880f5ed6cdfd3ca83469f777e
+  local commits ahead of that revision: 22
+
+  ADMINISTRATIVE COMMIT IDENTITIES (this assignment)
+    5445242  22:00  docs(m2f2): 022-E.4 identity verification
+    db24ef0  22:10  docs(m2f2): measure the enemy placeholder hold -- 1-4 frames, no timer
+    ef14584  22:26  docs(m2f2): closure work packages A, C, D and E
+    4b133ba  22:28  release(m2f2): the final release package, pending administrative closure
+    ad82726  22:29  fix(m2f2): the package manifest was stale for PACKAGE.json and blind to README
+    5763496  22:30  docs(m2f): the M2-F.2 handoff section
+
+  NONCONFORMANCE AND GATE: both RETAINED.
+    docs/PUBLICATION_AUTHORIZATION.md -- 275a771 recorded as published
+      without authorization; Headquarters permitted the remote state to
+      stand and did NOT retroactively authorize the push. Authorized
+      revisions: NONE.
+    tools/check_publication_authorization.py -- the pre-push gate, 6 of 6
+      self-test cases passing, installed locally. It is PROCEDURAL: it
+      cannot stop --no-verify or a push from another clone.
+
+  No main integration, no tag, no publication, no history rewriting and no
+  remote deletion was performed by this assignment.
