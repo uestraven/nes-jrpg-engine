@@ -1,0 +1,29 @@
+022-E.4 -- HOW LONG AN ENEMY PLACEHOLDER TURN ACTUALLY HOLDS THE TURN
+==========================================================================
+
+  There is NO TIMER. `cb_sync_actor`'s enemy arm releases the stage to
+  TURN_SELECT in the same invocation it observes an enemy actor, so what
+  is measured here is scheduler latency -- the release, the next
+  selection and the publication -- not a delay anyone chose.
+
+  frames sampled                      2400 (~40 emulated seconds)
+  rounds advanced                     17
+  enemy slots that took a turn        [4, 5, 6, 7]
+  enemy-turn runs observed            32
+  frames in which an enemy held it    68
+
+  hold length, frames -> count: {1: 10, 2: 13, 3: 4, 4: 5}
+  shortest 1 frame (17 ms), longest 4 frames (67 ms), mean 2.12 frames (35 ms)
+
+  **THE FIRST VERSION OF THIS MEASUREMENT WAS VACUOUS AND IS KEPT AS A
+  WARNING.** Pressing A only in the MENU phase sends ATTACK to target
+  selection and then waits there for ever: 1,800 frames produced ZERO
+  rounds, ZERO enemy turns and an apparent answer of 'an enemy never
+  holds the turn at all'. The round must actually advance before a
+  question about enemy turns means anything -- so this run asserts
+  that rounds advanced and that all four enemy slots acted.
+
+  CONCLUSION: at 1-4 frames the hold is at or below the threshold at
+  which a discrete event reads as a pause. A player sees the highlight
+  move to the next PARTY member, with no creature action in between --
+  which is correct: no enemy behaviour exists.

@@ -45,7 +45,7 @@ column; anything else is the finding.
 | 5 | **Cancellation without turn consumption.** Enter the ability list or the targeting step and press **B** to back out — repeatedly | You come back to the command list **with the same member still acting**. Cancelling never passes the turn and never skips anybody |
 | 6 | **Active-member highlight and ready-position transfer.** Watch the party's left-hand side as the turn passes | The highlight is on **exactly one** name at a time, and the member whose turn it is also steps to the **ready position**. The previous member returns. No two members are forward at once and no highlight is left behind |
 | 7 | **Existing action playback.** Confirm an action and watch it through | The same animation M2-D played, the same length. **Nothing takes damage and no number changes** — there is no damage mechanic, so the figures in the panel stay exactly where they are |
-| 8 | **Enemy placeholder progression.** When the turn passes to a creature, do nothing | The creature's turn **passes by itself** after a short pause and play comes back to a party member. The creature does not act, choose or attack — there is no enemy behaviour, only a placeholder delay. Your input does nothing during it, on purpose |
+| 8 | **Enemy placeholder progression.** When the turn passes to a creature, do nothing | **You will almost certainly see nothing at all, and that is correct.** A creature's turn is released by the scheduler in the same breath it is granted — **measured at 1 to 4 frames, about 17–67 ms, typically 2 frames** across 32 observed enemy turns — so there is no pause to watch and no timer behind it. What you should see is the highlight moving on to the next **party** member without the creature acting, choosing or attacking: there is no enemy behaviour to observe. Your input does nothing during those frames, on purpose |
 | 9 | **Continuous round progression.** Keep confirming actions, round after round, for a few minutes | It keeps going indefinitely. Every member gets a turn in each round, the order is re-rolled between rounds, and nothing stalls, repeats a member twice in one round, or stops granting turns |
 | 10 | **Environment and formation diagnostics.** Press **SELECT** to change the environment; press **B held + SELECT** to change the formation | The backdrop changes, or the creatures change, as in M2-D. A **formation** change starts a fresh round — the highlight returns to a first actor — because the combatants are different creatures. An **environment** change does not disturb the round in progress |
 | 11 | **Battle exit and exploration restoration.** Press **START** to leave, then walk around | Exploration comes back as you left it: same map, same position, same facing, water still animating. Leaving works from the command list |
@@ -84,9 +84,9 @@ mechanism working, not a balance decision.
 | ROM | `jrpg-engine-demo.nes` |
 | **SHA-256** | `943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b` |
 | production-source revision | `57c52aa` |
-| package revision | `0bf9ea38d35eaf2c3db303d9a00a8109b5d899d6` |
+| package revision | `5445242626027e6a9bab235ae89b303dc1470591` |
 | build manifest | `jrpg-engine-demo-manifest.json` |
-| working tree | **clean** |
+| working tree | **has uncommitted changes** at packaging time |
 
 To rebuild from source:
 
