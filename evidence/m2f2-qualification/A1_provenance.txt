@@ -1,0 +1,62 @@
+A1/A2 -- PROVENANCE AND REPRODUCIBILITY (022-E.3 §3)
+====================================================
+recorded (UTC) 2026-12-14T16:02:19Z
+
+SOURCE IDENTITY
+---------------
+  production-source revision   e5b4bd3319f861949e68dd417e23677306bbab26
+  evidence revision            7d2ec562417d0d192e5cb78cf87ff7bd4be9d8a0
+  branch                       m2f-combatant-state
+  working tree                 clean at the point of record; the single
+                               changed path is this evidence file itself
+
+  **THEY ARE DIFFERENT COMMITS, AND 022-E.3 SECTION 2 WARNED NOT TO
+  ASSUME OTHERWISE.** Every production file's last modification is
+  e5b4bd3; the 10 commits after it touch only tests, tools, evidence and
+  documentation. Verified: git diff e5b4bd3 HEAD -- src/ config/
+  Makefile is EMPTY.
+
+PRODUCTION-SOURCE DIFFERENCES FROM THE ACCEPTED M2-F.1 BASELINE
+---------------------------------------------------------------
+   Makefile                 |   2 +
+   config/engine-demo.json  |   6 +-
+   src/world/battle.s       | 147 +++++---
+   src/world/battle_entry.s |  29 +-
+   src/world/combat_adapt.s | 214 ++++++++++++
+   src/world/combat_sched.s | 879 +++++++++++++++++++++++++++++++++++++++++++++++
+   src/world/world.inc      |  41 ++-
+   7 files changed, 1267 insertions(+), 51 deletions(-)
+
+QUALIFICATION AND DOCUMENTATION CHANGES AFTER THE PRODUCTION IMPLEMENTATION
+---------------------------------------------------------------------------
+  7d2ec56 docs(m2f2): the independent-review evidence supplement
+  63f5194 test(m2f2): G01-G06 require the named stage AND a live edge
+  6767ba8 tools(m2f2): corrected control attribution and the re-derived RAM ledger
+  a4a7ee1 tools(m2f2): the production archive records the candidate as a candidate
+  e009b9b tools(m2f2): the production review archive builder
+  a95cf5f docs(m2f2): the 022-E.2-R corrective report, matrices and requalification
+  b488ddf test(m2f2): the production control sweep's corrected must-pass halves
+  eaa32cf test(m2f2): NC01-NC29 reconciled against the production module
+  d03cc8e docs(m2f2): the corrective engineering evidence and the conflict records
+  34fadea test(m2f2): the production qualification harnesses, controls and reconciled suites
+
+   tools/run_nc_production.py                         |  313 ++++
+   tools/run_production_controls.py                   |  323 ++++
+   66 files changed, 12481 insertions(+), 191 deletions(-)
+
+PINNED TOOLCHAIN
+----------------
+  ca65   ca65 V2.18 - N/A
+  ld65   ld65 V2.18 - N/A
+  od65   od65 V2.18 - N/A
+  python Python 3.15.2
+  make   GNU Make 3.82
+  verification emulator  tools/nesemu, in-repo at 87f2fda
+  **THE ASSEMBLER SELF-REPORTS V2.18 FROM A DIRECTORY NAMED cc65-2.19**,
+  and the self-reported string is what is pinned here. The project's
+  standing notes say "cc65 V2.19"; the binary does not corroborate that,
+  and a version asserted from a path is exactly the kind of configured
+  value CLAUDE.md forbids presenting as a detected one. The build is
+  reproducible against THIS binary, identified by its own hash below.
+
+  cc65 install sha256    4031f99004b1ce586f1a2f796d2a5076d38143970688fa9e4041dd1c00f3a3b0

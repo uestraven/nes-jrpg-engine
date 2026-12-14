@@ -1,0 +1,57 @@
+A2 -- CLEAN ISOLATED REPRODUCTION (022-E.3 §3 A2)
+=================================================
+
+  built from revision   e5b4bd3 (the production-source revision)
+  worktree              /tmp/e3-repro-5697
+  toolchain             the pinned ca65/ld65 recorded in A1_provenance.txt
+
+  ARTIFACT                        ISOLATED REBUILD                                                   DESIGNATED CANDIDATE                                              MATCH
+  jrpg-engine-demo.nes          4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85  4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85  YES
+  jrpg-engine-demo.prg          6e9dd5291bae0db2529e18528869c0d97f77503c1ae9767a50762383c5ef457d  6e9dd5291bae0db2529e18528869c0d97f77503c1ae9767a50762383c5ef457d  YES
+  jrpg-engine-demo.chr          c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1  c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1  YES
+
+  manifest                        5ef046a52981fdd9526c32b468b22e1c13168e7476234eeb410d054cd7644a6e
+                                  e80b069bf9f53b6d9aadaee5c3cc2a65b994c080ac32418b5b54ab48664aba03
+
+  **THE DESIGNATED CANDIDATE IS REPRODUCED BYTE FOR BYTE** from a clean
+  isolated worktree at e5b4bd3, with the repository's own build/ left
+  untouched.
+
+THE MANIFEST DIFFERS AND THE ROM DOES NOT -- WHICH IS THE DESIGN
+----------------------------------------------------------------
+
+  manifest fields that differ   ['artifacts', 'build_id', 'git']
+  isolated build identifier     E5B4BD33
+  repository build identifier   6571598+
+
+  **THE MANIFEST EMBEDS THE GIT COMMIT AND THE ROM DOES NOT.** CLAUDE.md
+  section 8 requires the build identifier to come from the commit and forbids
+  putting a timestamp, hostname or path in the ROM. The isolated build is at
+  e5b4bd3 and the repository's build was made at the evidence revision, so
+  the manifests legitimately disagree while the three artifacts that matter
+  -- ROM, PRG and CHR -- are byte-identical. Reporting the manifest as a
+  reproduction failure would be reporting the feature.
+
+
+ORDINARY vs QUALIFICATION-ONLY VARIANTS
+---------------------------------------
+
+  Measured in the sources the isolated build compiled:
+
+    occurrences of "CB_QUALIFY_SEED = 1" (the define)          0
+    occurrences of ".ifdef CB_QUALIFY_SEED" (the guard)        1
+    occurrences of "CB_FAST_PLAYBACK" in any production module 0
+
+  So the ordinary candidate contains NEITHER the deterministic seed override
+  NOR any accelerated-playback path. The override exists only as a build-time
+  guard whose symbol nothing defines, and the accelerated playback is a
+  retired feasibility artifact that was never carried into production. There
+  is no runtime byte that selects between them, so nothing a running game
+  could set reaches either.
+
+  The three qualification variants are built from the SAME sources by
+  external means and are never the candidate:
+
+    deterministic seed   tools/qualify_seed_override.py prepends the define
+    instrumented         emulator-level suppression only, no source change
+    negative controls    tools/break_*.py, each in a throwaway worktree
