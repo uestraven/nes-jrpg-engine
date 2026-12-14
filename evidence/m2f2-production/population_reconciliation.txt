@@ -1,0 +1,79 @@
+POPULATION RECONCILIATION BY EXACT TEST IDENTITY -- 022-E.2-R §1, §2
+==============================================================================
+
+Five complete runs of the inherited battle and combat suites. The ROM
+and the readiness definition are stated for every population, because
+they are overlapping populations from different executions and are NOT
+additive failure counts.
+
+  A  original readiness            ROM 53c84c50  enter_battle unchanged          41 failing
+  B  extended readiness            ROM 53c84c50  enter_battle waits globally     23 failing
+  C  after diagnostic authority    ROM 4e186eeb  enter_battle unchanged          35 failing
+  D  readiness probe               ROM 4e186eeb  enter_battle waits globally     22 failing
+  E  per-test readiness, D01       ROM 4e186eeb  20 tests wait individually      15 failing
+
+------------------------------------------------------------------------------
+§1  THE 25-TEST POPULATION AND THE 20-TEST POPULATION
+------------------------------------------------------------------------------
+  resolved by readiness on 53c84c50 (A - B)    25
+  resolved by readiness on 4e186eeb (C - D)    20
+  difference                                    5
+
+  in the 25 and NOT in the 20 (5) -- each accounted for:
+    EmulatedCombatEnvironmentPreservation.test_an_environment_change_does_not_raise_the_formation_signal
+        already fixed by the diagnostic authority, so no readiness wait was needed
+    EmulatedCombatFormationReplacement.test_the_formation_signal_is_consumed
+        already fixed by the diagnostic authority, so no readiness wait was needed
+    EmulatedCombatPartyPersistence.test_a_formation_replacement_writes_no_persistent_party_byte
+        already fixed by the diagnostic authority, so no readiness wait was needed
+    EmulatedCombatPartyPersistence.test_mp_is_untouched_and_the_model_has_no_mp_field
+        already fixed by the diagnostic authority, so no readiness wait was needed
+    EmulatedCombatSparseAndIncapacitated.test_an_enemy_slot_beyond_the_formation_is_empty
+        already fixed by the diagnostic authority, so no readiness wait was needed
+
+  in the 20 and NOT in the 25 (0):
+
+  **NO READINESS WAIT WAS APPLIED TO AN ALREADY PASSING TEST.** The 20
+  are exactly C - D, measured on the candidate they were applied to.
+
+------------------------------------------------------------------------------
+§2  THE REMAINING FAILURES, BY EXACT IDENTITY AND ONE CATEGORY EACH
+------------------------------------------------------------------------------
+  presentation pipeline        EmulatedBattleActiveCharacter.test_exactly_one_name_is_highlighted_and_it_is_the_actor
+  presentation pipeline        EmulatedBattleActiveCharacter.test_the_acting_member_stands_forward_and_no_other_does
+  retired manual actor cycle   EmulatedBattleActiveCharacter.test_the_actor_cycles_only_through_occupied_slots
+  presentation pipeline        EmulatedBattleActiveCharacter.test_the_ready_position_never_writes_the_formation
+  presentation pipeline        EmulatedBattleCommandCursor.test_the_cursor_is_a_background_glyph_and_not_a_sprite
+  queue observation boundary   EmulatedBattleVramBudget.test_a_steady_battle_frame_queues_nothing
+  scheduler-owned fields       EmulatedCombatEnvironmentPreservation.test_an_environment_change_preserves_the_whole_model
+  scheduler-owned fields       EmulatedCombatFormationReplacement.test_a_depleted_instance_comes_back_at_full_health
+  scheduler-owned fields       EmulatedCombatFormationReplacement.test_every_formation_replaces_every_instance
+  scheduler-owned fields       EmulatedCombatFormationReplacement.test_the_party_survives_a_formation_replacement
+  scheduler-owned fields       EmulatedCombatFormationReplacement.test_the_scene_scalars_survive_a_formation_replacement
+  scheduler-owned fields       EmulatedCombatInitialization.test_every_volatile_field_starts_cleared_and_the_mark_is_the_sentinel
+  superseded fixed seed        EmulatedCombatInitialization.test_the_rng_is_seeded_non_zero
+  superseded identity order    EmulatedCombatInitialization.test_the_turn_order_is_the_identity_permutation
+  controlled seed comparison   EmulatedCombatRepeatedEntry.test_a_second_battle_initializes_as_the_first_did
+
+  controlled seed comparison   1
+  presentation pipeline        4
+  queue observation boundary   1
+  retired manual actor cycle   1
+  scheduler-owned fields       6
+  superseded fixed seed        1
+  superseded identity order    1
+  TOTAL                        15  (distinct failing tests: 15)
+
+  unclassified: 0 
+
+  **THE EARLIER REPORT SAID 16 AGAINST 15 AND THE OVERLAP WAS MINE.**
+  `test_every_volatile_field_starts_cleared_and_the_mark_is_the_sentinel`
+  was counted both as a scheduler-owned-field comparison and as an
+  identity/volatile placeholder, and `chr_r0` was listed as a category
+  with zero members. Every test above carries exactly one category and
+  the total is derived from this table, not stated.
+
+  `test_every_preserved_field_is_identical_after_one_battle` (chr_r0)
+  is NOT in this population: it passed on this execution. It remains an
+  OPEN conflict under §6 -- its outcome depends on battle duration, so
+  a passing run closes nothing.

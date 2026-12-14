@@ -1,0 +1,45 @@
+022-E.2-R STARTING POSITION
+==========================
+recorded (UTC) 2026-12-14T04:12:10Z
+
+branch            m2f-combatant-state
+HEAD              83719ebdcfca5226dc4588f0d6e6c139415af957
+main              e1b17584b4de61463b1fab829e3db07bc40af694
+
+candidate ROM     53c84c50d6d3860b970a84a95df6b3b3df461f3e59d6b5d2a7439b6982b195cd
+candidate CHR     c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+accepted M2-F.1   d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe
+
+--- uncommitted changes ---
+ M Makefile
+ M config/engine-demo.json
+ M src/world/battle.s
+ M src/world/battle_entry.s
+ M src/world/world.inc
+ M tests/support.py
+ M tests/test_host_world.py
+ M tools/break_integ_double_scene_call.py
+ M tools/break_integ_far_excess.py
+ M tools/break_integ_far_nesting.py
+ M tools/break_integ_input_gate.py
+ M tools/break_sched_nc.py
+?? docs/milestones/M2F2_PRODUCTION_IMPLEMENTATION.md
+?? evidence/m2f2-production/
+?? src/world/combat_adapt.s
+?? src/world/combat_sched.s
+?? tests/test_emulated_scheduler.py
+?? tools/break_prod_edge_on_refusal_only.py
+?? tools/break_prod_incoherent_seed.py
+?? tools/count_acceptance_matrix.py
+?? tools/measure_production_playback.py
+?? tools/qualify_production_rng.py
+?? tools/qualify_production_scheduler.py
+?? tools/qualify_seed_override.py
+?? tools/run_nc_production.py
+?? tools/run_production_controls.py
+
+--- release packages and owner validation ---
+changed files: 0
+
+--- inventory ---
+discovered: 1427

@@ -1,0 +1,63 @@
+INITIATIVE AND ORDERING, ON THE SHIPPING ROUTINES
+==============================================================================
+
+  module under test  src/world/combat_sched.s, 3,584 bytes
+  routines driven    cb_schedule, roll_one, participates, schedulable, before
+
+  S1. Candidate A, exhaustive over every (agility, raw byte) pair
+       pairs driven **65,536** (256 agilities x 256 raw bytes)
+       invocations that did not complete **0**; wrong initiative values **0**; values outside 1..255 **0**
+       pairs saturating at 255 **5,880**; pairs floored at 1 **514** -- both ends of §8.1's saturation are exercised
+       The model is `a + roll - floor(spread/2)` with `spread = clamp(a >> 1, 4, 48)`, saturated to 1..255, and the high-side saturation happens BEFORE the subtraction, which is what `init_one`'s `bcs over` does
+       -> PASS
+
+  S2. an exhausted retry budget SUSPENDS the sample and resumes unbiased
+       bound 49, rejection threshold 245; the generator served $F5 for every draw of the first invocation
+       after the exhausted invocation: stage ROUND_SORT, cursor 0, `cb_init[0]` still 0 -- **suspended**
+       the next invocation, with an acceptable byte, produced 83 and the model gives 83 -- **resumed**
+       §7.4: an exhausted budget shall suspend the unfinished sample, not substitute a value. Substituting would bias every initiative drawn under generator pressure towards one number
+       -> PASS
+
+  S3. at most two combatants are rolled per invocation
+       `roll_one` entries per invocation across the whole roll stage: [2, 2, 2, 2, 0]
+       worst **2**, bound **2**
+       Counted at the routine's entry ADDRESS, not from a variable. The feasibility kept this budget in `tmp2`, which the generator clobbers, and one invocation sampled all eight -- 2,787 instructions against about 700. Nothing functional broke, which is why only a bound measured in execution could see it
+       -> PASS
+
+  S4. eligibility keeps its six meanings independent
+       flag values driven **256**; wrong `participates` verdicts **0**; wrong `schedulable` verdicts **0**
+       LIVE, ENEMY, ALIVE, DEFEND, ACTED, FLED and REVIVED each mean one thing. **AN ABSENT SLOT HAS LIVE AND ALIVE BOTH CLEAR**, so the two checks are NOT independent on real data -- a feasibility control that bypassed LIVE alone changed nothing observable. Driving all 256 values is what separates them
+       §8.3 also forbids inferring slot presence from a roster count, and nothing here reads one
+       -> PASS
+
+  S5. the compact order holds eligible indices only, strictly ordered
+       population: slots 1 and 6 absent, slot 3 FLED, slot 7 carrying a stale ACTED -- eligible after the round boundary [0, 2, 4, 5, 7]
+       `cb_order` = [7, 4, 0, 2, 5, 255, 255, 255]
+       entries filled **5**, expected **5**; order matches the comparator: **True**
+       the sort keys descend strictly on (initiative, tie, -slot): **True** -- [(215, 249, 7), (118, 15, 4), (80, 63, 0), (78, 36, 2), (42, 57, 5)]
+       slot 7's stale ACTED did NOT exclude it, because `do_init` clears ACTED and REVIVED at the round boundary -- that is §9.2's contract, not a leak
+       and the WITHIN-round exclusion holds: slot 4 marked ACTED mid-round was skipped by `do_select` (**skipped**), published order [7, 0, 2, 5]
+       Unused entries stay at the $FF sentinel, and ties are NOT rerolled: the full-byte tie key breaks them and the slot index breaks the tie key
+       -> PASS
+
+  S6. an invalid order entry publishes no actor and indexes nothing
+       invalid entries driven **37** across $08-$FE; invalid actors published **0** 
+       $00-$07 are valid indices, $FF is the end-of-order sentinel and $08-$FE are invalid. `do_select`'s `cmp #CB_MAX / bcs round_done` treats BOTH the sentinel and an invalid entry as the end of the round, which is bounded and introduces no victory or defeat processing -- §8.5
+       An invalid entry reaching `act_actor` would then reach `bt_actor` and index `pty_id`, `bt_pose` and the name highlight, all four entries long
+       -> PASS
+
+  S7. each eligible combatant takes exactly one turn per round
+       rounds observed **4**, of which complete **4**: {1: [4, 6, 2, 5, 0, 1, 3, 7], 2: [4, 5, 0, 1, 6, 2, 7, 3], 3: [6, 5, 4, 2, 3, 0, 1, 7], 4: [5, 6, 4, 1, 2, 0, 3, 7]}
+       rounds with a duplicate consumption **0** 
+       rounds missing an eligible combatant **0** 
+       **RECORDED BY ROUND AND BY ACTOR, NOT AS A UNION** -- §13.2. A cursor that failed to advance would cover the whole set by revisiting one combatant, and a union cannot tell the two apart. Only rounds a boundary both opened and closed are judged
+       -> PASS
+
+  S8. an empty enemy side holds, bounded, consuming no RNG
+       200 invocations with no living enemy: stage ROUND_INIT, actors published [255], round values seen [0]
+       `rng_state` unchanged across the hold: **True**
+       The hold publishes `$FF` and nothing else, does not reinitialize the round repeatedly -- `cb_round` never advances -- and consumes no generator work. **IT IS NOT VICTORY**: §9.6 forbids victory and defeat, and normal exhaustion of a completed round is a different state that returns to ROUND_INIT with a living opponent
+       -> PASS
+
+  RESULTS
+    8 of 8 checks pass

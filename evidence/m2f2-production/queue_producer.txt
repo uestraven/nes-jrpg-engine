@@ -1,0 +1,13 @@
+WHO QUEUES A QUIESCENT BATTLE FRAME'S BYTES
+==============================================================================
+
+  enqueue routines instrumented: stream_queue_bytes $C61E, queue_write_bytes $E24F, queue_write_fill $E28E
+  ppubuf not exported
+  watching 90 frames from a quiescent state: actor 3, phase MENU, stage $40
+
+  accepted commands observed: 0
+
+  **NO ENQUEUE AT ALL.** The 30-byte peak was therefore NOT a
+  new command: it is residual occupancy or an accounting
+  artefact of the sampling instruction, which §2 asks to be
+  distinguished from a real enqueue.

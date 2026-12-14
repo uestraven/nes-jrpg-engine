@@ -1,0 +1,57 @@
+R4 -- RESOURCE METADATA AND ARTIFACT VERIFICATION (022-E.2-R §6)
+==============================================================================
+
+§6.2 ARTIFACT IMPACT -- MEASURED, NOT INFERRED FROM THE FIELD'S INTENT
+------------------------------------------------------------------------------
+
+  A complete rebuild with the metadata edits in place reproduces every
+  artifact byte for byte:
+
+    jrpg-engine-demo.nes               4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85
+    jrpg-engine-demo.chr               c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+    jrpg-engine-demo.prg               6e9dd5291bae0db2529e18528869c0d97f77503c1ae9767a50762383c5ef457d
+    jrpg-engine-demo-manifest.json     e80b069bf9f53b6d9aadaee5c3cc2a65b994c080ac32418b5b54ab48664aba03
+
+  what consumes `prg_bank_roles`:
+    generated source referencing it   none
+    present in the manifest           False
+    linker configuration              generated from `prg_banks` and
+                                      the segment table, not from the
+                                      descriptive role strings
+
+  **IT IS A RECORDS FIELD AND THE REBUILD PROVES IT**: no generated
+  source, no object, no PRG byte, no CHR byte, no ROM byte and no
+  manifest field changes with it. §6.2 forbids inferring that from the
+  field's descriptive intent, so it is measured above.
+
+------------------------------------------------------------------------------
+§6.1 THE BINDING RESOURCE POSITIONS, AGAINST THE FINAL LINKED BUILD
+------------------------------------------------------------------------------
+
+  [OK ] ratified cumulative fixed-bank consumption         78  required 78 bytes
+  [OK ] cumulative fixed-bank ceiling                      78  required 83 bytes (ceiling)
+  [OK ] ratified bank-63 world-code occupancy            4305  required 4305 bytes
+  [OK ] bank-63 world-code ceiling                       4305  required 4310 bytes (ceiling)
+  [OK ] protected unused fixed-bank authorization           5  required 5 bytes
+
+  bank 4 (switchable, window A)     2773
+  bank 5 (switchable, window A)     1556
+  bank 62 (fixed)                   6879
+
+  **THE FIVE REMAINING BYTES ARE NOT AUTHORIZED FOR CONSUMPTION.** The
+  draw is asserted as an EQUALITY by
+  `HostCombatBankDiscipline.test_the_fixed_bank_draw_is_inside_its_
+  authorisation`, so they cannot be taken quietly.
+
+------------------------------------------------------------------------------
+§6.3 PRODUCTION PLACEMENT
+------------------------------------------------------------------------------
+
+  The diagnostic transition authority added 6 bytes to BANK 4 and
+  **ZERO to bank 62 or bank 63**, so no fixed-bank code moved. Bank 4
+  and bank 5 are switchable and their contents are reached only
+  through `far_call`, so their growth cannot relocate fixed-bank code
+  either. The water-vblank sweep is nonetheless re-run in R7 against
+  the final candidate, because §6.3 requires placement and timing to
+  be distinguished from occupancy and a size-neutral change can still
+  move a measurement.
