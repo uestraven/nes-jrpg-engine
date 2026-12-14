@@ -1,0 +1,25 @@
+[world-combat] authentic: exit 1 (at least one assertion failed (see the report)), 934 checks, 5 failed, 1.8s
+   FAIL entry-rng-accounting: rng_calls is 0 and the contract gives 2 x 8 = 16 completed logical samples for the first round after a battle entry
+   FAIL form1-rng-accounting: rng_calls is 0, and the previous value plus 2 x 7 eligible combatant(s), modulo 256, is 14
+   FAIL form2-rng-accounting: rng_calls is 0, and the previous value plus 2 x 5 eligible combatant(s), modulo 256, is 24
+   FAIL form3-rng-accounting: rng_calls is 0, and the previous value plus 2 x 5 eligible combatant(s), modulo 256, is 34
+   FAIL form0-rng-accounting: rng_calls is 0, and the previous value plus 2 x 8 eligible combatant(s), modulo 256, is 50
+   blob combat-animation: 3491 bytes crc32=3DEF30A2
+   blob combat-entry: 3713 bytes crc32=4765446F
+   blob combat-environment-changed: 3529 bytes crc32=2D117265
+   blob combat-exploration: 3962 bytes crc32=36411F3D
+   blob combat-exploration-restored: 3963 bytes crc32=F1091F1F
+   blob combat-formation-0: 3542 bytes crc32=20115055
+   blob combat-formation-1: 3702 bytes crc32=DDA0F245
+   blob combat-formation-2: 3587 bytes crc32=60123F21
+   blob combat-formation-3: 3612 bytes crc32=BAF330F9
+   blob combat-targeting: 3549 bytes crc32=204539BE
+
+1 items, 934 checks, 1 items failed
+  FAILED world-combat
+     FAIL entry-rng-accounting: rng_calls is 0 and the contract gives 2 x 8 = 16 completed logical samples for the first round after a battle entry
+     FAIL form1-rng-accounting: rng_calls is 0, and the previous value plus 2 x 7 eligible combatant(s), modulo 256, is 14
+     FAIL form2-rng-accounting: rng_calls is 0, and the previous value plus 2 x 5 eligible combatant(s), modulo 256, is 24
+     FAIL form3-rng-accounting: rng_calls is 0, and the previous value plus 2 x 5 eligible combatant(s), modulo 256, is 34
+     FAIL form0-rng-accounting: rng_calls is 0, and the previous value plus 2 x 8 eligible combatant(s), modulo 256, is 50
+summary written to /tmp/ctl-mesen-world-combat/qualification-summary.json

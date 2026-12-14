@@ -1,0 +1,75 @@
+A -- MANDATORY PROVENANCE RECONCILIATION (022-E.5 §2)
+==========================================================================
+
+  production-source revision   57c52aa83a7760ae4b841c4df23a2ddd67ea6adf
+                               2026-12-14 20:31:19 +0000
+                               'feat(m2f2): rng_calls counts completed logical samples'
+  final qualification revision d48a30c3b0866503ebf3f29e03ddf2cda05b9248 (21:52)
+  administrative revision      recorded in the submission; a document cannot
+                               name the commit that contains it
+
+  ARTIFACT IDENTITIES, CALCULATED DIRECTLY
+    path   /local/home/paulcoh/workplace/jrpg-engine/release-m2f2-candidate-r2/jrpg-engine-demo.nes
+    size   786448 bytes
+    ROM    943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b  MATCHES the accepted value
+    PRG    0f1aec6fed8ab179e54ef90e9b49018af7f9f0ec1b5174b1b24c9aa6971f0636  MATCHES
+    CHR    c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1  MATCHES
+    the packaged ROM is byte-identical to build/jrpg-engine-demo.nes: YES
+
+  RELATIONSHIP BETWEEN SOURCE AND ARTIFACT
+    A clean isolated build of the current revision, in its own detached
+    worktree, reproduces the ROM, PRG and CHR byte-identically
+    (H_reproduction.txt). 57c52aa is the ONLY commit after e5b4bd3 that
+    changes a file the ROM is built from.
+
+  ABSENCE OF UNAUTHORIZED PRODUCTION CHANGES
+    src/, Makefile, assets/ since 57c52aa: 0 change(s)
+    config/ since 57c52aa: ONE -- prg_bank_roles["5"], a human-readable
+      bank-role string, 1556 -> 1562. It reaches no generated source and no
+      manifest field; the ROM rebuilds byte-identically after it. Disclosed
+      in the 022-E.4 submission rather than reported as 'no changes'.
+
+  THE EXECUTIVE-PLAYTESTED FILE: WHAT IS ESTABLISHED, AND WHAT IS NOT
+    **I have no direct observation of the file the Executive loaded**, and
+    that is stated rather than papered over. What IS established is an
+    unbroken provenance for the file at the delivered path:
+
+      21:15:09  `make world` writes build/jrpg-engine-demo.nes = 943ca552...
+      21:52     commit 0bf9ea3 creates release-m2f2-candidate-r2/ and commits
+                the ROM blob. Its committed hash is 943ca552...
+      22:00     commit 5445242 records the 022-E.4 identity verification --
+                path, 786,448 bytes and 943ca552..., calculated directly --
+                and the 022-E.4 submission reports all three
+      22:09     the README, PACKAGE.json and SHA256SUMS.txt in that directory
+                are regenerated for the enemy-placeholder correction. The ROM
+                file is NOT rewritten: its mtime is still 21:15:09
+      now       the file at that path hashes to 943ca552...
+
+    The ROM blob appears in exactly ONE commit, with the accepted hash, and
+    git records no later change to it. `SHA256SUMS.txt` beside it carries the
+    same value independently.
+
+    **RESIDUAL ASSUMPTION, NAMED:** that the Executive loaded the path given
+    in the 022-E.4 submission. Nothing in this repository can confirm which
+    file an external emulator opened. If Headquarters requires that
+    confirmed rather than inferred, the Executive can hash the file they
+    loaded and compare it with 943ca552...; §2 permits requesting that
+    assistance and this is the point at which it would be requested.
+
+  DID THE MANDATORY PRE-VALIDATION VERIFICATION OCCUR?
+    **It occurred AND it was reported.** 022-E.4 §2 required it; it was
+    executed before delivery and recorded in
+    `evidence/m2f2-rng-accounting-correction/I_executive_identity.txt`,
+    committed at 5445242 (2026-12-14 22:00), and its results -- the full
+    40-character revision, the absolute path, the 786,448-byte size and the
+    directly calculated SHA-256 -- form the first half of the 022-E.4
+    submission. So the answer to §2's question is neither "performed but
+    unreported" nor "not performed": it was performed, recorded and
+    submitted, on the same artifact this closure accepts.
+
+  PROTECTED ARTIFACTS
+    main                       e1b17584b4de61463b1fab829e3db07bc40af694
+    M2-F.1 ROM                 d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe
+    previous M2-F.2 candidate  4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85
+
+  VERDICT: every identity check passes. No stopping condition arises.

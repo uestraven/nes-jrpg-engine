@@ -1,0 +1,47 @@
+D -- DOCUMENTARY RECONCILIATION, L01-L06 (022-E.5 §5)
+==========================================================================
+
+L01 -- ARCHIVE MANIFEST TERMINOLOGY. CORRECTED.
+  Verified against the 022-E.3-R2 archive itself:
+    manifest entries      298
+    unique file names     296
+    duplicated names        2, each appearing TWICE with ONE hash --
+                            tools/qualify_rng_accounting.py and
+                            tools/break_prod_rng_accounting.py
+  **CAUSE:** both are collected twice by the bundler -- once by the explicit
+  deliverable list and once by the TOOL_GLOBS patterns qualify_*.py and
+  break_prod_*.py. The two entries are byte-identical, so nothing is
+  ambiguous and nothing is missing; what was wrong was my wording, which
+  let '298 entries verified' be read as '298 files'.
+  The archive is NOT modified -- §5 forbids it, and there is nothing to fix
+  in it.
+
+L02 -- CONTROLLED-SEED EQUIVALENCE SCOPE. RETAINED AS AN ACCEPTED
+  LIMITATION. The 12-scenario comparison drives each module to the point
+  of INITIAL ACTOR PUBLICATION (8 steps per scenario), not through
+  complete multi-round execution. Every compared quantity agrees exactly;
+  the limitation is the DEPTH of the comparison, and it is recorded
+  rather than described as full-battle equivalence.
+
+L03 -- RC12 MUTATED ARTIFACT AND DRIVER. RECOVERED.
+    mutated ROM SHA-256   44239b9def6e1f716b9fb42665f8af22634b0b1b45a6be09cae8c85ca13db578
+    accepted ROM SHA-256  943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+    differ                YES -- the mutation is size-neutral, so the two
+                          ROMs are the same length and differ only where
+                          the two counter increments became six NOPs
+    control driver        tools/run_reconciliation_controls.py (committed)
+    mutation script       tools/break_prod_rng_accounting.py (committed)
+    raw logs              evidence/m2f2-closure/rc12/
+  **WHY THE HASH WAS MISSING FROM THE RUN REPORT, EXACTLY:** the driver
+  captures it with the expression ^sha256\s+(\S+), and isolated_build.sh
+  prints 'sha256          : <hash>' -- so \S+ matched the COLON and the
+  report read 'built: :...'. The hash was in the build log the whole time.
+  The defect is recorded as an outstanding item rather than corrected here:
+  this assignment is administrative and authorises no tooling engineering.
+
+L04 -- PROVENANCE. SUPPLIED in A_provenance.txt.
+L05 -- ACCEPTED ROM DIRECTLY VERIFIED in A_provenance.txt; 90 attributable
+  framebuffer captures for this exact ROM are in release-m2f2-candidate-r2/,
+  each attributed by the rom_sha256 its own Mesen run recorded, with 52
+  excluded as another build's frames.
+L06 -- CONSOLIDATED MATRIX. SUPPLIED in C_acceptance_matrix.md.

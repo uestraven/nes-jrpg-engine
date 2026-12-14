@@ -1,0 +1,51 @@
+E -- FINAL RESOURCE AND TIMING LEDGER (022-E.5 §6)
+==========================================================================
+
+  Re-derived from the ACCEPTED artifact's own link, not restated.
+  ROM 943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+
+  --- from the map
+    Bank 4                   2773 B   ratified   2773 B   ok
+    Bank 5                   1562 B   ratified   1562 B   ok
+    Bank 63 world code       4305 B   ratified   4305 B   ok
+    Cumulative fixed draw      78 B   ratified     78 B   ok
+    Fixed-bank ceiling         83 B   protected unused 5 B, UNSPENT
+
+  --- internal RAM, from resource_report.py
+    ZEROPAGE        166
+    BSS             694
+    committed      1628 of 2048
+    unallocated     420   (20.5%)
+    M1-D.0 reservation: 512 bytes, of which 105 drawn (assignment 019 §3 approves up to 124)
+    unreserved surplus         13   (§3: must stay 13)
+    VERDICT: HELD -- the draw is authorised and the surplus is intact
+
+  --- combat overlay
+    model base $04A2, size 235 of 288 ratified 235/288 ok
+    protected overlay surplus 53 B   ratified 53 B
+
+  --- RETAINED CORRECTED-ARTIFACT TIMING MEASUREMENTS
+      Every figure below was measured ON THIS ARTIFACT (022-E.3-R2 work
+      package G), not carried forward from its predecessor.
+
+      maximum sampled bank-5 invocation     2,975 cycles
+      worst sampled ACTIVE frame           11,566 cycles
+      remaining sampled active margin      18,214 cycles  (against 29,780)
+      deadline misses                           0  (`missed_count` delta)
+      far-call nesting depth                    1
+      stack high-water                     23 of 256 bytes
+      VRAM queue high-water                66 of 84 bytes, at NMI ENTRY
+      water-vblank minimum                    109 cycles
+      rendering-enabled writes outside vblank   0  of 1,308
+      water-vblank escalation threshold       100 cycles, RETAINED
+
+  **THESE ARE SAMPLED MINIMA AND MAXIMA, NOT TRANSFERABLE EXECUTION
+  ALLOWANCES.** The costliest bank-5 invocation measured 2,975 against a
+  CALCULATED worst of 4,062 -- the difference is retries that did not occur.
+  The 109-cycle water margin is the lowest of four workloads over sixteen
+  phase offsets each; it is not headroom anything may spend. Re-measure it
+  after any change that moves bank 62 or 63 code.
+
+  NO ADDITIONAL RESOURCE CONSUMPTION IS AUTHORIZED, and none was taken: the
+  only movement in this entire stage is the 6 bytes of bank 5 that 022-E.3-R2
+  authorized, which are accounted for instruction by instruction.
