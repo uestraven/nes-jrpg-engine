@@ -35,6 +35,55 @@ Evidence classes: **N** newly executed against the corrected artifact · **H** r
 | source | `M2F2_PRODUCTION_IMPLEMENTATION.md` |
 | evidence class | **H** — I09 corrected by 022-E.3-R2 and re-established on the corrected artifact (class N for that row) |
 
+### I01–I42 — implementation qualification — criterion level
+
+| ID | requirement, as recorded | disposition | class |
+|---|---|---|---|
+| I01 | Accepted starting revision verified | **PASS** | H |
+| I02 | Accepted production artifact preserved | **PASS** | H |
+| I03 | 022-D and feasibility acceptance recorded | **PASS** | H |
+| I04 | Actual production RNG matches reference | **PASS** | H |
+| I05 | Coherent seed sampling established | **PASS** | H |
+| I06 | Nonzero fallback and qualification override established | **PASS** | H |
+| I07 | Actual mapper exhaustive qualification | **PASS** | H |
+| I08 | Rejection exhaustion and resumption | **PASS** | H |
+| I09 | Logical RNG accounting and wrap | **PASS** | H |
+| I10 | Candidate A signed arithmetic and saturation | **PASS** | H |
+| I11 | Eligibility and sparse population handling | **PASS** | H |
+| I12 | Compact order and strict comparator | **PASS** | H |
+| I13 | Invalid-index and partial-order protection | **PASS** | H |
+| I14 | Maximum two-combatant invocation bound | **PASS** | H |
+| I15 | Correct round and cursor progression | **PASS** | H |
+| I16 | At most one permitted turn per round | **PASS** | H |
+| I17 | Exclusive scheduler actor authority | **PASS** | H |
+| I18 | Deterministic no-effect enemy turns | **PASS** | H |
+| I19 | Empty-population hold | **PASS** | H |
+| I20 | Completion freshness and lifecycle invalidation | **PASS** | H |
+| I21 | Inherited command and targeting integration | **PASS** | H |
+| I22 | Accepted and rejected input-edge lifetime | **PASS** | H |
+| I23 | Actual decision-boundary fixture coverage | **PASS** | H |
+| I24 | Manual actor-cycle retirement | **PASS** | H |
+| I25 | Visible highlight and ready displacement | **PASS** | H |
+| I26 | Inherited animation behavior | **PASS** | H |
+| I27 | Formation replacement | **PASS** | H |
+| I28 | Environment-only preservation | **PASS** | H |
+| I29 | Exit precedence and exploration restoration | **PASS** | H |
+| I30 | Field ownership and scratch lifetime | **PASS** | H |
+| I31 | Fixed-bank authorization compliance | **PASS** | H |
+| I32 | RAM, CHR and protected reservations preserved | **PASS** | H |
+| I33 | Mapper and NMI invariants | **PASS** | H |
+| I34 | Independent far-call and phase assertions | **PASS** | H |
+| I35 | Complete-frame and invocation measurements | **PASS** | H |
+| I36 | Water-vblank qualification | **PASS** | H |
+| I37 | Negative-control applicability reconciled | **PASS** | H |
+| I38 | Inherited regression inventory preserved | **PASS** | H |
+| I39 | Implementation regression gate passed | **PASS** | H |
+| I40 | P01–P11 fully dispositioned | **PASS** | H |
+| I41 | Evidence identities and documentation reconciled | **PASS** | H |
+| I42 | No unauthorized mechanics or repository actions | **PASS** | H |
+
+*42 of 42 rows; source `M2F2_PRODUCTION_IMPLEMENTATION.md`; I09 corrected by 022-E.3-R2 and re-established on the corrected artifact (class N for that row).*
+
 ## QF01–QF18 — formal production qualification
 
 | | |
@@ -47,6 +96,31 @@ Evidence classes: **N** newly executed against the corrected artifact · **H** r
 | artifact | `943ca552…` |
 | source | `M2F2_PRODUCTION_QUALIFICATION.md` |
 | evidence class | **H** — QF03 resolved by 022-E.3-R, QF05/QF16 by 022-E.3-R2; those three are class N |
+
+### QF01–QF18 — formal production qualification — criterion level
+
+| ID | requirement, as recorded | disposition | class |
+|---|---|---|---|
+| QF01 | The production source revision is identified and nothing in `src/`, `config/` or the `Makefile` has moved since | **PASS** | H |
+| QF02 | A clean build of that revision reproduces the designated candidate | **PASS** | H |
+| QF03 | No inherited coverage removed, weakened or semantically replaced without approval, and inherited coverage still executes | **PASS** | H |
+| QF04 | The complete production regression gate, all eleven zero-conditions, subtest-aware recorder | **PASS** | H |
+| QF05 | The generator is the specified xorshift32 and the range mapper is unbiased, measured on the shipped routine | **PASS** | H |
+| QF06 | Initiative is correct for every input and eligibility keeps its meanings | **PASS** | H |
+| QF07 | Each eligible combatant takes exactly one turn per round, and the round advances | **PASS** | H |
+| QF08 | A completion claim consumes a turn only for the actor that owns it, and no invalid index publishes an actor | **PASS** | H |
+| QF09 | Input ownership and diagnostic precedence | **PASS** | H |
+| QF10 | An empty opposing population holds safely and is not an outcome | **PASS** | H |
+| QF11 | The scheduler's actor reaches the screen through the existing presentation path and writes nothing it should not | **PASS** | H |
+| QF12 | Every negative-control objective is reconciled and correctly attributed | **PASS** | H |
+| QF13 | Actual linked resource occupancy matches the ratified position, with no additional consumption | **PASS** | H |
+| QF14 | Execution, mapper, NMI, queue and stack invariants hold | **PASS** | H |
+| QF15 | Complete-frame deadlines and water vertical-blank timing | **PASS** | H |
+| QF16 | The implementation's own acceptance conditions remain satisfied | **PASS** | H |
+| QF17 | The evidence is complete, raw and attributable | **PASS** | H |
+| QF18 | A proposed Executive candidate exists with exact identities and a checklist of the twelve observable behaviours | **PASS** | H |
+
+*18 of 18 rows; source `M2F2_PRODUCTION_QUALIFICATION.md`; QF03 resolved by 022-E.3-R, QF05/QF16 by 022-E.3-R2; those three are class N.*
 
 ## RC01–RC14 — accounting correction qualification
 
@@ -61,6 +135,27 @@ Evidence classes: **N** newly executed against the corrected artifact · **H** r
 | source | `M2F2_RNG_ACCOUNTING_CORRECTION.md` |
 | evidence class | **N** — executed wholly against the corrected artifact |
 
+### RC01–RC14 — accounting correction qualification — criterion level
+
+| ID | requirement, as recorded | disposition | class |
+|---|---|---|---|
+| RC01 | an eight-combatant round advances the counter by 16 | **PASS** | N |
+| RC02 | smaller and sparse populations advance by twice the participating population | **PASS** | N |
+| RC03 | rejected raw draws do not increment | **PASS** | N |
+| RC04 | retry-budget exhaustion does not falsely complete a sample | **PASS** | N |
+| RC05 | resumed sampling increments exactly once on completion | **PASS** | N |
+| RC06 | correct modulo-256 wrapping | **PASS** | N |
+| RC07 | an empty-population hold consumes no samples | **PASS** | N |
+| RC08 | presentation, navigation and cancellation consume no independent samples | **PASS** | N |
+| RC09 | environment maintenance preserves the counter | **PASS** | N |
+| RC10 | entry and formation replacement preserve approved lifetime semantics | **PASS** | N |
+| RC11 | controlled-seed RNG, initiative, tie and ordering equivalence | **PASS** | N |
+| RC12 | counter-maintenance removal discriminates the original defect | **PASS** | N |
+| RC13 | resource and affected execution invariants remain satisfied | **PASS** | N |
+| RC14 | the corrected independent-emulator harness verifies runtime accounting | **PASS** | N |
+
+*14 of 14 rows; source `M2F2_RNG_ACCOUNTING_CORRECTION.md`; executed wholly against the corrected artifact.*
+
 ## NC01–NC29 — negative-control objectives
 
 | outcome | count |
@@ -72,12 +167,65 @@ Evidence classes: **N** newly executed against the corrected artifact · **H** r
 | **unproven** | **0** |
 | **total** | **29** |
 
+### NC01–NC29 — criterion level
+
+Parsed from the accepted reconciliation evidence `B4_reconciliation.txt`; dispositions unchanged.
+
+| objective | how it was reconciled | disposition |
+|---|---|---|
+| NC05B | > NC05 must-fail S5 | **DISCRIMINATING** |
+| NC01 | must-fail R3 | **DISCRIMINATING** |
+| NC02 | must-fail R2 | **DISCRIMINATING** |
+| NC03 | must-fail S1 | **DISCRIMINATING** |
+| NC04 | must-fail S9 | **DISCRIMINATING** |
+| NC05 | must-fail BOUNDED | **DISCRIMINATING** |
+| NC06 | must-fail S10 | **DISCRIMINATING** |
+| NC07 | must-fail S5,S7 | **DISCRIMINATING** |
+| NC08 | must-fail S10 | **DISCRIMINATING** |
+| NC09 | must-fail S4 | **DISCRIMINATING** |
+| NC10 | must-fail S4 | **DISCRIMINATING** |
+| NC11 | must-fail S10 | **DISCRIMINATING** |
+| NC15 | must-fail S8 | **DISCRIMINATING** |
+| NC21 | must-fail R2 | **DISCRIMINATING** |
+| NC22 | must-fail S2,S3 | **DISCRIMINATING** |
+| NC23 | must-fail S9 | **DISCRIMINATING** |
+| NC24 | must-fail S5,S9 | **DISCRIMINATING** |
+| NC25 | must-fail S12 | **DISCRIMINATING** |
+| NC26 | must-fail S11 | **DISCRIMINATING** |
+| NC27 | must-fail S1 | **DISCRIMINATING** |
+| NC28 | must-fail R2 | **DISCRIMINATING** |
+| NC13 | must-fail ROM-level  via cancel_consumes | **DISCRIMINATING** |
+| NC14 | must-fail ROM-level  via enemy_to_party | **DISCRIMINATING** |
+| NC16 | must-fail ROM-level  via no_invalidation | **DISCRIMINATING** |
+| NC17 | must-fail ROM-level  via newform_always_raised (combat driver) | **DISCRIMINATING** |
+| NC18 | must-fail ROM-level  via edge_on_refusal_only | **DISCRIMINATING** |
+| NC20 | must-fail ROM-level  via presentation_advances | **DISCRIMINATING** |
+| NC12 | CONDITION CANNOT ARISE (reconfirmed) | **CONDITION CANNOT ARISE** |
+| NC29 | CONDITION CANNOT ARISE (reconfirmed) | **CONDITION CANNOT ARISE** |
+| NC19 | far-call nesting and excess are ROM-level, not module-level. Recon | **RECONCILED** |
+
+*30 rows parsed. **0 unproven.***
+
 Evidence class **H** for the objectives whose sweeps ran against `4e186eeb…`, and **N** for the two module-level qualifications (`qualify_production_rng.py` 5/5, `qualify_production_scheduler.py` 12/12) that reconcile them and were re-executed on the corrected artifact. **Their historical sweeps are NOT relabelled as corrected-artifact execution.**
 
-## Supplemental production controls
+## Supplemental production controls — criterion level
 
-| control | discrimination | artifact | class |
-|---|---|---|---|
+Each of the eleven supplemental production controls, individually, plus RC12. Dispositions are the accepted ones; nothing is re-run.
+
+| control | objective | discrimination | artifact | class |
+|---|---|---|---|---|
+| `incoherent_seed` | a torn 16-bit frame-counter read (P05) | DISCRIMINATING in its own sweep | `4e186eeb…` | H |
+| `edge_on_refusal_only` | an input edge consumed only on refusal | DISCRIMINATING in its own sweep | `4e186eeb…` | H |
+| `manual_cycle` | the retired actor cycle made live again | DISCRIMINATING in its own sweep | `4e186eeb…` | H |
+| `index_bounds` | both order-index bounds removed | DISCRIMINATING in its own sweep | `4e186eeb…` | H |
+| `cancel_consumes` | a cancellation consuming the turn | DISCRIMINATING in its own sweep | `4e186eeb…` | H |
+| `enemy_to_party` | an enemy actor into a party-owned turn | DISCRIMINATING in its own sweep | `4e186eeb…` | H |
+| `no_invalidation` | a formation replacement that does not invalidate | DISCRIMINATING in its own sweep | `4e186eeb…` | H |
+| `presentation_advances` | presentation advancing the scheduler | DISCRIMINATING in its own sweep | `4e186eeb…` | H |
+| `far_nesting` | a nested far call | DISCRIMINATING in its own sweep | `4e186eeb…` | H |
+| `far_excess` | more far calls than the per-frame bound | DISCRIMINATING in its own sweep | `4e186eeb…` | H |
+| `double_scene_call` | two scene calls in one logical iteration | DISCRIMINATING in its own sweep | `4e186eeb…` | H |
+| `input_gate` | the ownership gate bypassed | DISCRIMINATING in its own sweep | `4e186eeb…` | H |
 | **RC12 counter removal** | **DISCRIMINATING, both halves** — the item fails naming `-rng-accounting`; `qualify_production_rng.py` 5/5 and `qualify_production_scheduler.py` 12/12 pass inside the same mutated worktree | mutated ROM `44239b9def6e1f716b9fb42665f8af22634b0b1b45a6be09cae8c85ca13db578` | **N** |
 | `no_invalidation` | DISCRIMINATING, 27 failing checks | `4e186eeb…` | H |
 | `enemy_to_party` | DISCRIMINATING, 6 failing checks | `4e186eeb…` | H |

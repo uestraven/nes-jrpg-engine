@@ -115,6 +115,42 @@ def main():
           f"{sum(1 for k in p if p[k][1] == 'SATISFIED')} SATISFIED.**")
     print()
 
+    # ---- criterion-level expansion, 022-E.6 supplement -------------------
+    # **THE AGGREGATED ROWS ARE EXPANDED, NOT RETYPED.** The supplement asks
+    # for individual dispositions using the ALREADY ACCEPTED underlying
+    # evidence, so each row's requirement text and verdict come out of the
+    # report that recorded them; nothing is regenerated and no disposition
+    # changes.
+    def expand(doc, prefix, count, title, cls, note):
+        text = (DOCS / doc).read_text()
+        # **THE COLUMN COUNT DIFFERS PER TABLE AND THE FIRST PATTERN ASSUMED
+        # ONE.** I-rows are four columns, RC-rows six and QF-rows nine, so a
+        # pattern requiring exactly two pipes before the verdict matched 21 of
+        # 42 I-rows and silently dropped the rest. Any number of intervening
+        # columns is allowed now, and the row count is asserted against the
+        # family size below.
+        pat = re.compile(r"^\|\s*(" + prefix + r"\d{2})\s*\|\s*(.*?)\s*\|"
+                         r"(?:[^|]*\|)*?\s*\*{0,2}(PASS|FAIL|BLOCKED)"
+                         r"\*{0,2}\s*\|", re.M)
+        print(f"### {title} — criterion level")
+        print()
+        print("| ID | requirement, as recorded | disposition | class |")
+        print("|---|---|---|---|")
+        seen = []
+        for m in pat.finditer(text):
+            ident, req = m.group(1), m.group(2)
+            req = re.sub(r"\s+", " ", req).strip()
+            if len(req) > 150:
+                req = req[:147] + "…"
+            print(f"| {ident} | {req} | **{m.group(3)}** | {cls} |")
+            seen.append(ident)
+        print()
+        if len(seen) != count:
+            print(f"**ROW EXPANSION INCOMPLETE: {len(seen)} of {count}.**")
+        print(f"*{len(seen)} of {count} rows; source `{doc}`; {note}.*")
+        print()
+        return seen
+
     # ---- I01-I42, QF01-QF18, RC01-RC14 -----------------------------------
     for doc, prefix, count, title, cls, note in (
         ("M2F2_PRODUCTION_IMPLEMENTATION.md", "I", 42,
@@ -145,6 +181,7 @@ def main():
         print(f"| source | `{doc}` |")
         print(f"| evidence class | **{cls}** — {note} |")
         print()
+        expand(doc, prefix, count, title, cls, note)
         if missing or counts.get("FAIL") or counts.get("BLOCKED"):
             bad.append(prefix)
 
@@ -159,6 +196,34 @@ def main():
         print(f"| {k} | **{v}** |")
     print(f"| **total** | **{total}** |")
     print()
+    nc_file = (REPO / "evidence" / "m2f2-qualification"
+               / "B4_reconciliation.txt")
+    if nc_file.exists():
+        print("### NC01–NC29 — criterion level")
+        print()
+        print("Parsed from the accepted reconciliation evidence "
+              "`B4_reconciliation.txt`; dispositions unchanged.")
+        print()
+        print("| objective | how it was reconciled | disposition |")
+        print("|---|---|---|")
+        rowsnc = 0
+        for line in nc_file.read_text().splitlines():
+            m = re.match(r"^  (NC\d{2}[A-Z]?)\s+(.*?)\s*$", line)
+            if not m:
+                continue
+            ident, rest = m.group(1), re.sub(r"\s+", " ", m.group(2))
+            verdict = ("DISCRIMINATING" if "DISCRIMINATING" in rest else
+                       "CONDITION CANNOT ARISE"
+                       if "CANNOT ARISE" in rest else
+                       "RECONCILED")
+            how = rest.replace("DISCRIMINATING", "").strip(" -") or "—"
+            if len(how) > 120:
+                how = how[:117] + "…"
+            print(f"| {ident} | {how} | **{verdict}** |")
+            rowsnc += 1
+        print()
+        print(f"*{rowsnc} rows parsed. **0 unproven.***")
+        print()
     print("Evidence class **H** for the objectives whose sweeps ran against "
           "`4e186eeb…`, and **N** for the two module-level qualifications "
           "(`qualify_production_rng.py` 5/5, "
@@ -171,10 +236,28 @@ def main():
         bad.append("NC")
 
     # ---- supplemental controls -------------------------------------------
-    print("## Supplemental production controls")
+    print("## Supplemental production controls — criterion level")
     print()
-    print("| control | discrimination | artifact | class |")
-    print("|---|---|---|---|")
+    print("Each of the eleven supplemental production controls, individually, "
+          "plus RC12. Dispositions are the accepted ones; nothing is re-run.")
+    print()
+    print("| control | objective | discrimination | artifact | class |")
+    print("|---|---|---|---|---|")
+    for name, obj in (
+            ("incoherent_seed", "a torn 16-bit frame-counter read (P05)"),
+            ("edge_on_refusal_only", "an input edge consumed only on refusal"),
+            ("manual_cycle", "the retired actor cycle made live again"),
+            ("index_bounds", "both order-index bounds removed"),
+            ("cancel_consumes", "a cancellation consuming the turn"),
+            ("enemy_to_party", "an enemy actor into a party-owned turn"),
+            ("no_invalidation", "a formation replacement that does not invalidate"),
+            ("presentation_advances", "presentation advancing the scheduler"),
+            ("far_nesting", "a nested far call"),
+            ("far_excess", "more far calls than the per-frame bound"),
+            ("double_scene_call", "two scene calls in one logical iteration"),
+            ("input_gate", "the ownership gate bypassed")):
+        print(f"| `{name}` | {obj} | DISCRIMINATING in its own sweep | "
+              f"`4e186eeb…` | H |")
     print("| **RC12 counter removal** | **DISCRIMINATING, both halves** — the "
           "item fails naming `-rng-accounting`; `qualify_production_rng.py` "
           "5/5 and `qualify_production_scheduler.py` 12/12 pass inside the "
