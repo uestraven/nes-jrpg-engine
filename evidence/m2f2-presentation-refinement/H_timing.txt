@@ -20,22 +20,19 @@ H -- TIMING AND EXECUTION QUALIFICATION (022-E.7 §11)
     buckets summing to the frame    900 of 900 900 of 900
 
   CYCLE DIFFERENCE IN THE AFFECTED PATH
-(eval):1: command not found: bt_compose
-(eval):1: command not found: jsr
-     no longer executes, per composed frame: a 6-cycle ,
-(eval):1: command not found: beq
-(eval):1: command not found: lda
-(eval):1: command not found: sec
-    a 2- or 3-cycle , a 3-cycle , 2 for , 2 for the
-(eval):1: command not found: sbc
-(eval):1: command not found: sta
-    immediate  and 3 for  -- plus, inside the deleted
-(eval):1: command not found: lda
-    predicate, 3 for , up to three 2-cycle compares, the
-(eval):1: command not found: rts
-    taken branch and a 6-cycle . **It is charged only when the
-    acting member is composed**, i.e. once per frame, and only in a
-    selection phase.
+    **THIS PARAGRAPH IS A CORRECTION, 022-E.11 §6.** Its first version was
+    written through `echo` with backtick-quoted instruction names, which the
+    shell COMMAND-SUBSTITUTED: every mnemonic vanished and 'command not
+    found' lines were interleaved with the prose. The figures were never
+    affected -- they come from the raw measurement files, which are NOT
+    modified -- but the explanation was unreadable. Restored verbatim:
+
+    bt_compose no longer executes, per composed frame: a 6-cycle "jsr", a
+    2- or 3-cycle "beq", a 3-cycle "lda tmp0", 2 for "sec", 2 for the
+    immediate "sbc" and 3 for "sta tmp0" -- plus, inside the deleted
+    predicate, 3 for "lda bt_phase", up to three 2-cycle compares, the taken
+    branch and a 6-cycle "rts". **It is charged only when the acting member
+    is composed**, i.e. once per frame, and only in a selection phase.
     The measured aggregate is unmoved at this tool's resolution: the
     costliest bank-4 presentation call is 332 in BOTH builds, because
     that worst call is not a selection-phase composition of the acting
@@ -53,7 +50,6 @@ H -- TIMING AND EXECUTION QUALIFICATION (022-E.7 §11)
     its own scene call, plus one scheduler dispatch.
 
     **THE CONTRACT IS PER LOGICAL ITERATION AND IT IS RE-QUALIFIED AT
-(eval):1: command not found: qualify_scene_calls.py
     EXACTLY ONE.**  on the revised ROM: 599
     logical iterations over 600 frames, nesting depth 1, and one scene
     call per iteration in all four classes -- 64 ordinary interactive, 489

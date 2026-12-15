@@ -48,7 +48,8 @@ from make_m2f1_package import collect_captures, sha256  # noqa: E402
 PROTECTED = {"release", "release-demo", "release-engine", "release-m2d",
              "release-m2e", "release-m2f-candidates", "release-m2f1-candidate",
              "release-m2f2-candidate", "release-m2f2-candidate-r2",
-             "release-m2f2-candidate-r3", "release-m2f2", "evidence"}
+             "release-m2f2-candidate-r3", "release-m2f2-candidate-r4",
+             "release-m2f2", "evidence"}
 
 #: The accepted M2-F.1 artifact, which this build must NOT be mistaken for
 #: and must NOT replace. 022-E.3 §12.
@@ -296,8 +297,14 @@ def main():
     ap.add_argument("--build", default="build")
     ap.add_argument("--evidence",
                     help="the Mesen evidence directory, if not <build>/evidence")
+    # **`explore-` JOINED THE DEFAULT IN 022-E.11 §6.** Three exploration
+    # captures the overlay item renders -- after-streaming, the eastern clamp
+    # and the restored first frame -- were attributable to the ROM and
+    # EXCLUDED by this filter, which is the "three missing exploration-related
+    # framebuffer captures" the documentary disposition names. They were never
+    # lost; they were never selected.
     ap.add_argument("--capture-keys",
-                    default="combat-,battle-,iface-,sched-,scheduler-",
+                    default="combat-,battle-,iface-,sched-,scheduler-,explore-",
                     help="substrings a capture name must contain")
     ap.add_argument("--source-revision", default="e5b4bd3",
                     help="the revision production sources last changed at")
