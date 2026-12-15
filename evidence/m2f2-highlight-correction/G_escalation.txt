@@ -1,0 +1,72 @@
+ESCALATION -- INHERITED ASSERTIONS DEPEND ON THE REJECTED BEHAVIOUR
+==========================================================================
+  022-E.9 §8: 'If an inherited assertion explicitly requires the
+  now-rejected premature highlighting behavior, stop and submit its
+  proposed semantic reconciliation before modifying it.'
+
+  FOUR protected identities fail, all through ONE shared helper. Nothing
+  has been modified.
+
+  THE COMMON CAUSE
+    _Battle.settle_presentation() waits up to PRESENTATION_FRAMES (3) for
+    the highlighted row set to equal [bt_actor], and FAILS otherwise.
+    Called immediately after enter_battle(), it therefore requires a name
+    to be highlighted within three frames of the battle becoming visible.
+
+    On R3 that held ONLY because slot 0 was highlighted prematurely:
+    bt_actor was 0 and the composition had already drawn row 0 in the
+    highlight glyph set. With the correction, bt_actor is CB_EMPTY and
+    nothing is highlighted until the scheduler publishes -- measured at
+    frame 6 of the visible window -- so the helper times out.
+
+    Observed failure text, identical in all four:
+      'the highlight was [] and bt_actor 255 after 3 frames ... --
+       the qualified rendering boundary is 2 frames'
+
+  THE FOUR IDENTITIES
+    1  EmulatedBattleActiveCharacter.test_exactly_one_name_is_highlighted_and_it_is_the_actor
+       inherited from 020-E.1 §2 via M2-D
+    2  EmulatedBattleActiveCharacter.test_every_member_stands_at_its_authored_position_while_choosing
+    3  EmulatedBattleActiveCharacter.test_the_row_cue_is_the_authored_columns_alone
+    4  EmulatedBattleActiveCharacter.test_a_transfer_moves_nobody
+       2-4 were ratified in 022-E.7 as resting-position replacements
+
+    **NONE OF THE FOUR ASSERTS THE PREMATURE HIGHLIGHT ON PURPOSE.** Each
+    asserts something else -- the highlight matches the actor, members
+    stand at authored columns, the row cue, a transfer moves nobody --
+    and each reaches that assertion through a helper whose WAIT depended
+    on a highlight existing before ownership.
+
+  PROPOSED SEMANTIC RECONCILIATION (one helper, not four tests)
+    settle_presentation() becomes: first wait, bounded, for valid party
+    turn ownership -- act_actor naming a party slot with the stage
+    ACTIVE -- and only then wait the existing PRESENTATION_FRAMES for the
+    highlighted row set to equal [bt_actor]. Its failure message keeps
+    both facts.
+
+    What that PRESERVES, unchanged:
+      * the inherited obligation that exactly one row is highlighted and
+        it is the acting member's -- the comparison is untouched;
+      * the 2-frame rendering boundary and its 3-frame allowance;
+      * every positional, row-cue and transfer assertion in tests 2-4;
+      * the failure mode: a build that never highlights the owner still
+        fails, because the second wait is unchanged.
+    What it REMOVES:
+      * only the implicit requirement that a highlight exist BEFORE
+        ownership, which is the behaviour the Executive rejected.
+
+    Identity impact: ZERO. The four test identities keep their names and
+    their assertions; one helper's wait condition changes.
+
+    Alternative considered and rejected: adding wait_for_a_turn() to each
+    of the four call sites. Same effect, four edits instead of one, and
+    it would leave the next caller of settle_presentation() with the same
+    latent dependency.
+
+  GATE STATUS WHILE THIS IS PENDING
+    1,437 discovered, 1,432 passing, 5 failed. The fifth --
+    HostM2f1ResourceMetadata.test_bank_four_and_six_occupancy_is_measured
+    -- was a RECORD of measured fact, not an assertion about behaviour:
+    bank 4 is 2,750 after the authorized 10-byte guard and the record
+    said 2,740. That record is updated and the test passes; the four
+    above are untouched pending this disposition.
