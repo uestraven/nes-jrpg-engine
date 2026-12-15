@@ -1,0 +1,45 @@
+G -- RESOURCE RECOVERY (022-E.7 §10)
+==========================================================================
+
+  Measured from the linked build BEFORE (the accepted 943ca552...) and
+  AFTER (a2bb55d3...). The 'before' column is the accepted ledger, which
+  §10 sets as the MAXIMUM permitted position.
+
+    resource                 maximum   measured   recovered
+    Bank 4                    2773       2740          33
+    Bank 5                    1562       1562           0
+    Bank 63 world code        4305       4305           0
+    Bank 62                   6879       6879           0
+    Cumulative fixed draw       78         78           0
+
+    --- internal RAM, zero page and the overlay
+      ZEROPAGE        166
+      BSS             694
+      committed      1628 of 2048
+      unallocated     420   (20.5%)
+      M1-D.0 reservation: 512 bytes, of which 105 drawn (assignment 019 §3 approves up to 124)
+      unreserved surplus         13   (§3: must stay 13)
+      VERDICT: HELD -- the draw is authorised and the surplus is intact
+      combat overlay            235 of 288, surplus 53
+
+  RECOVERED, EXACTLY AND BY BANK
+    bank 4   33 bytes  -- 12 from bt_compose's displacement block
+                           (jsr 3 + beq 2 + lda 2 + sec 1 + sbc# 2 + sta 2)
+                           and 21 from the deleted bt_ready_offset proc
+    bank 5    0 bytes
+    bank 62   0 bytes
+    bank 63   0 bytes
+    permanent RAM   0 bytes   (no declaration was touched)
+    zero page       0 bytes
+    overlay         0 bytes
+    CHR      unchanged -- c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+
+  **RECOVERED BANK CAPACITY IS NOT A SMALLER ROM FILE.** The .nes file is
+  786,448 bytes before and after: the cartridge configuration fixes PRG at
+  512 KiB and CHR at 256 KiB, so 33 recovered bytes become 33 more unused
+  bytes inside bank 4, not a shorter file.
+
+  NOTHING IS REALLOCATED. §10 forbids it, the five protected fixed-bank
+  bytes stay unspent, the 13-byte RAM surplus and the 53-byte overlay
+  surplus are untouched, and no new allocation was required -- so no
+  stopping condition arises.

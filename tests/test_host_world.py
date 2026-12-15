@@ -1312,13 +1312,40 @@ class HostDiagnosticRomUnchanged(unittest.TestCase):
             self.assertLessEqual(span, 8,
                                  "the differing bytes are not one contiguous "
                                  "8-byte field")
-            old = bytes(self.frozen[min(diff):min(diff) + 8])
-            new = bytes(self.built[min(diff):min(diff) + 8])
-            for label, value in (("accepted", old), ("built", new)):
-                text = value.decode("ascii", "replace")
-                self.assertRegex(text, r"^[0-9A-F]{7,8}\+?$",
+            # **THE FIRST DIFFERING BYTE IS NOT THE FIELD'S FIRST BYTE.** Two
+            # build identifiers that happen to share a leading hex digit
+            # differ from the SECOND character on, and the old code sliced
+            # eight bytes from `min(diff)` -- one byte into the field and one
+            # byte past its end, picking up the NUL terminator and reporting
+            # the accepted artifact as "not a build identifier". Measured:
+            # `9212EF68` against `9B676CEE`, both starting `9`, giving
+            # `212EF68\x00`. A 1-in-16 coincidence, latent since the test was
+            # written, and nothing to do with whatever change exposed it.
+            #
+            # The field is RECOVERED instead: widen the differing run in both
+            # directions for as long as BOTH artifacts hold hex-ASCII there.
+            def hexish(i):
+                return (0 <= i < len(self.frozen)
+                        and chr(self.frozen[i]) in "0123456789ABCDEF"
+                        and chr(self.built[i]) in "0123456789ABCDEF")
+
+            lo, hi = min(diff), max(diff)
+            while hexish(lo - 1):
+                lo -= 1
+            while hexish(hi + 1):
+                hi += 1
+            self.assertLessEqual(hi - lo + 1, 8,
+                                 "the recovered identifier field is longer "
+                                 "than eight bytes")
+            for label, buf in (("accepted", self.frozen), ("built", self.built)):
+                text = bytes(buf[lo:hi + 1]).decode("ascii", "replace")
+                self.assertRegex(text, r"^[0-9A-F]{7,8}$",
                                  f"the {label} field is not a build "
                                  f"identifier: {text!r}")
+            self.assertNotEqual(bytes(self.frozen[lo:hi + 1]),
+                                bytes(self.built[lo:hi + 1]),
+                                "the recovered field is identical in both, so "
+                                "the differing bytes are somewhere else")
 
     def test_the_header_and_vectors_are_identical(self):
         """Named separately because these are the bytes whose corruption would

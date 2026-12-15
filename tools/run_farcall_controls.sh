@@ -244,7 +244,7 @@ run btfiller break_battle_flat_filler.py \
 # correct in each, which is why 020-E §10 required rendered evidence.
 run btnamehl break_battle_name_highlight.py \
     "test_exactly_one_name_is_highlighted_and_it_is_the_actor test_the_highlight_survives_every_selection_phase" \
-    "test_the_acting_member_stands_forward_and_no_other_does EmulatedBattleInterface" \
+    "test_every_member_stands_at_its_authored_position_while_choosing EmulatedBattleInterface" \
     world test_emulated_battle.py
 
 # THE MUST-FAIL KEYS MUST OBSERVE THE MENU CURSOR. `EmulatedBattleTargetMode`
@@ -254,7 +254,7 @@ run btnamehl break_battle_name_highlight.py \
 # finding.
 run btstalecur break_battle_stale_cursor.py \
     "test_the_menu_cursor_disappears_and_returns_across_every_phase test_no_cursor_of_any_kind_survives_into_the_animation" \
-    "EmulatedBattleInterface EmulatedBattleTargetMode test_the_acting_member_stands_forward_and_no_other_does" \
+    "EmulatedBattleInterface EmulatedBattleTargetMode test_every_member_stands_at_its_authored_position_while_choosing" \
     world test_emulated_battle.py
 
 echo "logs in $OUT"
