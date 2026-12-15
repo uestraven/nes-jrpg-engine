@@ -1,0 +1,38 @@
+I -- REVISED PRODUCTION CANDIDATE (022-E.7 §12)
+==========================================================================
+
+  production-source revision  9b676ceef677ae5cc3882f68fd3fe2f0bbfb0147
+                              'feat(m2f2): remove the automatic active-turn forward displacement'
+  packaging revision          bcb369324e4581b7a7d10863997c73cd714c8038
+
+  path   /local/home/paulcoh/workplace/jrpg-engine/release-m2f2-candidate-r3/jrpg-engine-demo.nes
+  size   786448 bytes
+  ROM    a2bb55d30ff5a2fdf7ab83d89e368ee8b8a7a334a6fa4ce6ce559a9f89e5838b
+  PRG    e5ab974b4ea0d71290a5a9fc1752498e8753ad0feb739c7e90ec716d88cc98c1
+  CHR    c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+  byte-for-byte equal to the build output: YES
+
+  --- clean isolated reproduction
+
+The repository's own build/ directory was NOT touched.
+Remove this worktree with: git worktree remove --force /tmp/m2f2-r3-repro-16338
+    nes  a2bb55d30ff5a2fdf7ab83d89e368ee8b8a7a334a6fa4ce6ce559a9f89e5838b
+    prg  e5ab974b4ea0d71290a5a9fc1752498e8753ad0feb739c7e90ec716d88cc98c1
+    chr  c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+
+  --- candidate package inventory and manifest
+    files                95
+    manifest entries     94
+    verified             94 of 94, mismatches 0
+    files not listed     0 
+    PACKAGE.json listed and matching: True
+    README.md listed and matching:    True
+    attributable captures            90
+    status says pending acceptance:  True
+    checklist asks for NOBODY moving: True
+
+  PRESERVED, UNCHANGED:
+    release-m2f2                 943ca552  ok
+    release-m2f2-candidate-r2    943ca552  ok
+    release-m2f2-candidate       4e186eeb  ok
+    release-m2f1-candidate       d0f4dab7  ok
