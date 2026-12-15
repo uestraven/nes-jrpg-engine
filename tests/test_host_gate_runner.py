@@ -358,7 +358,7 @@ class HostGateTargets(unittest.TestCase):
         it never removes it."""
         mk = (REPO / "Makefile").read_text()
         import re
-        gate = re.search(r"^test: build\n(\t.*\n)+", mk, re.M)
+        gate = re.search(r"^test:[^\n]*\n(\t.*\n)+", mk, re.M)
         self.assertIsNotNone(gate, "the serial gate target is gone")
         self.assertIn("unittest discover", gate.group(0),
                       "the serial gate no longer runs the suite directly")
@@ -369,7 +369,7 @@ class HostGateTargets(unittest.TestCase):
     def test_the_parallel_target_disables_quick_tier_skipping(self):
         mk = (REPO / "Makefile").read_text()
         import re
-        par = re.search(r"^test-parallel: build\n(\t.*\n)+", mk, re.M)
+        par = re.search(r"^test-parallel:[^\n]*\n(\t.*\n)+", mk, re.M)
         self.assertIsNotNone(par, "there is no test-parallel target")
         body = par.group(0)
         self.assertIn("unset JRPG_QUICK", body,
@@ -792,7 +792,7 @@ class B(unittest.TestCase):
     def test_the_real_gate_target_never_uses_a_synthetic_inventory(self):
         mk = (REPO / "Makefile").read_text()
         import re
-        par = re.search(r"^test-parallel: build\n(\t.*\n)+", mk, re.M)
+        par = re.search(r"^test-parallel:[^\n]*\n(\t.*\n)+", mk, re.M)
         self.assertIsNotNone(par)
         self.assertNotIn("--tests-dir", par.group(0),
                          "the qualification gate runs a synthetic inventory")
