@@ -1,0 +1,71 @@
+H -- TIMING AND EXECUTION QUALIFICATION (022-E.7 §11)
+==========================================================================
+
+  Measured on the revised artifact a2bb55d3..., beside the accepted
+  943ca552... Both columns are MEASURED; neither is restated.
+
+    quantity                         accepted    revised
+    worst complete frame               29,785     29,785
+    costliest bank-5 invocation         2,975      2,975
+    costliest bank-4 presentation call    332        332
+    far-call entries                      994        994
+    bank-5 invocations                     95         95
+    bank-4 presentation calls             899        899
+    peak far-call nesting depth             1          1
+    missed deadlines                        0          0
+    peak stack depth               23 of 256  23 of 256
+    VRAM queue high-water at NMI    66 of 84   66 of 84
+    R6 transitions 4->0 / 0->4        899/898    899/898
+    R6 transitions 0->5 / 5->0          95/95      95/95
+    buckets summing to the frame    900 of 900 900 of 900
+
+  CYCLE DIFFERENCE IN THE AFFECTED PATH
+(eval):1: command not found: bt_compose
+(eval):1: command not found: jsr
+     no longer executes, per composed frame: a 6-cycle ,
+(eval):1: command not found: beq
+(eval):1: command not found: lda
+(eval):1: command not found: sec
+    a 2- or 3-cycle , a 3-cycle , 2 for , 2 for the
+(eval):1: command not found: sbc
+(eval):1: command not found: sta
+    immediate  and 3 for  -- plus, inside the deleted
+(eval):1: command not found: lda
+    predicate, 3 for , up to three 2-cycle compares, the
+(eval):1: command not found: rts
+    taken branch and a 6-cycle . **It is charged only when the
+    acting member is composed**, i.e. once per frame, and only in a
+    selection phase.
+    The measured aggregate is unmoved at this tool's resolution: the
+    costliest bank-4 presentation call is 332 in BOTH builds, because
+    that worst call is not a selection-phase composition of the acting
+    member. **No recovered cycles are claimed, and §11 forbids treating
+    any as authorization for further execution.**
+
+  THE ONE FIGURE THAT MOVED, AND WHY IT IS NOT A BREACH
+    worst far calls in one VIDEO FRAME   2 -> 3
+    frames above that tool's 2-call bound 0 -> 1
+
+    The totals are IDENTICAL -- 994 far-call entries, 95 bank-5
+    invocations, 899 presentation calls, 6 rounds and 393 confirmations in
+    both runs -- so no call was added. What moved is the DISTRIBUTION: one
+    video frame now carries two logical battle-loop iterations, each with
+    its own scene call, plus one scheduler dispatch.
+
+    **THE CONTRACT IS PER LOGICAL ITERATION AND IT IS RE-QUALIFIED AT
+(eval):1: command not found: qualify_scene_calls.py
+    EXACTLY ONE.**  on the revised ROM: 599
+    logical iterations over 600 frames, nesting depth 1, and one scene
+    call per iteration in all four classes -- 64 ordinary interactive, 489
+    outstanding playback, 16 enemy placeholder, 30 scheduler. The 2-call
+    figure is that other tool's per-VIDEO-FRAME heuristic, and CLAUDE.md
+    already records both halves of this distinction: a frame boundary can
+    fall inside a per-frame far call, and one video frame can carry two
+    logical iterations.
+
+  WATER VERTICAL BLANK
+    1,308 rendering-enabled R0 writes, 0 outside vertical blank, 0 partial
+    drains. Minima by workload: production 113, state 0 113, state 1 115,
+    state 9 109 -- binding 109, IDENTICAL to the accepted build, which is
+    expected: bank 62 and bank 63 did not move.
+    The 100-cycle escalation threshold is RETAINED and not approached.

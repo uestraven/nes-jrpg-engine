@@ -1,0 +1,22 @@
+M2-F.2 §4 -- SCENE CALLS PER LOGICAL BATTLE-LOOP ITERATION
+==============================================================================
+
+  599 logical iterations over 600 frames
+  peak far-call nesting depth: 1
+
+  iteration class            count  scene calls per iteration
+  ordinary interactive          64  1x64
+  outstanding playback         489  1x489
+  enemy placeholder             16  1x16
+  scheduler iteration           30  1x30
+
+  -> PASS
+
+  **EXACTLY ONE SCENE CALL PER ITERATION, WHATEVER THE CLASS.**
+  The scene-level convention is one far call to `bt_update` per
+  loop iteration; the scheduler's conditional dispatch is a
+  SEPARATE call into bank 5 and is counted separately. A second
+  scene call inside one iteration leaves nesting depth at 1 and
+  adds no bank-5 entry, so neither the depth assertion nor the
+  phase-sensitive bank-5 assertion can see it -- which is why this
+  measurement is per ITERATION and not per video frame.
