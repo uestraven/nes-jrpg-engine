@@ -83,10 +83,10 @@ WORKER RESULTS
 ==============================================================================
   worker  exit  tests   pass  fail  err  skip  xfail   seconds  result
   (seconds is each worker's OWN measurement, from its result file)
-       0     1    360    358     2    0     0      0    1680.7  FAILED
-       1     0    359    359     0    0     0      0    1581.2  ok
-       2     1    359    358     1    0     0      0    1699.0  FAILED
-       3     1    359    357     2    0     0      0    1047.4  FAILED
+       0     0    360    360     0    0     0      0    1946.8  ok
+       1     0    359    359     0    0     0      0    1837.7  ok
+       2     0    359    359     0    0     0      0    1944.0  ok
+       3     0    359    359     0    0     0      0    1304.7  ok
 
 ==============================================================================
 INVENTORY RECONCILIATION
@@ -95,7 +95,7 @@ INVENTORY RECONCILIATION
   started (distinct)         1437
   starts (with repeats)      1437
   terminal outcomes recorded 1437
-  PASSING                    1432
+  PASSING                    1437
   missing                    0  []
   duplicated                 0  []
   unexpected                 0  []
@@ -117,37 +117,25 @@ ARTIFACT IDENTITY
 QUALIFICATION REPORT
 ==============================================================================
   tests expected / executed  1437 / 1437
-  passed                     1432
-  failed                     5
+  passed                     1437
+  failed                     0
   errored                    0
   skipped                    0
   expected failures          0
   unexpected successes       0
   workers                    4
   available CPUs             8
-  slowest worker             1699.0 s
-  fastest worker             1047.4 s
-  worker time spread         651.6 s   (38% idle on the least loaded)
-  sum of worker time         6008.3 s
-  TOTAL WALL CLOCK           1699.4 s
-  parallel efficiency        0.88  (sum of worker time / wall x workers)
+  slowest worker             1946.8 s
+  fastest worker             1304.7 s
+  worker time spread         642.1 s   (33% idle on the least loaded)
+  sum of worker time         7033.3 s
+  TOTAL WALL CLOCK           1947.3 s
+  parallel efficiency        0.90  (sum of worker time / wall x workers)
   peak child RSS             110 MiB (sum over workers, as the kernel reports it)
   ROM SHA-256                7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
   worker logs                build/gate-parallel/worker-*.log
 
 ==============================================================================
-VERDICT: FAIL -- 12 condition(s)
+VERDICT: PASS -- 1437 tests, every one with a terminal outcome of pass,
+         inventory reconciled, artifacts unchanged
 ==============================================================================
-  worker 0 exited 1
-  worker 0 reported its own run unsuccessful
-  FAILURE: test_emulated_battle.EmulatedBattleActiveCharacter.test_a_transfer_moves_nobody
-  FAILURE: test_emulated_battle.EmulatedBattleActiveCharacter.test_the_row_cue_is_the_authored_columns_alone
-  worker 2 exited 1
-  worker 2 reported its own run unsuccessful
-  FAILURE: test_emulated_battle.EmulatedBattleActiveCharacter.test_exactly_one_name_is_highlighted_and_it_is_the_actor
-  worker 3 exited 1
-  worker 3 reported its own run unsuccessful
-  FAILURE: test_emulated_battle.EmulatedBattleActiveCharacter.test_every_member_stands_at_its_authored_position_while_choosing
-  FAILURE: test_host_world.HostM2f1ResourceMetadata.test_bank_four_and_six_occupancy_is_measured
-  the set of PASSING tests is not the expected inventory: 1432 passing against 1437 expected; 5 expected test(s) did not pass: ['test_emulated_battle.EmulatedBattleActiveCharacter.test_a_transfer_moves_nobody', 'test_emulated_battle.EmulatedBattleActiveCharacter.test_every_member_stands_at_its_authored_position_while_choosing', 'test_emulated_battle.EmulatedBattleActiveCharacter.test_exactly_one_name_is_highlighted_and_it_is_the_actor', 'test_emulated_battle.EmulatedBattleActiveCharacter.test_the_row_cue_is_the_authored_columns_alone', 'test_host_world.HostM2f1ResourceMetadata.test_bank_four_and_six_occupancy_is_measured']
-make: *** [test-parallel] Error 1

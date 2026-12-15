@@ -46,6 +46,15 @@ RUN_ID = os.getpid()
 #: §6 requires both halves for RC12: the accounting assertion must fail and
 #: the unaffected RNG and scheduler assertions must execute and pass.
 CONTROLS = {
+    # HL16 -- 022-E.9 §9: the premature highlight restored. The dedicated
+    # ENTRY qualification must catch it; the shared settlement helper
+    # deliberately cannot see that interval.
+    "premature_highlight": (
+        "break_prod_premature_highlight.py", "world", "world-battle",
+        "iface-resting-position",
+        "the ownership guard removed, size-neutrally, so the default actor "
+        "index is highlighted before any scheduler publication",
+        ["qualify_production_rng.py", "qualify_production_scheduler.py"]),
     # PR -- 022-E.7 §8: restoring the retired displacement must FAIL the new
     # resting-position qualification, and the unaffected playback and
     # scheduler assertions must still pass.
