@@ -1454,28 +1454,83 @@ class EmulatedBattleActiveCharacter(_Battle):
     #: -- an indefinite redraw delay is not tolerated.
     PRESENTATION_FRAMES = 3
 
-    def settle_presentation(self, why=""):
-        """Run until the visible highlight matches `bt_actor`, or fail.
+    #: **STAGE A's BOUND, AND IT IS DELIBERATELY NOT THE RENDERING ONE.**
+    #: 022-E.9-R §1 requires scheduler readiness and presentation settlement to
+    #: be bounded SEPARATELY. Rolling them into one enlarged rendering timeout
+    #: is what would hide a premature highlight: a helper that waited "up to N
+    #: frames for the highlight to be right" cannot tell a correct build from
+    #: one that highlighted slot 0 immediately and corrected itself later.
+    OWNERSHIP_FRAMES = 240
 
-        The inherited requirement is unchanged: exactly one row highlighted
-        and it is the acting member's. What this adds is the OBSERVATION
-        BOUNDARY the pipeline measurement established -- the nametable cannot
-        show a new highlight in the same frame the actor changed, because the
-        redraw goes through `stream_queue_bytes` and the NMI drains it in the
-        next vertical blank.
+    def scheduler_owner(self):
+        """The party slot that OWNS the turn, from the scheduler's own state.
+
+        §3: the highlighted row must correspond to actual scheduler ownership,
+        not to a potentially stale `bt_actor`. Ownership is the stage being
+        ACTIVE and `act_actor` naming a party slot -- `bt_actor` is the
+        presentation's copy and is checked AGAINST this, never instead of it.
         """
         s = self.s
+        if (s.u8("cb_turn") & 0xF0) != support.CB_STAGE_ACTIVE:
+            return None
+        a = s.u8("act_actor")
+        if a == support.CB_EMPTY or a >= support.CB_ENEMY_BASE:
+            return None
+        return a
+
+    def settle_presentation(self, why=""):
+        """Two separately bounded stages. 022-E.9-R §1.
+
+        **Stage A** waits for valid scheduler-owned party-turn publication.
+        **Stage B** applies the inherited settlement assertion with its
+        ORIGINAL three-frame allowance, and its timer starts at the ownership
+        boundary -- not after arbitrary extra waiting.
+
+        The inherited requirement is unchanged: exactly one row highlighted
+        and it is the acting member's. What changed is that the helper no
+        longer presumes a highlight exists before anyone owns the turn, which
+        on R3 was true only because slot 0 was highlighted prematurely
+        (M2F2-PRES-001). **This helper deliberately cannot see that interval
+        at all** -- the dedicated HL qualification observes the complete entry
+        interval, including the frames before ownership exists.
+        """
+        s = self.s
+        # ---- Stage A: scheduler readiness, explicitly bounded -------------
+        who = None
+        for _ in range(self.OWNERSHIP_FRAMES + 1):
+            who = self.scheduler_owner()
+            if who is not None:
+                break
+            s.nes.run_frames(1)
+        if who is None:
+            self.fail(
+                f"SCHEDULER READINESS exhausted: no party actor owned the "
+                f"turn within {self.OWNERSHIP_FRAMES} "
+                f"frames{(' ' + why) if why else ''} -- "
+                f"stage={s.u8('cb_turn') & 0xF0:#04x} "
+                f"act_actor={s.u8('act_actor')} bt_actor={s.u8('bt_actor')}")
+        # ---- Stage B: presentation settlement, the ORIGINAL allowance -----
+        seen = None
         for _ in range(self.PRESENTATION_FRAMES + 1):
-            actor = s.u8("bt_actor")
+            owner = self.scheduler_owner()
             hot = [i for i, (_t, hi) in enumerate(self.names()) if hi]
-            if hot == [actor]:
+            # **REMEMBER THE STATE AT THE FAILING COMPARISON.** Re-reading it
+            # after the loop reports the state one frame LATER, by which time
+            # the engine may have repainted the names from a pending redraw --
+            # measured: a probe that blanked every row was reported as "the
+            # highlight was [3]", the repaired value, which tells a reader
+            # nothing about why the comparison failed.
+            seen = (hot, owner, s.u8("bt_actor"))
+            if owner is not None and hot == [owner] \
+                    and s.u8("bt_actor") == owner:
                 return
             s.nes.run_frames(1)
-        actor = s.u8("bt_actor")
-        hot = [i for i, (_t, hi) in enumerate(self.names()) if hi]
-        self.fail(f"the highlight was {hot} and bt_actor {actor} after "
-                  f"{self.PRESENTATION_FRAMES} frames{(' ' + why) if why else ''}"
-                  f" -- the qualified rendering boundary is 2 frames")
+        hot, owner, shown = seen
+        self.fail(f"PRESENTATION SETTLEMENT exhausted: the highlight was "
+                  f"{hot}, the scheduler's owner {owner} and bt_actor "
+                  f"{shown} after {self.PRESENTATION_FRAMES} "
+                  f"frames{(' ' + why) if why else ''} -- the qualified "
+                  f"rendering boundary is 2 frames")
 
     def advance_to_next_actor(self, limit=600):
         """Let the SCHEDULER publish the next actor, and settle the display.

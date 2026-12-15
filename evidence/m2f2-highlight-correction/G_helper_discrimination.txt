@@ -1,0 +1,41 @@
+022-E.9-R §4 -- DISCRIMINATION OF THE RECONCILED HELPER
+==========================================================================
+
+  INSTRUMENTED probes of the ORACLE, identified as such per §4. The
+  production artifact is unmodified; what is perturbed is the emulated
+  nametable or the scheduler bytes the helper reads.
+
+  **TWO EARLIER VERSIONS OF THESE PROBES REPORTED FALSE RESULTS AND
+  BOTH REASONS ARE PROPERTIES WORTH RECORDING.**
+   1. Painting the name rows and then letting the helper run a frame
+      lets the ENGINE repaint them -- a name redraw was pending in the
+      VRAM queue, so the next frame restored the correct highlight and
+      the helper matched. The production build maintains its own
+      display; a probe of the COMPARISON must not hand it a frame in
+      which to repair the damage.
+   2. Stripping ownership and waiting let the SCHEDULER re-publish an
+      actor within four frames, so stage A succeeded. Probing stage A's
+      exhaustion requires evaluating it without running frames.
+  Both probes therefore set the relevant allowance to zero, which
+  evaluates each stage's assertion exactly once.
+
+  [PASSES as required] the corrected production artifact
+
+  [FAILS as required] a MISSING owner highlight (every row painted plain)
+      stage B -- presentation settlement
+      PRESENTATION SETTLEMENT exhausted: the highlight was [], the scheduler's owner 3 and bt_actor 3 after 0 frames probe
+
+  [FAILS as required] an INCORRECT highlighted row (a non-owner)
+      stage B -- presentation settlement
+      PRESENTATION SETTLEMENT exhausted: the highlight was [0], the scheduler's owner 3 and bt_actor 3 after 0 frames probe
+
+  [FAILS as required] ownership never established (stage A exhaustion)
+      stage A -- scheduler readiness
+      SCHEDULER READINESS exhausted: no party actor owned the turn within 0 frames probe
+
+  ALL FOUR BEHAVED AS REQUIRED
+
+  The two stages fail with DISTINCT messages -- 'SCHEDULER READINESS
+  exhausted' and 'PRESENTATION SETTLEMENT exhausted' -- so a reader can
+  tell which bound was reached. A single enlarged timeout could not
+  distinguish them, which is why §1 forbids combining them.
