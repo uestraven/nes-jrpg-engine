@@ -79,9 +79,7 @@ rng_nm1   = cmb_prod + 2
 ; `player_mt_x` and `player_mt_y`; the feasibility aliases are gone because
 ; the coherent read needs the counter bytes as a PAIR, not as two names.
 
-        .ifdef ::RESOLVER_FEASIBILITY
         .import cb_resolve, cb_invalidate, cb_row_all
-        .endif
 
         .segment "BANK05"
 
@@ -111,9 +109,7 @@ rng_nm1   = cmb_prod + 2
         ; `bpl slot` sits at exactly -128, and a three-byte `jsr` there
         ; produced `Range error (-131 not in [-128..127])` on the first
         ; attempt -- predicted by the project's own record.
-        .ifdef ::RESOLVER_FEASIBILITY
         jsr cb_row_all
-        .endif
         ; **SEED ONCE, AT BATTLE ENTRY ONLY.** `cb_initialize` establishes
         ; `rng_state` from M2-F.1's fixed literal; `cb_seed` then mixes the
         ; §7.1 inputs over it. A RECOMPOSITION must not re-seed -- re-seeding
@@ -149,12 +145,10 @@ frame:  jmp cb_schedule
         ; §16's precedence, delivered by ORDERING rather than by a flag: a
         ; pending action cannot be overtaken by ordinary scheduling because
         ; ordinary scheduling is not reachable while one is pending.
-        .ifdef ::RESOLVER_FEASIBILITY
         lda act_stage
         beq sched_only          ; ACT_STAGE_IDLE
         jmp cb_resolve
 sched_only:
-        .endif
         lda cb_turn
         and #CB_STAGE_MASK
         cmp #ST_ACTIVE
@@ -336,7 +330,6 @@ no:     clc
         ; round while a side is exhausted, and consumes nothing while it
         ; refuses. With both sides living this costs one call and changes
         ; nothing, which is what keeps the amendment bounded.
-        .ifdef ::RESOLVER_FEASIBILITY
         jsr both_sides_live
         bcs viable
         lda #ST_INIT
@@ -346,7 +339,6 @@ no:     clc
         sta anm_subject
         rts
 viable:
-        .endif
         ; now pick the next schedulable entry
         lda cb_turn
         and #CB_CURSOR_MASK
@@ -386,11 +378,9 @@ loop:   cpy #CB_MAX
         ; ratified wording exists for: a skipped turn. `schedulable` reads
         ; LIVE, ALIVE, FLED, ACTED and REVIVED and never reads DEFEND, so
         ; clearing it first cannot change the scheduling decision.
-        .ifdef ::RESOLVER_FEASIBILITY
         lda cb_flags, x
         and #<~CB_F_DEFEND
         sta cb_flags, x
-        .endif
         sty tmp0
         jsr schedulable
         ldy tmp0
@@ -951,9 +941,7 @@ clear:  lda #CB_EMPTY
         sta act_actor
         sta anm_subject         ; no claim can survive the boundary
         ; ---- ARC-017-R: AND NEITHER MAY THE PRESENTATION ----
-        .ifdef ::RESOLVER_FEASIBILITY
         jsr cb_invalidate
-        .endif
         rts
 env_only:
         ; **WRITE NOTHING.** The current combatant and scheduling state are

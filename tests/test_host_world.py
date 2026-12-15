@@ -7632,8 +7632,19 @@ class HostCombatBankDiscipline(unittest.TestCase):
     BANK63_BASELINE = 4227
     BANK63_CEILING_M2F1 = 4295
     BANK63_CEILING = 4310
+    #:
+    #: **AND 023-D RATIFIED THE LAST FIVE AND SPENT THEM.** §5 of the
+    #: production-adoption assignment authorises D18 growth of exactly 5
+    #: bytes, which the resolution-priority dispatch in `battle_entry.s`
+    #: spends precisely. 022-E.2's formerly unratified remainder is therefore
+    #: ratified AND consumed: the draw is **83 of 83, zero spare**. The
+    #: equality below is kept as an equality rather than relaxed to a bound,
+    #: for the same reason it was one before -- a `<=` would let a further
+    #: byte be taken silently, and there is now no remainder to take it from.
     BANK63_CUMULATIVE_CEILING = 83
     BANK63_RATIFIED_INCREMENT = 15
+    #: 023-D §5's authorisation, spent in full.
+    BANK63_D18_INCREMENT = 5
 
     def bank63(self):
         if not WORLD_MAP_FILE.exists():
@@ -7652,14 +7663,17 @@ class HostCombatBankDiscipline(unittest.TestCase):
             f"(022-C §5's 68 plus 022-E.2 §4's 20) and exceeding the total "
             f"is a stop condition")
         self.assertEqual(
-            drawn, self.BANK63_CUMULATIVE_CEILING - 5,
+            drawn, self.BANK63_CUMULATIVE_CEILING,
             f"bank 63's draw is {drawn}, not the "
-            f"{self.BANK63_CUMULATIVE_CEILING - 5} this implementation "
-            f"accounts for (63 at M2-F.1 plus "
-            f"{self.BANK63_RATIFIED_INCREMENT} ratified for the scheduler). "
-            f"**THE FIVE UNRATIFIED BYTES MUST NOT BE SPENT WITHOUT A "
-            f"DISPOSITION**, so this is an equality and not a bound -- a "
-            f"`<=` would let them be taken silently")
+            f"{self.BANK63_CUMULATIVE_CEILING} this implementation accounts "
+            f"for (63 at M2-F.1, plus "
+            f"{self.BANK63_RATIFIED_INCREMENT} ratified for the scheduler, "
+            f"plus 023-D §5's {self.BANK63_D18_INCREMENT} for the "
+            f"resolution-priority dispatch). "
+            f"**THE AUTHORISATION IS NOW FULLY CONSUMED, 83 OF 83 WITH ZERO "
+            f"SPARE**, so this stays an equality rather than a bound -- a "
+            f"`<=` would let a further byte be taken silently, and there is "
+            f"no remainder left to take it from")
         self.assertGreater(drawn, 0,
                            "bank 63 did not grow at all, so the trampoline "
                            "is not linked and this test proves nothing")
@@ -8009,7 +8023,11 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
 
     TOOLS = REPO / "tools"
     DRIVERS = ("run_dispatch_controls.py", "run_overlay_controls.py",
-               "run_combat_controls.py", "run_production_controls.py")
+               "run_combat_controls.py", "run_production_controls.py",
+               # 023-D section 6: the resolver's twelve controls had no driver
+               # in the repository at all, so nothing anchor-checked them --
+               # the gap `F13_control_anchors.txt` was written to document.
+               "run_resolver_controls.py")
     #: **THE FIXTURE-ONLY MODULES ARE PATCHABLE TOO.** The overlay controls
     #: patch `src/world/overlay_probe.s`, which the inherited list omits
     #: because the farcall controls never touch it -- and a missing file
@@ -8019,7 +8037,10 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
         "src/world/combat.s", "src/world/ram_world.s",
         "src/world/combat_sched.s", "src/world/combat_adapt.s",
         "src/world/overlay_probe.s", "src/world/party_probe.s",
-        "src/world/text_probe.s", "tools/container/qualify.py")
+        "src/world/text_probe.s", "tools/container/qualify.py",
+        #: ADOPTED INTO PRODUCTION BY 023-D, and patchable because eleven of
+        #: the twelve resolver controls break it.
+        "src/world/combat_resolve.s")
 
     def driver_controls(self, driver):
         """-> (patches, keys) named by one driver's CONTROLS table.

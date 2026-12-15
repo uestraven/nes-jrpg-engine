@@ -46,7 +46,9 @@ def main(argv):
             return 1
         src = src.replace(anchor, replace)
     path.write_text(src)
-    print(f"patched {path}: let a MISS reach the HP-writing path")
+    # THE DRIVER GREPS FOR THIS EXACT PHRASE and treats its absence as a
+    # failed patch; `HostPythonDriverControlAnchors` enforces it.
+    print(f"negative control applied to {path}: let a MISS reach the HP-writing path")
     return 0
 
 

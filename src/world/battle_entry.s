@@ -456,18 +456,12 @@ loop:
         ; over ordinary scheduling by ORDERING rather than by a flag.
         ;
         ; FIXED-BANK COST: five bytes, the whole authorization of D18.
-        .ifdef ::RESOLVER_FEASIBILITY
         lda cb_turn
         cmp #CB_STAGE_ACTIVE
         bcc enter5
-        lda act_stage           ; NEW: is a resolution pending?
+        lda act_stage           ; is a resolution pending?
         beq no_sched            ; ACT_STAGE_IDLE = 0 -> nothing to do
 enter5:
-        .else
-        lda cb_turn
-        cmp #CB_STAGE_ACTIVE
-        bcs no_sched
-        .endif
         ldy #1                  ; cb_entry service 1: one scheduled frame
         jmp battle_init_combat  ; the SAME trampoline, tail-called
 no_sched:

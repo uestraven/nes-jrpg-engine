@@ -12,8 +12,14 @@ import pathlib
 import sys
 
 DEFAULT = 'src/world/combat_sched.s'
-ANCHOR = '        lda cb_flags, x\n        and #<~CB_F_DEFEND\n        sta cb_flags, x\n        .endif\n        sty tmp0\n        jsr schedulable'
-REPLACE = '        .endif\n        sty tmp0\n        jsr schedulable'
+# REPOINTED BY 023-D. The anchor used to include the `.endif` of the
+# `.ifdef ::RESOLVER_FEASIBILITY` block that wrapped this clear; adoption
+# removed the gate, so the anchor named text that no longer exists and the
+# control would have reported BUILD FAILED rather than discriminating.
+# `HostPythonDriverControlAnchors` caught it from the gate, which is the whole
+# point of registering these controls.
+ANCHOR = '        lda cb_flags, x\n        and #<~CB_F_DEFEND\n        sta cb_flags, x\n        sty tmp0\n        jsr schedulable'
+REPLACE = '        sty tmp0\n        jsr schedulable'
 
 
 def main(argv):
@@ -26,7 +32,9 @@ def main(argv):
               f"before it can prove anything.", file=sys.stderr)
         return 1
     path.write_text(src.replace(ANCHOR, REPLACE))
-    print(f"patched {path}: clear DEFEND after the schedulability filter instead of on the visit")
+    # THE DRIVER GREPS FOR THIS EXACT PHRASE and treats its absence as a
+    # failed patch; `HostPythonDriverControlAnchors` enforces it.
+    print(f"negative control applied to {path}: clear DEFEND after the schedulability filter instead of on the visit")
     return 0
 
 

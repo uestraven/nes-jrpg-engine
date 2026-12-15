@@ -656,6 +656,26 @@ PTY_ARRAYS = (
 )
 
 
+# ------------------------------------------------------------- M2-F.3 ----
+# **THE RESOLVER IS PRODUCTION SINCE 023-D, SO THIS FIXTURE IS NOT WHAT MAKES
+# IT EXIST.** `combat_resolve.s` is in `WORLD_OWN` and every resolver test
+# except one runs on `WorldSession`. The fixture is retained for two things:
+# the twelve isolated-build negative controls, and `RESOLVER_TEST_HOOKS` --
+# the test-only cost injection, which the production build does not define
+# because every authorized action is zero-cost.
+RESOLVER_ROM = BUILD / "jrpg-resolver-fixture.nes"
+RESOLVER_MAP = BUILD / "jrpg-resolver-fixture.map"
+RESOLVER_DBG = BUILD / "jrpg-resolver-fixture.dbg"
+
+
+def require_resolver_build():
+    missing = [str(p) for p in (RESOLVER_ROM, RESOLVER_MAP, RESOLVER_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make resolver-fixture` first; missing: "
+                                + ", ".join(missing))
+
+
 def require_party_build():
     missing = [str(p) for p in (PARTY_ROM, PARTY_MAP, PARTY_DBG)
                if not p.exists()]
@@ -715,6 +735,7 @@ def party_expected_after_probe_setup():
             "STATUS": slot + 1,
         })
     return out
+
 
 
 class PartySession(WorldSession):
@@ -1277,6 +1298,13 @@ def overlay_expected(index):
     # The address-dependent pass: each byte holds its own address's low byte.
     return bytes((BOV_BASE + i) & 0xFF for i in range(BOV_SIZE))
 
+
+class ResolverSession(BattleSession):
+    """A booted M2-F.3 resolver fixture, for the test-hook cases only."""
+
+    ARTIFACTS = staticmethod(lambda: (RESOLVER_ROM, RESOLVER_MAP,
+                                      RESOLVER_DBG))
+    REQUIRE = staticmethod(lambda: require_resolver_build())
 
 class OverlaySession(BattleSession):
     """A booted M2-E overlay-qualification build.

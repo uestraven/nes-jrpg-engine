@@ -1,5 +1,23 @@
 """F15 -- EX12 properly: every mapper write, attributed to its writer.
 
+import os
+import pathlib
+import sys
+
+# REPO IS DERIVED, NOT HARDCODED. 023-D section 6: a checked-in driver may not
+# carry a machine-specific absolute path -- it makes the file unusable on any
+# other clone and silently measures the wrong tree if one exists at that path.
+#
+# **AND IT MUST BE DEFINED BEFORE ITS FIRST USE**, which took three attempts:
+# inserting it after the LAST import put it below the `os.chdir(REPO)` that
+# needs it, inserting it after a line that imports AND chdirs at once put it
+# after the use on that same line, and the repair pass skipped every file
+# because its own guard matched a word in the comment it had just written.
+REPO = str(pathlib.Path(__file__).resolve().parent.parent)
+
+os.chdir(REPO)
+sys.path.insert(0, REPO + "/tests")
+
 **THIS CLOSES A GAP I REPORTED AS UNCLOSEABLE, AND THE INSTRUMENT WAS ALREADY
 IN THE SUITE.** `F12_execution.py` verified EX12's CONSEQUENCE -- R1-R7 show no
 drift and R0 is an approved scene unit -- and the report said the write sites
@@ -16,8 +34,8 @@ only through its own entry points) and nothing else; `far_call` and
 `water_tick` reach the registers THROUGH it rather than writing them directly,
 which is the invariant worth proving.
 """
-import os, sys, pathlib, re
-os.chdir("/local/home/paulcoh/workplace/jrpg-engine")
+import os, sys, pathlib, pathlib, re
+os.chdir(REPO)
 sys.path.insert(0, "tests")
 import support
 

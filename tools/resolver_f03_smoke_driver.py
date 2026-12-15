@@ -1,5 +1,20 @@
-import sys; REPO = "/local/home/paulcoh/workplace/jrpg-engine"
-import os; os.chdir(REPO); sys.path.insert(0, REPO + "/tests")
+import os
+import pathlib
+import sys
+
+# REPO IS DERIVED, NOT HARDCODED. 023-D section 6: a checked-in driver may not
+# carry a machine-specific absolute path -- it makes the file unusable on any
+# other clone and silently measures the wrong tree if one exists at that path.
+#
+# **AND IT MUST BE DEFINED BEFORE ITS FIRST USE**, which took three attempts:
+# inserting it after the LAST import put it below the `os.chdir(REPO)` that
+# needs it, inserting it after a line that imports AND chdirs at once put it
+# after the use on that same line, and the repair pass skipped every file
+# because its own guard matched a word in the comment it had just written.
+REPO = str(pathlib.Path(__file__).resolve().parent.parent)
+
+os.chdir(REPO)
+sys.path.insert(0, REPO + "/tests")
 import support
 class R(support.BattleSession):
     ARTIFACTS = staticmethod(lambda: ("build/jrpg-resolver-fixture.nes",

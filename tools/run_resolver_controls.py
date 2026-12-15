@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""The twelve M2-F.3 resolver negative controls, with both halves reported.
+
+    python3 -I tools/run_resolver_controls.py [revision] [--only NAME]
+
+023-D section 6 requires these controls be registered with automated anchor
+validation. Until now their only driver was `023c2-evidence/F07_sweep.py`,
+OUTSIDE the repository -- and a driver outside the repository is the one thing
+no anchor check can see, which is the gap `F13_control_anchors.txt` documents.
+`HostPythonDriverControlAnchors` parses this file, so every patch is applied to
+a copy of the current sources from the GATE rather than an hour into a sweep.
+
+**THE RUNNER IS `run_overlay_controls`'s, IMPORTED, NOT COPIED.** It already
+knows how to make a disposable worktree, apply a patch, build a named target,
+run a `unittest -k` selection and -- critically -- report `SELECTED NO TESTS
+-- STALE KEY` rather than reading a key that matches nothing as "FAILED as
+required". Two M2-D controls were reported as discriminating while running
+zero tests. A second copy of that logic is the same defect as a second copy of
+an oracle, which this project has paid for four times.
+
+**WHY THE ORACLES ARE NOW IN THE SUITE.** Before 023-D the resolver was
+fixture-only and its oracles lived in the sweep's own probes, so no control
+could name a test. Adoption put `combat_resolve.s` in `WORLD_OWN`, so the
+oracles are `tests/test_emulated_resolver.py` and the controls break them by
+name.
+"""
+import os
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from run_overlay_controls import Check, run_unit, sh          # noqa: E402
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+OUT = pathlib.Path("/tmp/resolver-controls")
+
+
+def unit(key):
+    """A selection from the production resolver's own test module."""
+    return Check("unit", key, "test_emulated_resolver.py")
+
+
+def battle(key):
+    """An unaffected must-pass selection from the inherited battle suite."""
+    return Check("unit", key, "test_emulated_battle.py")
+
+
+def combat(key):
+    """An unaffected must-pass selection from the inherited combat suite."""
+    return Check("unit", key, "test_emulated_combat.py")
+
+
+#: name -> (patch, make target, must_fail, must_pass)
+#
+# THE MUST-PASS HALF IS AS LOAD BEARING AS THE MUST-FAIL HALF. A control that
+# broke everything would prove only that the suite notices a broken build.
+CONTROLS = {
+    "rawtarget": (
+        "break_resolve_raw_target.py", "resolver-fixture",
+        [unit("test_the_published_target_is_translated_to_a_combatant_slot")],
+        [battle("EmulatedBattleInterface")],
+    ),
+    "doubleapply": (
+        "break_resolve_double_apply.py", "resolver-fixture",
+        [unit("test_damage_is_applied_exactly_once_per_entry")],
+        [combat("EmulatedCombatInitialization")],
+    ),
+    "missapplies": (
+        "break_resolve_miss_applies.py", "resolver-fixture",
+        [unit("test_a_miss_changes_no_hp")],
+        [unit("test_damage_is_applied_exactly_once_per_entry")],
+    ),
+    "noselectrelease": (
+        "break_resolve_no_select_release.py", "resolver-fixture",
+        [unit("test_retirement_requires_the_select_release")],
+        [combat("EmulatedCombatInitialization")],
+    ),
+    "noeligibility": (
+        "break_resolve_no_eligibility.py", "resolver-fixture",
+        [unit("test_an_acted_actor_cannot_commit")],
+        [unit("test_damage_is_applied_exactly_once_per_entry")],
+    ),
+    "playbackearly": (
+        "break_resolve_playback_early.py", "resolver-fixture",
+        [unit("test_playback_begins_only_after_the_resolution_applied")],
+        [combat("EmulatedCombatInitialization")],
+    ),
+    "duplicaterequest": (
+        "break_resolve_duplicate_request.py", "resolver-fixture",
+        [unit("test_a_duplicate_request_does_not_restart_the_action")],
+        [combat("EmulatedCombatInitialization")],
+    ),
+    "noviability": (
+        "break_resolve_no_viability.py", "resolver-fixture",
+        [unit("test_no_actionable_actor_while_a_side_is_exhausted")],
+        [combat("EmulatedCombatInitialization")],
+    ),
+    "defendlateexpiry": (
+        "break_resolve_defend_late_expiry.py", "resolver-fixture",
+        [unit("test_defend_expires_when_the_turn_is_reached")],
+        [combat("EmulatedCombatInitialization")],
+    ),
+    "unsupportedasattack": (
+        "break_resolve_unsupported_as_attack.py", "resolver-fixture",
+        [unit("test_an_unsupported_command_resolves_nothing")],
+        [battle("EmulatedBattleInterface")],
+    ),
+    "costtwice": (
+        "break_resolve_cost_twice.py", "resolver-fixture",
+        [unit("test_the_cost_is_paid_exactly_once")],
+        [unit("test_damage_is_applied_exactly_once_per_entry")],
+    ),
+}
+
+#: RETIRED, NOT DELETED -- the same discipline 022-C.1 applied to the seven
+#: dispatcher controls. A control that quietly vanishes from a driver is
+#: indistinguishable from one nobody noticed was stale.
+RETIRED = {
+    "nopresentationinvalidation": (
+        "break_resolve_no_presentation_invalidation.py",
+        "MASKED, and the mask is measured rather than assumed. The patch "
+        "removes `cb_invalidate`'s writes to `bt_timer`, `bt_adv` and "
+        "`bt_phase`; `battle_init_state` writes all three unconditionally "
+        "AFTER `cb_recompose`, so the defect cannot change observable state. "
+        "Sentinels poked into all three are restored on this build, and the "
+        "mutated build ends with the same MENU/0/0. The invalidation's "
+        "presentation half is defence in depth on this path. Evidence: "
+        "evidence/m2f3-resolver/F11_invalidate_mask.txt. Retained because the "
+        "patch still applies and must keep applying: if a future change makes "
+        "the defect observable, this entry is what says it was once not.",
+    ),
+}
+
+
+def main():
+    args = [a for a in sys.argv[1:]]
+    only = None
+    if "--only" in args:
+        only = args[args.index("--only") + 1]
+    rev = next((a for a in args if not a.startswith("--")
+                and a != only), "HEAD")
+    names = [only] if only else list(CONTROLS)
+    OUT.mkdir(parents=True, exist_ok=True)
+    results = {}
+    for name in names:
+        patch, target, must_fail, must_pass = CONTROLS[name]
+        print("=" * 70)
+        print(f"CONTROL: {name}  ({patch} -> {target})")
+        print("=" * 70, flush=True)
+        # A UNIQUE WORKTREE PATH PER RUN. An aborted run leaves a directory
+        # that `isolated_build.sh` then correctly refuses, and a driver that
+        # reuses one path reports BUILD FAILED for a reason that has nothing
+        # to do with the control.
+        wt = pathlib.Path(f"/tmp/resolver-ctl-{name}-{os.getpid()}")
+        log = OUT / f"{name}.build.log"
+        built = sh(["bash", str(REPO / "tools" / "isolated_build.sh"), rev,
+                    str(wt), f"tools/{patch}", target], log=log)
+        if built != 0:
+            print(f"  BUILD FAILED -- see {log}")
+            results[name] = (False, "build failed")
+            continue
+        verdicts = []
+        for c, expect_fail in ([(c, True) for c in must_fail]
+                               + [(c, False) for c in must_pass]):
+            r = run_unit(wt, c, OUT / f"{name}.{c.spec}.log")
+            if r["ran"] == 0:
+                verdicts.append((False, str(c), "SELECTED NO TESTS -- STALE KEY"))
+            elif expect_fail:
+                ok = r["failures"] > 0
+                verdicts.append((ok, str(c),
+                                 f"{r['failures']} assertion failure(s) of "
+                                 f"{r['ran']}" if ok else
+                                 "no assertion failure -- NOT DISCRIMINATING"))
+            else:
+                ok = r["failures"] == 0 and r["errors"] == 0
+                verdicts.append((ok, str(c),
+                                 f"{r['ran']} passed" if ok else
+                                 f"{r['failures']} failure(s) in a MUST-PASS "
+                                 f"selection"))
+        for ok, what, why in verdicts:
+            print(f"  {'PASS' if ok else '**FAIL**':10} {what:60} {why}")
+        results[name] = (all(v[0] for v in verdicts), "")
+        sh(["git", "worktree", "remove", "--force", str(wt)], cwd=REPO)
+    print("=" * 70)
+    bad = [n for n, (ok, _w) in results.items() if not ok]
+    for n, (ok, why) in sorted(results.items()):
+        print(f"  {'DISCRIMINATING' if ok else '*** NOT PROVEN':18} {n}  {why}")
+    print(f"\n  {len(results)} control(s), {len(results) - len(bad)} "
+          f"discriminating, {len(bad)} not proven")
+    print(f"  {len(RETIRED)} retired (see the RETIRED table and its reasons)")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -6,7 +6,26 @@ case WITH THE MUTATION ACTIVE, and report. A mutation introduces the defect
 only; the oracle decides. No mutation-generated verdict is credited.
 """
 import subprocess, sys, os, pathlib, shutil
-REPO = "/local/home/paulcoh/workplace/jrpg-engine"
+import os
+import pathlib
+import sys
+
+# REPO IS DERIVED, NOT HARDCODED. 023-D section 6: a checked-in driver may not
+# carry a machine-specific absolute path -- it makes the file unusable on any
+# other clone and silently measures the wrong tree if one exists at that path.
+#
+# **AND IT MUST BE DEFINED BEFORE ITS FIRST USE**, which took three attempts:
+# inserting it after the LAST import put it below the `os.chdir(REPO)` that
+# needs it, inserting it after a line that imports AND chdirs at once put it
+# after the use on that same line, and the repair pass skipped every file
+# because its own guard matched a word in the comment it had just written.
+REPO = str(pathlib.Path(__file__).resolve().parent.parent)
+
+os.chdir(REPO)
+sys.path.insert(0, REPO + "/tests")
+# Throwaway worktrees go beside the repository, never inside it.
+SCRATCH = str(pathlib.Path(REPO).parent)
+
 os.chdir(REPO); sys.path.insert(0, REPO + "/tests")
 import support
 
@@ -471,7 +490,7 @@ print("F07 -- ASSEMBLED NEGATIVE-CONTROL SWEEP")
 print("=" * 74)
 for ident, script, inv, kind in CONTROLS:
     if ONLY and ident not in ONLY: continue
-    wt = f"/local/home/paulcoh/workplace/.nc-{ident.lower()}"
+    wt = f"{}/.nc-{}".format(SCRATCH, ident.lower())
     print("=" * 74); print(f"{ident}  {script}"); print("=" * 74)
     print(f"  1. EXACT MUTATION      tools/{script}")
     print(f"  2. INTENDED INVARIANT  {inv}")

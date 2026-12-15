@@ -1,11 +1,19 @@
 ; -----------------------------------------------------------------------------
-; combat_resolve.s -- M2-F.3 CORE ACTION RESOLUTION, ISOLATED FEASIBILITY.
+; combat_resolve.s -- M2-F.3 CORE ACTION RESOLUTION.
 ;
-; **NOT A PRODUCTION MODULE.** It is linked only by `make resolver-fixture`,
-; which also defines RESOLVER_FEASIBILITY so the conditional blocks in
-; battle_entry.s, combat_sched.s and battle.s assemble. The ordinary
-; `make world` links neither this file nor those blocks and must continue to
-; produce the accepted R4 artifact byte for byte -- which is the only
+; **A PRODUCTION MODULE SINCE 023-D.** It is in `WORLD_OWN` and the ordinary
+; `make world` links it; every `.ifdef ::RESOLVER_FEASIBILITY` gate in
+; battle_entry.s, combat_sched.s and battle.s is gone, and the resolver is
+; available in the default engine configuration rather than only through a
+; fixture flag. **The accepted R4 artifact `7294e369...` is therefore NO LONGER
+; reproduced by this build, and must not be:** 023-D §8 preserves it as the
+; historical reference and the candidate receives its own hash. The one
+; remaining conditional is the test-only cost injection in `commit`, under
+; `RESOLVER_TEST_HOOKS`.
+;
+; What the pre-adoption header said, and which no longer applies -- that this
+; is not a production module and that `make world` must continue to produce the
+; accepted R4 artifact byte for byte -- was the only
 ; acceptable evidence that the guards hold.
 ;
 ; Bank 5, reached through the existing `cb_entry` trampoline: no new far call,
@@ -199,17 +207,23 @@ reject:
 .proc commit
         lda act_cost_paid
         bne already
-        .ifdef ::RESOLVER_FEASIBILITY
-        ; **FIXTURE-ONLY COST INJECTION, AND IT IS WHY NC-A12 CAN SAY
-        ; ANYTHING AT ALL.** Every authorized action is zero-cost, so a
-        ; control that drops the `act_cost_paid` test changes no HP and the
-        ; control reports NOT PROVEN while the latch is in fact load-bearing.
-        ; The cost is read from `cmb_prod+3`, which the overlay ledger records
-        ; as spare, which nothing in the engine writes, and which
-        ; `cb_initialize` establishes at zero with the rest of the 235-byte
-        ; model -- so a probe can establish a non-zero cost at ZERO new RAM
-        ; and with no new symbol. The `::` qualifier is mandatory: a bare
-        ; `.ifdef` inside a `.proc` silently never fires (CLAUDE.md).
+        .ifdef ::RESOLVER_TEST_HOOKS
+        ; **A TEST-ONLY COST INJECTION, AND IT IS WHY NC-A12 CAN SAY ANYTHING
+        ; AT ALL.** Every authorized action is zero-cost, so a control that
+        ; drops the `act_cost_paid` test changes no HP and reports NOT PROVEN
+        ; while the latch is in fact load-bearing. The cost is read from
+        ; `cmb_prod+3`, which the overlay ledger records as spare, which
+        ; nothing in the engine writes, and which `cb_initialize` establishes
+        ; at zero with the rest of the 235-byte model -- so a probe can
+        ; establish a non-zero cost at ZERO new RAM and with no new symbol.
+        ;
+        ; **THE FLAG IS NO LONGER `RESOLVER_FEASIBILITY`, BECAUSE THAT NAME
+        ; NOW MEANS NOTHING.** 023-D adopted the resolver into the ordinary
+        ; build and removed every other gate; this one affordance stays
+        ; test-only, so its flag says so. **The production build takes the
+        ; `.else` arm and charges zero**, which is the ratified cost of every
+        ; authorized action. The `::` qualifier is mandatory: a bare `.ifdef`
+        ; inside a `.proc` silently never fires (CLAUDE.md).
         lda cmb_prod+3
         .else
         lda #0

@@ -128,6 +128,7 @@ WORLD_OWN := \
   src/world/combat.s \
   src/world/combat_sched.s \
   src/world/combat_adapt.s \
+  src/world/combat_resolve.s \
   src/world/demo.s \
   src/world/resources.s \
   src/world/chr_data.s
@@ -406,12 +407,21 @@ RESOLVE_GEN  := $(BUILD)/generated-resolver
 RESOLVE_OBJ  := $(BUILD)/obj-resolver
 RESOLVE_ROM  := $(BUILD)/$(RESOLVE_NAME).nes
 
+# **THE RESOLVER IS PRODUCTION NOW, SO THIS FIXTURE IS NO LONGER WHAT MAKES IT
+# EXIST.** 023-D §3 adopts `combat_resolve.s` into `WORLD_OWN` and removes
+# every `.ifdef ::RESOLVER_FEASIBILITY` gate, so the fixture no longer adds the
+# module. It is RETAINED because §3 asks for it wherever it remains useful,
+# and it remains useful for two reasons: it builds the same sources into a
+# separately named artifact, which keeps the twelve isolated-build negative
+# controls able to break a copy of the source without touching the production
+# ROM; and it is the only configuration defining `RESOLVER_TEST_HOOKS`, the
+# test-only cost injection that makes NC-A12 discriminating. The production
+# build charges zero, which is the ratified cost of every authorized action.
 resolver-fixture:
 	$(MAKE) --no-print-directory world \
-	    WORLD_EXTRA=src/world/combat_resolve.s \
 	    WORLD_NAME=$(RESOLVE_NAME) \
 	    GEN=$(RESOLVE_GEN) OBJ=$(RESOLVE_OBJ) \
-	    WORLD_CA65EXTRA=-DRESOLVER_FEASIBILITY=1
+	    WORLD_CA65EXTRA=-DRESOLVER_TEST_HOOKS=1
 
 # THE 022-B.3 DISPATCHER CANDIDATE TARGETS ARE RETIRED. Headquarters
 # formally accepted Candidate B on 2026-12-12 and 022-C §6 requires it adopted

@@ -985,13 +985,11 @@ yes:
         ; the time bank 5 published READY nothing asked again. Measured: 40
         ; frames at phase TARGET with stage READY and act_committed 1, an
         ; action resolved and never played back.
-        .ifdef ::RESOLVER_FEASIBILITY
         lda act_stage
         cmp #ACT_STAGE_READY
         bne not_ready
         jsr bt_begin_anim
 not_ready:
-        .endif
         jsr cb_sync_actor
         bcs ordinary_input
         ; ---- DIAGNOSTIC TRANSITION AUTHORITY, NOT COMMAND AUTHORITY ----
@@ -1923,7 +1921,6 @@ not_attack:
         lda #BT_POSE_DEFEND
         sta bt_pose, x
         ; ---- 023-C.2: DEFEND publishes a request; bank 5 sets the flag ----
-        .ifdef ::RESOLVER_FEASIBILITY
         lda act_stage
         bne def_pub
         lda #BT_CMD_DEFEND
@@ -1933,7 +1930,6 @@ not_attack:
         lda #ACT_STAGE_REQ
         sta act_stage
 def_pub:
-        .endif
         lda #BT_MSG_DEFEND
         jsr bt_message
         jmp bt_begin_anim
@@ -1978,7 +1974,6 @@ open_sub:
         ; It does not write act_actor -- that is the scheduler's -- and it
         ; does NOT begin playback: playback waits for ACT_STAGE_READY, which
         ; only bank 5 can publish. Properties 2, 3 and 11.
-        .ifdef ::RESOLVER_FEASIBILITY
         lda act_stage
         bne pub_done            ; an action is already in flight: ignore
         lda act_committed
@@ -2007,7 +2002,6 @@ store_target:
         lda #ACT_STAGE_REQ
         sta act_stage
 pub_done:
-        .endif
         ldx bt_actor
         lda bt_cmd
         cmp #BT_CMD_ATTACK
@@ -2061,13 +2055,11 @@ common:
         ; ---- 023-C.2: PLAYBACK BEGINS ONLY AFTER RESOLUTION READINESS ----
         ; and it marks ACT_STAGE_PLAY, so a second entry cannot start a
         ; second playback for one action. Properties 11 and 12.
-        .ifdef ::RESOLVER_FEASIBILITY
         lda act_stage
         cmp #ACT_STAGE_READY
         bne anim_refuse
         lda #ACT_STAGE_PLAY
         sta act_stage
-        .endif
         lda #BT_PHASE_ANIM
         sta bt_phase
         ; **EVERY SELECTION CURSOR DISAPPEARS DURING THE ANIMATION** -- §4.6.
@@ -2080,10 +2072,8 @@ common:
         lda #0
         sta bt_adv
         rts
-        .ifdef ::RESOLVER_FEASIBILITY
 anim_refuse:
         rts
-        .endif
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -2523,13 +2513,24 @@ bt_str_mp:      .byte "MP", 0
 ; the symptom was `wtext_bad` climbing to 9 and the message line staying
 ; blank, not a clipped message. An emulated test now asserts wtext_bad is
 ; zero, and a host test asserts every string here is within the bound.
+; **THE PLACEHOLDER MESSAGES WERE TRUE WHEN NOTHING RESOLVED AND ARE NOT
+; NOW.** 023-D section 6 asks for the misleading ones corrected without
+; resource expansion. `ATTACK: NO DMG` and `DEFEND: NO FX` both made a
+; claim the resolver falsifies: an attack deals damage and DEFEND sets
+; its flag. Bank 4 publishes one of these at dispatch and bank 5
+; overwrites the line with the real outcome a few frames later, so the
+; inherited text is briefly visible -- which is why it had to stop
+; asserting a result. Every replacement is SHORTER than what it replaces,
+; so BTRES shrinks and the 0-byte bank-6 growth limit holds. ITEM and
+; FLEE still read "NOT YET", which remains TRUE: neither publishes a
+; request and neither resolves.
 bt_m_choose:    .byte "CHOOSE A COMMAND", 0
 bt_m_ability:   .byte "CHOOSE ABILITY", 0
 bt_m_target:    .byte "CHOOSE A TARGET", 0
-bt_m_attack:    .byte "ATTACK: NO DMG", 0
+bt_m_attack:    .byte "ATTACKING", 0
 bt_m_cast_one:  .byte "CAST: 1 TARGET", 0
 bt_m_cast_all:  .byte "CAST: ALL", 0
-bt_m_defend:    .byte "DEFEND: NO FX", 0
+bt_m_defend:    .byte "DEFENDING", 0
 bt_m_item:      .byte "ITEM: NOT YET", 0
 bt_m_flee:      .byte "FLEE: NOT YET", 0
 bt_m_toggle:    .byte "TARGETS TOGGLED", 0

@@ -26,7 +26,9 @@ def main(argv):
               f"before it can prove anything.", file=sys.stderr)
         return 1
     path.write_text(src.replace(ANCHOR, REPLACE))
-    print(f"patched {path}: drop the SELECT-release condition from the acceptance predicate")
+    # THE DRIVER GREPS FOR THIS EXACT PHRASE and treats its absence as a
+    # failed patch; `HostPythonDriverControlAnchors` enforces it.
+    print(f"negative control applied to {path}: drop the SELECT-release condition from the acceptance predicate")
     return 0
 
 

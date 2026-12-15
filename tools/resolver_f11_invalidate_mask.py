@@ -37,8 +37,26 @@ writes all three (`battle_entry.s`) and `cb_entry` calls `cb_recompose` before
 it (`combat_sched.s:100`), which names the writer -- **from the source, not
 from an observed write**, and that distinction is the point of this file.
 """
-import os, sys
-os.chdir("/local/home/paulcoh/workplace/jrpg-engine")
+import os, sys, pathlib, pathlib
+import os
+import pathlib
+import sys
+
+# REPO IS DERIVED, NOT HARDCODED. 023-D section 6: a checked-in driver may not
+# carry a machine-specific absolute path -- it makes the file unusable on any
+# other clone and silently measures the wrong tree if one exists at that path.
+#
+# **AND IT MUST BE DEFINED BEFORE ITS FIRST USE**, which took three attempts:
+# inserting it after the LAST import put it below the `os.chdir(REPO)` that
+# needs it, inserting it after a line that imports AND chdirs at once put it
+# after the use on that same line, and the repair pass skipped every file
+# because its own guard matched a word in the comment it had just written.
+REPO = str(pathlib.Path(__file__).resolve().parent.parent)
+
+os.chdir(REPO)
+sys.path.insert(0, REPO + "/tests")
+
+os.chdir(REPO)
 sys.path.insert(0, "tests")
 import support
 

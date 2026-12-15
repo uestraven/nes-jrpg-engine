@@ -26,7 +26,9 @@ def main(argv):
               f"before it can prove anything.", file=sys.stderr)
         return 1
     path.write_text(src.replace(ANCHOR, REPLACE))
-    print(f"patched {path}: publish a duplicate request over a pending action")
+    # THE DRIVER GREPS FOR THIS EXACT PHRASE and treats its absence as a
+    # failed patch; `HostPythonDriverControlAnchors` enforces it.
+    print(f"negative control applied to {path}: publish a duplicate request over a pending action")
     return 0
 
 

@@ -49,7 +49,10 @@ def main(argv):
               file=sys.stderr)
         return 1
     path.write_text(src.replace(ANCHOR, REPLACE))
-    print(f"patched {path}: the raw formation index is published as a "
+    # THE DRIVER GREPS FOR THIS EXACT PHRASE and treats its absence as a
+    # failed patch; `HostPythonDriverControlAnchors` enforces it.
+    print(f"negative control applied to {path}: the raw formation index is "
+          f"published as a "
           f"combatant slot again")
     return 0
 

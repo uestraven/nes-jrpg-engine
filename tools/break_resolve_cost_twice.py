@@ -26,7 +26,9 @@ def main(argv):
               f"before it can prove anything.", file=sys.stderr)
         return 1
     path.write_text(src.replace(ANCHOR, REPLACE))
-    print(f"patched {path}: pay the cost twice by dropping the act_cost_paid latch test")
+    # THE DRIVER GREPS FOR THIS EXACT PHRASE and treats its absence as a
+    # failed patch; `HostPythonDriverControlAnchors` enforces it.
+    print(f"negative control applied to {path}: pay the cost twice by dropping the act_cost_paid latch test")
     return 0
 
 

@@ -1,0 +1,401 @@
+"""M2-F.3 core action resolution, on the PRODUCTION ROM.
+
+**THESE ARE PRODUCTION TESTS BECAUSE THE RESOLVER IS PRODUCTION CODE.** 023-D
+adopted `combat_resolve.s` into `WORLD_OWN` and removed every
+`.ifdef ::RESOLVER_FEASIBILITY` gate, so the oracles that lived in the
+feasibility sweep's driver belong in the gate, where the twelve negative
+controls can break them by name. Before adoption they could not: the sweep
+carried its own probes and its own verdicts, outside the repository, and a
+control whose oracle is not in the suite cannot be anchor-checked.
+
+WHAT EACH TEST OWES ITS CONTROL. Every test here is named by at least one
+entry in `tools/run_resolver_controls.py`, and
+`HostPythonDriverControlAnchors` asserts the names resolve. The one exception
+is the presentation-invalidation control, which is MASKED -- `battle_init_state`
+writes the same three bytes unconditionally after `cb_recompose` -- and carries
+no must-fail key, with `F11_invalidate_mask.txt` as the measurement rather than
+a test that cannot fail.
+
+TWO HABITS THIS MODULE KEEPS, both learned expensively:
+
+  * **A per-slot or per-stage invariant is sampled where it is true.**
+    `ACT_STAGE_READY` is never visible at a frame boundary -- bank 5 publishes
+    it and `bt_update` converts it to PLAY in the same main-loop pass -- so
+    anything about readiness is qualified by its EFFECT (`AF_APPLIED`), not by
+    catching the stage.
+  * **An assertion is on arithmetic, not on a ceiling.** The RNG draws per
+    attack are pinned at exactly two, not at `<= 84`-style bounds, because a
+    ceiling assertion passes on a build that does nothing.
+"""
+import unittest
+
+import support
+
+LIVE, ALIVE, DEFEND, ACTED = 0x01, 0x04, 0x08, 0x10
+AF_MISSED, AF_CRITICAL, AF_APPLIED = 0x01, 0x02, 0x10
+ACT_STAGE_IDLE, ACT_STAGE_REQ, ACT_STAGE_READY, ACT_STAGE_PLAY = 0, 1, 6, 7
+CB_MAX, CB_EMPTY = 8, 0xFF
+BT_CMD_DEFEND = 3
+BT_PHASE_MENU, BT_PHASE_ANIM = 2, 5
+
+
+class _Resolver(unittest.TestCase):
+    """Shared driving, on the PRODUCTION battle session."""
+
+    def battle(self):
+        s = support.BattleSession()
+        s.enter_battle()
+        s.wait_for_a_turn()
+        return s
+
+    def poke(self, s, name, off, val):
+        s.nes.ram[(s.addr(name) + off) & 0x07FF] = val
+
+    def hp(self, s, i):
+        return s.u8("cb_hp_lo", i) | (s.u8("cb_hp_hi", i) << 8)
+
+    def set_hp(self, s, i, v):
+        self.poke(s, "cb_hp_lo", i, v & 0xFF)
+        self.poke(s, "cb_hp_hi", i, v >> 8)
+
+    def pin(self, s, actor, atk=28, agi=99, tgt_agi=1, lck=0):
+        self.poke(s, "cb_eatk", actor, atk)
+        self.poke(s, "cb_eagi", actor, agi)
+        self.poke(s, "cb_eagi", 4, tgt_agi)
+        self.poke(s, "cb_elck", actor, lck)
+        self.poke(s, "cb_edef", 4, 10)
+
+    def attack(self, s, limit=200, stop_at_outcome=False):
+        """A (ATTACK) then A (confirm). Waits for commitment, then for the
+        outcome or for retirement.
+
+        **`do_retire` ZEROES `act_flags`, SO AN OUTCOME READ AFTER RETIREMENT
+        IS ALWAYS ZERO.** `AF_MISSED` reads clear on every run, hit or miss --
+        which made a miss test skip after twelve forced misses and made a
+        `assertFalse(AF_MISSED)` in the damage test vacuous. `act_dmg_lo/hi`
+        survive retirement; the FLAGS do not. Pass `stop_at_outcome=True` for
+        anything that reads them.
+        """
+        s.chord(support.BUTTON_A)
+        s.chord(support.BUTTON_A)
+        for _ in range(40):
+            s.nes.run_frames(1)
+            if s.u8("act_committed"):
+                break
+        else:
+            self.fail("the action never committed; the case was not reached")
+        if stop_at_outcome:
+            for _ in range(limit):
+                s.nes.run_frames(1)
+                if s.u8("act_stage") in (ACT_STAGE_READY, ACT_STAGE_PLAY):
+                    return
+            self.fail("the resolution never reached readiness")
+        for _ in range(limit):
+            s.nes.run_frames(1)
+            if s.u8("act_stage") == 0 and s.u8("act_committed") == 0:
+                return
+        self.fail("the action never retired")
+
+
+class EmulatedResolverApplication(_Resolver):
+    """Damage reaches the target exactly once, and a miss reaches it not at
+    all."""
+
+    def test_damage_is_applied_exactly_once_per_entry(self):
+        s = self.battle()
+        a = s.u8("act_actor")
+        self.pin(s, a)
+        self.set_hp(s, 4, 9999)
+        before = self.hp(s, 4)
+        self.attack(s, stop_at_outcome=True)
+        dmg = s.u8("act_dmg_lo") | (s.u8("act_dmg_hi") << 8)
+        self.assertFalse(s.u8("act_flags") & AF_MISSED,
+                         "the pinned attack missed; the case was not reached")
+        self.assertGreater(dmg, 0, "no magnitude was calculated")
+        self.assertEqual(before - self.hp(s, 4), dmg,
+                         "HP lost does not equal the calculated magnitude, so "
+                         "the write did not happen exactly once")
+
+    def test_a_miss_changes_no_hp(self):
+        """A MISS CARRIES NO MAGNITUDE, so the HP write and the magnitude must
+        BOTH be absent -- asserting only that HP is unchanged passes on a build
+        that applies a zero."""
+        for attempt in range(12):
+            s = support.BattleSession()
+            s.nes.run_frames(attempt * 11 + 3)   # vary the generator state
+            s.enter_battle()
+            s.wait_for_a_turn()
+            a = s.u8("act_actor")
+            self.pin(s, a, agi=1, tgt_agi=255)
+            self.set_hp(s, 4, 9999)
+            before = self.hp(s, 4)
+            self.attack(s, stop_at_outcome=True)
+            if s.u8("act_flags") & AF_MISSED:
+                self.assertEqual(self.hp(s, 4), before,
+                                 "a MISS reduced the target's HP")
+                self.assertEqual(
+                    s.u8("act_dmg_lo") | (s.u8("act_dmg_hi") << 8), 0,
+                    "a MISS carried a magnitude")
+                return
+        self.fail("no miss occurred in twelve attempts at a pinned accuracy "
+                  "of 27 percent, which is a probability of about 1e-7 -- the "
+                  "injection is not reaching the accuracy roll. **A SKIP WOULD "
+                  "BE WRONG HERE:** a skip is FAIL-CLOSED in the parallel gate "
+                  "and would fail it anyway, and this condition is a defect "
+                  "rather than an unavailable fixture.")
+
+
+class EmulatedResolverEligibility(_Resolver):
+    """Who may act, and what a refusal costs."""
+
+    def test_an_acted_actor_cannot_commit(self):
+        s = self.battle()
+        a = s.u8("act_actor")
+        self.poke(s, "cb_flags", a, s.u8("cb_flags", a) | ACTED)
+        before = [self.hp(s, i) for i in range(4, CB_MAX)]
+        s.chord(support.BUTTON_A)
+        s.chord(support.BUTTON_A)
+        s.nes.run_frames(20)
+        self.assertEqual(s.u8("act_committed"), 0,
+                         "an actor with ACTED set committed an action")
+        self.assertEqual([self.hp(s, i) for i in range(4, CB_MAX)], before,
+                         "an ineligible actor changed enemy HP")
+
+    def test_an_unsupported_command_resolves_nothing(self):
+        """MAGIC publishes a request and must resolve as nothing.
+
+        **ITEM AND FLEE CANNOT REACH THIS PATH AT ALL** -- `bt_command_press`
+        sends them straight to `bt_begin_anim`, so no request is published and
+        the resolver's inert arm is never entered. MAGIC, through the ability
+        list, does reach it.
+        """
+        s = self.battle()
+        s.chord(support.BUTTON_DOWN)          # MAGIC
+        before = [self.hp(s, i) for i in range(4, CB_MAX)]
+        rng0 = s.u8("rng_calls")
+        s.chord(support.BUTTON_A)             # -> ability list
+        s.chord(support.BUTTON_A)             # -> target selection
+        s.chord(support.BUTTON_A)             # -> dispatch, kind = MAGIC
+        for _ in range(90):
+            s.nes.run_frames(1)
+            if s.u8("act_stage") == 0 and s.u8("act_committed") == 0:
+                break
+        self.assertEqual([self.hp(s, i) for i in range(4, CB_MAX)], before,
+                         "an unsupported command dealt damage")
+        self.assertEqual((s.u8("rng_calls") - rng0) & 0xFF, 0,
+                         "an unsupported command drew a combat RNG sample")
+
+
+class EmulatedResolverLifecycle(_Resolver):
+    """Commitment, readiness, playback and retirement, in that order."""
+
+    def test_playback_begins_only_after_the_resolution_applied(self):
+        """QUALIFIED BY EFFECT. `ACT_STAGE_READY` is not observable at a frame
+        boundary: bank 5 publishes it and `bt_update` converts it to PLAY in
+        the same main-loop pass, so a sampler sees 5 -> 7 and never 6.
+        `do_apply` raises AF_APPLIED immediately before publishing READY, so on
+        a correct build the flag is always set by the time playback starts."""
+        s = self.battle()
+        a = s.u8("act_actor")
+        self.pin(s, a)
+        s.chord(support.BUTTON_A)
+        s.chord(support.BUTTON_A)
+        seen = None
+        for _ in range(90):
+            s.nes.run_frames(1)
+            if s.u8("bt_phase") == BT_PHASE_ANIM:
+                seen = (bool(s.u8("act_flags") & AF_APPLIED),
+                        s.u8("act_stage"), s.u8("act_committed"))
+                break
+        self.assertIsNotNone(seen, "playback never began")
+        self.assertTrue(seen[0],
+                        f"playback began with the resolution NOT applied "
+                        f"(stage {seen[1]}, committed {seen[2]})")
+
+    def test_a_duplicate_request_does_not_restart_the_action(self):
+        """A single-target attack rolls accuracy once and criticality once, so
+        it draws EXACTLY TWO samples between commitment and retirement --
+        measured, and derived from the design rather than from this build. A
+        restarted action rolls again. The stage itself cannot be watched: a
+        republication writes REQ and the same main-loop pass advances past
+        it."""
+        s = self.battle()
+        a = s.u8("act_actor")
+        self.pin(s, a)
+        s.chord(support.BUTTON_A)
+        s.chord(support.BUTTON_A)
+        for _ in range(40):
+            s.nes.run_frames(1)
+            if s.u8("act_committed"):
+                break
+        rng0 = s.u8("rng_calls")
+        s.chord(support.BUTTON_A)              # the duplicate confirmation
+        for _ in range(90):
+            s.nes.run_frames(1)
+            if s.u8("act_stage") == 0 and s.u8("act_committed") == 0:
+                break
+        self.assertEqual((s.u8("rng_calls") - rng0) & 0xFF, 2,
+                         "a single-target attack did not draw exactly two "
+                         "samples between commitment and retirement, so the "
+                         "action was re-rolled")
+
+    def test_retirement_requires_the_select_release(self):
+        """The acceptance predicate has eight conditions AND THEY ARE NOT
+        INDEPENDENT. At PLAY the phase is ANIM, which `do_retire` refuses on
+        before it reaches the SELECT test -- so every other condition is
+        satisfied here and SELECT is the only one left unmet."""
+        s = self.battle()
+        a = s.u8("act_actor")
+        self.pin(s, a)
+        s.chord(support.BUTTON_A)
+        s.chord(support.BUTTON_A)
+        for _ in range(60):
+            s.nes.run_frames(1)
+            if s.u8("act_stage") == ACT_STAGE_PLAY:
+                break
+        else:
+            self.skipTest("playback was not observed")
+        actor = s.u8("act_actor")
+        self.poke(s, "anm_subject", 0, actor)
+        self.poke(s, "bt_timer", 0, 0)
+        self.poke(s, "bt_phase", 0, BT_PHASE_MENU)
+        self.poke(s, "cb_turn", 0, 0x40 | (s.u8("cb_turn") & 0x0F))
+        s.nes.run_frames(1)
+        self.assertEqual(s.u8("act_committed"), 1,
+                         "the action retired without the SELECT release")
+
+    def test_defend_expires_when_the_turn_is_reached(self):
+        """DEFEND clears on the cursor's VISIT, acted on or not -- and nothing
+        advances the cursor without input, so the remaining members' turns are
+        driven rather than waited on."""
+        s = self.battle()
+        for _ in range(3):
+            s.chord(support.BUTTON_DOWN)
+        self.assertEqual(s.u8("bt_cmd"), BT_CMD_DEFEND,
+                         "the cursor did not reach DEFEND")
+        s.chord(support.BUTTON_A)
+        for _ in range(60):
+            s.nes.run_frames(1)
+            if s.u8("act_stage") == 0 and s.u8("act_committed") == 0:
+                break
+        who = [i for i in range(4) if s.u8("cb_flags", i) & DEFEND]
+        self.assertTrue(who, "DEFEND was never set; the case was not reached")
+        slot = who[0]
+        self.poke(s, "cb_flags", slot, s.u8("cb_flags", slot) | ACTED)
+        cleared = False
+        for _ in range(6):
+            if not (s.u8("cb_flags", slot) & DEFEND):
+                cleared = True
+                break
+            s.chord(support.BUTTON_A)
+            s.chord(support.BUTTON_A)
+            for _ in range(120):
+                s.nes.run_frames(1)
+                if not (s.u8("cb_flags", slot) & DEFEND):
+                    cleared = True
+                    break
+                if (s.u8("act_stage") == 0 and s.u8("act_committed") == 0
+                        and s.u8("bt_phase") == BT_PHASE_MENU):
+                    break
+        self.assertTrue(cleared, "DEFEND survived a SKIPPED turn")
+
+
+class EmulatedResolverHold(_Resolver):
+    """The exhausted-side hold, and what must not happen inside it."""
+
+    def test_no_actionable_actor_while_a_side_is_exhausted(self):
+        """**THE HOLD IS OBSERVED AFTER RETIREMENT, NOT FROM THE KILL.** The
+        action that caused the exhaustion is still in flight and its actor is
+        still latched, so observing from the moment HP reaches zero counts the
+        tail of a legitimate action as a violation -- 21 frames of it, on a
+        correct build."""
+        s = self.battle()
+        for i in (5, 6, 7):
+            self.poke(s, "cb_flags", i, 0)
+        a = s.u8("act_actor")
+        self.pin(s, a)
+        self.set_hp(s, 4, 1)
+        self.attack(s)
+        s.nes.run_frames(10)
+        rng0 = s.u8("rng_calls")
+        published = []
+        for _ in range(90):
+            s.nes.run_frames(1)
+            actor = s.u8("act_actor")
+            if actor != CB_EMPTY and actor < 4:
+                published.append(actor)
+        self.assertEqual(published, [],
+                         "an actionable actor was published while the enemy "
+                         "side was exhausted")
+        self.assertEqual((s.u8("rng_calls") - rng0) & 0xFF, 0,
+                         "the hold drew combat RNG")
+
+
+class EmulatedResolverTarget(_Resolver):
+    """`bt_target` IS A FORMATION INDEX, NOT A COMBATANT SLOT."""
+
+    def test_the_published_target_is_translated_to_a_combatant_slot(self):
+        s = self.battle()
+        a = s.u8("act_actor")
+        self.pin(s, a)
+        self.set_hp(s, 4, 9999)
+        before = [self.hp(s, i) for i in range(CB_MAX)]
+        self.attack(s)
+        after = [self.hp(s, i) for i in range(CB_MAX)]
+        hurt = [i for i in range(CB_MAX) if after[i] != before[i]]
+        self.assertTrue(hurt, "nothing was damaged at all")
+        for i in hurt:
+            self.assertGreaterEqual(
+                i, 4,
+                f"slot {i} is on the PARTY side and was damaged by an attack "
+                f"on an enemy -- the formation index reached the resolver "
+                f"untranslated")
+
+
+class EmulatedResolverCost(_Resolver):
+    """The cost latch, on the FIXTURE, because production charges zero.
+
+    **EVERY AUTHORIZED ACTION IS ZERO-COST, SO THE LATCH GUARDS A NO-OP IN THE
+    PRODUCTION BUILD.** Dropping the `act_cost_paid` test there changes no HP
+    and no oracle can see it. `make resolver-fixture` defines
+    `RESOLVER_TEST_HOOKS`, under which `commit` reads the HP cost from
+    `cmb_prod+3` -- overlay-ledger spare, written by nothing, established at
+    zero by `cb_initialize` -- so a probe can establish a real cost at ZERO new
+    RAM and no new symbol. This is the one test here that is not about the
+    production configuration, and it says so.
+    """
+
+    def fixture(self):
+        # **A RELATIVE ARTIFACT PATH DOES NOT RESOLVE FROM `tests/`.** The
+        # first version built the session from literal `build/...` strings and
+        # skipped on every run with "the fixture is absent" while the file was
+        # sitting there -- a skip is FAIL-CLOSED in the parallel gate, so that
+        # would have failed it for a reason that had nothing to do with the
+        # resolver. `support.ResolverSession` uses `support.BUILD`, which is
+        # absolute, and is the one definition of this artifact's paths.
+        s = support.ResolverSession()
+        s.enter_battle()
+        s.wait_for_a_turn()
+        return s
+
+    def test_the_cost_is_paid_exactly_once(self):
+        s = self.fixture()
+        a = s.u8("act_actor")
+        self.assertEqual(s.u8("cmb_prod", 3), 0,
+                         "the spare cost byte was not established at zero")
+        self.poke(s, "cmb_prod", 3, 5)         # an injected HP cost of 5
+        self.pin(s, a)
+        self.set_hp(s, a, 200)
+        self.set_hp(s, 4, 9999)
+        payer_before = self.hp(s, a)
+        self.attack(s, stop_at_outcome=True)
+        self.assertEqual(s.u8("act_cost_paid"), 1,
+                         "the cost latch was never set; the case was not "
+                         "reached")
+        self.assertEqual(payer_before - self.hp(s, a), 5,
+                         "the payer's HP did not fall by exactly the injected "
+                         "cost, so the cost was not paid exactly once")
+
+
+if __name__ == "__main__":
+    unittest.main()

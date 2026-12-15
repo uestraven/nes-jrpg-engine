@@ -1,0 +1,32 @@
+F18 -- QUEUE CONTENTION BETWEEN BANK 4 AND BANK 5
+==========================================================================
+  frames that queued anything    2
+  queue bytes by window-A bank   bank 4: 66, bank 5: 22
+  frames queued from BOTH banks  0
+  highest ppubuf_len observed    66 of 84
+  wtext_refused / wtext_bad      0 / 0
+
+  ** THIS IS AN OBSERVATION ABOUT THIS BUILD'S FRAME SCHEDULING, NOT A
+     STRUCTURAL GUARANTEE. ** Part 2 is the structural part.
+
+  AND PART 1 UNDER-SAMPLES, WHICH IS WORTH SAYING RATHER THAN LETTING
+  THE COUNT READ AS COMPLETE. `support.chord` advances frames through
+  `run_frames` internally, OUTSIDE this tool's instruction-stepping
+  window, so queue activity during a button press is not counted here.
+  The figures above are a lower bound on frames that queued, and the
+  zero mixed-bank count is therefore weaker evidence than it looks.
+  `F10_ownership.txt` samples at NMI entry across a whole action and
+  agrees: bank 4 and bank 5 did not share a frame there either.
+
+  ---- FORCED CONTENTION: the refusal must be WHOLE ----
+  a refusal was forced           True
+  wtext_refused                  0 -> 2
+  wtext_bad (caller error)       0 -> 0
+  message row unchanged          True
+
+  A COLLISION IS HANDLED: the command was refused WHOLE, the
+  refusal was COUNTED, and the message row was not partially
+  overwritten. The visible consequence of contention is a line that
+  does not update on that frame -- not a corrupted one.
+
+  VERDICT: CONTENTION IS HANDLED
