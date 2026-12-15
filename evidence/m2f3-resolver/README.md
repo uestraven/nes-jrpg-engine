@@ -29,6 +29,8 @@ The ownership exception, approved 2026-12-15, is
 | `F12_execution.txt` | complete-frame accounting, missed deadlines, mapper, NMI |
 | `F13_control_anchors.txt` | every control patch still applies |
 | `F14_overlay_ownership_stale.txt` | a PRE-EXISTING gate failure, diagnosed |
+| `F15_mapper_writes.txt` | EX12: every mapper write, attributed to its writer |
+| `F16_scene_calls.txt` | EX11: far calls per LOGICAL ITERATION — **not met** |
 
 The drivers are `tools/resolver_f*.py`. They are measurement tools, not tests:
 nothing in the gate runs them, and `F13` exists because a control driver outside

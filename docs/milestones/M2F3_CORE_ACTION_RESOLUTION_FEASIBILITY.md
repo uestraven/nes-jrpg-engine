@@ -73,6 +73,8 @@ vblank**. Above the mandatory 100, so no stopping condition — but **eroded fro
 | F07 controls | **12 controls, 11 DISCRIMINATING, 1 masked** | `F07_sweep.txt`, `F07_sweep_a08.txt`, `F11_invalidate_mask.txt` |
 | F08 resources, stack, queue, far-call, water | all within contract | `F08_*.txt` |
 | F13 control anchors | **12 of 12 patches still apply, 0 stale** | `F13_control_anchors.txt` |
+| F15 mapper writes (EX12) | **694 writes, every one from `mmc3_set_bank`, 0 bypassing** | `F15_mapper_writes.txt` |
+| F16 scene calls (EX11) | **37 of 240 iterations make TWO far calls** — EX11 not met | `F16_scene_calls.txt` |
 | F10 ownership | bank-5 writes **row 20 only**; 0 attribute, 0 palette, 0 OAM; 0 refusals | `F10_ownership.txt` |
 | F12 execution | **0 missed deadlines**; worst resolver invocation 1,491 cycles | `F12_execution.txt` |
 | F09 identity | production ROM byte-identical; determinism re-validated | `F09_artifact_identity.txt` |
@@ -458,6 +460,7 @@ the code.** Grouped by kind, because the kinds recur:
 | **a gate with no caller on the right side** | `bt_begin_anim` gated on READY, but its only caller ran before validation, so playback never started |
 | **a test measuring the wrong thing** | the F01 rendered-pixel oracle iterated a dict's `(x, y)` keys and reported **225 distinct "palette values"** — a palette value is `$00-$3F`, so the figure was arithmetically impossible and the check could not have failed on any build. The F07 probes, six distinct causes, §5.1. EX01's luck-dependent lethality. EX04/EX08 counting an in-flight actor as a hold-time publication |
 | **a document naming a test that does not exist** | **FOUR of them in 023-A**, one carrying the bank-5 placement argument, three in the coverage matrix, two with file-and-line citations that were themselves correct — so the line numbers were read and the class names were not. **`HostDocumentedTestsExist` found it the moment the documents entered the repository, and an evidence archive never would have** — which is an argument for committing a report rather than delivering it as a zip |
+| **a report describing a limitation the toolkit did not have** | EX12 was reported partial on the grounds that effective addresses are not exposed. `nes.cpu_write` is hookable and was already being used that way elsewhere in the suite. The fix was 40 lines and the gap was never real |
 | **a measurement tool measuring itself** | F10 enumerating the queue instead of attributing it, then hooking one of two queue entry points. F11 losing `s.enter_battle()` in a rewrite and measuring exploration three times |
 | **a shared diagnosis applied to nine symptoms** | §5.1 — it made the sweep worse, and that is recorded rather than smoothed over |
 
@@ -486,6 +489,15 @@ test needed); and a fixed frame or instruction count is not a button press.
 
 ## 12a. Disposition matrix
 
+**EX11 AND EX12 WERE REPORTED AS PARTIAL AND BOTH WERE WRONG, IN OPPOSITE
+DIRECTIONS.** EX12 was reported partial because "the emulator does not expose an
+instruction's effective address" — **it does**: `nes.cpu_write` is hookable, and
+that is exactly how `EmulatedOverlayOwnershipWindow` attributes overlay writes.
+I used the technique in one test and told this report it did not exist. EX12 is
+**MET**. EX11 was reported partial as a measurement limitation; measured
+properly it is **NOT MET**, and the second call is named. Underclaiming and
+overclaiming are the same failure — neither figure was the measurement's.
+
 **TWO DIFFERENT "EX" NUMBERINGS EXIST IN THIS WORK AND CONFLATING THEM WOULD
 CORRUPT THIS MATRIX.** 023-A §21 defines **EX01–EX13, execution correctness**
 (overlay size, missed deadlines, stack, queue, water-vblank, far-call depth,
@@ -513,8 +525,8 @@ delivered below, and the F08 remainder is now measured.
 | EX08 | VRAM queue ≤ 84, peak asserted **as arithmetic not as a ceiling** | **MET** — peak **48** of 84 streaming, **66** in a battle frame, 0 refusals; the F10 attribution pins bank 5's own contribution at **25** |
 | EX09 | water-vblank ≥ 100, re-measured | **MET** — **109**, 1,308 writes, 0 outside vblank. Above the threshold and **eroded from 112**; §9 |
 | EX10 | far-call depth 1 | **MET** — deepest nesting **1**, 1–2 calls per frame |
-| EX11 | one scene call per logical iteration | **PARTIAL** — 1 per frame median, **2 maximum**, and the second is the per-frame `cb_resolve` entry rather than a second scene composition. "Per logical iteration" is not re-derived from the main loop's own structure, so this is reported as measured per FRAME, not per iteration |
-| EX12 | no mapper write outside the trampoline | **PARTIAL** — R1–R7 show **zero drift** and R0 is an **approved scene unit** read from the asset compiler's `bt_scene_chr` ({14, 20, 22}), which is the *consequence* of the requirement. The write sites themselves were not enumerated: the emulator does not expose an instruction's effective address here, and detecting the write rather than its effect would need a different instrument |
+| EX11 | one scene call per logical iteration | **NOT MET, and it is a real finding rather than a measurement artefact.** Measured per ITERATION by bracketing `wait_frame`'s return, not per frame: **203 of 240 iterations make one far call and 37 make two** — `bt_update` (bank 4, `$836D`, 239 calls) followed by `cb_entry` (bank 5, `$8212`, 38 calls). The scheduler is a SECOND scene-level entry point, not a second composition. Cost **149 cycles** on 15.4% of iterations; `missed_count` is still 0 and the worst frame total is 29,784. **Whether a second scene-level call is acceptable is a scope question for the architect, not a defect to fix here.** `F16_scene_calls.txt` |
+| EX12 | no mapper write outside the trampoline | **MET.** 694 mapper writes across a complete action — 347 select, 347 data, **perfectly paired** — and **every one** from `mmc3_set_bank` at `$E580`/`$E586`. **Zero** bypassed the mapper module. `F15_mapper_writes.txt` |
 | EX13 | no forced blanking | **MET** — **0** frames with rendering disabled across the action |
 
 ### AR, RG, GS, LC, PS, NC
@@ -552,6 +564,15 @@ delivered below, and the F08 remainder is now measured.
   battle scene does not stream, so this work does not touch that gap.
 * **Far-call nesting remains unqualified** and this configuration never nests:
   depth 1, measured.
+* **EX11 IS OPEN AND NEEDS A DECISION, NOT A FIX.** The resolver's scheduler is
+  a second scene-level far-call entry point — `cb_entry` in bank 5, after
+  `bt_update` in bank 4 — in 37 of 240 iterations. 023-C's design is one far
+  call per frame at the scene level, and this is two. No deadline is missed and
+  the cost is 149 cycles on 15.4% of iterations, so nothing is broken; what is
+  unresolved is whether the second entry point is architecturally acceptable, or
+  whether the scheduler should be reached from inside the bank-4 call. **I did
+  not change it:** collapsing two entry points into one is a design change to
+  the call convention, and 023-C authorizes no such change.
 * **THIS CONTROL SET IS NOT ANCHOR-CHECKED BY THE GATE.**
   `HostNegativeControlAnchors` and `HostPythonDriverControlAnchors` parse
   drivers that live in the repository; the 023-C driver is

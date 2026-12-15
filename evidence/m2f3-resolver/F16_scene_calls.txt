@@ -1,0 +1,18 @@
+F16 -- EX11: SCENE CALLS PER LOGICAL ITERATION
+==========================================================================
+  wait_frame             $E0A5
+  far_call               $EBA3
+  instructions stepped   2077077
+  iterations observed    240
+  far_call per iteration min 1 / median 1 / max 2
+  distribution           1 call(s): 203 iteration(s), 2 call(s): 37 iteration(s)
+  window-A bank at the call  bank 0: 277
+
+  far-call TARGETS (bank, address):
+    bank 4, $836D   239 call(s)
+    bank 5, $8212   38 call(s)
+
+  ITERATIONS WITH MORE THAN ONE CALL -- the pairs, in order:
+    bank 4 $836D then bank 5 $8212   x37
+
+  VERDICT: UP TO 2 CALLS IN ONE ITERATION -- EX11 IS NOT MET AS STATED
