@@ -253,7 +253,7 @@ def main() -> int:
                          "capture-transition, world-timing, "
                          "world-stress, world-text, world-party, "
                          "world-battle, world-combat, world-overlay, "
-                         "overlay-fixture, world-overlay-poison")
+                         "overlay-fixture, world-overlay-poison, resolver-fixture")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
@@ -482,6 +482,28 @@ def main() -> int:
                             "the framebuffer rather than from a nonzero "
                             "PPUMASK. It does NOT claim reconstruction under "
                             "overwrite: there is no writer here.")
+
+    if want("resolver-fixture"):
+        suite.run_item("qualify_resolver_fixture.lua", "authentic",
+                       name="resolver-fixture", timeout=1800,
+                       rom_name="jrpg-resolver-fixture", symbols="world",
+                       note="M2-F.3 core action resolution, FIXTURE-AUTHENTIC. "
+                            "An unrelated emulator drives one ATTACK and one "
+                            "DEFEND through the controller and reads the "
+                            "outcome off the NAMETABLE against an expectation "
+                            "computed in the script, then requires the glyph "
+                            "pixels to reach the framebuffer as more than one "
+                            "colour -- a correct nametable over an unmapped "
+                            "pattern table renders a uniform band and every "
+                            "tile-index oracle passes on it. Also pins the "
+                            "two-sample-per-attack RNG contract and that "
+                            "DEFEND draws none. EVIDENCE ABOUT THE ENGINE "
+                            "MECHANISM, not about shipped gameplay: the "
+                            "production ROM contains no resolver and is "
+                            "byte-identical to the accepted artifact. A pass "
+                            "here is NOT a general rendering guarantee -- four "
+                            "video methods passed on a deliberately mistimed "
+                            "CHR write in 014-C.")
 
     if want("overlay-fixture"):
         suite.run_item("qualify_overlay_fixture.lua", "authentic",

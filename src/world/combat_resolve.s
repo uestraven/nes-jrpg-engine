@@ -515,8 +515,18 @@ refuse:
 ; ===========================================================================
 ; cb_invalidate -- ARC-017-R: gameplay AND presentation, at one boundary.
 ;
-; Called from `cb_recompose` for a formation replacement and from the exit
-; path. The presentation half is what the first design lacked: it cleared the
+; **CALLED FROM `cb_recompose` AND FROM NOWHERE ELSE.** This header used to say
+; "and from the exit path", and there is no such call -- `combat_sched.s:955`
+; is the only call site in the source. The claim was not merely stale: LC10's
+; scenario is UNREACHABLE, because the battle-exit gesture is swallowed while
+; an action is in flight. Measured: pressed at `bt_phase` TARGET with the
+; action committed it did nothing for 360 frames, the action completed, and the
+; same gesture from MENU exited immediately. So nothing invalidates at an exit
+; because nothing needs to, and the next battle's `cb_initialize` re-establishes
+; all 235 bytes in any case. A future mechanic that lengthens an action, or an
+; exit honoured from more phases, reopens it.
+;
+; The presentation half is what the first design lacked: it cleared the
 ; action state and left `bt_phase` ANIM with `bt_timer` running, and 23 ticks
 ; later the obsolete playback published a completion.
 ; ===========================================================================

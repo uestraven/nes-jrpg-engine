@@ -1,0 +1,32 @@
+F17 -- LC10: BATTLE EXIT MID-ACTION
+==========================================================================
+  at the exit, in flight   {'act_committed': 1, 'act_cost_paid': 1, 'act_entry_done': 0, 'act_res_done': 0, 'act_sec_done': 0, 'act_stage': 3, 'act_actor': 3, 'act_flags': 0, 'bt_phase': 4, 'bt_timer': 0}
+  after the exit gesture   {'act_committed': 0, 'act_cost_paid': 0, 'act_entry_done': 0, 'act_res_done': 0, 'act_sec_done': 0, 'act_stage': 0, 'act_actor': 1, 'act_flags': 0, 'bt_phase': 2, 'bt_timer': 0}
+  left the battle          False  after 360 frame(s)
+  frames still committed   32 of 360
+  frames OUT of battle with a latch still set  0
+  the battle did not exit at all within 360 frames
+  pressed again from the MENU phase: exited = True
+
+  latches still set after the exit      none
+  latches still set in the NEXT battle  none
+  bt_phase after the exit               2
+  bt_timer after the exit               0
+
+  THE EXIT GESTURE IS NOT HONOURED WHILE AN ACTION IS IN FLIGHT.
+  Pressed at `bt_phase` TARGET with the action committed, it was
+  swallowed: 360 frames later the battle was still open, the action
+  had completed (32 committed frames) and the phase had returned to
+  MENU. Pressed again from MENU it exits normally, so the gesture
+  works and the PHASE is the gate.
+
+  SO LC10'S SCENARIO IS UNREACHABLE, and that is the finding: there
+  is no window in which an exit lands while an action is in flight.
+  `cb_invalidate` is therefore never called from an exit -- which
+  agrees with the source, where its only call site is
+  `cb_recompose` -- and its header's claim to be 'called ... from
+  the exit path' is FALSE and should be corrected.
+
+  This is a DEFERRAL ON REACHABILITY, not a demonstration of the
+  invariant. A future mechanic that lengthens an action, or an exit
+  honoured from more phases, reopens it.

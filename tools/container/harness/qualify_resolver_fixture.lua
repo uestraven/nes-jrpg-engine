@@ -1,0 +1,218 @@
+-- M2-F.3 CORE ACTION RESOLUTION, on an unrelated emulator. FIXTURE-AUTHENTIC.
+--
+-- EXECUTION MODE: AUTHENTIC, declared before `H.run`. Everything here is driven
+-- through the controller; nothing writes emulated memory, injects state, adds a
+-- cheat or loads a save state. The mode guard REPLACES those entry points, so
+-- an attempt fails the run rather than quietly producing instrumented evidence
+-- in the authentic directory.
+--
+-- WHY THIS ITEM EXISTS. Assignment 023-C's qualification is entirely the
+-- verification emulator's, and 023-A §21 PS08 asks for a RENDERED-PIXEL oracle
+-- rather than a variable read. `support.render_background_colours` satisfies
+-- that and is honest about being a software rasterisation of PPU state -- no
+-- sprites, no scroll, no mid-frame register change. This item is the other
+-- evidence class: an unrelated emulator's own framebuffer, plus a capture a
+-- human can look at.
+--
+-- **EVIDENCE ABOUT THE ENGINE MECHANISM, NOT ABOUT SHIPPED GAMEPLAY.** This is
+-- the isolated feasibility ROM. The production ROM is byte-identical to the
+-- accepted artifact and contains no resolver; nothing observed here describes
+-- the shipped game, and no figure measured on it may be quoted as a production
+-- measurement.
+--
+-- **WHAT IT CANNOT ESTABLISH.** Mesen's rendered output did not distinguish a
+-- deliberately mistimed mid-frame CHR bank write from a correct build -- four
+-- video methods all passed on the broken build (014-C) -- so a pass here is
+-- not a general rendering guarantee. What it does establish is that the glyphs
+-- the nametable claims are reaching the screen as distinct colours, on an
+-- emulator that shares no code with the verification one.
+
+H.mode("authentic")
+
+local NT = 0x2000
+local TILE_BASE = 128
+local FIRST_CHAR = 32
+local LAST_CHAR = 94
+local MSG_ROW = 20            -- BT_MSG_ROW + 1
+local MSG_COL = 1
+local BT_PHASE_OFF = 0
+
+-- THE INDEPENDENT EXPECTATION, recomputed here rather than imported, so a
+-- change to the renderer cannot change the oracle.
+local function tileOf(ch)
+  local c = string.byte(ch)
+  if c < FIRST_CHAR or c > LAST_CHAR then c = FIRST_CHAR end
+  return TILE_BASE + (c - FIRST_CHAR)
+end
+
+local function expect(text)
+  local out = {}
+  for i = 1, #text do out[i] = tileOf(text:sub(i, i)) end
+  return out
+end
+
+local function ntRow(row, col, len)
+  local out = {}
+  for i = 0, len - 1 do out[i + 1] = H.ppu8(NT + row * 32 + col + i) end
+  return out
+end
+
+local function sameList(a, b)
+  if #a ~= #b then return false end
+  for i = 1, #a do if a[i] ~= b[i] then return false end end
+  return true
+end
+
+local function listStr(a)
+  local p = {}
+  for i = 1, #a do p[i] = tostring(a[i]) end
+  return table.concat(p, ",")
+end
+
+-- One screen row's distinct colours. A text row must hold more than one: a
+-- uniform band means the glyph pixels are not reaching the screen even though
+-- the nametable says they should. This is the `BT_F_CURSOR` lesson -- a flag
+-- that is set and never read is invisible to every test that reads the flag.
+local function rowColours(py)
+  local buf = emu.getScreenBuffer()
+  local seen, n = {}, 0
+  for px = 0, 255 do
+    local c = buf[py * 256 + px + 1] & 0xFFFFFF
+    if not seen[c] then seen[c] = true; n = n + 1 end
+  end
+  return n
+end
+
+local function enterBattle()
+  for _ = 1, 12 do
+    if H.u8("bt_phase") ~= BT_PHASE_OFF then break end
+    H.holdMany({ "select", "a" }, 4)
+    H.holdMany({}, 6)
+  end
+  if H.u8("bt_phase") == BT_PHASE_OFF then return false end
+  for _ = 1, 300 do
+    H.wait(1)
+    if H.u8("ppu_mask") ~= 0 and H.u8("fade_level") == 0 then
+      H.wait(6); return true
+    end
+  end
+  return false
+end
+
+H.run(function()
+  H.check(enterBattle(), "resolver-battle-entered")
+
+  -- The resolver's own symbols must be in the prelude, or every read below
+  -- would raise rather than report. Asserting their PRESENCE is the other half
+  -- of the `H.has` lesson: `H.has` is false for a symbol that exists but is
+  -- not in the prelude, so it cannot tell "this build lacks the feature" from
+  -- "I forgot to export it".
+  H.check(H.has("act_stage"), "resolver-symbol-act_stage")
+  H.check(H.has("act_committed"), "resolver-symbol-act_committed")
+  H.check(H.has("act_dmg_lo"), "resolver-symbol-act_dmg_lo")
+
+  -- Wait for a turn to be published, then ATTACK and confirm.
+  local published = false
+  for _ = 1, 300 do
+    H.wait(1)
+    if H.u8("act_actor") ~= 0xFF then published = true; break end
+  end
+  H.check(published, "resolver-actor-published")
+
+  local rng0 = H.u8("rng_calls")
+  H.press("a", 120)        -- ATTACK
+  H.press("a", 120)        -- confirm the target
+
+  local committed = false
+  for _ = 1, 120 do
+    H.wait(1)
+    if H.u8("act_committed") ~= 0 then committed = true; break end
+  end
+  H.check(committed, "resolver-action-committed")
+
+  -- Let it resolve, capturing the message line at the first frame the
+  -- pipeline reports an outcome. READY is not observable at a frame boundary
+  -- -- bank 5 publishes it and `bt_update` converts it to PLAY in the same
+  -- main-loop pass -- so the flags are what to wait on.
+  local applied, flags = false, 0
+  for _ = 1, 240 do
+    H.wait(1)
+    flags = H.u8("act_flags")
+    if (flags & 0x10) ~= 0 then applied = true; break end   -- AF_APPLIED
+  end
+  H.check(applied, "resolver-outcome-applied")
+
+  local dmg = H.u8("act_dmg_lo") | (H.u8("act_dmg_hi") << 8)
+  H.check(dmg > 0, "resolver-magnitude-nonzero")
+
+  -- THE MESSAGE LINE, from the nametable, against an expectation computed
+  -- here. One of the three labels the pipeline can publish for a landed hit.
+  local row = ntRow(MSG_ROW, MSG_COL, 8)
+  local hit = sameList({ row[1], row[2], row[3] }, expect("HIT"))
+  local crit = sameList(row, expect("CRITICAL"))
+  local ko = sameList(row, expect("DEFEATED"))
+  H.check(hit or crit or ko,
+          "resolver-message-is-an-outcome-label  got tiles " .. listStr(row))
+
+  -- AND THE GLYPHS MUST REACH THE SCREEN. A correct nametable with the
+  -- pattern table unmapped renders a uniform band, and every tile-index
+  -- oracle passes on it.
+  local colours = 0
+  for py = MSG_ROW * 8, MSG_ROW * 8 + 7 do
+    local n = rowColours(py)
+    if n > colours then colours = n end
+  end
+  H.check(colours > 1,
+          "resolver-message-pixels-reach-the-screen  distinct colours "
+          .. colours)
+  H.screenshot("resolver-outcome-message")
+
+  -- The RNG accounting a single-target attack is contracted to: accuracy once
+  -- and criticality once. Derived from the design, not from this build.
+  local drew = (H.u8("rng_calls") - rng0) & 0xFF
+  H.checkEq(drew, 2, "resolver-two-samples-per-attack")
+
+  -- Retirement, and the prompt restored.
+  local retired = false
+  for _ = 1, 240 do
+    H.wait(1)
+    if H.u8("act_stage") == 0 and H.u8("act_committed") == 0 then
+      retired = true; break
+    end
+  end
+  H.check(retired, "resolver-action-retired")
+  H.screenshot("resolver-after-retirement")
+
+  -- DEFEND consumes no combat RNG.
+  --
+  -- **A FIXED NUMBER OF PRESSES IS NOT A MENU POSITION, AND THE FIRST VERSION
+  -- OF THIS CHECK WAS VACUOUS.** Three blind DOWN presses left `bt_cmd` at
+  -- MAGIC, the A press opened the ability list, and the capture shows
+  -- `CHOOSE ABILITY` -- yet the check PASSED, because opening an ability list
+  -- draws no RNG either. It would have passed whether or not DEFEND was ever
+  -- reached. So the cursor is driven until `bt_cmd` actually reads DEFEND,
+  -- that is asserted BEFORE the press, and the published message is asserted
+  -- after it.
+  local BT_CMD_DEFEND = 3
+  for _ = 1, 10 do
+    if H.u8("bt_cmd") == BT_CMD_DEFEND then break end
+    H.press("down", 120)
+  end
+  H.checkEq(H.u8("bt_cmd"), BT_CMD_DEFEND, "resolver-cursor-reached-defend")
+
+  local before = H.u8("rng_calls")
+  H.press("a", 120)
+  local defending = false
+  for _ = 1, 120 do
+    H.wait(1)
+    if sameList(ntRow(MSG_ROW, MSG_COL, 9), expect("DEFENDING")) then
+      defending = true; break
+    end
+  end
+  H.check(defending,
+          "resolver-defend-publishes-its-label  got tiles "
+          .. listStr(ntRow(MSG_ROW, MSG_COL, 9)))
+  H.checkEq((H.u8("rng_calls") - before) & 0xFF, 0,
+            "resolver-defend-draws-no-rng")
+  H.screenshot("resolver-defend-message")
+end)

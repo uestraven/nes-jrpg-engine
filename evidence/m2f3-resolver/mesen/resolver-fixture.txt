@@ -1,0 +1,18 @@
+PASS resolver-battle-entered
+PASS resolver-symbol-act_stage
+PASS resolver-symbol-act_committed
+PASS resolver-symbol-act_dmg_lo
+PASS resolver-actor-published
+PASS resolver-action-committed
+PASS resolver-outcome-applied
+PASS resolver-magnitude-nonzero
+PASS resolver-message-is-an-outcome-label  got tiles 164,165,166,165,161,180,165,164
+PASS resolver-message-pixels-reach-the-screen  distinct colours 2
+INFO screenshot resolver-outcome-message: 3631 bytes PNG
+PASS resolver-two-samples-per-attack (got 2, want 2)
+PASS resolver-action-retired
+INFO screenshot resolver-after-retirement: 3595 bytes PNG
+PASS resolver-cursor-reached-defend (got 3, want 3)
+PASS resolver-defend-publishes-its-label  got tiles 164,165,166,165,174,164,169,174,167
+PASS resolver-defend-draws-no-rng (got 0, want 0)
+INFO screenshot resolver-defend-message: 3604 bytes PNG
