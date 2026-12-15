@@ -1,0 +1,50 @@
+B -- CONTROLLED SCENARIOS, CORRECTED BUILD (022-E.9 §7)
+==========================================================================
+
+### forced slot 0 -- shipped path, order injected BEFORE ownership
+         13  ACTIVE         1   0  0  2   30    0  [0]          0
+         14  ACTIVE         1   0  0  2   30    0  [0]          0
+         15  ACTIVE         1   0  0  2   30    0  [0]          0
+
+  visible frames with a PREMATURE highlight (before any ownership):   0
+  visible frames with a STALE highlight (not the owner, past 3):    0
+  visible frames with a MISSING highlight (owned, none shown):     0
+  ownership established at all: True
+
+  VERDICT: correct
+
+### forced slot 2 -- shipped path, order injected BEFORE ownership
+         13  ACTIVE         1   2  2  2   30    0  [2]          2
+         14  ACTIVE         1   2  2  2   30    0  [2]          2
+         15  ACTIVE         1   2  2  2   30    0  [2]          2
+
+  visible frames with a PREMATURE highlight (before any ownership):   0
+  visible frames with a STALE highlight (not the owner, past 3):    0
+  visible frames with a MISSING highlight (owned, none shown):     0
+  ownership established at all: True
+
+  VERDICT: correct
+
+### forced slot 5 -- shipped path, order injected BEFORE ownership
+         13  ACTIVE         2   3  3  2   30    0  [3]          3
+         14  ACTIVE         2   3  3  2   30    0  [3]          3
+         15  ACTIVE         2   3  3  2   30    0  [3]          3
+
+  visible frames with a PREMATURE highlight (before any ownership):   0
+  visible frames with a STALE highlight (not the owner, past 3):    0
+  visible frames with a MISSING highlight (owned, none shown):     0
+  ownership established at all: True
+
+  VERDICT: correct
+
+### forced slot 0 WITH --stale-actor -- THE PROBE for the missing redraw
+         14  ACTIVE         1   0  0  2   30    0  []           0
+         15  ACTIVE         1   0  0  2   30    0  []           0
+
+  visible frames with a PREMATURE highlight (before any ownership):   0
+  visible frames with a STALE highlight (not the owner, past 3):    0
+  visible frames with a MISSING highlight (owned, none shown):     20
+  ownership established at all: True
+    first missing: frame 4, stage ACTIVE, act_actor 0, bt_actor 0, highlighted [], owner 0
+
+  VERDICT: INCORRECT
