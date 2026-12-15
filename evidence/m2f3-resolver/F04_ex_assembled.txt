@@ -1,0 +1,83 @@
+======================================================================
+EX01  Nonlethal attack preserves ordinary scheduling
+======================================================================
+  enemy HP [9999, 18, 18, 18] -> [9980, 18, 18, 18], target still alive, next actor published: 6
+  PASS
+
+======================================================================
+EX02  Knockout with another living opponent preserves scheduling
+======================================================================
+  INSTRUMENTED: enemy 4 HP set to 1. After: HP 0, ALIVE=False, next actor published: 6
+  PASS
+
+======================================================================
+EX03  Final enemy knockout -> safe hold after legitimate retirement
+======================================================================
+  INSTRUMENTED: enemies 5-7 removed, enemy 4 HP set to 1
+  step 1-2 lethal applied, KO established: ok
+  step 6-7 accepted and retired: ok
+  step 8-9 safe hold engaged: ok
+  step 10 no actionable actor in 120 frames: ok
+  step 10 no initiative RNG in the hold: ok
+  step 10 the hold is stable: ok
+  rng_calls 16 -> 18 -> 18
+  PASS
+
+======================================================================
+EX06  300 frames of safe hold: no actor, no round init, no RNG
+======================================================================
+  300-frame window: rng_calls 18 -> 18, cb_turn $00 -> $00
+  PASS
+
+======================================================================
+EX09  Formation replacement from the hold reinitializes and invalidates
+======================================================================
+  after B+SELECT: enemy HP [46, 18, 18, 0], live [True, True, True, False], alive [True, True, True, False], act_stage=0, committed=0
+  PASS
+
+======================================================================
+EX04  Final party knockout (instrumented) -> the hold engages
+======================================================================
+  120 frames: act_actor never actionable=True, cb_turn stage nibbles seen ['0x0'], rng_calls 18 -> 18
+  PASS
+
+======================================================================
+EX05  Playback runs to completion after the knockout, uninterrupted
+======================================================================
+  knockout at frame 3, playback 31 frame(s), playback ended at 34, retirement at 35, bt_timer now 0
+  PASS
+
+======================================================================
+EX07  An obsolete completion retires nothing and advances nothing
+======================================================================
+  cursor 1 before, cb_turn values seen ['0x42', '0x43'], rng_calls 18 -> 18
+  PASS
+
+======================================================================
+EX08  The inherited diagnostic exit is still permitted from the hold
+======================================================================
+  hold engaged=True, exit accepted=True, bt_phase now 0
+  PASS
+
+======================================================================
+EX10  Viability removal is detected (cross-reference: F07 NC-A09)
+======================================================================
+  see F07_sweep.txt NC-A09 -- ordinary 0 actionable publications while a side was exhausted, mutated 89, DISCRIMINATING
+  no independent assertion is made here
+  PASS
+
+======================================================================
+F04 SUMMARY
+======================================================================
+  EX01  PASS
+  EX02  PASS
+  EX03  PASS
+  EX06  PASS
+  EX09  PASS
+  EX04  PASS
+  EX05  PASS
+  EX07  PASS
+  EX08  PASS
+  EX10  PASS
+
+  10 assembled EX cases, 0 failing

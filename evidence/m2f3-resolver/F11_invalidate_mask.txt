@@ -1,0 +1,20 @@
+F11 -- THE PRESENTATION-INVALIDATION MASK
+==========================================================================
+  safe hold engaged (act_actor)      255
+  formation replacement observed     True
+
+  byte        sentinel  as poked  after the replacement
+  bt_phase    $05         5         2   RESTORED
+  bt_timer    $5B        91         0   RESTORED
+  bt_adv      $5C        92         0   RESTORED
+
+  OBSERVATION A: all three presentation bytes are rewritten
+  unconditionally by the formation-replacement path.
+
+  Together with the F07 sweep's NC-A06 result -- the MUTATED build,
+  with cb_invalidate's presentation writes removed, ends with the
+  same MENU/0/0 -- the writer is NOT cb_invalidate. NC-A06 is
+  MASKED: its defect cannot change observable state, and the
+  invalidation's presentation half is defence in depth on this
+  path. The writer is named from the source (battle_init_state,
+  battle_entry.s), NOT from an observed write.

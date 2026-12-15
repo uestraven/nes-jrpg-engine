@@ -1,0 +1,120 @@
+======================================================================
+AR01  ordinary damage
+======================================================================
+  ATK 28, DEF 10, back_a=False, back_t=False, defend=False, critical=False
+  resolver 23  independent reference 23
+  PASS
+
+======================================================================
+AR02  critical scales x3/2 truncating
+======================================================================
+  ATK 28, DEF 10, back_a=False, back_t=False, defend=False, critical=True
+  resolver 34  independent reference 34
+  PASS
+
+======================================================================
+AR03  defending halves
+======================================================================
+  ATK 28, DEF 10, back_a=False, back_t=False, defend=True, critical=False
+  resolver 11  independent reference 11
+  PASS
+
+======================================================================
+AR04  attacker back row halves outgoing melee
+======================================================================
+  ATK 28, DEF 10, back_a=True, back_t=False, defend=False, critical=False
+  resolver 11  independent reference 11
+  PASS
+
+======================================================================
+AR05  defender back row halves incoming melee
+======================================================================
+  ATK 28, DEF 10, back_a=False, back_t=True, defend=False, critical=False
+  resolver 11  independent reference 11
+  PASS
+
+======================================================================
+AR06  both rows halve independently
+======================================================================
+  ATK 28, DEF 10, back_a=True, back_t=True, defend=False, critical=False
+  resolver 5  independent reference 5
+  PASS
+
+======================================================================
+AR07  rows + critical + defending, in the ratified order
+======================================================================
+  ATK 28, DEF 10, back_a=True, back_t=True, defend=True, critical=True
+  resolver 3  independent reference 3
+  PASS
+
+======================================================================
+AR08  a negative intermediate floors to 0 then rises to 1
+======================================================================
+  ATK 1, DEF 255, back_a=False, back_t=False, defend=False, critical=False
+  resolver 1  independent reference 1
+  PASS
+
+======================================================================
+AR09  minimum damage on an exactly-cancelling subtraction
+======================================================================
+  ATK 14, DEF 28, back_a=False, back_t=False, defend=False, critical=False
+  resolver 1  independent reference 1
+  PASS
+
+======================================================================
+AR10  maximum ordinary magnitude, ATK 255 vs DEF 0
+======================================================================
+  ATK 255, DEF 0, back_a=False, back_t=False, defend=False, critical=False
+  resolver 255  independent reference 255
+  PASS
+
+======================================================================
+AR11  HP saturates at zero on overkill; presence preserved
+======================================================================
+  5 HP against a calculated 100: HP 0, ALIVE=False, LIVE=True
+  CALCULATED 100 vs ACTUAL HP LOST 5 -- the distinction the report records; the message line shows the calculated value
+  PASS
+
+======================================================================
+AR12  accuracy chance, AGI 99 vs 1
+======================================================================
+  resolver 99  independent reference 99
+  PASS
+
+======================================================================
+AR13  accuracy chance, AGI 1 vs 99
+======================================================================
+  resolver 66  independent reference 66
+  PASS
+
+======================================================================
+AR14  critical cap qualified BY EFFECT -- the chance is not observable at a frame boundary
+======================================================================
+  LCK 255: 4 criticals of 24 attacks  (chance 25, expected ~6)
+  LCK   0: 0 criticals of 24 attacks  (chance  2, expected ~0-1)
+  **A SMALL-SAMPLE STATISTICAL CHECK, NOT AN EXACT ORACLE.** 24 trials
+  cannot distinguish 25 from 22; what it establishes is that the cap is
+  not bypassed and that LCK raises the rate. The exact arithmetic is
+  qualified offline in the preflight package, where the chance IS
+  observable.
+  PASS
+
+======================================================================
+F05 SUMMARY
+======================================================================
+  AR01  PASS
+  AR02  PASS
+  AR03  PASS
+  AR04  PASS
+  AR05  PASS
+  AR06  PASS
+  AR07  PASS
+  AR08  PASS
+  AR09  PASS
+  AR10  PASS
+  AR11  PASS
+  AR12  PASS
+  AR13  PASS
+  AR14  PASS
+
+  14 arithmetic cases, 0 failing

@@ -1,0 +1,31 @@
+F01/E13 -- ASSEMBLED RESOURCE MEASUREMENT AFTER PRESENTATION INTEGRATION
+==========================================================================
+
+  resource          ceiling  production  fixture   growth  verdict
+  Bank 4              2908        2750     2841      +91  WITHIN
+  Bank 5              3412        1562     2773    +1211  WITHIN
+  bank 63             4310        4305     4310       +5  WITHIN
+  Bank 6 (BTRES)      8192        3417     3417       +0  WITHIN
+
+  Bank-5 growth      1211 of the 1,850 authorised  (639 spare)
+  Bank-4 growth      91 of the 158 available at the ceiling
+  Bank-6 row data    0 -- D22 used the EXISTING bt_party_back table
+  fixed-bank draw    83 of 88; protected remainder 5 INTACT
+
+  **F01 COST BANK 4 NOTHING.** At the checkpoint bank 4 had 77 bytes
+  left and bank 63 had zero. wtext_* is in the FIXED bank, so the
+  emission runs from bank 5 and the strings are declared in BANK05.
+  The +81 bank-4 bytes are the request publication, the playback gate
+  and the READY trigger, all from increments A-E.
+
+  PROTECTED CAPACITY -- NONE CONSUMED
+    5-byte fixed-bank remainder     intact
+    53-byte overlay surplus         intact (overlay 235/288 unchanged)
+    13-byte permanent RAM surplus   intact (ZP 166, BSS 694 unchanged)
+    23-byte recovered bank-4        intact
+
+  production ROM   7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+  accepted R4      7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+  BYTE-IDENTICAL   True
+  feasibility ROM  ddadf6105fb5b51878bc4bff49b53fcc4dbb021679de21fe35c5b10f302ab865
+  NOT A PRODUCTION CANDIDATE.

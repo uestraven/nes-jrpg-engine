@@ -1,0 +1,20 @@
+ASSEMBLED NEGATIVE CONTROL -- NC-A01  RAW TARGET PUBLICATION
+======================================================================
+  1. ORDINARY SCENARIO on the unmutated artifact
+     party [48, 34, 60, 999] -> [48, 34, 60, 999]
+     enemy [18, 18, 18, 18] -> [17, 18, 18, 18]  rng=18
+  2. INDEPENDENT EXPECTED STATE  verified
+  3. ISOLATED MUTATION  tools/break_resolve_raw_target.py, built in a
+     detached worktree -- the repository's build/ was not touched
+  5. MUTATED STATE
+     party [48, 34, 60, 999] -> [48, 34, 60, 999]
+     enemy [18, 18, 18, 18] -> [18, 18, 18, 18]  rng=16
+  4+5. INTENDED INVARIANT FAILURE  YES -- 1 oracle failure(s)
+        mutated: the selected enemy (formation index 0, slot 4) was not the one damaged; damaged=[]
+  6. UNAFFECTED MUST-PASS (mutation active): DEFEND consumes no RNG
+     rng 16 -> 16, cmd=3  unaffected
+  7. RESTORE  the worktree is disposable; the repository was never
+     patched, so restoration is structural rather than an undo
+  8. REVERIFY  the ordinary artifact still satisfies the oracle: yes
+
+  => DISCRIMINATING

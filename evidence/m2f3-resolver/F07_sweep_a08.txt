@@ -1,0 +1,23 @@
+F07 -- ASSEMBLED NEGATIVE-CONTROL SWEEP
+==========================================================================
+==========================================================================
+NC-A08  break_resolve_duplicate_request.py
+==========================================================================
+  1. EXACT MUTATION      tools/break_resolve_duplicate_request.py
+  2. INTENDED INVARIANT  a pending action cannot be restarted
+  3. ORDINARY SCENARIO   {'target_moved': False, 'stage_before': 3, 'stage': 0, 'rng_after_commit': 2, 'hp_lost': 18, 'dmg': 19}
+  4. EXPECTED STATE      verified
+  5. ISOLATED BUILD      ok
+  6. MUTATED STATE       {'target_moved': False, 'stage_before': 3, 'stage': 0, 'rng_after_commit': 3, 'hp_lost': 1, 'dmg': 1}
+  7. INVARIANT FAILURE   YES -- 1 oracle failure(s)
+        mutated: 3 RNG sample(s) between commitment and retirement, not the 2 a single-target attack rolls -- the action was re-rolled
+  8. MUST-PASS (ACTIVE)  0 failure(s)
+  9. RESTORE             the worktree is disposable; the repository was never patched
+  => DISCRIMINATING
+
+==========================================================================
+F07 SWEEP SUMMARY
+==========================================================================
+  DISCRIMINATING  NC-A08
+
+  1 controls, 1 discriminating, 0 not proven

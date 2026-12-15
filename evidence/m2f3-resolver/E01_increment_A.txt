@@ -1,0 +1,27 @@
+INCREMENT A -- THE COLLAPSED DISPATCHER, ASSEMBLED MEASUREMENT
+==========================================================================
+
+  FIXED-BANK GROWTH, measured from the linker maps:
+    WORLD2       2551 ->   2556   +5
+    WORLDRO2      197 ->    197   +0
+    CODE         1493 ->   1493   +0
+    RODATA         64 ->     64   +0
+    bank 63      4305 ->   4310   +5
+
+    PERMITTED: 5 bytes.  MEASURED: 5 bytes.  PREDICTED: 5.
+    Bank 63 is now 4310 of the 4,310 ceiling -- EXACTLY AT IT.
+
+  OTHER BANKS AT THIS INCREMENT:
+    BANK04       2750 ->   2750   +0
+    BANK05       1562 ->   1563   +1
+    BANK05 +1 is the cb_resolve placeholder RTS, so the five fixed-bank
+    bytes are attributable to the dispatcher ALONE.
+
+  PRODUCTION CONFIGURATION UNCHANGED:
+    build/jrpg-engine-demo.nes  7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+    accepted R4                 7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+    MATCH: True
+
+  FEASIBILITY ARTIFACT, SEPARATELY IDENTIFIED:
+    build/jrpg-resolver-fixture.nes  171d4445e552d6378af4bf5c8a5eb7e7732a1675f236c9e01dde0e98050bd39e
+    NOT a production candidate.

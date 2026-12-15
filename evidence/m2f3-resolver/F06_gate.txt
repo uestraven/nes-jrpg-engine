@@ -1,0 +1,172 @@
+F06 -- EMULATED REGRESSION, ALL FIVE RUNS
+======================================================================
+Four of the five did not earn their time. The record is kept because a
+passing summary line is not a result; the reasons are.
+
+RUN 1 -- before this assignment's source changes.  PASS on its face,
+  and INVALID: it ran against a stale diagnostic ROM AND a stale
+  overlay fixture, so it qualified nothing.
+==============================================================================
+  tests expected / executed  1437 / 1437
+  passed                     1437
+  failed                     0
+  errored                    0
+  skipped                    0
+  expected failures          0
+  unexpected successes       0
+  workers                    4
+  available CPUs             8
+  slowest worker             1929.3 s
+  fastest worker             1249.3 s
+  worker time spread         680.0 s   (35% idle on the least loaded)
+  sum of worker time         6861.0 s
+  TOTAL WALL CLOCK           1929.8 s
+  parallel efficiency        0.89  (sum of worker time / wall x workers)
+  peak child RSS             111 MiB (sum over workers, as the kernel reports it)
+  ROM SHA-256                7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+  worker logs                build/gate-parallel/worker-*.log
+
+==============================================================================
+VERDICT: PASS -- 1437 tests, every one with a terminal outcome of pass,
+         inventory reconciled, artifacts unchanged
+==============================================================================
+
+======================================================================
+RUN 2 -- after the source changes, DIRTY working tree.  FAIL.
+  The diagnostic ROM's embedded build identifier read '0B118C4+'.
+QUALIFICATION REPORT
+==============================================================================
+  tests expected / executed  1437 / 1437
+  passed                     1436
+  failed                     1
+  errored                    0
+  skipped                    0
+  expected failures          0
+  unexpected successes       0
+  workers                    4
+  available CPUs             8
+  slowest worker             1740.8 s
+  fastest worker             1157.8 s
+  worker time spread         583.1 s   (33% idle on the least loaded)
+  sum of worker time         6257.8 s
+  TOTAL WALL CLOCK           1741.2 s
+  parallel efficiency        0.90  (sum of worker time / wall x workers)
+  peak child RSS             111 MiB (sum over workers, as the kernel reports it)
+  ROM SHA-256                7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+  worker logs                build/gate-parallel/worker-*.log
+
+==============================================================================
+VERDICT: FAIL -- 4 condition(s)
+==============================================================================
+  worker 0 exited 1
+  worker 0 reported its own run unsuccessful
+  FAILURE: test_host_world.HostDiagnosticRomUnchanged.test_only_the_embedded_build_identifier_differs
+  the set of PASSING tests is not the expected inventory: 1436 passing against 1437 expected; 1 expected test(s) did not pass: ['test_host_world.HostDiagnosticRomUnchanged.test_only_the_embedded_build_identifier_differs']
+make: *** [test-parallel] Error 1
+
+======================================================================
+RUN 3 -- committed tree c275c6f, every artifact rebuilt.  FAIL.
+  Found the PRE-EXISTING overlay ownership failure. The only run of
+  the five that found something another method would not have found
+  faster.  See F14_overlay_ownership_stale.txt.
+QUALIFICATION REPORT
+==============================================================================
+  tests expected / executed  1437 / 1437
+  passed                     1436
+  failed                     1
+  errored                    0
+  skipped                    0
+  expected failures          0
+  unexpected successes       0
+  workers                    4
+  available CPUs             8
+  slowest worker             1625.6 s
+  fastest worker             1024.0 s
+  worker time spread         601.6 s   (37% idle on the least loaded)
+  sum of worker time         5780.1 s
+  TOTAL WALL CLOCK           1626.0 s
+  parallel efficiency        0.89  (sum of worker time / wall x workers)
+  peak child RSS             111 MiB (sum over workers, as the kernel reports it)
+  ROM SHA-256                7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+  worker logs                build/gate-parallel/worker-*.log
+
+==============================================================================
+VERDICT: FAIL -- 4 condition(s)
+==============================================================================
+  worker 0 exited 1
+  worker 0 reported its own run unsuccessful
+  FAILURE: test_emulated_overlay.EmulatedOverlayOwnershipWindow.test_no_exploration_write_lands_in_the_overlay_during_a_battle
+  the set of PASSING tests is not the expected inventory: 1436 passing against 1437 expected; 1 expected test(s) did not pass: ['test_emulated_overlay.EmulatedOverlayOwnershipWindow.test_no_exploration_write_lands_in_the_overlay_during_a_battle']
+make: *** [test-parallel] Error 1
+
+======================================================================
+RUN 4 -- gate-fixture-currency 5a45337.  FAIL, 1434 of 1437.
+  The overlay ownership test PASSED, so the corrected oracle and the
+  fixture dependency both hold. The three failures were tests that
+  pin the Makefile recipes literally -- the same shape that had
+  already broken HostRunTiers, which I fixed without sweeping for.
+QUALIFICATION REPORT
+==============================================================================
+  tests expected / executed  1437 / 1437
+  passed                     1434
+  failed                     3
+  errored                    0
+  skipped                    0
+  expected failures          0
+  unexpected successes       0
+  workers                    4
+  available CPUs             8
+  slowest worker             1658.3 s
+  fastest worker             1050.8 s
+  worker time spread         607.4 s   (37% idle on the least loaded)
+  sum of worker time         5905.6 s
+  TOTAL WALL CLOCK           1658.6 s
+  parallel efficiency        0.89  (sum of worker time / wall x workers)
+  peak child RSS             111 MiB (sum over workers, as the kernel reports it)
+  ROM SHA-256                7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+  worker logs                build/gate-parallel/worker-*.log
+
+==============================================================================
+VERDICT: FAIL -- 10 condition(s)
+==============================================================================
+  worker 0 exited 1
+  worker 0 reported its own run unsuccessful
+  FAILURE: test_host_gate_runner.HostGateTargets.test_the_serial_gate_is_preserved_as_the_fallback
+  worker 1 exited 1
+  worker 1 reported its own run unsuccessful
+  FAILURE: test_host_gate_runner.HostGateOrchestratorEndToEnd.test_the_real_gate_target_never_uses_a_synthetic_inventory
+  worker 2 exited 1
+  worker 2 reported its own run unsuccessful
+  FAILURE: test_host_gate_runner.HostGateTargets.test_the_parallel_target_disables_quick_tier_skipping
+  the set of PASSING tests is not the expected inventory: 1434 passing against 1437 expected; 3 expected test(s) did not pass: ['test_host_gate_runner.HostGateOrchestratorEndToEnd.test_the_real_gate_target_never_uses_a_synthetic_inventory', 'test_host_gate_runner.HostGateTargets.test_the_parallel_target_disables_quick_tier_skipping', 'test_host_gate_runner.HostGateTargets.test_the_serial_gate_is_preserved_as_the_fallback']
+make: *** [test-parallel] Error 1
+
+======================================================================
+RUN 5 -- 2a93462.  PASS. THE QUALIFICATION RUN.
+  First valid run of the five, and the first on a tree whose fixtures
+  are provably current.
+QUALIFICATION REPORT
+==============================================================================
+  tests expected / executed  1437 / 1437
+  passed                     1437
+  failed                     0
+  errored                    0
+  skipped                    0
+  expected failures          0
+  unexpected successes       0
+  workers                    4
+  available CPUs             8
+  slowest worker             1631.0 s
+  fastest worker             1035.9 s
+  worker time spread         595.1 s   (36% idle on the least loaded)
+  sum of worker time         5841.6 s
+  TOTAL WALL CLOCK           1631.6 s
+  parallel efficiency        0.90  (sum of worker time / wall x workers)
+  peak child RSS             110 MiB (sum over workers, as the kernel reports it)
+  ROM SHA-256                7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+  worker logs                build/gate-parallel/worker-*.log
+
+==============================================================================
+VERDICT: PASS -- 1437 tests, every one with a terminal outcome of pass,
+         inventory reconciled, artifacts unchanged
+==============================================================================

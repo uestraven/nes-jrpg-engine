@@ -1,0 +1,184 @@
+F07 -- ASSEMBLED NEGATIVE-CONTROL SWEEP
+==========================================================================
+==========================================================================
+NC-A02  break_resolve_double_apply.py
+==========================================================================
+  1. EXACT MUTATION      tools/break_resolve_double_apply.py
+  2. INTENDED INVARIANT  HP is applied exactly once per entry
+  3. ORDINARY SCENARIO   {'hp_lost': 11, 'missed': False, 'dmg': 11}
+  4. EXPECTED STATE      verified
+  5. ISOLATED BUILD      ok
+  6. MUTATED STATE       {'hp_lost': 2, 'missed': False, 'dmg': 1}
+  7. INVARIANT FAILURE   YES -- 1 oracle failure(s)
+        mutated: HP lost 2 != calculated 1 -- applied more than once
+  8. MUST-PASS (ACTIVE)  0 failure(s)
+  9. RESTORE             the worktree is disposable; the repository was never patched
+  => DISCRIMINATING
+
+==========================================================================
+NC-A03  break_resolve_miss_applies.py
+==========================================================================
+  1. EXACT MUTATION      tools/break_resolve_miss_applies.py
+  2. INTENDED INVARIANT  a miss never enters an HP-writing path
+  3. ORDINARY SCENARIO   {'hp_lost': 0, 'missed': True, 'dmg': 0}
+  4. EXPECTED STATE      verified
+  5. ISOLATED BUILD      ok
+  6. MUTATED STATE       {'hp_lost': 1, 'missed': True, 'dmg': 1}
+  7. INVARIANT FAILURE   YES -- 1 oracle failure(s)
+        mutated: a MISS reduced HP by 1
+  8. MUST-PASS (ACTIVE)  0 failure(s)
+  9. RESTORE             the worktree is disposable; the repository was never patched
+  => DISCRIMINATING
+
+==========================================================================
+NC-A04  break_resolve_no_select_release.py
+==========================================================================
+  1. EXACT MUTATION      tools/break_resolve_no_select_release.py
+  2. INTENDED INVARIANT  retirement requires the SELECT release
+  3. ORDINARY SCENARIO   {'committed': 1, 'stage': 7}
+  4. EXPECTED STATE      verified
+  5. ISOLATED BUILD      ok
+  6. MUTATED STATE       {'committed': 0, 'stage': 0}
+  7. INVARIANT FAILURE   YES -- 1 oracle failure(s)
+        mutated: retired without a SELECT release
+  8. MUST-PASS (ACTIVE)  0 failure(s)
+  9. RESTORE             the worktree is disposable; the repository was never patched
+  => DISCRIMINATING
+
+==========================================================================
+NC-A05  break_resolve_no_eligibility.py
+==========================================================================
+  1. EXACT MUTATION      tools/break_resolve_no_eligibility.py
+  2. INTENDED INVARIANT  an ineligible actor cannot commit
+  3. ORDINARY SCENARIO   {'committed': 0, 'enemy_delta': 0}
+  4. EXPECTED STATE      verified
+  5. ISOLATED BUILD      ok
+  6. MUTATED STATE       {'committed': 1, 'enemy_delta': 1}
+  7. INVARIANT FAILURE   YES -- 2 oracle failure(s)
+        mutated: an ACTED actor committed
+        mutated: an ineligible actor dealt 1 damage
+  8. MUST-PASS (ACTIVE)  0 failure(s)
+  9. RESTORE             the worktree is disposable; the repository was never patched
+  => DISCRIMINATING
+
+==========================================================================
+NC-A06  break_resolve_no_presentation_invalidation.py
+==========================================================================
+  1. EXACT MUTATION      tools/break_resolve_no_presentation_invalidation.py
+  2. INTENDED INVARIANT  no obsolete animation survives invalidation
+  3. ORDINARY SCENARIO   {'phase': 2, 'timer': 0, 'stage': 0, 'committed': 0}
+  4. EXPECTED STATE      verified
+  5. ISOLATED BUILD      ok
+  6. MUTATED STATE       {'phase': 2, 'timer': 0, 'stage': 0, 'committed': 0}
+  7. INVARIANT FAILURE   NONE -- NOT DISCRIMINATING
+  8. MUST-PASS (ACTIVE)  0 failure(s)
+  9. RESTORE             the worktree is disposable; the repository was never patched
+  => *** NOT PROVEN
+
+==========================================================================
+NC-A07  break_resolve_playback_early.py
+==========================================================================
+  1. EXACT MUTATION      tools/break_resolve_playback_early.py
+  2. INTENDED INVARIANT  playback begins only after READY
+  3. ORDINARY SCENARIO   {'applied': True, 'stage': 7, 'committed': 1, 'reached': True, 'resolved': True}
+  4. EXPECTED STATE      verified
+  5. ISOLATED BUILD      ok
+  6. MUTATED STATE       {'applied': False, 'stage': 7, 'committed': 0, 'reached': True, 'resolved': False}
+  7. INVARIANT FAILURE   YES -- 2 oracle failure(s)
+        mutated: playback began with the resolution NOT applied (stage 7, committed 0)
+        mutated: the action never retired after playback began
+  8. MUST-PASS (ACTIVE)  0 failure(s)
+  9. RESTORE             the worktree is disposable; the repository was never patched
+  => DISCRIMINATING
+
+==========================================================================
+NC-A08  break_resolve_duplicate_request.py
+==========================================================================
+  1. EXACT MUTATION      tools/break_resolve_duplicate_request.py
+  2. INTENDED INVARIANT  a pending action cannot be restarted
+  3. ORDINARY SCENARIO   {'target_moved': False, 'stage_before': 3, 'stage': 7, 'regressed': False}
+  4. EXPECTED STATE      verified
+  5. ISOLATED BUILD      ok
+  6. MUTATED STATE       {'target_moved': False, 'stage_before': 3, 'stage': 4, 'regressed': False}
+  7. INVARIANT FAILURE   NONE -- NOT DISCRIMINATING
+  8. MUST-PASS (ACTIVE)  0 failure(s)
+  9. RESTORE             the worktree is disposable; the repository was never patched
+  => *** NOT PROVEN
+
+==========================================================================
+NC-A09  break_resolve_no_viability.py
+==========================================================================
+  1. EXACT MUTATION      tools/break_resolve_no_viability.py
+  2. INTENDED INVARIANT  no actionable actor while a side is exhausted
+  3. ORDINARY SCENARIO   {'published': 0, 'rng_delta': 0, 'stage_nibble': 0}
+  4. EXPECTED STATE      verified
+  5. ISOLATED BUILD      ok
+  6. MUTATED STATE       {'published': 90, 'rng_delta': 0, 'stage_nibble': 64}
+  7. INVARIANT FAILURE   YES -- 1 oracle failure(s)
+        mutated: 90 actionable actor publication(s) while a side was exhausted
+  8. MUST-PASS (ACTIVE)  0 failure(s)
+  9. RESTORE             the worktree is disposable; the repository was never patched
+  => DISCRIMINATING
+
+==========================================================================
+NC-A10  break_resolve_defend_late_expiry.py
+==========================================================================
+  1. EXACT MUTATION      tools/break_resolve_defend_late_expiry.py
+  2. INTENDED INVARIANT  DEFEND expires when the turn is REACHED
+  3. ORDINARY SCENARIO   {'set_ok': True, 'cleared': True}
+  4. EXPECTED STATE      verified
+  5. ISOLATED BUILD      ok
+  6. MUTATED STATE       {'set_ok': True, 'cleared': False}
+  7. INVARIANT FAILURE   YES -- 1 oracle failure(s)
+        mutated: DEFEND survived a SKIPPED turn
+  8. MUST-PASS (ACTIVE)  0 failure(s)
+  9. RESTORE             the worktree is disposable; the repository was never patched
+  => DISCRIMINATING
+
+==========================================================================
+NC-A11  break_resolve_unsupported_as_attack.py
+==========================================================================
+  1. EXACT MUTATION      tools/break_resolve_unsupported_as_attack.py
+  2. INTENDED INVARIANT  demonstration commands stay nonfunctional
+  3. ORDINARY SCENARIO   {'cmd': 1, 'enemy_delta': [0, 0, 0, 0], 'rng_delta': 0}
+  4. EXPECTED STATE      verified
+  5. ISOLATED BUILD      ok
+  6. MUTATED STATE       {'cmd': 1, 'enemy_delta': [1, 0, 0, 0], 'rng_delta': 2}
+  7. INVARIANT FAILURE   YES -- 2 oracle failure(s)
+        mutated: an unsupported command dealt damage [1, 0, 0, 0]
+        mutated: an unsupported command drew 2 sample(s)
+  8. MUST-PASS (ACTIVE)  0 failure(s)
+  9. RESTORE             the worktree is disposable; the repository was never patched
+  => DISCRIMINATING
+
+==========================================================================
+NC-A12  break_resolve_cost_twice.py
+==========================================================================
+  1. EXACT MUTATION      tools/break_resolve_cost_twice.py
+  2. INTENDED INVARIANT  the cost is paid exactly once
+  3. ORDINARY SCENARIO   {'cost': 5, 'payer_lost': 5, 'paid': 1}
+  4. EXPECTED STATE      verified
+  5. ISOLATED BUILD      ok
+  6. MUTATED STATE       {'cost': 5, 'payer_lost': 0, 'paid': 1}
+  7. INVARIANT FAILURE   YES -- 1 oracle failure(s)
+        mutated: the payer lost 0 HP for a cost of 5 -- not paid exactly once
+  8. MUST-PASS (ACTIVE)  0 failure(s)
+  9. RESTORE             the worktree is disposable; the repository was never patched
+  => DISCRIMINATING
+
+==========================================================================
+F07 SWEEP SUMMARY
+==========================================================================
+  DISCRIMINATING  NC-A02
+  DISCRIMINATING  NC-A03
+  DISCRIMINATING  NC-A04
+  DISCRIMINATING  NC-A05
+  *** NOT PROVEN    NC-A06   (not discriminating)
+  DISCRIMINATING  NC-A07
+  *** NOT PROVEN    NC-A08   (not discriminating)
+  DISCRIMINATING  NC-A09
+  DISCRIMINATING  NC-A10
+  DISCRIMINATING  NC-A11
+  DISCRIMINATING  NC-A12
+
+  11 controls, 9 discriminating, 2 not proven

@@ -1,0 +1,37 @@
+F06 -- EMULATED REGRESSION, PARTIAL
+==========================================================================
+
+  Run against the ORDINARY PRODUCTION CONFIGURATION, whose ROM is
+  byte-identical to the accepted R4 artifact 7294e369... The feasibility
+  source is present in the tree throughout and is excluded by the
+  .ifdef ::RESOLVER_FEASIBILITY guards, so these results are evidence
+  that the guards hold behaviourally as well as byte for byte.
+
+  module                          tests   time      result
+  ------------------------------  -----  --------  ------
+  test_emulated_battle               89    260.7s  OK
+  test_emulated_combat               39    132.3s  OK
+  test_host_* (all host modules)    692       ~8s  OK
+  ------------------------------  -----  --------  ------
+  TOTAL EXECUTED                    820
+
+  **THIS IS 820 OF THE PROTECTED 1,437 AND IS NOT COMPLETE REGRESSION
+  QUALIFICATION.** The remaining 617 identities -- test_emulated_world
+  (265), test_emulated (89), test_emulated_party (46), test_emulated_text
+  (45), test_emulated_axis (34), the tool suites and the rest -- were NOT
+  run. The three 36,230-frame stability runs in particular are most of the
+  gate's running time and were not executed.
+
+  WHAT THE EXECUTED SUBSET ESTABLISHES
+    * the production configuration retains the accepted R4 identity;
+    * the battle and combat modules -- the 128 identities most exposed to
+      this change -- pass unmodified against it;
+    * no test identity was removed, renamed or weakened. The only test
+      edits are the two CB_F_SPARE -> CB_F_ROW_BACK NAME mirrors that D22
+      requires be renamed in the same change, in
+      tests/test_host_world.py:7888 and tests/support.py:965. Neither is
+      an executable assertion change.
+
+  NO FEASIBILITY-SPECIFIC CONFLICT WAS OBSERVED in the executed subset,
+  and none is proposed. D20 remains documentation-only and no D20
+  documentation change was made in this assignment.

@@ -1,0 +1,35 @@
+F10 -- OUTCOME PRESENTATION OWNERSHIP, MEASURED
+==========================================================================
+  NMIs bracketed             35
+  queued commands observed   10 (10 distinct)
+  peak ppubuf_len asked      66 of 84
+
+  target  region                     count kind  position
+  $2281  nametable 0 tiles             3 run   row 20 col  1
+  $2281  nametable 0 tiles            15 fill  row 20 col  1
+  $228B  nametable 0 tiles             4 run   row 20 col 11
+  $2290  nametable 0 tiles            15 fill  row 20 col 16
+  $22E1  nametable 0 tiles             7 run   row 23 col  1
+  $2301  nametable 0 tiles             7 run   row 24 col  1
+  $2321  nametable 0 tiles             7 run   row 25 col  1
+  $2341  nametable 0 tiles             7 run   row 26 col  1
+  $2361  nametable 0 tiles             7 run   row 27 col  1
+  $2381  nametable 0 tiles             7 run   row 28 col  1
+
+  ---- ATTRIBUTED BY THE BANK MAPPED IN WINDOW A AT THE CALL ----
+  bank  4 (battle scene )   6 command(s),   66 queue byte(s), rows [23, 24, 25, 26, 27, 28]
+  bank  5 (resolver     )   4 command(s),   25 queue byte(s), rows [20]
+
+  bank-5 rows                        [20]
+  bank-5 largest single command      8 queue byte(s)
+  distinct nametable-0 rows written  [20, 23, 24, 25, 26, 27, 28]  (both banks)
+  attribute bytes written            0
+  other nametable writes             0
+  palette writes                     0
+
+
+  wtext_refused (queue pressure)     0
+  wtext_bad (caller error)           0
+  str_overflow (queue refusals)      0
+  frames queueing from BOTH banks    0
+  VERDICT: CONFINED TO THE MESSAGE LINE

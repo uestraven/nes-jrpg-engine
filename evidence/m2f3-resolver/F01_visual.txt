@@ -1,0 +1,26 @@
+F01 -- VISUAL EVIDENCE, AUTHENTIC ATTACK AND DEFEND
+======================================================================
+  before      text 'MEADOW      FOUR GRUBS'
+  ATTACK      text 'DEFEATED'   calculated magnitude 19
+              rendered: 2 distinct palette values on the line, 1896 of 2025 px hold the commonest value
+  after play  text 'CHOOSE A COMMAND'
+  DEFEND      text 'DEFENDING'   DEFEND bit on slot 3   rng 16 -> 16
+              rendered: 2 distinct palette values, 1882 of 2025 px hold the commonest value
+
+  CONSECUTIVE-TURN BEHAVIOUR
+    turn 1: 'DEFEATED'  (magnitude 19)
+            after playback: 'CHOOSE A COMMAND'
+    turn 2: 'NO TARGET'  (magnitude 19  -- STALE: a rejection republishes no magnitude, and the pipeline never ran)
+            after playback: 'NO TARGET'  -- a rejection runs NO playback, so the line stands until the next action; no turn was consumed
+    turn 3: 'NO TARGET'  (magnitude 19  -- STALE: a rejection republishes no magnitude, and the pipeline never ran)
+            after playback: 'NO TARGET'  -- a rejection runs NO playback, so the line stands until the next action; no turn was consumed
+
+  VISIBILITY DURATION, and it differs by outcome:
+    * A RESOLVED action's outcome stands for the playback and is
+      replaced by CHOOSE A COMMAND at the inherited completion
+      boundary -- BT_ANIM_FRAMES, no timer and no new state.
+    * A REJECTED request runs NO playback, so NO TARGET stands until
+      the next action publishes something. No turn is consumed and the
+      command may be chosen again. An earlier version of this note
+      claimed the CHOOSE A COMMAND restoration for EVERY turn; that is
+      true only of the resolved case.

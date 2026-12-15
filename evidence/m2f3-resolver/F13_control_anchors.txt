@@ -1,0 +1,19 @@
+F13 -- 023-C NEGATIVE-CONTROL ANCHOR CHECK
+==========================================================================
+  controls found  12
+
+  APPLIES  break_resolve_cost_twice                       -> src/world/combat_resolve.s
+  APPLIES  break_resolve_defend_late_expiry               -> src/world/combat_sched.s
+  APPLIES  break_resolve_double_apply                     -> src/world/combat_resolve.s
+  APPLIES  break_resolve_duplicate_request                -> src/world/battle.s
+  APPLIES  break_resolve_miss_applies                     -> src/world/combat_resolve.s
+  APPLIES  break_resolve_no_eligibility                   -> src/world/combat_resolve.s
+  APPLIES  break_resolve_no_presentation_invalidation     -> src/world/combat_resolve.s
+  APPLIES  break_resolve_no_select_release                -> src/world/combat_resolve.s
+  APPLIES  break_resolve_no_viability                     -> src/world/combat_sched.s
+  APPLIES  break_resolve_playback_early                   -> src/world/battle.s
+  APPLIES  break_resolve_raw_target                       -> src/world/battle.s
+  APPLIES  break_resolve_unsupported_as_attack            -> src/world/combat_resolve.s
+
+  12 controls, 0 stale, 0 unparsed
+  VERDICT: EVERY PATCH STILL APPLIES

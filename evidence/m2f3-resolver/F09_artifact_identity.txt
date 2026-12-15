@@ -1,0 +1,26 @@
+F09 -- ARTIFACT IDENTITY (023-C final)
+======================================================================
+
+  ACCEPTED PRODUCTION CONFIGURATION -- must be byte-identical to R4
+    7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b  jrpg-engine-demo.nes
+    c1568ff1ab372e77f38b80362ffc30ef4c914721985db01560e3d3dcaa68ac3c  jrpg-engine-demo.prg
+    c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1  jrpg-engine-demo.chr
+    expected ROM 7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+
+  DIAGNOSTIC ROM
+    2b456730a8309000bbac597a0c32a4b8f198e73a6c0ea6486bf7f4ea233cbdf3  m0-diagnostics.nes
+
+  FEASIBILITY FIXTURE -- test-only, NOT a production candidate
+    32aba24fe4b2ac43273ba74fc0a740d2f0ef85316cd8393383b67d1492756f7a  jrpg-resolver-fixture.nes
+    b78a5320d8eb33e328327ef5f1d6b7bc6f0e4e28612bec850e939237ee1b06e0  jrpg-resolver-fixture.prg
+    c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1  jrpg-resolver-fixture.chr
+
+  DETERMINISM: make validate performed a complete second build and
+  compared the artifacts byte for byte -- exit 0.
+
+  TOOLCHAIN
+    ca65  4031f99004b1ce586f1a2f796d2a5076d38143970688fa9e4041dd1c00f3a3b0
+    ld65  fe8301463edc2b78a4c8bda978cb15a9c09ba4412558af443f8eb034c9823638
+
+  BRANCH POINT  3d5b6bac4dcc15d0325be6352f7f3d70e0a064e7
+  HEAD          0b118c43987b9c0ca46f1c12854885f7c0c665a4

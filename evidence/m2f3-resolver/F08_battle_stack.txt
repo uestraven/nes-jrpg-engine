@@ -1,0 +1,23 @@
+F08 -- BATTLE STACK HIGH-WATER
+======================================================================
+  instructions sampled        347,261
+  MINIMUM stack pointer       $E8
+  bytes in use at the deepest 23 of 256
+
+  THE SPAN: a battle from the first published turn through an
+  authentic ATTACK -- commitment, accuracy and critical sampling,
+  the damage pipeline, application, playback and retirement -- so it
+  covers every resolver call chain an ordinary action reaches,
+  including the far-call trampoline and an NMI landing inside it.
+
+  **tools/measure_stack_depth.py DOES NOT COVER THIS.** Its workloads
+  are the production exploration route and synthetic states 0, 1 and
+  9; none enters a battle, so its 12-byte figure is an EXPLORATION
+  measurement and says nothing about the resolver.
+
+  SAMPLED, NOT EXHAUSTIVE: a call chain this battle does not reach
+  is not represented, and 6502 stack overflow wraps within the page
+  with no fault. 233 bytes were untouched in this span and that
+  is NOT free memory -- assignment 017 decided against reusing any of it.
+
+  VERDICT: 23 bytes, against the R4 reference observation of 23.

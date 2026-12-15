@@ -1,0 +1,47 @@
+F08/E14 -- WATER-VBLANK MARGIN, ASSEMBLED MEASUREMENT
+==========================================================================
+
+  Measured on build/jrpg-resolver-fixture.nes with
+  tools/measure_water_vblank.py -- the operative check, 16 authentic
+  phase offsets per workload.
+
+  workload                                  R0 writes  inside  MINIMUM
+  ----------------------------------------  ---------  ------  -------
+  PRODUCTION: overworld, held movement,
+    crossing, clamp, pulsed A                     734   734/734   113
+  SYNTHETIC state 0: 'player only'                184   184/184   113
+  SYNTHETIC state 1: '+2 NPCs'                    191   191/191   115
+  SYNTHETIC state 9: '8 active / 3 rendered,
+    moving'                                       199   199/199   **109**  <- BINDING
+
+  vblank window: cycles 27394..29670 (2276 cycles); NMI handler at $E0B6.
+
+  TOTALS
+    rendering-enabled R0 animation writes, all       1308
+    rendering-enabled writes OUTSIDE vblank          0
+
+  MANDATORY MINIMUM: 100 cycles.  MEASURED MINIMUM: 109 cycles.
+  NO STOPPING CONDITION. The margin is above the threshold by 9 cycles.
+
+  **BUT THE MARGIN ERODED AND THAT IS THE FINDING.** At M2-F.1 the four
+  workloads measured 112 / 112 / 113 / 113 with the PRODUCTION route and
+  state 0 binding. Here they measure 113 / 113 / 115 / 109, so the
+  binding workload has moved back to the fourth and the minimum fell
+  from 112 to 109 -- about a third of the 12-cycle headroom above the
+  threshold, consumed by a FIVE-BYTE fixed-bank change.
+
+  THE CAUSE IS THE DOCUMENTED ONE. CLAUDE.md records that the figure is
+  not a constant and moves when bank 62 or 63 code RELOCATES, because
+  on the 6502 an indexed read costs one more cycle when the index
+  carries across a page. Increment A grew bank 63 by exactly five bytes,
+  which is enough to move later code across a page boundary. The
+  specific access is NOT isolated, exactly as it was not at M2-D.
+
+  CONSEQUENCE FOR THE PROJECT, reported rather than absorbed: a fixed
+  bank at its ceiling and a 109-cycle margin mean the NEXT fixed-bank
+  change has no room on either axis. An audio driver -- the obvious next
+  claimant on the vblank -- now has 9 cycles of headroom above the
+  escalation threshold rather than 12.
+
+  VERDICT (the tool's own): every rendering-enabled animation bank write
+  landed inside vertical blank. 1,308 of 1,308, with 0 partial drains.

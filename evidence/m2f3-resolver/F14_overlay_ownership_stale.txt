@@ -1,0 +1,68 @@
+F14 -- A PRE-EXISTING GATE FAILURE, DIAGNOSED AND NOT TOUCHED
+==========================================================================
+
+FAILING TEST
+  test_emulated_overlay.EmulatedOverlayOwnershipWindow
+      .test_no_exploration_write_lands_in_the_overlay_during_a_battle
+  "something far from the battle-side writer wrote the overlay during a
+   battle"  (tests/test_emulated_overlay.py:340)
+
+THE ORACLE
+  lo = s.addr("ovp_tick")
+  self.assertTrue(all(pc >= lo - 0x200 for pc in writers), ...)
+
+  Every PC that writes the 288-byte overlay during a battle must lie within
+  512 bytes below the fixture probe's entry point. 021-B wrote it when the
+  probe was the ONLY battle-side consumer of those bytes.
+
+WHAT ACTUALLY WROTE
+  ovp_tick        $F025      window floor $EE25
+  writer PCs      $F04F $F059 $F06A $F076 $F0D1 $F0D6 $F0DB $F0E7   (probe)
+                  $8257 $825A                                        (bank 5)
+  $8257 wrote $055D  = act_actor
+  $825A wrote $0581  = anm_subject
+  5,848 overlay writes in 20 battle frames, two of them from bank 5.
+
+  Those are the SCHEDULER PUBLISHING THE ACTOR. `act_actor` and
+  `anm_subject` are M2-F.1 `=` aliases inside the overlay at $04A2-$058C,
+  and bank 5 writes them every round. They are written BY THE OWNING SIDE:
+  the test's own name and docstring say "no EXPLORATION write", and bank 5
+  is the battle side, so the INTENT of the test still holds. What is stale is
+  the implementation -- a +/-512-byte window around a FIXED-BANK symbol
+  cannot express "or any code in the battle bank", and every switchable bank
+  is linked at $8000, so an address alone never could.
+
+THIS DID NOT COME FROM THE 023-C BRANCH
+  build/jrpg-overlay-fixture.nes      ed8b56bb44835a8f79a48265c3354be5b3a
+                                      7aa6045d7b8daf976ad27d0d9e547
+  built at 3d5b6bac (the branch point, isolated worktree, no patch)
+                                      ed8b56bb44835a8f79a48265c3354be5b3a
+                                      7aa6045d7b8daf976ad27d0d9e547
+  BYTE-IDENTICAL. Every change on this branch is behind
+  `.ifdef ::RESOLVER_FEASIBILITY`, which the overlay fixture does not define.
+
+WHY IT PASSED IN GATE RUNS 1 AND 2 AND FAILS IN RUN 3
+  The artifact in build/ was STALE -- it had not been rebuilt since some
+  commit before the branch point. `make all`, run to clean up after the
+  dirty-tree build identifier, rebuilt it. The test has been failing against
+  a current fixture since M2-F.1 laid the combatant model over the overlay;
+  nothing had rebuilt the fixture to find out. **A stale artifact is not a
+  passing test.**
+
+  The first failing commit was NOT bisected. The cause is identified from the
+  aliases themselves -- `act_actor` and `anm_subject` are 022-C's -- not from
+  a bisection, and that distinction is deliberate.
+
+WHAT WAS NOT DONE, AND WHY
+  The test was NOT changed. 023-C forbids weakening a regression, and
+  although the available correction is STRICTER rather than weaker -- attribute
+  each writing PC by the bank mapped in window A, the way F10 does, instead of
+  by an address window around one symbol -- editing a protected gate test
+  during a feasibility assignment is a disposition for Headquarters, not an
+  ordinary implementation defect to resolve independently.
+
+CONSEQUENCE FOR THIS QUALIFICATION
+  Gate run 3: 1,436 of 1,437 passing, 0 errored, 0 skipped, inventory
+  reconciled, production ROM 7294e369... unchanged. The single failure is
+  this pre-existing item. **The gate does not report zero failures, and this
+  report does not claim that it does.**

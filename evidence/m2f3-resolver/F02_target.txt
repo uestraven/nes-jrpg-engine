@@ -1,0 +1,10 @@
+F02 -- TARGET-INDEX TRANSLATION, ASSEMBLED QUALIFICATION
+======================================================================
+  formation index 0 -> enemy HP [18, 18, 18, 18] -> [17, 18, 18, 18]  damaged=[0]
+  formation index 1 -> enemy HP [18, 18, 18, 18] -> [18, 17, 18, 18]  damaged=[1]
+  formation index 2 -> enemy HP [18, 18, 18, 18] -> [18, 18, 17, 18]  damaged=[2]
+  formation index 3 -> enemy HP [18, 18, 18, 18] -> [18, 18, 18, 17]  damaged=[3]
+  committed: bt_target=1 -> act_target=5 act_tseq[0]=5 definition id=0
+  late act_target overwrite to 0: party HP [48, 34, 60, 999] -> [48, 34, 60, 999]
+
+  0 failure(s)

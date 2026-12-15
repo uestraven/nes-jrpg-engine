@@ -1,0 +1,7 @@
+  actor=3  message: 'MEADOW      FOUR GRUBS'
+  after ATTACK  stage=7 flags=$10 dmg=19 enemyHP=[0, 18, 18, 18]
+  MESSAGE LINE: 'DEFEATED'
+  after playback: phase=2 stage=0 committed=0 message='CHOOSE A COMMAND'
+  cmd=3 (3 = DEFEND)
+  after DEFEND  stage=7 DEFEND bit=True rng=18
+  MESSAGE LINE: 'DEFENDING'

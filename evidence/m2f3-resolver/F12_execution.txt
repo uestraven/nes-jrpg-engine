@@ -1,0 +1,40 @@
+F12 -- ASSEMBLED EXECUTION MEASUREMENT
+==========================================================================
+  NMI entry                      $E0B6
+  cb_resolve / cb_outcome_msg    $8643 / $8A28 (bank 5)
+  far_call                       $EBA3
+
+  ---- COMPLETE-FRAME EXECUTION ----
+  frames measured                95
+  frame totals                   n=95 min=26209 median=29781 max=29784
+  totals above 29781          31, largest overshoot 3
+  missed_count (engine oracle)   0 -> 0   delta 0
+
+  ---- BANK-5 INVOCATION COST ----
+  cb_resolve                     n=36 min=61 median=61 max=1491
+  cb_outcome_msg (presentation)  n=1 min=1319 median=1319 max=1319
+  **THESE TWO DO NOT ADD.** `cb_outcome_msg` is tail-called from the
+  resolver's READY path, so the presentation's cycles are INSIDE the
+  worst `cb_resolve` invocation, not beside it: the resolver's maximum
+  is the figure to charge, and the difference between them is the
+  apply stage's own work.
+
+  ---- MAPPER AND BANKING ----
+  window-A banks at boundaries   [0, 4]
+  far_call invocations per frame n=95 min=1 median=1 max=2
+  deepest far_call nesting seen  1
+
+  ---- NMI ----
+  NMI duration (whole handler)   n=95 min=1274 median=1275 max=2324
+
+  ---- EX13: FORCED BLANKING ----
+  frames with rendering disabled 0
+  R1-R7 drift (must be none)     []
+  R0 (battle scene CHR bank)     14
+  approved by the asset compiler [14, 20, 22]  (bt_scene_chr)
+  R0 is an approved scene unit   True
+  NOTE: the whole handler overstates the VBLANK cost by about 610
+  cycles -- input_poll, apu_tick and the frame counters run after the
+  last PPU register write and touch no PPU register.
+
+  VERDICT: WITHIN CONTRACT

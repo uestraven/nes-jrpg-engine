@@ -1,0 +1,20 @@
+F08 -- FAR CALL AND SCENE CALLS, ON THE FEASIBILITY ARTIFACT
+======================================================================
+  far_call entry point           $EBA3
+  video frames measured          36
+  far calls completed            77
+  MAXIMUM NESTING DEPTH          1
+  MAXIMUM FAR CALLS PER FRAME    2
+
+  THE CONTRACT: depth must be 1 -- no nested far call has ever
+  executed in production and nesting is explicitly unqualified -- and
+  the per-frame bound is 2, the inherited figure: bt_update then,
+  conditionally, cb_entry. The resolver is a SERVICE of the existing
+  bank-5 call, not a third call, so one scene call per logical
+  iteration is preserved by construction.
+
+  depth 1: OK
+  per frame 2: OK
+
+  SAMPLED, NOT A PROVEN BOUND: this is one battle resolving one
+  ordinary attack. A path it does not reach is not represented.

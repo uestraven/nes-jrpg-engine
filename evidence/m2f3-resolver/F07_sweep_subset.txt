@@ -1,0 +1,48 @@
+SUPERSEDED, RETAINED DELIBERATELY. This is the FIRST re-run of NC-A06 and
+NC-A08 after their probes were corrected once. Both still reported NOT
+PROVEN, and the reasons are recorded in the final report §5.1: A08's oracle
+asked whether act_stage went BELOW where it started (a restart re-advances,
+so it does not) and A06's injected state was advanced by the resolver before
+the recomposition began. A08 was then qualified by RNG draws
+(F07_sweep_a08.txt, DISCRIMINATING) and A06 was established as MASKED
+(F11_invalidate_mask.txt). The failure is kept because a corrected
+interpretation is worth nothing without the observation it corrects.
+==========================================================================
+
+F07 -- ASSEMBLED NEGATIVE-CONTROL SWEEP
+==========================================================================
+==========================================================================
+NC-A06  break_resolve_no_presentation_invalidation.py
+==========================================================================
+  1. EXACT MUTATION      tools/break_resolve_no_presentation_invalidation.py
+  2. INTENDED INVARIANT  no obsolete animation survives invalidation
+  3. ORDINARY SCENARIO   {'phase': 2, 'timer': 0, 'stage': 0, 'committed': 0, 'recomposed': True}
+  4. EXPECTED STATE      verified
+  5. ISOLATED BUILD      ok
+  6. MUTATED STATE       {'phase': 2, 'timer': 0, 'stage': 0, 'committed': 0, 'recomposed': True}
+  7. INVARIANT FAILURE   NONE -- NOT DISCRIMINATING
+  8. MUST-PASS (ACTIVE)  0 failure(s)
+  9. RESTORE             the worktree is disposable; the repository was never patched
+  => *** NOT PROVEN
+
+==========================================================================
+NC-A08  break_resolve_duplicate_request.py
+==========================================================================
+  1. EXACT MUTATION      tools/break_resolve_duplicate_request.py
+  2. INTENDED INVARIANT  a pending action cannot be restarted
+  3. ORDINARY SCENARIO   {'target_moved': False, 'stage_before': 3, 'stage': 7, 'restarted': False}
+  4. EXPECTED STATE      verified
+  5. ISOLATED BUILD      ok
+  6. MUTATED STATE       {'target_moved': False, 'stage_before': 3, 'stage': 7, 'restarted': False}
+  7. INVARIANT FAILURE   NONE -- NOT DISCRIMINATING
+  8. MUST-PASS (ACTIVE)  0 failure(s)
+  9. RESTORE             the worktree is disposable; the repository was never patched
+  => *** NOT PROVEN
+
+==========================================================================
+F07 SWEEP SUMMARY
+==========================================================================
+  *** NOT PROVEN    NC-A06   (not discriminating)
+  *** NOT PROVEN    NC-A08   (not discriminating)
+
+  2 controls, 0 discriminating, 2 not proven
