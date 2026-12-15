@@ -48,7 +48,7 @@ from make_m2f1_package import collect_captures, sha256  # noqa: E402
 PROTECTED = {"release", "release-demo", "release-engine", "release-m2d",
              "release-m2e", "release-m2f-candidates", "release-m2f1-candidate",
              "release-m2f2-candidate", "release-m2f2-candidate-r2",
-             "release-m2f2", "evidence"}
+             "release-m2f2-candidate-r3", "release-m2f2", "evidence"}
 
 #: The accepted M2-F.1 artifact, which this build must NOT be mistaken for
 #: and must NOT replace. 022-E.3 §12.

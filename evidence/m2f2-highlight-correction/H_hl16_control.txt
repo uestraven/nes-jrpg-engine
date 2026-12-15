@@ -1,0 +1,40 @@
+HL16 -- THE PREMATURE HIGHLIGHT RESTORED (022-E.9 §9)
+==========================================================================
+
+  mutated ROM   c287707cf33871106fe3fdc3a6126d11621e428ab019eaa8b1812e2bd617ce4a
+  corrected ROM 7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+  size-neutral: bank 4 2750  (corrected 2750)
+
+  --- MUST FAIL: the dedicated entry qualification
+
+First list contains 6 additional elements.
+First extra element 0:
+(255, [0])
+
+- [(255, [0]), (255, [0]), (255, [0]), (255, [0]), (255, [0]), (255, [0])]
++ [] : a name was highlighted with no party actor owning the turn: [(255, [0]), (255, [0]), (255, [0]), (255, [0])]
+
+----------------------------------------------------------------------
+Ran 3 tests in 11.867s
+
+FAILED (failures=1)
+
+  --- MUST FAIL: the frame-by-frame measurement
+
+  SCENARIO COVERAGE
+    party slot 3 first                 entries [0]
+
+  TOTAL frames with a highlight and no valid owner  6
+  of which VISIBLE                                  6
+
+  VERDICT: PREMATURE HIGHLIGHT REPRODUCED
+
+  --- MUST PASS: unaffected scheduler and RNG qualification, same worktree
+    qualify_production_rng: 5 of 5 checks pass
+    qualify_production_scheduler: 12 of 12 checks pass
+
+  --- MUST PASS: the shared settlement helper's own tests still pass,
+      which is the point -- it deliberately cannot see this interval
+Ran 9 tests in 33.830s
+
+OK

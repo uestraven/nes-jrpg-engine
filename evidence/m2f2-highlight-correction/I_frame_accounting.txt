@@ -1,0 +1,164 @@
+M2-F.2 §6 -- F29: COMPLETE-FRAME ACCOUNTING
+==============================================================================
+
+  Every cycle of every frame is charged to exactly one bucket and
+  the buckets are checked to sum to the frame. Attribution is by
+  the stack pointer at entry, never by a counter.
+
+  1. FRAME CLASSIFICATION -- the 240-frame figure, reconciled
+
+     class                         frames    worst     mean
+     presentation playback            714   29,785   29,780
+     noninteractive scheduler          90   29,785   29,780
+     interactive party input           89   29,786   29,780
+     enemy placeholder                  7   29,784   29,781
+     TOTAL                            900
+
+     **THE EARLIER '240 INTERACTIVE' WAS A RENDERING CLASSIFICATION,
+     NOT A WORKLOAD ONE.** Every battle frame has rendering enabled,
+     so a rendering-based classifier calls them all interactive --
+     which is true and says nothing about what the frame did. The
+     table above separates the workloads §6 names. Forced-blank
+     maintenance and transition boundaries appear only around the
+     scene load, which this window excludes by design: it starts
+     after `fade_level` reaches 0.
+
+  2. COMPLETE-FRAME ACCOUNTING
+
+     bucket                    worst frame   over all frames
+     NMI                             2,064         1,303,144
+     bank 5 scheduler                    0            98,422
+     bank 4 presentation               226            99,998
+     banked callee + trampoline        8,130         4,187,771
+     wait_frame -- IDLE             19,304        21,052,415
+     main loop and scene -- ACTIVE           62            60,701
+     FRAME TOTAL                    29,786        26,802,451
+
+     buckets sum to the frame in 900 of 900 frames
+     worst complete frame: 29,786 cycles, class interactive party input
+     NTSC frame length: 29,780-29,781 cycles
+
+
+  2b. ACTIVE WORKLOAD AND DEADLINE MARGIN, BY FRAME CLASS (§4)
+
+     ACTIVE = the frame total minus `wait_frame`. The margin is
+     against 29,780 cycles, the NTSC frame.
+
+     class                         worst active    margin  mean active
+     presentation playback               10,410    19,370        5,826
+     noninteractive scheduler            11,539    18,241        7,789
+     interactive party input             10,709    19,071        9,290
+     enemy placeholder                    8,877    20,903        8,869
+     ALL CLASSES                         11,539    18,241        6,388
+
+     **THE IDLE SPIN WAS PREVIOUSLY FOLDED INTO `main`**, which made
+     every frame total read as ~29,780 and hid the margin entirely.
+     `wait_frame` is the idle by definition -- it sets `nmi_ready`
+     and spins on `nmi_count` -- so separating it needs no
+     heuristic.
+
+     **THIS IS A SAMPLED ACTIVE MAXIMUM, NOT AN EXHAUSTIVE WORST
+     CASE.** It is the worst of 600 frames of one battle under one
+     input cadence; it is not a bound and is not described as one.
+
+  3. INVOCATION AND PRESENTATION COSTS
+
+     bank-5 invocations:        95
+       cheapest                 61
+       COSTLIEST                2,975
+       mean                     1,036
+     bank-4 presentation calls: 899
+       cheapest                 19
+       COSTLIEST                332
+     far-call entries:          994
+     banked-callee bucket:      4,187,771 cycles
+       of which trampoline:     148,106 (994 x 149, the measured ABI cost)
+       of which callee body:    4,039,665
+
+     **THIS BUCKET IS NOT 'TRAMPOLINE OVERHEAD' AND THE FIRST
+     VERSION LABELLED IT AS THOUGH IT WERE.** Bucket precedence is
+     NMI, then bank 5, then the bank-4 presentation, then anything
+     inside a far call, then the main loop -- so `bt_update`'s own
+     body lands here, being bank-4 code inside a far call that is
+     neither `cb_input` nor `cb_present`. Dividing the bucket by
+     the entry count gives about 760 cycles and would read as a
+     five-fold inflation of a 149-cycle ABI. The trampoline's share
+     is the entry count times the measured 149; the remainder is
+     the M2-D battle scene doing its own work.
+
+  3b. FAR-CALL INVARIANTS (NC19)
+
+     PEAK NESTING DEPTH:              1
+     worst far calls in one frame:    2
+     frames above the 2-call bound:     0
+
+     **022-B §4 FORBIDS A NESTED FAR CALL**, and the scene-level
+     convention is ONE per frame plus the conditional scheduler
+     dispatch -- so 2 is the bound, not a
+     preference. Depth is counted by the stack pointer at entry.
+
+  4. DEADLINE, STACK, QUEUE, MAPPER
+
+     MISSED DEADLINES (`missed_count` delta): 0
+     frames whose charged total exceeds 29,781: 289 -- the straddling instruction, not a deadline
+     largest overshoot: 5 cycles
+     peak stack depth:               23 bytes of 256
+     VRAM queue high-water AT NMI ENTRY: 66 of 84
+     mapper window transitions:
+       R6 4->0                  899
+       R6 0->4                  898
+       R6 0->5                  95
+       R6 5->0                  95
+
+     **THE QUEUE FIGURE IS SAMPLED AT NMI ENTRY, NOT AT A FRAME
+     BOUNDARY.** A boundary read is always 0 because the flush has
+     happened; CLAUDE.md records that twice and this tool's
+     predecessor reported the 0.
+
+  5. WHAT DROVE THE DEMONSTRATION -- §6 asks explicitly
+
+     rounds completed in this window:  6
+     combatants that took a turn:      [0, 1, 2, 3, 4, 5, 6, 7]
+     confirmations pressed:            393
+     cadence:                          A every 2 frame(s) while a party actor waits
+
+     **ORDINARY CONTROLLER INPUT, AT AN EXTRAORDINARY CADENCE, AND
+     AN ACCELERATED PRESENTATION. ALL THREE MATTER:**
+
+       * the confirmations are real controller presses through
+         `set_buttons`, polled by the engine's own `input_poll`
+         in the NMI. **No completion is injected** and no scheduler
+         state is written by the harness in this run;
+       * but A is pressed every other frame whenever a party actor
+         is waiting, which no player sustains. It compresses the
+         round rate and is NOT a gameplay pacing claim;
+       * and `PRES_FRAMES = 3` is an ACCELERATED PLAYBACK. A real
+         battle animation is tens of frames. **The 13-round
+         demonstration is only reachable at this frame count
+         because playback is three frames**, so the round rate here
+         must not be read as a gameplay figure at all.
+
+     What the run DOES establish is that the lifecycle advances
+     correctly under real input, with every cycle accounted.
+
+  6. RECONCILIATION WITH THE CALCULATED BOUND
+
+     sampled costliest bank-5 invocation  2,975
+     calculated worst roll invocation     4,062
+     difference                           1,087
+
+     The difference is retries that did not occur. The calculated
+     figure pays the maximum retries the budget permits on BOTH
+     combatants, by construction; this run paid whatever the real
+     generator produced. **THE SAMPLED MAXIMUM IS NOT A PROVEN
+     UPPER BOUND AND IS NOT DESCRIBED AS ONE.**
+
+     **AND NO HISTORICAL IDLE MEASUREMENT IS TREATED AS AN
+     ALLOWANCE.** The 4,644-cycle measured idle is not spare
+     capacity: the 4,500-cycle reservation sits inside it and the
+     144 cycles left over are already less than one far call. These
+     battle frames are not exploration frames and nothing here
+     measured the two together.
+
+  RESULTS
+    no problems
