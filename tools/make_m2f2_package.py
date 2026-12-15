@@ -120,7 +120,7 @@ actor-cycle retirement · battle diagnostics · exploration restoration.
 | enemy figures | provisional and unbalanced; no balance parameter is authorised |
 | `rng_calls` | one byte, wrapping every sixteen full rounds, by contract |
 | timing figures | **sampled** maxima and minima, not transferable allowances |
-| the acting-member cue | the member steps forward; the arrow it replaced is gone |
+| the acting-member cue | the highlighted NAME alone -- 022-E.7 removed the automatic forward step and 020-E §4.1 had already removed the arrow |
 """
 
 README = """# M2-F.2 initiative and individual turns — PROPOSED Executive \
@@ -169,7 +169,7 @@ column; anything else is the finding.
 | 3 | **Initiative-driven party order.** Note who acts first; leave the battle and enter a new one several times | The **first actor is not always the same member**, and the order within a round varies between battles. It is not the party's listed order and it is not the one you chose last time |
 | 4 | **Command and target responsiveness.** Move the cursor through the command list, enter the ability list, choose a target with the d-pad | Exactly as responsive as M2-D: the cursor moves immediately, the labels change when you enter the ability list, and the battlefield pointer follows the d-pad |
 | 5 | **Cancellation without turn consumption.** Enter the ability list or the targeting step and press **B** to back out — repeatedly | You come back to the command list **with the same member still acting**. Cancelling never passes the turn and never skips anybody |
-| 6 | **Active-member highlight and ready-position transfer.** Watch the party's left-hand side as the turn passes | The highlight is on **exactly one** name at a time, and the member whose turn it is also steps to the **ready position**. The previous member returns. No two members are forward at once and no highlight is left behind |
+| 6 | **Active-member highlight, and nobody stepping forward.** Watch the party as the turn passes | The highlight is on **exactly one** name at a time, and **nobody moves**: every member stays at its authored position, including the one whose turn it is. 022-E.7 removed the automatic forward step, so the highlighted name is the whole cue. A member stepping forward while merely choosing is the finding |
 | 7 | **Existing action playback.** Confirm an action and watch it through | The same animation M2-D played, the same length. **Nothing takes damage and no number changes** — there is no damage mechanic, so the figures in the panel stay exactly where they are |
 | 8 | **Enemy placeholder progression.** When the turn passes to a creature, do nothing | **You will almost certainly see nothing at all, and that is correct.** A creature's turn is released by the scheduler in the same breath it is granted — **measured at 1 to 4 frames, about 17–67 ms, typically 2 frames** across 32 observed enemy turns — so there is no pause to watch and no timer behind it. What you should see is the highlight moving on to the next **party** member without the creature acting, choosing or attacking: there is no enemy behaviour to observe. Your input does nothing during those frames, on purpose |
 | 9 | **Continuous round progression.** Keep confirming actions, round after round, for a few minutes | It keeps going indefinitely. Every member gets a turn in each round, the order is re-rolled between rounds, and nothing stalls, repeats a member twice in one round, or stops granting turns |
