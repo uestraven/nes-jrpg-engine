@@ -15,9 +15,23 @@ Install it with `--install-hook`; prove it still discriminates with
 | revision | ref | authorizing assignment | what it publishes |
 |---|---|---|---|
 | `b5398d16d2601986c420912385e1d48043dfce70` | `refs/heads/main` | 022-E.11 (Executive authorization, 2026-12-15) | the M2-F.2 refinement closure baseline, ROM `7294e369…` |
-| `b5398d16d2601986c420912385e1d48043dfce70` | `refs/tags/m2f2-r1-complete` | 022-E.11 | the annotated refinement tag |
-| `0be57e5ffad52dc88ae0befd5e9a1c658915fdb5` | `refs/tags/m2f2-complete` | 022-E.11 | the M2-F.2 stage tag |
-| `21c4c7113719a65245d8d98846958edfb3e443f3` | `refs/tags/m2f1-complete` | 022-E.11 | the M2-F.1 stage tag |
+| `7f8b66cbebf28c01c7ecb06b6f17705bf0e5ee4b` | `refs/tags/m2f2-r1-complete` | 022-E.11 | the annotated refinement tag, peeling to `b5398d16…` |
+| `5751ce7523330320042f995f94c8f2dfb465bfae` | `refs/tags/m2f2-complete` | 022-E.11 | the M2-F.2 stage tag, peeling to `0be57e5f…` |
+| `4d726790969f6bbabcb6d44a2007efcdb1fe5830` | `refs/tags/m2f1-complete` | 022-E.11 | the M2-F.1 stage tag, peeling to `21c4c711…` |
+
+### An annotated tag's authorized revision is its TAG OBJECT, not its commit
+
+The first version of this grant named each tag's **peeled commit**, and the
+push was refused: `git push` hands the hook the value of the ref, which for an
+annotated tag is the tag object. Measured --
+`REFUSED: publication of 7f8b66cbebf2 to refs/tags/m2f2-r1-complete`. The
+commit is what the tag *points at*; the tag object is what gets published, and
+it carries the annotation -- the acceptance state, the ROM identity and the
+defect closure -- which is content in its own right and is exactly what a
+byte-level authorization should be naming. The peeled commit is recorded
+beside each one so the two are never confused again;
+`evidence/m2f2-refinement-closure/H_prerequisites.txt` records both for the
+same reason.
 
 **Every one of these ref movements is a fast-forward.** No force push, no
 history rewrite and no tag overwrite is authorized, and `refs/heads/main`

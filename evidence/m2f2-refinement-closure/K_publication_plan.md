@@ -68,7 +68,13 @@ file and a hook-refused push is the intended outcome otherwise.
 5. Push `m2f-combatant-state`.
 6. Push the three tags, each by name. **Never `--tags`** — it publishes every
    local tag, including the eight lightweight release-demo tags that were never
-   intended for the remote.
+   intended for the remote. **Authorize each tag by its TAG OBJECT, not its
+   peeled commit**: `git push` hands the pre-push hook the value of the ref,
+   which for an annotated tag is the tag object. The first version of the
+   022-E.11 grant named the peeled commits and the push was refused —
+   `REFUSED: publication of 7f8b66cbebf2 to refs/tags/m2f2-r1-complete`. The
+   tag object is also the right thing to name: it carries the annotation, and
+   the annotation is the acceptance record.
 7. Verify each published ref resolves to the revision this plan names, and that
    `m2f1-complete`, `m2f2-complete` and `m2f2-r1-complete` arrive as
    **annotated** objects peeling to `21c4c711…`, `0be57e5f…` and `046e5e35…`.
