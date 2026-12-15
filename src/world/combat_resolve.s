@@ -1,0 +1,816 @@
+; -----------------------------------------------------------------------------
+; combat_resolve.s -- M2-F.3 CORE ACTION RESOLUTION, ISOLATED FEASIBILITY.
+;
+; **NOT A PRODUCTION MODULE.** It is linked only by `make resolver-fixture`,
+; which also defines RESOLVER_FEASIBILITY so the conditional blocks in
+; battle_entry.s, combat_sched.s and battle.s assemble. The ordinary
+; `make world` links neither this file nor those blocks and must continue to
+; produce the accepted R4 artifact byte for byte -- which is the only
+; acceptable evidence that the guards hold.
+;
+; Bank 5, reached through the existing `cb_entry` trampoline: no new far call,
+; no nesting, one scene call per logical iteration.
+;
+; OWNERSHIP. This module writes `cb_hp_*`, `cb_flags` (ALIVE and DEFEND),
+; every `act_*` field and `rng_calls`. It NEVER writes `cb_turn`'s cursor,
+; `cb_order` or `anm_subject` -- those are the scheduler's and the
+; presentation's, and keeping them out is what makes the ownership split
+; testable.
+;
+; SCRATCH. `tmp6` and `tmp7` only. `tmp0`-`tmp3` are destroyed by every
+; `xorshift32_c` call, including every REJECTED draw, and `tmp4`/`tmp5` are
+; `party_put`'s value pair. Anything that must cross a suspension lives in
+; `act_dmg_lo/hi`, which is free until the damage pipeline writes it.
+; -----------------------------------------------------------------------------
+
+        .include "world.inc"
+
+        .import cb_entry, complete_turn, schedulable, both_sides_live
+        .import range_reject, xorshift32_c
+        .import bt_party_back, bt_edef_hp_lo, bt_edef_hp_hi
+
+        .segment "BANK05"
+
+; ===========================================================================
+; cb_resolve -- THE RESOLUTION DISPATCH.
+;
+; **NAMED LABELS, ONE PER ARM.** CLAUDE.md's engineering convention for
+; scheduler and dispatch work, and the reason is not style: an anonymous `:+`
+; resolves to the next `:` ANYWHERE LATER IN THE FILE, so a chain with one
+; more `bne :+` than `:` labels assembles cleanly and branches into another
+; routine. The M2-F.2 prototype lost 40 invocations to exactly that.
+; ===========================================================================
+        .export cb_resolve
+.proc cb_resolve
+        lda act_stage
+        cmp #ACT_STAGE_REQ
+        beq to_validate
+        cmp #ACT_STAGE_ENTRY
+        beq to_entry
+        cmp #ACT_STAGE_ACC
+        beq to_acc
+        cmp #ACT_STAGE_CRIT
+        beq to_crit
+        cmp #ACT_STAGE_APPLY
+        beq to_apply
+        cmp #ACT_STAGE_PLAY
+        beq to_retire
+        rts                     ; READY: awaiting playback. IDLE: unreachable,
+                                ; the dispatcher filters it.
+to_validate:
+        jmp do_validate
+to_entry:
+        jmp do_entry
+to_acc:
+        jmp do_acc
+to_crit:
+        jmp do_crit
+to_apply:
+        jmp do_apply
+to_retire:
+        jmp do_retire
+.endproc
+
+
+; ===========================================================================
+; do_validate -- ARC-015-R: COMPLETE ELIGIBILITY BEFORE ANY ARRAY ACCESS.
+;
+; The order is deliberate. The INDEX is bounded first, because every later
+; test indexes `cb_flags` and an unbounded index reads whatever follows the
+; array -- the adjacent-field hazard M2-C's `pty_resolve` exists for. Then
+; ownership, then the inherited `schedulable` contract, then the target.
+;
+; **`schedulable` IS THE INHERITED PREDICATE AND USING IT IS THE POINT.** It
+; covers LIVE, ALIVE, FLED, ACTED and REVIVED (combat_sched.s:446), so the
+; resolver and the scheduler cannot come to disagree about who may act. A
+; private copy of those five tests is the second-copy defect this project has
+; found five times.
+; ===========================================================================
+.proc do_validate
+        ; ---- the actor index, before anything indexes an array ----
+        lda act_actor
+        cmp #CB_MAX
+        bcs reject              ; covers CB_EMPTY ($FF) and 8..$FE at once
+        tax
+
+        ; ---- actual scheduler ownership ----
+        lda cb_turn
+        and #CB_STAGE_MASK
+        cmp #CB_STAGE_ACTIVE
+        bne reject
+
+        ; ---- the complete inherited eligibility contract ----
+        jsr schedulable         ; X = slot; C set iff eligible
+        bcc reject
+
+        ; ---- the action kind decides what happens next ----
+        lda act_kind
+        cmp #BT_CMD_ATTACK
+        beq k_attack
+        cmp #BT_CMD_DEFEND
+        beq k_defend
+        cmp #BT_CMD_COUNT
+        bcs reject              ; an UNKNOWN kind is rejected outright
+        jmp k_inert             ; MAGIC/SKILL/ITEM/FLEE: inherited behaviour
+
+        ; ---------------------------------------------------------------
+k_attack:
+        ; the target index, bounded before cb_flags is read
+        lda act_target
+        cmp #CB_MAX
+        bcs reject
+        tay
+
+        ; opposing sides, and present-and-alive
+        lda cb_flags, y
+        and #CB_F_LIVE
+        beq reject
+        lda cb_flags, y
+        and #CB_F_ALIVE
+        beq reject
+        lda cb_flags, y
+        and #CB_F_ENEMY
+        sta tmp6
+        lda cb_flags, x
+        and #CB_F_ENEMY
+        cmp tmp6
+        beq reject              ; SAME SIDE -- refused
+
+        jsr commit
+        ; build the one-entry sequence
+        lda act_target
+        sta act_tseq
+        lda #1
+        sta act_hits
+        lda #0
+        sta act_hit_idx
+        lda #ACT_STAGE_ENTRY
+        sta act_stage
+        rts
+
+        ; ---------------------------------------------------------------
+k_defend:
+        ; **ACTIVATION IS BANK 5's, EXCLUSIVELY.** The addendum forbids the
+        ; presentation writing any cb_* field, so the DEFEND bit is set here
+        ; and not in `bt_command_chosen`.
+        jsr commit
+        lda cb_flags, x
+        ora #CB_F_DEFEND
+        sta cb_flags, x
+        lda #ACT_STAGE_READY
+        sta act_stage
+        rts
+
+        ; ---------------------------------------------------------------
+k_inert:
+        ; MAGIC, SKILL, ITEM and FLEE keep their AUTHORIZED demonstration
+        ; behaviour: a turn is consumed and a message is shown, and NO
+        ; gameplay state and NO combat RNG are touched. Collapsing them onto
+        ; the attack path is what NC-27 breaks.
+        jsr commit
+        lda #ACT_STAGE_READY
+        sta act_stage
+        rts
+
+        ; ---------------------------------------------------------------
+reject:
+        ; **PRE-COMMIT: NOTHING HAS BEEN WRITTEN.** No cost, no RNG, no
+        ; gameplay effect and no turn consumed -- `commit` has not run.
+        lda #ACT_STAGE_IDLE
+        sta act_stage
+        rts
+.endproc
+
+
+; ---------------------------------------------------------------------------
+; commit -- the one-way latches and the cost, in ONE code path.
+;
+; `act_cost_paid` is set in the SAME path as the deduction and is tested
+; first, which is the addendum §1.4 contract. Every authorized M2-F.3 action
+; is zero-cost, so the deduction is a no-op today; the latch and the
+; affordability path exist and are qualified by injection.
+;
+; X is preserved.
+; ---------------------------------------------------------------------------
+.proc commit
+        lda act_cost_paid
+        bne already
+        lda #0
+        sta tmp7                ; every authorized action is ZERO COST; an
+        jsr pay_cost            ; instrumented fixture overwrites tmp7
+        lda #1
+        sta act_cost_paid
+already:
+        lda #1
+        sta act_committed
+        lda act_flags
+        and #<~AF_PER_ENTRY
+        sta act_flags
+        rts
+.endproc
+
+
+; ---------------------------------------------------------------------------
+; pay_cost -- HP floor 1, MP floor 0. X = payer.
+;
+; Both costs are zero for every authorized action, so this returns having
+; written nothing. The STRUCTURE is here because E08 requires the contract to
+; exist and be qualified, and because adding it later would mean adding it
+; after `act_cost_paid` already guards nothing.
+; ---------------------------------------------------------------------------
+.proc pay_cost
+        lda tmp7                ; the HP cost, passed by the caller
+        beq no_hp
+        ; HP COST MAY NOT REDUCE THE PAYER BELOW 1 -- affordability was
+        ; established before commitment, so this only performs the deduction.
+        sta tmp6
+        lda cb_hp_lo, x
+        sec
+        sbc tmp6
+        sta cb_hp_lo, x
+        bcs no_hp
+        dec cb_hp_hi, x
+no_hp:
+        ; MP is party-only and enemies pay none; no cb_mp field exists and
+        ; none may be added. With every authorized cost at zero there is
+        ; nothing to deduct, and a non-zero MP cost is an injected fixture.
+        rts
+.endproc
+
+
+; ===========================================================================
+; do_entry -- open one entry of act_tseq.
+;
+; The five per-entry `act_flags` bits and both per-entry guards are cleared
+; HERE, at the top of each entry, not at the top of the action -- addendum
+; §1.3, and bit 3 is the dangerous one: a stale `reaction` bit would scale a
+; later entry and re-run its secondary effects.
+; ===========================================================================
+.proc do_entry
+        lda act_flags
+        and #<~AF_PER_ENTRY
+        sta act_flags
+        lda #0
+        sta act_entry_done
+        sta act_sec_done
+
+        ; POST-COMMIT target re-validation. A target killed by an earlier
+        ; entry is FULLY NEGATED: the cost is already paid and the turn is
+        ; already consumed, which is the ratified no-refund policy.
+        ldx act_hit_idx
+        lda act_tseq, x
+        cmp #CB_MAX
+        bcs negate
+        tax
+        lda cb_flags, x
+        and #CB_F_LIVE
+        beq negate
+        lda cb_flags, x
+        and #CB_F_ALIVE
+        beq negate
+
+        lda #ACT_STAGE_ACC
+        sta act_stage
+        rts
+negate:
+        lda act_flags
+        ora #AF_NEGATED
+        sta act_flags
+        lda #0
+        sta act_dmg_lo
+        sta act_dmg_hi
+        lda #ACT_STAGE_APPLY
+        sta act_stage
+        rts
+.endproc
+
+
+; ===========================================================================
+; do_acc -- the accuracy sample. ONE bounded sampling operation, then return.
+;
+; **THE AGGREGATE FOUR-RAW-DRAW LIMIT IS PER INVOCATION**, so this routine
+; performs at most one `range_reject` call and then returns whatever the
+; outcome: a completed sample advances the stage and lets the NEXT invocation
+; carry a fresh budget, and a suspended one leaves the stage alone.
+; ===========================================================================
+.proc do_acc
+        jsr acc_chance          ; -> A, clamped
+        sta act_dmg_lo          ; survives a suspension; the pipeline has not
+        lda #0                  ; written the magnitude yet
+        sta act_dmg_hi
+
+        lda #100
+        jsr range_reject
+        bcc suspend             ; C clear: budget exhausted, resume later
+
+        ; **ACCOUNTING IS THE CALLER'S.** `range_reject` increments nothing,
+        ; so a rejected draw, an exhausted budget and a suspended slice all
+        ; count zero. `inc abs` preserves C, which is why it can sit inside
+        ; the carry test below.
+        inc rng_calls
+
+        cmp act_dmg_lo          ; sample >= chance ?
+        bcc landed
+        lda act_flags
+        ora #AF_MISSED
+        sta act_flags
+        lda #0
+        sta act_dmg_lo          ; A MISS CARRIES NO MAGNITUDE
+        sta act_dmg_hi
+        lda #ACT_STAGE_APPLY
+        sta act_stage
+        rts
+landed:
+        lda #ACT_STAGE_CRIT
+        sta act_stage
+suspend:
+        rts
+.endproc
+
+
+; ===========================================================================
+; do_crit -- the critical sample, drawn ONLY because the hit landed.
+; ===========================================================================
+.proc do_crit
+        jsr crit_chance
+        sta act_dmg_lo
+
+        lda #100
+        jsr range_reject
+        bcc suspend
+        inc rng_calls
+
+        cmp act_dmg_lo          ; sample < chance ?
+        bcs ordinary
+        lda act_flags
+        ora #AF_CRITICAL
+        sta act_flags
+ordinary:
+        jsr damage              ; -> act_dmg_lo/hi
+        lda #ACT_STAGE_APPLY
+        sta act_stage
+suspend:
+        rts
+.endproc
+
+
+; ===========================================================================
+; do_apply -- **THE ONE HP-WRITING PATH, AND A MISS CANNOT ENTER IT.**
+; ===========================================================================
+.proc do_apply
+        lda act_flags
+        and #AF_MISSED | AF_NEGATED
+        bne finish              ; missed or negated: NO HP WRITE AT ALL
+        lda act_entry_done
+        bne finish              ; already applied: a replayed presentation is
+                                ; idempotent for the entry in flight
+
+        ldx act_hit_idx
+        lda act_tseq, x
+        tax
+        jsr apply_hp
+        lda #1
+        sta act_entry_done
+        lda act_flags
+        ora #AF_APPLIED
+        sta act_flags
+finish:
+        inc act_hit_idx
+        lda act_hit_idx
+        cmp act_hits
+        bcc more
+        lda #ACT_STAGE_READY
+        sta act_stage
+        rts
+more:
+        lda #ACT_STAGE_ENTRY
+        sta act_stage
+        rts
+.endproc
+
+
+; ---------------------------------------------------------------------------
+; apply_hp -- saturating 16-bit subtract, then the KO in the SAME path.
+;
+; X = target slot. The ALIVE bit is cleared in the same code path as the write
+; that reached zero, so no second pass can observe HP 0 with ALIVE still set.
+; ---------------------------------------------------------------------------
+.proc apply_hp
+        lda cb_hp_lo, x
+        sec
+        sbc act_dmg_lo
+        sta tmp6
+        lda cb_hp_hi, x
+        sbc act_dmg_hi
+        sta tmp7
+        bcs store               ; no borrow out: the result is >= 0
+        lda #0                  ; SATURATE AT ZERO, never wrap
+        sta tmp6
+        sta tmp7
+store:
+        lda tmp6
+        sta cb_hp_lo, x
+        lda tmp7
+        sta cb_hp_hi, x
+        ora cb_hp_lo, x
+        bne alive
+        lda cb_flags, x
+        and #<~CB_F_ALIVE
+        sta cb_flags, x
+alive:
+        rts
+.endproc
+
+
+; ===========================================================================
+; do_retire -- ARC-016-R: THE COMPLETE ACCEPTANCE PREDICATE.
+;
+; Eight conditions, every one before any latch is cleared. The two the first
+; design lacked are the ANIMATION TIMER and the SELECT RELEASE: a matching
+; witness and a non-ANIM phase together are NOT legitimate completion,
+; because the SELECT release is what bank 4 publishes when playback actually
+; ends. Without it the scheduler never asked for the turn to be consumed.
+; ===========================================================================
+.proc do_retire
+        ; 1. the correct resolved action stage -- the dispatcher guarantees it
+        ; 2. authoritative commitment
+        lda act_committed
+        beq refuse
+        ; 3. a valid current actor index
+        lda act_actor
+        cmp #CB_MAX
+        bcs refuse
+        tax
+        ; 4. action ownership: the witness matches the acting combatant
+        cpx anm_subject
+        bne refuse
+        ; 5. legitimately completed playback -- not still animating
+        lda bt_phase
+        cmp #BT_PHASE_ANIM
+        beq refuse
+        ; 6. the animation timer has run out
+        lda bt_timer
+        bne refuse
+        ; 7. THE REQUIRED SELECT RELEASE
+        lda cb_turn
+        and #CB_STAGE_MASK
+        cmp #CB_STAGE_SELECT
+        bne refuse
+        ; 8. the actor's turn is unconsumed
+        lda cb_flags, x
+        and #CB_F_ACTED
+        bne refuse
+
+        ; ---- accepted: consume the turn, THEN retire ----
+        jsr complete_turn
+        lda #0
+        sta act_committed
+        sta act_cost_paid
+        sta act_entry_done
+        sta act_res_done
+        sta act_sec_done
+        sta act_hit_idx
+        sta act_flags
+        sta act_stage           ; ACT_STAGE_IDLE
+refuse:
+        ; **A REJECTED COMPLETION RETAINS EVERY LATCH** and consumes no turn.
+        ; Falling through here writes nothing, which is the whole contract.
+        rts
+.endproc
+
+
+; ===========================================================================
+; cb_invalidate -- ARC-017-R: gameplay AND presentation, at one boundary.
+;
+; Called from `cb_recompose` for a formation replacement and from the exit
+; path. The presentation half is what the first design lacked: it cleared the
+; action state and left `bt_phase` ANIM with `bt_timer` running, and 23 ticks
+; later the obsolete playback published a completion.
+; ===========================================================================
+        .export cb_invalidate
+.proc cb_invalidate
+        lda #0
+        sta act_committed
+        sta act_cost_paid
+        sta act_entry_done
+        sta act_res_done
+        sta act_sec_done
+        sta act_hit_idx
+        sta act_flags
+        sta act_stage
+        sta bt_timer            ; the obsolete timer
+        sta bt_adv              ; and the obsolete displacement
+        lda #BT_PHASE_MENU      ; the obsolete animation
+        sta bt_phase
+        rts
+.endproc
+
+
+; ===========================================================================
+; THE ARITHMETIC. Every division truncates TOWARD ZERO and the minimum of 1
+; is applied exactly once, last -- addendum §2.4 and §2.5, both [BINDING].
+; ===========================================================================
+
+; ---------------------------------------------------------------------------
+; acc_chance -- 90 + trunc(agi_a - agi_t, 4), clamped to [5, 99] AFTER all
+; terms. X = attacker slot.
+;
+; **TRUNCATION TOWARD ZERO IS NOT AN ARITHMETIC SHIFT.** For a difference of
+; -1, -2 or -3 a sign-propagating shift FLOORS to -1 where the contract
+; requires 0, and those are the commonest differences in play. So the sign is
+; taken first, the MAGNITUDE is shifted, and the sign is reapplied.
+; ---------------------------------------------------------------------------
+.proc acc_chance
+        lda cb_eagi, x
+        sta tmp6
+        ldy act_hit_idx
+        lda act_tseq, y
+        tay
+        lda tmp6
+        sec
+        sbc cb_eagi, y          ; signed difference, -254 .. +254
+        bcs positive
+
+        ; negative: negate, shift the magnitude, subtract
+        eor #$FF
+        clc
+        adc #1
+        lsr a
+        lsr a                   ; magnitude / 4, truncating toward zero
+        sta tmp6
+        lda #ACC_BASE
+        sec
+        sbc tmp6
+        bcs clamp               ; no underflow past zero
+        lda #0                  ; a borrow means the result is below zero,
+        jmp clamp               ; which the floor will raise to ACC_FLOOR
+positive:
+        lsr a
+        lsr a
+        clc
+        adc #ACC_BASE
+        bcc clamp
+        lda #255                ; saturate before the ceiling clamp
+clamp:
+        cmp #ACC_FLOOR
+        bcs not_low
+        lda #ACC_FLOOR
+not_low:
+        cmp #ACC_CEILING + 1
+        bcc done
+        lda #ACC_CEILING
+done:
+        rts
+.endproc
+
+; ---------------------------------------------------------------------------
+; crit_chance -- 2 + lck/4, clamped to [0, 25]. X = attacker slot.
+; ---------------------------------------------------------------------------
+.proc crit_chance
+        lda cb_elck, x
+        lsr a
+        lsr a
+        clc
+        adc #CRIT_BASE
+        bcc no_sat
+        lda #255
+no_sat:
+        cmp #CRIT_CAP + 1
+        bcc done
+        lda #CRIT_CAP
+done:
+        rts
+.endproc
+
+; ---------------------------------------------------------------------------
+; damage -- the authoritative pipeline. X = attacker, act_tseq[idx] = target.
+;
+; **STEP 1 IS THE IDENTITY AND THAT IS WHY THERE IS NO MULTIPLY HERE.** The
+; ratified ordinary attack power is 16/16, and
+;
+;       (ATK * 16) >> 4  ==  ATK      for every ATK in 0..255
+;
+; so `raw = cb_eatk[a]` exactly. A generalized 8x8->16 multiply is needed only
+; by an ability whose power is not 16, and D10 authorizes no ability records,
+; so no such ability exists in the authorized scope. 023-A.2 called the
+; multiply unavoidable; that is true in general and false for the only power
+; that is ratified.
+;
+; The consequence for width: raw <= 255 and red <= 127, so the subtraction is
+; 8-bit. Only the critical multiplier can exceed a byte -- 255 * 3 / 2 = 382 --
+; so the pipeline is 8-bit until step 11 and 16-bit after it.
+; ---------------------------------------------------------------------------
+.proc damage
+        ; ---- 1, 2: raw = eatk, already <= 255 so the 9999 clamp cannot bind
+        lda cb_eatk, x
+        sta tmp6
+        ; ---- 3: red = edef >> 1, truncating
+        ldy act_hit_idx
+        lda act_tseq, y
+        tay
+        lda cb_edef, y
+        lsr a
+        sta tmp7
+        ; ---- 4, 5: signed subtract, then FLOOR AT ZERO -- not at one
+        lda tmp6
+        sec
+        sbc tmp7
+        bcs no_floor
+        lda #0
+no_floor:
+        sta tmp6
+        ; ---- 6: the group halving would go here; absent in M2-F.3
+        ; ---- 7: the ATTACKER's back row halves outgoing melee
+        lda cb_flags, x
+        and #CB_F_ROW_BACK
+        beq not_back_a
+        lsr tmp6
+not_back_a:
+        ; ---- 8: the DEFENDER's back row halves incoming melee
+        lda cb_flags, y
+        and #CB_F_ROW_BACK
+        beq not_back_t
+        lsr tmp6
+not_back_t:
+        ; ---- 9: the element multiplier would go here; absent in M2-F.3
+        ; ---- 10: the upper clamp; tmp6 <= 255 so it cannot bind
+        ; ---- 11: the critical multiplier, x3/2, truncating. 16-BIT FROM HERE
+        lda tmp6
+        sta act_dmg_lo
+        lda #0
+        sta act_dmg_hi
+        lda act_flags
+        and #AF_CRITICAL
+        beq no_crit
+        lda act_dmg_lo          ; x2
+        asl a
+        sta tmp7
+        lda #0
+        rol a
+        sta act_dmg_hi
+        lda tmp7                ; + x1 == x3
+        clc
+        adc act_dmg_lo
+        sta act_dmg_lo
+        lda act_dmg_hi
+        adc #0
+        sta act_dmg_hi
+        lsr act_dmg_hi          ; / 2, truncating
+        ror act_dmg_lo
+no_crit:
+        ; ---- 12: the upper clamp; 382 max, so it cannot bind either
+        ; ---- 13: DEFENDING halves all incoming damage
+        lda cb_flags, y
+        and #CB_F_DEFEND
+        beq no_defend
+        lsr act_dmg_hi
+        ror act_dmg_lo
+no_defend:
+        ; ---- 14, 15: negation is the ONLY route to zero; otherwise the
+        ; ---- minimum of 1, applied exactly ONCE and LAST
+        lda act_flags
+        and #AF_NEGATED
+        bne zero
+        lda act_dmg_lo
+        ora act_dmg_hi
+        bne done
+        lda #DMG_MIN
+        sta act_dmg_lo
+        rts
+zero:
+        lda #0
+        sta act_dmg_lo
+        sta act_dmg_hi
+done:
+        rts
+.endproc
+
+
+; ===========================================================================
+; cb_heal_hp -- the approved magnitude-driven restoration primitive.
+;
+; X = recipient slot, act_dmg_lo/hi = the requested magnitude.
+; Returns C SET when HP changed, C CLEAR when it did not.
+;
+; **THE DEFICIT-FIRST CONTRACT**, which is what makes the addition
+; overflow-proof: `restored = min(requested, maximum - current)` can never
+; carry out of 16 bits, because the result is bounded by the maximum itself.
+; Computing `current + requested` first and comparing afterwards would wrap at
+; 65,535 and REDUCE HP on a large heal.
+;
+; IT NEVER REVIVES. The ALIVE bit is tested before anything is written, and a
+; knocked-out recipient returns C clear having changed nothing.
+; ===========================================================================
+        .export cb_heal_hp
+.proc cb_heal_hp
+        lda cb_flags, x
+        and #CB_F_LIVE
+        beq none
+        lda cb_flags, x
+        and #CB_F_ALIVE
+        beq none                ; **NEVER SILENTLY REVIVES**
+
+        jsr max_hp              ; -> tmp6 (lo), tmp7 (hi)
+
+        ; deficit = maximum - current. A malformed state where current
+        ; EXCEEDS maximum would borrow, so it is detected and treated as zero
+        ; deficit rather than wrapping into a huge one.
+        lda tmp6
+        sec
+        sbc cb_hp_lo, x
+        sta tmp6
+        lda tmp7
+        sbc cb_hp_hi, x
+        sta tmp7
+        bcc none                ; current > maximum: malformed, no effect
+
+        lda tmp6
+        ora tmp7
+        beq none                ; already at maximum: zero effect
+
+        ; restored = min(requested, deficit)
+        lda act_dmg_hi
+        cmp tmp7
+        bcc use_req
+        bne use_def
+        lda act_dmg_lo
+        cmp tmp6
+        bcc use_req
+use_def:
+        lda tmp6                ; the deficit is smaller: saturate at maximum
+        sta act_dmg_lo
+        lda tmp7
+        sta act_dmg_hi
+use_req:
+        ; new = current + restored. Bounded by the maximum, so no overflow.
+        lda cb_hp_lo, x
+        clc
+        adc act_dmg_lo
+        sta cb_hp_lo, x
+        lda cb_hp_hi, x
+        adc act_dmg_hi
+        sta cb_hp_hi, x
+        sec                     ; HP CHANGED
+        rts
+none:
+        clc                     ; no effect
+        rts
+.endproc
+
+; ---------------------------------------------------------------------------
+; max_hp -- the recipient's maximum, from the ONE source each side has.
+; X = slot. Returns lo in tmp6, hi in tmp7. Y is clobbered.
+;
+; Party slots read `pty_hpmax_*`, which is permanent BSS and readable
+; throughout a battle. Enemy slots read the AUTHORED definition
+; `bt_edef_hp_*` through WINDOW B, which holds bank 6 for the whole battle --
+; the same window `init_enemies` already reads nine symbols through.
+; ---------------------------------------------------------------------------
+.proc max_hp
+        cpx #CB_ENEMY_BASE
+        bcs enemy
+        lda pty_hpmax_lo, x
+        sta tmp6
+        lda pty_hpmax_hi, x
+        sta tmp7
+        rts
+enemy:
+        ldy cb_id, x            ; the definition id
+        lda bt_edef_hp_lo, y
+        sta tmp6
+        lda bt_edef_hp_hi, y
+        sta tmp7
+        rts
+.endproc
+
+
+; ===========================================================================
+; cb_row_init -- D22: the authored slot-based row, into the reassigned bit.
+;
+; Called from `init_party` per slot. The authored source is
+; `party_back_row = [1, 3]` in battle.json, already compiled to
+; `bt_party_back: .byte 0,1,0,1` in bank 6 -- so this reads authored data and
+; invents nothing. NO REDUNDANT TABLE and zero additional bank-6 bytes.
+;
+; X = party slot. A and Y are clobbered.
+; ===========================================================================
+        .export cb_row_all
+.proc cb_row_all
+        ldx #PTY_MAX - 1
+loop:   jsr cb_row_init
+        dex
+        bpl loop
+        rts
+.endproc
+
+.proc cb_row_init
+        lda bt_party_back, x    ; <- window B, bank 6
+        beq front
+        lda cb_flags, x
+        ora #CB_F_ROW_BACK
+        sta cb_flags, x
+front:
+        rts                     ; front row is the default: cb_flags is
+                                ; written wholesale with the bit clear, so
+                                ; enemies need no code at all
+.endproc

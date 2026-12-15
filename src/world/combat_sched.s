@@ -79,6 +79,10 @@ rng_nm1   = cmb_prod + 2
 ; `player_mt_x` and `player_mt_y`; the feasibility aliases are gone because
 ; the coherent read needs the counter bytes as a PAIR, not as two names.
 
+        .ifdef ::RESOLVER_FEASIBILITY
+        .import cb_resolve, cb_invalidate, cb_row_all
+        .endif
+
         .segment "BANK05"
 
 ; ===========================================================================
@@ -102,6 +106,14 @@ rng_nm1   = cmb_prod + 2
         ; change, leaving the obsolete order in place.
         jsr cb_recompose
         jsr cb_initialize       ; same bank: an ordinary call
+        ; ---- D22: the authored row pass, AFTER the initializer returns.
+        ; **NOT inside `init_party`**: CLAUDE.md records that its closing
+        ; `bpl slot` sits at exactly -128, and a three-byte `jsr` there
+        ; produced `Range error (-131 not in [-128..127])` on the first
+        ; attempt -- predicted by the project's own record.
+        .ifdef ::RESOLVER_FEASIBILITY
+        jsr cb_row_all
+        .endif
         ; **SEED ONCE, AT BATTLE ENTRY ONLY.** `cb_initialize` establishes
         ; `rng_state` from M2-F.1's fixed literal; `cb_seed` then mixes the
         ; §7.1 inputs over it. A RECOMPOSITION must not re-seed -- re-seeding
@@ -133,6 +145,16 @@ frame:  jmp cb_schedule
 
 .export cb_schedule
 .proc cb_schedule
+        ; ---- 023-C.2 INCREMENT B: RESOLUTION PRECEDES SCHEDULING ----
+        ; §16's precedence, delivered by ORDERING rather than by a flag: a
+        ; pending action cannot be overtaken by ordinary scheduling because
+        ; ordinary scheduling is not reachable while one is pending.
+        .ifdef ::RESOLVER_FEASIBILITY
+        lda act_stage
+        beq sched_only          ; ACT_STAGE_IDLE
+        jmp cb_resolve
+sched_only:
+        .endif
         lda cb_turn
         and #CB_STAGE_MASK
         cmp #ST_ACTIVE
@@ -305,6 +327,26 @@ no:     clc
 ; ---------------------------------------------------------------------------
 .proc do_select
         jsr complete_turn       ; validates the witness; may do nothing
+        ; ---- D21: OPPOSING-SIDE VIABILITY BEFORE ANOTHER ACTOR IS PUBLISHED
+        ; It is placed here, after retirement and before publication, so it
+        ; cannot interrupt the original committed action -- by the time it
+        ; runs the action has been applied, played back, accepted and retired.
+        ; It routes into the INHERITED NO_ELIGIBLE_HOLD at stage 0 rather than
+        ; inventing a second hold: `do_init` already refuses to initialise a
+        ; round while a side is exhausted, and consumes nothing while it
+        ; refuses. With both sides living this costs one call and changes
+        ; nothing, which is what keeps the amendment bounded.
+        .ifdef ::RESOLVER_FEASIBILITY
+        jsr both_sides_live
+        bcs viable
+        lda #ST_INIT
+        sta cb_turn
+        lda #CB_EMPTY
+        sta act_actor
+        sta anm_subject
+        rts
+viable:
+        .endif
         ; now pick the next schedulable entry
         lda cb_turn
         and #CB_CURSOR_MASK
@@ -338,6 +380,17 @@ loop:   cpy #CB_MAX
         cmp #CB_MAX
         bcs round_done
         tax
+        ; ---- D16: DEFEND EXPIRES WHEN THE TURN IS **REACHED**, ACTED ON OR
+        ; ---- NOT -- so it is cleared on the VISIT, before the schedulability
+        ; filter. Clearing it inside `found:` would miss exactly the case the
+        ; ratified wording exists for: a skipped turn. `schedulable` reads
+        ; LIVE, ALIVE, FLED, ACTED and REVIVED and never reads DEFEND, so
+        ; clearing it first cannot change the scheduling decision.
+        .ifdef ::RESOLVER_FEASIBILITY
+        lda cb_flags, x
+        and #<~CB_F_DEFEND
+        sta cb_flags, x
+        .endif
         sty tmp0
         jsr schedulable
         ldy tmp0
@@ -443,6 +496,7 @@ no:     clc
         rts
 .endproc
 
+.export schedulable
 .proc schedulable
         jsr participates
         bcc no
@@ -896,6 +950,10 @@ clear:  lda #CB_EMPTY
         lda #CB_EMPTY
         sta act_actor
         sta anm_subject         ; no claim can survive the boundary
+        ; ---- ARC-017-R: AND NEITHER MAY THE PRESENTATION ----
+        .ifdef ::RESOLVER_FEASIBILITY
+        jsr cb_invalidate
+        .endif
         rts
 env_only:
         ; **WRITE NOTHING.** The current combatant and scheduling state are

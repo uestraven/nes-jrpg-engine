@@ -492,7 +492,14 @@ CB_F_ALIVE          = $04       ; not incapacitated
 CB_F_DEFEND         = $08       ; defending; cleared when its turn is reached
 CB_F_ACTED          = $10       ; has acted this round
 CB_F_FLED           = $20       ; has left the battle
-CB_F_SPARE          = $40
+; **D22: THE SPARE BIT IS NOW THE BACK-ROW FLAG.** Verified before
+; reassignment: nothing READ CB_F_SPARE. Its only appearances were this
+; declaration and two NAME-ONLY mirrors in tests/test_host_world.py and
+; tests/support.py, so no inherited behaviour depended on it staying spare.
+; The row itself is AUTHORED -- `party_back_row = [1, 3]` in
+; assets/world/battle/battle.json, already compiled to `bt_party_back` in
+; bank 6 -- so this bit carries authored data rather than inventing it.
+CB_F_ROW_BACK       = $40       ; back row; melee halved both ways
 CB_F_REVIVED        = $80       ; revived THIS round -- addendum §2.1 step 1
 
 ; `cb_mark` when no Resonance mark is held. The same sentinel `bt_mark` uses,
@@ -552,6 +559,55 @@ CB_STAGE_SELECT     = $30       ; choose the next eligible combatant
 CB_STAGE_ACTIVE     = $40       ; a turn is in progress; the presentation owns it
 CB_STAGE_MASK       = $F0
 CB_CURSOR_MASK      = $0F
+
+; ---------------------------------------------------------------------------
+; **THE ACTION RESOLUTION POSITIONS, IN THE EXISTING `act_stage` BYTE.**
+; cbv_base+191, allocated by M2-F.1, written by cb_initialize and -- until
+; 023-C.2 -- read by nothing at all.
+;
+; ACT_STAGE_IDLE IS ZERO, and that is load bearing twice over: a `$FF`
+; power-on fill is not a valid position, and the fixed-bank dispatcher's test
+; for "is a resolution pending" is `lda act_stage / beq`, which is five bytes
+; because zero needs no comparison.
+;
+; ACC and CRIT are SEPARATE positions because the aggregate four-raw-draw
+; invocation limit is per invocation: a suspended accuracy sample resumes in a
+; later invocation with a fresh budget, and the position is what tells it not
+; to redraw the sample that already completed.
+; ---------------------------------------------------------------------------
+ACT_STAGE_IDLE      = 0         ; nothing in flight; the dispatcher's test
+ACT_STAGE_REQ       = 1         ; bank 4 published a request; unvalidated
+ACT_STAGE_ENTRY     = 2         ; per-entry guards cleared, target re-checked
+ACT_STAGE_ACC       = 3         ; accuracy sampling, resumable
+ACT_STAGE_CRIT      = 4         ; critical sampling, resumable
+ACT_STAGE_APPLY     = 5         ; magnitude resolved, application pending
+ACT_STAGE_READY     = 6         ; resolution complete; playback may begin
+ACT_STAGE_PLAY      = 7         ; bank 4 has armed playback
+ACT_STAGE_COUNT     = 8
+
+; act_flags bits. Bits 0-4 are PER ENTRY in meaning and action-wide in
+; storage -- addendum §1.3 -- so all five are cleared at the top of each
+; entry, not at the top of the action.
+AF_MISSED           = $01
+AF_CRITICAL         = $02
+AF_NEGATED          = $04
+AF_REACTION         = $08
+AF_APPLIED          = $10
+AF_PER_ENTRY        = $1F       ; bits 0-4, cleared per entry
+AF_ALL_TARGET       = $20       ; action-wide, set at COMMIT
+AF_HEALING          = $40       ; action-wide, a property of the ability
+
+; The ratified damage and accuracy constants, D1 through D3. They are here
+; rather than in the resolver so the qualification drivers and the asset
+; compiler read the same numbers the code does.
+ATK_POWER_ORDINARY  = 16        ; 16/16 -- the IDENTITY, see combat_resolve.s
+ACC_BASE            = 90
+ACC_FLOOR           = 5
+ACC_CEILING         = 99
+CRIT_BASE           = 2
+CRIT_CAP            = 25
+DMG_MAX             = 9999
+DMG_MIN             = 1
 
 .global cb_initialize
 ; 022-E.2: the bank-5 service entry, the bank-4 actor synchroniser, and the

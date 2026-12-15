@@ -438,9 +438,36 @@ loop:
         ; **THE TWO CALLS ARE SEQUENTIAL AND NEVER NESTED** -- `far_call`
         ; returns before the second is set up, which is what keeps 022-B §4's
         ; prohibition on nesting intact with two callees per frame.
+        ; ---- 023-C.2 INCREMENT A: THE COLLAPSED DISPATCHER ----
+        ; **BANK 5 IS NOT ENTERED WHILE THE STAGE IS ACTIVE, AND THAT IS
+        ; PRECISELY WHEN A RESOLVER HAS WORK.** The hazard is not theoretical:
+        ; `combat_sched.s` records 022-E measuring 200 battle frames stuck at
+        ; stage $41 because a service placed here could never run. A resolver
+        ; cannot take 022-E's escape of moving to bank 4, because the addendum
+        ; §1.9 forbids the presentation writing any `cb_*` field.
+        ;
+        ; So the condition gains ONE test: enter bank 5 while ACTIVE when an
+        ; action is pending. `act_stage` is the existing overlay byte and
+        ; ACT_STAGE_IDLE is zero, so the test is `lda` + `beq`.
+        ;
+        ; **Y STAYS #1.** The collapsed form adds no service selector --
+        ; `cb_schedule` routes on `act_stage` itself, in the switchable bank
+        ; where a byte is abundant, which is what gives resolution priority
+        ; over ordinary scheduling by ORDERING rather than by a flag.
+        ;
+        ; FIXED-BANK COST: five bytes, the whole authorization of D18.
+        .ifdef ::RESOLVER_FEASIBILITY
+        lda cb_turn
+        cmp #CB_STAGE_ACTIVE
+        bcc enter5
+        lda act_stage           ; NEW: is a resolution pending?
+        beq no_sched            ; ACT_STAGE_IDLE = 0 -> nothing to do
+enter5:
+        .else
         lda cb_turn
         cmp #CB_STAGE_ACTIVE
         bcs no_sched
+        .endif
         ldy #1                  ; cb_entry service 1: one scheduled frame
         jmp battle_init_combat  ; the SAME trampoline, tail-called
 no_sched:

@@ -388,6 +388,31 @@ overlay-fixture:
 	    GEN=$(OVERLAY_GEN) OBJ=$(OVERLAY_OBJ) \
 	    WORLD_CA65EXTRA=-DOVERLAY_PROBE=1
 
+# The 023-C.2 CORE ACTION RESOLUTION FEASIBILITY BUILD. A seventh isolated
+# test build, on the `overlay-fixture` pattern: it links one extra module and
+# defines a symbol that guards conditional blocks inside PRODUCTION files, so
+# the ordinary `make world` assembles those files with the blocks ABSENT and
+# must still produce the accepted R4 artifact byte for byte.
+#
+# ALL FOUR OVERRIDES MATTER and CLAUDE.md records why -- WORLD_NAME, GEN and
+# OBJ each stop the fixture overwriting a production artifact: the ROM, the
+# compiled resources, or the objects the production link consumes.
+#
+# **THIS IS NOT A PRODUCTION CANDIDATE.** 023-C section 13 forbids designating
+# a feasibility ROM as one, and the distinct name is the first line of that.
+RESOLVE_ROOT ?= assets/world
+RESOLVE_NAME := jrpg-resolver-fixture
+RESOLVE_GEN  := $(BUILD)/generated-resolver
+RESOLVE_OBJ  := $(BUILD)/obj-resolver
+RESOLVE_ROM  := $(BUILD)/$(RESOLVE_NAME).nes
+
+resolver-fixture:
+	$(MAKE) --no-print-directory world \
+	    WORLD_EXTRA=src/world/combat_resolve.s \
+	    WORLD_NAME=$(RESOLVE_NAME) \
+	    GEN=$(RESOLVE_GEN) OBJ=$(RESOLVE_OBJ) \
+	    WORLD_CA65EXTRA=-DRESOLVER_FEASIBILITY=1
+
 # THE 022-B.3 DISPATCHER CANDIDATE TARGETS ARE RETIRED. Headquarters
 # formally accepted Candidate B on 2026-12-12 and 022-C §6 requires it adopted
 # into the ORDINARY production build rather than left behind a build flag, so
@@ -404,7 +429,7 @@ overlay-fixture:
 # Every isolated test build. `make all` builds them so that a gate run, which
 # must report zero skips, finds them present.
 test-fixtures: axis-fixture capacity-fixture probe-fixture text-fixture \
-               party-fixture overlay-fixture
+               party-fixture overlay-fixture resolver-fixture
 
 # ----------------------------------- the M1 world-engine baseline package ---
 # ASSIGNMENT 015-A SECTION 14. A NEW, DEDICATED DIRECTORY. `release/` holds

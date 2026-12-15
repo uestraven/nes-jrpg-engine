@@ -3595,6 +3595,9 @@ def emit_battle_inc(b: dict) -> str:
     L += byte_rows(xs)
     L.append("bt_party_y:")
     L += byte_rows(b["party_y"])
+    # 023-C.2 D22: exported so bank 5 can read the AUTHORED row through
+    # window B. The table itself already existed -- this adds no data.
+    L.append(".global bt_party_back")
     L.append("bt_party_back:")
     L += byte_rows([1 if i in back else 0 for i in range(PTY_MAX)])
     L.append("")
