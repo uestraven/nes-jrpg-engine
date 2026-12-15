@@ -177,6 +177,9 @@ k_inert:
 reject:
         ; **PRE-COMMIT: NOTHING HAS BEEN WRITTEN.** No cost, no RNG, no
         ; gameplay effect and no turn consumed -- `commit` has not run.
+        ; F01: say so on the message line. Without this the inherited
+        ; `ATTACK: NO DMG` stayed up and read as a resolved outcome.
+        jsr cb_reject_msg
         lda #ACT_STAGE_IDLE
         sta act_stage
         rts
@@ -196,9 +199,23 @@ reject:
 .proc commit
         lda act_cost_paid
         bne already
+        .ifdef ::RESOLVER_FEASIBILITY
+        ; **FIXTURE-ONLY COST INJECTION, AND IT IS WHY NC-A12 CAN SAY
+        ; ANYTHING AT ALL.** Every authorized action is zero-cost, so a
+        ; control that drops the `act_cost_paid` test changes no HP and the
+        ; control reports NOT PROVEN while the latch is in fact load-bearing.
+        ; The cost is read from `cmb_prod+3`, which the overlay ledger records
+        ; as spare, which nothing in the engine writes, and which
+        ; `cb_initialize` establishes at zero with the rest of the 235-byte
+        ; model -- so a probe can establish a non-zero cost at ZERO new RAM
+        ; and with no new symbol. The `::` qualifier is mandatory: a bare
+        ; `.ifdef` inside a `.proc` silently never fires (CLAUDE.md).
+        lda cmb_prod+3
+        .else
         lda #0
-        sta tmp7                ; every authorized action is ZERO COST; an
-        jsr pay_cost            ; instrumented fixture overwrites tmp7
+        .endif
+        sta tmp7                ; zero for every authorized action
+        jsr pay_cost
         lda #1
         sta act_cost_paid
 already:
@@ -295,6 +312,19 @@ negate:
 ; carry a fresh budget, and a suspended one leaves the stage alone.
 ; ===========================================================================
 .proc do_acc
+        ; **X MUST BE RELOADED. IT DOES NOT SURVIVE BETWEEN INVOCATIONS.**
+        ; `do_validate` sets X with `tax` and returns; every later stage runs
+        ; in a LATER bank-5 invocation with X holding whatever the dispatcher
+        ; and far_call left. The first version relied on it, so `acc_chance`
+        ; read cb_eagi[garbage], `crit_chance` read cb_elck[garbage] and
+        ; `damage` read cb_eatk[garbage].
+        ;
+        ; **THE END-TO-END SMOKE TEST COULD NOT SEE THIS.** A garbage ATK
+        ; made raw - red negative, the floor took it to 0 and the minimum-
+        ; damage rule produced 1 -- a perfectly plausible magnitude against
+        ; the demonstration roster's small statistics. Only F05's injected
+        ; statistics, compared against an INDEPENDENT reference, exposed it.
+        ldx act_actor
         jsr acc_chance          ; -> A, clamped
         sta act_dmg_lo          ; survives a suspension; the pipeline has not
         lda #0                  ; written the magnitude yet
@@ -333,6 +363,7 @@ suspend:
 ; do_crit -- the critical sample, drawn ONLY because the hit landed.
 ; ===========================================================================
 .proc do_crit
+        ldx act_actor
         jsr crit_chance
         sta act_dmg_lo
 
@@ -603,6 +634,7 @@ done:
 ; so the pipeline is 8-bit until step 11 and 16-bit after it.
 ; ---------------------------------------------------------------------------
 .proc damage
+        ldx act_actor           ; X does not survive between invocations
         ; ---- 1, 2: raw = eatk, already <= 255 so the 9999 clamp cannot bind
         lda cb_eatk, x
         sta tmp6
@@ -846,20 +878,7 @@ front:
 ; ===========================================================================
         .export cb_outcome_msg
 .proc cb_outcome_msg
-        ; ---- clear the line, two spans, because WTEXT_MAX bounds a fill too
-        lda #BT_MSG_ROW + 1
-        tax
-        lda #1
-        jsr wtext_cursor
-        ldy #15
-        jsr wtext_clear
-        lda #BT_MSG_ROW + 1
-        tax
-        lda #16
-        jsr wtext_cursor
-        ldy #15
-        jsr wtext_clear
-
+        jsr clear_msg_line
         ; ---- choose the label from state the pipeline already wrote ----
         lda act_kind
         cmp #BT_CMD_DEFEND
@@ -901,6 +920,53 @@ m_miss:
 m_defend:
         lda #<s_defend
         ldx #>s_defend
+        jmp put_label
+.endproc
+
+; ---------------------------------------------------------------------------
+; clear_msg_line -- TWO spans, because `WTEXT_MAX` = 16 bounds a FILL too and a
+; 30-tile clear is refused whole (CLAUDE.md). A fill costs 5 queue bytes
+; whatever the count, so the pair costs 10 of the 84-byte budget.
+; ---------------------------------------------------------------------------
+.proc clear_msg_line
+        lda #BT_MSG_ROW + 1
+        tax
+        lda #1
+        jsr wtext_cursor
+        ldy #15
+        jsr wtext_clear
+        lda #BT_MSG_ROW + 1
+        tax
+        lda #16
+        jsr wtext_cursor
+        ldy #15
+        jmp wtext_clear
+.endproc
+
+; ---------------------------------------------------------------------------
+; cb_reject_msg -- F01 defect: A PRE-COMMIT REJECTION LEFT THE INHERITED LINE
+; STANDING, SO THE SCREEN READ `ATTACK: NO DMG` -- stale AND false.
+;
+; Reproduced in the visual evidence: turn 1 defeated the only live enemy and
+; read `DEFEATED 19`; turns 2 and 3 targeted the same, now-dead, slot, the
+; predicate refused them pre-commit, and bank 4's inherited message was the
+; last thing written to the line. Nothing in the resolution pipeline had run,
+; so nothing overwrote it.
+;
+; **THE LABEL IS A SIMPLIFICATION AND IT IS RECORDED AS ONE.** `reject` is one
+; shared label covering index bounds, ownership, side agreement, eligibility
+; and target viability. The only rejection a player can reach in this fixture
+; is an absent or defeated target -- the others need injected state -- so the
+; line says so; splitting the label per reason would cost bank-5 bytes to
+; describe states no player can produce.
+;
+; The turn is NOT consumed: `commit` has not run, `act_committed` stays zero
+; and the command may be chosen again.
+; ---------------------------------------------------------------------------
+.proc cb_reject_msg
+        jsr clear_msg_line
+        lda #<s_notgt
+        ldx #>s_notgt
         jmp put_label
 .endproc
 
@@ -949,3 +1015,4 @@ s_crit:     .byte "CRITICAL", 0
 s_miss:     .byte "MISS", 0
 s_ko:       .byte "DEFEATED", 0
 s_defend:   .byte "DEFENDING", 0
+s_notgt:    .byte "NO TARGET", 0
