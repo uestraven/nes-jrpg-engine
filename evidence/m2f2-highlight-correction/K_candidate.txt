@@ -1,0 +1,30 @@
+K -- REVISED CANDIDATE AND REPRODUCIBILITY (022-E.9 §11)
+==========================================================================
+
+  production-source revision  72438934c95220f87a0f22f3bea8cc2ce11dbcf0
+    2026-12-15 01:17:33 +0000  fix(m2f2): no party highlight before valid turn ownership (M2F2-PRES-001)
+  packaging revision          49c96e1f8df54f281f2fde4e3b52766687a834f7
+
+  path   /local/home/paulcoh/workplace/jrpg-engine/release-m2f2-candidate-r4/jrpg-engine-demo.nes
+  size   786448 bytes
+  ROM    7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+  PRG    c1568ff1ab372e77f38b80362ffc30ef4c914721985db01560e3d3dcaa68ac3c
+  CHR    c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+  equal to the build output: YES
+
+  --- clean isolated reproduction
+    nes  7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+    prg  c1568ff1ab372e77f38b80362ffc30ef4c914721985db01560e3d3dcaa68ac3c
+    chr  c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+
+  --- package inventory and manifest
+    files 95, manifest 94, verified 94 of 94, mismatches 0, unlisted 0
+    PACKAGE.json and README.md both covered: True
+    attributable captures: 90
+
+  --- preserved, unchanged
+    release-m2f2                 943ca552  ok
+    release-m2f2-candidate-r3    a2bb55d3  ok
+    release-m2f2-candidate-r2    943ca552  ok
+    release-m2f2-candidate       4e186eeb  ok
+    release-m2f1-candidate       d0f4dab7  ok
