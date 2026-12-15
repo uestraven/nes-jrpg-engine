@@ -1,0 +1,11 @@
+L -- REVIEW ARCHIVE IDENTITY (022-E.9 §12)
+
+  path      /local/home/paulcoh/workplace/m2f2-highlight-correction-review-2d39969.zip
+  size      2496848 bytes
+  SHA-256   df938311455967489a265f73f4d82f11842312302035c00c0a6742a87b072a6e
+  built at  2d39969
+
+  verified TWICE and differently, after a CLEAN EXTRACTION:
+    manifest   554 entries, 0 problems
+    inventory  80 of 80 required deliverables, checked against the
+               deliverable list and not against the manifest alone
