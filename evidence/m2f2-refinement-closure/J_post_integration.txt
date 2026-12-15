@@ -1,15 +1,23 @@
 J -- POST-INTEGRATION VERIFICATION (022-E.11 §12)
 ==========================================================================
 
+  closure revision  5110db30ed9dc3b7b241a03bbe87c7784037b38d
+
+  Re-verified at the FINAL closure revision. The tag was first created on
+  046e5e35 and RE-CREATED here once work packages J, K and L were
+  committed, so that one tagged tree holds the complete closure record.
+  Nothing was published, so no published tag was overwritten -- and the
+  first tag object b88cb82c is recorded here rather than quietly dropped.
+
   PASS  local main is at the closure revision
-        046e5e35cb446ff31a03a5ef7b7c9fb937b1f16c
+        5110db30ed9dc3b7b241a03bbe87c7784037b38d
   PASS  the integration was a fast-forward
-        32 commits since m2f2-complete, 0 merge commits -- no merge commit was manufactured
+        34 commits since m2f2-complete, 0 merge commits -- no merge commit was manufactured
   PASS  branch and main name the same revision
         m2f-combatant-state and main are the same commit; the branch is retained, not deleted
   PASS  m2f2-r1-complete is an annotated tag on the closure revision
-        annotated tag object b88cb82cc6d4d25312a790852f8228fe03497591
-        peels to commit 046e5e35cb446ff31a03a5ef7b7c9fb937b1f16c
+        annotated tag object dc9b7be80fc767800f011128f6cf8870e544529d
+        peels to commit 5110db30ed9dc3b7b241a03bbe87c7784037b38d
   PASS  the annotation carries every required element verbatim
         8 of 8 present
   PASS  prior tag m2f1-complete unmoved
@@ -20,9 +28,13 @@ J -- POST-INTEGRATION VERIFICATION (022-E.11 §12)
         e1b17584b4de61463b1fab829e3db07bc40af694
   PASS  prior tag m2d-complete unmoved
         fad70a8d082cadeebc5cf80f835b3889a7abd380
+  PASS  prior tag m1-complete unmoved
+        e54e4d4fdfd10ad5e6e0382aebd0848bf87e2a5f
   PASS  the production ROM is byte-identical to the accepted artifact
         7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
-  PASS  working tree clean after integration
+  PASS  the release package's ROM is the same artifact
+        7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+  PASS  working tree clean
         no uncommitted or untracked paths
   PASS  the publication gate still refuses main
         REFUSED: publication of main to refs/heads/main is not authorized.
@@ -30,11 +42,21 @@ J -- POST-INTEGRATION VERIFICATION (022-E.11 §12)
   ALL POST-INTEGRATION CHECKS: PASS
 
   WHAT WAS AND WAS NOT DONE
-    DONE   local main fast-forwarded to 046e5e35; annotated tag
+    DONE   local main fast-forwarded to 5110db30; annotated tag
            m2f2-r1-complete created on it.
-    NOT    no push, no remote ref altered, no history rewritten, no tag
-           overwritten, no branch deleted, no release package modified.
+    NOT    no push, no remote ref altered, no history rewritten, no
+           PUBLISHED tag overwritten, no branch deleted, no release
+           package modified.
 
   PRESERVED REMOTE REVISIONS (unaltered by this assignment)
     refs/heads/main                 e1b17584b4de61463b1fab829e3db07bc40af694
     refs/heads/m2f-combatant-state  275a771427fd6c2880f5ed6cdfd3ca83469f777e
+
+  ONE SELF-REFERENCE, STATED RATHER THAN HIDDEN
+    These checks were measured at 5110db30, and committing this file
+    advances the revision -- so the tag is re-created one commit later, on
+    the commit that CONTAINS this record. Every check above therefore
+    describes the tagged tree minus this file. Nothing else differs, and
+    the closure report deliberately names the tag rather than a revision
+    so the two cannot disagree. Same ordering problem as the archive
+    identity and the publication authorization; same resolution.
