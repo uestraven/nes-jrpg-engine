@@ -1,0 +1,40 @@
+J -- POST-INTEGRATION VERIFICATION (022-E.11 §12)
+==========================================================================
+
+  PASS  local main is at the closure revision
+        046e5e35cb446ff31a03a5ef7b7c9fb937b1f16c
+  PASS  the integration was a fast-forward
+        32 commits since m2f2-complete, 0 merge commits -- no merge commit was manufactured
+  PASS  branch and main name the same revision
+        m2f-combatant-state and main are the same commit; the branch is retained, not deleted
+  PASS  m2f2-r1-complete is an annotated tag on the closure revision
+        annotated tag object b88cb82cc6d4d25312a790852f8228fe03497591
+        peels to commit 046e5e35cb446ff31a03a5ef7b7c9fb937b1f16c
+  PASS  the annotation carries every required element verbatim
+        8 of 8 present
+  PASS  prior tag m2f1-complete unmoved
+        21c4c7113719a65245d8d98846958edfb3e443f3
+  PASS  prior tag m2f2-complete unmoved
+        0be57e5ffad52dc88ae0befd5e9a1c658915fdb5
+  PASS  prior tag m2e-complete unmoved
+        e1b17584b4de61463b1fab829e3db07bc40af694
+  PASS  prior tag m2d-complete unmoved
+        fad70a8d082cadeebc5cf80f835b3889a7abd380
+  PASS  the production ROM is byte-identical to the accepted artifact
+        7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+  PASS  working tree clean after integration
+        no uncommitted or untracked paths
+  PASS  the publication gate still refuses main
+        REFUSED: publication of main to refs/heads/main is not authorized.
+
+  ALL POST-INTEGRATION CHECKS: PASS
+
+  WHAT WAS AND WAS NOT DONE
+    DONE   local main fast-forwarded to 046e5e35; annotated tag
+           m2f2-r1-complete created on it.
+    NOT    no push, no remote ref altered, no history rewritten, no tag
+           overwritten, no branch deleted, no release package modified.
+
+  PRESERVED REMOTE REVISIONS (unaltered by this assignment)
+    refs/heads/main                 e1b17584b4de61463b1fab829e3db07bc40af694
+    refs/heads/m2f-combatant-state  275a771427fd6c2880f5ed6cdfd3ca83469f777e
