@@ -2775,3 +2775,147 @@ class EmulatedBattlePartySizes(_Battle):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EmulatedBattleHighlightOwnership(_Battle):
+    """M2F2-PRES-001, 022-E.9: no highlight without valid turn ownership.
+
+    **BOTH DIRECTIONS, BECAUSE EITHER ALONE PASSES ON A BROKEN BUILD.** §5 of
+    the continuation direction requires a negative assertion *and* a positive
+    one, and the measurement that found this defect proved why: an oracle that
+    only looked for a premature highlight reported "correct" on a build that
+    highlighted **nothing at all** for twenty frames, and an oracle that only
+    counted "something highlighted while owned" accepted a stale highlight of
+    the previous actor.
+
+    Ownership is `act_actor` -- the scheduler's publication -- and nothing
+    else. `bt_actor` is the presentation's copy of it and is deliberately not
+    consulted here: a test that read the same byte the renderer reads could not
+    distinguish correct ownership from a stale display.
+    """
+
+    #: The name redraw is queued and drained by the NMI, so the highlight
+    #: cannot appear in the frame ownership is established. 022-E.7 measured
+    #: that pipeline at two frames; three is that contract with one frame of
+    #: slack, not an allowance invented here.
+    SETTLE = 3
+
+    def highlighted_rows(self):
+        s = self.s
+        out = []
+        for slot in range(support.PTY_MAX):
+            row = support.BT_UI_ROW + 2 + slot
+            span = s.nt_span(support.BT_PANEL_NAME_COL, row,
+                             support.BT_PANEL_NAME_MAX)
+            if any(t >= support.WTEXT_TILE_ALT_BASE for t in span):
+                out.append(slot)
+        return out
+
+    def owner(self):
+        """The party slot that legitimately owns the turn, or None."""
+        s = self.s
+        if (s.u8("cb_turn") & 0xF0) != support.CB_STAGE_ACTIVE:
+            return None
+        a = s.u8("act_actor")
+        if a == support.CB_EMPTY or a >= support.CB_ENEMY_BASE:
+            return None
+        return a
+
+    def test_no_name_is_highlighted_before_ownership(self):
+        """NEGATIVE. The Executive's requirement, frame by frame.
+
+        Before the correction this failed on six consecutive visible frames
+        per entry, with slot 0 highlighted and `act_actor` still `$FF`.
+        """
+        s = self.s
+        s.enter_battle()
+        seen_unowned, bad = 0, []
+        for _ in range(30):
+            if self.owner() is not None:
+                break
+            if s.u8("ppu_mask") != 0 and s.u8("fade_level") == 0:
+                seen_unowned += 1
+                rows = self.highlighted_rows()
+                if rows:
+                    bad.append((s.u8("act_actor"), rows))
+            s.nes.run_frames(1)
+        self.assertGreater(seen_unowned, 0,
+                           "no visible frame was observed before ownership, "
+                           "so this test asserted nothing")
+        self.assertEqual(bad, [],
+                         f"a name was highlighted with no party actor "
+                         f"owning the turn: {bad[:4]}")
+
+    def test_the_owning_member_is_highlighted_after_settlement(self):
+        """POSITIVE, and it is the half that catches a build highlighting
+        nothing: once ownership holds for SETTLE frames, the owner's row --
+        and only that row -- must be highlighted."""
+        s = self.s
+        s.enter_battle()
+        s.wait_for_a_turn()
+        who = self.owner()
+        self.assertIsNotNone(who, "no party actor owns the turn")
+        for _ in range(self.SETTLE):
+            s.nes.run_frames(1)
+        self.assertEqual(
+            self.highlighted_rows(), [who],
+            f"slot {who} owns the turn and the highlighted row(s) are "
+            f"{self.highlighted_rows()}")
+
+    def test_the_sentinel_never_indexes_a_party_array(self):
+        """022-E.9 continuation §1: `bt_actor` = `CB_EMPTY` must not reach a
+        party-indexed write in any reachable presentation path.
+
+        `bt_demo_dispatch` and the DEFEND arm are the only places `bt_actor`
+        indexes anything -- both write `bt_pose, x` -- and both run only once
+        `cb_sync_actor` has returned carry set. Rather than argue that, this
+        watches every CPU write and fails if one lands at the address a
+        sentinel index produces.
+
+        **THE WINDOW IS ONE ADDRESS, AND THE FIRST VERSION'S WAS 252.** It
+        watched `bt_pose + 4` through `bt_pose + 255` on the theory that any
+        write past the array was out of bounds -- but `bt_pose` is four bytes
+        at `$06A8` and the bytes after it belong to OTHER variables:
+        `bt_mark` at `$06AC` and `bt_ehit` at `$06AD`, both legitimately
+        written with `$FF`. Measured: four such writes, with `bt_actor`
+        holding 0, 1 and 3 -- all valid actors. The only address an
+        out-of-range index can reach is `bt_pose + $FF`, because every other
+        index into that array comes from a loop bounded by `PTY_MAX`.
+        """
+        s = self.s
+        base = s.addr("bt_pose")
+        lo = hi = base + 0xFF
+        strays = []
+        original = s.nes.cpu._write
+
+        def hooked(addr, value, _orig=original):
+            if lo <= addr <= hi:
+                strays.append((addr, value, s.u8("bt_actor")))
+            return _orig(addr, value)
+
+        s.nes.cpu._write = hooked
+        try:
+            s.enter_battle()
+            s.wait_for_a_turn()
+            # **`press_through` TAKES A RUN FUNCTION, NOT A FRAME COUNT**, and
+            # passing an int raised `'int' object is not callable` -- so the
+            # presses here are delivered directly.
+            def tap(mask, after):
+                s.nes.set_buttons(0, mask)
+                s.nes.run_frames(2)
+                s.nes.set_buttons(0, 0)
+                s.nes.run_frames(after)
+
+            # a cancellation, a dispatch and the transfer that follows it,
+            # three times over -- every path that reaches `bt_pose, x`
+            for _ in range(3):
+                tap(support.BUTTON_B, 6)
+                tap(support.BUTTON_A, 6)
+                tap(support.BUTTON_A, 40)
+            s.nes.run_frames(120)
+        finally:
+            s.nes.cpu._write = original
+        self.assertEqual(
+            strays, [],
+            f"a write landed past the end of bt_pose, which is what a "
+            f"sentinel index produces: {strays[:4]}")

@@ -1334,3 +1334,100 @@ class EmulatedCombatRngAccounting(_Combat):
         s.wait_for_a_turn()
         self.assertEqual(s.u8("rng_calls") % 2, 0,
                          f"rng_calls is {s.u8('rng_calls')}, an odd count")
+
+
+class EmulatedCombatHighlightMaintenance(_Combat):
+    """022-E.9 continuation §3 and §4: the highlight across the two
+    maintenance paths.
+
+    The distinction is the whole point of the correction. `cb_recompose`
+    clears `act_actor` at battle entry and on a FORMATION replacement, and
+    writes nothing on an ENVIRONMENT-only change -- so `bt_load`'s guard
+    invalidates an obsolete highlight in the first case and preserves a valid
+    one in the second, with no flag and no new state.
+    """
+
+    SETTLE = 3
+
+    def highlighted_rows(self):
+        s = self.s
+        out = []
+        for slot in range(support.PTY_MAX):
+            row = support.BT_UI_ROW + 2 + slot
+            span = s.nt_span(support.BT_PANEL_NAME_COL, row,
+                             support.BT_PANEL_NAME_MAX)
+            if any(t >= support.WTEXT_TILE_ALT_BASE for t in span):
+                out.append(slot)
+        return out
+
+    def owner(self):
+        s = self.s
+        if (s.u8("cb_turn") & 0xF0) != support.CB_STAGE_ACTIVE:
+            return None
+        a = s.u8("act_actor")
+        if a == support.CB_EMPTY or a >= support.CB_ENEMY_BASE:
+            return None
+        return a
+
+    def test_an_environment_change_preserves_the_valid_highlight(self):
+        """§4. The display must NOT blink off: ownership is untouched, so the
+        highlighted name stays exactly where it was."""
+        s = self.s
+        s.enter_battle()
+        s.wait_for_a_turn()
+        for _ in range(self.SETTLE):
+            s.nes.run_frames(1)
+        before_owner = self.owner()
+        before_rows = self.highlighted_rows()
+        self.assertIsNotNone(before_owner, "no party actor owns the turn")
+        self.assertEqual(before_rows, [before_owner])
+        self.select_environment_by_gesture()
+        self.assertEqual(self.owner(), before_owner,
+                         "an environment change moved turn ownership")
+        self.assertEqual(
+            self.highlighted_rows(), before_rows,
+            f"an environment change disturbed the highlight: {before_rows} -> "
+            f"{self.highlighted_rows()}")
+        self.assertNotEqual(s.u8("bt_actor"), support.CB_EMPTY,
+                            "an environment change cleared the displayed "
+                            "actor, which would blink the highlight off")
+
+    def test_a_formation_replacement_invalidates_the_obsolete_highlight(self):
+        """§3. The round is rebuilt, so the previous actor's highlight must
+        not survive -- and the NEW round's owner must be highlighted once it
+        settles, which is the positive half."""
+        s = self.s
+        s.enter_battle()
+        s.wait_for_a_turn()
+        for _ in range(self.SETTLE):
+            s.nes.run_frames(1)
+        before_owner = self.owner()
+        self.assertIsNotNone(before_owner)
+        self.select_formation_by_gesture()
+        # Immediately after the replacement the scheduler has cleared
+        # `act_actor`; nothing may be highlighted until it publishes again.
+        unowned_seen, bad = 0, []
+        for _ in range(40):
+            if self.owner() is not None:
+                break
+            if s.u8("ppu_mask") != 0 and s.u8("fade_level") == 0:
+                unowned_seen += 1
+                if self.highlighted_rows():
+                    bad.append(self.highlighted_rows())
+            s.nes.run_frames(1)
+        self.assertGreater(unowned_seen, 0,
+                           "no unowned visible frame followed the formation "
+                           "replacement, so this asserted nothing")
+        self.assertEqual(bad, [],
+                         f"an obsolete highlight survived the formation "
+                         f"replacement: {bad[:4]}")
+        # and the fresh round's owner is highlighted once it settles
+        s.wait_for_a_turn()
+        for _ in range(self.SETTLE):
+            s.nes.run_frames(1)
+        who = self.owner()
+        self.assertIsNotNone(who, "the fresh round published no party actor")
+        self.assertEqual(self.highlighted_rows(), [who],
+                         f"slot {who} owns the fresh round's first turn and "
+                         f"the highlighted row(s) are "
+                         f"{self.highlighted_rows()}")
