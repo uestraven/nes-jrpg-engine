@@ -1,0 +1,32 @@
+L -- REFINEMENT CLOSURE ARCHIVE IDENTITY (022-E.11 §14)
+==========================================================================
+
+  path      /local/home/paulcoh/workplace/m2f2-refinement-closure-review-613ba2a.zip
+  size      626800 bytes
+  SHA-256   230cc94ddaad86acf2b6b5715c309dd83478ded0b42a00239a43ca3e4269a753
+  built at  613ba2ab923438b313b7ad30950b190cdfde07fa
+
+  verified TWICE and differently, after a CLEAN EXTRACTION:
+    manifest   126 entries, every one re-hashed, 0 problems
+    inventory  17 of 17 required deliverables, located by glob inside the
+               extracted tree and NOT against the manifest alone
+
+  FOCUSED, NOT CUMULATIVE. 126 entries against the highlight archive's
+  554. §14 asks for the seventeen closure deliverables and the records
+  they rest on; the two earlier review archives are preserved and cited
+  by identity inside MANIFEST.txt rather than re-contained, because an
+  archive that re-contains its predecessors makes a reader guess which
+  copy is current.
+
+  TWO ORDERING FACTS, both stated rather than smoothed over:
+
+    A document cannot contain the hash of the archive that contains it,
+    so this file is written AFTER the archive and is NOT in it.
+
+    Committing this file therefore advances the revision, so the
+    archive's tree is ONE COMMIT BEHIND the revision the tag names.
+    What the archive contains is every closure deliverable; what the
+    following commit adds is this identity record and nothing else.
+    This is the same ordering problem the publication plan records for
+    authorization recorded inside the repository it governs, and it is
+    resolved the same way -- by naming it.
