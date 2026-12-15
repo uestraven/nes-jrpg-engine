@@ -28,6 +28,7 @@
         .import cb_entry, complete_turn, schedulable, both_sides_live
         .import range_reject, xorshift32_c
         .import bt_party_back, bt_edef_hp_lo, bt_edef_hp_hi
+        .import wtext_cursor, wtext_write, wtext_clear, wtext_decr
 
         .segment "BANK05"
 
@@ -159,7 +160,7 @@ k_defend:
         sta cb_flags, x
         lda #ACT_STAGE_READY
         sta act_stage
-        rts
+        jmp cb_outcome_msg
 
         ; ---------------------------------------------------------------
 k_inert:
@@ -381,7 +382,8 @@ finish:
         bcc more
         lda #ACT_STAGE_READY
         sta act_stage
-        rts
+        jmp cb_outcome_msg      ; F01: publish the outcome ONCE, here
+        ; -- not in the presentation, and not per entry
 more:
         lda #ACT_STAGE_ENTRY
         sta act_stage
@@ -814,3 +816,136 @@ front:
                                 ; written wholesale with the bit clear, so
                                 ; enemies need no code at all
 .endproc
+
+
+; ===========================================================================
+; cb_outcome_msg -- F01: THE OUTCOME ON THE EXISTING MESSAGE LINE.
+;
+; **IT EMITS FROM BANK 5, AND THE REASON IS THE RESOURCE ENVELOPE.** At the
+; 023-C.2 checkpoint bank 4 had 77 bytes left and bank 63 had ZERO; the
+; inherited message strings live in BTRES (bank 6) and bank 6 growth is not
+; authorized. Bank 5 had 829 bytes spare, and `wtext_*` is in the FIXED bank,
+; so bank 5 reaches it with an ordinary `jsr` -- no far call, no nesting, no
+; bank change. Strings declared in BANK05 land in bank 5.
+;
+; RESULT: zero bank-4, zero bank-6 and zero bank-63 growth.
+;
+; **THIS IS AN OWNERSHIP DEVIATION AND IT IS FLAGGED, NOT HIDDEN.** 023-C §17
+; gives bank 4 selection, target selection, request publication, playback and
+; completion publication -- all of which it keeps. The message line is not in
+; that list, and reporting a calculation is closer to the calculation than to
+; playback. Submitted for disposition.
+;
+; **THE PRESENTATION RECALCULATES NOTHING.** Every value here is read from
+; `act_flags` and `act_dmg_lo/hi`, which the pipeline already wrote.
+;
+; CALCULATED DAMAGE, NOT HP LOST. `act_dmg_lo/hi` is the authoritative
+; calculated magnitude; the actual reduction is min(calculated, previous HP)
+; and differs on an overkill. The Milestone Manager directed the calculated
+; value, and the distinction is recorded in the qualification evidence.
+; ===========================================================================
+        .export cb_outcome_msg
+.proc cb_outcome_msg
+        ; ---- clear the line, two spans, because WTEXT_MAX bounds a fill too
+        lda #BT_MSG_ROW + 1
+        tax
+        lda #1
+        jsr wtext_cursor
+        ldy #15
+        jsr wtext_clear
+        lda #BT_MSG_ROW + 1
+        tax
+        lda #16
+        jsr wtext_cursor
+        ldy #15
+        jsr wtext_clear
+
+        ; ---- choose the label from state the pipeline already wrote ----
+        lda act_kind
+        cmp #BT_CMD_DEFEND
+        beq m_defend
+        lda act_flags
+        and #AF_MISSED
+        bne m_miss
+        lda act_flags
+        and #AF_NEGATED
+        bne m_miss              ; a negated entry reads as no effect
+        ; a landed hit: was the target knocked out?
+        ldx act_target
+        cpx #CB_MAX
+        bcs m_hit
+        lda cb_flags, x
+        and #CB_F_ALIVE
+        beq m_ko
+        lda act_flags
+        and #AF_CRITICAL
+        bne m_crit
+m_hit:
+        lda #<s_hit
+        ldx #>s_hit
+        jsr put_label
+        jmp put_number
+m_crit:
+        lda #<s_crit
+        ldx #>s_crit
+        jsr put_label
+        jmp put_number
+m_ko:
+        lda #<s_ko
+        ldx #>s_ko
+        jmp put_label
+m_miss:
+        lda #<s_miss
+        ldx #>s_miss
+        jmp put_label
+m_defend:
+        lda #<s_defend
+        ldx #>s_defend
+        jmp put_label
+.endproc
+
+; ---------------------------------------------------------------------------
+; put_label -- A/X = string pointer. Writes it at the message column.
+; ---------------------------------------------------------------------------
+.proc put_label
+        sta ptr
+        stx ptr + 1
+        lda #BT_MSG_ROW + 1
+        tax
+        lda #1
+        jsr wtext_cursor
+        jmp wtext_write
+.endproc
+
+; ---------------------------------------------------------------------------
+; put_number -- the calculated magnitude, right-aligned in four digits, after
+; the label. `wtext_dec` blanks leading zeros and stops one short of the units
+; place, so a magnitude of 0 still shows a single `0`.
+; ---------------------------------------------------------------------------
+.proc put_number
+        lda #BT_MSG_ROW + 1
+        tax
+        lda #11
+        jsr wtext_cursor
+        ; **THE VALUE GOES IN tmp4/tmp5, NOT IN A/X.** The first version
+        ; passed `lda act_dmg_lo / ldx act_dmg_hi` and the line read
+        ; "HIT 0128" for a magnitude of 1 -- it printed whatever tmp4/tmp5
+        ; happened to hold. The ABI is in wtext.s's header; I guessed it
+        ; instead of reading it, and the NAMETABLE oracle is what caught it.
+        ; `wtext_decr` blanks leading zeros and stops one short of the units
+        ; place, so a magnitude of 0 still shows a single `0`.
+        lda #BT_PANEL_DIGITS
+        sta cnt1
+        lda act_dmg_lo
+        sta tmp4
+        lda act_dmg_hi
+        sta tmp5
+        jmp wtext_decr
+.endproc
+
+        ; ---- the labels. BANK05, so they cost bank 6 and bank 4 nothing.
+s_hit:      .byte "HIT", 0
+s_crit:     .byte "CRITICAL", 0
+s_miss:     .byte "MISS", 0
+s_ko:       .byte "DEFEATED", 0
+s_defend:   .byte "DEFENDING", 0

@@ -978,6 +978,20 @@ yes:
         ; isolation. What the unowned branch honours is the diagnostic exit
         ; ALONE, which the lifecycle contract requires work from any phase.
         ; One comparison and one store, not a parallel input machine.
+        ; ---- 023-C.2: PLAYBACK BEGINS WHEN RESOLUTION IS READY ----
+        ; **THE FIRST VERSION HAD NO CALLER FOR THIS.** `bt_begin_anim` was
+        ; gated on ACT_STAGE_READY but its only call site was the request
+        ; path, which runs BEFORE validation -- so the gate refused, and by
+        ; the time bank 5 published READY nothing asked again. Measured: 40
+        ; frames at phase TARGET with stage READY and act_committed 1, an
+        ; action resolved and never played back.
+        .ifdef ::RESOLVER_FEASIBILITY
+        lda act_stage
+        cmp #ACT_STAGE_READY
+        bne not_ready
+        jsr bt_begin_anim
+not_ready:
+        .endif
         jsr cb_sync_actor
         bcs ordinary_input
         ; ---- DIAGNOSTIC TRANSITION AUTHORITY, NOT COMMAND AUTHORITY ----
