@@ -962,7 +962,7 @@ CB_STAGE_SORT, CB_STAGE_SELECT, CB_STAGE_ACTIVE = 0x20, 0x30, 0x40
 CB_EMPTY, CB_NO_MARK = 0xFF, 0xFF
 
 CB_F_LIVE, CB_F_ENEMY, CB_F_ALIVE, CB_F_DEFEND = 0x01, 0x02, 0x04, 0x08
-CB_F_ACTED, CB_F_FLED, CB_F_SPARE, CB_F_REVIVED = 0x10, 0x20, 0x40, 0x80
+CB_F_ACTED, CB_F_FLED, CB_F_ROW_BACK, CB_F_REVIVED = 0x10, 0x20, 0x40, 0x80
 
 #: The combat RNG's fixed 32-bit seed, LOW BYTE FIRST as `rng_state` holds it.
 #: Fixed because M2-F.1 has no entropy source it is entitled to use, and

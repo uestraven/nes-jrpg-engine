@@ -7885,7 +7885,7 @@ class HostCombatConstantMirror(unittest.TestCase):
 
     def test_the_flag_bits_match(self):
         for name in ("CB_F_LIVE", "CB_F_ENEMY", "CB_F_ALIVE", "CB_F_DEFEND",
-                     "CB_F_ACTED", "CB_F_FLED", "CB_F_SPARE",
+                     "CB_F_ACTED", "CB_F_FLED", "CB_F_ROW_BACK",
                      "CB_F_REVIVED"):
             self.assertEqual(getattr(self.sup, name), self.constant(name),
                              f"support.{name} disagrees with world.inc")

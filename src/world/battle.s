@@ -978,6 +978,20 @@ yes:
         ; isolation. What the unowned branch honours is the diagnostic exit
         ; ALONE, which the lifecycle contract requires work from any phase.
         ; One comparison and one store, not a parallel input machine.
+        ; ---- 023-C.2: PLAYBACK BEGINS WHEN RESOLUTION IS READY ----
+        ; **THE FIRST VERSION HAD NO CALLER FOR THIS.** `bt_begin_anim` was
+        ; gated on ACT_STAGE_READY but its only call site was the request
+        ; path, which runs BEFORE validation -- so the gate refused, and by
+        ; the time bank 5 published READY nothing asked again. Measured: 40
+        ; frames at phase TARGET with stage READY and act_committed 1, an
+        ; action resolved and never played back.
+        .ifdef ::RESOLVER_FEASIBILITY
+        lda act_stage
+        cmp #ACT_STAGE_READY
+        bne not_ready
+        jsr bt_begin_anim
+not_ready:
+        .endif
         jsr cb_sync_actor
         bcs ordinary_input
         ; ---- DIAGNOSTIC TRANSITION AUTHORITY, NOT COMMAND AUTHORITY ----
@@ -1908,6 +1922,18 @@ not_attack:
         ldx bt_actor
         lda #BT_POSE_DEFEND
         sta bt_pose, x
+        ; ---- 023-C.2: DEFEND publishes a request; bank 5 sets the flag ----
+        .ifdef ::RESOLVER_FEASIBILITY
+        lda act_stage
+        bne def_pub
+        lda #BT_CMD_DEFEND
+        sta act_kind
+        lda bt_actor
+        sta act_target
+        lda #ACT_STAGE_REQ
+        sta act_stage
+def_pub:
+        .endif
         lda #BT_MSG_DEFEND
         jsr bt_message
         jmp bt_begin_anim
@@ -1947,6 +1973,41 @@ open_sub:
 ; and `HostBattleNoPartyWrites` asserts this file never names `party_put`.
 ; -----------------------------------------------------------------------------
 .proc bt_demo_dispatch
+        ; ---- 023-C.2: PUBLISH A REQUEST, RESOLVE NOTHING ----
+        ; Bank 4 writes act_kind, act_target and act_stage and NOTHING else.
+        ; It does not write act_actor -- that is the scheduler's -- and it
+        ; does NOT begin playback: playback waits for ACT_STAGE_READY, which
+        ; only bank 5 can publish. Properties 2, 3 and 11.
+        .ifdef ::RESOLVER_FEASIBILITY
+        lda act_stage
+        bne pub_done            ; an action is already in flight: ignore
+        lda act_committed
+        bne pub_done
+        lda bt_cmd
+        sta act_kind
+        ; **`bt_target` IS A FORMATION INDEX, NOT A COMBATANT SLOT.** The
+        ; inherited cursor counts 0..3 within the side `BT_F_TSIDE` selects,
+        ; so an enemy target is CB_ENEMY_BASE + bt_target. Publishing the raw
+        ; index named PARTY SLOT 0 for every enemy attack, and the resolver's
+        ; same-side check correctly refused it -- which is how the mapping
+        ; error was found rather than silently resolving against an ally.
+        lda bt_target
+        ldy bt_flags
+        tya
+        and #BT_F_TSIDE
+        bne same_side           ; set: the PARTY side, index == slot
+        lda bt_target
+        clc
+        adc #CB_ENEMY_BASE
+        jmp store_target
+same_side:
+        lda bt_target
+store_target:
+        sta act_target
+        lda #ACT_STAGE_REQ
+        sta act_stage
+pub_done:
+        .endif
         ldx bt_actor
         lda bt_cmd
         cmp #BT_CMD_ATTACK
@@ -1997,6 +2058,16 @@ common:
 ; bt_begin_anim -- start the demonstration animation.
 ; -----------------------------------------------------------------------------
 .proc bt_begin_anim
+        ; ---- 023-C.2: PLAYBACK BEGINS ONLY AFTER RESOLUTION READINESS ----
+        ; and it marks ACT_STAGE_PLAY, so a second entry cannot start a
+        ; second playback for one action. Properties 11 and 12.
+        .ifdef ::RESOLVER_FEASIBILITY
+        lda act_stage
+        cmp #ACT_STAGE_READY
+        bne anim_refuse
+        lda #ACT_STAGE_PLAY
+        sta act_stage
+        .endif
         lda #BT_PHASE_ANIM
         sta bt_phase
         ; **EVERY SELECTION CURSOR DISAPPEARS DURING THE ANIMATION** -- §4.6.
@@ -2009,6 +2080,10 @@ common:
         lda #0
         sta bt_adv
         rts
+        .ifdef ::RESOLVER_FEASIBILITY
+anim_refuse:
+        rts
+        .endif
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -2089,6 +2164,10 @@ running:
         and #CB_CURSOR_MASK
         ora #CB_STAGE_SELECT
         sta cb_turn
+        ; **NO LATCH IS CLEARED HERE.** Addendum §1.9: the presentation may
+        ; never clear act_committed, act_cost_paid, act_entry_done,
+        ; act_res_done or act_sec_done, nor advance act_hit_idx. Retirement
+        ; is bank 5's, and it tests this SELECT release as condition 7.
         lda #BT_MSG_CHOOSE
         jsr bt_message
         ; THE COMMAND CURSOR COMES BACK -- §4.6 -- on `bt_cmd`, which nothing
