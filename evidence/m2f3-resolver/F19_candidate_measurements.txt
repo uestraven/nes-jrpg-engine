@@ -1,0 +1,96 @@
+=== WATER-VBLANK (023-D section 5: minimum 100 cycles)
+   other bank-data writes (not R0)    0   (PRG and sprite banks; excluded)
+   with rendering ENABLED             199
+   during FORCED BLANK (init)         0   (not subject to the vblank requirement)
+   inside vblank                      199 of 199
+   MINIMUM remaining vblank           109 cycles of 2276
+     at that write: leg 'state 9 south', phase 0, bank 0, queue at NMI entry 48, confirmed consumed 48
+   queue LENGTH AT NMI ENTRY (asked to drain): min 0, max 48 of the 84-byte budget
+   queue CONFIRMED CONSUMED (entry - length at return): min 0, max 48
+   writes whose preceding NMI drained PARTIALLY: 0
+   after the HEAVIEST vblanks (consumed >= 40): 12 write(s), minimum remaining 109 cycles
+
+======================================================================
+  rendering-enabled R0 animation writes, all       1308
+  rendering-enabled writes OUTSIDE vblank          0
+  per-workload RENDERING-ENABLED R0 write counts (every one must
+  be non-zero; a forced-blank init write does NOT count):
+       734  PRODUCTION: overworld, held movement, crossing, clamp, pulsed A
+       184  SYNTHETIC state 0: 'player only'
+       191  SYNTHETIC state 1: '+2 NPCs'
+       199  SYNTHETIC state 9: '8 active / 3 rendered, moving'
+
+VERDICT: every rendering-enabled animation bank write landed inside vertical blank.
+
+=== STACK DEPTH
+  measurement and says nothing about the resolver.
+
+  SAMPLED, NOT EXHAUSTIVE: a call chain this battle does not reach
+  is not represented, and 6502 stack overflow wraps within the page
+  with no fault. 233 bytes were untouched in this span and that
+  is NOT free memory -- assignment 017 decided against reusing any of it.
+
+  VERDICT: 23 bytes, against the R4 reference observation of 23.
+
+=== QUEUE DISTRIBUTION
+   ROM's str_qpeak at the end         48
+   refused required operations         0   (str_overflow; any non-zero value is a defect)
+
+======================================================================
+  frames sampled, all workloads      1830
+  overall maximum                    48 of 84
+  overall median                     0
+  frames over the budget             0
+
+VERDICT: every sampled frame's queue occupancy was inside Q_BUDGET_WORLD,
+         every vertical blank drained the queue completely, every
+         workload queued traffic, and the measured maximum agrees
+         with the ROM's own str_qpeak.
+         SAMPLED, NOT EXHAUSTIVE: these are the frames measured.
+
+=== MAPPER WRITES (EX12)
+Traceback (most recent call last):
+  File "/local/home/paulcoh/workplace/jrpg-engine/tools/resolver_f15_mapper_writes.py", line 38, in <module>
+    os.chdir(REPO)
+             ^^^^
+NameError: name 'REPO' is not defined
+
+=== FAR-CALL DEPTH AND FREQUENCY (EX11)
+  instructions stepped   2077073
+  iterations observed    240
+  far_call per iteration min 1 / median 1 / max 2
+  distribution           1 call(s): 203 iteration(s), 2 call(s): 37 iteration(s)
+  window-A bank at the call  bank 0: 277
+
+  far-call TARGETS (bank, address):
+    bank 4, $836D   239 call(s)
+    bank 5, $8212   38 call(s)
+
+  ITERATIONS WITH MORE THAN ONE CALL -- the pairs, in order:
+    bank 4 $836D then bank 5 $8212   x37
+
+  VERDICT: UP TO 2 CALLS IN ONE ITERATION -- EX11 IS NOT MET AS STATED
+
+=== COMPLETE-FRAME EXECUTION
+  is the figure to charge, and the difference between them is the
+  apply stage's own work.
+
+  ---- MAPPER AND BANKING ----
+  window-A banks at boundaries   [0, 4]
+  far_call invocations per frame n=95 min=1 median=1 max=2
+  deepest far_call nesting seen  1
+
+  ---- NMI ----
+  NMI duration (whole handler)   n=95 min=1274 median=1275 max=2324
+
+  ---- EX13: FORCED BLANKING ----
+  frames with rendering disabled 0
+  R1-R7 drift (must be none)     []
+  R0 (battle scene CHR bank)     14
+  approved by the asset compiler [14, 20, 22]  (bt_scene_chr)
+  R0 is an approved scene unit   True
+  NOTE: the whole handler overstates the VBLANK cost by about 610
+  cycles -- input_poll, apu_tick and the frame counters run after the
+  last PPU register write and touch no PPU register.
+
+  VERDICT: WITHIN CONTRACT

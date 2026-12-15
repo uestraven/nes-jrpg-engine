@@ -1,15 +1,15 @@
 F15 -- EX12: EVERY MAPPER WRITE, ATTRIBUTED
 ==========================================================================
+  artifact               jrpg-engine-demo
   mmc3 code symbols      13, $E51E-$E5CE
   far_call               $EBA3
   mapper writes observed 694  (select 347, data 347)
-  distinct writer PCs    ['$E580', '$E586']
 
-  PC          inside mmc3.s?
-  $E580      yes        nearest symbol: mmc3_set_bank
-  $E586      yes        nearest symbol: mmc3_set_bank
+  PC          inside mmc3.s?   nearest symbol
+  $E580      yes             mmc3_set_bank
+  $E586      yes             mmc3_set_bank
 
-  writes bypassing the mapper module: 0
-  select writes always paired with a data write: True  (347 vs 347)
+  writes bypassing the mapper module  0
+  select writes paired with data      True  (347 vs 347)
 
   VERDICT: EVERY MAPPER WRITE CAME FROM THE MAPPER MODULE

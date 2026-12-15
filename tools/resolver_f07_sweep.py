@@ -29,6 +29,15 @@ SCRATCH = str(pathlib.Path(REPO).parent)
 os.chdir(REPO); sys.path.insert(0, REPO + "/tests")
 import support
 
+# **THE REGISTRY IS `tools/run_resolver_controls.py` AND THIS LIST IS
+# CROSS-CHECKED AGAINST IT.** The two tables have different shapes -- the
+# registry names `unittest -k` selections for the gate's anchor validation,
+# this one names the probe each control is measured by -- so they are not
+# merged. What is NOT acceptable is two inventories that can silently diverge,
+# which is the defect that cost this project four times over (the palette
+# oracle, `tile_path`, `bench_labels`, the exhaustive sampler). The assertion
+# below fails loudly the moment one list gains or loses a control the other
+# does not.
 CONTROLS = [
  ("NC-A02", "break_resolve_double_apply.py",
   "HP is applied exactly once per entry", "damage"),
@@ -53,6 +62,34 @@ CONTROLS = [
  ("NC-A12", "break_resolve_cost_twice.py",
   "the cost is paid exactly once", "cost"),
 ]
+_here = {script for _i, script, _inv, _k in CONTROLS}
+try:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    from run_resolver_controls import CONTROLS as _REGISTRY, RETIRED as _RET
+    _registered = ({p for p, _t, _mf, _mp in _REGISTRY.values()}
+                   | {v[0] for v in _RET.values()})
+    # **SUBSET, NOT EQUALITY, AND THE FIRST RUN TAUGHT ME THE DIFFERENCE.**
+    # Equality failed at once on `break_resolve_raw_target.py`, which IS
+    # registered and has no sweep probe -- NC-A01 was measured separately in
+    # 023-C and its oracle now lives in the suite. The relation that must
+    # hold is: every control this sweep runs is REGISTERED, so the gate
+    # anchor-checks it. The registry may legitimately contain more.
+    _unregistered = _here - _registered
+    if _unregistered:
+        raise SystemExit(
+            "THIS SWEEP RUNS CONTROLS THAT THE REGISTRY DOES NOT NAME, so "
+            "nothing anchor-checks them:\n"
+            f"  {sorted(_unregistered)}\n"
+            "Add them to tools/run_resolver_controls.py, which is the "
+            "authority and is parsed by HostPythonDriverControlAnchors.")
+    _only_registered = _registered - _here
+    if _only_registered:
+        print("NOTE: registered but not measured by a probe here, because "
+              "their oracles are suite tests: "
+              + ", ".join(sorted(_only_registered)))
+except ImportError as exc:                      # pragma: no cover
+    raise SystemExit(f"the control registry could not be imported: {exc}")
+
 LIVE, ALIVE, DEFEND, ACTED = 0x01, 0x04, 0x08, 0x10
 AF_MISSED, AF_CRIT, AF_APPLIED = 0x01, 0x02, 0x10
 RES = []
@@ -490,7 +527,12 @@ print("F07 -- ASSEMBLED NEGATIVE-CONTROL SWEEP")
 print("=" * 74)
 for ident, script, inv, kind in CONTROLS:
     if ONLY and ident not in ONLY: continue
-    wt = f"{}/.nc-{}".format(SCRATCH, ident.lower())
+    # A UNIQUE WORKTREE PER CONTROL, BESIDE the repository and never
+    # inside it. An earlier path-rewrite pass mangled this into
+    # `f"{}/.nc-{}".format(...)`, which is not a valid f-string -- the
+    # file would not even parse, and the measurement set reported the
+    # tool as producing nothing rather than as broken.
+    wt = f"{SCRATCH}/.nc-{ident.lower()}"
     print("=" * 74); print(f"{ident}  {script}"); print("=" * 74)
     print(f"  1. EXACT MUTATION      tools/{script}")
     print(f"  2. INTENDED INVARIANT  {inv}")

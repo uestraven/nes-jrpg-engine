@@ -24,7 +24,10 @@ SCRATCH = str(pathlib.Path(REPO).parent)
 import os; os.chdir(REPO); sys.path.insert(0, REPO + "/tests")
 import support
 
-W = "{SCRATCH}/.nc-raw/build/"
+# A PLACEHOLDER IN A NON-f-STRING IS JUST TEXT. The path-rewrite pass
+# substituted `{SCRATCH}` into a plain string literal, so this opened a
+# file called "{SCRATCH}/.nc-raw/build/..." and reported FileNotFound.
+W = f"{SCRATCH}/.nc-raw/build/"
 
 def session(prefix):
     class R(support.BattleSession):

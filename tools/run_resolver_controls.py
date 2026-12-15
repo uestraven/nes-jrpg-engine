@@ -18,6 +18,15 @@ required". Two M2-D controls were reported as discriminating while running
 zero tests. A second copy of that logic is the same defect as a second copy of
 an oracle, which this project has paid for four times.
 
+**THIS TABLE IS THE AUTHORITY, AND `tools/resolver_f07_sweep.py` CROSS-CHECKS
+AGAINST IT.** The two have different shapes -- this one names `unittest -k`
+selections so the gate can anchor-check them, the sweep names the probe each
+control is measured by -- so they are deliberately not merged. The sweep
+refuses to run any control this table does not name, and prints the ones this
+table names that it does not measure (NC-A01's oracle is a suite test, not a
+sweep probe). An equality check was tried first and failed immediately on
+exactly that asymmetry.
+
 **WHY THE ORACLES ARE NOW IN THE SUITE.** Before 023-D the resolver was
 fixture-only and its oracles lived in the sweep's own probes, so no control
 could name a test. Adoption put `combat_resolve.s` in `WORLD_OWN`, so the
