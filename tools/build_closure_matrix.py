@@ -24,7 +24,16 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parent.parent
 DOCS = REPO / "docs" / "milestones"
 
-ROM = "943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b"
+ROM = "7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b"
+#: the artifact each family's evidence was actually executed against, because
+#: stating one ROM for every family would misattribute retained evidence
+FAMILY_ARTIFACT = {
+    "I": "943ca552… (pre-correction M2-F.2)",
+    "QF": "943ca552… (pre-correction M2-F.2)",
+    "RC": "943ca552… (accounting correction)",
+    "PR": "a2bb55d3… (R3)",
+    "HL": "7294e369… (R4); HL01 against a2bb55d3…",
+}
 PREV = "4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85"
 
 #: Executive validation, as submitted. Recorded, never executed here.
@@ -41,7 +50,7 @@ def rows(doc, prefix, count):
     """Pull `| <ID> | ... | VERDICT |` rows out of a report's table."""
     text = (DOCS / doc).read_text()
     pat = re.compile(r"^\|\s*(" + prefix + r"\d{2})\s*\|(.*?)\|\s*"
-                     r"\*{0,2}(PASS|FAIL|BLOCKED)\*{0,2}\s*\|", re.M)
+                     r"\*{0,2}(PASS|FAIL|BLOCKED|REPRODUCED)\*{0,2}\s*\|", re.M)
     found = {m.group(1): m.group(3) for m in pat.finditer(text)}
     expected = [f"{prefix}{i:02d}" for i in range(1, count + 1)]
     missing = [i for i in expected if i not in found]
@@ -163,7 +172,18 @@ def main():
               "three are class N"),
         ("M2F2_RNG_ACCOUNTING_CORRECTION.md", "RC", 14,
          "RC01–RC14 — accounting correction qualification",
-         "N", "executed wholly against the corrected artifact"),
+         "H", "executed against `943ca552…`; retained, and NOT relabelled as "
+              "R4 execution. Its module-level RNG and scheduler halves were "
+              "re-executed on R4 (5/5 and 12/12)"),
+        ("M2F2_PRESENTATION_REFINEMENT.md", "PR", 14,
+         "PR01–PR14 — presentation refinement qualification",
+         "H", "executed against `a2bb55d3…` (R3); retained. `bt_compose` is "
+              "untouched by the highlight correction, so the resting-position "
+              "and playback findings carry to R4"),
+        ("M2F2_HIGHLIGHT_CORRECTION.md", "HL", 19,
+         "HL01–HL19 — highlight ownership qualification",
+         "N", "executed against R4 `7294e369…`, except HL01 which is the "
+              "REPRODUCTION against R3 and is labelled as such"),
     ):
         found, missing = rows(doc, prefix, count)
         counts = {}
@@ -175,9 +195,9 @@ def main():
         print(f"|---|---|")
         print(f"| rows found | **{len(found)} of {count}** |")
         print(f"| missing | **{len(missing)}** {missing if missing else ''} |")
-        for v in ("PASS", "FAIL", "BLOCKED"):
+        for v in ("PASS", "FAIL", "BLOCKED", "REPRODUCED"):
             print(f"| {v} | **{counts.get(v, 0)}** |")
-        print(f"| artifact | `943ca552…` |")
+        print(f"| artifact | {FAMILY_ARTIFACT.get(prefix, '`' + ROM[:8] + '…`')} |")
         print(f"| source | `{doc}` |")
         print(f"| evidence class | **{cls}** — {note} |")
         print()
@@ -280,17 +300,25 @@ def main():
     print()
     print("| criterion | result | artifact | class |")
     print("|---|---|---|---|")
-    print("| complete regression gate | **1,432 / 1,432 PASS** — zero "
+    print("| complete regression gate | **1,437 / 1,437 PASS** — zero "
           "failures, errors, skips, expected failures, unexpected successes, "
           "missing, duplicated, unexpected identities and nonterminal "
-          "outcomes; all six artifacts unchanged | `943ca552…` | **N** |")
+          "outcomes; all six artifacts unchanged | `7294e369…` | **N** |")
     print("| independent Mesen qualification | **1,181 checks, 0 failures** "
           "across `world-overlay` 58, `world-battle` 189, `world-combat` 934, "
-          "all authentic | `943ca552…` | **N** |")
-    print("| Executive functional validation | **13 / 13 PASS, no "
-          "observations** | the file at the delivered path, provenance "
-          "reconciled in `A_provenance.txt` | **EV** |")
-    print("| technical production acceptance | granted | `943ca552…` | **HQ** |")
+          "all authentic | `7294e369…` | **N** |")
+    print("| candidate checksum verification | **94 / 94 PASS**, 0 "
+          "mismatches, 0 unlisted; `PACKAGE.json` and `README.md` both "
+          "covered | `release-m2f2-candidate-r4/` | **N** |")
+    print("| Executive functional validation, M2-F.2 | **13 / 13 PASS, no "
+          "observations** | `943ca552…`, the file at the delivered path | "
+          "**EV** |")
+    print("| Executive validation, R3 | **6 / 7 -- EV-R02 FAIL**, retained "
+          "and not overwritten | `a2bb55d3…` | **EV** |")
+    print("| **focused Executive revalidation, R4** | **7 / 7 PASS -- "
+          "Approved** (EV-H01...EV-H07) | `7294e369…` | **EV** |")
+    print("| defect M2F2-PRES-001 | **CLOSED** | `7294e369…` | **HQ** |")
+    print("| technical production acceptance | granted | `7294e369…` | **HQ** |")
     print()
     print("### Executive validation, item by item, as submitted")
     print()

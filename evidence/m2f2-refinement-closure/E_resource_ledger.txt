@@ -1,0 +1,43 @@
+E -- FINAL RESOURCE AND EXECUTION LEDGER (022-E.11 §7)
+==========================================================================
+
+  Re-derived from the ACCEPTED R4 link. No figure is restated.
+  ROM 7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+
+    resource                 ratified   measured
+    Bank 4                     2750       2750   ok
+    Bank 5                     1562       1562   ok
+    Bank 63 world code         4305       4305   ok
+    Cumulative fixed-bank        78         78   ok
+    Fixed-bank ceiling             83   -- 5 protected bytes UNSPENT
+    Net recovered bank-4 capacity  23         23   ok
+
+    ZEROPAGE        166
+    BSS             694
+    committed      1628 of 2048
+    unallocated     420   (20.5%)
+    M1-D.0 reservation: 512 bytes, of which 105 drawn (assignment 019 §3 approves up to 124)
+    unreserved surplus         13   (§3: must stay 13)
+    VERDICT: HELD -- the draw is authorised and the surplus is intact
+      combat overlay            235 of 288, surplus 53
+
+    every ratified figure matches: True
+
+  RETAINED R4 TIMING MEASUREMENTS, all measured on this artifact
+    worst sampled ACTIVE frame            11,539 cycles
+    remaining sampled active margin       18,241 cycles
+    maximum bank-5 invocation              2,975 cycles
+    maximum sampled presentation call        332 cycles
+    stack high-water                      23 of 256 bytes
+    VRAM queue high-water                 66 of 84 bytes, at NMI entry
+    far-call nesting depth                     1
+    maximum far calls per video frame          2  (0 frames above the bound)
+    missed deadlines                           0
+    water-vblank minimum                     109 cycles
+    rendering-enabled writes outside vblank    0  of 1,308
+    one scene call per logical iteration   QUALIFIED -- 599 iterations,
+                                           all four classes
+    water-vblank escalation threshold        100 cycles, RETAINED
+
+  **NO MEASURED MARGIN IS DISCRETIONARY EXECUTION AUTHORIZATION**, and the
+  23 recovered bank-4 bytes are preserved without reallocation.

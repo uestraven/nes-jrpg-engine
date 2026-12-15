@@ -1,6 +1,6 @@
 # M2-F.2 — consolidated acceptance record
 
-**Artifact: `943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b`** (production-source revision `57c52aa83a7760ae4b841c4df23a2ddd67ea6adf`). Every disposition below is stated against THAT artifact, and every row says which kind of evidence it rests on.
+**Artifact: `7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b`** (production-source revision `57c52aa83a7760ae4b841c4df23a2ddd67ea6adf`). Every disposition below is stated against THAT artifact, and every row says which kind of evidence it rests on.
 
 Evidence classes: **N** newly executed against the corrected artifact · **H** retained historical evidence against its predecessor `4e186eeb…` · **M** independent managerial inspection · **HQ** Headquarters acceptance decision · **EV** Executive validation.
 
@@ -31,7 +31,8 @@ Evidence classes: **N** newly executed against the corrected artifact · **H** r
 | PASS | **42** |
 | FAIL | **0** |
 | BLOCKED | **0** |
-| artifact | `943ca552…` |
+| REPRODUCED | **0** |
+| artifact | 943ca552… (pre-correction M2-F.2) |
 | source | `M2F2_PRODUCTION_IMPLEMENTATION.md` |
 | evidence class | **H** — I09 corrected by 022-E.3-R2 and re-established on the corrected artifact (class N for that row) |
 
@@ -93,7 +94,8 @@ Evidence classes: **N** newly executed against the corrected artifact · **H** r
 | PASS | **18** |
 | FAIL | **0** |
 | BLOCKED | **0** |
-| artifact | `943ca552…` |
+| REPRODUCED | **0** |
+| artifact | 943ca552… (pre-correction M2-F.2) |
 | source | `M2F2_PRODUCTION_QUALIFICATION.md` |
 | evidence class | **H** — QF03 resolved by 022-E.3-R, QF05/QF16 by 022-E.3-R2; those three are class N |
 
@@ -131,30 +133,106 @@ Evidence classes: **N** newly executed against the corrected artifact · **H** r
 | PASS | **14** |
 | FAIL | **0** |
 | BLOCKED | **0** |
-| artifact | `943ca552…` |
+| REPRODUCED | **0** |
+| artifact | 943ca552… (accounting correction) |
 | source | `M2F2_RNG_ACCOUNTING_CORRECTION.md` |
-| evidence class | **N** — executed wholly against the corrected artifact |
+| evidence class | **H** — executed against `943ca552…`; retained, and NOT relabelled as R4 execution. Its module-level RNG and scheduler halves were re-executed on R4 (5/5 and 12/12) |
 
 ### RC01–RC14 — accounting correction qualification — criterion level
 
 | ID | requirement, as recorded | disposition | class |
 |---|---|---|---|
-| RC01 | an eight-combatant round advances the counter by 16 | **PASS** | N |
-| RC02 | smaller and sparse populations advance by twice the participating population | **PASS** | N |
-| RC03 | rejected raw draws do not increment | **PASS** | N |
-| RC04 | retry-budget exhaustion does not falsely complete a sample | **PASS** | N |
-| RC05 | resumed sampling increments exactly once on completion | **PASS** | N |
-| RC06 | correct modulo-256 wrapping | **PASS** | N |
-| RC07 | an empty-population hold consumes no samples | **PASS** | N |
-| RC08 | presentation, navigation and cancellation consume no independent samples | **PASS** | N |
-| RC09 | environment maintenance preserves the counter | **PASS** | N |
-| RC10 | entry and formation replacement preserve approved lifetime semantics | **PASS** | N |
-| RC11 | controlled-seed RNG, initiative, tie and ordering equivalence | **PASS** | N |
-| RC12 | counter-maintenance removal discriminates the original defect | **PASS** | N |
-| RC13 | resource and affected execution invariants remain satisfied | **PASS** | N |
-| RC14 | the corrected independent-emulator harness verifies runtime accounting | **PASS** | N |
+| RC01 | an eight-combatant round advances the counter by 16 | **PASS** | H |
+| RC02 | smaller and sparse populations advance by twice the participating population | **PASS** | H |
+| RC03 | rejected raw draws do not increment | **PASS** | H |
+| RC04 | retry-budget exhaustion does not falsely complete a sample | **PASS** | H |
+| RC05 | resumed sampling increments exactly once on completion | **PASS** | H |
+| RC06 | correct modulo-256 wrapping | **PASS** | H |
+| RC07 | an empty-population hold consumes no samples | **PASS** | H |
+| RC08 | presentation, navigation and cancellation consume no independent samples | **PASS** | H |
+| RC09 | environment maintenance preserves the counter | **PASS** | H |
+| RC10 | entry and formation replacement preserve approved lifetime semantics | **PASS** | H |
+| RC11 | controlled-seed RNG, initiative, tie and ordering equivalence | **PASS** | H |
+| RC12 | counter-maintenance removal discriminates the original defect | **PASS** | H |
+| RC13 | resource and affected execution invariants remain satisfied | **PASS** | H |
+| RC14 | the corrected independent-emulator harness verifies runtime accounting | **PASS** | H |
 
-*14 of 14 rows; source `M2F2_RNG_ACCOUNTING_CORRECTION.md`; executed wholly against the corrected artifact.*
+*14 of 14 rows; source `M2F2_RNG_ACCOUNTING_CORRECTION.md`; executed against `943ca552…`; retained, and NOT relabelled as R4 execution. Its module-level RNG and scheduler halves were re-executed on R4 (5/5 and 12/12).*
+
+## PR01–PR14 — presentation refinement qualification
+
+| | |
+|---|---|
+| rows found | **14 of 14** |
+| missing | **0**  |
+| PASS | **14** |
+| FAIL | **0** |
+| BLOCKED | **0** |
+| REPRODUCED | **0** |
+| artifact | a2bb55d3… (R3) |
+| source | `M2F2_PRESENTATION_REFINEMENT.md` |
+| evidence class | **H** — executed against `a2bb55d3…` (R3); retained. `bt_compose` is untouched by the highlight correction, so the resting-position and playback findings carry to R4 |
+
+### PR01–PR14 — presentation refinement qualification — criterion level
+
+| ID | requirement, as recorded | disposition | class |
+|---|---|---|---|
+| PR01 | the active actor rests at its authored position during command selection | **PASS** | H |
+| PR02 | inactive members retain their authored positions | **PASS** | H |
+| PR03 | the name highlight is unchanged | **PASS** | H |
+| PR04 | a natural transfer introduces no displacement | **PASS** | H |
+| PR05 | ability and target selection remain visually correct | **PASS** | H |
+| PR06 | cancellation preserves ownership and position | **PASS** | H |
+| PR07 | playback animation is unchanged | **PASS** | H |
+| PR08 | resting positions restored after playback | **PASS** | H |
+| PR09 | successive rounds and repeated actors behave correctly | **PASS** | H |
+| PR10 | environment and formation diagnostics remain correct | **PASS** | H |
+| PR11 | initiative, RNG accounting and scheduler behaviour unchanged | **PASS** | H |
+| PR12 | the complete protected regression inventory passes | **PASS** | H |
+| PR13 | resource limits and affected execution invariants satisfied | **PASS** | H |
+| PR14 | the revised ROM is reproducible and separately identified | **PASS** | H |
+
+*14 of 14 rows; source `M2F2_PRESENTATION_REFINEMENT.md`; executed against `a2bb55d3…` (R3); retained. `bt_compose` is untouched by the highlight correction, so the resting-position and playback findings carry to R4.*
+
+## HL01–HL19 — highlight ownership qualification
+
+| | |
+|---|---|
+| rows found | **19 of 19** |
+| missing | **0**  |
+| PASS | **18** |
+| FAIL | **0** |
+| BLOCKED | **0** |
+| REPRODUCED | **1** |
+| artifact | 7294e369… (R4); HL01 against a2bb55d3… |
+| source | `M2F2_HIGHLIGHT_CORRECTION.md` |
+| evidence class | **N** — executed against R4 `7294e369…`, except HL01 which is the REPRODUCTION against R3 and is labelled as such |
+
+### HL01–HL19 — highlight ownership qualification — criterion level
+
+| ID | requirement, as recorded | disposition | class |
+|---|---|---|---|
+| HL01 | reproduce the premature highlight against R3 | **PASS** | N |
+| HL03 | slot zero winning initiative produces the correct highlight | **PASS** | N |
+| HL04 | a nonzero slot wins with no initial slot-0 flash | **PASS** | N |
+| HL05 | enemy-first initiative introduces no false party highlight | **PASS** | N |
+| HL06 | sparse party populations retain correct ownership | **PASS** | N |
+| HL07 | empty-population holds remain unhighlighted | **PASS** | N |
+| HL08 | natural transfers highlight the correct member | **PASS** | N |
+| HL09 | successive rounds and repeated actors retain correct highlighting | **PASS** | N |
+| HL10 | command, ability and target selection remain correct | **PASS** | N |
+| HL11 | cancellation preserves ownership and presentation | **PASS** | N |
+| HL12 | playback and resting positions remain correct | **PASS** | N |
+| HL13 | environment-only maintenance preserves valid presentation | **PASS** | N |
+| HL14 | formation replacement invalidates obsolete highlighting and establishes fresh valid presentation | **PASS** | N |
+| HL15 | battle exit and exploration restoration remain correct | **PASS** | N |
+| HL16 | a negative control restoring premature highlighting is discriminating | **PASS** | N |
+| HL17 | the complete protected regression inventory passes | **PASS** | N |
+| HL18 | resource, execution and timing requirements remain satisfied | **PASS** | N |
+| HL19 | the revised artifact is separately identified and reproducible | **PASS** | N |
+
+**ROW EXPANSION INCOMPLETE: 18 of 19.**
+*18 of 19 rows; source `M2F2_HIGHLIGHT_CORRECTION.md`; executed against R4 `7294e369…`, except HL01 which is the REPRODUCTION against R3 and is labelled as such.*
 
 ## NC01–NC29 — negative-control objectives
 
@@ -236,10 +314,14 @@ Each of the eleven supplemental production controls, individually, plus RC12. Di
 
 | criterion | result | artifact | class |
 |---|---|---|---|
-| complete regression gate | **1,432 / 1,432 PASS** — zero failures, errors, skips, expected failures, unexpected successes, missing, duplicated, unexpected identities and nonterminal outcomes; all six artifacts unchanged | `943ca552…` | **N** |
-| independent Mesen qualification | **1,181 checks, 0 failures** across `world-overlay` 58, `world-battle` 189, `world-combat` 934, all authentic | `943ca552…` | **N** |
-| Executive functional validation | **13 / 13 PASS, no observations** | the file at the delivered path, provenance reconciled in `A_provenance.txt` | **EV** |
-| technical production acceptance | granted | `943ca552…` | **HQ** |
+| complete regression gate | **1,437 / 1,437 PASS** — zero failures, errors, skips, expected failures, unexpected successes, missing, duplicated, unexpected identities and nonterminal outcomes; all six artifacts unchanged | `7294e369…` | **N** |
+| independent Mesen qualification | **1,181 checks, 0 failures** across `world-overlay` 58, `world-battle` 189, `world-combat` 934, all authentic | `7294e369…` | **N** |
+| candidate checksum verification | **94 / 94 PASS**, 0 mismatches, 0 unlisted; `PACKAGE.json` and `README.md` both covered | `release-m2f2-candidate-r4/` | **N** |
+| Executive functional validation, M2-F.2 | **13 / 13 PASS, no observations** | `943ca552…`, the file at the delivered path | **EV** |
+| Executive validation, R3 | **6 / 7 -- EV-R02 FAIL**, retained and not overwritten | `a2bb55d3…` | **EV** |
+| **focused Executive revalidation, R4** | **7 / 7 PASS -- Approved** (EV-H01...EV-H07) | `7294e369…` | **EV** |
+| defect M2F2-PRES-001 | **CLOSED** | `7294e369…` | **HQ** |
+| technical production acceptance | granted | `7294e369…` | **HQ** |
 
 ### Executive validation, item by item, as submitted
 
