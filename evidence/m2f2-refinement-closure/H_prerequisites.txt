@@ -1,0 +1,65 @@
+H -- PRE-INTEGRATION PREREQUISITES (022-E.11 §10)
+==========================================================================
+
+  closure revision  2947bf36af5b350bbe3041a76ce08aead9bbdcdc
+  accepted ROM      7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+
+  Measured BEFORE this file was written, so the check could not observe its
+  own output as an unclean working tree -- the first attempt did exactly that
+  and reported itself as a failure. §12 re-verifies cleanliness after the
+  commit.
+
+   1. PASS  working tree clean
+      no uncommitted or untracked paths
+   2. PASS  branch and closure revision
+      m2f-combatant-state at 2947bf36af5b350bbe3041a76ce08aead9bbdcdc
+   3. PASS  accepted R4 production ROM present and unchanged
+      7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+   4. PASS  production-source revision reachable
+      72438934c95220f87a0f22f3bea8cc2ce11dbcf0 is an ancestor of HEAD; no production source has changed since
+   5. PASS  local main fast-forwardable, zero merge commits
+      main 0be57e5ffad52dc88ae0befd5e9a1c658915fdb5
+      31 commits ahead, 0 to rewind, 0 merge commits in the range
+   6. PASS  existing stage tag m2f1-complete preserved
+      annotated tag object 4d726790969f6bbabcb6d44a2007efcdb1fe5830
+      peels to commit 21c4c7113719a65245d8d98846958edfb3e443f3
+   7. PASS  existing stage tag m2f2-complete preserved
+      annotated tag object 5751ce7523330320042f995f94c8f2dfb465bfae
+      peels to commit 0be57e5ffad52dc88ae0befd5e9a1c658915fdb5
+   8. PASS  m2f2-r1-complete does not yet exist
+      absent -- no tag to overwrite
+   9. PASS  every historical release package present and clean
+      13 packages, all tracked and matching the index:
+      release
+      release-demo
+      release-engine
+      release-m2d
+      release-m2e
+      release-m2f-candidates
+      release-m2f1-candidate
+      release-m2f2
+      release-m2f2-candidate
+      release-m2f2-candidate-r2
+      release-m2f2-candidate-r3
+      release-m2f2-candidate-r4
+      release-m2f2-r1
+  10. PASS  publication authorization gate refuses this revision
+      REFUSED: publication of HEAD to (unnamed ref) is not authorized.
+        docs/PUBLICATION_AUTHORIZATION.md does not name that revision beside an
+        authorizing assignment. Publication is reserved to Headquarters;
+        obtain authorization and record it there before pushing.
+
+  ALL TEN PREREQUISITES: SATISFIED
+
+  TAG OBJECTS AND PEELED TARGETS, recorded as §10 requires
+    (a tag object's own id is not the revision it names; both are recorded
+     so a later reader can tell an annotated tag from a lightweight one)
+    m2f1-complete      tag object 4d726790969f6bbabcb6d44a2007efcdb1fe5830
+                       -> commit    21c4c7113719a65245d8d98846958edfb3e443f3
+    m2f2-complete      tag object 5751ce7523330320042f995f94c8f2dfb465bfae
+                       -> commit    0be57e5ffad52dc88ae0befd5e9a1c658915fdb5
+
+  PRESERVED REMOTE REVISIONS, recorded at Headquarters' direction (§11)
+    refs/heads/main                 e1b17584b4de61463b1fab829e3db07bc40af694
+    refs/heads/m2f-combatant-state  275a771427fd6c2880f5ed6cdfd3ca83469f777e
+    Neither is altered by this assignment. No publication is performed.

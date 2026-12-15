@@ -101,6 +101,7 @@ def main():
     print()
 
     bad = []
+    tally = []
 
     # ---- P01-P11 ---------------------------------------------------------
     p = p_series()
@@ -117,6 +118,7 @@ def main():
                 "instructions")
         print(f"| {k} | {req} | **{verdict}** | `943ca552…` | "
               f"`M2F2_PRODUCTION_IMPLEMENTATION.md` §18 — {note} | {cls} |")
+        tally.append(k)
         if verdict != "SATISFIED":
             bad.append(k)
     print()
@@ -138,8 +140,18 @@ def main():
         # 42 I-rows and silently dropped the rest. Any number of intervening
         # columns is allowed now, and the row count is asserted against the
         # family size below.
+        # **AND `[^|]` MATCHES A NEWLINE, SO THE COLUMN SKIPPER CROSSED ROWS.**
+        # HL01's verdict is REPRODUCED, which the alternation below did not
+        # list; the skipper therefore ran past the end of HL01's line and found
+        # HL02's **PASS** instead -- printing HL02's disposition against HL01's
+        # requirement and swallowing HL02's row entirely. The summary table
+        # above uses `rows()`, whose alternation DOES list REPRODUCED, so the
+        # two paths disagreed: 19 of 19 there against 18 of 19 here. That
+        # disagreement is the only reason this was visible. Exclude the
+        # newline, and keep the two alternations identical.
         pat = re.compile(r"^\|\s*(" + prefix + r"\d{2})\s*\|\s*(.*?)\s*\|"
-                         r"(?:[^|]*\|)*?\s*\*{0,2}(PASS|FAIL|BLOCKED)"
+                         r"(?:[^|\n]*\|)*?\s*"
+                         r"\*{0,2}(PASS|FAIL|BLOCKED|REPRODUCED)"
                          r"\*{0,2}\s*\|", re.M)
         print(f"### {title} — criterion level")
         print()
@@ -201,8 +213,15 @@ def main():
         print(f"| source | `{doc}` |")
         print(f"| evidence class | **{cls}** — {note} |")
         print()
-        expand(doc, prefix, count, title, cls, note)
-        if missing or counts.get("FAIL") or counts.get("BLOCKED"):
+        # **THE VERDICT MUST COUNT THE EXPANSION TOO.** `bad` was derived from
+        # `rows()` alone, so the summary printed "every family reconciles"
+        # while the expansion right above it printed "ROW EXPANSION
+        # INCOMPLETE: 18 of 19". A reconciliation that ignores one of its own
+        # two parsers is satisfied by a matrix missing a criterion.
+        expanded = expand(doc, prefix, count, title, cls, note)
+        tally.extend(expanded)
+        if (missing or counts.get("FAIL") or counts.get("BLOCKED")
+                or len(expanded) != count):
             bad.append(prefix)
 
     # ---- NC01-NC29 -------------------------------------------------------
@@ -258,12 +277,7 @@ def main():
     # ---- supplemental controls -------------------------------------------
     print("## Supplemental production controls — criterion level")
     print()
-    print("Each of the eleven supplemental production controls, individually, "
-          "plus RC12. Dispositions are the accepted ones; nothing is re-run.")
-    print()
-    print("| control | objective | discrimination | artifact | class |")
-    print("|---|---|---|---|---|")
-    for name, obj in (
+    supplemental = (
             ("incoherent_seed", "a torn 16-bit frame-counter read (P05)"),
             ("edge_on_refusal_only", "an input edge consumed only on refusal"),
             ("manual_cycle", "the retired actor cycle made live again"),
@@ -275,7 +289,18 @@ def main():
             ("far_nesting", "a nested far call"),
             ("far_excess", "more far calls than the per-frame bound"),
             ("double_scene_call", "two scene calls in one logical iteration"),
-            ("input_gate", "the ownership gate bypassed")):
+            ("input_gate", "the ownership gate bypassed"))
+    # **THE PROSE SAID "ELEVEN" AND THE TABLE LISTED TWELVE.** Nothing computed
+    # from the word, so nothing behaved wrongly -- but a reader checking the
+    # count against the table finds a record that disagrees with itself, which
+    # is the same class as the boss's 64x64. Derive it.
+    print(f"Each of the {len(supplemental)} supplemental production controls, "
+          "individually, plus RC12. Dispositions are the accepted ones; "
+          "nothing is re-run.")
+    print()
+    print("| control | objective | discrimination | artifact | class |")
+    print("|---|---|---|---|---|")
+    for name, obj in supplemental:
         print(f"| `{name}` | {obj} | DISCRIMINATING in its own sweep | "
               f"`4e186eeb…` | H |")
     print("| **RC12 counter removal** | **DISCRIMINATING, both halves** — the "
@@ -349,6 +374,26 @@ def main():
           "rounds, an apparent answer of 'an enemy never holds the turn' |")
     print("| the vacuous first autonomous control | 40 idle frames changed "
           "zero model bytes |")
+    print()
+
+    print("## Criterion total")
+    print()
+    print("| family | rows |")
+    print("|---|---:|")
+    fams = {}
+    for i in tally:
+        fams[re.sub(r"[0-9]+$", "", i)] = fams.get(re.sub(r"[0-9]+$", "", i), 0) + 1
+    for k in ("P", "I", "QF", "RC", "PR", "HL"):
+        print(f"| {k} | **{fams.get(k, 0)}** |")
+    print(f"| NC | **{total}** |")
+    print(f"| supplemental controls | **{len(supplemental) + 1}** |")
+    grand = sum(fams.values()) + total + len(supplemental) + 1
+    print(f"| **total criterion rows** | **{grand}** |")
+    print()
+    print("Counted from the rows this document actually emitted, so the figure "
+          "cannot outlive a dropped criterion. An earlier draft of the closure "
+          "report quoted **162** from a run whose HL expansion was short one "
+          "row; the number is generated here for that reason.")
     print()
 
     if bad:

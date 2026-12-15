@@ -212,7 +212,8 @@ Evidence classes: **N** newly executed against the corrected artifact · **H** r
 
 | ID | requirement, as recorded | disposition | class |
 |---|---|---|---|
-| HL01 | reproduce the premature highlight against R3 | **PASS** | N |
+| HL01 | reproduce the premature highlight against R3 | **REPRODUCED** | N |
+| HL02 | the initial visible composition contains no highlighted member before ownership | **PASS** | N |
 | HL03 | slot zero winning initiative produces the correct highlight | **PASS** | N |
 | HL04 | a nonzero slot wins with no initial slot-0 flash | **PASS** | N |
 | HL05 | enemy-first initiative introduces no false party highlight | **PASS** | N |
@@ -231,8 +232,7 @@ Evidence classes: **N** newly executed against the corrected artifact · **H** r
 | HL18 | resource, execution and timing requirements remain satisfied | **PASS** | N |
 | HL19 | the revised artifact is separately identified and reproducible | **PASS** | N |
 
-**ROW EXPANSION INCOMPLETE: 18 of 19.**
-*18 of 19 rows; source `M2F2_HIGHLIGHT_CORRECTION.md`; executed against R4 `7294e369…`, except HL01 which is the REPRODUCTION against R3 and is labelled as such.*
+*19 of 19 rows; source `M2F2_HIGHLIGHT_CORRECTION.md`; executed against R4 `7294e369…`, except HL01 which is the REPRODUCTION against R3 and is labelled as such.*
 
 ## NC01–NC29 — negative-control objectives
 
@@ -288,7 +288,7 @@ Evidence class **H** for the objectives whose sweeps ran against `4e186eeb…`, 
 
 ## Supplemental production controls — criterion level
 
-Each of the eleven supplemental production controls, individually, plus RC12. Dispositions are the accepted ones; nothing is re-run.
+Each of the 12 supplemental production controls, individually, plus RC12. Dispositions are the accepted ones; nothing is re-run.
 
 | control | objective | discrimination | artifact | class |
 |---|---|---|---|---|
@@ -352,5 +352,21 @@ Each of the eleven supplemental production controls, individually, plus RC12. Di
 | the 022-E.3-R2 first gate: **2 host records failed** | neither was a production defect; both records were corrected rather than relaxed |
 | the vacuous first enemy-turn measurement | 1,800 frames, zero rounds, an apparent answer of 'an enemy never holds the turn' |
 | the vacuous first autonomous control | 40 idle frames changed zero model bytes |
+
+## Criterion total
+
+| family | rows |
+|---|---:|
+| P | **11** |
+| I | **42** |
+| QF | **18** |
+| RC | **14** |
+| PR | **14** |
+| HL | **19** |
+| NC | **29** |
+| supplemental controls | **13** |
+| **total criterion rows** | **160** |
+
+Counted from the rows this document actually emitted, so the figure cannot outlive a dropped criterion. An earlier draft of the closure report quoted **162** from a run whose HL expansion was short one row; the number is generated here for that reason.
 
 **Every family reconciles: no missing identifier, no FAIL and no BLOCKED disposition anywhere in the consolidated record.**
