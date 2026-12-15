@@ -59,3 +59,83 @@ python3 -I tools/make_manifest.py --config config/rom.json --rom build/m0-diagno
     --ca65 /home/paulcoh/.local/cc65-2.19/bin/ca65 --ld65 /home/paulcoh/.local/cc65-2.19/bin/ld65
 unset JRPG_QUICK; python3 -I tools/gate_runner.py \
     --workers 4 --outdir build/gate-parallel
+==============================================================================
+PARALLEL QUALIFICATION GATE
+==============================================================================
+ROM SHA-256 before : a2bb55d30ff5a2fdf7ab83d89e368ee8b8a7a334a6fa4ce6ce559a9f89e5838b
+inventory          : 1432 tests, discovered
+long runs          : 6 (one per worker, from the skip_if_quick guard)
+                     test_emulated_world.EmulatedWorldStability.test_ten_minutes_of_streaming_leaves_every_invariant_intact
+                     test_emulated_world.EmulatedEntityStability.test_the_qualified_two_npc_workload_sustains_the_full_run
+                     test_emulated_world.EmulatedMovingEntityStability.test_the_moving_eight_active_workload_sustains_the_full_run
+                     test_host_world.HostRunTiers.test_the_guard_is_inert_without_the_environment_variable
+                     test_host_world.HostRunTiers.test_every_long_run_is_behind_the_guard
+                     test_host_world.HostRunTiers.test_the_named_long_runs_all_exist
+workers            : 4 on 8 available CPUs
+  worker 0:  358 tests, including 2 long run(s)
+  worker 1:  358 tests, including 2 long run(s)
+  worker 2:  358 tests, including 1 long run(s)
+  worker 3:  358 tests, including 1 long run(s)
+partition          : validated -- every test scheduled exactly once
+
+==============================================================================
+WORKER RESULTS
+==============================================================================
+  worker  exit  tests   pass  fail  err  skip  xfail   seconds  result
+  (seconds is each worker's OWN measurement, from its result file)
+       0     0    358    358     0    0     0      0    1749.6  ok
+       1     0    358    358     0    0     0      0    2020.7  ok
+       2     0    358    358     0    0     0      0    1848.8  ok
+       3     0    358    358     0    0     0      0    1161.3  ok
+
+==============================================================================
+INVENTORY RECONCILIATION
+==============================================================================
+  expected (discovered)      1432
+  started (distinct)         1432
+  starts (with repeats)      1432
+  terminal outcomes recorded 1432
+  PASSING                    1432
+  missing                    0  []
+  duplicated                 0  []
+  unexpected                 0  []
+  expected failures          0   (FATAL to a full qualification)
+  unexpected successes       0
+
+==============================================================================
+ARTIFACT IDENTITY
+==============================================================================
+  jrpg-engine-demo.nes         unchanged
+  jrpg-engine-demo.map         unchanged
+  jrpg-engine-demo.dbg         unchanged
+  m0-diagnostics.nes           unchanged
+  m0-diagnostics.map           unchanged
+  m0-diagnostics.dbg           unchanged
+  ROM SHA-256 after  : a2bb55d30ff5a2fdf7ab83d89e368ee8b8a7a334a6fa4ce6ce559a9f89e5838b
+
+==============================================================================
+QUALIFICATION REPORT
+==============================================================================
+  tests expected / executed  1432 / 1432
+  passed                     1432
+  failed                     0
+  errored                    0
+  skipped                    0
+  expected failures          0
+  unexpected successes       0
+  workers                    4
+  available CPUs             8
+  slowest worker             2020.7 s
+  fastest worker             1161.3 s
+  worker time spread         859.4 s   (43% idle on the least loaded)
+  sum of worker time         6780.4 s
+  TOTAL WALL CLOCK           2021.3 s
+  parallel efficiency        0.84  (sum of worker time / wall x workers)
+  peak child RSS             111 MiB (sum over workers, as the kernel reports it)
+  ROM SHA-256                a2bb55d30ff5a2fdf7ab83d89e368ee8b8a7a334a6fa4ce6ce559a9f89e5838b
+  worker logs                build/gate-parallel/worker-*.log
+
+==============================================================================
+VERDICT: PASS -- 1432 tests, every one with a terminal outcome of pass,
+         inventory reconciled, artifacts unchanged
+==============================================================================
