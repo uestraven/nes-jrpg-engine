@@ -253,7 +253,7 @@ def main() -> int:
                          "capture-transition, world-timing, "
                          "world-stress, world-text, world-party, "
                          "world-battle, world-combat, world-overlay, "
-                         "overlay-fixture, world-overlay-poison, resolver-fixture")
+                         "overlay-fixture, world-overlay-poison, world-resolver")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
@@ -483,12 +483,15 @@ def main() -> int:
                             "PPUMASK. It does NOT claim reconstruction under "
                             "overwrite: there is no writer here.")
 
-    if want("resolver-fixture"):
-        suite.run_item("qualify_resolver_fixture.lua", "authentic",
-                       name="resolver-fixture", timeout=1800,
-                       rom_name="jrpg-resolver-fixture", symbols="world",
-                       note="M2-F.3 core action resolution, FIXTURE-AUTHENTIC. "
-                            "An unrelated emulator drives one ATTACK and one "
+    if want("world-resolver"):
+        suite.run_item("qualify_world_resolver.lua", "authentic",
+                       name="world-resolver", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M2-F.3 core action resolution, on the PRODUCTION "
+                            "CANDIDATE. 023-D adopted the resolver into the "
+                            "ordinary build, so this is the shipped "
+                            "configuration rather than a fixture. "
+                            "An unrelated emulator drives ATTACK and "
                             "DEFEND through the controller and reads the "
                             "outcome off the NAMETABLE against an expectation "
                             "computed in the script, then requires the glyph "

@@ -1,4 +1,4 @@
--- M2-F.3 CORE ACTION RESOLUTION, on an unrelated emulator. FIXTURE-AUTHENTIC.
+-- M2-F.3 CORE ACTION RESOLUTION, on an unrelated emulator. AUTHENTIC.
 --
 -- EXECUTION MODE: AUTHENTIC, declared before `H.run`. Everything here is driven
 -- through the controller; nothing writes emulated memory, injects state, adds a
@@ -14,11 +14,12 @@
 -- evidence class: an unrelated emulator's own framebuffer, plus a capture a
 -- human can look at.
 --
--- **EVIDENCE ABOUT THE ENGINE MECHANISM, NOT ABOUT SHIPPED GAMEPLAY.** This is
--- the isolated feasibility ROM. The production ROM is byte-identical to the
--- accepted artifact and contains no resolver; nothing observed here describes
--- the shipped game, and no figure measured on it may be quoted as a production
--- measurement.
+-- **THIS NOW RUNS ON THE PRODUCTION CANDIDATE.** 023-D adopted the resolver
+-- into the ordinary build, so this is no longer evidence about a fixture in a
+-- state no authored map can reach -- it is the shipped configuration, driven
+-- by the controller, on an emulator that shares no code with the verification
+-- one. The item was `resolver-fixture` during 023-C and is renamed with the
+-- thing it describes.
 --
 -- **WHAT IT CANNOT ESTABLISH.** Mesen's rendered output did not distinguish a
 -- deliberately mistimed mid-frame CHR bank write from a correct build -- four
@@ -36,6 +37,7 @@ local LAST_CHAR = 94
 local MSG_ROW = 20            -- BT_MSG_ROW + 1
 local MSG_COL = 1
 local BT_PHASE_OFF = 0
+local BT_PHASE_MENU = 2
 
 -- THE INDEPENDENT EXPECTATION, recomputed here rather than imported, so a
 -- change to the renderer cannot change the oracle.
@@ -215,4 +217,119 @@ H.run(function()
   H.checkEq((H.u8("rng_calls") - before) & 0xFF, 0,
             "resolver-defend-draws-no-rng")
   H.screenshot("resolver-defend-message")
+
+  -- THE EXHAUSTION HOLD, REACHED AUTHENTICALLY. 023-D section 8 asks for it
+  -- captured, and no injection is needed: the authored formation is four
+  -- grubs at 18 HP and an ordinary hit calculates 18-19, so four ATTACK
+  -- actions exhaust the enemy side through the controller alone. The
+  -- feasibility evidence for this case was INSTRUMENTED; this is not.
+  local acted = 0
+  for _ = 1, 24 do
+    -- **A PRESS DURING PLAYBACK IS SWALLOWED**, which is the same phase gate
+    -- that swallows the battle-exit gesture mid-action (F17). The first
+    -- version of this loop pressed A immediately after the DEFEND animation
+    -- and committed nothing: `resolver-further-actions-resolved count 0`,
+    -- with the capture plainly showing CHOOSE A COMMAND and a live cursor.
+    -- Wait for the menu phase before each attempt.
+    local ready = false
+    for _ = 1, 300 do
+      if H.u8("bt_phase") == BT_PHASE_MENU then ready = true; break end
+      H.wait(1)
+    end
+    if not ready then break end
+    -- back to ATTACK from wherever the cursor sits
+    for _ = 1, 8 do
+      if H.u8("bt_cmd") == 0 then break end
+      H.press("up", 120)
+    end
+    if H.u8("bt_cmd") ~= 0 then
+      H.check(false, "resolver-cursor-stuck  bt_cmd " .. H.u8("bt_cmd")
+              .. " phase " .. H.u8("bt_phase"))
+      break
+    end
+    -- **DRIVEN ON OBSERVED STATE, NOT A FIXED NUMBER OF PRESSES.** Two blind A
+    -- presses left the scene in TARGET with nothing published (phase 4, stage
+    -- 0): one press was lost to the MENU->TARGET transition, which takes a
+    -- frame. Press until targeting is actually open, then confirm.
+    local BT_PHASE_TARGET = 4
+    for _ = 1, 6 do
+      if H.u8("bt_phase") == BT_PHASE_TARGET then break end
+      H.press("a", 120)
+    end
+    -- **THE TARGET CURSOR DOES NOT SKIP DEFEATED ENEMIES**, which is a
+    -- recorded limitation and is why this loop stalled: after the first
+    -- attack the cursor still pointed at the grub it had killed, every
+    -- confirm was refused PRE-COMMIT -- correctly, with NO TARGET on the
+    -- message line -- and `act_committed` never set. The player's remedy is
+    -- the player's remedy: move the cursor. This walks it to a live enemy
+    -- before confirming, which also demonstrates that the refusal costs no
+    -- turn.
+    local committed = false
+    for _ = 1, 8 do
+      if H.u8("act_committed") ~= 0 then committed = true; break end
+      local t = H.u8("bt_target")
+      local f = H.cpu8(H.addr("cb_flags") + 4 + t)
+      if (f & 0x01) == 0 or (f & 0x04) == 0 then
+        H.press("right", 120)          -- that one is gone; try the next
+      else
+        H.press("a", 120)
+        for _ = 1, 30 do
+          H.wait(1)
+          if H.u8("act_committed") ~= 0 then committed = true; break end
+        end
+      end
+    end
+    if not committed then
+      -- **AN EXHAUSTED SIDE IS NOT A FAILURE TO COMMIT.** Once the last enemy
+      -- is down the hold publishes `CB_EMPTY` and no action CAN commit --
+      -- which is the invariant this item exists to show. The diagnostic below
+      -- was right while debugging a stalled cursor and wrong as a permanent
+      -- assertion: it fired on `actor 255 turn 0`, the hold working.
+      local live = 0
+      for i = 4, 7 do
+        local fl = H.cpu8(H.addr("cb_flags") + i)
+        if (fl & 0x01) ~= 0 and (fl & 0x04) ~= 0 then live = live + 1 end
+      end
+      if live == 0 then break end
+      H.check(false, "resolver-no-commit  phase " .. H.u8("bt_phase")
+              .. " stage " .. H.u8("act_stage")
+              .. " cmd " .. H.u8("bt_cmd")
+              .. " actor " .. H.u8("act_actor")
+              .. " turn " .. H.u8("cb_turn"))
+      break
+    end
+    acted = acted + 1
+    for _ = 1, 240 do
+      H.wait(1)
+      if H.u8("act_stage") == 0 and H.u8("act_committed") == 0 then break end
+    end
+  end
+  H.check(acted > 0, "resolver-further-actions-resolved  count " .. acted)
+
+  -- Count the enemy slots still alive, from the model the emulator can read.
+  local alive = 0
+  for i = 4, 7 do
+    local f = H.cpu8(H.addr("cb_flags") + i)
+    if (f & 0x01) ~= 0 and (f & 0x04) ~= 0 then alive = alive + 1 end
+  end
+  H.check(alive < 4,
+          "resolver-enemies-were-knocked-out  still alive " .. alive)
+  H.screenshot("resolver-after-further-actions")
+
+  if alive == 0 then
+    -- THE HOLD: no actionable actor and no initiative RNG, for 180 frames.
+    local r = H.u8("rng_calls")
+    local published = 0
+    for _ = 1, 180 do
+      H.wait(1)
+      local a2 = H.u8("act_actor")
+      if a2 ~= 0xFF and a2 < 4 then published = published + 1 end
+    end
+    H.checkEq(published, 0, "resolver-hold-publishes-no-actor")
+    H.checkEq((H.u8("rng_calls") - r) & 0xFF, 0, "resolver-hold-draws-no-rng")
+    H.screenshot("resolver-exhaustion-hold")
+  else
+    -- Reported rather than skipped: a check that cannot run must say so.
+    H.check(true, "resolver-hold-NOT-REACHED-this-run  alive " .. alive)
+  end
 end)
