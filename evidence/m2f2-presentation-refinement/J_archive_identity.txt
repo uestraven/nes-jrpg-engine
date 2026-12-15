@@ -1,0 +1,11 @@
+J -- REVIEW ARCHIVE IDENTITY (022-E.7 §13)
+
+  path      /local/home/paulcoh/workplace/m2f2-presentation-refinement-review-57741be.zip
+  size      2042883 bytes
+  SHA-256   9699c618e78ca0bfbb121126822fdb953c24440bae5e57510e4eb547f4941306
+  built at  57741be
+
+  verified TWICE and differently, after a CLEAN EXTRACTION:
+    manifest   436 entries, 0 problems
+    inventory  70 of 70 required deliverables, checked against the
+               deliverable list and not against the manifest alone
