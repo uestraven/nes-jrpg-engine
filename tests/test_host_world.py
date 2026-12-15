@@ -1611,8 +1611,26 @@ class HostRunTiers(unittest.TestCase):
     def test_the_quick_target_still_sets_the_flag(self):
         """The other half: test-quick must actually be quick."""
         mk = (REPO / "Makefile").read_text()
-        quick = re.search(r"^test-quick: build\n(\t.*\n)+", mk, re.M)
+        quick = re.search(r"^test-quick:[^\n]*\n(\t.*\n)+", mk, re.M)
         self.assertIsNotNone(quick, "there is no test-quick target")
+        # **AND EVERY TIER MUST BUILD THE FIXTURES.** The prerequisite list is
+        # matched loosely above because pinning the literal `test-quick: build`
+        # is what made this test fail when `test-fixtures` was added -- but the
+        # dependency itself is then asserted, because its ABSENCE is the defect
+        # that let `build/jrpg-overlay-fixture.nes` go stale for three
+        # milestones while `EmulatedOverlayOwnershipWindow` passed against an
+        # artifact from an unknown commit. A session raises SkipTest when a
+        # fixture is MISSING and a gate reports zero skips, so the project was
+        # protected against an absent fixture and not at all against a stale
+        # one. A stale artifact is not a passing test.
+        for tier in ("test", "test-quick", "test-parallel"):
+            m = re.search(rf"^{re.escape(tier)}:([^\n]*)$", mk, re.M)
+            self.assertIsNotNone(m, f"there is no {tier} target")
+            self.assertIn(
+                "test-fixtures", m.group(1),
+                f"`{tier}` does not depend on test-fixtures, so it runs "
+                f"against whatever fixture artifacts happen to be in build/, "
+                f"however old")
         self.assertIn("JRPG_QUICK=1", quick.group(0))
         out = subprocess.run(["make", "-n", "test-quick"], cwd=REPO,
                              capture_output=True, text=True,

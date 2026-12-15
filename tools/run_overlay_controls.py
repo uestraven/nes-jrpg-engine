@@ -124,6 +124,21 @@ CONTROLS = {
         # shadow and the mirror.
         [unit("test_the_attribute_shadow_is_rebuilt_after_every_transition")],
     ),
+    # THE CORRECTED OWNERSHIP ORACLE'S OWN CONTROL. The check used to bound
+    # every writing PC to 512 bytes below `ovp_tick`, which `battle_entry.s`
+    # sits inside -- `battle_init_state` is at $EFB2 -- so a FIXED-BANK
+    # routine that is not the probe could write the overlay freely and pass.
+    # The mutation does exactly that and the foreign writer lands at $EEDA,
+    # measured, INSIDE the old window: the correction is stricter, not looser,
+    # and this is the evidence for saying so.
+    "foreign_writer": (
+        "break_overlay_foreign_writer.py", "overlay-fixture",
+        [unit("test_no_exploration_write_lands_in_the_overlay_during_a_battle")],
+        # The probe's own coverage is untouched: the mutation ADDS a write
+        # rather than diverting one, so every byte the probe establishes is
+        # still established.
+        [unit("test_the_overlay_is_not_read_between_release_and_reconstruction")],
+    ),
     "early_claim": (
         "break_overlay_early_claim.py", "overlay-fixture",
         [tool("qualify_overlay_ownership.py")],

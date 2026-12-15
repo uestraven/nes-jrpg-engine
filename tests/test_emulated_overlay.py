@@ -311,6 +311,26 @@ class EmulatedOverlayOwnershipWindow(unittest.TestCase):
         """The battle owns it, so the only writer may be the battle side.
 
         Hooked at the bus, so an indirect or indexed write is seen too.
+
+        **AN ADDRESS WINDOW CANNOT ATTRIBUTE A WRITE AND THIS TEST TRIED TO.**
+        The original form required every writing PC to lie within 512 bytes
+        below `ovp_tick`, which was true when 021-B wrote it and the probe was
+        the only battle-side consumer of those bytes. M2-F.1 then laid the
+        235-byte combatant model over the same 288 bytes, so the bank-5
+        scheduler writes `act_actor` and `anm_subject` every round -- measured,
+        PCs $8257 and $825A -- and those are writes BY THE OWNING SIDE. The
+        check could never have expressed that: every switchable bank is linked
+        at $8000 (invariant 11), so an address alone names no bank.
+
+        **AND IT WAS GREEN FOR THREE MILESTONES BECAUSE THE ARTIFACT WAS
+        STALE.** No gate target depended on `test-fixtures`, so
+        `build/jrpg-overlay-fixture.nes` had not been rebuilt since before the
+        M2-F.3 branch point. Rebuilding it turned this red at once. The
+        Makefile dependency is part of the same change.
+
+        The criterion is now the MAPPED BANK, which is what ownership actually
+        means, and it is stricter: a fixed-bank exploration routine inside the
+        old +/-512-byte window would have passed and now cannot.
         """
         s = support.OverlaySession()
         s.nes.run_frames(60)
@@ -320,10 +340,11 @@ class EmulatedOverlayOwnershipWindow(unittest.TestCase):
         raw = s.nes.cpu_write
         cpu = s.nes.cpu
         ovp_lo, ovp_hi = support.BOV_BASE, support.BOV_END - 1
+        bank_a = s.addr("mmc3_banks") + 6       # R6 is window A
 
         def hooked(addr, value):
             if ovp_lo <= addr <= ovp_hi:
-                writers.append(cpu.pc)
+                writers.append((cpu.pc, s.nes.ram[bank_a & 0x07FF]))
             return raw(addr, value)
 
         s.nes.cpu_write = hooked
@@ -334,12 +355,46 @@ class EmulatedOverlayOwnershipWindow(unittest.TestCase):
         self.assertTrue(writers,
                         "nothing wrote the overlay during a battle, so this "
                         "test proves nothing: the probe should be writing it")
-        # Every writing PC must be inside the probe, which is the one
-        # sanctioned battle-side consumer.
-        lo = s.addr("ovp_tick")
-        self.assertTrue(all(pc >= lo - 0x200 for pc in writers),
-                        "something far from the battle-side writer wrote the "
-                        "overlay during a battle")
+
+        # Two sanctioned writers, and they are distinguished by WHERE THEY
+        # EXECUTE FROM, not by how close their address is to a symbol:
+        #   * the fixture probe, in the FIXED bank, identified by its extent;
+        #   * anything in a SWITCHABLE bank while the battle bank is mapped
+        #     into window A -- the battle scene and the resolver.
+        # The probe's extent comes from ITS OWN FIRST AND LAST SYMBOLS, not
+        # from a window around one of them. An earlier draft of this very
+        # correction carried the +/-512-byte fudge into the fixed-bank arm,
+        # which would have accepted `battle_init_state` at $EFB2 -- a
+        # fixed-bank routine that is not the probe and sits inside the window.
+        probe_lo, probe_hi = s.addr("ovp_init"), s.addr("ovp_count")
+        self.assertLess(probe_lo, probe_hi,
+                        "the probe's symbols are not in the expected order, "
+                        "so this extent is not the probe's")
+        battle_banks = {4, 5}
+        strays = []
+        for pc, bank in writers:
+            if pc >= 0xC000:                      # fixed bank: must be the probe
+                if not probe_lo <= pc <= probe_hi:
+                    strays.append((pc, bank, "fixed bank, outside the probe"))
+            elif 0x8000 <= pc < 0xC000:           # a window: must be the battle
+                if bank not in battle_banks:
+                    strays.append((pc, bank, "switchable bank, not the battle"))
+            else:
+                strays.append((pc, bank, "neither a window nor the fixed bank"))
+        self.assertEqual(
+            strays, [],
+            "a write to the overlay during a battle came from somewhere that "
+            "does not own it: "
+            + ", ".join(f"PC ${pc:04X} (window A = bank {b}): {why}"
+                        for pc, b, why in strays[:8]))
+
+        # AND THE BATTLE SIDE MUST ACTUALLY BE SEEN WRITING IT, or the
+        # criterion above is satisfied by a run in which only the probe ran.
+        self.assertTrue(
+            any(0x8000 <= pc < 0xC000 and b in battle_banks
+                for pc, b in writers),
+            "no switchable-bank write was observed, so this run cannot "
+            "distinguish the battle side from the probe")
 
     def test_the_overlay_is_not_read_between_release_and_reconstruction(self):
         """The transfer window, §4.4 phases 7 and 8. The scene-return boundary

@@ -465,7 +465,17 @@ world-validate: world
 # tests/support.py ever widening its test from `== "1"` to "is set". The
 # effective behaviour is checked by HostRunTiers, which runs THIS recipe with
 # JRPG_QUICK=1 in its parent environment -- not by grepping this file.
-test: build
+# **A GATE TARGET MUST BUILD THE FIXTURES, NOT JUST `build`.** Every gate
+# target depended on `build` alone, and the seven test-only fixtures are built
+# only by `test-fixtures`, which only `all` invoked. The sessions raise
+# `SkipTest` when a fixture artifact is MISSING, and a gate run reports zero
+# skips -- so the project was protected against an absent fixture and not at
+# all against a STALE one. `build/jrpg-overlay-fixture.nes` had not been
+# rebuilt since before the M2-F.3 branch point, and
+# `EmulatedOverlayOwnershipWindow` had been passing against an artifact from
+# an unknown commit; rebuilding it turned the test red immediately. A stale
+# artifact is not a passing test.
+test: build test-fixtures
 	unset JRPG_QUICK; $(PYTHON) -I -m unittest discover -s tests -t tests -v
 
 # THE ITERATION LOOP. Everything except the two stability runs, which are 25 of
@@ -473,7 +483,7 @@ test: build
 #
 # It REPORTS ITS SKIPS, so it cannot be mistaken for the gate. Use it while
 # changing code; run `make test` once, at the end, for the gate.
-test-quick: build
+test-quick: build test-fixtures
 	JRPG_QUICK=1 $(PYTHON) -I -m unittest discover -s tests -t tests -v
 
 # THE PARALLEL QUALIFICATION GATE. The same complete inventory as `test`,
@@ -493,7 +503,7 @@ test-quick: build
 # result file or leaves an incomplete one fails the gate, and so does any
 # inventory that does not reconcile exactly.
 GATE_WORKERS ?= 4
-test-parallel: build
+test-parallel: build test-fixtures
 	unset JRPG_QUICK; $(PYTHON) -I tools/gate_runner.py \
 	    --workers $(GATE_WORKERS) --outdir $(BUILD)/gate-parallel
 
