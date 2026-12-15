@@ -68,15 +68,32 @@ def authorized(rev, text=None):
     as AUTHORIZED -- the record of a violation read as a permission. A gate
     that cannot tell "this was published without authority" from "this may be
     published" is worse than no gate, because it reports approval.
+
+    **AND A BARE SUBSTRING IS NOT A REVISION.** The match was
+    `rev.lower() in line.lower()`, which was harmless only while the authorized
+    section read `*(none)*` -- it became live the moment the FIRST
+    authorization was recorded, which is exactly when the gate matters.
+    Measured on that first record: `--rev HEAD`, `--rev head`, `--rev main`
+    and `--rev b539` ALL reported AUTHORIZED, because an authorized line
+    contains `refs/heads/main` and a revision prefix. `--rev main` reporting
+    authorized is the precise thing this file's closing section says cannot
+    happen -- "naming a branch here does nothing" -- and a human checking by
+    hand types `HEAD`. So the revision must be a FULL 40-character hex SHA-1
+    and must match on a word boundary; a caller passing a symbolic name is a
+    caller error and is refused rather than resolved, because resolving it
+    would let the gate approve bytes the caller never named.
     """
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", rev):
+        return False
     if text is None:
         text = RECORD.read_text() if RECORD.exists() else ""
     if SECTION not in text:
         return False
     body = text.split(SECTION, 1)[1]
     body = re.split(r"^##\s", body, maxsplit=1, flags=re.M)[0]
+    pat = re.compile(r"(?<![0-9a-fA-F])" + rev + r"(?![0-9a-fA-F])", re.I)
     for line in body.splitlines():
-        if rev.lower() in line.lower() and re.search(r"\b0\d{2}-[A-Z]", line):
+        if pat.search(line) and re.search(r"\b0\d{2}-[A-Z]", line):
             return True
     return False
 
@@ -115,9 +132,28 @@ def main():
              "a NONCONFORMANCE record is not a grant -- the defect this case "
              "exists for, measured on the first version of this gate"),
         ]
+        # **THE SUBSTRING CASES.** Each of these reported AUTHORIZED against
+        # the first real authorization record, because an authorized line
+        # contains `refs/heads/main` and the revision itself. A gate whose
+        # cases all use a synthetic "aaaa…" record never meets a line with
+        # prose on it, which is why none of the six above caught this.
+        granted = (SECTION + f"\n\n| `{rev}` | `refs/heads/main` | 022-E.11 |"
+                   " the baseline |\n")
+        cases += [
+            (granted, False, "`HEAD` is not a revision", "HEAD"),
+            (granted, False, "`head` does not match `refs/heads/main`", "head"),
+            (granted, False, "a BRANCH NAME authorizes nothing -- the claim "
+                             "this file's closing section makes", "main"),
+            (granted, False, "an abbreviated revision is not the revision",
+             rev[:8]),
+            (granted, True, "the full revision on a prose line is authorized",
+             rev),
+        ]
         bad = 0
-        for text, want, what in cases:
-            got = authorized(rev, text)
+        for case in cases:
+            text, want, what = case[0], case[1], case[2]
+            probe = case[3] if len(case) > 3 else rev
+            got = authorized(probe, text)
             ok = got == want
             bad += 0 if ok else 1
             print(f"  [{'OK ' if ok else 'BAD'}] {what}")
@@ -126,6 +162,19 @@ def main():
 
     if not a.rev:
         raise SystemExit(__doc__)
+    # A symbolic name is a CALLER ERROR, not a refusal -- say which, because
+    # `--rev HEAD` used to print "authorized" and a reader would reasonably
+    # stop there. Resolving it here would let the gate approve bytes the
+    # caller never named; the pre-push hook already passes a full SHA.
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", a.rev):
+        print(f"REFUSED: {a.rev!r} is not a 40-character revision.",
+              file=sys.stderr)
+        print("  Authority attaches to BYTES, so this gate will not resolve a",
+              file=sys.stderr)
+        print("  symbolic name or an abbreviation for you. Pass the full",
+              file=sys.stderr)
+        print("  SHA-1: git rev-parse <ref>", file=sys.stderr)
+        return 1
     if authorized(a.rev):
         print(f"publication of {a.rev[:12]} to {a.ref} is authorized by "
               f"{RECORD.relative_to(REPO)}")
