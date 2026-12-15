@@ -131,9 +131,9 @@ mechanism working, not a balance decision.
 | ROM | `jrpg-engine-demo.nes` |
 | **SHA-256** | `7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b` |
 | production-source revision | `7243893` |
-| package revision | `4dc5680fb72d55936b138ce0b137321d4dba3601` |
+| package revision | `68bdf9085b771b05a9c4ca21a7664c0e14406d88` |
 | build manifest | `jrpg-engine-demo-manifest.json` |
-| working tree | **has uncommitted changes** at packaging time |
+| working tree | **clean** |
 
 To rebuild from source:
 

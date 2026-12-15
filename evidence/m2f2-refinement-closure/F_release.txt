@@ -1,0 +1,32 @@
+F -- FINAL REFINEMENT RELEASE (022-E.11 §8)
+==========================================================================
+
+  path  /local/home/paulcoh/workplace/jrpg-engine/release-m2f2-r1/
+  collision check: the path did not exist before this assignment
+
+  --- artifact identities, verified DIRECTLY
+    ROM  7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b  MATCH
+    PRG  c1568ff1ab372e77f38b80362ffc30ef4c914721985db01560e3d3dcaa68ac3c  MATCH
+    CHR  c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1  MATCH
+    ROM size 786448 bytes
+    byte-for-byte equal to the accepted R4 candidate: True
+
+  --- checksum verification, independent of the inventory
+    entries 97, verified 97, mismatches 0, unlisted 0
+    PACKAGE.json and README.md both covered: True
+
+  --- required-content inventory, checked SEPARATELY
+    present  release README and controls
+    present  final package metadata
+    present  production-source identity
+    present  ROM identity
+    present  PRG identity
+    present  CHR identity
+    present  Executive acceptance record (7/7, Approved)
+    present  technical qualification summary
+    present  closed defect record
+    present  accepted limitations
+    present  build manifest
+    present  SHA-256 checksum manifest
+    present  attributable framebuffer captures: 93
+             including the three exploration captures 022-E.11 §6 names: 3
