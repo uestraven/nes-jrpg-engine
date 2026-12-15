@@ -1,0 +1,54 @@
+022-E.10 -- MANDATORY ARTIFACT VERIFICATION
+==========================================================================
+  verification date  2026-12-15 04:16:54 UTC
+
+  DELIVERED PATH
+    /local/home/paulcoh/workplace/jrpg-engine/release-m2f2-candidate-r4/jrpg-engine-demo.nes
+
+  SIZE  786448 bytes   expected 786448   MATCH
+
+  HASHES, CALCULATED DIRECTLY NOW
+    ROM  7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b
+         MATCH
+    PRG  c1568ff1ab372e77f38b80362ffc30ef4c914721985db01560e3d3dcaa68ac3c
+         MATCH
+    CHR  c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+         MATCH
+    every accepted hash matches: True
+
+  PRODUCTION-SOURCE IDENTITY
+    stated   72438934c95220f87a0f22f3bea8cc2ce11dbcf0
+    resolved 72438934c95220f87a0f22f3bea8cc2ce11dbcf0
+    MATCH    YES
+    2026-12-15 01:17:33 +0000  fix(m2f2): no party highlight before valid turn ownership (M2F2-PRES-001)
+    it is the last commit touching src/: YES
+    src/, Makefile, assets/ changed since: 0 path(s)
+    config/ changed since:                ONE file, config/engine-demo.json
+      -- the bank-4 role string, 2740 -> 2750 bytes, which Headquarters
+      accepted in 022-E.9-R §5 subject to linked-map confirmation. It is
+      metadata: it reaches no generated source and no manifest field, and
+      the clean isolated build of the PACKAGING revision -- which is after
+      this edit -- reproduced the ROM, PRG and CHR byte-identically.
+      ('2 path(s)' in the first draft of this record counted git's summary
+      line as a file.)
+    packaged ROM equals the build output: YES
+    its blob appears in 1 commit(s)
+
+  PROTECTED HISTORICAL ARTIFACTS, UNCHANGED
+    release-m2f2                 943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+    release-m2f2-candidate-r3    a2bb55d30ff5a2fdf7ab83d89e368ee8b8a7a334a6fa4ce6ce559a9f89e5838b
+    release-m2f2-candidate-r2    943ca55273c2785f78c5ef0058c898ccd85bb354d7a8e07bd52256d538a4cd3b
+    release-m2f2-candidate       4e186eeb48cf30de45e38bce5eed9f408387d7cf6cd4fb1c2aa634700acbaa85
+    release-m2f1-candidate       d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe
+
+  PRESERVED POSITIONS
+    regression inventory  1437 identities (revised protected: 1437)
+    bank 4                2750 of 2773 -- 23 recovered bytes remain
+
+  REPOSITORY, UNTOUCHED BY THIS ASSIGNMENT
+    main 0be57e5ffad52dc88ae0befd5e9a1c658915fdb5
+    tags m2f1-complete m2f2-complete 
+    remote main             e1b17584b4de61463b1fab829e3db07bc40af694
+    remote milestone branch 275a771427fd6c2880f5ed6cdfd3ca83469f777e
+
+  VERDICT: every identity matches. No stopping condition arises.
