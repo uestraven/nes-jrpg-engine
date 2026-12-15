@@ -1082,3 +1082,100 @@ binding resource, the vertical-blank margin is **109 cycles** with an audio
 driver the obvious next claimant, and fixed PRG bank capacity remains
 fragmented. The publication-authorization gate is **procedural, not
 technical**, and no revision is authorized for publication.
+
+---
+
+## 11. The final R4 refinement baseline (ACCEPTED — this is the current one)
+
+> **This section supersedes §10's artifact identities and nothing else.**
+> §10's interfaces, locked arithmetic, accounting contract, limitations and
+> deferrals all stand unchanged; the three refinement revisions changed
+> presentation and recorded state, not the scheduler. Where §10 and §11
+> disagree about a hash or a test count, §11 is current.
+
+| identity | value |
+|---|---|
+| production ROM | **`7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b`** |
+| production-source revision | **`72438934c95220f87a0f22f3bea8cc2ce11dbcf0`** |
+| release package | `release-m2f2-r1/` (97 files, manifest-complete) |
+| closure record | `M2F2_REFINEMENT_CLOSURE.md` |
+| technical production acceptance | **granted** |
+| Executive validation | **7 / 7 PASS — Approved**, EV-H01…EV-H07, no observations |
+| protected regression baseline | **1,437 / 1,437 PASS**, zero skips |
+| independent Mesen qualification | **1,181 checks, zero failures** |
+| defect M2F2-PRES-001 | **CLOSED** |
+
+### 11.1 What the three refinement revisions changed
+
+Nothing in the scheduler. `combat_sched.s` is **byte-identical** from the
+M2-F.2 acceptance through R4; `qualify_world_overlay.lua` is unchanged; no RAM
+was allocated and none was moved.
+
+| revision | change | source |
+|---|---|---|
+| **R2** | `rng_calls` counts **completed logical samples**, two `inc` in `roll_one`, 6 bytes of bank 5 | 022-E.3-R2 |
+| **R3** | the automatic ready-position displacement is **removed**; party members stand at their authored positions throughout a turn | 022-E.7 |
+| **R4** | the highlight-ownership correction, four instructions at the top of `bt_load`, 10 bytes of bank 4 | 022-E.9 |
+
+### 11.2 The highlight-ownership contract, which a successor must not break
+
+`bt_actor` is **presentation** state and `act_actor` is **scheduler** state,
+and the second owns the first. A composition entered before the scheduler has
+published an actor must not paint a highlight, so `bt_load` reads `act_actor`
+first and writes `CB_EMPTY` into `bt_actor` when the scheduler has published
+nobody. Omit that and the highlight appears on the first composed frame against
+whatever `bt_actor` happened to hold — which is the defect M2F2-PRES-001 was,
+and `break_prod_premature_highlight.py` is the control that keeps it closed.
+
+**Three consequences for anyone touching the battle scene:**
+
+1. **A stale presentation byte survives a composition that invalidates it.**
+   `bt_actor` is not cleared by `battle_init_state`, by `BT_F_REDRAW`, or by a
+   formation change. Any future presentation byte derived from scheduler state
+   needs the same explicit re-derivation at composition, or it inherits the
+   previous scene's value.
+2. **A settlement test needs two stages, and conflating them hides a defect.**
+   `settle_presentation()` waits up to 240 frames for the **scheduler** to
+   publish (Stage A) and then 3 frames for **presentation** to agree (Stage B),
+   with distinct failure messages. A single-stage wait reports a scheduler that
+   has not run yet as a presentation failure, and vice versa.
+3. **The authored positions are now the only positions.** `bt_ready_offset` is
+   gone, not disabled. A test that compensates for displacement passes on a
+   build that reintroduces it; `test_the_authored_positions_are_never_written`
+   and `test_no_automatic_ready_displacement_remains` are what prevent that,
+   and the second strips comments before checking so it cannot match the prose
+   describing the removal.
+
+### 11.3 Resource position at R4
+
+| resource | drawn | note |
+|---|---|---|
+| bank 4 | 2,750 of 8,192 | **23 bytes net recovered** and retained unreallocated |
+| bank 5 | 1,562 of 8,192 | +6 for the accounting correction |
+| bank 63 | 4,305 of the 4,310 ceiling | **78 of 83 authorised, 5 protected bytes unspent** |
+| zero page / BSS | 166 / 694 | **no new permanent RAM in any of the three revisions** |
+| reservation draw | 105 of 124 | **19 bytes of headroom**, surplus 13 intact |
+| combat overlay | 235 of 288 | 53 spare |
+
+**No measured margin is discretionary execution authorization.** The 23
+recovered bank-4 bytes, the 5 protected fixed-bank bytes, the 19 bytes of
+reservation headroom and the 53 overlay bytes are all **unallocated and
+unauthorised**, not available capacity.
+
+### 11.4 Timing at R4
+
+Worst sampled ACTIVE frame **11,539 cycles**, remaining sampled active margin
+**18,241**; costliest bank-5 invocation **2,975** against a calculated worst of
+4,062; costliest sampled presentation call **332**; stack high-water **23 of
+256**; VRAM queue high-water **66 of 84** read at NMI entry; far-call depth
+**1** with a maximum of **2 per video frame** and zero frames above the bound;
+**zero** missed deadlines; water-vblank minimum **109 cycles** with **zero**
+rendering-enabled writes outside vblank in 1,308, escalation threshold **100**.
+
+### 11.5 What is still not authorised
+
+Everything §10.10 lists, unchanged. **M2-F.3 design has not begun**, no
+numerical balance parameter is authorised, and **publication of any revision
+remains reserved to the Executive** — the gate is procedural, not technical,
+and `tools/check_publication_authorization.py` reports its state rather than
+granting it.
