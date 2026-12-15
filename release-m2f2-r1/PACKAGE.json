@@ -14,8 +14,8 @@
   "rom": "jrpg-engine-demo.nes",
   "sha256": "7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b",
   "production_source_revision": "7243893",
-  "package_revision": "9fdfee74dbaff5e3f5aa5b9cf845ea643a387bad",
-  "dirty": false,
+  "package_revision": "4dc5680fb72d55936b138ce0b137321d4dba3601",
+  "dirty": true,
   "protected_m2f1_rom": "d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe",
   "is_not_the_protected_m2f1_rom": true,
   "captures": [

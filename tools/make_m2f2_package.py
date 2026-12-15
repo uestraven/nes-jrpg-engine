@@ -68,7 +68,9 @@ def git(*args):
 FINAL_HEADER = """# M2-F.2 initiative and individual turns — FINAL RELEASE PACKAGE
 
 > **TECHNICAL PRODUCTION ACCEPTANCE: GRANTED.**
-> **EXECUTIVE FUNCTIONAL VALIDATION: PASSED, 13 of 13, no observations.**
+> **EXECUTIVE REVALIDATION OF R4: PASSED, 7 of 7 -- APPROVED.**
+> (M2-F.2 itself was validated 13 of 13; this is the refinement's own
+> focused revalidation, EV-H01 through EV-H07.)
 >
 > **PENDING FINAL HEADQUARTERS ADMINISTRATIVE CLOSURE.** M2-F.2 is **not**
 > closed, **not** merged, **not** tagged and **not** published, and no
@@ -97,20 +99,21 @@ CHR byte-identically.
 
 | | |
 |---|---|
-| regression gate | **1,432 / 1,432 PASS** — zero failures, errors, skips, missing, duplicated or unexpected identities, and zero nonterminal outcomes |
+| regression gate | **1,437 / 1,437 PASS** — zero failures, errors, skips, missing, duplicated or unexpected identities, and zero nonterminal outcomes |
 | independent emulator (Mesen, authentic) | **1,181 checks, 0 failures** across three inherited items |
 | acceptance matrices | **P01–P11 satisfied · I01–I42 PASS · QF01–QF18 PASS · RC01–RC14 PASS** |
 | negative controls | **NC01–NC29 reconciled, nothing unproven**; the RNG counter-removal control discriminating on both halves |
-| resources | bank 5 **1,562 B** (+6, the only movement); bank 4, bank 63, zero page, BSS, the combat overlay and CHR all unmoved; RAM verdict **HELD** |
+| resources | bank 4 **2,750 B** -- 23 of the 33 bytes recovered by removing the ready displacement remain unspent; bank 5, bank 63, zero page, BSS, the combat overlay and CHR all unmoved; RAM verdict **HELD** |
 | timing | **0 missed deadlines**; water-vblank minimum **109 cycles**, 0 of 1,308 writes outside vblank |
 
 ## Executive validation record
 
-All thirteen items **PASS**, no observations: battle entry ·
-initiative-driven ownership · active-member presentation · individual
-turns · command responsiveness · abilities and targeting · cancellation ·
-action playback · enemy placeholder turns · successive rounds · manual
-actor-cycle retirement · battle diagnostics · exploration restoration.
+All seven refinement items **PASS -- Approved**: initial battle
+presentation · first-turn ownership · resting formation · command and action
+presentation · successive turns · battle diagnostics · battle restoration.
+
+**Defect M2F2-PRES-001 is CLOSED.** The R3 result of 6 of 7 is retained as the
+historical record and is not overwritten.
 
 ## Known limitations
 
