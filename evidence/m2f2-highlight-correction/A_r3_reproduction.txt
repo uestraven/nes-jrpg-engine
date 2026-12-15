@@ -1,0 +1,70 @@
+M2F2-PRES-001 -- HIGHLIGHT OWNERSHIP, FRAME BY FRAME
+==============================================================================
+
+  A frame VIOLATES the requirement when a status row is rendered in
+  the highlight glyph set while no party actor owns the turn.
+
+  --- entry 0: party slot 3 first
+      frame  stage        cur act bt ph mask fade  highlighted  owner
+          0  ROUND_ROLL     2 255  0  2   30    0  [0]          None
+          1  ROUND_ROLL     4 255  0  2   30    0  [0]          None
+          2  ROUND_ROLL     6 255  0  2   30    0  [0]          None
+          3  ROUND_ROLL     8 255  0  2   30    0  [0]          None
+          4  ROUND_SORT     0 255  0  2   30    0  [0]          None
+          5  TURN_SELECT    0 255  0  2   30    0  [0]          None
+          6  ACTIVE         1   3  3  2   30    0  [0]          3
+          7  ACTIVE         1   3  3  2   30    0  [3]          3
+          8  ACTIVE         1   3  3  2   30    0  [3]          3
+          9  ACTIVE         1   3  3  2   30    0  [3]          3
+         10  ACTIVE         1   3  3  2   30    0  [3]          3
+         11  ACTIVE         1   3  3  2   30    0  [3]          3
+         12  ACTIVE         1   3  3  2   30    0  [3]          3
+         13  ACTIVE         1   3  3  2   30    0  [3]          3
+      ... 16 further frames recorded
+      frames with a highlight and NO owner: 6   of which VISIBLE (mask on, fade 0): 6
+
+  --- entry 1: party slot 3 first
+      frame  stage        cur act bt ph mask fade  highlighted  owner
+          0  ROUND_ROLL     2 255  0  2   30    0  [0]          None
+          1  ROUND_ROLL     4 255  0  2   30    0  [0]          None
+          2  ROUND_ROLL     6 255  0  2   30    0  [0]          None
+          3  ROUND_ROLL     8 255  0  2   30    0  [0]          None
+          4  ROUND_SORT     0 255  0  2   30    0  [0]          None
+          5  TURN_SELECT    0 255  0  2   30    0  [0]          None
+          6  ACTIVE         1   3  3  2   30    0  [0]          3
+          7  ACTIVE         1   3  3  2   30    0  [3]          3
+          8  ACTIVE         1   3  3  2   30    0  [3]          3
+          9  ACTIVE         1   3  3  2   30    0  [3]          3
+         10  ACTIVE         1   3  3  2   30    0  [3]          3
+         11  ACTIVE         1   3  3  2   30    0  [3]          3
+         12  ACTIVE         1   3  3  2   30    0  [3]          3
+         13  ACTIVE         1   3  3  2   30    0  [3]          3
+      ... 16 further frames recorded
+      frames with a highlight and NO owner: 6   of which VISIBLE (mask on, fade 0): 6
+
+  --- entry 2: party slot 3 first
+      frame  stage        cur act bt ph mask fade  highlighted  owner
+          0  ROUND_ROLL     2 255  0  2   30    0  [0]          None
+          1  ROUND_ROLL     4 255  0  2   30    0  [0]          None
+          2  ROUND_ROLL     6 255  0  2   30    0  [0]          None
+          3  ROUND_ROLL     8 255  0  2   30    0  [0]          None
+          4  ROUND_SORT     0 255  0  2   30    0  [0]          None
+          5  TURN_SELECT    0 255  0  2   30    0  [0]          None
+          6  ACTIVE         1   3  3  2   30    0  [0]          3
+          7  ACTIVE         1   3  3  2   30    0  [3]          3
+          8  ACTIVE         1   3  3  2   30    0  [3]          3
+          9  ACTIVE         1   3  3  2   30    0  [3]          3
+         10  ACTIVE         1   3  3  2   30    0  [3]          3
+         11  ACTIVE         1   3  3  2   30    0  [3]          3
+         12  ACTIVE         1   3  3  2   30    0  [3]          3
+         13  ACTIVE         1   3  3  2   30    0  [3]          3
+      ... 16 further frames recorded
+      frames with a highlight and NO owner: 6   of which VISIBLE (mask on, fade 0): 6
+
+  SCENARIO COVERAGE
+    party slot 3 first                 entries [0, 1, 2]
+
+  TOTAL frames with a highlight and no valid owner  18
+  of which VISIBLE                                  18
+
+  VERDICT: PREMATURE HIGHLIGHT REPRODUCED

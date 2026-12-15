@@ -86,6 +86,40 @@ BT_FIELD_BYTES      = BT_COLS * BT_FIELD_ROWS
 ; `wait_frame` anywhere inside it (invariant 6).
 ; -----------------------------------------------------------------------------
 .proc bt_load
+        ; ---- NO HIGHLIGHT BEFORE VALID TURN OWNERSHIP -- M2F2-PRES-001 ----
+        ; **THE DEFECT, MEASURED:** `battle_init_state` leaves `bt_actor` at 0
+        ; and `bt_phase` at MENU, and the composition below draws the four
+        ; names through `bt_name_emit`, which highlights the slot matching
+        ; `bt_actor`. So slot 0 was highlighted in the first visible frames
+        ; while `act_actor` was still `$FF` -- six visible frames per entry,
+        ; recorded frame by frame -- and the highlight then jumped to whoever
+        ; the scheduler actually published.
+        ;
+        ; **`act_actor` IS THE ONLY VALID OWNERSHIP, AND IT ALREADY SAYS SO.**
+        ; `cb_recompose` sets it to `CB_EMPTY` at battle entry and on a
+        ; FORMATION replacement, and writes nothing on an environment-only
+        ; change. Reading it here therefore distinguishes all three cases
+        ; without a flag, a timer or a byte of new state: no ownership yet ->
+        ; no displayed actor; ownership intact -> leave the display alone, so
+        ; an environment change does not blink the highlight off.
+        ;
+        ; **AND IT IS WHAT MAKES SLOT ZERO WORK.** `cb_sync_actor` requests
+        ; the name redraw only when the published actor DIFFERS from
+        ; `bt_actor`; with the old default of 0, a legitimate slot-0 first
+        ; turn compared equal, asked for no redraw, and would have left the
+        ; names drawn unhighlighted once the premature highlight was removed.
+        ; The sentinel differs from every slot, so the redraw is requested for
+        ; slot 0 exactly as it is for the others.
+        ;
+        ; `bt_actor` reaches a party array only in `bt_demo_dispatch` and the
+        ; DEFEND arm, both of which run only once `cb_sync_actor` has returned
+        ; carry set -- which requires a published party actor -- so the
+        ; sentinel can never be used as an index.
+        lda act_actor
+        cmp #CB_EMPTY
+        bne :+                      ; ownership stands: environment-only
+        sta bt_actor                ; A = CB_EMPTY: nobody is acting yet
+:
         ; ---- CHR: the battle background pair and the battle sprite unit ----
         ; R1 IS DELIBERATELY NOT TOUCHED. It holds the production font in CHR
         ; units 2-3, and §4 requires that contract preserved -- which is what
