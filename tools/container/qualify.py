@@ -73,10 +73,19 @@ def sha256(path: pathlib.Path) -> str:
 
 
 class Suite:
-    def __init__(self, out: pathlib.Path, image: str, quiet: bool):
+    #: The production world ROM every `world-*` item names. Substituting a
+    #: different build for it is what lets the SAME item table qualify
+    #: another build of the same engine -- a game-content build with its own
+    #: resource root, say -- instead of a second table that can disagree with
+    #: this one. The substitution is by exact name so nothing else moves.
+    WORLD_ROM_NAME = "jrpg-engine-demo"
+
+    def __init__(self, out: pathlib.Path, image: str, quiet: bool,
+                 world_rom: str | None = None):
         self.out = out
         self.image = image
         self.quiet = quiet
+        self.world_rom = world_rom
         self.items = []
         self.nvram = REPO / "build" / "nvram"
         self.nvram.mkdir(parents=True, exist_ok=True)
@@ -86,6 +95,8 @@ class Suite:
                  note=None, rom_name="m0-diagnostics",
                  symbols="diagnostic"):
         name = name or pathlib.Path(script).stem
+        if self.world_rom and rom_name == self.WORLD_ROM_NAME:
+            rom_name = self.world_rom
         cmd = [sys.executable, "-I", str(RUN), "--script", script,
                "--mode", mode, "--out", str(self.out), "--name", name,
                "--timeout", str(timeout), "--image", self.image,
@@ -234,6 +245,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="build/evidence")
     ap.add_argument("--image", default="nes-jrpg-mesen:2.1.1")
+    ap.add_argument("--world-rom-name",
+                    help="run every world-* item against this build instead "
+                         "of " + Suite.WORLD_ROM_NAME + ", so a build of the "
+                         "same engine from another resource root is "
+                         "qualified by the SAME item table rather than by a "
+                         "second copy of it. The diagnostic ROM's items are "
+                         "unaffected.")
     # 109,000 and not the round 108,000: NTSC runs at 60.0988 fps, not 60, so
     # 108,000 frames is 1,797.0 emulated seconds and falls three seconds short
     # of the required 30 minutes. 109,000 gives 1,813.7 s.
@@ -245,7 +263,8 @@ def main() -> int:
                     help="run only these groups: probe, screens, diag, "
                          "timing, config, integration, save, stress, session, "
                          "transport, guard, determinism, world, "
-                         "world-player, world-scroll, world-seam, "
+                         "world-player, world-sprites, world-scroll, "
+                         "world-seam, "
                          "world-entities, world-transitions, world-npcs, "
                          "world-collision, world-interact, "
                          "world-visibility, world-water, world-tear, world-clamp, "
@@ -258,7 +277,7 @@ def main() -> int:
     a = ap.parse_args()
 
     out = pathlib.Path(a.out)
-    suite = Suite(out, a.image, a.quiet)
+    suite = Suite(out, a.image, a.quiet, world_rom=a.world_rom_name)
     groups = set(a.only) if a.only else None
 
     def want(group):
@@ -346,6 +365,29 @@ def main() -> int:
                        note="player movement, collision, animation cadence, "
                             "viewport confinement, selection, PPU timing and "
                             "mapper state under controller-driven execution")
+
+    if want("world-sprites"):
+        # A SEPARATE ITEM FROM `world-player`, and the split is the point.
+        # `world-player` qualifies MOVEMENT -- step length, pixel rate,
+        # collision, the viewport. This one qualifies ARTWORK REACHING THE
+        # SCREEN: the OAM tile indices against the compiled frame table, the
+        # quadrant geometry, the installed sprite palette against the
+        # compiled one, and both OAM flip bits clear so no facing is drawn by
+        # mirroring another. Added for CH001-D, which needed exactly this
+        # evidence for a replacement player sprite set and found the engine
+        # had no item that produced it; the script derives every expectation
+        # from the ROM under test, so it qualifies whichever sprite set a
+        # resource root supplied -- here, the engine's own.
+        suite.run_item("qualify_world_sprites.lua", "authentic",
+                       name="world-sprites", timeout=700,
+                       args=["step_frames=16", "walk_frames=8",
+                             "walk_map=2", "scroll_map=4", "npc_map=1"],
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="the compiled player sprite set as rendered: "
+                            "twelve frames, four facings, OAM tiles and "
+                            "quadrant geometry, palette installation and "
+                            "restoration, NPC coexistence and camera "
+                            "tracking, under controller-driven execution")
 
     if want("world-scroll"):
         suite.run_item("qualify_scroll_visual.lua", "authentic",
