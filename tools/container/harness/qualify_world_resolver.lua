@@ -147,6 +147,19 @@ H.run(function()
   local dmg = H.u8("act_dmg_lo") | (H.u8("act_dmg_hi") << 8)
   H.check(dmg > 0, "resolver-magnitude-nonzero")
 
+  -- **023-D.1 MOVED THE OUTCOME TO AFTER THE ANIMATION**, so reading the line
+  -- at AF_APPLIED now finds it BLANK -- measured, eight space glyphs (tile
+  -- 128). The line is published when `bt_phase` leaves ANIM and held for
+  -- BT_READ_FRAMES; wait for the publication rather than sampling where it
+  -- used to be.
+  local published = false
+  for _ = 1, 240 do
+    H.wait(1)
+    local r = ntRow(MSG_ROW, MSG_COL, 1)
+    if r[1] ~= TILE_BASE and r[1] ~= 0 then published = true; break end
+  end
+  H.check(published, "resolver-outcome-line-published-after-the-animation")
+
   -- THE MESSAGE LINE, from the nametable, against an expectation computed
   -- here. One of the three labels the pipeline can publish for a landed hit.
   local row = ntRow(MSG_ROW, MSG_COL, 8)
@@ -176,7 +189,7 @@ H.run(function()
 
   -- Retirement, and the prompt restored.
   local retired = false
-  for _ = 1, 240 do
+  for _ = 1, 400 do
     H.wait(1)
     if H.u8("act_stage") == 0 and H.u8("act_committed") == 0 then
       retired = true; break
@@ -231,9 +244,17 @@ H.run(function()
     -- and committed nothing: `resolver-further-actions-resolved count 0`,
     -- with the capture plainly showing CHOOSE A COMMAND and a live cursor.
     -- Wait for the menu phase before each attempt.
+    -- **MENU IS NOT THE SAME AS "YOUR TURN AGAIN" SINCE 023-D.1.** The phase
+    -- returns to MENU when the animation ends, but the reading hold still has
+    -- BT_READ_FRAMES to run and the command column is not back yet; presses in
+    -- that window are swallowed, and the loop reported `bt_cmd` stuck at 3.
+    -- The prompt returning -- `bt_timer` reaching zero -- is the boundary a
+    -- player acts on, so it is the one this waits for.
     local ready = false
-    for _ = 1, 300 do
-      if H.u8("bt_phase") == BT_PHASE_MENU then ready = true; break end
+    for _ = 1, 400 do
+      if H.u8("bt_phase") == BT_PHASE_MENU and H.u8("bt_timer") == 0 then
+        ready = true; break
+      end
       H.wait(1)
     end
     if not ready then break end
@@ -265,7 +286,7 @@ H.run(function()
     -- before confirming, which also demonstrates that the refusal costs no
     -- turn.
     local committed = false
-    for _ = 1, 8 do
+    for _ = 1, 12 do
       if H.u8("act_committed") ~= 0 then committed = true; break end
       local t = H.u8("bt_target")
       local f = H.cpu8(H.addr("cb_flags") + 4 + t)
@@ -299,7 +320,9 @@ H.run(function()
       break
     end
     acted = acted + 1
-    for _ = 1, 240 do
+    -- 023-D.1's reading hold delays retirement by BT_READ_FRAMES, so every
+    -- per-turn budget here needed widening.
+    for _ = 1, 400 do
       H.wait(1)
       if H.u8("act_stage") == 0 and H.u8("act_committed") == 0 then break end
     end

@@ -274,7 +274,19 @@ class EmulatedResolverLifecycle(_Resolver):
         self.assertEqual(s.u8("bt_cmd"), BT_CMD_DEFEND,
                          "the cursor did not reach DEFEND")
         s.chord(support.BUTTON_A)
+        # **WAIT FOR COMMITMENT FIRST, THEN FOR RETIREMENT.** The old wait
+        # broke on `act_stage == 0 and not committed`, which is the state it
+        # STARTS in, so it returned on frame 1 and `ACTED` was poked while the
+        # DEFEND action was still in flight. `do_retire`'s eighth condition
+        # refuses retirement when ACTED is set, so the machine stayed at PLAY
+        # for ever and no later turn could reach the slot -- the test then
+        # reported DEFEND as surviving a skipped turn when nothing had been
+        # skipped at all.
         for _ in range(60):
+            s.nes.run_frames(1)
+            if s.u8("act_committed"):
+                break
+        for _ in range(support.TURN_FRAMES):
             s.nes.run_frames(1)
             if s.u8("act_stage") == 0 and s.u8("act_committed") == 0:
                 break
@@ -282,21 +294,22 @@ class EmulatedResolverLifecycle(_Resolver):
         self.assertTrue(who, "DEFEND was never set; the case was not reached")
         slot = who[0]
         self.poke(s, "cb_flags", slot, s.u8("cb_flags", slot) | ACTED)
+        # **ONE BOUNDED FRAME LOOP, NOT A BUDGET OF ATTEMPTS.** DEFEND clears
+        # when the SELECT cursor visits the slot, which takes as many turns as
+        # there are members before it -- traced: the fourth actor's. An
+        # attempt-counted loop wasted attempts on frames where no party actor
+        # owned an interactive phase yet (`confirm_owned_turn` correctly
+        # returns False), so six attempts sometimes sufficed and sometimes did
+        # not, depending on the seeded initiative order. Pressing whenever a
+        # press is possible and bounding the whole thing in frames removes the
+        # dependence on how many presses it happens to take.
         cleared = False
-        for _ in range(6):
+        for _ in range(8 * support.TURN_FRAMES):
             if not (s.u8("cb_flags", slot) & DEFEND):
                 cleared = True
                 break
-            s.chord(support.BUTTON_A)
-            s.chord(support.BUTTON_A)
-            for _ in range(120):
+            if not support.confirm_owned_turn(s):
                 s.nes.run_frames(1)
-                if not (s.u8("cb_flags", slot) & DEFEND):
-                    cleared = True
-                    break
-                if (s.u8("act_stage") == 0 and s.u8("act_committed") == 0
-                        and s.u8("bt_phase") == BT_PHASE_MENU):
-                    break
         self.assertTrue(cleared, "DEFEND survived a SKIPPED turn")
 
 

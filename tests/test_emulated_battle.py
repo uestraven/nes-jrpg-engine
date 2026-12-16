@@ -1393,13 +1393,24 @@ class EmulatedBattleCommandCursor(_Battle):
         self.assertEqual(pointers, [],
                          f"{len(pointers)} battlefield pointer(s) survived "
                          f"into the animation")
-        for _ in range(200):
+        # **THE PHASE RETURNS TO MENU BEFORE THE TURN IS BACK.** 023-D.1 put a
+        # reading hold between the animation and the command prompt: the phase
+        # leaves ANIM at the animation's end, the outcome is published, and
+        # only when `bt_timer` runs out does the column come back. Sampling at
+        # the phase change finds no cursor -- correctly, because the player is
+        # reading a result, not choosing. The boundary that means "your turn
+        # again" is the hold expiring.
+        for _ in range(240):
             s.nes.run_frames(1)
-            if s.u8("bt_phase") == support.BT_PHASE["MENU"]:
+            if (s.u8("bt_phase") == support.BT_PHASE["MENU"]
+                    and s.u8("bt_timer") == 0):
                 break
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["MENU"])
+        self.assertEqual(s.u8("bt_timer"), 0,
+                         "the reading hold never expired")
+        s.nes.run_frames(2)                     # let the column be queued
         self.assert_exactly_on(support.BT_CMD["ATTACK"],
-                               "after the animation")
+                               "after the animation and its reading hold")
 
     def test_the_cursor_is_redrawn_after_a_recomposition(self):
         """SELECT reloads the whole scene in forced blank, so the cursor has

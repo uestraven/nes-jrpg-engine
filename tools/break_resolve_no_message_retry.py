@@ -21,14 +21,23 @@ import pathlib
 import sys
 
 DEFAULT = 'src/world/combat_resolve.s'
+# REPOINTED BY 023-D.1a, which rewrote the PLAY arm to carry the two-phase
+# kill message: the `beq no_retry` this named became `beq second_half`.
+# `HostPythonDriverControlAnchors` caught it from the GATE, which is why the
+# controls are registered there.
 ANCHOR = """        lda act_flags
         and #AF_MSG_PENDING
-        beq no_retry
+        beq second_half
+        lda bt_phase
+        cmp #BT_PHASE_ANIM
+        beq no_retry            ; still moving: not yet
         jsr cb_outcome_msg
-no_retry:
-        jmp do_retire"""
-REPLACE = """        ; DEFECT: a refused outcome message is never retried
-        jmp do_retire"""
+        jmp no_retry"""
+REPLACE = """        ; DEFECT: a refused outcome message is never retried, and
+        ; since 023-D.1 deferred the FIRST publication to this same arm, the
+        ; outcome never appears at all. That is the same defect seen from one
+        ; step further back: the emission has no second chance.
+        jmp second_half"""
 
 
 def main(argv):

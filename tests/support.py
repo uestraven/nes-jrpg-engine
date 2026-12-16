@@ -1350,6 +1350,14 @@ def confirm_owned_turn(s, run=None):
     return True
 
 
+#: **A TURN NOW TAKES THE READING HOLD LONGER TO COMPLETE.** 023-D.1 withholds
+#: the command prompt for `BT_READ_FRAMES` after the outcome, and retirement
+#: waits for that timer, so every loop with a per-turn frame budget needs the
+#: extra headroom. Four tests and three Mesen checks failed on budgets that
+#: had been generous before the hold existed.
+TURN_FRAMES = 200
+
+
 class ResolverSession(BattleSession):
     """A booted M2-F.3 resolver fixture, for the test-hook cases only."""
 
