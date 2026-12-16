@@ -70,22 +70,34 @@ class Fail(Exception):
 
 
 def png_rgba(path):
-    """Decode an 8-bit RGBA, non-interlaced PNG -> (w, h, [[(r,g,b,a)]]).
+    """Decode a non-interlaced 8-bit PNG -> (w, h, [[(r,g,b,a)]]).
 
-    Narrow on purpose: it raises on anything it was not written for rather
-    than guessing, because a silently mis-decoded frame would be worse than
-    no frame at all.
+    Colour type 6 (RGBA) and colour type 3 (PALETTE) are both read, because
+    the two artwork commissions deliver different ones: CH001-C's frames are
+    RGBA and CH002-B's are genuinely indexed. A palette image is resolved
+    through PLTE and tRNS to the same RGBA tuples, so every caller sees one
+    representation and there is only ever ONE filter-reconstruction loop to
+    be wrong.
+
+    Narrow otherwise, on purpose: it raises on anything it was not written
+    for rather than guessing, because a silently mis-decoded frame would be
+    worse than no frame at all.
     """
     data = path.read_bytes()
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise Fail(f"{path}: not a PNG")
     pos, idat, header = 8, bytearray(), None
+    plte, trns = None, b""
     while pos < len(data):
         (length,) = struct.unpack(">I", data[pos:pos + 4])
         kind = data[pos + 4:pos + 8]
         payload = data[pos + 8:pos + 8 + length]
         if kind == b"IHDR":
             header = struct.unpack(">IIBBBBB", payload)
+        elif kind == b"PLTE":
+            plte = payload
+        elif kind == b"tRNS":
+            trns = payload
         elif kind == b"IDAT":
             idat += payload
         elif kind == b"IEND":
@@ -94,11 +106,15 @@ def png_rgba(path):
     if header is None:
         raise Fail(f"{path}: no IHDR")
     w, h, depth, colour, _comp, _filt, interlace = header
-    if (depth, colour, interlace) != (8, 6, 0):
+    if depth != 8 or interlace != 0 or colour not in (3, 6):
         raise Fail(f"{path}: depth {depth} colour {colour} interlace "
-                   f"{interlace}; only 8-bit RGBA non-interlaced is read")
+                   f"{interlace}; only 8-bit RGBA or palette, "
+                   f"non-interlaced, is read")
+    if colour == 3 and plte is None:
+        raise Fail(f"{path}: palette image with no PLTE chunk")
     raw = zlib.decompress(bytes(idat))
-    stride = w * 4
+    channels = 4 if colour == 6 else 1
+    stride = w * channels
     rows, prev = [], bytearray(stride)
     at = 0
     for _y in range(h):
@@ -106,9 +122,13 @@ def png_rgba(path):
         line = bytearray(raw[at + 1:at + 1 + stride])
         at += 1 + stride
         for i in range(stride):
-            a = line[i - 4] if i >= 4 else 0
+            # The filter's `a` and `c` neighbours are one PIXEL back, which is
+            # `channels` bytes and not a constant 4. Hard-coding 4 for a
+            # palette image reads three bytes past the previous pixel and
+            # reconstructs rubbish from filter types 1, 3 and 4.
+            a = line[i - channels] if i >= channels else 0
             b = prev[i]
-            c = prev[i - 4] if i >= 4 else 0
+            c = prev[i - channels] if i >= channels else 0
             if ft == 0:
                 pass
             elif ft == 1:
@@ -124,7 +144,21 @@ def png_rgba(path):
                 line[i] = (line[i] + pred) & 0xFF
             else:
                 raise Fail(f"{path}: filter type {ft}")
-        rows.append([tuple(line[x * 4:x * 4 + 4]) for x in range(w)])
+        if colour == 6:
+            rows.append([tuple(line[x * 4:x * 4 + 4]) for x in range(w)])
+        else:
+            out = []
+            for x in range(w):
+                idx = line[x]
+                if idx * 3 + 2 >= len(plte):
+                    raise Fail(f"{path}: pixel ({x},{_y}) names palette entry "
+                               f"{idx}, past the PLTE chunk")
+                r, g, b_ = plte[idx * 3:idx * 3 + 3]
+                # tRNS for a palette image is one alpha byte per entry, and
+                # entries past its end are fully opaque.
+                alpha = trns[idx] if idx < len(trns) else 255
+                out.append((r, g, b_, alpha))
+            rows.append(out)
         prev = line
     return w, h, rows
 

@@ -1,0 +1,16 @@
+make test-pregate -- the engine's eight host suites plus the resolver,
+battle, combat, closure and scheduler emulated suites.
+
+Run at CH002-C submission, with the five test-infrastructure additions
+applied (two harness scripts, two qualify.py items, two exported symbols,
+and the REFERENCE_EMULATOR.md entry HostHarnessHygiene requires).
+
+Ran 858 tests in 558.794s
+OK
+
+PRE-GATE PASSED.
+
+ROM hashes AFTER the pre-gate's own rebuild:
+9484ba8f5269389e9103ba91acb4d2e61dff08b1fdeace9adcd5119a1aeb7e65  build/jrpg-engine-demo.nes
+d4f8e40354a23397c4460a8d611b37332b3f0aa1ba461a4762624a8a4a7b2c68  build/CH001-D-celestina-demo.nes
+efe1110be3b2325405c9a795ed75f9d907a9b8c706e412cbb2016d5fb61c3a05  build/CH002-C-celestina-battle-demo.nes

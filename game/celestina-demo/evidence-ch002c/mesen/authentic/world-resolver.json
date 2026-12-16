@@ -1,0 +1,86 @@
+{
+  "script": "qualify_world_resolver.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 6.7,
+  "timeouts": {
+    "mesen_seconds": 1800,
+    "shell_seconds": 1860,
+    "subprocess_seconds": 1980
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/CH002-C-celestina-battle-demo.nes",
+  "rom_name": "CH002-C-celestina-battle-demo",
+  "symbol_profile": "world",
+  "rom_sha256": "efe1110be3b2325405c9a795ed75f9d907a9b8c706e412cbb2016d5fb61c3a05",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "200000",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "1719",
+    "checks": "25",
+    "failures": "0"
+  },
+  "report_lines": [
+    "PASS resolver-battle-entered",
+    "PASS resolver-symbol-act_stage",
+    "PASS resolver-symbol-act_committed",
+    "PASS resolver-symbol-act_dmg_lo",
+    "PASS resolver-actor-published",
+    "PASS resolver-action-committed",
+    "PASS resolver-outcome-applied",
+    "PASS resolver-magnitude-nonzero",
+    "PASS resolver-outcome-line-published-after-the-animation",
+    "PASS resolver-message-is-an-outcome-label  got tiles 168,169,180,128,128,128,128,128",
+    "PASS resolver-message-pixels-reach-the-screen  distinct colours 2",
+    "INFO screenshot resolver-outcome-message: 3652 bytes PNG",
+    "PASS resolver-two-samples-per-attack (got 2, want 2)",
+    "PASS resolver-action-retired",
+    "INFO screenshot resolver-after-retirement: 3725 bytes PNG",
+    "PASS resolver-cursor-reached-defend (got 3, want 3)",
+    "PASS resolver-defend-publishes-its-label  got tiles 164,165,166,165,174,164,169,174,167",
+    "PASS resolver-defend-draws-no-rng (got 0, want 0)",
+    "INFO screenshot resolver-defend-message: 3639 bytes PNG",
+    "PASS resolver-further-actions-resolved  count 11",
+    "PASS resolver-enemies-were-knocked-out  still alive 0",
+    "INFO screenshot resolver-after-further-actions: 3795 bytes PNG",
+    "PASS resolver-hold-publishes-no-actor (got 0, want 0)",
+    "PASS resolver-hold-draws-no-rng (got 0, want 0)",
+    "INFO screenshot resolver-exhaustion-hold: 3807 bytes PNG"
+  ],
+  "checks": 20,
+  "failures": [],
+  "blobs": {
+    "resolver-after-further-actions": {
+      "bytes": 3795,
+      "crc32": "DC46042F"
+    },
+    "resolver-after-retirement": {
+      "bytes": 3725,
+      "crc32": "1ECBEEEC"
+    },
+    "resolver-defend-message": {
+      "bytes": 3639,
+      "crc32": "CDD8980E"
+    },
+    "resolver-exhaustion-hold": {
+      "bytes": 3807,
+      "crc32": "84CBE16D"
+    },
+    "resolver-outcome-message": {
+      "bytes": 3652,
+      "crc32": "B26D1ED7"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": null,
+  "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47",
+  "sram_channel": null
+}

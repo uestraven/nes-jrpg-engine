@@ -1,0 +1,96 @@
+=== control poseorder ===
+    proves: exchanged attack and defend artwork is invisible to every structural, tile-table and palette oracle and visible only to the approved-bytes comparison
+{
+  "name": "poseorder",
+  "applied": true,
+  "built": true,
+  "artifact": "ch002c-control-poseorder",
+  "note": "negative control applied to the game resource root: attack and defend exchanged",
+  "halves": {
+    "must_fail": {
+      "keys": [
+        "slot_zero_chr_is_the_approved_artwork",
+        "each_pose_occupies_its_contract_tile_base"
+      ],
+      "ok": false,
+      "detail": "ran 2, exit 1"
+    },
+    "must_pass": {
+      "keys": [
+        "the_sheet_carries_the_ten_contract_poses_in_order",
+        "battle_sprite_palette_for_slot_zero",
+        "six_tiles_form_one_sixteen_by_twenty_four_block",
+        "compiled_pose_tables_name_those_tiles"
+      ],
+      "ok": true,
+      "detail": "ran 4, exit 0"
+    }
+  },
+  "proves": "exchanged attack and defend artwork is invisible to every structural, tile-table and palette oracle and visible only to the approved-bytes comparison"
+}
+=== control palette ===
+    proves: a reverted palette fails every palette oracle and no artwork oracle
+{
+  "name": "palette",
+  "applied": true,
+  "built": true,
+  "artifact": "ch002c-control-palette",
+  "note": "negative control applied to the game resource root: slot 0 battle palette reverted to the provisional fixture's",
+  "halves": {
+    "must_fail": {
+      "keys": [
+        "battle_sprite_palette_for_slot_zero",
+        "only_slot_zero_changed_in_the_battle_configuration"
+      ],
+      "ok": false,
+      "detail": "ran 2, exit 1"
+    },
+    "must_pass": {
+      "keys": [
+        "slot_zero_chr_is_the_approved_artwork",
+        "each_pose_occupies_its_contract_tile_base",
+        "the_sheet_carries_the_ten_contract_poses_in_order"
+      ],
+      "ok": true,
+      "detail": "ran 3, exit 0"
+    }
+  },
+  "proves": "a reverted palette fails every palette oracle and no artwork oracle"
+}
+=== control artwork ===
+    proves: ONE altered pixel of the approved idle_a master is caught, while every structural property is unchanged
+{
+  "name": "artwork",
+  "applied": true,
+  "built": true,
+  "artifact": "ch002c-control-artwork",
+  "note": "negative control applied to the game resource root: one pixel of idle_a altered, row 0 column 7 set to transparent",
+  "halves": {
+    "must_fail": {
+      "keys": [
+        "slot_zero_chr_is_the_approved_artwork",
+        "resource_root_sheet_equals_the_archive_member",
+        "each_pose_occupies_its_contract_tile_base"
+      ],
+      "ok": false,
+      "detail": "ran 3, exit 1"
+    },
+    "must_pass": {
+      "keys": [
+        "the_sheet_carries_the_ten_contract_poses_in_order",
+        "battle_sprite_palette_for_slot_zero",
+        "compiled_pose_tables_name_those_tiles"
+      ],
+      "ok": true,
+      "detail": "ran 3, exit 0"
+    }
+  },
+  "proves": "ONE altered pixel of the approved idle_a master is caught, while every structural property is unchanged"
+}
+
+================ SUMMARY ================
+  poseorder  | must_fail: as required (ran 2, exit 1) | must_pass: as required (ran 4, exit 0)
+  palette    | must_fail: as required (ran 2, exit 1) | must_pass: as required (ran 3, exit 0)
+  artwork    | must_fail: as required (ran 3, exit 1) | must_pass: as required (ran 3, exit 0)
+
+3 control(s), 0 problem(s)

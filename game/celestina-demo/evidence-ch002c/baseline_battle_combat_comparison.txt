@@ -1,0 +1,6 @@
+world-battle: baseline 36 / CH002-C 36  identical set: True
+   baseline rom 9484ba8f5269389e  ch002c rom efe1110be3b23254
+   CH002-C-only failing checks: NONE
+world-combat: baseline 24 / CH002-C 24  identical set: True
+   baseline rom 9484ba8f5269389e  ch002c rom efe1110be3b23254
+   CH002-C-only failing checks: NONE

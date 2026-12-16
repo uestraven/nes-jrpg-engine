@@ -1,0 +1,25 @@
+PASS resolver-battle-entered
+PASS resolver-symbol-act_stage
+PASS resolver-symbol-act_committed
+PASS resolver-symbol-act_dmg_lo
+PASS resolver-actor-published
+PASS resolver-action-committed
+PASS resolver-outcome-applied
+PASS resolver-magnitude-nonzero
+PASS resolver-outcome-line-published-after-the-animation
+PASS resolver-message-is-an-outcome-label  got tiles 168,169,180,128,128,128,128,128
+PASS resolver-message-pixels-reach-the-screen  distinct colours 2
+INFO screenshot resolver-outcome-message: 3652 bytes PNG
+PASS resolver-two-samples-per-attack (got 2, want 2)
+PASS resolver-action-retired
+INFO screenshot resolver-after-retirement: 3725 bytes PNG
+PASS resolver-cursor-reached-defend (got 3, want 3)
+PASS resolver-defend-publishes-its-label  got tiles 164,165,166,165,174,164,169,174,167
+PASS resolver-defend-draws-no-rng (got 0, want 0)
+INFO screenshot resolver-defend-message: 3639 bytes PNG
+PASS resolver-further-actions-resolved  count 11
+PASS resolver-enemies-were-knocked-out  still alive 0
+INFO screenshot resolver-after-further-actions: 3795 bytes PNG
+PASS resolver-hold-publishes-no-actor (got 0, want 0)
+PASS resolver-hold-draws-no-rng (got 0, want 0)
+INFO screenshot resolver-exhaustion-hold: 3807 bytes PNG

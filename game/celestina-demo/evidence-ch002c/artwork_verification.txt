@@ -1,0 +1,17 @@
+PASS  archive identity                         60540bfcabf6b9ac... matches the declared identity
+PASS  ten poses present                        10 poses in celestina.battlesprites
+PASS  pose order and relative tile bases       the mandated sequence, and each pose's relative tile base is 6 * index -- 0, 6, ... 54
+PASS  frame dimensions                         every pose is exactly 16x24
+PASS  three visible colors plus transparency   indices 0,1,2,3 all present -- three visible plus transparency
+PASS  approved NES palette, exact index order  $0F $22 $0C $37
+PASS  manifest and sheet parity                all 10 matrices equal the sheet, and every tile_base, chr_offset and atlas_xy matches the contract
+PASS  frames.json and sheet parity             all 10 frames.json matrices equal the sheet
+PASS  individual pose PNGs                     all 10 pose PNGs decode to the sheet, alpha binary
+PASS  atlas and pose consistency               80x48 atlas is the ten poses, 5 columns x 2 rows
+PASS  native CHR encoding                      960 bytes, byte-identical to the ENGINE's encode_battle_frame over the sheet
+PASS  per-pose CHR placement                   each pose occupies exactly 96 contiguous bytes at tile 6 * index, 6 tiles in TL TR ML MR BL BR order
+PASS  no duplicated poses                      all 10 poses are distinct artwork
+PASS  facing is present and asymmetric         879 opaque pixels left of centre, 1223 right; NOT a facing oracle -- the engine's own left-facing sheets skew 3 right to 1 left. No pose is symmetric, so each has a definite facing; the facing itself is checked on the rendered frame
+PASS  idle_a master identity claim             manifest asserts idle_a == CH002-A-R2 master (master archive 52a6dcf5465a4fb8..., NOT in this archive -- see the report)
+
+15 of 15 checks passed

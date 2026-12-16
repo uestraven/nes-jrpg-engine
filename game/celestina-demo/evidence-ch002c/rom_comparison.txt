@@ -1,0 +1,32 @@
+demonstration  /local/home/paulcoh/workplace/jrpg-engine/build/CH002-C-celestina-battle-demo.nes
+               efe1110be3b2325405c9a795ed75f9d907a9b8c706e412cbb2016d5fb61c3a05
+               786448 bytes
+PASS  ROM capacity unchanged: 786448 bytes, 524288 PRG + 262144 CHR + 16 header
+
+      battle sprite palette 0 at PRG offset 0x00C038 (bank 6)
+PASS  battle sprite palette 0 is $0F $22 $0C $37 (was $0F $11 $27 $0F); entry 0 unchanged at $0F, which $3F10 mirrors from the backdrop
+
+---- against CH001-D (same overworld artwork, engine battle artwork): /local/home/paulcoh/workplace/jrpg-engine/build/CH001-D-celestina-demo.nes
+     d4f8e40354a23397c4460a8d611b37332b3f0aa1ba461a4762624a8a4a7b2c68
+     814 differing bytes in total
+PASS     3 of 4 bytes differ in battle sprite palette 0 [0x00C048-0x00C04B]
+PASS   811 of 960 bytes differ in CHR unit 16, slot 0's ten poses [0x084010-0x0843CF]
+PASS no differing byte lies outside those regions -- so the three other party sheets, the battle indicators, every battlefield, all enemy artwork, the overworld sprite set and the whole of the engine's code are byte-identical
+
+---- against the accepted engine baseline: /local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes
+     9484ba8f5269389e9103ba91acb4d2e61dff08b1fdeace9adcd5119a1aeb7e65
+     1547 differing bytes in total
+PASS     3 of 4 bytes differ in battle sprite palette 0 [0x00C048-0x00C04B]
+PASS   811 of 960 bytes differ in CHR unit 16, slot 0's ten poses [0x084010-0x0843CF]
+PASS     3 of 4 bytes differ in overworld sprite palette 0 (CH001-D) [0x000087-0x00008A]
+PASS   730 of 768 bytes differ in CHR unit 4, the overworld player (CH001-D) [0x081010-0x08130F]
+PASS no differing byte lies outside those regions -- so the whole engine, every map and every other resource is byte-identical; the only changes are CH001-D's overworld artwork and CH002-C's battle artwork
+
+PASS  slot 0's 960 bytes of CHR are byte-identical to the approved artwork (CH002-B-Celestina-battle-poses-production.zip:CH002-B-Celestina-battle-poses.chr)
+
+PASS  RAM allocation identical to the accepted engine baseline
+PASS  PRG bank occupancy identical to the accepted engine baseline -- no fixed-bank growth, no new PRG
+PASS  RAM allocation identical to CH001-D
+PASS  PRG bank occupancy identical to CH001-D -- no fixed-bank growth, no new PRG
+
+every binary difference is accounted for

@@ -1,0 +1,28 @@
+Game-content battle regression: test_game_celestina_battle.py
+Against build/CH002-C-celestina-battle-demo.nes
+
+test_slot_zero_draws_its_own_pose_set_in_palette_zero (test_game_celestina_battle.GameEmulatedBattleRendering.test_slot_zero_draws_its_own_pose_set_in_palette_zero) ... ok
+test_the_engine_reports_no_fault_in_the_battle_scene (test_game_celestina_battle.GameEmulatedBattleRendering.test_the_engine_reports_no_fault_in_the_battle_scene) ... ok
+test_the_other_members_draw_their_own_designs (test_game_celestina_battle.GameEmulatedBattleRendering.test_the_other_members_draw_their_own_designs) ... ok
+The 28-pixel vertical stagger against a 24-pixel sprite is load ... ok
+test_the_six_tiles_form_one_sixteen_by_twenty_four_block (test_game_celestina_battle.GameEmulatedBattleRendering.test_the_six_tiles_form_one_sixteen_by_twenty_four_block) ... ok
+The game config is the engine's with TWO edits. Everything else -- ... ok
+test_the_committed_archive_is_the_approved_one (test_game_celestina_battle.GameHostBattleArtworkProvenance.test_the_committed_archive_is_the_approved_one) ... ok
+Reached by symlink so a game build cannot drift onto battle ... ok
+CH002-C section 6 asks that CH001-D be carried forward, so the ... ok
+A copy and nothing else, checked against the member itself rather ... ok
+test_the_sheet_carries_the_ten_contract_poses_in_order (test_game_celestina_battle.GameHostBattleArtworkProvenance.test_the_sheet_carries_the_ten_contract_poses_in_order) ... ok
+test_each_pose_occupies_its_contract_tile_base (test_game_celestina_battle.GameHostBattleDemonstrationRom.test_each_pose_occupies_its_contract_tile_base) ... ok
+The strongest claim here: the bytes the PPU fetches slot 0's ... ok
+test_the_battle_sprite_palette_for_slot_zero_is_the_approved_one (test_game_celestina_battle.GameHostBattleDemonstrationRom.test_the_battle_sprite_palette_for_slot_zero_is_the_approved_one) ... ok
+`bt_draw_party` indexes bt_pose_tile[bt_char_offset[slot] + pose]. ... ok
+test_the_header_and_capacity_are_the_engine_contract (test_game_celestina_battle.GameHostBattleDemonstrationRom.test_the_header_and_capacity_are_the_engine_contract) ... ok
+test_no_ram_or_prg_growth (test_game_celestina_battle.GameHostBattleIntegrationIsolation.test_no_ram_or_prg_growth) ... ok
+test_only_slot_zero_battle_chr_and_palette_differ_from_ch001d (test_game_celestina_battle.GameHostBattleIntegrationIsolation.test_only_slot_zero_battle_chr_and_palette_differ_from_ch001d) ... ok
+CHR units 16-19 hold all four sheets and the icons. Slot 0's 960 ... ok
+test_the_reference_roms_still_have_their_accepted_hashes (test_game_celestina_battle.GameHostBattleIntegrationIsolation.test_the_reference_roms_still_have_their_accepted_hashes) ... ok
+The other half of the claim. Without it the test above would pass ... ok
+test_five_poses_have_no_runtime_writer (test_game_celestina_battle.GameHostPoseReachability.test_five_poses_have_no_runtime_writer) ... ok
+Section 9: 'If the current scheduler holds the attack pose ... ok
+Ran 23 tests in 10.891s
+OK
