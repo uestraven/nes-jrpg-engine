@@ -2,7 +2,7 @@
 
 **Assignment:** 023-D — Production Adoption and Qualification · **Stage:** M2-F.3
 **Branch:** `m2f3-production-adoption` · **Branch point:** `d1ec466`
-**Candidate ROM:** `7287fd6ecfa16db1ca890e7dabccafcb43ce83a62e77ebe58348c9de4d2dc055`
+**Candidate ROM:** `874344946df8b461fb29…` *(full hash in §6.2; requalification in progress at the time of this edit)*
 **Source revision:** `1096622` on `m2f3-production-adoption`
 **Accepted historical reference:** R4 `7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b` — **preserved, no longer reproduced, and must not be**
 **For:** Executive validation · **Prepared:** 2026-12-15
@@ -33,7 +33,15 @@ notices:
 
 ## 2. Repository reconciliation (§2)
 
-Verified rather than assumed. `main` (`b5398d1`) and
+Verified rather than assumed, **and the claim is about the LOCAL refs in this
+clone, not about any remote.** `main` here is `b5398d1`; whether the remote
+`main` has since advanced is not something this report asserts or needs to --
+the adoption branch is based on `d1ec466` and nothing in 023-D merges, pushes
+or tags. If the remote has moved, the ancestry below must be re-derived against
+it before any integration, and that is an integration-time check rather than a
+qualification one.
+
+`main` (`b5398d1`) and
 `m2f3-core-action-resolution` (`c275c6f`) are **both ancestors** of the
 qualification revision `d1ec466`, so the adoption branch contains all three
 lineages with **no merge commit and no history rewritten**. The approved
@@ -246,7 +254,12 @@ screen of the battle.
 ## 8. Executive playtest procedure
 
 Five minutes, on the candidate ROM
-`build/jrpg-engine-demo.nes` (`db5a5bdf…`).
+`build/jrpg-engine-demo.nes`. **Check the hash before you play**: the
+candidate is the one named at the top of this report, and three earlier
+candidates existed during 023-D (`db5a5bdf…`, `7287fd6e…`, and this
+one). A playtest of a superseded ROM proves nothing about the one being
+submitted, and this instruction named a superseded hash until the
+correction directive caught it.
 
 1. **Enter a battle** — `SELECT` + `A` together from the overworld.
 2. **Attack.** `A` to choose ATTACK, `A` again to confirm the target. Watch the

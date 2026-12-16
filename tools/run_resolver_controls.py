@@ -39,7 +39,8 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from run_overlay_controls import Check, run_unit, sh          # noqa: E402
+from run_overlay_controls import (Check, run_tool, run_unit,  # noqa: E402
+                                  sh)
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 OUT = pathlib.Path("/tmp/resolver-controls")
@@ -114,6 +115,17 @@ CONTROLS = {
         "break_resolve_unsupported_as_attack.py", "resolver-fixture",
         [unit("test_an_unsupported_command_resolves_nothing")],
         [battle("EmulatedBattleInterface")],
+    ),
+    # 023-D's correction directive found this one: a refused outcome message
+    # was discarded, so a single contended frame suppressed it permanently.
+    # The oracle is a TOOL rather than a `-k` selection, because what it
+    # establishes -- the whole row, the queue length across the refusal, the
+    # rendered result after the drain, and eventual publication -- needs
+    # forced contention held across several frames.
+    "nomessageretry": (
+        "break_resolve_no_message_retry.py", "world",
+        [Check("tool", "resolver_f18_queue_contention.py")],
+        [unit("test_damage_is_applied_exactly_once_per_entry")],
     ),
     "costtwice": (
         "break_resolve_cost_twice.py", "resolver-fixture",
