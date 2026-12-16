@@ -2832,18 +2832,30 @@ class EmulatedBattleNumericFields(_Battle):
                             "the space glyph is tile 0, so this test cannot "
                             "tell a written field from an untouched one")
 
-    def test_the_eight_character_name_contract_is_intact(self):
+    def test_the_roster_name_contract_is_intact(self):
         """§2: "investigate preserving the original eight-character
         roster-name contract". Right-aligned figures paid for it -- the two
-        separator columns 020-C spent are now whitespace inside the numbers."""
+        separator columns 020-C spent are now whitespace inside the numbers.
+
+        **SEVENTEEN COLUMNS AND NINE CHARACTERS SINCE BPI-001-D**, which asked
+        for CELESTINA in full. The invariant §2 actually cares about is that
+        the PANEL never offers a narrower field than the ROSTER -- that is the
+        restriction it refused to accept as permanent -- so the equality
+        between the two is kept and the total is derived from it rather than
+        written out as a literal. A SECOND COPY of the sixteen-column figure
+        lived here while `HostBattlePanelMirror` held the first, and updating
+        one left the other failing in the gate.
+        """
         self.assertEqual(support.BT_PANEL_NAME_MAX, support.PTY_NAME_MAX,
                          "the battle panel's name field is narrower than the "
                          "roster's, which is the restriction §2 refused to "
                          "accept as permanent")
+        interior = support.BT_PANEL_NAME_MAX + 2 * support.BT_PANEL_DIGITS
         self.assertEqual(
-            support.BT_PANEL_NAME_MAX + 2 * support.BT_PANEL_DIGITS, 16,
-            "the three fields no longer fill the panel's sixteen interior "
-            "columns exactly")
+            support.BT_PANEL_MP_COL + support.BT_PANEL_DIGITS
+            - support.BT_PANEL_NAME_COL, interior,
+            "the three fields no longer tile the panel interior exactly: the "
+            "name, HP and MP spans must abut with no gap and no overlap")
 
 
 class EmulatedBattlePartySizes(_Battle):

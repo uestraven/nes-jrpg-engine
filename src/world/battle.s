@@ -2260,6 +2260,22 @@ weak:
 ; -----------------------------------------------------------------------------
 .proc bt_hurt_tick
         ; ---- expire first, so a reaction lasts its full span ----
+        ; **THE LATCH IS THE SIGNAL, NOT THE TIMER, AND THE OVERLAY PROBE
+        ; FOUND THAT.** `anm_timer` is three bytes into the M2-E overlay, and
+        ; `overlay_probe.s` writes an arbitrary pattern over all 288 of them
+        ; every frame of the fixture build. A non-zero timer alone was read as
+        ; a live countdown, so the probe's own value was decremented and byte
+        ; 222 no longer held the pattern it reported -- measured in the gate.
+        ;
+        ; Requiring the latch to hold exactly the value `bt_hurt_tick` writes
+        ; is the precise reading of a two-valued latch and makes the pair
+        ; self-consistent: only this routine can start a countdown, and a
+        ; value it did not write cannot drive a pose. The pose write was
+        ; already bounded by `cpx #PTY_MAX`, so nothing could be written out
+        ; of range; what could happen is a reaction nobody asked for.
+        lda anm_kind
+        cmp #1
+        bne arm
         lda anm_timer
         beq arm
         dec anm_timer
