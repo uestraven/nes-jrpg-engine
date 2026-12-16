@@ -77,6 +77,15 @@ to_crit:
 to_apply:
         jmp do_apply
 to_retire:
+        ; **RETRY A REFUSED OUTCOME BEFORE ATTEMPTING RETIREMENT.** PLAY lasts
+        ; the whole animation, so there are tens of frames in which the queue
+        ; is no longer contended; one of them publishes the message. Without
+        ; this, a single contended frame suppressed the outcome for good.
+        lda act_flags
+        and #AF_MSG_PENDING
+        beq no_retry
+        jsr cb_outcome_msg
+no_retry:
         jmp do_retire
 .endproc
 
@@ -917,6 +926,12 @@ front:
 ; ===========================================================================
         .export cb_outcome_msg
 .proc cb_outcome_msg
+        ; Clear the pending bit before attempting: the emitters below set it
+        ; again if any of them is refused, so the bit means "this attempt did
+        ; not fully land" rather than "an attempt is owed".
+        lda act_flags
+        and #<~AF_MSG_PENDING
+        sta act_flags
         jsr clear_msg_line
         ; ---- choose the label from state the pipeline already wrote ----
         lda act_kind
@@ -979,7 +994,12 @@ m_defend:
         lda #16
         jsr wtext_cursor
         ldy #15
-        jmp wtext_clear
+        jsr wtext_clear
+        bcc ok
+        lda act_flags
+        ora #AF_MSG_PENDING
+        sta act_flags
+ok:     rts
 .endproc
 
 ; ---------------------------------------------------------------------------
@@ -1012,6 +1032,10 @@ m_defend:
 ; ---------------------------------------------------------------------------
 ; put_label -- A/X = string pointer. Writes it at the message column.
 ; ---------------------------------------------------------------------------
+; **THE EMITTERS RECORD A REFUSAL INSTEAD OF DISCARDING IT.** `wtext_write`
+; returns carry set when `stream_queue_bytes` refused the command whole, and
+; this routine used to tail-call it -- so the carry went nowhere and a message
+; lost to queue contention was lost for good.
 .proc put_label
         sta ptr
         stx ptr + 1
@@ -1019,7 +1043,12 @@ m_defend:
         tax
         lda #1
         jsr wtext_cursor
-        jmp wtext_write
+        jsr wtext_write
+        bcc ok
+        lda act_flags
+        ora #AF_MSG_PENDING
+        sta act_flags
+ok:     rts
 .endproc
 
 ; ---------------------------------------------------------------------------
@@ -1045,7 +1074,12 @@ m_defend:
         sta tmp4
         lda act_dmg_hi
         sta tmp5
-        jmp wtext_decr
+        jsr wtext_decr
+        bcc ok
+        lda act_flags
+        ora #AF_MSG_PENDING
+        sta act_flags
+ok:     rts
 .endproc
 
         ; ---- the labels. BANK05, so they cost bank 6 and bank 4 nothing.

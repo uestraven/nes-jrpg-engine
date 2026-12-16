@@ -596,6 +596,15 @@ AF_APPLIED          = $10
 AF_PER_ENTRY        = $1F       ; bits 0-4, cleared per entry
 AF_ALL_TARGET       = $20       ; action-wide, set at COMMIT
 AF_HEALING          = $40       ; action-wide, a property of the ability
+; **BIT 7: THE OUTCOME MESSAGE IS PUBLISHED BUT NOT YET WRITTEN.** Every
+; `wtext` emitter returns CARRY SET on refusal and `cb_outcome_msg` discarded
+; it, so a message refused under queue contention was lost PERMANENTLY -- the
+; emitter is called once, on the READY path, and nothing re-requested it. The
+; resolver now retries while this bit is set, which it can do because PLAY
+; lasts the whole animation. It lives in `act_flags` bit 7 because all eight
+; `bt_flags` bits are taken and the combat overlay is capped at 235 of 288:
+; this costs ZERO new RAM and zero overlay growth.
+AF_MSG_PENDING      = $80       ; retry the outcome message
 
 ; The ratified damage and accuracy constants, D1 through D3. They are here
 ; rather than in the resolver so the qualification drivers and the asset

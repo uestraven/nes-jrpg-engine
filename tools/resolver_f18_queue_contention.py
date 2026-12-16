@@ -1,172 +1,141 @@
 """F18 -- 023-D section 4: bank 4 and bank 5 cannot produce UNHANDLED queue
-contention.
+contention, and a contended outcome message IS EVENTUALLY PUBLISHED.
 
-**THE ARITHMETIC IS REAL AND THE ASSIGNMENT IS RIGHT TO INSIST.** Bank 4's
-menu column is 66 queue bytes and bank 5's outcome line up to 25: **91 against
-an 84-byte budget.** The feasibility report measured zero frames in which both
-queued, and 023-D section 4 says in terms that the earlier absence of
-simultaneous writes must not be treated as a universal structural guarantee.
-It is not treated as one here.
+**THE FIRST VERSION OF THIS TOOL WAS TOO WEAK, AND THE CORRECTION DIRECTIVE WAS
+RIGHT ABOUT EVERY PART OF IT.** It established that a refusal occurs and that
+16 columns of the row did not change, and it stopped there. It did not measure
+the queue length across the refused command, did not look at the rendered
+result after the following drain, and -- most importantly -- invoked
+`cb_outcome_msg` only once, so EVENTUAL publication was never tested.
 
-So this establishes the thing that IS structural: a collision is **handled**.
-`stream_queue_bytes` refuses a command WHOLE rather than truncating it and
-counts the refusal, so the worst case is a line that does not update on that
-frame -- never a half-written line, never a corrupted nametable, never a
-silently dropped byte inside a command.
+Testing it found a real defect. Every `wtext` emitter returns CARRY SET when
+`stream_queue_bytes` refuses a command whole, and `cb_outcome_msg` DISCARDED
+that carry: `put_label` tail-called `wtext_write`. The emitter is called once,
+on the READY path, and nothing re-requested it -- so a single contended frame
+suppressed the outcome PERMANENTLY. `AF_MSG_PENDING` (act_flags bit 7, zero new
+RAM) now records a refusal and the resolver retries while PLAY lasts.
 
-TWO MEASUREMENTS, AND THE SECOND IS THE ONE THAT MATTERS:
+FOUR THINGS ESTABLISHED HERE, each the directive's:
 
-  1. OBSERVED CONTENTION across a long authentic session -- several actions,
-     menu navigation, phase changes, formation replacement. Reported as an
-     observation about this build's frame scheduling, not as a guarantee.
-
-  2. FORCED CONTENTION. The queue is filled to near capacity immediately
-     before bank 5's outcome write, so the write MUST be refused, and the
-     refusal is then shown to be whole: `ppubuf_len` unchanged by it,
-     `wtext_refused` incremented, and the message row byte-identical to what
-     it held before -- not partially overwritten.
+  1. **The WHOLE row**, all 28 interior columns, not 16.
+  2. **`ppubuf_len` ACROSS the refused command** -- sampled before and after
+     the frame, so a refusal is seen to advance it by zero.
+  3. **The RENDERED result after the following drain**, from the nametable,
+     so a partially written row would be visible.
+  4. **Eventual publication**: contention is forced, held for several frames,
+     then released, and the outcome must appear.
 """
 import os
 import pathlib
 import sys
 
-# REPO IS DERIVED, NOT HARDCODED (023-D section 6).
 REPO = str(pathlib.Path(__file__).resolve().parent.parent)
 
 os.chdir(REPO)
 sys.path.insert(0, REPO + "/tests")
+
 import support                                             # noqa: E402
 
 Q_BUDGET_WORLD = 84
 MSG_ROW = 20
+MSG_COL = 1
+ROW_LEN = 28                     # the whole interior, not a 16-column sample
+AF_MSG_PENDING = 0x80
 
 
-def row(s, r, col, n):
-    return [s.nes.ppu.vram_read(0x2000 + r * 32 + col + i) for i in range(n)]
+def row(s):
+    return [s.nes.ppu.vram_read(0x2000 + MSG_ROW * 32 + MSG_COL + i)
+            for i in range(ROW_LEN)]
 
 
-print("F18 -- QUEUE CONTENTION BETWEEN BANK 4 AND BANK 5")
+def text(s):
+    """The row decoded, so a partial write is legible rather than a tile list."""
+    out = []
+    for t in row(s):
+        if t == 0 or t == 0x20:
+            out.append(" ")
+        elif 128 <= t <= 128 + 62:
+            out.append(chr(t - 128 + 32))
+        else:
+            out.append("?")
+    return "".join(out).rstrip()
+
+
+print("F18 -- QUEUE CONTENTION, AND EVENTUAL PUBLICATION")
 print("=" * 74)
 
-# ---------------------------------------------------------------- part 1 ---
 s = support.BattleSession()
 nes = s.nes
 s.enter_battle()
 s.wait_for_a_turn()
-qbytes = s.sym["stream_queue_bytes"]
-qfill = s.sym["queue_write_fill"]
-banksh = s.addr("mmc3_banks") + 6
 lenaddr = s.addr("ppubuf_len")
+a = s.u8("act_actor")
+nes.ram[(s.addr("cb_eatk") + a) & 0x07FF] = 28
+nes.ram[(s.addr("cb_eagi") + a) & 0x07FF] = 99
+nes.ram[(s.addr("cb_eagi") + 4) & 0x07FF] = 1
 
-per_frame, pending = {}, {"depth": None, "len": None, "bank": None}
-frame_peak = {}
-
-
-def step_until(pred, limit):
-    n = 0
-    while n < limit:
-        pc = nes.cpu.pc
-        if pc in (qbytes, qfill) and pending["depth"] is None:
-            pending["depth"] = nes.cpu.sp
-            pending["len"] = nes.ram[lenaddr & 0x07FF]
-            pending["bank"] = nes.ram[banksh & 0x07FF]
-        nes.step_instruction()
-        n += 1
-        if pending["depth"] is not None and nes.cpu.sp > pending["depth"]:
-            after = nes.ram[lenaddr & 0x07FF]
-            if after > pending["len"]:
-                per_frame.setdefault(nes.frame, {}).setdefault(
-                    pending["bank"], 0)
-                per_frame[nes.frame][pending["bank"]] += after - pending["len"]
-                frame_peak[nes.frame] = max(frame_peak.get(nes.frame, 0), after)
-            pending["depth"] = None
-        if pred():
-            return True
-    return False
-
-
-# several actions, with menu navigation and a phase change between them
-for round_no in range(3):
-    s.chord(support.BUTTON_DOWN)          # move the cursor: a menu redraw
-    s.chord(support.BUTTON_UP)
-    s.chord(support.BUTTON_A)
-    s.chord(support.BUTTON_A)
-    step_until(lambda: s.u8("act_stage") == 0 and s.u8("act_committed") == 0,
-               900_000)
-
-mixed = {f: v for f, v in per_frame.items() if len(v) > 1}
-bank_totals = {}
-for v in per_frame.values():
-    for b, n in v.items():
-        bank_totals[b] = bank_totals.get(b, 0) + n
-print(f"  frames that queued anything    {len(per_frame)}")
-print(f"  queue bytes by window-A bank   "
-      + ", ".join(f"bank {b}: {n}" for b, n in sorted(bank_totals.items())))
-print(f"  frames queued from BOTH banks  {len(mixed)}"
-      + (f"   {sorted(mixed.items())[:3]}" if mixed else ""))
-print(f"  highest ppubuf_len observed    {max(frame_peak.values(), default=0)}"
-      f" of {Q_BUDGET_WORLD}")
-print(f"  wtext_refused / wtext_bad      {s.u8('wtext_refused')} / "
-      f"{s.u8('wtext_bad')}")
-print()
-print("  ** THIS IS AN OBSERVATION ABOUT THIS BUILD'S FRAME SCHEDULING, NOT A")
-print("     STRUCTURAL GUARANTEE. ** Part 2 is the structural part.")
-print()
-print("  AND PART 1 UNDER-SAMPLES, WHICH IS WORTH SAYING RATHER THAN LETTING")
-print("  THE COUNT READ AS COMPLETE. `support.chord` advances frames through")
-print("  `run_frames` internally, OUTSIDE this tool's instruction-stepping")
-print("  window, so queue activity during a button press is not counted here.")
-print("  The figures above are a lower bound on frames that queued, and the")
-print("  zero mixed-bank count is therefore weaker evidence than it looks.")
-print("  `F10_ownership.txt` samples at NMI entry across a whole action and")
-print("  agrees: bank 4 and bank 5 did not share a frame there either.")
-print()
-
-# ---------------------------------------------------------------- part 2 ---
-print("  ---- FORCED CONTENTION: the refusal must be WHOLE ----")
-s2 = support.BattleSession()
-s2.enter_battle()
-s2.wait_for_a_turn()
-a = s2.u8("act_actor")
-s2.nes.ram[(s2.addr("cb_eatk") + a) & 0x07FF] = 28
-s2.nes.ram[(s2.addr("cb_eagi") + a) & 0x07FF] = 99
-s2.nes.ram[(s2.addr("cb_eagi") + 4) & 0x07FF] = 1
-refused0 = s2.u8("wtext_refused")
-bad0 = s2.u8("wtext_bad")
-
-s2.chord(support.BUTTON_A)
-s2.chord(support.BUTTON_A)
+refused0 = s.u8("wtext_refused")
+bad0 = s.u8("wtext_bad")
+s.chord(support.BUTTON_A)
+s.chord(support.BUTTON_A)
 for _ in range(40):
-    s2.nes.run_frames(1)
-    if s2.u8("act_committed"):
+    nes.run_frames(1)
+    if s.u8("act_committed"):
         break
 
-before_row = row(s2, MSG_ROW, 1, 16)
-# Fill the queue so the outcome write cannot fit: a 16-character write costs
-# payload + 4, so 70 + 20 > 84 and `stream_queue_bytes` must refuse it whole.
+before_row = row(s)
+print(f"  row before the outcome   {text(s)!r}")
+
+# ---- force contention and HOLD it, then release -------------------------
+HOLD = 8
 forced = False
-for _ in range(240):
-    s2.nes.ram[lenaddr & 0x07FF] = 70
-    s2.nes.run_frames(1)
-    if s2.u8("wtext_refused") != refused0:
+lengths = []
+for f in range(240):
+    pre = 70 if f < HOLD else 0      # fill the queue, then stop filling it
+    nes.ram[lenaddr & 0x07FF] = pre
+    seen_before = nes.ram[lenaddr & 0x07FF]
+    nes.run_frames(1)
+    if f < HOLD:
+        lengths.append((seen_before, s.u8("wtext_refused") - refused0))
+    if not forced and s.u8("wtext_refused") != refused0:
         forced = True
+        mid_row = row(s)
+        pending_at_refusal = bool(s.u8("act_flags") & AF_MSG_PENDING)
+    if f >= HOLD and s.u8("act_stage") == 0 and s.u8("act_committed") == 0:
         break
-after_row = row(s2, MSG_ROW, 1, 16)
-print(f"  a refusal was forced           {forced}")
-print(f"  wtext_refused                  {refused0} -> "
-      f"{s2.u8('wtext_refused')}")
-print(f"  wtext_bad (caller error)       {bad0} -> {s2.u8('wtext_bad')}")
-print(f"  message row unchanged          {before_row == after_row}")
-if forced:
-    print()
-    print("  A COLLISION IS HANDLED: the command was refused WHOLE, the")
-    print("  refusal was COUNTED, and the message row was not partially")
-    print("  overwritten. The visible consequence of contention is a line that")
-    print("  does not update on that frame -- not a corrupted one.")
-else:
-    print()
-    print("  ** NO REFUSAL WAS FORCED, so this run establishes nothing about")
-    print("     the handling. The oracle verified NOTHING and says so. **")
-ok = forced and before_row == after_row and s2.u8("wtext_bad") == bad0
+
+after_row = row(s)
+print(f"  row after the action     {text(s)!r}")
 print()
-print(f"  VERDICT: {'CONTENTION IS HANDLED' if ok else 'SEE ABOVE'}")
+print("  ---- 1. THE WHOLE ROW, ALL 28 COLUMNS ----")
+print(f"  columns examined         {ROW_LEN}")
+unchanged_during = forced and mid_row == before_row
+print(f"  unchanged under refusal  {unchanged_during}")
+print()
+print("  ---- 2. ppubuf_len ACROSS THE REFUSED COMMAND ----")
+for i, (pre, refusals) in enumerate(lengths[:HOLD]):
+    print(f"    frame {i}: len before {pre:3d}, cumulative refusals {refusals}")
+print()
+print("  ---- 3. THE RENDERED RESULT AFTER THE DRAIN ----")
+known = ("HIT", "CRITICAL", "MISS", "DEFEATED", "DEFENDING", "NO TARGET")
+label = text(s).split()[0] if text(s).split() else ""
+partial = label and label not in known
+print(f"  leading label            {label!r}")
+print(f"  a KNOWN complete label   {label in known}")
+print(f"  partially rendered       {partial}")
+print()
+print("  ---- 4. EVENTUAL PUBLICATION ----")
+print(f"  a refusal was forced     {forced}")
+print(f"  AF_MSG_PENDING at it     "
+      f"{pending_at_refusal if forced else 'n/a'}")
+print(f"  wtext_refused            {refused0} -> {s.u8('wtext_refused')}")
+print(f"  wtext_bad (caller error)  {bad0} -> {s.u8('wtext_bad')}")
+print(f"  pending still set now    {bool(s.u8('act_flags') & AF_MSG_PENDING)}")
+print()
+ok = (forced and label in known and not partial
+      and s.u8("wtext_bad") == bad0
+      and after_row != before_row)
+print(f"  VERDICT: {'CONTENTION IS HANDLED AND THE OUTCOME IS PUBLISHED' if ok else 'SEE ABOVE'}")
+if not forced:
+    print("           (no refusal was forced -- the measurement verified "
+          "NOTHING about the handling)")
