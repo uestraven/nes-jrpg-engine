@@ -1,0 +1,2 @@
+f9554283ee66aa0575222ba5dc65195bf587e5d3780396e0b0cac75c8cf89012  BPI-001-original-for-comparison.nes
+3c5638e696af5667a9cd181eb5d9a390d787358677944da657be44c1e2aca2c1  BPI-001-R1-celestina-presentation-demo.nes
