@@ -336,18 +336,26 @@ class GameHostBattleIntegrationIsolation(unittest.TestCase):
                       if "PTY_CHAR_COUNT" in l), 4)
         stride = next((int(l.split("=")[1].split(";")[0]) for l in
                        text.splitlines() if "PTY_NAME_STRIDE_Z" in l), 10)
-        # **TWO NAME TABLES, AND ALLOWING ONLY ONE HID THE OTHER.**
-        # `chardef_name` is the fixed-stride, space-padded table the status
-        # panel reads; `chardef_name_z` is the zero-terminated one. Both are
-        # compiled from the roster, so both differ, and bounding only the
-        # terminated one left the padded one's bytes reported as unexplained.
+        # **THERE WAS BRIEFLY A SECOND NAME TABLE, AND ALLOWING ONLY ONE HID
+        # THE OTHER.** `chardef_name` was a fixed-stride, space-padded table
+        # compiled from the same roster, so it differed too, and bounding
+        # only the terminated one left its bytes reported as unexplained.
+        # BPI-001-D REMOVED IT: nothing read it -- `bt_member_name` reads
+        # `chardef_name_z` -- and its 28 bytes of fixed bank paid for the
+        # nine-character name field §6 requires. The absence is ASSERTED
+        # rather than assumed, so restoring the table without widening this
+        # region list fails HERE, with a message that says what happened,
+        # instead of reporting its bytes as an unexplained difference.
+        self.assertNotIn(
+            "chardef_name", syms,
+            "`chardef_name` is back. BPI-001-D removed it as dead data and "
+            "spent the fixed-bank capacity it returned; if it has been "
+            "restored deliberately, add its extent to the allowed set below "
+            "-- count * (stride - 1), the terminator being the difference")
         bank63 = header + 63 * self.c["prg_bank_size"]
         allowed = set(range(bt_lo, bt_lo + SLOT0_CHR_BYTES))
-        name_max = stride - 1          # the terminator is the difference
-        for sym, span in (("chardef_name", count * name_max),
-                          ("chardef_name_z", count * stride)):
-            lo = bank63 + (syms[sym] - 0xE000)
-            allowed |= set(range(lo, lo + span))
+        lo = bank63 + (syms["chardef_name_z"] - 0xE000)
+        allowed |= set(range(lo, lo + count * stride))
 
         prg = [i for i in diff if i < chr_base and i not in allowed]
         self.assertTrue(prg, "slot 0's battle palette did not change")

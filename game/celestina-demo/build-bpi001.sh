@@ -58,6 +58,21 @@ if [ "${1:-}" = "qualify" ]; then
     python3 -I "$HERE/tools/verify_ch002_artwork.py"
 
     echo
+    echo "---- the reference ROMs, REBUILT AT THIS COMMIT ----"
+    echo "     The game suites assert that a demo ROM's PRG matches the"
+    echo "     engine's and that its only differences are the artwork and"
+    echo "     the roster. Those invariants still hold -- but only between"
+    echo "     artifacts from the SAME commit. Left in build/ from an earlier"
+    echo "     one, CH001-D's and CH002-C's maps still said bank 4 held"
+    echo "     3,115 bytes while the engine's said 3,122, and three tests"
+    echo "     failed on a difference that was entirely the leftovers."
+    echo "     Their HASHES will not match the accepted artifacts -- BPI-001"
+    echo "     changes the engine, see ACCEPTED_ARTIFACTS.md -- but their"
+    echo "     STRUCTURE is what these tests examine."
+    sh "$HERE/build.sh" | tail -1
+    sh "$HERE/build-ch002c.sh" | tail -1
+
+    echo
     echo "---- game-owned regression ----"
     ( cd "$HERE/tests" && python3 -m unittest -v \
         test_game_celestina test_game_celestina_battle )
