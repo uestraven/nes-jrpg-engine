@@ -1,0 +1,9 @@
+=== 023-D.1 FINAL GATE
+  tests expected / executed  1452 / 1452
+  passed                     1452
+  failed                     0
+  errored                    0
+  skipped                    0
+  TOTAL WALL CLOCK           1922.7 s
+  ROM SHA-256                9484ba8f5269389e9103ba91acb4d2e61dff08b1fdeace9adcd5119a1aeb7e65
+VERDICT: PASS -- 1452 tests, every one with a terminal outcome of pass,

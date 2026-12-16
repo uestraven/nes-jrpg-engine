@@ -1,0 +1,39 @@
+=== GATE
+  tests expected / executed  1452 / 1452
+  passed                     1451
+  failed                     0
+  errored                    1
+  skipped                    0
+  ROM SHA-256                9484ba8f5269389e9103ba91acb4d2e61dff08b1fdeace9adcd5119a1aeb7e65
+VERDICT: FAIL -- 4 condition(s)
+
+=== DETERMINISM
+prg: identical  c5cf78cde5c5b775961fd8adca230853ae2c2ef7ab306f8e27741316b430bf19
+chr: identical  c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+determinism check passed: both builds are byte-identical
+
+=== MESEN
+
+1 items, 20 checks, 0 items failed
+summary written to build/evidence/qualification-summary.json
+
+=== WATER
+   MINIMUM remaining vblank           113 cycles of 2276
+   MINIMUM remaining vblank           113 cycles of 2276
+   MINIMUM remaining vblank           115 cycles of 2276
+   MINIMUM remaining vblank           109 cycles of 2276
+VERDICT: every rendering-enabled animation bank write landed inside vertical blank.
+
+=== QUEUE
+  overall maximum                    48 of 84
+VERDICT: every sampled frame's queue occupancy was inside Q_BUDGET_WORLD,
+
+=== FRAMES
+  missed_count (engine oracle)   0 -> 0   delta 0
+  VERDICT: WITHIN CONTRACT
+
+=== CONTENTION
+  wtext_bad (caller error)  0 -> 0
+  pending still set now    False
+
+  VERDICT: CONTENTION IS HANDLED AND THE OUTCOME IS PUBLISHED

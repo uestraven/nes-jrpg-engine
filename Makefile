@@ -511,6 +511,37 @@ test-quick: build test-fixtures
 #
 # Fail-closed: a worker that crashes, exits non-zero, skips a test, leaves no
 # result file or leaves an incomplete one fails the gate, and so does any
+# THE PRE-GATE. Run this after EVERY change and before the gate, once.
+#
+# **023-D SPENT ABOUT TWO AND A HALF HOURS OF GATE TIME LEARNING THINGS THIS
+# CATCHES IN SECONDS.** Of the failures the full gate reported across that
+# assignment, four were in `test_host_*` -- which runs in EIGHT SECONDS -- and
+# the rest were in the battle, scheduler, closure and resolver suites. Exactly
+# one, an order-dependent DEFEND test, genuinely required the parallel runner.
+# A 35-minute run per failure is not a qualification strategy; it is a slow
+# way to read a test name.
+#
+# The host suite is the highest-yield second of the lot: it checks the resource
+# ledger records, every negative control's patch still applying, every test
+# class named in the docs resolving, and the Makefile's own invariants. Three
+# separate 023-D gate runs failed on exactly those.
+#
+# This is NOT a substitute for the gate -- it skips the three 36,230-frame
+# stability runs and every suite not listed -- and it reports what it skipped
+# so it cannot be mistaken for one.
+PREGATE_SUITES := test_host_assets test_host_gate_runner test_host_memory_map \
+                  test_host_npc test_host_reference_emulator test_host_rom \
+                  test_host_signatures test_host_world \
+                  test_emulated_resolver test_emulated_battle \
+                  test_emulated_combat test_emulated_closure \
+                  test_emulated_scheduler
+test-pregate: build test-fixtures
+	@echo "PRE-GATE: host suites + the battle/combat/resolver/scheduler/closure"
+	@echo "          emulated suites. NOT the gate: no stability runs, and"
+	@echo "          suites outside the list are not run."
+	cd tests && unset JRPG_QUICK; $(PYTHON) -m unittest -q $(PREGATE_SUITES)
+	@echo "PRE-GATE PASSED -- now run the gate ONCE."
+
 # inventory that does not reconcile exactly.
 GATE_WORKERS ?= 4
 test-parallel: build test-fixtures
