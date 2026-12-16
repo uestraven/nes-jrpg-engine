@@ -1560,10 +1560,27 @@ add_form:
 ; -----------------------------------------------------------------------------
 ; bt_target_settle -- move `bt_target` to the first ELIGIBLE target.
 ;
-; Only the party side can have holes -- a party of two may occupy slots 0 and
-; 3 -- so an ally cursor starting at slot 0 would point at nothing. Enemies
-; are always contiguous, so the enemy side needs nothing and gets nothing.
-; Bounded by PTY_MAX.
+; **"ENEMIES ARE ALWAYS CONTIGUOUS" WAS TRUE UNTIL 023-D, AND THIS ROUTINE
+; STILL SAID IT.** A party of two may occupy slots 0 and 3, so the ally cursor
+; has always had to skip holes; the enemy side was given nothing because
+; nothing could kill an enemy. Adopting the resolver into production made a
+; defeated enemy a hole in exactly the same sense -- LIVE and ENEMY stay set,
+; ALIVE clears, HP reaches zero -- and neither this routine nor
+; `bt_target_step` noticed.
+;
+; MEASURED CONSEQUENCE, on the accepted engine ROM: one ATTACK kills enemy 0,
+; the next turn enters target selection still pointing at it, and FOUR A
+; PRESSES DO NOTHING -- the phase stays TARGET, `act_stage` stays IDLE, no
+; message, no sound. The pointer cycles 0-1-2-3-0 and rests on the corpse
+; again. A player has to discover that a direction is needed. That is also
+; the root cause of the `world-battle` and `world-combat` regression
+; failures: the harness stalls there.
+;
+; `bt_target_ok` is now the ONE eligibility predicate and both this routine
+; and `bt_target_step` go through it, so the two sides cannot disagree about
+; what a hole is. The bound and the wrap come from `bt_target_count`, which
+; is the side's own population -- wrapping at PTY_MAX would have been wrong
+; for a formation of three.
 ; -----------------------------------------------------------------------------
 ; -----------------------------------------------------------------------------
 ; bt_group_ok -- carry SET if the current command may target all.
@@ -1593,23 +1610,75 @@ no:
         rts
 .endproc
 
-.proc bt_target_settle
+; -----------------------------------------------------------------------------
+; bt_target_ok -- carry SET if `bt_target` names an eligible target.
+;
+; THE ONE DEFINITION OF A TARGETING HOLE, for both sides:
+;   party side  an occupied roster slot          (pty_id != PTY_EMPTY)
+;   enemy side  a combatant that is LIVE and ALIVE
+;
+; A defeated enemy keeps LIVE and ENEMY and clears ALIVE -- the empty-combatant
+; contract reserves all-zero flags for a slot that holds nobody -- so ALIVE is
+; what distinguishes a corpse from an opponent, and testing LIVE as well is
+; what keeps a formation of three from offering a fourth target.
+;
+; Reads `bt_target` and the current side from `bt_flags`. Clobbers A and X;
+; LEAVES Y ALONE, because both callers keep their loop bound there.
+; -----------------------------------------------------------------------------
+.proc bt_target_ok
+        ldx bt_target
         lda bt_flags
         and #BT_F_TSIDE
-        beq done                    ; enemies are contiguous
-        ldy #PTY_MAX
-scan:
-        ldx bt_target
+        bne party
+        ; `cb_flags + CB_ENEMY_BASE, x` rather than an add: bt_target is a
+        ; FORMATION index and the enemy combatants start at CB_ENEMY_BASE, so
+        ; the constant folds into the absolute address at assembly time.
+        lda cb_flags + CB_ENEMY_BASE, x
+        and #(CB_F_LIVE | CB_F_ALIVE)
+        eor #(CB_F_LIVE | CB_F_ALIVE)
+        beq yes                     ; both bits were set
+        clc
+        rts
+party:
         cpx #PTY_MAX
-        bcs wrap
+        bcs no
         lda pty_id, x
         cmp #PTY_EMPTY
-        bne done
-wrap:
+        beq no
+yes:
+        sec
+        rts
+no:
+        clc
+        rts
+.endproc
+
+.proc bt_target_settle
+        ; **THE WRAP IS OVER THE SIDE'S SLOTS, NOT ITS AUTHORED COUNT.** The
+        ; first version of this called `bt_target_count`, which reads the
+        ; formation's enemy count through `bt_form_cursor_ptr`; measured, it
+        ; returned 0 on the path `do_confirm` reaches after a formation sweep,
+        ; so the settle bailed at its own guard and left the pointer on a
+        ; corpse with three live enemies beside it. PTY_MAX and CB_ENEMY_MAX
+        ; are both 4 and both constant, and an enemy slot the formation does
+        ; not use carries flags 0 -- no LIVE -- which `bt_target_ok` already
+        ; rejects. So the predicate alone decides eligibility and the wrap
+        ; needs no table at all.
+        ldx #PTY_MAX
+        lda bt_flags
+        and #BT_F_TSIDE
+        bne have_bound
+        ldx #CB_ENEMY_MAX
+have_bound:
+        stx cnt1
+        ldy cnt1                    ; at most one hop per slot
+scan:
+        jsr bt_target_ok
+        bcs done
         lda bt_target
         clc
         adc #1
-        cmp #PTY_MAX
+        cmp cnt1
         bcc store
         lda #0
 store:
@@ -1646,13 +1715,12 @@ positive:
         lda #0
 have:
         sta bt_target
-        lda bt_flags
-        and #BT_F_TSIDE
-        beq out                     ; enemies are contiguous
-        ldx bt_target
-        lda pty_id, x
-        cmp #PTY_EMPTY
-        bne out
+        ; THE SAME PREDICATE THE SETTLE USES. This arm said "enemies are
+        ; contiguous" and returned, which since 023-D let the pointer rest on
+        ; a defeated enemy -- see bt_target_settle's header for the
+        ; measurement.
+        jsr bt_target_ok
+        bcs out
         dey
         bne step
 out:
@@ -1909,6 +1977,13 @@ have_offset:
         and #<~BT_F_TSIDE           ; ATTACK targets the enemy side
         and #<~BT_F_ALL             ; and one enemy, not all of them
         sta bt_flags
+        ; ---- BPI-001-A: ATTACK MUST SETTLE TOO ----
+        ; The ability path has always settled before entering target
+        ; selection; ATTACK set `bt_target` to 0 and entered TARGET with no
+        ; settle at all, because the enemy side was believed to have no
+        ; holes. AFTER the flags are written, so the predicate reads the
+        ; right side.
+        jsr bt_target_settle
         lda #BT_PHASE_TARGET
         sta bt_phase
         lda #BT_MSG_PICK_TARGET

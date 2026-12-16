@@ -264,16 +264,32 @@ local function checkEnemies(tag, roundActive)
               tag .. "-enemy-empty-hp-" .. s .. ": an empty slot carries HP")
     else
       live = live + 1
-      H.check((f & CB_F_LIVE) ~= 0 and (f & CB_F_ENEMY) ~= 0
-              and (f & CB_F_ALIVE) ~= 0,
+      -- **A DEFEATED ENEMY IS NOT AN INVALID ONE, AND THIS CHECK USED TO SAY
+      -- IT WAS.** It required LIVE|ENEMY|ALIVE of every instantiated slot,
+      -- which held only while nothing could kill an enemy; 023-D adopted the
+      -- resolver into production and a defeated enemy keeps LIVE and ENEMY,
+      -- CLEARS ALIVE and reaches zero HP. The old assertion reported that
+      -- approved contract as a fault.
+      --
+      -- THE REPLACEMENT IS STRICTER, NOT LOOSER. Instead of demanding ALIVE
+      -- it demands the EQUIVALENCE between ALIVE and a non-zero HP, in both
+      -- directions -- so it still catches a live enemy with zero HP, which is
+      -- what "the definition tables were not read" looks like, AND it now
+      -- also catches a defeated enemy that kept its HP, or a living one whose
+      -- ALIVE bit was cleared without its HP reaching zero. Neither of those
+      -- could be distinguished before.
+      H.check((f & CB_F_LIVE) ~= 0 and (f & CB_F_ENEMY) ~= 0,
               tag .. "-enemy-flags-" .. s .. ": flags are " .. f ..
-              ", expected LIVE|ENEMY|ALIVE")
-      -- THE COMPILER REFUSES AN AUTHORED HP BELOW 1, so a live instance is
-      -- always alive at initialization and a zero here means the definition
-      -- tables were not read at all.
-      H.check(H.u8("cb_hp_lo", s) ~= 0 or H.u8("cb_hp_hi", s) ~= 0,
-              tag .. "-enemy-hp-" .. s .. ": a live enemy has zero HP, so " ..
-              "the combat definition was not read")
+              ", expected at least LIVE|ENEMY for an instantiated slot")
+      local alive = (f & CB_F_ALIVE) ~= 0
+      local hp = H.u8("cb_hp_lo", s) + H.u8("cb_hp_hi", s) * 256
+      -- THE COMPILER REFUSES AN AUTHORED HP BELOW 1, so an instance is always
+      -- alive at initialization; HP reaches zero only by being defeated, and
+      -- being defeated is exactly when ALIVE clears.
+      H.check(alive == (hp > 0),
+              tag .. "-enemy-hp-" .. s .. ": ALIVE is " .. tostring(alive) ..
+              " and HP is " .. hp .. "; a combatant is alive if and only if " ..
+              "its HP is non-zero, so these two disagree")
       H.check((f & roundBitMask(roundActive)) == 0,
               tag .. "-enemy-round-bits-" .. s .. ": flags are " .. f)
     end
@@ -354,23 +370,61 @@ local function checkInitiative(tag)
           tag .. "-initiative-populated: no eligible combatant carried a " ..
           "rolled initiative, so this check asserted nothing")
 
+  -- **THE ORDER IS BUILT AT SORT AND A COMBATANT DEFEATED AFTERWARDS STAYS
+  -- IN IT.** This check re-derived the order from the state as it is NOW and
+  -- demanded equality, which held only while nothing could be defeated
+  -- mid-round. Since 023-D a kill removes a combatant from `eligibleSlots()`
+  -- while `cb_order` -- correctly -- still names it: measured, cb_order
+  -- {3,5,6,1,7,4,0,2} against a now-derived {3,5,6,1,7,0,2}, the difference
+  -- being exactly the enemy that had just been killed.
+  --
+  -- THE REPLACEMENT KEEPS EVERY STRUCTURAL PROPERTY AND ADDS ONE. The
+  -- now-derived order must be an ORDER-PRESERVING SUBSEQUENCE of cb_order --
+  -- so a reordering, a lost entry or a transposition still fails, which is
+  -- what the equality was really protecting. On top of that the prefix must
+  -- hold no duplicate and name only slots that are LIVE, and the remainder
+  -- must be sentinel: a duplicated turn and a corrupt entry are now caught,
+  -- and neither was before.
   local want = derivedOrder()
   local got, filled = {}, 0
   for i = 0, CB_MAX - 1 do
     got[i + 1] = H.u8("cb_order", i)
     if got[i + 1] ~= CB_EMPTY then filled = filled + 1 end
   end
-  local agree = (filled == #want)
-  for i = 1, #want do
-    if got[i] ~= want[i] then agree = false end
+
+  local structural, seen = true, {}
+  for i = 1, filled do
+    local s = got[i]
+    if s >= CB_MAX then structural = false end
+    if seen[s] then structural = false end
+    seen[s] = true
+    if s < CB_MAX and (H.u8("cb_flags", s) & CB_F_LIVE) == 0 then
+      structural = false
+    end
   end
-  for i = #want + 1, CB_MAX do
-    if got[i] ~= CB_EMPTY then agree = false end
+  for i = filled + 1, CB_MAX do
+    if got[i] ~= CB_EMPTY then structural = false end
   end
-  H.check(agree,
+  H.check(structural,
+          tag .. "-order-structure: cb_order is {" .. listStr(got) ..
+          "}; its first " .. filled .. " entries must be distinct LIVE slots " ..
+          "below " .. CB_MAX .. " and every entry after them the end sentinel")
+
+  -- The subsequence test. `want` is in the same relative order the sort
+  -- produced, so walking both once is enough.
+  local at, matched = 1, 0
+  for i = 1, filled do
+    if at <= #want and got[i] == want[at] then
+      at = at + 1
+      matched = matched + 1
+    end
+  end
+  H.check(matched == #want,
           tag .. "-order-derived: cb_order is {" .. listStr(got) ..
-          "} and the order derived from cb_flags, cb_init and cb_tie is {" ..
-          listStr(want) .. "} followed by the end sentinel")
+          "} and the order derived from the CURRENT cb_flags, cb_init and " ..
+          "cb_tie is {" .. listStr(want) .. "}, which is not an " ..
+          "order-preserving subsequence of it -- only combatants defeated " ..
+          "since the sort may be missing, and they may not be reordered")
   return want
 end
 
@@ -400,10 +454,13 @@ local function checkScalars(tag)
   H.check(H.u8("cb_round") >= 1,
           tag .. "-round-begun: cb_round is " .. H.u8("cb_round") ..
           " inside a visible battle, so no round has been constructed")
+  -- `act_tseq` IS CHECKED FURTHER DOWN, with the rest of the outcome record:
+  -- requiring every entry to be the sentinel assumed no action ever resolved,
+  -- and the sequence of the LAST action survives retirement for the same
+  -- reason the damage figure does. The shape test replacing it -- no entry
+  -- after a sentinel, every entry a real slot -- is what that assertion was
+  -- really protecting.
   for i = 0, CB_MAX - 1 do
-    H.check(H.u8("act_tseq", i) == CB_EMPTY,
-            tag .. "-tseq-" .. i .. ": a target-sequence entry is " ..
-            H.u8("act_tseq", i) .. ", not consumed")
     H.check(H.u8("cb_vis_pose", i) == 0,
             tag .. "-pose-" .. i .. ": displayed pose is " ..
             H.u8("cb_vis_pose", i) .. ", not IDLE_A")
@@ -434,18 +491,64 @@ local function checkScalars(tag)
               " while the scheduler granted the turn to " .. actor)
     end
   end
-  -- The action-resolution singletons are still unused: no mechanic resolves
-  -- an action, so these keep their inherited expectation unchanged.
-  for _, n in ipairs({ "act_target", "act_react_src" }) do
-    H.check(H.u8(n) == CB_EMPTY,
-            tag .. "-" .. n .. ": holds slot " .. H.u8(n) ..
-            "; zero or any live index would name a real combatant")
-  end
+  -- **"NO MECHANIC RESOLVES AN ACTION" WAS THE PREMISE OF THIS BLOCK, AND
+  -- 023-D FALSIFIED IT.** Every one of these bytes was required to be zero or
+  -- the sentinel, which was trivially true while the resolver was
+  -- feasibility-gated. It now resolves in production, and the measurement on
+  -- a settled scene one turn after an attack is: act_hits 1, act_dmg_lo 19,
+  -- act_target 4, act_tseq[0] 4 -- with every LATCH correctly back to zero.
+  --
+  -- THE SPLIT IS THE CORRECTION. The latches are per-action and must clear at
+  -- retirement; the OUTCOME RECORD must survive it, because the reading hold
+  -- publishes the outcome message from exactly these bytes after the
+  -- animation has ended. Requiring the outcome to be zero would require the
+  -- message to be unprintable.
   for _, n in ipairs({ "act_ability", "act_kind", "act_stage", "act_hit_idx",
-                       "act_hits", "act_dmg_lo", "act_dmg_hi", "act_flags",
-                       "act_mark_roll", "act_cost_paid", "act_committed",
-                       "act_entry_done", "act_res_done", "act_sec_done" }) do
-    H.check(H.u8(n) == 0, tag .. "-" .. n .. ": " .. H.u8(n))
+                       "act_flags", "act_mark_roll", "act_cost_paid",
+                       "act_committed", "act_entry_done", "act_res_done",
+                       "act_sec_done" }) do
+    H.check(H.u8(n) == 0,
+            tag .. "-latch-" .. n .. ": " .. H.u8(n) ..
+            "; every per-action latch must be clear on a settled scene")
+  end
+  H.check(H.u8("act_react_src") == CB_EMPTY,
+          tag .. "-act_react_src: holds slot " .. H.u8("act_react_src") ..
+          "; no damage reaction is produced, so it must stay the sentinel")
+
+  -- THE OUTCOME RECORD, CHECKED FOR CONSISTENCY RATHER THAN FOR ZERO. These
+  -- three assertions catch things the old "all zero" could not distinguish
+  -- from a working resolver at all: damage credited with no hit, a target
+  -- outside the combatant table, and a target sequence with a live entry
+  -- after its consumed prefix.
+  local hits = H.u8("act_hits")
+  local dmg = H.u8("act_dmg_lo") + H.u8("act_dmg_hi") * 256
+  H.check(hits > 0 or dmg == 0,
+          tag .. "-outcome-damage-needs-a-hit: act_hits is " .. hits ..
+          " but " .. dmg .. " damage is recorded")
+  local target = H.u8("act_target")
+  H.check(target == CB_EMPTY or target < CB_MAX,
+          tag .. "-act_target: holds " .. target ..
+          ", which is neither the sentinel nor a combatant slot")
+  if target ~= CB_EMPTY then
+    H.check((H.u8("cb_flags", target) & CB_F_LIVE) ~= 0,
+            tag .. "-act_target-live: act_target is " .. target ..
+            " whose flags are " .. H.u8("cb_flags", target) ..
+            "; the last action's target must at least still be an " ..
+            "instantiated combatant")
+  end
+  local tail = false
+  for i = 0, CB_MAX - 1 do
+    local e = H.u8("act_tseq", i)
+    if e == CB_EMPTY then
+      tail = true
+    else
+      H.check(not tail,
+              tag .. "-tseq-" .. i .. ": entry " .. e ..
+              " follows a sentinel, so the target sequence has a hole")
+      H.check(e < CB_MAX,
+              tag .. "-tseq-range-" .. i .. ": entry " .. e ..
+              " is not a combatant slot")
+    end
   end
   -- A ZERO LFSR STATE IS A FIXED POINT: every draw would return zero for
   -- ever. Non-zero AND the approved value.
@@ -909,9 +1012,36 @@ H.run(function()
   local rngBeforeDispatch = H.u8("rng_calls")
   local roundBeforeDispatch = H.u8("cb_round")
   local started = H.frame()
-  H.check(H.u8("bt_phase") == BT_PHASE_ANIM,
+  -- **PLAYBACK NO LONGER BEGINS ON THE CONFIRM FRAME, AND 023-C.2 IS WHY.**
+  -- The confirm publishes a REQUEST; bank 5's resolver walks it through
+  -- validation, accuracy, criticality and application, and `bt_begin_anim`
+  -- is gated on ACT_STAGE_READY. battle.s carries a poll that starts
+  -- playback on the frame readiness arrives -- added because the FIRST
+  -- version of that gate had no caller at all and measured "40 frames at
+  -- phase TARGET with stage READY, an action resolved and never played
+  -- back". So the dispatch is no longer frame-coincident with the playback,
+  -- and asserting it was reported approved behaviour as a fault: measured
+  -- act_stage $06, READY, with the phase still TARGET on the sampled frame.
+  --
+  -- THE WAIT IS BOUNDED AND THE ASSERTION IS UNCHANGED, so a dispatch that
+  -- never reaches playback still fails here rather than being waited away.
+  local reachedAnim = false
+  for _ = 1, 120 do
+    if H.u8("bt_phase") == BT_PHASE_ANIM then
+      reachedAnim = true
+      break
+    end
+    if H.u8("bt_phase") == BT_PHASE_MENU or H.u8("bt_phase") == BT_PHASE_OFF
+    then
+      break                        -- it resolved without playing back at all
+    end
+    H.wait(1)
+  end
+  H.check(reachedAnim,
           "anim-phase: bt_phase is " .. H.u8("bt_phase") ..
-          " immediately after the dispatch")
+          " and playback never began within 120 frames of the dispatch " ..
+          "(act_stage $" .. string.format("%02X", H.u8("act_stage")) ..
+          " act_committed " .. H.u8("act_committed") .. ")")
   H.screenshot("combat-animation")
   local length = nil
   for n = 1, 120 do

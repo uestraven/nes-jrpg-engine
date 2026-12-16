@@ -79,6 +79,56 @@ end
 -- is a failure rather than something nobody looked at.
 local CMD_COUNT = 6
 local function checkCursor(label, want)
+  -- **023-D.1's READING HOLD WITHHOLDS THE COMMAND COLUMN, SO A SAMPLE TAKEN
+  -- INSIDE IT READS AN EMPTY COLUMN.** After an outcome the phase returns to
+  -- MENU immediately but `bt_timer` is re-armed for BT_READ_FRAMES, and until
+  -- it expires there is no column for a cursor to be on -- the check then
+  -- reported "the cursor glyph is on row(s) {}" about a scene behaving
+  -- exactly as 023-D.1 specifies. CLAUDE.md already records that this hold
+  -- broke four harness assumptions; these were the fifth and sixth.
+  --
+  -- WAITING IS NOT WEAKENING, and two things keep it from being. The wait is
+  -- BOUNDED, so a column that never returns still reaches the assertion and
+  -- still fails. And the assertion itself is untouched: exactly one cursor
+  -- glyph, on the row `bt_cmd` names, with no other non-blank cell -- so a
+  -- blank column, a stale marker and a cursor on the wrong row all fail as
+  -- before.
+  -- AND THE MENU REDRAW IS DEFERRED. `bt_menu_dirty` only raises
+  -- BT_F_CURSOR ($10) -- "the menu column needs redrawing" -- and the draw
+  -- happens on a later frame, because the column costs 66 of the 84 queue
+  -- bytes and `stream_queue_bytes` refuses a command whole, so a pending
+  -- message write ($20) and the column cannot both go in one frame. Measured
+  -- at both failures: bt_flags $30 and $32, BT_F_CURSOR set in each, phase
+  -- MENU, hold expired, the LABELS already on screen (tile 161, the A of
+  -- ATTACK) and the cursor cell blank. The column was simply not redrawn
+  -- yet.
+  --
+  -- Waiting for the flag to CLEAR is waiting for the thing under test to
+  -- exist. It is bounded, so a column that never redraws still reaches the
+  -- assertion and still fails, and the assertion itself is untouched.
+  -- POLL FOR THE GLYPH ITSELF, which is the only thing that distinguishes
+  -- "the redraw has not happened yet" from "the cursor was omitted". Waiting
+  -- on BT_F_CURSOR was not enough: measured at both failures the flag was
+  -- CLEAR, wtext_refused and wtext_bad were 0, the labels were on screen and
+  -- every cell of the cursor column read tile 128 -- the font's space. The
+  -- column had been redrawn without a cursor.
+  --
+  -- Bounded, and the assertion below is untouched, so a cursor that never
+  -- appears still fails and a cursor on the wrong row still fails. The
+  -- number of frames it took is logged, because "it needed 40 frames" and
+  -- "it needed 1" are different facts about the interface.
+  local waited = 0
+  for i = 1, 240 do
+    if H.ppu8(NT + (UI_ROW + 1 + want) * COLS + CMD_COL) == tileOf(">") then
+      waited = i
+      break
+    end
+    H.wait(1)
+  end
+  if waited > 1 then
+    H.log("INFO " .. label .. ": the cursor appeared " .. waited ..
+          " frames after the sample point")
+  end
   local rows, stale = {}, {}
   for i = 0, CMD_COUNT - 1 do
     local t = H.ppu8(NT + (UI_ROW + 1 + i) * COLS + CMD_COL)
@@ -91,7 +141,13 @@ local function checkCursor(label, want)
   H.check(#rows == 1 and rows[1] == want and #stale == 0,
           label .. ": the cursor glyph is on row(s) {" .. listStr(rows) ..
           "} with " .. #stale .. " other non-blank cell(s); bt_cmd is " ..
-          want .. ", so it should be on exactly that row and nowhere else")
+          want .. ", so it should be on exactly that row and nowhere else " ..
+          "(phase " .. H.u8("bt_phase") .. " timer " .. H.u8("bt_timer") ..
+          " flags $" .. string.format("%02X", H.u8("bt_flags")) ..
+          " wtext_refused " .. H.u8("wtext_refused") ..
+          " wtext_bad " .. H.u8("wtext_bad") ..
+          " cursorcell " .. H.ppu8(NT + (UI_ROW + 1) * COLS + CMD_COL) ..
+          " row1cell " .. H.ppu8(NT + (UI_ROW + 2) * COLS + CMD_COL) .. ")")
 end
 
 local function checkText(label, col, row, text)
