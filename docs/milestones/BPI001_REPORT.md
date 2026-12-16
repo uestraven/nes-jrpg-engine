@@ -4,7 +4,17 @@
 **Originating commission:** CH002 — Celestina Battle Metasprite
 **Engineering agent:** Claude Code
 **Demonstration ROM:** `BPI-001-celestina-presentation-demo.nes`,
-SHA-256 `f29eac166391b77508caad8003bede6bb0efc7cd3a4bdaf4055d3cf1b995ba11`
+SHA-256 `f9554283ee66aa0575222ba5dc65195bf587e5d3780396e0b0cac75c8cf89012`,
+built by `game/celestina-demo/build-bpi001.sh` from a clean tree at
+`7176feb`, manifest `working_tree_dirty: false`, build id `DA946FBD` — the
+last commit to touch a ROM input, which is what `gen_build_id` derives it
+from and why the two documentation commits after it do not move it.
+
+**The CH002-C resource root built on the BPI-001 engine is byte-identical
+to this ROM.** BPI-001 is an engine assignment and changed no authored
+content, so that is the expected result; it is now asserted rather than
+assumed, which is what makes the difference accounting in §5 mean
+anything.
 
 ---
 
@@ -27,9 +37,10 @@ RETURNED, not drawn; zero new RAM; no CHR, sprite-palette or OAM growth.**
 Bank 4 is switchable and physically holds 8,192, so its growth is against
 the window and not against a fixed-bank ceiling.
 
-Qualification: **24 Mesen items / 2,394 checks / 0 failed**, **46 game-content
-tests**, **554 host tests**, **five negative controls all discriminating**,
-and the gate.
+Qualification: **the engine gate PASS at 1,452 / 1,452 with zero skips and
+the inventory reconciled**, **24 Mesen items / 2,394 checks / 0 failed**,
+**54 game-content tests**, **15 / 15 approved-artwork checks**, and **five
+negative controls all discriminating**.
 
 ---
 
@@ -351,10 +362,76 @@ Each targets one claim and leaves the others intact. The check count drops
 189 → 175 under the two targeting controls, which is the stall preventing
 fourteen checks from running again.
 
+**The sweep was measured on `f29eac16…`, the ROM one engine commit
+earlier, and is not re-measured here.** What has been re-established on the
+shipped sources is the pair of checks 020-G §4 makes mandatory, both of
+which run **inside the gate** that passed above:
+`HostNegativeControlAnchors` applies every control's patch to a copy of the
+sources and `HostPythonDriverControlAnchors` requires every driver key to
+name a class or method that exists and to select a non-zero number of
+tests. The only engine change between the two ROMs is the seven-byte
+`anm_kind` gate on the damage reaction's expiry, which no control targets.
+**A qualification report may not quote a control count without those two
+checks**, and this one does not.
+
+### Evidence attribution
+
+Twenty-two of the twenty-four items carry `rom_sha256` =
+`f9554283…`. The other two are `world-party` and `world-text`, which run
+on `jrpg-party-fixture.nes` and `jrpg-text-fixture.nes` — isolated
+test-only builds, by design, and **evidence about the engine in a state no
+authored map reaches rather than about the shipped game's content.** A
+capture is attributed by the ROM hash its own run recorded, never by its
+mtime: `make validate` performs a complete second build, which makes the
+ROM newer than captures that are perfectly valid for it.
+
+### The engine gate — 1,452 of 1,452, zero skips
+
+| | |
+|---|---:|
+| `Host*` — the built artifact is well formed | 692 |
+| `Tool*` — the verification emulator is correct | 64 |
+| `Emulated*` — the ROM behaves correctly under a hardware model | 696 |
+| **total, every one with a terminal outcome of pass** | **1,452** |
+
+Inventory reconciled as set algebra: **missing 0, duplicated 0, unexpected
+0, unexpected successes 0**, artifacts unchanged. Run through
+`make test-parallel`, 2,348 s wall clock against the serial gate's
+projected ~9,000 s on this machine — CLAUDE.md sanctions the parallel path
+as the ordinary qualification route and the serial gate is retained as the
+reference. **Zero skips is the signal that this was a gate run and not
+`test-quick`.**
+
 ### Host and game-content
 
-554 host tests; 46 game-content tests, including the new
-`GameEmulatedPosePrecedence` and `GameEmulatedFullName`.
+54 game-content tests across both game-owned suites, including the new
+`GameEmulatedPosePrecedence` and `GameEmulatedFullName`. These are
+deliberately outside the engine's gate inventory, so they are run by
+`build-bpi001.sh qualify` rather than by `make test`.
+
+**THREE OF THEM FAILED FIRST, AND NONE OF THE THREE WAS ABOUT BPI-001.**
+The suites assert that a demo ROM's PRG matches the engine's and that its
+only differences are the artwork and the roster. Both invariants hold —
+but only between artifacts from the **same commit**, and `build/` still
+held CH001-D's and CH002-C's maps from an earlier one, saying bank 4
+occupied 3,115 bytes where the engine's said 3,122. Every reported
+difference was the leftovers. This is the same class of error as citing a
+capture older than the ROM that produced it, and the correction is
+structural rather than a widened assertion: `build-bpi001.sh qualify` now
+rebuilds both references before the suites run, so the comparison cannot
+silently straddle two commits.
+
+A fourth error was a genuine stale assertion of this assignment's own
+making. The region list still named `chardef_name`, the dead space-padded
+name table BPI-001-D removed to pay for the nine-character field — a
+`KeyError` rather than a wrong answer. It now bounds `chardef_name_z`
+alone and **asserts the other is absent**, so restoring the table without
+widening the list fails with a message saying what happened instead of
+reporting its bytes as an unexplained difference.
+
+The script aborted at the failing suite before reaching Mesen, which is
+`set -e` working as intended: **no qualification evidence was written, so
+none could be mistaken for a pass.**
 
 **The precedence tests inject state, and that is not a substitute for a
 producer.** Their docstring says so: they establish that the precedence and
@@ -376,7 +453,12 @@ reachability, which §3 records separately.
 5. **The accepted CH001-D and CH002-C ROMs no longer rebuild.** BPI-001
    changes the engine by design. `ACCEPTED_ARTIFACTS.md` records all three
    approved identities with the commits that produced them, following this
-   project's own R4 precedent.
+   project's own R4 precedent. Measured at this commit: CH001-D's root now
+   builds to `27daf4c9…` against the accepted `d4f8e403…`, and CH002-C's
+   builds to `f9554283…` against the accepted `efe1110b…` — the latter
+   being byte-identical to the BPI-001 ROM, since the two differ only in
+   artifact name. **Their structural invariants are unchanged and are what
+   the game suites examine**; only the hashes move.
 6. **`SELECT` alone still cycles the diagnostic NPC populations** —
    inherited, a recorded maintenance obligation since M2-E closure.
 
