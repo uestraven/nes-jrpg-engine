@@ -2,7 +2,8 @@
 
 **Assignment:** 023-D — Production Adoption and Qualification · **Stage:** M2-F.3
 **Branch:** `m2f3-production-adoption` · **Branch point:** `d1ec466`
-**Candidate ROM:** `db5a5bdf4f754286e93fd6d616b075dd195a9e5f4ae2821ffa2428ff1e260268`
+**Candidate ROM:** `7287fd6ecfa16db1ca890e7dabccafcb43ce83a62e77ebe58348c9de4d2dc055`
+**Source revision:** `1096622` on `m2f3-production-adoption`
 **Accepted historical reference:** R4 `7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b` — **preserved, no longer reproduced, and must not be**
 **For:** Executive validation · **Prepared:** 2026-12-15
 
@@ -83,7 +84,7 @@ Every figure measured from the candidate's own map file.
 | resource | before | candidate | constraint | state |
 |---|--:|--:|---|---|
 | Bank 4 `BANK04` | 2,750 | **2,841** | ≤ 2,908 | 67 free |
-| Bank 5 `BANK05` | 1,562 | **2,808** | ≤ 3,412 | 604 free |
+| Bank 5 `BANK05` | 1,562 | **2,815** | ≤ 3,412 | 597 free |
 | Bank 6 `BTRES` | 3,417 | **3,408** | 0 growth | **shrank 9** |
 | Bank 63 | 4,305 | **4,310** | D18 ≤ 5 bytes | **draw 83 of 83, ZERO spare** |
 | CHR | `c14cf5ea…` | `c14cf5ea…` | 0 growth | identical |
@@ -97,8 +98,16 @@ All four protected reservations remain protected; `resource_report.py` reports
 **HELD**, reservation draw 105 of 124 authorised, unreserved surplus **13,
 untouched**.
 
-> **BANK 63's AUTHORISATION IS NOW FULLY CONSUMED AND THIS IS THE LEDGER'S ONE
-> HEADLINE.** §5 authorises D18 growth of exactly 5 bytes; the
+> **BANK 63's AUTHORISATION IS FULLY CONSUMED — RATIFIED BY HEADQUARTERS FOR
+> 023-D: 83/83 consumed, ZERO authorised capacity remaining, the former
+> five-byte remainder NOT available for engineering use, and ANY FURTHER NET
+> GROWTH REQUIRING EXPLICIT HEADQUARTERS AUTHORISATION.** Additional
+> functionality must otherwise fit inside the existing allocation by
+> optimisation or authorised relocation. The five bytes §5 authorised were
+> spent as authorised, so the present build is compliant at exactly the
+> ceiling and it is FURTHER growth that is gated, not the current state.
+>
+> The original observation follows. §5 authorises D18 growth of exactly 5 bytes; the
 > resolution-priority dispatch in `battle_entry.s` spends exactly those five.
 > 022-E.2's formerly unratified remainder is therefore **ratified and gone**.
 > The draw is 83 of 83 with no spare at all, and
@@ -174,16 +183,37 @@ a condition** — re-measure if either side's per-frame write policy changes.
 | call depth | **1** |
 | stack usage | **23 of 256** — identical to R4 |
 | queue ownership | bank 5 row 20 only; contention **handled** |
-| water-vblank re-measured | **109 cycles**, 0 outside vblank |
+| water-vblank re-measured | **109 cycles** minimum across four workloads (113/113/115/109), **0 outside vblank** |
 | deterministic rebuild | `make validate` **PASS** — complete second build, byte-identical |
 | independent Mesen evidence | **19 checks, 0 failed**, on the production candidate |
 | authentic captures | ATTACK outcome, retirement, DEFEND, further actions, **exhaustion hold** |
 
-### 6.1 Gate
+### 6.1 Gate — PASS
 
-**PENDING AT THE TIME OF WRITING.** It is running against the candidate and
-this section is not final until its verdict is recorded here. Nothing in this
-report may be read as claiming a passing gate before that line is filled in.
+| | |
+|---|---|
+| tests expected / executed | **1,448 / 1,448** |
+| passed | **1,448** |
+| failed / errored / skipped | **0 / 0 / 0** |
+| ROM SHA-256 | `7287fd6e…` |
+| wall clock | 1,744 s |
+
+**IT TOOK THREE RUNS AND THE FIRST TWO ARE PART OF THE RECORD.**
+
+* **Gate 6 — FAIL, 1,437 of 1,448.** The headline is a trap worth naming:
+  1,437 passed, which *looks* like the protected set passing. It was not —
+  the 11 new resolver tests passed and **11 inherited tests failed**. §10
+  below says what they were.
+* **Gate 7 — FAIL, 1,447 of 1,448.** One failure: the bank-5 occupancy
+  *record* said 2,808 where the build measured 2,815, those seven bytes being
+  the `cb_row_init` fix itself.
+* **Gate 8 — PASS, 1,448 of 1,448.**
+
+A ratification of the bank-63 position landed after gate 8 and is text-only —
+`config/engine-demo.json`'s bank-63 role and `HostCombatBankDiscipline`'s
+citation. No assertion semantics changed (the equality already pinned 83) and
+no code changed; the 14 host tests covering those records were re-run and pass.
+The candidate ROM is byte-identical across that change.
 
 ---
 
@@ -261,6 +291,25 @@ Unchanged by this assignment and still excluded by §7:
 | `act_res_done`, `act_sec_done`, `cb_outcome`, `cb_limit` | written, never read — ratified structure for later mechanics |
 | LC10, battle exit mid-action | **unreachable**: the exit gesture is swallowed while an action is in flight |
 | NC-A06, presentation invalidation | **masked**: `battle_init_state` writes the same three bytes unconditionally afterwards |
+
+---
+
+## 9a. The eleven inherited failures, and what caused them
+
+Gate 6 failed 11 of 1,448 — **six root causes, two of them real defects**. They
+are listed because adoption's whole risk is exactly this: inherited tests
+encode pre-adoption behaviour, and distinguishing "the expectation is stale"
+from "the engine regressed" is the work.
+
+| cause | kind |
+|---|---|
+| **`cb_row_init` set `CB_F_ROW_BACK` on UNOCCUPIED slots**, so a vacated party left `cb_flags` = `$40` where the empty-combatant contract requires 0. Now tests `CB_F_LIVE` first | **production defect**, found only because the gate ran |
+| **Five copies of one drive loop**, all broken identically: the resolver refuses a confirm on a defeated enemy pre-commit, so no turn completed and the actor never changed. Five tests read "the scheduler never published an actor other than 1". Now one definition, `support.confirm_owned_turn` | harness — and the scheduler module's own docstring already recorded this shape happening once, which is why sharing it rather than patching five sites is the fix |
+| **A duplicated `member_cells` with a Y-band-only filter** attributed an indicator sprite (OAM slot 24, tile 240, x=80) to party slot 1. The other copy filters two-dimensionally and warns of exactly this; it cannot be reused, because it bounds x to the column these tests exist to verify. Members are now located by **OAM identity** | pre-existing weak oracle, made reachable by adoption |
+| **Playback begins only after the resolution APPLIES**, so the phase is still TARGET on the confirm frame | by design — the invariant the new resolver tests assert |
+| **OAM is built one frame behind the phase**, so a fixed 4-frame wait landed exactly on the transition frame and saw the pointer the preceding TARGET frame legitimately drew. Measured: present on the first ANIM frame, gone on the second | **engine behaviour unchanged** — not a defect |
+| **A turn change has a third required queue update**, the 29-byte message line. Recorded as a measured value; the assertion stays an exact membership test and was NOT relaxed to `<= 84` | adoption consequence |
+| **A combatant eligible at round start can now be DEFEATED before its turn.** Enemy slot 4 was alive and eligible, the party killed it, and it never acted — correctly. Coverage is now "acted OR defeated", with the defeat evidenced | what adopting damage means |
 
 ---
 

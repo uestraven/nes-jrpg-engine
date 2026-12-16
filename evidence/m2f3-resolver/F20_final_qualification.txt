@@ -1,0 +1,54 @@
+=== DETERMINISM
+nes: identical  4467c683db9011d4f16c81d0f307bef6a3def2171fac8e9fac3a01c3e1255c99
+prg: identical  c447fd8598aa8c6fc3caf186014b8f7ee271792efa81bffe7ace62c5f380da3c
+chr: identical  f624711ebe080d3e6d8e77a5df57f2396d582fb1ea19e6a1c1cc4aaefaef89b1
+determinism check passed: both builds are byte-identical
+
+=== MESEN, production candidate
+   blob resolver-after-further-actions: 3683 bytes crc32=2653C2C5
+   blob resolver-after-retirement: 3595 bytes crc32=3C71C509
+   blob resolver-defend-message: 3604 bytes crc32=83F5D4A0
+   blob resolver-exhaustion-hold: 3683 bytes crc32=2653C2C5
+   blob resolver-outcome-message: 3631 bytes crc32=CFB27788
+
+1 items, 19 checks, 0 items failed
+summary written to build/evidence/qualification-summary.json
+
+=== WATER-VBLANK
+   MINIMUM remaining vblank           113 cycles of 2276
+   MINIMUM remaining vblank           113 cycles of 2276
+   MINIMUM remaining vblank           115 cycles of 2276
+   MINIMUM remaining vblank           109 cycles of 2276
+VERDICT: every rendering-enabled animation bank write landed inside vertical blank.
+
+=== STACK
+  is NOT free memory -- assignment 017 decided against reusing any of it.
+
+  VERDICT: 23 bytes, against the R4 reference observation of 23.
+
+=== QUEUE
+  overall maximum                    48 of 84
+VERDICT: every sampled frame's queue occupancy was inside Q_BUDGET_WORLD,
+
+=== MAPPER
+
+  writes bypassing the mapper module  0
+  select writes paired with data      True  (347 vs 347)
+
+  VERDICT: EVERY MAPPER WRITE CAME FROM THE MAPPER MODULE
+
+=== FAR CALLS
+    bank 4 $836D then bank 5 $8212   x37
+
+  far calls per iteration, limit 2 (023-D section 4)
+  VERDICT: WITHIN THE APPROVED EX11 EXCEPTION
+
+=== FRAMES
+  totals above 29781          29, largest overshoot 2
+  missed_count (engine oracle)   0 -> 0   delta 0
+  VERDICT: WITHIN CONTRACT
+
+=== CONTENTION
+  does not update on that frame -- not a corrupted one.
+
+  VERDICT: CONTENTION IS HANDLED

@@ -7643,7 +7643,13 @@ class HostCombatBankDiscipline(unittest.TestCase):
     #: byte be taken silently, and there is now no remainder to take it from.
     BANK63_CUMULATIVE_CEILING = 83
     BANK63_RATIFIED_INCREMENT = 15
-    #: 023-D §5's authorisation, spent in full.
+    #: 023-D §5's authorisation, spent in full -- and **RATIFIED BY
+    #: HEADQUARTERS**: 83/83 consumed, zero authorised capacity remaining, the
+    #: former five-byte remainder NOT available for engineering use, and any
+    #: further NET growth requiring explicit Headquarters authorisation. The
+    #: equality below was already an equality; what changed is that exceeding
+    #: it is now a ratified stop condition rather than an engineering
+    #: judgement.
     BANK63_D18_INCREMENT = 5
 
     def bank63(self):
