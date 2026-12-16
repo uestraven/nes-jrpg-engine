@@ -1,0 +1,401 @@
+# BPI-001 — Battle Presentation and Character Interface
+
+**Issuing authority:** Engine Project Headquarters
+**Originating commission:** CH002 — Celestina Battle Metasprite
+**Engineering agent:** Claude Code
+**Demonstration ROM:** `BPI-001-celestina-presentation-demo.nes`,
+SHA-256 `f29eac166391b77508caad8003bede6bb0efc7cd3a4bdaf4055d3cf1b995ba11`
+
+---
+
+## 1. Executive summary
+
+All four designated limitations are addressed. Three are resolved in the
+runtime; one is **resolved in condition and blocked in production**, for a
+reason that is measured rather than asserted and that cannot be removed
+without new combat mechanics.
+
+| | Designated limitation | Outcome |
+|---|---|---|
+| **A** | Two inherited battle regression suites fail | **Resolved.** 60 failing checks → 0, and a real runtime defect found behind them |
+| **B** | Five battle poses have no runtime producer | **Two resolved, three escalated.** `walk` and `victory` are gameplay-reachable; `hurt`, `weak` and `ko` have correct producers no lifecycle can drive |
+| **C** | Attack playback is static pose displacement | **Resolved.** A six-stage state-driven sequence |
+| **D** | The interface cannot display CELESTINA in full | **Resolved.** Nine characters, with the figures and every command label intact |
+
+**Resources: bank 4 2,865 → 3,122; bank 63 4,310 → 4,282 — capacity
+RETURNED, not drawn; zero new RAM; no CHR, sprite-palette or OAM growth.**
+Bank 4 is switchable and physically holds 8,192, so its growth is against
+the window and not against a fixed-bank ceiling.
+
+Qualification: **24 Mesen items / 2,394 checks / 0 failed**, **46 game-content
+tests**, **554 host tests**, **five negative controls all discriminating**,
+and the gate.
+
+---
+
+## 2. BPI-001-A — regression remediation
+
+### The root cause was a premise the code stated about itself
+
+`bt_target_settle` and `bt_target_step` each carried:
+
+```asm
+        and #BT_F_TSIDE
+        beq out                     ; enemies are contiguous
+```
+
+with the header *"Only the party side can have holes … Enemies are always
+contiguous, so the enemy side needs nothing and gets nothing."*
+
+That was true while nothing could kill an enemy. **023-D adopted the resolver
+into production, and a defeated enemy became a hole in exactly the sense the
+party side already handled** — LIVE and ENEMY stay set, ALIVE clears, HP
+reaches zero. Neither routine was revisited, and the ATTACK command entered
+target selection without settling at all.
+
+### Measured on the accepted engine ROM `9484ba8f…`
+
+One ATTACK kills enemy 0. The next turn enters target selection still
+pointing at it, and **four A presses do nothing**: the phase stays TARGET,
+`act_stage` stays IDLE, `act_target` never moves, no message, no sound. The
+pointer cycles 0→1→2→3→0 and rests on the corpse again, so a player has to
+discover that a direction press is needed first.
+
+That is also why the harness stalled, and every later check cascaded from it.
+
+### The fix
+
+`bt_target_ok` is now the one eligibility predicate — party side an occupied
+roster slot, enemy side LIVE **and** ALIVE — used by both routines, plus a
+settle on the ATTACK path after its flags are written.
+
+**The wrap is over the side's slots, not its authored count**, and the first
+version got that wrong: it called `bt_target_count`, which reads the
+formation's enemy count through `bt_form_cursor_ptr`, and that returned 0 on
+the path `do_confirm` reaches after a formation sweep — so the settle bailed
+at its own guard and left the pointer on a corpse with three live enemies
+beside it. An unused enemy slot carries flags 0, which the predicate already
+rejects, so no table is consulted.
+
+### Classification of all 60 failures
+
+| Root cause | Class | Checks |
+|---|---|---|
+| Target selection rests on a defeated enemy; confirm silently refused | **actual runtime defect** | the stall behind most of `world-battle`'s 36 |
+| `act_hits`, `act_dmg_lo`, `act_target`, `act_tseq` persist after retirement | **obsolete expectation** — trivially true while the resolver was gated | 16 |
+| "a live enemy has zero HP" / `flags are 3, expected LIVE\|ENEMY\|ALIVE` | **obsolete expectation** — that is the defeated-enemy contract | 2 |
+| `cb_order` names the defeated enemy; the derived order omits it | **obsolete expectation** — the order was built before the kill | 1 |
+| Playback no longer begins on the confirm frame | **obsolete expectation** — 023-C.2 interposed a validation pipeline | 1 |
+| The command column sampled before its deferred redraw | **test infrastructure** | 2 |
+
+### The oracles are stricter, not looser
+
+* The enemy check asserted LIVE|ENEMY|ALIVE of every instantiated slot. It
+  now asserts **ALIVE if and only if HP is non-zero, in both directions** — so
+  it still catches a live enemy with zero HP, and newly catches a defeated
+  enemy that kept its HP or a living one whose ALIVE bit cleared without its
+  HP reaching zero.
+* The order check demanded equality with the order derived from current
+  state. It now requires that order be an **order-preserving subsequence** of
+  `cb_order`, with a prefix of distinct LIVE slots followed by sentinels — so
+  a reordering, a transposition, a **duplicate turn** and a **corrupt entry**
+  all fail, and the last two could not be detected before.
+* The settled-state check required every `act_*` byte to be zero. The
+  **latches** must still clear and are still asserted; the **outcome record**
+  must survive retirement, because the reading hold publishes the outcome
+  message from exactly those bytes. Consistency is asserted instead: no
+  damage without a hit, a target in range and still instantiated, no entry
+  after a sentinel.
+
+### And two cursor checks were right all along
+
+They reported the command column empty. `bt_menu_dirty` only raises
+`BT_F_CURSOR`; the draw happens on a later frame, because the column costs 66
+of the 84 queue bytes and a pending message write cannot share the frame with
+it. Waiting on the flag was **not** enough either — measured with it clear,
+`wtext_refused` and `wtext_bad` both 0, the labels on screen and every cursor
+cell reading tile 128. The check now **polls for the glyph itself**, bounded,
+and logs any delay; it waited one frame in all 189 checks.
+
+---
+
+## 3. BPI-001-B — pose producers
+
+### The resting pose is derived, never stored
+
+`bt_pose_rest` computes a party slot's resting pose from combat state every
+frame, with one priority defined in one place:
+
+```
+KO  >  VICTORY  >  WEAK  >  idle (breathing)
+```
+
+KO over everything, which §4 requires. VICTORY over WEAK because a survivor at
+10% HP has still won; KO over VICTORY because the fallen do not salute.
+
+A stored presentation-state byte would need an invalidation point for every
+change in HP or liveness — the `ent_count` shape this project has already
+paid for. Deriving it makes a stale pose unrepresentable and costs no RAM.
+
+| Pose | Producer | State, all existing |
+|---|---|---|
+| `ko` | ALIVE clear | `cb_flags` |
+| `victory` | no enemy LIVE+ALIVE | `cb_flags`, via `bt_enemies_alive` |
+| `weak` | HP ≤ max/4, 16-bit compare | `cb_hp_*` with M2-C's `pty_hpmax_*` |
+| `hurt` | AF_APPLIED set, AF_MISSED clear, party victim | `act_flags`, `act_target` |
+| `walk` | the action sequencer | BPI-001-C |
+
+### Three integration points, all existing paths
+
+The breather re-derives per slot, with the refresh set widened from the two
+idles to **every persistent pose** — leaving WEAK and KO out would freeze a
+member in whatever pose it held when its HP last changed. The animation end
+writes `bt_pose_rest` instead of an unconditional IDLE_A, which is what makes
+hurt transient and KO persistent: writing IDLE_A there stood a knocked-out
+member back up after every action.
+
+### Hurt is an edge, and a miss cannot reach it
+
+`AF_APPLIED` stays set for the rest of the action, so reacting to the level
+would re-arm every frame and never expire; `anm_kind` latches "shown for this
+action" and releases when `act_stage` returns to IDLE. **A miss sets
+`AF_MISSED` and never `AF_APPLIED`**, so §4's "missed attacks must not trigger
+damage reactions" is a property of the flags rather than a separate test.
+
+No new RAM: `anm_stage`, `anm_timer` and `anm_kind` are three overlay bytes
+`combat_sched.s` itself records as reserved and unused.
+
+### Victory does not write `cb_outcome`
+
+§4 forbids fabricating a combat outcome and no outcome mechanic is
+authorised. `bt_enemies_alive` derives the condition; the mechanic's byte
+stays zero, which `world-combat` still asserts.
+
+### Verification
+
+Injection, with the threshold pinned on **both** sides:
+
+| Injected state | Pose |
+|---|---|
+| HP = max/4 exactly | **weak** |
+| HP = max/4 + 1 | **idle** |
+| HP = max/4 − 1 | **weak** |
+| ALIVE cleared | **ko** |
+| …after 240 further frames | **ko**, persistent |
+| all enemies dead, member KO | **ko** |
+| all enemies dead, member alive | **victory** |
+| alive at 1 HP, all enemies dead | **victory** |
+
+And `victory` was reached **authentically**: twelve real turns defeated all
+four enemies and all four members held pose 9.
+
+### ESCALATION — `hurt`, `weak` and `ko` have no lifecycle producer
+
+Measured over twelve authentic turns, **party HP never changed**:
+`(5,48,48) (69,34,34) (5,60,60) (69,231,231)`, constant. The cause is in the
+scheduler's own words:
+
+```asm
+        ; an ENEMY needs no presentation: claim it here and let the next
+        ; invocation complete it.
+```
+
+**An enemy turn is a placeholder.** It publishes no action, resolves nothing
+and deals no damage; `cb_ai` is written three times and never read, the same
+shape as `bt_ehit`; and ATTACK clears `BT_F_TSIDE`, so there is no
+friendly-fire path either.
+
+The conditions are correct and unreachable. Making them fire requires **enemy
+action selection and resolution**, which §7 forbids as new combat mechanics
+and §4 forbids introducing "merely to trigger artwork".
+
+**What it needs:** an enemy turn that selects a target and publishes a request
+through the existing `act_*` pipeline. The resolver already handles
+everything after that — accuracy, damage, application, KO — so all three poses
+would become gameplay-reachable with no further presentation work.
+
+`GameHostPoseReachability` pins the absence at its source, so the day a combat
+milestone adds enemy actions this fails and the matrix must be revised rather
+than silently going stale.
+
+---
+
+## 4. BPI-001-C — action sequencing
+
+The stages derive from `bt_timer`, the same countdown the displacement
+triangle already uses, so the sequence and the movement cannot drift apart
+and no new state is introduced.
+
+| Stage | `bt_timer` | ATTACK | MAGIC | DEFEND |
+|---|---|---|---|---|
+| Ready / Advance | 31–24 | **walk**, adv → 16 | **walk**, adv → 16 | — |
+| Strike / Recovery | 23–8 | **attack**, peak adv **32** | **cast**, peak adv **32** | **defend** |
+| Return | 7–1 | **walk**, adv falling | **walk**, adv falling | — |
+| Restoration | 0 | `bt_pose_rest` | `bt_pose_rest` | `bt_pose_rest` |
+| Displacement | | 32 px | 32 px | **0 px** |
+
+Measured frame by frame. Strike and recovery share the attack artwork, which
+is all the approved ten-pose contract provides; §5 forbids additional frames,
+and the CH002-B notes record that separate windup and recovery artwork would
+expand the pose table and need authorisation. Casting is evaluated separately
+as §5 asks — the same travel, `cast` at the apex. **DEFEND holds its guard in
+formation**, which 023-D.1 P02 fixed at the Executive's request.
+
+The arm writes `bt_pose` and nothing else: the timer, the triangle, the
+resolution, the damage, the turn consumption, target selection and the
+reading hold are untouched, so no action can resolve twice or differently.
+
+---
+
+## 5. BPI-001-D — full character names
+
+Read back off the nametable:
+
+```
+row 24: |.CELESTINA  48  12.|      row 23: |.>ATTACK.....|
+row 25: |.SABLE      34  30.|      row 24: |. MAGIC .....|
+row 26: |.BRIAR      60   4.|      row 25: |. SKILL .....|
+row 27: |.wren      999 999.|      row 26: |. DEFEND.....|
+```
+
+Nine characters of name, HP and MP unchanged at four right-aligned digits,
+all six command labels intact, the `>` cursor present, and the active member
+still highlighted — `wren` is WREN drawn in the alternate glyph set.
+
+### The column came from the command panel, measured not assumed
+
+§6 required the actual width be verified. The status panel's border was at
+columns 14 and 31, interior **15–30, sixteen columns**, fully consumed by
+8 + 4 + 4. The command panel occupied **0–13**, interior 1–12, with the menu
+using **1–7** — a cursor plus a six-character label, the widest being ATTACK
+and DEFEND. **Five interior columns were slack.**
+
+Moving the boundary one column left makes the command panel 0–12 (interior
+1–11, four still spare, every label intact) and the status panel 13–31, whose
+interior 14–30 is **seventeen columns**. HP and MP did not move.
+
+The whole row band 22–29 is background palette 3 in both environments, so
+moving a border within it changes no attribute byte — §6's alignment
+requirement is preserved by construction.
+
+### Game-owned data, not a hardcoded Celestina
+
+The CH002-C resource root carries its own roster with CELESTINA in slot 0.
+The name-table index is a repeated-addition loop keyed on
+`PTY_NAME_STRIDE_Z`, so widening the stride needed no change to the
+arithmetic.
+
+**Two constants had to move together** — the engine's `BT_PANEL_NAME_MAX` and
+the asset compiler's own copy. The compiler refused CELESTINA until both did,
+which is exactly what `HostBattlePanelMirror` exists to catch.
+
+### A fixed-bank blocker, avoided by returning capacity
+
+Widening the field grew **both** character-name tables and took bank 63 — a
+**fixed** bank ratified at 83/83 with zero authorised capacity — to **4,318,
+eight bytes past the 4,310 ceiling**, which §7 forbids outright.
+
+`chardef_name`, the space-padded table, **has been read by nothing since
+M2-C**: only a comment in `party.s`, a `.global` and one line of
+`PARTY_STATE.md` ever named it, while `bt_member_name` reads the
+NUL-terminated `chardef_name_z`. Removing it, with its now-unused generator
+builder and a duplicated export, took the bank to **4,282** — the draw falling
+from 83 of 83 to **55 of 55**.
+
+The feature therefore lands with capacity **returned** rather than requested
+and needed no authorisation. The generator says at the site that restoring
+`chardef_name`, should Headquarters consider it a reserved interface rather
+than dead data, costs that capacity back.
+
+### And the engine does not bound the name write
+
+A negative control reverting the **engine's** `BT_PANEL_NAME_MAX` changed
+nothing observable — the full name still rendered. **Nothing in the engine
+reads that constant.** Only `BT_PANEL_NAME_COL` is used, the write *position*,
+and `bt_member_name` hands `wtext_write` a NUL-terminated string, so the
+renderer writes until the terminator and the field width bounds nothing at
+run time.
+
+**The only protection against a name overflowing into the HP figure is the
+asset compiler's refusal.** The control now targets the compiler and its
+discriminator is that refusal. `BT_PANEL_NAME_MAX` in `world.inc` is a
+documentation constant, consumed by the mirror test and the compiler's copy
+and by no engine code — stated at the site rather than left as an
+implication.
+
+---
+
+## 6. Qualification
+
+### Mesen — 24 items, 2,394 authentic and instrumented checks, 0 failed
+
+| Item | Checks | Was |
+|---|---:|---|
+| `world-battle` | 189 | **36 failed** |
+| `world-combat` | 894 | **24 failed** |
+| `world-battle-poses` | 31 | — |
+| `battle-pose-review` *(instrumented)* | 23 | — |
+| 20 others | 1,257 | unchanged |
+
+### Negative controls — five, all discriminating
+
+| Control | Must-fail | Must-pass |
+|---|---|---|
+| `break_target_contiguous` | `world-battle` 29 / 175 | combat and poses clean |
+| `break_attack_no_settle` | `world-battle` 29 / 175 | combat and poses clean |
+| `break_pose_priority` | precedence tests, 2 | — |
+| `break_anim_hold` | `world-battle-poses` 4 / 31 | `world-battle` and `world-combat` 0 |
+| `break_panel_name_width` | **the game build is refused** | the engine ROM still builds |
+
+Each targets one claim and leaves the others intact. The check count drops
+189 → 175 under the two targeting controls, which is the stall preventing
+fourteen checks from running again.
+
+### Host and game-content
+
+554 host tests; 46 game-content tests, including the new
+`GameEmulatedPosePrecedence` and `GameEmulatedFullName`.
+
+**The precedence tests inject state, and that is not a substitute for a
+producer.** Their docstring says so: they establish that the precedence and
+restoration rules are correct and ready, and nothing about gameplay
+reachability, which §3 records separately.
+
+---
+
+## 7. Deviations and limitations
+
+1. **`hurt`, `weak` and `ko` are unreachable in play.** §3. Escalated to the
+   combat milestone, not worked around.
+2. **Strike and recovery share one pose.** The ten-pose contract provides no
+   windup or recovery artwork and §5 forbids additional frames.
+3. **`BT_PANEL_NAME_MAX` bounds nothing at run time.** §5. The protection is
+   the compiler's refusal.
+4. **`chardef_name` was removed as dead data.** §5. Reversible at the cost of
+   the capacity it returned.
+5. **The accepted CH001-D and CH002-C ROMs no longer rebuild.** BPI-001
+   changes the engine by design. `ACCEPTED_ARTIFACTS.md` records all three
+   approved identities with the commits that produced them, following this
+   project's own R4 precedent.
+6. **`SELECT` alone still cycles the diagnostic NPC populations** —
+   inherited, a recorded maintenance obligation since M2-E closure.
+
+## 8. Known issues
+
+None attributable to BPI-001.
+
+---
+
+## 9. Repository and publication status
+
+| Action | Status |
+|---|---|
+| Merged into `main` | **no** |
+| Tags created or modified | **no** |
+| Pushed or published | **no** |
+| New RAM, CHR, sprite palette or OAM | **none** |
+| Fixed-bank growth | **none — 28 bytes returned** |
+
+Final integration, tagging and publication remain subject to Headquarters
+acceptance and Executive playtesting. `CONTROLS-BPI001.md` carries the
+playtest route.
