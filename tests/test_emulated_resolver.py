@@ -397,6 +397,19 @@ class EmulatedResolverPresentation(_Resolver):
                     text.startswith(label),
                     f"the outcome {text!r} appeared DURING the animation; "
                     f"P01 requires it after")
+        # **AND THE LINE IS BLANK, NOT MERELY FREE OF STATUS TEXT.** The
+        # preceding `CHOOSE A TARGET` used to sit there for the whole
+        # animation: no ATTACKING, no outcome, and still an instruction over a
+        # swing. The prompt belongs to target selection only.
+        self.assertNotIn(
+            "CHOOSE", " ".join(seen),
+            f"a selection prompt was still displayed during the animation: "
+            f"{sorted(seen)}")
+        # The last ANIM frame must be empty -- the clear happens at readiness,
+        # a few frames in, so the earliest frames may still carry the prompt.
+        self.assertEqual(
+            self.line(s).strip() if s.u8("bt_phase") == BT_PHASE_ANIM else "",
+            "", "the line was not blank at the end of the animation")
 
     def test_the_outcome_appears_after_the_animation_and_is_held(self):
         """P01: outcome after the movement, with reading time before the

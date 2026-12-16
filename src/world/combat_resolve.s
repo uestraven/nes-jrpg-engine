@@ -198,6 +198,15 @@ k_defend:
         sta cb_flags, x
         lda #ACT_STAGE_READY
         sta act_stage
+        ; ---- 023-D.1 P01a: THE LINE GOES BLANK AT SELECTION ----
+        ; The preceding `CHOOSE A TARGET` used to sit there through the whole
+        ; animation, which reads as an instruction over a swing. Clearing here
+        ; -- at readiness, before the request is handed to the retry arm --
+        ; costs three bytes and leaves the line empty until the outcome
+        ; replaces it. It is cleared from BANK 5 rather than bank 4 because
+        ; `wtext` is in the fixed bank and reachable from either, bank 4 has 43
+        ; bytes left and bank 63 is frozen at 83/83.
+        jsr clear_msg_line
         ; ---- 023-D.1 P01: REQUEST, DO NOT EMIT ----
         ; The outcome used to be published HERE, at readiness, which is a few
         ; frames into the animation -- so the result appeared over a figure
@@ -468,6 +477,15 @@ finish:
         bcc more
         lda #ACT_STAGE_READY
         sta act_stage
+        ; ---- 023-D.1 P01a: THE LINE GOES BLANK AT SELECTION ----
+        ; The preceding `CHOOSE A TARGET` used to sit there through the whole
+        ; animation, which reads as an instruction over a swing. Clearing here
+        ; -- at readiness, before the request is handed to the retry arm --
+        ; costs three bytes and leaves the line empty until the outcome
+        ; replaces it. It is cleared from BANK 5 rather than bank 4 because
+        ; `wtext` is in the fixed bank and reachable from either, bank 4 has 43
+        ; bytes left and bank 63 is frozen at 83/83.
+        jsr clear_msg_line
         ; ---- 023-D.1 P01: REQUEST, DO NOT EMIT ----
         ; The outcome used to be published HERE, at readiness, which is a few
         ; frames into the animation -- so the result appeared over a figure
