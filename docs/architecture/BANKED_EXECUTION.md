@@ -274,6 +274,17 @@ measured idle is **not** unreserved capacity — the 4,500-cycle future-system
 reservation sits inside it, leaving **144 cycles** unreserved. Both the 2.8%
 estimate and the 4.0% correction measured against the wrong denominator.
 
+**SUPERSEDED BY 023-D §4 (EX11): UP TO TWO SEQUENTIAL SCENE-LEVEL FAR CALLS
+PER LOGICAL ITERATION ARE APPROVED** -- bank 4 for the battle presentation,
+then bank 5 for conditional scheduler and resolver servicing. Measured on the
+M2-F.3 production candidate: 203 of 240 iterations make one call and 37 make
+two (`bt_update` at bank 4 `$836D`, then `cb_entry` at bank 5 `$8212`), costing
+149 cycles on 15.4% of iterations with zero missed deadlines. **The mandatory
+limits are unchanged and all hold: nesting depth 1, no third scene-level call,
+no unauthorized mapper write, no missed deadline.**
+
+The original recommendation, which the above replaces, read:
+
 **Recommendation: one far call per frame, at the scene level.** A banked
 subsystem gets control once per frame and runs to completion inside its bank;
 it does not call back out per entity. **It is not free** — 149 cycles exceeds

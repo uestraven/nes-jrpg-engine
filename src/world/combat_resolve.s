@@ -861,7 +861,22 @@ loop:   jsr cb_row_init
         rts
 .endproc
 
+; **AN UNOCCUPIED SLOT MUST STAY ALL-ZERO, AND THIS SET A BIT ON IT.** The
+; empty-combatant contract is `cb_id` = CB_EMPTY with `cb_flags` = 0 and every
+; statistic zero; `cb_row_all` walked all four party slots and this routine
+; OR'd in the row bit from the authored back-row table regardless of whether
+; anyone was there. A vacated party therefore came out of `cb_entry` with
+; `cb_flags` = $40 on the back-row slots instead of 0 -- measured, and caught
+; by `EmulatedClosureEmptyParty` and `EmulatedClosureKoParty` in 023-D's first
+; adoption gate run. Harmless to play and still wrong: the row bit describes
+; where a combatant stands, and there is no combatant.
+;
+; The LIVE bit is the occupancy test the rest of the module uses, so it is the
+; one used here.
 .proc cb_row_init
+        lda cb_flags, x
+        and #CB_F_LIVE
+        beq front               ; nobody in this slot: leave it all-zero
         lda bt_party_back, x    ; <- window B, bank 6
         beq front
         lda cb_flags, x

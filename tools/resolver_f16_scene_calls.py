@@ -119,5 +119,14 @@ for seqk, cnt in sorted(pairs.items(), key=lambda kv: -kv[1]):
     print("    " + " then ".join(f"bank {b} ${a:04X}" for b, a in seqk)
           + f"   x{cnt}")
 print()
-ok = max(per_iter) <= 1
-print(f"  VERDICT: {'ONE SCENE CALL PER LOGICAL ITERATION' if ok else f'UP TO {max(per_iter)} CALLS IN ONE ITERATION -- EX11 IS NOT MET AS STATED'}")
+# **EX11 IS NOW AN APPROVED EXCEPTION, SO THE VERDICT ASKS THE APPROVED
+# QUESTION.** 023-D section 4 authorises up to TWO sequential scene-level far
+# calls per logical iteration -- bank 4 presentation, then bank 5 scheduler and
+# resolver servicing -- with nesting depth 1, no third call, no unauthorized
+# mapper write and no missed deadline all still mandatory. Measuring against
+# the pre-approval wording would report a compliant build as a violation,
+# which is how a stale check turns correct behaviour into a failure.
+APPROVED_MAX_CALLS = 2
+ok = max(per_iter) <= APPROVED_MAX_CALLS
+print(f"  far calls per iteration, limit {APPROVED_MAX_CALLS} (023-D section 4)")
+print(f"  VERDICT: {'WITHIN THE APPROVED EX11 EXCEPTION' if ok else f'UP TO {max(per_iter)} CALLS -- ABOVE THE APPROVED TWO'}")

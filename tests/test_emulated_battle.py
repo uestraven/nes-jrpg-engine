@@ -1054,7 +1054,23 @@ class EmulatedBattleInterface(_Battle):
         s.wait_for_a_turn()
         s.chord(support.BUTTON_A)
         s.chord(support.BUTTON_A)
-        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["ANIM"])
+        # **PLAYBACK NO LONGER STARTS ON THE CONFIRM FRAME, AND THAT IS THE
+        # POINT OF 023-D's ADOPTION.** `bt_begin_anim` is gated on
+        # `ACT_STAGE_READY`, so the phase stays TARGET until the resolver has
+        # sampled accuracy and criticality, computed the damage and APPLIED it
+        # -- measured, phase 4 on the frame this used to assert 5. The
+        # requirement is unchanged (a dispatch plays an animation and returns
+        # to the menu); what changed is that it begins a few frames later, by
+        # design. `EmulatedResolverLifecycle.test_playback_begins_only_after_
+        # the_resolution_applied` is the assertion that the ordering holds;
+        # this one waits for it rather than racing it.
+        for _ in range(90):
+            if s.u8("bt_phase") == support.BT_PHASE["ANIM"]:
+                break
+            s.nes.run_frames(1)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["ANIM"],
+                         "playback never began within 90 frames of the "
+                         "confirm")
         poses = set()
         for _ in range(support.BT_ANIM_FRAMES + 12):
             s.nes.run_frames(1)
@@ -1350,9 +1366,27 @@ class EmulatedBattleCommandCursor(_Battle):
         s.wait_for_a_turn()
         s.chord(support.BUTTON_A)               # ATTACK -> targeting
         s.chord(support.BUTTON_A)               # dispatch
-        s.nes.run_frames(4)
+        # **OAM IS BUILT ONE FRAME BEHIND THE PHASE, AND A FIXED WAIT NOW
+        # LANDS ON EXACTLY THAT FRAME.** Measured frame by frame: the phase
+        # flips TARGET -> ANIM on one frame while the sprite list still holds
+        # the pointer drawn during the preceding TARGET frame, and it is gone
+        # on the next. That one-frame lag is inherent -- the same shape as the
+        # `ppu_mask` shadow trailing the register by a vblank -- and it is NOT
+        # what "no cursor survives into the animation" is about.
+        #
+        # 023-D's adoption gated playback on `ACT_STAGE_READY`, which moved the
+        # transition about three frames later, so this test's `run_frames(4)`
+        # stopped landing after the lag and started landing ON it. The engine's
+        # behaviour did not change. Wait for the phase, then give OAM the one
+        # frame it needs; the assertion that follows is unchanged and still
+        # forbids any pointer during the animation proper.
+        for _ in range(90):
+            if s.u8("bt_phase") == support.BT_PHASE["ANIM"]:
+                break
+            s.nes.run_frames(1)
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["ANIM"],
                          "the dispatch did not start an animation")
+        s.nes.run_frames(1)                     # let OAM catch up
         self.assert_no_cursor("during the action animation")
         pointers = [o for o in s.live_sprites()
                     if o["tile"] == support.BT_TILE_IND_CURSOR]
@@ -1551,9 +1585,7 @@ class EmulatedBattleActiveCharacter(_Battle):
             if (s.u8("cb_turn") >= 0x40 and s.u8("act_actor") < support.PTY_MAX
                     and s.u8("bt_phase") in (support.BT_PHASE["MENU"],
                                              support.BT_PHASE["TARGET"])):
-                s.nes.set_buttons(0, support.BUTTON_A)
-                s.nes.run_frames(2)
-                s.nes.set_buttons(0, 0)
+                support.confirm_owned_turn(s)
             s.nes.run_frames(1)
         self.fail(f"the scheduler never published an actor other than "
                   f"{first} within {limit} frames")
@@ -1571,9 +1603,31 @@ class EmulatedBattleActiveCharacter(_Battle):
         return out
 
     def member_cells(self, slot):
-        """Every live sprite inside this member's 24-pixel band."""
-        y0 = self.res["party_y"][slot]
-        return [o for o in self.s.live_sprites() if y0 <= o["y"] <= y0 + 23]
+        """This member's six cells, BY OAM IDENTITY.
+
+        **A Y BAND ALONE IS NOT A MEMBER LOCATOR, AND THE OTHER COPY OF THIS
+        HELPER SAYS SO.** `_Battle.member_cells` filters two-dimensionally and
+        its docstring gives the reason in terms: "a Y band alone catches a
+        battlefield pointer sitting at `party_y + 8` and would count it as a
+        member cell." This copy was the Y band, and 023-D's production adoption
+        made the warning come true -- an indicator sprite (OAM slot 24, tile
+        240, attr 3) landed in slot 1's band at x=80 and was reported as the
+        member having moved to 80 instead of its authored 200. Three of the
+        eleven failures in that gate run were this one locator.
+
+        **AND THE TWO-DIMENSIONAL FILTER CANNOT BE COPIED HERE**, which is why
+        this is not simply the other version. It bounds x to the member's
+        authored column, and these tests ASSERT what the member's x is -- a
+        locator that only looks at the authored column could never observe a
+        displaced member, so every assertion would hold vacuously.
+
+        OAM identity presupposes nothing positional. The metasprite renderer
+        gives member `slot` the six consecutive entries `slot*6 .. slot*6+5`;
+        measured, four members occupy 0-23 and the first indicator is 24.
+        """
+        lo = slot * support.BT_SPRITE_TILES
+        hi = lo + support.BT_SPRITE_TILES
+        return [o for o in self.s.live_sprites() if lo <= o["slot"] < hi]
 
     def assigned_x(self, slot):
         back = slot in self.res["party_back_row"]
@@ -2188,12 +2242,7 @@ class EmulatedBattleVramBudget(_Battle):
         for _ in range(limit):
             if s.u8("bt_actor") != actor:
                 return
-            if (s.u8("cb_turn") >= 0x40 and s.u8("act_actor") < support.PTY_MAX
-                    and s.u8("bt_phase") in (support.BT_PHASE["MENU"],
-                                             support.BT_PHASE["TARGET"])):
-                s.nes.set_buttons(0, support.BUTTON_A)
-                s.nes.run_frames(2)
-                s.nes.set_buttons(0, 0)
+            support.confirm_owned_turn(s)
             s.nes.run_frames(1)
         self.fail(f"bt_actor never left {actor}")
 
@@ -2204,12 +2253,7 @@ class EmulatedBattleVramBudget(_Battle):
             if s.u8("bt_actor") != actor:
                 run(2)                      # let the redraw be queued
                 return
-            if (s.u8("cb_turn") >= 0x40 and s.u8("act_actor") < support.PTY_MAX
-                    and s.u8("bt_phase") in (support.BT_PHASE["MENU"],
-                                             support.BT_PHASE["TARGET"])):
-                s.nes.set_buttons(0, support.BUTTON_A)
-                run(2)
-                s.nes.set_buttons(0, 0)
+            support.confirm_owned_turn(s, run)
             run(1)
         self.fail(f"bt_actor never left {actor}")
 
@@ -2270,12 +2314,24 @@ class EmulatedBattleVramBudget(_Battle):
         # alone reported 66 -- the column, correctly queued. What must hold is
         # that the peak is one of the two REQUIRED updates and never their
         # sum, which is what "at most one queued text update per frame" means.
+        # **023-D ADDED A THIRD REQUIRED UPDATE, AND THE FIGURE IS MEASURED
+        # RATHER THAN RELAXED.** Adopting the resolver put a MESSAGE-LINE write
+        # on this boundary: 29 bytes, a 25-byte payload plus the 4-byte command
+        # header. The turn change now produces up to three distinct queued
+        # updates across consecutive frames -- the message line, the four
+        # names, the menu column -- and this window catches whichever lands in
+        # it. The assertion stays an exact membership test and is NOT loosened
+        # to `<= 84`: a bound would pass on a build that queued anything at
+        # all, which is the ninth vacuous shape this project has catalogued.
+        #
+        # Each is still ONE queued text update. Two in a frame would be at
+        # least 77 and the pair 48+66 would be 114, both against 84.
         self.assertIn(
-            peak_change, (48, 66),
+            peak_change, (29, 48, 66),
             f"an actor-publication frame asked for {peak_change} bytes; the "
-            f"required updates are 48 (four name writes) and 66 (the menu "
-            f"column), and two in one frame would be 114 of the 84-byte "
-            f"budget")
+            f"required updates are 29 (the message line), 48 (four name "
+            f"writes) and 66 (the menu column), and two in one frame would "
+            f"exceed the 84-byte budget")
 
         # (b) a genuinely quiescent frame: no input and no actor change
         # **QUIESCENT MEANS NO PENDING REDRAW, NOT MERELY NO INPUT.** A

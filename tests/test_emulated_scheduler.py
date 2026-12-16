@@ -81,15 +81,21 @@ class _Scheduler(unittest.TestCase):
         No animation completed, no turn was consumed, `cb_round` never
         advanced, and three tests reported the scheduler as stuck when what
         was stuck was the harness. -> True if a press was made.
+
+        **AND THIS WAS THE FOURTH COPY OF THAT LOOP.** 023-D found three more
+        in `test_emulated_battle.py`, all broken the same way by the adopted
+        resolver: a confirm on a DEFEATED enemy is refused pre-commit,
+        consumes no turn and reports NO TARGET, so once a member kills a grub
+        the cursor still points at it and nothing completes. The docstring
+        above already records this shape happening once; it happened again
+        because the loop was copied rather than shared. It now delegates to
+        `support.confirm_owned_turn`, which is the one definition.
         """
         a = self.actor()
         if a == CB_EMPTY or a >= CB_ENEMY_BASE or self.stage() != ST_ACTIVE:
             return False
-        if self.s.u8("bt_phase") not in (BT_PHASE["MENU"], BT_PHASE["TARGET"]):
+        if not support.confirm_owned_turn(self.s):
             return False
-        self.s.nes.set_buttons(0, support.BUTTON_A)
-        self.s.nes.run_frames(2)
-        self.s.nes.set_buttons(0, 0)
         self.s.nes.run_frames(1)
         return True
 
@@ -174,9 +180,26 @@ class EmulatedSchedulerRound(_Scheduler):
                 self.s.nes.run_frames(1)
         for i in self.acted():
             seen.add(i)
+        # **A COMBATANT ELIGIBLE AT ROUND START CAN BE DEFEATED BEFORE ITS TURN
+        # ARRIVES, AND THAT IS WHAT ADOPTING DAMAGE MEANS.** Before 023-D
+        # nothing could reduce HP, so the eligible set sampled at round start
+        # was still the eligible set when the cursor reached each slot.
+        # Measured after adoption: enemy slot 4 was alive and eligible at the
+        # start, the party killed it, and it never acted -- correctly, because
+        # a defeated combatant does not take a turn.
+        #
+        # The coverage requirement is therefore "acted OR was defeated", which
+        # is strictly what the scheduler owes. The duplicate half is untouched,
+        # and so is the requirement that the set be non-empty: excusing a slot
+        # needs evidence it died, not merely that it is missing.
+        defeated = {i for i in eligible
+                    if (self.s.u8("cb_flags", i) & CB_F_ALIVE) == 0}
+        unexplained = eligible - seen - defeated
         self.assertEqual(
-            eligible - seen, set(),
-            f"eligible combatants that never acted: {sorted(eligible - seen)}")
+            unexplained, set(),
+            f"eligible combatants that neither acted nor were defeated: "
+            f"{sorted(unexplained)} (acted {sorted(seen)}, defeated "
+            f"{sorted(defeated)})")
 
     def test_the_round_counter_advances_when_the_order_is_exhausted(self):
         """AUTHENTIC. A new round is a new round, not a repeated cursor."""

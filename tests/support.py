@@ -1299,6 +1299,57 @@ def overlay_expected(index):
     return bytes((BOV_BASE + i) & 0xFF for i in range(BOV_SIZE))
 
 
+def confirm_owned_turn(s, run=None):
+    """Answer the owned party turn with ONE press, stepping past the dead.
+
+    **THE ONE DEFINITION OF THIS, BECAUSE THERE WERE THREE.**
+    `advance_to_next_actor`, `reach_actor_change` and
+    `run_until_actor_changes` each carried their own copy of "press A while a
+    party turn is owned", and 023-D's adoption broke all three identically:
+    the demonstration dispatch accepted any target, the adopted resolver
+    REFUSES one that is not alive -- pre-commit, consuming no turn, reporting
+    NO TARGET -- so once a member kills a grub the cursor still points at it
+    and no later confirm completes a turn. Five tests in the first adoption
+    gate run failed as "the scheduler never published an actor other than 1".
+
+    The target cursor does not skip defeated enemies; that is a recorded
+    limitation of the shipped build, not something a harness may paper over.
+    So the harness steps past them, which is what a player does.
+
+    `run` is an optional frame-advance callable, for the instrumented
+    callers that must keep measuring across the press -- the third copy of
+    this loop used `run(2)` rather than `run_frames(2)`, which is the only
+    reason it could not be collapsed verbatim.
+
+    Returns True if a press was issued.
+    """
+    if run is None:
+        run = s.nes.run_frames
+    if s.u8("cb_turn") < 0x40 or s.u8("act_actor") >= PTY_MAX:
+        return False
+    if s.u8("bt_phase") not in (BT_PHASE["MENU"], BT_PHASE["TARGET"]):
+        return False
+    press = BUTTON_A
+    if s.u8("bt_phase") == BT_PHASE["TARGET"]:
+        flags = s.u8("cb_flags", CB_ENEMY_BASE + s.u8("bt_target"))
+        if not (flags & CB_F_LIVE and flags & CB_F_ALIVE):
+            press = BUTTON_RIGHT
+    # **ONE FRAME AT A TIME WHILE THE BUTTON IS DOWN**, so a caller that is
+    # measuring can see the frame the actor changes on. Advancing two frames
+    # per press overshot the change by up to three frames, by which point the
+    # NMI had drained the publication redraw -- `test_a_steady_battle_frame_
+    # queues_nothing` then measured 0 where 48 or 66 was required, and read as
+    # a lost redraw rather than a late look.
+    s.nes.set_buttons(0, press)
+    before = s.u8("bt_actor")
+    for _ in range(2):
+        run(1)
+        if s.u8("bt_actor") != before:
+            break
+    s.nes.set_buttons(0, 0)
+    return True
+
+
 class ResolverSession(BattleSession):
     """A booted M2-F.3 resolver fixture, for the test-hook cases only."""
 
