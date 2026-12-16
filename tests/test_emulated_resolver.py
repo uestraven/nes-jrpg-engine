@@ -443,6 +443,45 @@ class EmulatedResolverPresentation(_Resolver):
             f"the outcome was visible for only {prompt_at - outcome_at} "
             f"frames before the prompt replaced it; P01 requires reading time")
 
+    def test_a_kill_shows_its_damage_before_announcing_the_defeat(self):
+        """023-D.1a: a killing blow used to show NO FIGURE AT ALL.
+
+        It jumped straight to `DEFEATED`, so the one hit whose number matters
+        most was the only one that never reported it. The sequence is now
+        damage, then the death, split at the reading hold's midpoint.
+        """
+        s = self.battle()
+        a = s.u8("act_actor")
+        # A lethal blow against the authored 18 HP.
+        self.poke(s, "cb_eatk", a, 60)
+        self.poke(s, "cb_edef", 4, 0)
+        self.poke(s, "cb_eagi", a, 99)
+        self.poke(s, "cb_eagi", 4, 1)
+        s.chord(support.BUTTON_A)
+        s.chord(support.BUTTON_A)
+        seq, prev = [], None
+        for _ in range(200):
+            s.nes.run_frames(1)
+            cur = self.line(s)
+            if cur != prev:
+                seq.append(cur)
+            prev = cur
+            if cur.startswith("CHOOSE A COMMAND") and len(seq) > 2:
+                break
+        self.assertFalse(s.u8("cb_flags", 4) & ALIVE,
+                         "the target survived; the case was not reached")
+        figure = [t for t in seq
+                  if any(t.startswith(k) for k in ("HIT", "CRITICAL"))
+                  and any(c.isdigit() for c in t)]
+        self.assertTrue(figure,
+                        f"no damage figure was shown for a killing blow: "
+                        f"{seq}")
+        defeat = [i for i, t in enumerate(seq) if t.startswith("DEFEATED")]
+        self.assertTrue(defeat, f"the defeat was never announced: {seq}")
+        self.assertLess(
+            seq.index(figure[0]), defeat[0],
+            f"`DEFEATED` appeared before the damage figure: {seq}")
+
     def test_defend_does_not_leave_its_formation_position(self):
         """P02: no forward movement for DEFEND, and ATTACK still moves.
 

@@ -92,10 +92,26 @@ to_retire:
         ; it lands. The reading hold gives it tens of frames to do so.
         lda act_flags
         and #AF_MSG_PENDING
-        beq no_retry
+        beq second_half
         lda bt_phase
         cmp #BT_PHASE_ANIM
         beq no_retry            ; still moving: not yet
+        jsr cb_outcome_msg
+        jmp no_retry
+second_half:
+        ; ---- 023-D.1a: `DEFEATED` REPLACES THE FIGURE AT THE MIDPOINT ----
+        ; Only when the target is actually dead, and only on the single frame
+        ; `bt_timer` equals the midpoint -- it decrements once per frame, so
+        ; that is exactly one emission and needs no "already done" flag.
+        lda bt_timer
+        cmp #(::BT_READ_FRAMES / 2)
+        bne no_retry
+        ldx act_target
+        cpx #CB_MAX
+        bcs no_retry
+        lda cb_flags, x
+        and #CB_F_ALIVE
+        bne no_retry            ; survived: the damage stands for the hold
         jsr cb_outcome_msg
 no_retry:
         jmp do_retire
@@ -1012,7 +1028,23 @@ front:
         bcs m_hit
         lda cb_flags, x
         and #CB_F_ALIVE
-        beq m_ko
+        bne alive               ; target survived: the ordinary hit labels
+        ; ---- 023-D.1a: THE DAMAGE IS SHOWN BEFORE `DEFEATED` ----
+        ; A killing blow used to jump straight to `DEFEATED` with NO FIGURE AT
+        ; ALL, so the one hit whose number matters most was the one that never
+        ; showed it. The reading hold carries both halves: the first emission
+        ; reports the damage exactly as a non-lethal hit does, and the second,
+        ; at the hold's midpoint, says `DEFEATED`.
+        ;
+        ; The two are told apart by `bt_timer` with NO NEW STATE -- bank 4 arms
+        ; it at BT_READ_FRAMES when the animation ends and decrements it once
+        ; per frame, so it passes each value exactly once and "still in the
+        ; first half" is simply a comparison.
+        lda bt_timer
+        cmp #(::BT_READ_FRAMES / 2) + 1
+        bcs alive               ; first half: label the damage, not the death
+        jmp m_ko
+alive:
         lda act_flags
         and #AF_CRITICAL
         bne m_crit

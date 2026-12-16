@@ -1,0 +1,4 @@
+9484ba8f5269389e9103ba91acb4d2e61dff08b1fdeace9adcd5119a1aeb7e65  jrpg-engine-demo.nes
+53ebcf5366e38f6f93c6a0cc86c3bc50fb02a00bfeb45b9c0c91965297f1a011  jrpg-engine-demo-manifest.json
+26e61dac5a44259f4761571d90d9dc6baf5f93146005592155f1fea7263d4391  world-resolver-resolver-defend-message.png
+b460b4e53b16880152174b630bcde658014ac1a23070c5de15e6f2f184c8125e  world-resolver-resolver-outcome-message.png
