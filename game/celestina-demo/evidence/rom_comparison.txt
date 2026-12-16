@@ -1,0 +1,14 @@
+baseline      build/jrpg-engine-demo.nes  786448 bytes
+demonstration build/CH001-D-celestina-demo.nes  786448 bytes
+PASS  ROM capacity unchanged: 786448 bytes, 524288 PRG + 262144 CHR + 16 header
+PASS  NES 2.0 header byte-identical (mapper 4, MMC3)
+      player_sprite_palette at $8077 -> file offset 0x000087
+      733 differing bytes in total
+PASS  3 of 4 bytes differ in sprite palette 0 [0x000087-0x00008A]
+PASS  730 of 768 bytes differ in CHR unit 4 (player patterns) [0x081010-0x08130F]
+PASS  no differing byte lies outside those regions -- every other byte of PRG and CHR, which is the whole of the engine's executable code, every map, every tileset, the font, the roster and all battle resources, is byte-identical
+PASS  the demonstration ROM's CHR unit 4 is byte-identical to the approved 768-byte artwork
+PASS  the remaining 256 bytes of CHR unit 4 are zero -- 12 frames fill 768 of 1024
+PASS  sprite palette 0 is $0F $22 $0C $37 (was $0F $12 $27 $07); entry 0 unchanged at $0F, which $3F10 mirrors from the backdrop
+
+every binary difference is accounted for

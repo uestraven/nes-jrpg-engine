@@ -1,0 +1,14 @@
+PASS  archive identity                           38a4da3cca22d325... matches the declared identity
+PASS  twelve frames present                      12 frames in sprites/celestina.sprites
+PASS  frame dimensions                           every frame is exactly 16x16
+PASS  three visible indices plus transparency    indices 0,1,2,3 all present -- three visible plus transparency
+PASS  directional and pose order                 facing*3+pose yields the mandated order and each frame's first native tile is 4*index
+PASS  approved palette and CHR unit              $0F $22 $0C $37, CHR unit 4
+PASS  manifest and indexed source parity         all 12 manifest matrices equal the indexed source
+PASS  native PNG and indexed source consistency  all 12 native PNGs decode to the indexed source, alpha binary
+PASS  atlas and individual frame consistency     48x64 atlas is the 12 frames, a row per facing
+PASS  native CHR encoding consistency            768 bytes, byte-identical to the ENGINE's encoder over the indexed source
+PASS  no duplicated frames                       all 12 frames are distinct artwork
+PASS  indexed source digest recorded             indexed source SHA-256 a869b1acdee6b301..., manifest reference bafba4bf45a83a6e... (different objects, see report)
+
+12 of 12 checks passed

@@ -1,0 +1,76 @@
+The two items that fail on the Celestina build fail IDENTICALLY on the
+accepted engine production ROM 9484ba8f... -- the comparison that shows
+the failures are pre-existing engine behaviour and not game content.
+
+[world-battle] authentic: exit 1 (at least one assertion failed (see the report)), 175 checks, 36 failed, 9.1s
+   FAIL battle-cursor-0-0: the cursor glyph is on row(s) {} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+   FAIL iface-turn-3-ready: no scheduled party turn became owned within 600 frames (phase=4 stage=$40 act_actor=0 bt_actor=0)
+   FAIL iface-actor-progression: only 1 scheduled actor transfer(s) were observed across four turns
+   FAIL iface-ability-turn-ready: no scheduled party turn became owned within 600 frames (phase=4 stage=$40 act_actor=0 bt_actor=0)
+   FAIL iface-ability-owned: no owned turn for the ability list, so the submenu checks below would assert a refusal
+   FAIL iface-submenu-phase: bt_phase is 4
+   FAIL iface-submenu-list: row 23 col 2 reads 161,180,180,161,163 for FLAME; the font contract says 166,172,161,173,165
+   FAIL iface-submenu-cursor: the cursor glyph is on row(s) {} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+   FAIL iface-submenu-no-target-cursor: 1 battlefield cursor sprite(s), expected 0
+   FAIL iface-target-phase: bt_phase is 5
+   FAIL iface-target-enemy: 0 battlefield cursor sprite(s), expected 1
+   FAIL iface-target-enemy: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-target-enemy: the state was not restored after the pixel proof
+   FAIL iface-target-orientation: the enemy cursor is flipped, so it points away from the enemy
+   FAIL iface-ally-phase: bt_phase is 2
+   FAIL iface-ally-side: BT_F_TSIDE is clear, so MEND is aimed at the enemies
+   FAIL iface-target-ally: 0 battlefield cursor sprite(s), expected 1
+   FAIL iface-target-ally: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-target-ally: the state was not restored after the pixel proof
+   FAIL iface-ally-orientation: the ally cursor is not mirrored, so it points away from the party
+   FAIL iface-all-toggle-on: SELECT in target selection did not switch to all targets
+   FAIL iface-all-ally: 0 battlefield cursor sprite(s), expected 4
+   FAIL iface-all-ally: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-all-ally: the state was not restored after the pixel proof
+   FAIL iface-all-ally-menu-hidden
+   FAIL iface-single-again: 0 battlefield cursor sprite(s), expected 1
+   FAIL iface-single-again: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-single-again: the state was not restored after the pixel proof
+   FAIL iface-all-enemy: 0 battlefield cursor sprite(s), expected 4
+   FAIL iface-all-enemy: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-all-enemy: the state was not restored after the pixel proof
+   FAIL iface-single-only-cursor: 0 battlefield cursor sprite(s), expected 1
+   FAIL iface-single-only-cursor: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-single-only-cursor: the state was not restored after the pixel proof
+   FAIL iface-anim-phase: bt_phase is 2
+   FAIL iface-anim-menu-hidden: a menu cursor survived into the animation on row(s) {3}
+[world-combat] authentic: exit 1 (at least one assertion failed (see the report)), 933 checks, 24 failed, 2.1s
+   FAIL form1-tseq-0: a target-sequence entry is 4, not consumed
+   FAIL form1-act_target: holds slot 4; zero or any live index would name a real combatant
+   FAIL form1-act_hits: 1
+   FAIL form1-act_dmg_lo: 19
+   FAIL form2-tseq-0: a target-sequence entry is 4, not consumed
+   FAIL form2-act_target: holds slot 4; zero or any live index would name a real combatant
+   FAIL form2-act_hits: 1
+   FAIL form2-act_dmg_lo: 19
+   FAIL form3-tseq-0: a target-sequence entry is 4, not consumed
+   FAIL form3-act_target: holds slot 4; zero or any live index would name a real combatant
+   FAIL form3-act_hits: 1
+   FAIL form3-act_dmg_lo: 19
+   FAIL form0-tseq-0: a target-sequence entry is 4, not consumed
+   FAIL form0-act_target: holds slot 4; zero or any live index would name a real combatant
+   FAIL form0-act_hits: 1
+   FAIL form0-act_dmg_lo: 19
+   FAIL anim-phase: bt_phase is 4 immediately after the dispatch
+   FAIL after-anim-enemy-flags-4: flags are 3, expected LIVE|ENEMY|ALIVE
+   FAIL after-anim-enemy-hp-4: a live enemy has zero HP, so the combat definition was not read
+   FAIL after-anim-tseq-0: a target-sequence entry is 4, not consumed
+   FAIL after-anim-act_target: holds slot 4; zero or any live index would name a real combatant
+   FAIL after-anim-act_hits: 1
+   FAIL after-anim-act_dmg_lo: 19
+   FAIL after-anim-order-derived: cb_order is {3,5,6,1,7,4,0,2} and the order derived from cb_flags, cb_init and cb_tie is {3,5,6,1,7,0,2} followed by the end sentinel
+     FAIL battle-cursor-0-0: the cursor glyph is on row(s) {} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+     FAIL iface-turn-3-ready: no scheduled party turn became owned within 600 frames (phase=4 stage=$40 act_actor=0 bt_actor=0)
+     FAIL iface-actor-progression: only 1 scheduled actor transfer(s) were observed across four turns
+     FAIL iface-ability-turn-ready: no scheduled party turn became owned within 600 frames (phase=4 stage=$40 act_actor=0 bt_actor=0)
+     FAIL iface-ability-owned: no owned turn for the ability list, so the submenu checks below would assert a refusal
+     FAIL form1-tseq-0: a target-sequence entry is 4, not consumed
+     FAIL form1-act_target: holds slot 4; zero or any live index would name a real combatant
+     FAIL form1-act_hits: 1
+     FAIL form1-act_dmg_lo: 19
+     FAIL form2-tseq-0: a target-sequence entry is 4, not consumed

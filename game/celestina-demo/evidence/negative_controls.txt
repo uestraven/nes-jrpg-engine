@@ -1,0 +1,146 @@
+=== control palette (resource) ===
+    proves: a wrong palette index fails every APPROVED-palette oracle, no frame or geometry oracle, and NOT the Mesen installation check -- which compares the PPU against the ROM's own table and so cannot see a consistently wrong colour
+{
+  "name": "palette",
+  "applied": true,
+  "built": true,
+  "artifact": "ch001d-control-palette",
+  "note": "negative control applied to the game resource root: sprite palette entry 1 $22 -> $12",
+  "halves": {
+    "must_fail": {
+      "keys": [
+        "ApprovedArtworkProvenance",
+        "sprite_palette_is_the_approved_one"
+      ],
+      "ok": false,
+      "detail": "ran 5, exit 1"
+    },
+    "must_pass": {
+      "keys": [
+        "frame_table",
+        "compiled_player_chr",
+        "unused_tail",
+        "quadrant",
+        "walking",
+        "standing_pose"
+      ],
+      "ok": true,
+      "detail": "ran 7, exit 0"
+    }
+  },
+  "mesen": {
+    "ok": true,
+    "failures": []
+  },
+  "proves": "a wrong palette index fails every APPROVED-palette oracle, no frame or geometry oracle, and NOT the Mesen installation check -- which compares the PPU against the ROM's own table and so cannot see a consistently wrong colour",
+  "kind": "resource",
+  "mesen_must": "pass"
+}
+=== control frameswap (resource) ===
+    proves: THE SHARPEST CONTROL HERE: swapped left/right artwork leaves every structural, geometric, behavioural and Mesen oracle passing completely, and is seen ONLY by the approved-bytes comparison
+{
+  "name": "frameswap",
+  "applied": true,
+  "built": true,
+  "artifact": "ch001d-control-frameswap",
+  "note": "negative control applied to the game resource root: left and right artwork swapped, all three poses",
+  "halves": {
+    "must_fail": {
+      "keys": [
+        "compiled_player_chr_is_the_approved_artwork"
+      ],
+      "ok": false,
+      "detail": "ran 1, exit 1"
+    },
+    "must_pass": {
+      "keys": [
+        "frame_table",
+        "sprite_palette_is_the_approved_one",
+        "quadrant",
+        "header_and_mapper",
+        "walking",
+        "standing_pose",
+        "unused_tail",
+        "facing_selects"
+      ],
+      "ok": true,
+      "detail": "ran 9, exit 0"
+    }
+  },
+  "mesen": {
+    "ok": true,
+    "failures": []
+  },
+  "proves": "THE SHARPEST CONTROL HERE: swapped left/right artwork leaves every structural, geometric, behavioural and Mesen oracle passing completely, and is seen ONLY by the approved-bytes comparison",
+  "kind": "resource",
+  "mesen_must": "pass"
+}
+=== control mirroring (engine) ===
+    proves: a forced OAM flip bit fails the no-mirroring oracle while the CHR, the frame table and the quadrant positions stay correct
+{
+  "name": "mirroring",
+  "worktree": "/tmp/ch001d-controls/wt-mirroring-1797410402",
+  "built": true,
+  "note": "negative control applied to src/world/player.s: OAM horizontal flip forced on for the player metasprite",
+  "mesen": {
+    "ok": false,
+    "failures": [
+      "FAIL standing down: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 4, want 0)",
+      "FAIL standing up: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 4, want 0)",
+      "FAIL standing left: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 4, want 0)",
+      "FAIL standing right: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 4, want 0)",
+      "FAIL environment 2: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 4, want 0)",
+      "FAIL environment 3: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 4, want 0)",
+      "FAIL environment 4: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 4, want 0)",
+      "FAIL environment 5: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 4, want 0)",
+      "FAIL environment 0: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 4, want 0)",
+      "FAIL environment 1: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 4, want 0)",
+      "FAIL beside NPCs: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 4, want 0)",
+      "FAIL near the screen boundary: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 4, want 0)"
+    ]
+  },
+  "cleanup": "worktree removed",
+  "proves": "a forced OAM flip bit fails the no-mirroring oracle while the CHR, the frame table and the quadrant positions stay correct",
+  "kind": "engine",
+  "mesen_must": "fail"
+}
+=== control quadrant (engine) ===
+    proves: a one-pixel bottom-quadrant displacement fails the geometry oracle while every tile index stays correct
+{
+  "name": "quadrant",
+  "worktree": "/tmp/ch001d-controls/wt-quadrant-1797410410",
+  "built": true,
+  "note": "negative control applied to src/world/metasprite.s: bottom quadrant vertical offset 8 -> 9",
+  "mesen": {
+    "ok": false,
+    "failures": [
+      "FAIL standing down: the four quadrants form one 16x16 block at (64,79)",
+      "FAIL standing up: the four quadrants form one 16x16 block at (64,63)",
+      "FAIL standing left: the four quadrants form one 16x16 block at (48,63)",
+      "FAIL standing right: the four quadrants form one 16x16 block at (64,63)",
+      "FAIL walking down: the quadrants stayed a 16x16 block across every pose change -- stable alignment (got 16, want 0)",
+      "FAIL walking up: the quadrants stayed a 16x16 block across every pose change -- stable alignment (got 16, want 0)",
+      "FAIL walking left: the quadrants stayed a 16x16 block across every pose change -- stable alignment (got 16, want 0)",
+      "FAIL walking right: the quadrants stayed a 16x16 block across every pose change -- stable alignment (got 16, want 0)",
+      "FAIL environment 2: the four quadrants form one 16x16 block at (16,111)",
+      "FAIL environment 3: the four quadrants form one 16x16 block at (128,111)",
+      "FAIL environment 4: the four quadrants form one 16x16 block at (120,111)",
+      "FAIL environment 5: the four quadrants form one 16x16 block at (112,191)",
+      "FAIL environment 0: the four quadrants form one 16x16 block at (128,111)",
+      "FAIL environment 1: the four quadrants form one 16x16 block at (120,111)",
+      "FAIL near the screen boundary: the four quadrants form one 16x16 block at (120,79)"
+    ]
+  },
+  "cleanup": "worktree removed",
+  "proves": "a one-pixel bottom-quadrant displacement fails the geometry oracle while every tile index stays correct",
+  "kind": "engine",
+  "mesen_must": "fail"
+}
+
+================ SUMMARY ================
+  palette    | mesen PASSED as required | must_fail: as required (ran 5, exit 1) | must_pass: as required (ran 7, exit 0)
+  frameswap  | mesen PASSED as required | must_fail: as required (ran 1, exit 1) | must_pass: as required (ran 9, exit 0)
+  mirroring  | mesen FAILED as required (12)
+  quadrant   | mesen FAILED as required (15)
+
+4 control(s), 0 problem(s)

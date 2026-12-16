@@ -1,0 +1,26 @@
+Game-content regression: game/celestina-demo/tests/test_game_celestina.py
+Run against build/CH001-D-celestina-demo.nes
+
+Two walk frames alternating is what reads as walking rather than ... ok
+The engine computes `facing * 3 + pose` and reads the compiled ... ok
+test_the_engine_reports_no_fault_while_celestina_walks (test_game_celestina.GameEmulatedCelestinaRendering.test_the_engine_reports_no_fault_while_celestina_walks) ... ok
+A quadrant at the wrong offset still draws the right artwork, in ... ok
+test_the_standing_pose_returns_when_movement_stops (test_game_celestina.GameEmulatedCelestinaRendering.test_the_standing_pose_returns_when_movement_stops) ... ok
+Over a continuous walk, every frame's OAM must be the compiled ... ok
+The asset compiler takes exactly one sprite set per resource root ... ok
+Every resource other than the sprite set is the engine's own ... ok
+test_the_resource_root_holds_the_approved_indexed_source_unmodified (test_game_celestina.GameHostApprovedArtworkProvenance.test_the_resource_root_holds_the_approved_indexed_source_unmodified) ... ok
+test_the_sprite_set_declares_the_approved_palette_and_chr_unit (test_game_celestina.GameHostApprovedArtworkProvenance.test_the_sprite_set_declares_the_approved_palette_and_chr_unit) ... ok
+The strongest single claim in this suite: the bytes the PPU ... ok
+test_the_compiled_sprite_palette_is_the_approved_one (test_game_celestina.GameHostDemonstrationRom.test_the_compiled_sprite_palette_is_the_approved_one) ... ok
+test_the_frame_table_covers_all_twelve_frames_without_overlap (test_game_celestina.GameHostDemonstrationRom.test_the_frame_table_covers_all_twelve_frames_without_overlap) ... ok
+test_the_header_and_mapper_are_the_engine_contract (test_game_celestina.GameHostDemonstrationRom.test_the_header_and_mapper_are_the_engine_contract) ... ok
+The manifest is the build's own account of itself. If it describes ... ok
+test_the_rom_capacity_is_unchanged (test_game_celestina.GameHostDemonstrationRom.test_the_rom_capacity_is_unchanged) ... ok
+Twelve frames fill 768 of the 1,024-byte unit. A non-zero tail ... ok
+A hash comparison says the two ROMs differ and stops. This says ... ok
+test_the_accepted_engine_rom_still_has_its_accepted_hash (test_game_celestina.GameHostEngineBaselinePreserved.test_the_accepted_engine_rom_still_has_its_accepted_hash) ... ok
+The artwork is CHR. If a byte of PRG had moved, a code or data ... ok
+A game-content build allocates no RAM. Compared through the ... ok
+Ran 21 tests in 12.614s
+OK

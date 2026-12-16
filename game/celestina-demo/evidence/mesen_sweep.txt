@@ -1,0 +1,284 @@
+[world-render] authentic: exit 0 (all assertions passed), 104 checks, 0 failed, 2.7s
+   blob world-interior: 3086 bytes crc32=652FA2DF
+   blob world-overworld: 3221 bytes crc32=7C353E1E
+   blob world-overworld-region-0-0: 3242 bytes crc32=51104BC3
+   blob world-overworld-region-0-14: 3134 bytes crc32=F4906CF6
+   blob world-overworld-region-16-0: 3221 bytes crc32=7C353E1E
+   blob world-overworld-region-16-14: 3134 bytes crc32=F4906CF6
+   blob world-palette-demo: 2960 bytes crc32=2D3E9DF9
+   blob world-palette-demo-mixed: 2960 bytes crc32=2D3E9DF9
+   blob world-village: 4303 bytes crc32=0DAC8E73
+[world-player] authentic: exit 0 (all assertions passed), 72 checks, 0 failed, 8.5s
+   blob world-player-walking: 3285 bytes crc32=9F6A9794
+[world-sprites] authentic: exit 0 (all assertions passed), 156 checks, 0 failed, 5.2s
+   blob celestina-boot-map: 4303 bytes crc32=0DAC8E73
+   blob celestina-camera-scroll: 2158 bytes crc32=040C1A7C
+   blob celestina-environment-0: 4280 bytes crc32=3F197891
+   blob celestina-environment-1: 3237 bytes crc32=B07DDFCC
+   blob celestina-environment-2: 3150 bytes crc32=A435429F
+   blob celestina-environment-3: 2960 bytes crc32=2D3E9DF9
+   blob celestina-environment-4: 3528 bytes crc32=92020637
+   blob celestina-environment-5: 3137 bytes crc32=9638801C
+   blob celestina-screen-boundary: 2414 bytes crc32=E5173E60
+   blob celestina-seq-down-00: 3186 bytes crc32=F7BC355D
+   blob celestina-seq-down-01: 3186 bytes crc32=F7BC355D
+   blob celestina-seq-down-02: 3159 bytes crc32=700592D8
+   blob celestina-seq-down-03: 3148 bytes crc32=50AB9802
+   blob celestina-seq-down-04: 3159 bytes crc32=704F47A7
+   blob celestina-seq-down-05: 3147 bytes crc32=6BB116DB
+   blob celestina-seq-down-06: 3154 bytes crc32=30C40EE9
+   blob celestina-seq-down-07: 3126 bytes crc32=74DAA4DA
+   blob celestina-seq-down-08: 3161 bytes crc32=B015C47B
+   blob celestina-seq-down-09: 3148 bytes crc32=1CB25C2A
+   blob celestina-seq-down-10: 3159 bytes crc32=7D630513
+   blob celestina-seq-down-11: 3124 bytes crc32=F0AC0BAE
+   blob celestina-seq-down-12: 3193 bytes crc32=F1AF4245
+   blob celestina-seq-down-13: 3209 bytes crc32=98570569
+   blob celestina-seq-down-14: 3195 bytes crc32=817C7072
+   blob celestina-seq-down-15: 3192 bytes crc32=170711CF
+   blob celestina-seq-down-16: 3198 bytes crc32=D1A1906F
+   blob celestina-seq-down-17: 3196 bytes crc32=1CC331CD
+   blob celestina-seq-down-18: 3197 bytes crc32=2F8AFEDB
+   blob celestina-seq-down-19: 3188 bytes crc32=D832D697
+   blob celestina-seq-down-20: 3198 bytes crc32=12B543CB
+   blob celestina-seq-down-21: 3189 bytes crc32=EA4B191D
+   blob celestina-seq-down-22: 3192 bytes crc32=1ECD3985
+   blob celestina-seq-down-23: 3200 bytes crc32=6E614F68
+   blob celestina-seq-down-24: 3186 bytes crc32=DC8A25DD
+   blob celestina-seq-down-25: 3174 bytes crc32=E6A0F3DE
+   blob celestina-seq-down-26: 3178 bytes crc32=F208BBAE
+   blob celestina-seq-down-27: 3178 bytes crc32=6EF9D236
+   blob celestina-seq-down-28: 3184 bytes crc32=F361053D
+   blob celestina-seq-down-29: 3198 bytes crc32=BCF2D540
+   blob celestina-seq-down-30: 3211 bytes crc32=071E25EA
+   blob celestina-seq-down-31: 3208 bytes crc32=CEFF31A5
+   blob celestina-standing-down: 3180 bytes crc32=81DEAD08
+   blob celestina-standing-left: 3167 bytes crc32=663FF44B
+   blob celestina-standing-right: 3158 bytes crc32=46C347C3
+   blob celestina-standing-up: 3135 bytes crc32=305524AC
+   blob celestina-walking-down: 3155 bytes crc32=F4CE3669
+   blob celestina-walking-left: 3134 bytes crc32=56C5AA47
+   blob celestina-walking-right: 3195 bytes crc32=44ADC707
+   blob celestina-walking-up: 3129 bytes crc32=D61813C3
+   blob celestina-with-npcs: 3134 bytes crc32=F4906CF6
+[world-scroll] authentic: exit 0 (all assertions passed), 13 checks, 0 failed, 7.1s
+   blob scroll-00-start: 3528 bytes crc32=92020637
+   blob scroll-01-down: 2510 bytes crc32=C6843619
+   blob scroll-01-right: 3173 bytes crc32=F84737B2
+   blob scroll-02-down: 2925 bytes crc32=19F53429
+   blob scroll-02-right: 3044 bytes crc32=CDD4CAB8
+   blob scroll-03-down: 3118 bytes crc32=114B86FA
+   blob scroll-03-right: 2249 bytes crc32=1C460BFF
+   blob scroll-04-down: 3267 bytes crc32=D3F6338C
+   blob scroll-04-right: 2320 bytes crc32=E7D653E2
+   blob scroll-05-down: 3423 bytes crc32=93D84489
+   blob scroll-05-right: 2283 bytes crc32=88A99D3E
+   blob scroll-06-down: 3671 bytes crc32=B98D8A86
+   blob scroll-06-right: 2441 bytes crc32=95F8FE25
+   blob scroll-07-down: 3636 bytes crc32=7038CA6D
+   blob scroll-07-right: 2398 bytes crc32=3BD8ED0D
+   blob scroll-08-down: 3362 bytes crc32=9C9D6249
+   blob scroll-08-right: 2260 bytes crc32=C5AC2522
+   blob scroll-09-down: 3289 bytes crc32=FB5B7628
+   blob scroll-10-down: 3460 bytes crc32=258ECF4C
+   blob scroll-corner-southeast: 3151 bytes crc32=C1A8A5B4
+[world-seam] authentic: exit 0 (all assertions passed), 25 checks, 0 failed, 16.8s
+   blob seam-adversarial: 3741 bytes crc32=2E324415
+[world-entities] authentic: exit 0 (all assertions passed), 144 checks, 0 failed, 11.9s
+   blob entities-00-player-only: 3528 bytes crc32=92020637
+   blob entities-01-2-NPCs: 3814 bytes crc32=656CDA93
+   blob entities-01-2-NPCs-walking: 3866 bytes crc32=C7C6CAF0
+   blob entities-02-4-NPCs: 3990 bytes crc32=5F049669
+   blob entities-02-4-NPCs-walking: 4169 bytes crc32=2F04F0E0
+   blob entities-03-6-NPCs: 4618 bytes crc32=74FDAFF1
+   blob entities-03-6-NPCs-walking: 5093 bytes crc32=38C3937D
+   blob entities-04-8-NPCs: 5073 bytes crc32=0D6AB20C
+   blob entities-04-8-NPCs-walking: 4575 bytes crc32=7018D59A
+   blob entities-05-12-NPCs: 4912 bytes crc32=9BDFEA8E
+   blob entities-05-12-NPCs-walking: 4699 bytes crc32=AD3D7B8C
+   blob entities-06-8-crowded: 4672 bytes crc32=D1508614
+   blob entities-06-8-crowded-walking: 4455 bytes crc32=1D92602D
+   blob entities-07-12-crowded: 4871 bytes crc32=CAC64D05
+   blob entities-07-12-crowded-walking: 4860 bytes crc32=3B599D84
+   blob entities-08-8-active-3-rendered: 4964 bytes crc32=A3AE9DCE
+   blob entities-08-8-active-3-rendered-walking: 5010 bytes crc32=27E26719
+   blob entities-09-8-active-3-rendered-moving: 5006 bytes crc32=83F6F61B
+   blob entities-09-8-active-3-rendered-moving-walking: 5031 bytes crc32=529F17C1
+   blob entities-qualified-two-npcs: 4555 bytes crc32=031DBDF7
+note: including generated data qualify_world_transitions_data.lua (1356 bytes)
+[world-transitions] authentic: exit 0 (all assertions passed), 97 checks, 0 failed, 21.7s
+   blob trans-interior-to-village: 988 bytes crc32=F7CB1D3E
+   blob trans-overworld-to-village: 976 bytes crc32=481BCAD4
+   blob trans-storeroom-to-village: 987 bytes crc32=1C24CD68
+   blob trans-village-to-interior: 1962 bytes crc32=6F9B6C40
+   blob trans-village-to-overworld: 757 bytes crc32=A70E0D18
+   blob trans-village-to-storeroom: 2491 bytes crc32=7C97638B
+note: including generated data qualify_world_npcs_data.lua (3824 bytes)
+[world-npcs] authentic: exit 0 (all assertions passed), 262 checks, 0 failed, 6.4s
+   blob npcs-busiest-map-end: 3258 bytes crc32=6F2C2A13
+   blob npcs-interior-to-village: 3653 bytes crc32=E8C964B1
+   blob npcs-overworld-to-village: 3690 bytes crc32=DE1242A8
+   blob npcs-storeroom-to-village: 3651 bytes crc32=5C8E1785
+   blob npcs-village-to-interior: 3121 bytes crc32=2DB3A4E2
+   blob npcs-village-to-overworld: 3123 bytes crc32=2DF453FF
+   blob npcs-village-to-storeroom: 3091 bytes crc32=3791F643
+note: including generated data qualify_world_collision_data.lua (3824 bytes)
+[world-collision] authentic: exit 0 (all assertions passed), 78 checks, 0 failed, 8.5s
+   blob collision-interior-solid-refused: 3144 bytes crc32=C5B397EF
+   blob collision-overworld-solid-refused: 3146 bytes crc32=C720965A
+   blob collision-traversal-end: 3422 bytes crc32=3B26F8B4
+   blob collision-village-nonsolid-passthrough: 4160 bytes crc32=B09F271A
+   blob collision-village-solid-refused: 4286 bytes crc32=09522B79
+note: including generated data qualify_world_interact_data.lua (3824 bytes)
+[world-interact] authentic: exit 0 (all assertions passed), 67 checks, 0 failed, 4.8s
+   blob interact-buffered-on-arrival: 3173 bytes crc32=F215E431
+   blob interact-end: 3092 bytes crc32=738E1E4B
+   blob interact-interior-after-dispatch: 3037 bytes crc32=01454EA7
+   blob interact-overworld-after-dispatch: 3291 bytes crc32=EA4BB7CE
+   blob interact-village-after-dispatch: 4244 bytes crc32=4D39F9F2
+[world-text] authentic: exit 0 (all assertions passed), 16 checks, 0 failed, 2.1s
+   blob text-screen: 4510 bytes crc32=332B5B6E
+[world-overlay] authentic: exit 0 (all assertions passed), 58 checks, 0 failed, 5.3s
+   blob overlay-battle-composed: 3689 bytes crc32=0027AA88
+   blob overlay-battle-recomposed: 3542 bytes crc32=B3766653
+   blob overlay-explore-after-streaming: 3421 bytes crc32=33D6409D
+   blob overlay-explore-east-clamp: 2553 bytes crc32=33A0699D
+   blob overlay-explore-restored-first-frame: 2553 bytes crc32=33A0699D
+[world-resolver] authentic: exit 0 (all assertions passed), 20 checks, 0 failed, 6.9s
+   blob resolver-after-further-actions: 3677 bytes crc32=D1D2F918
+   blob resolver-after-retirement: 3602 bytes crc32=AB9340D6
+   blob resolver-defend-message: 3516 bytes crc32=28C1FC02
+   blob resolver-exhaustion-hold: 3683 bytes crc32=2653C2C5
+   blob resolver-outcome-message: 3535 bytes crc32=88392929
+[world-battle] authentic: exit 1 (at least one assertion failed (see the report)), 175 checks, 36 failed, 9.2s
+   FAIL battle-cursor-0-0: the cursor glyph is on row(s) {} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+   FAIL iface-turn-3-ready: no scheduled party turn became owned within 600 frames (phase=4 stage=$40 act_actor=0 bt_actor=0)
+   FAIL iface-actor-progression: only 1 scheduled actor transfer(s) were observed across four turns
+   FAIL iface-ability-turn-ready: no scheduled party turn became owned within 600 frames (phase=4 stage=$40 act_actor=0 bt_actor=0)
+   FAIL iface-ability-owned: no owned turn for the ability list, so the submenu checks below would assert a refusal
+   FAIL iface-submenu-phase: bt_phase is 4
+   FAIL iface-submenu-list: row 23 col 2 reads 161,180,180,161,163 for FLAME; the font contract says 166,172,161,173,165
+   FAIL iface-submenu-cursor: the cursor glyph is on row(s) {} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+   FAIL iface-submenu-no-target-cursor: 1 battlefield cursor sprite(s), expected 0
+   FAIL iface-target-phase: bt_phase is 5
+   FAIL iface-target-enemy: 0 battlefield cursor sprite(s), expected 1
+   FAIL iface-target-enemy: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-target-enemy: the state was not restored after the pixel proof
+   FAIL iface-target-orientation: the enemy cursor is flipped, so it points away from the enemy
+   FAIL iface-ally-phase: bt_phase is 2
+   FAIL iface-ally-side: BT_F_TSIDE is clear, so MEND is aimed at the enemies
+   FAIL iface-target-ally: 0 battlefield cursor sprite(s), expected 1
+   FAIL iface-target-ally: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-target-ally: the state was not restored after the pixel proof
+   FAIL iface-ally-orientation: the ally cursor is not mirrored, so it points away from the party
+   FAIL iface-all-toggle-on: SELECT in target selection did not switch to all targets
+   FAIL iface-all-ally: 0 battlefield cursor sprite(s), expected 4
+   FAIL iface-all-ally: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-all-ally: the state was not restored after the pixel proof
+   FAIL iface-all-ally-menu-hidden
+   FAIL iface-single-again: 0 battlefield cursor sprite(s), expected 1
+   FAIL iface-single-again: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-single-again: the state was not restored after the pixel proof
+   FAIL iface-all-enemy: 0 battlefield cursor sprite(s), expected 4
+   FAIL iface-all-enemy: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-all-enemy: the state was not restored after the pixel proof
+   FAIL iface-single-only-cursor: 0 battlefield cursor sprite(s), expected 1
+   FAIL iface-single-only-cursor: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+   FAIL iface-single-only-cursor: the state was not restored after the pixel proof
+   FAIL iface-anim-phase: bt_phase is 2
+   FAIL iface-anim-menu-hidden: a menu cursor survived into the animation on row(s) {3}
+   blob battle-cavern-colossus: 3609 bytes crc32=5E40E17D
+   blob battle-cavern-grubs: 3556 bytes crc32=9D905814
+   blob battle-cavern-mixed: 3723 bytes crc32=3919A6C5
+   blob battle-cavern-warden: 3589 bytes crc32=6197881D
+   blob battle-meadow-colossus: 3798 bytes crc32=FEA79F2F
+   blob battle-meadow-grubs: 3599 bytes crc32=92D66862
+   blob battle-meadow-mixed: 3838 bytes crc32=AF96055F
+   blob battle-meadow-warden: 3754 bytes crc32=1A99D510
+   blob battle-menu: 3694 bytes crc32=3C61C733
+   blob battle-returned: 4277 bytes crc32=C4F77602
+   blob battle-targeting: 3707 bytes crc32=6273A24F
+   blob iface-ability: 3656 bytes crc32=21990621
+   blob iface-all-ally: 3044 bytes crc32=A482C1E8
+   blob iface-all-enemy: 3033 bytes crc32=1FD9BDF7
+   blob iface-animation: 3680 bytes crc32=8DB9A1F9
+   blob iface-command-rowan: 3661 bytes crc32=13CFA532
+   blob iface-command-wren: 3705 bytes crc32=638E7C13
+   blob iface-restored: 3680 bytes crc32=8DB9A1F9
+   blob iface-single-again: 3690 bytes crc32=DA7C0013
+   blob iface-single-only-cursor: 3352 bytes crc32=1E70B4FB
+   blob iface-target-ally: 3566 bytes crc32=D68EA933
+   blob iface-target-colossus: 3807 bytes crc32=6B79D5AD
+   blob iface-target-small: 3534 bytes crc32=F9A86A39
+   blob iface-target-warden: 3738 bytes crc32=8FD679EC
+[world-combat] authentic: exit 1 (at least one assertion failed (see the report)), 933 checks, 24 failed, 2.2s
+   FAIL form1-tseq-0: a target-sequence entry is 4, not consumed
+   FAIL form1-act_target: holds slot 4; zero or any live index would name a real combatant
+   FAIL form1-act_hits: 1
+   FAIL form1-act_dmg_lo: 19
+   FAIL form2-tseq-0: a target-sequence entry is 4, not consumed
+   FAIL form2-act_target: holds slot 4; zero or any live index would name a real combatant
+   FAIL form2-act_hits: 1
+   FAIL form2-act_dmg_lo: 19
+   FAIL form3-tseq-0: a target-sequence entry is 4, not consumed
+   FAIL form3-act_target: holds slot 4; zero or any live index would name a real combatant
+   FAIL form3-act_hits: 1
+   FAIL form3-act_dmg_lo: 19
+   FAIL form0-tseq-0: a target-sequence entry is 4, not consumed
+   FAIL form0-act_target: holds slot 4; zero or any live index would name a real combatant
+   FAIL form0-act_hits: 1
+   FAIL form0-act_dmg_lo: 19
+   FAIL anim-phase: bt_phase is 4 immediately after the dispatch
+   FAIL after-anim-enemy-flags-4: flags are 3, expected LIVE|ENEMY|ALIVE
+   FAIL after-anim-enemy-hp-4: a live enemy has zero HP, so the combat definition was not read
+   FAIL after-anim-tseq-0: a target-sequence entry is 4, not consumed
+   FAIL after-anim-act_target: holds slot 4; zero or any live index would name a real combatant
+   FAIL after-anim-act_hits: 1
+   FAIL after-anim-act_dmg_lo: 19
+   FAIL after-anim-order-derived: cb_order is {3,5,6,1,7,4,0,2} and the order derived from cb_flags, cb_init and cb_tie is {3,5,6,1,7,0,2} followed by the end sentinel
+   blob combat-animation: 3553 bytes crc32=428CCCF0
+   blob combat-entry: 3705 bytes crc32=638E7C13
+   blob combat-environment-changed: 3516 bytes crc32=29D37565
+   blob combat-exploration: 4277 bytes crc32=C4F77602
+   blob combat-exploration-restored: 4310 bytes crc32=55A2CE30
+   blob combat-formation-0: 3556 bytes crc32=9D905814
+   blob combat-formation-1: 3723 bytes crc32=3919A6C5
+   blob combat-formation-2: 3589 bytes crc32=6197881D
+   blob combat-formation-3: 3609 bytes crc32=5E40E17D
+   blob combat-targeting: 3558 bytes crc32=AA3128E6
+[world-party] authentic: exit 0 (all assertions passed), 32 checks, 0 failed, 2.8s
+   blob party-screen: 3969 bytes crc32=217676AD
+note: including generated data qualify_world_water_data.lua (615 bytes)
+[world-water] authentic: exit 0 (all assertions passed), 22 checks, 0 failed, 2.0s
+[world-visibility] authentic: exit 0 (all assertions passed), 24 checks, 0 failed, 2.5s
+note: including generated data qualify_world_tear_data.lua (615 bytes)
+[world-tear] authentic: exit 0 (all assertions passed), 9 checks, 0 failed, 5.8s
+   blob tear-settled: 2895 bytes crc32=D7B9B639
+[world-clamp] authentic: exit 0 (all assertions passed), 21 checks, 0 failed, 9.1s
+   blob clamp-corrected: 2581 bytes crc32=BEB4E411
+   blob clamp-corrected-ne: 2889 bytes crc32=1B8C75DD
+[world-timing] authentic: exit 0 (all assertions passed), 13 checks, 0 failed, 5.8s
+note: including generated data qualify_world_stress_data.lua (615 bytes)
+[world-stress] authentic: exit 0 (all assertions passed), 24 checks, 0 failed, 115.3s
+   blob world-stress-end: 3137 bytes crc32=9638801C
+   blob world-stress-map0: 4297 bytes crc32=A04481BC
+   blob world-stress-map1: 3212 bytes crc32=E70D1988
+   blob world-stress-map2: 3124 bytes crc32=97253838
+   blob world-stress-map3: 2975 bytes crc32=FB3AD4B2
+   blob world-stress-map4: 4569 bytes crc32=56E571A5
+   blob world-stress-map5: 3098 bytes crc32=5E4B6051
+
+22 items, 2365 checks, 2 items failed
+  FAILED world-battle
+     FAIL battle-cursor-0-0: the cursor glyph is on row(s) {} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+     FAIL iface-turn-3-ready: no scheduled party turn became owned within 600 frames (phase=4 stage=$40 act_actor=0 bt_actor=0)
+     FAIL iface-actor-progression: only 1 scheduled actor transfer(s) were observed across four turns
+     FAIL iface-ability-turn-ready: no scheduled party turn became owned within 600 frames (phase=4 stage=$40 act_actor=0 bt_actor=0)
+     FAIL iface-ability-owned: no owned turn for the ability list, so the submenu checks below would assert a refusal
+  FAILED world-combat
+     FAIL form1-tseq-0: a target-sequence entry is 4, not consumed
+     FAIL form1-act_target: holds slot 4; zero or any live index would name a real combatant
+     FAIL form1-act_hits: 1
+     FAIL form1-act_dmg_lo: 19
+     FAIL form2-tseq-0: a target-sequence entry is 4, not consumed
+summary written to game/celestina-demo/evidence/mesen/qualification-summary.json

@@ -1,0 +1,199 @@
+PASS exploration-is-rendered: the pre-battle frame shows 12 distinct colour(s); the reference capture is not a rendered scene, so the return comparison would mean nothing
+PASS exploration-has-sprites: no sprite is live before the battle, so this run cannot say anything about stale OAM
+PASS battle-entered: no battle frame became visible (phase=2 mask=30 fade=0)
+PASS battle-menu-phase: bt_phase is 2, expected the command menu
+PASS battle-chr-r0: R0 is 14, expected the battle background pair 14
+PASS battle-chr-r2: R2 is 16, expected the battle sprite unit 16
+PASS battle-font-window-intact: R1 is 2 and must stay 2 -- it holds the production font, and §4 requires that contract preserved
+PASS battle-separator-row: tile row 18 is not the backdrop tile
+PASS battle-field-composed: the battlefield's first row is all backdrop, so nothing was composed
+PASS battle-cmd-ATTACK: row 23 col 2 reads 161,180,180,161,163,171 for ATTACK; the font contract says 161,180,180,161,163,171
+PASS battle-cmd-MAGIC: row 24 col 2 reads 173,161,167,169,163 for MAGIC; the font contract says 173,161,167,169,163
+PASS battle-cmd-SKILL: row 25 col 2 reads 179,171,169,172,172 for SKILL; the font contract says 179,171,169,172,172
+PASS battle-cmd-DEFEND: row 26 col 2 reads 164,165,166,165,174,164 for DEFEND; the font contract says 164,165,166,165,174,164
+PASS battle-cmd-ITEM: row 27 col 2 reads 169,180,165,173 for ITEM; the font contract says 169,180,165,173
+PASS battle-cmd-FLEE: row 28 col 2 reads 166,172,165,165 for FLEE; the font contract says 166,172,165,165
+PASS battle-cursor-composed: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+PASS battle-slot0-occupied: party slot 0 is empty, so the status panel check would be vacuous
+PASS battle-rendered-enemies: the enemy region shows 3 distinct colour(s); the enemy band is not reaching the framebuffer
+PASS battle-rendered-region: the battlefield shows 10 distinct colour(s) across its whole area; a composed battlefield with two palettes of artwork and an enemy formation should show several
+PASS battle-rendered-commands: screen row 188 has 2 distinct colour(s); the command text is not reaching the framebuffer
+PASS battle-sprites-live: no sprite is live in the battle
+PASS battle-sprite-columns: the live sprites occupy 4 distinct X positions; a 16-wide metasprite needs two
+PASS battle-sprites-per-scanline: scanline 32 carries 2 sprites, over the hardware's 8
+PASS battle-oam-occupancy: 24 sprites exceed OAM's 64
+INFO screenshot battle-menu: 3694 bytes PNG
+PASS battle-turn-owned: no party actor owned a scheduled turn, so every input check below would assert the engine's refusal rather than its behaviour
+PASS battle-cursor-down: bt_cmd is 1, expected 1
+PASS battle-cursor-drawn-down: the cursor glyph is on row(s) {1} with 0 other non-blank cell(s); bt_cmd is 1, so it should be on exactly that row and nowhere else
+PASS battle-cursor-up: bt_cmd is 0, expected 0
+PASS battle-cursor-drawn-up: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+PASS battle-cursor-wrap-up: the cursor glyph is on row(s) {5} with 0 other non-blank cell(s); bt_cmd is 5, so it should be on exactly that row and nowhere else
+PASS battle-cursor-wrap-down: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+PASS battle-targeting: bt_phase is 4, expected target selection
+PASS battle-target-moves: the target cursor did not move
+INFO screenshot battle-targeting: 3707 bytes PNG
+PASS battle-animation-played: the pose of the ACTING member (slot 3) never changed during the demonstration dispatch
+PASS battle-anim-sprites-per-scanline: 3 sprites on one scanline during the animation, over 8 -- §7 forbids intentional flicker
+PASS battle-no-party-write: slot 0's HP went from 48 to 48; §9 forbids a command altering party state
+PASS battle-no-bad-party-request: pty_bad is 0
+PASS battle-no-text-refusal: wtext_refused is 0; a battle text update hit the queue budget
+PASS battle-no-bad-text: wtext_bad is 0; the scene made an out-of-range text request
+PASS battle-selection-start: the scene opened on environment 0 formation 0, expected 0/0
+PASS battle-scene-visible-0-0: the scene never settled
+PASS battle-scene-index: bt_sel is $00, expected environment 0 formation 0
+PASS battle-scene-chr: R0 is 14, which is not a battle background bank
+PASS battle-scene-rendered-0-0: the enemy region shows 3 distinct colour(s)
+FAIL battle-cursor-0-0: the cursor glyph is on row(s) {} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+INFO screenshot battle-meadow-grubs: 3599 bytes PNG
+PASS battle-scene-visible-0-1: the scene never settled
+PASS battle-scene-index: bt_sel is $10, expected environment 0 formation 1
+PASS battle-scene-chr: R0 is 14, which is not a battle background bank
+PASS battle-scene-rendered-0-1: the enemy region shows 3 distinct colour(s)
+PASS battle-cursor-0-1: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+INFO screenshot battle-meadow-mixed: 3838 bytes PNG
+PASS battle-scene-visible-0-2: the scene never settled
+PASS battle-scene-index: bt_sel is $20, expected environment 0 formation 2
+PASS battle-scene-chr: R0 is 14, which is not a battle background bank
+PASS battle-scene-rendered-0-2: the enemy region shows 3 distinct colour(s)
+PASS battle-cursor-0-2: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+INFO screenshot battle-meadow-warden: 3754 bytes PNG
+PASS battle-scene-visible-0-3: the scene never settled
+PASS battle-scene-index: bt_sel is $30, expected environment 0 formation 3
+PASS battle-scene-chr: R0 is 20, which is not a battle background bank
+PASS battle-scene-rendered-0-3: the enemy region shows 3 distinct colour(s)
+PASS battle-cursor-0-3: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+INFO screenshot battle-meadow-colossus: 3798 bytes PNG
+PASS battle-formation-count: only 4 formation(s) were visited in environment 0
+PASS battle-scene-visible-1-0: the scene never settled
+PASS battle-scene-index: bt_sel is $01, expected environment 1 formation 0
+PASS battle-scene-chr: R0 is 20, which is not a battle background bank
+PASS battle-scene-rendered-1-0: the enemy region shows 3 distinct colour(s)
+PASS battle-cursor-1-0: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+INFO screenshot battle-cavern-grubs: 3556 bytes PNG
+PASS battle-scene-visible-1-1: the scene never settled
+PASS battle-scene-index: bt_sel is $11, expected environment 1 formation 1
+PASS battle-scene-chr: R0 is 22, which is not a battle background bank
+PASS battle-scene-rendered-1-1: the enemy region shows 3 distinct colour(s)
+PASS battle-cursor-1-1: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+INFO screenshot battle-cavern-mixed: 3723 bytes PNG
+PASS battle-scene-visible-1-2: the scene never settled
+PASS battle-scene-index: bt_sel is $21, expected environment 1 formation 2
+PASS battle-scene-chr: R0 is 22, which is not a battle background bank
+PASS battle-scene-rendered-1-2: the enemy region shows 3 distinct colour(s)
+PASS battle-cursor-1-2: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+INFO screenshot battle-cavern-warden: 3589 bytes PNG
+PASS battle-scene-visible-1-3: the scene never settled
+PASS battle-scene-index: bt_sel is $31, expected environment 1 formation 3
+PASS battle-scene-chr: R0 is 20, which is not a battle background bank
+PASS battle-scene-rendered-1-3: the enemy region shows 3 distinct colour(s)
+PASS battle-cursor-1-3: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+INFO screenshot battle-cavern-colossus: 3609 bytes PNG
+PASS battle-formation-count: only 4 formation(s) were visited in environment 1
+PASS battle-environment-count: only 2 environment(s) were visited; §6 asks for both
+PASS battle-selection-cycled: the selectors did not return to 0/0
+PASS battle-selection-settled: the scene never settled after the sweep
+PASS battle-cursor-after-sweep: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+PASS iface-actor-unique-1: slot 3 was granted a second turn inside one round
+PASS iface-menu-phase: bt_phase is 2
+PASS iface-menu-cursor-3: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+PASS iface-menu-no-target-cursor-3: 0 battlefield cursor sprite(s), expected 0
+PASS iface-resting-position-3: only 4 of 4 member bands have their LEFTMOST sprite column at the authored x; the acting member is slot 3 (assigned 200)
+PASS iface-none-displaced-3: 0 member band(s) show a sprite at the RETIRED ready position, which 022-E.7 removed
+INFO screenshot iface-command-wren: 3705 bytes PNG
+PASS iface-advance-1-attack-selected: the cursor is on command 0
+PASS iface-advance-1-target-phase: bt_phase is not target selection after A (phase=4 stage=$40 act_actor=3 bt_actor=3)
+PASS iface-actor-transferred-2: the turn passed back to slot 0, the member that had just acted
+PASS iface-actor-unique-2: slot 0 was granted a second turn inside one round
+PASS iface-menu-phase: bt_phase is 2
+PASS iface-menu-cursor-0: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+PASS iface-menu-no-target-cursor-0: 0 battlefield cursor sprite(s), expected 0
+PASS iface-resting-position-0: only 4 of 4 member bands have their LEFTMOST sprite column at the authored x; the acting member is slot 0 (assigned 176)
+PASS iface-none-displaced-0: 0 member band(s) show a sprite at the RETIRED ready position, which 022-E.7 removed
+INFO screenshot iface-command-rowan: 3661 bytes PNG
+PASS iface-advance-2-attack-selected: the cursor is on command 0
+PASS iface-advance-2-target-phase: bt_phase is not target selection after A (phase=4 stage=$40 act_actor=0 bt_actor=0)
+FAIL iface-turn-3-ready: no scheduled party turn became owned within 600 frames (phase=4 stage=$40 act_actor=0 bt_actor=0)
+FAIL iface-actor-progression: only 1 scheduled actor transfer(s) were observed across four turns
+FAIL iface-ability-turn-ready: no scheduled party turn became owned within 600 frames (phase=4 stage=$40 act_actor=0 bt_actor=0)
+FAIL iface-ability-owned: no owned turn for the ability list, so the submenu checks below would assert a refusal
+FAIL iface-submenu-phase: bt_phase is 4
+FAIL iface-submenu-list: row 23 col 2 reads 161,180,180,161,163 for FLAME; the font contract says 166,172,161,173,165
+FAIL iface-submenu-cursor: the cursor glyph is on row(s) {} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else
+FAIL iface-submenu-no-target-cursor: 1 battlefield cursor sprite(s), expected 0
+INFO screenshot iface-ability: 3656 bytes PNG
+FAIL iface-target-phase: bt_phase is 5
+PASS iface-target-menu-hidden: the menu cursor is still on row(s) {} while targeting
+FAIL iface-target-enemy: 0 battlefield cursor sprite(s), expected 1
+FAIL iface-target-enemy: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+FAIL iface-target-enemy: the state was not restored after the pixel proof
+FAIL iface-target-orientation: the enemy cursor is flipped, so it points away from the enemy
+INFO screenshot iface-target-small: 3534 bytes PNG
+FAIL iface-ally-phase: bt_phase is 2
+FAIL iface-ally-side: BT_F_TSIDE is clear, so MEND is aimed at the enemies
+FAIL iface-target-ally: 0 battlefield cursor sprite(s), expected 1
+FAIL iface-target-ally: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+FAIL iface-target-ally: the state was not restored after the pixel proof
+FAIL iface-ally-orientation: the ally cursor is not mirrored, so it points away from the party
+PASS iface-ally-menu-hidden
+INFO screenshot iface-target-ally: 3566 bytes PNG
+FAIL iface-all-toggle-on: SELECT in target selection did not switch to all targets
+FAIL iface-all-ally: 0 battlefield cursor sprite(s), expected 4
+FAIL iface-all-ally: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+FAIL iface-all-ally: the state was not restored after the pixel proof
+FAIL iface-all-ally-menu-hidden
+INFO screenshot iface-all-ally: 3044 bytes PNG
+PASS iface-all-toggle-off: SELECT did not return to single-target
+PASS iface-single-restored: bt_target is 1 and was 1 before the toggle
+FAIL iface-single-again: 0 battlefield cursor sprite(s), expected 1
+FAIL iface-single-again: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+FAIL iface-single-again: the state was not restored after the pixel proof
+INFO screenshot iface-single-again: 3690 bytes PNG
+FAIL iface-all-enemy: 0 battlefield cursor sprite(s), expected 4
+FAIL iface-all-enemy: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+FAIL iface-all-enemy: the state was not restored after the pixel proof
+INFO screenshot iface-all-enemy: 3033 bytes PNG
+PASS iface-single-only: SELECT switched WARD to all targets, and it is declared single-target only
+FAIL iface-single-only-cursor: 0 battlefield cursor sprite(s), expected 1
+FAIL iface-single-only-cursor: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+FAIL iface-single-only-cursor: the state was not restored after the pixel proof
+INFO screenshot iface-single-only-cursor: 3352 bytes PNG
+FAIL iface-anim-phase: bt_phase is 2
+PASS iface-anim-no-target-cursor: 0 battlefield cursor sprite(s), expected 0
+FAIL iface-anim-menu-hidden: a menu cursor survived into the animation on row(s) {3}
+INFO screenshot iface-animation: 3680 bytes PNG
+PASS iface-anim-returns: the animation never returned to the menu
+PASS iface-restored-cursor: the cursor glyph is on row(s) {3} with 0 other non-blank cell(s); bt_cmd is 3, so it should be on exactly that row and nowhere else
+PASS iface-restored-no-target-cursor: 0 battlefield cursor sprite(s), expected 0
+INFO screenshot iface-restored: 3680 bytes PNG
+PASS iface-formation-warden: could not reach it
+PASS iface-warden-attack: the cursor is on command 0, not ATTACK
+PASS iface-warden-phase: bt_phase is 4
+PASS iface-target-warden: 1 battlefield cursor sprite(s), expected 1
+PASS iface-target-warden: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+PASS iface-target-warden: the state was not restored after the pixel proof
+INFO screenshot iface-target-warden: 3738 bytes PNG
+PASS iface-formation-colossus: could not reach it
+PASS iface-colossus-attack: the cursor is on command 0, not ATTACK
+PASS iface-colossus-phase: bt_phase is 4
+PASS iface-target-colossus: 1 battlefield cursor sprite(s), expected 1
+PASS iface-target-colossus: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
+PASS iface-target-colossus: the state was not restored after the pixel proof
+INFO screenshot iface-target-colossus: 3807 bytes PNG
+PASS iface-formation-restored
+PASS battle-exited: the battle never returned to a settled exploration frame
+PASS return-map: demo_map is 0, was 0
+PASS return-position: the player came back at (8,7), left from (8,7)
+PASS return-facing: player_dir is 0, was 0
+PASS return-suppression-armed: trans_sup_valid is clear, so a transition trigger on the return tile would fire immediately
+PASS return-sprite-bank: R2 is 4, expected the exploration sprite set 4
+PASS return-window-a: window A holds bank 0, expected the resource bank
+PASS return-render-mask: ppu_mask is 28, was 28 before the battle
+PASS return-sprites-live: no sprite is live after returning, so the player is not being drawn
+PASS return-palette-restored: all 16 bytes match. A direct scene load that installs palettes while fade_level is non-zero writes them DARK, and clearing the variable afterwards does not rewrite the PPU.
+PASS return-framebuffer-not-black: the returned frame shows 12 distinct colour(s). An all-black framebuffer has ONE, and that is what the M2-D review found while every logical return assertion passed.
+PASS return-frame-matches-exploration: only 3840 of 3840 sampled pixels match the frame captured before the battle. The player's pose and the water animation move, so exact equality is not required -- but the same map at the same position should agree substantially.
+INFO screenshot battle-returned: 4277 bytes PNG
+PASS battle-entered-twice: the second entry failed
+PASS battle-exited-twice: the second exit failed
+PASS return-position-twice: after two battles the player is at (8,7), left from (8,7)

@@ -1,0 +1,22 @@
+{
+  "name": "celestina",
+  "sheet": "sprites/celestina.sprites",
+  "palette": [
+    "0F",
+    "22",
+    "0C",
+    "37"
+  ],
+  "facings": [
+    "down",
+    "up",
+    "left",
+    "right"
+  ],
+  "poses": [
+    "stand",
+    "step_a",
+    "step_b"
+  ],
+  "chr_unit": 4
+}
