@@ -352,6 +352,122 @@ class EmulatedResolverTarget(_Resolver):
                 f"untranslated")
 
 
+class EmulatedResolverPresentation(_Resolver):
+    """023-D.1's two refinements, asserted as a SEQUENCE and a POSITION."""
+
+    def line(self, s):
+        out = []
+        for i in range(28):
+            t = s.nes.ppu.vram_read(0x2000 + 20 * 32 + 1 + i)
+            out.append(" " if t in (0, 0x20)
+                       else (chr(t - 128 + 32) if 128 <= t <= 190 else "?"))
+        return "".join(out).rstrip()
+
+    def test_no_status_text_during_the_attack_animation(self):
+        """P01: the transient ATTACKING message is gone.
+
+        **ASSERTED OVER THE WHOLE ANIMATION, NOT AT ONE SAMPLE.** The message
+        used to be published at dispatch and replaced part-way through by the
+        outcome, so a single read could miss either. Every ANIM frame is
+        checked.
+        """
+        s = self.battle()
+        a = s.u8("act_actor")
+        self.pin(s, a)
+        s.chord(support.BUTTON_A)
+        s.chord(support.BUTTON_A)
+        seen, frames = set(), 0
+        for _ in range(140):
+            s.nes.run_frames(1)
+            if s.u8("bt_phase") == BT_PHASE_ANIM:
+                seen.add(self.line(s))
+                frames += 1
+            elif frames:
+                break
+        self.assertGreater(frames, 8,
+                           "the animation was not observed for long enough "
+                           "for this to mean anything")
+        for text in seen:
+            self.assertNotIn("ATTACK", text,
+                             f"status text {text!r} appeared during the "
+                             f"animation")
+        for label in ("HIT", "CRITICAL", "DEFEATED", "MISS"):
+            for text in seen:
+                self.assertFalse(
+                    text.startswith(label),
+                    f"the outcome {text!r} appeared DURING the animation; "
+                    f"P01 requires it after")
+
+    def test_the_outcome_appears_after_the_animation_and_is_held(self):
+        """P01: outcome after the movement, with reading time before the
+        prompt returns."""
+        s = self.battle()
+        a = s.u8("act_actor")
+        self.pin(s, a)
+        s.chord(support.BUTTON_A)
+        s.chord(support.BUTTON_A)
+        outcome_at = prompt_at = None
+        known = ("HIT", "CRITICAL", "DEFEATED", "MISS")
+        for f in range(200):
+            s.nes.run_frames(1)
+            text = self.line(s)
+            if outcome_at is None and any(text.startswith(k) for k in known):
+                outcome_at = f
+                self.assertNotEqual(
+                    s.u8("bt_phase"), BT_PHASE_ANIM,
+                    "the outcome was published while the animation was still "
+                    "running")
+            if outcome_at is not None and text.startswith("CHOOSE"):
+                prompt_at = f
+                break
+        self.assertIsNotNone(outcome_at, "no outcome was ever published")
+        self.assertIsNotNone(prompt_at, "the prompt never returned")
+        # The reading hold is BT_READ_FRAMES; assert it is substantially held
+        # rather than pinning the constant, so a tuning change does not fail
+        # this but a REMOVED hold does.
+        self.assertGreater(
+            prompt_at - outcome_at, 20,
+            f"the outcome was visible for only {prompt_at - outcome_at} "
+            f"frames before the prompt replaced it; P01 requires reading time")
+
+    def test_defend_does_not_leave_its_formation_position(self):
+        """P02: no forward movement for DEFEND, and ATTACK still moves.
+
+        **BOTH HALVES.** Asserting only that DEFEND stays put would pass on a
+        build where nothing moves at all.
+        """
+        s = self.battle()
+        for _ in range(3):
+            s.chord(support.BUTTON_DOWN)
+        self.assertEqual(s.u8("bt_cmd"), BT_CMD_DEFEND,
+                         "the cursor did not reach DEFEND")
+        s.chord(support.BUTTON_A)
+        advs = []
+        for _ in range(140):
+            s.nes.run_frames(1)
+            advs.append(s.u8("bt_adv"))
+            if s.u8("bt_phase") == BT_PHASE_MENU and s.u8("bt_timer") == 0:
+                break
+        self.assertEqual(max(advs), 0,
+                         f"DEFEND displaced the character by {max(advs)} "
+                         f"pixels; P02 requires it to hold position")
+
+        s2 = self.battle()
+        a = s2.u8("act_actor")
+        self.pin(s2, a)
+        s2.chord(support.BUTTON_A)
+        s2.chord(support.BUTTON_A)
+        advs2 = []
+        for _ in range(140):
+            s2.nes.run_frames(1)
+            advs2.append(s2.u8("bt_adv"))
+            if s2.u8("bt_phase") == BT_PHASE_MENU and s2.u8("bt_timer") == 0:
+                break
+        self.assertGreater(max(advs2), 0,
+                           "ATTACK no longer advances either, so this test "
+                           "would pass on a build with no movement at all")
+
+
 class EmulatedResolverCost(_Resolver):
     """The cost latch, on the FIXTURE, because production charges zero.
 

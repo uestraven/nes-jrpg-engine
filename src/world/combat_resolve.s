@@ -81,9 +81,21 @@ to_retire:
         ; the whole animation, so there are tens of frames in which the queue
         ; is no longer contended; one of them publishes the message. Without
         ; this, a single contended frame suppressed the outcome for good.
+        ; **EMIT ONLY ONCE THE ANIMATION HAS ENDED, 023-D.1 P01.** Bank 4
+        ; leaves BT_PHASE_ANIM at the animation's real boundary and re-arms
+        ; `bt_timer` for the reading hold, so "not ANIM" is exactly "the
+        ; movement has finished". Emitting while it is still ANIM is what put
+        ; the result over a moving figure.
+        ;
+        ; This arm serves BOTH the deferred first publication and the refusal
+        ; retry, because they want the same thing: try again next frame until
+        ; it lands. The reading hold gives it tens of frames to do so.
         lda act_flags
         and #AF_MSG_PENDING
         beq no_retry
+        lda bt_phase
+        cmp #BT_PHASE_ANIM
+        beq no_retry            ; still moving: not yet
         jsr cb_outcome_msg
 no_retry:
         jmp do_retire
@@ -108,7 +120,16 @@ no_retry:
         ; ---- the actor index, before anything indexes an array ----
         lda act_actor
         cmp #CB_MAX
-        bcs reject              ; covers CB_EMPTY ($FF) and 8..$FE at once
+        ; **THE FIRST BRANCH TO `reject` IS AT THE 6502's LIMIT.** 023-D.1's
+        ; deferred-publication arm added bytes between here and the label and
+        ; ca65 reported `Range error (130 not in [-128..127])` -- the same
+        ; hazard CLAUDE.md records at `init_party`'s closing `bpl`, which sits
+        ; at exactly -128. A conditional branch reaches 127 bytes; `jmp` has no
+        ; limit, so the test is inverted and the jump taken instead. Only this
+        ; branch needed it: the others are closer to the label.
+        bcc idx_ok              ; covers CB_EMPTY ($FF) and 8..$FE at once
+        jmp reject
+idx_ok:
         tax
 
         ; ---- actual scheduler ownership ----
@@ -177,7 +198,18 @@ k_defend:
         sta cb_flags, x
         lda #ACT_STAGE_READY
         sta act_stage
-        jmp cb_outcome_msg
+        ; ---- 023-D.1 P01: REQUEST, DO NOT EMIT ----
+        ; The outcome used to be published HERE, at readiness, which is a few
+        ; frames into the animation -- so the result appeared over a figure
+        ; still moving and the assignment asks for it after the movement ends.
+        ; Setting AF_MSG_PENDING hands it to the retry arm, which fires once
+        ; the animation has released `bt_phase`. The same bit already existed
+        ; for refusal retry, so this costs nothing new: a pending message and
+        ; a refused one want exactly the same treatment.
+        lda act_flags
+        ora #AF_MSG_PENDING
+        sta act_flags
+        rts
 
         ; ---------------------------------------------------------------
 k_inert:
@@ -436,8 +468,21 @@ finish:
         bcc more
         lda #ACT_STAGE_READY
         sta act_stage
-        jmp cb_outcome_msg      ; F01: publish the outcome ONCE, here
-        ; -- not in the presentation, and not per entry
+        ; ---- 023-D.1 P01: REQUEST, DO NOT EMIT ----
+        ; The outcome used to be published HERE, at readiness, which is a few
+        ; frames into the animation -- so the result appeared over a figure
+        ; still moving and the assignment asks for it after the movement ends.
+        ; Setting AF_MSG_PENDING hands it to the retry arm, which fires once
+        ; the animation has released `bt_phase`. The same bit already existed
+        ; for refusal retry, so this costs nothing new: a pending message and
+        ; a refused one want exactly the same treatment.
+        lda act_flags
+        ora #AF_MSG_PENDING
+        sta act_flags
+        rts
+        ; F01's requirement is unchanged: the outcome is published ONCE, by
+        ; the resolver, not in the presentation and not per entry. What moved
+        ; is WHEN, not who.
 more:
         lda #ACT_STAGE_ENTRY
         sta act_stage

@@ -657,6 +657,13 @@ BT_MENU_FIELD       = 7
 ; How many frames a demonstration animation runs. Even, because the advance
 ; and the return are each half of it.
 BT_ANIM_FRAMES      = 32
+; **THE OUTCOME'S READING TIME, 023-D.1 P01.** The outcome is published when the
+; animation ENDS and the command prompt is withheld for this many frames after
+; it, so the player reads a result rather than catching it mid-movement. It
+; reuses `bt_timer` -- the same byte the animation uses, re-armed once the
+; animation has released it -- so this costs NO new RAM, which the assignment
+; requires. 48 frames is about four fifths of a second at 60 Hz.
+BT_READ_FRAMES      = 48
 
 ; bt_mark holds an enemy index, or this when no mark is shown.
 BT_NO_MARK          = $FF

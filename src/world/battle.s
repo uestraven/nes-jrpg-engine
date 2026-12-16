@@ -2008,8 +2008,13 @@ pub_done:
         bne magic_or_skill
         lda #BT_POSE_ATTACK
         sta bt_pose, x
-        lda #BT_MSG_ATTACK
-        jsr bt_message
+        ; **NO INTERMEDIATE STATUS TEXT, 023-D.1 P01.** `BT_MSG_ATTACK` used to
+        ; be published here, so the line read ATTACKING for the first frames of
+        ; the animation and the outcome replaced it part-way through. The
+        ; sequence the assignment asks for is: confirm, animate in silence,
+        ; finish, THEN show the outcome. The string itself stays in bank 6 --
+        ; removing it would shrink BTRES and change the message table's
+        ; indices, which no part of this refinement needs.
         jmp common
 magic_or_skill:
         lda #BT_POSE_CAST
@@ -2090,6 +2095,19 @@ anim_refuse:
         beq running
         ; outside an animation the idle pose breathes, so a line of four
         ; figures does not read as a screenshot
+        ; ---- 023-D.1 P01: the reading hold expires here ----
+        ; Outside an animation a non-zero `bt_timer` is the outcome's reading
+        ; period. When it runs out the command prompt returns -- which is the
+        ; one place it is restored after an action, so a cancellation path
+        ; cannot reach it.
+        lda bt_timer
+        beq breathe
+        dec bt_timer
+        bne breathe
+        lda #BT_MSG_CHOOSE
+        jsr bt_message
+        jsr bt_menu_dirty
+breathe:
         lda frame_count
         and #$10
         beq idle_a
@@ -2158,16 +2176,37 @@ running:
         ; never clear act_committed, act_cost_paid, act_entry_done,
         ; act_res_done or act_sec_done, nor advance act_hit_idx. Retirement
         ; is bank 5's, and it tests this SELECT release as condition 7.
-        lda #BT_MSG_CHOOSE
-        jsr bt_message
-        ; THE COMMAND CURSOR COMES BACK -- §4.6 -- on `bt_cmd`, which nothing
-        ; in the animation touched, so the selection is restored too.
-        jmp bt_menu_dirty
+        ; ---- 023-D.1 P01: THE READING HOLD ----
+        ; The prompt is NOT restored here any more. Bank 5 publishes the
+        ; outcome as soon as it sees the animation has ended -- it watches for
+        ; `bt_phase` leaving ANIM, which the line above has just done -- and
+        ; the prompt comes back only after `BT_READ_FRAMES`. `bt_timer` is
+        ; re-armed for that, the same byte the animation just released, so the
+        ; hold costs no new RAM.
+        ;
+        ; **RETIREMENT WAITS THIS OUT, AND THAT IS CORRECT.** `do_retire`
+        ; requires `bt_timer` == 0, so the turn completes after the player has
+        ; read the result rather than during it. The completion publication
+        ; above is unchanged and still happens at the animation's real
+        ; boundary.
+        lda #BT_READ_FRAMES
+        sta bt_timer
+        rts
 
 moving:
         ; ADVANCE then RETURN -- §7's "basic advance and return movement".
         ; The first half of the timer moves the actor toward the enemies and
         ; the second half brings it back, so the offset is a triangle.
+        ; ---- 023-D.1 P02: DEFEND STAYS IN FORMATION ----
+        ; The advance-and-return triangle is for an attack reaching its
+        ; target. Defending is not a move toward anything, and the Executive
+        ; asked for the character to hold its authored position; the defensive
+        ; POSE is untouched and still set at selection, and DEFEND's mechanics
+        ; and turn consumption are unaffected. A dedicated defensive animation
+        ; is explicitly not part of this assignment.
+        lda bt_cmd
+        cmp #BT_CMD_DEFEND
+        beq no_advance
         lda bt_timer
         cmp #(BT_ANIM_FRAMES / 2)
         bcc returning
@@ -2175,6 +2214,10 @@ moving:
         sec
         sbc bt_timer
         asl a
+        sta bt_adv
+        rts
+no_advance:
+        lda #0
         sta bt_adv
         rts
 returning:
