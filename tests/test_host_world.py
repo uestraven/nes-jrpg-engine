@@ -8623,8 +8623,20 @@ class HostSchedulerDiscipline(unittest.TestCase):
         self.assertEqual(src.count(expiry), 1,
                          "the mark expiry is no longer unique, so the "
                          "completion publication has no unambiguous anchor")
+        # **THE SLICE'S END MARKER MOVED, NOT THE INVARIANT.** This used to
+        # slice to the `jsr bt_message` that restored the prompt in the same
+        # arm. 023-D.1 replaced that restore with the reading hold -- the
+        # prompt now returns when `bt_timer` expires, in the non-ANIM arm --
+        # so the marker no longer exists there and this raised ValueError
+        # rather than failing a claim. The arm now ends by arming the hold,
+        # which is the new boundary of the same region.
         after = src[src.index(expiry) + len(expiry):]
-        after = after[:after.index("jsr bt_message")]
+        terminator = "        sta bt_timer" + chr(10)
+        self.assertIn(terminator, after,
+                      "the animation-end arm no longer arms the reading hold, "
+                      "so this slice has no end marker and the test's premise "
+                      "needs rechecking rather than widening")
+        after = after[:after.index(terminator)]
         self.assertIn("sta anm_subject", after,
                       "the completion publication is not at the animation's "
                       "real completion boundary")

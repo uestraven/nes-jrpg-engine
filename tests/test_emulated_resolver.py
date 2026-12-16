@@ -269,6 +269,19 @@ class EmulatedResolverLifecycle(_Resolver):
         advances the cursor without input, so the remaining members' turns are
         driven rather than waited on."""
         s = self.battle()
+        # **NOTHING MAY DIE DURING THIS TEST, AND THAT IS WHY IT WAS FLAKY.**
+        # Reaching the DEFEND slot again means driving the other members'
+        # turns, and `confirm_owned_turn` presses the default command -- ATTACK
+        # -- so they damage the grubs. On some seeded initiative orders the
+        # enemy side was EXHAUSTED before the cursor came back round: the hold
+        # engaged, no further turn completed, and the slot was never visited.
+        # It passed serially and failed in the gate, which is exactly the
+        # order-dependent shape the parallel runner exists to surface. The
+        # subject is DEFEND's expiry, not lethality, so the enemies are given
+        # enough HP that no amount of driving can finish them.
+        for _i in range(4, CB_MAX):
+            if s.u8("cb_flags", _i) & LIVE:
+                self.set_hp(s, _i, 9999)
         for _ in range(3):
             s.chord(support.BUTTON_DOWN)
         self.assertEqual(s.u8("bt_cmd"), BT_CMD_DEFEND,
