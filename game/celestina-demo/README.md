@@ -27,6 +27,9 @@ matter**: missing any one lets this build overwrite a production artifact.
 
 ```
 build.sh                  the build
+artwork/                  the APPROVED ARCHIVE, committed and unmodified --
+                          three tools read it and its frame PNGs, atlas,
+                          previews and native CHR exist nowhere else here
 resources/                the resource root the asset compiler reads
   sprites/celestina.*     the approved artwork, copied byte-identically
   maps -> ... etc.        SYMLINKS into assets/world/ -- the engine's own
@@ -41,19 +44,23 @@ evidence/                 qualification evidence, including 154 authentic
 
 ## Checks
 
+The approved artwork archive is committed under `artwork/`, and every tool
+that needs it defaults to it and extracts it itself. None of these commands
+takes an argument:
+
 ```sh
 cd game/celestina-demo/tests && python3 -m unittest test_game_celestina
 
-python3 -I game/celestina-demo/tools/verify_ch001_artwork.py \
-    --archive <extracted archive> --zip CH001-C-R3-production.zip
+python3 -I game/celestina-demo/tools/verify_ch001_artwork.py
 
 python3 -I game/celestina-demo/tools/compare_rom.py \
     --baseline build/jrpg-engine-demo.nes \
     --demo build/CH001-D-celestina-demo.nes \
-    --artwork-chr <extracted archive>/CH001-C-R3.chr \
     --demo-map build/CH001-D-celestina-demo.map
 
 python3 -I game/celestina-demo/tools/run_celestina_controls.py
+
+python3 -I game/celestina-demo/tools/make_review_package.py
 ```
 
 ## Transferring this into a game repository

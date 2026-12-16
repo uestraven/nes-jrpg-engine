@@ -26,6 +26,7 @@ import os
 import pathlib
 import sys
 import unittest
+import zipfile
 
 GAME = pathlib.Path(__file__).resolve().parents[1]
 REPO = GAME.parents[1]
@@ -63,9 +64,25 @@ BASELINE_ROM = BUILD / "jrpg-engine-demo.nes"
 BASELINE_SHA = ("9484ba8f5269389e9103ba91acb4d2e61dff08b1fdeace9adc"
                 "d5119a1aeb7e65")
 
-#: The approved artwork. The archive itself is kept unmodified outside the
-#: repository; what the build consumes is a verified COPY, and these digests
-#: are what make "a copy" a checkable claim rather than an assurance.
+#: The approved artwork archive, COMMITTED under the game tree. It is
+#: committed because three committed tools take it as input and its
+#: non-engine contents -- the twelve frame PNGs, the atlas, the previews, the
+#: native CHR -- exist nowhere else in the repository. It is never modified;
+#: what the build consumes is a verified COPY of two of its members.
+ARCHIVE = GAME / "artwork" / "CH001-C-R3-production.zip"
+ARCHIVE_SHA = ("38a4da3cca22d325d5112a508f12a28e133b7d0646dea29f1"
+               "59edad8feeb396a")
+
+#: The mandatory frame order, from CH001-D section 6, as (name, first tile).
+MANDATORY_FRAMES = [
+    ("down_stand", 0), ("down_step_a", 4), ("down_step_b", 8),
+    ("up_stand", 12), ("up_step_a", 16), ("up_step_b", 20),
+    ("left_stand", 24), ("left_step_a", 28), ("left_step_b", 32),
+    ("right_stand", 36), ("right_step_a", 40), ("right_step_b", 44),
+]
+
+#: Digests of the two members the resource root copies, so "a copy and
+#: nothing else" is a checkable claim rather than an assurance.
 APPROVED_SPRITES_SHA = ("a869b1acdee6b301f286f59f63ad1a36ab6031fa59a04328"
                         "39466f381f475319")
 APPROVED_CHR_SHA = ("eb00c096c4cc351b92dc8b0194e01526e172b46f52bf65410"
@@ -126,6 +143,41 @@ class GameHostApprovedArtworkProvenance(unittest.TestCase):
     any integration-specific adaptation be documented. The adaptation here is
     a FILE COPY and nothing else, and that is exactly what a digest can prove.
     """
+
+    def test_the_committed_archive_is_the_approved_one_and_is_complete(self):
+        """The archive is committed because three tools take it as input and
+        its non-engine contents exist nowhere else in the repository. A
+        committed binary nothing checks is a liability, so its identity is
+        pinned here and its membership asserted rather than assumed."""
+        self.assertTrue(ARCHIVE.exists(),
+                        f"{ARCHIVE} is missing, so verify_ch001_artwork.py, "
+                        f"compare_rom.py and make_review_package.py have no "
+                        f"input")
+        self.assertEqual(sha(ARCHIVE), ARCHIVE_SHA,
+                         "the committed archive is not the approved "
+                         "CH001-C-R3 artwork")
+        with zipfile.ZipFile(ARCHIVE) as z:
+            names = set(z.namelist())
+        expected = {"CH001-C-R3-manifest.json", "CH001-C-R3.chr",
+                    "CH001-C-R3-atlas.png", "README.txt",
+                    "sprites/celestina.json", "sprites/celestina.sprites"}
+        expected |= {f"frames/{f}.png" for f, _ in MANDATORY_FRAMES}
+        missing = sorted(expected - names)
+        self.assertEqual(missing, [],
+                         f"the committed archive is missing {missing}")
+
+    def test_the_resource_root_copy_equals_the_archive_member(self):
+        """The resource root holds a COPY. Comparing it against the archive
+        member itself, rather than only against a recorded digest, is what
+        makes 'a file copy and nothing else' checkable from the repository
+        alone."""
+        with zipfile.ZipFile(ARCHIVE) as z:
+            for name in ("celestina.json", "celestina.sprites"):
+                self.assertEqual(
+                    z.read(f"sprites/{name}"),
+                    (SPRITES / name).read_bytes(),
+                    f"{name} in the resource root differs from the archive "
+                    f"member it was copied from")
 
     def test_the_resource_root_holds_the_approved_indexed_source_unmodified(self):
         self.assertEqual(

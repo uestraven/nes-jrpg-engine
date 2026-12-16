@@ -53,15 +53,18 @@ if [ "${1:-}" = "qualify" ]; then
 
     echo
     echo "---- artwork verification ----"
+    # No argument: the committed approved archive is the default, and the
+    # tool extracts it itself. CH001_ARCHIVE still overrides, for a run
+    # against a differently-sourced copy.
     python3 -I "$HERE/tools/verify_ch001_artwork.py" \
-        --archive "${CH001_ARCHIVE:?set CH001_ARCHIVE to the extracted archive}"
+        ${CH001_ARCHIVE:+--archive "$CH001_ARCHIVE"}
 
     echo
     echo "---- baseline comparison ----"
     python3 -I "$HERE/tools/compare_rom.py" \
         --baseline build/jrpg-engine-demo.nes \
         --demo "build/$NAME.nes" \
-        --artwork-chr "${CH001_ARCHIVE}/CH001-C-R3.chr" \
+        ${CH001_ARCHIVE:+--artwork-chr "$CH001_ARCHIVE/CH001-C-R3.chr"} \
         --demo-map "build/$NAME.map"
 
     echo

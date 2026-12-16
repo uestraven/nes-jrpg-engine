@@ -11,12 +11,17 @@ and fails if a single differing byte falls outside them.
     python3 -I game/celestina-demo/tools/compare_rom.py \
         --baseline build/jrpg-engine-demo.nes \
         --demo build/CH001-D-celestina-demo.nes \
-        --artwork-chr /tmp/ch001d/archive/CH001-C-R3.chr
+        --demo-map build/CH001-D-celestina-demo.map
+
+`--artwork-chr` defaults to the native CHR inside the COMMITTED approved
+archive, read straight out of the zip, so a fresh clone needs no manual
+extraction step.
 """
 import argparse
 import json
 import pathlib
 import sys
+import zipfile
 
 REPO = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "tools"))
@@ -30,18 +35,32 @@ PALETTE_ENTRIES = 4
 BASELINE_PALETTE = ["0F", "12", "27", "07"]
 CELESTINA_PALETTE = ["0F", "22", "0C", "37"]
 
+DEFAULT_ARCHIVE = (pathlib.Path(__file__).resolve().parents[1] / "artwork"
+                   / "CH001-C-R3-production.zip")
+ARCHIVE_CHR_MEMBER = "CH001-C-R3.chr"
+
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--baseline", required=True)
     ap.add_argument("--demo", required=True)
-    ap.add_argument("--artwork-chr", required=True)
+    ap.add_argument("--artwork-chr",
+                    help="the approved native CHR. Defaults to the copy "
+                         "inside the committed approved archive.")
     ap.add_argument("--demo-map", help="the demonstration build's ld65 map")
     args = ap.parse_args()
 
     base = pathlib.Path(args.baseline).read_bytes()
     demo = pathlib.Path(args.demo).read_bytes()
-    art = pathlib.Path(args.artwork_chr).read_bytes()
+    if args.artwork_chr:
+        art = pathlib.Path(args.artwork_chr).read_bytes()
+        art_from = args.artwork_chr
+    else:
+        # Read it out of the committed zip without unpacking anything: 768
+        # bytes of pattern data is the only thing wanted here.
+        with zipfile.ZipFile(DEFAULT_ARCHIVE) as z:
+            art = z.read(ARCHIVE_CHR_MEMBER)
+        art_from = f"{DEFAULT_ARCHIVE.name}:{ARCHIVE_CHR_MEMBER}"
 
     cfg = json.loads((REPO / "config" / "engine-demo.json").read_text())
     header = cfg["header_size"]
@@ -112,7 +131,8 @@ def main():
     # ---- the player CHR is the approved artwork ------------------------
     if demo[chr_lo:chr_hi] == art:
         print(f"PASS  the demonstration ROM's CHR unit {PLAYER_CHR_UNIT} is "
-              f"byte-identical to the approved {len(art)}-byte artwork")
+              f"byte-identical to the approved {len(art)}-byte artwork "
+              f"({art_from})")
     else:
         failures.append("the compiled player CHR is not the approved artwork")
         print("FAIL  compiled player CHR differs from the approved artwork")

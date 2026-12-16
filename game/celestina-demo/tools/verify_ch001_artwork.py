@@ -13,18 +13,27 @@ implementation qualifies itself and the shipping code goes unexamined. The
 CHR check below is therefore a check of the ENGINE's encoder against the
 Art Agent's `.chr`, which is the comparison that matters.
 
+    python3 -I game/celestina-demo/tools/verify_ch001_artwork.py
     python3 -I game/celestina-demo/tools/verify_ch001_artwork.py \
-        --archive /tmp/ch001d/archive
+        --archive /some/extracted/directory
+
+`--archive` defaults to the COMMITTED archive and accepts either the `.zip`
+or an already-extracted directory. A zip is extracted into a fresh temporary
+directory for the run and removed afterwards, which is also why nothing here
+is executed or imported from inside it: an archive's contents are data.
 
 Exit status 0 if every check passes, 1 otherwise. Every check prints its own
 line so a reader can see what was examined, not merely that something was.
 """
 import argparse
+import contextlib
 import hashlib
 import json
 import pathlib
 import struct
 import sys
+import tempfile
+import zipfile
 import zlib
 
 REPO = pathlib.Path(__file__).resolve().parents[3]
@@ -46,6 +55,12 @@ MANDATORY = [
 PALETTE_NES = ["0F", "22", "0C", "37"]
 ARCHIVE_SHA = ("38a4da3cca22d325d5112a508f12a28e133b7d0646dea2"
                "9f159edad8feeb396a")
+#: The committed approved archive. Three committed tools take it as input and
+#: its non-engine contents -- the twelve frame PNGs, the atlas, the previews,
+#: the native CHR -- exist nowhere else in the repository, so it is a build
+#: and verification input rather than a loose attachment.
+DEFAULT_ARCHIVE = (pathlib.Path(__file__).resolve().parents[1] / "artwork"
+                   / "CH001-C-R3-production.zip")
 FRAME_PX = 16
 CHR_BYTES = 768
 
@@ -132,13 +147,27 @@ def rgba_to_index(rows, lut, where):
     return out
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--archive", required=True,
-                    help="directory the approved archive was extracted into")
-    ap.add_argument("--zip", help="the archive file itself, to hash")
-    args = ap.parse_args()
-    root = pathlib.Path(args.archive)
+def resolve_archive(given, stack):
+    """-> (extracted directory, the .zip it came from or None).
+
+    Accepts the committed zip, another zip, or an already-extracted
+    directory, so a fresh clone needs no manual extraction step.
+    """
+    path = pathlib.Path(given)
+    if path.is_dir():
+        return path, None
+    if not path.exists():
+        raise Fail(f"{path}: no such archive")
+    tmp = stack.enter_context(tempfile.TemporaryDirectory(prefix="ch001d-"))
+    with zipfile.ZipFile(path) as z:
+        z.extractall(tmp)
+    return pathlib.Path(tmp), path
+
+
+def run(args, stack):
+    root, zip_path = resolve_archive(args.archive, stack)
+    if args.zip:
+        zip_path = pathlib.Path(args.zip)
 
     checks, failures = [], []
 
@@ -150,13 +179,16 @@ def main():
             checks.append((name, "FAIL", str(exc)))
             failures.append(name)
 
-    if args.zip:
+    if zip_path:
         def archive_identity():
-            got = hashlib.sha256(pathlib.Path(args.zip).read_bytes()).hexdigest()
+            got = hashlib.sha256(zip_path.read_bytes()).hexdigest()
             if got != ARCHIVE_SHA:
                 raise Fail(f"archive SHA-256 is {got}, expected {ARCHIVE_SHA}")
             return got[:16] + "... matches the declared identity"
         check("archive identity", archive_identity)
+    else:
+        print("note  --archive named a directory, so the archive's own "
+              "identity could not be checked")
 
     manifest = json.loads((root / "CH001-C-R3-manifest.json").read_text())
     sheet = parse_sprite_sheet(root / "sprites" / "celestina.sprites")
@@ -303,6 +335,23 @@ def main():
     print()
     print(f"{len(checks) - len(failures)} of {len(checks)} checks passed")
     return 1 if failures else 0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--archive", default=str(DEFAULT_ARCHIVE),
+                    help="the approved archive: the committed .zip (default) "
+                         "or a directory it was extracted into")
+    ap.add_argument("--zip",
+                    help="override which file is hashed for the archive's "
+                         "identity; normally inferred from --archive")
+    args = ap.parse_args()
+    with contextlib.ExitStack() as stack:
+        try:
+            return run(args, stack)
+        except Fail as exc:
+            print(f"FAIL  {exc}", file=sys.stderr)
+            return 1
 
 
 if __name__ == "__main__":

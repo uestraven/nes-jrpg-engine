@@ -8,7 +8,9 @@ A quadrant at the wrong offset still draws the right artwork, in ... ok
 test_the_standing_pose_returns_when_movement_stops (test_game_celestina.GameEmulatedCelestinaRendering.test_the_standing_pose_returns_when_movement_stops) ... ok
 Over a continuous walk, every frame's OAM must be the compiled ... ok
 The asset compiler takes exactly one sprite set per resource root ... ok
+The archive is committed because three tools take it as input and ... ok
 Every resource other than the sprite set is the engine's own ... ok
+The resource root holds a COPY. Comparing it against the archive ... ok
 test_the_resource_root_holds_the_approved_indexed_source_unmodified (test_game_celestina.GameHostApprovedArtworkProvenance.test_the_resource_root_holds_the_approved_indexed_source_unmodified) ... ok
 test_the_sprite_set_declares_the_approved_palette_and_chr_unit (test_game_celestina.GameHostApprovedArtworkProvenance.test_the_sprite_set_declares_the_approved_palette_and_chr_unit) ... ok
 The strongest single claim in this suite: the bytes the PPU ... ok
@@ -22,5 +24,5 @@ A hash comparison says the two ROMs differ and stops. This says ... ok
 test_the_accepted_engine_rom_still_has_its_accepted_hash (test_game_celestina.GameHostEngineBaselinePreserved.test_the_accepted_engine_rom_still_has_its_accepted_hash) ... ok
 The artwork is CHR. If a byte of PRG had moved, a code or data ... ok
 A game-content build allocates no RAM. Compared through the ... ok
-Ran 21 tests in 12.614s
+Ran 23 tests in 12.723s
 OK

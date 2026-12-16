@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Assemble CH001-D-integration-review.zip for the Executive.
 
+    python3 -I game/celestina-demo/tools/make_review_package.py
     python3 -I game/celestina-demo/tools/make_review_package.py \
-        --archive /tmp/ch001d/archive --out CH001-D-integration-review.zip
+        --archive /some/extracted/directory --out somewhere.zip
+
+`--archive` defaults to the COMMITTED approved archive and accepts either the
+`.zip` or an already-extracted directory, so the package rebuilds from a
+fresh clone with no manual extraction step.
 
 A CAPTURE IS ATTRIBUTED BY THE ROM HASH ITS RUN RECORDED, NOT BY ITS MTIME.
 The M2-F.1 packager took every PNG in an evidence directory and shipped 78
@@ -14,16 +19,19 @@ Mesen item writes its own `rom_sha256`; this compares that, and prints the
 number excluded rather than hiding it.
 """
 import argparse
+import contextlib
 import hashlib
 import json
 import pathlib
 import sys
+import tempfile
 import zipfile
 
 GAME = pathlib.Path(__file__).resolve().parents[1]
 REPO = GAME.parents[1]
 BUILD = REPO / "build"
 DEMO_NAME = "CH001-D-celestina-demo"
+DEFAULT_ARCHIVE = GAME / "artwork" / "CH001-C-R3-production.zip"
 
 
 def sha(path):
@@ -32,18 +40,42 @@ def sha(path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--archive", required=True,
-                    help="the extracted approved artwork archive")
-    ap.add_argument("--zip", help="the approved archive file itself")
+    ap.add_argument("--archive", default=str(DEFAULT_ARCHIVE),
+                    help="the approved archive: the committed .zip (default) "
+                         "or a directory it was extracted into")
+    ap.add_argument("--zip",
+                    help="override which file is recorded as the approved "
+                         "archive; normally inferred from --archive")
     ap.add_argument("--out", default="CH001-D-integration-review.zip")
     a = ap.parse_args()
+    with contextlib.ExitStack() as stack:
+        return build(a, stack)
 
+
+def build(a, stack):
     rom = BUILD / f"{DEMO_NAME}.nes"
     if not rom.exists():
         print(f"error: {rom} not built", file=sys.stderr)
         return 1
     rom_sha = sha(rom)
-    archive = pathlib.Path(a.archive)
+
+    # Accept the committed zip or an extracted directory; a zip is unpacked
+    # into a fresh temporary directory for this run only. Nothing is executed
+    # or imported from inside it -- an archive's contents are data.
+    given = pathlib.Path(a.archive)
+    zip_path = pathlib.Path(a.zip) if a.zip else None
+    if given.is_dir():
+        archive = given
+    else:
+        if not given.exists():
+            print(f"error: {given}: no such archive", file=sys.stderr)
+            return 1
+        tmp = stack.enter_context(
+            tempfile.TemporaryDirectory(prefix="ch001d-pkg-"))
+        with zipfile.ZipFile(given) as z:
+            z.extractall(tmp)
+        archive = pathlib.Path(tmp)
+        zip_path = zip_path or given
     out = pathlib.Path(a.out)
 
     ev = GAME / "evidence"
@@ -74,7 +106,7 @@ def main():
             "rom_sha256": sha(BUILD / "jrpg-engine-demo.nes")
             if (BUILD / "jrpg-engine-demo.nes").exists() else None,
         },
-        "approved_artwork_archive_sha256": sha(a.zip) if a.zip else None,
+        "approved_artwork_archive_sha256": sha(zip_path) if zip_path else None,
         "captures_included": len(kept),
         "captures_excluded_wrong_rom": excluded,
     }

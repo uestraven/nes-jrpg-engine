@@ -41,9 +41,27 @@
 
 ## What the integration consumes, and what changed
 
-**The archive is unmodified.** It is kept outside the game tree and is not a
-build input. Two of its files are copied verbatim into the game resource
-root and nothing else is taken:
+**The archive is unmodified**, and it is **committed** at
+`game/celestina-demo/artwork/CH001-C-R3-production.zip`.
+
+It is committed because it is a genuine input, not an attachment. Three
+committed tools read it — `verify_ch001_artwork.py`, `compare_rom.py` and
+`make_review_package.py` — and its non-engine contents, the twelve frame
+PNGs, the 48 × 64 atlas, the three previews, the review art and the native
+`.chr`, exist **nowhere else in the repository**. Without it the artwork
+verification and the review package cannot be reproduced from a clone. Each
+of those tools now defaults to it and extracts it itself, so no manual
+unpacking step stands between a fresh clone and a full re-verification.
+
+A committed binary that nothing checks is a liability, so two tests guard it:
+`test_the_committed_archive_is_the_approved_one_and_is_complete` pins its
+SHA-256 and asserts all eighteen expected members are present, and
+`test_the_resource_root_copy_equals_the_archive_member` compares the resource
+root's two files against the archive members themselves rather than only
+against a recorded digest.
+
+Two of its files are copied verbatim into the game resource root and nothing
+else is taken:
 
 | Game-owned file | Source | Adaptation |
 |---|---|---|

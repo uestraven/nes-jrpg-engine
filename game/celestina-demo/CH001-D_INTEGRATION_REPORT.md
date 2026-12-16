@@ -34,7 +34,7 @@ palette 0 and 730 bytes inside CHR unit 4. Every other byte of PRG and CHR —
 the whole of the engine's executable code, every map, every tileset, the
 font, the character roster and all battle resources — is byte-identical.
 
-Qualification: **12 of 12 artwork checks**, **21 of 21 game-content
+Qualification: **12 of 12 artwork checks**, **23 of 23 game-content
 regression tests**, the engine's own pre-gate at **858 tests OK**, **22 Mesen
 items / 2,365 authentic checks** with **20 items passing and 2 failing
 identically on the accepted baseline ROM**, and **4 of 4 negative controls
@@ -200,6 +200,7 @@ engine requirement if distinct NPC appearance is wanted.
 ```
 game/celestina-demo/
   build.sh                           the build, four overrides, no engine change
+  artwork/CH001-C-R3-production.zip  the APPROVED ARCHIVE, committed unmodified
   CONTROLS.md                        Executive quick start
   PROVENANCE.md                      asset provenance and verification record
   CH001-D_INTEGRATION_REPORT.md      this report
@@ -267,10 +268,10 @@ Engine RAM allocation and PRG bank occupancy were compared through the
 engine's own ledger (`maplib.ram_usage`, `maplib.bank_usage`) and are
 **identical**. **No PRG and no RAM was allocated.**
 
-### 7.3 Game-content regression — 21 / 21 PASS
+### 7.3 Game-content regression — 23 / 23 PASS
 
 `cd game/celestina-demo/tests && python3 -m unittest test_game_celestina`
-— 21 tests, 12.7 s. They are **deliberately not in the engine's gate
+— 23 tests, 12.7 s. They are **deliberately not in the engine's gate
 inventory**: `tools/gate_runner.py` reconciles that inventory as set algebra
 in which an unexpected identifier is fatal, so game tests in `tests/` would
 make every gate run report a discrepancy. They import the engine's own
@@ -586,6 +587,7 @@ in its integration, or in the demonstration ROM.
 | root | the playable ROM, `CONTROLS.md`, this report, `PROVENANCE.md`, `PACKAGE_MANIFEST.json` |
 | `approved-artwork/` | all 23 files of the approved archive, verified |
 | `game-source/` | the build script, the sprite set, the tests, all nine tools, and the one new engine harness script |
+| | the approved archive is **committed** under `game/celestina-demo/artwork/`, so the package and the verification rebuild from a clone with no manual extraction |
 | `evidence/` | 276 files: the text evidence, the Mesen summary, every item's JSON report, 228 authentic captures and the magnified crops |
 
 **Captures are attributed by the ROM hash their own run recorded, not by file
