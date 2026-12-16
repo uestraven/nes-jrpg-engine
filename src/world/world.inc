@@ -656,7 +656,26 @@ BT_MENU_FIELD       = 7
 
 ; How many frames a demonstration animation runs. Even, because the advance
 ; and the return are each half of it.
-BT_ANIM_FRAMES      = 32
+;
+; **BPI-001-R1: 48, NOT 32, AND THE REACH IS NO LONGER DERIVED FROM IT.** The
+; Executive judged the action too fast at 32 frames (0.53 s) and asked for 48
+; (0.80 s) at the SAME 32-pixel reach. Those two were one number: the
+; displacement was `(BT_ANIM_FRAMES - bt_timer) * 2`, so raising the duration
+; alone would have carried the actor 48 pixels -- half again as far -- into
+; the enemy ranks. `BT_ADV_PIXELS` is now the reach and this is now only the
+; duration, and the pose stages below are expressed as FRACTIONS of the
+; duration so the sequence rescaled with it rather than needing re-timing.
+BT_ANIM_FRAMES      = 48
+
+; **THE PEAK FORWARD REACH IN PIXELS, BPI-001-R1 §1.** Held at 32 while the
+; duration grew by half. The advance and the return each distribute this
+; across `BT_ANIM_FRAMES / 2` frames, so the per-frame step is 32/24 -- not an
+; integer, and not a shift. `bt_adv_ramp` in `battle.s` is that ramp,
+; COMPUTED FROM THESE TWO CONSTANTS at assembly time rather than tabulated by
+; hand, so a future change to either cannot leave a stale table behind.
+BT_ADV_PIXELS       = 32
+; One side of the triangle. Named because three places index by it.
+BT_ADV_HALF         = BT_ANIM_FRAMES / 2
 ; **THE OUTCOME'S READING TIME, 023-D.1 P01.** The outcome is published when the
 ; animation ENDS and the command prompt is withheld for this many frames after
 ; it, so the player reads a result rather than catching it mid-movement. It

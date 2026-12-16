@@ -201,6 +201,25 @@ class WorldSession(Session):
     reading a compiled map reads it through the same window the engine does.
     """
 
+    def bank_read(self, bank, addr):
+        """One byte from a switchable PRG bank, WITHOUT disturbing the ROM.
+
+        The emulator's PRG image is indexed directly rather than through the
+        mapper, because mapping the bank in would change what the running ROM
+        sees. Every switchable bank is linked at $8000 (invariant 11), so the
+        offset within the bank is `addr - $8000`.
+
+        **ON `WorldSession` RATHER THAN ON `ProbeSession`, WHERE IT WAS.**
+        BPI-001-R1 needed a battle test to read bank 4's displacement ramp,
+        and the alternative was a second copy of this arithmetic in the test
+        -- the defect class this project has recorded four times. `bank_read`
+        is not specific to the probe build; it is specific to the banking
+        contract, which every production session shares.
+        """
+        if not 0x8000 <= addr <= 0x9FFF:
+            raise AssertionError(f"${addr:04X} is outside window A")
+        return self.nes.mapper.cart.prg[bank * 8192 + (addr - 0x8000)]
+
     # The artifact set this session type boots. A SUBCLASS OVERRIDES THESE
     # rather than the constructor, so there is one boot sequence and one
     # readiness definition for every build of the production engine -- see
@@ -535,18 +554,6 @@ class ProbeSession(WorldSession):
     ARTIFACTS = staticmethod(lambda: (PROBE_ROM, PROBE_MAP, PROBE_DBG))
     REQUIRE = staticmethod(lambda: require_probe_build())
 
-    def bank_read(self, bank, addr):
-        """One byte from a switchable PRG bank, WITHOUT disturbing the ROM.
-
-        The emulator's PRG image is indexed directly rather than through the
-        mapper, because mapping the bank in would change what the running ROM
-        sees. Every switchable bank is linked at $8000, so the offset within
-        the bank is `addr - $8000`.
-        """
-        if not 0x8000 <= addr <= 0x9FFF:
-            raise AssertionError(f"${addr:04X} is outside window A")
-        return self.nes.mapper.cart.prg[bank * 8192 + (addr - 0x8000)]
-
 
 # ----------------------------------- the M2-B text-rendering demonstration
 # A FOURTH isolated test build, assignment 018 §6: the production engine plus
@@ -776,18 +783,33 @@ BT_F_TSIDE, BT_F_ALL, BT_F_EXIT, BT_F_REDRAW, BT_F_CURSOR = 1, 2, 4, 8, 16
 BT_CMD = {"ATTACK": 0, "MAGIC": 1, "SKILL": 2, "DEFEND": 3, "ITEM": 4,
           "FLEE": 5}
 BT_CMD_COUNT = 6
-BT_ANIM_FRAMES = 32
+#: **BPI-001-R1 §1: 48 FRAMES OF DURATION, 32 PIXELS OF REACH, DECOUPLED.**
+#: They were one number -- the displacement was the triangle phase shifted
+#: left once, so the reach was twice the half-duration and raising the
+#: duration alone would have carried the actor 48 pixels. `BT_ADV_PIXELS` is
+#: the reach, `BT_ANIM_FRAMES` is only the duration, and
+#: `HostBattleTimingMirror` pins both against `world.inc` AND asserts the
+#: shift is gone, so the two cannot silently become one again.
+BT_ANIM_FRAMES = 48
+BT_ADV_PIXELS = 32
+BT_ADV_HALF = BT_ANIM_FRAMES // 2
+#: The switchable bank the battle scene's code and its tables occupy, reached
+#: by one far call per frame. `bank_read` needs it to read `bt_adv_ramp`
+#: without mapping the bank in under the running ROM.
+BT_BANK = 4
 BT_NO_MARK = 0xFF
 #: The composition contract, from BATTLE_SCENE.md §4.
 BT_COLS, BT_FIELD_ROWS = 32, 18
 #: The interface's background palette, which owns every tile row past the
 #: battlefield.
 BT_UI_PALETTE = 3
-#: 020-D §2's status-panel field layout. The panel's interior is columns
-#: 15-30, SIXTEEN wide: an EIGHT-character name and two four-digit figures
-#: with no separator columns, because right-aligned figures put the
-#: whitespace inside the number. Row 23 is the HP/MP header, so member rows
-#: start at BT_UI_ROW + 2.
+#: 020-D §2's status-panel field layout, as BPI-001-D widened it. The panel's
+#: interior is columns 14-30, SEVENTEEN wide: a NINE-character name and two
+#: four-digit figures with no separator columns, because right-aligned figures
+#: put the whitespace inside the number. The column the name gained came from
+#: the command panel, which had five unused interior columns -- nothing was
+#: taken from the figures. Row 23 is the HP/MP header, so member rows start at
+#: BT_UI_ROW + 2.
 #:
 #: **THESE MIRROR `src/world/world.inc` AND DRIFTED ONCE.** The 020-C values
 #: survived here after the ROM moved to the 020-D layout, and the symptom was

@@ -2484,13 +2484,18 @@ moving:
         ; sequence and names six stages. They are derived from `bt_timer`, the
         ; same countdown the displacement triangle already uses, so the
         ; sequence and the movement cannot drift apart and no new state is
-        ; introduced. On BT_ANIM_FRAMES = 32, counting DOWN:
+        ; introduced.
         ;
-        ;   t = 32        READY        the frame the action is confirmed on
-        ;   t = 31..25    ADVANCE      walking out, displacement rising
-        ;   t = 24..17    STRIKE       the blow, at and around peak reach
-        ;   t = 16..9     RECOVERY     the follow-through, still committed
-        ;   t =  8..1     RETURN       walking back, displacement falling
+        ; **THE BOUNDARIES ARE FRACTIONS OF THE DURATION, NOT FRAME COUNTS,
+        ; WHICH IS WHY BPI-001-R1 RE-TIMED NOTHING HERE.** Raising
+        ; BT_ANIM_FRAMES from 32 to 48 rescaled every stage in proportion and
+        ; this arm is unchanged. On BT_ANIM_FRAMES = 48, counting DOWN:
+        ;
+        ;   t = 48        READY        the frame the action is confirmed on
+        ;   t = 47..36    ADVANCE      walking out, displacement rising
+        ;   t = 35..24    STRIKE       the blow, reaching peak reach at t = 24
+        ;   t = 23..12    RECOVERY     the follow-through, still committed
+        ;   t = 11..1     RETURN       walking back, displacement falling
         ;   t =  0        RESTORATION  `running:` writes bt_pose_rest
         ;
         ; STRIKE AND RECOVERY SHARE THE ATTACK ARTWORK, which is all the
@@ -2543,16 +2548,35 @@ pose_done:
         ; POSE is untouched and still set at selection, and DEFEND's mechanics
         ; and turn consumption are unaffected. A dedicated defensive animation
         ; is explicitly not part of this assignment.
+        ; ---- BPI-001-R1: THE REACH IS A RAMP, NOT A SHIFT ----
+        ; This was `asl a` on both sides -- displacement = phase * 2 -- which
+        ; made the reach a FUNCTION OF THE DURATION. At 48 frames that same
+        ; expression reaches 48 pixels, half again as far as the approved
+        ; composition allows, so §2's "decouple animation duration from travel
+        ; distance" is this change and not the constant. The per-frame step is
+        ; now 32/24, which is neither an integer nor a shift, so the ramp is a
+        ; table -- computed from the two constants at assembly time.
         lda bt_cmd
         cmp #BT_CMD_DEFEND
         beq no_advance
         lda bt_timer
-        cmp #(BT_ANIM_FRAMES / 2)
+        cmp #BT_ADV_HALF
         bcc returning
         lda #BT_ANIM_FRAMES
         sec
-        sbc bt_timer
-        asl a
+        sbc bt_timer                ; 0 on the first frame, BT_ADV_HALF at peak
+        ; A PHASE THAT BECAME A TABLE OFFSET GETS BOUNDED. A `bt_timer` above
+        ; BT_ANIM_FRAMES underflows the subtraction into $D8-$FF and would read
+        ; whatever follows the ramp as a displacement -- the `ent_def` and
+        ; `pty_resolve` hazard again, and the reason `bt_hurt_tick` gates on an
+        ; exact value. The return side needs no clamp: `bcc` above already
+        ; bounds it below BT_ADV_HALF.
+        cmp #(BT_ADV_HALF + 1)
+        bcc advancing
+        lda #BT_ADV_HALF            ; clamped to full reach, never past it
+advancing:
+        tay
+        lda bt_adv_ramp, y
         sta bt_adv
         rts
 no_advance:
@@ -2560,11 +2584,38 @@ no_advance:
         sta bt_adv
         rts
 returning:
-        lda bt_timer
-        asl a
+        ldy bt_timer                ; falls BT_ADV_HALF-1 .. 0
+        lda bt_adv_ramp, y
         sta bt_adv
         rts
 .endproc
+
+; -----------------------------------------------------------------------------
+; bt_adv_ramp -- how far forward the acting member stands, by triangle phase.
+;
+; BPI-001-R1 §1 and §2: 48 frames of duration, 32 pixels of reach, and the two
+; are now independent. Entry p is the displacement at phase p of either side of
+; the triangle, p running 0 at the formation position to BT_ADV_HALF at full
+; reach. The advance indexes it with `BT_ANIM_FRAMES - bt_timer` and the return
+; with `bt_timer` directly, which is what makes the movement SYMMETRICAL by
+; construction: both sides read the same table, so no separate return
+; expression exists to disagree with the advance.
+;
+; **COMPUTED, NOT TABULATED.** `(p * BT_ADV_PIXELS + BT_ADV_HALF / 2) /
+; BT_ADV_HALF` is rounding division evaluated by ca65, so changing either
+; constant regenerates the ramp and cannot leave a stale table behind -- the
+; defect class this project has recorded four times as a second copy. At 48 and
+; 32 it yields 0, 1, 3, 4, 5, 7, 8, ... 31, 32: steps of 1, 1, 2 repeating,
+; monotonic, which is as smooth as an integer pixel grid permits at 4/3 of a
+; pixel per frame.
+;
+; BT_ADV_HALF + 1 entries, because phase BT_ADV_HALF itself is reachable: 25
+; bytes of bank 4, which is SWITCHABLE and holds 8,192, so this is growth
+; against the window and not against a fixed-bank ceiling.
+bt_adv_ramp:
+.repeat ::BT_ADV_HALF + 1, p
+        .byte (p * ::BT_ADV_PIXELS + ::BT_ADV_HALF / 2) / ::BT_ADV_HALF
+.endrepeat
 
 ; -----------------------------------------------------------------------------
 ; bt_compose -- one frame of OAM: the party, then the three indicators.

@@ -29,6 +29,12 @@ local BT_PHASE_OFF, BT_PHASE_MENU = 0, 2
 local BT_PHASE_SUBMENU, BT_PHASE_TARGET, BT_PHASE_ANIM = 3, 4, 5
 local BT_CMD_ATTACK, BT_CMD_MAGIC, BT_CMD_DEFEND = 0, 1, 3
 local PTY_MAX = 4
+-- BPI-001-R1 §1's two pacing figures, mirrored from world.inc and pinned by
+-- `HostBattleTimingMirror.test_every_harness_timing_literal_matches_world_inc`
+-- -- a stale literal here does not crash the harness, it agrees with whatever
+-- the ROM did, which is the same hazard the ENT_F_* mirror exists for.
+local BT_ANIM_FRAMES = 48
+local BT_ADV_PIXELS = 32
 local POSE_TILES = 6
 local POSE_IDLE_A, POSE_IDLE_B = 0, 1
 local BT_POSE_WALK = 2
@@ -442,6 +448,23 @@ local function drivePose(cmd, wantPose, label, extraTaps)
                 label .. ": at peak displacement the pose is "
                 .. tostring(poseAtPeak) .. " rather than " .. wantPose
                 .. "; the strike must land at full reach")
+      -- ---- BPI-001-R1 §1 AND §4: THE REACH DID NOT GROW WITH THE TIMER ----
+      -- Every check above is RELATIVE -- "some frames, not all", "walk
+      -- appears", "the strike is at the peak" -- so all of them pass on a
+      -- build whose peak is 48 pixels, which is where raising the duration
+      -- alone would have put it. This is the absolute one. The engine's
+      -- displacement is a rounding ramp, so the peak is exact rather than
+      -- approximate and `checkEq` is right.
+      H.checkEq(advMax, BT_ADV_PIXELS,
+                label .. ": peak displacement is " .. advMax .. " px; §1 "
+                .. "holds the reach at " .. BT_ADV_PIXELS .. " while the "
+                .. "duration grew to " .. BT_ANIM_FRAMES .. " frames")
+      -- And the duration itself, which no check here examined either. The
+      -- phase is entered and left by the engine, so `held` is the whole span
+      -- and a one-frame tolerance covers the publication frame.
+      H.check(held >= BT_ANIM_FRAMES - 2 and held <= BT_ANIM_FRAMES + 2,
+              label .. ": the animation ran " .. held .. " frames against "
+              .. "the " .. BT_ANIM_FRAMES .. " §1 approved")
     else
       H.checkEq(atPose, held,
                 label .. ": a STATIONARY action holds its pose for all "

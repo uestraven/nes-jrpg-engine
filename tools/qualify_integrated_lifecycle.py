@@ -155,15 +155,23 @@ def main():
     while b.phase() == ANIM and anim_frames < 200:
         anim_frames += 1
         b.nes.run_frames(1)
+    # **THE BOUND MOVED WITH THE CONSTANT, BPI-001-R1 §4.** §1 raised
+    # `BT_ANIM_FRAMES` from 32 to 48 and a window of 24..34 would have failed
+    # on the approved build -- a timing-dependent expectation, which §4 asks
+    # be updated rather than loosened. The window is the same WIDTH it was,
+    # ten frames around the constant, so it has not been weakened to
+    # accommodate the change: a build still running the old 32-frame timer
+    # fails it, which is the point.
     check(8, "the INHERITED animation runs, not a replacement timer",
-          24 <= anim_frames <= 34,
+          40 <= anim_frames <= 50,
           f"the ANIM phase was observed for **{anim_frames} frames**. "
-          f"`BT_ANIM_FRAMES` = 32 is the TIMER CONSTANT and M2-D's historical "
-          f"comparative measurement is **26 observed ANIM frames** -- two "
-          f"different quantities, which §5 requires be distinguished. This is "
-          f"`bt_anim_tick` counting down `bt_timer`, the inherited animation "
-          f"itself; the retired `cb_present` ran its own 32-frame timer that "
-          f"merely resembled it")
+          f"`BT_ANIM_FRAMES` = 48 is the TIMER CONSTANT and M2-D's historical "
+          f"comparative measurement is **26 observed ANIM frames** at the "
+          f"former 32 -- two different quantities measured on two different "
+          f"builds, which §5 requires be distinguished and which must not be "
+          f"rescaled into each other. This is `bt_anim_tick` counting down "
+          f"`bt_timer`, the inherited animation itself; the retired "
+          f"`cb_present` ran its own 32-frame timer that merely resembled it")
 
     # ---- L02 completion publishes and the scheduler consumes ----
     for _ in range(10):

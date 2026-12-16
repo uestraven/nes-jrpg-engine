@@ -92,7 +92,7 @@ def main():
         print("  !! the battle did not start")
         return 1
     e = r.nes
-    anim_frames = 32            # BT_ANIM_FRAMES, the accepted constant
+    anim_frames = 48            # BT_ANIM_FRAMES, BPI-001-R1 §1 (was 32)
 
     def wait_party_actor(limit=600):
         for _ in range(limit):

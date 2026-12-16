@@ -5911,6 +5911,151 @@ class HostBattleEnemyFacing(unittest.TestCase):
                            f"composite check is not reaching the data")
 
 
+class HostBattleTimingMirror(unittest.TestCase):
+    """The battle's timing constants, and the decoupling BPI-001-R1 required.
+
+    **DURATION AND REACH WERE ONE NUMBER AND THE COMMENT BLOCK SAID THEY WERE
+    MIRRORED WHEN ONLY THE PANEL CONSTANTS WERE.** `support` carried
+    `BT_ANIM_FRAMES = 32` with nothing pinning it to `world.inc`, so the
+    Executive's pacing change could have moved the ROM and left every emulated
+    test driving the old frame count -- which would not have failed, merely
+    stopped covering the end of the animation.
+
+    The second test is the one that matters. The displacement used to be the
+    triangle phase shifted left once, so the reach was *defined* as twice the
+    half-duration; raising the duration to 48 would have reached 48 pixels,
+    half again as far as the approved composition allows. A test that only
+    pinned the two constants would pass on a build that had silently
+    recoupled them, so this asserts the SHIFT ITSELF IS GONE from the
+    displacement arm and that the ramp is derived from both constants.
+    """
+
+    INC = REPO / "src" / "world" / "world.inc"
+    SRC = REPO / "src" / "world" / "battle.s"
+
+    #: Every timing constant support mirrors. A name added to world.inc and
+    #: not to support is not caught here -- that is deliberate, because
+    #: support need not mirror everything; what it mirrors must be right.
+    NAMES = ("BT_ANIM_FRAMES", "BT_READ_FRAMES", "BT_HURT_FRAMES",
+             "BT_ADV_PIXELS")
+
+    def inc_constants(self):
+        text = self.INC.read_text()
+        out = {}
+        for m in re.finditer(r"^(BT_\w+)\s*=\s*(\d+)\s*$", text, re.M):
+            out[m.group(1)] = int(m.group(2))
+        return out
+
+    def test_every_mirrored_timing_constant_matches_world_inc(self):
+        inc = self.inc_constants()
+        checked = 0
+        for name in self.NAMES:
+            self.assertIn(name, inc, f"{name} is not a literal in world.inc")
+            if not hasattr(support, name):
+                continue
+            checked += 1
+            with self.subTest(constant=name):
+                self.assertEqual(
+                    getattr(support, name), inc[name],
+                    f"{name} is {getattr(support, name)} in support and "
+                    f"{inc[name]} in world.inc")
+        self.assertGreaterEqual(
+            checked, 2, "support mirrors fewer than two of these, so this "
+                        "test is not checking what it claims to")
+
+    def test_the_executive_pacing_figures_are_the_ones_in_the_rom(self):
+        """§1's table, as literals, because a ratio cannot be read back."""
+        inc = self.inc_constants()
+        self.assertEqual(inc["BT_ANIM_FRAMES"], 48,
+                         "the approved action duration is 48 frames")
+        self.assertEqual(inc["BT_ADV_PIXELS"], 32,
+                         "the approved reach is 32 pixels and §1 holds it")
+        self.assertEqual(inc["BT_READ_FRAMES"], 48,
+                         "§1 leaves the outcome reading hold unchanged")
+        self.assertEqual(inc["BT_HURT_FRAMES"], 20,
+                         "§1 leaves the damage reaction unchanged")
+        self.assertEqual(inc["BT_ANIM_FRAMES"] % 2, 0,
+                         "the advance and the return are each half of it")
+
+    def test_the_reach_is_not_derived_from_the_duration(self):
+        """The decoupling itself, which pinning both constants cannot see."""
+        src = self.SRC.read_text()
+        # The ramp is indexed on both sides, so the two cannot disagree.
+        self.assertEqual(
+            src.count("lda bt_adv_ramp, y"), 2,
+            "the advance and the return must read the SAME ramp -- two reads, "
+            "one table, which is what makes the movement symmetrical by "
+            "construction rather than by a second expression that agrees")
+        # And the ramp is computed from the two constants, not tabulated.
+        self.assertIn("::BT_ADV_PIXELS", src,
+                      "the ramp must be computed from the reach constant, so "
+                      "changing it cannot leave a stale table behind")
+        self.assertIn("::BT_ADV_HALF", src,
+                      "and from the duration, for the same reason")
+        # The clamp: a phase that became a table offset gets bounded.
+        self.assertIn("cmp #(BT_ADV_HALF + 1)", src,
+                      "an unbounded phase reads whatever follows the ramp as "
+                      "a displacement -- the `ent_def` hazard")
+
+    def test_every_harness_timing_literal_matches_world_inc(self):
+        """A Mesen harness mirrors these as plain Lua numbers.
+
+        `test_every_harness_flag_literal_matches_world_inc` guards the
+        `ENT_F_*` hex flags for exactly this reason and these were outside it.
+        A stale timing literal does not crash a harness: it agrees with
+        whatever the ROM did, and a duration check written against 32 would
+        have passed on the 48-frame build by accident of its tolerance.
+        """
+        harness = support.REPO / "tools" / "container" / "harness"
+        inc = self.inc_constants()
+        checked = 0
+        for path in sorted(harness.glob("*.lua")):
+            text = path.read_text()
+            for name in ("BT_ANIM_FRAMES", "BT_ADV_PIXELS"):
+                for m in re.finditer(rf"^local {name}\s*=\s*(\d+)\s*$",
+                                     text, re.M):
+                    checked += 1
+                    self.assertEqual(
+                        int(m.group(1)), inc[name],
+                        f"{path.name} declares {name} = {m.group(1)} but "
+                        f"world.inc says {inc[name]}")
+        self.assertGreater(
+            checked, 0,
+            "no harness timing literal was found, so this tripwire guards "
+            "nothing; the declaration style changed")
+
+    def test_the_ramp_the_assembler_computed_is_the_approved_shape(self):
+        """Read the bytes out of the built ROM, not the expression.
+
+        A rounding-division expression is easy to get subtly wrong and the
+        consequence is a reach that is 31 or 33 pixels, which no behavioural
+        test would notice. This re-derives the ramp independently and compares
+        it to what ca65 actually emitted.
+        """
+        syms = maplib.symbols(WORLD_MAP_FILE, WORLD_DBG)
+        self.assertIn("bt_adv_ramp", syms,
+                      "the ramp is not in the symbol table")
+        inc = self.inc_constants()
+        half = inc["BT_ANIM_FRAMES"] // 2
+        reach = inc["BT_ADV_PIXELS"]
+        addr = syms["bt_adv_ramp"]
+        # Bank 4 is linked at $8000 (invariant 11) and the ROM carries a
+        # 16-byte header, the same arithmetic the fixed-bank readers use.
+        off = 16 + 4 * CFG["prg_bank_size"] + (addr - 0x8000)
+        got = list(WORLD_ROM.read_bytes()[off:off + half + 1])
+        want = [(p * reach + half // 2) // half for p in range(half + 1)]
+        self.assertEqual(got, want, "the emitted ramp is not the rounding "
+                                    "division the comment describes")
+        self.assertEqual(got[0], 0, "phase 0 is the formation position")
+        self.assertEqual(got[-1], reach, "full phase is the approved reach")
+        self.assertTrue(all(b >= a for a, b in zip(got, got[1:])),
+                        "the ramp must be monotonic or the actor jitters")
+        self.assertLessEqual(
+            max(b - a for a, b in zip(got, got[1:])), 2,
+            "no step may exceed two pixels: §2 requires smooth movement and "
+            "at 4/3 of a pixel per frame the steps are 1, 1, 2 repeating")
+
+
 class HostBattlePanelMirror(unittest.TestCase):
     """`support`'s panel constants must equal `world.inc`'s.
 
@@ -6443,6 +6588,86 @@ class HostNegativeControlAnchors(unittest.TestCase):
                 f"CLAUDE.md does not record {phrase!r}, so the mandatory "
                 f"control validation 020-G §4 requires is enforced by a test "
                 f"nobody has been told about")
+
+    #: **A MEASURED PRE-EXISTING GAP, NOT AN ALLOWANCE.** These 22 controls
+    #: come from M1-D's collision, occupancy, NPC and interaction work, from
+    #: M1-E's water animation and from 008-C.2's behaviour cache. Each was
+    #: swept by hand when it was written and none is reachable from a driver
+    #: today, so none is anchor-checked. BPI-001-R1 §3 forbids unrelated
+    #: engine modifications and writing six more drivers is exactly that, so
+    #: the gap is RECORDED rather than quietly fixed or quietly ignored --
+    #: and the test below requires the list only ever shrink, so it cannot
+    #: become a place to park a new orphan.
+    #:
+    #: Any qualification citing one of these must say it was swept by hand.
+    KNOWN_ORPHANS = (
+        "break_act_benchmark_guard.py", "break_act_held.py",
+        "break_act_no_buffering.py", "break_act_premature.py",
+        "break_act_scene_isolation.py", "break_act_stale_request.py",
+        "break_cache_missing.py", "break_cache_stale_reuse.py",
+        "break_cache_wrong_field.py", "break_collision.py",
+        "break_fade_clobber.py", "break_npc_duplicate_guard.py",
+        "break_npc_hysteresis.py", "break_npc_prefix_bound.py",
+        "break_occ_reservation.py", "break_occ_self.py",
+        "break_occ_solidity.py", "break_occ_source.py", "break_park.py",
+        "break_river_barrier.py", "break_water_bank.py",
+        "break_water_unrelated.py",
+    )
+
+    def test_every_control_on_disk_applies_whether_a_driver_runs_it_or_not(
+            self):
+        """**THE DRIVER'S LIST IS NOT THE SET OF CONTROLS, AND BPI-001 PROVED
+        IT.**
+
+        `controls()` above reads `run_farcall_controls.sh`, so a control that
+        no driver lists was outside every check in this class. BPI-001 wrote
+        five and registered none of them -- two discriminate against Mesen
+        items rather than unittest keys and one discriminates by the BUILD
+        BEING REFUSED, none of which that driver's shape expresses -- and the
+        BPI-001 report's first draft nonetheless said the gate had
+        re-established that their patches still apply. It had not. That claim
+        is exactly the one 020-G §4 forbids making without this check, and the
+        correction is to make the check true rather than to soften the claim.
+
+        Applying a patch to a copy costs milliseconds and says nothing about
+        whether the control DISCRIMINATES -- that still needs the sweep. What
+        it does say is that the control will reach its target when swept,
+        which is the hour M2-D paid twice to learn.
+        """
+        found = sorted(p.name for p in self.TOOLS.glob("break_*.py"))
+        self.assertGreater(len(found), 20,
+                           f"only {len(found)} controls on disk; the naming "
+                           f"convention changed")
+        # Every driver's text, plus every RETIRED table, plus CLAUDE.md -- a
+        # control may be ACTIVE (some driver runs it, and the anchor tests
+        # above or HostPythonDriverControlAnchors then apply its patch) or
+        # RETIRED (named with a reason), and nothing else.
+        #
+        # **IT MAY NOT MERELY EXIST.** Applying every patch on disk was tried
+        # first and is wrong: 58 of them target trees this check does not copy
+        # -- retired prototypes, fixture sources, `evidence/` -- and are MEANT
+        # not to apply. Reachability is the property that distinguishes a
+        # control nobody runs from one deliberately retired, and it is the one
+        # BPI-001 failed.
+        seen = "\n".join(
+            p.read_text() for p in sorted(self.TOOLS.glob("run_*controls*"))
+        ) + (REPO / "CLAUDE.md").read_text()
+        orphans = sorted(n for n in found if n not in seen)
+        new = [n for n in orphans if n not in self.KNOWN_ORPHANS]
+        self.assertEqual(
+            new, [],
+            f"{len(new)} negative control(s) are named by no driver and no "
+            f"retirement record, so NOTHING anchor-checks them and a "
+            f"qualification quoting them would be making the claim 020-G §4 "
+            f"forbids: {new}")
+        # AND THE BASELINE MAY ONLY SHRINK. Without this the list becomes a
+        # place to park a new orphan.
+        stale = [n for n in self.KNOWN_ORPHANS if n not in orphans]
+        self.assertEqual(
+            stale, [],
+            f"{stale} are in KNOWN_ORPHANS but are now reachable from a "
+            f"driver; remove them from the list so it keeps meaning what it "
+            f"says")
 
     def test_the_driver_refuses_a_key_that_selects_no_tests(self):
         """**A MUST-FAIL KEY NAMING A RENAMED TEST PASSED THE CONTROL.**
@@ -8057,7 +8282,11 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
                # 023-D section 6: the resolver's twelve controls had no driver
                # in the repository at all, so nothing anchor-checked them --
                # the gap `F13_control_anchors.txt` was written to document.
-               "run_resolver_controls.py")
+               "run_resolver_controls.py",
+               # BPI-001 and BPI-001-R1. Five controls were swept by hand and
+               # quoted in a report while no anchor check could see them; the
+               # driver exists so that claim becomes true rather than reworded.
+               "run_bpi001_controls.py")
     #: **THE FIXTURE-ONLY MODULES ARE PATCHABLE TOO.** The overlay controls
     #: patch `src/world/overlay_probe.s`, which the inherited list omits
     #: because the farcall controls never touch it -- and a missing file
@@ -8096,8 +8325,17 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
         # A parser that knew only one spelling reported ZERO keys for the
         # overlay driver -- which would have passed silently had the test not
         # also required the count be non-zero.
+        # **AND BPI-001 ADDED A SIXTH SET, WHICH IS WHY THIS LIST IS LONGER
+        # THAN THE COMMENT ABOVE DESCRIBES.** Its driver names the suite each
+        # selection comes from -- `battle`, `host`, `combat`, `game` -- which
+        # the resolver driver already did for two of them, so those keys were
+        # ALREADY invisible here before BPI-001 existed. A `mesen` item and a
+        # `static` build-refusal phrase are deliberately NOT matched: an item
+        # name is hyphenated and a phrase contains spaces, so neither fits
+        # `[A-Za-z0-9_]+` and neither is a `unittest -k` key.
         keys = set(re.findall(
-            r'\b(?:Unit|Tool|unit|tool|static|E|B)\(\s*"([A-Za-z0-9_]+)"',
+            r'\b(?:Unit|Tool|unit|tool|static|battle|host|combat|game'
+            r'|refemu|E|B)\(\s*"([A-Za-z0-9_]+)"',
             live))
         return patches, keys
 
@@ -8163,8 +8401,15 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
         absence. Two of M2-D's did exactly that. A qualification tool's
         script name is not a test key and is excluded.
         """
-        bodies = "\n".join(p.read_text() for p in
-                           sorted((REPO / "tests").glob("test_*.py")))
+        # **THE GAME-OWNED SUITES COUNT TOO.** BPI-001's pose-precedence
+        # oracle is observed on the Celestina demonstration ROM's party
+        # rather than on the engine's placeholder roster, so it lives outside
+        # `tests/` -- and a key naming it would have read here as naming
+        # nothing, which is the false alarm this class must not raise.
+        bodies = "\n".join(
+            p.read_text()
+            for p in sorted((REPO / "tests").glob("test_*.py"))
+            + sorted((REPO / "game").glob("*/tests/test_*.py")))
         checked = 0
         for d in self.DRIVERS:
             _p, keys = self.driver_controls(d)

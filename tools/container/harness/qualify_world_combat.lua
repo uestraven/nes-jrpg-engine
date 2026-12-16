@@ -49,6 +49,12 @@ local CBV_SIZE = 235
 local BT_PHASE_OFF, BT_PHASE_MENU = 0, 2
 local BT_PHASE_TARGET, BT_PHASE_ANIM = 4, 5
 local BT_F_REDRAW, BT_F_NEWFORM = 0x08, 0x80
+-- BPI-001-R1 §1's action duration, mirrored from world.inc and pinned by
+-- `HostBattleTimingMirror.test_every_harness_timing_literal_matches_world_inc`.
+-- The `anim-duration` bound below is DERIVED from it rather than written as
+-- two more literals, which is why raising it from 32 to 48 moved the window
+-- without anyone having to remember this line existed.
+local BT_ANIM_FRAMES = 48
 
 -- The approved fixed seed, LOW BYTE FIRST as `rng_state` holds it. A literal
 -- here and in `world.inc`; `HostCombatConstantMirror` pins the pair.
@@ -1059,7 +1065,10 @@ H.run(function()
     -- DURATION, AND PINNING IT HERE WOULD MEASURE SOMETHING ELSE.**
     -- 022-B's 26 comes from `qualify_dispatch_ordering.py`, which taps A and
     -- runs five frames before it starts counting, so it observes the tail of
-    -- a phase whose timer is `BT_ANIM_FRAMES` = 32. This script starts
+    -- a phase whose timer was `BT_ANIM_FRAMES` = 32 at the time, and is 48
+    -- since BPI-001-R1 §1 -- which is a second reason the 26 cannot be
+    -- pinned: it describes a measurement of a build that no longer exists.
+    -- This script starts
     -- counting on the first sample after the dispatch and therefore measures
     -- a LONGER interval by construction. Asserting 26 here would be the
     -- "cite the figure whose sample it came from" rule broken in the most
@@ -1071,12 +1080,21 @@ H.run(function()
     -- controls. **The comparable 26-frame claim is made by re-running
     -- `qualify_dispatch_ordering.py` against the final ROM**, which is the
     -- tool that produced the number.
-    H.checkRange(length, 20, 40,
+    -- **THE WINDOW IS DERIVED, AND KEPT THE WIDTH IT HAD.** It was 20..40
+    -- around a 32-frame constant; at 48 the same proportions are 30..60.
+    -- The lower bound stays above a HALVING (24) and the upper below a
+    -- DOUBLING, which are the two failure modes named above, so this has not
+    -- been loosened to accommodate §1 -- a build still running the old
+    -- 32-frame timer fails it, which is exactly what should happen.
+    local animLo = math.floor(BT_ANIM_FRAMES * 5 / 8)
+    local animHi = math.floor(BT_ANIM_FRAMES * 5 / 4)
+    H.checkRange(length, animLo, animHi,
                  "anim-duration: the playback lasted " .. length ..
-                 " frames, which is neither a hang nor the doubled " ..
+                 " frames against BPI-001-R1 §1's " .. BT_ANIM_FRAMES ..
+                 ", which is neither a hang nor the doubled " ..
                  "duration Candidate A produced; the comparable 26-frame " ..
-                 "figure is qualify_dispatch_ordering.py's sampling and is " ..
-                 "checked there")
+                 "figure is qualify_dispatch_ordering.py's sampling of a " ..
+                 "32-frame build and is checked there")
   end
 
   -- The model must be untouched by a whole dispatch: no mechanic exists.

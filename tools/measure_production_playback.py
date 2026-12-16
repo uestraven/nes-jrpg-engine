@@ -34,7 +34,14 @@ ACTED = 0x10
 ST_ACTIVE = 0x40
 #: The source constant and the historical comparative figure, as literals, so
 #: the report cannot quietly restate one as the other.
-BT_ANIM_FRAMES = 32
+#:
+#: **48 SINCE BPI-001-R1, AND THE 26 IS UNCHANGED BECAUSE IT IS A SAMPLE.**
+#: The Executive judged the action too fast and §1 raised the duration from
+#: 32 frames to 48 at the same 32-pixel reach. `HISTORICAL_COMPARATIVE_FRAMES`
+#: is M2-D's *observed* figure from a tool that started counting five frames
+#: late; it describes a measurement, not a constant, and rescaling it would
+#: be inventing an observation nobody made.
+BT_ANIM_FRAMES = 48
 HISTORICAL_COMPARATIVE_FRAMES = 26
 
 

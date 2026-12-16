@@ -1105,6 +1105,75 @@ class EmulatedBattleInterface(_Battle):
         self.assertGreater(max(offsets), 0, "the actor never advanced")
         self.assertEqual(offsets[-1], 0, "the actor never returned")
 
+        # ---- BPI-001-R1 §4: THE FOUR PROPERTIES, MEASURED ----
+        # "advanced at all, then returned" was all this asserted, and it
+        # passes just as well on a 32-frame animation, on a 48-pixel reach and
+        # on a sawtooth. Each of the four is now pinned, and the peak is the
+        # one the Executive's §1 table holds fixed while the duration grew.
+        self.assertEqual(
+            max(offsets), support.BT_ADV_PIXELS,
+            f"peak reach is {max(offsets)} px and §1 holds it at "
+            f"{support.BT_ADV_PIXELS} while the duration grew to "
+            f"{support.BT_ANIM_FRAMES} frames")
+
+        rise = offsets[:offsets.index(max(offsets)) + 1]
+        fall = offsets[offsets.index(max(offsets)):]
+        fall = fall[:fall.index(0) + 1] if 0 in fall else fall
+        self.assertTrue(all(b >= a for a, b in zip(rise, rise[1:])),
+                        f"the advance is not monotonic: {rise}")
+        self.assertTrue(all(b <= a for a, b in zip(fall, fall[1:])),
+                        f"the return is not monotonic: {fall}")
+
+        # ---- SMOOTHNESS AND SYMMETRY, AGAINST THE RAMP IN THE ROM ----
+        # **`run_frames(1)` CANNOT MEASURE A PER-FRAME STEP AND THIS TEST
+        # TRIED TO.** A PPU frame boundary is not the end of the main loop's
+        # work, so the sampler misses a value occasionally and sees the first
+        # one several times: measured here, the advance sampled
+        # 0, 0, 0, 0, 1, 4, 5, 7 ... -- a step of THREE that the engine never
+        # took, because the 3 was skipped, and four zeros before it. A
+        # step-size bound asserted on this series fails on a correct build.
+        # The step bound and the exact ramp shape are therefore asserted by
+        # `HostBattleTimingMirror.test_the_ramp_the_assembler_computed_is_the_
+        # approved_shape`, which reads the bytes out of the ROM, and what is
+        # checked HERE is that every displacement the engine actually
+        # published is one the approved ramp contains -- which is what makes
+        # the advance and the return symmetrical, since both index the same
+        # table and no other value can appear.
+        ramp = [self.s.bank_read(support.BT_BANK, self.s.sym["bt_adv_ramp"] + i)
+                for i in range(support.BT_ADV_HALF + 1)]
+        self.assertEqual(ramp[-1], support.BT_ADV_PIXELS,
+                         "the ramp in the ROM does not reach the approved "
+                         "32 pixels")
+        off_ramp = sorted({v for v in offsets if v not in ramp})
+        self.assertEqual(
+            off_ramp, [],
+            f"{off_ramp} are displacements the approved ramp does not "
+            f"contain, so the actor left the triangle\n  out:  {rise}\n"
+            f"  back: {fall}")
+        # Both halves must span the whole ramp, which is the symmetry claim a
+        # sampled series CAN support: neither side may stop short.
+        self.assertEqual(max(rise), support.BT_ADV_PIXELS,
+                         "the advance did not reach full extension")
+        self.assertEqual(min(fall), 0,
+                         "the return did not reach the formation position")
+        self.assertLessEqual(
+            abs(len(rise) - len(fall)), 3,
+            f"the advance took {len(rise)} frames and the return "
+            f"{len(fall)}; §2 requires symmetrical movement")
+
+        # DURATION. The loop breaks on MENU, so its length is the animation's
+        # span plus the frame that published the phase change. A build at the
+        # old 32 frames finishes a whole 16 frames early and nothing above
+        # would have noticed.
+        self.assertGreaterEqual(
+            len(offsets), support.BT_ANIM_FRAMES - 2,
+            f"the animation ran {len(offsets)} frames, short of the "
+            f"{support.BT_ANIM_FRAMES} §1 approved")
+        self.assertLessEqual(
+            len(offsets), support.BT_ANIM_FRAMES + 4,
+            f"the animation ran {len(offsets)} frames, past the "
+            f"{support.BT_ANIM_FRAMES} §1 approved")
+
 
 class EmulatedBattleCommandCursor(_Battle):
     """THE VISIBLE CURRENT-SELECTION INDICATOR. AUTHENTIC.

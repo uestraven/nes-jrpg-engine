@@ -48,10 +48,20 @@ RUN_ID = os.getpid()
 class Check:
     """One half of a control: what must fail, or what must pass."""
 
-    def __init__(self, kind, spec, pattern=None):
-        self.kind = kind          # "unit" | "tool" | "static"
+    def __init__(self, kind, spec, pattern=None, want=None, root="tests"):
+        self.kind = kind          # "unit" | "tool" | "static" | "mesen"
         self.spec = spec
         self.pattern = pattern
+        #: For a "mesen" check, the TEXT the intended failing assertion must
+        #: contain. The overlay set's two controls both fail through one
+        #: rendering-safety assertion, so it was hardcoded in the main loop;
+        #: BPI-001's fail through their own, so it belongs on the check. The
+        #: default preserves the overlay driver's behaviour exactly.
+        self.want = want
+        #: The test tree a "unit" check discovers from. `tests/` for the
+        #: engine suite; the game-owned suites live outside it, and BPI-001's
+        #: pose-precedence oracle is one of them.
+        self.root = root
 
     def __str__(self):
         return f"{self.kind}:{self.spec}"
@@ -253,8 +263,9 @@ def sh(cmd, cwd=None, log=None, timeout=5400):
 
 
 def run_unit(wt, check, log):
+    root = getattr(check, "root", "tests")
     rc, text = sh(["python3", "-I", "-m", "unittest", "discover",
-                   "-s", "tests", "-t", "tests", "-p", check.pattern,
+                   "-s", root, "-t", root, "-p", check.pattern,
                    "-k", check.spec, "-v"], cwd=wt, log=log)
     ran = re.search(r"^Ran (\d+) test", text, re.M)
     n = int(ran.group(1)) if ran else 0
@@ -401,7 +412,9 @@ def main():
                 elif c.kind == "mesen":
                     # Both visibility controls must fail through the SAME
                     # named assertion, not through any failure at all.
-                    want = "drawn with the PPUMASK rendering bits enabled"
+                    want = (c.want or
+                            "drawn with the PPUMASK rendering bits "
+                            "enabled")
                     r = run_mesen(wt, c, log, want)
                     if expect_fail:
                         ok = (r["rc"] != 0 and r["attributed"]
