@@ -263,7 +263,8 @@ def main() -> int:
                     help="run only these groups: probe, screens, diag, "
                          "timing, config, integration, save, stress, session, "
                          "transport, guard, determinism, world, "
-                         "world-player, world-sprites, world-scroll, "
+                         "world-player, world-sprites, world-battle-poses, "
+                         "battle-pose-review, world-scroll, "
                          "world-seam, "
                          "world-entities, world-transitions, world-npcs, "
                          "world-collision, world-interact, "
@@ -388,6 +389,38 @@ def main() -> int:
                             "quadrant geometry, palette installation and "
                             "restoration, NPC coexistence and camera "
                             "tracking, under controller-driven execution")
+
+    if want("world-battle-poses"):
+        # A SEPARATE ITEM FROM `world-battle`, which drives the interface.
+        # This one qualifies the party CHARACTER ARTWORK reaching OAM: the
+        # six tiles against the compiled `bt_pose_tile` / `bt_char_offset`
+        # tables, the 16x24 quadrant geometry, one sprite palette per slot,
+        # both flip bits clear, and WHICH poses gameplay actually drives.
+        # Added for CH002-C, which needed that evidence for a replacement
+        # battle sheet and found no item produced it. Every expectation is
+        # derived from the ROM under test.
+        suite.run_item("qualify_world_battle_poses.lua", "authentic",
+                       name="world-battle-poses", timeout=900,
+                       args=["slot=0"],
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="the battle character poses as rendered: the "
+                            "compiled pose tables, the idle alternation, the "
+                            "command-driven poses, the other members' "
+                            "designs and the sprite budget")
+
+    if want("battle-pose-review"):
+        # INSTRUMENTED, and the split from `world-battle-poses` is the point:
+        # five of the ten poses have NO runtime writer, so the only way to
+        # see them is to write `bt_pose`. Its evidence lands in the
+        # instrumented directory and describes the RENDERER, never gameplay.
+        suite.run_item("review_battle_poses.lua", "instrumented",
+                       name="battle-pose-review", timeout=900,
+                       args=["slot=0"],
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="displays all ten battle poses through the "
+                            "existing renderer, including the five no "
+                            "gameplay path reaches. RENDERER EVIDENCE, NOT "
+                            "GAMEPLAY.")
 
     if want("world-scroll"):
         suite.run_item("qualify_scroll_visual.lua", "authentic",

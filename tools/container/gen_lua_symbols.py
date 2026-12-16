@@ -209,6 +209,14 @@ BATTLE_SYMBOLS = (
     "bt_ehit",
     "battle_enter", "battle_frame", "battle_compose", "battle_restore",
     "ms_draw_16x24_at", "ms_draw_8x8",
+    # THE TWO COMPILED TABLES THE POSE RENDERER INDEXES, added for CH002-C.
+    # `bt_draw_party` computes bt_pose_tile[bt_char_offset[slot] + pose], so a
+    # script that wants to check what reached OAM against what the resources
+    # SAY should be there needs both -- otherwise it can only compare OAM
+    # against a number written into the script, which is a second copy of the
+    # layout and the fourth defect class CLAUDE.md records. They live in the
+    # battle resource bank, readable through window B while a battle runs.
+    "bt_pose_tile", "bt_char_offset",
 )
 #: PARTY AND TEXT STATE ARE PRODUCTION SYMBOLS NOW, and the battle scene is
 #: why. Before M2-D they were reachable only from their own fixtures, so the

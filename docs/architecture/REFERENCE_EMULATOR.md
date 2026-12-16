@@ -244,7 +244,7 @@ reader can see the observations preceded it. There is no way back.
 
 ### 4a. The instrumented architecture experiments (M1-C)
 
-**Four** scripts run in **instrumented** mode and their evidence is written to
+**Five** scripts run in **instrumented** mode and their evidence is written to
 `evidence/instrumented/`. None of it describes unmodified gameplay and none of
 it may be cited as doing so.
 
@@ -253,6 +253,7 @@ it may be cited as doing so.
 | `experiment_scroll_seam.lua` | writes PPU memory and `$A000` directly to put the nametables into states the ROM cannot reach, to establish whether the horizontal TILE seam is concealed by the 8-pixel mask |
 | `experiment_attr_seam.lua` | additionally writes **CHR ROM** and palette RAM to install a synthetic adversarial fixture — flat and checkerboard tiles whose patterns are identical across palettes — and performs the streaming writes a renderer would, to measure the residual ATTRIBUTE seam |
 | `probe_api.lua` | enumerates the emulator's own API surface |
+| `review_battle_poses.lua` | **CH002-C.** Writes `bt_pose` directly so every battle character pose can be displayed through the existing renderer. **Five of the ten poses — `walk`, `hurt`, `weak`, `ko`, `victory` — have NO runtime writer in the accepted engine**: no `sta bt_pose` sets them, so no authentic run can reach them and their artwork would otherwise be unexaminable on screen. What this establishes is that the renderer places them correctly when the byte is set, which is a claim about the RENDERER and never about gameplay. The reachable five are qualified authentically by `qualify_world_battle_poses.lua`, and the split between the two scripts is what keeps the two claims apart |
 | `qualify_world_overlay_poison.lua` | **M2-E.** Writes the 288 overlay bytes at `$04A2-$05C1` with `$00`, `$FF`, `$AA`, `$55` and an address-dependent pattern, on the PRODUCTION ROM, to make reconstruction observable there. The production build carries no battle-side overlay writer, so without injection its overlay simply keeps exploration's values through a battle and a restoration claim would pass whether or not reconstruction happened. **It never uses the save-RAM transport**, because 021-C §5.3 forbids that in any test claiming NVRAM integrity: the channel would overwrite the bytes under test |
 
 Both experiments answer questions about **the PPU**, not about this engine, and
