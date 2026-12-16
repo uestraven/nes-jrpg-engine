@@ -1,0 +1,65 @@
+=== GATE
+  tests expected / executed  1448 / 1448
+  passed                     1448
+  failed                     0
+  errored                    0
+  skipped                    0
+  ROM SHA-256                874344946df8b461fb298d1696e3b838444fd9cbf2b7172bc43b12c286efb7d6
+VERDICT: PASS -- 1448 tests, every one with a terminal outcome of pass,
+
+=== CANDIDATE DETERMINISM (world-validate)
+python3 -I tools/check_determinism.py --rom build/jrpg-engine-demo.nes --target world
+nes: identical  874344946df8b461fb298d1696e3b838444fd9cbf2b7172bc43b12c286efb7d6
+prg: identical  520c3907e0c6c7dc3ae37c8ee24b44120c806dec714c689dc1d4dabb03afaaa4
+chr: identical  c14cf5ea87b1c9bcdea7583a3e5c76878391c4cb2b195ebd73902503f9d9eed1
+determinism check passed: both builds are byte-identical
+
+=== MESEN
+   blob resolver-outcome-message: 3631 bytes crc32=CFB27788
+
+1 items, 19 checks, 0 items failed
+summary written to build/evidence/qualification-summary.json
+
+=== WATER
+   MINIMUM remaining vblank           113 cycles of 2276
+   MINIMUM remaining vblank           113 cycles of 2276
+   MINIMUM remaining vblank           115 cycles of 2276
+   MINIMUM remaining vblank           109 cycles of 2276
+VERDICT: every rendering-enabled animation bank write landed inside vertical blank.
+
+=== STACK
+
+  VERDICT: 23 bytes, against the R4 reference observation of 23.
+
+=== QUEUE
+  overall maximum                    48 of 84
+VERDICT: every sampled frame's queue occupancy was inside Q_BUDGET_WORLD,
+
+=== MAPPER
+  writes bypassing the mapper module  0
+  select writes paired with data      True  (347 vs 347)
+
+  VERDICT: EVERY MAPPER WRITE CAME FROM THE MAPPER MODULE
+
+=== FAR CALLS
+
+  far calls per iteration, limit 2 (023-D section 4)
+  VERDICT: WITHIN THE APPROVED EX11 EXCEPTION
+
+=== FRAMES
+  missed_count (engine oracle)   0 -> 0   delta 0
+  VERDICT: WITHIN CONTRACT
+
+=== CONTENTION
+  leading label            'HIT'
+  a KNOWN complete label   True
+  partially rendered       False
+
+  ---- 4. EVENTUAL PUBLICATION ----
+  a refusal was forced     True
+  AF_MSG_PENDING at it     True
+  wtext_refused            0 -> 18
+  wtext_bad (caller error)  0 -> 0
+  pending still set now    False
+
+  VERDICT: CONTENTION IS HANDLED AND THE OUTCOME IS PUBLISHED

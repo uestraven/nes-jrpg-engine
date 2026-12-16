@@ -1,32 +1,32 @@
-F18 -- QUEUE CONTENTION BETWEEN BANK 4 AND BANK 5
+F18 -- QUEUE CONTENTION, AND EVENTUAL PUBLICATION
 ==========================================================================
-  frames that queued anything    2
-  queue bytes by window-A bank   bank 4: 66, bank 5: 22
-  frames queued from BOTH banks  0
-  highest ppubuf_len observed    66 of 84
-  wtext_refused / wtext_bad      0 / 0
+  row before the outcome   'ATTACKING'
+  row after the action     'HIT         13'
 
-  ** THIS IS AN OBSERVATION ABOUT THIS BUILD'S FRAME SCHEDULING, NOT A
-     STRUCTURAL GUARANTEE. ** Part 2 is the structural part.
+  ---- 1. THE WHOLE ROW, ALL 28 COLUMNS ----
+  columns examined         28
+  unchanged under refusal  True
 
-  AND PART 1 UNDER-SAMPLES, WHICH IS WORTH SAYING RATHER THAN LETTING
-  THE COUNT READ AS COMPLETE. `support.chord` advances frames through
-  `run_frames` internally, OUTSIDE this tool's instruction-stepping
-  window, so queue activity during a button press is not counted here.
-  The figures above are a lower bound on frames that queued, and the
-  zero mixed-bank count is therefore weaker evidence than it looks.
-  `F10_ownership.txt` samples at NMI entry across a whole action and
-  agrees: bank 4 and bank 5 did not share a frame there either.
+  ---- 2. ppubuf_len ACROSS THE REFUSED COMMAND ----
+    frame 0: len before  70, cumulative refusals 0
+    frame 1: len before  70, cumulative refusals 0
+    frame 2: len before  70, cumulative refusals 2
+    frame 3: len before  70, cumulative refusals 10
+    frame 4: len before  70, cumulative refusals 12
+    frame 5: len before  70, cumulative refusals 14
+    frame 6: len before  70, cumulative refusals 16
+    frame 7: len before  70, cumulative refusals 18
 
-  ---- FORCED CONTENTION: the refusal must be WHOLE ----
-  a refusal was forced           True
-  wtext_refused                  0 -> 2
-  wtext_bad (caller error)       0 -> 0
-  message row unchanged          True
+  ---- 3. THE RENDERED RESULT AFTER THE DRAIN ----
+  leading label            'HIT'
+  a KNOWN complete label   True
+  partially rendered       False
 
-  A COLLISION IS HANDLED: the command was refused WHOLE, the
-  refusal was COUNTED, and the message row was not partially
-  overwritten. The visible consequence of contention is a line that
-  does not update on that frame -- not a corrupted one.
+  ---- 4. EVENTUAL PUBLICATION ----
+  a refusal was forced     True
+  AF_MSG_PENDING at it     True
+  wtext_refused            0 -> 18
+  wtext_bad (caller error)  0 -> 0
+  pending still set now    False
 
-  VERDICT: CONTENTION IS HANDLED
+  VERDICT: CONTENTION IS HANDLED AND THE OUTCOME IS PUBLISHED

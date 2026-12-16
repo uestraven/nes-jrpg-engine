@@ -2,8 +2,8 @@
 
 **Assignment:** 023-D — Production Adoption and Qualification · **Stage:** M2-F.3
 **Branch:** `m2f3-production-adoption` · **Branch point:** `d1ec466`
-**Candidate ROM:** `874344946df8b461fb29…` *(full hash in §6.2; requalification in progress at the time of this edit)*
-**Source revision:** `1096622` on `m2f3-production-adoption`
+**Candidate ROM:** `874344946df8b461fb298d1696e3b838444fd9cbf2b7172bc43b12c286efb7d6`
+**Source revision:** `b03b90c` on `m2f3-production-adoption`
 **Accepted historical reference:** R4 `7294e369b07d19a85da90291381c47f173e216d6fa1618d5a25250ae7967865b` — **preserved, no longer reproduced, and must not be**
 **For:** Executive validation · **Prepared:** 2026-12-15
 
@@ -92,7 +92,7 @@ Every figure measured from the candidate's own map file.
 | resource | before | candidate | constraint | state |
 |---|--:|--:|---|---|
 | Bank 4 `BANK04` | 2,750 | **2,841** | ≤ 2,908 | 67 free |
-| Bank 5 `BANK05` | 1,562 | **2,815** | ≤ 3,412 | 597 free |
+| Bank 5 `BANK05` | 1,562 | **2,866** | ≤ 3,412 | 546 free |
 | Bank 6 `BTRES` | 3,417 | **3,408** | 0 growth | **shrank 9** |
 | Bank 63 | 4,305 | **4,310** | D18 ≤ 5 bytes | **draw 83 of 83, ZERO spare** |
 | CHR | `c14cf5ea…` | `c14cf5ea…` | 0 growth | identical |
@@ -196,6 +196,28 @@ a condition** — re-measure if either side's per-frame write policy changes.
 | independent Mesen evidence | **19 checks, 0 failed**, on the production candidate |
 | authentic captures | ATTACK outcome, retirement, DEFEND, further actions, **exhaustion hold** |
 
+### 6.0 Corrections applied after the first submission
+
+Headquarters' correction directive found four things, and **one of them was a
+real defect in the shipped behaviour**.
+
+| item | outcome |
+|---|---|
+| **Determinism cited the wrong artifact** | `make validate` validates the DIAGNOSTIC ROM; the `4467c683…` I reported is not the candidate. `make world-validate` establishes it properly, and the candidate is **byte-identical across a complete second build** |
+| **Queue contention was under-tested** | **A refused outcome message was discarded and lost PERMANENTLY.** Every `wtext` emitter returns carry set on refusal; `cb_outcome_msg` tail-called `wtext_write` and nobody tested it. Fixed with `AF_MSG_PENDING` (`act_flags` bit 7, **zero new RAM** — all eight `bt_flags` bits are taken and the overlay is capped at 235) and a retry in the PLAY arm |
+| **The playtest named a superseded hash** | corrected, with a note that a playtest of the wrong ROM proves nothing about the one submitted |
+| **The ancestry record over-claimed** | scoped to this clone's LOCAL refs; remote state is neither asserted nor needed, and is flagged as an integration-time check |
+
+F18 now establishes all four things the directive asked for — the **whole
+28-column row**, `ppubuf_len` **across** the refused command, the **rendered**
+result after the following drain, and **eventual publication** with contention
+forced, held eight frames, then released. Measured: 18 refusals, pending set at
+the first, `wtext_bad` 0 throughout, row untouched while refused, and after the
+drain `HIT 13` published **complete**. `break_resolve_no_message_retry.py` is
+the control and is **discriminating**: with the retry removed the row still
+reads `ATTACKING` and the outcome never arrives — which **F18's original form
+would have passed**.
+
 ### 6.1 Gate — PASS
 
 | | |
@@ -205,6 +227,29 @@ a condition** — re-measure if either side's per-frame write policy changes.
 | failed / errored / skipped | **0 / 0 / 0** |
 | ROM SHA-256 | `7287fd6e…` |
 | wall clock | 1,744 s |
+
+### 6.2 Final candidate requalification
+
+The retry fix changed the production ROM, so everything was re-run against
+`874344946df8b461fb29…`. `evidence/m2f3-resolver/F21_requalification.txt`.
+
+| | |
+|---|---|
+| gate | **1,448 / 1,448**, 0 failed, 0 errored, **0 skipped** |
+| candidate determinism | **byte-identical** across a complete second build (`world-validate`) |
+| independent emulator | **19 checks, 0 failed**, five captures |
+| water-vblank | **109** minimum (113 / 113 / 115 / 109), **0 outside vblank** |
+| stack · queue | 23 of 256 · 48 of 84 |
+| mapper | **0 bypassing**, 347/347 paired |
+| far calls | max 2 per iteration — within EX11 |
+| missed deadlines | **0** |
+| contention | **handled, and the outcome published** |
+
+**Two gate runs were spent on one avoidable thing.** Gates 7 and 9 each failed
+on the bank-5 occupancy *record* lagging a bank-5 code change — 2,808 vs 2,815,
+then 2,815 vs 2,866. `HostM2f1ResourceMetadata` asserts the figure verbatim, so
+the record now carries the instruction to update it in the same commit as any
+bank-5 change rather than after a 35-minute gate reports it.
 
 **IT TOOK THREE RUNS AND THE FIRST TWO ARE PART OF THE RECORD.**
 

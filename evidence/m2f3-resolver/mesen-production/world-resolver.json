@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
   "rom_name": "jrpg-engine-demo",
   "symbol_profile": "world",
-  "rom_sha256": "7287fd6ecfa16db1ca890e7dabccafcb43ce83a62e77ebe58348c9de4d2dc055",
+  "rom_sha256": "874344946df8b461fb298d1696e3b838444fd9cbf2b7172bc43b12c286efb7d6",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
