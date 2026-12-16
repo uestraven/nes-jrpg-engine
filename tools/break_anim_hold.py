@@ -19,7 +19,12 @@ import pathlib
 import sys
 
 TARGET = pathlib.Path("src") / "world" / "battle.s"
-ANCHOR = "        lda bt_cmd\n        cmp #BT_CMD_DEFEND\n        beq pose_done\n"
+# Anchored on the trailing comment, which is what distinguishes this
+# DEFEND test from the one in the displacement code a few lines below it.
+ANCHOR = ("        lda bt_cmd\n"
+          "        cmp #BT_CMD_DEFEND\n"
+          "        beq pose_done               ; the guard is held; it is "
+          "not a move\n")
 
 
 def main():

@@ -1,26 +1,33 @@
 #!/usr/bin/env python3
-"""NEGATIVE CONTROL: narrow the name field back to eight columns.
+"""NEGATIVE CONTROL: narrow the asset compiler's name field back to eight.
 
-negative control applied to src/world/world.inc: the name field reverted to eight
+negative control applied to tools/gen_world_assets.py: the compiler's name field reverted to eight
 
-BPI-001-D widened the status panel's name field to nine by moving the panel
-border. This reverts the ENGINE's half only -- the asset compiler still
-accepts a nine-character name, so the build succeeds and CELESTINA is
-rendered into a field one column too narrow.
+**THIS CONTROL TARGETS THE COMPILER, AND THE FIRST VERSION TARGETING THE
+ENGINE TAUGHT ME WHY.** Reverting `world.inc`'s BT_PANEL_NAME_MAX to 8
+changed nothing observable: the full name still rendered. The reason is that
+**NOTHING IN THE ENGINE READS BT_PANEL_NAME_MAX.** Only BT_PANEL_NAME_COL is
+used -- the write POSITION -- and `bt_member_name` hands `wtext_write` a
+NUL-terminated string, so the renderer writes until the terminator and the
+field width bounds nothing at run time.
 
-What must FAIL: the full-name rendering test. What must still PASS: the
-figures and the command labels, because the border is left where BPI-001-D
-put it -- so the control is a statement about the NAME FIELD specifically
-and not about the redistribution.
+So the only thing standing between an over-long name and the HP figure is the
+ASSET COMPILER's refusal, and that is what this control removes. The expected
+discriminator is therefore a BUILD FAILURE carrying the overflow message:
+with the bound back at eight, CELESTINA is refused and the game ROM cannot be
+produced at all.
+
+A control whose must-fail half is "the build is refused" is unusual and is
+the honest shape here: the protection being tested IS the refusal.
 
 RUN IN A THROWAWAY WORKTREE ONLY, through tools/isolated_build.sh.
 """
 import pathlib
 import sys
 
-TARGET = pathlib.Path("src") / "world" / "world.inc"
-OLD = "BT_PANEL_NAME_MAX   = 9"
-NEW = "BT_PANEL_NAME_MAX   = 8"
+TARGET = pathlib.Path("tools") / "gen_world_assets.py"
+OLD = "BT_PANEL_NAME_MAX = 9"
+NEW = "BT_PANEL_NAME_MAX = 8"
 
 
 def main():
@@ -33,8 +40,8 @@ def main():
               file=sys.stderr)
         return 1
     path.write_text(text.replace(OLD, NEW))
-    print("negative control applied to src/world/world.inc: the name field "
-          "reverted to eight")
+    print("negative control applied to tools/gen_world_assets.py: the "
+          "compiler's name field reverted to eight")
     return 0
 
 
