@@ -12,9 +12,9 @@
 -- display otherwise unreachable poses through the existing renderer" -- and
 -- section 12 forbids representing it as implemented combat functionality.
 --
--- **FIVE OF THE TEN POSES HAVE NO RUNTIME WRITER AT ALL.** `walk`, `hurt`,
--- `weak`, `ko` and `victory` appear in no `sta bt_pose` in the accepted
--- engine. Their artwork is in CHR and the renderer draws them correctly when
+-- **THREE OF THE TEN POSES HAVE NO LIFECYCLE PRODUCER.** BPI-001 gave every
+-- pose a writer; `hurt`, `weak` and `ko` are derived from party HP and
+-- liveness, which nothing in the engine changes. Their artwork is in CHR and the renderer draws them correctly when
 -- the byte is set, which is what this script demonstrates -- and that is a
 -- statement about the RENDERER, not about the game.
 --
@@ -31,11 +31,15 @@ local POSE_NAMES = { [0] = "idle_a", [1] = "idle_b", [2] = "walk",
                      [3] = "attack", [4] = "cast", [5] = "defend",
                      [6] = "hurt", [7] = "weak", [8] = "ko",
                      [9] = "victory" }
---: The five the accepted runtime never sets. Written out so the script
---: fails loudly if someone adds a writer and forgets to move the pose into
---: the authentic script, where it would then belong.
-local UNREACHABLE = { [2] = true, [6] = true, [7] = true, [8] = true,
-                      [9] = true }
+--: **THREE, NOT FIVE, SINCE BPI-001.** `walk` is produced by BPI-001-C's
+--: action sequencer and `victory` by BPI-001-B's no-living-enemy condition,
+--: both reachable in play and qualified authentically. What remains blocked
+--: is `hurt`, `weak` and `ko`: their producers exist and are correct, and
+--: NOTHING IN THE ENGINE CAN DAMAGE A PARTY MEMBER -- an enemy turn is a
+--: placeholder. Written out so the script fails loudly if someone adds a
+--: lifecycle producer and forgets to move the pose into the authentic
+--: script, where it would then belong.
+local BLOCKED = { [6] = true, [7] = true, [8] = true }
 
 local SLOT = ARGS.slot or 0
 
@@ -121,9 +125,63 @@ local function main()
     if idle then
       accept = { poseTileBase(SLOT, 0), poseTileBase(SLOT, 1) }
     end
+
+    -- **THREE POSES ARE DERIVED NOW, AND WRITING THE POSE BYTE CANNOT HOLD
+    -- THEM.** BPI-001-B made the resting pose a function of combat state:
+    -- `bt_pose_rest` re-derives KO, VICTORY, WEAK and the idles every frame
+    -- for any slot at rest, so an injected 7, 8 or 9 is overwritten before
+    -- the DMA -- measured, tiles 0-5 and 6-11 where 42-47 and 48-53 were
+    -- asked for. The producer has to be driven by its INPUTS instead, which
+    -- is strictly better evidence: it exercises the real derivation through
+    -- the renderer rather than the byte it happens to write.
+    --
+    -- The state is snapshotted and restored around each one, because killing
+    -- a member or a formation to show one pose would otherwise decide the
+    -- next.
+    local save = { flags = H.u8("cb_flags", SLOT),
+                   hpLo = H.u8("cb_hp_lo", SLOT),
+                   hpHi = H.u8("cb_hp_hi", SLOT),
+                   enemies = {} }
+    for i = 0, 3 do save.enemies[i] = H.u8("cb_flags", 4 + i) end
+    local function poke(sym, slot, v)
+      emu.write(H.addr(sym) + slot, v, emu.memType.nesMemory)
+    end
+    local function restore()
+      poke("cb_flags", SLOT, save.flags)
+      poke("cb_hp_lo", SLOT, save.hpLo)
+      poke("cb_hp_hi", SLOT, save.hpHi)
+      for i = 0, 3 do poke("cb_flags", 4 + i, save.enemies[i]) end
+    end
+    local derived = (pose == 7 or pose == 8 or pose == 9)
+    if derived then
+      -- **PUT THE SLOT BACK AT REST FIRST.** The refresh set is the
+      -- PERSISTENT poses, so a slot left in an action pose -- HURT, from the
+      -- iteration before this one -- is deliberately not re-derived and the
+      -- injected state has no effect. Measured: all three derived poses
+      -- showed tiles 36-41, which is HURT's, until this write.
+      poke("bt_pose", SLOT, 0)
+      if pose == 7 then                       -- WEAK: a quarter of maximum
+        local mx = H.u8("pty_hpmax_lo", SLOT)
+                   + H.u8("pty_hpmax_hi", SLOT) * 256
+        local q = mx >> 2
+        poke("cb_hp_lo", SLOT, q & 0xFF)
+        poke("cb_hp_hi", SLOT, q >> 8)
+      elseif pose == 8 then                   -- KO: ALIVE clear
+        poke("cb_hp_lo", SLOT, 0)
+        poke("cb_hp_hi", SLOT, 0)
+        poke("cb_flags", SLOT, save.flags & 0xFB)
+      else                                    -- VICTORY: no living enemy
+        for i = 0, 3 do
+          poke("cb_flags", 4 + i, save.enemies[i] & 0xFB)
+        end
+      end
+    end
+
     local cells, ok, drawn = nil, false, nil
     for _ = 1, 8 do
-      emu.write(H.addr("bt_pose") + SLOT, pose, emu.memType.nesMemory)
+      if not derived then
+        emu.write(H.addr("bt_pose") + SLOT, pose, emu.memType.nesMemory)
+      end
       H.wait(1)
       cells = memberCells(SLOT)
       for _, want in ipairs(accept) do
@@ -137,6 +195,7 @@ local function main()
       end
       if ok and (not idle or drawn == base) then break end
     end
+    if derived then restore() end
 
     H.check(ok,
             "pose " .. pose .. " (" .. name .. "): the renderer placed tiles "
@@ -155,20 +214,23 @@ local function main()
 
     H.screenshot("pose-" .. string.format("%d-%s", pose, name))
     shown = shown + 1
-    if UNREACHABLE[pose] then unreachableShown = unreachableShown + 1 end
+    if BLOCKED[pose] then unreachableShown = unreachableShown + 1 end
     H.log(string.format("POSE %d %-8s tiles %d-%d  %s  %s", pose, name, base,
                         base + 5,
-                        UNREACHABLE[pose] and "NO RUNTIME WRITER"
-                                          or "gameplay-reachable",
+                        BLOCKED[pose] and "PRODUCER PRESENT, NO LIFECYCLE"
+                                      or "gameplay-reachable",
                         describe(cells)))
   end
 
   H.checkEq(shown, POSE_COUNT,
             "all " .. POSE_COUNT .. " poses were displayed and captured")
-  H.checkEq(unreachableShown, 5,
-            "the five poses with no runtime writer -- walk, hurt, weak, ko, "
-            .. "victory -- were displayed through the existing renderer. "
-            .. "THIS IS RENDERER EVIDENCE AND NOT GAMEPLAY.")
+  H.checkEq(unreachableShown, 3,
+            "the three poses no gameplay path can reach -- hurt, weak and ko "
+            .. "-- were displayed through the existing renderer, the latter "
+            .. "two driven through their REAL producers by injecting the "
+            .. "combat state they derive from. THIS IS RENDERER EVIDENCE AND "
+            .. "NOT GAMEPLAY: nothing in the engine damages a party member, "
+            .. "so no authentic run can produce them.")
   H.meta("poses_displayed", shown)
   H.meta("unreachable_poses_displayed", unreachableShown)
   H.finish()

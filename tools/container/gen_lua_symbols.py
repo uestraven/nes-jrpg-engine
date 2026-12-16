@@ -230,6 +230,13 @@ M2_PRODUCTION_SYMBOLS = (
     "pty_id", "pty_hp_lo", "pty_hp_hi", "pty_mp_lo", "pty_mp_hi",
     "pty_level", "pty_bad",
     "wtext_refused", "wtext_bad",
+    # THE MAXIMA, added for BPI-001-B. `bt_pose_rest` derives the WEAK pose
+    # from current HP against a quarter of the maximum, so a script that
+    # wants to drive that producer -- rather than write the pose byte the
+    # producer immediately overwrites -- has to read the same maximum the
+    # engine reads. Without them the pose-review script raised "symbol not in
+    # the prelude: pty_hpmax_lo", which is gen_lua_symbols doing its job.
+    "pty_hpmax_lo", "pty_hpmax_hi",
 )
 #: M2-F.1 combatant state. **IN THE "world" PROFILE FOR THE SAME REASON THE
 #: BATTLE SCENE IS**: the model is established by production code in the
