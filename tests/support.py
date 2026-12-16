@@ -620,7 +620,7 @@ PARTY_GEN = BUILD / "generated-party"
 PTY_MAX = 4
 #: The roster's own name field, generated into `world_party.inc`. 020-D §2
 #: asked that the battle panel not quietly narrow it.
-PTY_NAME_MAX = 8
+PTY_NAME_MAX = 9
 PTY_EMPTY = 0xFF
 #: Field ids, in the order world.inc declares them.
 PF = {
@@ -813,7 +813,7 @@ WTEXT_TILE_BASE, WTEXT_TILE_ALT_BASE = 128, 191
 BT_SUB_SINGLE_ONLY = 3
 #: The first ability in the illustrative list that targets the PARTY.
 BT_SUB_FIRST_ALLY = 2
-BT_PANEL_NAME_COL, BT_PANEL_NAME_MAX = 15, 8
+BT_PANEL_NAME_COL, BT_PANEL_NAME_MAX = 14, 9
 BT_PANEL_HP_COL, BT_PANEL_MP_COL = 23, 27
 BT_PANEL_DIGITS = 4
 

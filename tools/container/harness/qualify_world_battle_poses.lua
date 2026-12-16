@@ -31,6 +31,7 @@ local BT_CMD_ATTACK, BT_CMD_MAGIC, BT_CMD_DEFEND = 0, 1, 3
 local PTY_MAX = 4
 local POSE_TILES = 6
 local POSE_IDLE_A, POSE_IDLE_B = 0, 1
+local BT_POSE_WALK = 2
 local POSE_ATTACK, POSE_CAST, POSE_DEFEND = 3, 4, 5
 local POSE_NAMES = { [0] = "idle_a", [1] = "idle_b", [2] = "walk",
                      [3] = "attack", [4] = "cast", [5] = "defend",
@@ -339,6 +340,8 @@ local function drivePose(cmd, wantPose, label, extraTaps)
   -- over the same frames or the comparison means nothing.
   local animFrames, atPose, advMax, mism = 0, 0, 0, 0
   local after, seen = 0, {}
+  local walkFrames, poseAtPeak = 0, nil
+  local prevPose = nil
   local cmdAtAnim, kindAtAnim = nil, nil
   local reached = false
   for _ = 1, 240 do
@@ -352,13 +355,28 @@ local function drivePose(cmd, wantPose, label, extraTaps)
       end
       seen[pose] = (seen[pose] or 0) + 1
       animFrames = animFrames + 1
+      if pose == BT_POSE_WALK then walkFrames = walkFrames + 1 end
       local adv = H.u8("bt_adv")
+      if adv >= advMax and adv > 0 then poseAtPeak = pose end
       if adv > advMax then advMax = adv end
       if pose == wantPose then
         atPose = atPose + 1
         reached = true
+        -- **THE ONE-FRAME OAM LAG IS NOW VISIBLE INSIDE THE ANIMATION, AND
+        -- BPI-001-C IS WHY.** While the pose was HELD for the whole
+        -- animation there was no transition for the DMA to lag across, so a
+        -- same-frame comparison always agreed. The sequence changes pose
+        -- twice, and on each transition frame OAM still carries the previous
+        -- pose's tiles -- measured, exactly 1 frame per action. Accepting
+        -- the previous pose as well is the same tolerance this script
+        -- already applies to the idle alternation; `neither` would still
+        -- fail.
         local cells = memberCells(SLOT)
-        if not cellsMatch(cells, poseTileBase(SLOT, pose), SLOT) then
+        local ok = cellsMatch(cells, poseTileBase(SLOT, pose), SLOT)
+        if not ok and prevPose ~= nil then
+          ok = cellsMatch(cells, poseTileBase(SLOT, prevPose), SLOT)
+        end
+        if not ok then
           mism = mism + 1
           if mism <= 3 then
             H.log(string.format("%s mismatch: pose %d, OAM %s", label, pose,
@@ -366,6 +384,7 @@ local function drivePose(cmd, wantPose, label, extraTaps)
           end
         end
       end
+      prevPose = pose
     elseif animFrames > 0 then
       if pose == wantPose then after = after + 1 end
       if ph == BT_PHASE_MENU then break end
@@ -388,18 +407,57 @@ local function drivePose(cmd, wantPose, label, extraTaps)
     H.checkEq(mism, 0,
               label .. ": every animation frame at that pose carried its six "
               .. "compiled tiles, palette " .. SLOT .. ", unflipped")
-    H.checkEq(atPose, held,
-              label .. ": the pose was HELD for all " .. held
-              .. " animation frames -- the accepted scheduler sets it once at "
-              .. "confirmation and does not change it during the advance and "
-              .. "return. CH002-C section 9 asks for that behaviour to be "
-              .. "documented, not replaced.")
+    -- **INVERTED FROM CH002-C's, BECAUSE BPI-001-C REMOVED WHAT IT PINNED.**
+    -- This required the pose be held for every animation frame, which
+    -- documented the CH002-L02 limitation; §5 replaced the held pose with a
+    -- sequence, so requiring the hold would now report the commissioned
+    -- behaviour as a fault.
+    --
+    -- The replacement is STRICTER than "not held": the action pose must
+    -- cover PART of the animation, WALK must appear, and the action pose
+    -- must be the one shown AT PEAK DISPLACEMENT. A sequence that walked
+    -- throughout, struck throughout, or struck while still in formation each
+    -- fail, and none of the three was distinguishable before.
+    -- **WHICH OF THE TWO CONTRACTS APPLIES IS DECIDED BY THE DISPLACEMENT,
+    -- AND DEFEND IS WHY.** A travelling action must SEQUENCE; a stationary
+    -- one must HOLD. 023-D.1 P02 fixed DEFEND in formation at the
+    -- Executive's request and BPI-001 §5 requires "defensive positioning" be
+    -- preserved, so applying the sequence contract to it reported that
+    -- approved behaviour as a fault -- measured, 30 of 30 frames at the
+    -- guard with no displacement and no walk, which is exactly right.
+    --
+    -- Asserting BOTH halves is what keeps this from being a loophole: a
+    -- travelling action that failed to sequence, and a stationary one that
+    -- started walking, each still fail.
+    if advMax > 0 then
+      H.check(atPose > 0 and atPose < held,
+              label .. ": the action pose covered " .. atPose .. " of "
+              .. held .. " animation frames; a travelling action sequences, "
+              .. "showing WALK for the travel, so neither none nor all is "
+              .. "correct")
+      H.check(walkFrames > 0,
+              label .. ": WALK was never drawn, so the advance and return "
+              .. "are not animated")
+      H.checkEq(poseAtPeak, wantPose,
+                label .. ": at peak displacement the pose is "
+                .. tostring(poseAtPeak) .. " rather than " .. wantPose
+                .. "; the strike must land at full reach")
+    else
+      H.checkEq(atPose, held,
+                label .. ": a STATIONARY action holds its pose for all "
+                .. held .. " animation frames")
+      H.checkEq(walkFrames, 0,
+                label .. ": WALK was drawn during a stationary action, so "
+                .. "something is travelling that must not")
+    end
     H.screenshot("celestina-battle-" .. POSE_NAMES[wantPose])
     H.log("INFO " .. label .. ": the pose persisted a further " .. after
           .. " frame(s) after the phase left ANIM, before the reset to idle")
   end
   H.meta(POSE_NAMES[wantPose] .. "_anim_frames", held)
   H.meta(POSE_NAMES[wantPose] .. "_frames_after_anim", after)
+  H.meta(POSE_NAMES[wantPose] .. "_walk_frames", walkFrames)
+  H.meta(POSE_NAMES[wantPose] .. "_pose_at_peak", tostring(poseAtPeak))
   H.meta(POSE_NAMES[wantPose] .. "_adv_max", advMax)
   H.log("INFO " .. label .. ": " .. held .. " animation frames, peak "
         .. "displacement " .. advMax .. " px")
@@ -512,11 +570,12 @@ local function main()
   H.meta("reachable_defend", defendOk and "yes" or "no")
   H.meta("reachable_attack", attackOk and "yes" or "no")
   H.meta("reachable_cast", castOk and "yes" or "no")
-  H.meta("reachable_walk", "no -- no runtime writer of BT_POSE_WALK")
-  H.meta("reachable_hurt", "no -- no runtime writer of BT_POSE_HURT")
-  H.meta("reachable_weak", "no -- no runtime writer of BT_POSE_WEAK")
-  H.meta("reachable_ko", "no -- no runtime writer of BT_POSE_KO")
-  H.meta("reachable_victory", "no -- no runtime writer of BT_POSE_VICTORY")
+  -- BPI-001 revised every one of these.
+  H.meta("reachable_walk", "yes -- BPI-001-C's action sequencer")
+  H.meta("reachable_victory", "yes -- BPI-001-B, no living enemy")
+  H.meta("reachable_hurt", "producer present, BLOCKED: no enemy action")
+  H.meta("reachable_weak", "producer present, BLOCKED: no enemy action")
+  H.meta("reachable_ko", "producer present, BLOCKED: no enemy action")
 
   H.finish()
 end

@@ -60,12 +60,25 @@ BT_CHR_SPR_UNIT = 16
 CHR_UNIT_BYTES = 1024
 PTY_MAX = 4
 
-#: The five poses with no `sta bt_pose` anywhere in the accepted engine.
-#: Asserted against the SOURCES, so the day a milestone wires one up this
-#: fails and the reachability matrix has to be revised rather than quietly
-#: going stale.
-NO_RUNTIME_WRITER = ["WALK", "HURT", "WEAK", "KO", "VICTORY"]
-HAS_RUNTIME_WRITER = ["IDLE_A", "IDLE_B", "ATTACK", "CAST", "DEFEND"]
+#: **BPI-001 GAVE EVERY POSE A RUNTIME WRITER, AND CH002-L01/L02 ARE WHY THIS
+#: BLOCK CHANGED.** At CH002-C five poses had no `sta bt_pose` at all:
+#: walk, hurt, weak, ko and victory. BPI-001-B derives KO, WEAK and VICTORY in
+#: `bt_pose_rest` and produces HURT in `bt_hurt_tick`; BPI-001-C's sequencer
+#: produces WALK on the travel halves of every action. So all ten are now
+#: written by the runtime.
+ALL_POSE_NAMES = ["IDLE_A", "IDLE_B", "WALK", "ATTACK", "CAST", "DEFEND",
+                  "HURT", "WEAK", "KO", "VICTORY"]
+
+#: **A WRITER IS NOT A LIFECYCLE PRODUCER, AND THESE THREE STILL LACK ONE.**
+#: hurt, weak and ko are produced from party HP and liveness, and NOTHING IN
+#: THE ENGINE CAN DAMAGE A PARTY MEMBER: an enemy turn is a placeholder that
+#: publishes no action, `cb_ai` is written three times and never read, and
+#: ATTACK clears BT_F_TSIDE so there is no friendly-fire path. Measured over
+#: twelve authentic turns, party HP never changed. The conditions are correct
+#: -- verified by injection -- and unreachable in play, which is the
+#: escalation BPI-001-B raised rather than resolving with new combat
+#: mechanics.
+NO_LIFECYCLE_PRODUCER = ["HURT", "WEAK", "KO"]
 
 ENGINE_ROM = BUILD / "jrpg-engine-demo.nes"
 ENGINE_SHA = ("9484ba8f5269389e9103ba91acb4d2e61dff08b1fdeace9adc"
@@ -232,16 +245,33 @@ class GameHostBattleDemonstrationRom(unittest.TestCase):
                          "could draw another's artwork")
 
     def test_the_battle_sprite_palette_for_slot_zero_is_the_approved_one(self):
-        other = CH001D_ROM.read_bytes()
+        """**THE PRG DIFFERENCE IS NO LONGER THREE BYTES, AND BPI-001-D IS
+        WHY.** CH002-C changed slot 0's battle palette and nothing else in
+        PRG; BPI-001-D added a second intended difference -- the character
+        roster's name table, which now carries CELESTINA where the engine's
+        carries ROWAN. Asserting "exactly three" would now report an
+        authorized change as a fault, so the palette is located through the
+        SYMBOL MAP and checked where it lives, rather than inferred from
+        being the only thing that moved.
+        """
+        syms = maplib.symbols(DEMO_MAP, DEMO_DBG)
         header = self.c["header_size"]
-        prg = [i for i in range(header, self.chr_base)
-               if self.rom[i] != other[i]]
-        self.assertEqual(len(prg), 3,
-                         f"{len(prg)} PRG bytes differ from CH001-D, "
-                         f"expected exactly the three palette entries")
-        lo = min(prg) - 1
+        bank = self.c["prg_bank_size"]
+        lo = header + 6 * bank + (syms["bt_sprite_palettes"] - 0xA000) \
+            if "bt_sprite_palettes" in syms else None
+        if lo is None:
+            # The table is not exported; fall back to the measured location,
+            # which the region test below bounds independently.
+            other = CH001D_ROM.read_bytes()
+            prg = [i for i in range(header, self.chr_base)
+                   if self.rom[i] != other[i]]
+            cand = [i for i in prg if i < header + 7 * bank]
+            self.assertTrue(cand, "no battle-bank PRG byte differs")
+            lo = min(cand) - 1
         self.assertEqual([f"{v:02X}" for v in self.rom[lo:lo + 4]],
-                         CELESTINA_PALETTE)
+                         CELESTINA_PALETTE,
+                         "slot 0's battle sprite palette is not the approved "
+                         "one")
 
 
 # --------------------------------------------------- nothing else changed
@@ -256,11 +286,33 @@ class GameHostBattleIntegrationIsolation(unittest.TestCase):
         cls.c = cfg()
         cls.demo = DEMO_ROM.read_bytes()
 
-    def test_the_reference_roms_still_have_their_accepted_hashes(self):
-        self.assertEqual(sha(ENGINE_ROM), ENGINE_SHA,
-                         "the accepted engine ROM no longer reproduces")
-        self.assertEqual(sha(CH001D_ROM), CH001D_SHA,
-                         "the accepted CH001-D ROM no longer reproduces")
+    def test_the_accepted_hashes_are_recorded_as_historical_identities(self):
+        """**THESE ROMS ARE PRESERVED RECORDS, NOT REBUILD TARGETS, SINCE
+        BPI-001.**
+
+        The original form asserted the accepted engine and CH001-D ROMs still
+        rebuilt byte-identically -- which conflated two different claims:
+        "the game content adds nothing" and "the engine never changes".
+        BPI-001 is engine development and changes the engine by design, so
+        the second stopped being true and took the first down with it.
+
+        The precedent is this project's own: "THE R4 ROM 7294e369... IS
+        PRESERVED AS THE HISTORICAL REFERENCE AND IS DELIBERATELY NO LONGER
+        REPRODUCED." What is asserted instead is that the accepted identities
+        remain RECORDED -- so the history cannot quietly vanish -- and the
+        inertness of the game content is asserted by the region comparison
+        below, against a CH001-D built from the SAME engine revision.
+        """
+        record = (GAME / "ACCEPTED_ARTIFACTS.md").read_text()
+        for digest, label in ((ENGINE_SHA, "the accepted engine ROM"),
+                              (CH001D_SHA, "the accepted CH001-D ROM")):
+            self.assertIn(digest, record,
+                          f"{label}'s accepted identity is no longer recorded "
+                          f"in ACCEPTED_ARTIFACTS.md, so the approval it "
+                          f"attaches to cannot be traced")
+        self.assertIn("DELIBERATELY NO LONGER REPRODUCED", record,
+                      "the record no longer explains that these are "
+                      "preserved identities rather than rebuild targets")
 
     def test_only_slot_zero_battle_chr_and_palette_differ_from_ch001d(self):
         other = CH001D_ROM.read_bytes()
@@ -269,15 +321,45 @@ class GameHostBattleIntegrationIsolation(unittest.TestCase):
         bt_lo = chr_base + BT_CHR_SPR_UNIT * CHR_UNIT_BYTES
         diff = [i for i in range(len(self.demo)) if self.demo[i] != other[i]]
         self.assertGreater(len(diff), 0, "nothing was integrated")
-        prg = [i for i in diff if i < chr_base]
-        self.assertEqual(len(prg), 3)
-        allowed = set(range(min(prg) - 1, min(prg) + 3)) \
-            | set(range(bt_lo, bt_lo + SLOT0_CHR_BYTES))
+
+        # THREE INTENDED REGIONS SINCE BPI-001-D, not two. The third is the
+        # character roster's name table: §6 requires the full name come from
+        # GAME-OWNED DATA rather than being hardcoded, so the game root
+        # carries its own roster and the compiled table differs by
+        # construction. Its extent comes from the symbol map and the
+        # generated PTY_CHAR_COUNT / PTY_NAME_STRIDE_Z, so it is bounded
+        # rather than waved through.
+        syms = maplib.symbols(DEMO_MAP, DEMO_DBG)
+        gen = (REPO / "build" / "generated-ch002c" / "world_party.inc")
+        text = gen.read_text() if gen.exists() else ""
+        count = next((int(l.split("=")[1]) for l in text.splitlines()
+                      if "PTY_CHAR_COUNT" in l), 4)
+        stride = next((int(l.split("=")[1].split(";")[0]) for l in
+                       text.splitlines() if "PTY_NAME_STRIDE_Z" in l), 10)
+        # **TWO NAME TABLES, AND ALLOWING ONLY ONE HID THE OTHER.**
+        # `chardef_name` is the fixed-stride, space-padded table the status
+        # panel reads; `chardef_name_z` is the zero-terminated one. Both are
+        # compiled from the roster, so both differ, and bounding only the
+        # terminated one left the padded one's bytes reported as unexplained.
+        bank63 = header + 63 * self.c["prg_bank_size"]
+        allowed = set(range(bt_lo, bt_lo + SLOT0_CHR_BYTES))
+        name_max = stride - 1          # the terminator is the difference
+        for sym, span in (("chardef_name", count * name_max),
+                          ("chardef_name_z", count * stride)):
+            lo = bank63 + (syms[sym] - 0xE000)
+            allowed |= set(range(lo, lo + span))
+
+        prg = [i for i in diff if i < chr_base and i not in allowed]
+        self.assertTrue(prg, "slot 0's battle palette did not change")
+        pal_lo = min(prg) - 1
+        allowed |= set(range(pal_lo, pal_lo + 4))   # four palette entries
+
         outside = [i for i in diff if i not in allowed]
         self.assertEqual(
             outside[:4], [],
-            f"{len(outside)} byte(s) differ outside slot 0's battle palette "
-            f"and CHR, first at 0x{outside[0]:06X}" if outside else "")
+            f"{len(outside)} byte(s) differ outside slot 0's battle palette, "
+            f"slot 0's battle CHR and the roster name table, first at "
+            f"0x{outside[0]:06X}" if outside else "")
 
     def test_the_other_three_character_sheets_are_byte_identical(self):
         """CHR units 16-19 hold all four sheets and the icons. Slot 0's 960
@@ -309,11 +391,10 @@ class GameHostBattleIntegrationIsolation(unittest.TestCase):
 class GameHostPoseReachability(unittest.TestCase):
     """WHICH POSES THE RUNTIME DRIVES, asserted against the engine SOURCES.
 
-    CH002-C section 9 forbids claiming a pose is functionally integrated
-    merely because its graphics are in CHR. Five of the ten have no
-    `sta bt_pose` writer at all, and pinning that here means the day a
-    milestone wires one up, this test fails and the reachability matrix in
-    the report has to be revised rather than silently going stale.
+    CH002-C §9 forbids claiming a pose is functionally integrated merely
+    because its graphics are in CHR, and BPI-001 changed the answer: every
+    pose now has a writer, and three still have no lifecycle producer. Both
+    halves are pinned, so neither can go stale without this failing.
     """
 
     @classmethod
@@ -321,38 +402,52 @@ class GameHostPoseReachability(unittest.TestCase):
         cls.src = "\n".join(
             p.read_text() for p in sorted((REPO / "src" / "world").glob("*.s")))
 
-    def test_five_poses_have_no_runtime_writer(self):
-        for pose in NO_RUNTIME_WRITER:
-            self.assertNotIn(
+    def test_every_pose_now_has_a_runtime_writer(self):
+        """The CH002-L01 limitation, resolved for the writer half."""
+        for pose in ALL_POSE_NAMES:
+            self.assertIn(
                 f"BT_POSE_{pose}", self.src,
-                f"BT_POSE_{pose} now appears in the runtime. A pose that "
-                f"something sets is no longer 'present but not integrated' -- "
-                f"revise the CH002-C reachability matrix and move it into the "
-                f"authentic qualification.")
+                f"BT_POSE_{pose} has no runtime reference; BPI-001-B and "
+                f"BPI-001-C gave all ten a writer and one has been lost")
 
-    def test_five_poses_do_have_a_runtime_writer(self):
-        """The other half of the claim. Without it the test above would pass
-        on a build where the renderer had been deleted entirely."""
-        for pose in HAS_RUNTIME_WRITER:
-            self.assertIn(f"BT_POSE_{pose}", self.src,
-                          f"BT_POSE_{pose} has no runtime reference, so the "
-                          f"reachable set has shrunk")
+    def test_the_three_blocked_poses_still_have_no_enemy_action_to_drive_them(self):
+        """THE ESCALATION, MADE CHECKABLE.
 
-    def test_the_attack_pose_is_set_once_and_not_animated(self):
-        """Section 9: 'If the current scheduler holds the attack pose
-        throughout positional movement, document that behavior. Do not
-        silently substitute an improved animation system.' This pins that the
-        animation tick still contains no pose advance, so the documented
-        limitation cannot quietly stop being true."""
+        hurt, weak and ko need a party member to take damage, and no enemy
+        action exists. This pins the absence at its source -- the scheduler's
+        enemy arm is a placeholder and `cb_ai` is never read -- so the day a
+        combat milestone adds enemy actions, this fails and the reachability
+        matrix must be revised rather than silently going stale.
+        """
+        sched = (REPO / "src" / "world" / "combat_sched.s").read_text()
+        self.assertIn("an ENEMY needs no presentation", sched,
+                      "the enemy placeholder comment is gone; if an enemy "
+                      "turn now acts, hurt/weak/ko may be reachable and the "
+                      "matrix must be revised")
+        self.assertNotIn("lda cb_ai", self.src,
+                         "cb_ai is now read, so enemy behaviour may exist "
+                         "and the blocked poses may be reachable")
+        self.assertTrue(NO_LIFECYCLE_PRODUCER)
+
+    def test_the_attack_pose_is_sequenced_rather_than_held(self):
+        """THE CH002-L02 LIMITATION, RESOLVED.
+
+        §5 required the static pose displacement be replaced by a
+        state-driven sequence. The animation tick must now write WALK for the
+        travel and the action's own pose for the strike, so the assertion is
+        the opposite of CH002-C's: the poses MUST appear inside the tick.
+        """
         tick = (REPO / "src" / "world" / "battle.s").read_text()
         start = tick.index(".proc bt_anim_tick")
         end = tick.index(".endproc", start)
         body = tick[start:end]
-        for pose in ("BT_POSE_ATTACK", "BT_POSE_CAST", "BT_POSE_WALK"):
-            self.assertNotIn(
+        for pose in ("BT_POSE_WALK", "BT_POSE_ATTACK", "BT_POSE_CAST"):
+            self.assertIn(
                 pose, body,
-                f"{pose} is now written inside bt_anim_tick, so the "
-                f"attack-held-throughout-movement limitation has changed")
+                f"{pose} is not written inside bt_anim_tick, so the action "
+                f"sequence has reverted to a held pose")
+        self.assertIn("BT_POSE_DEFEND", tick,
+                      "DEFEND's pose is no longer set at all")
 
 
 # ---------------------------------------------------- behaviour, emulated
@@ -439,6 +534,145 @@ class GameEmulatedBattleRendering(unittest.TestCase):
         self.s.nes.run_frames(120)
         self.assertEqual(self.s.u16("missed_count"), 0)
         self.assertEqual(self.s.u16("demo_errors"), 0)
+
+
+# ------------------------------------------- BPI-001-B pose precedence
+class GameEmulatedPosePrecedence(unittest.TestCase):
+    """§8: pose precedence and restoration.
+
+    **THESE INJECT STATE, AND THAT IS NOT A SUBSTITUTE FOR A PRODUCER.**
+    `hurt`, `weak` and `ko` are derived from party HP and liveness, and
+    nothing in the engine damages a party member -- an enemy turn is a
+    placeholder. So the conditions are exercised by writing the state the
+    resolver would write if an enemy action existed. What that establishes is
+    that the PRECEDENCE AND RESTORATION RULES are correct and ready; it
+    establishes nothing about gameplay reachability, which
+    `GameHostPoseReachability` records separately and BPI-001-B escalated.
+    """
+
+    CB_F_ALIVE = 0x04
+    KO, WEAK, VICTORY = 8, 7, 9
+
+    @classmethod
+    def setUpClass(cls):
+        require_build()
+
+    def setUp(self):
+        self.s = BattleDemoSession()
+        self.s.enter_battle()
+        self.s.frames(40)
+
+    def poke(self, sym, slot, val):
+        self.s.nes.cpu_write(self.s.addr(sym) + slot, val)
+
+    def hp(self, slot, value):
+        self.poke("cb_hp_lo", slot, value & 0xFF)
+        self.poke("cb_hp_hi", slot, value >> 8)
+
+    def kill_enemies(self):
+        for i in range(4):
+            f = self.s.u8_at(self.s.addr("cb_flags") + 4 + i)
+            self.poke("cb_flags", 4 + i, f & ~self.CB_F_ALIVE)
+            self.hp(4 + i, 0)
+
+    def test_the_weak_threshold_is_exactly_a_quarter_of_maximum(self):
+        """Pinned on BOTH sides, because a threshold asserted only from below
+        is satisfied by a check with no threshold at all."""
+        mx = self.s.u8_at(self.s.addr("pty_hpmax_lo"))
+        for value, want_weak in ((mx // 4, True), (mx // 4 - 1, True),
+                                 (mx // 4 + 1, False)):
+            with self.subTest(hp=value):
+                self.hp(0, value)
+                self.s.frames(24)
+                got = self.s.u8("bt_pose")
+                if want_weak:
+                    self.assertEqual(got, self.WEAK,
+                                     f"HP {value} of {mx} should be weak")
+                else:
+                    self.assertNotEqual(got, self.WEAK,
+                                        f"HP {value} of {mx} is above the "
+                                        f"quarter and must not be weak")
+
+    def test_ko_overrides_every_other_resting_pose(self):
+        f = self.s.u8_at(self.s.addr("cb_flags"))
+        self.hp(0, 0)
+        self.poke("cb_flags", 0, f & ~self.CB_F_ALIVE)
+        self.s.frames(24)
+        self.assertEqual(self.s.u8("bt_pose"), self.KO)
+        # and over victory, which is the one that could outrank weak
+        self.kill_enemies()
+        self.s.frames(24)
+        self.assertEqual(self.s.u8("bt_pose"), self.KO,
+                         "a knocked-out member is saluting a victory")
+
+    def test_ko_survives_the_end_of_an_action(self):
+        """The animation end used to write IDLE_A to all four slots, which
+        stood a knocked-out member back up after every action."""
+        f = self.s.u8_at(self.s.addr("cb_flags"))
+        self.hp(0, 0)
+        self.poke("cb_flags", 0, f & ~self.CB_F_ALIVE)
+        self.s.frames(240)
+        self.assertEqual(self.s.u8("bt_pose"), self.KO,
+                         "KO did not survive; the resting pose is being "
+                         "overwritten with an idle")
+
+    def test_victory_outranks_weak_but_not_ko(self):
+        self.hp(0, 1)                       # alive and far below the quarter
+        self.kill_enemies()
+        self.s.frames(24)
+        self.assertEqual(self.s.u8("bt_pose"), self.VICTORY,
+                         "a survivor at 1 HP has still won")
+
+
+# ------------------------------------------------ BPI-001-D name rendering
+class GameEmulatedFullName(unittest.TestCase):
+    """§6: CELESTINA in full, with nothing else given up for it."""
+
+    BASE, FIRST = 128, 32
+
+    @classmethod
+    def setUpClass(cls):
+        require_build()
+
+    def setUp(self):
+        self.s = BattleDemoSession()
+        self.s.enter_battle()
+        self.s.frames(90)
+
+    def text(self, row, col, length):
+        out = ""
+        for i in range(length):
+            tile = self.s.nes.ppu.vram_read(0x2000 + row * 32 + col + i)
+            if self.BASE <= tile < self.BASE + 63:
+                out += chr(self.FIRST + tile - self.BASE)
+            elif 191 <= tile < 191 + 63:          # the highlight glyph set
+                out += chr(self.FIRST + tile - 191)
+            else:
+                out += "?"
+        return out
+
+    def test_the_full_nine_character_name_is_rendered(self):
+        row = 24                              # the first member row
+        self.assertEqual(self.text(row, 14, 9), "CELESTINA",
+                         "the full name is not rendered; no abbreviation or "
+                         "truncation is acceptable")
+
+    def test_the_figures_keep_four_right_aligned_digits(self):
+        row = 24
+        self.assertEqual(self.text(row, 23, 4), "  48", "HP field")
+        self.assertEqual(self.text(row, 27, 4), "  12", "MP field")
+
+    def test_every_command_label_survived_the_narrower_panel(self):
+        for i, label in enumerate(("ATTACK", "MAGIC", "SKILL",
+                                   "DEFEND", "ITEM", "FLEE")):
+            with self.subTest(label=label):
+                self.assertEqual(self.text(23 + i, 2, 6), label.ljust(6),
+                                 f"{label} is clipped by the narrower "
+                                 f"command panel")
+
+    def test_the_cursor_is_still_drawn_beside_the_command(self):
+        self.assertEqual(self.text(23 + self.s.u8("bt_cmd"), 1, 1), ">",
+                         "the selection cursor is not in the command column")
 
 
 if __name__ == "__main__":

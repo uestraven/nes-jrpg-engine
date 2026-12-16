@@ -2137,7 +2137,11 @@ PTY_MAX = 4
 PTY_CHAR_MAX = 255
 #: Fixed stride, so the name table can be indexed as id * NAME_MAX. Padded
 #: with spaces by the generator; nothing pads at runtime.
-PTY_NAME_MAX = 8
+#: NINE SINCE BPI-001-D, which asks for CELESTINA in full and
+#: forbids truncation. The stride is consumed by a repeated-addition
+#: loop keyed on PTY_NAME_STRIDE_Z, so widening it needs no change to
+#: the index arithmetic; it costs one ROM byte per character.
+PTY_NAME_MAX = 9
 #: 16-bit fields. 999 is the conventional JRPG ceiling and the authored roster
 #: reaches it, so the width is exercised by content rather than only by tests.
 PTY_VALUE_MAX = 65535
@@ -2244,9 +2248,9 @@ def validate_characters(roster: dict) -> list:
             raise AssetError(
                 f"{where}: character name {name!r} is {len(name)} characters "
                 f"and the battle status panel's name field is "
-                f"{BT_PANEL_NAME_MAX}. Its interior is sixteen columns and "
-                f"carries a name plus a four-digit HP and MP; a longer name "
-                f"would be drawn over the HP figure.")
+                f"{BT_PANEL_NAME_MAX}. Its interior is seventeen columns "
+                f"and carries a name plus a four-digit HP and MP; a longer "
+                f"name would be drawn over the HP figure.")
         for field in ("hp_max", "mp_max"):
             if c[field] > BT_PANEL_VALUE_MAX:
                 raise AssetError(
@@ -2325,12 +2329,6 @@ def emit_party_inc(roster: dict, chars: list) -> str:
     def col(expr):
         return ", ".join(str(expr(c)) for c in chars)
 
-    names = []
-    for c in chars:
-        padded = c["name"].ljust(PTY_NAME_MAX)
-        names.append(f'        .byte "{padded}"'
-                     f'   ; {chars.index(c)}: {c["name"]}')
-
     lines = [
         "; GENERATED FILE -- do not edit.",
         f"; Produced by tools/gen_world_assets.py from {roster['_path']}.",
@@ -2353,7 +2351,7 @@ def emit_party_inc(roster: dict, chars: list) -> str:
         f"PTY_CHAR_COUNT        = {n}",
         f"PTY_NAME_MAX          = {PTY_NAME_MAX}",
         f"PTY_NAME_STRIDE_Z     = {PTY_NAME_MAX + 1}"
-        f"   ; eight characters and a terminator",
+        f"   ; the name field and a terminator",
         f"PTY_START_COUNT       = {len(start)}",
         "",
         "BT_SPLIT_MARKER",
@@ -2409,18 +2407,27 @@ def emit_party_inc(roster: dict, chars: list) -> str:
         "chardef_sprite:",
         f"        .byte {col(lambda c: c['sprite'])}",
         "",
-        "; Names, fixed stride PTY_NAME_MAX, space padded by the generator.",
-        "; Drawn with the M2-B renderer, whose repertoire the validator",
-        "; already enforced -- so no name here can contain a character the",
-        "; font lacks.",
-        "chardef_name:",
-    ] + names + [
+        "; **THE SPACE-PADDED `chardef_name` TABLE IS GONE, AND BPI-001-D IS",
+        "; WHY.** It was emitted beside the terminated one from M2-C onward",
+        "; and READ BY NOTHING: only a comment in party.s, a `.global` and a",
+        "; line of PARTY_STATE.md ever named it. Widening the name field to",
+        "; nine characters would have grown BOTH tables -- eight bytes of",
+        "; bank 63, a FIXED bank that is ratified at 83/83 with zero",
+        "; authorised capacity remaining, which BPI-001 §7 forbids.",
+        ";",
+        "; Dropping the unread table pays for the widening several times",
+        "; over: bank 63 falls by about thirty bytes rather than rising by",
+        "; eight, so the feature lands with capacity RETURNED instead of",
+        "; requested. If Headquarters considers `chardef_name` a reserved",
+        "; interface rather than dead data, restoring it costs that capacity",
+        "; back and needs the authorisation this avoided.",
         "",
-        "; THE SAME NAMES, NUL TERMINATED, because that is what wtext_write",
-        "; takes. The fixed-stride table above is what a caller indexes by",
-        "; character id; this one is what it can hand to the text renderer",
-        "; without copying through a buffer it does not own. Nine bytes of",
-        "; stride, eight characters and a terminator.",
+        "; The names, NUL TERMINATED, because that is what wtext_write takes",
+        "; and `bt_member_name` hands it this pointer directly rather than",
+        "; copying through a buffer it does not own. Stride is the name field",
+        "; plus a terminator. Drawn with the M2-B renderer, whose repertoire",
+        "; the validator already enforced, so no name here can contain a",
+        "; character the font lacks.",
         "chardef_name_z:",
     ] + [f'        .byte "{c["name"].ljust(PTY_NAME_MAX)}", 0'
          f'   ; {i}' for i, c in enumerate(chars)] + ["", ".popseg", ""]
@@ -2476,11 +2483,19 @@ def emit_sprites_inc(ss: dict, order: list) -> str:
 #: water animation banks.
 #: Must agree with world.inc's BATTLE_BANK; a host test asserts it.
 BATTLE_BANK_PY = 4
-#: 020-D §2's status-panel field widths. The panel's interior is sixteen
-#: columns: EIGHT for a name and four for each figure, with no separator
-#: columns -- right-aligned figures put the whitespace inside the number
-#: instead, which is what restores the roster's eight-character contract.
-BT_PANEL_NAME_MAX = 8
+#: The status-panel field widths. **SEVENTEEN INTERIOR COLUMNS SINCE
+#: BPI-001-D, NINE OF THEM NAME.** 020-D §2 had sixteen -- eight for a name
+#: and four for each figure, with no separator columns, right-aligned figures
+#: putting the whitespace inside the number. §6 asked for a nine-character
+#: name with the figures' capacities preserved, which sixteen cannot hold, so
+#: the COMMAND panel gave up one of the five interior columns its six-character
+#: labels did not need and the border moved from 14 to 13. The figures are
+#: unchanged at four digits in columns 23..26 and 27..30.
+#:
+#: MUST AGREE WITH world.inc's BT_PANEL_NAME_MAX, which HostBattlePanelMirror
+#: asserts -- these two drifted once already inside one assignment and a
+#: numeric test then read one column left of the field.
+BT_PANEL_NAME_MAX = 9
 BT_PANEL_DIGITS = 4
 BT_PANEL_VALUE_MAX = 10 ** BT_PANEL_DIGITS - 1
 BT_CHR_BG_UNIT = 14
@@ -4168,7 +4183,7 @@ def main() -> int:
                ".global chardef_atk, chardef_def, chardef_agi, chardef_mag\n"
                ".global chardef_res, chardef_lck\n"
                ".global chardef_eq_wep, chardef_eq_arm, chardef_eq_acc\n"
-               ".global chardef_sprite, chardef_name\n")
+               ".global chardef_sprite\n")
     write_if_changed(out / "world_party.inc", _const)
     write_if_changed(out / "world_party_data.inc", _data)
     # SPLIT, like the party include and for the same reason: battle_entry.s

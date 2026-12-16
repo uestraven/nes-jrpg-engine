@@ -665,6 +665,17 @@ BT_ANIM_FRAMES      = 32
 ; requires. 48 frames is about four fifths of a second at 60 Hz.
 BT_READ_FRAMES      = 48
 
+; **THE DAMAGE REACTION'S SPAN, BPI-001-B.** §4 requires hurt be TRANSIENT and
+; restore the correct persistent state afterward, so it is a countdown rather
+; than a state: `bt_hurt_tick` arms `anm_timer` with this and re-derives the
+; resting pose when it reaches zero. 20 frames is about a third of a second --
+; long enough to read as a flinch and short enough that it cannot be mistaken
+; for a persistent condition, which WEAK and KO are.
+;
+; It reuses `anm_timer`, one of the three overlay bytes `combat_sched.s`
+; records as reserved and unused, so the reaction costs NO new RAM.
+BT_HURT_FRAMES      = 20
+
 ; bt_mark holds an enemy index, or this when no mark is shown.
 BT_NO_MARK          = $FF
 
@@ -721,7 +732,27 @@ BT_STATUS_COL       = 15        ; party status, cols 15..31
 ; 14 and column 31, so its interior is columns 15-30 -- SIXTEEN columns --
 ; carrying a name, HP and MP.
 ;
-;   15..22  name (8)      23..26  HP (4)      27..30  MP (4)
+;   14..22  name (9)      23..26  HP (4)      27..30  MP (4)
+;
+; **BPI-001-D WIDENED THE NAME TO NINE BY MOVING THE PANEL BORDER, NOT BY
+; TAKING A DIGIT.** §6 asks for CELESTINA -- nine characters -- with the HP
+; and MP capacities preserved and no truncation, and sixteen interior columns
+; cannot hold 9 + 4 + 4. The columns came from the COMMAND panel, which was
+; measured rather than assumed: it occupies columns 0..13, its interior is
+; 1..12, and the menu uses 1..7 -- a cursor plus a six-character label, the
+; widest being ATTACK and DEFEND. Five interior columns were slack. Moving
+; the boundary one column left makes the command panel 0..12 (interior 1..11,
+; four still spare, every label intact) and the status panel 13..31, whose
+; interior 14..30 is SEVENTEEN columns.
+;
+; HP and MP did not move: their columns are still 23..26 and 27..30. Only the
+; name's start and width changed, which is the smallest edit that reaches
+; nine.
+;
+; The whole row band 22..29 is background palette 3 in both environments, so
+; moving a border within it changes no attribute byte -- the alignment
+; requirement §6 preserves is unaffected by construction rather than by
+; inspection.
 ;
 ; **EIGHT CHARACTERS OF NAME, AND RIGHT-ALIGNED FIGURES ARE WHAT PAID FOR
 ; IT.** 020-C spent two columns on spaces between the fields and could
@@ -736,8 +767,8 @@ BT_STATUS_COL       = 15        ; party status, cols 15..31
 ; maximum HP or MP exceeds 9999 -- a value too wide for its field renders
 ; WRONG rather than clipping. That is the one remaining reduction against
 ; party state's 16-bit range and it is reported, not hidden.
-BT_PANEL_NAME_COL   = 15
-BT_PANEL_NAME_MAX   = 8
+BT_PANEL_NAME_COL   = 14
+BT_PANEL_NAME_MAX   = 9
 BT_PANEL_HP_COL     = 23
 BT_PANEL_MP_COL     = 27
 BT_PANEL_DIGITS     = 4

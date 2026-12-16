@@ -377,22 +377,26 @@ done:   rts
         lda #BT_MSG_ROWS
         jsr bt_box
 
-        ; ---- the command panel, rows 22..29, columns 0..13 ----
+        ; ---- the command panel, rows 22..29, columns 0..12 ----
+        ; ONE COLUMN NARROWER SINCE BPI-001-D. Its interior is 1..11 and the
+        ; menu needs 1..7, so four interior columns remain spare; the column
+        ; it gave up is what makes a nine-character name fit beside unchanged
+        ; four-digit HP and MP fields.
         lda #BT_UI_ROW
         sta tmp5
         lda #0
         sta tmp6
-        lda #14
+        lda #13
         sta tmp7
         lda #8
         jsr bt_box
 
-        ; ---- the party status panel, rows 22..29, columns 14..31 ----
+        ; ---- the party status panel, rows 22..29, columns 13..31 ----
         lda #BT_UI_ROW
         sta tmp5
-        lda #14
+        lda #13
         sta tmp6
-        lda #18
+        lda #19
         sta tmp7
         lda #8
         jmp bt_box
@@ -2129,6 +2133,173 @@ common:
 .endproc
 
 ; -----------------------------------------------------------------------------
+; bt_enemies_alive -- carry SET if any enemy is still LIVE and ALIVE.
+;
+; Derived from `cb_flags` alone. **IT DOES NOT WRITE `cb_outcome` AND MUST
+; NOT**: BPI-001-B asks for a victory PRESENTATION, and §4 forbids
+; fabricating a combat outcome. `cb_outcome` is the outcome MECHANIC's byte,
+; no mechanic exists, and `world-combat` asserts it stays zero -- so the pose
+; is produced from the condition while the mechanic remains unwritten.
+;
+; Clobbers A and Y. PRESERVES X, because both callers keep a slot there.
+; -----------------------------------------------------------------------------
+.proc bt_enemies_alive
+        ldy #CB_ENEMY_MAX - 1
+:       lda cb_flags + CB_ENEMY_BASE, y
+        and #(CB_F_LIVE | CB_F_ALIVE)
+        cmp #(CB_F_LIVE | CB_F_ALIVE)
+        beq alive
+        dey
+        bpl :-
+        clc
+        rts
+alive:
+        sec
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_pose_rest -- the pose party slot X is DISPLAYED in at rest. -> A
+;
+; **DERIVED, NEVER STORED.** A stored "current presentation state" byte would
+; need an invalidation point for every event that changes HP or liveness, and
+; this project already paid for that shape once: `ent_count`, a stored
+; population that let a prefix bound skip occupied slots. Deriving it makes a
+; stale persistent pose unrepresentable, and costs no RAM.
+;
+; THE PRIORITY, which §4 fixes and which this is the ONE definition of:
+;
+;     KO  >  VICTORY  >  WEAK  >  idle (breathing)
+;
+; KO over everything, because §4 requires it override idle, movement and
+; weakened alike -- a knocked-out member is knocked out whatever its HP reads.
+; VICTORY over WEAK because a survivor at 10% HP has still won; KO over
+; VICTORY because the fallen do not salute.
+;
+; THE WEAK THRESHOLD IS 25% OF MAXIMUM AND IS DISPLAY-ONLY. §4 proposes it in
+; the absence of an approved one and forbids a gameplay modifier, so it is
+; read HERE and nowhere else: nothing in resolution, accuracy, damage or
+; scheduling consults it. The maximum comes from `pty_hpmax_*`, which M2-C
+; already stores, so no new state is introduced -- and the compare is 16-bit
+; because a character's maximum may exceed 255.
+;
+; X = party slot. Returns the pose in A. Clobbers A, Y, tmp4 and tmp5;
+; PRESERVES X.
+; -----------------------------------------------------------------------------
+.proc bt_pose_rest
+        lda cb_flags, x             ; party members are combatants 0..PTY_MAX-1
+        and #CB_F_LIVE
+        beq idle                    ; an empty slot draws nothing anyway
+        lda cb_flags, x
+        and #CB_F_ALIVE
+        beq ko
+        jsr bt_enemies_alive
+        bcc victory
+        ; ---- WEAK: current HP <= maximum / 4 ----
+        lda pty_hpmax_hi, x
+        lsr a
+        sta tmp4
+        lda pty_hpmax_lo, x
+        ror a
+        sta tmp5                    ; maximum >> 1
+        lsr tmp4
+        ror tmp5                    ; maximum >> 2
+        lda cb_hp_hi, x
+        cmp tmp4
+        bcc weak                    ; high byte already below the threshold
+        bne idle                    ; high byte above it
+        lda cb_hp_lo, x
+        cmp tmp5
+        beq weak                    ; exactly at the threshold counts as weak
+        bcc weak
+idle:
+        lda frame_count
+        and #$10
+        beq idle_a
+        lda #BT_POSE_IDLE_B
+        rts
+idle_a:
+        lda #BT_POSE_IDLE_A
+        rts
+ko:
+        lda #BT_POSE_KO
+        rts
+victory:
+        lda #BT_POSE_VICTORY
+        rts
+weak:
+        lda #BT_POSE_WEAK
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_hurt_tick -- produce and expire the transient damage reaction.
+;
+; §4: "Hurt must be transient and restore the correct persistent state
+; afterward" and "Missed attacks must not trigger damage reactions."
+;
+; THE PRODUCER IS A CONFIRMED DAMAGING HIT ON A PARTY MEMBER, read from the
+; resolver's own published outcome: AF_APPLIED set -- the resolver applied
+; magnitude -- and AF_MISSED clear. A miss sets AF_MISSED and never
+; AF_APPLIED, so a missed attack cannot reach the reaction at all; that is
+; not a separate test but a property of the flags.
+;
+; IT IS AN EDGE, NOT A LEVEL. AF_APPLIED stays set for the rest of the action,
+; so reacting to the level would re-arm the reaction every frame and it would
+; never expire. `anm_kind` latches "this action's reaction has been shown"
+; and is released when `act_stage` returns to IDLE, so one action produces
+; exactly one reaction.
+;
+; NO NEW RAM: `anm_stage`, `anm_timer` and `anm_kind` are three bytes of the
+; M2-F.1 overlay that `combat_sched.s` records as reserved and unused.
+;   anm_kind   0 = no reaction shown for the action in flight, 1 = shown
+;   anm_stage  the party slot the reaction is being shown on
+;   anm_timer  frames remaining
+;
+; Clobbers A, X and Y.
+; -----------------------------------------------------------------------------
+.proc bt_hurt_tick
+        ; ---- expire first, so a reaction lasts its full span ----
+        lda anm_timer
+        beq arm
+        dec anm_timer
+        bne arm
+        ldx anm_stage
+        cpx #PTY_MAX
+        bcs arm
+        jsr bt_pose_rest            ; RESTORE THE PERSISTENT STATE, not idle
+        sta bt_pose, x
+arm:
+        ; ---- release the latch when the action is over ----
+        lda act_stage
+        bne live_action
+        lda #0
+        sta anm_kind
+        rts
+live_action:
+        lda anm_kind
+        bne done                    ; already shown for this action
+        lda act_flags
+        and #AF_APPLIED
+        beq done                    ; nothing applied yet
+        lda act_flags
+        and #AF_MISSED
+        bne done                    ; a miss produces no reaction
+        ldx act_target
+        cpx #PTY_MAX
+        bcs done                    ; the victim is an enemy; no artwork moves
+        lda #BT_POSE_HURT
+        sta bt_pose, x
+        stx anm_stage
+        lda #BT_HURT_FRAMES
+        sta anm_timer
+        lda #1
+        sta anm_kind
+done:
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
 ; bt_begin_anim -- start the demonstration animation.
 ; -----------------------------------------------------------------------------
 .proc bt_begin_anim
@@ -2183,31 +2354,54 @@ anim_refuse:
         jsr bt_message
         jsr bt_menu_dirty
 breathe:
-        lda frame_count
-        and #$10
-        beq idle_a
-        lda #BT_POSE_IDLE_B
-        jmp set_idle
-idle_a: lda #BT_POSE_IDLE_A
-set_idle:
+        ; ---- BPI-001-B: THE RESTING POSE IS DERIVED, PER SLOT ----
+        ; This used to compute ONE idle pose for the whole party and store it
+        ; into any slot already showing an idle pose. That is now
+        ; `bt_pose_rest` evaluated per slot, so KO, VICTORY and WEAK reach the
+        ; screen through the same path the breathing always used -- and
+        ; because it is DERIVED, a member whose HP or liveness changed while
+        ; another member was acting is displayed correctly on the next frame
+        ; with nothing to invalidate.
+        ;
+        ; THE REFRESH SET IS THE PERSISTENT POSES, NOT JUST THE IDLES. A slot
+        ; showing WALK, ATTACK, CAST, DEFEND or HURT is mid-action and must be
+        ; left alone; a slot showing an idle, WEAK, VICTORY or KO is at rest
+        ; and is re-derived. Leaving WEAK and KO out of the refresh set would
+        ; freeze a member in the pose it had when its HP last changed.
         ldx #0
-:       ldy bt_pose, x
+rest_loop:
+        ldy bt_pose, x
         cpy #BT_POSE_IDLE_A
-        beq store
+        beq refresh
         cpy #BT_POSE_IDLE_B
-        bne skip
-store:  sta bt_pose, x
-skip:   inx
+        beq refresh
+        cpy #BT_POSE_WEAK
+        beq refresh
+        cpy #BT_POSE_VICTORY
+        beq refresh
+        cpy #BT_POSE_KO
+        beq refresh
+        jmp rest_next
+refresh:
+        jsr bt_pose_rest
+        sta bt_pose, x
+rest_next:
+        inx
         cpx #PTY_MAX
-        bne :-
-        rts
+        bne rest_loop
+        jmp bt_hurt_tick
 
 running:
         dec bt_timer
         bne moving
-        ; ---- done: everyone back to idle, back to the menu ----
+        ; ---- done: everyone back to their RESTING pose, back to the menu ----
+        ; **NOT AN UNCONDITIONAL IDLE_A ANY MORE, AND THAT IS WHAT MAKES HURT
+        ; TRANSIENT AND KO PERSISTENT.** §4 requires hurt restore "the correct
+        ; persistent state afterward" and KO to override idle; writing IDLE_A
+        ; to all four here would have stood a knocked-out member back up at
+        ; the end of every action.
         ldx #0
-:       lda #BT_POSE_IDLE_A
+:       jsr bt_pose_rest
         sta bt_pose, x
         inx
         cpx #PTY_MAX
@@ -2269,6 +2463,60 @@ running:
         rts
 
 moving:
+        ; ---- BPI-001-C: THE ACTING POSE IS SEQUENCED, NOT HELD ----
+        ; §5 replaces the static pose displacement with a state-driven
+        ; sequence and names six stages. They are derived from `bt_timer`, the
+        ; same countdown the displacement triangle already uses, so the
+        ; sequence and the movement cannot drift apart and no new state is
+        ; introduced. On BT_ANIM_FRAMES = 32, counting DOWN:
+        ;
+        ;   t = 32        READY        the frame the action is confirmed on
+        ;   t = 31..25    ADVANCE      walking out, displacement rising
+        ;   t = 24..17    STRIKE       the blow, at and around peak reach
+        ;   t = 16..9     RECOVERY     the follow-through, still committed
+        ;   t =  8..1     RETURN       walking back, displacement falling
+        ;   t =  0        RESTORATION  `running:` writes bt_pose_rest
+        ;
+        ; STRIKE AND RECOVERY SHARE THE ATTACK ARTWORK, which is all the
+        ; approved ten-pose contract provides -- §5 says use the existing
+        ; allocation and forbids additional frames, and the CH002-B notes
+        ; record that separate windup and recovery artwork would expand the
+        ; pose table and needs authorisation. What changes is that the travel
+        ; is now WALK rather than the strike pose held across it.
+        ;
+        ; **IT CHANGES NOTHING BUT THE DISPLAYED POSE.** The timer, the
+        ; triangle, the resolution, the damage, the turn consumption and the
+        ; reading hold are untouched; this arm writes `bt_pose` and nothing
+        ; else, so an action cannot resolve twice or resolve differently.
+        lda bt_cmd
+        cmp #BT_CMD_DEFEND
+        beq pose_done               ; the guard is held; it is not a move
+        ldx bt_actor
+        cpx #PTY_MAX
+        bcs pose_done
+        lda bt_timer
+        cmp #(BT_ANIM_FRAMES - BT_ANIM_FRAMES / 4)
+        bcs travelling              ; READY and ADVANCE
+        cmp #(BT_ANIM_FRAMES / 4)
+        bcc travelling              ; RETURN
+        ; ---- STRIKE and RECOVERY: the action's own pose ----
+        ; ATTACK strikes; MAGIC, SKILL and ITEM present a cast. §5 asks that
+        ; casting and item presentation be evaluated separately from a
+        ; physical attack, and this is where they differ -- the travel is the
+        ; same walk for both.
+        lda bt_cmd
+        cmp #BT_CMD_ATTACK
+        bne casting
+        lda #BT_POSE_ATTACK
+        jmp store_pose
+casting:
+        lda #BT_POSE_CAST
+        jmp store_pose
+travelling:
+        lda #BT_POSE_WALK
+store_pose:
+        sta bt_pose, x
+pose_done:
         ; ADVANCE then RETURN -- §7's "basic advance and return movement".
         ; The first half of the timer moves the actor toward the enemies and
         ; the second half brings it back, so the offset is a triangle.

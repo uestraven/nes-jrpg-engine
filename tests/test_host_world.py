@@ -5947,9 +5947,15 @@ class HostBattlePanelMirror(unittest.TestCase):
         """Sixteen columns, and the arithmetic is what restored the
         eight-character roster-name contract 020-D §2 asked about."""
         rom = self.rom_constants()
+        # **SEVENTEEN SINCE BPI-001-D, AND THE COLUMN CAME FROM THE COMMAND
+        # PANEL.** §6 required CELESTINA in full -- nine characters -- with
+        # the figures' capacities preserved, which sixteen cannot hold. The
+        # command panel's interior was 1..12 with the menu using 1..7, so its
+        # border moved from 14 to 13 and the status panel's interior became
+        # 14..30. The figures did not move: HP is still 23..26 and MP 27..30.
         width = (rom["BT_PANEL_NAME_MAX"] + 2 * rom["BT_PANEL_DIGITS"])
-        self.assertEqual(width, 16,
-                         f"the fields span {width} of the panel's sixteen "
+        self.assertEqual(width, 17,
+                         f"the fields span {width} of the panel's seventeen "
                          f"interior columns")
         self.assertEqual(rom["BT_PANEL_HP_COL"],
                          rom["BT_PANEL_NAME_COL"] + rom["BT_PANEL_NAME_MAX"])
@@ -6266,9 +6272,14 @@ class HostBattleActiveCharacter(unittest.TestCase):
                     "the UI palette's backdrop or text colour changed")
 
     def test_an_actor_change_redraws_only_the_names(self):
-        """48 bytes lands in the frame of the press; asking for the menu too
-        is 114 and would cost the highlight a frame for nothing, because the
-        column's content does not depend on the actor."""
+        """**52 BYTES SINCE BPI-001-D, AND STILL INSIDE THE BUDGET.** It was
+        48 while the name field was eight; nine characters make it
+        4 * (9 + 4) = 52 of the 84 `Q_BUDGET_WORLD` affords, so the write
+        still lands whole in the frame of the press -- `stream_queue_bytes`
+        refuses a command whole, so a figure over budget would not appear at
+        all rather than appear truncated. Asking for the menu column too is
+        52 + 66 = 118 and would cost the highlight a frame for nothing,
+        because the column's content does not depend on the actor."""
         body = self.SRC.read_text()
         at = body.index("jsr bt_next_actor")
         after = body[at:at + 600]
@@ -6277,7 +6288,12 @@ class HostBattleActiveCharacter(unittest.TestCase):
                          if "rts" in after else after,
                          "an actor change also redraws the menu column, which "
                          "delays the highlight by a frame")
-        self.assertEqual(support.PTY_MAX * (support.BT_PANEL_NAME_MAX + 4), 48)
+        cost = support.PTY_MAX * (support.BT_PANEL_NAME_MAX + 4)
+        self.assertEqual(cost, 52)
+        self.assertLessEqual(cost, 84,
+                             f"the four names cost {cost} queue bytes, over "
+                             f"Q_BUDGET_WORLD -- the write would be refused "
+                             f"whole and no name would appear")
 
 
 class HostBattleResonanceMark(unittest.TestCase):
@@ -7641,7 +7657,15 @@ class HostCombatBankDiscipline(unittest.TestCase):
     #: equality below is kept as an equality rather than relaxed to a bound,
     #: for the same reason it was one before -- a `<=` would let a further
     #: byte be taken silently, and there is now no remainder to take it from.
-    BANK63_CUMULATIVE_CEILING = 83
+    #: **BPI-001-D RETURNED 28 OF THE 83 AND THE DRAW IS NOW 55.** Widening
+    #: the panel's name field grew BOTH character-name tables and took the
+    #: bank 8 bytes past its ceiling, which §7 forbids outright -- so the
+    #: space-padded `chardef_name` table, read by NOTHING since M2-C, was
+    #: removed and paid for the widening several times over. The equality
+    #: below stays an equality for the reason it always was: a `<=` would let
+    #: a further byte be taken silently.
+    BANK63_CUMULATIVE_CEILING = 55
+    BANK63_TOTAL_AUTHORISED_HISTORIC = 83
     BANK63_RATIFIED_INCREMENT = 15
     #: 023-D §5's authorisation, spent in full -- and **RATIFIED BY
     #: HEADQUARTERS**: 83/83 consumed, zero authorised capacity remaining, the
@@ -8331,7 +8355,7 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     BANK63_BASELINE = 4227
     BANK63_CEILING_M2F1 = 4295
     BANK63_CEILING = 4310
-    BANK63_TOTAL_AUTHORISED = 83
+    BANK63_TOTAL_AUTHORISED = 55
 
     @classmethod
     def setUpClass(cls):

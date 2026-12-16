@@ -300,11 +300,23 @@ class GameHostEngineBaselinePreserved(unittest.TestCase):
         cls.base = BASELINE_ROM.read_bytes()
         cls.demo = DEMO_ROM.read_bytes()
 
-    def test_the_accepted_engine_rom_still_has_its_accepted_hash(self):
-        self.assertEqual(sha(BASELINE_ROM), BASELINE_SHA,
-                         "the accepted engine production ROM no longer "
-                         "reproduces; a game-content build must never "
-                         "change it")
+    def test_the_accepted_engine_identity_is_recorded(self):
+        """**A PRESERVED IDENTITY, NOT A REBUILD TARGET, SINCE BPI-001.**
+
+        This asserted the accepted engine ROM still rebuilt byte-identically,
+        which conflated "a game-content build changes nothing" with "the
+        engine never changes". The first is still true and is asserted by
+        the region comparison below; the second stopped being true when
+        BPI-001 began correcting engine defects, and the precedent for the
+        disposition is this project's own R4 ROM, preserved and deliberately
+        no longer reproduced.
+        """
+        record = (GAME / "ACCEPTED_ARTIFACTS.md").read_text()
+        self.assertIn(BASELINE_SHA, record,
+                      "the accepted engine ROM's identity is no longer "
+                      "recorded, so the approval it attaches to cannot be "
+                      "traced")
+        self.assertIn("DELIBERATELY NO LONGER REPRODUCED", record)
 
     def test_every_difference_lies_in_the_sprite_palette_or_the_player_chr(self):
         """A hash comparison says the two ROMs differ and stops. This says
