@@ -358,6 +358,37 @@ linker map and the built CHR image, not declared.
 | bank 6 (battle resources) | 3,365 | **3,417** | +52 |
 | CHR | 262,144 | 262,144 | **byte-identical** |
 
+### M2-F.3, the accepted production candidate `9484ba8f…`
+
+Core action resolution is production code, not a fixture. Measured from the
+integrated `main` at `e54e071`.
+
+| resource | at M2-F.1 | **M2-F.3 accepted** | delta | ceiling |
+|---|--:|--:|--:|---|
+| ZEROPAGE | 166 | **166** | — | — |
+| BSS | 694 | **694** | — | — |
+| reservation draw | 105 of 124 | **105 of 124** | — | 124 |
+| protected surplus | 13 | **13** | untouched | must stay 13 |
+| **bank 63 (fixed)** | 4,290 | **4,310** | **+20** | **RATIFIED AT 83/83, ZERO REMAINING** |
+| bank 4 (battle code) | 2,663 | **2,865** | +202 | 2,908 — 43 free |
+| bank 5 (combat) | 530 | **2,931** | **+2,401** | 3,412 — 481 free |
+| bank 6 (battle resources) | 3,417 | **3,408** | **−9** | 0 growth authorised |
+| CHR | 262,144 | 262,144 | **byte-identical** | 0 growth |
+| combat overlay | 235 of 288 | **235 of 288** | — | 235 |
+| new permanent RAM | — | **0** | — | 0 |
+
+> **BANK 63 IS THE BINDING CONSTRAINT NOW, AND IT IS CLOSED.** Headquarters
+> ratified 83/83 consumed with **zero authorised capacity remaining**: the
+> five-byte remainder 022-E.2 left unratified was authorised by 023-D §5,
+> spent on the resolution-priority dispatch, and is **not available for
+> engineering use**. Any further NET growth in bank 63 requires explicit
+> Headquarters authorisation; additional functionality must otherwise fit
+> inside the existing allocation by optimisation or authorised relocation.
+>
+> Bank 5 is where the resolver lives and has 481 bytes left. Bank 4 has 43 --
+> small enough that 023-D.1 put a six-byte message clear in bank 5 rather than
+> bank 4, since `wtext` is in the fixed bank and reachable from either.
+
 **ZERO NEW PERMANENT RAM.** The 235-byte combatant model is 62 `=` aliases
 over the M2-E scene overlay; the only permanent bytes M2-F.1 uses are the
 eight `pty_res`/`pty_lck` bytes drawn in 022-C.2 under the §8 authorisation.
