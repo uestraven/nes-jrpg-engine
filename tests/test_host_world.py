@@ -5942,7 +5942,10 @@ class HostBattleTimingMirror(unittest.TestCase):
     def inc_constants(self):
         text = self.INC.read_text()
         out = {}
-        for m in re.finditer(r"^(BT_\w+)\s*=\s*(\d+)\s*$", text, re.M):
+        # `CBV_*` as well as `BT_*`: 024-E-R2 added the combatant model's
+        # size to the mirrored set, and it is not spelled `BT_`.
+        for m in re.finditer(r"^((?:BT|CBV)_\w+)\s*=\s*(\d+)\s*$",
+                             text, re.M):
             out[m.group(1)] = int(m.group(2))
         return out
 
@@ -6011,7 +6014,15 @@ class HostBattleTimingMirror(unittest.TestCase):
         checked = 0
         for path in sorted(harness.glob("*.lua")):
             text = path.read_text()
-            for name in ("BT_ANIM_FRAMES", "BT_ADV_PIXELS"):
+            # **`CBV_SIZE` JOINED THE LIST IN 024-E-R2, AND IT HAD ALREADY
+            # DRIFTED.** `qualify_world_combat.lua` snapshots the combatant
+            # model byte by byte and compares it across an environment change;
+            # with the literal left at 235 it would have compared every byte
+            # the preservation claim cares about EXCEPT the three the enemy
+            # animation writes. A stale size does not crash a harness -- it
+            # quietly shortens the thing being proved.
+            for name in ("BT_ANIM_FRAMES", "BT_ADV_PIXELS", "BT_HURT_FRAMES",
+                         "BT_READ_FRAMES", "CBV_SIZE"):
                 for m in re.finditer(rf"^local {name}\s*=\s*(\d+)\s*$",
                                      text, re.M):
                     checked += 1

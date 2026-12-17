@@ -133,6 +133,11 @@ def main():
 
     s = cls()
     s.enter_battle()
+
+    def alive(slot):
+        f = s.u8("cb_flags", slot)
+        return bool(f & 0x01) and bool(f & 0x04)
+
     landed = collections.Counter()
     crits = collections.Counter()
     missed = collections.Counter()
@@ -143,7 +148,35 @@ def main():
     prev_stage = s.u8("act_stage")
     cur = None
 
+    stalls = 0
+    reentries = 0
+    idle = 0
     while frames < a.frames and actions < a.actions:
+        # ---- A WIPED PARTY CANNOT ACT, AND THERE IS NO DEFEAT HANDLING ----
+        # **THE FIRST VERSION OF THIS TOOL IDLED FOR AN HOUR BECAUSE OF IT.**
+        # The party takes damage, nothing heals it, and victory/defeat is
+        # deferred to M2-F.7 -- so once every member is incapacitated the
+        # scheduler has no eligible party actor, the loop presses nothing and
+        # the frame cap is spent on an empty battle.
+        #
+        # Leaving and re-entering is the AUTHENTIC remedy: `init_party` reads
+        # the PERSISTENT `pty_*` state, which no battle writes back, so a
+        # fresh battle starts at full HP. Two gestures, no memory injection,
+        # and the re-entry count is reported because a run that spent itself
+        # restarting is a different result from one that did not.
+        if not any(alive(i) for i in range(PTY_MAX)):
+            s.chord(support.BUTTON_START)           # leave
+            for _ in range(240):
+                s.nes.run_frames(1)
+                frames += 1
+                if not s.in_battle():
+                    break
+            s.enter_battle()
+            reentries += 1
+            cur = None
+            prev_stage = s.u8("act_stage")
+            continue
+
         # Every party action is a controller press; enemy actions are
         # whatever the scheduler's initiative produces.
         if (s.u8("act_actor") != CB_EMPTY
@@ -190,7 +223,8 @@ def main():
             cur = None
         prev_stage = stage
 
-    print(f"frames run: {frames}, actions completed: {actions}")
+    print(f"frames run: {frames}, actions completed: {actions}, "
+          f"battles re-entered after a party wipe: {reentries}")
     print()
     print(f"{'attacker':12s} {'landed':>7s} {'missed':>7s} {'critical':>9s} "
           f"{'observed':>9s} {'expected':>9s}")

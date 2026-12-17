@@ -44,7 +44,13 @@ local CB_EMPTY, CB_NO_MARK = 0xFF, 0xFF
 local CB_F_LIVE, CB_F_ENEMY, CB_F_ALIVE = 0x01, 0x02, 0x04
 local CB_F_DEFEND, CB_F_ACTED, CB_F_FLED, CB_F_REVIVED = 0x08, 0x10, 0x20, 0x80
 local PTY_MAX, PTY_EMPTY = 4, 0xFF
-local CBV_SIZE = 235
+-- **238 SINCE 024-E-R2, NOT 235.** The enemy animation drew three of the
+-- overlay's fifty-three spare bytes for its resumable paint cursor, and this
+-- snapshot must cover the whole model: reading 235 would compare every byte
+-- the environment-change test cares about EXCEPT the three the animation
+-- writes, which is the one place a preservation claim could be wrong and
+-- unnoticed. `HostCombatOverlayLedger` pins the figure on the host side.
+local CBV_SIZE = 238
 
 local BT_PHASE_OFF, BT_PHASE_MENU = 0, 2
 local BT_PHASE_TARGET, BT_PHASE_ANIM = 4, 5
