@@ -578,7 +578,56 @@ frame knows what to re-measure.
 
 ---
 
-## 13. What is NOT in this revision
+## 13. Recorded limitations
+
+Each is measured, none is a defect, and none is proposed for correction here.
+
+1. **The weak pose is hard to read, and it is an ARTWORK finding.** The engine
+   selects it correctly (six of six); the frame is the idle frame translated
+   down three rows. Returned to the artwork workstream — 16×24, six native
+   tiles, the approved palette, pose index 7, costume consistency, Executive
+   artistic approval. §10.
+2. **A defeated formation stalls the battle.** Victory is deferred, so the
+   scheduler has no eligible combatant — 2,048 of 4,000 frames with every
+   enemy dead. START from the command menu leaves; re-entry restores a full
+   formation and the party's full HP. §11.2.
+3. **START is ignored during playback.** `cb_diag_request` acts only while
+   `bt_phase` is MENU. Documented behaviour, now also in the revalidation
+   notes so a playtester does not read it as a hang.
+4. **The WARDEN and the COLOSSUS show one half-painted frame at each blink
+   edge.** Their artwork exceeds the 84-byte queue budget (92 and 134 to
+   repaint), so the paint resumes. Both are single-enemy formations, so no
+   neighbour can be disturbed. §5.2.
+5. **The paint's completion re-reads `bt_enemy_want` rather than capturing
+   it.** Safe at the measured rates, not unconditionally. §12a.
+6. **The enemy paint's empty-frame gate is defence in depth whose necessity is
+   not demonstrated.** Removing it changed nothing across 10 events; retained
+   with that measurement recorded. §8.
+7. **WREN is deliberately the roster's outlier** (level 9, 999 HP, attack 40),
+   so demonstration combat ends quickly. Authored content, not a balance
+   decision; no balance parameter is touched.
+
+---
+
+## 14. What is NOT in this revision
 
 No victory, defeat, rewards, persistence or new mechanics. No merge, tag or
-publication. **Bank 4's 147-byte overage needs Headquarters' ratification.**
+publication.
+
+### The one thing that needs Headquarters
+
+> **Bank 4 stands at 3,567 of 8,192 — 147 bytes over the ~3,420 the
+> consolidated request estimated, and 237 over the ~3,330 originally granted.**
+
+It is an **authorisation question, not a capacity one**: the bank is
+switchable, 4,625 bytes remain unused, and no other claimant exists. The
+estimate was made before the painter was written and the painter is 348 bytes,
+of which the resumable walk and the two source paths are most. **31 bytes were
+recovered first**, as §6 requires — 19 of them because a host test written for
+this revision caught a duplicate `row * 32` shift chain within a second of
+being written, and 4 with a range test the `act_actor` correction made
+redundant.
+
+Nothing further is requested. The figure is stated in `config/engine-demo.json`
+alongside the measurement, so a reader who sees 3,567 also sees what it bought
+and what was given back first.
