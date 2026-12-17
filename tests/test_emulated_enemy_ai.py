@@ -29,6 +29,8 @@ class _Enemy(unittest.TestCase):
     def setUp(self):
         self.s = support.BattleSession()
         self.s.enter_battle()
+        # `set_selection`, borrowed by the behaviour-class tests, reads this.
+        self.res = support.battle_resources()
 
     def hp(self, slot):
         return (self.s.u8("cb_hp_lo", slot)
@@ -346,3 +348,86 @@ class EmulatedEnemyRngAccounting(_Enemy):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EmulatedEnemyBehaviourClasses(_Enemy):
+    """§5.2: different behaviour configurations, and the bounded fallback.
+
+    **INSTRUMENTED SELECTION, AUTHENTIC BEHAVIOUR.** Reaching formation 3
+    through gestures costs a scene load per step and tells the test nothing;
+    `set_selection`'s mechanism is the inherited one and is labelled
+    instrumented where it is defined. What is measured once the formation is
+    composed is entirely the engine's: the AI reads `cb_ai` and publishes a
+    command with no further intervention.
+    """
+
+    #: The authored classes, from `bt_edef_ai` -- GRUB 1, CRAWLER 2,
+    #: WARDEN 1, COLOSSUS 0. SUPPORT (3) is authored by NOTHING, so it is
+    #: unreachable in this content: a fact about the resource root rather
+    #: than a gap in the runtime, and recorded here so it is not mistaken
+    #: for one.
+    AI_PASSIVE, AI_AGGRESSIVE, AI_CASTER, AI_SUPPORT = 0, 1, 2, 3
+    CMD_ATTACK, CMD_DEFEND = 0, 3
+
+    def observe(self, env, form, frames=2600):
+        """-> {(slot, ai): command} published by enemies in that formation."""
+        from test_emulated_battle import _Battle
+        _Battle.set_selection(self, env, form)
+        seen = {}
+        for _ in range(frames):
+            a = self.s.u8("act_actor")
+            if a != CB_EMPTY and a >= CB_ENEMY_BASE and self.s.u8("act_stage"):
+                seen[(a, self.s.u8("cb_ai", a))] = self.s.u8("act_kind")
+            if (a != CB_EMPTY and a < support.PTY_MAX
+                    and self.s.u8("bt_phase") in (support.BT_PHASE["MENU"],
+                                                  support.BT_PHASE["TARGET"])
+                    and self.s.u8("bt_timer") == 0
+                    and self.s.u8("act_stage") == 0):
+                self.press_party_turn()
+                continue
+            self.s.nes.run_frames(1)
+        return seen
+
+    def test_a_passive_enemy_defends_and_an_aggressive_one_attacks(self):
+        """The variety §5.2 asks for, without a new ability mechanic.
+
+        PASSIVE maps to DEFEND because DEFEND is a REAL implemented action --
+        bank 5 sets the protection flag and the damage pipeline halves
+        incoming damage at step 13 -- so a passive enemy is observably
+        different while every selected action still resolves. Mapping it to
+        MAGIC or ITEM would reach `k_inert` and be a no-effect turn, which is
+        what 024-C1 exists to remove.
+        """
+        seen = self.observe(0, 3)                 # COLOSSUS, authored passive
+        self.assertTrue(seen, "no enemy acted in the passive formation")
+        for (slot, ai), cmd in seen.items():
+            self.assertEqual(ai, self.AI_PASSIVE,
+                             f"formation 3 slot {slot} is class {ai}, so this "
+                             f"test is not observing a passive enemy")
+            self.assertEqual(
+                cmd, self.CMD_DEFEND,
+                f"passive enemy in slot {slot} published command {cmd} "
+                f"rather than DEFEND")
+
+    def test_a_caster_falls_back_to_the_basic_attack(self):
+        """§5.2's bounded fallback, measured rather than asserted.
+
+        No offensive ability resolution exists, so a CASTER must fall back to
+        something that resolves. It falls back to ATTACK rather than to an
+        inert command, which is the whole distinction: an inert fallback would
+        be a no-effect turn wearing a different name.
+        """
+        seen = self.observe(0, 1)                 # MIXED: a caster and two
+        self.assertTrue(seen, "no enemy acted in the mixed formation")
+        casters = {k: v for k, v in seen.items() if k[1] == self.AI_CASTER}
+        self.assertTrue(
+            casters,
+            f"no CASTER acted; the classes observed were "
+            f"{sorted({k[1] for k in seen})} and formation 1's roster should "
+            f"carry one")
+        for (slot, _ai), cmd in casters.items():
+            self.assertEqual(
+                cmd, self.CMD_ATTACK,
+                f"the caster in slot {slot} published command {cmd}; with no "
+                f"ability resolution implemented the bounded fallback is "
+                f"ATTACK")
