@@ -175,13 +175,16 @@ def main():
         if (not any(alive(i) for i in range(PTY_MAX))
                 or not any(alive(CB_ENEMY_BASE + i)
                            for i in range(CB_ENEMY_MAX))):
-            s.chord(support.BUTTON_START)           # leave
-            for _ in range(240):
-                s.nes.run_frames(1)
-                frames += 1
-                if not s.in_battle():
-                    break
+            # **`leave_battle` AND `enter_battle` ARE `support`'s, NOT A
+            # SECOND COPY.** The hand-written version here waited 240 frames
+            # for the phase to clear and then called `enter_battle`
+            # unconditionally, which asserted "already in a battle" -- the
+            # exit also reloads the scene and waits out the fade, and
+            # `leave_battle` is the one definition of that sequence.
+            s.leave_battle()
+            frames += 60
             s.enter_battle()
+            frames += 60
             reentries += 1
             cur = None
             prev_stage = s.u8("act_stage")

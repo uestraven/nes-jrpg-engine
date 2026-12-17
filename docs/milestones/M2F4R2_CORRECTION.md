@@ -471,6 +471,7 @@ enters it.
 | negative controls (024-E-R2's own) | **5 of 6 discriminating, 1 retired with its measurement** |
 | enemy animation, all four formations | 0 neighbour changes, 0 unexpected cells, 0 residue, `wtext_refused` 0, `str_overflow` 0 |
 | weak pose | runtime 6 of 6; artwork returned to its workstream |
+| water vblank margin | **1,308 rendering-enabled writes, 0 outside vblank, minimum 109 cycles** — unmoved from M2-F.3 |
 
 The Mesen sweep covers world-render, world-player, world-sprites,
 world-battle-poses, battle-pose-review, world-scroll, world-seam,
@@ -486,6 +487,14 @@ and `cbv_last` at `$058C`. The size is now pinned against `world.inc` by
 `HostBattleTimingMirror` and the end address is **derived** from the base and
 the size rather than written independently — writing it a second time was the
 same mistake twice.
+
+**The water margin was re-measured because the revision touches bank 4 and
+bank 5 and the rule is to re-measure after anything that could move bank 62 or
+63 code.** Nothing moved — bank 63 is byte-identical at 4,269 — and the margin
+confirms it: 109 cycles, the same figure M2-F.3 recorded, with the binding
+write still synthetic state 9 after a 48-byte queue drain. The escalation
+threshold is 100, so this is inside it by nine cycles and it is a **sampled
+minimum, not an allowance**.
 
 Mid-paint frames per formation, which is the resumable paint made visible:
 
