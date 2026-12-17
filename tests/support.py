@@ -972,6 +972,106 @@ def battlefield_grid(env):
             if ln and not ln.startswith("#") and len(ln) == BT_COLS]
     assert len(rows) >= BT_FIELD_ROWS, f"{path} has {len(rows)} grid rows"
     return rows[:BT_FIELD_ROWS]
+
+
+def _gen_bytes(text, label):
+    """The `.byte` rows following `label:`, up to the next label.
+
+    Trailing `; comments` are stripped, because the generator annotates its
+    count bytes and an unstripped row parses as a ValueError that says
+    nothing about which table it came from.
+    """
+    import re as _re
+    m = _re.search(rf"^{_re.escape(label)}:$", text, _re.M)
+    assert m, f"the generated battle data has no {label}"
+    out = []
+    for line in text[m.end():].splitlines()[1:]:
+        t = line.strip()
+        if not t or t.startswith(";"):
+            continue
+        if not t.startswith(".byte"):
+            break                       # the next label ends the run
+        for v in t[5:].split(";")[0].split(","):
+            out.append(int(v.strip(), 0))
+    return out
+
+
+def battle_scene_tables():
+    """024-E-R2 §B: everything the enemy animation's oracle needs.
+
+    -> (scene, env_tiles, ranges) where
+
+        scene[(env, form)]  the composited (col, row, tile) triples, in the
+                            order the ROM walks them;
+        env_tiles[env]      the battlefield's own nametable, row-major, which
+                            is what a BLANKED cell must hold;
+        ranges[form]        per enemy, (first cell index, cell count).
+
+    **ONE DEFINITION, because `tools/measure_enemy_animation.py` needs the
+    same three.** A second copy of the range arithmetic is exactly the shape
+    this project has been bitten by four times -- the palette oracle,
+    `tile_path`, `bench_labels` and the modulo ladder -- and the range table
+    is the piece a wrong answer would make invisible, because a wrong first
+    cell still classifies every tile it looks at as plausible.
+
+    From the GENERATED include rather than the authored JSON: the subject is
+    where the compiler put each enemy inside the list it also emitted, so
+    there is nothing else to compare the ROM against. The authored expectation
+    is `battle_tile_patterns` and `battlefield_grid`, which other tests use.
+    """
+    import re as _re
+    gen = REPO / "build" / "generated" / "world_battle_data.inc"
+    t = gen.read_text()
+    envs = len(_re.findall(r"^bt_env_tiles_\d+:$", t, _re.M))
+    forms = len(_re.findall(r"^bt_form_cursor_\d+:$", t, _re.M))
+    env_tiles = [_gen_bytes(t, f"bt_env_tiles_{e}") for e in range(envs)]
+    scene = {}
+    for e in range(envs):
+        for f in range(forms):
+            raw = _gen_bytes(t, f"bt_scene_tiles_{e}_{f}")
+            n, body = raw[0], raw[1:]
+            assert len(body) == n * 3, (
+                f"scene {e}/{f} declares {n} cells and carries {len(body)} "
+                f"bytes")
+            scene[(e, f)] = [tuple(body[i:i + 3])
+                             for i in range(0, len(body), 3)]
+    ranges = {}
+    for f in range(forms):
+        raw = _gen_bytes(t, f"bt_form_cursor_{f}")
+        count = raw[0]
+        rng = raw[1 + count * 2:]
+        assert len(rng) == count * 3, (
+            f"formation {f} carries {len(rng)} range bytes for {count} "
+            f"enemies")
+        # The emitted offset is in BYTES from the list's start, the leading
+        # count byte included, so the first cell's index is (offset - 1) / 3.
+        ranges[f] = [(((rng[i] | (rng[i + 1] << 8)) - 1) // 3, rng[i + 2])
+                     for i in range(0, len(rng), 3)]
+    return scene, env_tiles, ranges
+
+
+def battle_enemy_states(session, scene, env_tiles, ranges, env, form):
+    """Per enemy of the loaded formation, what the nametable shows.
+
+    'C' every composited cell is its own tile, 'B' every one holds the
+    battlefield's tile underneath it, '~' a mix -- a paint in progress, which
+    the WARDEN and the COLOSSUS legitimately show for one frame at each edge
+    -- and '?' a tile that is NEITHER, which is what a torn run would leave.
+    """
+    cells = scene[(env, form)]
+    out = []
+    for first, n in ranges[form]:
+        seen = set()
+        for col, row, tile in cells[first:first + n]:
+            got = session.nes.ppu.vram_read(NT_BASE + row * BT_COLS + col)
+            seen.add("C" if got == tile
+                     else "B" if got == env_tiles[env][row * BT_COLS + col]
+                     else "?")
+        out.append("C" if not seen else
+                   "C" if seen == {"C"} else
+                   "B" if seen == {"B"} else
+                   "?" if "?" in seen else "~")
+    return out
 BT_SEP_ROW, BT_MSG_ROW, BT_UI_ROW = 18, 19, 22
 BT_CMD_COL, BT_STATUS_COL = 1, 15
 #: 16 x 24, six native sprites -- the approved battle character size.
@@ -1043,7 +1143,7 @@ CB_STAT_FROM_EDEF = (
 #: The scene overlay, which the model lies inside.
 BOV_BASE_ADDR, BOV_SIZE = 0x04A2, 288
 #: The model's own extent inside it: 235 bytes, 53 spare.
-CBV_SIZE, CBV_SPARE = 235, 53
+CBV_SIZE, CBV_SPARE = 238, 50
 
 
 def enemy_definitions(root=None):

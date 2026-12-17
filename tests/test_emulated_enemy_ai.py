@@ -629,3 +629,237 @@ class EmulatedPanelHpRendering(_Enemy):
             "no enemy miss was observed across 20 actions; at ACC_BASE 90 "
             "that has probability about 0.9**20, so this is a finding rather "
             "than good luck")
+
+
+class EmulatedEnemyArtwork(_Enemy):
+    """024-E-R2 §B and §C2: the acting and struck enemies animate, alone.
+
+    **THE ORACLE IS THE NAMETABLE, AND HERE THAT IS THE RIGHT ONE.** The usual
+    warning in this project is the opposite -- a tile-index oracle cannot see
+    a compositing defect -- but the subject IS the index: the animation
+    replaces one enemy's composited tiles with the battlefield's own and puts
+    them back, and both candidate values for every cell are known at compile
+    time. A rendered-pixel check would add nothing, because a correct index
+    into the wrong pattern is 020-D's defect and not this one, and
+    `EmulatedBattleComposition` already owns that claim.
+
+    Every state is classified per enemy from `support.battle_enemy_states`,
+    which is also what `tools/measure_enemy_animation.py` uses -- one
+    definition, because the range arithmetic is the piece a wrong answer
+    would make invisible.
+    """
+
+    #: ATTACK, not MAGIC. The base class uses MAGIC so enemies survive a long
+    #: census; these tests need damage to APPLY so a reaction is produced.
+    PARTY_COMMAND = 0
+
+    def setUp(self):
+        super().setUp()
+        self.scene, self.env_tiles, self.ranges = support.battle_scene_tables()
+        sel = self.s.u8("bt_sel")
+        self.env, self.form = sel & 0x0F, sel >> 4
+        self.enemies = len(self.ranges[self.form])
+
+    def states(self):
+        return support.battle_enemy_states(
+            self.s, self.scene, self.env_tiles, self.ranges,
+            self.env, self.form)
+
+    def watch(self, frames):
+        """Run, sampling every enemy's artwork state each frame.
+
+        -> (per-enemy list of observed state strings, in order of first
+        appearance, with repeats collapsed).
+        """
+        seen = [[] for _ in range(self.enemies)]
+        for _ in range(frames):
+            self.s.nes.run_frames(1)
+            for i, st in enumerate(self.states()):
+                if not seen[i] or seen[i][-1] != st:
+                    seen[i].append(st)
+        return seen
+
+    # ---------------------------------------------------------------- §C2 --
+    def test_the_struck_enemy_disappears_and_returns(self):
+        """`bt_ehit` finally has a reader, and this is it.
+
+        M2-D recorded "`bt_ehit` is written in three places and never read: no
+        damage reaction renders at all" as a deferral. The producer now names
+        the struck enemy and the consumer blanks its tiles, so the claim is
+        that the artwork LEAVES and COMES BACK -- a test that sampled once
+        would be satisfied by an enemy that never moved, which is the pacer
+        lesson in another costume.
+        """
+        struck = None
+        for _ in range(6):
+            self.press_party_turn()
+            for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES):
+                self.s.nes.run_frames(1)
+                e = self.s.u8("bt_ehit")
+                if e != 0xFF:
+                    struck = e
+                    break
+            if struck is not None:
+                break
+        self.assertIsNotNone(struck, "no party attack ever struck an enemy")
+        seq = self.watch(support.BT_HURT_FRAMES + 8)[struck]
+        self.assertIn("B", seq,
+                      f"enemy {struck} was struck and its artwork never left "
+                      f"the screen: states {seq}")
+        self.assertEqual(seq[-1], "C",
+                         f"enemy {struck} did not come back: states {seq}")
+
+    def test_no_other_enemy_changes_while_one_reacts(self):
+        """§4: other enemies remain visually stable.
+
+        The requirement that made this tile work rather than an attribute
+        tint -- a tint of one enemy's quadrants would recolour the terrain
+        inside its own bounding box, and a CHR swap would move every enemy
+        sharing a composited pattern.
+        """
+        if self.enemies < 2:
+            self.skipTest("a single-enemy formation has no neighbour")
+        struck = None
+        for _ in range(6):
+            self.press_party_turn()
+            for _ in range(support.BT_ANIM_FRAMES):
+                self.s.nes.run_frames(1)
+                if self.s.u8("bt_ehit") != 0xFF:
+                    struck = self.s.u8("bt_ehit")
+                    break
+            if struck is not None:
+                break
+        self.assertIsNotNone(struck, "no party attack ever struck an enemy")
+        seen = self.watch(support.BT_HURT_FRAMES + 8)
+        for i, seq in enumerate(seen):
+            if i == struck:
+                continue
+            self.assertEqual(
+                set(seq), {"C"},
+                f"enemy {i} changed to {seq} while enemy {struck} was the "
+                f"one struck")
+
+    # ----------------------------------------------------------------- §B --
+    def test_the_acting_enemy_pulses_during_its_attack(self):
+        """§B: only the ACTING enemy animates, and it animates more than once.
+
+        Counting the absences is what distinguishes the attack cadence from
+        the reaction's, so the count is the assertion rather than the mere
+        presence of a blank frame.
+        """
+        at = self.run_to_enemy_action()
+        self.assertIsNotNone(at, "no enemy ever published an action")
+        actor = self.s.u8("act_actor") - CB_ENEMY_BASE
+        if self.s.u8("act_kind") == support.BT_CMD["DEFEND"]:
+            self.skipTest("this enemy chose DEFEND; a different test owns it")
+        seen = self.watch(support.BT_ANIM_FRAMES)
+        absences = seen[actor].count("B")
+        self.assertGreater(
+            absences, 1,
+            f"the acting enemy {actor} showed {absences} absences during its "
+            f"attack; §4's attack cadence is a repeated pulse and the "
+            f"reaction's single absence must stay distinguishable from it")
+        for i, seq in enumerate(seen):
+            if i == actor:
+                continue
+            self.assertEqual(set(seq), {"C"},
+                             f"enemy {i} changed to {seq} while enemy "
+                             f"{actor} was the one acting")
+
+    def test_a_defending_enemy_does_not_look_like_an_attacker(self):
+        """§4: an enemy's DEFEND must be distinguishable.
+
+        The distinction is that nothing strikes -- a defending creature holds
+        still and the message line names the command. Driven on the COLOSSUS
+        formation, whose definition is the one PASSIVE behaviour class, so a
+        DEFEND is reachable without injecting an action.
+        """
+        # **THE AUTHENTIC GESTURE, NOT AN INJECTED SELECTION.** B HELD + A
+        # SELECT edge is `cb_diag_request`'s formation cycle; the instrumented
+        # `set_selection` lives on a class in `test_emulated_battle`, and
+        # importing a name from that module binds every TestCase in it into
+        # this one, which `gate_runner.py` treats as a FATAL duplicate.
+        for _ in range(8):
+            if (self.s.u8("bt_sel") >> 4) == 3:
+                break
+            self.s.chord(support.BUTTON_B | support.BUTTON_SELECT)
+            self.s.nes.run_frames(40)
+        else:
+            self.skipTest("the formation gesture never reached the COLOSSUS")
+        sel = self.s.u8("bt_sel")
+        self.env, self.form = sel & 0x0F, sel >> 4
+        self.enemies = len(self.ranges[self.form])
+        for _ in range(8):
+            at = self.run_to_enemy_action()
+            if at is None:
+                self.skipTest("no enemy action was reached")
+            if self.s.u8("act_kind") == support.BT_CMD["DEFEND"]:
+                break
+        else:
+            self.skipTest("the passive formation never chose DEFEND")
+        actor = self.s.u8("act_actor") - CB_ENEMY_BASE
+        seen = self.watch(support.BT_ANIM_FRAMES)
+        self.assertEqual(
+            set(seen[actor]), {"C"},
+            f"a DEFENDING enemy showed {seen[actor]}; §4 requires it be "
+            f"distinguishable from an offensive action and the distinction "
+            f"is that its artwork does not leave the screen")
+
+    # ------------------------------------------------------- the invariants
+    def test_no_cell_ever_holds_an_unexpected_tile(self):
+        """A TORN RUN, stated as its own claim.
+
+        `stream_queue_bytes` refuses a command WHOLE, so a run is either
+        written or not -- but a painter that mis-stepped its walker would
+        write SOMETHING somewhere, and the signature would be a cell holding
+        neither its composited tile nor the battlefield's. That is exactly
+        what the scratch collision found during implementation produced: the
+        walker read a tile index as a column and wrote terrain down a
+        +33-stride diagonal.
+        """
+        bad = 0
+        for _ in range(4):
+            self.press_party_turn()
+            for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES):
+                self.s.nes.run_frames(1)
+                bad += self.states().count("?")
+        self.assertEqual(bad, 0,
+                         f"{bad} enemy cells held a tile that is neither "
+                         f"their composite nor the battlefield's")
+
+    def test_the_paint_never_costs_a_text_update_its_place(self):
+        """The queue contract, and why the paint waits for an empty frame.
+
+        A 66-byte menu column or an 84-byte panel refresh is refused WHOLE, so
+        a paint that went first would make the TEXT disappear. `wtext_refused`
+        is the engine's own oracle for that and it must stay at zero.
+        """
+        for _ in range(4):
+            self.press_party_turn()
+            for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES):
+                self.s.nes.run_frames(1)
+        self.assertEqual(self.s.u8("wtext_refused"), 0,
+                         "a battle text update was refused by the budget")
+        self.assertEqual(self.s.u8("wtext_bad"), 0,
+                         "the battle scene made an out-of-range text request")
+        self.assertEqual(self.s.u8("str_overflow"), 0,
+                         "a queued command was refused outright")
+
+    def test_every_enemy_is_composited_again_once_the_action_is_over(self):
+        """No residue. 020-E.1 §4: no unexplained graphic may remain.
+
+        Sampled with `act_stage` back at IDLE and the reading hold expired,
+        which is the only moment at which every enemy must be intact.
+        """
+        for _ in range(4):
+            self.press_party_turn()
+            for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES
+                           + 40):
+                self.s.nes.run_frames(1)
+                if (self.s.u8("act_stage") == 0
+                        and self.s.u8("bt_timer") == 0):
+                    break
+            self.assertEqual(
+                set(self.states()), {"C"},
+                f"an action ended with the enemies showing "
+                f"{self.states()}")

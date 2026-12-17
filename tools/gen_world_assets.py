@@ -2521,6 +2521,11 @@ BT_SPRITE_W, BT_SPRITE_H = 16, 24
 BT_SPRITE_TILES = 6
 #: The battlefield region, in tiles. BATTLE_SCENE.md §4 is the contract.
 BT_COLS, BT_FIELD_ROWS = 32, 18
+#: 024-E-R2 §B repaints one enemy a horizontal RUN at a time and stages the
+#: run's composited tiles through `fade_buf`, which is PALETTE_ENTRIES bytes.
+#: So no enemy may be wider than this, and the check belongs at compile time
+#: rather than as a runtime clamp that would silently truncate a creature.
+BT_RUN_STAGE_BYTES = 32
 #: Palette bands, as tile-row boundaries. Every one is EVEN, so no attribute
 #: quadrant is ever shared between two bands -- a quadrant is 2x2 tiles.
 #: 020-C §4's ARTISTIC SIZE HIERARCHY, in pixels, inclusive. An enemy must
@@ -3382,8 +3387,10 @@ def validate_battle(b: dict, root: pathlib.Path) -> dict:
         grid = env["_grid"]
         for fi, f in enumerate(forms):
             cells, kinds = [], collections.Counter()
+            member_cells = []
             for m in f["members"]:
                 e = m["_enemy"]
+                before = len(cells)
                 for r, trow in enumerate(e["tiles"]):
                     for c, tname in enumerate(trow):
                         col, row = m["col"] + c, m["row"] + r
@@ -3404,8 +3411,10 @@ def validate_battle(b: dict, root: pathlib.Path) -> dict:
                                     bt_composite(tiles[tname],
                                                  b["_opaque_tiles"][under])))
                         cells.append((col, row, key))
+                member_cells.append(len(cells) - before)
             scenes.append({"env": ei, "form": fi, "cells": cells,
                            "kinds": dict(kinds),
+                           "member_cells": member_cells,
                            "keys": list(dict.fromkeys(k for _c, _r, k in cells))})
 
     # ---- pack the scenes into 2 KiB windows ----
@@ -3722,9 +3731,45 @@ def emit_battle_inc(b: dict) -> str:
             # to the LEFT of the enemy, where it pointed away from it.
             cur += [m["col"] * 8 + e["_w"] * 8,
                     m["row"] * 8 + e["_h"] * 4 - 4]
+        # ---- 024-E-R2 §B: WHERE ONE ENEMY'S OWN TILES ARE IN THE SCENE LIST.
+        # The animation blanks and repaints the acting or struck enemy ALONE,
+        # which needs the sub-range of the composited triple list that belongs
+        # to it. The list is built member by member, so the range is
+        # contiguous: a start offset in BYTES past the count byte, and a cell
+        # count.
+        #
+        # **IT IS ENVIRONMENT-INDEPENDENT, AND THAT IS MEASURED HERE RATHER
+        # THAN ASSUMED.** A CLEAR cell is absent from the list, and clearness
+        # is decided by `bt_cell_kind` from the ENEMY artwork alone -- the
+        # terrain underneath changes a cell from opaque to composited, never
+        # to clear. So one table serves every environment, and the assertion
+        # below fails loudly if that ever stops being true.
+        per = [sc["member_cells"] for sc in b["_scenes"] if sc["form"] == i]
+        if any(p != per[0] for p in per):
+            raise AssetError(
+                f"{b['_path']}: {forms[i]['name']}'s per-enemy cell counts "
+                f"differ between environments ({per}); the range table in "
+                f"`bt_form_cursor_{i}` assumes they cannot")
+        # The offset is SIXTEEN BITS and already counts the list's leading
+        # count byte, so the ROM adds it straight to the scene pointer: a
+        # formation's triple list reaches 270 bytes (COLOSSUS, 90 cells), so a
+        # one-byte offset would not reach the last enemy of a large formation
+        # and the extra byte buys a 16-bit multiply and two adds in bank 4.
+        rng, at = [], 1
+        for n in per[0]:
+            rng += [at & 0xFF, at >> 8, n]
+            at += n * 3
+        wide = max((m["_enemy"]["_w"] for m in f["members"]), default=0)
+        if wide > BT_RUN_STAGE_BYTES:
+            raise AssetError(
+                f"{b['_path']}: {forms[i]['name']} has an enemy {wide} tiles "
+                f"wide and 024-E-R2's animation stages one row-run through "
+                f"`fade_buf`, which is {BT_RUN_STAGE_BYTES} bytes")
         L.append(f"bt_form_cursor_{i}:")
         L.append(f"        .byte {len(f['members'])}   ; enemy count")
         L += byte_rows(cur, 16)
+        L.append("        ; per enemy: triple-list offset (16-bit), cells")
+        L += byte_rows(rng, 15)
         L.append(f"bt_form_name_{i}:")
         L.append(f'        .byte "{padded(f["name"])}", 0')
         L.append("")

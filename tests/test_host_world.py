@@ -6383,8 +6383,20 @@ class HostBattleActiveCharacter(unittest.TestCase):
         self.assertIn("sbc bt_adv", comp,
                       "the action playback's advance is gone too, which is "
                       "not what was authorized")
-        self.assertIn("cpx bt_actor", comp,
+        # **024-E-R2 A2 MOVED THE KEY FROM `bt_actor` TO `act_actor`, AND THE
+        # OBLIGATION IS UNCHANGED.** `bt_actor` now means "which NAME is
+        # highlighted" and A2 clears it to CB_EMPTY whenever a party actor
+        # does not own an interactive turn -- which includes every frame of a
+        # playback. Keying the advance on it therefore stopped displacing
+        # anybody: measured, the acting member held one pose for the whole
+        # animation and never moved. `act_actor` is the combatant the
+        # resolver is resolving for and is CB_EMPTY outside a turn, so the
+        # single comparison still names the acting member and nobody else.
+        self.assertIn("cpx act_actor", comp,
                       "the advance is no longer keyed on the acting member")
+        self.assertNotIn("cpx bt_actor", comp,
+                         "the advance is keyed on the HIGHLIGHT variable, "
+                         "which A2 clears during every playback")
 
     def test_the_highlight_is_a_glyph_set_and_not_a_palette(self):
         """**020-E.1 §2, AND THE HARDWARE DECIDED IT.** An attribute quadrant
@@ -7591,6 +7603,11 @@ COMBAT_LEDGER = (
     ("anm_kind", 224, 1), ("anm_shake", 225, 1), ("dmg_show", 226, 3),
     ("mark_draw", 229, 1), ("q_pending", 230, 1), ("q_which", 231, 1),
     ("q_row", 232, 1), ("q_stage", 233, 1), ("q_cursor", 234, 1),
+    #: 024-E-R2 §B: the enemy animation's resumable paint. `anm_epos` is TWO
+    #: bytes because a WARDEN costs 92 queue bytes to repaint and a COLOSSUS
+    #: 134, against a budget of 84 -- so the paint crosses a frame boundary
+    #: and the walker's position has to survive one.
+    ("anm_epos", 235, 2), ("anm_eleft", 237, 1),
 )
 
 #: The twenty per-combatant array names, as the addendum §6 lists them. Named
@@ -7599,7 +7616,7 @@ COMBAT_LEDGER = (
 COMBAT_ARRAYS = tuple(n for n, _o, s in COMBAT_LEDGER[:20])
 
 COMBAT_BASE = 0x04A2
-COMBAT_SIZE = 235
+COMBAT_SIZE = 238
 OVERLAY_SIZE = 288
 
 
@@ -7665,14 +7682,14 @@ class HostCombatOverlayLedger(unittest.TestCase):
         for _n, off, width in COMBAT_LEDGER:
             covered |= set(range(off, off + width))
         self.assertEqual(sorted(covered), list(range(COMBAT_SIZE)),
-                         "the model's 235 bytes are not exactly covered")
+                         "the model's 238 bytes are not exactly covered")
 
-    def test_the_model_is_two_hundred_and_thirty_five_bytes(self):
+    def test_the_model_is_two_hundred_and_thirty_eight_bytes(self):
         s = self.syms()
         self.assertEqual(s["cbv_base"], COMBAT_BASE)
         self.assertEqual(s["cbv_last"], COMBAT_BASE + COMBAT_SIZE - 1)
-        self.assertEqual(s["cbv_last"], 0x058C,
-                         "the model's last byte is not $058C")
+        self.assertEqual(s["cbv_last"], 0x058F,
+                         "the model's last byte is not $058F")
 
     def test_the_model_is_entirely_inside_the_m2e_overlay(self):
         """The containment claim, and BOTH ends of it.
@@ -7686,7 +7703,7 @@ class HostCombatOverlayLedger(unittest.TestCase):
         self.assertLessEqual(s["cbv_last"], s["bov_last"])
         self.assertEqual(s["bov_last"] - s["cbv_last"],
                          OVERLAY_SIZE - COMBAT_SIZE,
-                         "the spare tail is not 53 bytes")
+                         "the spare tail is not 50 bytes")
 
     def test_the_twenty_per_combatant_arrays_occupy_exactly_one_sixty(self):
         s = self.syms()
@@ -7731,8 +7748,9 @@ class HostCombatOverlayLedger(unittest.TestCase):
         """
         src = (REPO / "src" / "world" / "ram_world.s").read_text()
         block = src[src.index("M2-F.1: THE COMBAT MODEL"):]
-        for claim in ("cbv_base = $04A2", "cbv_last = $058C",
-                      "CBV_SIZE = 235", "cb_hp_hi       = cb_hp_lo + CB_MAX",
+        for claim in ("cbv_base = $04A2", "cbv_last = $058F",
+                      "CBV_SIZE = 238", "cb_hp_hi       = cb_hp_lo + CB_MAX",
+                      "anm_epos + 2   = anm_eleft",
                       "cbv_last <= bov_last",
                       "cb_order - cb_id = 20 * CB_MAX"):
             self.assertIn(claim, block,

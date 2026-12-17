@@ -886,6 +886,7 @@ rng_calls       = cbv_base + 220
 ; `cb_*` field -- addendum §1.9's read/write split -- and keeping them in one
 ; contiguous run makes that split checkable by ADDRESS.
 .export anm_stage, anm_timer, anm_subject, anm_kind, anm_shake
+.export anm_epos, anm_eleft
 .export dmg_show, mark_draw, q_pending, q_which, q_row, q_stage, q_cursor
 anm_stage       = cbv_base + 221
 anm_timer       = cbv_base + 222
@@ -900,9 +901,27 @@ q_row           = cbv_base + 232
 q_stage         = cbv_base + 233
 q_cursor        = cbv_base + 234
 
+; ---- 024-E-R2 §B: the enemy animation's resumable paint, 3 bytes ----------
+; `anm_epos` is the triple-list walker's position inside the composited scene
+; list and `anm_eleft` the cells of the current enemy still to paint; zero
+; means no pass is in progress. They are here, at the END of the presentation
+; run, because §1.9's read/write split is checked BY ADDRESS and these are
+; written by the presentation side only.
+;
+; **THE POSITION IS STATE BECAUSE THE PAINT CANNOT ALWAYS FINISH IN ONE
+; FRAME.** Measured per enemy against the 84-byte production budget: GRUB 30
+; queue bytes to repaint and 23-26 to blank, CRAWLER 55 and 48, WARDEN 92 and
+; 68, COLOSSUS 134 and 111. The two large creatures exceed it, so the painter
+; resumes -- and recomputing the walker from a cell index instead would need a
+; 16-bit multiply and three 16-bit adds in bank 4, which is the scarcer
+; resource. Both are single-enemy formations, so a partially repainted frame
+; can never disturb a neighbour.
+anm_epos        = cbv_base + 235    ; 2 bytes
+anm_eleft       = cbv_base + 237
+
 ;: The model's last byte, INCLUSIVE. Named so a boundary test can reach the
 ;: final byte without recomputing the arithmetic it is trying to check --
-;: `bov_last` exists for the same reason and is 53 bytes higher.
+;: `bov_last` exists for the same reason and is 50 bytes higher.
 .export cbv_last
 cbv_last        = cbv_base + CBV_SIZE - 1
 
@@ -912,9 +931,9 @@ cbv_last        = cbv_base + CBV_SIZE - 1
 ; assertion follows the declarations if they move, which is the failure it is
 ; supposed to catch.
 .assert cbv_base = $04A2, error, "the combat model's base moved: it must start at the overlay base $04A2"
-.assert cbv_last = $058C, error, "the combat model's last byte moved: 022-C approves exactly 235 bytes ending at $058C"
-.assert CBV_SIZE = 235, error, "the combat model's size changed: the addendum section 6 ledger approves exactly 235 bytes"
-.assert CBV_SIZE + CBV_SPARE = BOV_SIZE, error, "235 + 53 must be the overlay's 288: the ledger and the capacity disagree"
+.assert cbv_last = $058F, error, "the combat model's last byte moved: 024-E-R2 approves exactly 238 bytes ending at $058F"
+.assert CBV_SIZE = 238, error, "the combat model's size changed: 022-C's 235 plus 024-E-R2's three resumable-paint bytes"
+.assert CBV_SIZE + CBV_SPARE = BOV_SIZE, error, "238 + 50 must be the overlay's 288: the ledger and the capacity disagree"
 
 ; ---- COMPLETE CONTAINMENT IN THE OVERLAY ----------------------------------
 ; The whole point of declaring the model as aliases is that it cannot escape
@@ -959,7 +978,9 @@ cbv_last        = cbv_base + CBV_SIZE - 1
 .assert cmb_prod + 4   = rng_state,               error, "rng_state must follow cmb_prod's four bytes"
 .assert rng_state + 4  = rng_calls,               error, "rng_calls must follow rng_state's four bytes"
 .assert rng_calls + 1  = anm_stage,               error, "the presentation group must follow the RNG"
-.assert q_cursor       = cbv_last,                error, "q_cursor must be the model's LAST byte: the ledger ends with it"
+.assert q_cursor + 1   = anm_epos,                error, "the enemy animation's paint cursor must follow the queued-figure group"
+.assert anm_epos + 2   = anm_eleft,               error, "anm_eleft must follow anm_epos's TWO bytes: the painter writes a 16-bit position there"
+.assert anm_eleft      = cbv_last,                error, "anm_eleft must be the model's LAST byte: the ledger ends with it"
 
 ; ---- the twenty per-combatant arrays occupy exactly 160 bytes -------------
 ; Stated as its own claim because "20 arrays" is the figure the addendum

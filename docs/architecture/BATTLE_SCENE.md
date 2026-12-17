@@ -398,6 +398,24 @@ unnoticed.
 > ends, and nothing reads it — so M2-F inherits a byte that already has the
 > right lifecycle and needs only a consumer.
 
+**024-E-R2 §C2 CLOSED IT, AND THE LIFECYCLE NEEDED ONE CORRECTION.**
+`bt_hurt_tick` now names the struck enemy in `bt_ehit` when the victim is an
+enemy slot, and `bt_enemy_want` is the consumer. The inherited claim that the
+byte "already has the right lifecycle" was **not quite true**: `bt_hurt_tick`
+runs from `bt_anim_tick`'s non-ANIM arm, so a reaction armed while damage
+applies expires during the READING HOLD — after the animation completion has
+already cleared the byte once. It then kept naming the struck enemy until the
+end of the NEXT animation, which is the enemy's own turn, and the attack
+cadence was suppressed for all 48 frames of it. The reaction's own expiry is
+now the owner of the release; the completion's clear is retained because it
+covers a reaction the action's end interrupts.
+
+**`anm_stage` is set out of party range for an enemy reaction, on purpose.**
+It names the slot whose pose the expiry restores and whose sprites
+`bt_compose` withholds for the party impact flicker, and an enemy has neither
+— so `PTY_MAX` makes both skip through bounds tests they already perform,
+rather than through a second condition that could disagree.
+
 ### Why the interface is at the bottom, and tile-aligned### Why the interface is at the bottom, and tile-aligned
 
 > **Correction, 020-C §7.** This section said *"the attribute table is one
@@ -863,7 +881,7 @@ every point a player can reach, and nothing that reads it.
 
 ### 9.1 What it is, and where it lives
 
-**235 bytes of `=` aliases over the M2-E scene overlay at `$04A2–$058C`, 53
+**238 bytes of `=` aliases over the M2-E scene overlay at `$04A2–$058F`, 50
 bytes spare of the 288, and ZERO new permanent RAM.** The declaration is in
 `src/world/ram_world.s`, the names are in `src/world/world.inc`, and every one
 of the 62 symbols is an alias onto storage that already existed.
@@ -885,7 +903,7 @@ for it to catch.** The only thing between a mistyped offset and two fields
 sharing one byte is arithmetic, so the layout is pinned twice: about thirty
 link-time assertions in `ram_world.s` on per-field adjacency and the extent,
 and `HostCombatOverlayLedger`, which re-derives the ledger from the linker map
-and asserts that no two fields share a byte **and** that the 235 bytes are
+and asserts that no two fields share a byte **and** that the 238 bytes are
 covered with no gap. A gap matters because it is a byte no initializer
 establishes that a containment check still calls "inside the model".
 
@@ -921,7 +939,7 @@ writes unconditionally:
 
 | `BT_F_REDRAW` | `BT_F_NEWFORM` | case | what it writes |
 |---|---|---|---|
-| clear | — | **battle entry** | all 235 bytes |
+| clear | — | **battle entry** | all 238 bytes |
 | set | set | **formation replacement** | all four enemy slots, whatever they held |
 | set | clear | **environment only** | nothing at all |
 
@@ -1022,3 +1040,114 @@ entitled to use: seeding from `frame_count` would make a battle's sequence
 depend on when it started, which is the obvious choice, is not authorised, and
 would make the qualification's exact-byte assertions unwritable. **M2-F.2 must
 decide the entropy source when the first mechanic draws.**
+
+---
+
+## 10. The enemy animation — 024-E-R2 §B and §C2
+
+The living description of the only thing that moves an enemy's artwork.
+
+### 10.1 Why it is tile work
+
+Three mechanisms could localise an effect to one enemy. Two were **rejected on
+measurement**, not on taste:
+
+| mechanism | cost | why it is wrong |
+|---|---|---|
+| an attribute tint of the enemy's quadrants | 5 queue bytes a byte | a composited enemy's **transparent pixels are the battlefield's own** and index the same four entries, so the tint recolours the terrain inside the creature's bounding box — 020-D's visible rectangle |
+| a CHR bank swap | one mapper write | composited patterns are deduped **by resulting pattern**, so the four GRUBs of formation 0 share theirs and a flashed bank flashes all four |
+| **writing the enemy's own cells** | 23–134 queue bytes | chosen |
+
+`validate_battle` already guarantees every quadrant an enemy covers is its own
+palette, so the tint would have been safe for *neighbours* — and still wrong
+for the enemy itself. **Verify artwork by looking at the rendered frame, not
+at what the hardware permits.**
+
+### 10.2 The measured cost, and why the paint resumes
+
+| enemy | composited cells | blank | repaint |
+|---|---|---|---|
+| GRUB | 14 | 23–26 | 30 |
+| CRAWLER | 31 | 48 | 55 |
+| WARDEN | 56 | 68 | **92** |
+| COLOSSUS | 90 | **111** | **134** |
+
+Against `Q_BUDGET_WORLD` = 84. GRUB and CRAWLER paint in one frame; the WARDEN
+and the COLOSSUS do not, so the paint **resumes across frames** — `anm_epos`
+is the walker's position and `anm_eleft` the cells remaining. Both large
+creatures are **single-enemy formations**, so a partially painted frame cannot
+disturb a neighbour by construction, and the measured transient is exactly
+**two mid-paint frames per event**, one at each edge of the blink.
+
+**The blank direction needs no staging and the repaint does.** A run's
+battlefield tiles are contiguous in `bt_env_tiles_<env>`, so the queue reads
+them in place; the composited tiles are every third byte of the triple list,
+so they are staged through `fade_buf` — safe for the reason `bt_fade_apply`
+borrows it, since exploration's fade cannot run during a battle and the
+battle's own fades run at entry and exit, never during playback.
+
+### 10.3 Where one enemy's cells are
+
+Each formation's cursor block carries a per-enemy record — a **16-bit** offset
+into the composited triple list and the enemy's cell count, 27 bytes of bank 6
+for the authored set. The offset is 16-bit because a formation's triple list
+reaches 270 bytes (COLOSSUS, 90 cells) and a one-byte offset would not reach
+the last enemy of a large formation; the extra byte per record buys a 16-bit
+multiply and two adds in bank 4, which is the scarcer resource.
+
+**The table is environment-independent and the compiler proves it rather than
+assuming it.** A CLEAR cell is absent from the triple list entirely, and
+clearness is decided by `bt_cell_kind` from the **enemy artwork alone** — the
+terrain underneath changes a cell from opaque to composited, never to clear.
+The generator compares every environment's per-enemy counts and fails the
+build if they ever differ.
+
+### 10.4 The two cadences, and DEFEND
+
+Both are read off countdowns that already exist, so there is no schedule to
+keep in step with anything and no new timing state.
+
+| event | derivation | measured |
+|---|---|---|
+| enemy attack | bit 2 of `bt_timer`, upper half of the playback only | **3 absences**, 11 frames absent of 47 |
+| damage reaction | `anm_timer` above `BT_HURT_HIDE` (8 of 20) | **1 absence**, 12 frames |
+| enemy DEFEND | suppressed on `act_kind` | **0 absences** |
+
+Three fast pulses against one long absence is what makes "distinguishable from
+its attacking animation" a measurement. **DEFEND does not animate**: the
+honest distinction is that nothing strikes, and a third rhythm would read as
+an attack that did nothing.
+
+### 10.5 The queue contract
+
+`bt_enemy_tick` runs **after every text writer** and only on a frame whose
+`ppubuf_len` is still zero. `stream_queue_bytes` refuses a command WHOLE, so a
+paint that went first would make a 66-byte menu column or an 84-byte status
+panel **not appear at all** — the refusal would land on the text and be
+counted in `wtext_refused`. The text has absolute priority; a deferred paint
+costs one frame and nothing else.
+
+`bt_update`'s own text chain carries the same gate, for the reason EX11
+records: `battle_frame` may complete more than one logical iteration inside
+one video frame, so "at most one per frame" is true of the chain and not of
+the frame.
+
+### 10.6 The state, and what it means
+
+| byte | meaning |
+|---|---|
+| `anm_shake` | the one enemy whose tiles are currently BLANKED, or `BT_NO_MARK` |
+| `anm_epos` | the triple-list walker's position, 2 bytes |
+| `anm_eleft` | cells of the current enemy still to paint; 0 = no pass in progress |
+| `bt_ehit` | the struck enemy, written by `bt_hurt_tick` and released at the reaction's expiry |
+
+**The paint's DIRECTION is not stored.** `anm_shake` already says what the
+screen shows and a pass can only be going the other way: intact means the pass
+is blanking, a blanked enemy means it is being repainted. Deriving it means
+there is no second fact to disagree with the first and nothing extra has to
+survive a frame boundary.
+
+**`anm_shake` is `BT_NO_MARK` and not zero.** It names an enemy, so zero is
+enemy 0 — the same sentinel hazard as `bt_mark`, `bt_ehit` and `mark_draw`,
+and the third time this project has paid for it. `cb_initialize` writes it
+beside `mark_draw` rather than with the zeroed group for exactly that reason.

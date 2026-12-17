@@ -121,6 +121,66 @@ CONTROLS = {
         [ai("test_every_enemy_action_lands_or_misses_correctly"),
          ai("test_the_enemy_target_is_a_living_party_member")],
     ),
+    # ===================== 024-E-R2: THE ENEMY ANIMATION ==================
+    # ---- §4: only the acting enemy animates ----
+    # **IT STANDS FOR THE TWO MECHANISMS R2 REJECTED ON MEASUREMENT.** An
+    # attribute tint recolours the terrain inside an enemy's own bounding box
+    # and a CHR swap moves every enemy sharing a composited pattern; this
+    # patch produces the same observable -- a neighbour changing -- from a
+    # plausible implementation of the mechanism that was chosen.
+    "enemypaintall": (
+        "break_enemy_paint_all.py", "world",
+        [ai("test_no_other_enemy_changes_while_one_reacts")],
+        [ai("test_the_struck_enemy_disappears_and_returns"),
+         ai("test_no_cell_ever_holds_an_unexpected_tile")],
+    ),
+    # ---- 020-E.1 §4: no unexplained graphic may remain ----
+    # The disappearance still happens, so every "did the artwork leave"
+    # oracle passes. Only the residue test sees it.
+    "enemynorestore": (
+        "break_enemy_no_restore.py", "world",
+        [ai("test_every_enemy_is_composited_again_once_the_action_is_over"),
+         ai("test_the_struck_enemy_disappears_and_returns")],
+        [battle("EmulatedBattleInterface")],
+    ),
+    # ---- the scratch collision measurement found during implementation ----
+    # **EVERY STATE VARIABLE STILL TRANSITIONS CORRECTLY**: `anm_shake`
+    # alternates, `anm_eleft` reaches zero, the cadence is right and nothing
+    # is refused. The walker simply starts two bytes into the triple and
+    # writes battlefield tiles down a +33-stride diagonal. Only an oracle
+    # that classifies each CELL against BOTH of its legitimate values sees it.
+    "enemywalker": (
+        "break_enemy_walker_scratch.py", "world",
+        [ai("test_no_cell_ever_holds_an_unexpected_tile"),
+         ai("test_every_enemy_is_composited_again_once_the_action_is_over")],
+        [battle("EmulatedBattleComposition")],
+    ),
+    # ---- the queue contract: the text has absolute priority ----
+    # `stream_queue_bytes` refuses a command WHOLE, so the consequence is a
+    # menu row or a status field that does not appear at all. The animation
+    # itself is unaffected and all of its claims still hold.
+    "enemypaintfirst": (
+        "break_enemy_paint_first.py", "world",
+        [ai("test_the_paint_never_costs_a_text_update_its_place")],
+        [ai("test_the_struck_enemy_disappears_and_returns")],
+    ),
+    # ---- §4: an enemy's DEFEND must be distinguishable ----
+    "enemydefend": (
+        "break_enemy_defend_pulses.py", "world",
+        [ai("test_a_defending_enemy_does_not_look_like_an_attacker")],
+        [ai("test_the_acting_enemy_pulses_during_its_attack"),
+         ai("test_no_cell_ever_holds_an_unexpected_tile")],
+    ),
+    # ---- §A2: the ordering defect R2's own measurement found ----
+    # **EVERY OWNERSHIP ORACLE PASSES ON IT.** `bt_actor` is correct on the
+    # frames a highlight is drawn, the prompt still follows ownership and the
+    # scheduler is untouched; what breaks is the QUEUE -- 84 bytes requested
+    # on 47 consecutive frames and four panel fields refused whole.
+    "enemyoscillate": (
+        "break_enemy_actor_oscillation.py", "world",
+        [ai("test_the_paint_never_costs_a_text_update_its_place")],
+        [battle("EmulatedBattleActiveCharacter")],
+    ),
     # ---- the stale-actor animation defect 024-C1 found by measurement ----
     # The index-only guard, restored. **The index is still IN RANGE**, which
     # is exactly why the original guard passed and why a bounds test cannot

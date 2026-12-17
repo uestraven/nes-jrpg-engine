@@ -23,11 +23,15 @@ PRODUCTION.** Runs with the throwaway worktree as its working directory.
 """
 import pathlib
 
+# **RETARGETED BY 024-E-R2**, which moved the interactive-phase test ahead of
+# the actor edge in `cb_sync_actor` -- the old order wrote `bt_actor` and then
+# cleared it again on every frame of every playback. The DEFECT is unchanged:
+# the presentation republishes the active combatant on its own authority.
 ANCHOR = """        cmp bt_actor
-        beq phase_check         ; unchanged: no redraw needed
+        beq allow               ; unchanged: no redraw needed
         sta bt_actor"""
 BROKEN = """        cmp bt_actor
-        beq phase_check         ; unchanged: no redraw needed
+        beq allow               ; unchanged: no redraw needed
         sta bt_actor
         sta act_actor           ; NC20: bank 4 republishes the actor"""
 

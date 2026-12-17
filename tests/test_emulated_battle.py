@@ -1687,7 +1687,18 @@ class EmulatedBattleActiveCharacter(_Battle):
         s = self.s
         first = s.u8("bt_actor")
         for _ in range(limit):
-            if s.u8("bt_actor") != first:
+            # ---- 024-E-R2 A2: CB_EMPTY IS NOT "A DIFFERENT ACTOR" ----
+            # **`bt_actor` NOW MEANS "WHICH NAME IS HIGHLIGHTED"**, and A2
+            # clears it to CB_EMPTY the moment ownership is lost -- which is
+            # the first frame of the playback the confirmation below starts.
+            # A bare inequality was therefore satisfied before the action had
+            # even finished, and `settle_presentation` was then asked to find
+            # a settled highlight in the middle of one. Measured: the
+            # highlight was [], the owner 3 and `bt_actor` 255 after three
+            # frames, which reads as a two-frame boundary that has slipped.
+            # A TRANSFER is the next PARTY SLOT taking the highlight.
+            now = s.u8("bt_actor")
+            if now != first and now < support.PTY_MAX:
                 self.settle_presentation("after a scheduled actor transfer")
                 return True
             if (s.u8("cb_turn") >= 0x40 and s.u8("act_actor") < support.PTY_MAX
@@ -2338,6 +2349,13 @@ class EmulatedBattleVramBudget(_Battle):
     read 0 of 84 until it was sampled at the right moment.
     """
 
+    #: The panel refresh's exact cost, DERIVED. 024-E-R1 put the HP figure in
+    #: the names redraw, so it is four name writes plus four figure writes,
+    #: each paying the 4-byte command header -- and the total is the whole
+    #: 84-byte budget, which is why nothing may share a frame with it.
+    PANEL_BYTES = (support.PTY_MAX * (support.BT_PANEL_NAME_MAX + 4)
+                   + support.PTY_MAX * (support.BT_PANEL_DIGITS + 4))
+
     def reach_actor_change(self, actor, limit=600):
         """Advance until `bt_actor` leaves `actor`. NOT instrumented.
 
@@ -2348,7 +2366,9 @@ class EmulatedBattleVramBudget(_Battle):
         """
         s = self.s
         for _ in range(limit):
-            if s.u8("bt_actor") != actor:
+            # 024-E-R2 A2: CB_EMPTY is the cleared highlight, not a transfer.
+            now = s.u8("bt_actor")
+            if now != actor and now < support.PTY_MAX:
                 return
             support.confirm_owned_turn(s)
             s.nes.run_frames(1)
@@ -2358,7 +2378,9 @@ class EmulatedBattleVramBudget(_Battle):
         """Run until `bt_actor` leaves `actor`, answering owned turns."""
         s = self.s
         for _ in range(limit):
-            if s.u8("bt_actor") != actor:
+            # 024-E-R2 A2: CB_EMPTY is the cleared highlight, not a transfer.
+            now = s.u8("bt_actor")
+            if now != actor and now < support.PTY_MAX:
                 run(2)                      # let the redraw be queued
                 return
             support.confirm_owned_turn(s, run)
@@ -2432,14 +2454,24 @@ class EmulatedBattleVramBudget(_Battle):
         # to `<= 84`: a bound would pass on a build that queued anything at
         # all, which is the ninth vacuous shape this project has catalogued.
         #
-        # Each is still ONE queued text update. Two in a frame would be at
-        # least 77 and the pair 48+66 would be 114, both against 84.
+        # **024-E-R1 WIDENED THE NAMES WRITE FROM 48 TO 84, AND THE FIGURE
+        # IS DERIVED HERE RATHER THAN RETYPED.** The panel refresh carries the
+        # HP figure with the name now -- the correction that made the
+        # displayed statistic authoritative -- so it is four name writes of
+        # `BT_PANEL_NAME_MAX + 4` plus four figure writes of
+        # `BT_PANEL_DIGITS + 4`, which is exactly the 84-byte budget and is
+        # the same arithmetic `EmulatedBattleCommandCursor` pins.
+        #
+        # Each is still ONE queued text update. The pair 29 + 84 would be 113
+        # and 66 + 84 would be 150, both against 84 -- and 024-E-R2 measured
+        # what happens when two do land in one frame: four of the panel's
+        # eight fields were refused WHOLE.
         self.assertIn(
-            peak_change, (29, 48, 66),
+            peak_change, (29, 66, self.PANEL_BYTES),
             f"an actor-publication frame asked for {peak_change} bytes; the "
-            f"required updates are 29 (the message line), 48 (four name "
-            f"writes) and 66 (the menu column), and two in one frame would "
-            f"exceed the 84-byte budget")
+            f"required updates are 29 (the message line), "
+            f"{self.PANEL_BYTES} (four name-and-HP writes) and 66 (the menu "
+            f"column), and two in one frame would exceed the 84-byte budget")
 
         # (b) a genuinely quiescent frame: no input and no actor change
         # **QUIESCENT MEANS NO PENDING REDRAW, NOT MERELY NO INPUT.** A
@@ -3020,6 +3052,22 @@ class EmulatedBattlePartySizes(_Battle):
                 # reintroduce this conflation for it.
                 indicators = (support.BT_TILE_IND_CURSOR,
                               support.BT_TILE_IND_MARK)
+                # ---- 024-E-R2 C1: AND NOT DURING AN IMPACT FLICKER ----
+                # The struck member's six sprites are WITHHELD for alternate
+                # pairs of frames, which is the whole reaction -- so a sample
+                # taken inside one legitimately sees one member missing.
+                # Measured: a party of two composed 6 sprites where 12 were
+                # expected. `anm_kind` is the engine's own "a reaction is in
+                # flight" latch, so the sample waits for it rather than
+                # relaxing the count, which would pass on a build that drew
+                # nobody.
+                for _ in range(support.BT_HURT_FRAMES + 8):
+                    if s.u8("anm_kind") == 0:
+                        break
+                    s.nes.run_frames(1)
+                else:
+                    self.fail("a damage reaction never cleared, so the "
+                              "sprite count cannot be sampled")
                 party = [sp for sp in s.live_sprites()
                          if sp["tile"] not in indicators]
                 live = len(party)

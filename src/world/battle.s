@@ -76,6 +76,25 @@ NT0                 = $2000
 NT0_ATTR            = $23C0
 BT_FIELD_BYTES      = BT_COLS * BT_FIELD_ROWS
 
+; ---- 024-E-R2 §B: the enemy animation's two cadences ----
+;: `anm_shake` when every enemy's artwork is intact. The same `$FF` sentinel
+;: `bt_mark` and `mark_draw` use, and for the same reason: zero is enemy 0.
+BT_ENEMY_NONE       = $FF
+;: THE STRUCK ENEMY IS ABSENT WHILE `anm_timer` IS ABOVE THIS, so a damage
+;: reaction is ONE long absence of 12 of the 20 hurt frames followed by 8
+;: frames back in place.
+BT_HURT_HIDE        = 8
+;: THE ACTING ENEMY PULSES ON BIT 2 OF `bt_timer` -- four frames absent, four
+;: present -- and only while the countdown is in its upper half, so an attack
+;: is THREE short pulses in the approach (timer 47-44, 39-36, 31-28) and a
+;: steady creature through the recovery. Three fast pulses against the
+;: reaction's ONE twelve-frame absence is what makes §4's
+;: "distinguishable from its attacking animation" hold without a second
+;: mechanism, a second timer or a byte of state: both cadences are read off
+;: countdowns that already exist.
+BT_ATTACK_PULSE     = $04
+BT_ATTACK_FROM      = BT_ANIM_FRAMES / 2
+
 .segment "BANK04"
 
 ; -----------------------------------------------------------------------------
@@ -293,39 +312,20 @@ tile_loop:
         ; bounded by the bank rather than by an index register.
         ldy #0
         lda (ptr), y                ; col
-        sta tmp4
-        jsr bt_adv_ptr
-        lda (ptr), y                ; row
-        sta tmp5
-        jsr bt_adv_ptr
-        lda (ptr), y                ; tile
         sta tmp6
         jsr bt_adv_ptr
+        lda (ptr), y                ; row
+        sta tmp7
+        jsr bt_adv_ptr
+        lda (ptr), y                ; tile
+        sta tmp4
+        jsr bt_adv_ptr
 
-        ; row * 32, 16-bit, then + col
-        lda tmp5
-        lsr a                       ; row / 8 -> the high bits of row * 32
-        lsr a
-        lsr a
-        clc
-        adc #>NT0
-        sta tmp0
-        lda tmp5
-        asl a
-        asl a
-        asl a
-        asl a
-        asl a                       ; (row * 32) low byte
-        clc
-        adc tmp4
-        sta tmp1
-        bcc :+
-        inc tmp0
-:
+        jsr bt_cell_addr            ; tmp0/tmp1 = NT0 + row * 32 + col
         lda tmp0
         ldx tmp1
         jsr ppu_set_addr
-        lda tmp6
+        lda tmp4
         sta PPUDATA
 
         dec cnt0
@@ -344,6 +344,375 @@ done:   rts
         bne :+
         inc ptr + 1
 :       rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_cell_offset -- tmp0/tmp1 = row * 32 + col, from tmp7 (row), tmp6 (col).
+; bt_cell_addr   -- the same, as a nametable 0 address.
+;
+; ONE DEFINITION, because the figure is BOTH a VRAM address and an index into
+; `bt_env_tiles_<env>` -- the battlefield's own nametable is laid out in the
+; same row-major order -- and 024-E-R2's enemy animation needs it in both
+; forms. `bt_formation` had the arithmetic inline; sharing it is where §6's
+; "find the bytes rather than request them" was found for this revision.
+;
+; Clobbers A.
+; -----------------------------------------------------------------------------
+.proc bt_cell_offset
+        lda tmp7
+        lsr a                       ; row / 8 -> the high bits of row * 32
+        lsr a
+        lsr a
+        sta tmp0
+        lda tmp7
+        asl a
+        asl a
+        asl a
+        asl a
+        asl a                       ; (row * 32) low byte
+        clc
+        adc tmp6
+        sta tmp1
+        bcc :+
+        inc tmp0
+:       rts
+.endproc
+
+.proc bt_cell_addr
+        jsr bt_cell_offset
+        lda tmp0
+        clc
+        adc #>NT0
+        sta tmp0
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; 024-E-R2 §B and §C2 -- THE ENEMY ANIMATION, AND WHY IT IS TILE WORK.
+;
+; §4 requires that ONLY the acting enemy animate and that neighbouring enemies
+; sharing a palette are not disturbed. Three mechanisms were considered and two
+; were REJECTED ON MEASUREMENT rather than on taste:
+;
+;   * AN ATTRIBUTE TINT of the enemy's own quadrants is cheap -- 5 queue bytes
+;     a byte, and `validate_battle` already guarantees every quadrant an enemy
+;     covers is its own palette. It is still wrong: a composited enemy's
+;     TRANSPARENT pixels are the battlefield's own, and they index the SAME
+;     four entries, so recolouring the quadrant recolours the terrain inside
+;     the creature's bounding box. That is 020-D's visible rectangle, which
+;     the Executive rejected once already.
+;   * A CHR BANK SWAP cannot be per-instance. Composited patterns are deduped
+;     by resulting pattern, so the four GRUBs of formation 0 share theirs and
+;     a flashed bank would flash all four.
+;
+; What is left is writing the enemy's own cells, and the measured cost against
+; the 84-byte production budget is why `anm_epos` exists:
+;
+;     enemy      blank   repaint
+;     GRUB        23-26      30
+;     CRAWLER        48      55
+;     WARDEN         68      92
+;     COLOSSUS      111     134
+;
+; GRUB and CRAWLER fit one frame. WARDEN and COLOSSUS do not, so the paint
+; RESUMES -- and both of those are SINGLE-ENEMY formations, so a partially
+; painted frame cannot disturb a neighbour by construction.
+;
+; **THE BLANK DIRECTION NEEDS NO STAGING AND THE REPAINT DOES.** A run's
+; battlefield tiles are contiguous in `bt_env_tiles_<env>`, so the queue reads
+; them in place; the composited tiles are every THIRD byte of the triple list,
+; so they are staged through `fade_buf`. Borrowing it is safe for the reason
+; `bt_fade_apply` borrows it: exploration's fade cannot run during a battle,
+; and the battle's own fades run at entry and exit, never during playback.
+; -----------------------------------------------------------------------------
+
+; -----------------------------------------------------------------------------
+; bt_enemy_cells -- begin a paint pass over one enemy's composited cells.
+;
+;   A   the enemy's index within the formation
+;
+; Sets `anm_epos` to its first triple and `anm_eleft` to its cell count.
+; Returns C SET and writes nothing if the index is not a member of the
+; formation.
+;
+; **THE BOUND IS NOT DEFENSIVE DECORATION.** The range record is read with
+; `(ptr), y` at `1 + count * 2 + enemy * 3`; an index past the formation would
+; read the formation's NAME as a 16-bit offset and the painter would write
+; whatever that addressed into the nametable. Same class as `ent_def`'s
+; authored-record hazard, and bounded here because this is the one place the
+; count is already in hand.
+;
+; Clobbers A, X, Y, ptr, tmp4-tmp7.
+; -----------------------------------------------------------------------------
+.proc bt_enemy_cells
+        sta tmp6                    ; the enemy index
+        jsr bt_form_cursor_ptr      ; ptr -> count, cursors, ranges
+        ldy #0
+        lda (ptr), y                ; the formation's enemy count
+        cmp tmp6
+        bcc reject                  ; count < index
+        beq reject                  ; count = index: one past the last member
+        asl a                       ; the cursor bytes, two per enemy
+        sta tmp7
+        lda tmp6
+        asl a
+        adc tmp6                    ; enemy * 3, carry clear: count * 2 < 128
+        sec                         ; and the +1 for the count byte itself
+        adc tmp7
+        tay
+        ; **THE OFFSET IS HELD IN tmp4/tmp5, NOT tmp6/tmp7, AND THAT WAS A
+        ; DEFECT.** `bt_scene_index` uses tmp6 for its env * BT_FORM_COUNT
+        ; product, so holding the offset there and then asking for the scene
+        ; pointer destroyed its low byte. Measured: the walker started two
+        ; bytes into the triple, read the TILE index as a column, and the
+        ; blank wrote terrain tiles down a +33-stride diagonal across the
+        ; battlefield -- the same signature `bt_formation`'s own comment
+        ; records for an 8-bit cursor, from a different cause.
+        lda (ptr), y                ; the triple-list offset, low
+        sta tmp4
+        iny
+        lda (ptr), y                ; and high
+        sta tmp5
+        iny
+        lda (ptr), y                ; the enemy's composited cell count
+        sta anm_eleft
+        jsr bt_scene_ptr            ; ptr -> bt_scene_tiles_<env>_<form>
+        lda ptr
+        clc
+        adc tmp4
+        sta anm_epos
+        lda ptr + 1
+        adc tmp5
+        sta anm_epos + 1
+        clc
+        rts
+reject:
+        sec
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_enemy_run -- queue ONE contiguous row-run of the enemy being painted.
+;
+; The direction is NOT a parameter: `anm_shake` already says what the screen
+; shows, and the pass can only be going the other way. Intact means the pass
+; is blanking; a blanked enemy means it is being repainted. Deriving it means
+; there is no second fact to disagree with the first, and nothing extra has to
+; survive a frame boundary.
+;
+; Returns C SET when the queue refused the run -- NOTHING was painted and
+; `anm_epos`/`anm_eleft` are unchanged, so the caller simply tries again on a
+; later frame.
+;
+; Clobbers A, X, Y, ptr, tmp0-tmp7, cnt1.
+; -----------------------------------------------------------------------------
+.proc bt_enemy_run
+        lda anm_epos
+        sta tmp4
+        lda anm_epos + 1
+        sta tmp5                    ; (tmp4), y walks the triples
+        ldy #0
+        lda (tmp4), y
+        sta tmp6                    ; the run's first column
+        iny
+        lda (tmp4), y
+        sta tmp7                    ; and its row
+
+        ; ---- how far does the run continue? ----
+        ; A cell continues it when the NEXT triple is the same row and the
+        ; next column. The triple list is emitted row-major within an enemy,
+        ; so a run is exactly a maximal horizontal span of non-clear cells --
+        ; and a CLEAR cell, being absent from the list entirely, ends one.
+        ldx #1
+        ldy #3
+scan:   cpx anm_eleft
+        beq scanned                 ; no cells of this enemy left
+        txa
+        clc
+        adc tmp6
+        cmp (tmp4), y               ; the expected next column
+        bne scanned
+        iny
+        lda tmp7
+        cmp (tmp4), y               ; still the same row
+        bne scanned
+        dey
+        inx
+        iny
+        iny
+        iny
+        bne scan                    ; always: Y <= 3 * BT_COLS
+scanned:
+        stx cnt1                    ; the run length, 1..enemy width
+
+        ; ---- row * 32 + col, which is BOTH the VRAM offset and the index
+        ; into `bt_env_tiles_<env>`, so it is computed once ----
+        jsr bt_cell_offset
+        ldx anm_shake
+        inx
+        bne restore                 ; an enemy is blanked: this is the repaint
+
+        ; ---- blanking: the battlefield's own tiles, read in place ----
+        jsr bt_env_tiles_ptr
+        lda ptr
+        clc
+        adc tmp1
+        sta ptr
+        lda ptr + 1
+        adc tmp0
+        sta ptr + 1
+        jmp queue
+
+restore:
+        ; ---- repainting: the composited tiles, every third byte ----
+        ldx #0
+        ldy #2
+stage:  lda (tmp4), y
+        sta fade_buf, x
+        inx
+        iny
+        iny
+        iny
+        cpx cnt1
+        bne stage
+        lda #<fade_buf
+        sta ptr
+        lda #>fade_buf
+        sta ptr + 1
+
+queue:
+        lda tmp0
+        clc
+        adc #>NT0
+        sta tmp0
+        lda #0
+        sta tmp2                    ; a byte run, not a fill
+        lda cnt1
+        sta tmp3
+        jsr stream_queue_bytes
+        bcs refused
+
+        ; ---- advance past the cells just painted ----
+        lda cnt1
+        asl a
+        clc
+        adc cnt1                    ; three bytes a cell, at most 3 * BT_COLS
+        clc
+        adc anm_epos
+        sta anm_epos
+        bcc :+
+        inc anm_epos + 1
+:       lda anm_eleft
+        sec
+        sbc cnt1
+        sta anm_eleft
+        clc
+refused:
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_enemy_want -- which enemy the presentation wants absent this frame.
+;
+; Returns its index, or BT_ENEMY_NONE when every enemy should be intact. Both
+; cadences are derived from countdowns that already exist, so there is no
+; schedule to keep in step with anything.
+;
+; THE REACTION WINS WHEN BOTH APPLY. A struck enemy and an acting enemy cannot
+; be the same combatant in one action, and showing the blow matters more than
+; showing the swing.
+;
+; Clobbers A.
+; -----------------------------------------------------------------------------
+.proc bt_enemy_want
+        ; ---- §C2: the struck enemy's damage reaction ----
+        ; `bt_ehit` has been written and never read since M2-D -- "no damage
+        ; reaction renders at all" is the limitation this closes. It names the
+        ; struck enemy and `bt_anim_tick` already returns it to BT_NO_MARK at
+        ; the end of the action.
+        lda bt_ehit
+        cmp #BT_NO_MARK
+        beq attacking
+        ldx anm_timer
+        cpx #BT_HURT_HIDE + 1
+        bcc none                    ; the reaction's visible tail
+        rts                         ; A is still the struck enemy
+attacking:
+        ; ---- §B: the acting enemy's attack ----
+        ; **DEFEND IS NOT AN OFFENSIVE ACTION AND MUST NOT LOOK LIKE ONE.**
+        ; §4 asks that an enemy's DEFEND be distinguishable, and the honest
+        ; distinction is that nothing strikes: a defending creature holds
+        ; still and the message line names the command. Giving it a cadence of
+        ; its own would be a third rhythm for the player to learn and would
+        ; read as an attack that did nothing.
+        lda act_kind
+        cmp #BT_CMD_DEFEND
+        beq none
+        lda bt_phase
+        cmp #BT_PHASE_ANIM
+        bne none
+        lda bt_timer
+        cmp #BT_ATTACK_FROM
+        bcc none                    ; the recovery half: steady
+        and #BT_ATTACK_PULSE
+        beq none                    ; the present half of the pulse
+        ; **`act_actor` IS `CB_EMPTY` BETWEEN TURNS AND $FB - 4 IS NOT AN
+        ; ENEMY.** Subtracting the base leaves carry SET for $FF, so the
+        ; low-side test alone would have returned $FB as an enemy index and
+        ; `bt_enemy_cells` would have been handed it. Both ends.
+        lda act_actor
+        sec
+        sbc #CB_ENEMY_BASE
+        bcc none                    ; a party member is acting
+        cmp #CB_ENEMY_MAX
+        bcc done                    ; an enemy is acting; A is its index
+none:   lda #BT_ENEMY_NONE
+done:   rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_enemy_tick -- blank and repaint ONE enemy, once per frame.
+;
+; **IT RUNS ONLY ON A FRAME NOTHING ELSE HAS QUEUED, AND THAT IS NOT
+; POLITENESS.** `stream_queue_bytes` refuses a command WHOLE, so a paint that
+; went first would push a 66-byte menu column or an 84-byte status panel over
+; the budget and the REFUSAL would land on the text -- counted in
+; `wtext_refused`, which the qualification asserts stays zero. Taking only
+; empty frames gives the paint the whole budget and the text writers absolute
+; priority, and a deferred paint costs nothing but a frame.
+;
+; Clobbers A, X, Y, ptr, tmp0-tmp7, cnt1.
+; -----------------------------------------------------------------------------
+.proc bt_enemy_tick
+        lda ppubuf_len
+        bne done                    ; a text update owns this frame's budget
+        lda anm_eleft
+        bne paint                   ; a pass is in progress; finish it
+        jsr bt_enemy_want
+        cmp anm_shake
+        beq done                    ; the screen already shows what is wanted
+        ldx anm_shake
+        inx
+        beq begin                   ; nothing is blanked: blank the wanted one
+        lda anm_shake               ; something is: repaint it first
+begin:  jsr bt_enemy_cells
+        bcs done                    ; not a member of this formation
+paint:
+        jsr bt_enemy_run
+        bcs done                    ; the budget ran out; resume next frame
+        lda anm_eleft
+        bne paint
+        ; ---- the pass completed: record what the screen now shows ----
+        ldx anm_shake
+        inx
+        bne cleared                 ; a repaint finished: nothing is hidden
+        jsr bt_enemy_want           ; a blank finished: that enemy is
+        sta anm_shake               ; absent until the cadence flips back
+        rts
+cleared:
+        lda #BT_ENEMY_NONE
+        sta anm_shake
+done:   rts
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -1087,6 +1456,26 @@ after_input:
         ; one WHOLE, leaving the display wrong and `wtext_refused` non-zero.
         ; So the menu goes first -- it is what the player is looking at -- and
         ; a pending message waits one frame.
+        ;
+        ; **"AT MOST ONE PER FRAME" IS TRUE OF THIS CHAIN AND NOT OF THE
+        ; FRAME.** `battle_frame` may complete more than one logical iteration
+        ; inside one video frame -- EX11 measured 37 of 240 at two -- so the
+        ; chain can run twice before the NMI drains anything, and the second
+        ; run would add its command to the first's `ppubuf_len`. A zero
+        ; `ppubuf_len` is the precise condition: this chain owns the whole
+        ; budget or it waits, and the dirty bit is still set so the write
+        ; happens on the next iteration.
+        ;
+        ; It is NOT the enemy animation's gate by coincidence -- both are the
+        ; same statement, that one producer at a time may spend an 84-byte
+        ; frame budget `stream_queue_bytes` refuses to split. This guard is
+        ; structural: 024-E-R2 measured **19 refusals in 900 frames** and the
+        ; cause turned out to be `cb_sync_actor`'s ordering rather than two
+        ; iterations, so the guard alone did not change the count. It is
+        ; retained because the iteration fact is real and the next producer
+        ; should not have to rediscover it.
+        lda ppubuf_len
+        bne drawn
         lda bt_flags
         and #BT_F_CURSOR
         beq try_names
@@ -1114,6 +1503,11 @@ try_message:
         jsr bt_message_write
 drawn:
         jsr bt_anim_tick
+        ; ---- 024-E-R2 §B and §C2: the enemy's own artwork animates ----
+        ; AFTER every text writer and after `bt_anim_tick`, which can clear
+        ; the message line itself. `bt_enemy_tick` takes only a frame on which
+        ; `ppubuf_len` is still zero, so the text never loses a refusal to it.
+        jsr bt_enemy_tick
         jsr bt_compose
         rts
 .endproc
@@ -1391,6 +1785,7 @@ t_done: rts
 ; `bt_command_chosen` and `bt_demo_dispatch` that must hide or restore the
 ; menu cursor too, and a `.proc`-local label is not reachable from them.
 ; -----------------------------------------------------------------------------
+.export bt_menu_dirty
 .proc bt_menu_dirty
         lda bt_flags
         ora #BT_F_CURSOR
@@ -2396,9 +2791,25 @@ weak:
         beq arm
         dec anm_timer
         bne arm
+        ; ---- 024-E-R2 §C2: THE STRUCK ENEMY IS RELEASED HERE ----
+        ; **`bt_anim_tick`'s COMPLETION IS TOO LATE, AND MEASUREMENT SAID SO.**
+        ; `bt_hurt_tick` runs from the NON-ANIM arm, so a reaction armed while
+        ; damage applies is expired during the READING HOLD -- after the
+        ; completion has already cleared `bt_ehit` once. The byte then kept
+        ; naming the struck enemy until the END of the NEXT animation, which
+        ; is the enemy's own turn: `bt_enemy_want` tests the reaction first,
+        ; found a stale subject with an expired timer, and suppressed the
+        ; attack cadence entirely. Measured: an enemy attack with `bt_ehit`
+        ; reading 0 for all 48 frames of its playback and ZERO absences.
+        ;
+        ; The reaction's own expiry is the right owner. The completion's clear
+        ; is retained: it covers a reaction the action's end interrupts.
+        lda #BT_NO_MARK
+        sta bt_ehit
         ldx anm_stage
         cpx #PTY_MAX
-        bcs arm
+        bcs arm                     ; an enemy reacted: no party pose to
+                                    ; restore, which is what PTY_MAX encodes
         jsr bt_pose_rest            ; RESTORE THE PERSISTENT STATE, not idle
         sta bt_pose, x
 arm:
@@ -2419,14 +2830,29 @@ live_action:
         bne done                    ; a miss produces no reaction
         ldx act_target
         cpx #PTY_MAX
-        bcs done                    ; the victim is an enemy; no artwork moves
+        bcc party_hit
+        ; ---- 024-E-R2 §C2: THE VICTIM IS AN ENEMY, AND NOW IT REACTS ----
+        ; "`bt_ehit` is written in three places and never read: no damage
+        ; reaction renders at all" was M2-D's deferral and this closes it. The
+        ; byte already meant "which enemy shows a damage reaction"; what was
+        ; missing was a producer that named one and a consumer that drew it.
+        ;
+        ; **`anm_stage` IS SET OUT OF PARTY RANGE ON PURPOSE.** It names the
+        ; slot whose pose the expiry restores and whose sprites `bt_compose`
+        ; withholds for the impact flicker, and an enemy has neither -- so
+        ; PTY_MAX makes both skip, through bounds tests they already perform,
+        ; rather than through a second condition that could disagree.
+        txa
+        sec
+        sbc #CB_ENEMY_BASE
+        cmp #CB_ENEMY_MAX
+        bcs done                    ; not an enemy slot either: nothing reacts
+        sta bt_ehit
+        ldx #PTY_MAX
+        bne arm_react               ; always: PTY_MAX is not zero
+party_hit:
         lda #BT_POSE_HURT
         sta bt_pose, x
-        stx anm_stage
-        lda #BT_HURT_FRAMES
-        sta anm_timer
-        lda #1
-        sta anm_kind
         ; ---- 024-E-R1: ASK FOR THE HP FIGURES, HERE AND NOWHERE ELSE ----
         ; Correcting the panel's SOURCE was only half of it. Nothing
         ; requested a refresh when damage applied, so the figures updated
@@ -2441,7 +2867,14 @@ live_action:
         ; rather than in a second predicate that could disagree with this
         ; one. `bt_names_dirty` is the existing signal and the redraw now
         ; carries HP, so the cost is three bytes and no new state.
-        jsr bt_names_dirty          ; it touches only A and bt_flags
+        jsr bt_names_dirty          ; it touches only A and bt_flags, so the
+                                    ; victim's slot survives in X
+arm_react:
+        stx anm_stage
+        lda #BT_HURT_FRAMES
+        sta anm_timer
+        lda #1
+        sta anm_kind
 done:
         rts
 .endproc
@@ -2701,9 +3134,19 @@ moving:
         lda bt_cmd
         cmp #BT_CMD_DEFEND
         beq pose_done               ; the guard is held; it is not a move
-        ldx bt_actor
-        cpx #PTY_MAX
-        bcs pose_done
+        ; ---- 024-E-R2 §A2: THE ARTWORK FOLLOWS `act_actor`, NOT `bt_actor` --
+        ; **A2 GAVE `bt_actor` A SECOND MEANING AND THIS READ THE OLD ONE.**
+        ; It is now "which NAME is highlighted", and the highlight is absent
+        ; during playback by §4.6 -- so `cb_sync_actor` writes CB_EMPTY on the
+        ; first ANIM frame and this test refused every slot. Measured: the
+        ; acting member held ONE pose for the whole animation and did not
+        ; advance, which reads as the sequencer being broken.
+        ;
+        ; `act_actor` is the combatant the resolver is resolving for and the
+        ; guard four lines above has already proved it is a party slot, so the
+        ; range test here is redundant and goes with it -- four bytes back
+        ; toward §6's "find them rather than request them".
+        ldx act_actor
         lda bt_timer
         cmp #(BT_ANIM_FRAMES - BT_ANIM_FRAMES / 4)
         bcs travelling              ; READY and ADVANCE
@@ -2882,7 +3325,13 @@ draw_member:
         ; makes its removal safe: `bt_party_x` was never written, so the
         ; front/back row assignment this reads was never affected by it and is
         ; not affected by its absence.
-        cpx bt_actor
+        ; **AND SO DOES THE DISPLACEMENT** -- 024-E-R2 §A2. Same reason as
+        ; the sequencer's: `bt_actor` is CB_EMPTY throughout a playback now,
+        ; so comparing against it left every member at its authored position
+        ; for the whole action. `act_actor` is CB_EMPTY outside a turn and an
+        ; enemy index during an enemy's, neither of which can equal a party
+        ; slot, so the single comparison still carries all three cases.
+        cpx act_actor
         bne no_adv
         sec
         sbc bt_adv

@@ -433,10 +433,10 @@ Assignment 022-C §9, as corrected by its interim implementation review.
 
 | | |
 |---|---|
-| range | **`$04A2-$058C`**, 235 bytes, 53 spare of the overlay's 288 |
-| battle-side names | `cbv_base` = `$04A2`, `cbv_last` = `$058C`; `CBV_SIZE` and `CBV_SPARE` in `world.inc` |
+| range | **`$04A2-$058F`**, 238 bytes, 50 spare of the overlay's 288 |
+| battle-side names | `cbv_base` = `$04A2`, `cbv_last` = `$058F`; `CBV_SIZE` and `CBV_SPARE` in `world.inc` |
 | mechanism | **`=` aliases onto `bov_base`**, which is itself an alias. No `.res` |
-| symbols | 62, all address-valued aliases, all in the world Lua profile |
+| symbols | 64, all address-valued aliases, all in the world Lua profile |
 | physical RAM added | **zero.** ZEROPAGE 166, BSS 694, committed 1,628, unallocated 420 — unchanged from M2-C's RES/LCK draw |
 
 **EVERY FIELD CARRIES AN EXPLICIT OFFSET FROM `cbv_base`, NOT A CHAIN.** A
@@ -451,7 +451,7 @@ reason 021-B rejected a second `MEMORY` region for the overlay. About thirty
 link-time assertions in `ram_world.s` pin the base, the last byte, the
 capacity, the 160-byte per-combatant block and every field's adjacency to its
 predecessor; `HostCombatOverlayLedger` re-derives the whole ledger from the
-linker map and asserts that no two fields share a byte and that the 235 bytes
+linker map and asserts that no two fields share a byte and that the 238 bytes
 are covered with **no gap**. A gap is a byte no initializer establishes that a
 containment check still calls inside the model.
 
@@ -460,9 +460,21 @@ above `cb_hp_lo`, for the reason `pty_hp_hi` is above `pty_hp_lo`: an accessor
 reaches the high byte at `base + CB_MAX`, and separating the pair leaves every
 value looking plausible.
 
-**The 53 spare bytes are the approved remainder, not a pool.** No M2-F.1 field
-may be added without a new ledger, and the spare tail is asserted at exactly
+**The spare bytes are the approved remainder, not a pool.** No field may be
+added without a new ledger, and the spare tail is asserted at exactly
 `BOV_SIZE - CBV_SIZE`.
+
+**024-E-R2 IS THAT NEW LEDGER AND IT DREW THREE OF THE FIFTY-THREE**, leaving
+50. `anm_epos` (2 bytes at `cbv_base + 235`) is the enemy animation's paint
+walker and `anm_eleft` (1 byte at `+ 237`) the cells of the current enemy
+still to paint; zero means no pass is in progress. **The position is state
+because the paint cannot always finish in one frame**: measured against the
+84-byte production budget, repainting a WARDEN costs 92 queue bytes and a
+COLOSSUS 134, so the painter resumes across a frame boundary — and
+recomputing the walker from a cell index instead would need a 16-bit multiply
+and three 16-bit adds in bank 4, which is the scarcer resource. Both are
+single-enemy formations, so a partially painted frame cannot disturb a
+neighbour. `M2F4R2_CORRECTION.md` §7 is the ledger; **zero new permanent RAM**.
 
 ### Why there are two attribute shadows and not one
 

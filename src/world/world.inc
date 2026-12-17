@@ -518,8 +518,18 @@ CB_INIT_MAX         = 255
 ; which is precisely the mistake the assertion exists to catch. The 53 spare
 ; bytes are NOT a pool -- §6 records them as the approved remainder and no
 ; M2-F.1 field may be added without a new ledger.
-CBV_SIZE            = 235
-CBV_SPARE           = 53        ; 288 - 235, and the assertion proves it
+;
+; **024-E-R2 §B IS THAT NEW LEDGER, AND IT DRAWS THREE OF THE FIFTY-THREE.**
+; The enemy animation repaints ONE enemy's composited tiles, and the two large
+; creatures do not fit the 84-byte queue budget in a single frame -- measured,
+; a WARDEN costs 92 queue bytes to repaint and a COLOSSUS 134 -- so the paint
+; RESUMES across frames and the walker's position has to survive one.
+; `anm_epos` (2) is that position and `anm_eleft` (1) the cells still to
+; paint; zero means no pass is in progress. **ZERO NEW PERMANENT RAM**: these
+; are overlay aliases like every other `cbv_*` field, reclaimed by exploration
+; at the next `load_scene`.
+CBV_SIZE            = 238
+CBV_SPARE           = 50        ; 288 - 238, and the assertion proves it
 
 ; **THE COMBAT RNG's FIXED SEED, AND ITS TWO PROPERTIES ARE BOTH LOAD
 ; BEARING.** NON-ZERO, because the state is an LFSR-shaped 32-bit word and
@@ -621,7 +631,7 @@ DMG_MIN             = 1
 .global cb_initialize
 ; 022-E.2: the bank-5 service entry, the bank-4 actor synchroniser, and the
 ; inherited names-redraw request the synchroniser publishes through.
-.global cb_entry, cb_sync_actor, bt_names_dirty
+.global cb_entry, cb_sync_actor, bt_names_dirty, bt_menu_dirty
 ; 024-E-R2 §3 A1: the adapter publishes the command prompt at the one
 ; edge where a PARTY actor newly owns a turn, so the prompt is a
 ; statement about ownership rather than about elapsed time.
@@ -642,6 +652,7 @@ DMG_MIN             = 1
 .global act_entry_done, act_res_done, act_sec_done
 .global cmb_a, cmb_prod, rng_state, rng_calls
 .global anm_stage, anm_timer, anm_subject, anm_kind, anm_shake
+.global anm_epos, anm_eleft
 .global dmg_show, mark_draw, q_pending, q_which, q_row, q_stage, q_cursor
 .global cbv_base, cbv_last
 

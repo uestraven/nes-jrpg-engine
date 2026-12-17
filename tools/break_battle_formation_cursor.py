@@ -42,37 +42,43 @@ a = """        jsr bt_adv_ptr              ; past the count byte
 assert t.count(a) == 1, f"patch target not found exactly once ({t.count(a)})"
 t = t.replace(a, "        iny                         ; DEFECT RESTORED\n", 1)
 
+# **RETARGETED BY 024-E-R2**, which factored `bt_formation`'s nametable
+# address arithmetic into `bt_cell_offset` -- shared with the enemy animation,
+# because the figure is both a VRAM address and an index into the
+# battlefield's own nametable -- and moved the triple's three fields from
+# tmp4/tmp5/tmp6 to tmp6/tmp7/tmp4 with it. The DEFECT is unchanged: the
+# cursor becomes an 8-bit Y again.
 b = """        ldy #0
         lda (ptr), y                ; col
-        sta tmp4
+        sta tmp6
         jsr bt_adv_ptr
         lda (ptr), y                ; row
-        sta tmp5
+        sta tmp7
         jsr bt_adv_ptr
         lda (ptr), y                ; tile
-        sta tmp6
+        sta tmp4
         jsr bt_adv_ptr
 """
 assert t.count(b) == 1, f"second target not found exactly once ({t.count(b)})"
 t = t.replace(b, """        lda (ptr), y                ; col
-        sta tmp4
+        sta tmp6
         iny
         lda (ptr), y                ; row
-        sta tmp5
+        sta tmp7
         iny
         lda (ptr), y                ; tile
-        sta tmp6
+        sta tmp4
         iny
         sty cnt1                    ; DEFECT RESTORED: an 8-bit cursor
 """, 1)
 
-c = """        lda tmp6
+c = """        lda tmp4
         sta PPUDATA
 
         dec cnt0
 """
 assert t.count(c) == 1, f"third target not found exactly once ({t.count(c)})"
-t = t.replace(c, """        lda tmp6
+t = t.replace(c, """        lda tmp4
         sta PPUDATA
 
         ldy cnt1

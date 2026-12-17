@@ -250,7 +250,9 @@ entry:
         sta anm_stage
         sta anm_timer
         sta anm_kind
-        sta anm_shake
+        sta anm_epos + 0
+        sta anm_epos + 1
+        sta anm_eleft               ; no enemy paint pass is in progress
         sta dmg_show + 0
         sta dmg_show + 1
         sta dmg_show + 2
@@ -259,13 +261,19 @@ entry:
         sta q_row
         sta q_stage
         sta q_cursor
-        ; The two that name a combatant or a mark, again not zero.
+        ; The three that name a combatant or a mark, again not zero.
         lda #CB_EMPTY
         sta anm_subject
         lda #CB_NO_MARK
         sta mark_draw               ; NO MARK IS DRAWN -- 020-E.2's defect was
                                     ; exactly this byte holding 0, which is
                                     ; enemy 0 rather than none
+        ; **AND `anm_shake` IS THE SAME HAZARD AGAIN.** 024-E-R2 §B gave it a
+        ; reader: it now names the one enemy whose composited tiles are
+        ; currently BLANKED, so zero would mean "enemy 0 is hidden" and the
+        ; first frame of a battle would repaint a creature nothing had erased.
+        ; It was zeroed with the rest of the group until this revision.
+        sta anm_shake               ; still CB_NO_MARK: nothing is hidden
         rts
 .endproc
 

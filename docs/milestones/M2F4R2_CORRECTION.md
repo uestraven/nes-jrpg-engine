@@ -1,0 +1,305 @@
+# 024-E-R2 — Combat presentation, turn ownership and visual feedback
+
+**Status: implementation complete, qualification in progress.**
+Nothing is merged, tagged or published.
+
+This revision answers the Executive's five observations on the 024-E-R1
+candidate. It changed **no mechanic**: initiative, accuracy, damage, status
+and the resolver are untouched, and the locked timing values — 48-frame
+playback, 32-pixel reach, 16-frame idle, 20-frame hurt, 48-frame reading
+hold, 0-pixel DEFEND — are unchanged.
+
+---
+
+## 1. What was wrong, and what each finding turned out to be
+
+| # | Observation | Diagnosis | Class |
+|---|---|---|---|
+| A1 | `CHOOSE A COMMAND` appears when nobody can choose | the prompt was published at the reading hold's **expiry**, which happens after every action including an enemy's, and nothing ever cleared the line | defect |
+| A2 | a party member's name stays highlighted when it is not acting | `bt_highlight_on` tested the **phase**, which is true from MENU through ANIM — before any actor is published, through every enemy turn and through all playback | defect |
+| B | an enemy's attack has no animation at all | never implemented | gap |
+| C1 | the party's damage reaction is not noticeable | the 20-frame hurt pose differs from an idle by a posture change inside one 16×24 frame, shown while the player is watching the enemy side | presentation |
+| C2 | an enemy shows no damage reaction | `bt_ehit` was written in three places and **read nowhere**; M2-D deferred it here | gap |
+
+Two further defects were found **by this revision's own measurements** and are
+recorded below with the same weight: one introduced by A2 (§5), and one in the
+enemy-reaction lifecycle that suppressed the attack cadence entirely (§6).
+
+---
+
+## 2. A1 — the prompt follows ownership
+
+The publication is gated on `bt_highlight_on`, which is now the scheduler's
+verdict rather than the phase, and the line is **cleared** when the verdict is
+false. The prompt is published at the one edge where a party actor newly owns
+a turn, in `cb_sync_actor`.
+
+> Measured: **0 frames** showing the prompt without interactive party
+> ownership, against a build on which it persisted through initiative
+> generation, actor selection and the following enemy's whole turn.
+
+## 3. A2 — the highlight follows ownership, in two parts
+
+`bt_highlight_on` now requires: scheduler stage ACTIVE, a **party** actor
+published in `act_actor`, no action in flight (`act_stage` IDLE) and an
+interactive phase (MENU, SUBMENU or TARGET).
+
+That alone was not enough, and the measurement said so. **The names are
+background tiles**, so a highlight drawn during a party member's turn
+persisted until something redrew them — **317 frames still highlighted** after
+the predicate was correct. `cb_sync_actor` now clears `bt_actor` to `CB_EMPTY`
+when ownership is lost, the value `bt_load` already writes at battle entry for
+the same reason, and asks for **one** redraw rather than one per frame.
+
+> Measured after both: highlighted without ownership in runs of **exactly two
+> frames**, 15 transitions, none longer. That is the floor for background
+> tiles — the clear is requested on the frame ownership is lost and written at
+> the next vertical blank — and it is reported rather than rounded to zero.
+
+**The R1 target highlight is withdrawn.** A2 forbids highlighting a party
+member during an enemy attack as a substitute for an impact animation, which
+is precisely what R1 did; C1 supplies the reaction it was standing in for.
+
+## 4. C1 — the party impact flicker
+
+The reacting member's six sprites are withheld for alternate pairs of frames
+across the existing 20-frame reaction. Something appearing and disappearing
+reads wherever the player is looking; a posture change inside one frame does
+not.
+
+> Measured: six sprites alternating two frames on, two off, five times across
+> the reaction — 444 drawn, 120 withheld — with the reaction's **length
+> unchanged** as §8 requires. The approved artwork still draws on the frames
+> it is present.
+
+`anm_stage` and `anm_timer` already carry the state; bit 1 of the countdown is
+the phase. **Zero new state.**
+
+---
+
+## 5. B and C2 — the enemy's own artwork animates
+
+### 5.1 Two mechanisms were rejected on measurement, not on taste
+
+* **An attribute tint of the enemy's own quadrants** costs 5 queue bytes per
+  attribute byte, and `validate_battle` already guarantees every quadrant an
+  enemy covers is its own palette. It is still wrong: a composited enemy's
+  **transparent pixels are the battlefield's own**, and they index the same
+  four entries — so recolouring the quadrant recolours the terrain inside the
+  creature's bounding box. That is 020-D's visible rectangle, which the
+  Executive rejected once already.
+* **A CHR bank swap cannot be per-instance.** Composited patterns are deduped
+  by resulting pattern, so the four GRUBs of formation 0 share theirs and a
+  flashed bank would flash all four.
+
+What is left is writing the enemy's own cells.
+
+### 5.2 The measured cost, and why the paint resumes
+
+Per enemy instance, against the 84-byte production budget:
+
+| enemy | cells | blank | repaint |
+|---|---|---|---|
+| GRUB | 14 | 23–26 | 30 |
+| CRAWLER | 31 | 48 | 55 |
+| WARDEN | 56 | 68 | **92** |
+| COLOSSUS | 90 | **111** | **134** |
+
+GRUB and CRAWLER paint in one frame. The WARDEN and the COLOSSUS do not, so
+the paint **resumes across frames** — which is what `anm_epos` is for. Both are
+**single-enemy formations**, so a partially painted frame cannot disturb a
+neighbour by construction.
+
+> Measured on the COLOSSUS: exactly **two mid-paint frames per event**, one at
+> each edge of the blink, **0 unexpected cells** and **0 residue** across 40
+> events. On the WARDEN's attack, 6 mid-paint frames across its three pulses.
+
+### 5.3 The two cadences
+
+Both are derived from countdowns that already exist, so there is no schedule
+to keep in step with anything and **no new timing state**.
+
+| event | cadence | measured |
+|---|---|---|
+| enemy attack | bit 2 of `bt_timer`, upper half of the playback | **3 absences**, 11 frames absent of a 47-frame playback |
+| damage reaction | `anm_timer` above `BT_HURT_HIDE` | **1 absence**, 12 frames |
+| enemy DEFEND | none | **0 absences**, 8 observed |
+
+Three fast pulses against one long absence is what makes §4's
+"distinguishable from its attacking animation" a measurement. **DEFEND is not
+an offensive action and does not animate**: the honest distinction is that
+nothing strikes, and a third rhythm would read as an attack that did nothing.
+
+### 5.4 The invariants
+
+> Across formations 0, 1, 2 and 3: **other enemies changed 0 times**,
+> **0 unexpected cells**, **0 residue** after any event, `wtext_refused` 0 and
+> `str_overflow` 0.
+
+`bt_enemy_tick` runs only on a frame whose `ppubuf_len` is still zero, so a
+66-byte menu column or an 84-byte panel refresh can never lose a whole-command
+refusal to the paint. The text has absolute priority and a deferred paint
+costs one frame.
+
+---
+
+## 6. Two defects this revision's own measurement found
+
+### 6.1 A2 made `bt_actor` oscillate every frame of every playback
+
+With the actor edge tested before the phase, a party actor owning the turn
+during ANIM wrote `bt_actor` and dirtied the names, then fell through to
+`refuse`, where `clear_highlight` wrote `CB_EMPTY` and dirtied them **again**.
+
+> Measured on the uncorrected build: the NMI was asked for **84 bytes on 47
+> consecutive frames**, and four of the status panel's eight fields were
+> **refused WHOLE** at the outcome publication — **19 refusals in 900 frames**,
+> in five bursts. The panel silently keeps stale figures, which is the defect
+> 024-E-R1 corrected arriving through a different door. The highlight itself
+> flickered for the whole playback.
+
+Testing the phase first makes the non-interactive phases take the `refuse` arm
+**once**. After the correction: `wtext_refused` **0**, and the peak queue
+distribution over 400 frames is `{0: 371, 5: 3, 10: 4, 22: 1, 25: 4, 30: 6,
+66: 4, 84: 4}`.
+
+**I first attributed those 19 refusals to a pre-existing defect** because
+disabling `bt_enemy_tick` alone did not change the count — which left A2 in
+place. The attribution was wrong and the correction is recorded rather than
+smoothed over.
+
+### 6.2 `bt_actor` had acquired a second meaning and three readers read the old one
+
+A2 made `bt_actor` mean "which **name** is highlighted", and §4.6 requires
+every selection indicator to disappear during playback. Three consumers were
+still reading it as "which member is **acting**":
+
+* the pose sequencer (`ldx bt_actor`), and
+* the compositor's displacement (`cpx bt_actor`) —
+
+> Measured: the acting member held **one pose for the whole animation** and
+> never advanced. Both now read `act_actor`, the combatant the resolver is
+> resolving for, which the guard above them has already proved is a party
+> slot — so the redundant range test goes with it and **four bytes come back**.
+
+* and `cb_sync_actor` took the **menu column** redraw away with A1 and put
+  nothing back, so after an action the command column kept the cursor-less
+  form `bt_begin_anim` draws for §4.6 and **the cursor never returned**.
+  `bt_menu_dirty` is requested at the publication edge; three requests in one
+  frame cost nothing, because `bt_update`'s chain services at most one.
+
+### 6.3 A stale `bt_ehit` suppressed the attack cadence entirely
+
+`bt_hurt_tick` runs from `bt_anim_tick`'s **non-ANIM** arm, so a reaction armed
+while damage applies is expired during the **reading hold** — after the
+animation completion has already cleared `bt_ehit` once. The byte then kept
+naming the struck enemy until the end of the **next** animation, which is the
+enemy's own turn.
+
+> Measured: an enemy attack with `bt_ehit` reading 0 for all 48 frames of its
+> playback and **zero absences**. The reaction's own expiry is now the owner
+> of the release; the completion's clear is retained, because it covers a
+> reaction the action's end interrupts.
+
+---
+
+## 7. Resources
+
+| resource | before | after | authorisation |
+|---|---|---|---|
+| bank 4 (BANK04) | 3,143 | **3,586** of 8,192 | ~3,330 granted, ~3,420 estimated — **166 over** |
+| bank 5 (BANK05) | 3,060 | 3,069 | not constrained |
+| bank 6 (BTRES) | 3,408 | 3,435 | **+32 granted, +27 taken** |
+| bank 63 | 4,269 | 4,269 | unchanged |
+| permanent RAM | — | **zero new** | draw 105 of 124, surplus 13, verdict HELD |
+| battle overlay | 235 of 288 | **238**, 50 spare | 3 of the 53 spare, this document is the ledger |
+| CHR | — | unchanged | — |
+
+**Bank 4 exceeds the figure the consolidated request estimated, and that is
+stated rather than absorbed.** The estimate of ~200 bytes for the enemy
+animation was made before the painter was written; it is 348, of which the
+resumable walk and the two source paths are most. 8 bytes were recovered
+first, as §6 requires: `bt_formation` carried the nametable address
+arithmetic inline and `bt_cell_offset` is now the one definition, shared
+because the figure is **both** a VRAM address and an index into the
+battlefield's own nametable. A further 4 came back with the redundant range
+test in §6.2. Bank 4 is switchable and physically holds 8,192, so 4,606 bytes
+remain unused; **the overage is an authorisation question, not a capacity
+one**, and it needs Headquarters' ratification.
+
+### The overlay ledger
+
+`anm_epos` (2 bytes, `cbv_base + 235`) and `anm_eleft` (1 byte, `+ 237`) are
+`=` aliases like every other `cbv_*` field. `ram_world.s` asserts their
+adjacency and that `anm_eleft` is the model's last byte;
+`HostCombatOverlayLedger` re-derives the same ledger from the map, asserts no
+two fields share a byte and that the 238 are covered with **no gap**;
+`cb_initialize` establishes all three. `anm_shake` **left the zeroed group**:
+it now names the one enemy whose tiles are blanked, so zero would mean
+"enemy 0 is hidden" and the first frame of a battle would repaint a creature
+nothing had erased — the `bt_mark` sentinel hazard for the third time.
+
+---
+
+## 8. Negative controls
+
+Six new controls, all registered in `tools/run_m2f4_controls.py` and all
+anchor-checked from the gate by `HostPythonDriverControlAnchors`.
+
+| key | patch | what it proves |
+|---|---|---|
+| `enemypaintall` | the animation paints the whole formation | stands for both rejected mechanisms: the observable is a neighbour changing, from a plausible implementation of the chosen one |
+| `enemynorestore` | a struck enemy is never repainted | the disappearance still happens, so every "did the artwork leave" oracle passes; only the residue test sees it |
+| `enemywalker` | the paint walker's offset is clobbered | **every state variable still transitions correctly** — only a per-CELL oracle sees terrain written down a +33-stride diagonal |
+| `enemypaintfirst` | the paint outranks the text | a menu row or a status field does not appear at all; `wtext_refused` is the oracle |
+| `enemydefend` | DEFEND pulses like an attack | the §4 distinction, which needs a presentation oracle |
+| `enemyoscillate` | `bt_actor` oscillates during playback | **every ownership oracle passes on it**; the queue is what breaks |
+
+`enemywalker` is the sharpest: it restores the defect measurement actually
+found during implementation — the offset was held in `tmp6`/`tmp7` and
+`bt_scene_index` uses `tmp6` for its `env * BT_FORM_COUNT` product, so asking
+for the scene pointer destroyed the offset's low byte.
+
+---
+
+## 9. Tests
+
+New: `EmulatedEnemyArtwork` in `tests/test_emulated_enemy_ai.py`, seven tests.
+`support.battle_scene_tables()` and `support.battle_enemy_states()` are the
+**one** definition of the scene tables and the per-enemy classifier;
+`tools/measure_enemy_animation.py` imports them rather than carrying a second
+copy, because the range arithmetic is the piece a wrong answer would make
+invisible — a wrong first cell still classifies every tile it looks at as
+plausible.
+
+Four inherited tests changed, each for a behaviour change this revision makes
+deliberately, none loosened:
+
+* `test_a_steady_battle_frame_queues_nothing` — the panel refresh has been
+  **84 bytes since 024-E-R1**, not 48; the figure is now **derived** from
+  `BT_PANEL_NAME_MAX` and `BT_PANEL_DIGITS` rather than retyped, and the
+  assertion stays an exact membership test rather than becoming a bound.
+* `test_every_party_size_composes_the_right_sprite_count` — waits for
+  `anm_kind` to clear, because C1 legitimately withholds a member's six
+  sprites. Measured before the guard: a party of two composed 6 sprites.
+* `advance_to_next_actor`, `reach_actor_change` and `run_until_actor_changes`
+  — a transfer is the next **party slot** taking the highlight; `CB_EMPTY` is
+  the cleared highlight and a bare inequality was satisfied before the action
+  had finished.
+* `HostBattleActiveCharacter.test_no_automatic_ready_displacement_remains` —
+  the advance is keyed on `act_actor`, and the test now asserts `bt_actor` is
+  **not** used, so §6.2's defect cannot return.
+
+One Mesen criterion changed and is **stricter**:
+`qualify_world_combat.lua`'s presentation-actor check now asserts
+`bt_actor == act_actor` while the phase is interactive **and**
+`bt_actor == CB_EMPTY` otherwise, so neither half can quietly stop being true.
+
+---
+
+## 10. What is NOT in this revision
+
+Work packages **D** (weak-pose readability) and **E** (critical-hit
+qualification) are not implemented in this document's scope and are listed in
+the handoff. No victory, defeat, rewards, persistence or new mechanics. No
+merge, tag or publication.

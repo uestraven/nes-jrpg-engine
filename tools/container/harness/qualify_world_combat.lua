@@ -494,9 +494,26 @@ local function checkScalars(tag)
             tag .. "-act_actor-eligible: the acting slot " .. actor ..
             " carries flags " .. f)
     if actor < PTY_MAX then
-      H.check(H.u8("bt_actor") == actor,
-              tag .. "-presentation-actor: bt_actor is " .. H.u8("bt_actor") ..
-              " while the scheduler granted the turn to " .. actor)
+      -- **024-E-R2 A2 GAVE `bt_actor` A SECOND MEANING, AND THE CRITERION IS
+      -- NOW STRICTER RATHER THAN LOOSER.** It means "which NAME is
+      -- highlighted", and A2 clears it to CB_EMPTY whenever a party actor
+      -- does not own an INTERACTIVE turn -- so during playback, entry, exit
+      -- and forced-blank maintenance the correct value is CB_EMPTY and a
+      -- bare equality reported correct behaviour as a defect. Both halves
+      -- are asserted, so neither can quietly stop being true.
+      local ph = H.u8("bt_phase")
+      local interactive = ph >= BT_PHASE_MENU and ph < BT_PHASE_ANIM
+      if interactive then
+        H.check(H.u8("bt_actor") == actor,
+                tag .. "-presentation-actor: bt_actor is " ..
+                H.u8("bt_actor") .. " while the scheduler granted the " ..
+                "INTERACTIVE turn to " .. actor)
+      else
+        H.check(H.u8("bt_actor") == CB_EMPTY,
+                tag .. "-presentation-actor-cleared: bt_actor is " ..
+                H.u8("bt_actor") .. " at phase " .. ph ..
+                ", where no name may be highlighted -- A2")
+      end
     end
   end
   -- **"NO MECHANIC RESOLVES AN ACTION" WAS THE PREMISE OF THIS BLOCK, AND

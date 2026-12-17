@@ -75,8 +75,34 @@ ST_ACTIVE = $40
         cmp #CB_ENEMY_BASE
         bcs enemy
         ; ---- a PARTY actor owns the turn ----
+        ; **THE PHASE TEST COMES FIRST, AND THE ORDER WAS A DEFECT.** With the
+        ; actor edge first, a party actor owning the turn during ANIM wrote
+        ; `bt_actor` and dirtied the names, then fell through to `refuse`,
+        ; where `clear_highlight` wrote CB_EMPTY and dirtied them AGAIN -- so
+        ; `bt_actor` oscillated every frame of every playback and the 84-byte
+        ; panel refresh was requested on all 48 of them. Measured on the
+        ; uncorrected build: the NMI was asked for 84 bytes on 47 consecutive
+        ; frames, and four fields were refused WHOLE at the outcome
+        ; publication, 19 refusals in 900 frames. The oscillation also made
+        ; the highlight itself flicker for the whole animation.
+        ;
+        ; Testing the phase first makes the non-interactive phases take the
+        ; `refuse` arm ONCE: `clear_highlight` finds `bt_actor` already
+        ; CB_EMPTY on every later frame and asks for nothing. §4.6 requires
+        ; every selection indicator to disappear during playback, so clearing
+        ; is the intended presentation; clearing it repeatedly was not.
+        ;
+        ; The range is {MENU 2, SUBMENU 3, TARGET 4} -- `bt_phase` is ordered
+        ; so they are contiguous below ANIM -- and it is the SAME predicate
+        ; `bt_highlight_on` applies, which is what keeps the adapter's verdict
+        ; and the drawn highlight one statement rather than two.
+        ldx bt_phase
+        cpx #BT_PHASE_MENU
+        bcc refuse
+        cpx #BT_PHASE_ANIM
+        bcs refuse              ; playback, entry, exit or maintenance
         cmp bt_actor
-        beq phase_check         ; unchanged: no redraw needed
+        beq allow               ; unchanged: no redraw needed
         sta bt_actor
         jsr bt_names_dirty      ; the highlight follows the actor
         ; ---- 024-E-R2 §3 A1: AND SO DOES THE PROMPT ----
@@ -86,22 +112,23 @@ ST_ACTIVE = $40
         ; about ownership instead of about elapsed time.
         lda #BT_MSG_CHOOSE
         jsr bt_message
-phase_check:
-        ; Ordinary input is authorized only in the interactive phases. ANIM is
-        ; playback -- the inherited `bt_input` already returns immediately for
-        ; it, and this keeps the adapter's verdict consistent with that rather
-        ; than relying on it.
-        lda bt_phase
-        cmp #BT_PHASE_MENU
-        beq allow
-        cmp #BT_PHASE_SUBMENU
-        beq allow
-        cmp #BT_PHASE_TARGET
-        beq allow
+        ; ---- AND THE COMMAND COLUMN, 024-E-R2's OWN REGRESSION ----
+        ; **A1 TOOK THE MENU REDRAW AWAY AND PUT NOTHING BACK.** The reading
+        ; hold's expiry used to publish the prompt AND call `bt_menu_dirty`;
+        ; A1 gated the publication on ownership and the clear arm requests no
+        ; redraw -- so after an action the command column kept the cursor-less
+        ; form `bt_begin_anim` drew for §4.6 and the cursor never returned.
+        ; Measured: `test_no_cursor_of_any_kind_survives_into_the_animation`
+        ; found the cursor on NO row after the hold.
+        ;
+        ; Three requests in one frame cost nothing extra: `bt_update`'s chain
+        ; services at most one, so the column, the names and the message line
+        ; are written on three successive frames and none is refused.
+        jsr bt_menu_dirty
+allow:  sec
+        rts
 refuse: jsr clear_highlight      ; initiative, selection, or no actor
         clc
-        rts
-allow:  sec
         rts
         ; ---- 024-E-R2 §3 A2: AND THE HIGHLIGHT IS CLEARED WHEN LOST ----
         ; **`bt_highlight_on` DECIDES WHAT IS DRAWN, NOT WHAT IS ON SCREEN.**
