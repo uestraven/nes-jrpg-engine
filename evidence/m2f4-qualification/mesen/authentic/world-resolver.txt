@@ -13,13 +13,14 @@ INFO screenshot resolver-outcome-message: 3526 bytes PNG
 PASS resolver-two-samples-per-attack (got 2, want 2)
 PASS resolver-action-retired
 INFO screenshot resolver-after-retirement: 3591 bytes PNG
-FAIL resolver-cursor-reached-defend (got 0, want 3)
-FAIL resolver-defend-publishes-its-label  got tiles 163,168,175,175,179,165,128,161,128
+PASS resolver-defend-party-owns-turn: no party actor owned an interactive turn within 900 frames, so the DEFEND presses below could not be accepted (act_actor is 1, bt_timer 0)
+PASS resolver-cursor-reached-defend (got 3, want 3)
+PASS resolver-defend-publishes-its-label  got tiles 164,165,166,165,174,164,169,174,167
 PASS resolver-defend-draws-no-rng (got 0, want 0)
-INFO screenshot resolver-defend-message: 3660 bytes PNG
-PASS resolver-further-actions-resolved  count 17
+INFO screenshot resolver-defend-message: 3507 bytes PNG
+PASS resolver-further-actions-resolved  count 16
 PASS resolver-enemies-were-knocked-out  still alive 0
-INFO screenshot resolver-after-further-actions: 3684 bytes PNG
+INFO screenshot resolver-after-further-actions: 3677 bytes PNG
 PASS resolver-hold-publishes-no-actor (got 0, want 0)
 PASS resolver-hold-draws-no-rng (got 0, want 0)
-INFO screenshot resolver-exhaustion-hold: 3677 bytes PNG
+INFO screenshot resolver-exhaustion-hold: 3684 bytes PNG

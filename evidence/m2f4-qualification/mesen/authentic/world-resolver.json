@@ -3,11 +3,11 @@
   "declared_mode": "authentic",
   "reported_mode": "authentic",
   "args": [],
-  "exit_code": 1,
-  "exit_meaning": "at least one assertion failed (see the report)",
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
   "expected_exit": 0,
-  "ok": false,
-  "wall_clock_seconds": 9.7,
+  "ok": true,
+  "wall_clock_seconds": 9.5,
   "timeouts": {
     "mesen_seconds": 1800,
     "shell_seconds": 1860,
@@ -24,9 +24,9 @@
     "frame_budget": "200000",
     "mode_final": "authentic",
     "mutating_calls": "0",
-    "frames": "2476",
-    "checks": "25",
-    "failures": "2"
+    "frames": "2427",
+    "checks": "26",
+    "failures": "0"
   },
   "report_lines": [
     "PASS resolver-battle-entered",
@@ -44,38 +44,36 @@
     "PASS resolver-two-samples-per-attack (got 2, want 2)",
     "PASS resolver-action-retired",
     "INFO screenshot resolver-after-retirement: 3591 bytes PNG",
-    "FAIL resolver-cursor-reached-defend (got 0, want 3)",
-    "FAIL resolver-defend-publishes-its-label  got tiles 163,168,175,175,179,165,128,161,128",
+    "PASS resolver-defend-party-owns-turn: no party actor owned an interactive turn within 900 frames, so the DEFEND presses below could not be accepted (act_actor is 1, bt_timer 0)",
+    "PASS resolver-cursor-reached-defend (got 3, want 3)",
+    "PASS resolver-defend-publishes-its-label  got tiles 164,165,166,165,174,164,169,174,167",
     "PASS resolver-defend-draws-no-rng (got 0, want 0)",
-    "INFO screenshot resolver-defend-message: 3660 bytes PNG",
-    "PASS resolver-further-actions-resolved  count 17",
+    "INFO screenshot resolver-defend-message: 3507 bytes PNG",
+    "PASS resolver-further-actions-resolved  count 16",
     "PASS resolver-enemies-were-knocked-out  still alive 0",
-    "INFO screenshot resolver-after-further-actions: 3684 bytes PNG",
+    "INFO screenshot resolver-after-further-actions: 3677 bytes PNG",
     "PASS resolver-hold-publishes-no-actor (got 0, want 0)",
     "PASS resolver-hold-draws-no-rng (got 0, want 0)",
-    "INFO screenshot resolver-exhaustion-hold: 3677 bytes PNG"
+    "INFO screenshot resolver-exhaustion-hold: 3684 bytes PNG"
   ],
-  "checks": 20,
-  "failures": [
-    "FAIL resolver-cursor-reached-defend (got 0, want 3)",
-    "FAIL resolver-defend-publishes-its-label  got tiles 163,168,175,175,179,165,128,161,128"
-  ],
+  "checks": 21,
+  "failures": [],
   "blobs": {
     "resolver-after-further-actions": {
-      "bytes": 3684,
-      "crc32": "75BB8718"
+      "bytes": 3677,
+      "crc32": "B38BA221"
     },
     "resolver-after-retirement": {
       "bytes": 3591,
       "crc32": "836D91D5"
     },
     "resolver-defend-message": {
-      "bytes": 3660,
-      "crc32": "3E30D87E"
+      "bytes": 3507,
+      "crc32": "174046ED"
     },
     "resolver-exhaustion-hold": {
-      "bytes": 3677,
-      "crc32": "B38BA221"
+      "bytes": 3684,
+      "crc32": "75BB8718"
     },
     "resolver-outcome-message": {
       "bytes": 3526,

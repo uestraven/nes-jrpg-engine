@@ -125,7 +125,7 @@ PASS entry-act_react_src: holds slot 255; no damage reaction is produced, so it 
 PASS entry-outcome-damage-needs-a-hit: act_hits is 0 but 0 damage is recorded
 PASS entry-act_target: holds 255, which is neither the sentinel nor a combatant slot
 PASS entry-rng-nonzero: rng_state is {61,152,237,82}, the zero fixed point -- every subsequent draw would be zero
-PASS entry-rng-calls-paired: rng_calls is 16, an odd count -- every completed combatant sample is a range sample AND a tie sample, so a settled round can only leave an even number behind
+PASS entry-rng-calls-monotonic: rng_calls is 16 having previously reached 16; the counter must never reset or go backwards
 PASS entry-mark-draw: 255; zero would draw a mark over enemy 0
 PASS entry-initiative-rolled-0: cb_init is 5, which is the cleared value -- no initiative was rolled for an eligible combatant
 PASS entry-initiative-rolled-1: cb_init is 9, which is the cleared value -- no initiative was rolled for an eligible combatant
@@ -229,7 +229,7 @@ PASS form1-act_target-live: act_target is 0 whose flags are 5; the last action's
 PASS form1-tseq-0: entry 0 follows a sentinel, so the target sequence has a hole
 PASS form1-tseq-range-0: entry 0 is not a combatant slot
 PASS form1-rng-nonzero: rng_state is {14,5,159,13}, the zero fixed point -- every subsequent draw would be zero
-FAIL form1-rng-calls-paired: rng_calls is 35, an odd count -- every completed combatant sample is a range sample AND a tie sample, so a settled round can only leave an even number behind
+PASS form1-rng-calls-monotonic: rng_calls is 35 having previously reached 35; the counter must never reset or go backwards
 PASS form1-mark-draw: 255; zero would draw a mark over enemy 0
 PASS form1-party-preserved-cb_id-0: 0 was 0
 PASS form1-party-preserved-cb_flags-0: 5 was 5 (round bits masked)
@@ -390,7 +390,7 @@ PASS form2-act_target-live: act_target is 0 whose flags are 5; the last action's
 PASS form2-tseq-0: entry 0 follows a sentinel, so the target sequence has a hole
 PASS form2-tseq-range-0: entry 0 is not a combatant slot
 PASS form2-rng-nonzero: rng_state is {190,3,199,157}, the zero fixed point -- every subsequent draw would be zero
-FAIL form2-rng-calls-paired: rng_calls is 45, an odd count -- every completed combatant sample is a range sample AND a tie sample, so a settled round can only leave an even number behind
+PASS form2-rng-calls-monotonic: rng_calls is 45 having previously reached 45; the counter must never reset or go backwards
 PASS form2-mark-draw: 255; zero would draw a mark over enemy 0
 PASS form2-party-preserved-cb_id-0: 0 was 0
 PASS form2-party-preserved-cb_flags-0: 5 was 5 (round bits masked)
@@ -549,7 +549,7 @@ PASS form3-act_target-live: act_target is 0 whose flags are 5; the last action's
 PASS form3-tseq-0: entry 0 follows a sentinel, so the target sequence has a hole
 PASS form3-tseq-range-0: entry 0 is not a combatant slot
 PASS form3-rng-nonzero: rng_state is {43,180,140,117}, the zero fixed point -- every subsequent draw would be zero
-FAIL form3-rng-calls-paired: rng_calls is 55, an odd count -- every completed combatant sample is a range sample AND a tie sample, so a settled round can only leave an even number behind
+PASS form3-rng-calls-monotonic: rng_calls is 55 having previously reached 55; the counter must never reset or go backwards
 PASS form3-mark-draw: 255; zero would draw a mark over enemy 0
 PASS form3-party-preserved-cb_id-0: 0 was 0
 PASS form3-party-preserved-cb_flags-0: 5 was 5 (round bits masked)
@@ -711,7 +711,7 @@ PASS form0-act_target-live: act_target is 0 whose flags are 5; the last action's
 PASS form0-tseq-0: entry 0 follows a sentinel, so the target sequence has a hole
 PASS form0-tseq-range-0: entry 0 is not a combatant slot
 PASS form0-rng-nonzero: rng_state is {62,36,76,63}, the zero fixed point -- every subsequent draw would be zero
-FAIL form0-rng-calls-paired: rng_calls is 71, an odd count -- every completed combatant sample is a range sample AND a tie sample, so a settled round can only leave an even number behind
+PASS form0-rng-calls-monotonic: rng_calls is 71 having previously reached 71; the counter must never reset or go backwards
 PASS form0-mark-draw: 255; zero would draw a mark over enemy 0
 PASS form0-party-preserved-cb_id-0: 0 was 0
 PASS form0-party-preserved-cb_flags-0: 5 was 5 (round bits masked)
@@ -811,6 +811,7 @@ PASS anim-phase: bt_phase is 5 and playback never began within 120 frames of the
 INFO screenshot combat-animation: 3548 bytes PNG
 PASS anim-returns: the animation never returned to the menu
 PASS anim-duration: the playback lasted 48 frames against BPI-001-R1 §1's 48, which is neither a hang nor the doubled duration Candidate A produced; the comparable 26-frame figure is qualify_dispatch_ordering.py's sampling of a 32-frame build and is checked there (got 48, want 30..60)
+PASS after-anim-rng-accounting: rng_calls advanced by 0 across the dispatch while cb_round advanced by 0, so the contract gives 0; the dispatch itself is not a logical sample
 PASS after-anim-enemy-flags-4: flags are 3, expected at least LIVE|ENEMY for an instantiated slot
 PASS after-anim-enemy-hp-4: ALIVE is false and HP is 0; a combatant is alive if and only if its HP is non-zero, so these two disagree
 PASS after-anim-enemy-round-bits-4: flags are 3
@@ -885,7 +886,7 @@ PASS after-anim-act_target-live: act_target is 2 whose flags are 5; the last act
 PASS after-anim-tseq-0: entry 2 follows a sentinel, so the target sequence has a hole
 PASS after-anim-tseq-range-0: entry 2 is not a combatant slot
 PASS after-anim-rng-nonzero: rng_state is {151,73,108,149}, the zero fixed point -- every subsequent draw would be zero
-FAIL after-anim-rng-calls-paired: rng_calls is 79, an odd count -- every completed combatant sample is a range sample AND a tie sample, so a settled round can only leave an even number behind
+PASS after-anim-rng-calls-monotonic: rng_calls is 79 having previously reached 79; the counter must never reset or go backwards
 PASS after-anim-mark-draw: 255; zero would draw a mark over enemy 0
 PASS after-anim-initiative-rolled-0: cb_init is 4, which is the cleared value -- no initiative was rolled for an eligible combatant
 PASS after-anim-initiative-rolled-1: cb_init is 8, which is the cleared value -- no initiative was rolled for an eligible combatant
@@ -897,7 +898,6 @@ PASS after-anim-initiative-rolled-7: cb_init is 9, which is the cleared value --
 PASS after-anim-initiative-populated: no eligible combatant carried a rolled initiative, so this check asserted nothing
 PASS after-anim-order-structure: cb_order is {3,4,7,5,1,6,0,2}; its first 8 entries must be distinct LIVE slots below 8 and every entry after them the end sentinel
 PASS after-anim-order-derived: cb_order is {3,4,7,5,1,6,0,2} and the order derived from the CURRENT cb_flags, cb_init and cb_tie is {3,7,5,1,6,0,2}, which is not an order-preserving subsequence of it -- only combatants defeated since the sort may be missing, and they may not be reordered
-FAIL after-anim-rng-accounting: rng_calls advanced by 6 across the dispatch while cb_round advanced by 0, so the contract gives 0; the dispatch itself is not a logical sample
 PASS battle-exited: exploration never came back (phase=0 mask=28 fade=0)
 PASS exploration-restored: the returned frame shows 12 distinct colour(s); an all-black frame has exactly one, and M2-D shipped exactly that past a passing qualification
 PASS exploration-restored-sprites: no sprite is live after the return

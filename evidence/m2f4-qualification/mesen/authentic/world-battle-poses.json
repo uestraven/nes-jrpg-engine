@@ -9,7 +9,7 @@
   "exit_meaning": "at least one assertion failed (see the report)",
   "expected_exit": 0,
   "ok": false,
-  "wall_clock_seconds": 17.8,
+  "wall_clock_seconds": 17.1,
   "timeouts": {
     "mesen_seconds": 900,
     "shell_seconds": 960,

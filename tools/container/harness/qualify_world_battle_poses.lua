@@ -180,19 +180,49 @@ local function waitOwnedTurn(limit)
       -- CB_F_ACTED is the scheduler's own record of whether this combatant
       -- has acted this round, so requiring it CLEAR is the condition that
       -- actually means "this turn is still to be taken".
+      -- ---- M2-F.4 024-D: OWNERSHIP IS `act_actor`, NOT `bt_actor` ----
+      --
+      -- ORIGINAL OBLIGATION: wait until slot 0 genuinely owns an unspent
+      -- turn. Unchanged, and the ACTED condition below is still part of it.
+      --
+      -- REASON FOR REPLACEMENT: `bt_actor` is the PRESENTATION's mirror --
+      -- this comment block already records that it lingers -- and
+      -- `cb_sync_actor` deliberately does NOT move it during an enemy turn,
+      -- because an enemy index would read past every PTY_MAX-long array. With
+      -- real enemy turns that mirror is now stale for long stretches, and the
+      -- wait missed slot 0's turns entirely: measured, slot 0 owned SEVEN
+      -- turns in 6,000 frames, alive with ACTED clear, while this loop
+      -- reported "never owned a turn" with `bt_actor` reading 3. Raising the
+      -- budget made it worse rather than better, which is what ruled the
+      -- budget out as the cause.
+      --
+      -- `act_actor` is what the SCHEDULER publishes and is the field the
+      -- resolver itself acts on. The mirror is still correct for the pose
+      -- checks that index party arrays; it is simply not an ownership test.
       local acted = (H.u8("cb_flags", SLOT) & 0x10) ~= 0
-      if H.u8("bt_actor") == SLOT and not acted then
+      if H.u8("act_actor") == SLOT and not acted then
         H.wait(3)                       -- settle past the highlight
         if H.u8("bt_phase") == BT_PHASE_MENU
-            and H.u8("bt_actor") == SLOT
+            and H.u8("act_actor") == SLOT
             and (H.u8("cb_flags", SLOT) & 0x10) == 0 then
           return true, spent
         end
       -- The budget is generous because a round can restart before slot 0
       -- comes up: the first owned turn on this baseline is slot 3, the
-      -- rotation is by initiative, and an enemy placeholder turn sits between
-      -- some of them. Eight was not enough.
-      elseif spent < PTY_MAX * 6 then
+      -- rotation is by initiative, and an enemy turn sits between some of
+      -- them. Eight was not enough.
+      --
+      -- ---- M2-F.4 024-D: AN ENEMY TURN IS NO LONGER ONE FRAME ----
+      -- It was a placeholder that the scheduler claimed and retired on the
+      -- next invocation. It is now a real action: selection, resolution, a
+      -- 48-frame playback and a 48-frame reading hold, so **a round of eight
+      -- combatants costs about 824 frames where it used to cost about 420**.
+      -- Measured: DEFEND found slot 0 after 14 other turns and then ATTACK
+      -- and MAGIC both exhausted the budget at 24 -- not because slot 0 was
+      -- unreachable, but because the caller's frame bound expired inside the
+      -- second round. The turn budget is raised with the population it has
+      -- to traverse.
+      elseif spent < PTY_MAX * 10 then
         if moveCursorTo(BT_CMD_DEFEND) then
           tap("a")
           spent = spent + 1
@@ -304,7 +334,9 @@ end
 -- actually drives, and "the test did not try" is not an answer.
 local function drivePose(cmd, wantPose, label, extraTaps)
   H.log("-- " .. label .. " --")
-  local owned, spent = waitOwnedTurn(900)
+  -- 024-D: three rounds of EIGHT combatants at a real enemy
+  -- turn's cost, rather than the placeholder's.
+  local owned, spent = waitOwnedTurn(3600)
   if not owned then
     H.check(false, label .. ": slot " .. SLOT .. " never owned a turn "
                    .. "(phase=" .. H.u8("bt_phase") .. " bt_actor="
