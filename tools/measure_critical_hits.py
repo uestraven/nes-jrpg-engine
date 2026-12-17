@@ -181,6 +181,22 @@ def main():
             # unconditionally, which asserted "already in a battle" -- the
             # exit also reloads the scene and waits out the fade, and
             # `leave_battle` is the one definition of that sequence.
+            # **SETTLE TO THE COMMAND PHASE FIRST.** `cb_diag_request` acts
+            # only while `bt_phase` is MENU -- playback, entry, exit and
+            # forced-blank maintenance are deliberately untouched -- so a
+            # START pressed during the last action's animation is IGNORED and
+            # the exit never happens. Measured: pressed at phase 5, still in
+            # the battle 400 frames later; pressed from the settled command
+            # phase, exits cleanly and re-entry restores a full formation and
+            # full party HP. Not a defect: the gesture has a documented
+            # phase, and this is the tool observing it.
+            for _ in range(400):
+                if (s.u8("bt_phase") == support.BT_PHASE["MENU"]
+                        and s.u8("act_stage") == 0
+                        and s.u8("bt_timer") == 0):
+                    break
+                s.nes.run_frames(1)
+                frames += 1
             s.leave_battle()
             frames += 60
             s.enter_battle()

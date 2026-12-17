@@ -96,6 +96,23 @@ those two formations, which have no neighbour to disturb.
 
 ---
 
+## If the battle seems to stop responding
+
+**Defeat every enemy and the battle does not end** — victory and defeat are
+deferred to a later milestone, so when the last creature falls the turn
+scheduler has no one left to give a turn to and the command menu simply sits
+there. That is the known deferral, not a hang.
+
+**Press START from the command menu to leave.** The gesture is deliberately
+ignored during an action's playback, so a START pressed while a character is
+mid-attack does nothing; wait for the menu and press it again. Leaving and
+re-entering restores a full formation and the party's full HP.
+
+Reaching that state is quick because **WREN is deliberately the roster's
+outlier** — level 9, 999 HP, attack 40, authored that way so the engine's
+16-bit HP and MP fields are exercised by real content — and one blow from
+WREN removes an 18-HP grub. Nothing about that is a balance decision yet.
+
 ## What is NOT in this revision
 
 * **The weak pose is still hard to read, and that is an artwork finding, not a
