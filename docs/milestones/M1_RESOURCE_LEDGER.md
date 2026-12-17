@@ -417,3 +417,62 @@ a stop condition rather than a judgement call.
    bank 5 and it runs through the qualified far-call convention. 491,520 bytes
    that no code could execute from now have a sanctioned way in — one that
    costs 149 cycles a call and may not nest.
+
+
+---
+
+## 024-E-R2, the combat presentation correction
+
+Measured on the candidate at `49eb0aa`, production ROM
+`9867931e27a3558026186adfd346fcabaccb67cbeafc9ec5f36a31399b9aecf0`.
+
+| resource | at M2-F.3 | **024-E-R2** | delta (cumulative) | ceiling |
+|---|--:|--:|--:|---|
+| ZEROPAGE | 166 | **166** | — | — |
+| BSS | 694 | **694** | — | — |
+| reservation draw | 105 of 124 | **105 of 124** | — | 124 |
+| protected surplus | 13 | **13** | untouched | must stay 13 |
+| bank 63 (fixed) | 4,310 | **4,269** | **−41** | ratified 83/83, zero remaining |
+| bank 62 (fixed) | 6,879 | **6,879** | — | — |
+| **bank 4 (battle code)** | 2,865 | **3,567** | **+702 since M2-F.3** | **RATIFIED AT 3,567 — ceiling equals occupancy** |
+| bank 5 (combat) | 2,931 | **3,069** | +138 | 3,412 — 343 free |
+| bank 6 (battle resources) | 3,408 | **3,435** | **+27** | +32 granted, 5 unspent |
+| CHR | 262,144 | 262,144 | **byte-identical** | 0 growth |
+| combat overlay | 235 of 288 | **238 of 288** | **+3** | 238, 50 spare |
+| new permanent RAM | 0 | **0** | — | 0 |
+
+> **BANK 4'S CEILING NOW EQUALS ITS OCCUPANCY, AND THAT IS DELIBERATE.** The
+> bank was recorded for three milestones as "growth against the window rather
+> than against a fixed-bank ceiling" — true of the *hardware* and read as
+> though it were true of the *authorisation*, so 024-E-R2's 147-byte overage
+> against its own estimate was invisible to every automated check and was
+> caught only because the report stated it. Headquarters ratified **3,567**,
+> and `HostM2f1ResourceMetadata.test_bank_four_is_within_its_ratified_ceiling`
+> now fails on any further growth. The bank is switchable and physically holds
+> 8,192, so **4,625 bytes remain unused**: the constraint is authorisation,
+> not capacity.
+
+### Where bank 4's 424 bytes since R1's 3,143 went
+
+| | bytes |
+|---|--:|
+| `bt_enemy_run` — the resumable row-run painter, both source paths | 156 |
+| `bt_enemy_cells` — the per-enemy range lookup and its bounds check | 64 |
+| `bt_enemy_tick` — the pass driver and the empty-frame gate | 60 |
+| `bt_enemy_want` — both cadences and the DEFEND suppression | 55 |
+| `bt_cell_offset` + `bt_cell_addr` — shared with `bt_formation` | 16 |
+| **new procs, total** | **351** |
+| A1, A2 and C1 (prompt, highlight ownership, impact flicker) | 74 |
+| call sites, the `bt_ehit` lifecycle and the `bt_menu_dirty` request | ~30 |
+| **recovered first** — the duplicated shift chain (19) and a redundant range test (4), less `bt_formation`'s inlined arithmetic | **−31** |
+
+**THE DELTA COLUMN SPANS EVERY REVISION SINCE M2-F.3, NOT JUST THIS ONE.**
+Between that accepted candidate and this one lie assignment 024, BPI-001 and
+its R1 and R2 refinements, 024-E and 024-E-R1 — so bank 4's +702 and bank 5's
++138 are cumulative, and only the 424 broken down above belong to 024-E-R2.
+
+**Bank 63's −41 is likewise cumulative and is NOT a saving to spend.**
+024-E-R2 adds no fixed-bank code at all; 024-C1 alone returned 13 by deleting
+`battle_frame`'s stage gate, and the rest is earlier returns and relocation.
+The ratified 83/83 position is unchanged and the remainder is not available
+for engineering use.

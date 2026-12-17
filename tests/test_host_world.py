@@ -8690,6 +8690,16 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     BANK63_CEILING = 4310
     BANK63_TOTAL_AUTHORISED = 55
 
+    #: **THE RATIFIED BANK 4 CEILING, AND IT EQUALS THE OCCUPANCY.** 024-E-R2
+    #: measured 3,567 against a ~3,420 estimate, submitted the 147-byte
+    #: overage with its measurement rather than absorbing it, and Headquarters
+    #: ratified 3,567 as the revised ceiling. Bank 4 had no ceiling assertion
+    #: before this -- only a record of what it held -- so a reader could not
+    #: tell an authorised figure from a drifting one. Now that the two are the
+    #: same number, ANY further growth fails here, which is what a ratified
+    #: ceiling is for.
+    BANK04_CEILING = 3567
+
     @classmethod
     def setUpClass(cls):
         for f in (WORLD_CONFIG, WORLD_MAP_FILE):
@@ -8779,6 +8789,33 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
                 self.assertIn(str(got), self.cfg["prg_bank_roles"][bank],
                               f"bank {bank} holds {got} bytes and the record "
                               f"does not say so")
+
+    def test_bank_four_is_within_its_ratified_ceiling(self):
+        """**A FIGURE WITH NO CEILING BESIDE IT IS NOT A RESOURCE RECORD**, and
+        bank 4 had none until 024-E-R2.
+
+        It was recorded as "growth against the window rather than against a
+        fixed-bank ceiling", which is true of the HARDWARE and was being read
+        as though it were true of the AUTHORISATION -- so 024-E-R2's 147-byte
+        overage was invisible to every automated check and was caught only
+        because the report stated it. Headquarters ratified 3,567, and the
+        ceiling now equals the occupancy: any further growth fails here.
+        """
+        got = self.size("BANK04")
+        entry = self.cfg["prg_bank_roles"]["4"]
+        self.assertLessEqual(
+            got, self.BANK04_CEILING,
+            f"bank 4 holds {got} bytes against the ratified ceiling of "
+            f"{self.BANK04_CEILING}; further growth needs a new "
+            f"authorisation")
+        self.assertIn(
+            str(self.BANK04_CEILING), entry,
+            "the record does not state the ratified ceiling, so a reader "
+            "who sees the occupancy cannot tell whether it is authorised")
+        self.assertIn(
+            "RATIFIED", entry,
+            "the record does not say the figure was ratified, which is the "
+            "difference between an authorised ceiling and a drifting one")
 
     def test_bank_sixty_three_records_its_draw_against_the_ceiling(self):
         """A figure with no ceiling beside it is not a resource record.
