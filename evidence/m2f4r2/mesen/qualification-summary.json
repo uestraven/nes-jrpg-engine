@@ -1,0 +1,69 @@
+{
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "roms_used": {
+    "jrpg-engine-demo": {
+      "path": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
+      "sha256": "9867931e27a3558026186adfd346fcabaccb67cbeafc9ec5f36a31399b9aecf0"
+    }
+  },
+  "items": [
+    {
+      "name": "world-battle-anim",
+      "script": "qualify_world_battle_anim.lua",
+      "mode": "authentic",
+      "rom": "jrpg-engine-demo",
+      "ok": true,
+      "wall_clock_seconds": 5.7,
+      "note": "024-E-R2 enemy animation, AUTHENTIC: a party attack that strikes an enemy and an enemy's own action, both driven through the controller. The claims are PIXEL claims made by DIFFERENCE -- the creature's own screen region must differ between a frame on which it is present and one on which it is absent, and the rest of the enemy half must not -- because a correct nametable is not a visible change: 020-D's enemies had every tile index right and were invisible. No palette index is compared against a screen pixel, which is the vacuous shape 020-E.1 recorded. Sequential captures of both reactions are written as the frames this run actually rendered.",
+      "exit_code": 0,
+      "checks": 17,
+      "failures": [],
+      "evidence_class": "emulation-verified, authentic execution",
+      "transport_problems": [],
+      "blobs": [
+        "anim-attack-step-06",
+        "anim-attack-step-12",
+        "anim-attack-step-18",
+        "anim-attack-step-24",
+        "anim-attack-step-30",
+        "anim-attack-step-36",
+        "anim-attack-step-42",
+        "anim-attack-step-48",
+        "anim-reaction-absent",
+        "anim-reaction-present",
+        "anim-reaction-step-01",
+        "anim-reaction-step-02",
+        "anim-reaction-step-03",
+        "anim-reaction-step-04",
+        "anim-reaction-step-05",
+        "anim-reaction-step-06",
+        "anim-reaction-step-07",
+        "anim-reaction-step-08",
+        "anim-settled"
+      ],
+      "meta": {
+        "mode": "authentic",
+        "frame_budget": "200000",
+        "reaction_box": "4x4 at (6,6)",
+        "reaction_absent_frames": "12",
+        "attack_actor": "1",
+        "attack_was_defend": "0",
+        "attack_box": "4x4",
+        "attack_absences": "3",
+        "reaction_steps_captured": "8",
+        "attack_steps_captured": "8",
+        "mode_final": "authentic",
+        "mutating_calls": "0",
+        "frames": "378",
+        "checks": "36",
+        "failures": "0"
+      },
+      "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47"
+    }
+  ],
+  "item_count": 1,
+  "total_checks": 17,
+  "failed_items": [],
+  "stress_frames_requested": 109000,
+  "all_ok": true
+}

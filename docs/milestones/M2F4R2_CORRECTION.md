@@ -340,6 +340,41 @@ One Mesen criterion changed and is **stricter**:
 `bt_actor == act_actor` while the phase is interactive **and**
 `bt_actor == CB_EMPTY` otherwise, so neither half can quietly stop being true.
 
+**And its model snapshot was still 235 bytes.** The same script snapshots the
+combatant model and compares it across an environment change, which is the
+preservation half of the 022-C contract — with the literal left at 235 it
+would have covered every byte the claim cares about *except* the three the
+enemy animation writes. `HostBattleTimingMirror` now guards `CBV_SIZE`,
+`BT_HURT_FRAMES` and `BT_READ_FRAMES` as well; the constant reader only
+matched `BT_*`, and the first run of the widened test raised `KeyError`, which
+is the tripwire reporting its own coverage gap.
+
+### A new Mesen item: `world-battle-anim`
+
+**A correct nametable is not a visible change**, which is the whole reason it
+exists: 020-D's enemies had every tile index right and were invisible, and
+M2-D's command cursor was set in a variable and drawn nowhere. The claims are
+**pixel** claims made by **difference** — the creature's own screen region
+must differ between a frame on which its artwork is present and one on which
+it is absent, and the rest of the enemy half must not. No palette index is
+compared against a screen pixel, which is the vacuous shape 020-E.1 recorded.
+
+The per-cell exactness is deliberately **not** in the Lua; a second copy of
+that arithmetic would be a second definition of the same oracle. What the
+script derives instead is the **changed region**, which needs no range table —
+and the result corroborates the Python oracle independently:
+
+| meta | value |
+|---|---|
+| `reaction_box` | **4×4 at (6,6)** — exactly GRUB 0's authored footprint |
+| `reaction_absent_frames` | **12** |
+| `attack_box` | 4×4 |
+| `attack_absences` | **3** |
+| frames / mutating calls | 378 / **0**, authentic throughout |
+
+**17 checks, 0 failed**, with sequential captures of both reactions written as
+the frames the run actually rendered.
+
 ---
 
 ## 10. D — the weak pose, as two separate questions

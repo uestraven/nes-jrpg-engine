@@ -1,0 +1,69 @@
+======================================================================
+QUESTION 1 -- DOES THE RUNTIME SELECT THE WEAK POSE?  (runtime)
+======================================================================
+slot 0: maximum HP 48, threshold floor(max/4) = 12
+  HP    13 -> pose IDLE_A   expected IDLE  OK
+  HP    12 -> pose WEAK     expected WEAK  OK
+  HP    11 -> pose WEAK     expected WEAK  OK
+  HP     0 -> pose WEAK     expected WEAK  OK
+  ALIVE clear at the weak threshold -> pose KO OK  (KO must take precedence)
+  composited first tile 42 present in OAM: OK  (OAM holds [42, 43, 44, 45, 46, 47, 60, 61, 62, 63, 64, 65, 120, 121, 122, 123, 124, 125, 180, 181, 182, 183, 184, 185])
+
+RUNTIME VERDICT: PASS (6 of 6 checks)
+
+======================================================================
+QUESTION 2 -- DOES IT READ AS DIFFERENT?  (artwork)
+======================================================================
+    IDLE_A             IDLE_B             WEAK            
+ 0                   |                  |                 
+ 1        ####       |                  |                 
+ 2       ######      |       ####       |                 
+ 3       #::::#      |      ######      |                 
+ 4       #:..:#      |      #::::#      |       ####      
+ 5       #::::#      |      #:..:#      |      ######     
+ 6        #::#       |      #::::#      |      #::::#     
+ 7        ....       |       #::#       |      #....#     
+ 8       ......      |       ....       |      #::::#     
+ 9      ........     |      ......      |       #::#      
+10     ..:....:..    |     ........     |      ......     
+11     ..:....:..    |    ..:....:..    |     ........    
+12      ........     |     ........     |    ..........   
+13       ......      |      ......      |    ..:....:..   
+14       ..  ..      |      ..  ..      |    ..:     :..  
+15       ..  ..      |      ..  ..      |     ..     ..   
+16       ..  ..      |      ..  ..      |     ..     ..   
+17       ..  ..      |      ..  ..      |      ..   ..    
+18       ..  ..      |      ..  ..      |      ..   ..    
+19       ##  ##      |      ..  ..      |      ..   ..    
+20      ###  ###     |      ##  ##      |      ##   ##    
+21                   |     ###  ###     |     ###   ###   
+22                   |                  |                 
+23                   |                  |                 
+
+IDLE_A vs WEAK: 102 of 384 pixels differ, 72 silhouette pixels differ, 21 of 24 rows affected [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]; ink 114 -> 102
+IDLE_B vs WEAK: 83 of 384 pixels differ, 58 silhouette pixels differ, 19 of 24 rows affected [2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]; ink 108 -> 102
+
+IDLE_A vs IDLE_B: 42 of 384 pixels differ, 22 silhouette pixels differ, 13 of 24 rows affected [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 19, 20, 21]; ink 114 -> 108
+IDLE_A vs KO: 152 of 384 pixels differ, 144 silhouette pixels differ, 20 of 24 rows affected [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]; ink 114 -> 66
+IDLE_A vs HURT: 88 of 384 pixels differ, 77 silhouette pixels differ, 17 of 24 rows affected [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20]; ink 114 -> 127
+
+THE YARDSTICK: the two idles are the approved BREATHING change, so a pose that differs from an idle by no more than that cannot read as a distinct state at 16x24.
+  WEAK vs the nearer idle: 83 pixels, 58 silhouette
+  the breathing change:    42 pixels, 22 silhouette
+  KO vs an idle:           152 pixels, 144 silhouette
+  HURT vs an idle:         88 pixels, 77 silhouette
+
+IS IT A DISTINCT POSE, OR THE SAME POSE TRANSLATED?
+  IDLE_A shifted down 0: 102 pixels,  72 silhouette pixels differ from WEAK
+  IDLE_A shifted down 1:  83 pixels,  56 silhouette pixels differ from WEAK
+  IDLE_A shifted down 2:  71 pixels,  48 silhouette pixels differ from WEAK
+  IDLE_A shifted down 3:  57 pixels,  48 silhouette pixels differ from WEAK
+  IDLE_A shifted down 4:  86 pixels,  60 silhouette pixels differ from WEAK
+  IDLE_B shifted down 0:  83 pixels,  58 silhouette pixels differ from WEAK
+  IDLE_B shifted down 1:  74 pixels,  50 silhouette pixels differ from WEAK
+  IDLE_B shifted down 2:  60 pixels,  50 silhouette pixels differ from WEAK
+  IDLE_B shifted down 3:  85 pixels,  60 silhouette pixels differ from WEAK
+  IDLE_B shifted down 4: 103 pixels,  70 silhouette pixels differ from WEAK
+  **THE CLOSEST MATCH IS IDLE_A SHIFTED DOWN 3 ROWS** (57 pixels against 83 unshifted), so most of the measured difference is a TRANSLATION rather than a changed posture. A translated sprite in a party that stands still has nothing to be read against: it looks like the character sitting lower, not like a character in trouble.
+
+ARTWORK: WEAK differs from the nearer idle by more than the breathing change. Whether that is ENOUGH is an Executive artistic judgement, not a measurement.
