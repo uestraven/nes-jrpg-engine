@@ -25,6 +25,11 @@ runtime; one is **resolved in condition and blocked in production**, for a
 reason that is measured rather than asserted and that cannot be removed
 without new combat mechanics.
 
+**BPI-001-R1 is complete and is §6a.** The Executive passed the original
+candidate 10/10 and asked that the action be slower: 48 frames at the same
+32-pixel reach. Those were one number and are now two. R1's ROM is
+`3c5638e6…`; the original `f9554283…` is preserved beside it.
+
 | | Designated limitation | Outcome |
 |---|---|---|
 | **A** | Two inherited battle regression suites fail | **Resolved.** 60 failing checks → 0, and a real runtime defect found behind them |
@@ -440,6 +445,138 @@ reachability, which §3 records separately.
 
 ---
 
+## 6a. BPI-001-R1 — action pacing
+
+**Executive playtest of the original candidate: 10/10 PASS, with one
+refinement requested** — the battle action felt slightly too fast. §1 asked
+for 48 frames (0.80 s) at the **same** 32-pixel maximum displacement.
+
+**Demonstration ROM:** `BPI-001-R1-celestina-presentation-demo.nes`,
+SHA-256 `3c5638e696af5667a9cd181eb5d9a390d787358677944da657be44c1e2aca2c1`,
+built by `build-bpi001-r1.sh` from a clean tree at `5a7e6af`, build id
+`5A7E6AFC`. **The original `f9554283…` is preserved and ships beside it**, as
+§5 requires.
+
+### The two parameters were one number
+
+The displacement was `(BT_ANIM_FRAMES - bt_timer) * 2` — the triangle phase
+shifted left once — so the reach was **defined as twice the half-duration**.
+Raising the duration alone would have carried the acting member **48 pixels**,
+half again as far, into the ranks of a composition the Executive has already
+approved. §2's "decouple animation duration from travel distance" is therefore
+this change and not the constant.
+
+`BT_ADV_PIXELS` is now the reach and `BT_ANIM_FRAMES` only the duration. The
+per-frame step is 32/24 — neither an integer nor a shift — so the ramp is a
+25-byte table **ca65 computes from the two constants at assembly time**:
+changing either regenerates it and cannot leave a stale table behind, which is
+the second-copy defect this project has recorded four times.
+
+**Both halves of the triangle index the same table**, so the advance and the
+return are symmetrical by construction rather than by a second expression that
+agrees with the first. The phase is **bounded before it becomes an offset** —
+a `bt_timer` above the duration underflows the subtraction and would read
+whatever follows the ramp as a displacement, the `ent_def` hazard again.
+
+Measured, read back out of the built ROM:
+`0, 1, 3, 4, 5, 7, 8, 9, 11 … 29, 31, 32` — monotonic, steps of 1 and 2 only,
+**peak exactly 32**.
+
+### The pose sequence needed no re-timing
+
+Its stage boundaries are **fractions of the duration**, so READY → ADVANCE →
+STRIKE → RECOVERY → RETURN rescaled in proportion and that arm is unchanged.
+DEFEND still holds formation at zero displacement, preserved from 023-D.1 P02.
+
+### Resource comparison, against the original candidate
+
+| | |
+|---|---|
+| Differing bytes | **611** of 786,448 |
+| Where | PRG bank 4 (**610**), bank 63 (**1**) |
+| CHR | **byte-identical** — §3 forbids artwork change |
+| Bank 4 | 3,122 → **3,158 (+36)**: 25 ramp, 11 lookup and bound. **Switchable**, holds 8,192 — growth against the window, not a fixed-bank ceiling |
+| Bank 63 | **4,282, unchanged in size** |
+| Permanent RAM | **none** — ZP 166, BSS 694, `ram_world.s` untouched |
+| Sprite palette, OAM, resolution, turn consumption, reading hold | unchanged |
+
+**Bank 63's single differing byte is accounted for rather than waved past:**
+it is the low byte of `bt_fade_apply`'s address in `battle_apply_palettes`,
+the callee having moved by exactly the 36 bytes bank 4 grew. Nothing in the
+fixed bank changed in substance.
+
+### The expectations were updated, and the protections are stronger
+
+§4 asks that timing-dependent expectations be updated **without weakening
+their protection**. Four were, and three new protections exist that the
+original candidate did not have.
+
+| | |
+|---|---|
+| `support.BT_ANIM_FRAMES` | was 32 with **nothing pinning it to `world.inc`** — the comment block claimed these were mirrored when only the panel constants were. A pacing change could have moved the ROM and left every emulated test driving the old count, which would not have failed, merely stopped covering the end of the animation. `HostBattleTimingMirror` pins four constants, §1's figures as literals, and the harness literals |
+| the ramp bytes | **re-derived and compared against what the assembler emitted.** A rounding expression is easy to get subtly wrong and a reach of 31 or 33 pixels would pass every behavioural check |
+| `test_the_actor_advances_and_returns` | asserted "it advanced, then it returned" — which passes on a 32-frame animation, a 48-pixel reach and a sawtooth alike. Now pins the peak, both monotonicities, the duration and the span |
+| `anim-duration`, the combat harness | bounded 20..40 around the old constant and **failed on the approved build**. Now **derived** and the same width, 30..60 — still above a halving and below a doubling, so a build running the old timer fails it |
+| `break_r1_recoupled_reach.py` | the control for the absolute assertions, because **every pose and sequencing check is relative** and all of them pass on a 48-pixel build |
+
+**AND ONE EXPECTATION I ADDED WAS WRONG AND IS RECORDED AS SUCH.** The first
+version of the emulated test pinned the per-frame step, which **fails on a
+correct build**: `run_frames(1)` lands on PPU frame boundaries rather than at
+the end of the main loop's work, so the sampler misses a ramp value and
+repeats the first — measured `0, 0, 0, 0, 1, 4, 5, 7 …`, a step of **three**
+the engine never took. The step bound belongs to the host test that reads the
+ROM bytes; what the emulated test checks is that every published displacement
+is one the approved ramp **contains**, which no off-triangle value satisfies.
+This is the `run_frames(1)` hazard CLAUDE.md already records, reached from a
+new direction.
+
+### Qualification
+
+| | |
+|---|---:|
+| Engine gate, `make test-parallel` | **1,458 / 1,458, zero skips**, inventory reconciled |
+| Mesen items / checks / failed | 24 / **2,398** / **0** |
+| Approved-artwork checks | 15 / 15 |
+| Game-content tests | 54 / 54 |
+
+The four new Mesen checks are the pose harness's peak-displacement and
+duration assertions on each travelling action.
+
+### A correction to §6 of this report
+
+**BPI-001 wrote five negative controls, registered none of them in any
+driver, and an earlier revision of §6 said the gate had re-established that
+their patches still apply. It had not.** `HostNegativeControlAnchors` reads
+only `run_farcall_controls.sh` and `HostPythonDriverControlAnchors` only the
+five drivers it names, so not one of the five was anchor-checked — which is
+exactly the claim 020-G §4 forbids without those checks. The correction is to
+make the claim true rather than to reword it: `run_bpi001_controls.py`
+registers all five plus R1's and is in the anchor list.
+
+Three of the six do not have the shell driver's `unittest -k` shape — two are
+measured by **Mesen items** and one by **the build being refused**, since
+nothing reads `BT_PANEL_NAME_MAX` at run time. `run_overlay_controls` already
+runs all four kinds, so its primitives are imported rather than copied.
+
+Two further gate gaps fell out of writing it, both pre-existing:
+
+* the driver parser knew five factory spellings, so **the resolver driver's
+  `battle` and `combat` keys were already invisible to it** before BPI-001
+  existed. It now knows eleven;
+* the key-existence check scanned only `tests/`, so a key naming a
+  **game-owned** oracle would have read as naming nothing.
+
+**And 22 controls from earlier milestones are reachable from no driver at
+all** — M1-D's collision, occupancy, NPC and interaction sets, M1-E's water,
+008-C.2's behaviour cache. Writing six more drivers is the unrelated
+modification §3 forbids, so the gap is recorded as `KNOWN_ORPHANS` with the
+rule that **the list may only ever shrink**, and any qualification citing one
+of those must say it was swept by hand. Applying every patch on disk was tried
+first and is wrong: 58 of them target trees that check does not copy and are
+**meant** not to apply.
+
+---
+
 ## 7. Deviations and limitations
 
 1. **`hurt`, `weak` and `ko` are unreachable in play.** §3. Escalated to the
@@ -461,6 +598,13 @@ reachability, which §3 records separately.
    the game suites examine**; only the hashes move.
 6. **`SELECT` alone still cycles the diagnostic NPC populations** —
    inherited, a recorded maintenance obligation since M2-E closure.
+7. **22 negative controls from earlier milestones are reachable from no
+   driver.** §6a. Recorded as `KNOWN_ORPHANS`, may only shrink, and a
+   qualification citing one must say it was swept by hand. Out of scope for
+   BPI-001-R1 under §3.
+8. **A per-frame displacement step cannot be measured by a frame-boundary
+   sampler.** §6a. The property is asserted against the ROM's own ramp
+   instead; this is a measurement limitation, not an engine one.
 
 ## 8. Known issues
 
