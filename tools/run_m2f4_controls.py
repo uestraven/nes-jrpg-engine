@@ -97,12 +97,6 @@ CONTROLS = {
          ai("test_successive_rounds_need_no_memory_injection")],
         [battle("EmulatedBattleInterface")],
     ),
-    # ---- §10: duplicate enemy turns ----
-    "aidupeturn": (
-        "break_ai_duplicate_turn.py", "world",
-        [ai("test_an_enemy_turn_retires_exactly_once")],
-        [ai("test_the_enemy_target_is_a_living_party_member")],
-    ),
     # ---- §10: incorrect RNG accounting ----
     # **THE DRAW STILL HAPPENS**, so selection and damage are unchanged and
     # only the accounting is wrong. Every behavioural key must pass; only the
@@ -139,9 +133,33 @@ CONTROLS = {
     ),
 }
 
-#: Nothing retired. The table exists so a future retirement carries its
-#: reason rather than quietly vanishing from the driver.
-RETIRED = {}
+#: **RETIRED, WITH THE REASON MEASURED RATHER THAN ASSUMED.** A control that
+#: quietly vanishes from a driver is indistinguishable from one nobody
+#: noticed was stale, so it is recorded here with what was measured and its
+#: first-sweep evidence stands.
+RETIRED = {
+    "aidupeturn": (
+        "break_ai_duplicate_turn.py",
+        "DUPLICATE TURN CONSUMPTION IS PREVENTED AT THREE POINTS AND NO "
+        "SINGLE-GUARD REMOVAL CAN BREACH IT. Three targets were tried and "
+        "each is unreachable by construction. (1) `cb_enemy_turn`'s "
+        "`act_committed` guard: measured on the shipped build across 4,000 "
+        "frames of real combat, ZERO frames with an enemy owning an ACTIVE "
+        "turn, `act_stage` zero and `act_committed` set. (2) Its `act_stage` "
+        "guard: `cb_schedule` routes to the RESOLVER whenever `act_stage` is "
+        "non-zero -- 023-C.2 increment B's 'resolution precedes scheduling, "
+        "delivered by ORDERING rather than by a flag' -- so the ACTIVE arm is "
+        "only ever entered with `act_stage` already zero. (3) "
+        "`complete_turn`'s ACTED test: the success path itself writes "
+        "CB_EMPTY to `act_actor`, so a second call returns at the very first "
+        "`cmp #CB_EMPTY`, and the ACTED test is guarded by the clear. "
+        "**AND THE ORACLE HAS A LIMITATION WORTH RECORDING**: "
+        "`test_an_enemy_turn_retires_exactly_once` counts ACTED 0->1 "
+        "TRANSITIONS, so a second consumption of an already-ACTED actor "
+        "would be invisible to it even if one were reachable. The §10 class "
+        "is covered instead by `aiplaceholder`, which breaks retirement "
+        "TIMING and does discriminate on all three of its keys."),
+}
 
 
 def main():
