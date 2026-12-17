@@ -627,6 +627,99 @@ first and is wrong: 58 of them target trees that check does not copy and are
 
 ---
 
+## 6b. BPI-001-R2 — the victory trigger scope correction
+
+**R1 is closed and accepted; its pacing approval remains valid and R2 changes
+no pacing parameter.** The victory presentation investigation (§6c,
+`BPI001_VICTORY_DISCREPANCY.md`) was accepted, and Headquarters ruled that the
+current trigger still contradicted an earlier ruling: **the absence of living
+enemies must not independently trigger victory presentation.**
+
+**Demonstration ROM:** `BPI-001-R2-celestina-presentation-demo.nes`,
+SHA-256 `486b59299423d93da3fcbf9587e9d7bf682e9d162ec5c77620568c54fe1437a0`,
+built from a clean tree at `629d98f`, build id `629D98F2`. R1 is preserved
+and ships beside it.
+
+### What the correction is
+
+| Directive | What was done |
+|---|---|
+| Remove the automatic trigger based solely on enemy liveness | `bt_enemies_alive` is **deleted**, with its one caller; `bt_pose_rest`'s ladder is now **KO > WEAK > idle** |
+| Retain the approved artwork and renderer support | artwork, the six compiled tiles per slot and the compositor path are **unchanged** — and the pose left the refresh set, below |
+| Preserve `cb_outcome` and its contract | **one write site**, `cb_initialize`'s zeroing to "none"; `world-combat` still asserts zero |
+| Defer authentic activation | victory joins `NO_LIFECYCLE_PRODUCER`, labelled distinctly from the other three |
+| Preserve R1 pacing and all other behaviour | 48 frames / 32 px untouched |
+
+**THE TRIGGER IS REMOVED, NOT GATED.** A gate on a condition no producer
+writes is a trigger waiting to be re-enabled by accident, and
+`bt_enemies_alive` had exactly one caller — retaining it would have left dead
+code in a switchable bank with no decision behind it.
+
+### Taking the pose out of the refresh set is what retains the renderer support
+
+This is the half of the correction that is not in the directive's wording and
+without which "retain renderer support" would have been nominal.
+
+`bt_anim_tick`'s refresh set is **exactly the poses `bt_pose_rest` can
+produce** — it re-derives them every frame for any slot at rest. Had victory
+stayed in it while the derivation was removed, an explicitly written victory
+would have been **overwritten by an idle on the very next frame**, making the
+approved artwork unreachable even to the authoritative outcome producer
+activation is deferred to. That is the opposite of a deferral.
+
+Out of the set, a written victory is **held**, like every other pose nothing
+derives. `test_the_victory_artwork_is_retained_and_an_explicit_write_is_held`
+holds one for 120 frames.
+
+### Resources — capacity returned
+
+| | |
+|---|---|
+| Differing bytes vs R1 | **1,001** of 786,448 |
+| Where | PRG bank 4 (**1,000**), bank 63 (**1**) |
+| CHR | **byte-identical** |
+| Bank 4 | 3,158 → **3,128 — thirty bytes RETURNED** |
+| Bank 63 | **4,282, unchanged in size.** Its one differing byte is the low byte of `bt_fade_apply`'s address — **the same single relocation operand R1 moved the other way**, back by exactly the 30 bytes returned |
+| Permanent RAM | **none**; `ram_world.s` untouched |
+
+### Expectations updated to the ratified contract
+
+§4's requirement is to update them **without weakening their protection**.
+
+| | |
+|---|---|
+| `test_victory_outranks_weak_but_not_ko` | **inverted, not deleted**, and renamed. The same injected state — 1 HP, every enemy dead — must now produce **WEAK**. Asserting merely "not victory" would be satisfied by a build whose resting pose was broken in any direction, so the pose it must actually be is pinned |
+| `test_ko_overrides_every_other_resting_pose` | its second clause becomes "an empty formation changes **nothing** about a resting pose" |
+| `test_every_pose_now_has_a_runtime_writer` | nine of ten. A **reference is not a writer**: the compositor still names the pose, which is the retained renderer support |
+| **new** — `…_artwork_is_retained_and_an_explicit_write_is_held` | the half a "no longer triggers" test cannot see |
+| **new** — `test_the_victory_trigger_is_gone_and_the_artwork_is_not` | asserts the trigger's absence **and** the pose's presence, because deleting the artwork entirely would satisfy a removal test on its own |
+| **new** — `test_cb_outcome_is_still_not_written` | exactly one write site, and it is the initializer's |
+| `review_battle_poses.lua` | victory returns to the **direct-write** path — which works for the same reason the deferral does — and is labelled **"NO PRODUCER, BY DECISION"** against the other three's "PRODUCER PRESENT, NO LIFECYCLE". The blocked count is 4 and **the log distinguishes the two reasons per pose**, so it cannot be read as four of a kind |
+| `qualify_world_battle_poses.lua` | `reachable_victory` metadata is now **"no"**, with the ruling beside it |
+
+### Two things the gate caught, and one test of mine that was wrong
+
+* **`break_pose_priority.py` anchored on the victory arm** and stopped
+  applying the moment it was removed. `HostPythonDriverControlAnchors` caught
+  that **in the gate** rather than an hour into a sweep, which is exactly what
+  020-G §4 made it mandatory for. Retargeted to the surviving KO/WEAK
+  boundary, patch dry-run verified, injected defect unchanged.
+* **My first `cb_outcome` test forbade `sta cb_outcome` outright** and failed
+  on `cb_initialize`'s own zeroing — the write that establishes "nothing has
+  concluded" in the first place. The contract is one write site, not none.
+
+### Qualification
+
+| | |
+|---|---:|
+| Engine gate, `make test-parallel` | **1,458 / 1,458, zero skips**, inventory reconciled |
+| Game-content tests | **57 / 57** (three new) |
+| `world-battle` / `world-combat` | 189 / 894, **0 failed** |
+| `world-battle-poses` (authentic) | 35, **0 failed** |
+| `battle-pose-review` (instrumented) | 23, **0 failed** |
+
+---
+
 ## 7. Deviations and limitations
 
 1. **`hurt`, `weak` and `ko` are unreachable in play.** §3. Escalated to the
@@ -655,18 +748,24 @@ first and is wrong: 58 of them target trees that check does not copy and are
 8. **A per-frame displacement step cannot be measured by a frame-boundary
    sampler.** §6a. The property is asserted against the ROM's own ramp
    instead; this is a measurement limitation, not an engine one.
-9. **The victory presentation has no conclusion, and the Executive has
-   designated it for separate corrective action.** The pose is correct and
-   correctly timed; the event does not exist — no message, no further turn,
-   an indefinite salute, exit only through the diagnostic gesture. Three
-   deliberate scope boundaries compose into it and none is a defect in
-   BPI-001-B's work. `BPI001_VICTORY_DISCREPANCY.md`, measured on
-   `3c5638e6…`.
-10. **`hurt`, `weak` and `ko` gameplay qualification is DEFERRED until
-   functional party damage exists** — the Executive's disposition, and the
-   same missing producer as item 9: an enemy turn that resolves. Their
-   precedence and restoration rules are qualified by injection and are
-   ready.
+9. **The victory pose has no producer, by ratified decision — BPI-001-R2.**
+   The absence of living enemies must not independently trigger a victory
+   presentation, so the trigger is removed; the artwork and renderer path are
+   retained and an explicit write is held. §6b. **The salute no longer
+   appears at all in play**, which is the ratified contract rather than a
+   regression.
+10. **The battle does not conclude and the command menu goes dead after the
+   last enemy falls.** A documented limitation of the incomplete battle
+   lifecycle, **not a soft-lock** — the player is unacknowledged, not
+   trapped, and `SELECT` + `A` returns to exploration normally. Battle
+   conclusion and return are carried forward to a future combat outcome
+   milestone. Measured in full in `BPI001_VICTORY_DISCREPANCY.md`.
+11. **`hurt`, `weak` and `ko` gameplay qualification is DEFERRED until
+   functional party damage exists** — the Executive's disposition. Their
+   precedence and restoration rules are qualified by injection and are ready.
+   **They are blocked for a DIFFERENT REASON from victory and the two must
+   not be conflated**: these have correct producers that no lifecycle can
+   drive, victory has no producer at all by decision.
 
 ## 8. Known issues
 

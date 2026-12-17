@@ -1,9 +1,22 @@
 # BPI-001 — the victory presentation discrepancy, characterised
 
-**Status:** characterised, **not corrected**. A corrective assignment is
-required and none is authorised: §4 of BPI-001 forbids fabricating a combat
-outcome and §12 of M2-D records that **no mechanic exists**, so a battle
-conclusion cannot be built under this commission.
+**Status: the investigation is ACCEPTED and the correction is DONE —
+BPI-001-R2.** Headquarters accepted this record as correctly distinguishing
+the absence of a battle conclusion mechanic from an animation defect, and
+ruled that the trigger described here still contradicted an earlier ruling:
+**the absence of living enemies must not independently trigger victory
+presentation.**
+
+BPI-001-R2 removed that trigger. `BPI001_REPORT.md` §6b is the correction;
+ROM `486b5929…`. **This document describes the behaviour of `3c5638e6…`, the
+R1 build, and is retained as the measurement that produced the ruling** — not
+as a description of the shipped state. What it measured about §2's timing
+remains true of R2 for every pose except victory, which no longer appears.
+
+**Carried forward to a future combat outcome milestone**, per the
+disposition: the victory event, battle conclusion and return. **The dead
+command menu after the final enemy falls remains a documented limitation of
+the incomplete battle lifecycle rather than a soft-lock.**
 
 **Measured on** `BPI-001-R1-celestina-presentation-demo.nes`,
 `3c5638e696af5667a9cd181eb5d9a390d787358677944da657be44c1e2aca2c1`.
@@ -103,9 +116,25 @@ is Headquarters' and the options are visible:
 
 Each has a different blast radius and only the last is purely presentational.
 
-## 7. Scope
+## 7. Disposition — what §6 actually resolved to
 
-**No corrective change is made here.** The measurement tool and this record
+Of the four decisions §6 listed, Headquarters took the one §6 did not
+anticipate: **none of them, yet — and remove the trigger meanwhile.** The
+victory presentation is not deferred with its trigger left in place; the
+trigger is gone, because enemy liveness was never an authoritative outcome
+and a condition no producer writes is a trigger waiting to be re-enabled by
+accident.
+
+| §6 option | Disposition |
+|---|---|
+| a battle conclusion | **future combat outcome milestone** |
+| a victory message | **not authorised**; R2 explicitly forbids messages |
+| automatic return to exploration | **future combat outcome milestone** |
+| bounding the salute | **moot** — there is no salute to bound |
+
+## 8. Scope, as it stood when this was written
+
+**No corrective change was made here.** The measurement tool and this record
 are the deliverable. `hurt`, `weak` and `ko` remain escalated separately:
 their gameplay qualification is deferred until functional party damage exists,
 which is the same missing producer — an enemy turn that resolves.
