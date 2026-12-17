@@ -612,6 +612,56 @@ Each is measured, none is a defect, and none is proposed for correction here.
 
 ---
 
+## 13a. Dispositions requested in the submission
+
+### The retired negative control — `enemypaintfirst`
+
+**Disposition: RETIRED, with its measurement, not deleted.** Recorded in
+`tools/run_m2f4_controls.py`'s `RETIRED` table beside `aidupeturn`, because a
+control that quietly vanishes from a driver is indistinguishable from one
+nobody noticed was stale.
+
+| | |
+|---|---|
+| what it patches | moves the enemy paint ahead of every text writer and removes both empty-frame gates |
+| expected observable | a 30-byte paint pushes a 66- or 84-byte text command past the budget; `stream_queue_bytes` refuses it **whole**, so a menu row or a status field does not appear |
+| **measured on the patched ROM** | **`wtext_refused` 0, `str_overflow` 0, cadences identical to the shipped build's, across 10 enemy-animation events** |
+| why | a dirty bit raised by `bt_hurt_tick` or `cb_sync_actor` — both of which run *after* the chain — is serviced on the following frame, so the paint's transitions and the text writes land on different frames |
+| what happens to the gate | **retained as defence in depth**, with that measurement recorded at the site; the iteration fact EX11 established is real and the next producer should not have to rediscover it |
+| how the class stays covered | **`enemyoscillate` discriminates on exactly this class** — 19 refusals in 900 frames with four panel fields refused whole |
+
+It was diagnosed by building the patched ROM and measuring it, not by
+inspecting the oracle. Its first-sweep evidence stands in
+`evidence/m2f4r2/controls-first-sweep.txt`.
+
+### The weak-pose investigation — §D
+
+**Disposition: NO ENGINE CHANGE. Returned to the artwork workstream.**
+
+§D required the runtime defect and the artistic readability be investigated
+**separately**, and they have different answers:
+
+| question | verdict |
+|---|---|
+| does the runtime select it? | **PASS, six of six** — threshold `floor(max/4)`, 12 of 48 counts as weak, 13 does not, KO takes precedence at the threshold, and the composited metasprite uses the pose's own six tiles |
+| does it read as different? | **NO — and the reason is specific** |
+
+> WEAK differs from the nearer idle by 83 of 384 pixels against the breathing
+> change's 42 — but **shifting IDLE_A down three rows brings it to 57**. Most
+> of the measured difference is a **translation**, and the residual posture
+> change is only slightly more than the breathing animation.
+
+A translated sprite in a party that stands still looks like the character
+sitting lower, not like a character in trouble. **`HP ≤ floor(max/4)` and KO
+precedence are preserved exactly** and no engine change is proposed. What the
+artwork workstream inherits: 16×24, six native tiles, the approved palette,
+pose index 7, costume consistency, and Executive artistic approval.
+`tools/measure_weak_pose.py` prints all three frames at native resolution and
+runs the translation test, so the next artwork revision can be judged against
+the same yardstick. Evidence: `evidence/m2f4r2/weak-pose-slot0.txt`.
+
+---
+
 ## 14. What is NOT in this revision
 
 No victory, defeat, rewards, persistence or new mechanics. No merge, tag or
