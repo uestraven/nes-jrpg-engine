@@ -178,9 +178,9 @@ of 8,192 physical, and the authorisation is recorded in the bank-4 role.
 | CR13 | Accepted pacing preserved | 48/32/20/48 unchanged; §7 constants pinned |
 | CR14 | Consecutive turns functional | 8 rounds on the encounter, 51 on production |
 | CR15 | Artwork and resources intact | CHR byte-identical; §4 above |
-| CR16 | Protected regression gate | *pending this submission's run* |
-| CR17 | Corrected ROM reproducible | clean-tree rebuild, identities in the release |
-| CR18 | Independent emulator verifies visible presentation | *pending* |
+| CR16 | Protected regression gate | **1,474 / 1,474, zero skips**, inventory reconciled |
+| CR17 | Corrected ROM reproducible | clean-tree rebuild, build id `6CD53D37`, identities in `release-m2f4r1/` |
+| CR18 | Independent emulator verifies visible presentation | **52 items / 3,555 checks / 0 failed**; the rendered-digit oracles are in the gate inventory and `panelstalehp` discriminates them |
 
 ## 6. What has not changed
 
@@ -189,3 +189,35 @@ Every one of §4's preserved behaviours: approved Celestina artwork,
 hold, stationary DEFEND, resting positions during command selection, and
 command responsiveness. No additional animation frames, sprite palettes or
 weapon artwork. No general presentation redesign.
+
+
+## 7. Submission
+
+| Artifact | SHA-256 |
+|---|---|
+| Candidate A — reusable engine | `1bfd4c5bdad8a733afe98ce816a612d167079454b9d7ef6a7afe097019fb2999` |
+| Candidate B — playable combat | `5224d76a97439631df32e43d52a022a7c421ebdc4b7de1bb73ab807b2c7e8d6b` |
+| Qualification encounter | `9e6d0309b6c9308c3aab462679534935645bef1de774a21d444984b6ae284b4f` |
+
+All three at build id `6CD53D37` from a clean tree.
+**Candidate B's CHR is byte-identical to the pre-correction build**, which is
+CR15 and CR16.
+
+### Negative control dispositions
+
+| Control | Disposition |
+|---|---|
+| `panelstalehp` | **discriminating** — §7's required stale-HP control |
+| `aitarget` | discriminating |
+| `aikotarget` | discriminating, after its key was corrected to the test that supplies the precondition |
+| `aiplaceholder` | discriminating, after retargeting at bank 4's stage release |
+| `airngcount` | discriminating |
+| `aistalepose` | discriminating |
+| `aidupeturn` | **RETIRED with cause** — three targets tried, each unreachable by construction, and a limitation in the oracle recorded with it |
+
+**Five reported NOT PROVEN at some point and every reason was measured before
+anything was changed.** Two were my own oracles sampling a single enemy
+action; one was unreachable without an injected precondition; one guarded
+defence in depth at zero measured frames; one was masked by an ordering
+guarantee. None was a defect in the engine, and none was resolved by
+weakening an assertion.

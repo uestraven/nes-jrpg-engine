@@ -1,0 +1,3 @@
+1bfd4c5bdad8a733afe98ce816a612d167079454b9d7ef6a7afe097019fb2999  candidate-A-jrpg-engine-demo.nes
+5224d76a97439631df32e43d52a022a7c421ebdc4b7de1bb73ab807b2c7e8d6b  candidate-B-M2-F4R1-celestina-combat-demo.nes
+9e6d0309b6c9308c3aab462679534935645bef1de774a21d444984b6ae284b4f  qualification-M2-F4-Q-celestina.nes

@@ -1,0 +1,23 @@
+======================================================================
+CONTROL: aikotarget  (break_ai_ko_target.py -> world)
+======================================================================
+  PASS       unit:test_a_downed_member_is_never_chosen_as_a_target    1 assertion failure(s) of 1
+  PASS       unit:EmulatedBattleTargetMode                            7 passed
+  PASS       unit:test_the_enemy_target_is_a_living_party_member      1 passed
+======================================================================
+  DISCRIMINATING     aikotarget  
+
+  1 control(s), 1 discriminating, 0 not proven
+
+  READ THE PER-CONTROL HALVES, NOT THIS SUMMARY.
+======================================================================
+CONTROL: aidupeturn  (break_ai_duplicate_turn.py -> world)
+======================================================================
+  **FAIL**   unit:test_an_enemy_turn_retires_exactly_once             no assertion failure -- NOT DISCRIMINATING
+  PASS       unit:test_the_enemy_target_is_a_living_party_member      1 passed
+======================================================================
+  *** NOT PROVEN     aidupeturn  
+
+  1 control(s), 0 discriminating, 1 not proven
+
+  READ THE PER-CONTROL HALVES, NOT THIS SUMMARY.

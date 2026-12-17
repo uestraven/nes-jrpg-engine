@@ -1,0 +1,70 @@
+======================================================================
+CONTROL: aitarget  (break_ai_illegal_target.py -> world)
+======================================================================
+  PASS       unit:test_the_enemy_target_is_a_living_party_member      1 assertion failure(s) of 1
+  PASS       unit:EmulatedBattleTargetMode                            7 passed
+======================================================================
+  DISCRIMINATING     aitarget  
+
+  1 control(s), 1 discriminating, 0 not proven
+
+  READ THE PER-CONTROL HALVES, NOT THIS SUMMARY.
+======================================================================
+CONTROL: aikotarget  (break_ai_ko_target.py -> world)
+======================================================================
+  **FAIL**   unit:test_the_enemy_target_is_a_living_party_member      no assertion failure -- NOT DISCRIMINATING
+  PASS       unit:EmulatedBattleTargetMode                            7 passed
+======================================================================
+  *** NOT PROVEN     aikotarget  
+
+  1 control(s), 0 discriminating, 1 not proven
+
+  READ THE PER-CONTROL HALVES, NOT THIS SUMMARY.
+======================================================================
+CONTROL: aiplaceholder  (break_ai_placeholder_claim.py -> world)
+======================================================================
+  PASS       unit:test_an_enemy_publishes_a_request_through_the_shared_lifecycle 1 assertion failure(s) of 1
+  PASS       unit:test_every_enemy_action_lands_or_misses_correctly   1 assertion failure(s) of 1
+  PASS       unit:test_successive_rounds_need_no_memory_injection     1 assertion failure(s) of 1
+  PASS       unit:EmulatedBattleInterface                             8 passed
+======================================================================
+  DISCRIMINATING     aiplaceholder  
+
+  1 control(s), 1 discriminating, 0 not proven
+
+  READ THE PER-CONTROL HALVES, NOT THIS SUMMARY.
+======================================================================
+CONTROL: aidupeturn  (break_ai_duplicate_turn.py -> world)
+======================================================================
+  **FAIL**   unit:test_an_enemy_turn_retires_exactly_once             no assertion failure -- NOT DISCRIMINATING
+  PASS       unit:test_the_enemy_target_is_a_living_party_member      1 passed
+======================================================================
+  *** NOT PROVEN     aidupeturn  
+
+  1 control(s), 0 discriminating, 1 not proven
+
+  READ THE PER-CONTROL HALVES, NOT THIS SUMMARY.
+======================================================================
+CONTROL: airngcount  (break_ai_rng_accounting.py -> world)
+======================================================================
+  PASS       unit:test_the_target_draw_is_counted_as_one_logical_sample 1 assertion failure(s) of 1
+  PASS       unit:test_the_enemy_target_is_a_living_party_member      1 passed
+  PASS       unit:test_an_enemy_turn_retires_exactly_once             1 passed
+======================================================================
+  DISCRIMINATING     airngcount  
+
+  1 control(s), 1 discriminating, 0 not proven
+
+  READ THE PER-CONTROL HALVES, NOT THIS SUMMARY.
+======================================================================
+CONTROL: aistalepose  (break_ai_stale_actor_pose.py -> world)
+======================================================================
+  PASS       unit:test_no_party_artwork_moves_during_an_enemy_action  1 assertion failure(s) of 1
+  PASS       unit:EmulatedBattleInterface                             8 passed
+  PASS       unit:EmulatedCombatInitialization                        13 passed
+======================================================================
+  DISCRIMINATING     aistalepose  
+
+  1 control(s), 1 discriminating, 0 not proven
+
+  READ THE PER-CONTROL HALVES, NOT THIS SUMMARY.

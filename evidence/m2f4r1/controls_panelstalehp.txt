@@ -1,0 +1,12 @@
+======================================================================
+CONTROL: panelstalehp  (break_panel_stale_hp.py -> world)
+======================================================================
+  PASS       unit:test_the_rendered_digits_follow_every_applied_attack 1 assertion failure(s) of 1
+  PASS       unit:test_every_enemy_action_lands_or_misses_correctly   1 passed
+  PASS       unit:test_the_enemy_target_is_a_living_party_member      1 passed
+======================================================================
+  DISCRIMINATING     panelstalehp  
+
+  1 control(s), 1 discriminating, 0 not proven
+
+  READ THE PER-CONTROL HALVES, NOT THIS SUMMARY.
