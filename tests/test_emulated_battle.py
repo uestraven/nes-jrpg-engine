@@ -1536,11 +1536,39 @@ class EmulatedBattleCommandCursor(_Battle):
         # place: six rows of BT_MENU_FIELD characters at payload-plus-four.
         # That is also why `bt_message` had to become deferred -- 66 + 30 is
         # over the 84-byte budget.
-        self.assertEqual(
-            peak, support.BT_CMD_COUNT * (support.BT_MENU_FIELD + 4),
-            f"a cursor move asked the NMI for {peak} bytes; six "
-            f"{support.BT_MENU_FIELD}-character writes at payload-plus-four "
-            f"each is 66")
+        # ---- 024-E-R1: A RECONCILED EXPECTATION ----
+        #
+        # ORIGINAL OBLIGATION: the peak across the sweep is EXACTLY the menu
+        # column's 66 -- six rows of seven characters at payload-plus-four --
+        # asserted as arithmetic rather than as a ceiling, because a test
+        # that only bounded it would pass on a build queueing nothing.
+        #
+        # REASON FOR REPLACEMENT: the status panel now refreshes HP, because
+        # it previously displayed the persistent party copy no battle writes
+        # and the Executive saw party HP never decrease. A names-and-HP
+        # refresh can land inside this sweep's sampled window, so the peak is
+        # no longer the cursor's own cost.
+        #
+        # NEW DISCRIMINATING ASSERTION, and it is STRICTER: the peak must
+        # equal one of the two REQUESTS the design permits, and the panel
+        # refresh's worst case is derived from the field widths rather than
+        # observed. **84 IS EXACTLY THE BUDGET AND THAT IS NOT LUCK**: four
+        # names at BT_PANEL_NAME_MAX plus four figures at BT_PANEL_DIGITS,
+        # each payload-plus-four, is 52 + 32, and the asset compiler refuses
+        # a name longer than nine. So the worst case is provable rather than
+        # sampled -- and if a field widens, this fails instead of a figure
+        # silently vanishing, because `stream_queue_bytes` refuses a command
+        # WHOLE.
+        menu = support.BT_CMD_COUNT * (support.BT_MENU_FIELD + 4)
+        panel = (support.PTY_MAX * (support.BT_PANEL_NAME_MAX + 4)
+                 + support.PTY_MAX * (support.BT_PANEL_DIGITS + 4))
+        self.assertEqual(panel, 84,
+                         f"the panel refresh's worst case is {panel} bytes "
+                         f"and the budget is 84; a field has widened")
+        self.assertIn(
+            peak, (menu, panel),
+            f"a frame asked the NMI for {peak} bytes, which is neither the "
+            f"menu column's {menu} nor the panel refresh's {panel}")
         self.assertLessEqual(peak, 84,
                              f"a cursor move queued {peak} bytes of 84")
         self.assertEqual(s.u8("wtext_refused"), 0,
@@ -2821,7 +2849,28 @@ class EmulatedBattleNumericFields(_Battle):
     SPACE = support.wtext_expected(" ")[0]
 
     def write_hp(self, slot, value):
+        """Establish a displayed HP value, from BOTH sources.
+
+        ---- 024-E-R1: THE PANEL'S SOURCE MOVED AND SO DOES THIS ----
+        ORIGINAL OBLIGATION: write the party value and read the glyphs the
+        panel drew. Unchanged in purpose -- these tests are about
+        leading-zero suppression and the four-digit boundary, and the
+        rendering they check is identical.
+
+        REASON: the panel displayed `pty_hp_*`, the PERSISTENT party HP that
+        no battle writes, while the resolver damaged `cb_hp_*`. That is the
+        defect the Executive rejected, and the panel now reads the
+        authoritative combatant value -- so writing the persistent copy alone
+        no longer changes a single rendered digit.
+
+        BOTH are written, not just the new one: a member whose combatant HP
+        and persistent HP disagree is a state the engine never produces, and
+        a fixture that manufactured one would be testing something the
+        runtime cannot reach.
+        """
         s = self.s
+        s.nes.cpu_write(s.addr("cb_hp_lo") + slot, value & 0xFF)
+        s.nes.cpu_write(s.addr("cb_hp_hi") + slot, value >> 8)
         s.nes.cpu_write(s.addr("pty_hp_lo") + slot, value & 0xFF)
         s.nes.cpu_write(s.addr("pty_hp_hi") + slot, value >> 8)
         s.nes.cpu_write(s.addr("bt_flags"),
@@ -2953,12 +3002,31 @@ class EmulatedBattlePartySizes(_Battle):
                 else:
                     s.enter_battle()
                 s.nes.run_frames(4)
-                live = len(s.live_sprites())
-                # Six per member, with NO indicator: the active-character
-                # arrow is gone -- 020-E §4.1.
+                # ---- 024-E-R1: COUNT THE PARTY, NOT THE INDICATORS ----
+                # ORIGINAL OBLIGATION: six sprites per member and no
+                # indicator, because 020-E §4.1 removed the
+                # active-character arrow. The six-per-member claim is
+                # unchanged and still asserted.
+                #
+                # REASON: an enemy action now marks its attacker with the
+                # existing targeting cursor, so a sample taken during one
+                # legitimately sees a seventh sprite -- measured, 19 for a
+                # party of three. That is the indicator §4 requires, not a
+                # party sprite, and counting it conflated the two.
+                #
+                # The indicator tiles are excluded BY TILE, and both are
+                # excluded rather than only the cursor: the Resonance mark
+                # is the other indicator and a future test should not
+                # reintroduce this conflation for it.
+                indicators = (support.BT_TILE_IND_CURSOR,
+                              support.BT_TILE_IND_MARK)
+                party = [sp for sp in s.live_sprites()
+                         if sp["tile"] not in indicators]
+                live = len(party)
                 self.assertEqual(
                     live, len(slots) * support.BT_SPRITE_TILES,
-                    f"a party of {sorted(slots)} composed {live} sprites")
+                    f"a party of {sorted(slots)} composed {live} party "
+                    f"sprites ({len(s.live_sprites())} including indicators)")
 
     def test_a_party_with_a_hole_draws_the_member_above_it(self):
         """SLOTS 0 AND 3, WITH 1 AND 2 EMPTY. A loop bounded by a count
