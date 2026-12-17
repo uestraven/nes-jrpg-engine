@@ -501,6 +501,30 @@ exceeds it, and both are single-enemy formations.
 
 ---
 
+## 12a. One reasoned bound, recorded rather than spent on
+
+`bt_enemy_tick` re-reads `bt_enemy_want` when a pass completes instead of
+capturing it at the start. A blank pass finishes in one frame for a GRUB or a
+CRAWLER and two for the WARDEN or the COLOSSUS, while the attack cadence flips
+every four frames and a reaction's absence lasts twelve — so the want cannot
+change inside a pass **at the measured rates**, and capturing it would cost an
+overlay byte for a case nothing reaches.
+
+It is not unconditionally safe. The paint takes only frames on which
+`ppubuf_len` is zero, so a long enough run of busy frames could stretch a pass
+past a flip; `anm_shake` would then name the wrong creature, the next pass
+would repaint an enemy that is already intact (harmless — the write is
+idempotent) and the blanked one would stay erased until the next composition.
+
+> Measured: **0 residue across all four formations and more than forty
+> events**, plus the Mesen item's own end-of-action check that `anm_shake` is
+> back to the no-mark sentinel.
+
+Recorded here and at the site, so a future workload that queues far more per
+frame knows what to re-measure.
+
+---
+
 ## 13. What is NOT in this revision
 
 No victory, defeat, rewards, persistence or new mechanics. No merge, tag or

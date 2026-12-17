@@ -40,7 +40,7 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 RESOLVE = REPO / "src" / "world" / "combat_resolve.s"
 WORLD_INC = REPO / "src" / "world" / "world.inc"
 
-CB_ENEMY_BASE, CB_EMPTY, PTY_MAX = 4, 0xFF, 4
+CB_ENEMY_BASE, CB_EMPTY, PTY_MAX, CB_ENEMY_MAX = 4, 0xFF, 4, 4
 AF_MISSED, AF_CRITICAL, AF_APPLIED = 0x01, 0x02, 0x10
 BT_MSG_ROW = 19
 
@@ -164,7 +164,17 @@ def main():
         # fresh battle starts at full HP. Two gestures, no memory injection,
         # and the re-entry count is reported because a run that spent itself
         # restarting is a different result from one that did not.
-        if not any(alive(i) for i in range(PTY_MAX)):
+        # **AND A DEFEATED FORMATION STALLS THE SAME WAY, FOR THE SAME
+        # REASON.** Victory is deferred to M2-F.7, so when the last enemy
+        # falls the scheduler has no eligible combatant and the machine sits
+        # at stage $00 in the command phase indefinitely -- measured, 2,048 of
+        # 4,000 frames with every enemy dead. It is reached quickly because
+        # WREN is DELIBERATELY the roster's outlier (level 9, 999 HP, attack
+        # 40, so the 16-bit HP field is exercised by authored content) and
+        # one-shots an 18-HP GRUB.
+        if (not any(alive(i) for i in range(PTY_MAX))
+                or not any(alive(CB_ENEMY_BASE + i)
+                           for i in range(CB_ENEMY_MAX))):
             s.chord(support.BUTTON_START)           # leave
             for _ in range(240):
                 s.nes.run_frames(1)
@@ -224,7 +234,8 @@ def main():
         prev_stage = stage
 
     print(f"frames run: {frames}, actions completed: {actions}, "
-          f"battles re-entered after a party wipe: {reentries}")
+          f"battles re-entered (party wipe or formation "
+          f"defeated): {reentries}")
     print()
     print(f"{'attacker':12s} {'landed':>7s} {'missed':>7s} {'critical':>9s} "
           f"{'observed':>9s} {'expected':>9s}")

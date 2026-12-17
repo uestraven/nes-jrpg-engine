@@ -693,6 +693,22 @@ paint:
         lda anm_eleft
         bne paint
         ; ---- the pass completed: record what the screen now shows ----
+        ; **`bt_enemy_want` IS RE-READ RATHER THAN CAPTURED, AND THE BOUND IS
+        ; REASONED RATHER THAN ENFORCED.** A blank pass finishes in one frame
+        ; for a GRUB or a CRAWLER and two for the WARDEN or the COLOSSUS,
+        ; while the attack cadence flips every four frames and a reaction's
+        ; absence lasts twelve -- so the want cannot change inside a pass at
+        ; the measured rates, and capturing it would cost an overlay byte for
+        ; a case nothing reaches.
+        ;
+        ; It is NOT unconditionally safe: the paint takes only frames on which
+        ; `ppubuf_len` is zero, so a long enough run of busy frames could
+        ; stretch a pass past a flip, and `anm_shake` would then name the
+        ; wrong creature -- the next pass would repaint an enemy that is
+        ; already intact (harmless, the write is idempotent) and leave the
+        ; blanked one erased until the next composition. **Measured: 0 residue
+        ; across all four formations and more than forty events**, which is
+        ; why this is recorded as a bound rather than spent on.
         ldx anm_shake
         inx
         bne cleared                 ; a repaint finished: nothing is hidden
