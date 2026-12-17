@@ -1,0 +1,22 @@
+ROM: M2-F4-celestina-combat-demo
+
+at entry, per party slot:
+ slot   cb_hp  pty_hp   panel digits
+    0      48      48         '  48'
+    1      34      34         '  34'
+    2      60      60         '  60'
+    3     999     999         ' 999'
+
+ tgt   result  cb before  cb after  pty_hp  panel before  panel after  message
+   1  applied         34        31      34        '  34'       '  31'  HIT          3
+   3  applied        999       998     999        ' 999'       ' 998'  HIT          1
+   1  applied         31        28      34        '  31'       '  28'  HIT          3
+   3  applied        998       997     999        ' 998'       ' 997'  HIT          1
+   1  applied         28        25      34        '  28'       '  25'  HIT          3
+   1  applied         25        22      34        '  25'       '  22'  HIT          3
+
+---- what disagrees ----
+  damaging actions observed          6
+  ... where cb_hp DECREASED          6
+  ... where the PANEL DIGITS changed 6
+  ... where pty_hp differs from cb   4

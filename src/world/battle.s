@@ -823,27 +823,30 @@ slot_loop:
         cmp #PTY_EMPTY
         beq next_slot               ; an empty slot draws nothing
 
-        ; ---- the name, HIGHLIGHTED IF THIS MEMBER IS ACTING ----
-        jsr bt_status_row
-        lda #BT_PANEL_NAME_COL
-        jsr wtext_cursor
-        lda tmp7
-        jsr bt_member_name
-        jsr bt_name_emit
+        ; ---- the name and HP, through the ONE shared sequence ----
+        ; ---- HP COMES FROM THE AUTHORITATIVE COMBATANT STATE ----
+        ; **THIS READ `party_get(PF_HP)` AND THAT IS WHY THE EXECUTIVE SAW
+        ; PARTY HP NEVER DECREASE.** `PF_HP` is `pty_hp_*`, the PERSISTENT
+        ; party HP, and no battle writes it -- the resolver damages
+        ; `cb_hp_*`, the battle-scoped copy `cb_initialize` seeds from it.
+        ; The comment that stood here said "from PARTY STATE and nowhere
+        ; else", and that was correct for as long as NOTHING CHANGED HP
+        ; DURING A BATTLE. M2-F.4 made combatant HP fall, and the panel went
+        ; on displaying the pre-battle figure.
+        ;
+        ; Measured on the rejected candidate `9637197f...`: six damaging
+        ; attacks, `cb_hp` decreased six times -- member 1 from 34 to 22 --
+        ; and the rendered digits changed ZERO times. The qualification that
+        ; passed read `cb_hp_*` and never the screen.
+        ;
+        ; **THIS IS NOT A WRITE-BACK.** 024-E-R1 §3 forbids permanent
+        ; battle-to-party write-back as a workaround and nothing here writes
+        ; `pty_hp_*`: the panel simply displays the authoritative value while
+        ; a battle owns it. `pty_hpmax_*` is still the maximum, because a
+        ; battle does not change it.
+        jsr bt_name_and_hp
 
-        ; ---- HP, from PARTY STATE and nowhere else ----
-        jsr bt_status_row
-        lda #BT_PANEL_HP_COL
-        jsr wtext_cursor
-        lda #PF_HP
-        ldx tmp7
-        jsr party_get               ; -> tmp4/tmp5
-        bcs next_slot               ; a refusal draws nothing rather than junk
-        lda #BT_PANEL_DIGITS
-        sta cnt1
-        jsr wtext_decr              ; RIGHT ALIGNED, spaces not zeros -- §2
-
-        ; ---- MP, the same way ----
+        ; ---- MP, from party state, which a battle does not change ----
         jsr bt_status_row
         lda #BT_PANEL_MP_COL
         jsr wtext_cursor
@@ -1373,9 +1376,71 @@ t_done: rts
 ; -----------------------------------------------------------------------------
 ; bt_names_draw -- the four party names, with the acting one highlighted.
 ;
-; NAMES ONLY: §2 requires HP and MP stay in their standard colours, and
-; rewriting them would also cost 48 more queue bytes than the budget has.
+; NAMES AND HP. §2 requires HP and MP stay in their standard colours and that
+; is unchanged -- only the NAME is drawn in the alternate glyph set.
+;
+; **HP JOINED THIS REDRAW BECAUSE NOTHING ELSE REFRESHED IT, 024-E-R1.** The
+; note that stood here said rewriting HP and MP "would cost 48 more queue
+; bytes than the budget has", and that is true of HP *and MP together*. MP is
+; left out: no battle changes it, so it cannot go stale. HP alone is four
+; figures of four digits -- 16 payload bytes plus four 4-byte headers, 32 of
+; the 84-byte budget -- and the measured four names cost 39, because
+; `wtext_write` runs to the terminator and only CELESTINA is nine characters.
+; 71 of 84, and `bt_update` writes at most one text update per frame.
+;
+; **NO NEW FLAG, BECAUSE THERE IS NO SPARE BIT.** All eight of `bt_flags` are
+; allocated -- TSIDE, ALL, EXIT, REDRAW, CURSOR, MSG, NAMES, NEWFORM -- and
+; §6 authorises zero additional RAM. Folding the refresh into the existing
+; `BT_F_NAMES` signal reuses infrastructure instead of allocating, which is
+; what §6 directs. An actor change refreshes HP too; that is harmless and
+; wanted.
 ; -----------------------------------------------------------------------------
+; -----------------------------------------------------------------------------
+; bt_name_and_hp -- party slot `tmp7`'s name and HP figure, in that order.
+;
+; **ONE SEQUENCE, TWO CALLERS, AND IT WAS WRITTEN TWICE FIRST.** The full
+; panel draw and the names-and-HP refresh both emit exactly this pair, and
+; duplicating it cost sixteen bytes of bank 4 -- which 024-E-R1 §6 protects at
+; its approved occupancy. Factoring it is the "optimize and reuse existing
+; infrastructure" that section asks for, and it also makes the two paths
+; unable to disagree about what a status row contains.
+;
+; The HP source is `bt_hp_emit`'s, which is the authoritative combatant state.
+; -----------------------------------------------------------------------------
+.proc bt_name_and_hp
+        jsr bt_status_row
+        lda #BT_PANEL_NAME_COL
+        jsr wtext_cursor
+        lda tmp7
+        jsr bt_member_name
+        jsr bt_name_emit
+        jsr bt_status_row
+        lda #BT_PANEL_HP_COL
+        jsr wtext_cursor
+        ldx tmp7                    ; AFTER the cursor: wtext_cursor owns X
+        jmp bt_hp_emit
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_hp_emit -- write party slot X's HP figure from AUTHORITATIVE combatant HP.
+;
+; ONE DEFINITION, used by the full panel draw and by the names-and-HP refresh,
+; so the two cannot come to disagree about where a displayed figure comes
+; from -- which is the defect this routine exists to correct.
+;
+; The caller sets the cursor first; X is the party slot. Clobbers A, tmp4,
+; tmp5 and cnt1, which are `wtext_decr`'s value pair and digit count.
+; -----------------------------------------------------------------------------
+.proc bt_hp_emit
+        lda cb_hp_lo, x
+        sta tmp4
+        lda cb_hp_hi, x
+        sta tmp5
+        lda #BT_PANEL_DIGITS
+        sta cnt1
+        jmp wtext_decr              ; RIGHT ALIGNED, spaces not zeros -- §2
+.endproc
+
 .proc bt_names_draw
         lda #0
         sta tmp7
@@ -1384,12 +1449,7 @@ slot_loop:
         lda pty_id, x
         cmp #PTY_EMPTY
         beq next_slot
-        jsr bt_status_row
-        lda #BT_PANEL_NAME_COL
-        jsr wtext_cursor
-        lda tmp7
-        jsr bt_member_name
-        jsr bt_name_emit
+        jsr bt_name_and_hp
 next_slot:
         inc tmp7
         lda tmp7
@@ -2315,6 +2375,22 @@ live_action:
         sta anm_timer
         lda #1
         sta anm_kind
+        ; ---- 024-E-R1: ASK FOR THE HP FIGURES, HERE AND NOWHERE ELSE ----
+        ; Correcting the panel's SOURCE was only half of it. Nothing
+        ; requested a refresh when damage applied, so the figures updated
+        ; only at the next actor change and TRAILED BY A WHOLE ACTION --
+        ; measured, the panel read 34, 31, 28 while the combatant was at 31,
+        ; 28, 25. A player watching a blow land saw the previous blow's
+        ; number.
+        ;
+        ; This is the one place in the runtime that knows damage was APPLIED
+        ; to a party member and was not a miss, which is exactly the
+        ; condition the figures must follow, so the request belongs here
+        ; rather than in a second predicate that could disagree with this
+        ; one. `bt_names_dirty` is the existing signal and the redraw now
+        ; carries HP, so the cost is three bytes and no new state.
+        jsr bt_names_dirty
+        ldx act_target              ; bt_names_dirty does not promise X
 done:
         rts
 .endproc
