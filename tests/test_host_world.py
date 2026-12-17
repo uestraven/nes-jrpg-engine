@@ -9065,3 +9065,234 @@ class HostSchedulerDiscipline(unittest.TestCase):
         self.assertLess(arm.index("jmp bt_names_dirty"),
                         arm.index("jsr bt_next_actor"),
                         "the manual cycle is still reachable")
+
+
+class HostBattleEnemyAnimation(unittest.TestCase):
+    """024-E-R2 §B and §C2: the enemy animation, from the SOURCE and the data.
+
+    The emulated oracle watches the nametable; these are the claims a gate can
+    check in milliseconds and that would otherwise be prose: the cadences, the
+    queue gate, the single direction variable, and that the per-enemy range
+    table is environment-independent by CONSTRUCTION rather than by luck.
+    """
+
+    SRC = REPO / "src" / "world" / "battle.s"
+    ADAPT = REPO / "src" / "world" / "combat_adapt.s"
+    GEN = REPO / "build" / "generated" / "world_battle_data.inc"
+
+    def proc(self, name, path=None):
+        t = (path or self.SRC).read_text()
+        i = t.index(f".proc {name}")
+        return t[i:t.index(".endproc", i)]
+
+    def code(self, name, path=None):
+        return "\n".join(ln.split(";")[0]
+                         for ln in self.proc(name, path).splitlines())
+
+    def test_the_two_cadences_come_from_existing_countdowns(self):
+        """No new timer, which is what makes them impossible to desynchronise.
+
+        | field | |
+        |---|---|
+        | requirement | an enemy's attack animation and its damage reaction must be distinguishable |
+        | mechanism | three short pulses off `bt_timer` against one long absence off `anm_timer` |
+        | why it matters | a third timer could drift from the playback it is meant to describe, and nothing would notice until a duration changed |
+        """
+        want = self.code("bt_enemy_want")
+        self.assertIn("lda bt_timer", want,
+                      "the attack cadence does not read the playback "
+                      "countdown")
+        self.assertIn("and #BT_ATTACK_PULSE", want,
+                      "the attack cadence does not use the pulse mask")
+        self.assertIn("cpx #BT_HURT_HIDE + 1", want,
+                      "the reaction cadence does not read the hurt countdown")
+        # **AND NOTHING ELSE MAY COUNT.** A new `.res` or a new overlay field
+        # for the animation's own schedule is the defect this forbids.
+        for forbidden in ("anm_atk_timer", "anm_pulse", "bt_enemy_timer"):
+            self.assertNotIn(forbidden, self.SRC.read_text(),
+                             f"{forbidden} is a second schedule")
+
+    def test_defend_is_suppressed_rather_than_given_a_third_rhythm(self):
+        want = self.code("bt_enemy_want")
+        self.assertIn("cmp #BT_CMD_DEFEND", want,
+                      "a defending enemy is animated like an attacking one")
+
+    def test_the_paint_waits_for_a_frame_nothing_else_has_queued(self):
+        """The queue contract, and BOTH producers carry it.
+
+        `stream_queue_bytes` refuses a command WHOLE, so a paint that went
+        first would make a 66-byte menu column or an 84-byte panel refresh
+        vanish. The text chain carries the same gate for EX11's reason: more
+        than one logical iteration can run inside one video frame.
+        """
+        self.assertIn("lda ppubuf_len", self.code("bt_enemy_tick"),
+                      "the enemy paint does not check the queue is empty")
+        self.assertIn("lda ppubuf_len", self.code("bt_update"),
+                      "the text chain does not check the queue is empty; two "
+                      "logical iterations in one frame would stack")
+
+    def test_the_paint_direction_is_derived_and_not_stored(self):
+        """One fact, so there is no second one to disagree with it.
+
+        `anm_shake` already says what the screen shows and a pass can only be
+        going the other way. A stored direction would have to survive a frame
+        boundary and could contradict it.
+        """
+        run = self.code("bt_enemy_run")
+        self.assertIn("ldx anm_shake", run,
+                      "the painter does not derive its direction from what "
+                      "the screen shows")
+        for forbidden in ("anm_dir", "anm_mode", "bt_paint_mode"):
+            self.assertNotIn(forbidden, self.SRC.read_text(),
+                             f"{forbidden} is a stored paint direction")
+
+    def test_the_enemy_index_is_bounded_against_the_formation(self):
+        """The `ent_def` authored-record hazard, for the range table.
+
+        The record is read at `1 + count * 2 + enemy * 3`; an index past the
+        formation reads the formation NAME as a 16-bit offset and the painter
+        writes whatever that addresses into the nametable.
+        """
+        cells = self.code("bt_enemy_cells")
+        self.assertIn("cmp tmp6", cells,
+                      "the enemy index is not compared against the "
+                      "formation's count")
+        self.assertIn("bcc reject", cells)
+        self.assertIn("beq reject", cells,
+                      "an index EQUAL to the count -- one past the last "
+                      "member -- is accepted")
+
+    def test_the_artwork_follows_act_actor_and_not_the_highlight(self):
+        """§A2 gave `bt_actor` a second meaning; three readers had the old one.
+
+        | field | |
+        |---|---|
+        | original requirement | the acting member poses and advances during its own playback |
+        | original mechanism | the pose sequencer and the compositor both keyed on `bt_actor` |
+        | authorized change | 024-E-R2 §A2: `bt_actor` means "which NAME is highlighted" and is cleared whenever a party actor does not own an INTERACTIVE turn |
+        | replacement | both read `act_actor`, which the guard above them has already proved is a party slot |
+        | preserved obligation | exactly one member poses and advances, and it is the acting one |
+        """
+        tick = self.code("bt_anim_tick")
+        comp = self.code("bt_compose")
+        self.assertIn("ldx act_actor", tick,
+                      "the pose sequencer still keys on the highlight "
+                      "variable, which A2 clears during every playback")
+        self.assertIn("cpx act_actor", comp,
+                      "the displacement still keys on the highlight variable")
+        self.assertNotIn("cpx bt_actor", comp)
+
+    def test_the_command_column_is_requested_when_a_turn_is_published(self):
+        """A1 took the menu redraw away; this is what put it back.
+
+        The reading hold's expiry used to publish the prompt AND dirty the
+        menu. A1 gated the publication on ownership and the clear arm asks for
+        no redraw, so the cursor-less column `bt_begin_anim` draws for §4.6
+        survived the whole action.
+        """
+        sync = self.code("cb_sync_actor", self.ADAPT)
+        self.assertIn("jsr bt_menu_dirty", sync,
+                      "a newly published party turn does not ask for the "
+                      "command column, so its cursor never returns")
+
+    def test_the_phase_is_tested_before_the_actor_edge(self):
+        """The ordering defect R2's own measurement found.
+
+        With the edge first, a party actor owning the turn during playback
+        wrote `bt_actor`, dirtied the names, then had `clear_highlight` undo
+        both -- 84 queue bytes requested on 47 consecutive frames.
+        """
+        sync = self.code("cb_sync_actor", self.ADAPT)
+        phase = sync.index("cpx #BT_PHASE_MENU")
+        edge = sync.index("cmp bt_actor")
+        self.assertLess(phase, edge,
+                        "the actor edge is tested before the interactive-"
+                        "phase test, which makes bt_actor oscillate every "
+                        "frame of every playback")
+
+    def test_the_struck_enemy_is_released_at_the_reactions_expiry(self):
+        """`bt_ehit` finally has a reader, and a correct lifecycle.
+
+        `bt_hurt_tick` runs from the non-ANIM arm, so a reaction armed while
+        damage applies expires during the READING HOLD -- after the animation
+        completion has already cleared the byte once.
+        """
+        hurt = self.code("bt_hurt_tick")
+        self.assertIn("sta bt_ehit", hurt,
+                      "the reaction neither names nor releases a struck "
+                      "enemy")
+        self.assertEqual(
+            hurt.count("sta bt_ehit"), 2,
+            "the reaction must both NAME the struck enemy and RELEASE it at "
+            "its own expiry; one write is half a lifecycle")
+
+    def test_the_per_enemy_range_table_is_emitted_for_every_formation(self):
+        """And the offsets must tile the triple list with no overlap.
+
+        A wrong first cell still classifies every tile it looks at as
+        plausible, which is why this is checked from the DATA rather than
+        inferred from a passing emulated run.
+        """
+        if not self.GEN.exists():
+            self.skipTest("run `make world-assets` first")
+        scene, env_tiles, ranges = support.battle_scene_tables()
+        self.assertTrue(ranges, "no formation carries a range table")
+        for form, recs in sorted(ranges.items()):
+            with self.subTest(formation=form):
+                self.assertTrue(recs, f"formation {form} has no enemies")
+                at = 0
+                for first, count in recs:
+                    self.assertEqual(
+                        first, at,
+                        f"formation {form}: an enemy starts at cell {first} "
+                        f"and the previous one ended at {at}, so the ranges "
+                        f"do not tile the triple list")
+                    at += count
+                total = len(scene[(0, form)])
+                self.assertEqual(
+                    at, total,
+                    f"formation {form}: the ranges cover {at} cells and the "
+                    f"scene holds {total}")
+
+    def test_the_range_table_is_environment_independent(self):
+        """Measured here, not assumed, because the ROM has ONE table.
+
+        A CLEAR cell is absent from the list and clearness is decided from the
+        ENEMY artwork alone -- the terrain underneath changes a cell from
+        opaque to composited, never to clear. If that ever stops being true
+        the single table is wrong for every environment but the first.
+        """
+        if not self.GEN.exists():
+            self.skipTest("run `make world-assets` first")
+        scene, _env, _r = support.battle_scene_tables()
+        forms = sorted({f for _e, f in scene})
+        envs = sorted({e for e, _f in scene})
+        self.assertGreater(len(envs), 1,
+                           "one environment cannot demonstrate independence")
+        for form in forms:
+            counts = {e: len(scene[(e, form)]) for e in envs}
+            with self.subTest(formation=form):
+                self.assertEqual(
+                    len(set(counts.values())), 1,
+                    f"formation {form} composites {counts} cells by "
+                    f"environment, so one range table cannot serve them all")
+
+    def test_the_cell_address_has_one_definition(self):
+        """§6's bytes were FOUND here, and the sharing is the reason.
+
+        The figure is both a VRAM address and an index into the battlefield's
+        own nametable, which is laid out in the same row-major order --
+        `bt_formation` carried it inline until this revision.
+        """
+        body = self.SRC.read_text()
+        self.assertIn(".proc bt_cell_offset", body)
+        self.assertIn("jsr bt_cell_addr", self.code("bt_formation"),
+                      "bt_formation does not use the shared address helper")
+        self.assertIn("jsr bt_cell_offset", self.code("bt_enemy_run"),
+                      "the painter does not use the shared address helper")
+        # The arithmetic must appear ONCE. Five consecutive shifts is its
+        # signature and a second copy is what this forbids.
+        self.assertEqual(
+            body.count("        asl a\n        asl a\n        asl a\n"
+                       "        asl a\n        asl a"), 1,
+            "the row * 32 shift chain appears more than once")

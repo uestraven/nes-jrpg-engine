@@ -347,42 +347,32 @@ done:   rts
 .endproc
 
 ; -----------------------------------------------------------------------------
-; bt_cell_offset -- tmp0/tmp1 = row * 32 + col, from tmp7 (row), tmp6 (col).
-; bt_cell_addr   -- the same, as a nametable 0 address.
+; bt_cell_addr   -- tmp0/tmp1 = NT0 + row * 32 + col, from tmp7 and tmp6.
+; bt_cell_offset -- the same figure WITHOUT the nametable base.
 ;
-; ONE DEFINITION, because the figure is BOTH a VRAM address and an index into
+; **BOTH DEFER TO `bt_row_addr`, WHICH ALREADY HAD THE ARITHMETIC.** The first
+; draft of this pair wrote the shift chain out again and a host test caught
+; the second copy within a second -- `bt_row_addr` takes the row in A and this
+; pair takes it in tmp7, which is a calling convention and not a second
+; algorithm. The figure is BOTH a VRAM address and an index into
 ; `bt_env_tiles_<env>` -- the battlefield's own nametable is laid out in the
 ; same row-major order -- and 024-E-R2's enemy animation needs it in both
-; forms. `bt_formation` had the arithmetic inline; sharing it is where §6's
-; "find the bytes rather than request them" was found for this revision.
+; forms, so the offset form subtracts the base back off rather than
+; recomputing it. `bt_formation` had its own inline copy and now shares this,
+; which is where §6's "find the bytes rather than request them" was found.
 ;
 ; Clobbers A.
 ; -----------------------------------------------------------------------------
-.proc bt_cell_offset
+.proc bt_cell_addr
         lda tmp7
-        lsr a                       ; row / 8 -> the high bits of row * 32
-        lsr a
-        lsr a
-        sta tmp0
-        lda tmp7
-        asl a
-        asl a
-        asl a
-        asl a
-        asl a                       ; (row * 32) low byte
-        clc
-        adc tmp6
-        sta tmp1
-        bcc :+
-        inc tmp0
-:       rts
+        jmp bt_row_addr             ; A = row, tmp6 = column
 .endproc
 
-.proc bt_cell_addr
-        jsr bt_cell_offset
+.proc bt_cell_offset
+        jsr bt_cell_addr
         lda tmp0
-        clc
-        adc #>NT0
+        sec
+        sbc #>NT0
         sta tmp0
         rts
 .endproc

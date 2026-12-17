@@ -207,7 +207,7 @@ enemy's own turn.
 
 | resource | before | after | authorisation |
 |---|---|---|---|
-| bank 4 (BANK04) | 3,143 | **3,586** of 8,192 | ~3,330 granted, ~3,420 estimated — **166 over** |
+| bank 4 (BANK04) | 3,143 | **3,567** of 8,192 | ~3,330 granted, ~3,420 estimated — **147 over** |
 | bank 5 (BANK05) | 3,060 | 3,069 | not constrained |
 | bank 6 (BTRES) | 3,408 | 3,435 | **+32 granted, +27 taken** |
 | bank 63 | 4,269 | 4,269 | unchanged |
@@ -218,14 +218,18 @@ enemy's own turn.
 **Bank 4 exceeds the figure the consolidated request estimated, and that is
 stated rather than absorbed.** The estimate of ~200 bytes for the enemy
 animation was made before the painter was written; it is 348, of which the
-resumable walk and the two source paths are most. 8 bytes were recovered
-first, as §6 requires: `bt_formation` carried the nametable address
-arithmetic inline and `bt_cell_offset` is now the one definition, shared
-because the figure is **both** a VRAM address and an index into the
-battlefield's own nametable. A further 4 came back with the redundant range
-test in §6.2. Bank 4 is switchable and physically holds 8,192, so 4,606 bytes
-remain unused; **the overage is an authorisation question, not a capacity
-one**, and it needs Headquarters' ratification.
+resumable walk and the two source paths are most.
+
+**31 bytes were recovered first, as §6 requires, and 19 of them because a HOST
+TEST CAUGHT A SECOND COPY WITHIN A SECOND OF BEING WRITTEN.** The first draft
+of `bt_cell_addr` wrote the `row * 32` shift chain out again — and
+`bt_row_addr` already had it, differing only in whether the row arrives in A
+or in `tmp7`, which is a calling convention and not a second algorithm. Both
+now defer to it. `bt_formation` also carried the arithmetic inline and now
+shares the same helper; a further 4 came back with the redundant range test in
+§6.2. Bank 4 is switchable and physically holds 8,192, so **4,625 bytes remain
+unused**; the overage is an **authorisation question, not a capacity one**, and
+it needs Headquarters' ratification.
 
 ### The overlay ledger
 
@@ -297,9 +301,92 @@ One Mesen criterion changed and is **stricter**:
 
 ---
 
-## 10. What is NOT in this revision
+## 10. D — the weak pose, as two separate questions
 
-Work packages **D** (weak-pose readability) and **E** (critical-hit
-qualification) are not implemented in this document's scope and are listed in
-the handoff. No victory, defeat, rewards, persistence or new mechanics. No
-merge, tag or publication.
+§D requires the runtime defect and the artistic readability be investigated
+**separately**, and they have different answers.
+
+### 10.1 The runtime: PASS, six of six
+
+`tools/measure_weak_pose.py`, slot 0, maximum HP 48, threshold
+`floor(48 / 4)` = 12:
+
+| HP | pose | expected |
+|---|---|---|
+| 13 | IDLE_A | IDLE |
+| 12 | **WEAK** | WEAK — the boundary counts as weak |
+| 11 | WEAK | WEAK |
+| 0 | WEAK | WEAK |
+| 12, ALIVE clear | **KO** | KO takes precedence |
+
+and the composited metasprite uses the pose's own six tiles (first tile 42,
+present in OAM). **There is no runtime defect.**
+
+### 10.2 The artwork: a finding, returned to the artwork workstream
+
+Compared pixel for pixel at native resolution, 384 pixels per 16×24 frame:
+
+| comparison | pixels differing | silhouette |
+|---|---|---|
+| WEAK vs the nearer idle (IDLE_B) | 83 | 58 |
+| **the breathing change (IDLE_A vs IDLE_B)** | **42** | **22** |
+| KO vs an idle | 152 | 144 |
+| HURT vs an idle | 88 | 77 |
+
+So WEAK differs by about twice the breathing change — and the shape of that
+difference is what matters:
+
+> **WEAK IS IDLE_A TRANSLATED DOWN THREE ROWS.** Shifting the idle down and
+> comparing again gives **57** differing pixels against 83 unshifted, so most
+> of the measured difference is a **translation** rather than a changed
+> posture, and the residual posture change (57) is only slightly more than the
+> breathing animation (42).
+
+A translated sprite in a party that stands still has nothing to be read
+against: it looks like the character sitting lower, not like a character in
+trouble. §D's disposition applies — **the artwork renders correctly and is
+still hard to distinguish, so this returns to the artwork workstream** (16×24,
+six native tiles, the approved palette, pose index 7, costume consistency,
+Executive artistic approval). **No engine change is proposed**, and the
+`HP ≤ floor(max/4)` rule and KO precedence are preserved exactly.
+
+---
+
+## 11. E — critical hits
+
+`tools/measure_critical_hits.py` answers §E's five questions in order. The
+formula and the independent expectation are **static** and are recorded here;
+the frequency measurement is a long authentic run and its figures belong with
+the qualification evidence.
+
+`crit_chance` = `clamp(CRIT_BASE + luck >> 2, 0, CRIT_CAP)` with
+`CRIT_BASE` = 2 and `CRIT_CAP` = 25, sampled against `range_reject(100)` and
+critical when `sample < chance`; the multiplier is ×3/2 truncating and the
+message line reads `CRITICAL`.
+
+| combatant | luck | expected rate |
+|---|---|---|
+| ROWAN | 4 | 3% |
+| SABLE | 7 | 3% |
+| BRIAR | 3 | 2% |
+| WREN | 9 | 4% |
+| GRUB | 3 | 2% |
+| CRAWLER | 4 | 3% |
+| WARDEN | 5 | 3% |
+| COLOSSUS | 6 | 3% |
+
+**The production probability is NOT raised**, which §E forbids — so observing
+a 2–4% event costs run length, and the tool reports how many landed hits it
+actually obtained rather than arranging to obtain more. At these rates a few
+hundred landed hits is a **wide** binomial interval, and saying so is part of
+the result rather than a caveat on it. The eligibility claim is structural:
+`AF_CRITICAL` is set in exactly one place, inside `do_crit`, which the stage
+machine reaches only from acceptance — a miss publishes `AF_MISSED` and never
+enters it.
+
+---
+
+## 12. What is NOT in this revision
+
+No victory, defeat, rewards, persistence or new mechanics. No merge, tag or
+publication. **Bank 4's 147-byte overage needs Headquarters' ratification.**
