@@ -595,7 +595,16 @@ local function main()
   H.meta("reachable_cast", castOk and "yes" or "no")
   -- BPI-001 revised every one of these.
   H.meta("reachable_walk", "yes -- BPI-001-C's action sequencer")
-  H.meta("reachable_victory", "yes -- BPI-001-B, no living enemy")
+  -- **BPI-001-R2 MADE THIS "no" AND IT IS A RATIFIED DECISION, NOT A
+  -- REGRESSION.** BPI-001-B derived the victory pose from "no enemy is LIVE
+  -- and ALIVE"; Headquarters ruled that condition must not independently
+  -- trigger a victory presentation, so the trigger is removed and activation
+  -- is deferred to an authoritative battle outcome. The artwork, the compiled
+  -- tiles and the renderer path are retained and an explicit write is HELD --
+  -- which `review_battle_poses.lua` demonstrates, as RENDERER evidence.
+  H.meta("reachable_victory",
+         "no -- BPI-001-R2 removed the enemy-liveness trigger; deferred to "
+         .. "an authoritative battle outcome")
   H.meta("reachable_hurt", "producer present, BLOCKED: no enemy action")
   H.meta("reachable_weak", "producer present, BLOCKED: no enemy action")
   H.meta("reachable_ko", "producer present, BLOCKED: no enemy action")

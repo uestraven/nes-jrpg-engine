@@ -31,15 +31,23 @@ local POSE_NAMES = { [0] = "idle_a", [1] = "idle_b", [2] = "walk",
                      [3] = "attack", [4] = "cast", [5] = "defend",
                      [6] = "hurt", [7] = "weak", [8] = "ko",
                      [9] = "victory" }
---: **THREE, NOT FIVE, SINCE BPI-001.** `walk` is produced by BPI-001-C's
---: action sequencer and `victory` by BPI-001-B's no-living-enemy condition,
---: both reachable in play and qualified authentically. What remains blocked
---: is `hurt`, `weak` and `ko`: their producers exist and are correct, and
---: NOTHING IN THE ENGINE CAN DAMAGE A PARTY MEMBER -- an enemy turn is a
---: placeholder. Written out so the script fails loudly if someone adds a
---: lifecycle producer and forgets to move the pose into the authentic
---: script, where it would then belong.
-local BLOCKED = { [6] = true, [7] = true, [8] = true }
+--: **FOUR SINCE BPI-001-R2, AND THEY ARE BLOCKED FOR TWO DIFFERENT
+--: REASONS.** `walk` is produced by BPI-001-C's action sequencer and is
+--: reachable in play, qualified authentically.
+--:
+--:   * `hurt`, `weak` and `ko` have producers that exist and are correct,
+--:     and NOTHING IN THE ENGINE CAN DAMAGE A PARTY MEMBER -- an enemy turn
+--:     is a placeholder. Their conditions are driven here by their INPUTS.
+--:   * `victory` has NO producer, BY RATIFIED DECISION. BPI-001-B derived it
+--:     from "no living enemy" and Headquarters ruled that condition must not
+--:     independently trigger a victory presentation, so BPI-001-R2 removed
+--:     the trigger and deferred activation to an authoritative battle
+--:     outcome. The artwork and the renderer path are retained.
+--:
+--: Written out so the script fails loudly if someone adds a producer and
+--: forgets to move the pose into the authentic script, where it would then
+--: belong.
+local BLOCKED = { [6] = true, [7] = true, [8] = true, [9] = true }
 
 local SLOT = ARGS.slot or 0
 
@@ -126,12 +134,12 @@ local function main()
       accept = { poseTileBase(SLOT, 0), poseTileBase(SLOT, 1) }
     end
 
-    -- **THREE POSES ARE DERIVED NOW, AND WRITING THE POSE BYTE CANNOT HOLD
+    -- **TWO POSES ARE DERIVED, AND WRITING THE POSE BYTE CANNOT HOLD
     -- THEM.** BPI-001-B made the resting pose a function of combat state:
-    -- `bt_pose_rest` re-derives KO, VICTORY, WEAK and the idles every frame
-    -- for any slot at rest, so an injected 7, 8 or 9 is overwritten before
-    -- the DMA -- measured, tiles 0-5 and 6-11 where 42-47 and 48-53 were
-    -- asked for. The producer has to be driven by its INPUTS instead, which
+    -- `bt_pose_rest` re-derives KO, WEAK and the idles every frame for any
+    -- slot at rest, so an injected 7 or 8 is overwritten before the DMA --
+    -- measured, tiles 0-5 and 6-11 where 42-47 and 48-53 were asked for.
+    -- VICTORY was a third until BPI-001-R2 removed its derivation. The producer has to be driven by its INPUTS instead, which
     -- is strictly better evidence: it exercises the real derivation through
     -- the renderer rather than the byte it happens to write.
     --
@@ -152,12 +160,19 @@ local function main()
       poke("cb_hp_hi", SLOT, save.hpHi)
       for i = 0, 3 do poke("cb_flags", 4 + i, save.enemies[i]) end
     end
-    local derived = (pose == 7 or pose == 8 or pose == 9)
+    -- **VICTORY LEFT THIS SET WITH BPI-001-R2 AND THAT IS WHY IT IS DRIVEN
+    -- BY A DIRECT WRITE AGAIN.** It used to be derived from enemy liveness
+    -- and so had to be driven by its inputs; the trigger is gone, and
+    -- because R2 also took the pose out of `bt_anim_tick`'s refresh set, an
+    -- explicitly written 9 is now HELD rather than overwritten before the
+    -- DMA. The direct-write path exercising it is therefore not a weaker
+    -- test -- it is the retained renderer support, demonstrated.
+    local derived = (pose == 7 or pose == 8)
     if derived then
       -- **PUT THE SLOT BACK AT REST FIRST.** The refresh set is the
       -- PERSISTENT poses, so a slot left in an action pose -- HURT, from the
       -- iteration before this one -- is deliberately not re-derived and the
-      -- injected state has no effect. Measured: all three derived poses
+      -- injected state has no effect. Measured: all the derived poses
       -- showed tiles 36-41, which is HURT's, until this write.
       poke("bt_pose", SLOT, 0)
       if pose == 7 then                       -- WEAK: a quarter of maximum
@@ -170,10 +185,6 @@ local function main()
         poke("cb_hp_lo", SLOT, 0)
         poke("cb_hp_hi", SLOT, 0)
         poke("cb_flags", SLOT, save.flags & 0xFB)
-      else                                    -- VICTORY: no living enemy
-        for i = 0, 3 do
-          poke("cb_flags", 4 + i, save.enemies[i] & 0xFB)
-        end
       end
     end
 
@@ -217,20 +228,30 @@ local function main()
     if BLOCKED[pose] then unreachableShown = unreachableShown + 1 end
     H.log(string.format("POSE %d %-8s tiles %d-%d  %s  %s", pose, name, base,
                         base + 5,
-                        BLOCKED[pose] and "PRODUCER PRESENT, NO LIFECYCLE"
+                        BLOCKED[pose] and (pose == 9
+                                           and "NO PRODUCER, BY DECISION"
+                                           or "PRODUCER PRESENT, NO LIFECYCLE")
                                       or "gameplay-reachable",
                         describe(cells)))
   end
 
   H.checkEq(shown, POSE_COUNT,
             "all " .. POSE_COUNT .. " poses were displayed and captured")
-  H.checkEq(unreachableShown, 3,
-            "the three poses no gameplay path can reach -- hurt, weak and ko "
-            .. "-- were displayed through the existing renderer, the latter "
-            .. "two driven through their REAL producers by injecting the "
-            .. "combat state they derive from. THIS IS RENDERER EVIDENCE AND "
-            .. "NOT GAMEPLAY: nothing in the engine damages a party member, "
-            .. "so no authentic run can produce them.")
+  -- **FOUR SINCE BPI-001-R2, AND THE COUNT ALONE WOULD HIDE WHY.** Three are
+  -- blocked by an absent lifecycle and one by a ratified decision; the log
+  -- line above distinguishes them per pose so a reader cannot take the total
+  -- as four of a kind.
+  H.checkEq(unreachableShown, 4,
+            "the four poses no gameplay path can reach were displayed "
+            .. "through the existing renderer. hurt, weak and ko have REAL "
+            .. "producers, driven here by injecting the combat state they "
+            .. "derive from, and nothing in the engine damages a party "
+            .. "member. victory has NO producer by ratified decision: "
+            .. "BPI-001-R2 removed the enemy-liveness trigger and deferred "
+            .. "activation to an authoritative battle outcome, so it is "
+            .. "driven by an explicit write -- which HOLDS, and holding is "
+            .. "the retained renderer support. THIS IS RENDERER EVIDENCE AND "
+            .. "NOT GAMEPLAY.")
   H.meta("poses_displayed", shown)
   H.meta("unreachable_poses_displayed", unreachableShown)
   H.finish()

@@ -2133,30 +2133,31 @@ common:
 .endproc
 
 ; -----------------------------------------------------------------------------
-; bt_enemies_alive -- carry SET if any enemy is still LIVE and ALIVE.
+; **BPI-001-R2: `bt_enemies_alive` IS GONE, AND ITS ABSENCE IS THE POINT.**
 ;
-; Derived from `cb_flags` alone. **IT DOES NOT WRITE `cb_outcome` AND MUST
-; NOT**: BPI-001-B asks for a victory PRESENTATION, and §4 forbids
-; fabricating a combat outcome. `cb_outcome` is the outcome MECHANIC's byte,
-; no mechanic exists, and `world-combat` asserts it stays zero -- so the pose
-; is produced from the condition while the mechanic remains unwritten.
+; It derived "no enemy is LIVE and ALIVE" from `cb_flags`, and `bt_pose_rest`
+; turned that into the victory pose. Headquarters has ruled that the absence
+; of living enemies **must not independently trigger victory presentation**:
+; an empty formation is not an authoritative battle outcome, and treating it
+; as one presents a conclusion the engine has not reached. R2 removes the
+; trigger rather than gating it, because a gate on a condition no producer
+; writes is a trigger waiting to be re-enabled by accident.
 ;
-; Clobbers A and Y. PRESERVES X, because both callers keep a slot there.
+; The routine had exactly one caller, so retaining it would have left dead
+; code in a switchable bank -- the shape decision record D3 retains three
+; allocations under an explicit decision and this has none.
+;
+; **WHAT IS RETAINED IS THE ARTWORK AND THE RENDERER PATH.**
+; `BT_POSE_VICTORY` is still a pose the compositor draws, still has its six
+; compiled tiles, and is still reachable by an explicit write -- it is simply
+; no longer DERIVED. It has left `bt_anim_tick`'s refresh set for that reason:
+; a pose nothing re-derives is one an authoritative outcome producer can set
+; and have held, which is exactly what deferring activation requires.
+;
+; `cb_outcome` is untouched and its contract is unchanged: no mechanic writes
+; it, `world-combat` still asserts it stays zero, and R2 does not make it a
+; victory flag by another name.
 ; -----------------------------------------------------------------------------
-.proc bt_enemies_alive
-        ldy #CB_ENEMY_MAX - 1
-:       lda cb_flags + CB_ENEMY_BASE, y
-        and #(CB_F_LIVE | CB_F_ALIVE)
-        cmp #(CB_F_LIVE | CB_F_ALIVE)
-        beq alive
-        dey
-        bpl :-
-        clc
-        rts
-alive:
-        sec
-        rts
-.endproc
 
 ; -----------------------------------------------------------------------------
 ; bt_pose_rest -- the pose party slot X is DISPLAYED in at rest. -> A
@@ -2169,12 +2170,20 @@ alive:
 ;
 ; THE PRIORITY, which §4 fixes and which this is the ONE definition of:
 ;
-;     KO  >  VICTORY  >  WEAK  >  idle (breathing)
+;     KO  >  WEAK  >  idle (breathing)
 ;
 ; KO over everything, because §4 requires it override idle, movement and
 ; weakened alike -- a knocked-out member is knocked out whatever its HP reads.
-; VICTORY over WEAK because a survivor at 10% HP has still won; KO over
-; VICTORY because the fallen do not salute.
+;
+; **VICTORY WAS BETWEEN KO AND WEAK AND BPI-001-R2 REMOVED IT FROM THIS
+; LADDER ENTIRELY.** It was derived from "no enemy is LIVE and ALIVE", and
+; Headquarters has ruled that condition must not independently trigger a
+; victory presentation. The two orderings the old comment justified --
+; victory over weak because a survivor at 10% HP has still won, KO over
+; victory because the fallen do not salute -- are no longer decisions this
+; routine makes, because it no longer produces victory at all. An
+; authoritative outcome producer will write the pose explicitly and
+; `bt_anim_tick` will leave it alone.
 ;
 ; THE WEAK THRESHOLD IS 25% OF MAXIMUM AND IS DISPLAY-ONLY. §4 proposes it in
 ; the absence of an approved one and forbids a gameplay modifier, so it is
@@ -2193,8 +2202,6 @@ alive:
         lda cb_flags, x
         and #CB_F_ALIVE
         beq ko
-        jsr bt_enemies_alive
-        bcc victory
         ; ---- WEAK: current HP <= maximum / 4 ----
         lda pty_hpmax_hi, x
         lsr a
@@ -2223,9 +2230,6 @@ idle_a:
         rts
 ko:
         lda #BT_POSE_KO
-        rts
-victory:
-        lda #BT_POSE_VICTORY
         rts
 weak:
         lda #BT_POSE_WEAK
@@ -2379,11 +2383,20 @@ breathe:
         ; another member was acting is displayed correctly on the next frame
         ; with nothing to invalidate.
         ;
-        ; THE REFRESH SET IS THE PERSISTENT POSES, NOT JUST THE IDLES. A slot
+        ; THE REFRESH SET IS THE DERIVED POSES, NOT JUST THE IDLES. A slot
         ; showing WALK, ATTACK, CAST, DEFEND or HURT is mid-action and must be
-        ; left alone; a slot showing an idle, WEAK, VICTORY or KO is at rest
-        ; and is re-derived. Leaving WEAK and KO out of the refresh set would
-        ; freeze a member in the pose it had when its HP last changed.
+        ; left alone; a slot showing an idle, WEAK or KO is at rest and is
+        ; re-derived. Leaving WEAK and KO out of the refresh set would freeze a
+        ; member in the pose it had when its HP last changed.
+        ;
+        ; **BPI-001-R2 TOOK VICTORY OUT OF THIS SET, AND THAT IS WHAT RETAINS
+        ; THE RENDERER SUPPORT RATHER THAN REMOVING IT.** The set is exactly
+        ; the poses `bt_pose_rest` can PRODUCE, and R2 removed victory from
+        ; that ladder; leaving it here would mean an explicitly written victory
+        ; was overwritten by an idle on the very next frame, which would make
+        ; the approved artwork unreachable even by an authoritative outcome
+        ; producer -- the opposite of deferring its activation. Out of the set,
+        ; a written victory is HELD, like every other pose nothing derives.
         ldx #0
 rest_loop:
         ldy bt_pose, x
@@ -2392,8 +2405,6 @@ rest_loop:
         cpy #BT_POSE_IDLE_B
         beq refresh
         cpy #BT_POSE_WEAK
-        beq refresh
-        cpy #BT_POSE_VICTORY
         beq refresh
         cpy #BT_POSE_KO
         beq refresh

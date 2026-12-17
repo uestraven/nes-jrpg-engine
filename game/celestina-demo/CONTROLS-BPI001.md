@@ -74,29 +74,56 @@ Choose `MAGIC`, pick an ability, confirm. The same walk out and back, but the
 Choose `DEFEND`. She holds the guard **without stepping forward at all** —
 023-D.1 fixed that at your request and BPI-001 preserves it.
 
-### 6. Victory — BPI-001-B
+### 6. The target pointer skips defeated enemies — BPI-001-A
 
-Keep attacking until every enemy is defeated. **All four members take the
-victory pose and hold it.** Each enemy takes two or three hits; the whole
-formation falls in about a dozen turns.
+Keep attacking until an enemy falls, then press a direction while targeting.
+The pointer **skips the defeated enemy**. Before BPI-001 it rested on the
+corpse and pressing A did nothing at all, with no message and no sound — you
+had to discover that a direction press was needed first.
 
-The target pointer now **skips defeated enemies**. Before BPI-001 it rested on
-the corpse and pressing A did nothing at all, with no message and no sound —
-you had to discover that a direction press was needed first.
+Each enemy takes two or three hits; the whole formation falls in about a dozen
+turns.
 
-## Three poses you will NOT see, and why
+### 7. What happens when the last enemy falls — and what does not
 
-`hurt`, `weak` and `ko` are implemented, correct and **unreachable**.
+**Nothing announces it.** The party does not salute, no message appears, no
+further turn is offered, and the battle does not end. Leave with
+`SELECT` + `A`.
 
-They are produced from a party member's HP and liveness, and **nothing in this
+**That is the ratified contract, not a defect.** BPI-001-B produced the
+victory pose from "no enemy is LIVE and ALIVE", and Headquarters ruled that
+the absence of living enemies **must not independently trigger victory
+presentation** — an empty formation is not an authoritative battle outcome.
+BPI-001-R2 removed the trigger. The approved artwork, its compiled tiles and
+the renderer path are all retained, and an explicitly written victory pose is
+held, so a future outcome producer can show it without any further engine
+work.
+
+The dead command menu after the last enemy falls is a **documented limitation
+of the incomplete battle lifecycle, not a soft-lock** — the player is
+unacknowledged, not trapped. Battle conclusion and return are carried forward
+to a future combat outcome milestone.
+
+## Four poses you will NOT see, and why — for two different reasons
+
+`hurt`, `weak`, `ko` and `victory` are all implemented and correct, and none
+of them appears in play. **The reasons are not the same and should not be
+read as one.**
+
+**`hurt`, `weak` and `ko` have producers that no lifecycle can drive.** They
+are derived from a party member's HP and liveness, and **nothing in this
 engine can damage a party member**: an enemy turn is a placeholder that
 publishes no action, and there is no friendly-fire path. Measured over twelve
-real turns, party HP never changed.
+real turns, party HP never changed. Making them appear requires enemy action
+selection and resolution, which is new combat mechanics — forbidden by
+BPI-001 §7 and by §4's prohibition on introducing mechanics "merely to
+trigger artwork". **Referred to the combat milestone, not worked around.**
 
-Making them appear requires enemy action selection and resolution, which is
-new combat mechanics — forbidden by BPI-001 §7 and by §4's prohibition on
-introducing mechanics "merely to trigger artwork". **This is referred to the
-combat milestone, not worked around.**
+**`victory` has no producer at all, by ratified decision.** It had one —
+"no enemy is LIVE and ALIVE" — and Headquarters ruled that condition must not
+independently trigger a victory presentation. BPI-001-R2 removed it. The
+artwork and the renderer path are retained and an explicit write is held, so
+activation needs an authoritative battle outcome and nothing else.
 
 Their artwork and their conditions can be inspected through the instrumented
 pose-review script:

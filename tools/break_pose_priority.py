@@ -19,18 +19,23 @@ import pathlib
 import sys
 
 TARGET = pathlib.Path("src") / "world" / "battle.s"
+# **RETARGETED FOR BPI-001-R2.** The anchor used to include
+# `jsr bt_enemies_alive / bcc victory`, the victory arm the ruling removed, so
+# this control stopped applying the moment the trigger went -- caught by
+# `HostPythonDriverControlAnchors` in the GATE rather than an hour into a
+# sweep, which is exactly what that check exists for. The defect it injects is
+# unchanged: the KO test moves below the weak threshold, so a member at zero
+# HP reports WEAK and never KO.
 OLD = """        lda cb_flags, x
         and #CB_F_ALIVE
         beq ko
-        jsr bt_enemies_alive
-        bcc victory"""
-NEW = """        jsr bt_enemies_alive
-        bcc victory
-        ; CONTROL: the KO test is gone from in front of the threshold, so a
+        ; ---- WEAK: current HP <= maximum / 4 ----"""
+NEW = """        ; CONTROL: the KO test is gone from in front of the threshold, so a
         ; member at zero HP reports WEAK and never KO.
         lda cb_flags, x
         and #CB_F_ALIVE
-        beq ko_later"""
+        beq ko_later
+        ; ---- WEAK: current HP <= maximum / 4 ----"""
 
 
 def main():

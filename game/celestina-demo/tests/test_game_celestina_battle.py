@@ -60,14 +60,24 @@ BT_CHR_SPR_UNIT = 16
 CHR_UNIT_BYTES = 1024
 PTY_MAX = 4
 
-#: **BPI-001 GAVE EVERY POSE A RUNTIME WRITER, AND CH002-L01/L02 ARE WHY THIS
-#: BLOCK CHANGED.** At CH002-C five poses had no `sta bt_pose` at all:
-#: walk, hurt, weak, ko and victory. BPI-001-B derives KO, WEAK and VICTORY in
+#: **BPI-001 GAVE NINE OF TEN POSES A RUNTIME WRITER, AND CH002-L01/L02 ARE
+#: WHY THIS BLOCK CHANGED.** At CH002-C five poses had no `sta bt_pose` at
+#: all: walk, hurt, weak, ko and victory. BPI-001-B derives KO and WEAK in
 #: `bt_pose_rest` and produces HURT in `bt_hurt_tick`; BPI-001-C's sequencer
-#: produces WALK on the travel halves of every action. So all ten are now
-#: written by the runtime.
+#: produces WALK on the travel halves of every action.
+#:
+#: **VICTORY IS THE EXCEPTION AND BPI-001-R2 MADE IT ONE DELIBERATELY.** It
+#: was derived from "no enemy is LIVE and ALIVE", and Headquarters ruled that
+#: condition must not independently trigger a victory presentation. The
+#: trigger is removed; the artwork, the compiled tiles and the renderer path
+#: are retained, and the pose is held when written explicitly -- so what it
+#: lacks is a PRODUCER, which is deferred to an authoritative battle outcome.
 ALL_POSE_NAMES = ["IDLE_A", "IDLE_B", "WALK", "ATTACK", "CAST", "DEFEND",
                   "HURT", "WEAK", "KO", "VICTORY"]
+
+#: The nine with a runtime writer. VICTORY is referenced by the compositor and
+#: by nothing that WRITES it.
+POSES_WITH_A_WRITER = [p for p in ALL_POSE_NAMES if p != "VICTORY"]
 
 #: **A WRITER IS NOT A LIFECYCLE PRODUCER, AND THESE THREE STILL LACK ONE.**
 #: hurt, weak and ko are produced from party HP and liveness, and NOTHING IN
@@ -78,7 +88,14 @@ ALL_POSE_NAMES = ["IDLE_A", "IDLE_B", "WALK", "ATTACK", "CAST", "DEFEND",
 #: -- verified by injection -- and unreachable in play, which is the
 #: escalation BPI-001-B raised rather than resolving with new combat
 #: mechanics.
-NO_LIFECYCLE_PRODUCER = ["HURT", "WEAK", "KO"]
+NO_LIFECYCLE_PRODUCER = ["HURT", "WEAK", "KO", "VICTORY"]
+
+#: VICTORY is blocked for a DIFFERENT REASON from the other three and the two
+#: must not be conflated. Hurt, weak and ko have correct producers that no
+#: lifecycle can drive, because nothing damages a party member. Victory has NO
+#: producer at all, by ratified decision: BPI-001-R2 removed the one it had
+#: because enemy liveness is not an authoritative outcome.
+VICTORY_BLOCKED_BY_DECISION_NOT_BY_ABSENCE = True
 
 ENGINE_ROM = BUILD / "jrpg-engine-demo.nes"
 ENGINE_SHA = ("9484ba8f5269389e9103ba91acb4d2e61dff08b1fdeace9adc"
@@ -411,12 +428,91 @@ class GameHostPoseReachability(unittest.TestCase):
             p.read_text() for p in sorted((REPO / "src" / "world").glob("*.s")))
 
     def test_every_pose_now_has_a_runtime_writer(self):
-        """The CH002-L01 limitation, resolved for the writer half."""
-        for pose in ALL_POSE_NAMES:
+        """The CH002-L01 limitation, resolved for the writer half.
+
+        **NINE OF TEN, SINCE BPI-001-R2.** Victory's writer was the trigger
+        Headquarters removed, and a reference is not a writer -- the
+        compositor still names the pose, which is the renderer support the
+        directive retains.
+        """
+        for pose in POSES_WITH_A_WRITER:
+            self.assertIn(
+                f"sta bt_pose", self.src,
+                "no runtime writes bt_pose at all")
             self.assertIn(
                 f"BT_POSE_{pose}", self.src,
                 f"BT_POSE_{pose} has no runtime reference; BPI-001-B and "
-                f"BPI-001-C gave all ten a writer and one has been lost")
+                f"BPI-001-C gave these nine a writer and one has been lost")
+
+    def test_the_victory_trigger_is_gone_and_the_artwork_is_not(self):
+        """**BPI-001-R2's SCOPE COMPLIANCE, ASSERTED ON THE SOURCES.**
+
+        The ruling is that the absence of living enemies must not
+        independently trigger victory presentation. The trigger was
+        `bt_enemies_alive`, whose only caller was `bt_pose_rest`, so its
+        absence is the check -- and asserting only that is half a test,
+        because deleting the pose entirely would also satisfy it. The second
+        half is that the artwork and the renderer path remain.
+        """
+        # **THE ROUTINE AND ITS CALL, NOT THE NAME.** The first version of
+        # this forbade the string anywhere in the sources and failed on the
+        # comment block that explains why the trigger was removed -- which is
+        # the one occurrence that should survive, because the next engineer to
+        # consider deriving victory from `cb_flags` needs to find the ruling
+        # rather than the absence.
+        self.assertNotIn(
+            ".proc bt_enemies_alive", self.src,
+            "the enemy-liveness trigger is back; BPI-001-R2 removed it "
+            "because an empty formation is not an authoritative outcome")
+        self.assertNotIn(
+            "jsr bt_enemies_alive", self.src,
+            "something calls the enemy-liveness trigger again")
+        self.assertIn(
+            "BT_POSE_VICTORY", self.src,
+            "the victory pose is gone from the runtime entirely; R2 retains "
+            "the approved artwork and renderer support and removes only the "
+            "trigger")
+        # AND IT MUST NOT BE RE-DERIVED. Leaving it in the refresh set would
+        # overwrite an explicitly written victory with an idle on the next
+        # frame, making the retained artwork unreachable to the outcome
+        # producer activation is deferred to.
+        anim = (REPO / "src" / "world" / "battle.s").read_text()
+        refresh = anim[anim.index("rest_loop:"):anim.index("rest_next")]
+        self.assertNotIn(
+            "BT_POSE_VICTORY", refresh,
+            "victory is still in the resting-pose refresh set, so a written "
+            "victory would be overwritten on the next frame")
+        for derived in ("BT_POSE_KO", "BT_POSE_WEAK"):
+            self.assertIn(derived, refresh,
+                          f"{derived} left the refresh set, which would "
+                          f"freeze a member in a stale pose")
+
+    def test_cb_outcome_is_still_not_written(self):
+        """§3 of the directive: preserve `cb_outcome` and its contract.
+
+        R2 must not turn the byte into a victory flag by another name while
+        removing the pose trigger.
+
+        **IT IS WRITTEN EXACTLY ONCE, TO "NONE", AND THAT WRITE IS THE
+        CONTRACT.** The first version of this forbade `sta cb_outcome`
+        outright and failed on `cb_initialize`'s own zeroing -- which is the
+        thing that establishes "nothing has concluded" in the first place.
+        What must not exist is a SECOND write site, because that would be a
+        mechanic recording an outcome.
+        """
+        sites = self.src.count("sta cb_outcome")
+        self.assertEqual(
+            sites, 1,
+            f"cb_outcome is written at {sites} sites; exactly one is "
+            f"authorised -- `cb_initialize`'s zeroing -- and a second would "
+            f"be an outcome mechanic, which nothing authorises")
+        combat = (REPO / "src" / "world" / "combat.s").read_text()
+        self.assertIn(
+            'sta cb_outcome              ; "none", and nothing has concluded',
+            combat,
+            "the one authorised write is no longer the initializer's; if the "
+            "outcome byte has acquired a producer, the victory deferral and "
+            "this test must both be revisited")
 
     def test_the_three_blocked_poses_still_have_no_enemy_action_to_drive_them(self):
         """THE ESCALATION, MADE CHECKABLE.
@@ -607,11 +703,16 @@ class GameEmulatedPosePrecedence(unittest.TestCase):
         self.poke("cb_flags", 0, f & ~self.CB_F_ALIVE)
         self.s.frames(24)
         self.assertEqual(self.s.u8("bt_pose"), self.KO)
-        # and over victory, which is the one that could outrank weak
+        # **AND AN EMPTY FORMATION MUST NOT DISTURB IT, BPI-001-R2.** This
+        # clause used to assert KO over VICTORY, because victory was derived
+        # from enemy liveness and was the one resting pose that could outrank
+        # weak. The derivation is gone; what must hold now is that killing
+        # every enemy changes NOTHING about a resting pose.
         self.kill_enemies()
         self.s.frames(24)
         self.assertEqual(self.s.u8("bt_pose"), self.KO,
-                         "a knocked-out member is saluting a victory")
+                         "an empty formation changed a knocked-out member's "
+                         "pose")
 
     def test_ko_survives_the_end_of_an_action(self):
         """The animation end used to write IDLE_A to all four slots, which
@@ -624,12 +725,54 @@ class GameEmulatedPosePrecedence(unittest.TestCase):
                          "KO did not survive; the resting pose is being "
                          "overwritten with an idle")
 
-    def test_victory_outranks_weak_but_not_ko(self):
+    def test_an_empty_formation_does_not_trigger_a_victory_presentation(self):
+        """**THE RATIFIED CONTRACT, AND THIS TEST IS THE INVERSE OF THE ONE IT
+        REPLACES.**
+
+        It used to be `test_victory_outranks_weak_but_not_ko`: at 1 HP with
+        every enemy dead, the member saluted, "a survivor at 1 HP has still
+        won". Headquarters has ruled that the absence of living enemies
+        **must not independently trigger victory presentation** -- an empty
+        formation is not an authoritative battle outcome. So the same injected
+        state must now produce the pose the member's own condition calls for,
+        and the salute must not appear.
+
+        Asserting only "not victory" would be satisfied by a build whose
+        resting pose was broken in any direction at all, so this pins the
+        pose it must actually be.
+        """
         self.hp(0, 1)                       # alive and far below the quarter
         self.kill_enemies()
         self.s.frames(24)
-        self.assertEqual(self.s.u8("bt_pose"), self.VICTORY,
-                         "a survivor at 1 HP has still won")
+        got = self.s.u8("bt_pose")
+        self.assertNotEqual(got, self.VICTORY,
+                            "an empty formation triggered a victory "
+                            "presentation, which BPI-001-R2 removed")
+        self.assertEqual(got, self.WEAK,
+                         "a survivor at 1 HP is WEAK; its own condition still "
+                         "decides its pose and the formation does not")
+
+    def test_the_victory_artwork_is_retained_and_an_explicit_write_is_held(
+            self):
+        """**R2 RETAINS THE RENDERER SUPPORT, AND THAT NEEDS ITS OWN TEST.**
+
+        Removing the trigger could have been done by leaving VICTORY in
+        `bt_anim_tick`'s refresh set, which would have made the approved
+        artwork unreachable even to the authoritative outcome producer the
+        directive defers activation to: an explicitly written victory would be
+        overwritten by an idle on the very next frame. R2 took the pose OUT of
+        the refresh set instead, so a written victory is HELD.
+
+        This is the half of the correction a "no longer triggers" test cannot
+        see, and it is what makes the deferral a deferral rather than a
+        removal.
+        """
+        self.poke("bt_pose", 0, self.VICTORY)
+        self.s.frames(120)
+        self.assertEqual(
+            self.s.u8("bt_pose"), self.VICTORY,
+            "an explicitly written victory pose was overwritten, so the "
+            "approved artwork is unreachable to a future outcome producer")
 
 
 # ------------------------------------------------ BPI-001-D name rendering
