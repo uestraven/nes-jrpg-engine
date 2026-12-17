@@ -65,6 +65,17 @@ def game(key, pattern="test_game_celestina_battle.py"):
     return Check("unit", key, pattern, root=GAME_TESTS)
 
 
+#: **THE TARGETING DEFECT MANIFESTS AS A TURN STALL, NOT AS A MESSAGE SAYING
+#: "DEFEATED".** The first registration attributed these two controls on the
+#: word "defeated" and both reported NOT PROVEN while the item was failing
+#: eight checks -- a reporting error, not a weak oracle. With the pointer able
+#: to rest on a defeated enemy, confirming an action does nothing at all, so
+#: the round never grants the next turn: exactly the "four A presses do
+#: nothing" BPI-001 §2 measured by hand. This is the assertion that observes
+#: it.
+TURN_STALL = "no scheduled party turn became owned"
+
+
 def mesen(item, want):
     """A pinned-Mesen item, with the text its intended failure must carry.
 
@@ -80,7 +91,7 @@ def static(message):
     return Check("static", message)
 
 
-#: name -> (patch, make target, must_fail, must_pass)
+#: name -> (patch, make target, must_fail, must_pass, needs_game)
 #
 # THE MUST-PASS HALF IS AS LOAD BEARING AS THE MUST-FAIL HALF. A control that
 # broke everything would prove only that the suite notices a broken build.
@@ -88,30 +99,38 @@ CONTROLS = {
     # ---- BPI-001-A: the targeting eligibility predicate ----
     "targetcontig": (
         "break_target_contiguous.py", "world",
-        [mesen("world-battle", "defeated")],
+        [mesen("world-battle", TURN_STALL)],
         [battle("EmulatedBattleTargetMode"),
          combat("EmulatedCombatInitialization")],
+        False,
     ),
     "attacknosettle": (
         "break_attack_no_settle.py", "world",
-        [mesen("world-battle", "defeated")],
+        [mesen("world-battle", TURN_STALL)],
         [battle("EmulatedBattleTargetMode"),
          combat("EmulatedCombatInitialization")],
+        False,
     ),
     # ---- BPI-001-B: the derived resting pose ----
-    # THE ORACLE IS GAME-OWNED, because the precedence it checks is observed
-    # on the Celestina demonstration ROM's party rather than on the engine's
-    # placeholder roster.
+    # **THE ORACLE IS GAME-OWNED AND SO THE GAME ROM MUST BE BUILT IN THE
+    # MUTATED WORKTREE.** The precedence is observed on the Celestina
+    # demonstration ROM's party rather than on the engine's placeholder
+    # roster, and its `setUpClass` SKIPS when that ROM is absent -- which the
+    # first registration produced: `OK (skipped=1)`, `Ran 0 tests`, reported
+    # as a STALE KEY. The key was never stale; nothing had built the artifact
+    # it reads.
     "poseprio": (
         "break_pose_priority.py", "world",
         [game("GameEmulatedPosePrecedence")],
         [battle("EmulatedBattleInterface")],
+        True,
     ),
     # ---- BPI-001-C: the action sequencer ----
     "animhold": (
         "break_anim_hold.py", "world",
         [mesen("world-battle-poses", "WALK")],
         [mesen("world-combat", "")],
+        False,
     ),
     # ---- BPI-001-D: the nine-character name field ----
     # **THE ENGINE DOES NOT BOUND THE NAME WRITE AND THAT IS WHY THIS IS A
@@ -120,10 +139,20 @@ CONTROLS = {
     # NUL terminator, so a name too wide for the field overruns the HP figure
     # with no refusal and no counter. The asset compiler's refusal is the ONLY
     # protection, so the build failing IS the discrimination.
+    #
+    # **AND IT IS THE *GAME* BUILD THAT MUST BE REFUSED, WHICH IS THE WHOLE
+    # POINT OF THE CONTROL.** The engine's own placeholder roster has no name
+    # longer than eight characters, so narrowing the field changes nothing
+    # there and the `world` build SUCCEEDS -- correctly. Only the game root
+    # carries `CELESTINA`. The first registration attributed the refusal to
+    # the world build and reported NOT PROVEN on a control that was working:
+    # BPI-001 §5's measured result is "the game build is refused, the engine
+    # ROM still builds", and BOTH halves are build outcomes.
     "panelname": (
         "break_panel_name_width.py", "world",
         [static("would be drawn over the HP figure")],
         [],
+        True,
     ),
     # ---- BPI-001-R1: duration and reach, decoupled ----
     "r1reach": (
@@ -135,6 +164,7 @@ CONTROLS = {
         # change, which is what makes this control narrow rather than broad.
         [host("test_the_executive_pacing_figures_are_the_ones_in_the_rom"),
          combat("EmulatedCombatInitialization")],
+        False,
     ),
 }
 
@@ -155,7 +185,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     results = {}
     for name in names:
-        patch, target, must_fail, must_pass = CONTROLS[name]
+        patch, target, must_fail, must_pass, needs_game = CONTROLS[name]
         print("=" * 70)
         print(f"CONTROL: {name}  ({patch} -> {target})")
         print("=" * 70, flush=True)
@@ -169,8 +199,50 @@ def main():
         rc = rc[0] if isinstance(rc, tuple) else rc
         text = log.read_text() if log.exists() else ""
 
+        # **THE GAME ROM, BUILT IN THE MUTATED WORKTREE.** Three of these six
+        # need it and for two different reasons. A game-owned oracle READS it
+        # and skips without it, which reports as a stale key rather than as a
+        # missing artifact; and the name-field control is refused only by the
+        # game roster, because the engine's placeholder names all fit. Its
+        # output is kept SEPARATE from the world build's so a `static` check
+        # is attributed to the build it actually names.
+        game_rc, game_text = None, ""
+        if needs_game and rc == 0:
+            glog = OUT / f"{name}.gamebuild.log"
+            g = sh(["sh", "game/celestina-demo/build-ch002c.sh"],
+                   cwd=wt, log=glog)
+            game_rc = g[0] if isinstance(g, tuple) else g
+            game_text = glog.read_text() if glog.exists() else ""
+            print(f"  game build: {'refused' if game_rc else 'built'}"
+                  f" -- see {glog}")
+
         verdicts = []
         statics = [c for c in must_fail if c.kind == "static"]
+        if statics and needs_game:
+            # The refusal under test is the GAME build's, and the world build
+            # succeeding is the must-pass half rather than a precondition.
+            for c in statics:
+                if rc != 0:
+                    verdicts.append((False, str(c),
+                                     "the ENGINE build failed, so the control "
+                                     "is too broad to say anything about the "
+                                     "game roster"))
+                elif game_rc == 0:
+                    verdicts.append((False, str(c),
+                                     "the game build SUCCEEDED; the compiler "
+                                     "did not refuse the over-wide name"))
+                elif c.spec in game_text:
+                    verdicts.append((True, str(c),
+                                     "the game build was refused by the NAMED "
+                                     "compiler guard, and the engine ROM still "
+                                     "built"))
+                else:
+                    verdicts.append((False, str(c),
+                                     "the game build failed for some OTHER "
+                                     "reason, which proves nothing about the "
+                                     "guard"))
+            statics = []                       # handled; do not re-handle
+            must_fail = [c for c in must_fail if c.kind != "static"]
         if statics:
             for c in statics:
                 if rc == 0:

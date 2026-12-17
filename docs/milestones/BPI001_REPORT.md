@@ -367,17 +367,12 @@ Each targets one claim and leaves the others intact. The check count drops
 189 → 175 under the two targeting controls, which is the stall preventing
 fourteen checks from running again.
 
-**The sweep was measured on `f29eac16…`, the ROM one engine commit
-earlier, and is not re-measured here.** What has been re-established on the
-shipped sources is the pair of checks 020-G §4 makes mandatory, both of
-which run **inside the gate** that passed above:
-`HostNegativeControlAnchors` applies every control's patch to a copy of the
-sources and `HostPythonDriverControlAnchors` requires every driver key to
-name a class or method that exists and to select a non-zero number of
-tests. The only engine change between the two ROMs is the seven-byte
-`anm_kind` gate on the damage reaction's expiry, which no control targets.
-**A qualification report may not quote a control count without those two
-checks**, and this one does not.
+**SUPERSEDED BY §6a's SWEEP.** The table above records BPI-001's hand sweep
+on `f29eac16…`. All six controls — the five above plus R1's — are now
+registered in `run_bpi001_controls.py`, anchor-checked from the gate, and
+re-swept on the shipped sources. The measured result is §6a; the figures
+differ from the hand sweep's because the driver counts failing CHECKS where
+the hand sweep counted passing ones.
 
 ### Evidence attribution
 
@@ -538,9 +533,50 @@ new direction.
 | Mesen items / checks / failed | 24 / **2,398** / **0** |
 | Approved-artwork checks | 15 / 15 |
 | Game-content tests | 54 / 54 |
+| Negative controls | **6 / 6 discriminating**, both halves of each |
 
 The four new Mesen checks are the pose harness's peak-displacement and
 duration assertions on each travelling action.
+
+### Negative controls — six, all discriminating, both halves of each
+
+Run through `run_bpi001_controls.py` on the shipped sources. **Read the
+halves, not the count:** "19 controls" was true of M2-D and three of them
+verified nothing.
+
+| Control | Must-fail — and it did | Must-pass — and it did |
+|---|---|---|
+| `targetcontig` | `world-battle`, **33 failing checks** through the named assertion | `EmulatedBattleTargetMode` 7, `EmulatedCombatInitialization` 13 |
+| `attacknosettle` | `world-battle`, **33 failing checks** | same two, 7 and 13 |
+| `poseprio` | `GameEmulatedPosePrecedence`, **2 assertion failures of 4** | `EmulatedBattleInterface` 8 |
+| `animhold` | `world-battle-poses`, **8 failing checks** | `world-combat` passed whole |
+| `panelname` | **the game build refused by the named compiler guard** | **the engine ROM still built** |
+| `r1reach` | `test_the_actor_advances_and_returns`, `test_the_reach_is_not_derived_from_the_duration`, and `world-battle-poses` with **4 failing checks** — all three | `test_the_executive_pacing_figures_are_the_ones_in_the_rom`, `EmulatedCombatInitialization` 13 |
+
+**FOUR OF THE SIX REPORTED NOT PROVEN ON THE FIRST RUN AND ALL FOUR WERE MY
+REGISTRATION, NOT THE CONTROLS OR THE ORACLES.** Each was diagnosed before
+anything was concluded, which is the rule this project arrived at the hard
+way.
+
+* `targetcontig` and `attacknosettle` **were failing the item, 8+ checks
+  each**, and my attribution string named a message the failure never
+  prints. The defect manifests as a **turn stall** — with the pointer able to
+  rest on a defeated enemy, confirming does nothing and the round never
+  grants the next turn, which is exactly the "four A presses do nothing" §2
+  measured by hand. `TURN_STALL` is now the attribution.
+* `poseprio` reported `SELECTED NO TESTS -- STALE KEY` on a key that was
+  never stale: the game-owned oracle reads the CH002-C ROM and its
+  `setUpClass` **skips** when that ROM is absent — `OK (skipped=1)`,
+  `Ran 0 tests`. Nothing had built the artifact it reads.
+* `panelname`'s world build **succeeded, correctly**: the engine's
+  placeholder roster has no name over eight characters, so narrowing the
+  field changes nothing there. Only the game root carries `CELESTINA`, so
+  the refusal under test is the **game** build's — which is what §5's
+  measured result said all along.
+
+A control may now declare that it needs the game ROM built in the mutated
+worktree, and the game build's output is kept **separate** from the engine
+build's so a refusal is attributed to the build it actually names.
 
 ### A correction to §6 of this report
 
