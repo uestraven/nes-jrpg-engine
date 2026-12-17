@@ -205,6 +205,20 @@ Injection, with the threshold pinned on **both** sides:
 And `victory` was reached **authentically**: twelve real turns defeated all
 four enemies and all four members held pose 9.
 
+**THAT IS TRUE AND IT IS NOT THE WHOLE OBSERVATION.** It omits what happens
+next, and a reader would reasonably take "reached authentically" to mean the
+presentation completed. It does not: the party salutes correctly and on time
+— all four together, on the frame the phase returns to MENU, +47 frames after
+the last enemy died, with the bystanders staying `idle_a` for the whole
+killing blow — and then **no message is published, no further turn is ever
+owned, and the salute is held indefinitely.** The scene is not locked; the
+player is unacknowledged, and leaves through the diagnostic gesture.
+Characterised in full, with the frame trace, in
+`BPI001_VICTORY_DISCREPANCY.md`. **The Executive has designated this as
+requiring separate corrective action before production integration**; none is
+made here, because a battle conclusion is a combat mechanic and §4 forbids
+fabricating an outcome.
+
 ### ESCALATION — `hurt`, `weak` and `ko` have no lifecycle producer
 
 Measured over twelve authentic turns, **party HP never changed**:
@@ -641,6 +655,18 @@ first and is wrong: 58 of them target trees that check does not copy and are
 8. **A per-frame displacement step cannot be measured by a frame-boundary
    sampler.** §6a. The property is asserted against the ROM's own ramp
    instead; this is a measurement limitation, not an engine one.
+9. **The victory presentation has no conclusion, and the Executive has
+   designated it for separate corrective action.** The pose is correct and
+   correctly timed; the event does not exist — no message, no further turn,
+   an indefinite salute, exit only through the diagnostic gesture. Three
+   deliberate scope boundaries compose into it and none is a defect in
+   BPI-001-B's work. `BPI001_VICTORY_DISCREPANCY.md`, measured on
+   `3c5638e6…`.
+10. **`hurt`, `weak` and `ko` gameplay qualification is DEFERRED until
+   functional party damage exists** — the Executive's disposition, and the
+   same missing producer as item 9: an enemy turn that resolves. Their
+   precedence and restoration rules are qualified by injection and are
+   ready.
 
 ## 8. Known issues
 

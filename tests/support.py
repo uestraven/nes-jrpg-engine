@@ -793,6 +793,12 @@ BT_CMD_COUNT = 6
 BT_ANIM_FRAMES = 48
 BT_ADV_PIXELS = 32
 BT_ADV_HALF = BT_ANIM_FRAMES // 2
+#: The outcome's reading hold (023-D.1 P01) and the damage reaction's span
+#: (BPI-001-B). §1 of R1 leaves both unchanged, and they are mirrored here so
+#: `HostBattleTimingMirror` covers all four of the battle's timing constants
+#: rather than the two it could find.
+BT_READ_FRAMES = 48
+BT_HURT_FRAMES = 20
 #: The switchable bank the battle scene's code and its tables occupy, reached
 #: by one far call per frame. `bank_read` needs it to read `bt_adv_ramp`
 #: without mapping the bank in under the running ROM.

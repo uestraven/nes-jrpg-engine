@@ -1,0 +1,100 @@
+driving real turns until no enemy is LIVE+ALIVE
+enemies alive at entry: 4
+
+the frame the last enemy stopped being LIVE+ALIVE is marked >>
+
+ frame phase     tmr  adv alive  poses
+  1246 MENU        0    0     1  idle_b  idle_b  idle_b  idle_b 
+  1247 MENU        0    0     1  idle_b  idle_b  idle_b  idle_b 
+  1248 MENU        0    0     1  idle_b  idle_b  idle_b  idle_b 
+  1249 TARGET      0    0     1  idle_a  idle_a  idle_a  attack 
+  1250 TARGET      0    0     1  idle_a  idle_a  idle_a  attack 
+  1251 TARGET      0    0     1  idle_a  idle_a  idle_a  attack 
+>>1252 ANIM       48    0     0  idle_a  idle_a  idle_a  attack 
+  1253 ANIM       47    1     0  idle_a  idle_a  idle_a  walk   
+  1254 ANIM       45    4     0  idle_a  idle_a  idle_a  walk   
+  1255 ANIM       44    5     0  idle_a  idle_a  idle_a  walk   
+  1256 ANIM       43    7     0  idle_a  idle_a  idle_a  walk   
+  1257 ANIM       42    8     0  idle_a  idle_a  idle_a  walk   
+  1258 ANIM       41    9     0  idle_a  idle_a  idle_a  walk   
+  1259 ANIM       40   11     0  idle_a  idle_a  idle_a  walk   
+  1260 ANIM       39   12     0  idle_a  idle_a  idle_a  walk   
+  1261 ANIM       38   13     0  idle_a  idle_a  idle_a  walk   
+  1262 ANIM       37   15     0  idle_a  idle_a  idle_a  walk   
+  1263 ANIM       36   16     0  idle_a  idle_a  idle_a  walk   
+  1264 ANIM       35   17     0  idle_a  idle_a  idle_a  attack 
+  1265 ANIM       34   19     0  idle_a  idle_a  idle_a  attack 
+  1266 ANIM       33   20     0  idle_a  idle_a  idle_a  attack 
+  1267 ANIM       32   21     0  idle_a  idle_a  idle_a  attack 
+  1268 ANIM       31   23     0  idle_a  idle_a  idle_a  attack 
+  1269 ANIM       30   24     0  idle_a  idle_a  idle_a  attack 
+  1270 ANIM       29   25     0  idle_a  idle_a  idle_a  attack 
+  1271 ANIM       28   27     0  idle_a  idle_a  idle_a  attack 
+  1272 ANIM       27   28     0  idle_a  idle_a  idle_a  attack 
+  1273 ANIM       26   29     0  idle_a  idle_a  idle_a  attack 
+  1274 ANIM       25   31     0  idle_a  idle_a  idle_a  attack 
+  1275 ANIM       24   32     0  idle_a  idle_a  idle_a  attack 
+  1276 ANIM       23   31     0  idle_a  idle_a  idle_a  attack 
+  1277 ANIM       22   29     0  idle_a  idle_a  idle_a  attack 
+  1278 ANIM       21   28     0  idle_a  idle_a  idle_a  attack 
+  1279 ANIM       20   27     0  idle_a  idle_a  idle_a  attack 
+  1280 ANIM       19   25     0  idle_a  idle_a  idle_a  attack 
+  1281 ANIM       18   24     0  idle_a  idle_a  idle_a  attack 
+  1282 ANIM       17   23     0  idle_a  idle_a  idle_a  attack 
+  1283 ANIM       16   21     0  idle_a  idle_a  idle_a  attack 
+  1284 ANIM       15   20     0  idle_a  idle_a  idle_a  attack 
+  1285 ANIM       14   19     0  idle_a  idle_a  idle_a  attack 
+  1286 ANIM       13   17     0  idle_a  idle_a  idle_a  attack 
+  1287 ANIM       12   16     0  idle_a  idle_a  idle_a  attack 
+  1288 ANIM       11   15     0  idle_a  idle_a  idle_a  walk   
+  1289 ANIM       10   13     0  idle_a  idle_a  idle_a  walk   
+  1290 ANIM        9   12     0  idle_a  idle_a  idle_a  walk   
+  1291 ANIM        8   11     0  idle_a  idle_a  idle_a  walk   
+  1292 ANIM        7    9     0  idle_a  idle_a  idle_a  walk   
+  1293 ANIM        6    8     0  idle_a  idle_a  idle_a  walk   
+  1294 ANIM        5    7     0  idle_a  idle_a  idle_a  walk   
+  1295 ANIM        4    5     0  idle_a  idle_a  idle_a  walk   
+  1296 ANIM        3    4     0  idle_a  idle_a  idle_a  walk   
+  1297 ANIM        2    3     0  idle_a  idle_a  idle_a  walk   
+  1298 ANIM        1    1     0  idle_a  idle_a  idle_a  walk   
+  1299 MENU       48    0     0  victory victory victory victory
+  1300 MENU       47    0     0  victory victory victory victory
+  1301 MENU       46    0     0  victory victory victory victory
+  1302 MENU       45    0     0  victory victory victory victory
+  1303 MENU       44    0     0  victory victory victory victory
+  1304 MENU       43    0     0  victory victory victory victory
+  1305 MENU       42    0     0  victory victory victory victory
+  1306 MENU       41    0     0  victory victory victory victory
+  1307 MENU       40    0     0  victory victory victory victory
+  1308 MENU       39    0     0  victory victory victory victory
+  1309 MENU       38    0     0  victory victory victory victory
+  1310 MENU       37    0     0  victory victory victory victory
+  1311 MENU       36    0     0  victory victory victory victory
+  1312 MENU       35    0     0  victory victory victory victory
+  1313 MENU       34    0     0  victory victory victory victory
+  1314 MENU       33    0     0  victory victory victory victory
+  1315 MENU       32    0     0  victory victory victory victory
+  1316 MENU       31    0     0  victory victory victory victory
+  1317 MENU       30    0     0  victory victory victory victory
+  1318 MENU       29    0     0  victory victory victory victory
+  1319 MENU       28    0     0  victory victory victory victory
+  1320 MENU       27    0     0  victory victory victory victory
+  1321 MENU       26    0     0  victory victory victory victory
+
+---- what was measured ----
+  at the transition: phase ANIM, bt_timer 48, displacement 0 px
+  FIRST victory pose: frame 1299, +47 frames from the transition, 4 of 4 members, phase MENU, bt_timer 48, displacement 0 px
+  ALL FOUR saluting: frame 1299, +47 frames from the transition, phase MENU
+
+  does the salute begin DURING the killing blow's animation? no
+
+  and the battle itself: phase after the window is MENU, enemies alive 0
+
+---- after the salute ----
+  the reading hold expired: phase MENU, poses ['victory', 'victory', 'victory', 'victory'], enemies alive 0
+  bt_msg = 0  (the published message index, if any)
+  a party turn is owned again: no
+
+  NOTE: no battle-end mechanic is authorised -- §4 forbids fabricating
+  a combat outcome -- so this is a description of the shipped state, not
+  a defect report against a requirement that exists.
