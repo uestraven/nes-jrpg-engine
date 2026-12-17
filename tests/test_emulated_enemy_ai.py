@@ -102,6 +102,35 @@ class EmulatedEnemyAction(_Enemy):
         self.assertNotEqual(self.s.u8("act_stage"), 0,
                             "an enemy owns the turn but published nothing")
 
+    #: How many enemy actions the per-action censuses examine.
+    #:
+    #: **ONE SAMPLE IS NOT AN ORACLE, AND THE NEGATIVE CONTROLS PROVED IT.**
+    #: The first version of each test below looked at a single enemy action.
+    #: `break_ai_illegal_target.py` widens the eligibility scan to CB_MAX, so
+    #: with four party and four enemies alive roughly HALF of all targets
+    #: become illegal -- and a one-sample test passed it, reporting a working
+    #: control as non-discriminating. Twenty actions put the chance of missing
+    #: a half-rate defect at about one in a million.
+    CENSUS = 20
+
+    def each_enemy_action(self, count=None, limit=1800):
+        """Yield (actor, target, flags_seen) for successive enemy actions."""
+        for _ in range(count or self.CENSUS):
+            if self.run_to_enemy_action(limit=limit) is None:
+                return
+            actor = self.s.u8("act_actor")
+            target = self.s.u8("act_target")
+            alive_at_choice = (target < support.PTY_MAX
+                               and self.alive(target))
+            flags = 0
+            for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES
+                           + 20):
+                self.s.nes.run_frames(1)
+                flags |= self.s.u8("act_flags")
+                if self.s.u8("act_stage") == 0:
+                    break
+            yield actor, target, flags, alive_at_choice
+
     def test_the_enemy_target_is_a_living_party_member(self):
         """PC01 and §5.3. The eligibility the resolver would otherwise refuse.
 
@@ -109,17 +138,19 @@ class EmulatedEnemyAction(_Enemy):
         resolver REJECTS it, producing a turn that consumes itself with no
         effect, which is the deterministic no-effect turn this milestone
         replaces. So this asserts the target is a party slot AND that the
-        member in it was alive when it was chosen.
+        member in it was alive when it was chosen, **over CENSUS actions**.
         """
-        self.assertIsNotNone(self.run_to_enemy_action(),
-                             "no enemy ever published an action")
-        target = self.s.u8("act_target")
-        self.assertLess(target, support.PTY_MAX,
-                        f"an enemy published target {target}, which is not a "
-                        f"party slot -- the resolver would refuse it")
-        self.assertTrue(
-            self.alive(target),
-            f"party slot {target} was not alive when the enemy chose it")
+        bad, seen = [], 0
+        for actor, target, _flags, alive_at_choice in self.each_enemy_action():
+            seen += 1
+            if target >= support.PTY_MAX or not alive_at_choice:
+                bad.append((actor, target))
+        self.assertGreater(seen, 0, "no enemy ever published an action")
+        self.assertEqual(
+            bad, [],
+            f"{len(bad)} of {seen} enemy actions named an ineligible target "
+            f"(actor, target): {bad[:8]} -- a target outside 0..{support.PTY_MAX - 1} "
+            f"or not alive when chosen is one the resolver refuses")
 
     def test_every_enemy_action_lands_or_misses_correctly(self):
         """PC02, PC03, PC04 and PC09, as ONE census over many actions.
@@ -246,19 +277,28 @@ class EmulatedEnemyTurnDiscipline(_Enemy):
         acting enemy and must not be set by anything other than
         `complete_turn`.
         """
-        self.assertIsNotNone(self.run_to_enemy_action(),
-                             "no enemy ever published an action")
-        actor = self.s.u8("act_actor")
-        transitions = 0
-        prev = bool(self.s.u8("cb_flags", actor) & CB_F_ACTED)
-        for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES + 40):
-            self.s.nes.run_frames(1)
-            now = bool(self.s.u8("cb_flags", actor) & CB_F_ACTED)
-            if now and not prev:
-                transitions += 1
-            prev = now
-        self.assertEqual(transitions, 1,
-                         f"enemy slot {actor} retired {transitions} times")
+        counts, seen = [], 0
+        for _ in range(12):
+            if self.run_to_enemy_action(limit=1800) is None:
+                break
+            seen += 1
+            actor = self.s.u8("act_actor")
+            transitions = 0
+            prev = bool(self.s.u8("cb_flags", actor) & CB_F_ACTED)
+            for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES
+                           + 40):
+                self.s.nes.run_frames(1)
+                now = bool(self.s.u8("cb_flags", actor) & CB_F_ACTED)
+                if now and not prev:
+                    transitions += 1
+                prev = now
+                if self.s.u8("act_stage") == 0 and transitions:
+                    break
+            counts.append((actor, transitions))
+        self.assertGreater(seen, 0, "no enemy ever published an action")
+        self.assertEqual(
+            [c for c in counts if c[1] != 1], [],
+            f"enemy turn(s) did not retire exactly once: {counts}")
 
     def test_a_knocked_out_member_is_never_published_as_an_actor(self):
         """PC08, as an invariant over a long authentic stretch.
@@ -318,12 +358,28 @@ class EmulatedEnemyRngAccounting(_Enemy):
         """A rejected draw and an exhausted budget both count zero, which is
         the resolver's own contract -- so the AI's increment must be exactly
         one per accepted draw, not one per raw invocation."""
-        before = self.s.u8("rng_calls")
-        self.assertIsNotNone(self.run_to_enemy_action(),
-                             "no enemy ever published an action")
-        after = self.s.u8("rng_calls")
-        self.assertGreater(after, before,
-                           "the AI's target draw was not counted at all")
+        # **PER ACTION, NOT ONCE.** A single before/after pair cannot tell
+        # the AI's draw from the resolver's three: the counter advances either
+        # way. Requiring an advance for EVERY action is what notices a missing
+        # increment, because an action whose only uncounted draw is the AI's
+        # still advances the counter by the resolver's share.
+        advances, seen = [], 0
+        for _ in range(12):
+            before = self.s.u8("rng_calls")
+            if self.run_to_enemy_action(limit=1800) is None:
+                break
+            seen += 1
+            advances.append(self.s.u8("rng_calls") - before)
+            for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES
+                           + 20):
+                self.s.nes.run_frames(1)
+                if self.s.u8("act_stage") == 0:
+                    break
+        self.assertGreater(seen, 0, "no enemy ever published an action")
+        self.assertEqual(
+            [a for a in advances if a < 1], [],
+            f"the AI's target draw was not counted for every action; "
+            f"per-action advances at publication were {advances}")
 
     def test_presentation_does_not_advance_gameplay_rng(self):
         """§5.4's prohibition, checked where it could now break: the enemy
