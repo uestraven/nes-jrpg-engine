@@ -314,15 +314,42 @@ class EmulatedSchedulerActorAuthority(_Scheduler):
         """
         self.s.enter_battle()
         seen_enemy = 0
+        seen_cleared = 0
         for _ in range(1200):
             a = self.actor()
             if a != CB_EMPTY and a >= CB_ENEMY_BASE:
                 seen_enemy += 1
-                self.assertLess(
-                    self.s.u8("bt_actor"), PTY_MAX,
-                    f"an enemy actor ({a}) reached bt_actor")
+                shown = self.s.u8("bt_actor")
+                # ---- 024-E-R2 §A2: CB_EMPTY IS THE CLEARED HIGHLIGHT ----
+                # **THE ORIGINAL ASSERTION WAS THE WEAKER ONE.** `bt_actor`
+                # now means "which NAME is highlighted", and A2 clears it to
+                # CB_EMPTY whenever a party actor does not own an interactive
+                # turn. `assertLess(bt_actor, PTY_MAX)` rejected the sentinel
+                # and, worse, was SATISFIED by a stale party slot staying
+                # highlighted through the enemy's whole turn -- which is
+                # precisely the defect A2 was raised to correct. The index
+                # hazard it guarded is unchanged and still guarded: an enemy
+                # slot in `bt_actor` would read past `pty_id`, `bt_pose` and
+                # the highlight.
+                self.assertTrue(
+                    shown == CB_EMPTY or shown < PTY_MAX,
+                    f"bt_actor is {shown} while enemy {a} owns the turn, "
+                    f"which is neither a party slot nor the CB_EMPTY "
+                    f"sentinel -- an enemy index would read past pty_id, "
+                    f"bt_pose and the highlight")
+                if shown == CB_EMPTY:
+                    seen_cleared += 1
             if not self.confirm_if_waiting():
                 self.s.nes.run_frames(1)
+        # **AND THE HIGHLIGHT MUST ACTUALLY HAVE BEEN CLEARED.** Accepting
+        # either value would pass on a build that left a party member
+        # highlighted for every enemy frame, so at least one enemy-owned
+        # frame must have shown no highlight at all.
+        self.assertGreater(
+            seen_cleared, 0,
+            f"across {seen_enemy} enemy-owned frames bt_actor never once "
+            f"read CB_EMPTY, so a party member's name stayed highlighted "
+            f"through every one of them -- the A2 defect")
         self.assertGreater(
             seen_enemy, 0,
             "no enemy ever owned a turn, so this test observed nothing -- "

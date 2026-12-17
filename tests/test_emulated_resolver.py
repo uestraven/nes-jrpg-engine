@@ -229,15 +229,31 @@ class EmulatedResolverLifecycle(_Resolver):
             if s.u8("act_committed"):
                 break
         rng0 = s.u8("rng_calls")
+        flags = 0
         s.chord(support.BUTTON_A)              # the duplicate confirmation
         for _ in range(90):
             s.nes.run_frames(1)
+            flags |= s.u8("act_flags")
             if s.u8("act_stage") == 0 and s.u8("act_committed") == 0:
                 break
-        self.assertEqual((s.u8("rng_calls") - rng0) & 0xFF, 2,
-                         "a single-target attack did not draw exactly two "
-                         "samples between commitment and retirement, so the "
-                         "action was re-rolled")
+        # **A MISS DRAWS ONE SAMPLE, AND THAT IS THE ELIGIBILITY RULE RATHER
+        # THAN A TOLERANCE.** `do_crit` is reached only from acceptance, so
+        # criticality is sampled only on a landed hit; the count is therefore
+        # 2 for a hit and 1 for a miss, and BOTH are exact. The original
+        # assertion pinned 2 unconditionally and so assumed the pinned attack
+        # would land -- accuracy is clamped to ACC_CEILING 99, which is a 1%
+        # miss, and `pin` cannot make it 100%. It failed in a gate run and
+        # passed standalone on the next build: the frame timing decides which
+        # value the accuracy roll gets, so the test was reading where the
+        # deterministic sequence happened to be. A RE-ROLL, which is what this
+        # test is about, gives 3 or 4 and still fails either way.
+        want = 1 if (flags & AF_MISSED) else 2
+        self.assertEqual(
+            (s.u8("rng_calls") - rng0) & 0xFF, want,
+            f"a single-target attack that "
+            f"{'MISSED' if want == 1 else 'LANDED'} drew "
+            f"{(s.u8('rng_calls') - rng0) & 0xFF} samples between commitment "
+            f"and retirement rather than {want}, so the action was re-rolled")
 
     def test_retirement_requires_the_select_release(self):
         """The acceptance predicate has eight conditions AND THEY ARE NOT
@@ -446,8 +462,23 @@ class EmulatedResolverPresentation(_Resolver):
         s.chord(support.BUTTON_A)
         s.chord(support.BUTTON_A)
         outcome_at = prompt_at = None
+        prompt_owned = None
         known = ("HIT", "CRITICAL", "DEFEATED", "MISS")
-        for f in range(200):
+        # ---- 024-E-R2 §A1: THE PROMPT FOLLOWS OWNERSHIP, NOT ELAPSED TIME --
+        # **THE WINDOW IS WIDER AND THE ASSERTION IS STRICTER.** The prompt
+        # used to return when the reading hold expired, whatever happened
+        # next -- which is the defect A1 corrected, because the hold expires
+        # after EVERY action including an enemy's. It now returns when a
+        # party actor newly owns an interactive turn, and the scheduler may
+        # legitimately hand the next turn to an enemy first, whose own
+        # playback and reading hold are another ~100 frames. So 200 frames is
+        # no longer an upper bound on "after this action" and the loop runs
+        # long enough to cross an intervening enemy turn.
+        #
+        # What is added rather than relaxed: when the prompt does appear, a
+        # party actor must OWN an interactive turn at that moment. A wider
+        # window alone would have accepted the old unconditional publication.
+        for f in range(900):
             s.nes.run_frames(1)
             text = self.line(s)
             if outcome_at is None and any(text.startswith(k) for k in known):
@@ -458,9 +489,25 @@ class EmulatedResolverPresentation(_Resolver):
                     "running")
             if outcome_at is not None and text.startswith("CHOOSE"):
                 prompt_at = f
+                prompt_owned = (s.u8("act_actor"), s.u8("cb_turn") & 0xF0,
+                                s.u8("bt_phase"), s.u8("act_stage"))
                 break
         self.assertIsNotNone(outcome_at, "no outcome was ever published")
         self.assertIsNotNone(prompt_at, "the prompt never returned")
+        actor_now, stage, phase, inflight = prompt_owned
+        self.assertEqual(
+            (stage, inflight), (0x40, 0),
+            f"the prompt returned with scheduler stage {stage:#04x} and "
+            f"act_stage {inflight}; A1 requires it be published only when a "
+            f"party actor OWNS the turn with no action in flight")
+        self.assertLess(
+            actor_now, support.PTY_MAX,
+            f"the prompt returned while act_actor was {actor_now}, which is "
+            f"not a party slot -- the §A1 defect")
+        self.assertIn(
+            phase, (support.BT_PHASE["MENU"], support.BT_PHASE["SUBMENU"],
+                    support.BT_PHASE["TARGET"]),
+            f"the prompt returned at phase {phase}, which accepts no command")
         # The reading hold is BT_READ_FRAMES; assert it is substantially held
         # rather than pinning the constant, so a tuning change does not fail
         # this but a REMOVED hold does.

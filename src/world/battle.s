@@ -1463,6 +1463,17 @@ after_input:
         ; So the menu goes first -- it is what the player is looking at -- and
         ; a pending message waits one frame.
         ;
+        ; **024-E-R2 PUT THE NAMES AHEAD OF THE MENU, AND A GATE TEST MEASURED
+        ; WHY.** `bt_begin_anim` dirties the menu column on the same frame
+        ; `cb_sync_actor` clears the highlight, so with the menu first the
+        ; names waited a frame and the STALE HIGHLIGHT survived TWO frames --
+        ; `test_the_highlight_in_the_nametable_follows_the_scheduled_actor`
+        ; allows the one-frame queue lag and no more, and it was right to.
+        ; Both orders cost exactly one frame of one indicator; a name
+        ; highlighted on a member who is not acting is a WRONG statement,
+        ; while the menu cursor lingering one extra frame at the start of
+        ; playback is a late one. Wrong is worse than late.
+        ;
         ; **"AT MOST ONE PER FRAME" IS TRUE OF THIS CHAIN AND NOT OF THE
         ; FRAME.** `battle_frame` may complete more than one logical iteration
         ; inside one video frame -- EX11 measured 37 of 240 at two -- so the
@@ -1483,21 +1494,21 @@ after_input:
         lda ppubuf_len
         bne drawn
         lda bt_flags
-        and #BT_F_CURSOR
-        beq try_names
-        lda bt_flags
-        and #<~BT_F_CURSOR
-        sta bt_flags
-        jsr bt_menu_draw
-        jmp drawn
-try_names:
-        lda bt_flags
         and #BT_F_NAMES
-        beq try_message
+        beq try_cursor
         lda bt_flags
         and #<~BT_F_NAMES
         sta bt_flags
         jsr bt_names_draw
+        jmp drawn
+try_cursor:
+        lda bt_flags
+        and #BT_F_CURSOR
+        beq try_message
+        lda bt_flags
+        and #<~BT_F_CURSOR
+        sta bt_flags
+        jsr bt_menu_draw
         jmp drawn
 try_message:
         lda bt_flags
