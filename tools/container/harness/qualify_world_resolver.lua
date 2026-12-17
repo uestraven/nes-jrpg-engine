@@ -209,6 +209,38 @@ H.run(function()
   -- that is asserted BEFORE the press, and the published message is asserted
   -- after it.
   local BT_CMD_DEFEND = 3
+  -- ---- M2-F.4 024-D: WAIT FOR A PARTY ACTOR TO OWN THE TURN ----
+  --
+  -- ORIGINAL OBLIGATION: drive the cursor to DEFEND and assert it arrived.
+  -- That is unchanged and still asserted below.
+  --
+  -- REASON FOR THE ADDITION: enemies now take real turns. `cb_sync_actor`
+  -- refuses ordinary command input while an ENEMY owns the turn -- correctly,
+  -- and it always did -- but before M2-F.4 the enemy placeholder released the
+  -- stage on the very next frame, so input came back almost immediately and
+  -- the presses landed. Now an enemy turn runs a full action: measured here
+  -- as `bt_cmd` reading 0 after ten DOWN presses, because not one of them was
+  -- accepted. The cursor was never the subject of that failure.
+  --
+  -- So the ownership is established FIRST, and it is asserted rather than
+  -- waited for silently -- a wait that times out and proceeds would put the
+  -- original vacuity back, with the presses landing nowhere again.
+  local PTY_MAX = 4
+  local owned = false
+  for _ = 1, 900 do
+    local a = H.u8("act_actor")
+    if a ~= 0xFF and a < PTY_MAX and H.u8("act_stage") == 0
+       and H.u8("bt_timer") == 0 then
+      owned = true
+      break
+    end
+    H.wait(1)
+  end
+  H.check(owned,
+          "resolver-defend-party-owns-turn: no party actor owned an "
+          .. "interactive turn within 900 frames, so the DEFEND presses "
+          .. "below could not be accepted (act_actor is "
+          .. H.u8("act_actor") .. ", bt_timer " .. H.u8("bt_timer") .. ")")
   for _ = 1, 10 do
     if H.u8("bt_cmd") == BT_CMD_DEFEND then break end
     H.press("down", 120)

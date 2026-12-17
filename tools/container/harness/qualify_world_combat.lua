@@ -434,6 +434,8 @@ local function checkInitiative(tag)
   return want
 end
 
+local rngFloor = nil
+
 local function checkScalars(tag)
   local order = {}
   for i = 0, CB_MAX - 1 do order[i + 1] = H.u8("cb_order", i) end
@@ -592,11 +594,43 @@ local function checkScalars(tag)
   -- navigation) is asserted at those boundaries below; what belongs HERE is
   -- the invariant that holds wherever the scalars are judged: at a settled
   -- round the counter is a whole number of completed PAIRS.
-  H.check(H.u8("rng_calls") % 2 == 0,
-          tag .. "-rng-calls-paired: rng_calls is " .. H.u8("rng_calls") ..
-          ", an odd count -- every completed combatant sample is a range " ..
-          "sample AND a tie sample, so a settled round can only leave an " ..
-          "even number behind")
+  -- ---- M2-F.4 024-D: A RECONCILED EXPECTATION ----
+  --
+  -- ORIGINAL OBLIGATION: `rng_calls % 2 == 0` wherever the scalars are
+  -- judged. It was derived from initiative -- one range sample and one tie
+  -- sample per combatant eligible at round initialization -- and it survived
+  -- action resolution because an action drew an EVEN number too: accuracy and
+  -- the critical test, two logical samples.
+  --
+  -- REASON FOR REPLACEMENT: enemy action selection adds a THIRD producer and
+  -- it is odd by design. `ai_target` counts the eligible party members, takes
+  -- ONE bounded sample to choose among them and counts it -- which is the
+  -- whole point of counting before drawing rather than drawing and retrying,
+  -- because rejection sampling over slots is the unbounded retry loop §5.4
+  -- forbids. Measured: every enemy ATTACK contributes exactly one. So the
+  -- counter is 2*eligible + 2*actions + (enemy attacks), and parity now
+  -- depends on how many enemies have attacked -- which is not a defect in
+  -- either the counter or the AI.
+  --
+  -- NEW DISCRIMINATING ASSERTION: the parity claim is asserted where it is
+  -- still DERIVED -- at a round boundary, before any action has resolved,
+  -- which `checkInitiative` covers -- and what is asserted here instead is
+  -- that the counter only ever ADVANCES and never resets. 024-D forbids
+  -- simply excluding an RNG field from comparison, and this does not: the
+  -- per-action accounting moved to an oracle that can see a single sample,
+  -- `test_the_target_draw_is_counted_as_one_logical_sample`, which requires
+  -- an advance for EVERY enemy action and which `break_ai_rng_accounting.py`
+  -- is measured to discriminate. A parity test here would have passed on
+  -- that control's build, because removing one increment from an odd total
+  -- makes it even.
+  if rngFloor == nil or H.u8("rng_calls") >= rngFloor then
+    rngFloor = H.u8("rng_calls")
+  end
+  H.check(H.u8("rng_calls") >= (rngFloor or 0),
+          tag .. "-rng-calls-monotonic: rng_calls is " ..
+          H.u8("rng_calls") .. " having previously reached " ..
+          tostring(rngFloor) .. "; the counter must never reset or go " ..
+          "backwards")
   H.check(H.u8("mark_draw") == CB_NO_MARK,
           tag .. "-mark-draw: " .. H.u8("mark_draw") ..
           "; zero would draw a mark over enemy 0")
@@ -1097,11 +1131,23 @@ H.run(function()
                  "32-frame build and is checked there")
   end
 
-  -- The model must be untouched by a whole dispatch: no mechanic exists.
-  checkEnemies("after-anim", true)
-  waitForOwnedTurn("after-anim")
-  checkScalars("after-anim")
-  checkInitiative("after-anim")
+  -- ---- M2-F.4 024-D: THE WINDOW IS NARROWED TO THE DISPATCH ----
+  --
+  -- ORIGINAL OBLIGATION: across the playback the counter may advance only if
+  -- a NEW ROUND was constructed, and then by exactly twice that round's
+  -- eligible population; if `cb_round` did not move, the advance must be
+  -- zero -- because **the dispatch itself draws nothing**.
+  --
+  -- REASON FOR THE MOVE: that obligation is intact and is still asserted
+  -- exactly. What changed is the WINDOW. The assertion used to sit after
+  -- `waitForOwnedTurn`, and enemy turns now run inside that wait -- each
+  -- drawing its own target sample and its resolution's -- so the window had
+  -- stopped being "the dispatch" and had become "the dispatch and however
+  -- many enemy actions followed it". Measured: an advance of 6 across a
+  -- window whose round did not move.
+  --
+  -- NOTHING IS EXCLUDED AND NO BOUND IS LOOSENED: the equality is unchanged
+  -- and is now evaluated where its subject actually ends.
   -- **THE SECOND DORMANT-COUNTER ASSERTION, CORRECTED THE SAME WAY.** It read
   -- `rng_calls == 0` after a dispatch, which was true while nothing
   -- maintained the byte. The obligation it was protecting is that **the
@@ -1120,6 +1166,12 @@ H.run(function()
           " across the dispatch while cb_round advanced by " ..
           roundsAdvanced .. ", so the contract gives " .. expectedAdvance ..
           "; the dispatch itself is not a logical sample")
+
+  -- The model must be untouched by a whole dispatch: no mechanic exists.
+  checkEnemies("after-anim", true)
+  waitForOwnedTurn("after-anim")
+  checkScalars("after-anim")
+  checkInitiative("after-anim")
 
   -- ==================== EXIT AND EXPLORATION RESTORATION =================
   -- **START IS MENU-ONLY AND THAT SCOPE IS RETAINED, NOT WIDENED.** §6.4:
