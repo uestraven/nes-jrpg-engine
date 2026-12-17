@@ -713,10 +713,18 @@ holds one for 120 frames.
 | | |
 |---|---:|
 | Engine gate, `make test-parallel` | **1,458 / 1,458, zero skips**, inventory reconciled |
+| Mesen items / checks / failed | 24 / **2,398** / **0** |
+| Approved-artwork checks | **15 / 15** — CHR byte-identical, no artwork change |
 | Game-content tests | **57 / 57** (three new) |
 | `world-battle` / `world-combat` | 189 / 894, **0 failed** |
 | `world-battle-poses` (authentic) | 35, **0 failed** |
 | `battle-pose-review` (instrumented) | 23, **0 failed** |
+
+**The check count is identical to R1's 2,398**, which is the expected result
+of a correction that removes a trigger and changes no oracle's arity: the
+pose-review item still displays all ten poses and still makes 23 checks —
+what changed is which of them is driven by an explicit write and how it is
+labelled.
 
 ---
 
