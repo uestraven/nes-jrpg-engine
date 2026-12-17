@@ -67,10 +67,16 @@ CONTROLS = {
         [ai("test_the_enemy_target_is_a_living_party_member")],
         [battle("EmulatedBattleTargetMode")],
     ),
+    # **THE KEY WAS WRONG, NOT THE CONTROL.** The patch drops ALIVE from the
+    # eligibility pair, and the plain target census never notices because
+    # across twenty enemy actions no party member is ever incapacitated --
+    # the party casts MAGIC and takes damage slowly. The test that supplies
+    # that precondition is the one this control breaks.
     "aikotarget": (
         "break_ai_ko_target.py", "world",
-        [ai("test_the_enemy_target_is_a_living_party_member")],
-        [battle("EmulatedBattleTargetMode")],
+        [ai("test_a_downed_member_is_never_chosen_as_a_target")],
+        [battle("EmulatedBattleTargetMode"),
+         ai("test_the_enemy_target_is_a_living_party_member")],
     ),
     # ---- §10: premature action retirement ----
     # **RETARGETED AT BANK 4's STAGE RELEASE**, which is the change that
