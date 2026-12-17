@@ -516,6 +516,9 @@ playtester both facts, so a won battle is not read as a hang.
 | enemy animation, all four formations | 0 neighbour changes, 0 unexpected cells, 0 residue, `wtext_refused` 0, `str_overflow` 0 |
 | weak pose | runtime 6 of 6; artwork returned to its workstream |
 | water vblank margin | **1,308 rendering-enabled writes, 0 outside vblank, minimum 109 cycles** — unmoved from M2-F.3 |
+| determinism | `world-validate` and `validate` both pass — each performs a complete second build and compares byte for byte |
+| production ROM | `9867931e27a3558026186adfd346fcabaccb67cbeafc9ec5f36a31399b9aecf0` |
+| Celestina candidate | `e8ea62c26f6e37c1095fbfa770c2904bba8373bb3549da2c9dd7b910e23c8ebc` |
 
 The Mesen sweep covers world-render, world-player, world-sprites,
 world-battle-poses, battle-pose-review, world-scroll, world-seam,
