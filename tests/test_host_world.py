@@ -6116,15 +6116,52 @@ class HostBattlePanelMirror(unittest.TestCase):
             "the battle panel's name field is narrower than the roster's")
 
     def test_the_panel_uses_the_right_aligned_decimal(self):
+        # ---- 024-E-R1: A RECONCILED EXPECTATION ----
+        #
+        # ORIGINAL OBLIGATION: `bt_status_all` calls `wtext_decr`, the
+        # right-aligned decimal, so the panel's figures carry no leading
+        # zeros. The obligation is UNCHANGED and still asserted -- what moved
+        # is where the call sits.
+        #
+        # REASON: the HP and MP paths each wrote the same four-digit tail, and
+        # factoring it into `bt_figure_emit` is part of what paid for the HP
+        # correction inside bank 4's approved occupancy. The panel still
+        # reaches `wtext_decr`; it reaches it one level down.
+        #
+        # NEW ASSERTION: the figure emitter uses the suppressing decimal, and
+        # the panel reaches it. Checking the emitter rather than the caller is
+        # also STRICTER in one way -- every figure the panel draws now goes
+        # through one routine, so a future caller cannot quietly use the
+        # zero-padded variant.
         src = (REPO / "src" / "world" / "battle.s").read_text()
-        body = src[src.index(".proc bt_status_all"):]
-        body = body[:body.index("\n.endproc")]
-        self.assertIn("jsr wtext_decr", body,
-                      "the panel does not use the right-aligned decimal, so "
-                      "its figures still carry leading zeros")
-        self.assertNotIn("jsr wtext_dec\n", body,
-                         "the panel still calls the zero-padded decimal")
-        self.assertNotIn("jsr wtext_dec16", body)
+
+        def body_of(proc):
+            b = src[src.index(f".proc {proc}"):]
+            return b[:b.index("\n.endproc")]
+
+        emitter = body_of("bt_figure_emit")
+        self.assertIn("wtext_decr", emitter,
+                      "the panel's figure emitter does not use the "
+                      "right-aligned decimal, so its figures would carry "
+                      "leading zeros")
+        panel = body_of("bt_status_all")
+        self.assertTrue(
+            "bt_figure_emit" in panel or "bt_name_and_hp" in panel,
+            "the panel no longer reaches the shared figure emitter")
+        # The zero-padded variants must appear in NEITHER, which is what the
+        # original checked for the caller alone.
+        for where, text in (("bt_status_all", panel),
+                            ("bt_figure_emit", emitter),
+                            ("bt_hp_emit", body_of("bt_hp_emit"))):
+            self.assertNotIn("jsr wtext_dec\n", text,
+                             f"{where} calls the zero-padded decimal")
+            # **`jsr`, NOT THE BARE NAME.** The first version matched the
+            # prose in `bt_status_all`'s header, which explains WHY the
+            # five-digit decimal is not used -- so the test failed on the
+            # comment that documents its own requirement.
+            self.assertNotIn("jsr wtext_dec16", text,
+                             f"{where} calls the five-digit decimal, which "
+                             f"does not fit twice beside a name")
 
 
 class HostBattleCommandCursor(unittest.TestCase):

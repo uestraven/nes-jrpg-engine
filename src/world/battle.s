@@ -772,12 +772,19 @@ yes:
         ; the document reduced to match it, so the reconciliation is here and
         ; the limitation that remains is reported rather than hidden.
         ;
-        ; THE ARITHMETIC, and it is exact. The panel's border is column 14 and
-        ; column 31, so its interior is SIXTEEN columns, 15-30:
+        ; THE ARITHMETIC, and it is exact. **BPI-001-D WIDENED THIS AND THE
+        ; FIGURES BELOW WERE 020-C's.** The command panel had five unused
+        ; interior columns, so its border moved from 14 to 13 and this
+        ; panel's interior became SEVENTEEN columns, 14-30, which is what
+        ; lets CELESTINA be written in full:
         ;
-        ;   name   15..20   six characters
-        ;   HP     22..25   four digits
+        ;   name   14..22   nine characters
+        ;   HP     23..26   four digits
         ;   MP     27..30   four digits
+        ;
+        ; The three spans TILE the interior exactly, which
+        ; `HostBattlePanelMirror` asserts from the constants rather than from
+        ; a literal total.
         ;
         ; Three writes, not one: WTEXT_MAX is 16 and the fields are not
         ; adjacent. **FOUR DIGITS, NOT FIVE** -- `wtext_dec16`'s five would
@@ -794,8 +801,11 @@ yes:
         ; which is six of the panel's six interior rows with two to spare.
         ;
         ; §9 requires the displayed names and statistics come from the
-        ; existing party-state system: `party_get` is the only source and this
-        ; module never calls `party_put`.
+        ; existing party-state system, and the NAME and MP still do -- this
+        ; module never calls `party_put`. **HP NO LONGER DOES, AND 024-E-R1
+        ; IS WHY**: `party_get(PF_HP)` is the persistent copy no battle
+        ; writes, so the panel showed pre-battle HP while the resolver
+        ; damaged the combatant. See the HP block below.
 
         ; ---- the column header, so two bare figures are not ambiguous ----
         ldx #BT_UI_ROW + 1
