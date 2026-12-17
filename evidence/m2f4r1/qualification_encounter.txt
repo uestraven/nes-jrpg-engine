@@ -1,0 +1,22 @@
+policy: magic
+party HP at entry:  [12, 10, 14, 16]
+enemy HP at entry:  [18, 18, 18, 18]
+enemy AI classes:   [1, 1, 1, 1]
+
+ran 5443 frames, 46 controller presses
+rounds reached:      [1, 2, 3, 4, 5, 6, 7, 8]
+actions committed:   party 15, enemy 30
+commands chosen:     {('enemy', 0): 30, ('party', 1): 15}   (0 ATTACK 1 MAGIC 2 SKILL 3 DEFEND 4 ITEM 5 FLEE)
+party HP at end:     [0, 0, 0, 0]
+enemy HP at end:     [18, 18, 18, 18]
+party alive at end:  []
+
+---- presentation reached through GAMEPLAY ----
+  PC04 hurt  : [(0, 1288), (1, 162), (2, 1905), (3, 465)]
+  PC06 weak  : {1: (1080, 1), 2: (2419, 2), 3: (4072, 4)}
+  PC07 KO    : {0: (1389, 0), 1: (1183, 0), 2: (2935, 0), 3: (4590, 0)}
+  PC10 independent states at end: [8, 8, 8, 8]
+
+  PC08 a KO'd member published as actor: NONE
+  C6 exhaustion: {'frame': 4543, 'side': 'party', 'party_live': 0, 'enemy_live': 4}
+     after it -- phase MENU, act_stage 0, act_actor 255, cb_turn $00

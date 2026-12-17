@@ -538,3 +538,94 @@ class EmulatedEnemyTargetEligibility(_Enemy):
         # attack resolved against it would be the defect this test exists for.
         self.assertFalse(self.alive(down),
                          "the incapacitated member came back")
+
+
+class EmulatedPanelHpRendering(_Enemy):
+    """CR04 and CR18: the HP the player can SEE, decoded from the nametable.
+
+    **THE QUALIFICATION THAT PASSED READ `cb_hp_*` AND NEVER THE SCREEN.**
+    M2-F.4's evidence showed combatant HP falling under enemy attack and was
+    true; the Executive saw party HP never decrease. Both held at once,
+    because the status panel sourced HP from `party_get(PF_HP)` -- the
+    PERSISTENT party copy no battle writes.
+
+    So these read the rendered digits. 024-E-R1 §7 requires that
+    qualification of visible information include actual rendered output
+    rather than internal memory or a successful VRAM enqueue, and
+    `break_panel_stale_hp.py` is the control: every authoritative-state
+    oracle passes on that build and only these fail.
+
+    `H.ntChar` cannot read production text -- it decodes the diagnostic
+    encoding -- so the digits are decoded against `WTEXT_TILE_BASE` and the
+    font's ASCII 32-94 repertoire, which is the mapping `wtext` emits.
+    """
+
+    WTEXT_TILE_BASE, WTEXT_FIRST = 128, 32
+
+    def digits(self, slot):
+        """-> the HP figure the panel is DISPLAYING for this member."""
+        row = support.BT_UI_ROW + 2 + slot
+        out = []
+        for i in range(support.BT_PANEL_DIGITS):
+            t = self.s.nt_tile(support.BT_PANEL_HP_COL + i, row)
+            if self.WTEXT_TILE_BASE <= t <= self.WTEXT_TILE_BASE + 62:
+                out.append(chr(self.WTEXT_FIRST + t - self.WTEXT_TILE_BASE))
+            else:
+                out.append("?")
+        return "".join(out).strip()
+
+    def test_the_panel_shows_authoritative_hp_at_entry(self):
+        """Before anything is damaged, the two already agree -- so a later
+        disagreement is the refresh and not the source."""
+        for i in range(support.PTY_MAX):
+            if self.s.u8("pty_id", i) == 0xFF:
+                continue
+            with self.subTest(slot=i):
+                self.assertEqual(
+                    self.digits(i), str(self.hp(i)),
+                    f"slot {i} renders {self.digits(i)!r} for an "
+                    f"authoritative {self.hp(i)}")
+
+    def test_the_rendered_digits_follow_every_applied_attack(self):
+        """**THE ORACLE THE EXECUTIVE'S FINDING DEMANDED.**
+
+        For each damaging enemy action: the digits must end at the
+        combatant's new HP, and they must have CHANGED. Asserting only
+        agreement would pass on a build where neither moved -- which is the
+        rejected candidate exactly, since `cb_hp` and the panel agreed right
+        up until the first hit.
+        """
+        changed = applied = 0
+        for _actor, target, flags, _alive in self.each_enemy_action(count=10):
+            if target >= support.PTY_MAX:
+                continue
+            if (flags & AF_APPLIED) and not (flags & AF_MISSED):
+                applied += 1
+                shown, real = self.digits(target), str(self.hp(target))
+                self.assertEqual(
+                    shown, real,
+                    f"slot {target} renders {shown!r} and the authoritative "
+                    f"HP is {real}")
+                changed += 1
+        self.assertGreater(applied, 0,
+                           "no enemy attack applied damage, so this test "
+                           "observed nothing")
+        self.assertEqual(changed, applied,
+                         "a damaging attack left the rendered figure stale")
+
+    def test_a_missed_attack_leaves_the_rendered_figure_alone(self):
+        """CR08: a miss is understandable, and it must not move the number."""
+        seen = 0
+        for _actor, target, flags, _alive in self.each_enemy_action(count=20):
+            if target >= support.PTY_MAX or not (flags & AF_MISSED):
+                continue
+            seen += 1
+            self.assertEqual(
+                self.digits(target), str(self.hp(target)),
+                f"after a MISS slot {target} renders "
+                f"{self.digits(target)!r} against {self.hp(target)}")
+        self.assertGreater(
+            seen, 0,
+            "no enemy miss was observed across 20 actions; at ACC_BASE 90 "
+            "that has probability about 0.9**20, so this is a finding rather "
+            "than good luck")

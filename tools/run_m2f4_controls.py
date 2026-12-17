@@ -107,6 +107,20 @@ CONTROLS = {
         [ai("test_the_enemy_target_is_a_living_party_member"),
          ai("test_an_enemy_turn_retires_exactly_once")],
     ),
+    # ---- 024-E-R1 §7: STALE OR INCORRECT STATUS-PANEL HP ----
+    # **REQUIRED EXPLICITLY, AND IT IS THE ONE THE ORIGINAL QUALIFICATION
+    # NEEDED.** It restores the defect the Executive rejected: the panel
+    # reads the PERSISTENT party copy, which no battle writes, so the figures
+    # freeze while the resolver damages combatant HP. Every
+    # authoritative-state oracle passes on that build -- the damage, the
+    # hurt, the pose precedence and the message figure are all correct -- and
+    # only an oracle that decodes the RENDERED DIGITS can see it.
+    "panelstalehp": (
+        "break_panel_stale_hp.py", "world",
+        [ai("test_the_rendered_digits_follow_every_applied_attack")],
+        [ai("test_every_enemy_action_lands_or_misses_correctly"),
+         ai("test_the_enemy_target_is_a_living_party_member")],
+    ),
     # ---- the stale-actor animation defect 024-C1 found by measurement ----
     # The index-only guard, restored. **The index is still IN RANGE**, which
     # is exactly why the original guard passed and why a bounds test cannot

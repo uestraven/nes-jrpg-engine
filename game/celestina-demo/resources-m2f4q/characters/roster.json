@@ -1,0 +1,97 @@
+{
+  "$comment": "**M2-F.4 QUALIFICATION ENCOUNTER. NOT PRODUCTION BALANCE.** 024-E-R1 §5 authorises a separately identified game-content encounter configured to demonstrate weakened and knocked-out members efficiently, and requires that its statistics be isolated, documented and distinguished from production balance. This roster is the ONLY file in `resources-m2f4q/`; battle, maps, sprites, tiles and tilesets are SYMLINKS to the production root, so this root cannot drift onto content the demonstration does not ship, and the production roster is untouched. THE ONLY DIFFERENCE IS STARTING HP. No combat formula, no enemy statistic, no attack, defence, agility, magic, resistance or luck value is changed -- the engine resolves damage exactly as it does in production, and a member simply has fewer hit points to lose. Character definitions for the M2-C persistent party state. ORIGINAL WORK, game-owned content per decision record 0002: the ENGINE compiles whatever roster a resource root supplies, and these particular four are demonstration content for the 30-60 minute demo game. They establish no story, and the names are deliberately plain engineering names rather than characters.",
+  "$scope_comment": "Assignment 019 §4 forbids finalizing combat formulas, equipment effects, status mechanics and progression curves. So a definition carries a STARTING value for each mutable field and NOTHING ELSE -- no growth curve, no equipment effect table, no status duration. A future assignment adds those; nothing here presumes their shape.",
+  "name": "roster",
+  "$name_comment": "Names are drawn with the M2-B production text renderer, whose repertoire is ASCII 32-94: upper case, digits, space and the punctuation between them. There is no lower case glyph. NAME_MAX is fixed at 8 so the table has a constant stride; a shorter name is padded with spaces by the generator, not at runtime.",
+  "$starting_party_comment": "Which characters a new session begins with, in slot order. FOUR SINCE M2-D, and the change is deliberate: the battle scene draws one authored character DESIGN per party slot, so a two-member roster would leave the Executive unable to evaluate designs 2 and 3 or the front/back row pairing at all -- and §12 asks them to assess character appearance and row positioning by playing. Four is the approved maximum party size, so this is the demo at its full size rather than a special case. Fewer than four remains legal and the EMPTY-SLOT cases are covered by instrumented tests that force holes (EmulatedBattlePartySizes, and M2-C's party_clear/party_remove) rather than by the authored data.",
+  "starting_party": [
+    "CELESTINA",
+    "SABLE",
+    "BRIAR",
+    "WREN"
+  ],
+  "characters": [
+    {
+      "$comment": "Character id 0. The starting member; the only one whose sprite the engine currently has artwork for.",
+      "name": "CELESTINA",
+      "level": 1,
+      "hp_max": 12,
+      "mp_max": 12,
+      "attack": 9,
+      "defense": 7,
+      "agility": 6,
+      "magic": 3,
+      "resistance": 5,
+      "luck": 4,
+      "equipment": {
+        "weapon": 1,
+        "armor": 1,
+        "accessory": 0
+      },
+      "sprite": 0,
+      "$qualification_hp": "QUALIFICATION ONLY: production is 48."
+    },
+    {
+      "$comment": "Character id 1. Lower HP, higher magic -- the shape a four-member party needs to make combat statistics mean anything, without committing to a formula.",
+      "name": "SABLE",
+      "level": 1,
+      "hp_max": 10,
+      "mp_max": 30,
+      "attack": 5,
+      "defense": 5,
+      "agility": 8,
+      "magic": 11,
+      "resistance": 9,
+      "luck": 7,
+      "equipment": {
+        "weapon": 2,
+        "armor": 1,
+        "accessory": 0
+      },
+      "sprite": 0,
+      "$qualification_hp": "QUALIFICATION ONLY: production is 34."
+    },
+    {
+      "$comment": "Character id 2. Not in the starting party: a definition that exists in ROM but is not instantiated is the case party_add has to handle, and it is why the generator keeps the character table and the starting roster separate.",
+      "name": "BRIAR",
+      "level": 1,
+      "hp_max": 14,
+      "mp_max": 4,
+      "attack": 11,
+      "defense": 10,
+      "agility": 3,
+      "magic": 1,
+      "resistance": 7,
+      "luck": 3,
+      "equipment": {
+        "weapon": 3,
+        "armor": 2,
+        "accessory": 0
+      },
+      "sprite": 0,
+      "$qualification_hp": "QUALIFICATION ONLY: production is 60."
+    },
+    {
+      "$comment": "Character id 3. Deliberately carries the LARGEST values in the roster so that the 16-bit HP and MP fields are exercised by authored content and not only by a test that writes them directly. 999 is the conventional JRPG ceiling and needs ten bits.",
+      "name": "WREN",
+      "level": 9,
+      "hp_max": 16,
+      "mp_max": 999,
+      "attack": 40,
+      "defense": 38,
+      "agility": 35,
+      "magic": 42,
+      "resistance": 4,
+      "luck": 9,
+      "equipment": {
+        "weapon": 4,
+        "armor": 3,
+        "accessory": 1
+      },
+      "sprite": 0,
+      "$qualification_hp": "QUALIFICATION ONLY: production is 999."
+    }
+  ],
+  "$m2f1_attribute_comment": "PROVISIONAL, UNBALANCED M2-F.1 DATA. `resistance` and `luck` are the RES and LCK of BATTLE_SYSTEM_DESIGN.md §2, allocated by assignment 022-C §8 as the eight approved permanent bytes. The VALUES here are chosen so the four characters are mutually distinguishable by a test -- RES and LCK differ from each other and from every other statistic, so a routine that copied the wrong array would be caught -- and NOT for balance. No growth curve, equipment effect or progression formula is implied or authorized; 022-C §8.3 forbids all three. Every numerical value remains provisional until Headquarters approves a combat model.",
+  "$qualification_comment": "Production HP is 48 / 34 / 60 / 999 and an enemy attack removes about three, so a weakened member takes about two minutes of real play and a knockout three to four. At 12 / 10 / 14 / 16 the same authentic attacks reach a quarter of maximum in two or three hits and zero in four or five, which is a validation measured in SECONDS without altering one rule of how the damage is produced. The fourth member keeps the most HP so the battle continues after the others fall, which is what demonstrates continued progression with surviving members."
+}
