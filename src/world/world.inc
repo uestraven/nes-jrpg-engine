@@ -622,6 +622,10 @@ DMG_MIN             = 1
 ; 022-E.2: the bank-5 service entry, the bank-4 actor synchroniser, and the
 ; inherited names-redraw request the synchroniser publishes through.
 .global cb_entry, cb_sync_actor, bt_names_dirty
+; 024-E-R2 §3 A1: the adapter publishes the command prompt at the one
+; edge where a PARTY actor newly owns a turn, so the prompt is a
+; statement about ownership rather than about elapsed time.
+.global bt_message
 ; 022-E.2-R: the diagnostic transition authority, and the two inherited
 ; transition requesters it is now the single caller of.
 .global cb_diag_request, bt_next_env, bt_next_form

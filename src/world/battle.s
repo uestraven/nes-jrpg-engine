@@ -901,27 +901,19 @@ next_slot:
 .proc bt_name_emit
         jsr bt_highlight_on
         beq plain
-        ; ---- 024-E-R1 §4: WHOSE NAME LIGHTS UP ----
-        ; **DURING AN ENEMY ACTION IT IS THE TARGET, NOT THE STALE ACTOR.**
-        ; `cb_sync_actor` deliberately leaves `bt_actor` naming the last PARTY
-        ; actor while an enemy acts, so the highlight marked a member who was
-        ; doing nothing -- actively misleading, and part of why the Executive
-        ; could not tell who was being attacked.
+        ; ---- 024-E-R2 §3 A2: THE R1 TARGET HIGHLIGHT IS WITHDRAWN ----
+        ; R1 pointed the highlight at `act_target` during an enemy action,
+        ; because `bt_actor` is stale then and was marking a member doing
+        ; nothing. **HEADQUARTERS HAS RULED THAT A WORSE ANSWER**: A2 forbids
+        ; highlighting a party member during an enemy attack as a substitute
+        ; for an impact animation, and C1 supplies the impact reaction the
+        ; highlight was standing in for.
         ;
-        ; This is a SUBSTITUTION, not a second indicator: the same glyph set,
-        ; the same emitter, no new artwork and no new state. §4 asks that the
-        ; target be unmistakable and authorises reusing existing party target
-        ; indicators, and the highlighted name sits on the SAME ROW as the HP
-        ; figure that is now falling -- so the two answer "who" and "how much"
-        ; together.
+        ; The stale-actor problem it was solving is now solved at the source:
+        ; `bt_highlight_on` returns false unless a party actor OWNS an
+        ; interactive turn, so there is no enemy-turn frame in which any name
+        ; is highlighted at all.
         ldx bt_actor
-        lda act_actor
-        sec
-        sbc #CB_ENEMY_BASE          ; one test covers CB_EMPTY and the party
-        cmp #CB_ENEMY_MAX
-        bcs own                     ; not a live enemy actor: the member
-        ldx act_target              ; an ENEMY is acting: mark its target
-own:
         cpx tmp7
         bne plain
         jmp wtext_write_alt
@@ -937,17 +929,35 @@ plain:
 ; IS acting then, and it is the same member.
 ; -----------------------------------------------------------------------------
 .proc bt_highlight_on
-        ; **A RANGE, BECAUSE THE FOUR PHASES ARE CONTIGUOUS.** MENU 2,
-        ; SUBMENU 3, TARGET 4 and ANIM 5 are consecutive, so four compares
-        ; and four branches are one bounds test -- twelve bytes of bank 4
-        ; recovered, which is what paid for the target highlight below.
-        ; OFF 0, ENTER 1 and EXIT 6 all fall outside it, which is exactly the
-        ; set that must answer no.
+        ; ---- 024-E-R2 §3 A2: OWNERSHIP, NOT THE PHASE ----
+        ; **THE PHASE TEST HIGHLIGHTED A MEMBER WHO OWNED NOTHING.** It
+        ; answered yes for MENU through ANIM, which includes the frames before
+        ; any actor is published, every frame of an ENEMY turn, the playback
+        ; of any action and the whole outcome reading hold. §3's table permits
+        ; the highlight in exactly two states -- an owned party command turn,
+        ; and that member's ability or target selection -- and A2 forbids it
+        ; during unfinished playback or the hold.
+        ;
+        ; So this is the SCHEDULER's verdict, which A1 requires be
+        ; authoritative: stage ACTIVE, the published actor a party member, no
+        ; action in flight, and an interactive phase. It is deliberately the
+        ; same set of tests `cb_sync_actor` uses to authorise input -- the
+        ; highlight marks the member whose command is being requested, so it
+        ; must agree with whether a command can be given at all.
+        lda act_stage
+        bne no                      ; playback or the reading hold
+        lda cb_turn
+        and #CB_STAGE_MASK
+        cmp #CB_STAGE_ACTIVE
+        bne no                      ; initiative, selection, or a hold
+        lda act_actor
+        cmp #PTY_MAX
+        bcs no                      ; CB_EMPTY, or an ENEMY owns the turn
         lda bt_phase
         cmp #BT_PHASE_MENU
         bcc no
-        cmp #BT_PHASE_ANIM + 1
-        bcs no
+        cmp #BT_PHASE_ANIM
+        bcs no                      ; MENU, SUBMENU, TARGET only
         lda #1
         rts
 no:
@@ -1976,6 +1986,7 @@ have_offset:
 ; A second publication before the first is written REPLACES it, which is
 ; correct: the line shows one message and the newest is the true one.
 ; -----------------------------------------------------------------------------
+.export bt_message
 .proc bt_message
         sta bt_msg
         lda bt_flags
@@ -2486,9 +2497,32 @@ anim_refuse:
         beq breathe
         dec bt_timer
         bne breathe
+        ; ---- 024-E-R2 §3 A1: THE PROMPT FOLLOWS OWNERSHIP ----
+        ; **THIS PUBLISHED `CHOOSE A COMMAND` UNCONDITIONALLY.** The reading
+        ; hold expires after EVERY action, including an enemy's, so the prompt
+        ; returned whether or not a party actor would own the next turn -- and
+        ; then sat there through initiative generation, actor selection and
+        ; the next enemy's whole turn, because nothing clears the line. That
+        ; is the misleading prompt §3 calls unacceptable.
+        ;
+        ; A1 requires the scheduler be authoritative and forbids inferring an
+        ; interactive turn from MENU alone, so the publication is now gated on
+        ; `bt_highlight_on` -- which IS that verdict: stage ACTIVE, a party
+        ; actor published, no action in flight, an interactive phase. When it
+        ; is false the line is CLEARED instead, so the hold's outcome does not
+        ; linger either.
+        jsr bt_highlight_on
+        beq hold_clear
         lda #BT_MSG_CHOOSE
         jsr bt_message
         jsr bt_menu_dirty
+        jmp breathe
+hold_clear:
+        ldx #BT_MSG_ROW + 1
+        lda #1
+        jsr wtext_cursor
+        ldy #15
+        jsr wtext_clear
 breathe:
         ; ---- BPI-001-B: THE RESTING POSE IS DERIVED, PER SLOT ----
         ; This used to compute ONE idle pose for the whole party and store it
@@ -2795,6 +2829,36 @@ party_loop:
         lda pty_id, x
         cmp #PTY_EMPTY
         beq next_member             ; an empty slot draws nothing
+
+        ; ---- 024-E-R2 §5 C1: THE IMPACT FLICKER ----
+        ; **THE 20-FRAME HURT POSE WAS NOT NOTICEABLE AND THIS IS WHY.** The
+        ; hurt artwork differs from an idle by a changed posture inside one
+        ; 16x24 frame, and it is shown for a third of a second while the
+        ; player is watching the enemy side of the battlefield. A posture
+        ; change at that size, that briefly, off the centre of attention, is
+        ; simply not a signal.
+        ;
+        ; Withholding the member for alternate pairs of frames makes the
+        ; impact read as a FLICKER -- the classic NES-era reaction -- and it
+        ; is visible wherever the player happens to be looking, because
+        ; something appears and disappears rather than merely changing shape.
+        ; The approved hurt artwork still draws on the frames it is present,
+        ; so §6's artwork protections are untouched.
+        ;
+        ; **NO NEW STATE AND NO NEW TIMING.** `anm_stage` already names the
+        ; member reacting and `anm_timer` already counts the approved 20
+        ; frames down, both set by `bt_hurt_tick`; bit 1 of the countdown
+        ; gives two frames on, two off, five times. The reaction's length is
+        ; unchanged, which §8 requires.
+        lda anm_kind
+        beq draw_member             ; no reaction in flight
+        lda anm_stage
+        cmp cnt0
+        bne draw_member             ; a different member is reacting
+        lda anm_timer
+        and #$02
+        bne next_member             ; the withheld half of the flicker
+draw_member:
 
         ldx cnt0
         lda bt_party_x, x

@@ -79,6 +79,13 @@ ST_ACTIVE = $40
         beq phase_check         ; unchanged: no redraw needed
         sta bt_actor
         jsr bt_names_dirty      ; the highlight follows the actor
+        ; ---- 024-E-R2 §3 A1: AND SO DOES THE PROMPT ----
+        ; This is the one edge at which a PARTY actor newly owns a turn, so it
+        ; is where `CHOOSE A COMMAND` belongs. Publishing it here rather than
+        ; at the reading hold's expiry is what makes the prompt a statement
+        ; about ownership instead of about elapsed time.
+        lda #BT_MSG_CHOOSE
+        jsr bt_message
 phase_check:
         ; Ordinary input is authorized only in the interactive phases. ANIM is
         ; playback -- the inherited `bt_input` already returns immediately for
@@ -91,11 +98,39 @@ phase_check:
         beq allow
         cmp #BT_PHASE_TARGET
         beq allow
-refuse: clc
+refuse: jsr clear_highlight      ; initiative, selection, or no actor
+        clc
         rts
 allow:  sec
         rts
+        ; ---- 024-E-R2 §3 A2: AND THE HIGHLIGHT IS CLEARED WHEN LOST ----
+        ; **`bt_highlight_on` DECIDES WHAT IS DRAWN, NOT WHAT IS ON SCREEN.**
+        ; The names are BACKGROUND TILES, so a name highlighted during a
+        ; party member's turn stays highlighted until something redraws them
+        ; -- measured after the predicate was corrected: 317 frames still
+        ; showing a highlight while an enemy or nobody owned the turn.
+        ;
+        ; `CB_EMPTY` is the ESTABLISHED "nobody is acting" value for
+        ; `bt_actor`: `bt_load` writes it at battle entry for exactly this
+        ; reason, so that no name is highlighted in the first visible frames.
+        ; Writing it here is that convention, not a repurposing, and
+        ; `bt_name_emit` compares a slot against it so nothing matches.
+        ;
+        ; The test on `bt_actor` makes this ONE redraw per loss of ownership
+        ; rather than one per frame -- which would cost 39 queue bytes every
+        ; frame of every enemy turn.
+clear_highlight:
+        lda bt_actor
+        cmp #CB_EMPTY
+        beq no_highlight
+        lda #CB_EMPTY
+        sta bt_actor
+        jsr bt_names_dirty
+no_highlight:
+        rts
+
 enemy:
+        jsr clear_highlight
         ; ---- M2-F.4 024-C1: THE STAGE RELEASE IS GONE ----
         ; This used to demote stage 4 to TURN_SELECT "so the scheduler can
         ; consume the placeholder", and **that is what made an enemy turn
