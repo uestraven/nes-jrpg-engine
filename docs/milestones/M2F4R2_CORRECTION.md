@@ -462,7 +462,46 @@ enters it.
 
 ---
 
-## 12. What is NOT in this revision
+## 12. Qualification
+
+| gate | result |
+|---|---|
+| host tier | **710 tests, 0 failures** |
+| Mesen, production candidate | **25 items, 2,416 checks, 0 failed** |
+| negative controls (024-E-R2's own) | **5 of 6 discriminating, 1 retired with its measurement** |
+| enemy animation, all four formations | 0 neighbour changes, 0 unexpected cells, 0 residue, `wtext_refused` 0, `str_overflow` 0 |
+| weak pose | runtime 6 of 6; artwork returned to its workstream |
+
+The Mesen sweep covers world-render, world-player, world-sprites,
+world-battle-poses, battle-pose-review, world-scroll, world-seam,
+world-entities, world-transitions, world-npcs, world-collision,
+world-interact, world-visibility, world-water, world-tear, world-clamp,
+world-timing, world-text, world-party, world-battle, **world-battle-anim**,
+world-combat, world-overlay, world-resolver and world-stress.
+
+**Two stale literals in one Mesen script were found by running it**, and both
+were extents of the thing this revision changed: `CBV_SIZE` at 235 (the model
+snapshot would have covered every byte except the three the animation writes)
+and `cbv_last` at `$058C`. The size is now pinned against `world.inc` by
+`HostBattleTimingMirror` and the end address is **derived** from the base and
+the size rather than written independently — writing it a second time was the
+same mistake twice.
+
+Mid-paint frames per formation, which is the resumable paint made visible:
+
+| formation | mid-paint frames |
+|---|---|
+| 0 FOUR GRUBS | 0 |
+| 1 MIXED | 0 |
+| 2 THE WARDEN | 28 |
+| 3 COLOSSUS | 16 |
+
+Exactly as the 84-byte budget predicts: only the two creatures whose paint
+exceeds it, and both are single-enemy formations.
+
+---
+
+## 13. What is NOT in this revision
 
 No victory, defeat, rewards, persistence or new mechanics. No merge, tag or
 publication. **Bank 4's 147-byte overage needs Headquarters' ratification.**
