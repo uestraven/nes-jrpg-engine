@@ -1071,10 +1071,21 @@ class EmulatedBattleInterface(_Battle):
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["ANIM"],
                          "playback never began within 90 frames of the "
                          "confirm")
+        # ---- 024-E-R2 A2: THE ACTING SLOT IS CAPTURED, NOT RE-READ ----
+        # **`bt_actor` IS CB_EMPTY THROUGHOUT A PLAYBACK NOW.** It means
+        # "which NAME is highlighted" and §4.6 requires no highlight during
+        # the animation, so re-reading it inside this loop indexed
+        # `bt_pose + 255` -- an unrelated byte that is constant, which reads
+        # as "the pose never changed". The acting slot is `act_actor`, which
+        # the resolver publishes and holds for the whole action.
+        actor = s.u8("act_actor")
+        self.assertLess(actor, support.PTY_MAX,
+                        f"the resolver is acting for {actor}, which is not a "
+                        f"party slot, so there is no pose to watch")
         poses = set()
         for _ in range(support.BT_ANIM_FRAMES + 12):
             s.nes.run_frames(1)
-            poses.add(s.u8_at(s.addr("bt_pose") + s.u8("bt_actor")))
+            poses.add(s.u8("bt_pose", actor))
             if s.u8("bt_phase") == support.BT_PHASE["MENU"]:
                 break
         else:
@@ -3061,13 +3072,28 @@ class EmulatedBattlePartySizes(_Battle):
                 # flight" latch, so the sample waits for it rather than
                 # relaxing the count, which would pass on a build that drew
                 # nobody.
-                for _ in range(support.BT_HURT_FRAMES + 8):
+                # **OAM HOLDS THE PREVIOUS FRAME'S COMPOSITION, WHICH IS
+                # WHY THE FIRST TWO VERSIONS OF THIS WAIT BOTH FAILED.**
+                # Testing bit 1 of `anm_timer` and sampling immediately reads
+                # the OAM `bt_compose` wrote on the frame BEFORE, when the
+                # bit was still set -- measured, 6 sprites where 12 were
+                # expected, with the condition satisfied at the sample. So the
+                # wait is for the reaction to be over outright, and then two
+                # frames so a composition made with nobody withheld has
+                # reached OAM.
+                for _ in range(support.BT_ANIM_FRAMES
+                               + support.BT_READ_FRAMES + 60):
                     if s.u8("anm_kind") == 0:
                         break
                     s.nes.run_frames(1)
                 else:
-                    self.fail("a damage reaction never cleared, so the "
-                              "sprite count cannot be sampled")
+                    self.fail(
+                        f"a damage reaction never ended, so no frame "
+                        f"composes every member: anm_kind="
+                        f"{s.u8('anm_kind')} anm_stage={s.u8('anm_stage')} "
+                        f"anm_timer={s.u8('anm_timer')} "
+                        f"act_stage={s.u8('act_stage')}")
+                s.nes.run_frames(2)
                 party = [sp for sp in s.live_sprites()
                          if sp["tile"] not in indicators]
                 live = len(party)

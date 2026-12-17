@@ -539,17 +539,32 @@ class EmulatedCombatInitialization(_Combat):
                          "mixed, so the counter is being advanced too early")
 
     def test_the_presentation_group_starts_cleared(self):
+        """And THREE of the group are sentinels rather than zero.
+
+        **024-E-R2 MOVED `anm_shake` OUT OF THE ZEROED SET, AND THAT IS THE
+        SENTINEL HAZARD FOR THE THIRD TIME.** It now names the one enemy whose
+        composited tiles are BLANKED, so zero means "enemy 0 is hidden" and
+        the first frame of a battle would repaint a creature nothing had
+        erased -- exactly what `bt_mark` holding 0 did in 020-E.2 and what
+        `bt_ehit` holding 0 did in M2-D. It is written with `CB_NO_MARK`
+        beside `mark_draw` for that reason.
+        """
         s = self.s
         s.enter_battle()
-        for n in ("anm_stage", "anm_timer", "anm_kind", "anm_shake",
+        for n in ("anm_stage", "anm_timer", "anm_kind",
+                  "anm_epos", "anm_eleft",
                   "q_pending", "q_which", "q_row", "q_stage", "q_cursor"):
             self.assertEqual(s.u8(n), 0, f"{n} is not cleared")
+        self.assertEqual(s.u8_at(s.addr("anm_epos") + 1), 0,
+                         "the paint cursor's high byte is not cleared")
         for i in range(3):
             self.assertEqual(s.u8("dmg_show", i), 0)
         self.assertEqual(s.u8("anm_subject"), support.CB_EMPTY)
-        self.assertEqual(s.u8("mark_draw"), support.CB_NO_MARK,
-                         "mark_draw is not the no-mark sentinel; zero would "
-                         "draw a mark over enemy 0")
+        for n in ("mark_draw", "anm_shake"):
+            self.assertEqual(
+                s.u8(n), support.CB_NO_MARK,
+                f"{n} is not the no-mark sentinel; zero names combatant 0 "
+                f"rather than none")
 
     def test_every_combatant_is_displayed_idle(self):
         s = self.s

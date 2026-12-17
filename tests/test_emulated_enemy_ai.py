@@ -259,12 +259,35 @@ class EmulatedEnemyPresentation(_Enemy):
 
     def test_an_enemy_turn_highlights_no_party_member_as_actor(self):
         """§7 preserves active-member name highlighting, and an enemy turn
-        has no active member -- so `bt_actor` must not be moved to it."""
+        has no active member -- so `bt_actor` must not be moved to it.
+
+        | field | |
+        |---|---|
+        | original requirement | an enemy turn must not move `bt_actor` onto the enemy, which would index past `pty_id`, `bt_pose` and the highlight |
+        | original assertion | `bt_actor < PTY_MAX` |
+        | authorized change | 024-E-R2 §A2: `bt_actor` means "which NAME is highlighted" and is CB_EMPTY whenever a party actor does not own an interactive turn |
+        | replacement | `bt_actor` is a party slot **or** CB_EMPTY, and never an enemy index |
+        | preserved obligation | nothing out of party range is ever used as an index, and no name is highlighted during an enemy turn |
+
+        **THE ORIGINAL ASSERTION WAS THE WEAKER ONE.** It was satisfied by a
+        stale party slot staying highlighted through the enemy's whole turn,
+        which is precisely the defect A2 was raised to correct. The
+        replacement forbids the index hazard it was protecting against AND
+        requires the highlight be absent.
+        """
         self.assertIsNotNone(self.run_to_enemy_action(),
                              "no enemy ever published an action")
-        self.assertLess(self.s.u8("bt_actor"), support.PTY_MAX,
-                        "bt_actor names an enemy, which would index past "
-                        "pty_id, bt_pose and the highlight")
+        shown = self.s.u8("bt_actor")
+        self.assertTrue(
+            shown == CB_EMPTY or shown < support.PTY_MAX,
+            f"bt_actor is {shown}, which is neither a party slot nor the "
+            f"CB_EMPTY sentinel -- an enemy index would run past pty_id, "
+            f"bt_pose and the highlight")
+        self.assertEqual(
+            shown, CB_EMPTY,
+            f"bt_actor still names party slot {shown} while an enemy owns "
+            f"the turn, so that member's name stays highlighted -- the §A2 "
+            f"defect")
 
 
 class EmulatedEnemyTurnDiscipline(_Enemy):
