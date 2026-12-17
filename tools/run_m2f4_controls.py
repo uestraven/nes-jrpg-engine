@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""M2-F.4's enemy-AI negative controls, with both halves reported.
+
+    python3 -I tools/run_m2f4_controls.py [revision] [--only NAME]
+
+024 §10 names twelve defect classes a qualification must discriminate. Six of
+them are the AI's own and are here; the other six -- duplicate damage
+application, direct HP mutation bypassing the resolver, damage reactions on
+misses, stale hurt retriggering, false victory and exhaustion failure -- target
+resolver and presentation paths whose controls belong with those modules, and
+several are already covered by the resolver set 023-D registered.
+
+**THE RUNNER IS `run_overlay_controls`'s, IMPORTED, NOT COPIED**, for the
+reason that driver's own header gives: a second copy of a runner is the same
+defect as a second copy of an oracle, which this project has paid for four
+times. It already knows how to make a disposable worktree, apply a patch,
+build a named target, run a `unittest -k` selection and report
+`SELECTED NO TESTS -- STALE KEY` rather than reading a key that matches
+nothing as "FAILED as required".
+
+**EVERY MUST-FAIL KEY NAMES SOMETHING THE DEFECT CAN ACTUALLY REACH.** M2-D
+reported a control as non-discriminating because its key named a test the
+defect could not touch, and that is a reporting error rather than a finding.
+The mapping below is written from what each patch changes, not from what
+sounds related.
+"""
+import os
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from run_overlay_controls import Check, run_unit, sh            # noqa: E402
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+OUT = pathlib.Path("/tmp/m2f4-controls")
+
+
+def ai(key):
+    """A selection from the enemy-AI suite."""
+    return Check("unit", key, "test_emulated_enemy_ai.py")
+
+
+def battle(key):
+    """An unaffected must-pass selection from the inherited battle suite."""
+    return Check("unit", key, "test_emulated_battle.py")
+
+
+def combat(key):
+    """An unaffected must-pass selection from the inherited combat suite."""
+    return Check("unit", key, "test_emulated_combat.py")
+
+
+#: name -> (patch, make target, must_fail, must_pass)
+#
+# THE MUST-PASS HALF IS AS LOAD BEARING AS THE MUST-FAIL HALF. A control that
+# broke everything would prove only that the suite notices a broken build.
+CONTROLS = {
+    # ---- §10: illegal target selection ----
+    # The scan widens to CB_MAX, so an enemy may name its own side. **The
+    # resolver REFUSES that**, so the defect produces a no-effect turn rather
+    # than friendly fire -- a test checking only "party HP did not rise"
+    # passes on it, which is why the target test checks the slot AND its
+    # liveness.
+    "aitarget": (
+        "break_ai_illegal_target.py", "world",
+        [ai("test_the_enemy_target_is_a_living_party_member")],
+        [battle("EmulatedBattleTargetMode")],
+    ),
+    "aikotarget": (
+        "break_ai_ko_target.py", "world",
+        [ai("test_the_enemy_target_is_a_living_party_member")],
+        [battle("EmulatedBattleTargetMode")],
+    ),
+    # ---- §10: premature action retirement ----
+    # The pre-M2-F.4 placeholder claim, restored. **Silent to every counter**:
+    # rounds still advance, ordering still holds, at-most-once still holds,
+    # and the enemies simply do nothing -- the exact state the milestone was
+    # raised to replace. Three keys, because it breaks the lifecycle, the
+    # census and the progression claim alike.
+    "aiplaceholder": (
+        "break_ai_placeholder_claim.py", "world",
+        [ai("test_an_enemy_publishes_a_request_through_the_shared_lifecycle"),
+         ai("test_every_enemy_action_lands_or_misses_correctly"),
+         ai("test_successive_rounds_need_no_memory_injection")],
+        [battle("EmulatedBattleInterface")],
+    ),
+    # ---- §10: duplicate enemy turns ----
+    "aidupeturn": (
+        "break_ai_duplicate_turn.py", "world",
+        [ai("test_an_enemy_turn_retires_exactly_once")],
+        [ai("test_the_enemy_target_is_a_living_party_member")],
+    ),
+    # ---- §10: incorrect RNG accounting ----
+    # **THE DRAW STILL HAPPENS**, so selection and damage are unchanged and
+    # only the accounting is wrong. Every behavioural key must pass; only the
+    # reconciliation sees it.
+    "airngcount": (
+        "break_ai_rng_accounting.py", "world",
+        [ai("test_the_target_draw_is_counted_as_one_logical_sample")],
+        [ai("test_the_enemy_target_is_a_living_party_member"),
+         ai("test_an_enemy_turn_retires_exactly_once")],
+    ),
+    # ---- the stale-actor animation defect 024-C1 found by measurement ----
+    # The index-only guard, restored. **The index is still IN RANGE**, which
+    # is exactly why the original guard passed and why a bounds test cannot
+    # see this.
+    "aistalepose": (
+        "break_ai_stale_actor_pose.py", "world",
+        [ai("test_no_party_artwork_moves_during_an_enemy_action")],
+        [battle("EmulatedBattleInterface"),
+         combat("EmulatedCombatInitialization")],
+    ),
+}
+
+#: Nothing retired. The table exists so a future retirement carries its
+#: reason rather than quietly vanishing from the driver.
+RETIRED = {}
+
+
+def main():
+    args = list(sys.argv[1:])
+    only = None
+    if "--only" in args:
+        only = args[args.index("--only") + 1]
+    rev = next((a for a in args if not a.startswith("--") and a != only),
+               "HEAD")
+    names = [only] if only else list(CONTROLS)
+    OUT.mkdir(parents=True, exist_ok=True)
+    results = {}
+    for name in names:
+        patch, target, must_fail, must_pass = CONTROLS[name]
+        print("=" * 70)
+        print(f"CONTROL: {name}  ({patch} -> {target})")
+        print("=" * 70, flush=True)
+        # A UNIQUE WORKTREE PATH PER RUN: an aborted run leaves a directory
+        # `isolated_build.sh` then correctly refuses, and a driver that reuses
+        # one path reports BUILD FAILED for a reason unrelated to the control.
+        wt = pathlib.Path(f"/tmp/m2f4-ctl-{name}-{os.getpid()}")
+        log = OUT / f"{name}.build.log"
+        rc = sh(["bash", str(REPO / "tools" / "isolated_build.sh"), rev,
+                 str(wt), f"tools/{patch}", target], log=log)
+        rc = rc[0] if isinstance(rc, tuple) else rc
+        if rc != 0:
+            print(f"  BUILD FAILED -- see {log}")
+            results[name] = (False, "build failed")
+            sh(["git", "worktree", "remove", "--force", str(wt)], cwd=REPO)
+            continue
+
+        verdicts = []
+        for c, expect_fail in ([(c, True) for c in must_fail]
+                               + [(c, False) for c in must_pass]):
+            clog = OUT / f"{name}.{c.spec.replace('/', '_')}.log"
+            r = run_unit(wt, c, clog)
+            if r["ran"] == 0:
+                verdicts.append((False, str(c),
+                                 "SELECTED NO TESTS -- STALE KEY"))
+            elif expect_fail:
+                ok = r["failures"] > 0
+                verdicts.append((ok, str(c),
+                                 f"{r['failures']} assertion failure(s) of "
+                                 f"{r['ran']}" if ok else
+                                 "no assertion failure -- NOT "
+                                 "DISCRIMINATING"))
+            else:
+                ok = r["failures"] == 0 and r["errors"] == 0
+                verdicts.append((ok, str(c),
+                                 f"{r['ran']} passed" if ok else
+                                 f"{r['failures']}f/{r['errors']}e in a "
+                                 f"MUST-PASS selection"))
+        for ok, what, why in verdicts:
+            print(f"  {'PASS' if ok else '**FAIL**':10} {what:56} {why}")
+        results[name] = (all(v[0] for v in verdicts), "")
+        sh(["git", "worktree", "remove", "--force", str(wt)], cwd=REPO)
+
+    print("=" * 70)
+    bad = [n for n, (ok, _w) in results.items() if not ok]
+    for n, (ok, why) in sorted(results.items()):
+        print(f"  {'DISCRIMINATING' if ok else '*** NOT PROVEN':18} {n}  {why}")
+    print(f"\n  {len(results)} control(s), {len(results) - len(bad)} "
+          f"discriminating, {len(bad)} not proven")
+    print("\n  READ THE PER-CONTROL HALVES, NOT THIS SUMMARY.")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -8306,7 +8306,9 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
                # BPI-001 and BPI-001-R1. Five controls were swept by hand and
                # quoted in a report while no anchor check could see them; the
                # driver exists so that claim becomes true rather than reworded.
-               "run_bpi001_controls.py")
+               "run_bpi001_controls.py",
+               # M2-F.4's six enemy-AI controls.
+               "run_m2f4_controls.py")
     #: **THE FIXTURE-ONLY MODULES ARE PATCHABLE TOO.** The overlay controls
     #: patch `src/world/overlay_probe.s`, which the inherited list omits
     #: because the farcall controls never touch it -- and a missing file
