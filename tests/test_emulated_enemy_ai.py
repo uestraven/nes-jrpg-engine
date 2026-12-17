@@ -60,6 +60,35 @@ class _Enemy(unittest.TestCase):
         self.s.chord(support.BUTTON_A)        # the ability
         self.s.chord(support.BUTTON_A)        # the target
 
+    #: How many enemy actions the per-action censuses examine.
+    #:
+    #: **ONE SAMPLE IS NOT AN ORACLE, AND THE NEGATIVE CONTROLS PROVED IT.**
+    #: The first version of each test below looked at a single enemy action.
+    #: `break_ai_illegal_target.py` widens the eligibility scan to CB_MAX, so
+    #: with four party and four enemies alive roughly HALF of all targets
+    #: become illegal -- and a one-sample test passed it, reporting a working
+    #: control as non-discriminating. Twenty actions put the chance of missing
+    #: a half-rate defect at about one in a million.
+    CENSUS = 20
+
+    def each_enemy_action(self, count=None, limit=1800):
+        """Yield (actor, target, flags_seen) for successive enemy actions."""
+        for _ in range(count or self.CENSUS):
+            if self.run_to_enemy_action(limit=limit) is None:
+                return
+            actor = self.s.u8("act_actor")
+            target = self.s.u8("act_target")
+            alive_at_choice = (target < support.PTY_MAX
+                               and self.alive(target))
+            flags = 0
+            for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES
+                           + 20):
+                self.s.nes.run_frames(1)
+                flags |= self.s.u8("act_flags")
+                if self.s.u8("act_stage") == 0:
+                    break
+            yield actor, target, flags, alive_at_choice
+
     def run_to_enemy_action(self, limit=2400):
         """-> the frames at which an enemy published a request, or None.
 
@@ -101,35 +130,6 @@ class EmulatedEnemyAction(_Enemy):
         self.assertLess(actor, CB_MAX)
         self.assertNotEqual(self.s.u8("act_stage"), 0,
                             "an enemy owns the turn but published nothing")
-
-    #: How many enemy actions the per-action censuses examine.
-    #:
-    #: **ONE SAMPLE IS NOT AN ORACLE, AND THE NEGATIVE CONTROLS PROVED IT.**
-    #: The first version of each test below looked at a single enemy action.
-    #: `break_ai_illegal_target.py` widens the eligibility scan to CB_MAX, so
-    #: with four party and four enemies alive roughly HALF of all targets
-    #: become illegal -- and a one-sample test passed it, reporting a working
-    #: control as non-discriminating. Twenty actions put the chance of missing
-    #: a half-rate defect at about one in a million.
-    CENSUS = 20
-
-    def each_enemy_action(self, count=None, limit=1800):
-        """Yield (actor, target, flags_seen) for successive enemy actions."""
-        for _ in range(count or self.CENSUS):
-            if self.run_to_enemy_action(limit=limit) is None:
-                return
-            actor = self.s.u8("act_actor")
-            target = self.s.u8("act_target")
-            alive_at_choice = (target < support.PTY_MAX
-                               and self.alive(target))
-            flags = 0
-            for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES
-                           + 20):
-                self.s.nes.run_frames(1)
-                flags |= self.s.u8("act_flags")
-                if self.s.u8("act_stage") == 0:
-                    break
-            yield actor, target, flags, alive_at_choice
 
     def test_the_enemy_target_is_a_living_party_member(self):
         """PC01 and §5.3. The eligibility the resolver would otherwise refuse.
@@ -487,3 +487,54 @@ class EmulatedEnemyBehaviourClasses(_Enemy):
                 f"the caster in slot {slot} published command {cmd}; with no "
                 f"ability resolution implemented the bounded fallback is "
                 f"ATTACK")
+
+
+class EmulatedEnemyTargetEligibility(_Enemy):
+    """§5.3's liveness clause, with an incapacitated member present.
+
+    **INSTRUMENTED, AND THE DISTINCTION MATTERS.** 024-D forbids a diagnostic
+    write from establishing PC06 or PC07 -- the weak and KO PRESENTATION
+    criteria -- and this establishes neither. Those are measured over tens of
+    thousands of authentic frames in `evidence/m2f4-combat/`. What is injected
+    here is the PRECONDITION for a target-selection question: with a member
+    down, does the AI still choose only living ones?
+
+    **IT IS HERE BECAUSE A CONTROL COULD NOT FIRE WITHOUT IT.**
+    `break_ai_ko_target.py` drops ALIVE from the eligibility pair, and the
+    per-action census never noticed: across twenty enemy actions no party
+    member is ever incapacitated, because the party casts MAGIC and takes
+    damage slowly. The defect was unreachable rather than undetected -- a
+    reachability result, measured, not an oracle weakness.
+    """
+
+    def test_a_downed_member_is_never_chosen_as_a_target(self):
+        """The ALIVE half of the eligibility pair, exercised."""
+        # Settle at a boundary so the injection cannot land mid-resolution.
+        for _ in range(600):
+            if self.s.u8("act_stage") == 0 and self.s.u8("bt_timer") == 0:
+                break
+            self.s.nes.run_frames(1)
+        down = 1
+        f = self.s.u8("cb_flags", down)
+        self.s.nes.cpu_write(self.s.addr("cb_flags") + down,
+                             f & ~CB_F_ALIVE)
+        self.s.nes.cpu_write(self.s.addr("cb_hp_lo") + down, 0)
+        self.s.nes.cpu_write(self.s.addr("cb_hp_hi") + down, 0)
+        self.assertFalse(self.alive(down), "the injection did not take")
+
+        chosen, seen = [], 0
+        for _actor, target, _flags, _alive in self.each_enemy_action(count=14):
+            seen += 1
+            chosen.append(target)
+        self.assertGreater(seen, 0, "no enemy acted after the injection")
+        self.assertNotIn(
+            down, chosen,
+            f"the AI chose incapacitated slot {down} as a target; the "
+            f"targets across {seen} actions were {chosen}")
+        self.assertTrue(
+            all(t < support.PTY_MAX for t in chosen),
+            f"a target outside the party was chosen: {chosen}")
+        # And the member must still be down -- nothing may revive it, and an
+        # attack resolved against it would be the defect this test exists for.
+        self.assertFalse(self.alive(down),
+                         "the incapacitated member came back")

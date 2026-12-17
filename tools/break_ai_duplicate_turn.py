@@ -19,16 +19,26 @@ import pathlib
 import sys
 
 TARGET = pathlib.Path("src") / "world" / "combat_sched.s"
+# **RETARGETED: THE `act_committed` GUARD IS DEFENCE IN DEPTH AND REMOVING IT
+# CHANGES NOTHING.** Measured on the shipped build across 4,000 frames of real
+# combat: ZERO frames with an enemy owning an ACTIVE turn, `act_stage` zero and
+# `act_committed` set -- the two are never in that combination, because the
+# action retires before the stage clears. A control on that guard reported NOT
+# DISCRIMINATING and the reason was reachability, not a weak oracle.
+#
+# The LOAD-BEARING guard is `act_stage`: it is what makes one request per turn
+# true. Removing it lets `cb_enemy_turn` publish again on every frame of an
+# action already in flight.
 ANCHOR = """        lda act_stage
         bne hold
         lda act_committed
         bne hold
 
         jsr ai_action"""
-REPLACEMENT = """        lda act_stage
+REPLACEMENT = """        ; CONTROL: the one-request-per-turn guard is gone, so an action
+        ; already in flight is republished on every frame.
+        lda act_committed
         bne hold
-        ; CONTROL: the commitment guard is gone, so one turn may publish
-        ; again once the stage has returned to IDLE.
 
         jsr ai_action"""
 

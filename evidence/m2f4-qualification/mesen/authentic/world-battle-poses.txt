@@ -1,0 +1,35 @@
+PASS booted
+PASS the battle scene was entered by SELECT + A
+INFO screenshot celestina-battle-entry: 3713 bytes PNG
+-- the compiled pose tables --
+PASS bt_char_offset is slot * 10 for all 4 slots (0,10,20,30) (got 0, want 0)
+INFO slot 0 pose tile bases: 0,6,12,18,24,30,36,42,48,54
+PASS slot 0's ten poses occupy consecutive runs of 6 tiles, so each pose's base is 6 * index from its first (got 0, want 0)
+PASS the four slots' pose sets start at four distinct tiles, so no member can draw another's artwork (got 0, want 0)
+-- idle: the breathing alternation --
+PASS sampled 120 menu frames
+PASS BOTH idle poses are drawn while the menu waits -- idle_a 60 frames, idle_b 60; a single idle would read as a screenshot
+PASS the two idle poses are drawn in comparable measure (skew 0 of 120 frames), consistent with the 16-frame cadence
+PASS every sampled idle frame's six OAM tiles are the compiled frame for the live pose or the one before, in palette 0, unflipped, as one 16x24 block (got 0, want 0)
+INFO screenshot celestina-battle-idle: 3705 bytes PNG
+-- DEFEND --
+INFO DEFEND: slot 0 owns the turn after 14 other member turn(s)
+PASS DEFEND: pose 5 (defend) was drawn during the animation; observed defend=46, bt_cmd at animation start 3, act_kind 3
+PASS DEFEND: every animation frame at that pose carried its six compiled tiles, palette 0, unflipped (got 0, want 0)
+PASS DEFEND: a STATIONARY action holds its pose for all 46 animation frames (got 46, want 46)
+PASS DEFEND: WALK was drawn during a stationary action, so something is travelling that must not (got 0, want 0)
+INFO screenshot celestina-battle-defend: 3516 bytes PNG
+INFO DEFEND: the pose persisted a further 0 frame(s) after the phase left ANIM, before the reset to idle
+INFO DEFEND: 46 animation frames, peak displacement 0 px
+PASS DEFEND stays in formation -- peak displacement 0 px, which is 023-D.1 P02's accepted behaviour (got 0, want 0)
+-- ATTACK --
+FAIL ATTACK: slot 0 never owned a turn (phase=2 bt_actor=3, 24 other turn(s) spent). See the inherited world-battle failure in the report.
+-- MAGIC --
+FAIL MAGIC: slot 0 never owned a turn (phase=2 bt_actor=1, 24 other turn(s) spent). See the inherited world-battle failure in the report.
+-- the rest of the battle scene --
+PASS the other three party members draw their own compiled designs in their own sprite palettes (got 0, want 0)
+PASS peak 2 sprites on a scanline, within the hardware's eight -- no flicker and no scanline-limit regression
+PASS 24 live sprites, within the 64 OAM entries
+PASS sprite rendering is on
+PASS no missed frame deadline (got 0, want 0)
+PASS no rejected engine operation (got 0, want 0)

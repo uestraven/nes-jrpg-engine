@@ -1,0 +1,180 @@
+{
+  "script": "experiment_clamp_attr.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 6.0,
+  "timeouts": {
+    "mesen_seconds": 1800,
+    "shell_seconds": 1860,
+    "subprocess_seconds": 1980
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
+  "rom_name": "jrpg-engine-demo",
+  "symbol_profile": "world",
+  "rom_sha256": "014462c84a7bf644e18a9ea84b3de2f230c566ca024b030f8d4e520afc0a7814",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "200000",
+    "subject": "eastern camera clamp: attribute palette on the left edge",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "1508",
+    "checks": "34",
+    "failures": "0"
+  },
+  "report_lines": [
+    "PASS clamp: reached the overworld (got 1, want 1)",
+    "clamp: on map 1 at (8,15)",
+    "clamp: cam_max_x = 256",
+    "INFO screenshot clamp-before-233: 2716 bytes PNG",
+    "INFO screenshot clamp-before-234: 2591 bytes PNG",
+    "INFO screenshot clamp-before-235: 2725 bytes PNG",
+    "INFO screenshot clamp-before-236: 2661 bytes PNG",
+    "INFO screenshot clamp-before-237: 2672 bytes PNG",
+    "INFO screenshot clamp-before-238: 2663 bytes PNG",
+    "INFO screenshot clamp-before-239: 2667 bytes PNG",
+    "INFO screenshot clamp-before-240: 2689 bytes PNG",
+    "INFO screenshot clamp-before-241: 2708 bytes PNG",
+    "INFO screenshot clamp-before-242: 2701 bytes PNG",
+    "INFO screenshot clamp-before-243: 2783 bytes PNG",
+    "INFO screenshot clamp-before-244: 2674 bytes PNG",
+    "INFO screenshot clamp-before-245: 2830 bytes PNG",
+    "INFO screenshot clamp-before-246: 2901 bytes PNG",
+    "INFO screenshot clamp-before-247: 2676 bytes PNG",
+    "INFO screenshot clamp-before-249: 2681 bytes PNG",
+    "INFO screenshot clamp-before-250: 2677 bytes PNG",
+    "INFO screenshot clamp-before-251: 2638 bytes PNG",
+    "INFO screenshot clamp-before-252: 2646 bytes PNG",
+    "INFO screenshot clamp-before-253: 2638 bytes PNG",
+    "INFO screenshot clamp-before-254: 2642 bytes PNG",
+    "INFO screenshot clamp-before-255: 2648 bytes PNG",
+    "INFO screenshot clamp-at-256: 2666 bytes PNG",
+    "INFO screenshot clamp-stationary: 2475 bytes PNG",
+    "clamp: stationary at cam_shown_x = 256, player (31,15)",
+    "INFO screenshot clamp-after-reversal: 3346 bytes PNG",
+    "clamp: after reversal cam_shown_x = 56",
+    "INFO screenshot clamp-returned: 2580 bytes PNG",
+    "clamp: returned cam_shown_x = 256",
+    "PASS clamp: the camera reached its eastern limit",
+    "clamp: 23 screenshot(s) around the clamp"
+  ],
+  "checks": 2,
+  "failures": [],
+  "blobs": {
+    "clamp-after-reversal": {
+      "bytes": 3346,
+      "crc32": "6DADF66E"
+    },
+    "clamp-at-256": {
+      "bytes": 2666,
+      "crc32": "1922B315"
+    },
+    "clamp-before-233": {
+      "bytes": 2716,
+      "crc32": "B9347BAD"
+    },
+    "clamp-before-234": {
+      "bytes": 2591,
+      "crc32": "75C6C2A2"
+    },
+    "clamp-before-235": {
+      "bytes": 2725,
+      "crc32": "CB2B4BF2"
+    },
+    "clamp-before-236": {
+      "bytes": 2661,
+      "crc32": "8FC439FB"
+    },
+    "clamp-before-237": {
+      "bytes": 2672,
+      "crc32": "F1D27D35"
+    },
+    "clamp-before-238": {
+      "bytes": 2663,
+      "crc32": "B0555F81"
+    },
+    "clamp-before-239": {
+      "bytes": 2667,
+      "crc32": "2B877CBF"
+    },
+    "clamp-before-240": {
+      "bytes": 2689,
+      "crc32": "E8DC1F39"
+    },
+    "clamp-before-241": {
+      "bytes": 2708,
+      "crc32": "E0F0046C"
+    },
+    "clamp-before-242": {
+      "bytes": 2701,
+      "crc32": "47514772"
+    },
+    "clamp-before-243": {
+      "bytes": 2783,
+      "crc32": "885A3D54"
+    },
+    "clamp-before-244": {
+      "bytes": 2674,
+      "crc32": "2182383A"
+    },
+    "clamp-before-245": {
+      "bytes": 2830,
+      "crc32": "4F991B06"
+    },
+    "clamp-before-246": {
+      "bytes": 2901,
+      "crc32": "15CC7DE2"
+    },
+    "clamp-before-247": {
+      "bytes": 2676,
+      "crc32": "CC65CCD3"
+    },
+    "clamp-before-249": {
+      "bytes": 2681,
+      "crc32": "1578F1F8"
+    },
+    "clamp-before-250": {
+      "bytes": 2677,
+      "crc32": "038847BC"
+    },
+    "clamp-before-251": {
+      "bytes": 2638,
+      "crc32": "C214CB62"
+    },
+    "clamp-before-252": {
+      "bytes": 2646,
+      "crc32": "7B5D84F8"
+    },
+    "clamp-before-253": {
+      "bytes": 2638,
+      "crc32": "C8F6C280"
+    },
+    "clamp-before-254": {
+      "bytes": 2642,
+      "crc32": "74A98AE3"
+    },
+    "clamp-before-255": {
+      "bytes": 2648,
+      "crc32": "4866A0CE"
+    },
+    "clamp-returned": {
+      "bytes": 2580,
+      "crc32": "4C9C1234"
+    },
+    "clamp-stationary": {
+      "bytes": 2475,
+      "crc32": "E15A98B4"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": null,
+  "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47",
+  "sram_channel": null
+}

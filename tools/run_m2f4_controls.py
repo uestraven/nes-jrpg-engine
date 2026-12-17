@@ -73,11 +73,17 @@ CONTROLS = {
         [battle("EmulatedBattleTargetMode")],
     ),
     # ---- §10: premature action retirement ----
-    # The pre-M2-F.4 placeholder claim, restored. **Silent to every counter**:
-    # rounds still advance, ordering still holds, at-most-once still holds,
-    # and the enemies simply do nothing -- the exact state the milestone was
-    # raised to replace. Three keys, because it breaks the lifecycle, the
-    # census and the progression claim alike.
+    # **RETARGETED AT BANK 4's STAGE RELEASE**, which is the change that
+    # actually created the one-frame enemy turn. Restoring `do_select`'s
+    # witness claim was tried first and is MASKED: `cb_enemy_turn` publishes
+    # on the same ACTIVE frame and `cb_schedule` then routes to the resolver,
+    # so `complete_turn` is not reached until the action finishes whoever
+    # claimed the witness -- measured, `anm_subject` is $FF through every
+    # publication frame.
+    #
+    # The defect is **silent to every counter**: rounds still advance,
+    # ordering still holds, at-most-once still holds, and the enemies simply
+    # do nothing -- the exact state the milestone was raised to replace.
     "aiplaceholder": (
         "break_ai_placeholder_claim.py", "world",
         [ai("test_an_enemy_publishes_a_request_through_the_shared_lifecycle"),
