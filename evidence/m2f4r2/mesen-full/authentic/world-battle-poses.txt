@@ -1,0 +1,56 @@
+PASS booted
+PASS the battle scene was entered by SELECT + A
+INFO screenshot celestina-battle-entry: 3705 bytes PNG
+-- the compiled pose tables --
+PASS bt_char_offset is slot * 10 for all 4 slots (0,10,20,30) (got 0, want 0)
+INFO slot 0 pose tile bases: 0,6,12,18,24,30,36,42,48,54
+PASS slot 0's ten poses occupy consecutive runs of 6 tiles, so each pose's base is 6 * index from its first (got 0, want 0)
+PASS the four slots' pose sets start at four distinct tiles, so no member can draw another's artwork (got 0, want 0)
+-- idle: the breathing alternation --
+PASS sampled 120 menu frames
+PASS BOTH idle poses are drawn while the menu waits -- idle_a 58 frames, idle_b 62; a single idle would read as a screenshot
+PASS the two idle poses are drawn in comparable measure (skew 4 of 120 frames), consistent with the 16-frame cadence
+PASS every sampled idle frame's six OAM tiles are the compiled frame for the live pose or the one before, in palette 0, unflipped, as one 16x24 block (got 0, want 0)
+INFO screenshot celestina-battle-idle: 3677 bytes PNG
+-- DEFEND --
+INFO DEFEND: slot 0 owns the turn after 14 other member turn(s)
+PASS DEFEND: pose 5 (defend) was drawn during the animation; observed defend=46, bt_cmd at animation start 3, act_kind 3
+PASS DEFEND: every animation frame at that pose carried its six compiled tiles, palette 0, unflipped (got 0, want 0)
+PASS DEFEND: a STATIONARY action holds its pose for all 46 animation frames (got 46, want 46)
+PASS DEFEND: WALK was drawn during a stationary action, so something is travelling that must not (got 0, want 0)
+INFO screenshot celestina-battle-defend: 3520 bytes PNG
+INFO DEFEND: the pose persisted a further 0 frame(s) after the phase left ANIM, before the reset to idle
+INFO DEFEND: 46 animation frames, peak displacement 0 px
+PASS DEFEND stays in formation -- peak displacement 0 px, which is 023-D.1 P02's accepted behaviour (got 0, want 0)
+-- ATTACK --
+INFO ATTACK: slot 0 owns the turn after 19 other member turn(s)
+PASS ATTACK: pose 3 (attack) was drawn during the animation; observed attack=24 walk=22, bt_cmd at animation start 0, act_kind 0
+PASS ATTACK: every animation frame at that pose carried its six compiled tiles, palette 0, unflipped (got 0, want 0)
+PASS ATTACK: the action pose covered 24 of 46 animation frames; a travelling action sequences, showing WALK for the travel, so neither none nor all is correct
+PASS ATTACK: WALK was never drawn, so the advance and return are not animated
+PASS ATTACK: at peak displacement the pose is 3 rather than 3; the strike must land at full reach (got 3, want 3)
+PASS ATTACK: peak displacement is 32 px; §1 holds the reach at 32 while the duration grew to 48 frames (got 32, want 32)
+PASS ATTACK: the animation ran 46 frames against the 48 §1 approved
+INFO screenshot celestina-battle-attack: 3489 bytes PNG
+INFO ATTACK: the pose persisted a further 0 frame(s) after the phase left ANIM, before the reset to idle
+INFO ATTACK: 46 animation frames, peak displacement 32 px
+PASS ATTACK advances toward the enemies -- peak displacement 32 px, and the pose is held throughout it
+-- MAGIC --
+INFO MAGIC: slot 0 owns the turn after 18 other member turn(s)
+PASS MAGIC: pose 4 (cast) was drawn during the animation; observed cast=24 walk=22, bt_cmd at animation start 1, act_kind 1
+PASS MAGIC: every animation frame at that pose carried its six compiled tiles, palette 0, unflipped (got 0, want 0)
+PASS MAGIC: the action pose covered 24 of 46 animation frames; a travelling action sequences, showing WALK for the travel, so neither none nor all is correct
+PASS MAGIC: WALK was never drawn, so the advance and return are not animated
+PASS MAGIC: at peak displacement the pose is 4 rather than 4; the strike must land at full reach (got 4, want 4)
+PASS MAGIC: peak displacement is 32 px; §1 holds the reach at 32 while the duration grew to 48 frames (got 32, want 32)
+PASS MAGIC: the animation ran 46 frames against the 48 §1 approved
+INFO screenshot celestina-battle-cast: 3650 bytes PNG
+INFO MAGIC: the pose persisted a further 0 frame(s) after the phase left ANIM, before the reset to idle
+INFO MAGIC: 46 animation frames, peak displacement 32 px
+-- the rest of the battle scene --
+PASS the other three party members draw their own compiled designs in their own sprite palettes (got 0, want 0)
+PASS peak 2 sprites on a scanline, within the hardware's eight -- no flicker and no scanline-limit regression
+PASS 24 live sprites, within the 64 OAM entries
+PASS sprite rendering is on
+PASS no missed frame deadline (got 0, want 0)
+PASS no rejected engine operation (got 0, want 0)

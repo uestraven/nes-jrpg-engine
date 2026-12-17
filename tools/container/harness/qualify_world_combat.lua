@@ -795,9 +795,15 @@ H.run(function()
   H.check(H.addr("cbv_base") == 0x04A2,
           "model-base: cbv_base is " ..
           string.format("$%04X", H.addr("cbv_base")))
-  H.check(H.addr("cbv_last") == 0x058C,
+  -- **$058F SINCE 024-E-R2, AND THE LITERAL IS DERIVED FROM CBV_SIZE RATHER
+  -- THAN WRITTEN A SECOND TIME.** The size literal above already had to move
+  -- and nothing pinned it; writing the end address independently is the same
+  -- mistake twice, so it is computed from the base and the size and the
+  -- three facts cannot disagree.
+  H.check(H.addr("cbv_last") == 0x04A2 + CBV_SIZE - 1,
           "model-last: cbv_last is " ..
-          string.format("$%04X", H.addr("cbv_last")))
+          string.format("$%04X", H.addr("cbv_last")) .. ", not " ..
+          string.format("$%04X", 0x04A2 + CBV_SIZE - 1))
   H.check(H.addr("cbv_last") < H.addr("bov_last") + 1,
           "model-contained: the model ends past the M2-E overlay")
 
