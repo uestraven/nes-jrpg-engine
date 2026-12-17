@@ -2,6 +2,17 @@
 
 Enemy AI, authentic party damage and playable combat progression.
 Baseline: `M2F4_BASELINE.md`. Architecture: `M2F4_ARCHITECTURE.md`.
+Candidates and routes: `release-m2f4/`.
+
+| | |
+|---|---:|
+| Engine regression gate | **1,471 / 1,471, zero skips**, inventory reconciled |
+| Independent Mesen qualification | **52 items / 3,555 checks / 0 items failed** |
+| Negative controls | **6 / 6 discriminating** |
+| Water-vblank margin | **109**, zero rendering-enabled writes outside vblank |
+| Candidate A — reusable engine | `014462c84a7bf644e18a9ea84b3de2f230c566ca024b030f8d4e520afc0a7814` |
+| Candidate B — playable combat | `9637197fa910b74f11a574c16bc8e9b6f235bf1662ecf56fe3467e671617ed15` |
+| Source revision / build id | `1a9e423` / `ADB4DB99`, both clean |
 
 ---
 

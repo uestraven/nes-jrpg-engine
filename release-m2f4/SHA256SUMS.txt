@@ -1,0 +1,2 @@
+014462c84a7bf644e18a9ea84b3de2f230c566ca024b030f8d4e520afc0a7814  candidate-A-jrpg-engine-demo.nes
+9637197fa910b74f11a574c16bc8e9b6f235bf1662ecf56fe3467e671617ed15  candidate-B-M2-F4-celestina-combat-demo.nes
