@@ -52,9 +52,20 @@ when ownership is lost, the value `bt_load` already writes at battle entry for
 the same reason, and asks for **one** redraw rather than one per frame.
 
 > Measured after both: highlighted without ownership in runs of **exactly two
-> frames**, 15 transitions, none longer. That is the floor for background
-> tiles — the clear is requested on the frame ownership is lost and written at
-> the next vertical blank — and it is reported rather than rounded to zero.
+> frames**, 15 transitions, none longer.
+
+**AND TWO FRAMES WAS NOT THE FLOOR — ONE OF THEM WAS MY OWN ORDERING.** I
+reported the two frames as the vblank floor for background tiles and the gate
+disagreed: `test_the_highlight_in_the_nametable_follows_the_scheduled_actor`
+allows the one-frame queue lag and no more. `bt_begin_anim` dirties the menu
+column on the same frame `cb_sync_actor` clears the highlight, and
+`bt_update`'s chain serviced the menu first — so the names waited a frame and
+the stale highlight survived two. **The names now go first**, at zero bytes.
+
+Both orders cost exactly one frame of one indicator. A name highlighted on a
+member who is not acting is a **wrong** statement; the menu cursor lingering
+one extra frame at the start of playback is a **late** one. Wrong is worse
+than late — and the residual is now the genuine one-frame queue lag.
 
 **The R1 target highlight is withdrawn.** A2 forbids highlighting a party
 member during an enemy attack as a substitute for an impact animation, which
@@ -517,8 +528,13 @@ playtester both facts, so a won battle is not read as a hang.
 | weak pose | runtime 6 of 6; artwork returned to its workstream |
 | water vblank margin | **1,308 rendering-enabled writes, 0 outside vblank, minimum 109 cycles** — unmoved from M2-F.3 |
 | determinism | `world-validate` and `validate` both pass — each performs a complete second build and compares byte for byte |
-| production ROM | `9867931e27a3558026186adfd346fcabaccb67cbeafc9ec5f36a31399b9aecf0` |
-| Celestina candidate | `e8ea62c26f6e37c1095fbfa770c2904bba8373bb3549da2c9dd7b910e23c8ebc` |
+| production ROM | `8555df95e4064524ced2ad13e0d7bab714561b0957cda445c4a34376a1b4bbd1` |
+
+**The ROM identity changed after the first gate run.** The highlight ordering
+fix is a one-line reorder in `bt_update`'s draw chain, so the artifact moved
+from `9867931e…` to `8555df95…`; determinism passes on the new one and both
+release candidates were rebuilt and re-hashed against it. The earlier hash
+appears in commits before `cd72702` and is not the submitted artifact.
 
 The Mesen sweep covers world-render, world-player, world-sprites,
 world-battle-poses, battle-pose-review, world-scroll, world-seam,
