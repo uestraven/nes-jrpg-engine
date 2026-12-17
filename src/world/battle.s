@@ -2520,6 +2520,29 @@ moving:
         ; triangle, the resolution, the damage, the turn consumption and the
         ; reading hold are untouched; this arm writes `bt_pose` and nothing
         ; else, so an action cannot resolve twice or resolve differently.
+        ; ---- M2-F.4 024-C1: WHOSE ACTION IS BEING PLAYED BACK? ----
+        ; **`bt_actor` IS STALE DURING AN ENEMY TURN AND THAT MADE A PARTY
+        ; MEMBER WALK FORWARD WHILE AN ENEMY ATTACKED IT.** `cb_sync_actor`
+        ; deliberately leaves `bt_actor` untouched for an enemy actor -- an
+        ; enemy index would read past every PTY_MAX-long array -- so it still
+        ; names whichever party member acted last, and the guard below, which
+        ; only bounds the INDEX, passed. Measured on the first working enemy
+        ; turn: `walk idle_a idle_a idle_a` across the enemy's playback.
+        ;
+        ; `act_actor` is the combatant the resolver is actually resolving for,
+        ; so it is the one this must test. An enemy's playback animates no
+        ; party artwork at all -- correct, because the enemies are BACKGROUND
+        ; tiles and have no poses -- and the message line carries the event
+        ; instead, which is 024 §6 C4.
+        ; **`no_advance`, NOT `pose_done`** -- the displacement triangle sits
+        ; past `pose_done` and is applied to `bt_actor` by the compositor, so
+        ; stopping at the pose alone would have left the stale member SLIDING
+        ; forward through the enemy's attack without changing posture. The
+        ; enemy arm needs both suppressed, and `no_advance` is the existing
+        ; path that writes `bt_adv` = 0 -- the same one DEFEND uses.
+        lda act_actor
+        cmp #PTY_MAX
+        bcs no_advance              ; an ENEMY is acting: no party artwork moves
         lda bt_cmd
         cmp #BT_CMD_DEFEND
         beq pose_done               ; the guard is held; it is not a move

@@ -91,14 +91,29 @@ refuse: clc
 allow:  sec
         rts
 enemy:
-        ; Release stage 4 so the scheduler can consume the placeholder. Bank 4
-        ; writes the stage nibble and nothing else -- no ACTED bit, no cursor
-        ; move, no choice of actor.
-        lda cb_turn
-        and #CB_CURSOR_MASK
-        ora #ST_SELECT
-        sta cb_turn
-        clc                     ; and no ordinary input during a placeholder
+        ; ---- M2-F.4 024-C1: THE STAGE RELEASE IS GONE ----
+        ; This used to demote stage 4 to TURN_SELECT "so the scheduler can
+        ; consume the placeholder", and **that is what made an enemy turn
+        ; last exactly one frame.** Bank 4 runs before bank 5 in
+        ; `battle_frame`, so the demotion landed between `do_select`
+        ; publishing ACTIVE late in one frame and `cb_schedule` reading it
+        ; early in the next -- measured, five enemy-actor frames across 900,
+        ; every one of them a single frame at stage 4 with `act_stage` 0,
+        ; `anm_subject` $FF and flags $07. The state `cb_enemy_turn` needs was
+        ; correct and never survived long enough to be acted on.
+        ;
+        ; **THERE IS NO PLACEHOLDER TO CONSUME ANY MORE.** An enemy turn now
+        ; publishes a request, resolves through the shared resolver, plays
+        ; back and retires through `complete_turn` exactly as a party turn
+        ; does, so the stage must STAY ACTIVE for the whole of it. Releasing
+        ; it would return the actor to selection mid-action.
+        ;
+        ; What this arm must still do is unchanged and is why it still exists:
+        ; leave `bt_actor` untouched, because an enemy index would read past
+        ; `pty_id`, `bt_pose` and the highlight, all PTY_MAX long; and return
+        ; C CLEAR, because no ordinary command, submenu or targeting input may
+        ; act while an enemy owns the turn.
+        clc
         rts
 .endproc
 

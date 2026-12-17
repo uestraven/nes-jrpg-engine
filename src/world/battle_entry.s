@@ -456,16 +456,40 @@ loop:
         ; over ordinary scheduling by ORDERING rather than by a flag.
         ;
         ; FIXED-BANK COST: five bytes, the whole authorization of D18.
-        lda cb_turn
-        cmp #CB_STAGE_ACTIVE
-        bcc enter5
-        lda act_stage           ; is a resolution pending?
-        beq no_sched            ; ACT_STAGE_IDLE = 0 -> nothing to do
-enter5:
+        ;
+        ; ---- M2-F.4 024-B: THE `act_stage` TEST IS GONE, AND IT RETURNS
+        ; ---- THOSE FIVE BYTES RATHER THAN SPENDING MORE
+        ;
+        ; **IT MADE ENEMY ACTION SELECTION UNREACHABLE.** While the stage was
+        ; ACTIVE and no action was pending, bank 5 was not entered at all --
+        ; which is correct for a PARTY actor, whose turn is waiting on the
+        ; controller, and is exactly the state an ENEMY actor must act from.
+        ; Measured before the correction: three enemy turns owned across two
+        ; rounds, `act_stage` 0 throughout, nothing published, because
+        ; `cb_enemy_turn` was never called.
+        ;
+        ; The obvious repair is a fixed-bank actor test -- `lda act_actor /
+        ; cmp #CB_ENEMY_BASE / bcs enter5`, about six bytes. **024 §9
+        ; authorises ZERO net growth in bank 63**, so that is not available,
+        ; and it is also the wrong shape: this module's own comment above
+        ; says the routing belongs in the switchable bank "where a byte is
+        ; abundant". Deleting the test puts the whole decision in
+        ; `cb_schedule`, which already dispatches stage ACTIVE to
+        ; `cb_enemy_turn`, and that returns immediately for a party actor.
+        ;
+        ; **THE COST MOVES FROM THE FIXED BANK TO THE FRAME.** Bank 5 is now
+        ; entered on every ACTIVE frame, including every frame a player spends
+        ; in the menu, which previously cost nothing and now costs one far
+        ; call. That is charged and measured in the 024-B report rather than
+        ; assumed affordable -- §9 is explicit that a historical sampled
+        ; margin is not a spending allowance. EX11 is unaffected: bank 4 then
+        ; bank 5, still two SEQUENTIAL calls per iteration and still never
+        ; nested.
+        ; With the `act_stage` test gone, the stage test has nothing left to
+        ; choose between -- both arms entered bank 5 -- so it goes too. The
+        ; whole gate is now the tail call, and `cb_schedule` decides.
         ldy #1                  ; cb_entry service 1: one scheduled frame
         jmp battle_init_combat  ; the SAME trampoline, tail-called
-no_sched:
-        rts
 .endproc
 
 ; -----------------------------------------------------------------------------

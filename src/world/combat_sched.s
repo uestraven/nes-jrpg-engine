@@ -32,6 +32,11 @@
 ; combatant in the table.
 ; -----------------------------------------------------------------------------
         .include "world.inc"
+; CONSTANTS ONLY -- the tables belong to battle.s, which is the note
+; `combat.s` and `battle_entry.s` both carry for the same include. M2-F.4
+; needs `BT_AI_*`, the authored behaviour identifiers the asset compiler
+; emits, because `cb_enemy_turn` is the first reader `cb_ai` has ever had.
+        .include "world_battle.inc"
 
 ; **EIGHTEEN CONSTANTS WERE DELETED FROM HERE AND THAT IS A RESULT.**
 ; `CB_ENEMY_BASE`, all six `CB_F_*` bits, the three `BT_PHASE_*` values and
@@ -153,8 +158,9 @@ sched_only:
         and #CB_STAGE_MASK
         cmp #ST_ACTIVE
         bcc not_active
-        clc                     ; stage 4: presentation owns the frame
-        rts
+        jmp cb_enemy_turn       ; stage 4: a PARTY actor means presentation
+                                ; owns the frame and this returns at once; an
+                                ; ENEMY actor acts here, M2-F.4 024-C1
 not_active:
         cmp #ST_INIT
         bne try_roll
@@ -394,12 +400,22 @@ found:  iny
         stx act_actor
         lda #CB_EMPTY
         sta anm_subject
-        ; an ENEMY needs no presentation: claim it here and let the next
-        ; invocation complete it.
-        cpx #CB_ENEMY_BASE
-        bcc party
-        stx anm_subject         ; the scheduler claims its own placeholder
-party:  lda cb_turn
+        ; ---- M2-F.4 024-C1: THE ENEMY PLACEHOLDER CLAIM IS GONE ----
+        ; This used to read "an ENEMY needs no presentation: claim it here and
+        ; let the next invocation complete it", and `stx anm_subject` was that
+        ; claim -- `complete_turn` requires `act_actor == anm_subject`, so
+        ; claiming the witness at publication retired the turn on the very next
+        ; invocation with no action, no resolution and no presentation. That
+        ; deterministic no-effect turn is exactly what 024 §6 C1 replaces.
+        ;
+        ; **THE WITNESS IS NOW EARNED THE SAME WAY A PARTY MEMBER'S IS.** An
+        ; enemy turn publishes a request through `cb_enemy_turn`, the shared
+        ; resolver resolves it, the presentation plays it back and claims
+        ; `anm_subject` when the playback and the reading hold finish, and
+        ; `complete_turn` retires it exactly once. Removing the claim is what
+        ; makes an enemy turn a turn rather than a formality, and it is a
+        ; DELETION: no new state, no parallel lifecycle.
+        lda cb_turn
         and #CB_CURSOR_MASK
         ora #ST_ACTIVE
         sta cb_turn
@@ -951,3 +967,179 @@ env_only:
         rts
 .endproc
 
+
+; ===========================================================================
+; cb_enemy_turn -- the ACTIVE arm: an enemy acts, a party member waits.
+;
+; **M2-F.4 024-C1.** `cb_schedule` used to answer stage ACTIVE with `clc/rts`
+; -- "presentation owns the frame" -- which is right for a party member and
+; was the reason an enemy turn could never do anything. A party actor still
+; takes exactly that path, in the same number of cycles plus the dispatch.
+;
+; THE ARCHITECTURAL DIFFERENCE IS SELECTION AND NOTHING ELSE, which is what
+; 024 §5.1 requires. This writes `act_kind`, `act_target` and `act_stage` --
+; the SAME three fields `bt_demo_dispatch` writes for a player command, in the
+; same order, to the same values' meanings. It does not write `act_actor`
+; (the scheduler's), does not touch `cb_hp_*` (the resolver's), does not write
+; `anm_subject` (the presentation's), implements no damage formula, fabricates
+; no outcome and retires nothing.
+;
+; BOUNDED AND RESUMABLE, §5.4. At most one target draw per turn, through the
+; existing `range_reject`; a budget exhaustion returns C clear and the turn is
+; simply re-attempted on a later frame, which is the accepted suspension
+; contract and not a retry loop. Presentation never reaches this path, so it
+; cannot advance gameplay RNG.
+; ===========================================================================
+.export cb_enemy_turn
+.proc cb_enemy_turn
+        lda act_actor
+        cmp #CB_EMPTY
+        beq hold
+        cmp #CB_ENEMY_BASE
+        bcc hold                ; a PARTY actor: the presentation owns it
+        tax
+        ; **STILL ACTIONABLE?** An enemy can be killed between publication and
+        ; its own turn -- the party acts in between -- and a dead actor must
+        ; not act. It is NOT retired here: `complete_turn` owns retirement and
+        ; the exhaustion hold owns the dead end, which is 024 §6 C6.
+        lda cb_flags, x
+        and #(CB_F_LIVE | CB_F_ALIVE)
+        cmp #(CB_F_LIVE | CB_F_ALIVE)
+        bne hold
+        ; One request per turn. `act_stage` is non-zero from publication until
+        ; the action retires, and `cb_schedule` routes to the resolver while it
+        ; is -- so reaching here with either set would be a second publication.
+        lda act_stage
+        bne hold
+        lda act_committed
+        bne hold
+
+        jsr ai_action           ; -> act_kind; preserves X
+        lda act_kind
+        cmp #BT_CMD_ATTACK
+        bne publish             ; DEFEND protects its own actor; no target
+        jsr ai_target           ; -> act_target, C set if one was found
+        bcc hold                ; no legal target, or the draw budget is spent
+publish:
+        lda #ACT_STAGE_REQ
+        sta act_stage
+hold:
+        clc                     ; the scheduler consumed no stage transition
+        rts
+.endproc
+
+; ===========================================================================
+; ai_action -- X = the acting enemy's slot. -> act_kind. Preserves X.
+;
+; **RESOURCE-DEFINED, NOT A PARALLEL AI STATE STRUCTURE.** §5.2 asks that
+; existing behaviour identifiers be preferred, and `cb_ai` already holds one
+; per combatant: the asset compiler validates the authored `ai` key against
+; `BT_ENEMY_AI` and `init_enemies` copies it from `bt_edef_ai` at
+; initialization. It has been WRITTEN THREE TIMES AND READ NEVER since
+; M2-F.1; this is its first reader, so enemy variety costs ZERO new RAM.
+;
+; **ONLY IMPLEMENTED RESOLUTIONS ARE SELECTED, WHICH IS WHY THE MAP IS SMALL.**
+; §5.2 forbids introducing an ability mechanic to demonstrate variety. Of the
+; six commands the resolver dispatches, exactly two have functional
+; resolution: ATTACK, which runs the accuracy, critical and damage pipeline,
+; and DEFEND, which sets the protection flag bank 5 owns. MAGIC, SKILL, ITEM
+; and FLEE reach `k_other`, which commits and completes without effect -- so
+; selecting one would be a no-effect turn by another name, the very thing C1
+; replaces.
+;
+;   PASSIVE     -> DEFEND, which is a real implemented action and makes a
+;                  passive enemy observably different without a new mechanic
+;   AGGRESSIVE  -> ATTACK
+;   CASTER      -> ATTACK, the BOUNDED FALLBACK §5.2 asks for: no offensive
+;   SUPPORT        ability resolution and no heal resolution exist, so a
+;                  class whose preferred action has none falls back to the
+;                  basic physical attack rather than to a no-effect command
+; ===========================================================================
+.proc ai_action
+        lda cb_ai, x
+        cmp #BT_AI_PASSIVE
+        beq guard
+        lda #BT_CMD_ATTACK
+        sta act_kind
+        rts
+guard:
+        lda #BT_CMD_DEFEND
+        sta act_kind
+        rts
+.endproc
+
+; ===========================================================================
+; ai_target -- choose a living party member. -> act_target, C set on success.
+;
+; **COUNT, THEN DRAW, THEN WALK -- NOT DRAW-AND-RETRY.** §5.4 forbids an
+; unbounded random retry loop, and rejection sampling over slots is exactly
+; that: with one member alive of four, a naive draw-until-eligible can reject
+; arbitrarily many times. Counting first makes the draw's range the number of
+; ELIGIBLE targets, so every sample is usable and the cost is two bounded
+; scans and one `range_reject` regardless of how sparse the party is.
+;
+; §5.3's cases, each handled: presence and liveness by the flag test, which
+; is the same `LIVE | ALIVE` pair `schedulable` and `bt_target_ok` use;
+; SPARSE POPULATIONS because the walk counts eligible slots rather than
+; assuming they are contiguous -- the correction BPI-001-A made for the
+; player's pointer, applied on this side too; and NO LEGAL TARGET by
+; returning C clear, which holds the turn rather than publishing a request
+; the resolver would refuse.
+;
+; Clobbers A, X, Y, tmp6 and tmp7. `range_reject` destroys tmp0-tmp3, so
+; nothing may be kept there across the draw.
+; ===========================================================================
+.proc ai_target
+        ldx #0
+        ldy #0
+count:
+        lda cb_flags, x
+        and #(CB_F_LIVE | CB_F_ALIVE)
+        cmp #(CB_F_LIVE | CB_F_ALIVE)
+        bne count_next
+        iny
+count_next:
+        inx
+        cpx #PTY_MAX
+        bcc count
+        cpy #0
+        beq none                ; the party is wiped: no legal target exists
+
+        tya
+        jsr range_reject
+        bcc none                ; the raw-draw budget is spent; retry later
+        ; **ACCOUNTING IS THE CALLER'S**, the same contract the resolver's
+        ; draws observe: `range_reject` increments nothing, so a rejected draw
+        ; and an exhausted budget both count zero and only a LOGICAL sample is
+        ; recorded here.
+        inc rng_calls
+        sta tmp7                ; 0 .. count-1, the eligible ordinal to take
+
+        ldx #0
+walk:
+        lda cb_flags, x
+        and #(CB_F_LIVE | CB_F_ALIVE)
+        cmp #(CB_F_LIVE | CB_F_ALIVE)
+        bne walk_next
+        lda tmp7
+        beq found
+        dec tmp7
+walk_next:
+        inx
+        cpx #PTY_MAX
+        bcc walk
+        ; UNREACHABLE: the count above found at least `tmp7 + 1` eligible
+        ; slots, so the walk cannot run out before reaching the ordinal. It
+        ; falls through to `none` rather than to `found` with X = PTY_MAX,
+        ; because publishing slot 4 would name an ENEMY as the target of an
+        ; enemy attack and the resolver's same-side check would refuse it --
+        ; a refusal is a correct outcome but a wrong reason, and holding the
+        ; turn is the honest answer to an impossible state.
+none:
+        clc
+        rts
+found:
+        stx act_target
+        sec
+        rts
+.endproc
