@@ -7889,7 +7889,27 @@ class HostCombatBankDiscipline(unittest.TestCase):
     #: removed and paid for the widening several times over. The equality
     #: below stays an equality for the reason it always was: a `<=` would let
     #: a further byte be taken silently.
-    BANK63_CUMULATIVE_CEILING = 55
+    #: **M2-F.4 024-C1 RETURNED 13 MORE AND THE DRAW IS NOW 42.** A RECONCILED
+    #: EXPECTATION, recorded as §10 requires.
+    #:
+    #: ORIGINAL OBLIGATION: the draw equalled 55 exactly, and the equality was
+    #: deliberate -- a `<=` would let a further byte be taken silently.
+    #:
+    #: REASON FOR REPLACEMENT: the fixed-bank dispatch's stage gate made
+    #: enemy action selection UNREACHABLE. Bank 5 was not entered while the
+    #: stage was ACTIVE unless an action was already pending, which is exactly
+    #: the state an enemy must act from -- measured, three enemy turns owned
+    #: across two rounds with nothing published. A fixed-bank actor test
+    #: beside it would have been about six bytes and 024 §9 authorises ZERO
+    #: net growth here, so the gate was deleted and `cb_schedule` decides.
+    #:
+    #: NEW DISCRIMINATING ASSERTION: the same equality, at 42. It is not
+    #: weakened -- growth of a single byte still fails it, which is the thing
+    #: the equality has always existed to catch. The returned capacity is NOT
+    #: an allowance, by the same reasoning §9 applies to BPI's 28: spending it
+    #: needs authorisation, and the equality is what makes spending it visible.
+    BANK63_CUMULATIVE_CEILING = 42
+    BANK63_DRAW_AT_BPI = 55
     BANK63_TOTAL_AUTHORISED_HISTORIC = 83
     BANK63_RATIFIED_INCREMENT = 15
     #: 023-D §5's authorisation, spent in full -- and **RATIFIED BY
@@ -8829,9 +8849,45 @@ class HostSchedulerDiscipline(unittest.TestCase):
         sched = self.code(self.SCHED)
         self.assertNotIn("ST_ACTIVE = $40", sched,
                          "the scheduler redefines a stage value as a literal")
-        self.assertIn("CB_STAGE_ACTIVE", self.code(
-            REPO / "src" / "world" / "battle_entry.s"),
-            "the fixed-bank dispatch does not read the shared constant")
+        # ---- M2-F.4 024-D: A RECONCILED EXPECTATION ----
+        #
+        # ORIGINAL OBLIGATION: `battle_entry.s` had to read the SHARED
+        # `CB_STAGE_ACTIVE` rather than a local literal, because the fixed-bank
+        # dispatch compared against it to decide whether to enter bank 5 and a
+        # second definition of a value two banks read is the `bench_labels` /
+        # `tile_path` / palette-oracle shape.
+        #
+        # REASON FOR REPLACEMENT: 024-C1 deleted that comparison. The gate
+        # made enemy action selection UNREACHABLE -- bank 5 was not entered
+        # while the stage was ACTIVE unless an action was already pending,
+        # which is exactly the state an enemy must act from -- and §9's
+        # zero-net-growth authorisation for bank 63 ruled out adding an actor
+        # test beside it. Deleting it moved the decision to `cb_schedule` and
+        # returned 13 fixed-bank bytes. **There is no comparison left to get
+        # wrong, so requiring the constant would pin a protection whose
+        # subject is gone.**
+        #
+        # NEW DISCRIMINATING ASSERTION, and it is STRICTER than the old one:
+        # the fixed bank must contain NO stage gate at all. The old assertion
+        # was satisfied by any build that mentioned the constant, including
+        # one that had reintroduced the gate with a local literal elsewhere;
+        # this fails the moment a stage comparison returns to bank 63, which
+        # is both the resource breach and the reachability defect.
+        entry = self.code(REPO / "src" / "world" / "battle_entry.s")
+        self.assertNotIn(
+            "CB_STAGE_ACTIVE", entry,
+            "the fixed-bank dispatch has a stage gate again; 024-C1 removed "
+            "it because it made enemy selection unreachable, and bank 63 is "
+            "authorised zero net growth")
+        self.assertNotIn(
+            "act_stage", entry,
+            "the fixed-bank dispatch tests act_stage again, which is the "
+            "gate that made an enemy turn unable to act")
+        # And the scheduler still aliases rather than redefines, which is the
+        # half of the original obligation that still has a subject.
+        for name in ("CB_STAGE_SELECT", "CB_STAGE_ACTIVE"):
+            self.assertIn(name, sched,
+                          f"the scheduler no longer aliases {name}")
 
     def test_the_qualification_override_is_an_assembler_symbol(self):
         """P05 / §7.3: a build-time `.ifdef`, never a runtime selector.

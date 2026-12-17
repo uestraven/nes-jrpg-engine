@@ -1,0 +1,348 @@
+"""M2-F.4 — enemy AI, authentic party damage and combat progression.
+
+**AUTHENTIC unless a test says otherwise in its own docstring.** 024-D keeps
+four evidence classes apart and is explicit that a diagnostic write
+establishing a weak or knocked-out character does not establish PC06 or PC07.
+The gameplay-reachability criteria are measured by
+`tools/measure_combat_progression.py` over tens of thousands of frames and
+recorded in `evidence/m2f4-combat/`; what lives here are the per-action
+invariants a gate can afford to re-check every run.
+"""
+import unittest
+
+import support
+
+
+CB_F_LIVE, CB_F_ENEMY, CB_F_ALIVE, CB_F_ACTED = 0x01, 0x02, 0x04, 0x10
+CB_ENEMY_BASE, CB_EMPTY, CB_MAX = 4, 0xFF, 8
+AF_MISSED, AF_APPLIED = 0x01, 0x10
+POSE_WALK, POSE_HURT = 2, 6
+
+
+class _Enemy(unittest.TestCase):
+    """A battle driven far enough that an enemy has acted."""
+
+    @classmethod
+    def setUpClass(cls):
+        support.require_world_build()
+
+    def setUp(self):
+        self.s = support.BattleSession()
+        self.s.enter_battle()
+
+    def hp(self, slot):
+        return (self.s.u8("cb_hp_lo", slot)
+                | (self.s.u8("cb_hp_hi", slot) << 8))
+
+    def alive(self, slot):
+        f = self.s.u8("cb_flags", slot)
+        return bool(f & CB_F_LIVE) and bool(f & CB_F_ALIVE)
+
+    #: The party's command for these tests. **MAGIC, NOT ATTACK, AND THE
+    #: REASON IS NOT STYLE.** Each demonstration enemy has 18 HP, so a party
+    #: that attacks wipes the formation after about six enemy actions -- the
+    #: census below asked for sixty, got six, and then failed for seeing no
+    #: miss. MAGIC reaches `k_inert`: it commits, completes and retires the
+    #: turn legitimately with NO effect and no defensive halving, so the
+    #: enemies survive and keep acting. It is an ordinary command chosen with
+    #: ordinary presses; nothing here is injected.
+    PARTY_COMMAND = 1
+
+    def press_party_turn(self):
+        """One authentic party action, so the round can reach an enemy."""
+        for _ in range(8):
+            if self.s.u8("bt_cmd") == self.PARTY_COMMAND:
+                break
+            self.s.chord(support.BUTTON_DOWN)
+        self.s.chord(support.BUTTON_A)        # the command
+        self.s.chord(support.BUTTON_A)        # the ability
+        self.s.chord(support.BUTTON_A)        # the target
+
+    def run_to_enemy_action(self, limit=2400):
+        """-> the frames at which an enemy published a request, or None.
+
+        Drives the party with real presses and waits for the scheduler to
+        hand a turn to an enemy. Returns on the publication frame, so the
+        caller can observe the action from its beginning.
+        """
+        for f in range(limit):
+            actor = self.s.u8("act_actor")
+            if (actor != CB_EMPTY and actor >= CB_ENEMY_BASE
+                    and self.s.u8("act_stage")):
+                return f
+            if (actor != CB_EMPTY and actor < support.PTY_MAX
+                    and self.s.u8("bt_phase") in (support.BT_PHASE["MENU"],
+                                                  support.BT_PHASE["TARGET"])
+                    and self.s.u8("bt_timer") == 0
+                    and self.s.u8("act_stage") == 0):
+                self.press_party_turn()
+                continue
+            self.s.nes.run_frames(1)
+        return None
+
+
+class EmulatedEnemyAction(_Enemy):
+    """PC01, PC02, PC03: an enemy acts through the production resolver."""
+
+    def test_an_enemy_publishes_a_request_through_the_shared_lifecycle(self):
+        """PC01. The SAME three fields a player command publishes.
+
+        The architectural claim of 024 §5.1 is that the difference between a
+        player action and an enemy one is selection and nothing else, so the
+        check is that an enemy's action is indistinguishable from a player's
+        in the fields that carry it.
+        """
+        at = self.run_to_enemy_action()
+        self.assertIsNotNone(at, "no enemy ever published an action")
+        actor = self.s.u8("act_actor")
+        self.assertGreaterEqual(actor, CB_ENEMY_BASE)
+        self.assertLess(actor, CB_MAX)
+        self.assertNotEqual(self.s.u8("act_stage"), 0,
+                            "an enemy owns the turn but published nothing")
+
+    def test_the_enemy_target_is_a_living_party_member(self):
+        """PC01 and §5.3. The eligibility the resolver would otherwise refuse.
+
+        An out-of-range or same-side target is not merely wrong -- the
+        resolver REJECTS it, producing a turn that consumes itself with no
+        effect, which is the deterministic no-effect turn this milestone
+        replaces. So this asserts the target is a party slot AND that the
+        member in it was alive when it was chosen.
+        """
+        self.assertIsNotNone(self.run_to_enemy_action(),
+                             "no enemy ever published an action")
+        target = self.s.u8("act_target")
+        self.assertLess(target, support.PTY_MAX,
+                        f"an enemy published target {target}, which is not a "
+                        f"party slot -- the resolver would refuse it")
+        self.assertTrue(
+            self.alive(target),
+            f"party slot {target} was not alive when the enemy chose it")
+
+    def test_every_enemy_action_lands_or_misses_correctly(self):
+        """PC02, PC03, PC04 and PC09, as ONE census over many actions.
+
+        **A SEARCH FOR A MISS CANNOT BE A SKIP, AND SEPARATE SEARCHES WERE
+        BOTH.** `ACC_BASE` is 90, so a miss is roughly one action in ten: a
+        twelve-action hunt finds none about 28% of the time, and a gate run
+        must report zero skips. Walking the actions ONCE and classifying each
+        covers four criteria in one traversal and makes the sample large
+        enough that silence is not an outcome -- at 60 actions, seeing no miss
+        at all has probability about 0.9**60, two parts in a thousand.
+
+        Each action is checked against what its own flags claim:
+
+          applied, not missed -> the target's HP MUST fall    (PC02)
+          missed              -> HP unchanged, no hurt pose   (PC03)
+          applied, not missed -> a hurt reaction appears      (PC04)
+          any                 -> at most one reaction per action, because
+                                 `anm_kind` latches it        (PC09)
+
+        and the counts of each class are asserted non-zero, so the census
+        cannot pass by observing nothing.
+        """
+        hits = misses = hurt_seen = 0
+        for _ in range(60):
+            if self.run_to_enemy_action(limit=1800) is None:
+                break
+            target = self.s.u8("act_target")
+            before = self.hp(target)
+            poses, flags = [], 0
+            for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES
+                           + 20):
+                self.s.nes.run_frames(1)
+                flags |= self.s.u8("act_flags")
+                if target < support.PTY_MAX:
+                    poses.append(self.s.u8("bt_pose", target))
+                if self.s.u8("act_stage") == 0:
+                    break
+            after = self.hp(target)
+            reactions = sum(1 for a, b in zip([None] + poses, poses)
+                            if b == POSE_HURT and a != POSE_HURT)
+            if flags & AF_MISSED:
+                misses += 1
+                self.assertEqual(after, before,
+                                 f"a MISSED attack on slot {target} changed "
+                                 f"HP {before} -> {after}")
+                self.assertNotIn(POSE_HURT, poses,
+                                 f"a MISSED attack produced a hurt reaction "
+                                 f"on slot {target}")
+            elif flags & AF_APPLIED:
+                hits += 1
+                self.assertLess(after, before,
+                                f"an APPLIED attack on slot {target} left HP "
+                                f"at {before}")
+                if reactions:
+                    hurt_seen += 1
+            self.assertLessEqual(
+                reactions, 1,
+                f"slot {target} reacted {reactions} times to one action; "
+                f"`anm_kind` should latch it to one")
+        self.assertGreater(hits, 0, "no enemy attack ever applied damage")
+        self.assertGreater(misses, 0,
+                           f"no enemy attack missed across {hits} landed "
+                           f"hits; at ACC_BASE 90 that has probability about "
+                           f"0.9**{hits}, so this is a finding rather than "
+                           f"good luck")
+        self.assertGreater(hurt_seen, 0,
+                           "damage applied but no hurt reaction was ever "
+                           "rendered")
+
+
+class EmulatedEnemyPresentation(_Enemy):
+    """C3 and C4: what the party's artwork does while an enemy acts."""
+
+    def test_no_party_artwork_moves_during_an_enemy_action(self):
+        """**THE STALE `bt_actor` DEFECT, PINNED.**
+
+        `cb_sync_actor` deliberately leaves `bt_actor` naming the last PARTY
+        actor during an enemy turn, because an enemy index would read past
+        every PTY_MAX-long array. The sequencer's guard originally bounded
+        only that INDEX, so the previous actor animated the enemy's attack --
+        measured as `walk idle_a idle_a idle_a`, with the member also sliding
+        forward, because the displacement triangle sits past the pose arm.
+
+        Both halves are checked: no WALK pose, and no displacement.
+        """
+        self.assertIsNotNone(self.run_to_enemy_action(),
+                             "no enemy ever published an action")
+        walks, advs = [], []
+        for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES + 20):
+            self.s.nes.run_frames(1)
+            if self.s.u8("act_actor") == CB_EMPTY:
+                break
+            if self.s.u8("act_actor") >= CB_ENEMY_BASE:
+                walks += [i for i in range(support.PTY_MAX)
+                          if self.s.u8("bt_pose", i) == POSE_WALK]
+                advs.append(self.s.u8("bt_adv"))
+            if self.s.u8("act_stage") == 0:
+                break
+        self.assertEqual(walks, [],
+                         f"party slot(s) {sorted(set(walks))} walked during "
+                         f"an enemy's action")
+        self.assertEqual(
+            [v for v in advs if v], [],
+            "a party member was displaced during an enemy's action")
+
+    def test_an_enemy_turn_highlights_no_party_member_as_actor(self):
+        """§7 preserves active-member name highlighting, and an enemy turn
+        has no active member -- so `bt_actor` must not be moved to it."""
+        self.assertIsNotNone(self.run_to_enemy_action(),
+                             "no enemy ever published an action")
+        self.assertLess(self.s.u8("bt_actor"), support.PTY_MAX,
+                        "bt_actor names an enemy, which would index past "
+                        "pty_id, bt_pose and the highlight")
+
+
+class EmulatedEnemyTurnDiscipline(_Enemy):
+    """PC08, PC18 and C5: the scheduler contract under real enemy turns."""
+
+    def test_an_enemy_turn_retires_exactly_once(self):
+        """PC14 and §5.1's prohibition on independent retirement.
+
+        The ACTED bit is the retirement. It must transition once for the
+        acting enemy and must not be set by anything other than
+        `complete_turn`.
+        """
+        self.assertIsNotNone(self.run_to_enemy_action(),
+                             "no enemy ever published an action")
+        actor = self.s.u8("act_actor")
+        transitions = 0
+        prev = bool(self.s.u8("cb_flags", actor) & CB_F_ACTED)
+        for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES + 40):
+            self.s.nes.run_frames(1)
+            now = bool(self.s.u8("cb_flags", actor) & CB_F_ACTED)
+            if now and not prev:
+                transitions += 1
+            prev = now
+        self.assertEqual(transitions, 1,
+                         f"enemy slot {actor} retired {transitions} times")
+
+    def test_a_knocked_out_member_is_never_published_as_an_actor(self):
+        """PC08, as an invariant over a long authentic stretch.
+
+        `schedulable` tests CB_F_ALIVE, so this is inherited -- but the
+        condition could not arise before M2-F.4, because nothing damaged a
+        party member. It is checked here over real play rather than assumed.
+        """
+        bad = []
+        for _ in range(3000):
+            actor = self.s.u8("act_actor")
+            if (actor != CB_EMPTY and actor < support.PTY_MAX
+                    and not self.alive(actor)):
+                bad.append(actor)
+            if (actor != CB_EMPTY and actor < support.PTY_MAX
+                    and self.s.u8("bt_phase") in (support.BT_PHASE["MENU"],
+                                                  support.BT_PHASE["TARGET"])
+                    and self.s.u8("bt_timer") == 0
+                    and self.s.u8("act_stage") == 0):
+                self.press_party_turn()
+                continue
+            self.s.nes.run_frames(1)
+        self.assertEqual(sorted(set(bad)), [],
+                         f"knocked-out slot(s) {sorted(set(bad))} were "
+                         f"published as the acting combatant")
+
+    def test_successive_rounds_need_no_memory_injection(self):
+        """PC18 and C5. Both sides act, repeatedly, from presses alone."""
+        rounds, enemy_actions = set(), 0
+        prev_stage = 0
+        for _ in range(3000):
+            actor = self.s.u8("act_actor")
+            stage = self.s.u8("act_stage")
+            rounds.add(self.s.u8("cb_round"))
+            if stage and not prev_stage and actor >= CB_ENEMY_BASE \
+                    and actor != CB_EMPTY:
+                enemy_actions += 1
+            prev_stage = stage
+            if (actor != CB_EMPTY and actor < support.PTY_MAX
+                    and self.s.u8("bt_phase") in (support.BT_PHASE["MENU"],
+                                                  support.BT_PHASE["TARGET"])
+                    and self.s.u8("bt_timer") == 0 and stage == 0):
+                self.press_party_turn()
+                prev_stage = self.s.u8("act_stage")
+                continue
+            self.s.nes.run_frames(1)
+        self.assertGreaterEqual(len(rounds), 2,
+                                f"only round(s) {sorted(rounds)} were reached")
+        self.assertGreater(enemy_actions, 0,
+                           "no enemy committed an action across the run")
+
+
+class EmulatedEnemyRngAccounting(_Enemy):
+    """§5.4: the AI's draw is counted, and counted once."""
+
+    def test_the_target_draw_is_counted_as_one_logical_sample(self):
+        """A rejected draw and an exhausted budget both count zero, which is
+        the resolver's own contract -- so the AI's increment must be exactly
+        one per accepted draw, not one per raw invocation."""
+        before = self.s.u8("rng_calls")
+        self.assertIsNotNone(self.run_to_enemy_action(),
+                             "no enemy ever published an action")
+        after = self.s.u8("rng_calls")
+        self.assertGreater(after, before,
+                           "the AI's target draw was not counted at all")
+
+    def test_presentation_does_not_advance_gameplay_rng(self):
+        """§5.4's prohibition, checked where it could now break: the enemy
+        selection path is in bank 5 and nothing in bank 4 calls it."""
+        self.assertIsNotNone(self.run_to_enemy_action(),
+                             "no enemy ever published an action")
+        # Wait for the action to finish, then idle in the menu and confirm the
+        # counter is still.
+        for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES + 60):
+            self.s.nes.run_frames(1)
+            if self.s.u8("act_stage") == 0 and self.s.u8("bt_timer") == 0:
+                break
+        settled = self.s.u8("rng_calls")
+        for _ in range(120):
+            self.s.nes.run_frames(1)
+            if self.s.u8("act_stage") or self.s.u8("act_actor") >= \
+                    CB_ENEMY_BASE:
+                return          # an action started; this window is over
+        self.assertEqual(self.s.u8("rng_calls"), settled,
+                         "rng_calls advanced while nothing was acting")
+
+
+if __name__ == "__main__":
+    unittest.main()

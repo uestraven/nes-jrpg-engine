@@ -21,7 +21,12 @@
 ; -----------------------------------------------------------------------------
         .include "world.inc"
 
-ST_SELECT = $30
+; **`ST_SELECT` IS GONE WITH ITS ONLY USE.** 024-C1 removed the stage
+; release from the enemy arm, so this file no longer names TURN_SELECT
+; at all -- and a dead literal redefinition of a value two banks read is
+; precisely the second-copy shape `HostSchedulerDiscipline` exists to
+; prevent. `ST_ACTIVE` remains because `cb_sync_actor` still compares
+; against it; it is inherited and out of this milestone's scope.
 ST_ACTIVE = $40
 
         .segment "BANK04"
