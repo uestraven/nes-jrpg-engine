@@ -273,7 +273,8 @@ def main() -> int:
                          "capture-transition, world-timing, "
                          "world-stress, world-text, world-party, "
                          "world-battle, world-combat, world-overlay, "
-                         "overlay-fixture, world-overlay-poison, world-resolver")
+                         "overlay-fixture, world-overlay-poison, "
+                         "world-resolver, world-battle-anim")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
@@ -633,6 +634,39 @@ def main() -> int:
                             "emulator. Every expected tile index is computed "
                             "in the script from the documented font "
                             "contract.")
+
+    # ---- 024-E-R2 the enemy animation, ON THE SCREEN ----
+    # A SEPARATE ITEM FROM `world-battle`, and the split is the same one
+    # `world-combat` makes: `world-battle` drives the presentation SURFACE and
+    # captures the eight scenes; this one is about whether the enemy
+    # animation REACHES THE FRAMEBUFFER, which is the single thing an
+    # unrelated emulator can establish that the Python oracle cannot.
+    #
+    # **THE PER-CELL EXACTNESS IS DELIBERATELY NOT HERE.**
+    # `EmulatedEnemyArtwork` owns which cells belong to which enemy, that each
+    # holds either its composited tile or the battlefield's, that nothing
+    # outside an enemy is ever written, and the cadence counts. A second copy
+    # of that arithmetic in Lua would be a second definition of the same
+    # oracle, which this project has paid for four times.
+    if want("world-battle-anim"):
+        suite.run_item("qualify_world_battle_anim.lua", "authentic",
+                       name="world-battle-anim", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="024-E-R2 enemy animation, AUTHENTIC: a party "
+                            "attack that strikes an enemy and an enemy's own "
+                            "action, both driven through the controller. The "
+                            "claims are PIXEL claims made by DIFFERENCE -- "
+                            "the creature's own screen region must differ "
+                            "between a frame on which it is present and one "
+                            "on which it is absent, and the rest of the "
+                            "enemy half must not -- because a correct "
+                            "nametable is not a visible change: 020-D's "
+                            "enemies had every tile index right and were "
+                            "invisible. No palette index is compared against "
+                            "a screen pixel, which is the vacuous shape "
+                            "020-E.1 recorded. Sequential captures of both "
+                            "reactions are written as the frames this run "
+                            "actually rendered.")
 
     # ---- M2-F.1 combatant state, 022-C §4 and §16 ----
     # A SEPARATE ITEM FROM `world-battle`, and the split is deliberate.

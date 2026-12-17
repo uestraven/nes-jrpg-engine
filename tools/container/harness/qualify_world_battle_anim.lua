@@ -1,0 +1,347 @@
+-- 024-E-R2 THE ENEMY ANIMATION, ON THE SCREEN. AUTHENTIC.
+--
+-- EXECUTION MODE: AUTHENTIC, declared below before `H.run`. Every action is a
+-- controller press and nothing writes emulated memory, injects state, adds a
+-- cheat or loads a save state; the mode guard REPLACES those entry points, so
+-- an attempt would fail the run rather than quietly produce instrumented
+-- evidence in the authentic directory.
+--
+-- WHAT THIS ADDS OVER THE EMULATED ORACLE, AND WHAT IT DELIBERATELY DOES NOT
+--
+-- `EmulatedEnemyArtwork` owns the per-CELL exactness: which cells belong to
+-- which enemy, that each holds either its composited tile or the
+-- battlefield's, that no cell outside an enemy is ever written, and the
+-- cadence counts. All of that is nametable arithmetic and a second copy here
+-- would be a second definition of the same oracle -- which this project has
+-- paid for four times.
+--
+-- What only an unrelated emulator can establish is that the animation
+-- REACHES THE FRAMEBUFFER. A correct nametable is not a visible change:
+-- 020-D's enemies had every tile index right and were invisible, and M2-D's
+-- command cursor was set in a variable and drawn nowhere. So the claims here
+-- are pixel claims, made by DIFFERENCE -- the enemy's own screen region must
+-- differ between a frame on which it is present and one on which it is
+-- absent, and the rest of the battlefield must not.
+--
+-- **A $00-$3F PALETTE INDEX IS NOT AN RGB VALUE**, which is why nothing here
+-- compares a PPU palette entry against a screen pixel. The difference method
+-- needs no mapping and cannot pass on a build that draws nothing.
+--
+-- SEQUENTIAL CAPTURES. §9 asks for animated evidence of both reactions, so
+-- the run captures a frame per step across one enemy attack and one damage
+-- reaction. Each is the frame this authentic run actually rendered.
+
+local CB_EMPTY, CB_ENEMY_BASE, CB_ENEMY_MAX = 0xFF, 4, 4
+local PTY_MAX = 4
+local BT_NO_MARK = 0xFF
+local BT_PHASE_OFF, BT_PHASE_MENU = 0, 2
+local BT_PHASE_TARGET, BT_PHASE_ANIM = 4, 5
+local BT_CMD_DEFEND = 3
+-- Mirrored from world.inc and pinned by
+-- `HostBattleTimingMirror.test_every_harness_timing_literal_matches_world_inc`.
+local BT_ANIM_FRAMES = 48
+local BT_HURT_FRAMES = 20
+
+-- The battlefield region, in tiles. BATTLE_SCENE.md §4.
+local FIELD_ROWS, FIELD_COLS = 18, 32
+
+-- ------------------------------------------------------------------ helpers
+local function enterGesture()
+  H.holdMany({ "select", "a" }, 1)
+  for _ = 1, 180 do
+    H.wait(1)
+    if H.u8("pad1") ~= 0 then break end
+  end
+  H.holdMany({}, 1)
+  for _ = 1, 180 do
+    H.wait(1)
+    if H.u8("pad1") == 0 then break end
+  end
+end
+
+local function waitBattleVisible()
+  for _ = 1, 300 do
+    H.wait(1)
+    if H.u8("bt_phase") ~= BT_PHASE_OFF and H.u8("ppu_mask") ~= 0
+       and H.u8("fade_level") == 0 then
+      H.wait(6)
+      return true
+    end
+  end
+  return false
+end
+
+--- The battlefield's tiles, so a CHANGED REGION can be located without
+--- carrying a second copy of the per-enemy range table.
+local function fieldTiles()
+  local out = {}
+  for i = 0, FIELD_ROWS * FIELD_COLS - 1 do
+    out[i + 1] = H.ppu8(0x2000 + i)
+  end
+  return out
+end
+
+--- Which battlefield cells differ between two tile snapshots.
+local function changedCells(a, b)
+  local out = {}
+  for i = 1, FIELD_ROWS * FIELD_COLS do
+    if a[i] ~= b[i] then
+      out[#out + 1] = { col = (i - 1) % FIELD_COLS, row = (i - 1) // FIELD_COLS }
+    end
+  end
+  return out
+end
+
+local function boundingBox(cells)
+  if #cells == 0 then return nil end
+  local c0, c1, r0, r1 = 99, -1, 99, -1
+  for _, c in ipairs(cells) do
+    if c.col < c0 then c0 = c.col end
+    if c.col > c1 then c1 = c.col end
+    if c.row < r0 then r0 = c.row end
+    if c.row > r1 then r1 = c.row end
+  end
+  return { c0 = c0, c1 = c1, r0 = r0, r1 = r1,
+           w = c1 - c0 + 1, h = r1 - r0 + 1 }
+end
+
+--- A CRC of the pixels inside a tile rectangle, from the real framebuffer.
+local function regionCrc(box)
+  local buf = emu.getScreenBuffer()
+  local parts = {}
+  for y = box.r0 * 8, box.r1 * 8 + 7 do
+    local row = {}
+    for x = box.c0 * 8, box.c1 * 8 + 7 do
+      row[#row + 1] = string.format("%06X", buf[y * 256 + x + 1] & 0xFFFFFF)
+    end
+    parts[#parts + 1] = table.concat(row)
+  end
+  return H.crc32(table.concat(parts, "\n"))
+end
+
+--- A CRC of the whole battlefield EXCEPT a rectangle, so "nothing else moved"
+--- is a pixel claim rather than a tile claim.
+local function outsideCrc(box)
+  local buf = emu.getScreenBuffer()
+  local parts = {}
+  for y = 0, FIELD_ROWS * 8 - 1 do
+    local row = {}
+    for x = 0, 255 do
+      local inBox = box ~= nil
+                    and x >= box.c0 * 8 and x <= box.c1 * 8 + 7
+                    and y >= box.r0 * 8 and y <= box.r1 * 8 + 7
+      -- SPRITES ARE EXCLUDED BY EXCLUDING THEIR ROWS? No -- the party stands
+      -- in the battlefield region too, and its own flicker is C1's business.
+      -- Columns 0..15 hold no party member (they are on the RIGHT), so the
+      -- claim is made over the ENEMY HALF only and says so.
+      if not inBox and x < 128 then
+        row[#row + 1] = string.format("%06X", buf[y * 256 + x + 1] & 0xFFFFFF)
+      end
+    end
+    parts[#parts + 1] = table.concat(row)
+  end
+  return H.crc32(table.concat(parts, "\n"))
+end
+
+--- Press a party turn: the command, then confirm. ATTACK is cursor row 0 and
+--- the scene opens on it, so no navigation is needed.
+local function pressPartyTurn()
+  H.press("a")
+  H.press("a")
+end
+
+--- Advance until an enemy owns a published action, driving party turns.
+local function runToEnemyAction(limit)
+  for _ = 1, (limit or 2400) do
+    local a = H.u8("act_actor")
+    if a ~= CB_EMPTY and a >= CB_ENEMY_BASE and H.u8("act_stage") ~= 0 then
+      return a - CB_ENEMY_BASE
+    end
+    if a ~= CB_EMPTY and a < PTY_MAX
+       and (H.u8("bt_phase") == BT_PHASE_MENU
+            or H.u8("bt_phase") == BT_PHASE_TARGET)
+       and H.u8("bt_timer") == 0 and H.u8("act_stage") == 0 then
+      pressPartyTurn()
+    else
+      H.wait(1)
+    end
+  end
+  return nil
+end
+
+-- =========================================================================
+H.mode("authentic")
+
+H.run(function()
+  H.wait(60)
+  enterGesture()
+  H.check(waitBattleVisible(), "anim-entered: the battle never became visible")
+  H.check(H.u8("anm_shake") == BT_NO_MARK,
+          "anim-nothing-hidden-at-entry: anm_shake is " ..
+          H.u8("anm_shake") .. ", so an enemy is recorded as blanked before " ..
+          "anything has been erased -- zero would name enemy 0")
+  H.check(H.u8("anm_eleft") == 0,
+          "anim-no-pass-at-entry: anm_eleft is " .. H.u8("anm_eleft"))
+
+  -- ================= THE STRUCK ENEMY'S DAMAGE REACTION ==================
+  -- A party ATTACK that applies damage names the struck enemy in `bt_ehit`,
+  -- which M2-D wrote in three places and read nowhere.
+  local struck, atRest = nil, nil
+  for _ = 1, 8 do
+    atRest = fieldTiles()
+    pressPartyTurn()
+    for _ = 1, BT_ANIM_FRAMES + BT_HURT_FRAMES do
+      H.wait(1)
+      local e = H.u8("bt_ehit")
+      if e ~= BT_NO_MARK then struck = e; break end
+    end
+    if struck ~= nil then break end
+  end
+  H.check(struck ~= nil,
+          "anim-reaction-reached: no party attack ever struck an enemy")
+
+  local reactionBox, presentCrc, absentCrc, outsidePresent, outsideAbsent
+  local reactionSteps, reactionAbsentFrames = 0, 0
+  if struck ~= nil then
+    -- Locate the creature by what CHANGES, then watch that region's pixels.
+    for step = 1, BT_HURT_FRAMES + 10 do
+      H.wait(1)
+      local now = fieldTiles()
+      local cells = changedCells(atRest, now)
+      local box = boundingBox(cells)
+      if box ~= nil and reactionBox == nil then
+        reactionBox = box
+        absentCrc = regionCrc(box)
+        outsideAbsent = outsideCrc(box)
+        reactionAbsentFrames = 1
+        H.screenshot("anim-reaction-absent")
+      elseif box ~= nil then
+        reactionAbsentFrames = reactionAbsentFrames + 1
+      elseif reactionBox ~= nil and presentCrc == nil then
+        presentCrc = regionCrc(reactionBox)
+        outsidePresent = outsideCrc(reactionBox)
+        H.screenshot("anim-reaction-present")
+      end
+      if step <= 8 then
+        H.screenshot(string.format("anim-reaction-step-%02d", step))
+        reactionSteps = reactionSteps + 1
+      end
+      if presentCrc ~= nil then break end
+    end
+
+    H.check(reactionBox ~= nil,
+            "anim-reaction-region: the struck enemy's artwork never changed " ..
+            "a single battlefield tile")
+    if reactionBox ~= nil then
+      H.check(reactionBox.w <= 10 and reactionBox.h <= 10,
+              "anim-reaction-localised: the changed region is " ..
+              reactionBox.w .. "x" .. reactionBox.h ..
+              " tiles, which is larger than the largest authored creature " ..
+              "(10x10) -- more than one enemy moved")
+      H.check(reactionBox.c1 < 16,
+              "anim-reaction-enemy-half: the changed region reaches column " ..
+              reactionBox.c1 .. ", which is the party's half of the field")
+      H.meta("reaction_box", reactionBox.w .. "x" .. reactionBox.h ..
+                             " at (" .. reactionBox.c0 .. "," ..
+                             reactionBox.r0 .. ")")
+      H.meta("reaction_absent_frames", reactionAbsentFrames)
+    end
+    -- **THE PIXEL CLAIM, BY DIFFERENCE.** No palette-index-to-RGB mapping is
+    -- needed and none exists here.
+    H.check(presentCrc ~= nil and absentCrc ~= nil
+            and presentCrc ~= absentCrc,
+            "anim-reaction-on-screen: the struck enemy's own screen region " ..
+            "is pixel-identical with its artwork present and absent, so the " ..
+            "reaction did not reach the framebuffer")
+    H.check(outsidePresent ~= nil and outsideAbsent ~= nil
+            and outsidePresent == outsideAbsent,
+            "anim-reaction-neighbours-still: the rest of the enemy half of " ..
+            "the battlefield changed on screen while one creature reacted")
+  end
+
+  -- ======================= THE ACTING ENEMY'S ATTACK =====================
+  local actor = runToEnemyAction()
+  H.check(actor ~= nil, "anim-attack-reached: no enemy ever acted")
+  local attackSteps, attackAbsences = 0, 0
+  if actor ~= nil then
+    local defending = H.u8("act_kind") == BT_CMD_DEFEND
+    H.meta("attack_actor", actor)
+    H.meta("attack_was_defend", defending and 1 or 0)
+    local rest = fieldTiles()
+    local seen, wasAbsent = {}, false
+    local attackBox, aPresent, aAbsent = nil, nil, nil
+    for step = 1, BT_ANIM_FRAMES do
+      H.wait(1)
+      local now = fieldTiles()
+      local box = boundingBox(changedCells(rest, now))
+      if box ~= nil then
+        if not wasAbsent then attackAbsences = attackAbsences + 1 end
+        wasAbsent = true
+        if attackBox == nil then
+          attackBox = box
+          aAbsent = regionCrc(box)
+        end
+      else
+        wasAbsent = false
+        if attackBox ~= nil and aPresent == nil then
+          aPresent = regionCrc(attackBox)
+        end
+      end
+      if step % 6 == 0 and attackSteps < 8 then
+        H.screenshot(string.format("anim-attack-step-%02d", step))
+        attackSteps = attackSteps + 1
+      end
+      seen[#seen + 1] = (box ~= nil) and 1 or 0
+    end
+
+    if defending then
+      -- §4: an enemy's DEFEND must be distinguishable, and the distinction
+      -- is that nothing strikes.
+      H.check(attackAbsences == 0,
+              "anim-defend-still: a DEFENDING enemy's artwork left the " ..
+              "screen " .. attackAbsences .. " time(s); §4 requires it be " ..
+              "distinguishable from an offensive action")
+    else
+      H.check(attackAbsences > 1,
+              "anim-attack-pulses: the acting enemy's artwork left the " ..
+              "screen " .. attackAbsences .. " time(s); the attack cadence " ..
+              "is a repeated pulse and the reaction's single absence must " ..
+              "stay distinguishable from it")
+      H.check(aPresent ~= nil and aAbsent ~= nil and aPresent ~= aAbsent,
+              "anim-attack-on-screen: the acting enemy's own screen region " ..
+              "is pixel-identical with its artwork present and absent")
+      if attackBox ~= nil then
+        H.check(attackBox.w <= 10 and attackBox.h <= 10,
+                "anim-attack-localised: the changed region is " ..
+                attackBox.w .. "x" .. attackBox.h .. " tiles")
+        H.meta("attack_box", attackBox.w .. "x" .. attackBox.h)
+      end
+    end
+    H.meta("attack_absences", attackAbsences)
+  end
+
+  -- ================= NOTHING IS LEFT BEHIND AFTER THE ACTION =============
+  for _ = 1, BT_ANIM_FRAMES * 3 do
+    H.wait(1)
+    if H.u8("act_stage") == 0 and H.u8("bt_timer") == 0 then break end
+  end
+  H.check(H.u8("anm_shake") == BT_NO_MARK,
+          "anim-nothing-hidden-after: anm_shake is " .. H.u8("anm_shake") ..
+          " once the action is over, so a creature is still erased -- " ..
+          "020-E.1 §4 forbids an unexplained graphic remaining")
+  H.check(H.u8("anm_eleft") == 0,
+          "anim-no-pass-after: a paint pass is still in progress")
+  H.screenshot("anim-settled")
+
+  -- The queue contract: the paint takes only frames nothing else queued, so
+  -- a text update can never lose a WHOLE-command refusal to it.
+  H.check(H.u8("wtext_refused") == 0,
+          "anim-no-text-refusal: wtext_refused is " ..
+          H.u8("wtext_refused") .. "; the enemy paint cost a text update " ..
+          "its place in the frame budget")
+  H.check(H.u8("str_overflow") == 0,
+          "anim-no-queue-overflow: str_overflow is " .. H.u8("str_overflow"))
+
+  H.meta("reaction_steps_captured", reactionSteps)
+  H.meta("attack_steps_captured", attackSteps)
+end)
