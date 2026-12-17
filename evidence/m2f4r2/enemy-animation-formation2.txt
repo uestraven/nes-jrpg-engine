@@ -1,0 +1,27 @@
+environment 0, formation 2, 1 enemies
+composited cells per enemy: [56]
+
+
+frames run: 1106, events observed: 10
+
+kind       enemy frames absences absent changes others mid-paint end
+reaction   0     19     1        11     4       0      2         C
+attack     0     47     3        8      12      0      6         C
+reaction   0     19     1        11     4       0      2         C
+reaction   0     19     1        11     4       0      2         C
+reaction   0     19     1        11     4       0      2         C
+attack     0     47     3        8      12      0      6         C
+reaction   0     19     1        11     4       0      2         C
+reaction   0     19     1        11     4       0      2         C
+reaction   0     19     1        11     4       0      2         C
+reaction   0     19     1        11     4       0      2         C
+
+attack: 2 observed, absences [3, 3], absent frames [8, 8]
+reaction: 8 observed, absences [1, 1, 1, 1, 1, 1, 1, 1], absent frames [11, 11, 11, 11, 11, 11, 11, 11]
+CADENCE: an attack shows [3] absences and a reaction [1]; absent frames per event [8] against [11]
+
+OTHER ENEMIES CHANGED: 0   (§4 requires 0)
+UNEXPECTED CELLS:      0   (a torn run; requires 0)
+MID-PAINT FRAMES:      28   (expected for the WARDEN and the COLOSSUS, which exceed the 84-byte budget)
+RESIDUE AFTER AN EVENT: 0 of 10 events ended with an enemy not fully composited   (requires 0)
+wtext_refused: 0   str_overflow: 0   (both require 0)

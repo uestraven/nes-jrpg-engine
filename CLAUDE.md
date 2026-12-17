@@ -1796,6 +1796,118 @@ not perform.** The summary line said nothing about rendering, which is why
 020-G §4's rule — read the per-control halves, not the summary — is what
 caught it.
 
+**OAM HOLDS THE PREVIOUS FRAME'S COMPOSITION, SO A SAMPLE TAKEN THE INSTANT A
+CONDITION BECOMES TRUE READS THE FRAME BEFORE IT.** 024-E-R2's impact flicker
+withholds a struck member's six sprites on alternate pairs of frames; a sprite
+count that tested the flicker's phase and read OAM immediately saw **6 where
+12 were expected, with the condition satisfied at the sample**. Wait for the
+reaction to be over outright and then advance two frames. Same class as the
+`ppubuf_len`-at-a-frame-boundary trap and the per-slot invariant that holds at
+the end of that slot's update.
+
+**A PER-ENEMY-CELL ORACLE IS BLIND TO A PAINTER THAT WRITES TO THE WRONG
+PLACE, AND A NEGATIVE CONTROL IS WHAT FOUND THAT.**
+`break_enemy_walker_scratch.py` clobbers the paint walker's offset; measured on
+the patched build, **0 cells changed inside the enemies and 8 changed outside
+them**, on a +33-stride diagonal — so every enemy's own cells were untouched
+and therefore perfectly correct, and both per-cell oracles passed completely.
+`test_nothing_outside_the_enemies_own_cells_is_ever_written` is the
+complement, over the whole 32×18 battlefield, **and it asserts the inside
+count is non-zero** so it cannot pass on a build whose animation does nothing.
+When an oracle checks "the thing I expect to change changed correctly", ask
+what a write somewhere else would look like.
+
+**A CONTROL CAN GO STALE AGAINST A LATER FIX IN ITS OWN REVISION.**
+`break_enemy_no_restore.py` removed `bt_enemy_want`'s reaction-tail test, and
+the same revision then made the reaction's expiry release `bt_ehit` — after
+which the want falls through to the attack arm, returns NONE anyway, and
+nothing is broken. Re-run the controls after every later change in the same
+assignment, not only at the end.
+
+**`bt_actor` MEANS "WHICH NAME IS HIGHLIGHTED" AND `act_actor` MEANS "WHO IS
+ACTING", AND THEY ARE DELIBERATELY DIFFERENT NOW.** 024-E-R2 §A2 clears
+`bt_actor` to `CB_EMPTY` whenever a party actor does not own an INTERACTIVE
+turn, because §4.6 requires every selection indicator to disappear during
+playback. Three consumers were still reading it as "who is acting" — the pose
+sequencer, the compositor's displacement and a Mesen ownership check — and the
+acting member consequently **held one pose for a whole animation and never
+advanced**. Anything about the ARTWORK reads `act_actor`; only the highlight
+reads `bt_actor`. `CB_EMPTY` is not "a different actor" either: three test
+helpers waited for `bt_actor` to change and were satisfied the instant the
+animation began.
+
+**AND TESTING THE ACTOR EDGE BEFORE THE PHASE MAKES `bt_actor` OSCILLATE EVERY
+FRAME OF EVERY PLAYBACK.** With the edge first, a party actor owning the turn
+during ANIM wrote `bt_actor` and dirtied the names, then fell through to the
+refusal arm, where the clear wrote `CB_EMPTY` and dirtied them again:
+**84 queue bytes requested on 47 consecutive frames, and four of the status
+panel's eight fields refused WHOLE at the outcome publication — 19 refusals in
+900 frames.** Test the phase first. I initially attributed those refusals to a
+pre-existing defect because disabling the enemy paint alone did not change the
+count, which left the real cause in place; **disable the thing you suspect AND
+the thing you just changed.**
+
+**ONE QUEUE PRODUCER PER FRAME, AND "AT MOST ONE PER FRAME" IS TRUE OF A CHAIN
+AND NOT OF A FRAME.** `battle_frame` may complete more than one logical
+iteration inside one video frame (EX11 measured 37 of 240 at two), so a second
+pass through `bt_update`'s text chain would add its command to the first's
+`ppubuf_len`. Both the text chain and the enemy paint gate on
+`ppubuf_len == 0`. **The paint's gate is defence in depth and its necessity is
+NOT demonstrated**: with it removed and the paint moved ahead of every text
+writer, `wtext_refused` stayed **0 across 10 enemy-animation events**, because
+a dirty bit raised by `bt_hurt_tick` or `cb_sync_actor` — both of which run
+after the chain — is serviced on the following frame.
+
+**AN ENEMY EFFECT CANNOT BE AN ATTRIBUTE TINT OR A CHR SWAP, AND BOTH WERE
+REJECTED ON MEASUREMENT.** A composited enemy's TRANSPARENT pixels are the
+battlefield's own and index the same four palette entries, so tinting the
+enemy's quadrants recolours the terrain inside its bounding box — 020-D's
+visible rectangle, which the Executive rejected once already. And composited
+patterns are deduped BY RESULTING PATTERN, so the four GRUBs of formation 0
+share theirs and a flashed CHR bank flashes all four. What is left is writing
+the enemy's own cells, and the measured cost against the 84-byte budget is
+GRUB 23–26 to blank and 30 to repaint, CRAWLER 48 and 55, **WARDEN 68 and 92,
+COLOSSUS 111 and 134** — so the two large creatures need more than one frame
+and the paint RESUMES. Both are single-enemy formations, so a partially
+painted frame cannot disturb a neighbour by construction.
+
+**`anm_shake` IS A COMBATANT NAME AND MUST BE `CB_NO_MARK`, NOT ZERO — THE
+FOURTH TIME.** After `bt_mark` (020-E.2), `bt_ehit` (M2-D) and `mark_draw`,
+024-E-R2 gave `anm_shake` a reader: it names the one enemy whose composited
+tiles are BLANKED, so zero means "enemy 0 is hidden" and the first frame of a
+battle repaints a creature nothing had erased. **Any byte that names a
+combatant leaves `cb_initialize`'s zeroed group.**
+
+**`bt_ehit`'s LIFECYCLE WAS WRONG IN A WAY ONLY A CONSUMER COULD REVEAL.**
+M2-D recorded it as "a byte that already has the right lifecycle and needs
+only a consumer". It did not: `bt_hurt_tick` runs from `bt_anim_tick`'s
+NON-ANIM arm, so a reaction armed while damage applies expires during the
+READING HOLD — after the animation completion has already cleared the byte
+once — and it then kept naming the struck enemy until the end of the NEXT
+animation, which is the enemy's own turn. Measured: an enemy attack with
+`bt_ehit` reading 0 for all 48 frames of its playback and **zero** absences.
+A write-only byte's lifecycle is an assumption until something reads it.
+
+**A WIPED PARTY IDLES FOREVER, BECAUSE VICTORY AND DEFEAT ARE DEFERRED.**
+Nothing heals the party and no defeat handling exists, so once every member is
+incapacitated the scheduler has no eligible party actor and a measurement loop
+presses nothing — one tool spent an hour of frame budget on an empty battle.
+Leaving and re-entering is the AUTHENTIC remedy: `init_party` reads the
+PERSISTENT `pty_*` state, which no battle writes back, so a fresh battle
+starts at full HP. **Report the re-entry count** — a run that spent itself
+restarting is a different result from one that did not.
+
+**THE WEAK POSE IS THE IDLE POSE TRANSLATED DOWN THREE ROWS, AND THAT IS AN
+ARTWORK FINDING RATHER THAN A RUNTIME ONE.** `bt_pose_rest` selects it
+correctly — six of six checks, including that HP at exactly `floor(max/4)`
+counts as weak and that KO takes precedence — but at native resolution WEAK
+differs from the nearer idle by 83 of 384 pixels against the breathing
+change's 42, and **shifting IDLE_A down three rows brings it to 57**. A
+translated sprite in a party that stands still looks like the character
+sitting lower, not like a character in trouble. Compare a pose against the
+BREATHING CHANGE as the yardstick, and test whether the difference is a
+translation before calling it a posture.
+
 ## 10a. Project scope, as revised after M1-D.0
 
 The owner has approved a revised NES scope:
