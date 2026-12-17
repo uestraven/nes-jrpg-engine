@@ -854,9 +854,7 @@ slot_loop:
         ldx tmp7
         jsr party_get
         bcs next_slot
-        lda #BT_PANEL_DIGITS
-        sta cnt1
-        jsr wtext_decr
+        jsr bt_figure_emit
 
 next_slot:
         inc tmp7
@@ -893,8 +891,28 @@ next_slot:
 .proc bt_name_emit
         jsr bt_highlight_on
         beq plain
-        lda tmp7
-        cmp bt_actor
+        ; ---- 024-E-R1 §4: WHOSE NAME LIGHTS UP ----
+        ; **DURING AN ENEMY ACTION IT IS THE TARGET, NOT THE STALE ACTOR.**
+        ; `cb_sync_actor` deliberately leaves `bt_actor` naming the last PARTY
+        ; actor while an enemy acts, so the highlight marked a member who was
+        ; doing nothing -- actively misleading, and part of why the Executive
+        ; could not tell who was being attacked.
+        ;
+        ; This is a SUBSTITUTION, not a second indicator: the same glyph set,
+        ; the same emitter, no new artwork and no new state. §4 asks that the
+        ; target be unmistakable and authorises reusing existing party target
+        ; indicators, and the highlighted name sits on the SAME ROW as the HP
+        ; figure that is now falling -- so the two answer "who" and "how much"
+        ; together.
+        ldx bt_actor
+        lda act_actor
+        sec
+        sbc #CB_ENEMY_BASE          ; one test covers CB_EMPTY and the party
+        cmp #CB_ENEMY_MAX
+        bcs own                     ; not a live enemy actor: the member
+        ldx act_target              ; an ENEMY is acting: mark its target
+own:
+        cpx tmp7
         bne plain
         jmp wtext_write_alt
 plain:
@@ -909,19 +927,21 @@ plain:
 ; IS acting then, and it is the same member.
 ; -----------------------------------------------------------------------------
 .proc bt_highlight_on
+        ; **A RANGE, BECAUSE THE FOUR PHASES ARE CONTIGUOUS.** MENU 2,
+        ; SUBMENU 3, TARGET 4 and ANIM 5 are consecutive, so four compares
+        ; and four branches are one bounds test -- twelve bytes of bank 4
+        ; recovered, which is what paid for the target highlight below.
+        ; OFF 0, ENTER 1 and EXIT 6 all fall outside it, which is exactly the
+        ; set that must answer no.
         lda bt_phase
         cmp #BT_PHASE_MENU
-        beq yes
-        cmp #BT_PHASE_SUBMENU
-        beq yes
-        cmp #BT_PHASE_TARGET
-        beq yes
-        cmp #BT_PHASE_ANIM
-        beq yes
-        lda #0
-        rts
-yes:
+        bcc no
+        cmp #BT_PHASE_ANIM + 1
+        bcs no
         lda #1
+        rts
+no:
+        lda #0
         rts
 .endproc
 
@@ -1436,9 +1456,20 @@ t_done: rts
         sta tmp4
         lda cb_hp_hi, x
         sta tmp5
+        ; fall through to the shared four-digit emitter
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_figure_emit -- tmp4/tmp5 as a right-aligned four-digit panel figure.
+;
+; The HP and MP paths wrote this tail twice. One copy, and `wtext_decr` blanks
+; leading zeros with the font's space glyph while stopping one short of the
+; units place, so zero still shows a single 0 -- §2.
+; -----------------------------------------------------------------------------
+.proc bt_figure_emit
         lda #BT_PANEL_DIGITS
         sta cnt1
-        jmp wtext_decr              ; RIGHT ALIGNED, spaces not zeros -- §2
+        jmp wtext_decr
 .endproc
 
 .proc bt_names_draw
@@ -2389,8 +2420,7 @@ live_action:
         ; rather than in a second predicate that could disagree with this
         ; one. `bt_names_dirty` is the existing signal and the redraw now
         ; carries HP, so the cost is three bytes and no new state.
-        jsr bt_names_dirty
-        ldx act_target              ; bt_names_dirty does not promise X
+        jsr bt_names_dirty          ; it touches only A and bt_flags
 done:
         rts
 .endproc
@@ -2473,18 +2503,23 @@ breathe:
         ; the approved artwork unreachable even by an authoritative outcome
         ; producer -- the opposite of deferring its activation. Out of the set,
         ; a written victory is HELD, like every other pose nothing derives.
+        ; **TWO RANGE TESTS, NOT FOUR COMPARES.** The refresh set is
+        ; {IDLE_A 0, IDLE_B 1, WEAK 7, KO 8} and its complement is
+        ; {WALK 2 .. HURT 6} and {VICTORY 9} -- so "below WALK" catches the
+        ; idles, "below WEAK" rejects everything mid-action, and "at or above
+        ; VICTORY" rejects the pose BPI-001-R2 took out of this set. Seven
+        ; bytes of bank 4 recovered, which §6 requires be found rather than
+        ; requested, and the SET IS UNCHANGED -- a reader can check that
+        ; against the four constants.
         ldx #0
 rest_loop:
         ldy bt_pose, x
-        cpy #BT_POSE_IDLE_A
-        beq refresh
-        cpy #BT_POSE_IDLE_B
-        beq refresh
+        cpy #BT_POSE_WALK
+        bcc refresh                 ; 0, 1: the two idles
         cpy #BT_POSE_WEAK
-        beq refresh
-        cpy #BT_POSE_KO
-        beq refresh
-        jmp rest_next
+        bcc rest_next               ; 2..6: mid-action, left alone
+        cpy #BT_POSE_VICTORY
+        bcs rest_next               ; 9: not derived since BPI-001-R2
 refresh:
         jsr bt_pose_rest
         sta bt_pose, x
@@ -2834,7 +2869,36 @@ next_member:
         ; only while something on the battlefield is being chosen.
         lda bt_phase
         cmp #BT_PHASE_TARGET
+        beq selecting
+        ; ---- 024-E-R1 §4: WHO IS ATTACKING ----
+        ; **THE EXECUTIVE COULD NOT TELL WHICH ENEMY WAS ACTING, BECAUSE
+        ; NOTHING ON THE BATTLEFIELD SAID SO.** Enemies are BACKGROUND tiles
+        ; with no poses, so an attacking one is visually identical to an idle
+        ; one; the only cues were a message with no attacker in it and the
+        ; target's flinch.
+        ;
+        ; §4 authorises reusing an existing targeting indicator, and this is
+        ; exactly that: the SAME cursor sprite, the same artwork, the same
+        ; palette, the same `bt_point_at` geometry -- pointed at the attacker
+        ; during its playback instead of at a chosen target during selection.
+        ; No new artwork, no new palette, no new CHR, no new RAM.
+        ;
+        ; It is drawn only while an ENEMY owns the action. A party member's
+        ; own playback already identifies its actor by the ready position and
+        ; the highlighted name, and §7 forbids a second persistent cursor.
+        cmp #BT_PHASE_ANIM
         bne no_cursor
+        lda act_actor
+        sec
+        sbc #CB_ENEMY_BASE
+        cmp #CB_ENEMY_MAX
+        bcs no_cursor               ; CB_EMPTY or a party actor: nothing
+        ; **`jsr`, NOT `jmp`.** Jumping here would skip the Resonance mark
+        ; below, which 020-E §8 requires survive every phase that hides a
+        ; cursor.
+        jsr bt_point_at_enemy
+        jmp no_cursor
+selecting:
 
         ; ALL-TARGET DRAWS ONE CURSOR PER ELIGIBLE TARGET -- §4.5 -- and
         ; single-target exactly one. Nothing marks an INELIGIBLE target, which
@@ -2902,6 +2966,7 @@ no_mark:
         bne on_party
 
         ; ---- an enemy: off its right edge, pointing left ----
+enemy_arm:
         lda tmp5
         jsr bt_enemy_cursor         ; tmp0/tmp1
         lda #BT_ICON_PALETTE
@@ -2934,6 +2999,15 @@ draw:
         sta tmp2
         jmp ms_draw_8x8
 .endproc
+
+; A = enemy index. Enters `bt_point_at`'s ENEMY arm directly, so the cursor
+; geometry has ONE definition rather than a copy for the attacker marker --
+; the second-copy shape this project has paid for four times.
+.proc bt_point_at_enemy
+        sta tmp5
+        jmp bt_point_at::enemy_arm
+.endproc
+
 
 ; -----------------------------------------------------------------------------
 ; bt_cursor_pos / bt_mark_pos -- tmp0/tmp1 = the indicator's screen position
