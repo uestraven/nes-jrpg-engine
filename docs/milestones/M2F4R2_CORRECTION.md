@@ -247,22 +247,63 @@ nothing had erased — the `bt_mark` sentinel hazard for the third time.
 
 ## 8. Negative controls
 
-Six new controls, all registered in `tools/run_m2f4_controls.py` and all
-anchor-checked from the gate by `HostPythonDriverControlAnchors`.
+Five controls, all registered in `tools/run_m2f4_controls.py` and all
+anchor-checked from the gate by `HostPythonDriverControlAnchors`. A sixth is
+**retired with a measured reason**.
 
 | key | patch | what it proves |
 |---|---|---|
 | `enemypaintall` | the animation paints the whole formation | stands for both rejected mechanisms: the observable is a neighbour changing, from a plausible implementation of the chosen one |
-| `enemynorestore` | a struck enemy is never repainted | the disappearance still happens, so every "did the artwork leave" oracle passes; only the residue test sees it |
-| `enemywalker` | the paint walker's offset is clobbered | **every state variable still transitions correctly** — only a per-CELL oracle sees terrain written down a +33-stride diagonal |
-| `enemypaintfirst` | the paint outranks the text | a menu row or a status field does not appear at all; `wtext_refused` is the oracle |
+| `enemynorestore` | a blanked enemy is never repainted | the disappearance still happens, so every "did the artwork leave" oracle passes; only the residue test sees it |
+| `enemywalker` | the paint walker's offset is clobbered | **every state variable still transitions correctly**, and so does every enemy's own artwork — see below |
 | `enemydefend` | DEFEND pulses like an attack | the §4 distinction, which needs a presentation oracle |
 | `enemyoscillate` | `bt_actor` oscillates during playback | **every ownership oracle passes on it**; the queue is what breaks |
 
-`enemywalker` is the sharpest: it restores the defect measurement actually
-found during implementation — the offset was held in `tmp6`/`tmp7` and
-`bt_scene_index` uses `tmp6` for its `env * BT_FORM_COUNT` product, so asking
-for the scene pointer destroyed the offset's low byte.
+### Three reported NOT PROVEN, and each was diagnosed before any oracle was touched
+
+**`enemywalker` FOUND AN ORACLE GAP, WHICH IS WHAT A CONTROL IS FOR.** It
+restores the scratch collision measurement actually found during
+implementation — the offset held in `tmp6`/`tmp7`, destroyed by
+`bt_scene_index`'s `env * BT_FORM_COUNT` product — and both of its original
+keys **passed completely**. Measured on the patched build:
+
+> **0 cells changed inside the enemies and 8 changed outside them**, on a
+> +33-stride diagonal.
+
+A painter that writes to the wrong *place* leaves every enemy's own cells
+untouched and therefore perfectly correct, so a per-enemy-cell oracle is blind
+to it by construction.
+`test_nothing_outside_the_enemies_own_cells_is_ever_written` is the
+complement — across the whole 32×18 battlefield, the only tiles that ever
+change are tiles some enemy owns — and it asserts the inside count is
+**non-zero** too, so it cannot pass on a build whose animation does nothing.
+The control now also names the disappearance test, which fails because the
+enemy never blanks at all.
+
+**`enemynorestore` WAS STALE AGAINST A LATER FIX IN THIS SAME REVISION.** Its
+first version removed `bt_enemy_want`'s reaction-tail test — and §6.3 then
+made the reaction's expiry release `bt_ehit`, so the want falls through to the
+attack arm, returns NONE anyway, and the enemy is repainted. Found by running
+it; retargeted at the restore arm itself.
+
+**`enemypaintfirst` IS RETIRED, AND THE REASON IS MEASURED.** The patch moves
+the paint ahead of every text writer and removes both empty-frame gates, so a
+30-byte paint should push a 66- or 84-byte text command past the budget and
+`stream_queue_bytes` should refuse it whole.
+
+> Measured on the patched build across **10 enemy-animation events**:
+> `wtext_refused` **0**, `str_overflow` **0**, and the cadences identical to
+> the shipped build's.
+
+The contention is not reachable: a dirty bit raised by `bt_hurt_tick` or
+`cb_sync_actor` — both of which run *after* the chain — is serviced on the
+following frame, and the paint's transitions land elsewhere. **The gate is
+retained as defence in depth with that reason recorded**, and the
+queue-contention class is covered by `enemyoscillate`, which does
+discriminate: 19 refusals in 900 frames with four panel fields refused whole.
+A control that quietly vanished from the driver would be indistinguishable
+from one nobody noticed was stale, so it is in the `RETIRED` table with its
+measurement.
 
 ---
 

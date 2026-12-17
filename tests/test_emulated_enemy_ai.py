@@ -886,3 +886,55 @@ class EmulatedEnemyArtwork(_Enemy):
                 set(self.states()), {"C"},
                 f"an action ended with the enemies showing "
                 f"{self.states()}")
+
+    def test_nothing_outside_the_enemies_own_cells_is_ever_written(self):
+        """**THE ORACLE GAP A NEGATIVE CONTROL FOUND, AND IT IS THE WHOLE
+        REASON THIS TEST EXISTS.**
+
+        Every other test in this class classifies an enemy's OWN cells, which
+        is blind to the one failure mode a resumable walker actually has: a
+        painter that writes to the WRONG PLACE leaves every enemy's cells
+        untouched and therefore perfectly correct. Measured on
+        `break_enemy_walker_scratch.py`, whose offset is clobbered by
+        `bt_scene_index`: **0 cells changed inside the enemies and 8 changed
+        outside them**, on the +33-stride diagonal `bt_formation`'s own
+        comment records for a different cause -- and both per-cell oracles
+        passed completely.
+
+        So the claim is the complement: across the whole 32x18 battlefield,
+        the only tiles that ever change are tiles some enemy owns.
+        """
+        owned = {(c, r) for c, r, _t in self.scene[(self.env, self.form)]}
+        self.assertTrue(owned, "the formation composites no cells at all")
+
+        def field():
+            return bytes(self.s.nes.ppu.vram_read(0x2000 + i)
+                         for i in range(18 * 32))
+
+        base = field()
+        strangers = set()
+        changed_inside = 0
+        for _ in range(4):
+            self.press_party_turn()
+            for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES):
+                self.s.nes.run_frames(1)
+                cur = field()
+                for j in range(18 * 32):
+                    if cur[j] != base[j]:
+                        cell = (j % 32, j // 32)
+                        if cell in owned:
+                            changed_inside += 1
+                        else:
+                            strangers.add(cell)
+                base = cur
+        self.assertEqual(
+            strangers, set(),
+            f"{len(strangers)} battlefield cells that belong to no enemy "
+            f"were written: {sorted(strangers)[:12]}")
+        # **AND THE COMPLEMENT MUST BE NON-EMPTY**, or this passes on a build
+        # whose animation does nothing at all -- which is exactly what the
+        # walker control produces.
+        self.assertGreater(
+            changed_inside, 0,
+            "no enemy cell changed in four actions, so the animation did not "
+            "run and this test proved nothing")

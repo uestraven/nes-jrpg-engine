@@ -137,10 +137,15 @@ CONTROLS = {
     # ---- 020-E.1 §4: no unexplained graphic may remain ----
     # The disappearance still happens, so every "did the artwork leave"
     # oracle passes. Only the residue test sees it.
+    # **RETARGETED AT THE RESTORE ARM ITSELF.** The first version removed
+    # `bt_enemy_want`'s reaction-tail test, and that STOPPED WORKING when
+    # §6.3 made the reaction's expiry release `bt_ehit`: the want then falls
+    # through to the attack arm and returns NONE anyway, so the enemy is
+    # repainted and nothing is broken. A control stale against a later fix in
+    # the same revision, found by running it.
     "enemynorestore": (
         "break_enemy_no_restore.py", "world",
-        [ai("test_every_enemy_is_composited_again_once_the_action_is_over"),
-         ai("test_the_struck_enemy_disappears_and_returns")],
+        [ai("test_every_enemy_is_composited_again_once_the_action_is_over")],
         [battle("EmulatedBattleInterface")],
     ),
     # ---- the scratch collision measurement found during implementation ----
@@ -149,20 +154,20 @@ CONTROLS = {
     # is refused. The walker simply starts two bytes into the triple and
     # writes battlefield tiles down a +33-stride diagonal. Only an oracle
     # that classifies each CELL against BOTH of its legitimate values sees it.
+    # **AND IT FOUND AN ORACLE GAP, WHICH IS WHAT CONTROLS ARE FOR.** The
+    # first two keys were `test_no_cell_ever_holds_an_unexpected_tile` and
+    # the residue test, and BOTH PASSED COMPLETELY -- because the defect
+    # writes to the wrong PLACE, so every enemy's own cells stay untouched
+    # and therefore perfectly correct. Measured on the patched build: **0
+    # cells changed inside the enemies and 8 changed outside them.** The
+    # keys are the two oracles that can see that: the whole-battlefield
+    # invariant added for it, and the disappearance test, which fails
+    # because the enemy never blanks at all.
     "enemywalker": (
         "break_enemy_walker_scratch.py", "world",
-        [ai("test_no_cell_ever_holds_an_unexpected_tile"),
-         ai("test_every_enemy_is_composited_again_once_the_action_is_over")],
+        [ai("test_nothing_outside_the_enemies_own_cells_is_ever_written"),
+         ai("test_the_struck_enemy_disappears_and_returns")],
         [battle("EmulatedBattleComposition")],
-    ),
-    # ---- the queue contract: the text has absolute priority ----
-    # `stream_queue_bytes` refuses a command WHOLE, so the consequence is a
-    # menu row or a status field that does not appear at all. The animation
-    # itself is unaffected and all of its claims still hold.
-    "enemypaintfirst": (
-        "break_enemy_paint_first.py", "world",
-        [ai("test_the_paint_never_costs_a_text_update_its_place")],
-        [ai("test_the_struck_enemy_disappears_and_returns")],
     ),
     # ---- §4: an enemy's DEFEND must be distinguishable ----
     "enemydefend": (
@@ -198,6 +203,24 @@ CONTROLS = {
 #: noticed was stale, so it is recorded here with what was measured and its
 #: first-sweep evidence stands.
 RETIRED = {
+    "enemypaintfirst": (
+        "break_enemy_paint_first.py",
+        "THE CONTENTION THE GATE PREVENTS IS NOT REACHABLE IN ANY MEASURED "
+        "WORKLOAD. The patch moves `bt_enemy_tick` ahead of every text writer "
+        "and removes both empty-frame gates, so a 30-byte paint precedes a "
+        "66-byte menu column or an 84-byte panel refresh -- and "
+        "`stream_queue_bytes` refuses a command WHOLE, so a menu row or a "
+        "status field should simply not appear. **Measured on the patched "
+        "build across 10 enemy-animation events: `wtext_refused` 0, "
+        "`str_overflow` 0, and the cadences identical to the shipped "
+        "build's.** The paint transitions and the dirty-bit services land on "
+        "different frames, because a flag raised by `bt_hurt_tick` or "
+        "`cb_sync_actor` -- both of which run AFTER the chain -- is serviced "
+        "on the following frame. The gate is RETAINED as defence in depth "
+        "with that reason recorded, and the queue-contention CLASS is "
+        "covered by `enemyoscillate`, which does discriminate: it produced "
+        "19 refusals in 900 frames and four panel fields refused whole."),
+
     "aidupeturn": (
         "break_ai_duplicate_turn.py",
         "DUPLICATE TURN CONSUMPTION IS PREVENTED AT THREE POINTS AND NO "
