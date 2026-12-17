@@ -452,13 +452,57 @@ message line reads `CRITICAL`.
 | COLOSSUS | 6 | 3% |
 
 **The production probability is NOT raised**, which §E forbids — so observing
-a 2–4% event costs run length, and the tool reports how many landed hits it
-actually obtained rather than arranging to obtain more. At these rates a few
-hundred landed hits is a **wide** binomial interval, and saying so is part of
-the result rather than a caveat on it. The eligibility claim is structural:
+a 2–4% event costs run length. The eligibility claim is structural:
 `AF_CRITICAL` is set in exactly one place, inside `do_crit`, which the stage
 machine reaches only from acceptance — a miss publishes `AF_MISSED` and never
 enters it.
+
+### 11.1 The measured frequency, authentically
+
+> **11 criticals in 355 landed hits — 3.10%**, across 400 completed actions,
+> 46,091 frames and 21 authentic re-entries. 95% interval ±1.80 →
+> **[1.30%, 4.90%]**, which brackets the 2–4% the authored luck predicts.
+
+| attacker | landed | missed | critical | observed | expected |
+|---|---|---|---|---|---|
+| party 0 ROWAN | 56 | 10 | 2 | 3.57% | 3% |
+| party 1 SABLE | 61 | 6 | 1 | 1.64% | 3% |
+| party 2 BRIAR | 57 | 7 | 2 | 3.51% | 2% |
+| party 3 WREN | 64 | 3 | 4 | 6.25% | 4% |
+| enemy 1 | 22 | 1 | 0 | 0.00% | 2–3% |
+| enemy 2 | 38 | 7 | 1 | 2.63% | 2–3% |
+| enemy 3 | 57 | 10 | 1 | 1.75% | 2–3% |
+
+**It reaches the screen.** `CRITICAL` was read out of the **nametable** on 432
+frames, through the same encoder every other text oracle uses — a flag set and
+never rendered is the `BT_F_CURSOR` defect, so the oracle is the glyphs and
+not the flag. The critical damage values observed were 1, 4, 6, 10, 10, 13,
+13, 28, 28, 28, 28.
+
+### 11.2 Two things the measurement had to learn first
+
+**A DEFEATED FORMATION STALLS THE BATTLE.** Victory is deferred, so when the
+last creature falls the scheduler has no eligible combatant — measured, 2,048
+of 4,000 frames with every enemy dead — and the first two runs spent their
+whole frame budget there, returning 19 actions in 60,000 frames. Detecting a
+defeated formation as well as a wiped party and re-entering authentically is
+what made the figure above possible.
+
+**AND IT ARRIVES QUICKLY BECAUSE WREN IS DELIBERATELY THE ROSTER'S OUTLIER** —
+level 9, 999 HP, attack 40, authored that way so the engine's 16-bit HP and MP
+fields are exercised by real content — so one blow removes an 18-HP GRUB. It
+reads exactly like a leftover debugging value; the roster's own comment says
+it is not, which is why it was checked before being reported as a balance
+defect. **No balance parameter is touched.**
+
+**START IS IGNORED DURING PLAYBACK**, which is why the third attempt could not
+leave: `cb_diag_request` acts only while `bt_phase` is MENU. Measured both
+ways — pressed at phase 5, still in the battle 400 frames later; pressed from
+the settled command phase, exits cleanly, and re-entry restores a full
+formation and party HP of 48/34/60/999, confirming `init_party` reads the
+persistent `pty_*` state no battle writes back. The gesture has a documented
+phase and the tool was not observing it. `REVALIDATION.md` now tells the
+playtester both facts, so a won battle is not read as a hang.
 
 ---
 

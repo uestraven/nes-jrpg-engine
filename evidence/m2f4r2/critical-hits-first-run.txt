@@ -1,0 +1,43 @@
+======================================================================
+QUESTION 1 -- THE FORMULA AND ITS ELIGIBILITY  (source)
+======================================================================
+  OK   crit_chance reads the attacker's luck
+  OK   crit_chance divides it by four
+  OK   crit_chance adds CRIT_BASE
+  OK   crit_chance clamps to CRIT_CAP
+  OK   crit_chance saturates the add
+  OK   AF_CRITICAL is set in exactly one place (1)
+  OK   the sample uses crit_chance
+  OK   the draw is accounted in rng_calls
+
+THE INDEPENDENT EXPECTATION, from the AUTHORED luck:
+  party 0 ROWAN        luck   4 -> clamp(2 + 4>>2, 0, 25) = 3%
+  party 1 SABLE        luck   7 -> clamp(2 + 7>>2, 0, 25) = 3%
+  party 2 BRIAR        luck   3 -> clamp(2 + 3>>2, 0, 25) = 2%
+  party 3 WREN         luck   9 -> clamp(2 + 9>>2, 0, 25) = 4%
+  enemy GRUB           luck   3 -> clamp(2 + 3>>2, 0, 25) = 2%
+  enemy CRAWLER        luck   4 -> clamp(2 + 4>>2, 0, 25) = 3%
+  enemy WARDEN         luck   5 -> clamp(2 + 5>>2, 0, 25) = 3%
+  enemy COLOSSUS       luck   6 -> clamp(2 + 6>>2, 0, 25) = 3%
+
+======================================================================
+QUESTION 2-5 -- THE OBSERVED FREQUENCY, AUTHENTICALLY  (emulated)
+======================================================================
+frames run: 60000, actions completed: 19, battles re-entered after a party wipe: 0
+
+attacker      landed  missed  critical  observed  expected
+enemy 1            1       0         0     0.00%
+enemy 2            2       0         0     0.00%
+enemy 3            3       0         0     0.00%
+party 0            3       0         0     0.00%
+party 1            3       0         0     0.00%
+party 2            2       1         0     0.00%
+party 3            4       0         1    25.00%
+
+TOTAL: 1 criticals in 18 landed hits = 5.56%
+EXPECTED from the authored luck: between 2% and 4%
+  observed 5.56% +/- 10.58 (95%, normal approximation on 18 hits) -- **a few hundred hits is a WIDE interval at a 3% rate, and that is part of the result rather than a caveat on it**
+
+QUESTION 3 -- the CRITICAL message was read out of the NAMETABLE on 24 frames
+QUESTION 4 -- critical damage values observed: [28]
+
