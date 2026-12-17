@@ -47,7 +47,7 @@ def alive(s, slot):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--policy", choices=("attack", "defend", "item"),
+    ap.add_argument("--policy", choices=("attack", "defend", "item", "magic"),
                     default="item")
     ap.add_argument("--frames", type=int, default=40000)
     ap.add_argument("--rom", default=None)
@@ -150,7 +150,14 @@ def main():
                 # the taps were lost, the cursor never left ATTACK, and the
                 # party was attacking throughout. Reading the cursor makes the
                 # policy mean what it says.
-                want = 3 if a.policy == "defend" else 4   # DEFEND / ITEM
+                # **MAGIC IS THE TRUE "PASS" AND DEFEND IS NOT.** DEFEND
+                # halves incoming damage, which doubles the frames needed to
+                # reach WEAK and KO; MAGIC reaches `k_inert`, which commits
+                # and completes with no effect and no protection, so the
+                # party consumes its turns while taking full damage. ITEM was
+                # tried first and does not commit at all -- measured, 39,994
+                # presses across 40,000 frames with the round never leaving 1.
+                want = {"defend": 3, "item": 4, "magic": 1}[a.policy]
                 for _ in range(8):
                     if s.u8("bt_cmd") == want:
                         break
@@ -163,6 +170,22 @@ def main():
                 s.chord(support.BUTTON_A)
                 presses += 1
                 frames += 1
+                if a.policy == "magic":
+                    # MAGIC opens the ability list, then targeting: one A for
+                    # the ability, one for the target.
+                    s.chord(support.BUTTON_A)
+                    s.chord(support.BUTTON_A)
+                    presses += 2
+                    frames += 2
+            # **THE CENSUS MUST SEE AN ACTION THAT COMPLETED INSIDE THE
+            # BURST.** Setting prev_stage from the post-press value hid every
+            # 0 -> REQ transition that happened during the presses: the first
+            # run reported "party 0 actions committed" while the party was
+            # demonstrably attacking, because the edge fell between samples.
+            k = s.u8("act_kind")
+            if s.u8("act_stage"):
+                chosen[("party", k)] = chosen.get(("party", k), 0) + 1
+                party_commits += 1
             prev_actor, prev_stage = actor, s.u8("act_stage")
             continue
 

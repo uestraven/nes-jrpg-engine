@@ -1,0 +1,60 @@
+party HP at entry: [48, 34, 60, 999]
+enemy AI classes:  [1, 1, 1, 1]   (0 passive, 1 aggressive, 2 caster, 3 support)
+
+===== enemy turn 1: slot 6, round 1, 103 frames =====
+ stg kind     tgt  aflg  cmt  wit phase    tmr  party HP        poses
+   0 ATTACK     4 $00     0  255 MENU       0  [48, 34, 60, 999]idle_a idle_a idle_a idle_a
+   1 ATTACK     2 $00     0  255 MENU       0  [48, 34, 60, 999]idle_a idle_a idle_a idle_a
+   2 ATTACK     2 $00     1  255 MENU       0  [48, 34, 60, 999]idle_a idle_a idle_a idle_a
+   3 ATTACK     2 $00     1  255 MENU       0  [48, 34, 60, 999]idle_b idle_b idle_b idle_b
+   4 ATTACK     2 $00     1  255 MENU       0  [48, 34, 60, 999]idle_b idle_b idle_b idle_b
+   5 ATTACK     2 $00     1  255 MENU       0  [48, 34, 60, 999]idle_b idle_b idle_b idle_b
+   7 ATTACK     2 $90     1  255 ANIM      48  [48, 34, 56, 999]idle_b idle_b idle_b idle_b
+   7 ATTACK     2 $90     1  255 ANIM      47  [48, 34, 56, 999]idle_b idle_b idle_b idle_b
+   7 ATTACK     2 $90     1  255 ANIM      45  [48, 34, 56, 999]idle_b idle_b idle_b idle_b
+   7 ATTACK     2 $90     1    6 MENU      48  [48, 34, 56, 999]idle_a idle_a idle_a idle_a
+   7 ATTACK     2 $10     1    6 MENU      47  [48, 34, 56, 999]idle_a idle_a idle_a idle_a
+   0 ATTACK     2 $00     0  255 MENU       0  [48, 34, 56, 999]idle_b idle_b idle_b idle_b
+
+===== enemy turn 2: slot 5, round 1, 103 frames =====
+ stg kind     tgt  aflg  cmt  wit phase    tmr  party HP        poses
+   0 ATTACK     5 $00     0  255 MENU       0  [48, 34, 56, 999]idle_a idle_a idle_a idle_a
+   1 ATTACK     0 $00     0  255 MENU       0  [48, 34, 56, 999]idle_a idle_a idle_a idle_a
+   2 ATTACK     0 $00     1  255 MENU       0  [48, 34, 56, 999]idle_a idle_a idle_a idle_a
+   3 ATTACK     0 $00     1  255 MENU       0  [48, 34, 56, 999]idle_a idle_a idle_a idle_a
+   4 ATTACK     0 $00     1  255 MENU       0  [48, 34, 56, 999]idle_a idle_a idle_a idle_a
+   5 ATTACK     0 $00     1  255 MENU       0  [48, 34, 56, 999]idle_a idle_a idle_a idle_a
+   7 ATTACK     0 $90     1  255 ANIM      48  [42, 34, 56, 999]idle_a idle_a idle_a idle_a
+   7 ATTACK     0 $90     1  255 ANIM      47  [42, 34, 56, 999]idle_a idle_a idle_a idle_a
+   7 ATTACK     0 $90     1  255 ANIM      45  [42, 34, 56, 999]idle_a idle_a idle_a idle_a
+   7 ATTACK     0 $90     1    5 MENU      48  [42, 34, 56, 999]idle_b idle_b idle_b idle_b
+   7 ATTACK     0 $10     1    5 MENU      47  [42, 34, 56, 999]idle_b idle_b idle_b idle_b
+   0 ATTACK     0 $00     0  255 MENU       0  [42, 34, 56, 999]idle_a idle_a idle_a idle_a
+
+===== enemy turn 3: slot 7, round 1, 103 frames =====
+ stg kind     tgt  aflg  cmt  wit phase    tmr  party HP        poses
+   0 ATTACK     0 $00     0  255 MENU       0  [42, 34, 56, 999]idle_a idle_a idle_a idle_a
+   1 ATTACK     3 $00     0  255 MENU       0  [42, 34, 56, 999]idle_a idle_a idle_a idle_a
+   2 ATTACK     3 $00     1  255 MENU       0  [42, 34, 56, 999]idle_a idle_a idle_a idle_a
+   3 ATTACK     3 $00     1  255 MENU       0  [42, 34, 56, 999]idle_b idle_b idle_b idle_b
+   4 ATTACK     3 $00     1  255 MENU       0  [42, 34, 56, 999]idle_b idle_b idle_b idle_b
+   5 ATTACK     3 $00     1  255 MENU       0  [42, 34, 56, 999]idle_b idle_b idle_b idle_b
+   7 ATTACK     3 $90     1  255 ANIM      48  [42, 34, 56, 998]idle_b idle_b idle_b idle_b
+   7 ATTACK     3 $90     1  255 ANIM      47  [42, 34, 56, 998]idle_b idle_b idle_b idle_b
+   7 ATTACK     3 $90     1  255 ANIM      45  [42, 34, 56, 998]idle_b idle_b idle_b idle_b
+   7 ATTACK     3 $90     1    7 MENU      48  [42, 34, 56, 998]idle_a idle_a idle_a idle_a
+   7 ATTACK     3 $10     1    7 MENU      47  [42, 34, 56, 998]idle_a idle_a idle_a idle_a
+   0 ATTACK     3 $00     0  255 MENU       0  [42, 34, 56, 998]idle_b idle_b idle_b idle_b
+
+---- §5.5, the nine steps ----
+  1. PASS  an enemy legitimately owns its turn                  slot 6, 3 enemy turn(s) observed
+  2. PASS  the AI selects an eligible action                    kinds published: ['ATTACK']
+  3. PASS  a valid party target is selected                     targets: [2] (all < 4)
+  4. PASS  the shared resolver accepts the action               act_committed reached 1
+  5. PASS  the action changes party HP by the accepted rules    [48, 34, 60, 999] -> [48, 34, 56, 999]
+  6. PASS  presentation receives the combat event               AF_APPLIED True, hurt pose seen True
+  7. PASS  playback and the reading hold complete               ANIM observed True, reading hold observed True
+  8. PASS  the action retires exactly once                      3 retirement(s) across 3 enemy turn(s)
+  9. PASS  the scheduler progresses or holds safely             rounds seen: [1]
+
+  RNG logical samples across turn 1: 3

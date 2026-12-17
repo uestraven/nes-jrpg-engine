@@ -1,0 +1,21 @@
+policy: defend
+party HP at entry:  [48, 34, 60, 999]
+enemy HP at entry:  [18, 18, 18, 18]
+enemy AI classes:   [1, 1, 1, 1]
+
+ran 6274 frames, 192 controller presses
+rounds reached:      [1, 2, 3, 4, 5, 6, 7, 8]
+actions committed:   party 0, enemy 20
+party HP at end:     [36, 25, 34, 996]
+enemy HP at end:     [0, 0, 0, 0]
+party alive at end:  [0, 1, 2, 3]
+
+---- presentation reached through GAMEPLAY ----
+  PC04 hurt  : [(0, 475), (1, 162), (2, 1002), (3, 578)]
+  PC06 weak  : {}
+  PC07 KO    : {}
+  PC10 independent states at end: [0, 0, 0, 0]
+
+  PC08 a KO'd member published as actor: NONE
+  C6 exhaustion: {'frame': 5374, 'side': 'enemies', 'party_live': 4, 'enemy_live': 0}
+     after it -- phase MENU, act_stage 0, act_actor 255, cb_turn $00
