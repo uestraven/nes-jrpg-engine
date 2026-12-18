@@ -967,6 +967,22 @@ class EmulatedEnemyArtworkWarden(EmulatedEnemyArtwork):
     #: change as an environment change.
     FORMATION = 2
 
+    def test_no_other_enemy_changes_while_one_reacts(self):
+        """**OVERRIDDEN TO ASSERT THE PREMISE RATHER THAN TO SKIP.**
+
+        The inherited test skips when a formation has no neighbour, which is
+        correct for it and is an UNEXPECTED SKIP in a gate run that requires
+        zero -- measured: 1,503 of 1,504 with this one skipped. THE WARDEN is
+        a single-enemy formation, so the neighbour claim is not merely
+        untested here, it is unrepresentable; asserting that is a fact about
+        the formation and costs no skip.
+        """
+        self.assertEqual(
+            self.enemies, 1,
+            f"THE WARDEN formation now carries {self.enemies} enemies, so the "
+            f"neighbour claim IS representable here and this override is "
+            f"hiding it -- inherit the real test instead")
+
     def setUp(self):
         super().setUp()
         for _ in range(8):
@@ -975,7 +991,8 @@ class EmulatedEnemyArtworkWarden(EmulatedEnemyArtwork):
             self.s.chord(support.BUTTON_B | support.BUTTON_SELECT)
             self.s.nes.run_frames(40)
         else:
-            self.skipTest("the formation gesture never reached the WARDEN")
+            self.fail("the formation gesture never reached THE WARDEN, so "
+                      "the thin-margin oracles did not run at all")
         sel = self.s.u8("bt_sel")
         self.env, self.form = sel & 0x0F, sel >> 4
         self.enemies = len(self.ranges[self.form])

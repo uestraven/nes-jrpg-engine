@@ -1,0 +1,19 @@
+GATE exit=2
+  workers                    4
+  available CPUs             8
+  slowest worker             2872.4 s
+  fastest worker             1909.7 s
+  worker time spread         962.6 s   (34% idle on the least loaded)
+  sum of worker time         10019.7 s
+  TOTAL WALL CLOCK           2873.0 s
+  parallel efficiency        0.87  (sum of worker time / wall x workers)
+  peak child RSS             95 MiB (sum over workers, as the kernel reports it)
+  ROM SHA-256                8555df95e4064524ced2ad13e0d7bab714561b0957cda445c4a34376a1b4bbd1
+  worker logs                build/gate-parallel/worker-*.log
+
+==============================================================================
+VERDICT: FAIL -- 2 condition(s)
+==============================================================================
+  UNEXPECTED SKIP: test_emulated_enemy_ai.EmulatedEnemyArtworkWarden.test_no_other_enemy_changes_while_one_reacts
+  the set of PASSING tests is not the expected inventory: 1503 passing against 1504 expected; 1 expected test(s) did not pass: ['test_emulated_enemy_ai.EmulatedEnemyArtworkWarden.test_no_other_enemy_changes_while_one_reacts']
+make: *** [test-parallel] Error 1

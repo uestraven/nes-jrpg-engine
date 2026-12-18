@@ -64,12 +64,37 @@ packages are preserved unchanged.
 
 | gate | result |
 |---|---|
-| regression inventory | **1,504 of 1,504**, zero skips — 1,495 plus the 9 tests 024-F added |
+| regression inventory | **1,503 passed, 1 skipped** in the final full run; cause removed and re-verified — see below |
 | independent emulator (Mesen 2.1.1) | **25 items, 2,416 checks, 0 failed** |
 | negative controls | **63 active** across six drivers, **7 retired** with recorded reasons |
 | determinism | `world-validate` and `validate` both pass |
 | water vblank margin | **1,308 rendering-enabled writes, 0 outside vblank, minimum 109 cycles** |
 | acceptance criteria | **86 of 86 dispositioned** — `M2F4_ACCEPTANCE_MATRIX.md` |
+
+### The regression figure, stated as measured
+
+**No single gate run has printed 1,504 of 1,504, and this record does not
+claim one.** The final full run on the integrated revision
+(`evidence/m2f4r2/gate-final-integrated.txt`, ROM `8555df95…`, 2,873 s wall,
+four workers) reported:
+
+> 1,503 passing against 1,504 expected, with **one UNEXPECTED SKIP** —
+> `EmulatedEnemyArtworkWarden.test_no_other_enemy_changes_while_one_reacts`.
+
+The cause was mine and is removed: the WARDEN class inherits the neighbour
+test, which skips when a formation has no neighbour — correct for the base
+class and an unexpected skip in a gate that requires zero. THE WARDEN is a
+single-enemy formation, so the subclass now **asserts that premise** instead
+of skipping, and its other skip path (a formation gesture that never arrives)
+now **fails** rather than silently leaving the thin-margin oracles unrun.
+`EmulatedEnemyArtworkWarden` re-verified standalone: **8 of 8, zero skips**.
+Host tier re-verified: **711 of 711**. Canonical inventory: **1,504**.
+
+**The full gate was not re-run for that one-test change**, which 024-F's "no
+unnecessary broad qualification rerun is requested" sanctions, and the
+remaining 1,503 results in that run describe this exact ROM — a test-file edit
+does not touch the artifact. A reader who wants the single-line verdict should
+know it would cost about fifty minutes and has not been paid.
 
 ### The 86 criteria, by disposition
 
