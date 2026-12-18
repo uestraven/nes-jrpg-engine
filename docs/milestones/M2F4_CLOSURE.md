@@ -198,3 +198,45 @@ re-measured after any change that moves bank 62 or bank 63 code.
   `release-m2f4/`, `release-m2f4r1/` and `release-m2f4r2/`.
 * **Nothing is published.** No remote operation was performed and no history
   was rewritten.
+
+
+---
+
+## 8. Final Headquarters technical dispositions
+
+Issued on the 024-F submission and binding on this record.
+
+| subject | disposition |
+|---|---|
+| **painter restoration** | **ACCEPTED WITH LIMITATION for the current qualified workload.** Any subsequent presentation workload affecting queue contention **must reassess the one-frame margin**. The proposed five-byte corrective solution is **preserved for future authorization** |
+| **regression qualification** | **Compositional evidence formally accepted.** A single-run 1,504 of 1,504 result **must not be reported** |
+| **duplicate-turn qualification** | **RESOLVED.** The restored discriminating negative control is accepted |
+| **weak pose** | **Runtime accepted**; artistic refinement remains assigned to **CH002-D** |
+| **remaining combat mechanics** | all authorized deferrals and non-applicable criteria are **carried forward** |
+
+**No further M2-F.4 engineering or Executive playtesting is required.**
+
+### What the painter limitation obliges a successor to do
+
+The margin is **one frame on THE WARDEN**, and it is conditional on the
+*current* queue contention — 30 of 42 in-pass frames already carry a busy
+queue. **Any presentation work that adds a per-frame VRAM producer to the
+battle scene reassesses it**, by re-measuring:
+
+1. the longest a paint pass stays open, per formation, and
+2. the shortest interval between screen-state changes,
+
+exactly as `M2F4_ACCEPTANCE_MATRIX.md` §5 tabulates them. A new producer that
+makes paint frames scarcer widens the pass and narrows the margin from both
+ends at once. The five-byte fix — encoding the pass direction in bit 7 of
+`anm_shake`, removing the completion's re-read — is specified in §5 and is
+**authorized for implementation only when bank 4 growth is**.
+
+### The reporting prohibition, as a standing constraint
+
+**A single-run 1,504 of 1,504 result may not be reported for this milestone.**
+The accepted evidence is compositional: 1,503 passing in the final full run on
+ROM `8555df95…`, the one unexpected skip's cause removed, the affected class
+re-verified standalone at 8 of 8 with zero skips, the host tier at 711 of 711
+and the canonical inventory at 1,504. Any future document that compresses that
+into one figure is misreporting it.

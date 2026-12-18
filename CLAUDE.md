@@ -1939,6 +1939,22 @@ must-fail key naming a test that exists only in the working tree reports
 `SELECTED NO TESTS -- STALE KEY`. Twice in 024-E-R2 and again in 024-F.
 Commit the oracle before running the control that needs it.
 
+**M2-F.4's REGRESSION RESULT IS COMPOSITIONAL AND A SINGLE-RUN 1,504 OF 1,504
+MAY NOT BE REPORTED.** Headquarters accepted the evidence as composed — 1,503
+passing in the final full run on ROM `8555df95…`, the one unexpected skip's
+cause removed, the affected class re-verified standalone at 8 of 8, the host
+tier at 711 of 711 and the canonical inventory at 1,504 — and explicitly
+prohibited compressing it into one figure. `M2F4_CLOSURE.md` §8 is the
+disposition.
+
+**AND THE PAINTER'S ONE-FRAME MARGIN IS ACCEPTED FOR THE CURRENT WORKLOAD
+ONLY.** Any presentation work that adds a per-frame VRAM producer to the
+battle scene must re-measure the longest paint pass per formation and the
+shortest interval between screen-state changes, because a new producer makes
+paint frames scarcer and narrows the margin from both ends at once. The
+five-byte fix is specified in `M2F4_ACCEPTANCE_MATRIX.md` §5 and is authorized
+for implementation only when bank 4 growth is.
+
 ## 10a. Project scope, as revised after M1-D.0
 
 The owner has approved a revised NES scope:
