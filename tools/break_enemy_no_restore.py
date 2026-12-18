@@ -21,15 +21,16 @@ import pathlib
 # once the reaction's expiry released `bt_ehit`: the want falls through to the
 # attack arm, returns NONE, and the enemy is repainted. This breaks the
 # repaint itself -- a blanked enemy is never restored, whatever the want says.
+# **RETARGETED BY 025-B's PAINTER SAFEGUARD**, which restructured the pass
+# start so the direction is CAPTURED in bit 7 of `anm_shake` rather than
+# re-read at completion. The arms are the same two and the DEFECT is
+# unchanged: a blanked enemy is never repainted.
 ANCHOR = """        ldx anm_shake
         inx
-        beq begin                   ; nothing is blanked: blank the wanted one
-        lda anm_shake               ; something is: repaint it first
-begin:  jsr bt_enemy_cells"""
+        bne repaint                 ; something is blanked: repaint it"""
 BROKEN = """        ldx anm_shake
         inx
-        bne done                    ; NC: a blanked enemy is never repainted
-        jsr bt_enemy_cells"""
+        bne done                    ; NC: a blanked enemy is never repainted"""
 
 p = pathlib.Path("src/world/battle.s")
 t = p.read_text()

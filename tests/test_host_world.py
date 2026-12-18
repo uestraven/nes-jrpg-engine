@@ -8690,7 +8690,12 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     BANK63_CEILING = 4310
     BANK63_TOTAL_AUTHORISED = 55
 
-    #: **THE RATIFIED BANK 4 CEILING, AND IT EQUALS THE OCCUPANCY.** 024-E-R2
+    #: **025 §15 RAISED IT TO 3,572 FOR THE PAINTER SAFEGUARD ALONE**, which
+    #: measured four bytes, taking bank 4 to 3,571. The purpose-specific
+    #: nature matters: the five bytes are not general headroom, and anything
+    #: else wanting bank 4 goes in 025-B's consolidated escalation.
+    #:
+    #: **THE RATIFIED BANK 4 CEILING, AND IT EQUALLED THE OCCUPANCY.** 024-E-R2
     #: measured 3,567 against a ~3,420 estimate, submitted the 147-byte
     #: overage with its measurement rather than absorbing it, and Headquarters
     #: ratified 3,567 as the revised ceiling. Bank 4 had no ceiling assertion
@@ -8698,7 +8703,7 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: tell an authorised figure from a drifting one. Now that the two are the
     #: same number, ANY further growth fails here, which is what a ratified
     #: ceiling is for.
-    BANK04_CEILING = 3567
+    BANK04_CEILING = 3572
 
     @classmethod
     def setUpClass(cls):
@@ -9179,20 +9184,34 @@ class HostBattleEnemyAnimation(unittest.TestCase):
                       "the text chain does not check the queue is empty; two "
                       "logical iterations in one frame would stack")
 
-    def test_the_paint_direction_is_derived_and_not_stored(self):
-        """One fact, so there is no second one to disagree with it.
+    def test_the_paint_direction_is_captured_in_one_byte_and_no_other(self):
+        """025 §15 inverted this test's premise, and the obligation survives.
 
-        `anm_shake` already says what the screen shows and a pass can only be
-        going the other way. A stored direction would have to survive a frame
-        boundary and could contradict it.
+        | field | |
+        |---|---|
+        | original requirement | one fact about the paint, so no second fact can disagree with it |
+        | original assertion | the direction is DERIVED from `anm_shake` being intact or not, and no `anm_dir`-style byte exists |
+        | defect | "intact or not" is only the direction while the DESIRED state has not changed since the pass began — a one-frame margin on THE WARDEN |
+        | authorized change | 025 §15, four bytes of bank 4 |
+        | replacement | the direction is CAPTURED in bit 7 of `anm_shake`, which still carries both which creature and which way |
+        | preserved obligation | **still one byte**, still no separate direction variable, and **no overlay byte was added** — §15 forbids one |
+
+        So the forbidden-name list is unchanged and the derivation assertion
+        becomes a capture assertion. What may never come back is a SECOND
+        place that holds the same fact.
         """
         run = self.code("bt_enemy_run")
-        self.assertIn("ldx anm_shake", run,
-                      "the painter does not derive its direction from what "
-                      "the screen shows")
-        for forbidden in ("anm_dir", "anm_mode", "bt_paint_mode"):
-            self.assertNotIn(forbidden, self.SRC.read_text(),
-                             f"{forbidden} is a stored paint direction")
+        self.assertIn("bit anm_shake", run,
+                      "the painter does not take its direction from the "
+                      "captured bit")
+        body = self.SRC.read_text()
+        for forbidden in ("anm_dir", "anm_mode", "bt_paint_mode", "anm_pass"):
+            self.assertNotIn(forbidden, body,
+                             f"{forbidden} is a second place holding the "
+                             f"paint direction")
+        # The capture and the read must be the same bit, stated as one claim.
+        self.assertIn("ora #$80", self.code("bt_enemy_tick"))
+        self.assertIn("bmi hidden", self.code("bt_enemy_tick"))
 
     def test_the_enemy_index_is_bounded_against_the_formation(self):
         """The `ent_def` authored-record hazard, for the range table.
@@ -9273,6 +9292,43 @@ class HostBattleEnemyAnimation(unittest.TestCase):
             hurt.count("sta bt_ehit"), 2,
             "the reaction must both NAME the struck enemy and RELEASE it at "
             "its own expiry; one write is half a lifecycle")
+
+    def test_the_painter_reads_its_own_pass_and_not_the_desired_state(self):
+        """Q04, and the claim is STRUCTURAL rather than statistical.
+
+        | field | |
+        |---|---|
+        | original requirement | a completed paint pass records which creature the screen now shows |
+        | original mechanism | re-read `bt_enemy_want` at completion and store it |
+        | defect | the want is MUTABLE: a pass open across a cadence flip records the wrong creature. Measured margin on THE WARDEN: **one frame**, with deferral routine at 30 of 42 in-pass frames |
+        | authorized change | 025 §15 — up to five bytes of bank 4, ceiling 3,572 |
+        | replacement | the direction is CAPTURED in bit 7 of `anm_shake` when the pass begins, and completion reads that |
+        | preserved obligation | one byte still carries both which creature and which way, and no overlay byte was added |
+
+        **A STATISTICAL ORACLE CANNOT CLOSE THIS AND DID NOT.** The hazard was
+        never observed in 184 passes, so no run distinguishes a safeguarded
+        build from an unsafeguarded one — which is why the acceptance rested
+        on an argument. The safeguard makes it UNREPRESENTABLE: if the
+        completion cannot read mutable state, it cannot read stale mutable
+        state. That is what this asserts.
+        """
+        tick = self.code("bt_enemy_tick")
+        self.assertNotIn(
+            "jsr bt_enemy_want", tick.split("paint:")[-1],
+            "the paint completion still re-reads the DESIRED state; the "
+            "whole safeguard is that it reads the pass's own direction")
+        self.assertIn(
+            "ora #$80", tick,
+            "no pass captures its direction, so the completion has nothing "
+            "to read but the want")
+        self.assertIn(
+            "bmi hidden", tick,
+            "the completion does not branch on the captured direction")
+        # And the painter itself must take its direction from the same bit.
+        self.assertIn(
+            "bit anm_shake", self.code("bt_enemy_run"),
+            "the painter derives its direction from something other than the "
+            "captured bit, so two facts can disagree again")
 
     def test_the_per_enemy_range_table_is_emitted_for_every_formation(self):
         """And the offsets must tile the triple list with no overlap.

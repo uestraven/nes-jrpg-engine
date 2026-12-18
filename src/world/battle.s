@@ -484,11 +484,17 @@ reject:
 ; -----------------------------------------------------------------------------
 ; bt_enemy_run -- queue ONE contiguous row-run of the enemy being painted.
 ;
-; The direction is NOT a parameter: `anm_shake` already says what the screen
-; shows, and the pass can only be going the other way. Intact means the pass
-; is blanking; a blanked enemy means it is being repainted. Deriving it means
-; there is no second fact to disagree with the first, and nothing extra has to
-; survive a frame boundary.
+; The direction is NOT a parameter: `anm_shake` CARRIES it in bit 7 -- set
+; while a blank pass is in flight, clear once that enemy is hidden and
+; whenever a repaint is in flight. One byte holds both which creature the pass
+; concerns and which way it is going, so nothing extra has to survive a frame
+; boundary and there is no second fact to disagree with the first.
+;
+; **025-B §15: THIS REPLACED A RE-READ OF `bt_enemy_want` AT COMPLETION.** The
+; old form derived the direction from "intact or not", which is correct only
+; while the desired state has not changed since the pass began -- a one-frame
+; margin on THE WARDEN, measured. Capturing it at the start removes the
+; dependency on mutable state entirely.
 ;
 ; Returns C SET when the queue refused the run -- NOTHING was painted and
 ; `anm_epos`/`anm_eleft` are unchanged, so the caller simply tries again on a
@@ -538,9 +544,9 @@ scanned:
         ; ---- row * 32 + col, which is BOTH the VRAM offset and the index
         ; into `bt_env_tiles_<env>`, so it is computed once ----
         jsr bt_cell_offset
-        ldx anm_shake
-        inx
-        bne restore                 ; an enemy is blanked: this is the repaint
+        bit anm_shake
+        bpl restore                 ; bit 7 clear: an enemy is blanked and
+                                    ; this pass is the repaint
 
         ; ---- blanking: the battlefield's own tiles, read in place ----
         jsr bt_env_tiles_ptr
@@ -681,10 +687,27 @@ done:   rts
         jsr bt_enemy_want
         cmp anm_shake
         beq done                    ; the screen already shows what is wanted
+        ; **THE DIRECTION IS CAPTURED AT PASS START, WHICH IS THE WHOLE
+        ; SAFEGUARD.** On a blank, `anm_shake` takes the wanted enemy with bit
+        ; 7 SET before the pass begins, so the completion below reads what
+        ; this pass IS rather than asking `bt_enemy_want` what is wanted NOW.
+        ; The two can differ when a pass stays open across a cadence flip, and
+        ; on THE WARDEN the margin for that was ONE FRAME.
+        ;
+        ; **ONE CALL SITE, NOT TWO.** The first draft gave each arm its own
+        ; `jsr bt_enemy_cells` / `bcs done` and cost six bytes for the
+        ; duplication alone; the index is masked back out instead, which is
+        ; two bytes and keeps the bound check in `bt_enemy_cells` seeing a
+        ; plain 0..3 as it requires.
         ldx anm_shake
         inx
-        beq begin                   ; nothing is blanked: blank the wanted one
-        lda anm_shake               ; something is: repaint it first
+        bne repaint                 ; something is blanked: repaint it
+        ora #$80                    ; a BLANK pass on the wanted enemy
+        sta anm_shake
+        and #<~$80                  ; the plain index for bt_enemy_cells
+        bpl begin                   ; always: bit 7 has just been cleared
+repaint:
+        lda anm_shake               ; 0..3, bit 7 already clear
 begin:  jsr bt_enemy_cells
         bcs done                    ; not a member of this formation
 paint:
@@ -693,31 +716,18 @@ paint:
         lda anm_eleft
         bne paint
         ; ---- the pass completed: record what the screen now shows ----
-        ; **`bt_enemy_want` IS RE-READ RATHER THAN CAPTURED, AND THE BOUND IS
-        ; REASONED RATHER THAN ENFORCED.** A blank pass finishes in one frame
-        ; for a GRUB or a CRAWLER and two for the WARDEN or the COLOSSUS,
-        ; while the attack cadence flips every four frames and a reaction's
-        ; absence lasts twelve -- so the want cannot change inside a pass at
-        ; the measured rates, and capturing it would cost an overlay byte for
-        ; a case nothing reaches.
-        ;
-        ; It is NOT unconditionally safe: the paint takes only frames on which
-        ; `ppubuf_len` is zero, so a long enough run of busy frames could
-        ; stretch a pass past a flip, and `anm_shake` would then name the
-        ; wrong creature -- the next pass would repaint an enemy that is
-        ; already intact (harmless, the write is idempotent) and leave the
-        ; blanked one erased until the next composition. **Measured: 0 residue
-        ; across all four formations and more than forty events**, which is
-        ; why this is recorded as a bound rather than spent on.
-        ldx anm_shake
-        inx
-        bne cleared                 ; a repaint finished: nothing is hidden
-        jsr bt_enemy_want           ; a blank finished: that enemy is
-        sta anm_shake               ; absent until the cadence flips back
-        rts
-cleared:
-        lda #BT_ENEMY_NONE
-        sta anm_shake
+        ; **READ FROM THE PASS, NOT FROM THE WANT.** 025-B's safeguard: bit 7
+        ; was set when this pass began, so completion needs no re-read and the
+        ; one-frame margin on THE WARDEN is gone rather than bounded.
+        ; ONE STORE, TWO OUTCOMES. Both arms end in `sta anm_shake`, so they
+        ; share it -- two bytes, which is the difference between this
+        ; safeguard fitting its authorization and not.
+        lda anm_shake
+        bmi hidden                  ; bit 7: the BLANK finished
+        lda #BT_ENEMY_NONE          ; the repaint finished: nothing is hidden
+        bne store                   ; always: BT_ENEMY_NONE is $FF
+hidden: and #<~$80                  ; that enemy is hidden; the pass is over
+store:  sta anm_shake
 done:   rts
 .endproc
 
