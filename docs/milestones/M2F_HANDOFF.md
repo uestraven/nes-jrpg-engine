@@ -1179,3 +1179,64 @@ numerical balance parameter is authorised, and **publication of any revision
 remains reserved to the Executive** — the gate is procedural, not technical,
 and `tools/check_publication_authorization.py` reports its state rather than
 granting it.
+
+---
+
+## 12. M2-F.4, closed by 024-F
+
+`M2F4_CLOSURE.md` is the closure record and `M2F4_ACCEPTANCE_MATRIX.md` the
+86-criterion disposition. What a successor inherits:
+
+### 12.1 What exists now that did not
+
+Enemy turns execute autonomously through the shared resolver — `cb_enemy_turn`,
+`ai_action` and `ai_target` in `src/world/combat_sched.s` (bank 5) — and the
+presentation reads: the acting enemy's own composited tiles pulse three times,
+a struck enemy's leave the screen once for twelve frames, a struck party
+member's sprites flicker, and the command prompt and name highlight follow the
+**scheduler's ownership verdict** rather than the phase or elapsed time.
+
+**`bt_actor` means "which name is highlighted" and `act_actor` means "who is
+acting".** Anything about the artwork reads `act_actor`; only the highlight
+reads `bt_actor`, which is `CB_EMPTY` whenever no party actor owns an
+interactive turn. Three consumers had the old meaning and the acting member
+consequently never posed or advanced.
+
+### 12.2 The resource position, and it is tighter than M2-F.3's
+
+| bank | occupancy | ceiling | free |
+|---|--:|--:|--:|
+| 4 | 3,567 | **3,567** | **0 authorized** |
+| 5 | 3,069 | 3,412 | 343 |
+| 6 | 3,435 | 3,440 | 5 |
+| 63 | 4,269 | 4,269 | **0 authorized** |
+
+**Two banks are now at their ceilings.** Bank 4 joined bank 63 there, and both
+are asserted from the gate. The combat overlay holds 238 of 288 with **50
+protected spare bytes that may not be drawn without a new ledger**. Permanent
+RAM is unchanged: draw 105 of 124, protected surplus 13, zero new bytes.
+
+### 12.3 The five-byte fix that is specified and not authorized
+
+The enemy painter re-reads `bt_enemy_want` at pass completion rather than
+capturing it, which leaves a **one-frame margin** on THE WARDEN. Encoding the
+pass direction in bit 7 of `anm_shake` removes the re-read and costs about
+five bytes of bank 4. `M2F4_ACCEPTANCE_MATRIX.md` §5 specifies it. It is not
+authorized and the hazard is covered by an oracle instead.
+
+### 12.4 What a combat successor must still not assume
+
+* **Victory and defeat do not exist.** A defeated formation or a wiped party
+  holds safely and forever; there is no resolution presentation and no reward.
+* **Enemies have no abilities, costs, healing or all-target actions.** AI06,
+  AI09 and AI14 are NOT APPLICABLE for that reason and become testable the
+  moment one is added.
+* **Two of the four behaviour classes are indistinguishable in effect** —
+  AGGRESSIVE and CASTER both select ATTACK.
+* **No numerical balance parameter is authorised**, including WREN's
+  deliberate outlier statistics.
+* **The weak pose's artwork is CH002-D's**, by Headquarters disposition. The
+  runtime selection is qualified and must be preserved: `HP ≤ floor(max/4)`
+  with KO taking precedence.
+* **Diagnostic controls are still mixed with gameplay controls.** The M2-E
+  obligation to separate them before a demo release is unmet.
