@@ -938,3 +938,122 @@ class EmulatedEnemyArtwork(_Enemy):
             changed_inside, 0,
             "no enemy cell changed in four actions, so the animation did not "
             "run and this test proved nothing")
+
+
+class EmulatedEnemyArtworkWarden(EmulatedEnemyArtwork):
+    """The SAME claims on THE WARDEN, which is the thin-margin case.
+
+    **024-F: THE PAINTER'S RESTORATION BOUNDARY IS BOUNDED BY ONE FRAME HERE,
+    AND THAT IS WHY THIS CLASS EXISTS.** `bt_enemy_tick` re-reads
+    `bt_enemy_want` when a pass completes rather than capturing it, so a pass
+    that stayed open across a cadence flip would record the wrong creature as
+    blanked. Measured per formation: the longest pass stays open across **1**
+    frame boundary for a GRUB or a CRAWLER and **2** for the WARDEN and the
+    COLOSSUS, against a shortest observed interval between screen-state
+    changes of **3** frames — so the WARDEN's margin is ONE frame, not the
+    comfortable gap 024-E-R2 §12a claimed.
+
+    Zero occurrences in 184 observed passes, and the consequence is bounded
+    and self-correcting within one cadence cycle. What closes the gap between
+    "never observed" and "cannot happen" is an oracle that runs the residue
+    and stranger-cell checks on the formation whose margin is smallest, which
+    is all this class does — it inherits every test and changes only the
+    formation.
+    """
+
+    #: THE WARDEN. Selected with the authentic B + SELECT gesture, not by
+    #: writing `bt_sel`: an instrumented selection that wrote the byte alone
+    #: would not raise BT_F_NEWFORM and the engine would read a formation
+    #: change as an environment change.
+    FORMATION = 2
+
+    def setUp(self):
+        super().setUp()
+        for _ in range(8):
+            if (self.s.u8("bt_sel") >> 4) == self.FORMATION:
+                break
+            self.s.chord(support.BUTTON_B | support.BUTTON_SELECT)
+            self.s.nes.run_frames(40)
+        else:
+            self.skipTest("the formation gesture never reached the WARDEN")
+        sel = self.s.u8("bt_sel")
+        self.env, self.form = sel & 0x0F, sel >> 4
+        self.enemies = len(self.ranges[self.form])
+
+
+class EmulatedEnemyDuplicateTurn(_Enemy):
+    """024-F: the duplicate-turn oracle limitation, RESOLVED.
+
+    **`test_an_enemy_turn_retires_exactly_once` COUNTS ACTED 0→1 TRANSITIONS,
+    SO A SECOND CONSUMPTION OF AN ALREADY-ACTED ACTOR IS INVISIBLE TO IT.**
+    M2-F.4 recorded that as a limitation and retired `aidupeturn` against it,
+    having measured all three of its candidate targets unreachable: the
+    `act_committed` guard (0 frames in 4,000 with an ACTIVE enemy turn,
+    `act_stage` zero and `act_committed` set), the `act_stage` guard
+    (`cb_schedule` routes to the resolver whenever `act_stage` is non-zero) and
+    `complete_turn`'s ACTED test (the success path writes CB_EMPTY first).
+
+    The limitation was in the ORACLE, not in the engine, and it is closed by
+    watching the right event. A duplicate turn is **a publication for an actor
+    whose ACTED bit is already set** — so this samples the 0 → non-zero
+    transition of `act_stage`, which is the publication itself, and checks the
+    actor's eligibility AT THAT MOMENT. A second consumption fails here
+    whether or not the ACTED bit transitions again, which is exactly what the
+    transition counter could not see.
+    """
+
+    def test_no_action_is_ever_published_for_an_already_acted_combatant(self):
+        """The event a transition counter cannot see.
+
+        Also asserts the publications were OBSERVED at all: a run in which
+        `act_stage` never left zero would satisfy every per-publication check
+        vacuously, which is the shape this project has catalogued nine times.
+        """
+        s = self.s
+        publications = 0
+        enemy_publications = 0
+        prev_stage = s.u8("act_stage")
+        for _ in range(4000):
+            if not self.confirm_if_waiting_or_run():
+                pass
+            stage = s.u8("act_stage")
+            if prev_stage == 0 and stage != 0:
+                publications += 1
+                actor = s.u8("act_actor")
+                self.assertNotEqual(
+                    actor, CB_EMPTY,
+                    "an action was published with no actor at all")
+                flags = s.u8("cb_flags", actor)
+                self.assertEqual(
+                    flags & CB_F_ACTED, 0,
+                    f"an action was published for combatant {actor} whose "
+                    f"ACTED bit is already set -- a duplicate turn, which "
+                    f"the ACTED transition counter cannot see")
+                self.assertTrue(
+                    bool(flags & CB_F_LIVE) and bool(flags & CB_F_ALIVE),
+                    f"an action was published for combatant {actor} with "
+                    f"flags {flags:#04x}, which is not eligible")
+                if actor >= CB_ENEMY_BASE:
+                    enemy_publications += 1
+            prev_stage = stage
+        self.assertGreater(
+            publications, 0,
+            "no action was ever published, so every per-publication check "
+            "above was vacuous")
+        self.assertGreater(
+            enemy_publications, 0,
+            f"{publications} actions were published and none belonged to an "
+            f"enemy, so this says nothing about ENEMY turn consumption")
+
+    def confirm_if_waiting_or_run(self):
+        """One authentic press when a party actor is waiting, else one frame."""
+        s = self.s
+        if (s.u8("act_actor") != CB_EMPTY
+                and s.u8("act_actor") < support.PTY_MAX
+                and s.u8("bt_phase") in (support.BT_PHASE["MENU"],
+                                         support.BT_PHASE["TARGET"])
+                and s.u8("bt_timer") == 0 and s.u8("act_stage") == 0):
+            self.press_party_turn()
+            return True
+        s.nes.run_frames(1)
+        return False

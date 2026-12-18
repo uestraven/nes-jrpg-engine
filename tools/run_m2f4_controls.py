@@ -56,6 +56,25 @@ def combat(key):
 # THE MUST-PASS HALF IS AS LOAD BEARING AS THE MUST-FAIL HALF. A control that
 # broke everything would prove only that the suite notices a broken build.
 CONTROLS = {
+    # ---- §10: duplicate turn consumption, RESTORED FROM RETIREMENT ----
+    # **THE ORACLE WAS THE PROBLEM, NOT THE REACHABILITY.** M2-F.4 measured
+    # all three of this control's candidate targets unreachable and retired
+    # it; those findings stand. What none of them addressed is that
+    # `test_an_enemy_turn_retires_exactly_once` counts ACTED 0 -> 1
+    # TRANSITIONS, so a second consumption of an already-ACTED actor was
+    # invisible to it whether or not one was reachable. 024-F closed that with
+    # an oracle that watches the PUBLICATION and checks eligibility at that
+    # moment, so the patch now targets the ONE place that decides eligibility
+    # -- `schedulable`'s ACTED test -- rather than the three that merely
+    # re-check it. The round still advances and the order is still internally
+    # consistent, which is why the counters do not see it.
+    "aidupeturn": (
+        "break_ai_duplicate_turn.py", "world",
+        [ai("test_no_action_is_ever_published_for_an_already_acted_"
+            "combatant")],
+        [ai("test_the_enemy_target_is_a_living_party_member"),
+         ai("test_an_enemy_turn_retires_exactly_once")],
+    ),
     # ---- §10: illegal target selection ----
     # The scan widens to CB_MAX, so an enemy may name its own side. **The
     # resolver REFUSES that**, so the defect produces a no-effect turn rather
@@ -221,27 +240,6 @@ RETIRED = {
         "covered by `enemyoscillate`, which does discriminate: it produced "
         "19 refusals in 900 frames and four panel fields refused whole."),
 
-    "aidupeturn": (
-        "break_ai_duplicate_turn.py",
-        "DUPLICATE TURN CONSUMPTION IS PREVENTED AT THREE POINTS AND NO "
-        "SINGLE-GUARD REMOVAL CAN BREACH IT. Three targets were tried and "
-        "each is unreachable by construction. (1) `cb_enemy_turn`'s "
-        "`act_committed` guard: measured on the shipped build across 4,000 "
-        "frames of real combat, ZERO frames with an enemy owning an ACTIVE "
-        "turn, `act_stage` zero and `act_committed` set. (2) Its `act_stage` "
-        "guard: `cb_schedule` routes to the RESOLVER whenever `act_stage` is "
-        "non-zero -- 023-C.2 increment B's 'resolution precedes scheduling, "
-        "delivered by ORDERING rather than by a flag' -- so the ACTIVE arm is "
-        "only ever entered with `act_stage` already zero. (3) "
-        "`complete_turn`'s ACTED test: the success path itself writes "
-        "CB_EMPTY to `act_actor`, so a second call returns at the very first "
-        "`cmp #CB_EMPTY`, and the ACTED test is guarded by the clear. "
-        "**AND THE ORACLE HAS A LIMITATION WORTH RECORDING**: "
-        "`test_an_enemy_turn_retires_exactly_once` counts ACTED 0->1 "
-        "TRANSITIONS, so a second consumption of an already-ACTED actor "
-        "would be invisible to it even if one were reachable. The §10 class "
-        "is covered instead by `aiplaceholder`, which breaks retirement "
-        "TIMING and does discriminate on all three of its keys."),
 }
 
 
