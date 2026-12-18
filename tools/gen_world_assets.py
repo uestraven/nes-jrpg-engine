@@ -2906,6 +2906,160 @@ def load_battle(root: pathlib.Path) -> dict:
     return b
 
 
+
+# ======================= M2-F.5: FUNCTIONAL ABILITIES ========================
+#: The closed set of eight statuses. **CLOSED**: 025 §8 forbids expanding it,
+#: and the packing in `cb_st_*` has room for these and nothing else.
+AB_STATUSES = ("none", "sleep", "paralysis", "confusion",
+               "haste", "slow", "poison", "silence", "blind")
+AB_KINDS = ("physical", "magical", "heal", "cleanse", "revive")
+AB_COSTS = ("free", "mp", "hp", "limited")
+AB_TARGETS = ("one_foe", "one_ally", "self", "all_foes", "all_allies",
+              "random", "ko_ally")
+#: Two reserved names the behaviour lists may use without an ability record:
+#: the ordinary attack and the guard the existing resolver already implements.
+AB_BUILTIN = ("ATTACK", "DEFEND")
+#: 025-A D2's bound. `range_reject` takes an EIGHT-BIT modulus and the runtime
+#: draws one sample over `sum(weight) * eligible_targets`, so the product must
+#: fit a byte with four combatants a side. Refused at BUILD time, which makes
+#: a biased modulus unrepresentable rather than runtime-checked.
+AB_MAX_TARGETS = 4
+
+
+def validate_abilities(b: dict) -> dict:
+    """FA09 and EA05: the ability and behaviour definitions, checked.
+
+    **EVERY REJECTION NAMES THE ABILITY**, because a build error that says
+    only "invalid ability" sends an author hunting through a list.
+    """
+    where = b["_path"]
+    abil = b.get("abilities") or []
+    if not abil:
+        return b
+    names = {}
+    for i, a in enumerate(abil):
+        n = a.get("name", "")
+        tag = f"{where}: ability {i} ({n or 'unnamed'})"
+        if not n or len(n) > 6:
+            raise AssetError(f"{tag}: the name must be 1-6 characters -- the "
+                             f"menu column's label width")
+        if any(not (32 <= ord(c) <= 94) for c in n):
+            raise AssetError(f"{tag}: the name leaves the font's ASCII 32-94 "
+                             f"repertoire")
+        if n in names:
+            raise AssetError(f"{tag}: duplicate of ability {names[n]}")
+        if n in AB_BUILTIN:
+            raise AssetError(f"{tag}: {n} is a built-in command and may not "
+                             f"also be an ability record")
+        names[n] = i
+        kind = a.get("kind")
+        if kind not in AB_KINDS:
+            raise AssetError(f"{tag}: kind {kind!r} is not one of {AB_KINDS}")
+        tmode = a.get("target")
+        if tmode not in AB_TARGETS:
+            raise AssetError(f"{tag}: target {tmode!r} is not one of "
+                             f"{AB_TARGETS}")
+        ck = a.get("cost", "free")
+        if ck not in AB_COSTS:
+            raise AssetError(f"{tag}: cost {ck!r} is not one of {AB_COSTS}")
+        amount = a.get("amount", 0)
+        if ck == "free":
+            if amount:
+                raise AssetError(f"{tag}: a free ability may not carry an "
+                                 f"amount ({amount})")
+        elif not 1 <= amount <= 255:
+            raise AssetError(f"{tag}: cost kind {ck} needs an amount of 1-255")
+        if ck == "limited":
+            if a.get("slot") not in (0, 1):
+                raise AssetError(f"{tag}: a limited-use ability needs slot 0 "
+                                 f"or 1 -- `cb_limit` holds two nibbles")
+            if not 1 <= amount <= 15:
+                raise AssetError(f"{tag}: limited-use charges are a NIBBLE, "
+                                 f"so 1-15; {amount} is unrepresentable")
+        elif "slot" in a:
+            raise AssetError(f"{tag}: slot is meaningful only for a "
+                             f"limited-use cost")
+        for f, lo, hi in (("power", 0, 255), ("flat", 0, 255),
+                          ("accuracy", 5, 100), ("hits", 1, 8),
+                          ("status_chance", 0, 100), ("status_dur", 0, 15)):
+            v = a.get(f)
+            if v is not None and not lo <= v <= hi:
+                raise AssetError(f"{tag}: {f} is {v}, outside {lo}-{hi}")
+        st = a.get("status", "none")
+        if st not in AB_STATUSES:
+            raise AssetError(f"{tag}: status {st!r} is not one of the closed "
+                             f"set {AB_STATUSES}")
+        if st != "none" and kind != "cleanse":
+            if not a.get("status_chance"):
+                raise AssetError(f"{tag}: applies {st} with no status_chance, "
+                                 f"so it could never land")
+            if not a.get("status_dur"):
+                raise AssetError(f"{tag}: applies {st} with no status_dur")
+        # ---- the kind/target agreements that would otherwise be silent ----
+        if kind == "revive" and tmode != "ko_ally":
+            raise AssetError(f"{tag}: a revival must target ko_ally")
+        if kind != "revive" and tmode == "ko_ally":
+            raise AssetError(f"{tag}: only a revival may target ko_ally -- "
+                             f"§5.3 forbids healing-induced revival, and this "
+                             f"is where that is made unrepresentable")
+        if kind == "cleanse" and st == "none":
+            raise AssetError(f"{tag}: a cleanse must name the status it "
+                             f"removes")
+        if kind == "heal" and tmode in ("one_foe", "all_foes", "random"):
+            raise AssetError(f"{tag}: a heal targets allies or self, not "
+                             f"{tmode}")
+        # ---- Resonance stays INERT, 025-A D3 ----
+        if a.get("mark") or a.get("mark_base"):
+            raise AssetError(f"{tag}: Resonance is excluded from M2-F.5 "
+                             f"(§21); the record's mark fields are emitted "
+                             f"inert and may not be authored")
+        el = a.get("element", "none")
+        if el not in b.get("elements", ["none"]):
+            raise AssetError(f"{tag}: element {el!r} is not one of the "
+                             f"authored elements")
+    b["_abil_index"] = names
+
+    # ---- behaviours ---------------------------------------------------
+    behav = b.get("behaviours") or {}
+    classes = ("aggressive", "passive", "caster", "support")
+    for cls in classes:
+        rules = behav.get(cls)
+        if not rules:
+            raise AssetError(f"{where}: behaviour class {cls!r} has no rules; "
+                             f"every class an enemy definition can name needs "
+                             f"a bounded fallback")
+        if len(rules) > 8:
+            raise AssetError(f"{where}: behaviour {cls!r} has {len(rules)} "
+                             f"rules and the list holds 8")
+        total = 0
+        for j, r in enumerate(rules):
+            an = r.get("ability")
+            w = r.get("weight", 0)
+            tag = f"{where}: behaviour {cls!r} rule {j} ({an})"
+            if not 1 <= w <= 63:
+                raise AssetError(f"{tag}: weight {w} is outside 1-63")
+            total += w
+            if an in AB_BUILTIN:
+                continue
+            if an not in names:
+                raise AssetError(f"{tag}: names no such ability")
+            a = abil[names[an]]
+            # **EA05: ENEMIES HAVE NO MP, SO AN MP COST IS A BUILD ERROR.**
+            if a.get("cost") == "mp":
+                raise AssetError(
+                    f"{tag}: ability {an} has an MP cost and ENEMIES HAVE NO "
+                    f"MP -- enemy costs must be free, HP or limited-use. "
+                    f"Unrepresentable rather than runtime-checked")
+        if total * AB_MAX_TARGETS > 255:
+            raise AssetError(
+                f"{where}: behaviour {cls!r} weights total {total}, and the "
+                f"runtime draws ONE sample over weight x targets -- "
+                f"{total} x {AB_MAX_TARGETS} = {total * AB_MAX_TARGETS} "
+                f"exceeds the 8-bit modulus `range_reject` takes. Reduce the "
+                f"weights; the DISTRIBUTION is what matters, not the scale")
+    return b
+
+
 def validate_battle(b: dict, root: pathlib.Path) -> dict:
     """Every check the runtime cannot make. Raises AssetError on bad content.
 
@@ -3801,6 +3955,73 @@ def emit_battle_inc(b: dict) -> str:
     L.append("bt_form_name_hi:")
     L.append("        .byte " + ", ".join(f">bt_form_name_{i}" for i in range(len(forms))))
 
+    # ==================== M2-F.5: ABILITIES, BEHAVIOURS, PROPERTIES =========
+    # **ONE TABLE PER FIELD, INDEXED BY ABILITY**, which is the convention the
+    # enemy definitions already use and for the same reason:
+    # `lda bt_abil_power, y` is ONE instruction, where a 16-byte record stride
+    # needs a shift or a pointer and the reader would pay it on every field.
+    # The total bytes are identical; the CODE is not.
+    abil = b.get("abilities") or []
+    if abil:
+        L.append("")
+        L.append("; ---- M2-F.5 ability definitions, one table per field ----")
+        L.append(f"BT_ABIL_COUNT         = {len(abil)}")
+        for name in ("ATTACK", "DEFEND"):
+            pass
+        for cname, cvals in (
+            ("bt_abil_kind", [AB_KINDS.index(a["kind"]) for a in abil]),
+            ("bt_abil_power", [a.get("power", 0) for a in abil]),
+            ("bt_abil_flat", [a.get("flat", 0) for a in abil]),
+            ("bt_abil_acc", [a.get("accuracy", 100) for a in abil]),
+            ("bt_abil_elem", [b["elements"].index(a.get("element", "none"))
+                              for a in abil]),
+            ("bt_abil_ckind", [AB_COSTS.index(a.get("cost", "free"))
+                               for a in abil]),
+            ("bt_abil_camt", [a.get("amount", 0) for a in abil]),
+            ("bt_abil_cslot", [a.get("slot", 0) for a in abil]),
+            ("bt_abil_tmode", [AB_TARGETS.index(a["target"]) for a in abil]),
+            ("bt_abil_hits", [a.get("hits", 1) for a in abil]),
+            ("bt_abil_sid", [AB_STATUSES.index(a.get("status", "none"))
+                             for a in abil]),
+            ("bt_abil_schance", [a.get("status_chance", 0) for a in abil]),
+            ("bt_abil_sdur", [a.get("status_dur", 0) for a in abil]),
+        ):
+            L.append(f"{cname}:")
+            L += byte_rows(cvals, 16)
+        # The labels, padded to the menu field so the reader needs no length.
+        L.append("bt_abil_name:")
+        for a in abil:
+            L.append(f'        .byte "{a["name"]:<6s}"')
+        L.append("")
+        L.append("; ---- M2-F.5 enemy behaviour rule lists ----")
+        classes = ("aggressive", "passive", "caster", "support")
+        L.append(f"BT_BEHAV_COUNT        = {len(classes)}")
+        L.append(f"BT_RULES_MAX          = 8")
+        idx = b.get("_abil_index", {})
+        for ci, cls in enumerate(classes):
+            rules = b["behaviours"][cls]
+            flat = []
+            for r in rules:
+                an = r["ability"]
+                # 254 = the built-in ATTACK, 253 = the built-in DEFEND, so a
+                # rule can name a command the resolver already implements
+                # without inventing an ability record for it.
+                aid = (254 if an == "ATTACK" else
+                       253 if an == "DEFEND" else idx[an])
+                flat += [r["weight"], aid]
+            L.append(f"; {cls}: {len(rules)} rules, weight total "
+                     f"{sum(r['weight'] for r in rules)}")
+            L.append(f"bt_behav_{ci}:")
+            L.append(f"        .byte {len(rules)}   ; rule count")
+            L += byte_rows(flat, 16)
+        L.append("bt_behav_lo:")
+        L.append("        .byte " + ", ".join(f"<bt_behav_{i}"
+                                              for i in range(len(classes))))
+        L.append("bt_behav_hi:")
+        L.append("        .byte " + ", ".join(f">bt_behav_{i}"
+                                              for i in range(len(classes))))
+        L.append("")
+
     # ======================= M2-F.1 §10: THE COMBAT DEFINITIONS =============
     # **IN BTRES, WHICH IS BANK 6, WHICH IS WINDOW B.** `cb_initialize` runs
     # from bank 5 in window A and reads these through window B, which
@@ -4194,7 +4415,7 @@ def main() -> int:
 
         # M2-D: the battle scene's resources. Also after the font, for the
         # same reason -- an environment or formation name is drawn with it.
-        battle = validate_battle(load_battle(root), root)
+        battle = validate_abilities(validate_battle(load_battle(root), root))
 
         chr_data = build_chr(ts, tiles, cfg["chr_rom_bytes"],
                              ss, sprite_frames, sprite_order, anim, font,
