@@ -99,16 +99,43 @@ end
 
 H.mode("authentic")
 
+--- The approved battle-entry gesture: SELECT and A on the SAME frame.
+-- **PRESSING THEM IN SEQUENCE DOES NOT WORK AND `H.press` IS NOT ENOUGH
+-- EITHER.** `input_poll` runs in the NMI, which is OFF through a forced-blank
+-- scene load, so `pad1` keeps its stale value across one -- and a press that
+-- waits only for `pad1` to be non-zero mistakes the stale value for its own.
+-- The wait here is for the pad to go non-zero and then to CLEAR, which is the
+-- same sequence `H.selectMap` uses and the reason it exists.
+local function enterGesture()
+  H.holdMany({ "select", "a" }, 1)
+  for _ = 1, 180 do
+    H.wait(1)
+    if H.u8("pad1") ~= 0 then break end
+  end
+  H.holdMany({}, 1)
+  for _ = 1, 180 do
+    H.wait(1)
+    if H.u8("pad1") == 0 then break end
+  end
+end
+
 H.run(function()
   -- ---- reach a battle and a party turn -----------------------------------
-  H.selectMap()
-  for _ = 1, 40 do
-    if H.u8("bt_phase") ~= BT_PHASE_OFF then break end
-    H.press("start")
-    H.wait(4)
+  enterGesture()
+  local opened = false
+  for _ = 1, 300 do
+    H.wait(1)
+    if H.u8("bt_phase") ~= BT_PHASE_OFF and H.u8("ppu_mask") ~= 0
+       and H.u8("fade_level") == 0 then
+      H.wait(6)
+      opened = true
+      break
+    end
   end
-  H.check(H.u8("bt_phase") ~= BT_PHASE_OFF,
-          "battle-entered: the battle scene never opened")
+  H.check(opened,
+          "battle-entered: the battle scene never opened (phase=" ..
+          H.u8("bt_phase") .. " mask=" .. H.u8("ppu_mask") ..
+          " fade=" .. H.u8("fade_level") .. ")")
   local owned = false
   for _ = 1, 900 do
     if partyActorOwnsTurn() and H.u8("bt_phase") == BT_PHASE_MENU then
@@ -260,6 +287,15 @@ H.run(function()
   -- clears the kind with the duration for exactly that reason. This is the
   -- invariant an authentic run CAN check: it needs no prepared status,
   -- because it must hold whether or not one was ever applied.
+  -- **ONLY WHILE A BATTLE OWNS THE OVERLAY.** The first run of this item
+  -- reported `cb_st_speed[4] = $01` as "a duration with no kind" -- and it is,
+  -- but outside a battle those 288 bytes are `attr_shadow` and friends, so the
+  -- byte was an ATTRIBUTE and not a status at all. The combat model only means
+  -- anything between `cb_initialize` and the scene return.
+  H.check(H.u8("bt_phase") ~= BT_PHASE_OFF,
+          "status-representable: the battle ended before the status bytes " ..
+          "were read, so they are exploration's attribute data and not a " ..
+          "combat model")
   for i = 0, CB_MAX - 1 do
     for _, name in ipairs({ "cb_st_incap", "cb_st_speed" }) do
       local b = H.u8(name, i)

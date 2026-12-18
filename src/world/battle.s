@@ -1542,11 +1542,55 @@ try_cursor:
 try_message:
         lda bt_flags
         and #BT_F_MSG
-        beq drawn
+        beq try_mp
         lda bt_flags
         and #<~BT_F_MSG
         sta bt_flags
+        ; ---- 025-C: AN OUTCOME MEANS A COST MAY HAVE BEEN PAID ----
+        ; **THE MP FIELD HAD NO PRODUCER AND WENT STALE THE MOMENT ABILITIES
+        ; ACQUIRED COSTS.** Measured by the `world-abilities` Mesen item, which
+        ; decodes the field out of the nametable: MP fell from 999 to 995 and
+        ; the panel rendered 999. That is 024-E-R1's defect reached from the
+        ; other side -- there it was HP, displayed from the persistent copy
+        ; through six damaging attacks.
+        ;
+        ; The outcome publication is the one event that follows every resolved
+        ; action, so it is where the refresh is requested.
+        lda #PTY_MAX
+        sta q_pending
         jsr bt_message_write
+        jmp drawn
+try_mp:
+        ; ---- ONE MP FIELD PER FRAME, COUNTED DOWN IN `q_pending` ----
+        ; **FOUR FIELDS IN ONE FRAME WOULD NOT FIT.** `bt_names_draw` already
+        ; spends the whole 84-byte budget on four names and four HP figures
+        ; (4 x (9 + 4) + 4 x (4 + 4) = 84, exactly), so four more 8-byte MP
+        ; fields would be refused WHOLE and the panel would silently keep the
+        ; old digits -- `stream_queue_bytes` refuses a command entire rather
+        ; than truncating it.
+        ;
+        ; **`q_pending` IS NOT A NEW ALLOCATION.** M2-F.1 declared five bytes
+        ; for a queued figure write and nothing ever used them --
+        ; `cb_initialize` zeroes them and that was the whole of their traffic.
+        ; It is inside the 246 bytes 025-B authorised, so this is a declared
+        ; byte finally doing its declared job rather than a draw against the
+        ; 42 protected spare. The countdown doubles as the slot index, so
+        ; `q_which` stays unused and no second byte is needed.
+        lda q_pending
+        beq drawn
+        sec
+        sbc #1
+        sta q_pending
+        sta tmp7                ; the slot this frame rewrites; `bt_status_row`
+        tax                     ;   reads it there, and `wtext` never touches
+        lda pty_id, x           ;   tmp7 -- it owns tmp0/tmp1 and cnt0/cnt1
+        cmp #PTY_EMPTY
+        beq drawn               ; an empty slot has no field to rewrite
+        jsr bt_status_row
+        lda #BT_PANEL_MP_COL
+        jsr wtext_cursor
+        ldx tmp7
+        jsr bt_mp_emit
 drawn:
         jsr bt_anim_tick
         ; ---- 024-E-R2 §B and §C2: the enemy's own artwork animates ----

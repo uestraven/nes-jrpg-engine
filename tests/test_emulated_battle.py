@@ -2540,10 +2540,15 @@ class EmulatedBattleVramBudget(_Battle):
         # and 66 + 84 would be 150, both against 84 -- and 024-E-R2 measured
         # what happens when two do land in one frame: four of the panel's
         # eight fields were refused WHOLE.
+        # **A FOURTH REQUIRED UPDATE SINCE 025-C, AND IT IS THE SMALLEST.**
+        # One MP field is `BT_PANEL_DIGITS + Q_CMD_HEADER` = 8 bytes, written
+        # on each of the four frames after an outcome. It is listed as an
+        # exact figure for the same reason the other three are: a bound would
+        # pass on a build that queued anything at all.
         self.assertIn(
-            peak_change, (29, 66, self.PANEL_BYTES),
+            peak_change, (8, 29, 66, self.PANEL_BYTES),
             f"an actor-publication frame asked for {peak_change} bytes; the "
-            f"required updates are 29 (the message line), "
+            f"required updates are 8 (one MP field), 29 (the message line), "
             f"{self.PANEL_BYTES} (four name-and-HP writes) and 66 (the menu "
             f"column), and two in one frame would exceed the 84-byte budget")
 
@@ -2553,9 +2558,19 @@ class EmulatedBattleVramBudget(_Battle):
         # a later frame -- measured, 30 bytes inside a window that had no
         # input at all. The window now opens once every redraw request has
         # been served.
+        # **025-C ADDED A FOURTH OUTSTANDING REQUEST AND IT IS NOT IN
+        # `bt_flags`.** The MP field had no producer until abilities acquired
+        # costs; the outcome publication now asks for it and ONE field is
+        # rewritten per frame, counted down in `q_pending`, because four more
+        # 8-byte fields on top of the 84-byte name-and-HP refresh would be
+        # refused whole. That countdown is a pending redraw by exactly the
+        # definition this comment gives, so the window waits for it too --
+        # which is an extension of the condition, not a relaxation of the
+        # assertion: the quiescent peak is still required to be exactly 0.
         for _ in range(240):
             if not (s.u8("bt_flags") & (support.BT_F_MSG | support.BT_F_NAMES
-                                        | support.BT_F_CURSOR)):
+                                        | support.BT_F_CURSOR)) \
+                    and s.u8("q_pending") == 0:
                 break
             s.nes.run_frames(1)
         else:
