@@ -1,0 +1,26 @@
+8555df95e4064524ced2ad13e0d7bab714561b0957cda445c4a34376a1b4bbd1  build/jrpg-engine-demo.nes
+WORLD-VALIDATE OK
+VALIDATE OK
+GATE exit=2
+  expected failures          0
+  unexpected successes       0
+  workers                    4
+  available CPUs             8
+  slowest worker             2329.9 s
+  fastest worker             1288.9 s
+  worker time spread         1041.0 s   (45% idle on the least loaded)
+  sum of worker time         7700.7 s
+  TOTAL WALL CLOCK           2330.3 s
+  parallel efficiency        0.83  (sum of worker time / wall x workers)
+  peak child RSS             93 MiB (sum over workers, as the kernel reports it)
+  ROM SHA-256                8555df95e4064524ced2ad13e0d7bab714561b0957cda445c4a34376a1b4bbd1
+  worker logs                build/gate-parallel/worker-*.log
+
+==============================================================================
+VERDICT: FAIL -- 4 condition(s)
+==============================================================================
+  worker 0 exited 1
+  worker 0 reported its own run unsuccessful
+  FAILURE: test_host_world.HostNegativeControlAnchors.test_every_control_applies_to_the_current_sources
+  the set of PASSING tests is not the expected inventory: 1494 passing against 1495 expected; 1 expected test(s) did not pass: ['test_host_world.HostNegativeControlAnchors.test_every_control_applies_to_the_current_sources']
+make: *** [test-parallel] Error 1

@@ -1,0 +1,17 @@
+==============================================================
+CONTROL: btcursor  (break_battle_cursor.py)
+==============================================================
+  built: sha256          : d322fddee43fb0a4170b8591cf34ae40d4f7d8871543c9cbae9d6e558477bad4
+  MUST FAIL  EmulatedBattleCommandCursor ... FAILED as required
+      Ran 9 tests in 37.943s
+      FAILED (failures=13)
+  MUST PASS  test_the_command_cursor_moves_and_wraps ... passed as required
+      Ran 1 test in 3.018s
+  MUST PASS  EmulatedBattleInterface ... passed as required
+      Ran 8 tests in 26.075s
+  MUST PASS  EmulatedBattleComposition ... passed as required
+      Ran 7 tests in 14.960s
+      prod (expected to differ) d322fddee43fb0a4170b8591cf34ae40d4f7d8871543c9cbae9d6e558477bad4  build/jrpg-engine-demo.nes
+  worktree kept at /tmp/farcall-control-btcursor
+
+logs in /tmp/farcall-controls
