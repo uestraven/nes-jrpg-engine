@@ -2,10 +2,15 @@
 """NEGATIVE CONTROL: stop counting the AI's logical sample.
 
 024 §10 requires discriminating incorrect RNG accounting and §5.4 preserves
-"completed logical-sample accounting". `ai_target` increments `rng_calls`
-exactly once per accepted draw, the same contract the resolver's own draws
-observe -- `range_reject` increments nothing, so a rejected draw and an
-exhausted budget both count zero. This removes the increment.
+"completed logical-sample accounting". **RETARGETED AT 025-C**: `ai_target`
+held the increment and is gone, and `ai_choose` now holds it -- where it counts
+ONE logical sample for BOTH the ability and the target decision, which is
+025-A D2's single-sample partition. The contract is unchanged:
+`range_reject` increments nothing, so a rejected draw and an exhausted budget
+both count zero. This removes the increment.
+
+The retarget makes the control STRICTER, because the one increment it deletes
+now accounts for two decisions rather than one.
 
 **THE DRAW STILL HAPPENS**, so the RNG state advances and target selection is
 unchanged: only the accounting is wrong. A test comparing enemy behaviour
@@ -22,11 +27,11 @@ RUN IN A THROWAWAY WORKTREE ONLY, through tools/isolated_build.sh.
 import pathlib
 import sys
 
-TARGET = pathlib.Path("src") / "world" / "combat_sched.s"
-ANCHOR = """        inc rng_calls
-        sta tmp7"""
+TARGET = pathlib.Path("src") / "world" / "combat_abil.s"
+ANCHOR = """        inc rng_calls               ; ONE logical sample, BOTH decisions
+        ldy cmb_prod + 3"""
 REPLACEMENT = """        ; CONTROL: the logical sample is not counted.
-        sta tmp7"""
+        ldy cmb_prod + 3"""
 
 
 def main():
@@ -39,7 +44,7 @@ def main():
               file=sys.stderr)
         return 1
     path.write_text(text.replace(ANCHOR, REPLACEMENT, 1))
-    print("negative control applied to src/world/combat_sched.s: the AI's "
+    print("negative control applied to src/world/combat_abil.s: the AI's "
           "logical sample is not counted")
     return 0
 

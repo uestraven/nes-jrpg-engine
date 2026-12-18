@@ -635,6 +635,20 @@ CRIT_CAP            = 25
 DMG_MAX             = 9999
 DMG_MIN             = 1
 
+; **THE TWO M2-F.5 STATUS CONSTANTS THAT CANNOT BE GAME CONTENT**, authorized
+; by Headquarters at the 025-B feasibility acceptance. 025-A D4 puts every
+; balance parameter the resource tree can carry in the resource tree; these two
+; cannot be carried there because the paths that read them have no ability
+; record in hand. The accuracy ladder applies Blind to an ORDINARY ATTACK,
+; which has no record at all, and Poison is charged at the ROUND BOUNDARY,
+; long after the ability that applied it has been forgotten.
+;
+; Every other balance figure in M2-F.5 -- power, flat amounts, accuracies,
+; costs, status chances and durations -- is authored in `battle.json` and
+; reaches the ROM as a generated table.
+BLIND_PENALTY       = 40        ; accuracy points, subtracted
+POISON_STEP         = 4         ; HP per round, floored at 1 HP
+
 .global cb_initialize
 ; 022-E.2: the bank-5 service entry, the bank-4 actor synchroniser, and the
 ; inherited names-redraw request the synchroniser publishes through.
@@ -721,21 +735,20 @@ BT_HURT_FRAMES      = 20
 ; bt_mark holds an enemy index, or this when no mark is shown.
 BT_NO_MARK          = $FF
 
-; The illustrative ability list. FOUR, which is a representative submenu
-; layout rather than an authored ability set -- a real list is
-; resource-defined and BATTLE_SYSTEM_DESIGN.md §2 marks it RESERVED.
+; How many rows the ability submenu holds. **IT IS NO LONGER AN ILLUSTRATIVE
+; COUNT**: 025-C made the list authored content, so this is the presentation's
+; capacity and the asset compiler's `AB_PER_CHARACTER` is the authoring bound.
+; A link-time assertion in `battle.s` holds the two equal, because they are two
+; statements of one fact and the generated one is where an author would change
+; it.
 BT_SUB_COUNT        = 4
-; **WHICH ABILITIES TARGET THE PARTY.** 020-E §4.4 and §7 need ally targeting
-; reachable by hand, and the illustrative list is where it comes from: the
-; first two abilities are offensive and target the enemy side, the rest are
-; restorative and target the party. Nothing executes an ability -- §12 -- so
-; this decides only who the cursor points at.
-BT_SUB_FIRST_ALLY   = 2
-; **ONE ILLUSTRATIVE ABILITY PROHIBITS GROUP TARGETING.** 020-E.1 §3 allows
-; the toggle only for abilities that support it, and §7 requires one that does
-; not be tested -- a list where every entry permitted it could not provide the
-; case. WARD, the last, is single-target only.
-BT_SUB_SINGLE_ONLY  = 3
+; **`BT_SUB_FIRST_ALLY` AND `BT_SUB_SINGLE_ONLY` ARE GONE.** They said that
+; submenu rows 2-3 target allies and that row 3 forbids group targeting --
+; POSITIONAL stand-ins for authored data that did not exist while nothing
+; executed an ability. The `target` field exists now, `bt_sub_publish` and
+; `bt_group_ok` read it, and a positional rule would have mis-targeted the
+; moment a character's list was reordered. Removed rather than deprecated: a
+; constant nothing reads is a constant someone will read again.
 
 ; Demonstration message ids, dense from 0 and indexing bt_msg_lo/hi.
 BT_MSG_CHOOSE       = 0

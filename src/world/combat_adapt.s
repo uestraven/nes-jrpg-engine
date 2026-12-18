@@ -20,6 +20,8 @@
 ; `bt_phase` all already exist.
 ; -----------------------------------------------------------------------------
         .include "world.inc"
+; 025-D: `SS_CONFUSION`, which the asset compiler emits.
+        .include "world_battle.inc"
 
 ; **`ST_SELECT` IS GONE WITH ITS ONLY USE.** 024-C1 removed the stage
 ; release from the enemy arm, so this file no longer names TURN_SELECT
@@ -101,6 +103,40 @@ ST_ACTIVE = $40
         bcc refuse
         cpx #BT_PHASE_ANIM
         bcs refuse              ; playback, entry, exit or maintenance
+        ; ---- 025-D ST06: CONFUSION TAKES THE TURN AWAY FROM THE PLAYER ----
+        ; **THIS IS WHERE CONFUSION LIVES, AND IT IS DELIBERATELY NOT IN
+        ; `schedulable`.** A confused combatant is still eligible -- it acts,
+        ; and blocking its turn would make it do nothing at all, which is Sleep
+        ; rather than Confusion. What it loses is OWNERSHIP: refusing here
+        ; means no command, submenu or targeting input reaches it, the
+        ; highlight clears, and `cb_enemy_turn` drives it autonomously through
+        ; the same `ai_choose` an enemy uses. Refusing WITHOUT that producer
+        ; would hang the round on a turn nobody could take, which is why the
+        ; two halves landed in one revision.
+        ;
+        ; **IT READS THE OVERLAY BYTE DIRECTLY, AND THE BANK BOUNDARY IS WHY.**
+        ; `status_confused_p` is the predicate and it is in BANK 5; this module
+        ; is BANK04, and invariant 11 forbids calling across. The state is RAM
+        ; -- `cb_st_incap` is an overlay alias -- so reading it here is sound,
+        ; but it IS a second reading of one predicate, the shape that produced
+        ; the palette-oracle and `tile_path` defects. Two things keep it
+        ; honest: both sites compare against the same GENERATED `SS_CONFUSION`,
+        ; and a host test asserts neither spells the nibble test another way.
+        ; **If a third reader appears, the answer is to publish the verdict,
+        ; not to copy the test again.**
+        ;
+        ; A flag published by bank 5 was the alternative and is wrong here:
+        ; bank 4 runs before bank 5 in `battle_frame`, so the player would own
+        ; a confused member for the one frame before the publication.
+        ;
+        ; X is the PHASE at this point, so the slot is reloaded; A is reloaded
+        ; afterwards because the nibble test destroys it.
+        ldx act_actor
+        lda cb_st_incap, x
+        and #$F0
+        cmp #SS_CONFUSION << 4
+        beq refuse
+        lda act_actor
         cmp bt_actor
         beq allow               ; unchanged: no redraw needed
         sta bt_actor

@@ -12,8 +12,14 @@ import pathlib
 import sys
 
 DEFAULT = 'src/world/combat_resolve.s'
-ANCHOR = '        cmp #BT_CMD_COUNT\n        bcs reject              ; an UNKNOWN kind is rejected outright\n        jmp k_inert             ; MAGIC/SKILL/ITEM/FLEE: inherited behaviour'
-REPLACE = '        cmp #BT_CMD_COUNT\n        bcs reject\n        ; DEFECT: unsupported kinds fall through to the attack path'
+# RE-ANCHORED AT 025-C: the branch goes through the `rej` trampoline and the
+# comment on the `jmp` changed, because MAGIC and SKILL no longer take
+# "inherited behaviour" -- they execute. The defect is unchanged: an
+# unsupported kind falls through to the attack path instead of being
+# refused, and it is STRICTER now, because the attack path it falls into
+# would resolve real damage for a command that has no target validation.
+ANCHOR = '        cmp #BT_CMD_COUNT\n        bcs rej                 ; an UNKNOWN kind is rejected outright\n        jmp k_inert             ; MAGIC/SKILL execute; ITEM/FLEE are inert'
+REPLACE = '        cmp #BT_CMD_COUNT\n        bcs rej\n        ; DEFECT: unsupported kinds fall through to the attack path'
 
 
 def main(argv):

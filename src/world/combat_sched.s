@@ -85,6 +85,12 @@ rng_nm1   = cmb_prod + 2
 ; the coherent read needs the counter bytes as a PAIR, not as two names.
 
         .import cb_resolve, cb_invalidate, cb_row_all
+; 025-C/D: the ability and status module, in this same bank. The scheduler
+; needs four of its routines -- the round-boundary lifecycle, the effective
+; agility, the turn-blocking predicate and the weighted enemy choice -- and
+; nothing else in it.
+        .import status_tick, status_poison, status_agi_scale
+        .import status_blocks_turn, status_confused_p, ai_choose
 
         .segment "BANK05"
 
@@ -205,6 +211,22 @@ begin:  inc cb_round
         sta cb_order, x
         dex
         bpl :-
+
+        ; ---- 025-D D1: THE STATUS LIFECYCLE, ONCE PER ROUND, IN ORDER ----
+        ; **DURATIONS TICK BEFORE POISON DAMAGES, AND BOTH BEFORE
+        ; INITIATIVE.** The addendum §2.6 makes once-per-round BINDING: a
+        ; per-turn tick makes a status's real length depend on turn order,
+        ; which the player cannot see. And the ORDER within the round matters
+        ; twice over -- a Poison expiring this round must not also damage, and
+        ; a Haste or Slow expiring this round must not scale the initiative
+        ; that is rolled immediately below.
+        ;
+        ; Poison cannot kill (`POISON_STEP` floors at 1 HP), so neither call
+        ; can change liveness and the `both_sides_live` verdict taken above
+        ; still holds when they return.
+        jsr status_tick
+        jsr status_poison
+
         lda #CB_EMPTY
         sta act_actor
         sta anm_subject
@@ -512,6 +534,17 @@ no:     clc
         lda cb_flags, x
         and #CB_F_REVIVED
         bne no
+        ; **SLEEP AND PARALYSIS PREVENT A TURN** -- 025-D ST02 and ST05. It
+        ; belongs in the ONE eligibility predicate rather than at each caller:
+        ; `do_select`, `cb_enemy_turn` and `do_validate` all consult this, and
+        ; a blocked combatant must be skipped by every one of them.
+        ;
+        ; **CONFUSION DELIBERATELY DOES NOT BLOCK.** It REDIRECTS, and keeping
+        ; a confused member out of the player's hands is an OWNERSHIP question
+        ; `cb_sync_actor` answers -- blocking the turn here would make a
+        ; confused combatant do nothing at all, which is not what ST06 says.
+        jsr status_blocks_turn
+        bcs no
         sec
         rts
 no:     clc
@@ -606,7 +639,12 @@ yes:    sec
 
 .proc init_one
         sta tmp0                ; roll
-        lda cb_eagi, x
+        ; **THE EFFECTIVE AGILITY, NOT THE BASE ONE** -- 025-D ST07/ST08.
+        ; `status_agi_scale` applies Haste and Slow and returns the figure;
+        ; `cb_eagi` is NOT mutated, because the effective statistic is DERIVED
+        ; and storing it would compound the scaling every round. Costs the same
+        ; three bytes the `lda cb_eagi, x` it replaces did.
+        jsr status_agi_scale
         sta tmp1
         lsr a
         cmp #4
@@ -996,8 +1034,21 @@ env_only:
         cmp #CB_EMPTY
         beq hold
         cmp #CB_ENEMY_BASE
-        bcc hold                ; a PARTY actor: the presentation owns it
+        bcs enemy
+        ; **A CONFUSED PARTY MEMBER IS DRIVEN FROM HERE** -- 025-D ST06. The
+        ; presentation owns a party actor, except where Confusion has taken it
+        ; away: `cb_sync_actor` refuses ownership of a confused member, so
+        ; nothing would otherwise publish an action for it and the round would
+        ; hang on a turn nobody could take. The autonomous path is the SAME one
+        ; an enemy takes -- one routine, so a confused member cannot act by a
+        ; rule no enemy follows.
         tax
+        jsr status_confused_p
+        bcc hold                ; not confused: the presentation owns it
+        jmp actionable
+enemy:
+        tax
+actionable:
         ; **STILL ACTIONABLE?** An enemy can be killed between publication and
         ; its own turn -- the party acts in between -- and a dead actor must
         ; not act. It is NOT retired here: `complete_turn` owns retirement and
@@ -1014,13 +1065,15 @@ env_only:
         lda act_committed
         bne hold
 
-        jsr ai_action           ; -> act_kind; preserves X
-        lda act_kind
-        cmp #BT_CMD_ATTACK
-        bne publish             ; DEFEND protects its own actor; no target
-        jsr ai_target           ; -> act_target, C set if one was found
-        bcc hold                ; no legal target, or the draw budget is spent
-publish:
+        ; **ONE CALL, AND ONE LOGICAL SAMPLE, FOR BOTH DECISIONS** -- 025-A
+        ; D2. `ai_choose` publishes `act_kind`, `act_target` and, for a real
+        ; ability, `act_ability`; it falls back to `ai_action`'s bounded
+        ; ATTACK-or-DEFEND when no behaviour rule is executable, so EA04's
+        ; "always resolves to an executable action" holds without a second
+        ; policy. C clear means no legal target or an exhausted draw budget,
+        ; both of which are holds rather than failures.
+        jsr ai_choose
+        bcc hold
         lda #ACT_STAGE_REQ
         sta act_stage
 hold:
@@ -1073,77 +1126,14 @@ guard:
 .endproc
 
 ; ===========================================================================
-; ai_target -- choose a living party member. -> act_target, C set on success.
-;
-; **COUNT, THEN DRAW, THEN WALK -- NOT DRAW-AND-RETRY.** §5.4 forbids an
-; unbounded random retry loop, and rejection sampling over slots is exactly
-; that: with one member alive of four, a naive draw-until-eligible can reject
-; arbitrarily many times. Counting first makes the draw's range the number of
-; ELIGIBLE targets, so every sample is usable and the cost is two bounded
-; scans and one `range_reject` regardless of how sparse the party is.
-;
-; §5.3's cases, each handled: presence and liveness by the flag test, which
-; is the same `LIVE | ALIVE` pair `schedulable` and `bt_target_ok` use;
-; SPARSE POPULATIONS because the walk counts eligible slots rather than
-; assuming they are contiguous -- the correction BPI-001-A made for the
-; player's pointer, applied on this side too; and NO LEGAL TARGET by
-; returning C clear, which holds the turn rather than publishing a request
-; the resolver would refuse.
-;
-; Clobbers A, X, Y, tmp6 and tmp7. `range_reject` destroys tmp0-tmp3, so
-; nothing may be kept there across the draw.
+; **`ai_target` IS GONE, AND THAT IS A SECOND COPY REMOVED RATHER THAN A
+; CAPABILITY LOST.** It counted the living party, drew over the count and
+; walked to the ordinal -- which is exactly what `ai_eligible_count` and
+; `ai_nth_eligible` do in `combat_abil.s`, except that those take their range
+; from the ACTOR's side and so serve a confused party member as well as an
+; enemy. Keeping both would have been the fifth same-shape defect in this
+; project, and the copy deciding an enemy's target would have been the one
+; nothing compared against the other. `ai_choose` publishes the target now;
+; the bounded ATTACK-or-DEFEND fallback is still `ai_action`, unchanged, which
+; `ai_fallback` calls when no behaviour rule is executable.
 ; ===========================================================================
-.proc ai_target
-        ldx #0
-        ldy #0
-count:
-        lda cb_flags, x
-        and #(CB_F_LIVE | CB_F_ALIVE)
-        cmp #(CB_F_LIVE | CB_F_ALIVE)
-        bne count_next
-        iny
-count_next:
-        inx
-        cpx #PTY_MAX
-        bcc count
-        cpy #0
-        beq none                ; the party is wiped: no legal target exists
-
-        tya
-        jsr range_reject
-        bcc none                ; the raw-draw budget is spent; retry later
-        ; **ACCOUNTING IS THE CALLER'S**, the same contract the resolver's
-        ; draws observe: `range_reject` increments nothing, so a rejected draw
-        ; and an exhausted budget both count zero and only a LOGICAL sample is
-        ; recorded here.
-        inc rng_calls
-        sta tmp7                ; 0 .. count-1, the eligible ordinal to take
-
-        ldx #0
-walk:
-        lda cb_flags, x
-        and #(CB_F_LIVE | CB_F_ALIVE)
-        cmp #(CB_F_LIVE | CB_F_ALIVE)
-        bne walk_next
-        lda tmp7
-        beq found
-        dec tmp7
-walk_next:
-        inx
-        cpx #PTY_MAX
-        bcc walk
-        ; UNREACHABLE: the count above found at least `tmp7 + 1` eligible
-        ; slots, so the walk cannot run out before reaching the ordinal. It
-        ; falls through to `none` rather than to `found` with X = PTY_MAX,
-        ; because publishing slot 4 would name an ENEMY as the target of an
-        ; enemy attack and the resolver's same-side check would refuse it --
-        ; a refusal is a correct outcome but a wrong reason, and holding the
-        ; turn is the honest answer to an impossible state.
-none:
-        clc
-        rts
-found:
-        stx act_target
-        sec
-        rts
-.endproc

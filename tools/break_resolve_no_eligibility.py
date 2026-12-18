@@ -12,7 +12,10 @@ import pathlib
 import sys
 
 DEFAULT = 'src/world/combat_resolve.s'
-ANCHOR = '        jsr schedulable         ; X = slot; C set iff eligible\n        bcc reject'
+# RE-ANCHORED AT 025-C: five early branches to `reject` went out of range
+# when the ability arm was added, so they go through a three-byte `rej`
+# trampoline. The test being removed is the same one.
+ANCHOR = '        jsr schedulable         ; X = slot; C set iff eligible\n        bcc rej'
 REPLACE = '        ; DEFECT: the inherited eligibility contract is not consulted'
 
 

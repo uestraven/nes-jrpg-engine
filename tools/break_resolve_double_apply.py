@@ -12,8 +12,13 @@ import pathlib
 import sys
 
 DEFAULT = 'src/world/combat_resolve.s'
-ANCHOR = '        jsr apply_hp\n        lda #1\n        sta act_entry_done'
-REPLACE = '        jsr apply_hp\n        jsr apply_hp            ; DEFECT: applied twice\n        lda #1\n        sta act_entry_done'
+# RE-ANCHORED AT 025-C: `do_apply` gained the four-way effect dispatch and
+# the status rider, so `apply_hp` is now followed by a jump to the shared
+# tail rather than by the latch. The DEFECT is unchanged -- the magnitude is
+# applied twice for one entry -- and it is still on the damage arm, which is
+# the arm `act_entry_done` guards.
+ANCHOR = '        jsr apply_hp\n        jmp secondary'
+REPLACE = '        jsr apply_hp\n        jsr apply_hp            ; DEFECT: applied twice\n        jmp secondary'
 
 
 def main(argv):

@@ -32,8 +32,18 @@
 ; -----------------------------------------------------------------------------
 
         .include "world.inc"
+; 025-C: the GENERATED ability enumerations -- `AK_*`, `CK_*`, `TM_*` and
+; `SS_*` come from the asset compiler's own tuples, so the index it writes
+; and the constant compared here cannot drift.
+        .include "world_battle.inc"
 
         .import cb_entry, complete_turn, schedulable, both_sides_live
+; 025-C/D: the ability pipeline, in this same bank.
+        .import abil_current, abil_affordable, abil_pay, abil_magnitude
+        .import abil_revive, abil_cleanse, status_apply, status_silenced_p
+        .import abil_scale
+        .import status_blind_penalty, tseq_build
+        .import bt_abil_kind, bt_abil_acc
         .import range_reject, xorshift32_c
         .import bt_party_back, bt_edef_hp_lo, bt_edef_hp_hi
         .import wtext_cursor, wtext_write, wtext_clear, wtext_decr
@@ -145,6 +155,15 @@ no_retry:
         ; branch needed it: the others are closer to the label.
         bcc idx_ok              ; covers CB_EMPTY ($FF) and 8..$FE at once
         jmp reject
+        ; **A NEAR TRAMPOLINE, BECAUSE 025-C's ABILITY ARM PUSHED `reject`
+        ; OUT OF REACH OF EVERY EARLY BRANCH.** The comment above records the
+        ; FIRST time this happened, when one branch needed inverting; the
+        ; ability path added enough between here and the label that five of
+        ; them went out of range at once. Inverting five tests would have cost
+        ; five `jmp`s and made each arm read backwards; one trampoline costs
+        ; three bytes and leaves every test reading the way it is meant to.
+        ; **It sits AFTER an unconditional `jmp`, so nothing falls into it.**
+rej:    jmp reject
 idx_ok:
         tax
 
@@ -152,11 +171,11 @@ idx_ok:
         lda cb_turn
         and #CB_STAGE_MASK
         cmp #CB_STAGE_ACTIVE
-        bne reject
+        bne rej
 
         ; ---- the complete inherited eligibility contract ----
         jsr schedulable         ; X = slot; C set iff eligible
-        bcc reject
+        bcc rej
 
         ; ---- the action kind decides what happens next ----
         lda act_kind
@@ -165,31 +184,31 @@ idx_ok:
         cmp #BT_CMD_DEFEND
         beq k_defend
         cmp #BT_CMD_COUNT
-        bcs reject              ; an UNKNOWN kind is rejected outright
-        jmp k_inert             ; MAGIC/SKILL/ITEM/FLEE: inherited behaviour
+        bcs rej                 ; an UNKNOWN kind is rejected outright
+        jmp k_inert             ; MAGIC/SKILL execute; ITEM/FLEE are inert
 
         ; ---------------------------------------------------------------
 k_attack:
         ; the target index, bounded before cb_flags is read
         lda act_target
         cmp #CB_MAX
-        bcs reject
+        bcs rej
         tay
 
         ; opposing sides, and present-and-alive
         lda cb_flags, y
         and #CB_F_LIVE
-        beq reject
+        beq rej
         lda cb_flags, y
         and #CB_F_ALIVE
-        beq reject
+        beq rej
         lda cb_flags, y
         and #CB_F_ENEMY
         sta tmp6
         lda cb_flags, x
         and #CB_F_ENEMY
         cmp tmp6
-        beq reject              ; SAME SIDE -- refused
+        beq rej                 ; SAME SIDE -- refused
 
         jsr commit
         ; build the one-entry sequence
@@ -238,11 +257,48 @@ k_defend:
 
         ; ---------------------------------------------------------------
 k_inert:
-        ; MAGIC, SKILL, ITEM and FLEE keep their AUTHORIZED demonstration
-        ; behaviour: a turn is consumed and a message is shown, and NO
-        ; gameplay state and NO combat RNG are touched. Collapsing them onto
-        ; the attack path is what NC-27 breaks.
+        ; ---- 025-C: MAGIC AND SKILL EXECUTE NOW; ITEM AND FLEE DO NOT ----
+        ; **THE THREE REFUSALS ARE CHECKED BEFORE COMMITMENT AND IN THIS
+        ; ORDER.** Silence first, because a silenced caster has not spent
+        ; anything and must not; affordability second, re-validated AT
+        ; commitment because §6 forbids caching a selection-time answer -- the
+        ; pool can change between the two; and a legal target last, because
+        ; `tseq_build` is the only thing that can say there is none.
+        ;
+        ; **A REFUSAL IS PRE-COMMIT AND COSTS NOTHING**: no deduction, no
+        ; draw, no turn consumed. An action with no legal target is the one
+        ; case that is POST-commit -- the cost is paid and the turn consumed,
+        ; which is the ratified no-refund policy, so it goes to READY rather
+        ; than to `reject`.
+        ;
+        ; X is the actor throughout: `do_validate` set it with `tax` and none
+        ; of these calls clobbers it. Y is reloaded before `tseq_build`
+        ; because `abil_pay` clobbers it.
+        jsr abil_current
+        bcc inert
+        jsr status_silenced_p
+        bcs refuse
+        jsr abil_affordable
+        bcc refuse
         jsr commit
+        ldy act_ability
+        ldx act_actor
+        jsr tseq_build
+        bcc ready               ; committed, but nothing legal to aim at
+        lda #0
+        sta act_hit_idx
+        lda #ACT_STAGE_ENTRY
+        sta act_stage
+        rts
+refuse:
+        jmp reject
+inert:
+        ; ITEM and FLEE keep their AUTHORIZED demonstration behaviour: a turn
+        ; is consumed and a message is shown, and NO gameplay state and NO
+        ; combat RNG are touched. Collapsing them onto the attack path is what
+        ; NC-27 breaks.
+        jsr commit
+ready:
         lda #ACT_STAGE_READY
         sta act_stage
         rts
@@ -273,6 +329,17 @@ reject:
 .proc commit
         lda act_cost_paid
         bne already
+        ; ---- 025-C CT02: AN ABILITY PAYS ITS AUTHORED COST, ONCE ----
+        ; `abil_pay` sets `act_cost_paid` itself and is a no-op on a second
+        ; call, so the latch stays in ONE code path with the deduction -- the
+        ; addendum §1.4 contract, unchanged. A multi-hit or group action
+        ; therefore pays once however many combatants it reaches. X is the
+        ; payer and `abil_pay` preserves it.
+        jsr abil_current
+        bcc no_ability
+        jsr abil_pay
+        jmp already
+no_ability:
         .ifdef ::RESOLVER_TEST_HOOKS
         ; **A TEST-ONLY COST INJECTION, AND IT IS WHY NC-A12 CAN SAY ANYTHING
         ; AT ALL.** Every authorized action is zero-cost, so a control that
@@ -479,8 +546,47 @@ suspend:
 
         ldx act_hit_idx
         lda act_tseq, x
-        tax
+        tax                     ; X = this entry's target, for every arm
+
+        ; ---- 025-C: WHICH EFFECT, FROM THE ABILITY'S KIND ----
+        ; **`apply_hp` IS STILL THE ONE DAMAGE PATH.** The three restorative
+        ; kinds do not route through it and it does not know about them: a
+        ; heal that reached `apply_hp` would subtract, and a cleanse has no
+        ; magnitude to subtract at all. Each arm is the routine that owns its
+        ; effect, and every one of them is reached only from here.
+        jsr abil_current
+        bcc hp_path
+        lda bt_abil_kind, y
+        cmp #AK_HEAL
+        beq heal
+        cmp #AK_REVIVE
+        beq revive
+        cmp #AK_CLEANSE
+        beq cleanse
+hp_path:
         jsr apply_hp
+        jmp secondary
+heal:
+        jsr cb_heal_hp          ; saturates at maximum; never revives
+        jmp secondary
+revive:
+        ldy act_ability
+        jsr abil_revive
+        jmp secondary
+cleanse:
+        ldy act_ability
+        jsr abil_cleanse
+secondary:
+        ; ---- 025-D: THE STATUS RIDER, ONCE PER ENTRY ----
+        ; **IT IS HERE AND NOT EARLIER, SO A MISS CANNOT APPLY A STATUS.**
+        ; `do_apply` returns at `finish` for a missed or negated entry before
+        ; reaching any of this, which is ST09: an ability's status lands only
+        ; where its hit landed. `status_apply` returns immediately for an
+        ; ability carrying none, so the call is unconditional.
+        jsr abil_current
+        bcc applied
+        jsr status_apply        ; X = the target, Y = the ability
+applied:
         lda #1
         sta act_entry_done
         lda act_flags
@@ -666,6 +772,19 @@ refuse:
 ; taken first, the MAGNITUDE is shifted, and the sign is reapplied.
 ; ---------------------------------------------------------------------------
 .proc acc_chance
+        ; ---- 025-C FA02: THE BASE IS THE ABILITY'S AUTHORED ACCURACY ----
+        ; `ACC_BASE` is the ORDINARY ATTACK's base and stays that; an ability
+        ; brings its own, so FLURRY's 80 and MEND's 100 are the figures the
+        ; agility differential moves around rather than 90 for everything. The
+        ; differential, the floor and the ceiling are unchanged -- D1 through
+        ; D3 are ratified and this changes only what they start from.
+        lda #ACC_BASE
+        sta tmp7
+        jsr abil_current
+        bcc base_set
+        lda bt_abil_acc, y
+        sta tmp7
+base_set:
         lda cb_eagi, x
         sta tmp6
         ldy act_hit_idx
@@ -683,7 +802,7 @@ refuse:
         lsr a
         lsr a                   ; magnitude / 4, truncating toward zero
         sta tmp6
-        lda #ACC_BASE
+        lda tmp7
         sec
         sbc tmp6
         bcs clamp               ; no underflow past zero
@@ -693,10 +812,24 @@ positive:
         lsr a
         lsr a
         clc
-        adc #ACC_BASE
+        adc tmp7
         bcc clamp
         lda #255                ; saturate before the ceiling clamp
 clamp:
+        ; ---- 025-D ST04: BLIND, SUBTRACTED BEFORE THE FLOOR ----
+        ; Before, so a blinded combatant still cannot fall below `ACC_FLOOR`:
+        ; the penalty reduces the chance, it does not create an impossible
+        ; action. X is still the actor -- nothing above it clobbers X -- and
+        ; the chance rides the stack across the call.
+        pha
+        jsr status_blind_penalty
+        sta tmp6
+        pla
+        sec
+        sbc tmp6
+        bcs not_negative
+        lda #0                  ; the floor below raises it to ACC_FLOOR
+not_negative:
         cmp #ACC_FLOOR
         bcs not_low
         lda #ACC_FLOOR
@@ -747,9 +880,63 @@ done:
 ; ---------------------------------------------------------------------------
 .proc damage
         ldx act_actor           ; X does not survive between invocations
+        ; ---- 025-C: AN ABILITY'S MAGNITUDE IS NOT THE MELEE PIPELINE'S ----
+        ; **MAGICAL DAMAGE REJOINS AT STEP 11 AND RESTORATIVE MAGNITUDE DOES
+        ; NOT REJOIN AT ALL.** Steps 7 and 8 are the ROW penalties, which §5.2
+        ; forbids a magical ability inheriting, so the magical path does not
+        ; contain them -- it is not a conditional around them. Steps 11 to 15
+        ; -- the critical multiplier, the DEFEND halving and the minimum of
+        ; one -- DO apply to magical damage, because those are properties of
+        ; being damaged rather than of being struck with a weapon.
+        ;
+        ; A HEAL, A CLEANSE AND A REVIVAL TAKE NONE OF IT. A critical heal is
+        ; not an authorized mechanic, DEFEND halving a heal would be absurd,
+        ; and a minimum of one would turn a zero-magnitude cleanse into a
+        ; one-point effect.
+        ;
+        ; A PHYSICAL skill -- LUNGE, FLURRY -- takes the melee pipeline
+        ; whole, including the row penalties, because it IS a weapon attack.
+        jsr abil_current
+        bcc physical
+        lda bt_abil_kind, y     ; Y is the ABILITY, which abil_current returns
+        pha                     ; the kind, across the magnitude computation
+        ldy act_hit_idx
+        lda act_tseq, y
+        tay                     ; Y is THIS ENTRY's target, not act_target --
+                                ; a group or multi-hit action walks a sequence
+        jsr abil_magnitude      ; -> cmb_prod; cmb_a+3 keeps the target
+        pla
+        cmp #AK_MAGICAL
+        beq magical
+        ; A heal, a cleanse and a revival: the magnitude IS the result, with
+        ; none of steps 11 to 15 applied. `cb_heal_hp` and `abil_revive` read
+        ; it out of act_dmg_* and report back through the same pair, which is
+        ; also how the outcome message learns the figure to print.
+        lda cmb_prod + 0
+        sta act_dmg_lo
+        lda cmb_prod + 1
+        sta act_dmg_hi
+        rts
+magical:
+        lda cmb_prod + 0
+        sta tmp6
+        ldy cmb_a + 3           ; the target again, for steps 13 and 14
+        jmp step11
+physical:
         ; ---- 1, 2: raw = eatk, already <= 255 so the 9999 clamp cannot bind
+        ; **A PHYSICAL SKILL SCALES THE SAME ATK BY ITS AUTHORED POWER** --
+        ; FA03. An ordinary attack is power 16, which is x1.0 and needs no
+        ; multiply at all, so this is the one place the two differ: LUNGE's 26
+        ; is x1.625 and FLURRY's 9 is x0.5625 per hit, of three.
         lda cb_eatk, x
         sta tmp6
+        jsr abil_current
+        bcc raw_set
+        lda cb_eatk, x
+        jsr abil_scale
+        lda cmb_prod + 0
+        sta tmp6
+raw_set:
         ; ---- 3: red = edef >> 1, truncating
         ldy act_hit_idx
         lda act_tseq, y
@@ -781,6 +968,7 @@ not_back_t:
         ; ---- 9: the element multiplier would go here; absent in M2-F.3
         ; ---- 10: the upper clamp; tmp6 <= 255 so it cannot bind
         ; ---- 11: the critical multiplier, x3/2, truncating. 16-BIT FROM HERE
+step11:
         lda tmp6
         sta act_dmg_lo
         lda #0

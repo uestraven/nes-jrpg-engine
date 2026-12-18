@@ -69,6 +69,16 @@
 ; THE DATA HALF, AND ONLY THIS MODULE MAY INCLUDE IT.
 .include "world_battle_data.inc"
 
+; **`bt_sub_string` COMPUTES `id * 7` AS `(id << 3) - id`**, so the stride is
+; baked into three instructions rather than read from the constant. Pin it:
+; change the generated stride and the link fails here, which is the signal to
+; change the arithmetic rather than to discover it as wrong labels.
+.assert BT_ABIL_NAME_STRIDE = 7, error, "bt_sub_string open-codes a stride of 7"
+; Two statements of one fact: the presentation's row count and the asset
+; compiler's authoring bound.
+.assert BT_SUB_COUNT = AB_PER_CHARACTER, error, "BT_SUB_COUNT must equal the compiler's AB_PER_CHARACTER"
+
+
 .export bt_load, bt_update, bt_fade_apply
 
 ; ---- nametable addresses, derived from the composition contract ----
@@ -1241,15 +1251,24 @@ slot_loop:
         ; battle does not change it.
         jsr bt_name_and_hp
 
-        ; ---- MP, from party state, which a battle does not change ----
+        ; ---- MP, FROM THE BATTLE-LOCAL POOL, FOR THE HP REASON ----
+        ; **THIS READ `party_get(PF_MP)` AND THE COMMENT SAID "which a battle
+        ; does not change".** That was true until 025-C gave abilities real MP
+        ; costs: `abil_pay` deducts from `cb_mp_*`, the battle-local copy
+        ; `init_party_mp` seeds from the persistent pool, and nothing writes
+        ; `pty_mp_*` during a battle. Reading the persistent field would have
+        ; shown the pre-battle figure for the whole fight -- the EXACT defect
+        ; 024-E-R1 found in the HP field, which the panel displayed unchanged
+        ; through six damaging attacks.
+        ;
+        ; The lesson generalises: **when a battle-local copy of a persistent
+        ; field appears, every display of that field is a candidate defect.**
+        ; This one was found by looking for it rather than by playing.
         jsr bt_status_row
         lda #BT_PANEL_MP_COL
         jsr wtext_cursor
-        lda #PF_MP
         ldx tmp7
-        jsr party_get
-        bcs next_slot
-        jsr bt_figure_emit
+        jsr bt_mp_emit
 
 next_slot:
         inc tmp7
@@ -1663,33 +1682,20 @@ store_sub:
 :       lda pad1_new
         and #PAD_A
         beq :+
-        ; **WHICH SIDE AN ABILITY TARGETS COMES FROM THE ABILITY.** 020-E §4.4
-        ; and §7 need ALLY targeting reachable by hand, and the illustrative
-        ; list is the natural place: the two offensive abilities target the
-        ; enemy side and the two restorative ones target the party. Nothing
-        ; here executes an ability -- §12 -- it chooses who it would be aimed
-        ; at.
-        lda bt_flags
-        and #<~BT_F_TSIDE
-        sta bt_flags
-        lda bt_sub
-        cmp #BT_SUB_FIRST_ALLY
-        bcc enemy_side
-        lda bt_flags
-        ora #BT_F_TSIDE
-        sta bt_flags
-enemy_side:
-        ; **AN ABILITY THAT PROHIBITS GROUP TARGETING MUST NOT INHERIT IT.**
-        ; BT_F_ALL is scene state and survives between abilities, so choosing
-        ; WARD after casting FLAME at every enemy entered targeting with four
-        ; cursors up and SELECT unable to turn them off -- measured, 4 of 1
-        ; expected. The flag is cleared unless this ability permits the mode.
-        jsr bt_group_ok
-        bcs keeps_all
-        lda bt_flags
-        and #<~BT_F_ALL
-        sta bt_flags
-keeps_all:
+        ; **WHICH SIDE AN ABILITY TARGETS COMES FROM THE ABILITY, AND SINCE
+        ; 025-C THAT MEANS ITS AUTHORED `target` FIELD.** `bt_sub_publish`
+        ; commits `act_ability` and derives the side and the group mode from
+        ; it, which replaces the positional `BT_SUB_FIRST_ALLY` rule M2-D used
+        ; while no ability existed to ask. The BT_F_ALL inheritance 020-E.1
+        ; measured is cleared there, unconditionally, for the same reason.
+        ;
+        ; **AN EMPTY ROW SELECTS NOTHING.** A character with fewer than four
+        ; abilities has blank rows, and pressing A on one must not enter
+        ; targeting with a stale `act_ability`.
+        jsr bt_sub_publish
+        bcs chosen
+        rts                         ; the press is consumed; the list stays up
+chosen:
         lda #BT_PHASE_TARGET
         sta bt_phase
         lda #0
@@ -1899,6 +1905,22 @@ t_done: rts
         lda cb_hp_hi, x
         sta tmp5
         ; fall through to the shared four-digit emitter
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_mp_emit -- the same, for MP. X = party slot.
+;
+; **A SEPARATE PROC RATHER THAN A PARAMETER**, because the two arrays are
+; different symbols and a shared routine would need a pointer or a flag to pick
+; between them -- more bytes than the four instructions it would save, and one
+; more place for the panel to display the wrong pool.
+; -----------------------------------------------------------------------------
+.proc bt_mp_emit
+        lda cb_mp_lo, x
+        sta tmp4
+        lda cb_mp_hi, x
+        sta tmp5
+        jmp bt_figure_emit
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -2128,6 +2150,11 @@ add_form:
 ; single-target-only -- §7 requires an ability that PROHIBITS group targeting
 ; to be tested, and a list where every entry permits it could not provide one.
 ; -----------------------------------------------------------------------------
+; **IT ASKS THE ABILITY, NOT THE ROW.** M2-D named one submenu row
+; `BT_SUB_SINGLE_ONLY`, which was a positional stand-in for authored data that
+; did not exist. The authored `target` field exists now, and only the two group
+; modes permit the toggle -- so a single-target ability cannot be switched to
+; all, and a group one can be switched back.
 .proc bt_group_ok
         lda bt_cmd
         cmp #BT_CMD_MAGIC
@@ -2137,13 +2164,19 @@ add_form:
         clc                         ; ATTACK and the direct commands
         rts
 ability:
-        lda bt_sub
-        cmp #BT_SUB_SINGLE_ONLY
-        beq no
-        sec
-        rts
+        ldy act_ability
+        cpy #BT_ABIL_COUNT
+        bcs no                      ; nothing committed: no group mode
+        lda bt_abil_tmode, y
+        cmp #TM_ALL_FOES
+        beq yes
+        cmp #TM_ALL_ALLIES
+        beq yes
 no:
         clc
+        rts
+yes:
+        sec
         rts
 .endproc
 
@@ -2315,12 +2348,136 @@ party_side:
         rts
 .endproc
 
+; -----------------------------------------------------------------------------
+; bt_sub_string -- A = submenu row -> ptr = the ability's authored label.
+;
+; **THE LABELS ARE THE AUTHORED NAMES NOW, NOT FOUR FIXED STRINGS.** M2-D's
+; `bt_sub_1` .. `bt_sub_4` spelled FLAME / FROST / MEND / WARD in bank 4, which
+; was correct while nothing executed an ability and is a second definition the
+; moment one does: the menu would have said FROST while the resolver cast
+; whatever ability 1 happened to be. The row is resolved through
+; `bt_char_abil` and labelled from `bt_abil_name`, so a renamed or reordered
+; ability moves both at once.
+;
+; **AN EMPTY ROW DRAWS BLANK RATHER THAN BEING ABSENT**, because the submenu IS
+; the command column and a short list must leave its rows clear rather than
+; showing the command labels underneath.
+; -----------------------------------------------------------------------------
 .proc bt_sub_string
-        tay
-        lda bt_sub_lo, y
+        jsr bt_sub_ability
+        cmp #AB_EMPTY
+        beq blank
+        ; ptr = bt_abil_name + id * BT_ABIL_NAME_STRIDE. The stride is 7 -- six
+        ; label characters and a terminator -- so the product is (id << 3) - id
+        ; and needs no multiply. An id is at most BT_ABIL_COUNT - 1, so the
+        ; shift cannot carry out of eight bits.
+        sta tmp6
+        asl a
+        asl a
+        asl a
+        sec
+        sbc tmp6
+        clc
+        adc #<bt_abil_name
         sta ptr
-        lda bt_sub_hi, y
+        lda #0
+        adc #>bt_abil_name
         sta ptr + 1
+        rts
+blank:
+        lda #<bt_str_blank
+        sta ptr
+        lda #>bt_str_blank
+        sta ptr + 1
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_sub_ability -- A = submenu row -> A = the ability id, or AB_EMPTY.
+;
+; **RESOLVED THROUGH `pty_id`, SO IT IS THE CHARACTER'S LIST AND NOT THE
+; SLOT'S.** `bt_char_abil` is in ROSTER order; a party of two can occupy slots
+; 0 and 3, and indexing it by slot would give a member someone else's spells.
+; The same resolution `bt_member_name` already does, for the same reason.
+;
+; **THE CHARACTER ID IS BOUNDED BEFORE IT IS DEREFERENCED** -- the `ent_def`
+; hazard, which this project has paid for twice.
+;
+; `act_actor` is who is ACTING, not `bt_actor`, which 024-E-R2 made mean "which
+; name is highlighted" and clears to CB_EMPTY during playback.
+; -----------------------------------------------------------------------------
+.proc bt_sub_ability
+        sta tmp5
+        ldx act_actor
+        cpx #PTY_MAX
+        bcs none                    ; an enemy or CB_EMPTY has no menu
+        lda pty_id, x
+        cmp #BT_CHAR_COUNT
+        bcs none
+        asl a                       ; x AB_PER_CHARACTER, which is 4
+        asl a
+        clc
+        adc tmp5
+        tay
+        lda bt_char_abil, y
+        rts
+none:   lda #AB_EMPTY
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_sub_publish -- commit the chosen ability and derive its targeting mode.
+;
+; C CLEAR when the row holds no ability, in which case nothing is published and
+; the phase does not advance.
+;
+; **WHICH SIDE AND WHETHER GROUP TARGETING IS OFFERED NOW COME FROM THE
+; AUTHORED `target` FIELD.** M2-D decided both POSITIONALLY --
+; `BT_SUB_FIRST_ALLY` said rows 2 and 3 target allies and
+; `BT_SUB_SINGLE_ONLY` named one row -- which was a presentation convention
+; standing in for data that did not exist yet. It does now, and a positional
+; rule would silently mis-target the moment a character's list was reordered.
+;
+; **BT_F_ALL IS CLEARED UNCONDITIONALLY FIRST**: it is scene state that
+; survives between abilities, and 020-E.1 measured four pointers up after a
+; single-target ability inherited it from an all-target one.
+; -----------------------------------------------------------------------------
+.proc bt_sub_publish
+        lda bt_sub
+        jsr bt_sub_ability
+        cmp #AB_EMPTY
+        beq none
+        sta act_ability
+        tay
+        lda bt_flags
+        and #<~(BT_F_TSIDE | BT_F_ALL)
+        sta bt_flags
+        lda bt_abil_tmode, y
+        cmp #TM_ONE_FOE
+        beq done                    ; the enemy side, one target
+        cmp #TM_ALL_FOES
+        beq group
+        ; TM_ONE_ALLY, TM_SELF, TM_ALL_ALLIES and TM_KO_ALLY are all ally-side.
+        ; **TM_RANDOM FALLS HERE AND IS ALLY-SIDE, WHICH IS WRONG, AND IT IS
+        ; UNREACHABLE BY DESIGN**: a random-target ability gives the player no
+        ; choice at all, so none appears in any character's authored list --
+        ; DRAIN is the enemy's. A positional guard here would be dead code
+        ; pretending to be a safeguard; the real one is in the asset compiler,
+        ; where a character list carrying a TM_RANDOM ability can be refused.
+        pha                         ; the mode, across the flag write
+        lda bt_flags
+        ora #BT_F_TSIDE
+        sta bt_flags
+        pla
+        cmp #TM_ALL_ALLIES
+        bne done
+group:
+        lda bt_flags
+        ora #BT_F_ALL
+        sta bt_flags
+done:   sec
+        rts
+none:   clc
         rts
 .endproc
 
@@ -3659,14 +3816,13 @@ bt_cmd_hi:
         .byte >bt_cmd_attack, >bt_cmd_magic, >bt_cmd_skill
         .byte >bt_cmd_defend, >bt_cmd_item, >bt_cmd_flee
 
-bt_sub_1:       .byte "FLAME", 0
-bt_sub_2:       .byte "FROST", 0
-bt_sub_3:       .byte "MEND", 0
-bt_sub_4:       .byte "WARD", 0
-bt_sub_lo:
-        .byte <bt_sub_1, <bt_sub_2, <bt_sub_3, <bt_sub_4
-bt_sub_hi:
-        .byte >bt_sub_1, >bt_sub_2, >bt_sub_3, >bt_sub_4
+; **THE FOUR SUBMENU LABELS ARE GONE, AND SO IS THEIR POINTER TABLE.** They
+; spelled FLAME / FROST / MEND / WARD in bank 4 while no ability existed to
+; name; 025-C made the list authored, so `bt_sub_string` labels a row from
+; `bt_abil_name` -- the same table the resolver reads the ability out of. A
+; second copy of a label is how a menu comes to say FROST while the resolver
+; casts something else. WARD is not in the authored set at all, which is
+; exactly the kind of drift this removal makes impossible. -37 bytes of BTRES.
 
 bt_str_hp:      .byte "HP", 0
 bt_str_mp:      .byte "MP", 0

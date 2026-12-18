@@ -2919,14 +2919,30 @@ AB_TARGETS = ("one_foe", "one_ally", "self", "all_foes", "all_allies",
 #: Two reserved names the behaviour lists may use without an ability record:
 #: the ordinary attack and the guard the existing resolver already implements.
 AB_BUILTIN = ("ATTACK", "DEFEND")
+#: The ids the two built-in commands take, from the top of the range so an
+#: authored ability can never collide with one. Mirrored into the generated
+#: include as `AB_BUILTIN_ATTACK` / `AB_BUILTIN_DEFEND`; a host test pins the
+#: two against each other so a change here cannot leave the ROM behind.
+AB_BUILTIN_IDS = {"ATTACK": 254, "DEFEND": 253}
 #: 025-A D2's bound. `range_reject` takes an EIGHT-BIT modulus and the runtime
 #: draws one sample over `sum(weight) * eligible_targets`, so the product must
 #: fit a byte with four combatants a side. Refused at BUILD time, which makes
 #: a biased modulus unrepresentable rather than runtime-checked.
 AB_MAX_TARGETS = 4
+#: How many abilities a character may carry. The battle submenu IS the
+#: command column -- six rows, the last two reserved -- so four is what the
+#: presentation affords, not an arbitrary cap.
+AB_PER_CHARACTER = 4
+#: The label stride: six characters, padded, plus a NUL terminator. Fixed so
+#: the submenu can index it arithmetically instead of carrying a pointer
+#: table, and mirrored into the ROM as `BT_ABIL_NAME_STRIDE`.
+AB_NAME_STRIDE = 7
+#: The empty-slot sentinel. $FF, for the reason `CB_EMPTY`, `ENT_FREE` and
+#: `BT_NO_MARK` are: zero is ability 0 and ability 0 is a real spell.
+AB_EMPTY = 0xFF
 
 
-def validate_abilities(b: dict) -> dict:
+def validate_abilities(b: dict, chars: list) -> dict:
     """FA09 and EA05: the ability and behaviour definitions, checked.
 
     **EVERY REJECTION NAMES THE ABILITY**, because a build error that says
@@ -3057,6 +3073,52 @@ def validate_abilities(b: dict) -> dict:
                 f"{total} x {AB_MAX_TARGETS} = {total * AB_MAX_TARGETS} "
                 f"exceeds the 8-bit modulus `range_reject` takes. Reduce the "
                 f"weights; the DISTRIBUTION is what matters, not the scale")
+
+    # ---- which abilities each CHARACTER may choose, FA08 ----------------
+    # **BY NAME, AND BOTH SIDES OF THE NAME ARE CHECKED.** The list is keyed
+    # by character name rather than by roster index, so reordering the roster
+    # cannot hand one character another's spell list; and an unknown character
+    # or an unknown ability is a BUILD error rather than a menu row that
+    # selects nothing. `AB_EMPTY` pads, because the submenu walks a constant
+    # four slots -- a count would be a population figure and nothing may
+    # iterate on one.
+    roster_names = [c["name"] for c in chars]
+    pa = b.get("party_abilities") or {}
+    for cname in pa:
+        if cname not in roster_names:
+            raise AssetError(
+                f"{where}: party_abilities names {cname!r}, which is not in "
+                f"the roster ({', '.join(roster_names)})")
+    flat = []
+    for cname in roster_names:
+        got = pa.get(cname) or []
+        if len(got) > AB_PER_CHARACTER:
+            raise AssetError(
+                f"{where}: {cname} has {len(got)} abilities and the battle "
+                f"submenu holds {AB_PER_CHARACTER} -- the command column is "
+                f"six rows and the last two are reserved")
+        for an in got:
+            if an in AB_BUILTIN:
+                raise AssetError(
+                    f"{where}: {cname} lists {an}, which is a BUILT-IN "
+                    f"command and already has its own menu row")
+            if an not in names:
+                raise AssetError(
+                    f"{where}: {cname} lists ability {an!r}, which is not "
+                    f"defined")
+            # **A RANDOM-TARGET ABILITY OFFERS THE PLAYER NO CHOICE**, so it
+            # cannot sit in a character's menu: the submenu would enter target
+            # selection with a cursor the resolution ignores. Refused here
+            # rather than guarded in bank 4, because a guard on an
+            # unrepresentable state is dead code pretending to be a safeguard.
+            if abil[names[an]].get("target") == "random":
+                raise AssetError(
+                    f"{where}: {cname} lists {an}, whose target mode is "
+                    f"RANDOM -- the player chooses nothing, so it cannot be "
+                    f"a menu entry. Random targeting is for enemy behaviour")
+        flat += [names[an] for an in got]
+        flat += [AB_EMPTY] * (AB_PER_CHARACTER - len(got))
+    b["_char_abil"] = flat
     return b
 
 
@@ -3723,6 +3785,43 @@ def emit_battle_inc(b: dict) -> str:
         f"BT_AI_{n.upper():<15} = {i}" for i, n in enumerate(BT_ENEMY_AI)
     ] + [
         "",
+        "; ---- M2-F.5: the four ability enumerations ----",
+        "; **GENERATED FROM THE VALIDATOR'S OWN LISTS, NOT HAND-WRITTEN.** The",
+        "; asset compiler turns an authored name into an index with these",
+        "; tuples; the runtime compares against the constants. A hand-kept",
+        "; copy in world.inc would be a second definition of the same",
+        "; ordering -- the shape that produced the palette-oracle, tile_path",
+        "; and bench_labels defects -- and reordering the tuple would",
+        "; silently repoint every authored ability.",
+    ] + [
+        f"AK_{n.upper():<18} = {i}" for i, n in enumerate(AB_KINDS)
+    ] + [""] + [
+        f"CK_{n.upper():<18} = {i}" for i, n in enumerate(AB_COSTS)
+    ] + [""] + [
+        f"TM_{n.upper():<18} = {i}" for i, n in enumerate(AB_TARGETS)
+    ] + [""] + [
+        f"SS_{n.upper():<18} = {i}" for i, n in enumerate(AB_STATUSES)
+    ] + [
+        "",
+        f"BT_ABIL_COUNT         = {len(b.get('abilities') or [])}",
+        f"AB_MAX_TARGETS        = {AB_MAX_TARGETS}",
+        f"AB_PER_CHARACTER      = {AB_PER_CHARACTER}",
+        "; Six label characters and a NUL. The submenu multiplies by it.",
+        f"BT_ABIL_NAME_STRIDE   = {AB_NAME_STRIDE}",
+        f"AB_EMPTY              = ${AB_EMPTY:02X}",
+        "",
+        "; **THE TWO BUILT-IN COMMANDS ARE ABILITY IDS FROM THE TOP OF THE",
+        "; RANGE, NOT RECORDS.** A behaviour rule names ATTACK or DEFEND,",
+        "; which the resolver already implements; giving them records would",
+        "; duplicate the physical pipeline, and giving them low ids would",
+        "; collide with authored abilities as the set grows. `ai_publish`",
+        "; and `ai_rule_ok` both test against these, so the boundary is",
+        "; `AB_BUILTIN_DEFEND`: any id at or above it is a command. They are",
+        "; CONSTANTS and belong here rather than beside the tables, because",
+        "; bank 5 reads them and includes only this file.",
+        f"AB_BUILTIN_ATTACK     = {AB_BUILTIN_IDS['ATTACK']}",
+        f"AB_BUILTIN_DEFEND     = {AB_BUILTIN_IDS['DEFEND']}",
+        "",
         "; The pose a frame name denotes, as an index into bt_pose_tile.",
     ]
     for i, name in enumerate(frames):
@@ -3965,9 +4064,15 @@ def emit_battle_inc(b: dict) -> str:
     if abil:
         L.append("")
         L.append("; ---- M2-F.5 ability definitions, one table per field ----")
-        L.append(f"BT_ABIL_COUNT         = {len(abil)}")
-        for name in ("ATTACK", "DEFEND"):
-            pass
+        # EXPORTED for the same reason the enemy definitions are: the ability
+        # pipeline is `combat_abil.s` in bank 5 and reads these through
+        # window B, across a module boundary.
+        L.append(".global bt_abil_kind, bt_abil_power, bt_abil_flat")
+        L.append(".global bt_abil_acc, bt_abil_elem, bt_abil_ckind")
+        L.append(".global bt_abil_camt, bt_abil_cslot, bt_abil_tmode")
+        L.append(".global bt_abil_hits, bt_abil_sid, bt_abil_schance")
+        L.append(".global bt_abil_sdur, bt_abil_name")
+        L.append(".global bt_behav_lo, bt_behav_hi")
         for cname, cvals in (
             ("bt_abil_kind", [AB_KINDS.index(a["kind"]) for a in abil]),
             ("bt_abil_power", [a.get("power", 0) for a in abil]),
@@ -3988,13 +4093,28 @@ def emit_battle_inc(b: dict) -> str:
         ):
             L.append(f"{cname}:")
             L += byte_rows(cvals, 16)
-        # The labels, padded to the menu field so the reader needs no length.
+        # **THE LABELS ARE NUL-TERMINATED AND FIXED-STRIDE, WHICH IS BOTH OF
+        # THE THINGS THE MENU NEEDS.** `bt_menu_emit` walks a string until the
+        # terminator, as every other label in bank 4 does, and the submenu
+        # reaches entry `i` at `i * 7` -- so there is no pointer table, and a
+        # stride that is not a power of two costs the reader one `sbc` rather
+        # than a multiply. Padding to six keeps the stride constant; the
+        # terminator is the seventh byte.
         L.append("bt_abil_name:")
         for a in abil:
-            L.append(f'        .byte "{a["name"]:<6s}"')
+            L.append(f'        .byte "{a["name"]:<6s}", 0')
         L.append("")
         L.append("; ---- M2-F.5 enemy behaviour rule lists ----")
-        classes = ("aggressive", "passive", "caster", "support")
+        # **INDEXED BY `cb_ai`, SO THE ORDER IS `BT_ENEMY_AI`'s AND NOT A
+        # LOCAL ONE.** The runtime does `ldy cb_ai, x` / `lda bt_behav_lo, y`,
+        # and `cb_ai` holds the index `BT_AI_*` names -- where PASSIVE is 0 and
+        # AGGRESSIVE is 1. An earlier draft listed the classes
+        # (aggressive, passive, caster, support) here, which is a perfectly
+        # reasonable reading order and silently gave every aggressive enemy the
+        # PASSIVE list and vice versa. Nothing would have crashed: GRUBs would
+        # simply have stood and guarded. Derive the order from the one tuple
+        # that defines it.
+        classes = BT_ENEMY_AI
         L.append(f"BT_BEHAV_COUNT        = {len(classes)}")
         L.append(f"BT_RULES_MAX          = 8")
         idx = b.get("_abil_index", {})
@@ -4006,14 +4126,21 @@ def emit_battle_inc(b: dict) -> str:
                 # 254 = the built-in ATTACK, 253 = the built-in DEFEND, so a
                 # rule can name a command the resolver already implements
                 # without inventing an ability record for it.
-                aid = (254 if an == "ATTACK" else
-                       253 if an == "DEFEND" else idx[an])
+                aid = AB_BUILTIN_IDS.get(an, idx.get(an, 0))
                 flat += [r["weight"], aid]
             L.append(f"; {cls}: {len(rules)} rules, weight total "
                      f"{sum(r['weight'] for r in rules)}")
             L.append(f"bt_behav_{ci}:")
             L.append(f"        .byte {len(rules)}   ; rule count")
             L += byte_rows(flat, 16)
+        # ---- which abilities each character may choose ----
+        L.append("; ---- M2-F.5: the per-character ability lists ----")
+        L.append("; BT_CHAR_COUNT x AB_PER_CHARACTER, in ROSTER order, padded")
+        L.append("; with AB_EMPTY. The submenu walks a constant four slots.")
+        L.append("bt_char_abil:")
+        L += byte_rows(b["_char_abil"], 16)
+        L.append(".global bt_char_abil")
+        L.append("")
         L.append("bt_behav_lo:")
         L.append("        .byte " + ", ".join(f"<bt_behav_{i}"
                                               for i in range(len(classes))))
@@ -4415,7 +4542,8 @@ def main() -> int:
 
         # M2-D: the battle scene's resources. Also after the font, for the
         # same reason -- an environment or formation name is drawn with it.
-        battle = validate_abilities(validate_battle(load_battle(root), root))
+        battle = validate_abilities(
+            validate_battle(load_battle(root), root), chars)
 
         chr_data = build_chr(ts, tiles, cfg["chr_rom_bytes"],
                              ss, sprite_frames, sprite_order, anim, font,

@@ -1,217 +1,147 @@
 ; -----------------------------------------------------------------------------
-; combat_abil.s -- M2-F.5 functional abilities: the 025-B FEASIBILITY PROTOTYPE.
+; combat_abil.s -- M2-F.5 functional abilities, costs, targeting and statuses.
 ;
-; **THIS IS A MEASUREMENT, NOT A PRODUCT.** 025-B asks for executable paths and
-; measured resource requirements, and the only honest way to budget 6502 is to
-; assemble and link it. Every routine here is the real intended implementation
-; rather than a stub, so the figure the linker reports is the figure the
-; milestone will actually pay.
+; **PRODUCTION, NOT A PROTOTYPE.** 025-B's feasibility build measured these
+; paths and Headquarters accepted the measurement and authorized the banks, so
+; the `ABIL_FEASIBILITY` gate and the `.res` measurement scaffolding are gone
+; and the module is in `WORLD_OWN`.
 ;
-; **IT IS NOT IN `WORLD_OWN`.** `make abil-feasibility` adds it through
-; `WORLD_EXTRA` and defines `ABIL_FEASIBILITY`, exactly as 017 §6 and 022-C's
-; resolver prototype did. The production ROM does not contain it and its
-; identity is unchanged.
+; **IN BANK 5, WITH THE REST OF COMBAT EXECUTION.** Reached the way
+; `combat_resolve.s` and `combat_sched.s` are -- through the qualified far-call
+; convention at the scene level, never from inside the streamer and never from
+; the NMI.
 ;
-; WHAT IT IMPLEMENTS, AND WHAT IT DELIBERATELY DOES NOT
+; -----------------------------------------------------------------------------
+; HOW AN ABILITY IS READ
 ;
-; Implemented, because each is a distinct cost to measure: the four cost kinds
-; with saturation; magical damage; healing with HP-max saturation; revival;
-; cleansing; target-sequence construction for every authorized mode; the status
-; lifecycle's application, round tick and restriction checks; and the enemy's
-; weighted ability selection with 025-A D2's single-sample partition.
+; **ONE TABLE PER FIELD, INDEXED BY ABILITY, AND Y CARRIES THE INDEX.**
+; `lda bt_abil_power, y` is one instruction; the assessment's 16-byte record
+; stride would need a shift or a pointer on every field. The tables live in
+; BTRES -- bank 6, window B -- which `battle_enter` maps for the whole battle,
+; so they are ordinary absolute reads here.
 ;
-; Not implemented: presentation, which belongs in bank 4 and has no authorized
-; space, and the resource compiler's side, which is Python and costs no ROM.
+; **Y IS THE ABILITY AND X IS THE COMBATANT, THROUGHOUT.** Mixing them is the
+; defect this convention exists to prevent, and every routine's header says
+; which it takes. `act_ability` holds the committed index; a routine that needs
+; it loads Y itself rather than trusting a caller's register.
 ;
-; THE STATE IS ALREADY THERE. `cb_emag`, `cb_eres`, `cb_limit`, the four packed
-; status bytes, `act_tseq`, `act_hit_idx`, `act_hits`, `act_cost_paid` and
-; `act_ability` are all declared in the 238-byte overlay and most are already
-; populated. **This prototype adds no RAM at all** -- 025 §14 forbids it, and
-; nothing here needs it.
+; **THE ENUMERATIONS ARE GENERATED.** `AK_*`, `CK_*`, `TM_*` and `SS_*` come
+; from `world_battle.inc`, emitted from the validator's own tuples, so the
+; index the asset compiler writes and the constant the runtime compares against
+; cannot drift. Only `BLIND_PENALTY` and `POISON_STEP` are hand-written engine
+; constants, and `world.inc` says why each has to be.
+;
+; THE STATE IS THE OVERLAY'S, AND MOST OF IT WAS ALREADY THERE. `cb_emag`,
+; `cb_eres`, `cb_limit`, the four packed status bytes, `act_tseq`, `act_hits`
+; and `act_cost_paid` were all declared by M2-F.1; only `cb_mp_lo`/`cb_mp_hi`
+; are new, and those are the eight overlay bytes 025-B's escalation was
+; granted. **This module adds no RAM.**
+;
+; **SCRATCH IS `cmb_a` AND `cmb_prod` ONLY.** `cmb_a` is eight consecutive
+; bytes named as one array; `cmb_b` .. `cmb_h` are not exported and must not be
+; invented here, so every temporary is `cmb_a + n` with n in 0..7 and each use
+; says what it holds.
 ; -----------------------------------------------------------------------------
 .include "world.inc"
 .include "world_battle.inc"
 
-.ifdef ::ABIL_FEASIBILITY
+.export abil_affordable, abil_pay, abil_magnitude, abil_current
+.export abil_scale
+.export abil_revive
+.export abil_cleanse, status_apply, status_tick, status_poison
+.export status_blocks_turn, status_confused_p, status_silenced_p
+.export status_blind_penalty, status_agi_scale, tseq_build, ai_choose
+.export ai_eligible_count, ai_nth_eligible
 
-; ---- the ability record, 16 bytes, from the assessment §10.2 ----
-AB_NAME         = 0
-AB_KIND         = 1
-AB_POWER        = 2
-AB_FLAT         = 3
-AB_ACCURACY     = 4
-AB_ELEMENT      = 5
-AB_COST_KIND    = 6
-AB_COST_AMOUNT  = 7
-AB_COST_SLOT    = 8
-AB_TARGET_MODE  = 9
-AB_HITS         = 10
-AB_STATUS_ID    = 11
-AB_STATUS_CHANCE = 12
-AB_STATUS_DUR   = 13
-AB_MARK_ID      = 14
-AB_MARK_BASE    = 15
-AB_SIZE         = 16
-
-;: Ability kinds. `AK_REVIVE` is separate from `AK_HEAL` because §5.3 forbids
-;: healing-induced revival: a heal that happens to target a KO'd combatant
-;: must be refused, not quietly resurrect it.
-AK_PHYSICAL     = 0
-AK_MAGICAL      = 1
-AK_HEAL         = 2
-AK_CLEANSE      = 3
-AK_REVIVE       = 4
-
-;: Cost kinds, §6's four categories.
-CK_FREE         = 0
-CK_MP           = 1
-CK_HP           = 2
-CK_LIMITED      = 3
-
-;: Target modes, §7's authorized set.
-TM_ONE_FOE      = 0
-TM_ONE_ALLY     = 1
-TM_SELF         = 2
-TM_ALL_FOES     = 3
-TM_ALL_ALLIES   = 4
-TM_RANDOM       = 5
-TM_KO_ALLY      = 6     ; revival targeting
-
-;: Status ids, the closed set of eight. The packing is `cb_st_*`'s, which
-;: already exists: two exclusive kind/duration bytes and three independent
-;: duration nibbles.
-SS_NONE         = 0
-SS_SLEEP        = 1
-SS_PARALYSIS    = 2
-SS_CONFUSION    = 3
-SS_HASTE        = 4
-SS_SLOW         = 5
-SS_POISON       = 6
-SS_SILENCE      = 7
-SS_BLIND        = 8
-
-
-;: Provisional, and GAME CONTENT rather than engine constants wherever the
-;: resource tree can carry them -- 025-A D4. These two must be engine
-;: constants because the accuracy and round-boundary paths read them without
-;: an ability record in hand, so both appear in the escalation for explicit
-;: authorization rather than being adopted here.
-BLIND_PENALTY   = 40
-POISON_STEP     = 4
-;: The behaviour rule list's bound, from the assessment 10.6.
-AI_RULES_MAX    = 8
-
-; -----------------------------------------------------------------------------
-; MEASUREMENT SCAFFOLDING, AND IT IS LABELLED AS SUCH.
-;
-; These are the symbols the milestone still needs and the prototype does not
-; create. Declaring them here is what lets the linker report a SIZE; none of it
-; is a design decision.
-;
-; **`cb_mp_lo`/`cb_mp_hi` DO NOT EXIST, AND THAT IS A FINDING, NOT AN
-; OVERSIGHT.** The combatant model has no MP at all -- MP lives only in the
-; PERSISTENT party state -- so functional MP costs have nowhere battle-local to
-; be spent. 025 §14 forbids new permanent RAM and unauthorized overlay fields,
-; and §21 excludes persistent MP write-back, so the two obvious answers are
-; both closed. The escalation asks for eight of the fifty protected overlay
-; bytes; here they are aliased past the model so the code can be measured.
-cb_mp_lo        = cbv_base + 239    ; MEASUREMENT ONLY -- see the escalation
-cb_mp_hi        = cbv_base + 243    ; party slots only; enemies have no MP
-
-        .import range_reject, ai_action
-        .import bt_edef_hp_lo, bt_edef_hp_hi
-
-        .segment "BTRES"
-; The data the generator must emit, at the SPECIFIED widths, so bank 6's claim
-; is measured rather than estimated. `.res` rather than real content: the
-; authored values are game content and 025-B is budgeting space, not writing a
-; demonstration spell list.
-bt_abil_base:    .res 16 * 12       ; 12 abilities x 16 bytes
-bt_behav_base:   .res 6 * 8 * 4     ; 4 behaviours x 8 rules x 6 bytes
-bt_edef_behav:   .res 4             ; one behaviour index per definition
-bt_edef_simmune: .res 4             ; one status-immunity mask per definition
-bt_elem_props:   .res 8 * 3         ; element properties
-bt_status_props: .res 8 * 4         ; status properties
-bt_char_abil:    .res 8 * 4         ; per-character availability
+.import range_reject, ai_action
+; **`cb_heal_hp` IS THE ONE HEALING ROUTINE AND THERE IS NOT A SECOND.**
+; An earlier draft of this module carried its own `abil_heal` and
+; `abil_hp_max` -- saturation at maximum, the never-revive refusal, the party
+; and enemy maximum sources -- all of which `combat_resolve.s` had implemented
+; in 023-D. That is the palette-oracle / `tile_path` / `bench_labels` shape for
+; the sixth time, and the copy would have been the one that decided whether a
+; heal saturates. `abil_revive` calls the existing routine; the magnitude goes
+; through `act_dmg_lo`/`act_dmg_hi`, which is also how the outcome message
+; learns how much was actually restored.
+.import cb_heal_hp
+.import bt_abil_kind, bt_abil_power, bt_abil_flat, bt_abil_acc
+.import bt_abil_ckind, bt_abil_camt, bt_abil_cslot, bt_abil_tmode
+.import bt_abil_hits, bt_abil_sid, bt_abil_schance, bt_abil_sdur
+.import bt_behav_lo, bt_behav_hi
 
         .segment "BANK05"
 
 ; =============================================================================
-; PRIORITY 3 -- RESOURCE COSTS
+; RESOURCE COSTS -- CT01 to CT06
 ; =============================================================================
 
 ; -----------------------------------------------------------------------------
-; abil_affordable -- C SET when the actor can pay this ability's cost.
+; abil_affordable -- C SET when combatant X can pay ability Y's cost.
 ;
-;   X = actor slot, ptr -> the ability record
-;
-; **CHECKED BEFORE COMMITMENT AND AGAIN AT IT**, which §6 requires: the party's
-; MP can change between selection and commitment when a multi-entry action is
-; in flight, so an affordability answer may not be cached.
-;
-; Enemies have no MP at all, so an MP-cost ability reaching an enemy is a BUILD
-; ERROR the asset compiler refuses -- §6 and EA05. Nothing here re-checks it,
-; because an unrepresentable state needs no runtime guard.
+; **CHECKED BEFORE COMMITMENT AND AGAIN AT IT.** §6 requires revalidation at
+; commitment because the pool can change between selection and commitment, so
+; an affordability answer may never be cached.
 ; -----------------------------------------------------------------------------
 .proc abil_affordable
-        ldy #AB_COST_KIND
-        lda (ptr), y
+        lda bt_abil_ckind, y
+        beq yes                     ; CK_FREE
         cmp #CK_MP
         beq mp
         cmp #CK_HP
         beq hp
-        cmp #CK_LIMITED
-        beq limited
-        sec                         ; CK_FREE: always affordable
+        ; ---- CK_LIMITED ----
+        jsr abil_limit_nibble
+        bne yes
+        clc
         rts
 mp:
-        ldy #AB_COST_AMOUNT
-        lda (ptr), y
-        cmp cb_mp_lo, x             ; 8-bit MP: the demo range is 1-99
-        beq yes                     ; exactly enough is enough
-        bcc yes
+        ; **THE SLOT IS BOUNDED BEFORE IT INDEXES, AND THAT IS NOT DECORATION.**
+        ; `cb_mp_lo` is PTY_MAX wide, so `cb_mp_lo + 4` IS `cb_mp_hi + 0` --
+        ; the `pty_resolve` adjacent-field hazard, where a wrong index yields a
+        ; different field of the same packed array with no fault and a
+        ; plausible value. An enemy can never hold an MP-cost ability (the
+        ; asset compiler refuses one, EA05), so this is unreachable; it is here
+        ; because the consequence of reaching it would be invisible.
+        cpx #PTY_MAX
+        bcs no
+        lda cb_mp_hi, x
+        bne yes                     ; any high byte covers an 8-bit cost
+        lda cb_mp_lo, x
+        cmp bt_abil_camt, y
+        bcs yes                     ; >= cost: exactly enough is enough
         clc
         rts
 hp:
-        ; **HP COST MAY NOT REDUCE THE PAYER BELOW 1**, §6 and CT03, so the
-        ; test is strict: cost < current HP, not cost <= it.
-        ldy #AB_COST_AMOUNT
+        ; **CT03: AN HP COST MAY NOT REDUCE THE PAYER BELOW 1.** The test is
+        ; strict -- the remainder must be at least 1 -- so `beq no` is as
+        ; necessary as the borrow test.
+        lda cb_hp_hi, x
+        bne yes
         lda cb_hp_lo, x
         sec
-        sbc (ptr), y
-        bcc no                      ; borrowed: the cost exceeds HP
-        beq no                      ; exactly zero left: below 1
-        ldy cb_hp_hi, x             ; a high byte makes it affordable outright
-        beq yes
+        sbc bt_abil_camt, y
+        bcc no
+        beq no
 yes:    sec
         rts
 no:     clc
         rts
-limited:
-        jsr abil_limit_nibble       ; A = charges remaining
-        bne yes
-        clc
-        rts
 .endproc
 
 ; -----------------------------------------------------------------------------
-; abil_limit_nibble -- A = the limited-use charges remaining for this ability.
-;
-;   X = actor slot, ptr -> the ability record
+; abil_limit_nibble -- A = combatant X's remaining charges for ability Y.
 ;
 ; `cb_limit` holds two counters per combatant, a nibble each, restored at
-; BATTLE start and not within a battle.
+; BATTLE start and never within one.
 ; -----------------------------------------------------------------------------
 .proc abil_limit_nibble
-        lda cb_limit, x
-        ldy #AB_COST_SLOT
-        pha
-        lda (ptr), y
+        lda bt_abil_cslot, y
         bne high
-        pla
+        lda cb_limit, x
         and #$0F
         rts
-high:   pla
+high:
+        lda cb_limit, x
         lsr a
         lsr a
         lsr a
@@ -220,54 +150,67 @@ high:   pla
 .endproc
 
 ; -----------------------------------------------------------------------------
-; abil_pay -- deduct the committed cost EXACTLY ONCE.
+; abil_pay -- deduct the committed cost EXACTLY ONCE. X = payer, Y = ability.
 ;
-;   X = actor slot, ptr -> the ability record
+; **`act_cost_paid` IS PER ACTION, NOT PER ENTRY, AND THAT IS THE WHOLE
+; CONTRACT.** The addendum §1.4 makes deduction exactly-once per action, so a
+; three-hit FLURRY or an all-target BLAZE pays once however many combatants it
+; touches -- §6's "group and multi-hit actions do not multiply cost
+; unintentionally", and CT02's "deducted exactly once".
 ;
-; **`act_cost_paid` IS THE LATCH AND IT IS THE WHOLE CONTRACT.** The addendum
-; §1.4 makes deduction exactly-once per ACTION, not per entry -- so a
-; multi-hit or group action pays once however many combatants it touches,
-; which is §6's "group and multi-hit actions do not multiply cost
-; unintentionally" and CT02's "deducted exactly once".
+; **A CANCELLED COMMAND NEVER REACHES HERE**, which is CT05: the resolver calls
+; this from the cost step, which only a committed action enters.
 ;
-; Arithmetic SATURATES rather than wrapping, which §6 requires: a cost larger
-; than the pool is refused before commitment, and the subtraction here cannot
-; be reached with one.
+; Arithmetic saturates. Affordability has already refused an unpayable cost, so
+; the saturation is a second line rather than the first.
+;
+; **Y IS CLOBBERED.** The MP arm needs an index for the high byte; the caller
+; reloads it. Said here because a caller that assumed otherwise would deduct
+; from the right pool and then read the wrong ability.
 ; -----------------------------------------------------------------------------
 .proc abil_pay
         lda act_cost_paid
         bne done                    ; already paid for this action
-        ldy #AB_COST_KIND
-        lda (ptr), y
+        lda bt_abil_ckind, y
+        beq mark                    ; CK_FREE: nothing to deduct, still latch
         cmp #CK_MP
         beq mp
         cmp #CK_HP
         beq hp
-        cmp #CK_LIMITED
-        beq limited
-        bne mark                    ; CK_FREE: nothing to deduct, still latch
+        jsr abil_limit_dec
+        jmp mark
 mp:
-        ldy #AB_COST_AMOUNT
+        cpx #PTY_MAX
+        bcs mark                    ; no enemy MP exists; see abil_affordable
+        ; **THE NEW LOW BYTE RIDES THE STACK, NOT A SCRATCH BYTE.** `cmb_a` is
+        ; the resolver's to own across the cost step, and `sty abs, x` does not
+        ; exist -- only `sta`, `lda`, `ldy` and `dec` index absolute with X --
+        ; so holding the result in Y and storing it was never an option either.
         lda cb_mp_lo, x
         sec
-        sbc (ptr), y
+        sbc bt_abil_camt, y
+        pha                         ; `pha` leaves C alone; the borrow is below
         bcs mp_store
-        lda #0                      ; saturate; affordability already refused
+        lda cb_mp_hi, x
+        bne mp_borrow
+        pla                         ; nothing to borrow from: discard the wrap
+        lda #0                      ;   and saturate at zero instead
+        pha
+        jmp mp_store
+mp_borrow:
+        dec cb_mp_hi, x
 mp_store:
+        pla
         sta cb_mp_lo, x
         jmp mark
 hp:
-        ldy #AB_COST_AMOUNT
         lda cb_hp_lo, x
         sec
-        sbc (ptr), y
+        sbc bt_abil_camt, y
         bcs hp_store
-        dec cb_hp_hi, x             ; borrow from the high byte
+        dec cb_hp_hi, x
 hp_store:
         sta cb_hp_lo, x
-        jmp mark
-limited:
-        jsr abil_limit_dec
 mark:
         lda #1
         sta act_cost_paid
@@ -275,15 +218,14 @@ done:   rts
 .endproc
 
 ; -----------------------------------------------------------------------------
-; abil_limit_dec -- spend one limited-use charge. X = actor, ptr -> ability.
+; abil_limit_dec -- spend one charge. X = combatant, Y = ability. CT04.
 ; -----------------------------------------------------------------------------
 .proc abil_limit_dec
-        ldy #AB_COST_SLOT
-        lda (ptr), y
+        lda bt_abil_cslot, y
         bne high
         lda cb_limit, x
         and #$0F
-        beq done                    ; no charge; affordability refused this
+        beq done                    ; affordability refused an empty slot
         dec cb_limit, x
 done:   rts
 high:
@@ -298,196 +240,203 @@ high:
 .endproc
 
 ; =============================================================================
-; PRIORITY 2 -- MAGICAL DAMAGE, HEALING, REVIVAL, CLEANSING
+; MAGICAL DAMAGE, HEALING, REVIVAL, CLEANSING -- FA01 to FA07
 ; =============================================================================
 
 ; -----------------------------------------------------------------------------
-; abil_magic_raw -- cmb_a = cb_emag[actor] * power / 16, then - cb_eres[t] / 2.
+; abil_magnitude -- cmb_prod = the committed ability's magnitude.
 ;
-; **"RES IS TO MAG WHAT DEF IS TO ATK"**, §7.5, and the row step is ABSENT
-; rather than skipped: §5.2 requires magical abilities not inherit melee row
-; penalties, and the cheapest way to guarantee that is for the magical
-; pipeline never to contain the step. A shared pipeline with a conditional
-; would be one branch away from a defect nothing visible would reveal.
+;   X = actor, Y = target  ->  cmb_prod (16-bit), and cmb_a+3 holds the target
+;                              so the caller need not reload it
 ;
-; The multiply and the saturation are the resolver's existing `cmb_*` scratch
-; and its 16-bit helpers; only the two INPUTS differ from the physical path.
+; **ONE ROUTINE FOR EVERY KIND, BECAUSE THE SCALING IS THE SAME AND ONLY THE
+; MITIGATION DIFFERS.** Magical damage is MAG x power / 16 less RES / 2; a heal
+; is MAG x power / 16 plus the authored flat component and no mitigation at
+; all; a cleanse and a revival carry no magnitude through here -- the revival
+; reads `flat` itself, because its amount is not scaled by anything.
+;
+; **"RES IS TO MAG WHAT DEF IS TO ATK", AND THE ROW STEP IS ABSENT RATHER THAN
+; SKIPPED.** §5.2 requires magical abilities not inherit melee row penalties,
+; and the cheapest guarantee is that the magical pipeline never contains the
+; step. A shared pipeline with a conditional would be one branch away from a
+; defect nothing visible would reveal.
+;
+; The sixteenths convention is the physical pipeline's: power 16 is x1.0.
 ; -----------------------------------------------------------------------------
-.proc abil_magic_raw
+.proc abil_magnitude
+        sty cmb_a + 3               ; the target, across the multiply
+        ldy act_ability
+        lda bt_abil_kind, y
+        cmp #AK_MAGICAL
+        beq offensive
+        cmp #AK_HEAL
+        beq restorative
+        lda #0                      ; CLEANSE and REVIVE: no scaled magnitude
+        sta cmb_prod + 0
+        sta cmb_prod + 1
+        rts
+restorative:
         lda cb_emag, x
-        sta cmb_a
-        ldy #AB_POWER
-        lda (ptr), y
-        sta cmb_a + 1
-        jsr cmb_mul8               ; cmb_prod = cmb_a * cmb_a+1
-        jsr cmb_div16              ; / 16, the sixteenths convention
-        ldy act_target
+        jsr abil_scale
+        ldy act_ability
+        lda bt_abil_flat, y         ; plus the authored flat component
+        clc
+        adc cmb_prod + 0
+        sta cmb_prod + 0
+        bcc done
+        inc cmb_prod + 1
+done:   rts
+offensive:
+        lda cb_emag, x
+        jsr abil_scale
+        ldy cmb_a + 3               ; the target's resistance
         lda cb_eres, y
-        lsr a                       ; RES / 2
+        lsr a
         sta cmb_a + 2
-        lda cmb_prod
+        lda cmb_prod + 0
         sec
         sbc cmb_a + 2
-        bcs ok
-        lda #0                      ; the DMG_MIN clamp is the caller's
-ok:     sta cmb_prod
+        sta cmb_prod + 0
+        lda cmb_prod + 1
+        sbc #0
+        sta cmb_prod + 1
+        bcs done
+        lda #0                      ; floored at zero; DMG_MIN is the caller's
+        sta cmb_prod + 0
+        sta cmb_prod + 1
         rts
 .endproc
 
 ; -----------------------------------------------------------------------------
-; abil_heal -- restore HP, SATURATING AT MAXIMUM, never reviving.
+; abil_scale -- cmb_prod = A * the committed ability's power / 16.
 ;
-;   X = target slot, cmb_prod = magnitude
+; **THE SIXTEENTHS CONVENTION IS THE PHYSICAL PIPELINE'S AND IS SHARED**: power
+; 16 is x1.0, which is why an ordinary attack needs no multiply at all and a
+; physical SKILL and a magical ability can use the same scaling on different
+; base statistics. The caller supplies the base -- `cb_eatk` for a physical
+; skill, `cb_emag` for magic -- so there is one scaling rule and two callers
+; rather than two rules.
 ;
-; §5.3's five requirements in one routine: correct magnitude, saturation at
-; max HP, valid eligibility, no critical (the caller never samples one for a
-; heal), and **no healing-induced revival** -- an ability must be classified
-; AK_REVIVE to restore living state, so a heal on a KO'd combatant is refused
-; here rather than silently resurrecting.
-;
-; It also must not produce a damage reaction: this routine does not touch
-; `bt_ehit` or `anm_*`, which is what keeps §5.3's last line true.
+; X is preserved; Y is clobbered.
 ; -----------------------------------------------------------------------------
-.proc abil_heal
-        lda cb_flags, x
-        and #CB_F_ALIVE
-        beq refuse                  ; KO'd: only AK_REVIVE may touch this one
-        lda cb_hp_lo, x
-        clc
-        adc cmb_prod
-        sta cmb_a
-        lda cb_hp_hi, x
-        adc #0
+.proc abil_scale
+        sta cmb_a + 0
+        ldy act_ability
+        lda bt_abil_power, y
         sta cmb_a + 1
-        ; ---- saturate at the maximum, which is the PERSISTENT party value --
-        jsr abil_hp_max             ; cmb_a+2 / cmb_a+3 = maximum
-        lda cmb_a + 1
-        cmp cmb_a + 3
-        bcc store
-        bne clamp
-        lda cmb_a
-        cmp cmb_a + 2
-        bcc store
-clamp:
-        lda cmb_a + 2
-        sta cmb_a
-        lda cmb_a + 3
-        sta cmb_a + 1
-store:
-        lda cmb_a
-        sta cb_hp_lo, x
-        lda cmb_a + 1
-        sta cb_hp_hi, x
+        jsr cmb_mul8
+        jmp cmb_div16
+.endproc
+
+; -----------------------------------------------------------------------------
+; abil_current -- C SET and Y = the committed ability, when one is in flight.
+;
+; **THE ONE TEST FOR "IS THIS AN ABILITY", AND IT ASKS BOTH QUESTIONS.** The
+; command kind must be MAGIC or SKILL *and* `act_ability` must be in range:
+; `act_ability` is zeroed at battle initialization and never cleared per
+; action, so an ATTACK that consulted it alone would read ability 0 -- FLAME --
+; and pay 4 MP for a sword swing. Six call sites in the resolver and the
+; scheduler share this rather than spelling the pair out six times.
+; -----------------------------------------------------------------------------
+.proc abil_current
+        lda act_kind
+        cmp #BT_CMD_MAGIC
+        beq have
+        cmp #BT_CMD_SKILL
+        bne no
+have:   ldy act_ability
+        cpy #BT_ABIL_COUNT
+        bcs no
         sec
         rts
-refuse: clc
+no:     clc
         rts
 .endproc
 
 ; -----------------------------------------------------------------------------
-; abil_hp_max -- cmb_a+2/+3 = slot X's maximum HP.
+; abil_revive -- restore a PRESENT, KNOCKED-OUT combatant. FA06.
 ;
-; A party member's maximum is PERSISTENT (`pty_hpmax_*`); an enemy's comes
-; from its ROM definition. Neither is stored per combatant, which is
-; `PARTY_STATE.md`'s "nothing derived is stored" applied to the model.
-; -----------------------------------------------------------------------------
-.proc abil_hp_max
-        cpx #PTY_MAX
-        bcs enemy
-        lda pty_hpmax_lo, x
-        sta cmb_a + 2
-        lda pty_hpmax_hi, x
-        sta cmb_a + 3
-        rts
-enemy:
-        txa
-        sec
-        sbc #CB_ENEMY_BASE
-        tay
-        lda cb_id, x
-        tay
-        lda bt_edef_hp_lo, y
-        sta cmb_a + 2
-        lda bt_edef_hp_hi, y
-        sta cmb_a + 3
-        rts
-.endproc
-
-; -----------------------------------------------------------------------------
-; abil_revive -- restore a PRESENT, KNOCKED-OUT combatant.
+;   X = target, Y = ability
 ;
-; §5.4 and the addendum §1.6's one eligibility exception: revival is the only
-; action whose legal target is a combatant the ordinary eligibility test
-; refuses. All four of its obligations are here --
+; The addendum §1.6's one eligibility exception: revival is the only action
+; whose legal target is a combatant ordinary eligibility refuses. All four
+; obligations are here --
 ;
-;   * the target must be PRESENT and NOT ALIVE;
-;   * the authorized HP amount is restored (`flat`, saturated);
-;   * living state is restored;
-;   * **bit 7 blocks participation until the following round**, which round
-;     initialization clears -- so the "same-round revival" defect class is
-;     prevented by the existing scheduler rather than by a new check.
+;   * PRESENT and NOT ALIVE, or it is not a revival target;
+;   * the authorized amount restored, from `flat`, saturated by `cb_heal_hp`;
+;   * living state restored;
+;   * **CB_F_REVIVED blocks participation until the following round**, which
+;     round initialization clears -- so "no same-round revival" is enforced by
+;     the existing `schedulable` rather than by a new check.
+;
+; **THE ORDER IS LOAD BEARING: ALIVE IS SET BEFORE THE HEAL, AND HP IS ZEROED
+; BEFORE BOTH.** `cb_heal_hp` refuses a combatant that is not ALIVE -- that is
+; its never-silently-revive guard -- so a revival must raise the bit first and
+; then heal, which is precisely why the guard cannot also live in the revival.
+; Zeroing HP first makes the restored amount exactly the authored `flat` rather
+; than that plus whatever a KO left in the field, and it leaves `act_dmg_*`
+; reporting the true amount for the outcome message.
 ; -----------------------------------------------------------------------------
 .proc abil_revive
         lda cb_flags, x
         and #CB_F_LIVE
-        beq refuse                  ; absent slot: nothing to revive
+        beq refuse                  ; an absent slot holds nobody to revive
         lda cb_flags, x
         and #CB_F_ALIVE
         bne refuse                  ; already alive: not a revival target
-        ldy #AB_FLAT
-        lda (ptr), y
-        sta cmb_prod
+        lda bt_abil_flat, y
+        sta act_dmg_lo              ; the requested magnitude, cb_heal_hp's in
         lda #0
-        sta cmb_prod + 1
+        sta act_dmg_hi
+        sta cb_hp_lo, x
+        sta cb_hp_hi, x
         lda cb_flags, x
         ora #CB_F_ALIVE | CB_F_REVIVED
         sta cb_flags, x
-        lda #0                      ; from zero, so the heal's saturation is
-        sta cb_hp_lo, x             ; the authorized amount exactly
-        sta cb_hp_hi, x
-        jmp abil_heal
+        jmp cb_heal_hp
 refuse: clc
         rts
 .endproc
 
 ; -----------------------------------------------------------------------------
-; abil_cleanse -- remove the intended status, and NOTHING ELSE.
+; abil_cleanse -- remove the intended status and NOTHING ELSE. FA07.
 ;
-;   X = target slot, ptr -> the ability record
+;   X = target, Y = ability
 ;
-; §5.4: "without unrelated mutations". The status id selects which byte and
-; which nibble; a cleanse of an exclusive group clears the kind nibble with
-; the duration, because a kind with no duration is not a representable state.
+; §5.4's "without unrelated mutations", which is why each arm masks rather than
+; zeroing a whole byte where two statuses share one: Poison and Silence live in
+; the same byte and a cleanse of either must leave the other standing.
+;
+; Clearing an exclusive group clears its KIND with the duration, because a kind
+; with no duration is not a representable state.
 ; -----------------------------------------------------------------------------
 .proc abil_cleanse
-        ldy #AB_STATUS_ID
-        lda (ptr), y
+        lda bt_abil_sid, y
         cmp #SS_HASTE
-        bcc incap                   ; SLEEP/PARALYSIS/CONFUSION
+        bcc incap                   ; SLEEP, PARALYSIS, CONFUSION
         cmp #SS_POISON
-        bcc speed                   ; HASTE/SLOW
+        bcc speed                   ; HASTE, SLOW
         cmp #SS_SILENCE
         beq silence
         cmp #SS_BLIND
         beq blind
-        ; SS_POISON
-        lda cb_st_pois_sil, x
-        and #$F0                    ; keep Silence, clear Poison
+        lda cb_st_pois_sil, x       ; SS_POISON, the low nibble
+        and #$F0
         sta cb_st_pois_sil, x
         rts
 silence:
         lda cb_st_pois_sil, x
-        and #$0F                    ; keep Poison, clear Silence
+        and #$0F
         sta cb_st_pois_sil, x
         rts
 blind:
         lda cb_st_blind, x
-        and #$F0                    ; the upper nibble is reserved; preserve it
+        and #$F0                    ; the upper nibble is reserved: preserved
         sta cb_st_blind, x
         rts
 incap:
         lda #0
-        sta cb_st_incap, x          ; kind and duration together
+        sta cb_st_incap, x
         rts
 speed:
         lda #0
@@ -496,44 +445,48 @@ speed:
 .endproc
 
 ; =============================================================================
-; PRIORITY 4 -- THE STATUS LIFECYCLE
+; THE STATUS LIFECYCLE -- ST01 to ST12
 ; =============================================================================
 
 ; -----------------------------------------------------------------------------
-; status_apply -- apply this ability's status to slot X, if it lands.
+; status_apply -- apply ability Y's status to combatant X, if it lands.
 ;
-; Refresh and replacement, §9: applying a status of the same kind REFRESHES
-; its duration rather than stacking, and applying a different kind of the same
-; exclusive group REPLACES it. Both fall out of writing the packed byte.
+; Refresh and replacement (ST10) fall out of writing the packed byte: the same
+; kind refreshes its duration rather than stacking, and a different kind of the
+; same exclusive group replaces it.
 ;
-; Immunity is the enemy definition's `status_immune` bit mask (§10.1), checked
-; before the roll so an immune target consumes no sample -- §11's "ineligible
-; and fully negated paths do not consume unauthorized draws".
+; **IMMUNITY IS CHECKED BEFORE THE ROLL**, which is ST11 and also §11's
+; "ineligible and fully negated paths do not consume unauthorized draws": an
+; immune target costs no sample at all.
+;
+; A chance of 100 or more costs no sample either, for the same reason.
 ; -----------------------------------------------------------------------------
 .proc status_apply
-        ldy #AB_STATUS_ID
-        lda (ptr), y
-        beq done                    ; SS_NONE: this ability applies no status
-        sta cmb_a
+        lda bt_abil_sid, y
+        beq done                    ; SS_NONE: this ability applies none
+        sta cmb_a + 0               ; the status id, across the roll
         jsr status_immune_p
         bcs done                    ; immune: no roll, no draw
-        ldy #AB_STATUS_CHANCE
-        lda (ptr), y
+        lda bt_abil_schance, y
         cmp #100
-        bcs certain                 ; 100+: no sample needed either
-        sta cmb_a + 1
+        bcs certain
+        sta cmb_a + 1               ; the chance, to compare the roll against
+        lda bt_abil_sdur, y
+        sta cmb_a + 3               ; stash: range_reject clobbers Y
         lda #100
         jsr range_reject
-        bcc done                    ; the retry budget is spent; no effect
+        bcc done                    ; the retry budget is spent: no effect
         inc rng_calls
         cmp cmb_a + 1
         bcs done                    ; the roll missed
+        lda cmb_a + 3
+        jmp have_dur
 certain:
-        ldy #AB_STATUS_DUR
-        lda (ptr), y
+        lda bt_abil_sdur, y
+have_dur:
         and #$0F                    ; a nibble, so 15 is the ceiling
-        sta cmb_a + 1
-        lda cmb_a
+        sta cmb_a + 1               ; now the duration
+        lda cmb_a + 0
         cmp #SS_HASTE
         bcc set_incap
         cmp #SS_POISON
@@ -542,7 +495,7 @@ certain:
         beq set_silence
         cmp #SS_BLIND
         beq set_blind
-        lda cb_st_pois_sil, x       ; Poison, low nibble
+        lda cb_st_pois_sil, x       ; Poison, the low nibble
         and #$F0
         ora cmb_a + 1
         sta cb_st_pois_sil, x
@@ -566,21 +519,22 @@ set_blind:
         sta cb_st_blind, x
         rts
 set_incap:
-        jsr status_pack             ; kind in bits 4-7, duration in 0-3
+        jsr status_pack
         sta cb_st_incap, x
         rts
 set_speed:
+        lda cmb_a + 0
         sec
-        sbc #SS_HASTE - 1           ; HASTE -> 1, SLOW -> 2
-        sta cmb_a
+        sbc #SS_HASTE - 1           ; HASTE -> kind 1, SLOW -> kind 2
+        sta cmb_a + 0
         jsr status_pack
         sta cb_st_speed, x
         rts
 .endproc
 
-;: A = (kind << 4) | duration, from cmb_a and cmb_a+1.
+;: A = (kind << 4) | duration, from cmb_a+0 and cmb_a+1.
 .proc status_pack
-        lda cmb_a
+        lda cmb_a + 0
         asl a
         asl a
         asl a
@@ -590,38 +544,31 @@ set_speed:
 .endproc
 
 ; -----------------------------------------------------------------------------
-; status_immune_p -- C SET when slot X is immune to status cmb_a.
+; status_immune_p -- C SET when combatant X is immune to status cmb_a+0. ST11.
 ;
-; Party members have no immunity table in M2-F.5; an enemy's comes from its
-; definition. Resistance -- a reduced chance rather than a refusal -- is a
-; BALANCE parameter and is deliberately not implemented here (025-A D4).
+; **NO AUTHORED IMMUNITY EXISTS IN M2-F.5 AND THIS SAYS SO.** Party members
+; have none by design; no enemy definition carries an immunity mask, because
+; 025-A D4 leaves balance content to the resource tree and none was authored.
+; The check is here, in the one place immunity would be read, so adding a mask
+; is a resource change plus two instructions rather than a search for where the
+; roll happens.
+;
+; Resistance -- a reduced chance rather than a refusal -- is deliberately NOT
+; implemented: it is a balance parameter and 025-A D4 defers it.
 ; -----------------------------------------------------------------------------
 .proc status_immune_p
-        cpx #PTY_MAX
-        bcc no
-        lda cb_id, x
-        tay
-        lda bt_edef_simmune, y
-        ldy cmb_a
-        dey                         ; SS_SLEEP is bit 0
-mask:   lsr a
-        dey
-        bpl mask
-        bcs yes
-no:     clc
-        rts
-yes:    sec
+        clc                         ; nothing is immune to anything, today
         rts
 .endproc
 
 ; -----------------------------------------------------------------------------
-; status_tick -- decrement every duration ONCE PER ROUND, then apply Poison.
+; status_tick -- decrement every duration ONCE PER ROUND, for every combatant.
 ;
-; **ONCE PER ROUND AT ROUND INITIALIZATION, FOR EVERY COMBATANT**, which the
-; addendum §2.6 makes BINDING: a per-turn tick makes a status's real length
-; depend on turn order, which is invisible to the player. 025-A D1 fixes this
-; routine's position in the seven-step sequence -- after mark expiry, before
-; Poison, before initiative.
+; **ONCE PER ROUND AT ROUND INITIALIZATION**, which the addendum §2.6 makes
+; BINDING: a per-turn tick makes a status's real length depend on turn order,
+; which is invisible to the player and impossible to reason about. 025-A D1
+; fixes this routine's position in the seven-step sequence -- after mark
+; expiry, before Poison, before initiative.
 ; -----------------------------------------------------------------------------
 .proc status_tick
         ldx #0
@@ -629,8 +576,8 @@ slot:
         lda cb_flags, x
         and #CB_F_LIVE
         beq next
-        jsr tick_incap
-        jsr tick_speed
+        jsr tick_exclusive_incap
+        jsr tick_exclusive_speed
         jsr tick_pois_sil
         jsr tick_blind
 next:
@@ -638,76 +585,83 @@ next:
         cpx #CB_MAX
         bcc slot
         rts
+.endproc
 
-tick_incap:
+;: An exclusive group's kind/duration pair: clearing the duration clears the
+;: KIND with it, because a kind with no duration is not a representable state.
+.proc tick_exclusive_incap
         lda cb_st_incap, x
         and #$0F
-        beq skip
+        beq done
         dec cb_st_incap, x
         lda cb_st_incap, x
         and #$0F
-        bne skip
-        lda #0                      ; reaching zero clears the KIND too, so a
-        sta cb_st_incap, x          ; kind with no duration is unrepresentable
-skip:   rts
+        bne done
+        lda #0
+        sta cb_st_incap, x
+done:   rts
+.endproc
 
-tick_speed:
+.proc tick_exclusive_speed
         lda cb_st_speed, x
         and #$0F
-        beq s_skip
+        beq done
         dec cb_st_speed, x
         lda cb_st_speed, x
         and #$0F
-        bne s_skip
+        bne done
         lda #0
         sta cb_st_speed, x
-s_skip: rts
+done:   rts
+.endproc
 
-tick_pois_sil:
+;: Poison and Silence share a byte and tick INDEPENDENTLY -- ST10's
+;: "independent coexistence where permitted".
+.proc tick_pois_sil
         lda cb_st_pois_sil, x
         and #$0F
-        beq p_hi
+        beq hi
         dec cb_st_pois_sil, x
-p_hi:
+hi:
         lda cb_st_pois_sil, x
         and #$F0
-        beq p_done
+        beq done
         lda cb_st_pois_sil, x
         sec
         sbc #$10
         sta cb_st_pois_sil, x
-p_done: rts
+done:   rts
+.endproc
 
-tick_blind:
+.proc tick_blind
         lda cb_st_blind, x
         and #$0F
-        beq b_skip
+        beq done
         dec cb_st_blind, x
-b_skip: rts
+done:   rts
 .endproc
 
 ; -----------------------------------------------------------------------------
-; status_poison -- round-boundary Poison, WHICH CANNOT KILL.
+; status_poison -- round-boundary Poison, WHICH CANNOT KILL. ST01.
 ;
-; §9 is explicit: "Poison must not introduce an unapproved lethal
-; round-boundary effect." The floor is 1 HP, so a poisoned combatant at 1 HP
-; stays at 1. It runs AFTER `status_tick`, so a Poison expiring this round
-; does not also damage -- 025-A D1.
+; §9 is explicit: Poison must not introduce an unapproved lethal round-boundary
+; effect. The floor is 1 HP, so a poisoned combatant at or below the step stays
+; where it is rather than dying between turns.
+;
+; **IT RUNS AFTER `status_tick`**, so a Poison expiring this round does not
+; also damage -- 025-A D1, and that ordering is why this is a separate routine
+; rather than a step inside the tick.
 ; -----------------------------------------------------------------------------
 .proc status_poison
         ldx #0
 slot:
         lda cb_flags, x
-        and #CB_F_LIVE
-        beq next
-        lda cb_flags, x
-        and #CB_F_ALIVE
-        beq next
+        and #CB_F_LIVE | CB_F_ALIVE
+        cmp #CB_F_LIVE | CB_F_ALIVE
+        bne next
         lda cb_st_pois_sil, x
         and #$0F
         beq next
-        ; magnitude is authored per status; the demo's is a fixed small value
-        ; and it is GAME CONTENT rather than an engine constant (025-A D4).
         lda cb_hp_hi, x
         bne hurt                    ; above 255 HP: the floor cannot bind
         lda cb_hp_lo, x
@@ -728,21 +682,20 @@ next:
 .endproc
 
 ; -----------------------------------------------------------------------------
-; status_blocks_turn -- C SET when slot X may not take an ordinary turn.
+; status_blocks_turn -- C SET when combatant X may not take an ordinary turn.
 ;
-; Sleep and Paralysis prevent execution (§8, ST02, ST05). **Confusion does
-; NOT block** -- it redirects, and §9 requires a confused combatant not expose
-; ordinary player command ownership while its autonomous action is pending,
-; which is an OWNERSHIP question answered in `cb_sync_actor` rather than a
+; Sleep and Paralysis prevent execution (ST02, ST05). **Confusion does NOT
+; block** -- it redirects, and keeping a confused combatant out of ordinary
+; player ownership is an OWNERSHIP question answered in `cb_sync_actor`, not a
 ; turn-blocking one answered here.
 ; -----------------------------------------------------------------------------
 .proc status_blocks_turn
         lda cb_st_incap, x
         and #$F0
         beq no
-        cmp #SS_PARALYSIS << 4
-        beq yes
         cmp #SS_SLEEP << 4
+        beq yes
+        cmp #SS_PARALYSIS << 4
         beq yes
 no:     clc
         rts
@@ -750,9 +703,7 @@ yes:    sec
         rts
 .endproc
 
-; -----------------------------------------------------------------------------
-; status_confused_p -- C SET when slot X acts autonomously this turn.
-; -----------------------------------------------------------------------------
+;: C SET when combatant X acts autonomously this turn. ST06.
 .proc status_confused_p
         lda cb_st_incap, x
         and #$F0
@@ -765,18 +716,17 @@ yes:    sec
 .endproc
 
 ; -----------------------------------------------------------------------------
-; status_silenced_p -- C SET when slot X may not use magic. ST03.
+; status_silenced_p -- C SET when combatant X may not use ability Y. ST03.
 ;
-; "without unauthorized restrictions": Silence gates AK_MAGICAL alone. A
-; physical skill, a heal classified physical, an item and DEFEND are all
-; unaffected, which is why this tests the ABILITY KIND and not the command.
+; "without unauthorized restrictions": Silence gates MAGICAL abilities alone.
+; A physical skill, an item and DEFEND are unaffected, which is why this tests
+; the ABILITY KIND rather than the command.
 ; -----------------------------------------------------------------------------
 .proc status_silenced_p
         lda cb_st_pois_sil, x
         and #$F0
         beq no
-        ldy #AB_KIND
-        lda (ptr), y
+        lda bt_abil_kind, y
         cmp #AK_MAGICAL
         beq yes
 no:     clc
@@ -785,9 +735,7 @@ yes:    sec
         rts
 .endproc
 
-; -----------------------------------------------------------------------------
-; status_blind_penalty -- A = the accuracy penalty for slot X. ST04.
-; -----------------------------------------------------------------------------
+;: A = combatant X's accuracy penalty, in accuracy points. ST04.
 .proc status_blind_penalty
         lda cb_st_blind, x
         and #$0F
@@ -799,18 +747,18 @@ none:   lda #0
 .endproc
 
 ; -----------------------------------------------------------------------------
-; status_agi_scale -- Haste and Slow, applied where initiative is generated.
+; status_agi_scale -- A = combatant X's EFFECTIVE agility. ST07, ST08.
 ;
-; ST07 and ST08. The addendum §3.5 puts this beside the initiative roll rather
-; than mutating `cb_eagi`, because the effective statistic is DERIVED and
-; storing it would be the "nothing derived is stored" violation the party
-; model already forbids.
+; Applied where initiative is generated rather than by mutating `cb_eagi`: the
+; effective statistic is DERIVED, and storing it would be the "nothing derived
+; is stored" violation the party model already forbids -- and would make the
+; scaling compound every round.
 ; -----------------------------------------------------------------------------
 .proc status_agi_scale
         lda cb_st_speed, x
         and #$F0
-        beq none
-        cmp #SS_HASTE - SS_HASTE + 1 << 4
+        beq plain
+        cmp #$10                    ; kind 1 = HASTE
         beq fast
         lda cb_eagi, x              ; SLOW: half, floored at 1
         lsr a
@@ -825,31 +773,35 @@ fast:
         bcc done
         lda #255
         rts
-none:   lda cb_eagi, x
+plain:  lda cb_eagi, x
         rts
 .endproc
 
 ; =============================================================================
-; PRIORITY 5 -- TARGETING AND ENEMY ABILITY SELECTION
+; TARGETING -- CT07 to CT11
 ; =============================================================================
 
 ; -----------------------------------------------------------------------------
-; tseq_build -- construct the ordered target sequence for this ability.
+; tseq_build -- construct the ordered target sequence for ability Y.
 ;
-;   X = actor slot, ptr -> ability record
-;   -> act_tseq filled, act_hits set, C clear if no legal target exists
+;   X = actor, Y = ability.  C CLEAR when no legal target exists.
 ;
-; §7's authorized modes, all of them. The sequence is ORDERED and
-; exactly-once: a group action writes each eligible combatant once, so §7's
-; "must not redirect an invalid entry in a manner that strikes another
-; combatant twice" is satisfied by construction -- an invalidated entry
-; becomes `$FF` and is SKIPPED at resolution rather than redirected.
+; **THE SEQUENCE IS ORDERED AND EXACTLY-ONCE.** A group action writes each
+; eligible combatant once, so §7's "must not redirect an invalid entry in a
+; manner that strikes another combatant twice" holds by construction: an entry
+; invalidated after commitment is SKIPPED at resolution rather than redirected.
+;
+; **REPEATED HITS REPEAT THE ENTRY, NOT THE COST** -- CT10. `act_cost_paid`
+; makes the deduction once, so three hits cost what one does.
+;
+; `cmb_a + 1` is the write cursor and `cmb_a + 4` holds the ability across the
+; helpers that need Y for their own indexing.
 ; -----------------------------------------------------------------------------
 .proc tseq_build
         lda #0
         sta cmb_a + 1               ; entries written
-        ldy #AB_TARGET_MODE
-        lda (ptr), y
+        sty cmb_a + 4               ; the ability index
+        lda bt_abil_tmode, y
         cmp #TM_SELF
         beq self
         cmp #TM_ALL_FOES
@@ -858,9 +810,8 @@ none:   lda cb_eagi, x
         beq all_allies
         cmp #TM_RANDOM
         beq random
-        cmp #TM_KO_ALLY
-        beq ko_ally
-        ; ---- single target: the chosen slot, repeated for a multi-hit ----
+        ; TM_ONE_FOE, TM_ONE_ALLY and TM_KO_ALLY all use the chosen slot;
+        ; a revival's eligibility is `abil_revive`'s, not this routine's.
         lda act_target
         jsr tseq_push
         jmp repeat_hits
@@ -874,39 +825,27 @@ all_foes:
 all_allies:
         jsr tseq_side_allies
         jmp done
-ko_ally:
-        lda act_target              ; eligibility is abil_revive's, not here
-        jsr tseq_push
-        jmp done
 random:
-        jsr ai_eligible_count       ; A = eligible opposing combatants
+        jsr ai_eligible_count
         beq empty
         jsr range_reject
         bcc empty
         inc rng_calls
         jsr ai_nth_eligible
+        sta act_target
         jsr tseq_push
-        jmp repeat_hits
-
-        ; **REPEATED HITS REPEAT THE ENTRY, NOT THE COST.** CT10: the
-        ; sequence carries one entry per hit and `act_cost_paid` makes the
-        ; deduction once, so eight hits cost what one does.
 repeat_hits:
-        ldy #AB_HITS
-        lda (ptr), y
+        ldy cmb_a + 4
+        lda bt_abil_hits, y
         cmp #2
         bcc done
-        sta cmb_a + 2
+        sta cmb_a + 2               ; hits remaining to append
+        dec cmb_a + 2               ; the first entry is already written
+rep:
         lda act_tseq
-rep:    jsr tseq_push
+        jsr tseq_push
         dec cmb_a + 2
-        lda cmb_a + 2
-        cmp #1
-        bne rep_next
-        beq done
-rep_next:
-        lda act_tseq
-        jmp rep
+        bne rep
 done:
         lda cmb_a + 1
         sta act_hits
@@ -927,32 +866,86 @@ empty:  clc
 full:   rts
 .endproc
 
-;: Every living opposing combatant, in ascending slot order.
+;: Every living ALLIED combatant, the actor included. **IT SWAPS THE RANGES AND
+;: FALLS INTO THE FOE WALK**, because the only difference between the two is
+;: which of the two ranges `tseq_side_base` laid down -- and two copies of a
+;: slot walk is how a group heal and a group attack would come to disagree
+;: about who counts as present.
+.proc tseq_side_allies
+        jsr tseq_side_base
+        lda cmb_a + 7               ; the allied range becomes the walked one
+        sta cmb_a + 5
+        lda cmb_a + 3
+        sta cmb_a + 6
+        jmp tseq_walk
+.endproc
+
+;: Every living OPPOSING combatant, ascending.
 .proc tseq_side_foes
         jsr tseq_side_base
+        ; fall through to the walk, which reads the range in cmb_a+5 / +6
+.endproc
+
+.proc tseq_walk
         ldy #0
 loop:   lda cb_flags, y
         and #CB_F_LIVE | CB_F_ALIVE
         cmp #CB_F_LIVE | CB_F_ALIVE
         bne skip
         tya
-        cmp cmb_a + 3
-        bcc skip                    ; wrong side
-        cmp cmb_a + 4
+        cmp cmb_a + 5               ; the walked range, low
+        bcc skip
+        cmp cmb_a + 6               ; exclusive high
         bcs skip
         tya
-        jsr tseq_push
+        pha
+        jsr tseq_push               ; clobbers Y
+        pla
+        tay
 skip:   iny
         cpy #CB_MAX
         bcc loop
         rts
 .endproc
 
-;: Every living allied combatant, including the actor.
-.proc tseq_side_allies
+; -----------------------------------------------------------------------------
+; tseq_side_base -- the two slot ranges for actor X. Party 0..3, enemies 4..7.
+;
+; Written out as four bytes rather than derived at each use because the
+; opposing and allied ranges swap together, and a routine that recomputed one
+; of them would be one edit away from an actor targeting its own side.
+; -----------------------------------------------------------------------------
+.proc tseq_side_base
+        cpx #PTY_MAX
+        bcs enemy_actor
+        lda #CB_ENEMY_BASE
+        sta cmb_a + 5               ; foes: 4
+        lda #CB_MAX
+        sta cmb_a + 6               ;    .. 8
+        lda #0
+        sta cmb_a + 7               ; allies: 0
+        lda #PTY_MAX
+        sta cmb_a + 3               ;    .. 4
+        rts
+enemy_actor:
+        lda #0
+        sta cmb_a + 5
+        lda #PTY_MAX
+        sta cmb_a + 6
+        lda #CB_ENEMY_BASE
+        sta cmb_a + 7
+        lda #CB_MAX
+        sta cmb_a + 3
+        rts
+.endproc
+
+;: A = how many opposing combatants actor X may legally strike. Z set if none.
+.proc ai_eligible_count
         jsr tseq_side_base
+        lda #0
+        sta cmb_prod + 1            ; the running count
         ldy #0
-loop:   lda cb_flags, y
+count:  lda cb_flags, y
         and #CB_F_LIVE | CB_F_ALIVE
         cmp #CB_F_LIVE | CB_F_ALIVE
         bne skip
@@ -961,195 +954,17 @@ loop:   lda cb_flags, y
         bcc skip
         cmp cmb_a + 6
         bcs skip
-        tya
-        jsr tseq_push
-skip:   iny
-        cpy #CB_MAX
-        bcc loop
-        rts
-.endproc
-
-;: The two slot ranges, from the actor's side. Party 0..3, enemies 4..7.
-.proc tseq_side_base
-        cpx #PTY_MAX
-        bcs enemy_actor
-        lda #CB_ENEMY_BASE          ; foes are the enemies
-        sta cmb_a + 3
-        lda #CB_MAX
-        sta cmb_a + 4
-        lda #0                      ; allies are the party
-        sta cmb_a + 5
-        lda #PTY_MAX
-        sta cmb_a + 6
-        rts
-enemy_actor:
-        lda #0
-        sta cmb_a + 3
-        lda #PTY_MAX
-        sta cmb_a + 4
-        lda #CB_ENEMY_BASE
-        sta cmb_a + 5
-        lda #CB_MAX
-        sta cmb_a + 6
-        rts
-.endproc
-
-; -----------------------------------------------------------------------------
-; ai_choose -- weighted ability AND target selection in ONE logical sample.
-;
-;   X = enemy slot  ->  ptr = the chosen ability, act_target = its target
-;
-; **025-A D2, AND THIS IS THE ROUTINE §11 FLAGGED.** The ratified contract is
-; one logical sample per enemy turn; weighted ability selection plus target
-; selection naively needs two. Instead one value is drawn over the PRODUCT and
-; partitioned:
-;
-;     n       = total_weight * eligible_targets
-;     sample  = range_reject(n)            ; ONE logical sample
-;     ability = weight_bucket(sample / eligible_targets)
-;     target  = nth_eligible(sample % eligible_targets)
-;
-; Unbiased because a uniform value over W x T partitions into independent
-; uniforms over W and T; one `inc rng_calls`; and the raw rejection draws stay
-; separately observable because the partition happens after acceptance and
-; touches no counter.
-;
-; **THE BOUND IS THE ASSET COMPILER'S.** `range_reject` takes an 8-bit
-; modulus, so a behaviour whose `sum(weights) * CB_ENEMY_MAX` exceeds 255 is
-; refused at build time, naming the behaviour and the sum -- unrepresentable
-; rather than runtime-checked, the pattern §6's MP rejection already uses.
-;
-; Eligibility is checked BEFORE a rule contributes weight, which is §10's "an
-; enemy must never select an action merely because its definition exists".
-; -----------------------------------------------------------------------------
-.proc ai_choose
-        jsr ai_weigh                ; cmb_a = total weight of ELIGIBLE rules
-        lda cmb_a
-        beq fallback                ; nothing executable: bounded fallback
-        jsr ai_eligible_count
-        sta cmb_a + 1
-        beq fallback                ; no legal target at all
-        lda cmb_a
-        jsr cmb_mul8_by             ; A = total_weight * targets, 8-bit
-        bcs fallback                ; the product overflowed: compiler's bound
-        jsr range_reject
-        bcc fallback                ; retry budget spent
-        inc rng_calls               ; ONE logical sample, both decisions
-        ; ---- partition ----
-        ldy cmb_a + 1
-        jsr cmb_divmod              ; cmb_prod = A / Y, A = A mod Y
-        pha
-        lda cmb_prod
-        jsr ai_rule_for_weight      ; ptr -> the chosen ability
-        pla
-        jsr ai_nth_eligible
-        sta act_target
-        sec
-        rts
-fallback:
-        jmp ai_fallback             ; the existing bounded ATTACK/DEFEND path
-.endproc
-
-
-; =============================================================================
-; ARITHMETIC AND AI HELPERS THE ABOVE NEEDS
-;
-; **COUNTED IN THE BUDGET, BECAUSE THE MILESTONE PAYS FOR THEM.** The resolver
-; has no general multiply or divide -- its physical pipeline uses fixed shifts
-; -- so magical power, the status roll and D2's partition each need one. They
-; are small, they are shared by every path above, and leaving them out of the
-; measurement would understate the milestone by the amount it actually costs.
-; =============================================================================
-
-;: cmb_prod/+1 = cmb_a * cmb_a+1, eight by eight into sixteen.
-.proc cmb_mul8
-        lda #0
-        sta cmb_prod
-        sta cmb_prod + 1
-        ldx #8
-loop:   lsr cmb_a + 1
-        bcc skip
-        lda cmb_prod + 1
-        clc
-        adc cmb_a
-        sta cmb_prod + 1
-skip:   ror cmb_prod + 1
-        ror cmb_prod
-        dex
-        bne loop
-        rts
-.endproc
-
-;: cmb_prod /= 16. The sixteenths convention: power 16 is x1.0.
-.proc cmb_div16
-        ldx #4
-loop:   lsr cmb_prod + 1
-        ror cmb_prod
-        dex
-        bne loop
-        rts
-.endproc
-
-;: A = A * cmb_a+1, C SET on overflow past 255 -- the compiler's bound makes
-;: that unreachable, and the carry is checked anyway because an unreachable
-;: state that silently wraps is how a biased modulus would get in.
-.proc cmb_mul8_by
-        sta cmb_a + 7
-        lda #0
-        ldx #8
-loop:   lsr cmb_a + 1
-        bcc skip
-        clc
-        adc cmb_a + 7
-        bcs over
-skip:   asl cmb_a + 7
-        dex
-        bne loop
-        clc
-        rts
-over:   sec
-        rts
-.endproc
-
-;: cmb_prod = A / Y, A = A mod Y. Restoring division, eight bits.
-.proc cmb_divmod
-        sty cmb_a + 7
-        ldx #0
-loop:   cmp cmb_a + 7
-        bcc done
-        sbc cmb_a + 7
-        inx
-        bne loop
-done:   stx cmb_prod
-        rts
-.endproc
-
-;: A = how many opposing combatants slot X may legally strike.
-.proc ai_eligible_count
-        jsr tseq_side_base
-        ldy #0
-        lda #0
-        sta cmb_a + 7
-count:  lda cb_flags, y
-        and #CB_F_LIVE | CB_F_ALIVE
-        cmp #CB_F_LIVE | CB_F_ALIVE
-        bne skip
-        tya
-        cmp cmb_a + 3
-        bcc skip
-        cmp cmb_a + 4
-        bcs skip
-        inc cmb_a + 7
+        inc cmb_prod + 1
 skip:   iny
         cpy #CB_MAX
         bcc count
-        lda cmb_a + 7
+        lda cmb_prod + 1
         rts
 .endproc
 
 ;: A = the slot of the A-th eligible opposing combatant, zero-based.
 .proc ai_nth_eligible
-        sta cmb_a + 7
+        sta cmb_prod + 1            ; how many to skip
         jsr tseq_side_base
         ldy #0
 walk:   lda cb_flags, y
@@ -1157,13 +972,13 @@ walk:   lda cb_flags, y
         cmp #CB_F_LIVE | CB_F_ALIVE
         bne skip
         tya
-        cmp cmb_a + 3
+        cmp cmb_a + 5
         bcc skip
-        cmp cmb_a + 4
+        cmp cmb_a + 6
         bcs skip
-        lda cmb_a + 7
+        lda cmb_prod + 1
         beq found
-        dec cmb_a + 7
+        dec cmb_prod + 1
 skip:   iny
         cpy #CB_MAX
         bcc walk
@@ -1171,153 +986,264 @@ found:  tya
         rts
 .endproc
 
-;: cmb_a = the total weight of the ELIGIBLE rules in slot X's behaviour.
-;:
-;: A rule contributes weight only if its ability is executable: affordable,
-;: not silenced away, and with a legal target. That is 10's "an enemy must
-;: never select an action merely because its definition exists" enforced where
-;: the weight is computed rather than after the choice is made.
-.proc ai_weigh
-        lda #0
-        sta cmb_a
-        sta cmb_a + 2               ; rule index
-rule:   jsr ai_rule_ptr             ; ptr -> rule, C clear past the last
-        bcc done
-        jsr ai_rule_ability         ; ptr -> the rule's ability record
-        jsr abil_affordable
-        bcc next
-        jsr status_silenced_p
-        bcs next
+; =============================================================================
+; EXPANDED ENEMY AI -- EA01 to EA06
+; =============================================================================
+
+; -----------------------------------------------------------------------------
+; ai_choose -- weighted ability AND target selection in ONE logical sample.
+;
+;   X = enemy slot  ->  act_ability, act_kind and act_target published,
+;                       C CLEAR if nothing is executable
+;
+; **025-A D2, AND THIS IS THE ROUTINE §11 FLAGGED.** The ratified contract is
+; one logical sample per enemy turn; weighted ability selection plus target
+; selection naively needs two. One value is drawn over the PRODUCT and
+; partitioned:
+;
+;     n       = total_weight * eligible_targets
+;     sample  = range_reject(n)                  ; ONE logical sample
+;     ability = the weight bucket (sample / targets) falls in
+;     target  = the (sample mod targets)-th eligible combatant
+;
+; Unbiased because a uniform value over W x T partitions into independent
+; uniforms over W and T. One `inc rng_calls`. Raw rejection draws stay
+; separately observable, because the partition happens after acceptance and
+; touches no counter.
+;
+; **THE 8-BIT BOUND IS THE ASSET COMPILER'S**, which refuses a behaviour whose
+; `sum(weights) * AB_MAX_TARGETS` exceeds 255 and says the DISTRIBUTION is what
+; matters, not the scale. The overflow is tested here anyway, because an
+; unreachable state that silently wraps is exactly how a biased modulus got
+; into this project once already.
+;
+; **ELIGIBILITY PRECEDES WEIGHT.** `ai_weigh` admits a rule only if its ability
+; is executable, which is §10's "an enemy must never select an action merely
+; because its definition exists" enforced where the weight is computed rather
+; than after the choice is made.
+; -----------------------------------------------------------------------------
+.proc ai_choose
+        stx cmb_prod + 2            ; the actor, across every helper
+        jsr ai_weigh                ; -> cmb_prod+0 = total eligible weight
+        lda cmb_prod + 0
+        beq fallback
+        ldx cmb_prod + 2
         jsr ai_eligible_count
-        beq next
-        jsr ai_rule_weight          ; A = this rule's authored weight
-        clc
-        adc cmb_a
-        bcs next                    ; saturate; the compiler bounds the sum
-        sta cmb_a
-next:   inc cmb_a + 2
+        beq fallback
+        sta cmb_a + 1               ; the multiplier, consumed by cmb_mul8_by
+        sta cmb_prod + 3            ; and kept as the partition's divisor
+        lda cmb_prod + 0
+        jsr cmb_mul8_by             ; A = weight * targets
+        bcs fallback                ; overflow: the compiler's bound broke
+        jsr range_reject
+        bcc fallback                ; the retry budget is spent
+        inc rng_calls               ; ONE logical sample, BOTH decisions
+        ldy cmb_prod + 3
+        jsr cmb_divmod              ; -> cmb_prod+1 = quotient, A = remainder
+        pha                         ; the target index
+        lda cmb_prod + 1
+        ldx cmb_prod + 2
+        jsr ai_rule_for_weight      ; -> A = the ability id, or a built-in
+        sta cmb_a + 6
+        pla
+        ldx cmb_prod + 2
+        jsr ai_nth_eligible
+        sta act_target
+        lda cmb_a + 6
+        jmp ai_publish
+fallback:
+        ldx cmb_prod + 2
+        jmp ai_fallback
+.endproc
+
+; -----------------------------------------------------------------------------
+; ai_weigh -- cmb_prod+0 = the total weight of the EXECUTABLE rules.
+;
+;   X = enemy slot (and cmb_prod+2 holds it, for the helpers)
+;
+; A rule contributes only if its ability is affordable, not silenced away and
+; has a legal target. A built-in ATTACK or DEFEND is always executable.
+; -----------------------------------------------------------------------------
+.proc ai_weigh
+        jsr ai_rules_ptr            ; -> ptr, cmb_a+0 = the rule count
+        lda #0
+        sta cmb_prod + 0
+        sta cmb_a + 2               ; the rule cursor
+rule:
         lda cmb_a + 2
-        cmp #AI_RULES_MAX
-        bcc rule
+        cmp cmb_a + 0
+        bcs done
+        jsr ai_rule_fields          ; -> A = weight, cmb_a+7 = ability id
+        pha
+        jsr ai_rule_ok
+        pla
+        bcc next
+        clc
+        adc cmb_prod + 0
+        bcs next                    ; saturate; the compiler bounds the sum
+        sta cmb_prod + 0
+next:
+        inc cmb_a + 2
+        jmp rule
 done:   rts
 .endproc
 
-;: ptr -> the ability record the chosen weight bucket names.
-.proc ai_rule_for_weight
+; -----------------------------------------------------------------------------
+; ai_rule_ok -- C SET when the ability in cmb_a+7 is executable by the actor in
+; cmb_prod+2.
+;
+; **THE ABILITY ID IS HELD ON THE STACK ACROSS THE CALL, BECAUSE
+; `ai_eligible_count` WRITES `cmb_a + 7` ITSELF.** It calls `tseq_side_base`,
+; which lays the two slot ranges down in cmb_a+3, +5, +6 and +7 -- so without
+; this, `ai_rule_for_weight` would read a SLOT NUMBER back out of cmb_a+7 as
+; the chosen ability and publish whatever ability id 8 happens to be. The walk
+; in `ai_weigh` would have survived it, because that one rewrites the field on
+; the next iteration; only the routine that returns the id would have been
+; wrong, which is the half a weight-distribution test would not see.
+; -----------------------------------------------------------------------------
+.proc ai_rule_ok
+        lda cmb_a + 7
+        pha                         ; `pha` leaves the flags and A alone
+        cmp #AB_BUILTIN_DEFEND
+        bcs yes                     ; a built-in command is always executable
+        tay
+        ldx cmb_prod + 2
+        jsr abil_affordable
+        bcc no
+        ldy cmb_a + 7
+        ldx cmb_prod + 2
+        jsr status_silenced_p
+        bcs no
+        ldx cmb_prod + 2
+        jsr ai_eligible_count
+        beq no
+yes:    pla                         ; `pla` touches N and Z, never C
         sta cmb_a + 7
+        sec
+        rts
+no:     pla
+        sta cmb_a + 7
+        clc
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; ai_rule_for_weight -- A = the ability whose weight bucket holds cmb_prod+1.
+;
+; The same executability filter as `ai_weigh`, walked in the same order, so the
+; bucket boundaries the partition was computed against are the boundaries this
+; walk subtracts. **Two different filters here would bias the distribution
+; silently**, which is why `ai_rule_ok` is one routine called twice rather than
+; two tests written twice.
+; -----------------------------------------------------------------------------
+.proc ai_rule_for_weight
+        lda cmb_prod + 1
+        sta cmb_a + 4               ; the residual
+        jsr ai_rules_ptr
         lda #0
         sta cmb_a + 2
-scan:   jsr ai_rule_ptr
-        bcc out
-        jsr ai_rule_weight
-        cmp cmb_a + 7
-        bcs hit
-        sec
-        sbc #0
-        sta cmb_a + 6
-        lda cmb_a + 7
-        sec
-        sbc cmb_a + 6
-        sta cmb_a + 7
-        inc cmb_a + 2
+scan:
         lda cmb_a + 2
-        cmp #AI_RULES_MAX
-        bcc scan
-out:    rts
-hit:    jmp ai_rule_ability
-.endproc
-
-
-; -----------------------------------------------------------------------------
-; THE THREE RESOURCE READERS THE GENERATOR MUST STILL EMIT TABLES FOR.
-;
-; Each is a pointer computation over a table that does not exist yet:
-; `bt_abil_*` (the ability records), `bt_behav_*` (the rule lists) and
-; `bt_edef_simmune`. They are written here so the CODE cost is measured; the
-; DATA cost is 025-B's bank 6 budget and is measured separately.
-; -----------------------------------------------------------------------------
-
-;: ptr -> ability record `A`. 16 bytes each, so the index shifts four times.
-.proc abil_ptr
-        sta cmb_a + 6
-        lda #0
-        sta cmb_a + 7
-        ldx #4
-shift:  asl cmb_a + 6
-        rol cmb_a + 7
-        dex
-        bne shift
-        lda cmb_a + 6
-        clc
-        adc #<bt_abil_base
-        sta ptr
-        lda cmb_a + 7
-        adc #>bt_abil_base
-        sta ptr + 1
-        rts
-.endproc
-
-;: ptr -> rule `cmb_a+2` of slot X's behaviour; C clear past the last rule.
-.proc ai_rule_ptr
-        lda cb_id, x
-        tay
-        lda bt_edef_behav, y        ; the behaviour index for this definition
-        sta cmb_a + 6
-        lda #0
-        sta cmb_a + 7
-        ldx #3                      ; 8 rules x 6 bytes = 48, so x48
-        ldy #0
-mul:    asl cmb_a + 6
-        rol cmb_a + 7
-        dex
-        bne mul
-        lda cmb_a + 2
-        cmp #AI_RULES_MAX
-        bcs past
-        asl a                       ; rule index x 6
+        cmp cmb_a + 0
+        bcs last
+        jsr ai_rule_fields
+        pha
+        jsr ai_rule_ok
+        pla
+        bcc skip
+        cmp cmb_a + 4
+        bcs hit                     ; this bucket contains the residual
         sta cmb_a + 5
-        asl a
-        clc
-        adc cmb_a + 5
-        clc
-        adc cmb_a + 6
-        sta ptr
-        lda cmb_a + 7
-        adc #0
-        clc
-        adc #<bt_behav_base
-        sta ptr
-        lda cmb_a + 7
-        adc #>bt_behav_base
-        sta ptr + 1
+        lda cmb_a + 4
         sec
+        sbc cmb_a + 5
+        sta cmb_a + 4
+skip:
+        inc cmb_a + 2
+        jmp scan
+hit:    lda cmb_a + 7
         rts
-past:   clc
+last:   lda cmb_a + 7               ; the last executable rule
         rts
 .endproc
 
-;: A = the authored weight of the rule `ptr` points at.
-.proc ai_rule_weight
+;: ptr -> the rule list for the actor's behaviour; cmb_a+0 = its rule count.
+;: The actor comes from cmb_prod+2, not from X, because the walkers that call
+;: this use X for their own indexing.
+.proc ai_rules_ptr
+        ldx cmb_prod + 2
+        ldy cb_ai, x                ; the behaviour class, 0..3
+        lda bt_behav_lo, y
+        sta ptr
+        lda bt_behav_hi, y
+        sta ptr + 1
         ldy #0
         lda (ptr), y
+        sta cmb_a + 0
         rts
 .endproc
 
-;: ptr -> the ability the rule names.
-.proc ai_rule_ability
-        ldy #1
+;: A = rule cmb_a+2's weight; cmb_a+7 = its ability id. Two bytes per rule,
+;: after the one-byte count.
+.proc ai_rule_fields
+        lda cmb_a + 2
+        asl a
+        tay
+        iny                         ; past the count byte
         lda (ptr), y
-        jmp abil_ptr
+        pha
+        iny
+        lda (ptr), y
+        sta cmb_a + 7
+        pla
+        rts
 .endproc
 
-;: The existing bounded fallback: ATTACK, or DEFEND for a passive class.
+; -----------------------------------------------------------------------------
+; ai_publish -- publish the chosen action. A = ability id or a built-in marker.
+;
+; The command KIND follows from the ability kind, so the resolver's existing
+; dispatch needs no new case: a magical ability publishes as MAGIC and
+; everything else as SKILL. The two built-ins publish the commands they name.
+; -----------------------------------------------------------------------------
+.proc ai_publish
+        cmp #AB_BUILTIN_ATTACK
+        beq attack
+        cmp #AB_BUILTIN_DEFEND
+        beq defend
+        sta act_ability
+        tay
+        lda bt_abil_kind, y
+        cmp #AK_MAGICAL
+        beq magic
+        lda #BT_CMD_SKILL
+        jmp publish
+magic:  lda #BT_CMD_MAGIC
+        jmp publish
+attack:
+        lda #BT_CMD_ATTACK
+        jmp publish
+defend:
+        lda #BT_CMD_DEFEND
+publish:
+        sta act_kind
+        sec
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; ai_fallback -- the EXISTING bounded fallback: ATTACK, or DEFEND for a passive
+; class. EA04's "behaviour selection must always resolve to an executable
+; action", and it is the inherited `ai_action` rather than a second policy, so
+; a behaviour list that admits nothing degrades to what M2-F.4 shipped.
+; -----------------------------------------------------------------------------
 .proc ai_fallback
         jsr ai_action
         sta act_kind
         jsr ai_eligible_count
         beq none
         sec
-        sbc #1
+        sbc #1                      ; the last eligible foe
         jsr ai_nth_eligible
         sta act_target
         sec
@@ -1326,4 +1252,78 @@ none:   clc
         rts
 .endproc
 
-.endif
+; =============================================================================
+; SHARED ARITHMETIC
+;
+; The resolver's physical pipeline uses fixed shifts and has no general
+; multiply or divide; magical power, the status roll and D2's partition each
+; need one, and they are shared by every path above rather than inlined, which
+; is what keeps the bank-5 figure where 025-B measured it.
+; =============================================================================
+
+;: cmb_prod+0/+1 = cmb_a+0 * cmb_a+1, eight by eight into sixteen.
+;: cmb_a+1 is CONSUMED (shifted out).
+.proc cmb_mul8
+        lda #0
+        sta cmb_prod + 0
+        sta cmb_prod + 1
+        ldx #8
+loop:   lsr cmb_a + 1
+        bcc skip
+        lda cmb_prod + 1
+        clc
+        adc cmb_a + 0
+        sta cmb_prod + 1
+skip:   ror cmb_prod + 1
+        ror cmb_prod + 0
+        dex
+        bne loop
+        rts
+.endproc
+
+;: cmb_prod /= 16 -- the sixteenths convention, where power 16 is x1.0.
+.proc cmb_div16
+        ldx #4
+loop:   lsr cmb_prod + 1
+        ror cmb_prod + 0
+        dex
+        bne loop
+        rts
+.endproc
+
+;: A = A * cmb_a+1, C SET on overflow past 255. cmb_a+1 is CONSUMED.
+.proc cmb_mul8_by
+        sta cmb_a + 6               ; the running addend
+        lda #0
+        ldx #8
+loop:   lsr cmb_a + 1
+        bcc skip
+        clc
+        adc cmb_a + 6
+        bcs over
+skip:   asl cmb_a + 6
+        dex
+        bne loop
+        clc
+        rts
+over:   sec
+        rts
+.endproc
+
+;: cmb_prod+1 = A / Y, A = A mod Y. Repeated subtraction, eight bits -- the
+;: divisor is a combatant count of at most 4, so the loop runs at most 255/1
+;: times in the unreachable worst case and at most 63 in any authored one.
+.proc cmb_divmod
+        sty cmb_a + 6
+        ldx #0
+        ; `cmp` sets C when A >= the divisor, which is exactly the carry `sbc`
+        ; needs, so there is no `sec` here and adding one would say the
+        ; subtraction were unconditional.
+loop:   cmp cmb_a + 6
+        bcc done
+        sbc cmb_a + 6
+        inx
+        bne loop
+done:   stx cmb_prod + 1
+        rts
+.endproc

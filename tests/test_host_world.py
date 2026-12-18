@@ -5187,9 +5187,28 @@ class HostBattleSceneContract(unittest.TestCase):
         """§9: no command may alter party HP, MP, experience, inventory or
         progression. §14 excludes every mechanic."""
         code = self.code_only(self.SRC)
-        self.assertIn("party_get", code,
-                      "the scene does not read party state at all, so the "
-                      "status panel cannot be showing it")
+        # **THE READ PREMISE IS NO LONGER `party_get`, AND THAT IS NOT A
+        # WEAKENING.** 024-E-R1 moved the HP field onto `cb_hp_*`, the
+        # battle-local copy, and 025-C moved the MP field onto `cb_mp_*` for
+        # the same reason -- so the last `party_get` call left battle.s. What
+        # the scene still reads from party state is the IDENTITY (`pty_id`,
+        # which resolves the name and the sprite) and the MAXIMUM
+        # (`pty_hpmax_*`, which a battle does not change), both directly. The
+        # premise the test is defending is "the panel shows party state", and
+        # naming the symbols that carry it is a stricter statement than naming
+        # the accessor: a `party_get` call proves nothing about WHICH field.
+        for reader in ("pty_id", "cb_hp_lo", "cb_mp_lo"):
+            self.assertIn(
+                reader, code,
+                f"battle.s does not read {reader}, so the status panel "
+                f"cannot be showing the identity, the live HP and the live "
+                f"MP it claims to")
+        self.assertNotIn(
+            "pty_mp_lo", code,
+            "battle.s reads pty_mp_lo -- the PERSISTENT pool, which no "
+            "battle writes. That is the 024-E-R1 defect in the MP field: the "
+            "panel would show the pre-battle figure for the whole fight. "
+            "Read cb_mp_* while a battle owns the combatants")
         self.assertNotIn(
             "party_put", code,
             "battle.s names party_put; a demonstration interface must not "
@@ -8393,7 +8412,14 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
         "src/world/text_probe.s", "tools/container/qualify.py",
         #: ADOPTED INTO PRODUCTION BY 023-D, and patchable because eleven of
         #: the twelve resolver controls break it.
-        "src/world/combat_resolve.s")
+        "src/world/combat_resolve.s",
+        #: ADOPTED INTO PRODUCTION BY 025-C. Three of M2-F.4's enemy-AI
+        #: controls moved here with `ai_target`'s selection logic, and the
+        #: new ability and status controls patch it. **A MISSING FILE READS
+        #: AS A STALE ANCHOR**, which is the false alarm this class exists
+        #: not to raise -- and it raised it for all three the moment the
+        #: module was adopted, which is the list working rather than failing.
+        "src/world/combat_abil.s")
 
     def driver_controls(self, driver):
         """-> (patches, keys) named by one driver's CONTROLS table.
@@ -8709,7 +8735,19 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: tell an authorised figure from a drifting one. Now that the two are the
     #: same number, ANY further growth fails here, which is what a ratified
     #: ceiling is for.
-    BANK04_CEILING = 3572
+    #: **025-B's ACCEPTED ESCALATION RAISED IT TO 3,720**, on measured
+    #: evidence from the feasibility build rather than on an estimate. 025-C
+    #: drew 115 of the 153 and left 35. The purpose-specific reading still
+    #: holds: this is not general headroom.
+    BANK04_CEILING = 3720
+
+    #: **THE RATIFIED BANK 5 AND BANK 6 CEILINGS, ASSERTED FOR THE FIRST TIME
+    #: HERE.** Bank 5 had only a figure in the record -- which is how it came to
+    #: lag a change twice, each time costing a gate run -- and bank 6 had
+    #: nothing at all. 025-B's escalation ratified 4,850 and 4,100, so both now
+    #: fail on growth past the authorisation rather than on a reader noticing.
+    BANK05_CEILING = 4850
+    BTRES_CEILING = 4100
 
     @classmethod
     def setUpClass(cls):
@@ -8827,6 +8865,33 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
             "RATIFIED", entry,
             "the record does not say the figure was ratified, which is the "
             "difference between an authorised ceiling and a drifting one")
+
+    def test_bank_five_and_the_battle_resource_bank_respect_their_ceilings(self):
+        """**THE SAME CHECK BANK 4 HAS, FOR THE TWO BANKS THAT LACKED IT.**
+
+        Bank 5's record carried a figure and no ceiling, which is why it
+        silently lagged two changes; bank 6 carried neither. 025-B ratified
+        4,850 and 4,100 on measured evidence, so both are asserted here and
+        both must appear in the record -- a figure with no ceiling beside it is
+        not a resource record.
+        """
+        for seg, bank, ceiling in (("BANK05", "5", self.BANK05_CEILING),
+                                   ("BTRES", "6", self.BTRES_CEILING)):
+            got = self.size(seg)
+            entry = self.cfg["prg_bank_roles"][bank]
+            self.assertLessEqual(
+                got, ceiling,
+                f"bank {bank} holds {got} bytes against the ratified ceiling "
+                f"of {ceiling}; further growth needs a new authorisation")
+            self.assertIn(
+                str(ceiling), entry,
+                f"bank {bank}'s record does not state its ratified ceiling, "
+                f"so a reader who sees the occupancy cannot tell whether it "
+                f"is authorised")
+            self.assertIn(
+                str(got), entry,
+                f"bank {bank} holds {got} bytes and the record does not say "
+                f"so")
 
     def test_bank_sixty_three_records_its_draw_against_the_ceiling(self):
         """A figure with no ceiling beside it is not a resource record.

@@ -129,6 +129,7 @@ WORLD_OWN := \
   src/world/combat_sched.s \
   src/world/combat_adapt.s \
   src/world/combat_resolve.s \
+  src/world/combat_abil.s \
   src/world/demo.s \
   src/world/resources.s \
   src/world/chr_data.s
@@ -444,24 +445,25 @@ resolver-fixture:
 test-fixtures: axis-fixture capacity-fixture probe-fixture text-fixture \
                party-fixture overlay-fixture resolver-fixture
 
-# ---- 025-B: the functional-ability FEASIBILITY build -----------------------
-# **AN ISOLATED BUILD, SO THE PRODUCTION ROM IS UNTOUCHED.** 025-B needs the
+# ---- 025-B: the functional-ability FEASIBILITY build, RETIRED --------------
+# **RETIRED WITH THE GATE IT MEASURED, NOT DELETED.** 025-B needed the
 # ASSEMBLED AND LINKED size of the ability, cost, targeting, status and AI
-# paths, and the only honest way to get it is to build them. Four overrides, as
-# every isolated build here uses -- artifact name, generated directory, object
-# directory and the extra module -- so nothing it produces can reach
-# `build/jrpg-engine-demo.*`.
+# paths, and built them in isolation behind `ABIL_FEASIBILITY` so the
+# production ROM was untouched. Headquarters accepted that measurement and
+# authorized the banks, so 025-C adopted `src/world/combat_abil.s` into
+# `WORLD_OWN` and removed the gate -- after which this target would link the
+# module TWICE and fail at the link rather than measure anything.
 #
-# `ABIL_FEASIBILITY` gates every line of `combat_abil.s`, exactly as
-# 022-C's resolver prototype was gated, so the module is inert even if it were
-# ever linked by accident.
+# It is kept as a recipe that says so, for the reason the retired dispatch
+# controls are kept: a target that quietly vanishes is indistinguishable from
+# one nobody noticed was stale. The figures it produced are the 025-B record in
+# `docs/milestones/M2F5_FEASIBILITY.md`.
 abil-feasibility:
-	$(MAKE) --no-print-directory world \
-	    WORLD_NAME=jrpg-abil-feasibility \
-	    GEN=$(BUILD)/generated-abil \
-	    OBJ=$(BUILD)/obj-abil \
-	    WORLD_EXTRA=src/world/combat_abil.s \
-	    WORLD_CA65_EXTRA="-D ABIL_FEASIBILITY=1"
+	@echo "RETIRED: combat_abil.s is in WORLD_OWN as of 025-C, and the"
+	@echo "ABIL_FEASIBILITY gate is gone. The 025-B figures stand in"
+	@echo "docs/milestones/M2F5_FEASIBILITY.md. Build the production ROM"
+	@echo "with 'make world' instead."
+	@false
 
 # ----------------------------------- the M1 world-engine baseline package ---
 # ASSIGNMENT 015-A SECTION 14. A NEW, DEDICATED DIRECTORY. `release/` holds

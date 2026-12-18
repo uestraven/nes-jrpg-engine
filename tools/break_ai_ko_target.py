@@ -22,27 +22,23 @@ RUN IN A THROWAWAY WORKTREE ONLY, through tools/isolated_build.sh.
 import pathlib
 import sys
 
-TARGET = pathlib.Path("src") / "world" / "combat_sched.s"
-OLD = """count:
-        lda cb_flags, x
-        and #(CB_F_LIVE | CB_F_ALIVE)
-        cmp #(CB_F_LIVE | CB_F_ALIVE)
-        bne count_next"""
-NEW = """count:
-        lda cb_flags, x
+TARGET = pathlib.Path("src") / "world" / "combat_abil.s"
+OLD = """count:  lda cb_flags, y
+        and #CB_F_LIVE | CB_F_ALIVE
+        cmp #CB_F_LIVE | CB_F_ALIVE
+        bne skip"""
+NEW = """count:  lda cb_flags, y
         and #CB_F_LIVE          ; CONTROL: ALIVE is no longer required
         cmp #CB_F_LIVE
-        bne count_next"""
-OLD2 = """walk:
-        lda cb_flags, x
-        and #(CB_F_LIVE | CB_F_ALIVE)
-        cmp #(CB_F_LIVE | CB_F_ALIVE)
-        bne walk_next"""
-NEW2 = """walk:
-        lda cb_flags, x
+        bne skip"""
+OLD2 = """walk:   lda cb_flags, y
+        and #CB_F_LIVE | CB_F_ALIVE
+        cmp #CB_F_LIVE | CB_F_ALIVE
+        bne skip"""
+NEW2 = """walk:   lda cb_flags, y
         and #CB_F_LIVE          ; CONTROL: and the walk agrees with it
         cmp #CB_F_LIVE
-        bne walk_next"""
+        bne skip"""
 
 
 def main():
@@ -57,7 +53,7 @@ def main():
             return 1
     text = text.replace(OLD, NEW, 1).replace(OLD2, NEW2, 1)
     path.write_text(text)
-    print("negative control applied to src/world/combat_sched.s: the AI may "
+    print("negative control applied to src/world/combat_abil.s: the AI may "
           "target a knocked-out member")
     return 0
 

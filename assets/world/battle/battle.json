@@ -772,6 +772,33 @@
       "$comment": "an enemy incapacitation applier -- ST02"
     }
   ],
+  "$party_abilities_comment": "WHICH ABILITIES EACH CHARACTER MAY CHOOSE, by character NAME rather than by roster index, so a reordered roster cannot silently hand someone else's spell list to a character. Validated against characters/roster.json at compile time: an unknown character or an unknown ability is a BUILD error. At most four per character, because the battle submenu is the command column and the command column is six rows with the last two reserved. DEMONSTRATION CONTENT -- 025-A D4. BRIAR is deliberately given BLAZE, which costs 9 MP against a maximum of 4, so an unaffordable ability is reachable in ordinary play and CT06's refusal is something the Executive can see rather than something only a test injects.",
+  "party_abilities": {
+    "ROWAN": [
+      "LUNGE",
+      "FLURRY",
+      "GUARD",
+      "MEND"
+    ],
+    "SABLE": [
+      "FLAME",
+      "FROST",
+      "BLAZE",
+      "RALLY"
+    ],
+    "BRIAR": [
+      "GUARD",
+      "LUNGE",
+      "BLAZE",
+      "WAKEN"
+    ],
+    "WREN": [
+      "FLAME",
+      "MEND",
+      "PURGE",
+      "WAKEN"
+    ]
+  },
   "$behaviour_comment": "Weighted, conditional rule lists per behaviour class. A rule contributes its weight only if the ability is EXECUTABLE -- affordable, not silenced away, with a legal target -- so an enemy never selects an action merely because its definition exists. The compiler bounds `sum(weight) * 4` to 255 so the runtime can draw ONE sample over the product and partition it.",
   "behaviours": {
     "aggressive": [
