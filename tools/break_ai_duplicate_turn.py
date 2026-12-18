@@ -26,10 +26,21 @@ the selection cursor is MONOTONIC, so within a round it never revisits an
 entry and the ACTED test is never the thing that excludes one. That is a
 fourth unreachable target, and it is recorded rather than quietly replaced.
 
-So the patch targets what MAKES the cursor monotonic: `do_select` stops
-advancing it on the frame it publishes an actor, so the next selection starts
-at the same entry and hands the same combatant a second turn in the same
-round.
+**AND THE CURSOR ADVANCE ALONE IS NOT ENOUGH EITHER -- A FIFTH UNREACHABLE
+TARGET.** Freezing the cursor was tried and also measured NOT DISCRIMINATING,
+because the two guards COMPENSATE FOR EACH OTHER: with the cursor frozen,
+`schedulable`'s ACTED test rejects the acted entry and `do_select`'s `iny`
+skips past it, so the selection advances anyway. That is the masking shape
+CLAUDE.md records -- one patch bypassing a check that the next check covers --
+and it is why a single-site patch cannot reach this class at all.
+
+**SO THE PATCH REMOVES BOTH, AND THAT IS THE HONEST SHAPE OF THE DEFECT.**
+Duplicate turn consumption is prevented by an interlock, not by one test:
+`schedulable` stops testing CB_F_ACTED **and** `do_select` stops advancing the
+cursor, after which the scheduler re-selects the same entry and publishes a
+second action for a combatant that has already acted. Reporting this as a
+two-site patch is more truthful than claiming a one-line defect: the engine
+genuinely has no single point of failure here.
 
 **THE ROUND STILL ADVANCES AND THE ORDER IS STILL INTERNALLY CONSISTENT**,
 which is why the counters do not see it: nothing is corrupted, a combatant
@@ -40,20 +51,35 @@ PRODUCTION. Runs with the throwaway worktree as its working directory.
 """
 import pathlib
 
-ANCHOR = """found:  iny
+CURSOR = """found:  iny
         tya
         ora #ST_SELECT
         sta cb_turn             ; the cursor advances; the stage stays 3
 """
-BROKEN = """found:  tya
+CURSOR_BROKEN = """found:  tya
         ora #ST_SELECT
         sta cb_turn             ; NC: the cursor does NOT advance
 """
 
+ACTED = """        lda cb_flags, x
+        and #CB_F_ACTED
+        bne no
+        lda cb_flags, x
+        and #CB_F_REVIVED
+        bne no
+"""
+ACTED_BROKEN = """        lda cb_flags, x
+        and #CB_F_REVIVED
+        bne no
+"""
+
 p = pathlib.Path("src/world/combat_sched.s")
 t = p.read_text()
-n = t.count(ANCHOR)
-assert n == 1, f"the cursor advance was not found exactly once ({n})"
-p.write_text(t.replace(ANCHOR, BROKEN, 1))
-print("negative control applied: do_select does not advance the cursor, so "
-      "the same combatant is handed a second turn in one round")
+for a, what in ((CURSOR, "the cursor advance"),
+                (ACTED, "schedulable's ACTED test")):
+    n = t.count(a)
+    assert n == 1, f"{what} was not found exactly once ({n})"
+t = t.replace(CURSOR, CURSOR_BROKEN, 1).replace(ACTED, ACTED_BROKEN, 1)
+p.write_text(t)
+print("negative control applied: the cursor does not advance AND schedulable "
+      "ignores CB_F_ACTED, so one combatant takes a second turn in a round")
