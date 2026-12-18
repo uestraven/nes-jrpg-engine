@@ -3060,6 +3060,23 @@ def validate_abilities(b: dict, chars: list) -> dict:
             if an not in names:
                 raise AssetError(f"{tag}: names no such ability")
             a = abil[names[an]]
+            # **A GROUP-TARGET ABILITY IN A BEHAVIOUR LIST IS A BUILD ERROR,
+            # FOR THE SAME REASON AN MP COST IS.** `tseq_build` reads
+            # `BT_F_ALL` to decide whether a group-capable ability strikes one
+            # combatant or every one, and that flag is the PLAYER's choice --
+            # `bt_sub_publish` clears it and SELECT toggles it. An enemy never
+            # writes it, so an enemy casting a group ability would follow
+            # whatever the player last chose. Unrepresentable beats
+            # runtime-checked: there is no spare bank-5 byte for an
+            # actor-side test, and a latent dependency on scene state is worse
+            # than a refused build.
+            if a.get("target") in ("all_foes", "all_allies"):
+                raise AssetError(
+                    f"{tag}: ability {an} targets {a['target']} and a "
+                    f"BEHAVIOUR LIST may not carry a group-target ability -- "
+                    f"whether it strikes one or all is the PLAYER's BT_F_ALL "
+                    f"choice, which no enemy writes. Give the enemy a "
+                    f"single-target or random-target ability")
             # **EA05: ENEMIES HAVE NO MP, SO AN MP COST IS A BUILD ERROR.**
             if a.get("cost") == "mp":
                 raise AssetError(

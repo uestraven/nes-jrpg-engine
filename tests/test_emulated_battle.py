@@ -113,6 +113,43 @@ class _Battle(unittest.TestCase):
             f"wants {want}")
 
 
+    def acting_character(self):
+        """-> the CHARACTER id of whoever owns the turn.
+
+        **NOT THE SLOT.** 025-C made the ability list per character and
+        `bt_char_abil` is in ROSTER order, so a party of two occupying slots 0
+        and 3 would index someone else's spells. The runtime resolves it
+        through `pty_id` and so does this.
+        """
+        slot = self.s.u8("act_actor")
+        self.assertLess(slot, support.PTY_MAX,
+                        "no party member owns the turn, so there is no "
+                        "ability list to reason about")
+        return self.s.u8("pty_id", slot)
+
+    def row_with_target(self, *modes):
+        """-> a submenu row of the acting character whose ability targets in
+        one of `modes`, failing the test if the authored list has none.
+
+        **THE REPLACEMENT FOR ASSERTING A ROW POSITION.** `BT_SUB_FIRST_ALLY`
+        and `BT_SUB_SINGLE_ONLY` named rows 2 and 3, which was a true statement
+        about M2-D's four fixed labels and is not a statement anyone can make
+        about an authored per-character list. If the content stops carrying the
+        case, the test says so instead of quietly exercising a different
+        ability.
+        """
+        tables = support.ability_tables()
+        row = support.submenu_row_matching(
+            self.acting_character(),
+            lambda aid, t: t["tmode"][aid] in modes)
+        self.assertIsNotNone(
+            row,
+            f"the acting character's authored ability list carries no "
+            f"ability targeting in {modes}, so this case is unreachable: "
+            f"{tables['char'][self.acting_character()]}")
+        return row
+
+
 # =============================================================== authentic ==
 
 class EmulatedBattleEntryExit(_Battle):
@@ -1005,6 +1042,13 @@ class EmulatedBattleInterface(_Battle):
         s.wait_for_a_turn()
         s.chord(support.BUTTON_DOWN)
         s.chord(support.BUTTON_A)       # the ability list
+        # **A GROUP-CAPABLE ROW, DERIVED.** The toggle is offered only for an
+        # ability whose authored `target` is a group mode, so pressing it on a
+        # single-target one correctly does nothing -- which is what row 0 of
+        # the acting character's list happens to be.
+        for _ in range(self.row_with_target(support.TM_ALL_FOES,
+                                            support.TM_ALL_ALLIES)):
+            s.chord(support.BUTTON_DOWN)
         before = s.u8("bt_flags") & support.BT_F_ALL
         s.chord(support.BUTTON_SELECT)
         self.assertEqual(s.u8("bt_flags") & support.BT_F_ALL, before,
@@ -2113,41 +2157,6 @@ class EmulatedBattleTargetMode(_Battle):
             s.chord(support.BUTTON_DOWN)
         s.chord(support.BUTTON_A)
 
-    def acting_character(self):
-        """-> the CHARACTER id of whoever owns the turn.
-
-        **NOT THE SLOT.** 025-C made the ability list per character and
-        `bt_char_abil` is in ROSTER order, so a party of two occupying slots 0
-        and 3 would index someone else's spells. The runtime resolves it
-        through `pty_id` and so does this.
-        """
-        slot = self.s.u8("act_actor")
-        self.assertLess(slot, support.PTY_MAX,
-                        "no party member owns the turn, so there is no "
-                        "ability list to reason about")
-        return self.s.u8("pty_id", slot)
-
-    def row_with_target(self, *modes):
-        """-> a submenu row of the acting character whose ability targets in
-        one of `modes`, failing the test if the authored list has none.
-
-        **THE REPLACEMENT FOR ASSERTING A ROW POSITION.** `BT_SUB_FIRST_ALLY`
-        and `BT_SUB_SINGLE_ONLY` named rows 2 and 3, which was a true statement
-        about M2-D's four fixed labels and is not a statement anyone can make
-        about an authored per-character list. If the content stops carrying the
-        case, the test says so instead of quietly exercising a different
-        ability.
-        """
-        tables = support.ability_tables()
-        row = support.submenu_row_matching(
-            self.acting_character(),
-            lambda aid, t: t["tmode"][aid] in modes)
-        self.assertIsNotNone(
-            row,
-            f"the acting character's authored ability list carries no "
-            f"ability targeting in {modes}, so this case is unreachable: "
-            f"{tables['char'][self.acting_character()]}")
-        return row
 
     def test_select_toggles_all_targets_without_leaving_the_cursor(self):
         """THE INTERACTION THE EXECUTIVE ASKED FOR: no backing out."""

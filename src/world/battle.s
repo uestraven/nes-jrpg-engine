@@ -2463,28 +2463,29 @@ none:   lda #AB_EMPTY
         lda bt_flags
         and #<~(BT_F_TSIDE | BT_F_ALL)
         sta bt_flags
+        ; **ONLY THE SIDE IS DERIVED. `BT_F_ALL` STARTS CLEAR, ALWAYS.**
+        ; An earlier version raised it for a group ability, so the ability
+        ; ENTERED in all-target mode and SELECT narrowed it -- and
+        ; `tseq_build`, reading the authored mode alone, still struck every
+        ; foe: one pointer on screen and four combatants hit. The flag is the
+        ; PLAYER's choice and it begins at the narrow end, which is also what
+        ; 020-E.1's approved interaction expects: enter single, SELECT widens,
+        ; SELECT narrows again. `tseq_build` reads the flag, so the cursor and
+        ; the sequence cannot disagree.
         lda bt_abil_tmode, y
         cmp #TM_ONE_FOE
-        beq done                    ; the enemy side, one target
+        beq done                    ; the enemy side
         cmp #TM_ALL_FOES
-        beq group
+        beq done                    ; the enemy side, group-capable
         ; TM_ONE_ALLY, TM_SELF, TM_ALL_ALLIES and TM_KO_ALLY are all ally-side.
         ; **TM_RANDOM FALLS HERE AND IS ALLY-SIDE, WHICH IS WRONG, AND IT IS
         ; UNREACHABLE BY DESIGN**: a random-target ability gives the player no
         ; choice at all, so none appears in any character's authored list --
-        ; DRAIN is the enemy's. A positional guard here would be dead code
-        ; pretending to be a safeguard; the real one is in the asset compiler,
-        ; where a character list carrying a TM_RANDOM ability can be refused.
-        pha                         ; the mode, across the flag write
+        ; DRAIN is the enemy's, and the asset compiler refuses one in a
+        ; character list. A guard here would be dead code pretending to be a
+        ; safeguard.
         lda bt_flags
         ora #BT_F_TSIDE
-        sta bt_flags
-        pla
-        cmp #TM_ALL_ALLIES
-        bne done
-group:
-        lda bt_flags
-        ora #BT_F_ALL
         sta bt_flags
 done:   sec
         rts

@@ -272,7 +272,7 @@ def main() -> int:
                          "clamp-capture, "
                          "capture-transition, world-timing, "
                          "world-stress, world-text, world-party, "
-                         "world-battle, world-combat, world-overlay, "
+                         "world-battle, world-combat, world-abilities, world-overlay, "
                          "overlay-fixture, world-overlay-poison, "
                          "world-resolver, world-battle-anim")
     ap.add_argument("--quiet", action="store_true")
@@ -702,6 +702,41 @@ def main() -> int:
                             "the accepted 26 frames after Candidate B's "
                             "four-frame synthetic resolve window was not "
                             "adopted.")
+
+    # ---- 025-E: THE FIRST MESEN ITEM ABOUT A MECHANIC ----
+    # `world-battle` drives the presentation surface and `world-combat` reads
+    # the combatant model; NEITHER could say anything about a mechanic,
+    # because until 025-C none existed -- `world-combat`'s own header records
+    # that no gesture could produce a wounded enemy or an applied status.
+    #
+    # **THE MP CLAIM IS RENDERED RATHER THAN STATEFUL, AND THAT IS WHY THE
+    # ITEM EXISTS.** 024-E-R1 found the panel displaying the PERSISTENT party
+    # HP through six damaging attacks -- six decreases in `cb_hp` and zero
+    # changes on screen -- past a qualification that read `cb_hp_*` and never
+    # the nametable. Giving abilities real MP costs reached the same door from
+    # the other side, so this script DECODES the MP field out of the
+    # nametable and requires it to agree with `cb_mp_*`.
+    #
+    # The refusal cases -- an unaffordable ability, a silenced caster,
+    # Poison's 1 HP floor -- need a prepared pool or status and are
+    # INSTRUMENTED. They are in `test_emulated_abilities.py` and the thirteen
+    # negative controls, and their evidence may never be cited as describing
+    # unmodified gameplay.
+    if want("world-abilities"):
+        suite.run_item("qualify_world_abilities.lua", "authentic",
+                       name="world-abilities", timeout=1800,
+                       rom_name="jrpg-engine-demo", symbols="world",
+                       note="M2-F.5 abilities, costs and statuses, "
+                            "AUTHENTIC: the ability submenu, a cast driven "
+                            "through the menu, the cost paid, the status "
+                            "panel's MP field DECODED FROM THE NAMETABLE and "
+                            "required to agree with `cb_mp_*`, every "
+                            "published enemy command checked against the set "
+                            "the resolver executes, and the packed status "
+                            "bytes checked for a kind with no duration. The "
+                            "magnitudes are NOT pinned: 025-A D4 makes every "
+                            "numerical balance parameter demonstration "
+                            "content.")
 
     # ---- 022-B.1R §3: THE SAME SCRIPT ON CANDIDATE B ----
     # Rendered Mesen output for the recommended dispatcher, captured by the

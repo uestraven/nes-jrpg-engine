@@ -566,8 +566,12 @@ slot:
         lda cb_flags, x
         and #CB_F_LIVE
         beq next
-        jsr tick_exclusive_incap
-        jsr tick_exclusive_speed
+        lda cb_st_incap, x
+        jsr tick_exclusive
+        sta cb_st_incap, x
+        lda cb_st_speed, x
+        jsr tick_exclusive
+        sta cb_st_speed, x
         jsr tick_pois_sil
         jsr tick_blind
 next:
@@ -577,32 +581,25 @@ next:
         rts
 .endproc
 
-;: An exclusive group's kind/duration pair: clearing the duration clears the
-;: KIND with it, because a kind with no duration is not a representable state.
-.proc tick_exclusive_incap
-        lda cb_st_incap, x
+;: ONE exclusive-group tick, taking the byte in A and returning it.
+;: **CLEARING THE KIND WITH THE DURATION IS WRITTEN ONCE.** It was written
+;: twice -- once per group -- which is the second-copy shape, and the copies
+;: differed only in which array they indexed. A kind with no duration is not a
+;: representable state, so the two nibbles must fall together.
+;:
+;: `dey` takes one off the DURATION without borrowing into the kind, because
+;: this arm is only reached with the duration nibble non-zero.
+.proc tick_exclusive
+        tay
         and #$0F
-        beq done
-        dec cb_st_incap, x
-        lda cb_st_incap, x
+        beq keep                    ; no duration: there is nothing to tick
+        dey
+        tya
         and #$0F
-        bne done
-        lda #0
-        sta cb_st_incap, x
-done:   rts
-.endproc
-
-.proc tick_exclusive_speed
-        lda cb_st_speed, x
-        and #$0F
-        beq done
-        dec cb_st_speed, x
-        lda cb_st_speed, x
-        and #$0F
-        bne done
-        lda #0
-        sta cb_st_speed, x
-done:   rts
+        bne keep
+        ldy #0                      ; it reached zero: the KIND goes with it
+keep:   tya
+        rts
 .endproc
 
 ;: Poison and Silence share a byte and tick INDEPENDENTLY -- ST10's
@@ -794,12 +791,34 @@ plain:  lda cb_eagi, x
         lda bt_abil_tmode, y
         cmp #TM_SELF
         beq self
-        cmp #TM_ALL_FOES
-        beq all_foes
-        cmp #TM_ALL_ALLIES
-        beq all_allies
         cmp #TM_RANDOM
         beq random
+        ; **THE AUTHORED MODE IS THE CAPABILITY AND `BT_F_ALL` IS THE PLAYER'S
+        ; CHOICE, AND BOTH HAVE TO BE READ HERE.** Reading the mode alone made
+        ; the cursor LIE: `bt_sub_publish` enters a group ability in
+        ; all-target mode, SELECT narrows it to one -- 020-E.1's approved
+        ; interaction, which the Executive asked for -- and the sequence built
+        ; from the mode alone still struck every foe. One pointer on screen,
+        ; four combatants hit.
+        ;
+        ; The flag is sufficient to decide WHETHER, so the mode only has to
+        ; say WHICH SIDE: `bt_sub_publish` raises the flag exactly for the two
+        ; group modes and `bt_group_ok` lets SELECT toggle it only for those,
+        ; so it can never be set for a single-target ability.
+        ;
+        ; **AN ENEMY NEVER REACHES THIS WITH A GROUP ABILITY**, because
+        ; `bt_flags` is the player's and an enemy's behaviour list may not
+        ; carry a group-target ability -- the asset compiler refuses one, for
+        ; the reason it refuses an MP cost: unrepresentable beats
+        ; runtime-checked.
+        lda bt_flags
+        and #BT_F_ALL
+        beq one_target
+        lda bt_abil_tmode, y
+        cmp #TM_ALL_ALLIES
+        beq all_allies
+        jmp all_foes
+one_target:
         ; TM_ONE_FOE, TM_ONE_ALLY and TM_KO_ALLY all use the chosen slot;
         ; a revival's eligibility is `abil_revive`'s, not this routine's.
         lda act_target
