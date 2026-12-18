@@ -72,8 +72,15 @@ CONTROLS = {
         "break_ai_duplicate_turn.py", "world",
         [ai("test_no_action_is_ever_published_for_an_already_acted_"
             "combatant")],
-        [ai("test_the_enemy_target_is_a_living_party_member"),
-         ai("test_an_enemy_turn_retires_exactly_once")],
+        # **THE MUST-PASS HALF NAMES WHAT THE DEFECT LEAVES ALONE, AND MY
+        # FIRST CHOICE DID NOT.** A two-site patch that removes an interlock
+        # breaks round discipline outright, so the target and retirement
+        # tests FAIL on it -- and a control that breaks everything proves only
+        # that the suite notices a broken build. Composition and
+        # initialization do not depend on turn selection at all, which is
+        # what makes them the right half here.
+        [battle("EmulatedBattleComposition"),
+         combat("EmulatedCombatInitialization")],
     ),
     # ---- §10: illegal target selection ----
     # The scan widens to CB_MAX, so an enemy may name its own side. **The
