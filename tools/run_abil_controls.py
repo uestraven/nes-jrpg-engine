@@ -67,10 +67,24 @@ CONTROLS = {
     # A single-hit ability cannot discriminate this: each deduction on its own
     # is correct, so affordability, the HP floor and the charge counter all
     # pass. Only the multi-hit workload sees it.
+    # **MEASURED NOT DISCRIMINATING, AND THE REASON IS A RESULT.** `commit`
+    # tests `act_cost_paid` BEFORE it calls `abil_pay`, and `commit` is called
+    # once per action -- `do_entry` does not call it -- so once-per-action
+    # payment is guaranteed STRUCTURALLY and `abil_pay`'s own latch guards
+    # nothing. Removing it changed no observable behaviour: the multi-hit
+    # deduction stayed at exactly the authored cost.
+    #
+    # This is the "one patch bypassed a check that the next check masked"
+    # shape CLAUDE.md records, and the right disposition is the one 024-F
+    # applied to `aidupeturn`'s unreachable targets: the key moves to the
+    # MUST-PASS half, where it says something true -- that the inner latch is
+    # defence in depth and its removal breaks nothing -- rather than being
+    # reported as a non-discriminating control.
     "abilcostentry": (
         "break_abil_cost_per_entry.py", "world",
-        [ab("test_an_mp_cost_is_deducted_exactly_once_for_a_multi_hit_ability")],
-        [ab("test_an_hp_cost_cannot_reduce_the_payer_below_one"),
+        [],
+        [ab("test_an_mp_cost_is_deducted_exactly_once_for_a_multi_hit_ability"),
+         ab("test_an_hp_cost_cannot_reduce_the_payer_below_one"),
          ab("test_a_limited_use_ability_spends_a_charge_and_runs_out")]),
 
     # ---- CT06: affordability is revalidated AT commitment ----
@@ -173,10 +187,20 @@ CONTROLS = {
 
     # ---- the actor may not be cached where range_reject writes ----
     # A DEFECT THAT WAS REAL, and it LIVELOCKS the round.
+    # **THE MUST-FAIL KEYS WERE WRONG AT FIRST AND THE MEASUREMENT SAYS WHY.**
+    # They named the executable-action and round-advance oracles, because the
+    # defect as it originally occurred LIVELOCKED the round. The patch
+    # poisons `ai_rules_ptr`'s actor index alone, so what it reliably produces
+    # is the ORDERING defect's signature -- a wild behaviour-list pointer and
+    # an enemy that never casts -- while the livelock depended on what
+    # `cb_ai + 55` happened to hold, which is build-dependent. Measured: both
+    # original keys PASSED. The keys now name the oracle the defect reliably
+    # breaks; the livelock is recorded as an observed consequence of the same
+    # root cause rather than as something a control can be relied on to
+    # reproduce.
     "aiactor": (
         "break_ai_actor_scratch.py", "world",
-        [ab("test_an_enemy_behaviour_always_resolves_to_an_executable_action"),
-         sched("test_the_round_counter_advances_when_the_order_is_exhausted")],
+        [ab("test_an_enemy_does_use_an_ability_and_not_only_the_fallback")],
         [combat("test_battle_local_mp_exists_and_persistent_mp_is_still_untouched")]),
 }
 

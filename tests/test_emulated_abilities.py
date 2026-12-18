@@ -189,6 +189,27 @@ class _Abilities(unittest.TestCase):
         self.poke(s, "act_target", 0, target)
         self.poke(s, "act_stage", 0, ACT_STAGE_REQ)
 
+    def struck(self, s, slot, limit=260, require_commit=True):
+        """Resolve the published action and return the HP the target LOST.
+
+        **`act_dmg_lo` CARRIES THE ACCURACY CHANCE BEFORE IT CARRIES THE
+        MAGNITUDE, SO A ZERO MAGNITUDE READS BACK AS A CHANCE.** `do_acc`
+        stores the clamped chance there, `do_crit` stores the critical chance
+        over it, and only then does `damage` store the magnitude -- so a
+        helper that remembers the last non-zero value is right exactly when
+        the magnitude is non-zero and wrong in the one case that matters.
+
+        Measured: with `break_abil_skill_as_restorative` applied, a physical
+        skill's magnitude was 0 and the helper reported **99**, the accuracy
+        chance, so the control came back NOT DISCRIMINATING and the test it
+        named passed on a build where the skill struck nothing. HP LOST is the
+        observable effect and cannot be confused with a probability.
+        """
+        before = self.hp(s, slot)
+        seen = self.settle(s, limit=limit, require_commit=require_commit)
+        seen["struck"] = before - self.hp(s, slot)
+        return seen
+
     def settle(self, s, limit=260, require_commit=True):
         """Run until the action retires. -> (committed, flags, magnitude).
 
@@ -252,7 +273,7 @@ class EmulatedAbilityDamage(_Abilities):
             self.set_hp(s, CB_ENEMY_BASE, 9999)
             self.set_mp(s, a, 99)
             self.publish(s, spell, CB_ENEMY_BASE)
-            got.append(self.settle(s)["dmg"])
+            got.append(self.struck(s, CB_ENEMY_BASE)["struck"])
         self.assertGreater(
             got[1], got[0],
             f"ten times the MAG produced {got[1]} against {got[0]}; magical "
@@ -269,7 +290,7 @@ class EmulatedAbilityDamage(_Abilities):
         self.set_mp(s, a, 99)
         self.publish(s, spell, CB_ENEMY_BASE)
         self.assertEqual(
-            self.settle(s)["dmg"], got[0],
+            self.struck(s, CB_ENEMY_BASE)["struck"], got[0],
             "raising ATK changed a magical ability's magnitude, so the "
             "magical path is reading the melee statistic")
 
@@ -289,7 +310,7 @@ class EmulatedAbilityDamage(_Abilities):
             self.set_hp(s, CB_ENEMY_BASE, 9999)
             self.set_mp(s, a, 99)
             self.publish(s, spell, CB_ENEMY_BASE)
-            out[label] = self.settle(s)["dmg"]
+            out[label] = self.struck(s, CB_ENEMY_BASE)["struck"]
         self.assertLess(out["resistant"], out["plain"],
                         f"RES did not mitigate magic: {out}")
         self.assertEqual(out["armoured"], out["plain"],
@@ -328,7 +349,7 @@ class EmulatedAbilityDamage(_Abilities):
                 self.poke(s, "act_stage", 0, ACT_STAGE_REQ)
             else:
                 self.publish(s, ab, CB_ENEMY_BASE)
-            out[label] = self.settle(s)["dmg"]
+            out[label] = self.struck(s, CB_ENEMY_BASE)["struck"]
         # **NON-ZERO FIRST, AND THAT ORDER IS THE LESSON.** The inequality
         # alone passed on a build where the skill's magnitude was ZERO,
         # because zero differs from everything: `damage` branched only on
@@ -787,36 +808,82 @@ class EmulatedStatusLifecycle(_Abilities):
 
     def test_blind_reduces_accuracy_and_cannot_make_an_action_impossible(self):
         """ST04. The penalty is subtracted BEFORE the floor, so a blinded
-        combatant with a terrible differential still has ACC_FLOOR."""
-        hits = {}
+        combatant with a terrible differential still has `ACC_FLOOR`.
+
+        **THE DISCRIMINATING WINDOW IS NARROW AND THE ARITHMETIC SAYS WHERE.**
+        Before the floor the chance is `max(ACC_FLOOR, base - penalty)`; after
+        it, `max(ACC_FLOOR, base) - penalty`. For a base of 45 or more the two
+        are EQUAL, which is why a version with both agilities at 40 -- base
+        90, blinded 50 -- could not tell them apart and the control that moves
+        the penalty reported NOT DISCRIMINATING. Below 45 they diverge, and at
+        a base of 40 or less the "after" form reaches ZERO: an action that can
+        never land, which is what the floor exists to forbid.
+
+        **SO THE ORACLE IS "A BLINDED ATTACKER LANDS AT LEAST ONE HIT", AND IT
+        NEEDS A SAMPLE.** At the floor's 5% the chance of no hit in fourteen
+        attempts is about one in two, which is why an earlier version reported
+        a failure that was arithmetic rather than a defect. The rolls are
+        taken in ONE battle by republishing the action, so a hundred of them
+        cost one session instead of a hundred.
+        """
+        rolls = 100
+        out = {}
         for label, blind in (("clear", 0), ("blind", 9)):
+            s = self.battle()
+            a = s.u8("act_actor")
+            self.poke(s, "cb_st_blind", a, 0)
+            if blind:
+                self.set_status(s, a, SS_BLIND, blind)
+            self.poke(s, "cb_eatk", a, 40)
+            self.poke(s, "cb_elck", a, 0)
+            # A base of 41: ACC_BASE 90 less (200 - 1) / 4, truncated. Inside
+            # the window, and low enough that the "after the floor" form
+            # reaches zero.
+            self.poke(s, "cb_eagi", a, 1)
+            self.poke(s, "cb_eagi", CB_ENEMY_BASE, 200)
             landed = 0
-            for attempt in range(14):
-                s = self.battle(warm=attempt * 7 + 1)
-                a = s.u8("act_actor")
-                self.poke(s, "cb_st_blind", a, 0)
-                if blind:
-                    self.set_status(s, a, SS_BLIND, blind)
-                self.poke(s, "cb_eatk", a, 40)
-                self.poke(s, "cb_eagi", a, 40)
-                self.poke(s, "cb_eagi", CB_ENEMY_BASE, 40)
-                self.poke(s, "cb_elck", a, 0)
+            for _ in range(rolls):
                 self.set_hp(s, CB_ENEMY_BASE, 9999)
+                self.poke(s, "cb_flags", CB_ENEMY_BASE,
+                          s.u8("cb_flags", CB_ENEMY_BASE) | LIVE | ALIVE)
                 self.poke(s, "act_ability", 0, 0)
                 self.poke(s, "act_kind", 0, BT_CMD_ATTACK)
                 self.poke(s, "act_target", 0, CB_ENEMY_BASE)
+                self.poke(s, "act_cost_paid", 0, 0)
+                self.poke(s, "act_flags", 0, 0)
+                self.poke(s, "act_hit_idx", 0, 0)
+                self.poke(s, "act_committed", 0, 0)
                 self.poke(s, "act_stage", 0, ACT_STAGE_REQ)
-                if not self.settle(s)["flags"] & AF_MISSED:
+                # **THE ROLL IS READ AT THE VERDICT, NOT AT RETIREMENT.**
+                # Waiting for each action to animate and clear its reading
+                # hold costs about 120 frames, which at a hundred rolls is
+                # nine and a half MINUTES for one test -- measured. The
+                # accuracy verdict is in `act_flags` the moment `do_acc`
+                # finishes, so the loop reads it there and resets the action
+                # by injection. That is honest for a test that is already
+                # instrumented and it brings the cost to seconds.
+                verdict = 0
+                for _ in range(60):
+                    s.nes.run_frames(1)
+                    verdict = s.u8("act_flags") & (AF_MISSED | AF_APPLIED)
+                    if verdict:
+                        break
+                if verdict & AF_APPLIED:
                     landed += 1
-            hits[label] = landed
-        self.assertLess(
-            hits["blind"], hits["clear"],
-            f"Blind did not reduce the hit rate over fourteen attempts "
-            f"each: {hits}")
+            out[label] = landed
         self.assertGreater(
-            hits["blind"], 0,
-            f"a blinded attacker never hit in fourteen attempts, so the "
-            f"penalty passed the ACC_FLOOR floor: {hits}")
+            out["clear"], 0,
+            f"an unblinded attacker never landed a hit in {rolls} rolls, so "
+            f"the comparison below has no baseline: {out}")
+        self.assertLess(
+            out["blind"], out["clear"],
+            f"Blind did not reduce the hit rate over {rolls} rolls each: "
+            f"{out}")
+        self.assertGreater(
+            out["blind"], 0,
+            f"a blinded attacker landed NOTHING in {rolls} rolls, so the "
+            f"penalty passed ACC_FLOOR and left an action that can never "
+            f"land: {out}")
 
     def test_haste_and_slow_scale_initiative_without_mutating_agility(self):
         """ST07, ST08, and the thing that makes them safe: `cb_eagi` is NOT
