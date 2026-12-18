@@ -66,7 +66,7 @@ packages are preserved unchanged.
 |---|---|
 | regression inventory | **1,504 of 1,504**, zero skips — 1,495 plus the 9 tests 024-F added |
 | independent emulator (Mesen 2.1.1) | **25 items, 2,416 checks, 0 failed** |
-| negative controls | **62 active** across six drivers, **8 retired** with recorded reasons |
+| negative controls | **63 active** across six drivers, **7 retired** with recorded reasons |
 | determinism | `world-validate` and `validate` both pass |
 | water vblank margin | **1,308 rendering-enabled writes, 0 outside vblank, minimum 109 cycles** |
 | acceptance criteria | **86 of 86 dispositioned** — `M2F4_ACCEPTANCE_MATRIX.md` |
@@ -75,7 +75,7 @@ packages are preserved unchanged.
 
 | disposition | count | which |
 |---|--:|---|
-| PASS | 76 | the AI, PC, CR and PR criteria the mechanics support |
+| PASS | 76 | the AI, PC, CR and PR criteria the mechanics support — including **AI17**, whose oracle limitation 024-F resolved |
 | PASS WITH ACCEPTED LIMITATION | 6 | AI03, AI04, AI21, AI22, PR02, PR18 — and PR15's painter boundary |
 | NOT APPLICABLE | 3 | AI06, AI09, AI14 — the mechanics do not exist |
 | AUTHORIZED DEFERRAL | 1 | **PR10**, transferred to CH002-D by Headquarters |
@@ -159,7 +159,12 @@ re-measured after any change that moves bank 62 or bank 63 code.
 
 * Local `main` was **47 commits behind with zero divergence**, so the
   integration is a **fast-forward** and no merge commit was manufactured.
-* Annotated tag **`m2f4-complete`**.
+* Annotated tag **`m2f4-complete`**, created at the closing commit. It was
+  first created at `f5aa0f0` and **re-created** once the duplicate-turn
+  control and its evidence were complete. Nothing was published and no commit
+  was altered: `git diff f5aa0f0..HEAD -- src config assets` is **empty**, so
+  the artifact at either point is the same, and the tag names the closing
+  state rather than a point part-way through it.
 * The accepted artifact is verified against the integrated revision by a clean
   rebuild.
 * **All historical release packages are preserved unchanged**: `release/`,
