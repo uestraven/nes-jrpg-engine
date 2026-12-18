@@ -6086,6 +6086,56 @@ class HostBattleTimingMirror(unittest.TestCase):
             "at 4/3 of a pixel per frame the steps are 1, 1, 2 repeating")
 
 
+class HostBattleHarnessAbilityNames(unittest.TestCase):
+    """**THE MESEN SCRIPT MIRRORS THE AUTHORED ABILITY NAMES AND CANNOT READ
+    THEM.**
+
+    `bt_abil_name` is in BANK 6, behind window B; Mesen exposes CPU and PPU
+    memory, not a PRG bank, so `qualify_world_battle.lua` carries the set as a
+    literal -- the same arrangement the `BT_PANEL_*` geometry and the timing
+    constants use, and for the same reason.
+
+    A mirrored literal drifts silently, so this pins it. The harness asserts
+    that submenu row 0 spells one of the names, which is the claim a
+    per-character authored list permits: the acting character is whoever
+    initiative granted the turn, and row 0 of ROWAN's list is LUNGE while
+    BRIAR's is GUARD. If the literal went stale the check would report the
+    FONT CONTRACT broken, which is where it pointed before 025-C corrected it.
+    """
+
+    SCRIPT = (REPO / "tools" / "container" / "harness" /
+              "qualify_world_battle.lua")
+    BATTLE = REPO / "assets" / "world" / "battle" / "battle.json"
+
+    def test_the_harness_mirrors_every_authored_ability_name(self):
+        if not self.BATTLE.exists():            # pragma: no cover
+            raise unittest.SkipTest("the battle resource tree is absent")
+        authored = [a["name"] for a in
+                    json.loads(self.BATTLE.read_text())["abilities"]]
+        text = self.SCRIPT.read_text()
+        m = re.search(r"local ABILITY_NAMES = \{([^}]*)\}", text)
+        self.assertIsNotNone(
+            m, "qualify_world_battle.lua no longer declares ABILITY_NAMES, so "
+               "its submenu check cannot be comparing against the authored "
+               "set")
+        mirrored = re.findall(r'"([^"]+)"', m.group(1))
+        self.assertEqual(
+            mirrored, authored,
+            f"the harness mirrors {mirrored} and battle.json authors "
+            f"{authored}; a stale mirror makes the submenu check report the "
+            f"FONT CONTRACT broken instead of the drift")
+
+    def test_the_harness_names_no_ability_the_resources_do_not(self):
+        """WARD was one of M2-D's four fixed labels and is not an authored
+        ability. A harness that still mentioned it would be describing a
+        build that no longer exists."""
+        text = self.SCRIPT.read_text()
+        self.assertNotIn(
+            '"WARD"', text,
+            "the battle harness still names WARD, which M2-D spelled in bank "
+            "4 and 025-C's authored set does not contain")
+
+
 class HostBattlePanelMirror(unittest.TestCase):
     """`support`'s panel constants must equal `world.inc`'s.
 

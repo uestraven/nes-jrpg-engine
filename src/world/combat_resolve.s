@@ -732,6 +732,16 @@ alive:
         sta act_sec_done
         sta act_hit_idx
         sta act_flags
+        ; **`act_ability` IS A PER-ACTION LATCH SINCE 025-C AND MUST CLEAR
+        ; WITH THE REST.** `world-combat` requires every per-action latch
+        ; clear on a settled scene and read 7 -- the last ability cast,
+        ; surviving into a quiescent battle. It is harmless, because
+        ; `abil_current` tests the COMMAND KIND first and an ATTACK never
+        ; consults the index, but "harmless" is what a stale value always is
+        ; until something reads it: `bt_ehit`, `bt_mark` and `anm_shake` each
+        ; cost a defect to learn that. One byte, cleared where every other
+        ; latch is.
+        sta act_ability
         sta act_stage           ; ACT_STAGE_IDLE
 refuse:
         ; **A REJECTED COMPLETION RETAINS EVERY LATCH** and consumes no turn.

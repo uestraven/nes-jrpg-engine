@@ -26,6 +26,14 @@ H.mode("authentic")
 
 local NT = 0x2000
 local FONT_BASE = 128           -- the production font's first tile
+
+-- **THE AUTHORED ABILITY NAMES, MIRRORED, AND A HOST TEST PINS THE LIST.**
+-- 025-C made the submenu labels authored content read from `bt_abil_name` in
+-- BANK 6, which this script cannot reach: Mesen exposes CPU and PPU memory,
+-- not a PRG bank behind window B. So the set is mirrored here, the way the
+-- `BT_PANEL_*` geometry and the timing constants are, and
+-- `HostBattleHarnessAbilityNames` fails if it drifts from `battle.json`.
+local ABILITY_NAMES = { "FLAME", "BLAZE", "FROST", "MEND", "RALLY", "WAKEN", "PURGE", "LUNGE", "FLURRY", "GUARD", "DRAIN", "SPORE", "SOOTHE", "DAZE" }
 local FIELD_ROWS = 18
 local COLS = 32
 local SEP_ROW = 18
@@ -912,106 +920,144 @@ H.run(function()
   H.press("a")
   H.check(H.u8("bt_phase") == BT_PHASE_SUBMENU,
           "iface-submenu-phase: bt_phase is " .. H.u8("bt_phase"))
-  checkText("iface-submenu-list", MENU_COL + 1, UI_ROW_1, "FLAME")
+  -- **THE ROW SPELLS ONE OF THE AUTHORED NAMES, WHICHEVER CHARACTER ACTS.**
+  -- The old check asserted row 0 spells FLAME, which was true of M2-D's four
+  -- fixed labels and is not a statement anyone can make about a per-character
+  -- authored list: the acting character is whoever initiative granted the
+  -- turn, and row 0 of ROWAN's list is LUNGE and of BRIAR's is GUARD.
+  -- Measured on the first run after 025-C: the row read GUARD and the check
+  -- reported the font contract broken.
+  do
+    local matched = nil
+    for _, name in ipairs(ABILITY_NAMES) do
+      if sameList(ntSpan(MENU_COL + 1, UI_ROW_1, #name), expect(name)) then
+        matched = name
+        break
+      end
+    end
+    H.check(matched ~= nil,
+            "iface-submenu-list: row " .. UI_ROW_1 .. " col " ..
+            (MENU_COL + 1) .. " reads " ..
+            listStr(ntSpan(MENU_COL + 1, UI_ROW_1, 6)) ..
+            ", which spells none of the authored ability names")
+    if matched then H.meta("submenu_row0", matched) end
+  end
   checkCursor("iface-submenu-cursor", H.u8("bt_sub"))
   checkCursorsRendered("iface-submenu-no-target-cursor", 0)
   H.screenshot("iface-ability")
 
-  -- ---- §4.3: single-enemy targeting ----
+  -- ---- §4.3, §4.4 and 020-E.1 §3: ONE PASS OVER THE ACTOR'S OWN LIST ----
+  --
+  -- **THE SIDE AND THE TOGGLE ARE ASKED OF THE ENGINE, NOT ASSUMED OF THE
+  -- ROW.** This block used to press "down" a fixed number of times and assert
+  -- that the row reached was MEND and targeted the party. 025-C made the list
+  -- authored and per character, so a position says nothing -- it reported
+  -- "MEND is aimed at the enemies" for a row that was an enemy ability and
+  -- was correct.
+  --
+  -- What is asserted instead holds whatever the acting character carries, and
+  -- is a stronger statement about the ENGINE: for every row, the cursor
+  -- orientation agrees with the side `bt_sub_publish` derived from the
+  -- authored `target` field, exactly one pointer is shown, and where the
+  -- single/all toggle is offered it widens to four and narrows back to the
+  -- same target. The EXACT side of a named ability is
+  -- `EmulatedBattleTargetMode`'s claim, which derives the row from the
+  -- generated tables.
+  --
+  -- **A SEARCH THAT PROBES BY PRESSING A IS NOT SAFE HERE**: a second A in
+  -- target selection DISPATCHES, and a first attempt at this measured
+  -- `bt_phase` 5 -- the animation -- with every later check reading a scene
+  -- that had moved on. Each row is entered once, examined, and left with B.
+  local sidesSeen, togglesSeen, rowsSeen = 0, 0, 0
+  for row = 0, 3 do
+    if H.u8("bt_phase") ~= BT_PHASE_SUBMENU then H.press("b") end
+    if H.u8("bt_phase") == BT_PHASE_SUBMENU then
+      for _ = 1, 8 do
+        if H.u8("bt_sub") == row then break end
+        H.press("down")
+      end
+      H.press("a")
+      if H.u8("bt_phase") == BT_PHASE_TARGET then
+        rowsSeen = rowsSeen + 1
+        local ally = (H.u8("bt_flags") & 0x01) ~= 0
+        H.check(#menuCursorRows() == 0,
+                "iface-target-menu-hidden: the menu cursor is still on " ..
+                "row(s) {" .. listStr(menuCursorRows()) ..
+                "} while targeting row " .. row)
+        local sp = cursorSprites()[1]
+        H.check(sp ~= nil,
+                "iface-target-cursor: row " .. row .. " shows no " ..
+                "battlefield pointer at all")
+        if sp then
+          -- The artwork is ONE sprite mirrored: it sits off an enemy's right
+          -- edge unflipped, and off a party member's left edge flipped.
+          local flipped = (sp.attr & 0x40) ~= 0
+          H.check(flipped == ally,
+                  "iface-target-orientation: row " .. row .. " targets the " ..
+                  (ally and "party" or "enemies") .. " and its pointer is " ..
+                  (flipped and "mirrored" or "unmirrored") ..
+                  ", so it points away from its target")
+          sidesSeen = sidesSeen + 1
+        end
+        local singleTarget = H.u8("bt_target")
+        H.press("select")
+        if (H.u8("bt_flags") & 0x02) ~= 0 then
+          togglesSeen = togglesSeen + 1
+          checkCursorsRendered("iface-all-row" .. row, 4,
+                               function() H.press("select") end,
+                               function() H.press("select") end)
+          H.check(#menuCursorRows() == 0, "iface-all-menu-hidden-row" .. row)
+          H.screenshot("iface-all-row" .. row)
+          H.press("select")
+          H.check((H.u8("bt_flags") & 0x02) == 0,
+                  "iface-all-toggle-off: SELECT did not return row " .. row ..
+                  " to single-target")
+          H.check(H.u8("bt_target") == singleTarget,
+                  "iface-single-restored: row " .. row .. " came back with " ..
+                  "bt_target " .. H.u8("bt_target") .. " and was " ..
+                  singleTarget)
+        else
+          -- **AN ABILITY THAT PROHIBITS GROUP TARGETING MUST REFUSE** -- §3
+          -- and §7. A single-target ability's SELECT must change nothing.
+          H.check(#cursorSprites() == 1,
+                  "iface-single-only-cursor: row " .. row .. " refuses the " ..
+                  "toggle but shows " .. #cursorSprites() ..
+                  " pointer(s)")
+        end
+      end
+      H.press("b")
+    end
+  end
+  H.check(rowsSeen > 0,
+          "iface-rows: no submenu row entered target selection, so none of " ..
+          "the orientation or toggle checks above examined anything")
+  H.check(sidesSeen == rowsSeen,
+          "iface-sides: " .. sidesSeen .. " of " .. rowsSeen ..
+          " rows showed a pointer whose orientation could be read")
+  H.meta("submenu_rows_examined", rowsSeen)
+  -- **REPORTED, NOT ASSERTED.** Whether the acting character carries a
+  -- group-capable ability is authored content. The emulated suite derives the
+  -- row and asserts the premise; here it is a measurement.
+  H.meta("submenu_group_rows", togglesSeen)
+  H.screenshot("iface-target-pass")
+
+  -- **THE SINGLE-TARGET-ONLY REFUSAL IS ASSERTED INSIDE THE PASS ABOVE**,
+  -- per row, so the block that used to walk to WARD and press SELECT is gone
+  -- with the positional assumption it rested on -- and WARD is not in the
+  -- authored set at all. The claim is unchanged and is now made for every row
+  -- the acting character carries rather than for one named ability.
+
+  -- Re-enter targeting on the first usable row, so the animation checks below
+  -- have an action to dispatch. The pass above left the list open.
+  for _ = 1, 8 do
+    if H.u8("bt_sub") == 0 then break end
+    H.press("up")
+  end
   H.press("a")
   H.check(H.u8("bt_phase") == BT_PHASE_TARGET,
-          "iface-target-phase: bt_phase is " .. H.u8("bt_phase"))
-  H.check(#menuCursorRows() == 0,
-          "iface-target-menu-hidden: the menu cursor is still on row(s) {" ..
-          listStr(menuCursorRows()) .. "} while targeting")
-  checkCursorsRendered("iface-target-enemy", 1,
-                       function() H.press("b") end,
-                       function() H.press("a") end)
-  -- THE CURSOR POINTS AT THE ENEMY AND IS NOT BEHIND IT: it sits off the
-  -- enemy's RIGHT edge and is NOT horizontally flipped.
-  local sp = cursorSprites()[1]
-  H.check(sp and (sp.attr & 0x40) == 0,
-          "iface-target-orientation: the enemy cursor is flipped, so it " ..
-          "points away from the enemy")
-  H.screenshot("iface-target-small")
-
-  -- ---- §4.4: ally targeting, the same artwork mirrored ----
-  H.press("b")                          -- back to the ability list
-  H.press("down")
-  H.press("down")                       -- MEND, which targets the party
-  H.press("a")
-  H.check(H.u8("bt_phase") == BT_PHASE_TARGET,
-          "iface-ally-phase: bt_phase is " .. H.u8("bt_phase"))
-  H.check((H.u8("bt_flags") & 0x01) ~= 0,
-          "iface-ally-side: BT_F_TSIDE is clear, so MEND is aimed at the " ..
-          "enemies")
-  checkCursorsRendered("iface-target-ally", 1,
-                       function() H.press("b") end,
-                       function() H.press("a") end)
-  sp = cursorSprites()[1]
-  H.check(sp and (sp.attr & 0x40) ~= 0,
-          "iface-ally-orientation: the ally cursor is not mirrored, so it " ..
-          "points away from the party")
-  H.check(#menuCursorRows() == 0, "iface-ally-menu-hidden")
-  H.screenshot("iface-target-ally")
-
-  -- ---- 020-E.1 §3: SELECT toggles all-target INSIDE target selection ----
-  -- It used to live in the ability list, so changing targeting mode meant
-  -- backing out of the cursor -- the interaction the Executive rejected.
-  local singleTarget = H.u8("bt_target")
-  H.press("select")
-  H.check((H.u8("bt_flags") & 0x02) ~= 0,
-          "iface-all-toggle-on: SELECT in target selection did not switch " ..
-          "to all targets")
-  checkCursorsRendered("iface-all-ally", 4,
-                       function() H.press("select") end,
-                       function() H.press("select") end)
-  H.check(#menuCursorRows() == 0, "iface-all-ally-menu-hidden")
-  H.screenshot("iface-all-ally")
-  -- AND BACK, with the previous single target intact -- §3.
-  H.press("select")
-  H.check((H.u8("bt_flags") & 0x02) == 0,
-          "iface-all-toggle-off: SELECT did not return to single-target")
-  H.check(H.u8("bt_target") == singleTarget,
-          "iface-single-restored: bt_target is " .. H.u8("bt_target") ..
-          " and was " .. singleTarget .. " before the toggle")
-  checkCursorsRendered("iface-single-again", 1,
-                       function() H.press("b") end,
-                       function() H.press("a") end)
-  H.screenshot("iface-single-again")
-
-  -- the same on the ENEMY side
-  H.press("b")
-  H.press("up")
-  H.press("up")                         -- FLAME, which targets the enemies
-  H.press("a")
-  H.press("select")
-  checkCursorsRendered("iface-all-enemy", 4,
-                       function() H.press("select") end,
-                       function() H.press("select") end)
-  H.screenshot("iface-all-enemy")
-
-  -- **AN ABILITY THAT PROHIBITS GROUP TARGETING MUST REFUSE** -- §3 and §7.
-  H.press("b")
-  H.press("down")
-  H.press("down")
-  H.press("down")                       -- WARD, single-target only
-  H.press("a")
-  local before = H.u8("bt_flags") & 0x02
-  H.press("select")
-  H.check((H.u8("bt_flags") & 0x02) == before,
-          "iface-single-only: SELECT switched WARD to all targets, and it " ..
-          "is declared single-target only")
-  checkCursorsRendered("iface-single-only-cursor", 1,
-                       function() H.press("b") end,
-                       function() H.press("a") end)
-  H.screenshot("iface-single-only-cursor")
-  H.press("b")
-  H.press("up")
-  H.press("up")
-  H.press("up")                         -- back to FLAME
-  H.press("a")
-  H.press("select")                     -- all enemies, for the animation
+          "iface-dispatch-ready: row 0 did not enter target selection, so " ..
+          "the animation checks below have nothing to dispatch (phase=" ..
+          H.u8("bt_phase") .. ")")
 
   -- ---- §4.6: no cursor survives into the animation ----
   H.press("a")                          -- dispatch

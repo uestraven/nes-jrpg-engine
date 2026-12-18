@@ -532,12 +532,22 @@ def run_table(controls, out, rev, repo, tag, only=None):
                                  f"MUST-PASS selection"))
         for ok, what, why in verdicts:
             print(f"  {'PASS' if ok else '**FAIL**':10} {what:56} {why}")
-        results[name] = (all(v[0] for v in verdicts), "")
+        # **A CONTROL WITH NO MUST-FAIL HALF DISCRIMINATES NOTHING, AND THE
+        # SUMMARY MUST NOT SAY IT DOES.** A patch whose defect is masked by an
+        # earlier check is a real finding -- the inner check is defence in
+        # depth -- but reporting it as DISCRIMINATING alongside controls that
+        # actually broke an oracle is the kind of summary 020-G §4 forbids.
+        results[name] = (all(v[0] for v in verdicts),
+                         "" if must_fail else "must-pass only: the defect is "
+                                              "MASKED by an earlier check")
         sh(["git", "worktree", "remove", "--force", str(wt)], cwd=repo)
     print("=" * 70)
     bad = [n for n, (ok, _w) in results.items() if not ok]
     for n, (ok, why) in sorted(results.items()):
-        print(f"  {'DISCRIMINATING' if ok else '*** NOT PROVEN':18} {n}  {why}")
+        label = ("*** NOT PROVEN" if not ok
+                 else "MASKED" if why.startswith("must-pass only")
+                 else "DISCRIMINATING")
+        print(f"  {label:18} {n}  {why}")
     print(f"\n  {len(results)} control(s), {len(results) - len(bad)} "
           f"discriminating, {len(bad)} not proven")
     print("\n  READ THE PER-CONTROL HALVES, NOT THIS SUMMARY.")

@@ -892,6 +892,19 @@ H.run(function()
           "unproven and the classification below would be untested")
   local autonomous = {}
   for _, o in ipairs(autoDiff) do autonomous[o] = true end
+  -- **`q_pending` IS A PRESENTATION COUNTDOWN, NOT MODEL STATE, AND IT IS
+  -- ADDED TO THE SET BY SYMBOL.** 025-C gave the status panel's MP field its
+  -- missing producer: the outcome publication asks for a refresh and one
+  -- field is rewritten per frame, counted down here. Whether the byte is zero
+  -- at any instant depends on whether an outcome was published recently,
+  -- which is TIMING and not preservation -- so an environment change that
+  -- passes through an action legitimately leaves it non-zero. The autonomous
+  -- interval is measured on a quiet window where no outcome lands, so it
+  -- never appears there and the empirical set cannot pick it up.
+  --
+  -- It is named rather than widened: the other 245 bytes stay strictly
+  -- preserved, and `HostCombatOverlayLedger` still owns the ledger.
+  autonomous[H.addr("q_pending") - H.addr("cbv_base")] = true
   H.meta("autonomous_offsets", #autoDiff)
 
   local gameBefore = gameplaySnapshot()
