@@ -1908,6 +1908,37 @@ sitting lower, not like a character in trouble. Compare a pose against the
 BREATHING CHANGE as the yardstick, and test whether the difference is a
 translation before calling it a posture.
 
+**A PASS OPEN ACROSS A CADENCE FLIP IS A ONE-FRAME MARGIN, NOT A COMFORTABLE
+GAP, AND I CALLED IT THE LATTER.** 024-E-R2 §12a said the enemy painter's
+re-read of its own subject was safe "at the measured rates" and described it
+as a case nothing reaches. Measured properly in 024-F: the longest pass stays
+open across **1 frame boundary** for a GRUB or a CRAWLER and **2 for the
+WARDEN and the COLOSSUS**, against a shortest observed interval between
+screen-state changes of **3 frames** — so the margin is ONE frame — and
+deferral is **routine rather than rare**, 30 of 42 in-pass frames on formation
+0 having a busy queue. 0 occurrences in 184 passes and the consequence is
+bounded and self-correcting within one cadence cycle, but "never observed" is
+not "cannot happen": the gap is closed by an ORACLE on the thin-margin
+formation, not by the argument. **Quantify a margin before calling it
+comfortable.**
+
+**AN ORACLE THAT COUNTS TRANSITIONS CANNOT SEE A REPEAT OF A STATE THAT IS
+ALREADY SET.** `test_an_enemy_turn_retires_exactly_once` counts ACTED 0 → 1
+transitions, so a second consumption of an already-ACTED actor was invisible to
+it — and M2-F.4 retired `aidupeturn` after measuring three candidate targets
+unreachable, which was true and was not the whole story. The event to watch is
+the **publication**: the 0 → non-zero transition of `act_stage`, with the
+actor's eligibility checked at that moment. With the oracle corrected the
+control came back from retirement and discriminates against `schedulable`'s
+ACTED test. **When a control cannot be made to fire, ask whether the oracle
+could see it if it did.**
+
+**A CONTROL DRIVER BUILDS THE REVISION YOU NAME, SO AN UNCOMMITTED TEST IS A
+STALE KEY.** `run_*_controls.py` builds HEAD in a throwaway worktree, and a
+must-fail key naming a test that exists only in the working tree reports
+`SELECTED NO TESTS -- STALE KEY`. Twice in 024-E-R2 and again in 024-F.
+Commit the oracle before running the control that needs it.
+
 ## 10a. Project scope, as revised after M1-D.0
 
 The owner has approved a revised NES scope:
