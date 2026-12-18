@@ -471,3 +471,74 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+# ---------------------------------------------------------------------------
+# run_table -- the per-control orchestration, shared.
+#
+# **ADDED BY 025-E, AND `run_m2f4_controls.py` KEEPS ITS OWN COPY.** That copy
+# predates this function and is not touched, because the anchor test parses
+# that driver's source and a refactor there buys nothing a qualification needs.
+# What this prevents is a THIRD copy: every driver written from here on calls
+# this one.
+#
+# Each control is (patch, make target, must_fail, must_pass). A unique worktree
+# path per run, because an aborted run leaves a directory `isolated_build.sh`
+# correctly refuses, and a driver that reuses one path reports BUILD FAILED for
+# a reason unrelated to the control.
+# ---------------------------------------------------------------------------
+def run_table(controls, out, rev, repo, tag, only=None):
+    import os
+    names = [only] if only else list(controls)
+    out.mkdir(parents=True, exist_ok=True)
+    results = {}
+    for name in names:
+        patch, target, must_fail, must_pass = controls[name]
+        print("=" * 70)
+        print(f"CONTROL: {name}  ({patch} -> {target})")
+        print("=" * 70, flush=True)
+        wt = pathlib.Path(f"/tmp/{tag}-ctl-{name}-{os.getpid()}")
+        log = out / f"{name}.build.log"
+        rc = sh(["bash", str(repo / "tools" / "isolated_build.sh"), rev,
+                 str(wt), f"tools/{patch}", target], log=log)
+        rc = rc[0] if isinstance(rc, tuple) else rc
+        if rc != 0:
+            print(f"  BUILD FAILED -- see {log}")
+            results[name] = (False, "build failed")
+            sh(["git", "worktree", "remove", "--force", str(wt)], cwd=repo)
+            continue
+        verdicts = []
+        for c, expect_fail in ([(c, True) for c in must_fail]
+                               + [(c, False) for c in must_pass]):
+            clog = out / f"{name}.{c.spec.replace('/', '_')}.log"
+            r = run_unit(wt, c, clog)
+            if r["ran"] == 0:
+                # A KEY THAT MATCHES NOTHING EXITS NON-ZERO UNDER DISCOVERY,
+                # which a naive driver reads as "FAILED as required".
+                verdicts.append((False, str(c),
+                                 "SELECTED NO TESTS -- STALE KEY"))
+            elif expect_fail:
+                ok = r["failures"] > 0
+                verdicts.append((ok, str(c),
+                                 f"{r['failures']} assertion failure(s) of "
+                                 f"{r['ran']}" if ok else
+                                 "no assertion failure -- NOT "
+                                 "DISCRIMINATING"))
+            else:
+                ok = r["failures"] == 0 and r["errors"] == 0
+                verdicts.append((ok, str(c),
+                                 f"{r['ran']} passed" if ok else
+                                 f"{r['failures']}f/{r['errors']}e in a "
+                                 f"MUST-PASS selection"))
+        for ok, what, why in verdicts:
+            print(f"  {'PASS' if ok else '**FAIL**':10} {what:56} {why}")
+        results[name] = (all(v[0] for v in verdicts), "")
+        sh(["git", "worktree", "remove", "--force", str(wt)], cwd=repo)
+    print("=" * 70)
+    bad = [n for n, (ok, _w) in results.items() if not ok]
+    for n, (ok, why) in sorted(results.items()):
+        print(f"  {'DISCRIMINATING' if ok else '*** NOT PROVEN':18} {n}  {why}")
+    print(f"\n  {len(results)} control(s), {len(results) - len(bad)} "
+          f"discriminating, {len(bad)} not proven")
+    print("\n  READ THE PER-CONTROL HALVES, NOT THIS SUMMARY.")
+    return 1 if bad else 0

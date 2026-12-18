@@ -1,0 +1,433 @@
+# Abilities, resource costs and status effects
+
+The living description of M2-F.5's combat content layer: what an ability is,
+where each field is read, what a cost may do, how a status is stored and
+ticked, and how an enemy chooses. It describes what the code does. Anything
+proposed, measured once, or deferred lives in `M2F5_FEASIBILITY.md` and
+`M2F5_ARCHITECTURE.md`.
+
+Read `BATTLE_SCENE.md` first for the scene, and `BANKED_EXECUTION.md` for why
+any of this is reachable at all.
+
+---
+
+## 1. Where it lives
+
+| Part | Where | Why there |
+|---|---|---|
+| the pipeline | `src/world/combat_abil.s`, **bank 5** | combat execution; reached by the per-frame far call, never from the NMI or the streamer |
+| the call sites | `combat_resolve.s`, `combat_sched.s`, **bank 5** | the resolver's stage machine and the round machine both consult it |
+| the ownership guard | `combat_adapt.s`, **bank 4** | §4 below; it reads RAM rather than calling across a bank boundary |
+| the submenu | `battle.s`, **bank 4** | the presentation |
+| the content | `assets/world/battle/battle.json` → `BTRES`, **bank 6, window B** | authored, compiled, read through the window the whole battle |
+| the enumerations | generated into `world_battle.inc` | §2 |
+| the state | the combat overlay at `$04A2`, `PRODUCTION_MEMORY_MAP.md` §3b | **zero new permanent RAM** |
+
+`combat_abil.s` was 025-B's gated feasibility prototype. 025-C adopted it into
+`WORLD_OWN` and removed the gate, so **`make abil-feasibility` is retired** —
+it would now link the module twice. The target survives as a recipe that says
+so, for the reason the retired dispatch controls do: a target that quietly
+vanishes is indistinguishable from one nobody noticed was stale.
+
+---
+
+## 2. One table per field, indexed by ability, Y carrying the index
+
+`lda bt_abil_power, y` is one instruction. The assessment's 16-byte record
+would need a shift or a pointer on every field, and the total bytes are
+identical either way — the *code* is not. The same convention the enemy
+definitions already use.
+
+**Y is the ability and X is the combatant, throughout.** Every routine's
+header says which it takes. `act_ability` holds the committed index, and a
+routine that needs it loads Y itself rather than trusting a caller's register.
+
+The fields: `kind`, `power`, `flat`, `acc`, `elem`, `ckind`, `camt`, `cslot`,
+`tmode`, `hits`, `sid`, `schance`, `sdur`, `name`.
+
+**The enumerations are generated from the validator's own tuples.** `AK_*`,
+`CK_*`, `TM_*` and `SS_*` come out of `AB_KINDS`, `AB_COSTS`, `AB_TARGETS` and
+`AB_STATUSES` in `tools/gen_world_assets.py`, so the index the asset compiler
+writes and the constant the runtime compares against cannot drift. Only
+`BLIND_PENALTY` and `POISON_STEP` are hand-written engine constants, and
+`world.inc` says why each has to be: the paths that read them have no ability
+record in hand.
+
+**They are emitted to the CONSTANTS include, not the data include.** Bank 5
+includes only `world_battle.inc`; `world_battle_data.inc` is included by
+`battle.s` alone, because a label in it would be emitted into every object
+that saw it. A constant placed in the wrong one fails to assemble with
+"Symbol is undefined", which says nothing about which file it should be in.
+
+**The labels are fixed-stride and NUL-terminated.** Six characters padded plus
+a terminator, seven bytes, so the submenu reaches entry *i* at `i * 7` —
+computed as `(i << 3) - i`, with a link-time assertion pinning the stride
+because those three instructions encode it.
+
+### 2.1 `AB_EMPTY` is `$FF`
+
+Zero is ability 0 and ability 0 is a real spell. The fourth time this project
+has needed the rule, after `bt_mark`, `bt_ehit` and `anm_shake`.
+
+---
+
+## 3. Costs
+
+Four kinds — free, MP, HP, limited-use — and three rules that are not
+negotiable.
+
+**Affordability is checked before commitment and again at it.** The pool can
+change between selection and commitment, so an affordability answer may never
+be cached.
+
+**A cost is deducted exactly once per ACTION, not per entry.** `act_cost_paid`
+is the latch and it lives in the same code path as the deduction, so a
+three-hit FLURRY or an all-target BLAZE pays what one hit does. The only
+workload that distinguishes once-per-action from once-per-entry is one with
+more than one entry, which is why the test uses the authored multi-hit
+ability and asserts its hit count really exceeds one.
+
+**An HP cost may not reduce the payer below 1.** The test is strict: a payer
+holding exactly the cost is refused, because paying would leave zero and zero
+is dead.
+
+A refusal is **pre-commit** and costs nothing — no deduction, no draw, no turn
+consumed. The one post-commit case is an action with no legal target: the cost
+is paid and the turn is consumed, which is the ratified no-refund policy.
+
+### 3.1 Battle-local MP, and the eight bytes it took
+
+The combatant model had no MP at all before 025-C; MP lived only in the
+persistent party state. 025-B's escalation drew eight of the protected overlay
+bytes for `cb_mp_lo` / `cb_mp_hi`, and `init_party_mp` copies the persistent
+pool in **on the entry path only** — which is what preserves battle-local MP
+across an environment recomposition and a diagnostic formation replacement.
+Nothing writes `pty_mp_*` during a battle: the one-way copy is what keeps
+combat and exploration separate, and the replenishment a diagnostic re-entry
+produces is an accepted temporary limitation.
+
+**`cb_mp_lo` is `PTY_MAX` wide, so `cb_mp_lo + 4` IS `cb_mp_hi + 0`** — the
+`pty_resolve` adjacent-field hazard. An enemy can never hold an MP-cost
+ability (the asset compiler refuses one), so the enemy index is unreachable;
+`abil_affordable` and `abil_pay` bound the slot anyway, because an unreachable
+index into a packed array produces a plausible wrong answer rather than a
+fault.
+
+**`sty abs, x` does not exist.** Only `sta`, `lda`, `ldy` and `dec` index
+absolute with X, so `abil_pay`'s MP arm holds the new low byte on the stack
+rather than in Y — and in `cmb_a`, which the resolver owns across the cost
+step.
+
+---
+
+## 4. Statuses
+
+Eight, in a closed set, packed into four overlay bytes that M2-F.1 had already
+declared:
+
+| byte | contents |
+|---|---|
+| `cb_st_incap` | an exclusive group: `(kind << 4) \| duration`, kind ∈ {Sleep, Paralysis, Confusion} |
+| `cb_st_speed` | an exclusive group: kind ∈ {Haste, Slow} |
+| `cb_st_pois_sil` | **two independent nibbles**: Silence high, Poison low |
+| `cb_st_blind` | Blind in the low nibble; the high nibble is reserved |
+
+Refresh and replacement fall out of writing the packed byte: the same kind
+refreshes its duration rather than stacking, and a different kind of the same
+exclusive group replaces it. **Clearing an exclusive group clears its KIND
+with the duration**, because a kind with no duration is not a representable
+state.
+
+**Poison and Silence share a byte, so a cleanse masks rather than zeroes.**
+The only test that can catch a whole-byte write is one on a target carrying
+both.
+
+### 4.1 The lifecycle runs once per round, in a fixed order
+
+`do_init`, after the round bits are cleared and before initiative is rolled:
+
+1. `status_tick` — every duration, every combatant, exactly once.
+2. `status_poison` — the round-boundary damage.
+3. the initiative rolls.
+
+**Once per round is binding.** A per-turn tick makes a status's real length
+depend on turn order, which the player cannot see. And the order *within* the
+round matters twice over: a Poison expiring this round must not also damage,
+and a Haste or Slow expiring this round must not scale the initiative rolled
+immediately below. That is why Poison is a separate routine rather than a step
+inside the tick.
+
+**Poison cannot kill.** `POISON_STEP` floors at 1 HP, so neither call can
+change liveness and the `both_sides_live` verdict taken above them still
+holds when they return.
+
+### 4.2 Blocking, redirecting and gating are three different things
+
+* **Sleep and Paralysis block the turn**, in `schedulable` — the one
+  eligibility predicate, because `do_select`, `cb_enemy_turn` and
+  `do_validate` all consult it and a blocked combatant must be skipped by
+  every one of them.
+* **Confusion does not block; it takes OWNERSHIP.** Blocking it would make a
+  confused combatant do nothing at all, which is Sleep. `cb_sync_actor`
+  refuses a confused member and `cb_enemy_turn` drives it through the same
+  `ai_choose` an enemy uses. **Both halves landed in one revision**, because
+  refusing ownership without a producer would hang the round on a turn nobody
+  could take.
+* **Silence gates magical abilities alone.** A physical skill, an item and
+  DEFEND are unaffected, which is why the test reads the ability KIND rather
+  than the command.
+
+### 4.3 The confusion predicate is read in two places, and the bank boundary is why
+
+`status_confused_p` is in bank 5. `cb_sync_actor` is in bank 4, and invariant
+11 forbids calling across. The state is RAM — `cb_st_incap` is an overlay
+alias — so reading it in bank 4 is sound, but it **is** a second reading of
+one predicate, the shape that produced the palette-oracle and `tile_path`
+defects. Two things keep it honest: both sites compare against the same
+generated `SS_CONFUSION`, and a host test asserts neither spells the nibble
+test another way.
+
+**If a third reader appears, the answer is to publish the verdict, not to copy
+the test again.** A flag published by bank 5 was the alternative and is wrong
+*here*: bank 4 runs before bank 5 in `battle_frame`, so the player would own a
+confused member for the one frame before the publication.
+
+### 4.4 Effective statistics are derived, never stored
+
+`status_agi_scale` returns the scaled agility and `cb_eagi` is not mutated.
+Storing it would compound the scaling every round — and it is the party
+model's "nothing derived is stored" applied to the battle model.
+
+### 4.5 Immunity is absent, and the check is absent with it
+
+There is no immunity predicate. An early draft had `status_immune_p` called
+before the roll — the right place, because an immune target must consume no
+sample — but no enemy definition carries an immunity mask, so it answered "no"
+unconditionally. That is BPI-001-R2's rule: **a gate on a condition no
+producer writes is a trigger waiting to be re-enabled by accident.** Its seven
+bytes went to the revival exception in §5.3 instead.
+
+`status_apply` carries a comment at the exact line the call belongs on, above
+the chance read, so adding immunity is two instructions in a known place.
+
+Resistance — a reduced chance rather than a refusal — is also absent, for a
+different reason: it is a balance parameter and 025-A D4 defers it.
+
+---
+
+## 5. Magnitude
+
+`abil_magnitude` handles every kind, because the scaling is shared and only
+the mitigation differs:
+
+| kind | magnitude |
+|---|---|
+| magical | `MAG * power / 16` less `RES / 2`, floored at zero |
+| heal | `MAG * power / 16` plus the authored `flat`, no mitigation |
+| revive | the authored `flat` alone, unscaled |
+| cleanse | none |
+| physical | the melee pipeline, with ATK scaled by the authored power |
+
+**"RES is to MAG what DEF is to ATK", and the row step is absent rather than
+skipped.** A magical ability must not inherit melee row penalties, and the
+cheapest guarantee is that the magical path does not contain the step. A
+shared pipeline with a conditional around it would be one branch away from a
+defect nothing visible would reveal.
+
+**Magical damage rejoins the melee pipeline at step 11** — the critical
+multiplier, the DEFEND halving and the minimum of one — because those are
+properties of being damaged rather than of being struck with a weapon. **A
+heal, a cleanse and a revival take none of them**: a critical heal is not an
+authorized mechanic, DEFEND halving a heal would be absurd, and a minimum of
+one would turn a zero-magnitude cleanse into a one-point effect.
+
+**A physical skill takes the melee pipeline whole**, row penalties included,
+because it *is* a weapon attack. The one place it differs from an ordinary
+attack is the authored power: 16 is ×1.0, which is why an ordinary attack
+needs no multiply at all.
+
+### 5.1 `cb_heal_hp` is the one healing routine and there is not a second
+
+An early draft of `combat_abil.s` carried its own `abil_heal` and
+`abil_hp_max` — saturation at maximum, the never-revive refusal, both maximum
+sources — every one of which 023-D had already implemented as `cb_heal_hp` and
+`max_hp`. That is the palette-oracle / `tile_path` / `bench_labels` shape for
+the sixth time, and the copy would have been the one deciding whether a heal
+saturates. The copies were deleted before they shipped.
+
+#### 5.3 The revival exception, and the gate that hid it
+
+**`do_entry`'S POST-COMMIT RE-VALIDATION MADE REVIVAL UNREACHABLE.** The
+addendum §1.6 names exactly one eligibility exception — a revival targets a
+combatant ordinary eligibility refuses — and every other check in the pipeline
+already admitted it: `tseq_build`'s `ko_ally` mode, and `abil_revive`'s own
+present-and-not-alive test. `do_entry` re-validates the entry's target as LIVE
+*and* ALIVE after commitment, and negated it. `AF_NEGATED` zeroes the
+magnitude and `do_apply` returns before any arm runs, so the cost was paid,
+the turn consumed, and the ally left dead.
+
+The exception therefore belongs in `do_entry`, not in `abil_revive`: what had
+to be prevented was the NEGATION, which happens two stages earlier than the
+effect. An absent slot is still negated — nobody is there to revive.
+
+**Only an end-to-end revival test could see it.** Every unit-level piece was
+correct in isolation.
+
+`abil_revive` calls the existing healing routine, and **the order is load
+bearing**: `cb_heal_hp` refuses a combatant that is not ALIVE — that is its
+never-silently-revive guard — so a revival raises the bit first and heals
+second, which is precisely why the guard cannot also live in the revival. HP
+is zeroed before both, so the restored amount is exactly the authored `flat`
+rather than that plus whatever a KO left in the field.
+
+### 5.2 Accuracy
+
+The base is the ability's authored accuracy; `ACC_BASE` remains the ordinary
+attack's. The ratified agility differential, floor and ceiling are unchanged —
+only what they start from moved. **The Blind penalty is subtracted before the
+floor**, so a blinded combatant still cannot fall below `ACC_FLOOR`: the
+penalty reduces the chance, it does not create an impossible action.
+
+---
+
+## 6. Targeting
+
+`tseq_build` writes an ordered sequence of slots into `act_tseq`, one entry
+per hit, and `act_hits` is its length.
+
+**Each eligible combatant appears exactly once for a group action**, so an
+entry invalidated after commitment is *skipped* at resolution rather than
+redirected — which is what forbids an invalid entry striking another
+combatant twice. **Repeated hits repeat the entry, not the cost.**
+
+The authored `target` field decides everything, including presentation:
+`bt_sub_publish` derives the cursor's side and whether the single/all toggle is
+offered from it. M2-D decided both **positionally** —
+`BT_SUB_FIRST_ALLY` said rows 2 and 3 target allies, `BT_SUB_SINGLE_ONLY`
+named one row — which was a true statement about four fixed labels and is not
+a statement anyone can make about an authored per-character list. Both
+constants are **removed**, not deprecated: a constant nothing reads is a
+constant someone will read again.
+
+**A random-target ability cannot sit in a character's menu.** The player
+chooses nothing, so the submenu would enter target selection with a cursor the
+resolution ignores. The asset compiler refuses it; bank 4 carries no guard,
+because a guard on an unrepresentable state is dead code pretending to be a
+safeguard.
+
+---
+
+## 7. Enemy behaviour
+
+A behaviour is a weighted rule list — at most eight rules, each a
+`(weight, ability)` pair — selected by `cb_ai`, which the asset compiler
+already validated and `init_enemies` already copied. **Enemy variety costs
+zero RAM.**
+
+### 7.1 One logical sample for both decisions
+
+Weighted ability selection plus target selection naively needs two samples;
+the ratified contract is one per enemy turn. `ai_choose` draws one value over
+the **product**:
+
+```
+n       = total_eligible_weight * eligible_targets
+sample  = range_reject(n)                       ; ONE logical sample
+ability = the weight bucket (sample / targets) falls in
+target  = the (sample mod targets)-th eligible combatant
+```
+
+Unbiased, because a uniform value over *W × T* partitions into independent
+uniforms over *W* and *T*. One `inc rng_calls`. Raw rejection draws stay
+separately observable, because the partition happens after acceptance and
+touches no counter.
+
+The 8-bit bound is the asset compiler's: it refuses a behaviour whose
+`sum(weights) * AB_MAX_TARGETS` exceeds 255, and says the **distribution** is
+what matters rather than the scale. The overflow is tested in the runtime
+anyway, because an unreachable state that silently wraps is how a biased
+modulus got into this project once already.
+
+### 7.2 Eligibility precedes weight
+
+`ai_weigh` admits a rule only if its ability is affordable, not silenced away
+and has a legal target — so an enemy never selects an action merely because
+its definition exists. `ai_rule_for_weight` walks the **same filter in the
+same order**, because two different filters would bias the distribution
+silently; that is why `ai_rule_ok` is one routine called twice rather than two
+tests written twice.
+
+**`ai_rule_ok` holds the ability id on the stack**, because
+`ai_eligible_count` calls `tseq_side_base`, which lays its two slot ranges
+down in `cmb_a+3`, `+5`, `+6` and `+7` — and `+7` is where the ability id
+sits. Without the push, `ai_rule_for_weight` would read a *slot number* back
+out as the chosen ability. The walk in `ai_weigh` would have survived it,
+because that one rewrites the field on the next iteration; only the routine
+that returns the id would have been wrong, which is the half a
+weight-distribution test would not see.
+
+### 7.3 The fallback is the inherited one
+
+When no rule is executable, `ai_fallback` calls `ai_action` — M2-F.4's bounded
+ATTACK-or-DEFEND — so a behaviour list that admits nothing degrades to what
+already shipped rather than to a second policy.
+
+### 7.4 `ai_target` is deleted
+
+It counted the living party, drew over the count and walked to the ordinal,
+which is exactly `ai_eligible_count` and `ai_nth_eligible` — except that those
+take their range from the **actor's** side and so serve a confused party
+member as well as an enemy. Keeping both would have been the fifth
+same-shape defect here, and the copy deciding an enemy's target would have
+been the one nothing compared against the other. Three of M2-F.4's negative
+controls moved with the logic.
+
+### 7.5 The rule lists are emitted in `BT_ENEMY_AI` order
+
+`cb_ai` holds the index `BT_AI_*` names, where **PASSIVE is 0 and AGGRESSIVE
+is 1**. An early draft emitted the lists in its own reading order —
+(aggressive, passive, caster, support), a perfectly reasonable one — which
+silently gave every aggressive enemy the passive list and vice versa. Nothing
+would have crashed: GRUBs would simply have stood and guarded, and every
+legality oracle would have passed. The order is derived from the one tuple
+that defines it, and a test requires at least one enemy to actually use an
+ability rather than only to use a legal command.
+
+---
+
+## 8. Presentation
+
+Three changes, every one of them a removal.
+
+* **The submenu labels its rows from `bt_abil_name`.** M2-D spelled four
+  labels in bank 4 — FLAME, FROST, MEND, WARD — and WARD is not in the
+  authored set at all. A second copy of a label is how a menu comes to say
+  FROST while the resolver casts something else.
+* **The side and the group mode come from the authored `target` field**, §6
+  above.
+* **The status panel's MP field reads `cb_mp_*`.** It read
+  `party_get(PF_MP)`, with a comment saying "which a battle does not change" —
+  true until abilities acquired real MP costs. That is the exact defect
+  024-E-R1 found in the HP field, where the panel displayed the pre-battle
+  figure through six damaging attacks. **When a battle-local copy of a
+  persistent field appears, every display of that field is a candidate
+  defect.**
+
+`bt_hp_emit` now **jumps** to `bt_figure_emit` rather than falling through to
+it. Inserting `bt_mp_emit` between them made the HP path fall into the MP
+path, which overwrote the value pair and emitted MP in the HP column:
+ROWAN's 48 rendered as 12, SABLE's 34 as 30, BRIAR's 60 as 4. Every figure
+was a real figure belonging to a real field, which is why it read as a
+plausible panel rather than as corruption. **A fall-through is a dependency on
+textual adjacency and nothing enforces it.**
+
+---
+
+## 9. What is not here
+
+No experience, levelling or progression. No inventory or equipment effects.
+No elemental multiplier — `elem` is authored and compiled and nothing reads
+it. No Resonance mechanic. No victory or defeat handling, so **a wiped party
+idles forever** and leaving and re-entering is the authentic remedy. No
+per-status presentation: a slept combatant's turn is skipped silently, with no
+message, because bank 4 has 32 bytes left.

@@ -40,15 +40,38 @@ class _Enemy(unittest.TestCase):
         f = self.s.u8("cb_flags", slot)
         return bool(f & CB_F_LIVE) and bool(f & CB_F_ALIVE)
 
-    #: The party's command for these tests. **MAGIC, NOT ATTACK, AND THE
-    #: REASON IS NOT STYLE.** Each demonstration enemy has 18 HP, so a party
-    #: that attacks wipes the formation after about six enemy actions -- the
-    #: census below asked for sixty, got six, and then failed for seeing no
-    #: miss. MAGIC reaches `k_inert`: it commits, completes and retires the
-    #: turn legitimately with NO effect and no defensive halving, so the
-    #: enemies survive and keep acting. It is an ordinary command chosen with
-    #: ordinary presses; nothing here is injected.
-    PARTY_COMMAND = 1
+    #: The party's command for these tests. **ITEM, AND IT WAS MAGIC UNTIL
+    #: 025-C.** Each demonstration enemy has 18 HP, so a party that attacks
+    #: wipes the formation after about six enemy actions -- the census asked
+    #: for sixty, got six, and then failed for seeing no miss. MAGIC was
+    #: chosen because it reached `k_inert`: it committed, completed and
+    #: retired the turn legitimately with NO effect, so the enemies survived
+    #: and kept acting.
+    #:
+    #: **025-C GAVE MAGIC AN EXECUTION PATH, WHICH SILENTLY RESTORED THE
+    #: ORIGINAL PROBLEM.** The census shortened again and two tests failed for
+    #: seeing no miss across twenty actions -- which reads as an accuracy
+    #: defect and is a harness premise that expired.
+    #:
+    #: **ITEM WAS THE OBVIOUS REPLACEMENT AND IT IS WRONG.** It is still
+    #: inert, but `press_party_turn` cannot ANSWER a turn with it: measured
+    #: over 700 frames, MAGIC gave 303 enemy-active frames and one dead enemy,
+    #: DEFEND gave 404 with every enemy at full HP, and ITEM gave **ZERO** --
+    #: the turn is never consumed, so no enemy ever acts and every census is
+    #: empty. A test suite driven by it fails in a way that looks like broken
+    #: enemy behaviour.
+    #:
+    #: DEFEND is what the census uses. It commits through the resolver,
+    #: retires the turn properly and deals no damage. It does set
+    #: `CB_F_DEFEND` on the acting member, which halves incoming damage -- and
+    #: that is harmless here, because the minimum of 1 is applied LAST in the
+    #: damage pipeline, after the halving, so an applied hit is still
+    #: observable. It is an ordinary command chosen with ordinary presses;
+    #: nothing here is injected.
+    #:
+    #: **A HARNESS THAT DEPENDS ON A COMMAND DOING NOTHING IS A PREMISE WITH
+    #: AN EXPIRY DATE**, and this one expired without saying so.
+    PARTY_COMMAND = 3
 
     def press_party_turn(self):
         """One authentic party action, so the round can reach an enemy."""
@@ -446,12 +469,33 @@ class EmulatedEnemyBehaviourClasses(_Enemy):
     #: than a gap in the runtime, and recorded here so it is not mistaken
     #: for one.
     AI_PASSIVE, AI_AGGRESSIVE, AI_CASTER, AI_SUPPORT = 0, 1, 2, 3
-    CMD_ATTACK, CMD_DEFEND = 0, 3
+    CMD_ATTACK, CMD_MAGIC, CMD_SKILL, CMD_DEFEND = 0, 1, 2, 3
 
-    def observe(self, env, form, frames=2600):
-        """-> {(slot, ai): command} published by enemies in that formation."""
+    def observe(self, env, form, frames=2600, min_hp=0):
+        """-> {(slot, ai): command} published by enemies in that formation.
+
+        `min_hp` raises every living enemy's HP before the observation, and it
+        exists because **A CLASS CANNOT BE OBSERVED IF ITS ENEMY DIES FIRST.**
+        WREN is the roster's test character -- agility 35 against the next
+        highest 8, attack 40 -- so it acts first every round and the MIXED
+        formation's CRAWLER, 46 HP and agility 5, was dead before its first
+        turn. Measured: slots 5 and 6 published 101 actions each and slot 4,
+        the only caster in any formation, published none; all three enemies
+        ended with ALIVE clear.
+
+        It is INSTRUMENTED and it establishes nothing about presentation or
+        balance -- the behaviour under test is which command a class selects,
+        which does not depend on how much HP it has.
+        """
         from test_emulated_battle import _Battle
         _Battle.set_selection(self, env, form)
+        if min_hp:
+            for i in range(CB_ENEMY_BASE, CB_MAX):
+                if self.s.u8("cb_flags", i) & 0x01:
+                    self.s.nes.ram[
+                        (self.s.addr("cb_hp_lo") + i) & 0x07FF] = min_hp & 0xFF
+                    self.s.nes.ram[
+                        (self.s.addr("cb_hp_hi") + i) & 0x07FF] = min_hp >> 8
         seen = {}
         for _ in range(frames):
             a = self.s.u8("act_actor")
@@ -483,20 +527,34 @@ class EmulatedEnemyBehaviourClasses(_Enemy):
             self.assertEqual(ai, self.AI_PASSIVE,
                              f"formation 3 slot {slot} is class {ai}, so this "
                              f"test is not observing a passive enemy")
+            # The PASSIVE list is still the single rule `(10, DEFEND)`, so
+            # this remains exact -- it is the one class whose authored
+            # behaviour 025-C did not widen. If a DEFEND-only list ever gains
+            # a second rule, this is the test that says so.
             self.assertEqual(
                 cmd, self.CMD_DEFEND,
                 f"passive enemy in slot {slot} published command {cmd} "
                 f"rather than DEFEND")
 
-    def test_a_caster_falls_back_to_the_basic_attack(self):
-        """§5.2's bounded fallback, measured rather than asserted.
+    def test_a_caster_publishes_an_executable_command(self):
+        """**A CASTER NOW CASTS, SO THIS TEST CHANGED WHAT IT ASSERTS.**
 
-        No offensive ability resolution exists, so a CASTER must fall back to
-        something that resolves. It falls back to ATTACK rather than to an
-        inert command, which is the whole distinction: an inert fallback would
-        be a no-effect turn wearing a different name.
+        It required the command to be exactly ATTACK, because M2-F.4 had no
+        ability resolution and the bounded fallback was the only thing a
+        caster could reach. 025-C gave abilities an execution path and a
+        weighted rule list, so requiring ATTACK would now be requiring the
+        feature to be absent.
+
+        What it asserts instead is the part that was always the point: every
+        published command is one the resolver EXECUTES -- ATTACK, DEFEND,
+        MAGIC or SKILL -- rather than an inert one, because an inert fallback
+        is a no-effect turn wearing a different name, which is what 024-C1
+        exists to remove. Whether the caster casts on any particular turn is a
+        weighted draw; `test_an_enemy_does_use_an_ability_and_not_only_the_
+        fallback` in the ability suite is the oracle for that, and it is the
+        one the behaviour-ORDERING defect fails.
         """
-        seen = self.observe(0, 1)                 # MIXED: a caster and two
+        seen = self.observe(0, 1, min_hp=900)     # MIXED: a caster and two
         self.assertTrue(seen, "no enemy acted in the mixed formation")
         casters = {k: v for k, v in seen.items() if k[1] == self.AI_CASTER}
         self.assertTrue(
@@ -505,11 +563,11 @@ class EmulatedEnemyBehaviourClasses(_Enemy):
             f"{sorted({k[1] for k in seen})} and formation 1's roster should "
             f"carry one")
         for (slot, _ai), cmd in casters.items():
-            self.assertEqual(
-                cmd, self.CMD_ATTACK,
-                f"the caster in slot {slot} published command {cmd}; with no "
-                f"ability resolution implemented the bounded fallback is "
-                f"ATTACK")
+            self.assertIn(
+                cmd, (self.CMD_ATTACK, self.CMD_DEFEND,
+                      self.CMD_MAGIC, self.CMD_SKILL),
+                f"the caster in slot {slot} published command {cmd}, which "
+                f"the resolver does not execute")
 
 
 class EmulatedEnemyTargetEligibility(_Enemy):

@@ -8399,7 +8399,9 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
                # driver exists so that claim becomes true rather than reworded.
                "run_bpi001_controls.py",
                # M2-F.4's six enemy-AI controls.
-               "run_m2f4_controls.py")
+               "run_m2f4_controls.py",
+               # 025-E's twelve ability, cost, status and behaviour controls.
+               "run_abil_controls.py")
     #: **THE FIXTURE-ONLY MODULES ARE PATCHABLE TOO.** The overlay controls
     #: patch `src/world/overlay_probe.s`, which the inherited list omits
     #: because the farcall controls never touch it -- and a missing file
@@ -8437,6 +8439,16 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
         # noticed -- and anchor-checking them would fail for the one reason
         # that is correct.
         live = text.split("\nRETIRED = {")[0]
+        # **IMPLICIT STRING CONCATENATION IS JOINED BEFORE ANYTHING IS
+        # MATCHED.** A key long enough to wrap -- and a full test-method name
+        # inside `ab("...")` usually is -- becomes two adjacent literals, and
+        # the regex below would read only the first fragment. It then names
+        # nothing, so `test_every_control_key_names_something_that_exists`
+        # reports a perfectly good key as stale. Joining here is what lets a
+        # driver wrap its keys rather than abbreviate them, and an
+        # abbreviation would not satisfy that test anyway, because it requires
+        # the key to name a `def` exactly.
+        live = re.sub(r'"\s*\n\s*"', "", live)
         patches = set(re.findall(r'"(break_[A-Za-z0-9_]+\.py)"', live))
         # **THREE DRIVERS, THREE CONSTRUCTOR SPELLINGS.** The dispatch and
         # combat drivers use `Unit(...)`/`Tool(...)` plus the combat driver's
@@ -8454,8 +8466,13 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
         # name is hyphenated and a phrase contains spaces, so neither fits
         # `[A-Za-z0-9_]+` and neither is a `unittest -k` key.
         keys = set(re.findall(
+            # **FOUR DRIVERS NOW SPELL THEIR CHECKS FOUR WAYS**, and a
+            # parser that knew only one reported ZERO keys for the overlay
+            # driver -- which would have passed silently had the count
+            # assertion not also existed. 025-E's driver adds `ab`, `sched`
+            # and `resolver`.
             r'\b(?:Unit|Tool|unit|tool|static|battle|host|combat|game'
-            r'|refemu|E|B)\(\s*"([A-Za-z0-9_]+)"',
+            r'|refemu|resolver|sched|ab|E|B)\(\s*"([A-Za-z0-9_]+)"',
             live))
         return patches, keys
 

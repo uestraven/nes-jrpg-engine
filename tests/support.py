@@ -837,10 +837,22 @@ BT_F_MSG, BT_F_NAMES = 0x20, 0x40
 BT_F_NEWFORM = 0x80
 #: The highlight glyph set: the same shapes one colour index over. 020-E.1 §2.
 WTEXT_TILE_BASE, WTEXT_TILE_ALT_BASE = 128, 191
-#: The ability the illustrative list declares single-target only.
-BT_SUB_SINGLE_ONLY = 3
-#: The first ability in the illustrative list that targets the PARTY.
-BT_SUB_FIRST_ALLY = 2
+#: **`BT_SUB_SINGLE_ONLY` AND `BT_SUB_FIRST_ALLY` ARE GONE**, with the ROM
+#: constants they mirrored. They named submenu ROWS -- row 3 is single-target
+#: only, rows 2 and 3 target allies -- which was true of M2-D's four fixed
+#: labels and is not a statement anyone can make about an authored, per-
+#: character ability list. `ability_rows` and `submenu_row_matching` below
+#: derive the equivalent from the generated tables, so a test asks "which row
+#: of THIS character's list is group-targeted" instead of asserting a position.
+#: Ability target modes, as `AB_TARGETS` orders them in the asset compiler.
+TM_ONE_FOE, TM_ONE_ALLY, TM_SELF = 0, 1, 2
+TM_ALL_FOES, TM_ALL_ALLIES, TM_RANDOM, TM_KO_ALLY = 3, 4, 5, 6
+#: Ability kinds, as `AB_KINDS` orders them.
+AK_PHYSICAL, AK_MAGICAL, AK_HEAL, AK_CLEANSE, AK_REVIVE = 0, 1, 2, 3, 4
+#: Cost kinds, as `AB_COSTS` orders them.
+CK_FREE, CK_MP, CK_HP, CK_LIMITED = 0, 1, 2, 3
+#: The empty submenu row sentinel and the two built-in command ids.
+AB_EMPTY, AB_BUILTIN_ATTACK, AB_BUILTIN_DEFEND = 0xFF, 254, 253
 BT_PANEL_NAME_COL, BT_PANEL_NAME_MAX = 14, 9
 BT_PANEL_HP_COL, BT_PANEL_MP_COL = 23, 27
 BT_PANEL_DIGITS = 4
@@ -994,6 +1006,79 @@ def _gen_bytes(text, label):
         for v in t[5:].split(";")[0].split(","):
             out.append(int(v.strip(), 0))
     return out
+
+
+def _gen_file():
+    """The generated battle DATA include -- the tables."""
+    return (REPO / "build" / "generated" / "world_battle_data.inc").read_text()
+
+
+def _gen_const(text, name):
+    """-> the value of a `NAME = value` line, from either generated include.
+
+    The constants and the tables are emitted to DIFFERENT files -- the
+    constants so bank 5 can include them without pulling the tables into its
+    object, the tables so only `battle.s` emits them -- so a lookup that found
+    nothing in one must try the other rather than assert.
+    """
+    import re as _re
+    for t in (text,
+              (REPO / "build" / "generated" / "world_battle.inc").read_text()):
+        m = _re.search(rf"^{_re.escape(name)}\s*=\s*(\S+)\s*$", t, _re.M)
+        if m:
+            return int(m.group(1).replace("$", "0x"), 0)
+    raise AssertionError(f"neither generated include defines {name}")
+
+
+def ability_tables():
+    """The authored ability set, one list per field, plus the per-character
+    lists and the behaviour rule lists.
+
+    -> dict of field name -> list, with `char` a list of per-character row
+    lists and `behaviour` a list of [(weight, ability), ...].
+
+    **READ FROM THE GENERATED SOURCE, NOT RESTATED HERE.** A test that spelled
+    FLURRY's three hits or SPORE's 60% chance in Python would be a second
+    definition of authored content, and the copy would be the one deciding
+    whether the ROM was right.
+    """
+    t = _gen_file()
+    fields = ("kind", "power", "flat", "acc", "elem", "ckind", "camt",
+              "cslot", "tmode", "hits", "sid", "schance", "sdur")
+    out = {f: _gen_bytes(t, f"bt_abil_{f}") for f in fields}
+    per = int(_gen_const(t, "AB_PER_CHARACTER"))
+    flat = _gen_bytes(t, "bt_char_abil")
+    out["char"] = [flat[i:i + per] for i in range(0, len(flat), per)]
+    out["behaviour"] = []
+    for i in range(int(_gen_const(t, "BT_BEHAV_COUNT"))):
+        raw = _gen_bytes(t, f"bt_behav_{i}")
+        n, body = raw[0], raw[1:]
+        assert len(body) == n * 2, (
+            f"behaviour {i} declares {n} rules and carries {len(body)} bytes")
+        out["behaviour"].append(
+            [(body[j], body[j + 1]) for j in range(0, len(body), 2)])
+    return out
+
+
+def ability_rows(char_id):
+    """-> the ability ids in character `char_id`'s submenu, AB_EMPTY padded."""
+    return ability_tables()["char"][char_id]
+
+
+def submenu_row_matching(char_id, predicate):
+    """-> the first submenu row of `char_id` whose ability satisfies
+    `predicate(ability_id, tables)`, or None.
+
+    The replacement for asserting a row POSITION. A test that needs a
+    group-targeted ability asks for one; if the authored list stops carrying
+    one, the test fails with "no such row" rather than silently exercising a
+    different ability.
+    """
+    t = ability_tables()
+    for row, aid in enumerate(t["char"][char_id]):
+        if aid != AB_EMPTY and predicate(aid, t):
+            return row
+    return None
 
 
 def battle_scene_tables():

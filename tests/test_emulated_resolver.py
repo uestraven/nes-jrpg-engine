@@ -35,7 +35,7 @@ LIVE, ALIVE, DEFEND, ACTED = 0x01, 0x04, 0x08, 0x10
 AF_MISSED, AF_CRITICAL, AF_APPLIED = 0x01, 0x02, 0x10
 ACT_STAGE_IDLE, ACT_STAGE_REQ, ACT_STAGE_READY, ACT_STAGE_PLAY = 0, 1, 6, 7
 CB_MAX, CB_EMPTY = 8, 0xFF
-BT_CMD_DEFEND = 3
+BT_CMD_DEFEND, BT_CMD_ITEM, BT_CMD_FLEE = 3, 4, 5
 BT_PHASE_MENU, BT_PHASE_ANIM = 2, 5
 
 
@@ -162,28 +162,42 @@ class EmulatedResolverEligibility(_Resolver):
                          "an ineligible actor changed enemy HP")
 
     def test_an_unsupported_command_resolves_nothing(self):
-        """MAGIC publishes a request and must resolve as nothing.
+        """**MAGIC IS NO LONGER UNSUPPORTED, SO THE TEST MOVED TO ONE THAT
+        STILL IS.**
 
-        **ITEM AND FLEE CANNOT REACH THIS PATH AT ALL** -- `bt_command_press`
-        sends them straight to `bt_begin_anim`, so no request is published and
-        the resolver's inert arm is never entered. MAGIC, through the ability
-        list, does reach it.
+        This drove MAGIC through the ability list and asserted it dealt no
+        damage and drew no sample, which was the whole truth while
+        `do_validate`'s inert arm covered MAGIC, SKILL, ITEM and FLEE alike.
+        025-C gave MAGIC and SKILL an execution path, so asserting they change
+        nothing would now be asserting the feature is absent.
+
+        **ITEM AND FLEE REMAIN INERT AND ARE REACHED BY PUBLICATION.**
+        `bt_command_press` sends them straight to `bt_begin_anim`, so no
+        request is published by the menu and the inert arm cannot be entered
+        by hand -- which is why the kind is published directly here. That is
+        the same injection 023-D used to qualify the arm in the first place.
+
+        An UNKNOWN kind is a separate case with its own control
+        (`break_resolve_unsupported_as_attack`), and it is rejected outright
+        rather than treated as inert.
         """
         s = self.battle()
-        s.chord(support.BUTTON_DOWN)          # MAGIC
-        before = [self.hp(s, i) for i in range(4, CB_MAX)]
-        rng0 = s.u8("rng_calls")
-        s.chord(support.BUTTON_A)             # -> ability list
-        s.chord(support.BUTTON_A)             # -> target selection
-        s.chord(support.BUTTON_A)             # -> dispatch, kind = MAGIC
-        for _ in range(90):
-            s.nes.run_frames(1)
-            if s.u8("act_stage") == 0 and s.u8("act_committed") == 0:
-                break
-        self.assertEqual([self.hp(s, i) for i in range(4, CB_MAX)], before,
-                         "an unsupported command dealt damage")
-        self.assertEqual((s.u8("rng_calls") - rng0) & 0xFF, 0,
-                         "an unsupported command drew a combat RNG sample")
+        for kind in (BT_CMD_ITEM, BT_CMD_FLEE):
+            with self.subTest(kind=kind):
+                before = [self.hp(s, i) for i in range(4, CB_MAX)]
+                rng0 = s.u8("rng_calls")
+                s.nes.ram[s.addr("act_kind") & 0x07FF] = kind
+                s.nes.ram[s.addr("act_stage") & 0x07FF] = ACT_STAGE_REQ
+                for _ in range(90):
+                    s.nes.run_frames(1)
+                    if s.u8("act_stage") == 0 and s.u8("act_committed") == 0:
+                        break
+                self.assertEqual(
+                    [self.hp(s, i) for i in range(4, CB_MAX)], before,
+                    "an inert command dealt damage")
+                self.assertEqual(
+                    (s.u8("rng_calls") - rng0) & 0xFF, 0,
+                    "an inert command drew a combat RNG sample")
 
 
 class EmulatedResolverLifecycle(_Resolver):

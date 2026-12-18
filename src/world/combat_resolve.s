@@ -429,10 +429,30 @@ no_hp:
         tax
         lda cb_flags, x
         and #CB_F_LIVE
-        beq negate
+        beq negate              ; an ABSENT slot holds nobody, revival or not
         lda cb_flags, x
         and #CB_F_ALIVE
-        beq negate
+        bne alive
+        ; ---- 025-C FA06: A REVIVAL'S TARGET IS LEGALLY NOT ALIVE ----
+        ; **THIS GATE MADE REVIVAL UNREACHABLE AND NOTHING ELSE REVEALED IT.**
+        ; The addendum §1.6 names exactly one eligibility exception: a revival
+        ; targets a combatant ordinary eligibility refuses. Every other check
+        ; in the pipeline already admitted it -- `tseq_build`'s KO_ALLY mode,
+        ; `abil_revive`'s own present-and-not-alive test -- and this
+        ; POST-COMMIT re-validation negated the entry before `do_apply` could
+        ; dispatch, so the cost was paid, the turn consumed and the ally left
+        ; dead. Measured: `cb_flags` ALIVE still clear after a WAKEN that
+        ; committed and retired.
+        ;
+        ; It is tested here rather than in `abil_revive` because the NEGATION
+        ; is what had to be prevented: `AF_NEGATED` zeroes the magnitude and
+        ; `do_apply` returns before any arm runs.
+        jsr abil_current
+        bcc negate
+        lda bt_abil_kind, y
+        cmp #AK_REVIVE
+        bne negate
+alive:
 
         lda #ACT_STAGE_ACC
         sta act_stage
@@ -899,6 +919,21 @@ done:
         jsr abil_current
         bcc physical
         lda bt_abil_kind, y     ; Y is the ABILITY, which abil_current returns
+        ; **A PHYSICAL SKILL IS A WEAPON ATTACK AND MUST TAKE THE MELEE PATH.**
+        ; The first version branched only on AK_MAGICAL and treated everything
+        ; else as restorative -- so LUNGE and FLURRY stored
+        ; `abil_magnitude`'s result, which for a kind that is neither magical
+        ; nor a heal is ZERO. Measured: `act_flags` reached AF_APPLIED with
+        ; `act_dmg` 0 and the target's HP unmoved, while the 5-point HP cost
+        ; WAS deducted -- an action that paid, committed, animated, reported
+        ; and struck nothing.
+        ;
+        ; **AND THE TEST THAT WAS MEANT TO CATCH IT PASSED**: it asserted only
+        ; that the skill's magnitude DIFFERED from an ordinary attack's, and
+        ; zero differs from everything. It asserts the magnitude is non-zero
+        ; now.
+        cmp #AK_PHYSICAL
+        beq physical
         pha                     ; the kind, across the magnitude computation
         ldy act_hit_idx
         lda act_tseq, y

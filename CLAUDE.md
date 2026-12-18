@@ -37,6 +37,7 @@ a change and a bug that is invisible until it runs on real hardware.
 | **anything about M2** | `docs/milestones/M2_READINESS.md`, `M2_FEASIBILITY.md`, `M2_MEMORY_LEDGER.md` |
 | **calling code in a switchable bank** | `docs/architecture/BANKED_EXECUTION.md` |
 | **drawing text, or the font** | `docs/architecture/TEXT_RENDERING.md` |
+| **abilities, costs, statuses or enemy behaviour** | `docs/architecture/ABILITIES_AND_STATUS.md` |
 
 **Before writing any constant that encodes a hardware behaviour — a threshold,
 a register value, a limit — open the reference page and quote it.** Two defects
@@ -328,7 +329,8 @@ The project's credibility rests on these.
 | **M2-F.0** | **CLOSED** — 022-A, 022-A.1, 022-B, 022-B.1R. The combat architecture assessment and the execution-architecture validation. **Candidate B accepted, Candidate A REJECTED**; the battle resources relocated to bank 6 (window B) at **zero pointer rewrites**; `M2F_ARCHITECTURAL_ASSESSMENT.md`, `M2F_ASSESSMENT_RECONCILIATION.md`, `M2F_SPECIFICATION_ADDENDUM.md`, `M2F_EXECUTION_ARCHITECTURE_QUALIFICATION.md`. **Seven of its nine negative controls and two of its Mesen items are RETIRED with the candidates they test** — retired with a recorded reason, not deleted, and their first-sweep evidence stands |
 | **M2-F.1** | **implementation provisionally accepted, final qualification authorised** — assignment 022-C and its interim implementation review. **Executive validation PASS, ten of ten, no observations**, on ROM `d0f4dab77c1e5aa801738b705c9086e53b5bdba2c882afb63c9dbee2a49172fe`, reproduced byte-identically by a clean build of `6571598`. Combatant initialization and battle state: **235 bytes of `=` aliases over the M2-E overlay at `$04A2-$058C`**, 53 spare, **ZERO new permanent RAM**; `cb_initialize` in **switchable bank 5, 530 bytes**, reached by one far call per `battle_compose`; **21 bytes of fixed bank, total draw 63 of the 68 authorised, bank 63 at 4,290 of 4,295**. Enemy combat definitions and the per-formation roster compiled into bank 6 (+52). **NO MECHANIC EXISTS.** Living description `BATTLE_SCENE.md` §9, memory `PRODUCTION_MEMORY_MAP.md` §3b, banking `BANKED_EXECUTION.md` §11, qualification `M2F1_COMBATANT_STATE_QUALIFICATION.md`. **Seventeen of seventeen negative controls discriminating**, gate **1,394/1,394 zero skips**, Mesen **48 items / 3,325 checks / 0 failed**, both ROMs deterministic, water margin **112** |
 | **M2-F.3** | **CLOSED. Executive playtest APPROVED, integrated into `main`** — locally by fast-forward, then reconciled with the remote by ONE merge commit that changes no file: `origin/main` had reached the same content through pull-request merges (#4, #5) while this clone fast-forwarded through the branches directly, and `git diff main...origin/main` was EMPTY. The candidate report said the ancestry claim was about LOCAL refs and would need re-deriving at integration time; it did — assignments 023-A through 023-D.1. **Core action resolution is PRODUCTION**: `src/world/combat_resolve.s` is in `WORLD_OWN` and every `.ifdef ::RESOLVER_FEASIBILITY` gate is gone. Accepted ROM `9484ba8f5269389e9103ba91acb4d2e61dff08b1fdeace9adcd5119a1aeb7e65`, reproduced byte-identically by a clean build of `e54e071`. **THE R4 ROM `7294e369…` IS PRESERVED AS THE HISTORICAL REFERENCE AND IS DELIBERATELY NO LONGER REPRODUCED.** Gate **1,452/1,452 zero skips**, Mesen **20 checks / 0 failed** on the production candidate, determinism via `world-validate`, water margin **109**, stack 23 of 256, queue 48 of 84, **0** mapper writes bypassing the module, **0** missed deadlines. **EX11 is an APPROVED EXCEPTION**: up to two sequential scene-level far calls per logical iteration, bank 4 then bank 5 — measured 203 of 240 iterations at one, 37 at two, **0 at three**, nesting depth 1. Bank-5 ownership of the outcome message line is an approved deviation under G1–G5. **BANK 63 IS RATIFIED AT 83/83 WITH ZERO AUTHORISED CAPACITY REMAINING** — the former five-byte remainder is NOT available and any further NET growth needs explicit Headquarters authorisation. Resources: bank 4 2,865/2,908, bank 5 2,931/3,412, bank 6 3,408 (**shrank 9**), CHR identical, **ZERO new permanent RAM**. `M2F3_PRODUCTION_CANDIDATE.md`, `M2F3_CLOSURE.md`, `evidence/m2f3-resolver/`, `release-m2f3-candidate/` |
-| M2-F.4 and later | **not authorised.** No initiative, RNG algorithm, turn lifecycle, damage, status processing or Resonance mechanics. The visual damage reaction is deferred here with `bt_ehit` retained. `M2F_HANDOFF.md` transfers knowledge and **authorises nothing** — §7.4 lists what still needs Headquarters authorisation, including **every numerical balance parameter**, **Resonance mark storage**, **any further permanent RAM draw against the 19-byte remaining headroom**, **far-call nesting** and **simultaneous text rendering and world streaming**. RES and LCK are no longer on that list: 022-C §8 authorised the eight bytes and M2-F.1 drew them |
+| **M2-F.5** | **IN PROGRESS, 025-C and 025-D implemented, 025-E qualification not yet run.** Functional abilities, resource costs, status effects and expanded enemy AI. `src/world/combat_abil.s` is in `WORLD_OWN` and the `ABIL_FEASIBILITY` gate is gone, so `make abil-feasibility` is **RETIRED** -- it would link the module twice. Fourteen authored abilities, four weighted behaviour rule lists and per-character ability lists in bank 6; the resolver gained an ability arm, the authored accuracy base, the magnitude branch and a four-way effect dispatch; the scheduler gained the round-boundary status lifecycle, the effective agility and the turn-blocking predicate. **ZERO NEW PERMANENT RAM**; the eight battle-local MP bytes are 025-B's approved overlay draw. Banks: 4 at **3688/3720**, 5 at **4844/4850**, 6 at **3731/4100** -- bank 5 and bank 6 have CEILING ASSERTIONS for the first time. **TWO SECOND COPIES WERE REMOVED RATHER THAN ADDED** (`abil_heal`/`abil_hp_max` duplicated 023-D's `cb_heal_hp`/`max_hp`; `ai_target` duplicated the count-draw-walk) and **four real defects were found by measurement**: the behaviour lists emitted in the wrong order, the enemy actor cached in a byte `range_reject` destroys, `bt_hp_emit`'s broken fall-through, and `do_entry` negating a revival's target. Twelve negative controls in `tools/run_abil_controls.py`, two of which reintroduce defects that were real. Living description `ABILITIES_AND_STATUS.md` |
+| M2-F.6 and later | **not authorised.** No initiative, RNG algorithm, turn lifecycle, damage, status processing or Resonance mechanics. The visual damage reaction is deferred here with `bt_ehit` retained. `M2F_HANDOFF.md` transfers knowledge and **authorises nothing** — §7.4 lists what still needs Headquarters authorisation, including **every numerical balance parameter**, **Resonance mark storage**, **any further permanent RAM draw against the 19-byte remaining headroom**, **far-call nesting** and **simultaneous text rendering and world streaming**. RES and LCK are no longer on that list: 022-C §8 authorised the eight bytes and M2-F.1 drew them |
 | **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
 
@@ -1946,6 +1948,173 @@ cause removed, the affected class re-verified standalone at 8 of 8, the host
 tier at 711 of 711 and the canonical inventory at 1,504 — and explicitly
 prohibited compressing it into one figure. `M2F4_CLOSURE.md` §8 is the
 disposition.
+
+**BRANCHING ON ONE KIND AND TREATING THE REST AS THE OTHER IS HOW A SKILL CAME
+TO STRIKE NOTHING.** `damage`'s ability arm tested `AK_MAGICAL` and sent
+everything else down the restorative path, which stores `abil_magnitude`'s
+result -- and for a kind that is neither magical nor a heal that result is
+ZERO. **Every stage of the pipeline reported success**: the HP cost was
+deducted exactly once (actor 999 -> 994), the turn committed and retired,
+`act_flags` reached AF_APPLIED and the outcome message appeared -- with
+`act_dmg` 0 and the target's HP unmoved at 9999. A five-kind dispatch needs
+every kind named.
+
+**AND THE TEST WRITTEN FOR IT PASSED, BECAUSE AN INEQUALITY IS NOT A
+MAGNITUDE.** It asserted only that a physical skill's damage DIFFERED from an
+ordinary attack's, and **zero differs from everything**. Assert the value is
+non-zero BEFORE asserting it differs; the ordering is the whole test. Same
+shape as `ppubuf_len == 0` sampled at a frame boundary and
+`end - cycle > 0` for a vblank window: a predicate that is also satisfied by
+"nothing happened".
+
+**A POST-COMMIT RE-VALIDATION CAN MAKE A WHOLE MECHANIC UNREACHABLE WHILE
+EVERY UNIT-LEVEL PIECE IS CORRECT.** `do_entry` re-validates the entry's
+target as LIVE *and* ALIVE after commitment, which is right for damage and
+wrong for the one eligibility exception the design grants: a REVIVAL targets a
+combatant ordinary eligibility refuses. `tseq_build`'s `ko_ally` mode admitted
+it, `abil_revive`'s own present-and-not-alive test admitted it, and `do_entry`
+negated the entry before `do_apply` could dispatch -- so the cost was paid,
+the turn consumed and the ally left dead, with `AF_NEGATED` zeroing the
+magnitude. **The exception belongs where the NEGATION happens, two stages
+before the effect**, and only an end-to-end revival test could see it.
+
+**A HARNESS THAT DEPENDS ON A COMMAND DOING NOTHING IS A PREMISE WITH AN
+EXPIRY DATE.** `test_emulated_enemy_ai`'s census set `PARTY_COMMAND = MAGIC`
+because MAGIC reached `k_inert` and consumed a turn with no effect, which let
+the enemies survive a 20-action census. 025-C gave MAGIC an execution path and
+the census silently shortened again -- two tests then failed for seeing no
+miss across twenty actions, which **reads as an accuracy defect and is a
+harness premise that expired**. When a milestone makes a previously inert
+command live, search the harnesses for the ones that relied on it.
+
+**AND ITEM IS THE OBVIOUS REPLACEMENT AND IT IS WRONG**: it is still inert,
+but `press_party_turn` cannot ANSWER a turn with it. Measured over 700 frames
+-- MAGIC 303 enemy-active frames and one dead enemy, **DEFEND 404 with every
+enemy at full HP, ITEM ZERO**. With ITEM the turn is never consumed, so no
+enemy ever acts and every census is empty, which fails in a way that looks
+like broken enemy behaviour rather than like a harness that pressed the wrong
+button. **DEFEND is the inert-for-the-enemies command that still retires a
+turn**; its `CB_F_DEFEND` halving is harmless to a damage oracle because the
+minimum of 1 is applied LAST, after the halving. Measure the three before
+picking one.
+
+**A BEHAVIOUR CLASS CANNOT BE OBSERVED IF ITS ENEMY DIES FIRST.** WREN is the
+roster's test character -- agility 35 against the next highest 8, attack 40 --
+so it acts first every round, and the MIXED formation's CRAWLER (46 HP,
+agility 5) was dead before its first turn. Measured: the two GRUBs published
+101 actions each and the only caster in any formation published **none**, with
+all three enemies ending ALIVE-clear. The test reported "formation 1's roster
+should carry one", which names the roster rather than the cause. `observe`
+takes a `min_hp` now and says why.
+
+**A BATTLE DOES NOT PROGRESS ON ITS OWN, AND A NEW TEST MODULE WILL ASSUME IT
+DOES.** The scheduler hands the first party actor an interactive turn and
+waits; with nothing pressed, `cb_round` never leaves 1 and no enemy ever acts.
+Nine tests in one new module reported "no round boundary occurred" and "no
+enemy action was published in 900 frames" -- statements about the harness, not
+the engine. `support.confirm_owned_turn` is the one definition of answering a
+turn, **and the release frame after it is what gives `input_poll` an edge to
+see**: without it the button is held for ever and nothing is pressed at all.
+
+**A TEST THAT NAMES A MENU ROW BY POSITION BREAKS THE DAY THE LIST BECOMES
+AUTHORED.** Six battle tests encoded "row 0 targets the enemies, row 2 the
+party, row 3 is single-target only", which was true of M2-D's four fixed
+labels and is not a statement anyone can make about a per-character authored
+list. They derive the row from the generated tables now, and fail with "the
+acting character's list carries no ability targeting in ..." when the content
+stops carrying the case -- which names the real cause instead of looking like
+an engine defect.
+
+**`range_reject` ALIASES `cmb_a + 6`, `cmb_a + 7` AND `cmb_prod + 2`, AND
+NOTHING AT THE CALL SITE SAYS SO.** `combat_sched.s` declares
+`rng_n = cmb_a + 6`, `rng_thr = cmb_a + 7` and `rng_nm1 = cmb_prod + 2`, so the
+one call the enemy's weighted selection cannot avoid destroys three of the
+twelve scratch bytes. `ai_choose` kept the actor slot in `cmb_prod + 2`;
+after the draw that byte held **55**, which is `n - 1` for `n = 56`, so
+`ai_rules_ptr` did `ldx #55`, read `cb_ai + 55` as a behaviour class and
+handed every aggressive GRUB the PASSIVE list -- whose only rule is DEFEND.
+**The failure presented as "the round counter never advanced"**: the published
+ability was 4, which on this content is an MP-cost group heal, an enemy has no
+MP, the resolver refused it pre-commit and `cb_enemy_turn` published again the
+next frame. Measured: `act_stage` alternating 1, 0 for 300 frames. **`cb_ai`
+itself was correct throughout, so reading it proved nothing**, and reading the
+scratch at a frame boundary proved nothing either because the resolver had
+reused it by then. The fix is that `ai_choose` reads `act_actor` -- which IS
+the acting combatant rather than a cache of it. **Any routine that calls
+`range_reject` must treat those three bytes as destroyed**, and
+`tseq_side_base` additionally writes `cmb_a + 3`, `+5`, `+6` and `+7`, which
+is why `ai_rule_ok` holds the ability id on the stack across
+`ai_eligible_count`. The identical hazard was documented at `ai_rule_ok` and
+then committed four routines later in `ai_choose`.
+
+**A GENERATED RULE LIST INDEXED BY A RUNTIME CONSTANT MUST BE EMITTED IN THAT
+CONSTANT'S ORDER.** `cb_ai` holds the index `BT_AI_*` names, where **PASSIVE
+is 0 and AGGRESSIVE is 1**; the first draft of the behaviour emitter listed
+the classes `(aggressive, passive, caster, support)` -- a perfectly reasonable
+reading order -- which gave every aggressive enemy the passive list and vice
+versa. **Nothing would have crashed and every legality oracle would have
+passed**: GRUBs would simply have stood and guarded. Derive the order from the
+one tuple that defines it (`BT_ENEMY_AI`), and make a test require that an
+enemy actually USES an ability rather than only that it publishes a legal
+command.
+
+**A FALL-THROUGH IS A DEPENDENCY ON TEXTUAL ADJACENCY AND NOTHING ENFORCES
+IT.** `bt_hp_emit` fell through to `bt_figure_emit`; inserting `bt_mp_emit`
+between them made the HP path fall into the MP path, which overwrote the
+value pair and emitted MP in the HP column -- **ROWAN's 48 rendered as 12,
+SABLE's 34 as 30, BRIAR's 60 as 4**. Every figure was a real figure belonging
+to a real field, which is why it read as a plausible panel rather than as
+corruption, and it cost a 19-minute suite run to find. Three bytes of `jmp`
+buy the guarantee.
+
+**WHEN A BATTLE-LOCAL COPY OF A PERSISTENT FIELD APPEARS, EVERY DISPLAY OF
+THAT FIELD IS A CANDIDATE DEFECT.** The status panel's MP field read
+`party_get(PF_MP)` with a comment saying "which a battle does not change" --
+true until 025-C gave abilities real MP costs, after which it would have shown
+the pre-battle figure for the whole fight. That is **exactly** the defect
+024-E-R1 found in the HP field, where the panel displayed an unchanged figure
+through six damaging attacks. It was found by looking for it rather than by
+playing, which is the only reason it did not ship twice.
+
+**`cb_heal_hp` AND `max_hp` ALREADY EXIST, IN `combat_resolve.s`.** An early
+draft of `combat_abil.s` carried its own `abil_heal` and `abil_hp_max` --
+saturation at maximum, the never-silently-revive refusal, the party and enemy
+maximum sources -- every one of which 023-D had implemented. Sixth instance of
+the second-copy shape here, and the copy would have been the one deciding
+whether a heal saturates. **And the ORDER around the existing routine is load
+bearing**: `cb_heal_hp` refuses a combatant that is not ALIVE, so a revival
+must raise the bit first and heal second, which is precisely why that guard
+cannot also live in the revival.
+
+**`sty abs, x` DOES NOT EXIST.** Only `sta`, `lda`, `ldy` and `dec` index
+absolute with X -- the `inc abs,y` note's companion. A routine that computes a
+value and must store it into a per-slot array therefore cannot park it in Y;
+`abil_pay`'s MP arm holds it on the stack, because `cmb_a` belongs to the
+resolver across the cost step.
+
+**A CONSTANT BANK 5 READS MUST BE EMITTED TO THE CONSTANTS INCLUDE, NOT THE
+DATA ONE.** `world_battle.inc` is included by bank 5; `world_battle_data.inc`
+is included by `battle.s` alone, because a label in it is emitted into every
+object that sees it. A constant in the wrong file fails with "Symbol is
+undefined", which says nothing about which file it belongs in. The `.global`
+declarations go with the LABELS, in the data file.
+
+**A WEIGHT-BUCKET TEST IS `residual < weight`, NOT `weight >= residual`.** The
+two differ at equality, and at equality the residual belongs to the NEXT
+bucket: a weight of 10 covers residuals 0 to 9. Written the other way, bucket
+0 took eleven of fourteen values instead of ten -- a bias no legality oracle
+can see, and the exhaustive-sampler lesson says to get it right at the
+comparison rather than to discover it in a distribution.
+
+**A SECOND READING OF ONE PREDICATE IS SOMETIMES FORCED BY THE BANK
+BOUNDARY.** `status_confused_p` is in bank 5 and `cb_sync_actor` is in bank 4;
+invariant 11 forbids the call, the state is RAM, so bank 4 reads
+`cb_st_incap` directly. Both sites compare the same GENERATED constant and a
+host test holds them together. **If a third reader appears, publish the
+verdict rather than copying the test again** -- and note that publishing a
+flag was wrong *here*, because bank 4 runs before bank 5 in `battle_frame` and
+the player would own a confused member for the one frame before the
+publication.
 
 **AND THE PAINTER'S ONE-FRAME MARGIN IS ACCEPTED FOR THE CURRENT WORKLOAD
 ONLY.** Any presentation work that adds a per-frame VRAM producer to the

@@ -1904,7 +1904,18 @@ t_done: rts
         sta tmp4
         lda cb_hp_hi, x
         sta tmp5
-        ; fall through to the shared four-digit emitter
+        ; **AN EXPLICIT JUMP, AND IT COST A 19-MINUTE SUITE RUN TO LEARN WHY.**
+        ; This used to fall through to `bt_figure_emit`, which was correct
+        ; while nothing stood between them. 025-C put `bt_mp_emit` there, so
+        ; the HP path fell INTO the MP path, which overwrote tmp4/tmp5 with the
+        ; MP value and then emitted it -- the status panel rendered ROWAN's HP
+        ; as 12 (its MP maximum), SABLE's 34 as 30 and BRIAR's 60 as 4. Every
+        ; figure was a real figure belonging to a real field, which is why it
+        ; reads as a plausible panel rather than as corruption.
+        ;
+        ; **A FALL-THROUGH IS A DEPENDENCY ON TEXTUAL ADJACENCY AND NOTHING
+        ; ENFORCES IT.** Three bytes buy the guarantee.
+        jmp bt_figure_emit
 .endproc
 
 ; -----------------------------------------------------------------------------

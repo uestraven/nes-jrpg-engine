@@ -465,8 +465,16 @@ speed:
         lda bt_abil_sid, y
         beq done                    ; SS_NONE: this ability applies none
         sta cmb_a + 0               ; the status id, across the roll
-        jsr status_immune_p
-        bcs done                    ; immune: no roll, no draw
+        ; **THERE IS NO IMMUNITY CHECK HERE, AND THAT IS DELIBERATE.** ST11
+        ; wants an immune target to cost no sample, and the natural shape is a
+        ; predicate called right here, before the roll. M2-F.5 authors no
+        ; immunity at all -- no enemy definition carries a mask -- so the
+        ; predicate answered "no" unconditionally, which is BPI-001-R2's "a
+        ; gate on a condition no producer writes is a trigger waiting to be
+        ; re-enabled by accident", and its seven bytes went to the revival
+        ; exception in `do_entry` instead. **Adding immunity means adding the
+        ; call back AT THIS LINE, above the chance read**, so that an immune
+        ; target still consumes no draw.
         lda bt_abil_schance, y
         cmp #100
         bcs certain
@@ -540,24 +548,6 @@ set_speed:
         asl a
         asl a
         ora cmb_a + 1
-        rts
-.endproc
-
-; -----------------------------------------------------------------------------
-; status_immune_p -- C SET when combatant X is immune to status cmb_a+0. ST11.
-;
-; **NO AUTHORED IMMUNITY EXISTS IN M2-F.5 AND THIS SAYS SO.** Party members
-; have none by design; no enemy definition carries an immunity mask, because
-; 025-A D4 leaves balance content to the resource tree and none was authored.
-; The check is here, in the one place immunity would be read, so adding a mask
-; is a resource change plus two instructions rather than a search for where the
-; roll happens.
-;
-; Resistance -- a reduced chance rather than a refusal -- is deliberately NOT
-; implemented: it is a balance parameter and 025-A D4 defers it.
-; -----------------------------------------------------------------------------
-.proc status_immune_p
-        clc                         ; nothing is immune to anything, today
         rts
 .endproc
 
@@ -1023,11 +1013,27 @@ found:  tya
 ; than after the choice is made.
 ; -----------------------------------------------------------------------------
 .proc ai_choose
-        stx cmb_prod + 2            ; the actor, across every helper
+        ; **THE ACTOR IS READ FROM `act_actor`, NOT CACHED IN SCRATCH.**
+        ; It was in `cmb_prod + 2` first, and `range_reject` ALIASES THAT BYTE:
+        ; `combat_sched.s` declares `rng_nm1 = cmb_prod + 2`, `rng_n = cmb_a + 6`
+        ; and `rng_thr = cmb_a + 7`, so the one call this routine cannot avoid
+        ; destroys all three. Measured: after the draw, `cmb_prod + 2` held 55 --
+        ; `n - 1` for n = 56 -- so `ai_rules_ptr` did `ldx #55`, read `cb_ai + 55`
+        ; as a behaviour class, and every aggressive GRUB came back with the
+        ; PASSIVE list's only rule, DEFEND. `cb_ai` itself was correct
+        ; throughout, which is why reading it proved nothing.
+        ;
+        ; `act_actor` is not a cache of the same fact: it IS the acting
+        ; combatant, `cb_enemy_turn` publishes it before calling, and
+        ; `ai_choose` has exactly that one caller. Reading it removes the place
+        ; where two statements of one fact could disagree.
+        ;
+        ; **ANY ROUTINE HERE THAT CALLS `range_reject` MUST TREAT `cmb_a + 6`,
+        ; `cmb_a + 7` AND `cmb_prod + 2` AS DESTROYED.**
         jsr ai_weigh                ; -> cmb_prod+0 = total eligible weight
         lda cmb_prod + 0
         beq fallback
-        ldx cmb_prod + 2
+        ldx act_actor
         jsr ai_eligible_count
         beq fallback
         sta cmb_a + 1               ; the multiplier, consumed by cmb_mul8_by
@@ -1042,17 +1048,35 @@ found:  tya
         jsr cmb_divmod              ; -> cmb_prod+1 = quotient, A = remainder
         pha                         ; the target index
         lda cmb_prod + 1
-        ldx cmb_prod + 2
+        ldx act_actor
+        ; **THE CHOSEN ABILITY GOES IN `cmb_a + 2`, AND THE SLOT MATTERS.**
+        ; `ai_nth_eligible` calls `tseq_side_base`, which lays its two ranges
+        ; down in cmb_a+3, +5, +6 and +7 -- so holding the ability in any of
+        ; those four loses it across the target lookup. It was in `cmb_a + 6`
+        ; first, and `tseq_side_base`'s `lda #PTY_MAX / sta cmb_a + 6` wrote a
+        ; literal 4 over it: every enemy published ABILITY 4, which on this
+        ; content is RALLY -- an MP-cost group heal. An enemy has no MP, so the
+        ; resolver refused it pre-commit, `cb_enemy_turn` published again on
+        ; the next frame, and the battle livelocked at a round that could never
+        ; finish. **Measured: act_stage alternating 1, 0 for 300 frames with
+        ; kind=SKILL, ability=4, target=2 on an aggressive GRUB whose authored
+        ; rules name only ATTACK and LUNGE.**
+        ;
+        ; The identical hazard is documented at `ai_rule_ok`, four routines
+        ; above, where the stack holds the id across the same call -- and the
+        ; same mistake was then made here. `cmb_a + 2` is the rule cursor,
+        ; which is dead the moment `ai_rule_for_weight` returns, and
+        ; `tseq_side_base` does not touch it.
         jsr ai_rule_for_weight      ; -> A = the ability id, or a built-in
-        sta cmb_a + 6
+        sta cmb_a + 2
         pla
-        ldx cmb_prod + 2
+        ldx act_actor
         jsr ai_nth_eligible
         sta act_target
-        lda cmb_a + 6
+        lda cmb_a + 2
         jmp ai_publish
 fallback:
-        ldx cmb_prod + 2
+        ldx act_actor
         jmp ai_fallback
 .endproc
 
@@ -1107,14 +1131,14 @@ done:   rts
         cmp #AB_BUILTIN_DEFEND
         bcs yes                     ; a built-in command is always executable
         tay
-        ldx cmb_prod + 2
+        ldx act_actor
         jsr abil_affordable
         bcc no
         ldy cmb_a + 7
-        ldx cmb_prod + 2
+        ldx act_actor
         jsr status_silenced_p
         bcs no
-        ldx cmb_prod + 2
+        ldx act_actor
         jsr ai_eligible_count
         beq no
 yes:    pla                         ; `pla` touches N and Z, never C
@@ -1151,10 +1175,17 @@ scan:
         jsr ai_rule_ok
         pla
         bcc skip
-        cmp cmb_a + 4
-        bcs hit                     ; this bucket contains the residual
-        sta cmb_a + 5
-        lda cmb_a + 4
+        ; **THE TEST IS `residual < weight`, NOT `weight >= residual`.** The
+        ; two differ at equality, and at equality the residual belongs to the
+        ; NEXT bucket -- a weight of 10 covers residuals 0 to 9, not 0 to 10.
+        ; Written the other way it gave bucket 0 eleven of the fourteen values
+        ; instead of ten, which is a bias no legality oracle can see and which
+        ; the exhaustive-sampler lesson says to get right at the comparison
+        ; rather than to discover in a distribution.
+        sta cmb_a + 5               ; this rule's weight
+        lda cmb_a + 4               ; the residual
+        cmp cmb_a + 5
+        bcc hit                     ; residual < weight: this bucket
         sec
         sbc cmb_a + 5
         sta cmb_a + 4
@@ -1168,10 +1199,11 @@ last:   lda cmb_a + 7               ; the last executable rule
 .endproc
 
 ;: ptr -> the rule list for the actor's behaviour; cmb_a+0 = its rule count.
-;: The actor comes from cmb_prod+2, not from X, because the walkers that call
-;: this use X for their own indexing.
+;: The actor comes from `act_actor` rather than from X, because the walkers
+;: that call this use X for their own indexing -- and rather than from scratch,
+;: because `range_reject` aliases three of those bytes. See `ai_choose`.
 .proc ai_rules_ptr
-        ldx cmb_prod + 2
+        ldx act_actor
         ldy cb_ai, x                ; the behaviour class, 0..3
         lda bt_behav_lo, y
         sta ptr
@@ -1206,6 +1238,12 @@ last:   lda cmb_a + 7               ; the last executable rule
 ; dispatch needs no new case: a magical ability publishes as MAGIC and
 ; everything else as SKILL. The two built-ins publish the commands they name.
 ; -----------------------------------------------------------------------------
+; **THE ARMS BRANCH WITH `bne`, WHICH IS THREE BYTES CHEAPER THAN `jmp`, AND
+; ATTACK MUST BE LAST.** Every command id loaded here is non-zero except
+; `BT_CMD_ATTACK`, which is 0 -- so a `bne` after `lda #BT_CMD_ATTACK` would
+; never be taken. It falls through to the store instead, which is why the
+; ordering is load bearing rather than cosmetic. The three bytes paid for part
+; of the revival exception in `do_entry`.
 .proc ai_publish
         cmp #AB_BUILTIN_ATTACK
         beq attack
@@ -1217,14 +1255,14 @@ last:   lda cmb_a + 7               ; the last executable rule
         cmp #AK_MAGICAL
         beq magic
         lda #BT_CMD_SKILL
-        jmp publish
+        bne publish                 ; always: BT_CMD_SKILL is 2
 magic:  lda #BT_CMD_MAGIC
-        jmp publish
-attack:
-        lda #BT_CMD_ATTACK
-        jmp publish
+        bne publish                 ; always: BT_CMD_MAGIC is 1
 defend:
         lda #BT_CMD_DEFEND
+        bne publish                 ; always: BT_CMD_DEFEND is 3
+attack:
+        lda #BT_CMD_ATTACK          ; 0, so this one FALLS THROUGH
 publish:
         sta act_kind
         sec

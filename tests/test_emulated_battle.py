@@ -2113,6 +2113,42 @@ class EmulatedBattleTargetMode(_Battle):
             s.chord(support.BUTTON_DOWN)
         s.chord(support.BUTTON_A)
 
+    def acting_character(self):
+        """-> the CHARACTER id of whoever owns the turn.
+
+        **NOT THE SLOT.** 025-C made the ability list per character and
+        `bt_char_abil` is in ROSTER order, so a party of two occupying slots 0
+        and 3 would index someone else's spells. The runtime resolves it
+        through `pty_id` and so does this.
+        """
+        slot = self.s.u8("act_actor")
+        self.assertLess(slot, support.PTY_MAX,
+                        "no party member owns the turn, so there is no "
+                        "ability list to reason about")
+        return self.s.u8("pty_id", slot)
+
+    def row_with_target(self, *modes):
+        """-> a submenu row of the acting character whose ability targets in
+        one of `modes`, failing the test if the authored list has none.
+
+        **THE REPLACEMENT FOR ASSERTING A ROW POSITION.** `BT_SUB_FIRST_ALLY`
+        and `BT_SUB_SINGLE_ONLY` named rows 2 and 3, which was a true statement
+        about M2-D's four fixed labels and is not a statement anyone can make
+        about an authored per-character list. If the content stops carrying the
+        case, the test says so instead of quietly exercising a different
+        ability.
+        """
+        tables = support.ability_tables()
+        row = support.submenu_row_matching(
+            self.acting_character(),
+            lambda aid, t: t["tmode"][aid] in modes)
+        self.assertIsNotNone(
+            row,
+            f"the acting character's authored ability list carries no "
+            f"ability targeting in {modes}, so this case is unreachable: "
+            f"{tables['char'][self.acting_character()]}")
+        return row
+
     def test_select_toggles_all_targets_without_leaving_the_cursor(self):
         """THE INTERACTION THE EXECUTIVE ASKED FOR: no backing out."""
         s = self.s
@@ -2124,7 +2160,8 @@ class EmulatedBattleTargetMode(_Battle):
         # `cb_sync_actor` refuses ordinary input until a party
         # actor owns an interactive phase.
         s.wait_for_a_turn()
-        self.enter_ability(0)               # FLAME, enemies, group-capable
+        self.enter_ability(self.row_with_target(
+            support.TM_ALL_FOES, support.TM_ALL_ALLIES))
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["TARGET"])
         self.assertEqual(len(self.cursors()), 1)
         s.chord(support.BUTTON_SELECT)
@@ -2146,7 +2183,10 @@ class EmulatedBattleTargetMode(_Battle):
         # `cb_sync_actor` refuses ordinary input until a party
         # actor owns an interactive phase.
         s.wait_for_a_turn()
-        self.enter_ability(0)
+        # A GROUP ability, because the restoration being tested is what the
+        # single/all toggle leaves behind -- a single-target-only ability
+        # cannot enter all-target mode and so cannot come back from it.
+        self.enter_ability(self.row_with_target(support.TM_ALL_FOES))
         s.chord(support.BUTTON_RIGHT)
         s.chord(support.BUTTON_RIGHT)
         want = s.u8("bt_target")
@@ -2167,7 +2207,15 @@ class EmulatedBattleTargetMode(_Battle):
         # `cb_sync_actor` refuses ordinary input until a party
         # actor owns an interactive phase.
         s.wait_for_a_turn()
-        for index, side in ((0, 0), (2, 1)):
+        # **THE ROWS ARE DERIVED, NOT POSITIONS.** 025-C made the ability
+        # list authored and per character, so "row 0 targets the enemies and
+        # row 2 the party" is no longer a statement anyone can make. The
+        # toggle is a property of the ENGINE, so what the test needs is a
+        # group-capable ability on each side, whichever rows carry them.
+        rows = ((self.row_with_target(support.TM_ALL_FOES), 0),
+                (self.row_with_target(support.TM_ALL_ALLIES),
+                 support.BT_F_TSIDE))
+        for index, side in rows:
             with self.subTest(ability=index, party_side=side):
                 self.enter_ability(index)
                 self.assertEqual(s.u8("bt_flags") & support.BT_F_TSIDE, side)
@@ -2188,7 +2236,7 @@ class EmulatedBattleTargetMode(_Battle):
         # `cb_sync_actor` refuses ordinary input until a party
         # actor owns an interactive phase.
         s.wait_for_a_turn()
-        self.enter_ability(support.BT_SUB_SINGLE_ONLY)
+        self.enter_ability(self.row_with_target(support.TM_ONE_FOE))
         self.assertEqual(len(self.cursors()), 1)
         s.chord(support.BUTTON_SELECT)
         self.assertEqual(
@@ -2209,16 +2257,22 @@ class EmulatedBattleTargetMode(_Battle):
         # `cb_sync_actor` refuses ordinary input until a party
         # actor owns an interactive phase.
         s.wait_for_a_turn()
-        self.enter_ability(0)
+        group = self.row_with_target(support.TM_ALL_FOES,
+                                     support.TM_ALL_ALLIES)
+        single = self.row_with_target(support.TM_ONE_FOE)
+        self.enter_ability(group)
         s.chord(support.BUTTON_SELECT)
         self.assertGreater(len(self.cursors()), 1)
         s.chord(support.BUTTON_B)
-        for _ in range(support.BT_SUB_SINGLE_ONLY):
-            s.chord(support.BUTTON_DOWN)
+        # Back in the list, the cursor is still on the group ability's row, so
+        # the walk to the single-target one is relative.
+        for _ in range(abs(single - group)):
+            s.chord(support.BUTTON_DOWN if single > group
+                    else support.BUTTON_UP)
         s.chord(support.BUTTON_A)
         self.assertEqual(s.u8("bt_flags") & support.BT_F_ALL, 0,
-                         "WARD inherited the previous ability's all-target "
-                         "state")
+                         "a single-target ability inherited the previous "
+                         "one's all-target state")
         self.assertEqual(len(self.cursors()), 1)
 
     def test_ordinary_attack_stays_single_target(self):
@@ -2249,7 +2303,7 @@ class EmulatedBattleTargetMode(_Battle):
         # `cb_sync_actor` refuses ordinary input until a party
         # actor owns an interactive phase.
         s.wait_for_a_turn()
-        self.enter_ability(2)               # MEND, the party side
+        self.enter_ability(self.row_with_target(support.TM_ALL_ALLIES))
         s.chord(support.BUTTON_SELECT)      # all allies
         ys = {o["y"] for o in self.cursors()}
         for slot in range(support.PTY_MAX):

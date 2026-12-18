@@ -1114,21 +1114,41 @@ class EmulatedCombatPartyPersistence(_Combat):
                          f"a whole battle changed persistent party state: "
                          f"{diff}")
 
-    def test_mp_is_untouched_and_the_model_has_no_mp_field(self):
-        """The model declares HP and NOT MP, and that is checked both ways.
+    def test_battle_local_mp_exists_and_persistent_mp_is_still_untouched(self):
+        """**THE MODEL HAS MP NOW, AND THE PERSISTENT POOL STILL MUST NOT
+        MOVE.**
 
-        A future mirror of MP into the model would be a new field outside the
-        approved 235-byte ledger; asserting the ABSENCE of the symbol is what
-        makes the persistent-byte check above mean "nothing mirrors MP"
-        rather than merely "nothing changed this run".
+        This test used to assert `cb_mp_lo` did not EXIST, which was the right
+        statement while M2-F.1's ledger declared HP and no MP: a mirror of MP
+        into the model would have been a field outside the approved 235 bytes.
+        025-B escalated for eight of the protected overlay bytes, Headquarters
+        granted them, and 025-C drew them -- so the absence assertion is now a
+        statement about a build that no longer exists.
+
+        **WHAT IT DEFENDS IS UNCHANGED AND IS THE HALF THAT MATTERS**: the
+        battle-local pool is written and the PERSISTENT pool is not. 024-E-R1
+        forbids battle-to-party write-back as a workaround, and `init_party_mp`
+        copies one way only. The existence assertion is kept, inverted, because
+        a build that lost `cb_mp_lo` would silently take the panel back to
+        reading `party_get(PF_MP)` -- the stale-figure defect.
+
+        `cb_mpmax_*` stays FORBIDDEN: a battle does not change a maximum, so
+        the maximum is read from `pty_mpmax_*` and nothing derived is stored.
         """
         s = self.s
-        for name in ("cb_mp_lo", "cb_mp_hi", "cb_emp", "cb_mpmax_lo"):
-            with self.subTest(symbol=name):
+        for name in ("cb_mp_lo", "cb_mp_hi"):
+            with self.subTest(symbol=name, expect="present"):
+                self.assertIn(
+                    name, s.sym,
+                    f"{name} is gone; 025-C's authorised battle-local MP is "
+                    f"what keeps the status panel off the persistent pool")
+        for name in ("cb_emp", "cb_mpmax_lo", "cb_mpmax_hi"):
+            with self.subTest(symbol=name, expect="absent"):
                 self.assertNotIn(
                     name, s.sym,
-                    f"{name} exists; the approved §6 ledger declares HP and "
-                    f"no MP, so this is a field outside it")
+                    f"{name} exists; a battle does not change a maximum, so "
+                    f"the maximum is read from pty_mpmax_* and nothing "
+                    f"derived is stored")
         before = [s.u8(n, i) for n in ("pty_mp_lo", "pty_mp_hi",
                                        "pty_mpmax_lo", "pty_mpmax_hi")
                   for i in range(support.PTY_MAX)]
