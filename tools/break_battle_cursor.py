@@ -35,9 +35,15 @@ import pathlib
 p = pathlib.Path("src/world/battle.s")
 t = p.read_text()
 
+# **RETARGETED BY 024-E-R2**, which moved the NAMES ahead of the menu column
+# in `bt_update`'s draw chain: with the menu serviced first the names waited a
+# frame and a stale highlight survived TWO, where the gate's nametable oracle
+# allows the one-frame queue lag and no more. The arm is the same and its
+# fall-through label is now `try_message`; the DEFECT is unchanged -- the
+# cursor flag is set and consumed by nothing.
 a = """        lda bt_flags
         and #BT_F_CURSOR
-        beq try_names
+        beq try_message
         lda bt_flags
         and #<~BT_F_CURSOR
         sta bt_flags

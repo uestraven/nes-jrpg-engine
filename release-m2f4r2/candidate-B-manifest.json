@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "build_id": "35D513C0",
+  "build_id": "CD72702A",
   "git": {
-    "commit": "35d513c0e50d84a7e027a203a84ad15b35a2d253",
-    "short": "35D513C0",
+    "commit": "588a3f0a3e66113b633fbb4bacf93862fea92fe9",
+    "short": "588A3F0A",
     "working_tree_dirty": true
   },
   "toolchain": {
@@ -67,13 +67,13 @@
       "kind": "nes",
       "path": "build/M2-F4R2-celestina-combat-demo.nes",
       "bytes": 786448,
-      "sha256": "e8ea62c26f6e37c1095fbfa770c2904bba8373bb3549da2c9dd7b910e23c8ebc"
+      "sha256": "a53e4347cd5e3f5710d1c2a1d6481c808b0861a2e59219c6443877c21ae6a74a"
     },
     {
       "kind": "prg",
       "path": "build/M2-F4R2-celestina-combat-demo.prg",
       "bytes": 524288,
-      "sha256": "e685304975b472aa827385f54fa466de489d60db7ffe1afbfaf333e07c7bb547"
+      "sha256": "9d00ef381b248eae817fb179c1e569eaa7d8669e2ddbf5f7dec10e562464d30a"
     },
     {
       "kind": "chr",
@@ -90,8 +90,8 @@
     {
       "kind": "dbg",
       "path": "build/M2-F4R2-celestina-combat-demo.dbg",
-      "bytes": 2604662,
-      "sha256": "5c9dc62a590a20625f8577d801750e9b67564bd785d8ac600841e47398fc3c83"
+      "bytes": 2604676,
+      "sha256": "ce8ef2aa31cca47a2afe434d042a3f9e09abfb96c08c9ab340f66ca3a5125fa0"
     }
   ],
   "prg_banks": [
@@ -123,7 +123,7 @@
       "bank": 4,
       "linked_bytes": 3567,
       "non_fill_bytes": 3549,
-      "sha256": "cd7d94535497afb993ace48390f6b4079dc74c1ae480479499fe169914e029fc"
+      "sha256": "c5421d1389d147a805b5d9cd04ca6fea196138adb19629485acdb93df0823c15"
     },
     {
       "bank": 5,

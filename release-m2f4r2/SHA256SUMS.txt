@@ -1,2 +1,2 @@
-9867931e27a3558026186adfd346fcabaccb67cbeafc9ec5f36a31399b9aecf0  candidate-A-jrpg-engine-demo.nes
-e8ea62c26f6e37c1095fbfa770c2904bba8373bb3549da2c9dd7b910e23c8ebc  candidate-B-M2-F4R2-celestina-combat-demo.nes
+8555df95e4064524ced2ad13e0d7bab714561b0957cda445c4a34376a1b4bbd1  candidate-A-jrpg-engine-demo.nes
+a53e4347cd5e3f5710d1c2a1d6481c808b0861a2e59219c6443877c21ae6a74a  candidate-B-M2-F4R2-celestina-combat-demo.nes

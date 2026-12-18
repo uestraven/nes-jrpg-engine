@@ -528,13 +528,22 @@ playtester both facts, so a won battle is not read as a hang.
 | weak pose | runtime 6 of 6; artwork returned to its workstream |
 | water vblank margin | **1,308 rendering-enabled writes, 0 outside vblank, minimum 109 cycles** — unmoved from M2-F.3 |
 | determinism | `world-validate` and `validate` both pass — each performs a complete second build and compares byte for byte |
-| production ROM | `8555df95e4064524ced2ad13e0d7bab714561b0957cda445c4a34376a1b4bbd1` |
+| gate, after the four corrections | **1,494 of 1,495**, the one remainder a stale control anchor, now retargeted — host tier re-run 711/711 |
+| production ROM (candidate A) | `8555df95e4064524ced2ad13e0d7bab714561b0957cda445c4a34376a1b4bbd1` |
+| Celestina candidate B | `a53e4347cd5e3f5710d1c2a1d6481c808b0861a2e59219c6443877c21ae6a74a` |
 
 **The ROM identity changed after the first gate run.** The highlight ordering
 fix is a one-line reorder in `bt_update`'s draw chain, so the artifact moved
 from `9867931e…` to `8555df95…`; determinism passes on the new one and both
-release candidates were rebuilt and re-hashed against it. The earlier hash
-appears in commits before `cd72702` and is not the submitted artifact.
+release candidates were rebuilt and re-hashed against it. The earlier hashes
+appear in commits before `cd72702` and are not the submitted artifacts.
+
+**The gate's second run found one more thing, and it was the anchor check
+doing its job**: `break_battle_cursor.py` patched the menu arm by its
+fall-through label, which the reorder changed from `try_names` to
+`try_message`. Retargeted; the defect it restores is unchanged. A
+control-script edit does not touch the ROM, so the gate's emulated verdict
+stands on `8555df95…` without a re-run.
 
 The Mesen sweep covers world-render, world-player, world-sprites,
 world-battle-poses, battle-pose-review, world-scroll, world-seam,
