@@ -145,7 +145,10 @@ WORLD_INCDIRS := src src/hardware src/hardware/mapper src/runtime src/world $(GE
 # WORLD_CA65EXTRA is how an isolated test build adds a define without
 # touching the production flags. Empty for the production ROM.
 WORLD_CA65EXTRA ?=
-WORLD_CA65FLAGS := --cpu 6502 -g -t none $(addprefix -I ,$(WORLD_INCDIRS)) \
+# `WORLD_CA65_EXTRA` is empty for the production ROM and carries a -D for an
+# isolated feasibility build; 025-B uses it for ABIL_FEASIBILITY.
+WORLD_CA65_EXTRA ?=
+WORLD_CA65FLAGS := --cpu 6502 -g -t none $(WORLD_CA65_EXTRA) $(addprefix -I ,$(WORLD_INCDIRS)) \
                    --bin-include-dir $(GEN) $(WORLD_CA65EXTRA)
 
 INCDIRS := src src/hardware src/hardware/mapper src/runtime src/diagnostics $(GEN)
@@ -440,6 +443,25 @@ resolver-fixture:
 # must report zero skips, finds them present.
 test-fixtures: axis-fixture capacity-fixture probe-fixture text-fixture \
                party-fixture overlay-fixture resolver-fixture
+
+# ---- 025-B: the functional-ability FEASIBILITY build -----------------------
+# **AN ISOLATED BUILD, SO THE PRODUCTION ROM IS UNTOUCHED.** 025-B needs the
+# ASSEMBLED AND LINKED size of the ability, cost, targeting, status and AI
+# paths, and the only honest way to get it is to build them. Four overrides, as
+# every isolated build here uses -- artifact name, generated directory, object
+# directory and the extra module -- so nothing it produces can reach
+# `build/jrpg-engine-demo.*`.
+#
+# `ABIL_FEASIBILITY` gates every line of `combat_abil.s`, exactly as
+# 022-C's resolver prototype was gated, so the module is inert even if it were
+# ever linked by accident.
+abil-feasibility:
+	$(MAKE) --no-print-directory world \
+	    WORLD_NAME=jrpg-abil-feasibility \
+	    GEN=$(BUILD)/generated-abil \
+	    OBJ=$(BUILD)/obj-abil \
+	    WORLD_EXTRA=src/world/combat_abil.s \
+	    WORLD_CA65_EXTRA="-D ABIL_FEASIBILITY=1"
 
 # ----------------------------------- the M1 world-engine baseline package ---
 # ASSIGNMENT 015-A SECTION 14. A NEW, DEDICATED DIRECTORY. `release/` holds

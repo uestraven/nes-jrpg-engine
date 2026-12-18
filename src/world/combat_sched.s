@@ -1055,6 +1055,10 @@ hold:
 ;                  class whose preferred action has none falls back to the
 ;                  basic physical attack rather than to a no-effect command
 ; ===========================================================================
+; **EXPORTED FOR 025-B's FEASIBILITY PROTOTYPE ONLY.** `combat_abil.s`'s
+; bounded fallback reuses the existing class-to-command mapping rather than
+; duplicating it; the export costs no bytes and `make world` links no caller.
+.export ai_action
 .proc ai_action
         lda cb_ai, x
         cmp #BT_AI_PASSIVE
