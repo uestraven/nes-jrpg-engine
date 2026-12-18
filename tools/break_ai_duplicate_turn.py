@@ -20,10 +20,16 @@ acted_combatant`, which watches the PUBLICATION -- the 0 -> non-zero
 transition of `act_stage` -- and checks the actor's eligibility at that
 moment.
 
-So the patch now targets the one place that decides eligibility rather than
-the three that merely re-check it: `schedulable` stops testing CB_F_ACTED, and
-the scheduler is free to hand a second turn to a combatant that has already
-taken one.
+**AND `schedulable`'s ACTED TEST IS ITSELF DEFENCE IN DEPTH.** Removing it was
+tried and measured NOT DISCRIMINATING, for the reason M2-F.2 already recorded:
+the selection cursor is MONOTONIC, so within a round it never revisits an
+entry and the ACTED test is never the thing that excludes one. That is a
+fourth unreachable target, and it is recorded rather than quietly replaced.
+
+So the patch targets what MAKES the cursor monotonic: `do_select` stops
+advancing it on the frame it publishes an actor, so the next selection starts
+at the same entry and hands the same combatant a second turn in the same
+round.
 
 **THE ROUND STILL ADVANCES AND THE ORDER IS STILL INTERNALLY CONSISTENT**,
 which is why the counters do not see it: nothing is corrupted, a combatant
@@ -34,22 +40,20 @@ PRODUCTION. Runs with the throwaway worktree as its working directory.
 """
 import pathlib
 
-ANCHOR = """        lda cb_flags, x
-        and #CB_F_ACTED
-        bne no
-        lda cb_flags, x
-        and #CB_F_REVIVED
-        bne no
+ANCHOR = """found:  iny
+        tya
+        ora #ST_SELECT
+        sta cb_turn             ; the cursor advances; the stage stays 3
 """
-BROKEN = """        lda cb_flags, x
-        and #CB_F_REVIVED
-        bne no
+BROKEN = """found:  tya
+        ora #ST_SELECT
+        sta cb_turn             ; NC: the cursor does NOT advance
 """
 
 p = pathlib.Path("src/world/combat_sched.s")
 t = p.read_text()
 n = t.count(ANCHOR)
-assert n == 1, f"schedulable's ACTED test was not found exactly once ({n})"
+assert n == 1, f"the cursor advance was not found exactly once ({n})"
 p.write_text(t.replace(ANCHOR, BROKEN, 1))
-print("negative control applied: schedulable ignores CB_F_ACTED, so a "
-      "combatant may take a second turn in one round")
+print("negative control applied: do_select does not advance the cursor, so "
+      "the same combatant is handed a second turn in one round")
