@@ -264,6 +264,7 @@ COMBAT_SYMBOLS = (
     "cmb_a", "cmb_prod", "rng_state", "rng_calls",
     "anm_stage", "anm_timer", "anm_subject", "anm_kind", "anm_shake",
     "anm_epos", "anm_eleft",
+    "cb_mp_lo", "cb_mp_hi",
     "dmg_show", "mark_draw",
     "q_pending", "q_which", "q_row", "q_stage", "q_cursor",
     #: The initializer itself, so a script can watch bank 5 execute.

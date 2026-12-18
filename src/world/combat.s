@@ -133,7 +133,40 @@ entry:
         jsr consume_newform
         jsr init_scalars
         jsr init_party
+        jsr init_party_mp
         jmp init_enemies
+.endproc
+
+; -----------------------------------------------------------------------------
+; init_party_mp -- battle-local MP, from the PERSISTENT party, at entry ONLY.
+;
+; **A SEPARATE PROC RATHER THAN FOUR LINES INSIDE `init_party`, AND THE REASON
+; IS RECORDED IN CLAUDE.md.** That routine's closing `bpl slot` sits at exactly
+; -128, the branch limit, so any insertion makes it unassemblable -- a control
+; already hit `Range error (-133 not in [-128..127])` there. Adding a call
+; costs three bytes and cannot break it.
+;
+; **IT RUNS ON THE ENTRY PATH ONLY**, which is what satisfies §3's "preserve
+; during environment recomposition and diagnostic formation replacement":
+; `cb_initialize`'s other two cases never reach it, so a formation change
+; re-establishes the enemy half and leaves battle-local MP exactly as the
+; battle has spent it.
+;
+; **AND IT IS A ONE-WAY COPY.** §3 forbids writing battle-local MP back to
+; persistent state, so nothing anywhere writes `pty_mp_*` during a battle; the
+; replenishment a diagnostic exit and re-entry produces is the accepted
+; temporary limitation.
+; -----------------------------------------------------------------------------
+.proc init_party_mp
+        ldx #PTY_MAX - 1
+slot:
+        lda pty_mp_lo, x
+        sta cb_mp_lo, x
+        lda pty_mp_hi, x
+        sta cb_mp_hi, x
+        dex
+        bpl slot
+        rts
 .endproc
 
 ; -----------------------------------------------------------------------------

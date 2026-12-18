@@ -919,6 +919,23 @@ q_cursor        = cbv_base + 234
 anm_epos        = cbv_base + 235    ; 2 bytes
 anm_eleft       = cbv_base + 237
 
+; ---- 025-C: battle-local party MP, 8 bytes -------------------------------
+; **FOUR INDEPENDENTLY ADDRESSABLE 16-BIT PARTY VALUES**, and sixteen bits
+; because the authored maximum is 999 -- WREN is deliberately the roster's
+; 16-bit outlier, so an 8-bit field would truncate it.
+;
+; **PARTY SLOTS ONLY. ENEMY MP STORAGE IS NOT AUTHORIZED** and the arrays are
+; PTY_MAX long rather than CB_MAX, so an enemy slot cannot be addressed at
+; all: `cb_mp_lo + 4` is `cb_mp_hi + 0`, which is why the affordability path
+; bounds the slot before it indexes. That is the `pty_resolve` adjacent-field
+; hazard and it is the reason the bound is in ONE place.
+;
+; Low first and adjacent, like every other 16-bit pair here: an accessor
+; reaches the high byte at `base + PTY_MAX`.
+.export cb_mp_lo, cb_mp_hi
+cb_mp_lo        = cbv_base + 238    ; PTY_MAX bytes
+cb_mp_hi        = cbv_base + 242    ; PTY_MAX bytes
+
 ;: The model's last byte, INCLUSIVE. Named so a boundary test can reach the
 ;: final byte without recomputing the arithmetic it is trying to check --
 ;: `bov_last` exists for the same reason and is 50 bytes higher.
@@ -931,9 +948,9 @@ cbv_last        = cbv_base + CBV_SIZE - 1
 ; assertion follows the declarations if they move, which is the failure it is
 ; supposed to catch.
 .assert cbv_base = $04A2, error, "the combat model's base moved: it must start at the overlay base $04A2"
-.assert cbv_last = $058F, error, "the combat model's last byte moved: 024-E-R2 approves exactly 238 bytes ending at $058F"
-.assert CBV_SIZE = 238, error, "the combat model's size changed: 022-C's 235 plus 024-E-R2's three resumable-paint bytes"
-.assert CBV_SIZE + CBV_SPARE = BOV_SIZE, error, "238 + 50 must be the overlay's 288: the ledger and the capacity disagree"
+.assert cbv_last = $0597, error, "the combat model's last byte moved: 025-B approves exactly 246 bytes ending at $0597"
+.assert CBV_SIZE = 246, error, "the combat model's size changed: 024-E-R2's 238 plus 025-C's eight battle-local MP bytes"
+.assert CBV_SIZE + CBV_SPARE = BOV_SIZE, error, "246 + 42 must be the overlay's 288: the ledger and the capacity disagree"
 
 ; ---- COMPLETE CONTAINMENT IN THE OVERLAY ----------------------------------
 ; The whole point of declaring the model as aliases is that it cannot escape
@@ -980,7 +997,9 @@ cbv_last        = cbv_base + CBV_SIZE - 1
 .assert rng_calls + 1  = anm_stage,               error, "the presentation group must follow the RNG"
 .assert q_cursor + 1   = anm_epos,                error, "the enemy animation's paint cursor must follow the queued-figure group"
 .assert anm_epos + 2   = anm_eleft,               error, "anm_eleft must follow anm_epos's TWO bytes: the painter writes a 16-bit position there"
-.assert anm_eleft      = cbv_last,                error, "anm_eleft must be the model's LAST byte: the ledger ends with it"
+.assert anm_eleft + 1  = cb_mp_lo,                error, "battle-local MP must follow the paint cursor"
+.assert cb_mp_hi       = cb_mp_lo + PTY_MAX,      error, "cb_mp_hi must be exactly PTY_MAX above cb_mp_lo: an accessor reaches the high byte there, and separating the pair leaves every value looking plausible"
+.assert cb_mp_hi + PTY_MAX - 1 = cbv_last,        error, "cb_mp_hi must END the model: the ledger ends with it"
 
 ; ---- the twenty per-combatant arrays occupy exactly 160 bytes -------------
 ; Stated as its own claim because "20 arrays" is the figure the addendum

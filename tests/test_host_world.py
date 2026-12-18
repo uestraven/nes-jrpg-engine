@@ -7619,6 +7619,11 @@ COMBAT_LEDGER = (
     #: 134, against a budget of 84 -- so the paint crosses a frame boundary
     #: and the walker's position has to survive one.
     ("anm_epos", 235, 2), ("anm_eleft", 237, 1),
+    #: 025-C: battle-local party MP, approved by the 025-B disposition.
+    #: PTY_MAX wide, not CB_MAX -- **enemy MP storage is not authorized** --
+    #: so an enemy slot cannot be addressed at all and the affordability path
+    #: bounds the slot before indexing.
+    ("cb_mp_lo", 238, 4), ("cb_mp_hi", 242, 4),
 )
 
 #: The twenty per-combatant array names, as the addendum §6 lists them. Named
@@ -7627,7 +7632,7 @@ COMBAT_LEDGER = (
 COMBAT_ARRAYS = tuple(n for n, _o, s in COMBAT_LEDGER[:20])
 
 COMBAT_BASE = 0x04A2
-COMBAT_SIZE = 238
+COMBAT_SIZE = 246
 OVERLAY_SIZE = 288
 
 
@@ -7693,14 +7698,14 @@ class HostCombatOverlayLedger(unittest.TestCase):
         for _n, off, width in COMBAT_LEDGER:
             covered |= set(range(off, off + width))
         self.assertEqual(sorted(covered), list(range(COMBAT_SIZE)),
-                         "the model's 238 bytes are not exactly covered")
+                         "the model's 246 bytes are not exactly covered")
 
-    def test_the_model_is_two_hundred_and_thirty_eight_bytes(self):
+    def test_the_model_is_two_hundred_and_forty_six_bytes(self):
         s = self.syms()
         self.assertEqual(s["cbv_base"], COMBAT_BASE)
         self.assertEqual(s["cbv_last"], COMBAT_BASE + COMBAT_SIZE - 1)
-        self.assertEqual(s["cbv_last"], 0x058F,
-                         "the model's last byte is not $058F")
+        self.assertEqual(s["cbv_last"], 0x0597,
+                         "the model's last byte is not $0597")
 
     def test_the_model_is_entirely_inside_the_m2e_overlay(self):
         """The containment claim, and BOTH ends of it.
@@ -7714,7 +7719,7 @@ class HostCombatOverlayLedger(unittest.TestCase):
         self.assertLessEqual(s["cbv_last"], s["bov_last"])
         self.assertEqual(s["bov_last"] - s["cbv_last"],
                          OVERLAY_SIZE - COMBAT_SIZE,
-                         "the spare tail is not 50 bytes")
+                         "the spare tail is not 42 bytes")
 
     def test_the_twenty_per_combatant_arrays_occupy_exactly_one_sixty(self):
         s = self.syms()
@@ -7759,9 +7764,10 @@ class HostCombatOverlayLedger(unittest.TestCase):
         """
         src = (REPO / "src" / "world" / "ram_world.s").read_text()
         block = src[src.index("M2-F.1: THE COMBAT MODEL"):]
-        for claim in ("cbv_base = $04A2", "cbv_last = $058F",
-                      "CBV_SIZE = 238", "cb_hp_hi       = cb_hp_lo + CB_MAX",
+        for claim in ("cbv_base = $04A2", "cbv_last = $0597",
+                      "CBV_SIZE = 246", "cb_hp_hi       = cb_hp_lo + CB_MAX",
                       "anm_epos + 2   = anm_eleft",
+                      "cb_mp_hi       = cb_mp_lo + PTY_MAX",
                       "cbv_last <= bov_last",
                       "cb_order - cb_id = 20 * CB_MAX"):
             self.assertIn(claim, block,

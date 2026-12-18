@@ -528,8 +528,15 @@ CB_INIT_MAX         = 255
 ; paint; zero means no pass is in progress. **ZERO NEW PERMANENT RAM**: these
 ; are overlay aliases like every other `cbv_*` field, reclaimed by exploration
 ; at the next `load_scene`.
-CBV_SIZE            = 238
-CBV_SPARE           = 50        ; 288 - 238, and the assertion proves it
+;
+; **025-B's ESCALATION DREW EIGHT MORE FOR BATTLE-LOCAL MP, AND HEADQUARTERS
+; APPROVED THEM.** Functional MP costs exposed a legitimate architectural
+; omission: the combatant model had no MP at all, so there was nowhere
+; battle-local to spend it -- and writing persistent party state would breach
+; the separation between combat and exploration. Four 16-bit party values;
+; **enemy MP storage is not authorized** and none is allocated.
+CBV_SIZE            = 246
+CBV_SPARE           = 42        ; 288 - 246, and the assertion proves it
 
 ; **THE COMBAT RNG's FIXED SEED, AND ITS TWO PROPERTIES ARE BOTH LOAD
 ; BEARING.** NON-ZERO, because the state is an LFSR-shaped 32-bit word and
@@ -653,6 +660,7 @@ DMG_MIN             = 1
 .global cmb_a, cmb_prod, rng_state, rng_calls
 .global anm_stage, anm_timer, anm_subject, anm_kind, anm_shake
 .global anm_epos, anm_eleft
+.global cb_mp_lo, cb_mp_hi
 .global dmg_show, mark_draw, q_pending, q_which, q_row, q_stage, q_cursor
 .global cbv_base, cbv_last
 
