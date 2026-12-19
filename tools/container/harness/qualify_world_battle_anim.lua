@@ -41,6 +41,10 @@ local BT_CMD_DEFEND = 3
 -- `HostBattleTimingMirror.test_every_harness_timing_literal_matches_world_inc`.
 local BT_ANIM_FRAMES = 48
 local BT_HURT_FRAMES = 20
+-- F5-PRES-001 needs the reading hold too: the struck set is recorded during
+-- playback and the reaction arms after it, so a window of ANIM alone cannot
+-- reach the arming frame.
+local BT_READ_FRAMES = 48
 
 -- The battlefield region, in tiles. BATTLE_SCENE.md §4.
 local FIELD_ROWS, FIELD_COLS = 18, 32
@@ -184,21 +188,50 @@ H.run(function()
           "anim-no-pass-at-entry: anm_eleft is " .. H.u8("anm_eleft"))
 
   -- ================= THE STRUCK ENEMY'S DAMAGE REACTION ==================
-  -- A party ATTACK that applies damage names the struck enemy in `bt_ehit`,
-  -- which M2-D wrote in three places and read nowhere.
+  -- A party ATTACK that applies damage records the struck enemy in `bt_ehit`.
+  --
+  -- **`bt_ehit` IS A SET SINCE F5-PRES-001, NOT A SENTINEL INDEX, AND BOTH
+  -- OF THIS BLOCK'S PREMISES EXPIRED WITH THAT.** `e ~= BT_NO_MARK` was the
+  -- sentinel test and is now satisfied by the EMPTY set, so it broke on the
+  -- first frame of every attack and reported enemy 0 as struck. And the mask
+  -- is written by `do_apply` during PLAYBACK, 48 frames before
+  -- `bt_hurt_tick` arms the reaction from the non-ANIM arm -- the two used to
+  -- coincide, because the reaction wrote the byte itself. Measured
+  -- single-target: mask at playback frame 1, armed at 49, blanked 49-60,
+  -- restored at 61, released at 68. So the watch below must start when the
+  -- reaction ARMS, not when the mask appears, or it closes 21 frames early
+  -- and reports a correct engine as never changing a tile.
   local struck, atRest = nil, nil
   for _ = 1, 8 do
     atRest = fieldTiles()
     pressPartyTurn()
-    for _ = 1, BT_ANIM_FRAMES + BT_HURT_FRAMES do
+    for _ = 1, BT_ANIM_FRAMES + BT_READ_FRAMES do
       H.wait(1)
       local e = H.u8("bt_ehit")
-      if e ~= BT_NO_MARK then struck = e; break end
+      if e ~= 0 then struck = e; break end
     end
     if struck ~= nil then break end
   end
   H.check(struck ~= nil,
           "anim-reaction-reached: no party attack ever struck an enemy")
+
+  -- Advance to the frame the countdown is actually armed on, and re-sample
+  -- the resting field there: the playback in between moves the acting
+  -- member's sprites, which is not what this region oracle is about.
+  local armed = false
+  if struck ~= nil then
+    for _ = 1, BT_ANIM_FRAMES + BT_READ_FRAMES do
+      if H.u8("anm_kind") == 1 and H.u8("anm_timer") ~= 0 then
+        armed = true; break
+      end
+      H.wait(1)
+    end
+    atRest = fieldTiles()
+  end
+  H.check(armed,
+          "anim-reaction-armed: the struck set was " .. tostring(struck) ..
+          " and `bt_hurt_tick` never armed a countdown, so no reaction " ..
+          "could be drawn at all")
 
   local reactionBox, presentCrc, absentCrc, outsidePresent, outsideAbsent
   local reactionSteps, reactionAbsentFrames = 0, 0

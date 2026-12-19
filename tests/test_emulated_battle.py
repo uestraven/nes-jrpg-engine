@@ -1591,6 +1591,11 @@ class EmulatedBattleCommandCursor(_Battle):
         # place: six rows of BT_MENU_FIELD characters at payload-plus-four.
         # That is also why `bt_message` had to become deferred -- 66 + 30 is
         # over the 84-byte budget.
+        # **AND 84, NOT 66, SINCE F5-UI-001.** The field widened from 7 to 10
+        # to carry each ability's resource cost, so the column and the panel
+        # refresh now cost the SAME 84 -- exactly the budget, from both
+        # directions. `menu` is still derived from `BT_MENU_FIELD` rather
+        # than written out, so a field change moves it here too.
         # ---- 024-E-R1: A RECONCILED EXPECTATION ----
         #
         # ORIGINAL OBLIGATION: the peak across the sweep is EXACTLY the menu
@@ -2375,8 +2380,34 @@ class EmulatedBattleResonanceMark(_Battle):
                 self.assertEqual(
                     s.u8("bt_mark"), 0xFF,
                     f"{label} left bt_mark at {s.u8('bt_mark')}")
-                self.assertEqual(s.u8("bt_ehit"), 0xFF,
-                                 "bt_ehit is not BT_NO_MARK; zero is ENEMY 0")
+                # **`bt_ehit` IS A SET SINCE F5-PRES-001, ITS EMPTY VALUE IS
+                # ZERO, AND IT LEGITIMATELY OUTLIVES THE PHASE RETURN.** Two
+                # premises expired at once. The `$FF` sentinel rule is about
+                # a byte that NAMES a combatant, where zero means enemy 0; a
+                # mask's zero means "no enemy". And `run_action` stops the
+                # instant `bt_phase` returns to MENU, which is *before* the
+                # damage reaction begins -- `bt_hurt_tick` arms from the
+                # non-ANIM arm and the reaction plays through the READING
+                # HOLD. Measured: phase back to MENU at frame 47, armed at
+                # 49, released at 68. So a sample at the phase return reads
+                # a set that is doing exactly what it should.
+                #
+                # Waiting for the release is STRICTER than the instant read:
+                # it covers all four enemies rather than the one an index
+                # could name, and it fails if the set is never released at
+                # all -- which is the defect `do_retire`'s clear exists to
+                # prevent and which an instant read at frame 47 could not
+                # see.
+                for _ in range(support.BT_READ_FRAMES
+                               + support.BT_HURT_FRAMES + 8):
+                    if s.u8("bt_ehit") == 0:
+                        break
+                    s.nes.run_frames(1)
+                self.assertEqual(
+                    s.u8("bt_ehit"), 0,
+                    f"{label} left the struck set at "
+                    f"0b{s.u8('bt_ehit'):04b} after its reaction should "
+                    f"have expired; no enemy may stay marked as struck")
 
     def test_no_indicator_sprite_of_any_kind_survives_an_action(self):
         """§4: no unexplained graphic may remain after action execution. This

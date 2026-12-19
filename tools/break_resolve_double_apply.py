@@ -17,8 +17,15 @@ DEFAULT = 'src/world/combat_resolve.s'
 # tail rather than by the latch. The DEFECT is unchanged -- the magnitude is
 # applied twice for one entry -- and it is still on the damage arm, which is
 # the arm `act_entry_done` guards.
-ANCHOR = '        jsr apply_hp\n        jmp secondary'
-REPLACE = '        jsr apply_hp\n        jsr apply_hp            ; DEFECT: applied twice\n        jmp secondary'
+#
+# RE-ANCHORED AGAIN AT 025-F: F5-PRES-001 put the struck-set accumulation
+# between `jsr apply_hp` and the jump to the tail, so the two lines are no
+# longer adjacent. The anchor is the LABEL plus the call -- which is what
+# identifies the damage arm's entry point and cannot be confused with the
+# heal, revive or cleanse arms -- and the duplicate call still goes
+# immediately after the first, so the defect is byte-for-byte the same one.
+ANCHOR = 'hp_path:\n        jsr apply_hp'
+REPLACE = 'hp_path:\n        jsr apply_hp\n        jsr apply_hp            ; DEFECT: applied twice'
 
 
 def main(argv):

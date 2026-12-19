@@ -760,6 +760,61 @@ class EmulatedEnemyArtwork(_Enemy):
                     seen[i].append(st)
         return seen
 
+    def poke(self, name, off, val):
+        """Write one injected byte. INSTRUMENTED by definition."""
+        self.s.nes.ram[(self.s.addr(name) + off) & 0x07FF] = val & 0xFF
+
+    def strike(self, rounds=6):
+        """Drive party turns until an attack lands.
+
+        -> (the struck SET as enemy indices, the raw mask).
+
+        **`bt_ehit` IS SET BY `do_apply` SINCE F5-PRES-001, 48 FRAMES BEFORE
+        THE REACTION IT DRIVES.** The resolver is the only thing that knows
+        which entries landed, so the set is built during playback; the
+        reaction arms from `bt_anim_tick`'s NON-ANIM arm, which cannot run
+        until playback ends. The two events used to coincide, because
+        `bt_hurt_tick` wrote the byte itself at arming time.
+        """
+        for _ in range(rounds):
+            self.press_party_turn()
+            for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES):
+                self.s.nes.run_frames(1)
+                mask = self.s.u8("bt_ehit")
+                if mask:
+                    return {i for i in range(4) if mask & (1 << i)}, mask
+        return set(), 0
+
+    def watch_reaction(self):
+        """Sample every enemy's artwork from the strike until it is released.
+
+        A FIXED WINDOW FROM THE STRIKE IS THE WRONG SHAPE NOW, and measuring
+        said so: the reaction arms 48 frames after the mask appears, so the
+        28-frame window this replaced closed 21 frames before the artwork
+        ever left. Measured on the single-target case -- armed at frame 49,
+        blanked 49 to 60, restored at 61, released at 68 -- a correct engine
+        reported "its artwork never left the screen".
+
+        -> (per-enemy state lists with repeats collapsed, whether the
+        reaction ever armed). The second value is returned rather than
+        asserted here so a build whose reaction never arms fails saying
+        THAT, instead of looking like a painter defect.
+        """
+        limit = (support.BT_ANIM_FRAMES + support.BT_READ_FRAMES
+                 + support.BT_HURT_FRAMES + 8)
+        seen = [[] for _ in range(self.enemies)]
+        armed = False
+        for _ in range(limit):
+            self.s.nes.run_frames(1)
+            for i, st in enumerate(self.states()):
+                if not seen[i] or seen[i][-1] != st:
+                    seen[i].append(st)
+            if self.s.u8("anm_kind") == 1 and self.s.u8("anm_timer"):
+                armed = True
+            elif armed and not self.s.u8("bt_ehit"):
+                break
+        return seen, armed
+
     # ---------------------------------------------------------------- §C2 --
     def test_the_struck_enemy_disappears_and_returns(self):
         """`bt_ehit` finally has a reader, and this is it.
@@ -771,24 +826,128 @@ class EmulatedEnemyArtwork(_Enemy):
         would be satisfied by an enemy that never moved, which is the pacer
         lesson in another costume.
         """
-        struck = None
-        for _ in range(6):
-            self.press_party_turn()
-            for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES):
-                self.s.nes.run_frames(1)
-                e = self.s.u8("bt_ehit")
-                if e != 0xFF:
-                    struck = e
-                    break
-            if struck is not None:
+        # **`bt_ehit` IS A SET SINCE F5-PRES-001, NOT AN INDEX, AND READING
+        # IT AS ONE WATCHED THE WRONG ENEMY.** A single strike on enemy 0
+        # leaves the mask at `0b0001`, which this read as "enemy 1" -- an
+        # enemy nothing had struck, whose artwork correctly never left the
+        # screen. The engine was right and the oracle reported `['B' not
+        # found in ['C']]`. Decoding the mask also makes this the oracle for
+        # the GROUP case, which is what the finding was about: EVERY struck
+        # enemy must leave and come back, not just one.
+        struck, mask = self.strike()
+        self.assertTrue(struck, "no party attack ever struck an enemy")
+        seqs, armed = self.watch_reaction()
+        self.assertTrue(
+            armed,
+            f"the mask was 0b{mask:04b} and the reaction never armed: "
+            f"`bt_hurt_tick` saw no frame with AF_APPLIED set, AF_MISSED "
+            f"clear and `anm_kind` released")
+        for i in sorted(struck):
+            with self.subTest(enemy=i):
+                seq = seqs[i]
+                self.assertIn(
+                    "B", seq,
+                    f"enemy {i} was struck -- the mask was "
+                    f"0b{mask:04b} -- and its artwork never left the "
+                    f"screen: states {seq}")
+                self.assertEqual(
+                    seq[-1], "C",
+                    f"enemy {i} did not come back: states {seq}")
+
+    def test_every_enemy_a_group_ability_damages_also_reacts(self):
+        """F5-PRES-001: the finding, as an oracle.
+
+        The Executive reported that an all-target offensive ability animates
+        damage on only ONE enemy. Measured on the accepted candidate: four
+        damaged, one reacted. The cause was structural rather than a missed
+        case -- `bt_ehit` was a single-byte INDEX, so the producer could not
+        name more than one victim however many entries landed.
+
+        **DAMAGE AND REACTION ARE COUNTED SEPARATELY AND COMPARED, BECAUSE
+        THEY ARE DIFFERENT CLAIMS.** An oracle that counted only reactions
+        could not tell "the ability hit one enemy" from "it hit four and one
+        reacted" -- completely different defects, and one of them lives in
+        the damage calculation the finding forbids touching.
+
+        INSTRUMENTED: the ability is published directly, because the acting
+        character is whoever initiative granted the turn and a group ability
+        has to be reachable regardless of which list that is. The reaction
+        machinery under test is the production one.
+        """
+        if self.enemies < 2:
+            self.skipTest("a single-enemy formation has no group to strike")
+        # **`act_actor` IS `CB_EMPTY` AT SETUP AND THAT POISONS EVERY POKE
+        # INDEXED BY IT.** A composed battle is not yet a battle with an
+        # actor: the scheduler publishes one several frames later. The first
+        # version of this test wrote `cb_emag + 255` and published an action
+        # with no actor, which the resolver correctly refused -- reported as
+        # "the group ability damaged []", i.e. as a damage defect.
+        self.s.wait_for_a_turn()
+        self.assertNotEqual(self.s.u8("act_actor"), 0xFF,
+                            "the scheduler published no actor to act")
+        tables = support.ability_tables()
+        group = [i for i in range(len(tables["kind"]))
+                 if tables["tmode"][i] == support.TM_ALL_FOES]
+        if not group:
+            self.skipTest("no authored ability targets all foes")
+        spell = group[0]
+
+        present = [i for i in range(CB_ENEMY_BASE,
+                                    CB_ENEMY_BASE + self.enemies)
+                   if self.s.u8("cb_flags", i) & 0x01]
+        self.assertGreater(len(present), 1,
+                           "fewer than two enemy slots are present")
+        actor = self.s.u8("act_actor")
+        self.poke("cb_emag", actor, 40)
+        self.poke("cb_mp_lo", actor, 99)
+        self.poke("cb_mp_hi", actor, 0)
+        for i in present:
+            # 1023 HP so none can die: a KO is a different presentation and
+            # would mask the reaction this measures.
+            self.poke("cb_hp_lo", i, 0xFF)
+            self.poke("cb_hp_hi", i, 0x03)
+            self.poke("cb_eres", i, 0)
+        before = {i: (self.s.u8("cb_hp_lo", i)
+                      | (self.s.u8("cb_hp_hi", i) << 8)) for i in present}
+
+        self.poke("act_ability", 0, spell)
+        self.poke("act_kind", 0,
+                  support.BT_CMD["MAGIC"] if tables["kind"][spell] == 1
+                  else support.BT_CMD["SKILL"])
+        self.poke("act_target", 0, present[0])
+        # **`BT_F_ALL` IS THE PLAYER'S CHOICE AND `tseq_build` READS IT.**
+        # Without it a group-CAPABLE ability resolves against one target,
+        # and this would measure the single-target case and report the
+        # finding as absent.
+        self.poke("bt_flags", 0, self.s.u8("bt_flags") | support.BT_F_ALL)
+        self.poke("act_stage", 0, 1)                      # ACT_STAGE_REQ
+
+        blanked, armed, mask_seen = set(), False, 0
+        for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES
+                       + support.BT_HURT_FRAMES + 8):
+            self.s.nes.run_frames(1)
+            mask_seen |= self.s.u8("bt_ehit")
+            for i, st in enumerate(self.states()):
+                if st != "C":
+                    blanked.add(CB_ENEMY_BASE + i)
+            if self.s.u8("anm_kind") == 1 and self.s.u8("anm_timer"):
+                armed = True
+            elif armed and not self.s.u8("bt_ehit"):
                 break
-        self.assertIsNotNone(struck, "no party attack ever struck an enemy")
-        seq = self.watch(support.BT_HURT_FRAMES + 8)[struck]
-        self.assertIn("B", seq,
-                      f"enemy {struck} was struck and its artwork never left "
-                      f"the screen: states {seq}")
-        self.assertEqual(seq[-1], "C",
-                         f"enemy {struck} did not come back: states {seq}")
+
+        damaged = {i for i in present
+                   if (self.s.u8("cb_hp_lo", i)
+                       | (self.s.u8("cb_hp_hi", i) << 8)) < before[i]}
+        self.assertGreater(
+            len(damaged), 1,
+            f"the group ability damaged {sorted(damaged)} -- fewer than two "
+            f"enemies, so this measures nothing about multi-target "
+            f"reactions")
+        self.assertEqual(
+            damaged - blanked, set(),
+            f"{sorted(damaged - blanked)} took damage and never left the "
+            f"screen: damaged {sorted(damaged)}, reacted {sorted(blanked)}, "
+            f"mask seen 0b{mask_seen:04b}")
 
     def test_no_other_enemy_changes_while_one_reacts(self):
         """§4: other enemies remain visually stable.
@@ -800,25 +959,24 @@ class EmulatedEnemyArtwork(_Enemy):
         """
         if self.enemies < 2:
             self.skipTest("a single-enemy formation has no neighbour")
-        struck = None
-        for _ in range(6):
-            self.press_party_turn()
-            for _ in range(support.BT_ANIM_FRAMES):
-                self.s.nes.run_frames(1)
-                if self.s.u8("bt_ehit") != 0xFF:
-                    struck = self.s.u8("bt_ehit")
-                    break
-            if struck is not None:
-                break
-        self.assertIsNotNone(struck, "no party attack ever struck an enemy")
-        seen = self.watch(support.BT_HURT_FRAMES + 8)
+        # **`!= 0xFF` WAS A SENTINEL TEST AND `bt_ehit` IS A SET NOW, SO IT
+        # WAS TRUE ON THE FIRST FRAME OF EVERY ATTACK.** It read the empty
+        # set as "enemy 0 was struck", broke immediately, and then compared
+        # enemies 1 to 3 across frames in which nothing had happened yet --
+        # which passes whatever the painter does. `strike` tests the set for
+        # being NON-EMPTY, which is the same distinction `anm_shake` needed.
+        struck, mask = self.strike()
+        self.assertTrue(struck, "no party attack ever struck an enemy")
+        seen, armed = self.watch_reaction()
+        self.assertTrue(armed, f"the mask was 0b{mask:04b} and the reaction "
+                               f"never armed")
         for i, seq in enumerate(seen):
-            if i == struck:
+            if i in struck:
                 continue
             self.assertEqual(
                 set(seq), {"C"},
-                f"enemy {i} changed to {seq} while enemy {struck} was the "
-                f"one struck")
+                f"enemy {i} changed to {seq} while the struck set was "
+                f"0b{mask:04b}")
 
     # ----------------------------------------------------------------- §B --
     def test_the_acting_enemy_pulses_during_its_attack(self):
@@ -1040,6 +1198,25 @@ class EmulatedEnemyArtworkWarden(EmulatedEnemyArtwork):
             f"THE WARDEN formation now carries {self.enemies} enemies, so the "
             f"neighbour claim IS representable here and this override is "
             f"hiding it -- inherit the real test instead")
+
+    def test_every_enemy_a_group_ability_damages_also_reacts(self):
+        """**OVERRIDDEN FOR THE SAME REASON AS THE NEIGHBOUR TEST ABOVE.**
+
+        F5-PRES-001 is about an all-target ability striking several enemies
+        and only one reacting. THE WARDEN is a single-enemy formation, so a
+        group of foes is unrepresentable here and the inherited test would
+        skip -- which a gate run counts as an UNEXPECTED SKIP and treats as
+        fatal. Asserting the premise instead is a fact about the formation
+        and costs no skip.
+
+        It is not vacuous cover: the inherited test runs in full on
+        formation 0, which is where four enemies can be struck at once.
+        """
+        self.assertEqual(
+            self.enemies, 1,
+            f"THE WARDEN formation now carries {self.enemies} enemies, so a "
+            f"group ability CAN strike more than one here and this override "
+            f"is hiding the real claim -- inherit the real test instead")
 
     def setUp(self):
         super().setUp()

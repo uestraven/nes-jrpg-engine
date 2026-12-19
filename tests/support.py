@@ -824,7 +824,14 @@ BT_UI_PALETTE = 3
 #: 020-E's unified menu column: one cursor character plus a six-character
 #: label at column 1 of the command panel. The column is whichever list the
 #: current phase chooses from -- commands, or abilities.
-BT_MENU_COL, BT_MENU_FIELD = 1, 7
+# **F5-UI-001 WIDENED THE FIELD TO TEN AND THIS MIRROR IS EXACTLY THE SHAPE
+# `HostBattlePanelMirror` EXISTS TO CATCH.** Cursor + six-character label +
+# three-character resource cost. `test_the_menu_column_fits_the_budget` reads
+# 6 * (10 + 4) = 84, which is EXACTLY Q_BUDGET_WORLD -- left at 7 it would
+# have computed 66 and reported the column as comfortably inside a budget it
+# now sits exactly on.
+BT_MENU_COL, BT_MENU_LABEL, BT_MENU_COST = 1, 7, 3
+BT_MENU_FIELD = BT_MENU_LABEL + BT_MENU_COST
 #: The acting member's ready-position offset, toward the enemies.
 BT_READY_OFFSET = 8
 #: The battlefield cursor's sprite tile and the icon palette.

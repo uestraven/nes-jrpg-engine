@@ -1139,15 +1139,97 @@ the frame.
 | `anm_shake` | the one enemy whose tiles are currently BLANKED, or `BT_NO_MARK` |
 | `anm_epos` | the triple-list walker's position, 2 bytes |
 | `anm_eleft` | cells of the current enemy still to paint; 0 = no pass in progress |
-| `bt_ehit` | the struck enemy, written by `bt_hurt_tick` and released at the reaction's expiry |
+| `bt_ehit` | the struck SET, one bit per enemy — accumulated by `do_apply`, cleared by `commit`, released by `do_retire` and by the reaction's expiry |
+| `q_which` | the set currently BLANKED, one bit per enemy |
 
-**The paint's DIRECTION is not stored.** `anm_shake` already says what the
-screen shows and a pass can only be going the other way: intact means the pass
-is blanking, a blanked enemy means it is being repainted. Deriving it means
-there is no second fact to disagree with the first and nothing extra has to
-survive a frame boundary.
+**`anm_shake` IS THE SUBJECT OF THE PASS IN FLIGHT, NOT THE HIDDEN ENEMY.**
+It was the latter through 024-E-R2, when at most one enemy could ever be
+hidden. `q_which` is the hidden set now and `anm_shake` names only the enemy
+the current pass is painting, with the DIRECTION captured in its bit 7 at pass
+start — 025-B §15's safeguard, which replaced re-reading `bt_enemy_want` at
+completion because the want is mutable and a pass open across a cadence flip
+would record the wrong creature. An earlier edition of this section said the
+direction was derived rather than stored; that was true before 025-B and is
+corrected here.
 
 **`anm_shake` is `BT_NO_MARK` and not zero.** It names an enemy, so zero is
 enemy 0 — the same sentinel hazard as `bt_mark`, `bt_ehit` and `mark_draw`,
 and the third time this project has paid for it. `cb_initialize` writes it
 beside `mark_draw` rather than with the zeroed group for exactly that reason.
+
+### 10.7 Every struck enemy reacts — F5-PRES-001
+
+The Executive reported that an all-target offensive ability visibly animates
+damage on only **one** enemy. Measured on the accepted candidate, formation 0:
+**four damaged, one reacted**. Three structural causes, not a missed case.
+
+**`bt_ehit` was a single byte holding an INDEX.** One byte cannot name four
+victims however many entries land, so the producer could only ever pick one.
+
+**The producer read `act_target`.** For a multi-entry action that is the last
+entry's target, and says nothing about which entries actually landed.
+
+**`AF_PER_ENTRY` is cleared at the top of each entry.** `bt_hurt_tick` runs
+from `bt_anim_tick`'s non-ANIM arm — during the reading hold, after every
+entry has resolved — so by then only the last entry's missed and negated flags
+survive. Presentation can read all of `act_tseq` but cannot tell which of
+those entries landed, which is exactly what "every enemy that receives damage"
+requires.
+
+So the byte became a **set** and the producer moved into the resolver, at
+`do_apply`'s HP arm, where an entry's landing is known. This is resolution
+writing a presentation byte and it is the **approved Option A exception**:
+`bt_ehit` is battle-scene BSS rather than a `cb_*` field, so nothing in the
+combat model is written from there. It sits on the damage arm alone — a heal,
+a revival and a cleanse must not produce a damage-receiving animation (§5.3),
+and the cheapest guarantee is that their arms do not contain it.
+
+**The lifecycle is three points and all three are load bearing.** `commit`
+clears the set, so a previous action's cannot reach this one; `do_apply`
+accumulates a bit per landed hit; `do_retire` releases it. Dropping the third
+left the set standing for **30 consecutive frames** with `anm_kind` and
+`anm_timer` both zero, because the reaction's own expiry only runs if a
+reaction armed. And **the animation completion must not clear it** — it used
+to, harmlessly, because `bt_hurt_tick` then rewrote the subject from
+`act_target`; with the resolver owning the set the countdown armed over an
+empty set and blanked nothing.
+
+**"NONE" meant both *hold* and *restore*, and that was 30 Hz flicker.**
+`bt_enemy_tick` compared the want against the hidden enemy and repainted the
+moment they differed, so a set could never be held: enemy 0 blanked, the want
+moved to enemy 1, enemy 0 restored on the next frame. The decision is between
+the two masks now, with a third want value:
+
+| `bt_enemy_want` | `bt_enemy_tick` does |
+|---|---|
+| an enemy index | start a BLANK pass on it, unless its bit is already in `q_which` |
+| `BT_ENEMY_HOLD` (`$FE`) | nothing — every struck enemy is already hidden |
+| `BT_ENEMY_NONE` (`$FF`) | repaint `q_which`'s lowest member, or nothing if it is empty |
+
+**The protected attack cadence falls out of the same two rules.** Its want
+alternates between the acting enemy and NONE, so it blanks, restores, blanks,
+restores — the approved three pulses, driven by `anm_timer`, which this does
+not move.
+
+**Reactions are sequential, not simultaneous, and the finding permits that.**
+One pass paints one enemy. The finding asked for simultaneity *preferably*;
+the queue arithmetic allows it for formation 0 (72 bytes to blank, 72 to
+repaint, against 84) and forbids it for the COLOSSUS (111 and 134), so a
+simultaneous painter would have to be per-formation. All four enemies are
+visibly absent inside the 20-frame reaction window either way.
+
+**Measured after the correction**, formation 0, all-foes ability: **4 damaged,
+4 reacted, mask `0b1111`**, no enemy outside the struck set changed.
+
+#### The oracle's premise expired with the change
+
+The struck mask now appears **48 frames before** the reaction it drives, where
+the two used to coincide — `bt_hurt_tick` wrote the byte itself at arming
+time. Measured on the single-target case: mask at playback frame 1, armed at
+frame 49, blanked 49–60, restored at 61, released at 68. A 28-frame window
+from the mask therefore closed 21 frames before the artwork ever left, and a
+**correct** engine reported `its artwork never left the screen: states ['C']`.
+
+`watch_reaction` runs until the set is released, bounded, and returns whether
+the reaction armed at all — so a build whose reaction never arms fails saying
+that, instead of looking like a painter defect.

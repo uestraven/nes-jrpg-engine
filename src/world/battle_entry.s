@@ -509,10 +509,19 @@ loop:
         sta bt_flags
         sta bt_timer
         sta bt_msg
+        ; ---- F5-PRES-001: `bt_ehit` IS A SET NOW, AND ZERO IS EMPTY ----
+        ; **IT LEFT THE `BT_NO_MARK` GROUP, WHICH INVERTS THIS PROJECT'S OWN
+        ; RULE FOR A GOOD REASON.** "Any byte that names a combatant leaves
+        ; the zeroed group" is right for a NAME -- zero is enemy 0 -- and
+        ; wrong for a SET, where $FF means all four are struck plus four bits
+        ; that are not enemies at all. Measured before this: the mask read
+        ; `0b11111111` before the first commit, and `bt_enemy_want` selected
+        ; indices 4..7, which `bt_enemy_cells` refuses one frame at a time.
+        ; `bt_mark` is still a NAME and keeps the sentinel.
+        sta bt_ehit                 ; the empty set
         sta bt_adv
         lda #BT_NO_MARK
         sta bt_mark
-        sta bt_ehit
         ldx #0
 :       lda #BT_POSE_IDLE_A
         sta bt_pose, x

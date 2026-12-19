@@ -90,6 +90,15 @@ BT_FIELD_BYTES      = BT_COLS * BT_FIELD_ROWS
 ;: `anm_shake` when every enemy's artwork is intact. The same `$FF` sentinel
 ;: `bt_mark` and `mark_draw` use, and for the same reason: zero is enemy 0.
 BT_ENEMY_NONE       = $FF
+; **HOLD IS NOT NONE, AND CONFLATING THEM MADE THE ENEMY FLICKER AT 30 Hz.**
+; F5-PRES-001: once every struck enemy is hidden the want has nothing to
+; blank, and the painter must do NOTHING -- but a want of NONE means "restore
+; what is hidden", which is what ends the reaction. With one value for both,
+; the blank completed, the want went NONE, the painter restored on the very
+; next frame, the want went back to the enemy, and it blanked again: measured
+; `q_which` alternating 01, 00, 01, 00 every frame for the whole window,
+; against the approved single 12-frame absence.
+BT_ENEMY_HOLD       = $FE
 ;: THE STRUCK ENEMY IS ABSENT WHILE `anm_timer` IS ABOVE THIS, so a damage
 ;: reaction is ONE long absence of 12 of the 20 hurt frames followed by 8
 ;: frames back in place.
@@ -630,6 +639,37 @@ refused:
 ;
 ; Clobbers A.
 ; -----------------------------------------------------------------------------
+; -----------------------------------------------------------------------------
+; bt_enemy_bit -- A = 1 << Y, for Y in 0..3. Y is consumed; X is preserved.
+;
+; **ONE DEFINITION, BECAUSE THREE SITES NEEDED IT.** The painter sets a bit
+; when a blank finishes, clears one when a repaint finishes, and tests one
+; before starting a blank. Three inline shift loops would be the second-copy
+; shape this project has paid for five times. `combat_resolve.s` keeps its own
+; because it is in BANK 5 and invariant 11 forbids the call.
+; -----------------------------------------------------------------------------
+.proc bt_enemy_bit
+        lda #1
+loop:   dey
+        bmi done
+        asl a
+        bne loop                    ; always: four shifts cannot clear it
+done:   rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_lowest_bit -- A = the index of A's lowest set bit. A must be non-zero.
+; -----------------------------------------------------------------------------
+.proc bt_lowest_bit
+        ldy #0
+loop:   lsr a
+        bcs done
+        iny
+        bne loop                    ; always: a non-zero byte has a set bit
+done:   tya
+        rts
+.endproc
+
 .proc bt_enemy_want
         ; ---- §C2: the struck enemy's damage reaction ----
         ; `bt_ehit` has been written and never read since M2-D -- "no damage
@@ -637,12 +677,36 @@ refused:
         ; struck enemy and `bt_anim_tick` already returns it to BT_NO_MARK at
         ; the end of the action.
         lda bt_ehit
-        cmp #BT_NO_MARK
-        beq attacking
+        beq attacking               ; an EMPTY set: nobody was struck
         ldx anm_timer
         cpx #BT_HURT_HIDE + 1
         bcc none                    ; the reaction's visible tail
-        rts                         ; A is still the struck enemy
+        ; ---- F5-PRES-001: THE LOWEST STRUCK ENEMY NOT YET HIDDEN ----
+        ; `q_which` is the hidden set. It is NOT a new allocation: M2-F.1
+        ; declared five bytes for a queued figure write and nothing ever used
+        ; this one, so it is inside the authorised 246 overlay bytes.
+        ;
+        ; **ONE SUBJECT PER PASS, AND THE CADENCE IS UNTOUCHED.** The pass
+        ; machinery below paints a single enemy with resumption, and the
+        ; approved three-pulse attack and one-absence reaction rhythms are
+        ; properties of `anm_timer`, which this does not move. A struck enemy
+        ; is blanked on its own frame -- 18 bytes of the 84-byte budget for a
+        ; GRUB -- and once all of them are hidden they stay hidden together
+        ; for the rest of the reaction's window, which is what "simultaneous"
+        ; looks like on screen. Blanking all four at once would cost 72 of 84
+        ; and fits, but it would mean a multi-enemy pass; this reuses the
+        ; existing one.
+        ; **THE WANT IS "WHICH ENEMY STILL NEEDS BLANKING", NOT "WHICH SHOULD
+        ; BE HIDDEN".** `q_which` is the hidden set and `bt_enemy_tick` holds
+        ; whatever is in it; returning NONE once every struck enemy is hidden
+        ; is what tells the painter to HOLD, and the restore is driven by the
+        ; set emptying instead.
+        eor q_which
+        and bt_ehit                 ; struck AND not yet hidden
+        beq hold                    ; all of them are: HOLD, do not restore
+        jmp bt_lowest_bit
+hold:   lda #BT_ENEMY_HOLD
+        rts
 attacking:
         ; ---- §B: the acting enemy's attack ----
         ; **DEFEND IS NOT AN OFFENSIVE ACTION AND MUST NOT LOOK LIKE ONE.**
@@ -694,30 +758,47 @@ done:   rts
         bne done                    ; a text update owns this frame's budget
         lda anm_eleft
         bne paint                   ; a pass is in progress; finish it
-        jsr bt_enemy_want
-        cmp anm_shake
-        beq done                    ; the screen already shows what is wanted
-        ; **THE DIRECTION IS CAPTURED AT PASS START, WHICH IS THE WHOLE
-        ; SAFEGUARD.** On a blank, `anm_shake` takes the wanted enemy with bit
-        ; 7 SET before the pass begins, so the completion below reads what
-        ; this pass IS rather than asking `bt_enemy_want` what is wanted NOW.
-        ; The two can differ when a pass stays open across a cadence flip, and
-        ; on THE WARDEN the margin for that was ONE FRAME.
+        ; ---- F5-PRES-001: BLANK WHAT IS WANTED, ELSE RESTORE WHAT IS HIDDEN
+        ; **THE DECISION IS BETWEEN THE TWO MASKS NOW, NOT BETWEEN THE WANT
+        ; AND ONE SUBJECT.** It compared the want against `anm_shake` -- the
+        ; single hidden enemy -- and repainted the moment they differed, which
+        ; is why a SET could never be held: the first enemy was blanked, the
+        ; want moved to the second, and the first was restored on the next
+        ; frame. Measured frame by frame, `anm_shake` went 00 then FF with
+        ; `q_which` = 01 throughout, so enemy 0 was blanked and repainted
+        ; inside two frames and its artwork never visibly left the screen.
         ;
-        ; **ONE CALL SITE, NOT TWO.** The first draft gave each arm its own
-        ; `jsr bt_enemy_cells` / `bcs done` and cost six bytes for the
-        ; duplication alone; the index is masked back out instead, which is
-        ; two bytes and keeps the bound check in `bt_enemy_cells` seeing a
-        ; plain 0..3 as it requires.
-        ldx anm_shake
-        inx
-        bne repaint                 ; something is blanked: repaint it
+        ; Two rules now: a non-NONE want starts a BLANK on that enemy unless
+        ; it is already hidden; a NONE want with a non-empty hidden set starts
+        ; a REPAINT of its lowest member. `anm_shake` is the subject of the
+        ; pass in flight and nothing else.
+        ;
+        ; **THE ATTACK PULSE FALLS OUT OF THE SAME TWO RULES**, which is what
+        ; leaves the protected cadence alone: its want alternates between the
+        ; acting enemy and NONE, so it blanks, restores, blanks, restores --
+        ; the approved three pulses, driven by `anm_timer`, which this does
+        ; not move. **THE DIRECTION IS STILL CAPTURED AT PASS START** in bit 7
+        ; of `anm_shake`, which is 025-B's safeguard and is unchanged.
+        jsr bt_enemy_want
+        cmp #BT_ENEMY_HOLD
+        beq done                    ; every struck enemy is already hidden
+        cmp #BT_ENEMY_NONE
+        bne want_blank
+        lda q_which
+        beq done                    ; nothing wanted and nothing hidden
+        jsr bt_lowest_bit           ; -> A = its index
+        sta anm_shake               ; a REPAINT pass; bit 7 clear
+        bpl begin                   ; always: 0..3
+want_blank:
+        sta anm_shake               ; hold the want while its bit is tested
+        tay
+        jsr bt_enemy_bit
+        and q_which
+        bne done                    ; already hidden: HOLD
+        lda anm_shake
         ora #$80                    ; a BLANK pass on the wanted enemy
         sta anm_shake
         and #<~$80                  ; the plain index for bt_enemy_cells
-        bpl begin                   ; always: bit 7 has just been cleared
-repaint:
-        lda anm_shake               ; 0..3, bit 7 already clear
 begin:  jsr bt_enemy_cells
         bcs done                    ; not a member of this formation
 paint:
@@ -734,9 +815,22 @@ paint:
         ; safeguard fitting its authorization and not.
         lda anm_shake
         bmi hidden                  ; bit 7: the BLANK finished
-        lda #BT_ENEMY_NONE          ; the repaint finished: nothing is hidden
+        ; ---- F5-PRES-001: A FINISHED REPAINT LEAVES THE HIDDEN SET ----
+        tay                         ; 0..3, the repaint's own subject
+        jsr bt_enemy_bit
+        eor #$FF
+        and q_which
+        sta q_which
+        lda #BT_ENEMY_NONE          ; nothing is painting any more
         bne store                   ; always: BT_ENEMY_NONE is $FF
 hidden: and #<~$80                  ; that enemy is hidden; the pass is over
+        ; F5-PRES-001: remember WHICH, so `bt_enemy_want` moves to the next.
+        pha
+        tay
+        jsr bt_enemy_bit
+        ora q_which
+        sta q_which
+        pla
 store:  sta anm_shake
 done:   rts
 .endproc
@@ -1023,6 +1117,13 @@ row_loop:
         ; The label pointer first, because `bt_cmd_string` and friends use ptr
         ; and `wtext_cursor` must be the LAST thing before the write.
         jsr bt_menu_label           ; ptr -> the label, or the blank string
+        ; ---- F5-UI-001: STAGE THE COST SUFFIX BEFORE THE CURSOR ----
+        ; **`tmp0` AND `tmp1` ARE THE LIVE CURSOR BETWEEN `wtext_cursor` AND
+        ; `wtext_write`, AND `bt_sub_ability` CLOBBERS `tmp5`.** Staging the
+        ; suffix here, before the cursor exists, keeps the cost resolution
+        ; away from the cursor bytes entirely rather than relying on which
+        ; scratch each routine happens to touch.
+        jsr bt_menu_cost
         lda tmp7
         clc
         adc #BT_UI_ROW
@@ -1103,7 +1204,7 @@ copy:
         adc #WTEXT_TILE_BASE
         sta wtext_buf + 1, y
         iny
-        cpy #(BT_MENU_FIELD - 1)
+        cpy #(BT_MENU_LABEL - 1)
         bne copy
         jmp emit
 pad:
@@ -1111,12 +1212,117 @@ pad:
 pad_loop:
         sta wtext_buf + 1, y
         iny
-        cpy #(BT_MENU_FIELD - 1)
+        cpy #(BT_MENU_LABEL - 1)
         bne pad_loop
 emit:
+        ; **THE COST SUFFIX IS ALREADY IN `wtext_buf + BT_MENU_LABEL`**,
+        ; staged by `bt_menu_cost` BEFORE `wtext_cursor` ran -- see
+        ; `bt_menu_draw`. The label occupies buf+1..buf+6 and the suffix
+        ; buf+7..buf+9, so the two never overlap and the row is one write.
         lda #BT_MENU_FIELD
         sta tmp3
         jmp wtext_emit
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_menu_cost -- stage tmp7's three-character resource-cost suffix.
+;
+; F5-UI-001. Writes `wtext_buf + BT_MENU_LABEL` .. `+ BT_MENU_FIELD - 1` and
+; nothing else, so `bt_menu_emit` can write the whole row as one command.
+;
+; **THE COST IS READ FROM THE AUTHORED TABLES, NOT RESTATED HERE.** A second
+; copy of "FLAME costs 4 MP" in bank 4 is the `bt_sub_1`..`bt_sub_4` mistake
+; again: the menu would say one figure while `abil_pay` deducted another, and
+; nothing would fail. `bt_abil_ckind` and `bt_abil_camt` are the same bytes
+; `abil_affordable` and `abil_pay` consult.
+;
+; **A LIMITED-USE ABILITY SHOWS WHAT IS LEFT, NOT WHAT WAS AUTHORED.** The
+; authored amount is the charge cost; `cb_limit` holds the remaining charges
+; two nibbles per combatant, and a figure that did not count down would be
+; worse than none -- it would tell the player a spent ability is still
+; available. The nibble is selected by `bt_abil_cslot`, exactly as
+; `abil_limit_nibble` does; the arithmetic is repeated rather than called
+; because that routine is in BANK05 and invariant 11 forbids the call.
+;
+; Clobbers A, X, Y, tmp5 and tmp6. Must run BEFORE `wtext_cursor`.
+; -----------------------------------------------------------------------------
+.proc bt_menu_cost
+        ; ---- blank by default, which is also the FREE case ----
+        lda #WTEXT_TILE_BASE
+        sta wtext_buf + BT_MENU_LABEL
+        sta wtext_buf + BT_MENU_LABEL + 1
+        sta wtext_buf + BT_MENU_LABEL + 2
+        lda bt_phase
+        cmp #BT_PHASE_SUBMENU
+        bne done                    ; a command row has no resource cost
+        lda tmp7
+        cmp #BT_SUB_COUNT
+        bcs done                    ; a row past the ability list is blank
+        jsr bt_sub_ability
+        cmp #AB_EMPTY
+        beq done
+        tay
+        lda bt_abil_ckind, y
+        cmp #CK_MP
+        beq mp
+        cmp #CK_HP
+        beq hp
+        cmp #CK_LIMITED
+        beq limited
+        rts                         ; CK_FREE: the blanks already written
+mp:
+        jsr cost_digit
+        lda #(WTEXT_TILE_BASE + ('M' - WTEXT_FIRST_CHAR))
+        sta wtext_buf + BT_MENU_LABEL + 1
+        jmp unit_p
+hp:
+        jsr cost_digit
+        lda #(WTEXT_TILE_BASE + ('H' - WTEXT_FIRST_CHAR))
+        sta wtext_buf + BT_MENU_LABEL + 1
+unit_p:
+        lda #(WTEXT_TILE_BASE + ('P' - WTEXT_FIRST_CHAR))
+        sta wtext_buf + BT_MENU_LABEL + 2
+done:   rts
+
+        ; ---- "x<remaining>", from the live counter ----
+limited:
+        lda #(WTEXT_TILE_BASE + ('X' - WTEXT_FIRST_CHAR))
+        sta wtext_buf + BT_MENU_LABEL
+        ldx act_actor
+        cpx #PTY_MAX
+        bcs no_slot                 ; no acting member: leave it at "x "
+        lda bt_abil_cslot, y
+        bne high
+        lda cb_limit, x
+        and #$0F
+        jmp charges
+high:
+        lda cb_limit, x
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+charges:
+        clc
+        adc #(WTEXT_TILE_BASE + ('0' - WTEXT_FIRST_CHAR))
+        sta wtext_buf + BT_MENU_LABEL + 1
+no_slot:
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; cost_digit -- Y = ability -> its authored amount as a glyph in buf + LABEL.
+;
+; ONE DIGIT, and the asset compiler is what makes that safe: it refuses an
+; authored amount over 9, so a two-digit cost is a BUILD error rather than a
+; figure rendered wrong. The same rule the panel's four-digit cap follows.
+; -----------------------------------------------------------------------------
+.proc cost_digit
+        lda bt_abil_camt, y
+        clc
+        adc #(WTEXT_TILE_BASE + ('0' - WTEXT_FIRST_CHAR))
+        sta wtext_buf + BT_MENU_LABEL
+        rts
 .endproc
 
 ; -----------------------------------------------------------------------------
@@ -3061,8 +3267,9 @@ weak:
         ;
         ; The reaction's own expiry is the right owner. The completion's clear
         ; is retained: it covers a reaction the action's end interrupts.
-        lda #BT_NO_MARK
-        sta bt_ehit
+        lda #0                      ; F5-PRES-001: the whole struck SET,
+        sta bt_ehit                 ;   and nothing is hidden any more
+        sta q_which
         ldx anm_stage
         cpx #PTY_MAX
         bcs arm                     ; an enemy reacted: no party pose to
@@ -3104,7 +3311,10 @@ live_action:
         sbc #CB_ENEMY_BASE
         cmp #CB_ENEMY_MAX
         bcs done                    ; not an enemy slot either: nothing reacts
-        sta bt_ehit
+        ; ---- F5-PRES-001: THE SET IS ALREADY BUILT, BY RESOLUTION ----
+        ; `do_apply` ORs a bit for every entry that LANDS, which is the only
+        ; place that knows. This arm no longer names a subject: it arms the
+        ; countdown, and `bt_enemy_want` walks the set.
         ldx #PTY_MAX
         bne arm_react               ; always: PTY_MAX is not zero
 party_hit:
@@ -3280,12 +3490,26 @@ running:
         bne :-
         lda #0
         sta bt_adv
-        ; **THE MARK AND THE DAMAGE REACTION EXPIRE HERE.** BT_NO_MARK, not
-        ; zero: zero is enemy 0 and left the reaction permanently applied to
-        ; it. 020-E.1 §4 -- no unexplained graphic may remain after action
-        ; execution, and this is where the action ends.
+        ; **THE MARK AND THE DAMAGE REACTION EXPIRE HERE.** 020-E.1 §4 -- no
+        ; unexplained graphic may remain after action execution, and this is
+        ; where the action ends.
+        ;
+        ; **THE COMPLETION NO LONGER CLEARS `bt_ehit`, AND REMOVING THAT IS
+        ; WHAT MADE OPTION A WORK AT ALL.** It used to, and `bt_hurt_tick`
+        ; wrote the subject again afterwards from `act_target` -- so the clear
+        ; was harmless. With resolution owning the set, the order is fatal:
+        ; measured frame by frame, `do_apply` set `ehit=01`, this site cleared
+        ; it to 00 on the next frame, and `bt_hurt_tick` then armed the
+        ; countdown over an EMPTY set -- `bt_enemy_want` fell through to the
+        ; attack arm and nothing was ever blanked.
+        ;
+        ; The reaction's own expiry in `bt_hurt_tick` is the sole owner now,
+        ; and a stale set cannot reach the next action because `commit` clears
+        ; both masks once per action.
+        ;
+        ; `bt_mark` still NAMES an enemy and keeps `BT_NO_MARK`: zero is
+        ; enemy 0 and left the mark permanently applied to it.
         lda #BT_NO_MARK
-        sta bt_ehit
         sta bt_mark
         lda #BT_PHASE_MENU
         sta bt_phase

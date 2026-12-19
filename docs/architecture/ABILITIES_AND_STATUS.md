@@ -421,6 +421,75 @@ was a real figure belonging to a real field, which is why it read as a
 plausible panel rather than as corruption. **A fall-through is a dependency on
 textual adjacency and nothing enforces it.**
 
+### 8.1 The resource cost is visible before the player commits — F5-UI-001
+
+The Executive reported that LUNGE reduces the acting character's HP with no
+way to tell beforehand. Its authored cost is `hp`, amount 5, and it was
+behaving **exactly as authored**: the finding is about presentation, and no
+balance parameter moved.
+
+A submenu row is now `cursor + six-character label + three-character cost`:
+
+| authored cost | row renders | source |
+|---|---|---|
+| `mp`, amount *n* | `nMP` | `bt_abil_camt` |
+| `hp`, amount *n* | `nHP` | `bt_abil_camt` |
+| `limited` | `x<remaining>` | `cb_limit`'s nibble, **not** the authored allowance |
+| `free` | three spaces | — |
+
+Measured on ROWAN's list: `>LUNGE 5HP`, ` FLURRY5MP`, ` GUARD    `,
+` MEND  3MP`. A six-character name abuts its cost, which is the consequence
+of fitting ten characters into the panel's existing column rather than a
+defect.
+
+**The figure is read from the authored tables, never restated.** A second copy
+of "FLAME costs 4 MP" in bank 4 is the `bt_sub_1`..`bt_sub_4` mistake again:
+the menu would say one figure while `abil_pay` deducted another, and nothing
+would fail. `bt_menu_cost` reads the same `bt_abil_ckind` and `bt_abil_camt`
+that `abil_affordable` and `abil_pay` consult.
+
+**A limited-use ability shows what is LEFT.** A figure that did not count down
+would be worse than none — it would tell the player a spent ability is still
+available. The nibble selection repeats `abil_limit_nibble`'s arithmetic
+rather than calling it, because that routine is in BANK05 and invariant 11
+forbids the call; both sites read the same `bt_abil_cslot`.
+
+**One command per row, and that is what decided the layout.** The column is
+`6 * (10 + Q_CMD_HEADER) = 84` queue bytes — *exactly* `Q_BUDGET_WORLD`. A
+separate cost column would be a second queued command in the same frame, and
+the menu column plus a four-row cost column is 66 + 28 = 94; a command is
+refused WHOLE, so one of the two would simply not appear. There is no margin
+left for another producer in that frame.
+
+**The suffix is staged before `wtext_cursor` runs.** `tmp0` and `tmp1` are the
+live cursor between `wtext_cursor` and `wtext_write`, and `bt_sub_ability`
+clobbers `tmp5`; resolving the cost before the cursor exists keeps the two
+apart structurally rather than by which scratch each routine happens to touch.
+
+**The asset compiler refuses an authored amount over 9.** `cost_digit` adds
+the amount to the `'0'` glyph, so 10 would render as the glyph after `'9'` —
+wrong rather than clipped, which is what the panel's four-digit cap exists to
+prevent. The nibble's own 1–15 bound is kept alongside it: 16 charges cannot
+be *stored* and 10 cannot be *displayed*, and relaxing the display bound must
+not quietly relax the storage one.
+
+### 8.2 Making the cost visible found a dead mechanic
+
+The first render said `WAKEN X0`. **`clear_volatile` zeroes `cb_limit` and
+nothing ever seeded it**, so `abil_affordable`'s CK_LIMITED arm refused every
+limited-use cast for the whole battle — WAKEN and SOOTHE could not be used by
+any character in any formation.
+
+Nothing failed. The refusal is pre-commit and consumes no turn, so the menu
+simply did not respond, and no oracle read a charge count. `init_limits`
+loads the authored allowance into the nibble `bt_abil_cslot` selects, once per
+battle, resolved through `pty_id` rather than the slot — a party of two may
+occupy slots 0 and 3, and indexing the roster by slot would give a member
+someone else's charges.
+
+`init_party`'s closing `bpl slot` sat at exactly −128, as CLAUDE.md predicted
+the next change inside it would discover; it is `bmi exit` / `jmp slot` now.
+
 ---
 
 ## 9. What is not here

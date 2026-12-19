@@ -426,13 +426,56 @@ class EmulatedCombatInitialization(_Combat):
         for i in range(support.CB_MAX):
             with self.subTest(slot=i):
                 for n in ("cb_init", "cb_tie", "cb_st_incap", "cb_st_speed",
-                          "cb_st_pois_sil", "cb_st_blind", "cb_mark_meta",
-                          "cb_limit"):
+                          "cb_st_pois_sil", "cb_st_blind", "cb_mark_meta"):
                     self.assertEqual(model[off[n] + i], 0,
                                      f"{n} of slot {i} is not cleared")
                 self.assertEqual(model[off["cb_mark"] + i],
                                  support.CB_NO_MARK,
                                  f"cb_mark of slot {i} is not CB_NO_MARK")
+        # **`cb_limit` IS SEEDED, NOT CLEARED, AND IT USED TO BE NEITHER.**
+        # It was in the list above, and it was zero -- which is why every
+        # limited-use ability was permanently unusable:
+        # `abil_affordable`'s CK_LIMITED arm refuses an empty nibble, and
+        # nothing ever loaded the authored allowance. Nothing failed, because
+        # the refusal is pre-commit and consumes no turn, so the menu simply
+        # did not respond; it surfaced when F5-UI-001's row rendered `X0`.
+        #
+        # The expectation is now the ALLOWANCE, derived from the authored
+        # roster rather than written out -- so the day a character's list
+        # gains or loses a limited ability, this moves with it.
+        self.assertEqual(
+            self.expected_limits(), self.observed_limits(model, off),
+            "the limited-use charge nibbles do not carry each member's "
+            "authored allowance")
+
+    def expected_limits(self):
+        """-> {party slot: the packed nibble pair the roster authorises}.
+
+        Resolved through `pty_id`, which is what `init_limits` does: a party
+        of two may occupy slots 0 and 3, and indexing the roster by slot
+        would give a member someone else's charges.
+        """
+        t = support.ability_tables()
+        lists = support.ability_tables()["char"]
+        want = {}
+        for i in range(support.PTY_MAX):
+            cid = self.s.u8("pty_id", i)
+            if cid >= len(lists):
+                want[i] = 0                      # PTY_EMPTY: no list
+                continue
+            packed = 0
+            for aid in lists[cid]:
+                if aid == support.AB_EMPTY:
+                    continue
+                if t["ckind"][aid] != support.CK_LIMITED:
+                    continue
+                amt = t["camt"][aid] & 0x0F
+                packed |= amt << (4 if t["cslot"][aid] else 0)
+            want[i] = packed
+        return want
+
+    def observed_limits(self, model, off):
+        return {i: model[off["cb_limit"] + i] for i in range(support.PTY_MAX)}
 
     def test_the_turn_order_is_the_identity_permutation(self):
         """A DEFINED ORDER, AND NOT A TURN ORDER.

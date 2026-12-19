@@ -2983,13 +2983,30 @@ def validate_abilities(b: dict, chars: list) -> dict:
             if amount:
                 raise AssetError(f"{tag}: a free ability may not carry an "
                                  f"amount ({amount})")
-        elif not 1 <= amount <= 255:
-            raise AssetError(f"{tag}: cost kind {ck} needs an amount of 1-255")
+        elif not 1 <= amount <= 9:
+            # **F5-UI-001: THE MENU ROW SHOWS THE COST, AND IT HAS THREE
+            # CHARACTERS FOR IT.** `4MP`, `5HP`, `x2`. A two-digit amount
+            # would render WRONG rather than clip -- `cost_digit` adds the
+            # amount to the '0' glyph, so 10 becomes the glyph after '9' --
+            # which is the same failure mode the panel's four-digit cap
+            # exists to prevent. A wider suffix is not available: the menu
+            # column is already 6 * (10 + Q_CMD_HEADER) = 84, exactly the
+            # queue budget. Raising this bound means widening the field,
+            # which means a second queued command per frame.
+            raise AssetError(f"{tag}: cost kind {ck} needs an amount of 1-9; "
+                             f"{amount} does not fit the menu row's "
+                             f"three-character cost suffix")
         if ck == "limited":
             if a.get("slot") not in (0, 1):
                 raise AssetError(f"{tag}: a limited-use ability needs slot 0 "
                                  f"or 1 -- `cb_limit` holds two nibbles")
             if not 1 <= amount <= 15:
+                # The nibble's own bound. It is LOOSER than the 1-9 check
+                # above, which the menu's one-digit suffix imposes on every
+                # cost kind -- both are kept because they fail for different
+                # reasons: 16 charges cannot be STORED, and 10 cannot be
+                # DISPLAYED. Relaxing the display bound must not quietly
+                # relax the storage one.
                 raise AssetError(f"{tag}: limited-use charges are a NIBBLE, "
                                  f"so 1-15; {amount} is unrepresentable")
         elif "slot" in a:

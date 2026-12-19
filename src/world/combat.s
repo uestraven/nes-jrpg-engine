@@ -89,6 +89,9 @@
 .import bt_edef_att, bt_edef_def, bt_edef_agi
 .import bt_edef_mag, bt_edef_res, bt_edef_luc, bt_edef_ai
 .import bt_form_edef
+; F5-UI-001: the limited-use allowance, read from the authored tables rather
+; than restated. Same bytes `abil_affordable` and `abil_limit_dec` consult.
+.import bt_char_abil, bt_abil_ckind, bt_abil_cslot, bt_abil_camt
 
 .segment "BANK05"
 
@@ -395,12 +398,98 @@ party_tail:
         lda #0
         sta cb_ai, x
         jsr clear_volatile          ; statuses, mark, initiative, limit
+        ; ---- F5-UI-001 FOUND THIS: SEED THE LIMITED-USE CHARGES ----
+        ; **`clear_volatile` ZEROES `cb_limit` AND NOTHING EVER SEEDED IT, SO
+        ; EVERY LIMITED-USE ABILITY WAS PERMANENTLY UNUSABLE.**
+        ; `abil_affordable`'s CK_LIMITED arm refuses an empty nibble, and the
+        ; nibble was empty for the whole battle -- so WAKEN could never be
+        ; cast, in any formation, by any character. Nothing failed: the
+        ; refusal is pre-commit and consumes no turn, so the menu simply did
+        ; not respond and no oracle read a charge count. It became visible
+        ; the moment the row showed `X0`, which is the tenth defect in this
+        ; milestone that measurement found and reading did not.
+        jsr init_limits
 
 next:
         ldx tmp0
         dex
-        bpl slot
-        rts
+        ; **`bpl slot` SAT AT EXACTLY -128 AND THE NEXT CHANGE HIT IT**, as
+        ; CLAUDE.md predicted it would. Two more bytes buy the room: the
+        ; branch now skips a `jmp`, so nothing inside `init_party` is
+        ; constrained by the backward branch limit again.
+        bmi exit
+        jmp slot
+exit:   rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; init_limits -- party slot X's limited-use charge nibbles. X is preserved.
+;
+; `cb_limit` holds two counters, a nibble each, selected by an ability's
+; authored `slot`. An ability's authored AMOUNT is its ALLOWANCE for the
+; battle -- `abil_limit_dec` spends one charge per use regardless of it --
+; so the allowance is what is loaded here, once, at battle initialization.
+;
+; **RESOLVED THROUGH `pty_id`, NOT THE SLOT**, for the reason
+; `bt_sub_ability` and `bt_member_name` already are: a party of two may
+; occupy slots 0 and 3, and indexing the roster by slot would give a member
+; someone else's charges. The character id is BOUNDED before it indexes --
+; the `ent_def` hazard.
+;
+; Two abilities sharing a slot would OR their allowances together, which is
+; why the asset compiler refuses that; this routine does not re-check it.
+;
+; Clobbers A, Y, `tmp1`, `tmp2` and `tmp3`.
+; -----------------------------------------------------------------------------
+.proc init_limits
+        lda pty_id, x
+        cmp #BT_CHAR_COUNT
+        bcs done                    ; PTY_EMPTY included: no list, no charges
+        asl a                       ; x AB_PER_CHARACTER, which is 4
+        asl a
+        sta tmp1                    ; the member's base index
+        lda #0
+        sta tmp2                    ; the accumulated nibble pair
+        sta tmp3                    ; the position in the member's list
+abil:
+        lda tmp1
+        clc
+        adc tmp3
+        tay
+        lda bt_char_abil, y
+        cmp #AB_EMPTY
+        beq step
+        tay                         ; Y = the ability id
+        lda bt_abil_ckind, y
+        cmp #CK_LIMITED
+        bne step
+        lda bt_abil_camt, y
+        and #$0F                    ; a nibble; the compiler refuses over 9
+        ; **THE SLOT DECIDES WHICH HALF, AND THE ALLOWANCE IS ON THE STACK
+        ; ACROSS THE TEST** -- `lda bt_abil_cslot, y` needs A, and `sty` has
+        ; no absolute-X form to park it in, which is the `abil_pay` note
+        ; again.
+        pha
+        lda bt_abil_cslot, y
+        beq low
+        pla
+        asl a
+        asl a
+        asl a
+        asl a
+        jmp merge
+low:    pla
+merge:
+        ora tmp2
+        sta tmp2
+step:
+        inc tmp3
+        lda tmp3
+        cmp #AB_PER_CHARACTER
+        bne abil
+        lda tmp2
+        sta cb_limit, x
+done:   rts
 .endproc
 
 ; -----------------------------------------------------------------------------

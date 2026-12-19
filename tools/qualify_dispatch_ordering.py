@@ -55,8 +55,9 @@ from nesemu.nes import (BUTTON_A, BUTTON_B, BUTTON_DOWN, BUTTON_LEFT,  # noqa
 REPO = HERE.parent
 
 # The command menu, from world.inc: BT_UI_ROW = 22, one row inside the border,
-# BT_CMD_COUNT = 6 rows, BT_MENU_COL = 1, BT_MENU_FIELD = 7.
-MENU_ROW0, MENU_ROWS, MENU_COL, MENU_W = 23, 6, 1, 7
+# BT_CMD_COUNT = 6 rows, BT_MENU_COL = 1, BT_MENU_FIELD = 10 since F5-UI-001
+# (cursor + six-character label + three-character resource cost).
+MENU_ROW0, MENU_ROWS, MENU_COL, MENU_W = 23, 6, 1, 10
 PHASE_MENU, PHASE_ANIM = 2, 5
 
 

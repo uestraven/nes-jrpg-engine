@@ -2150,6 +2150,90 @@ flag was wrong *here*, because bank 4 runs before bank 5 in `battle_frame` and
 the player would own a confused member for the one frame before the
 publication.
 
+**`bt_ehit` IS A SET, NOT AN INDEX, AND THAT SINGLE BYTE IS WHY ONLY ONE
+ENEMY OF FOUR EVER ANIMATED DAMAGE.** F5-PRES-001. A one-byte subject cannot
+name more than one victim however many entries land, so an all-target ability
+damaged four and reacted on one -- measured on the accepted candidate. The
+producer MOVED to the resolver, because `do_apply` is the only thing that
+knows which entries landed: `AF_PER_ENTRY` is cleared at the top of each
+entry, so by the time `bt_hurt_tick` runs -- from `bt_anim_tick`'s NON-ANIM
+arm, during the reading hold, after every entry has resolved -- only the LAST
+entry's flags survive. **THE LIFECYCLE IS NOW THREE POINTS AND ALL THREE ARE
+LOAD BEARING**: `commit` CLEARS it so a previous action's set cannot reach
+this one, `do_apply` ACCUMULATES a bit per landed hit, and `do_retire`
+RELEASES it. Dropping the third left the set standing for 30 consecutive
+frames with `anm_kind` and `anm_timer` both zero, because the reaction's own
+expiry only runs if a reaction ARMED. **AND THE ANIMATION COMPLETION MUST NOT
+CLEAR IT** -- it used to, harmlessly, because `bt_hurt_tick` then rewrote the
+subject from `act_target`; with the resolver owning the set the order is
+fatal, and the countdown armed over an EMPTY set and blanked nothing.
+
+**"NONE" MEANT BOTH *HOLD* AND *RESTORE*, AND THE RESULT WAS 30 Hz FLICKER.**
+`bt_enemy_tick` compared the want against `anm_shake` -- the single hidden
+enemy -- and repainted the moment they differed, so a SET could never be held:
+enemy 0 was blanked, the want moved to enemy 1, and enemy 0 was restored on
+the next frame. The decision is between the two MASKS now (`bt_ehit` wanted,
+`q_which` hidden) with a third want value, `BT_ENEMY_HOLD = $FE`, meaning
+"every struck enemy is already hidden, do nothing". **The protected attack
+cadence falls out of the same two rules** -- its want alternates between the
+acting enemy and NONE, so it blanks and restores on `anm_timer`'s schedule,
+which this does not move.
+
+**THE STRUCK MASK NOW PRECEDES ITS REACTION BY 48 FRAMES, AND A FIXED WINDOW
+FROM THE MASK IS THE WRONG SHAPE.** The two events used to coincide, because
+`bt_hurt_tick` wrote the byte itself at arming time. Measured on the
+single-target case: mask at playback frame 1, armed at frame 49, blanked 49
+to 60, restored at 61, released at 68 -- so a 28-frame window from the mask
+closed **21 frames before the artwork ever left**, and a correct engine
+reported "its artwork never left the screen: states ['C']". Watch until the
+set is RELEASED, bound the loop, and return whether the reaction armed at all
+so a build that never arms fails saying THAT instead of looking like a painter
+defect.
+
+**`cb_limit` WAS ZEROED AND NEVER SEEDED, SO EVERY LIMITED-USE ABILITY WAS
+PERMANENTLY UNUSABLE -- AND MAKING THE COST VISIBLE IS WHAT FOUND IT.**
+`clear_volatile` clears the charge nibbles and nothing loaded the authored
+allowance, so `abil_affordable`'s CK_LIMITED arm refused every cast for the
+whole battle. **Nothing failed**: the refusal is pre-commit and consumes no
+turn, so the menu simply did not respond, and no oracle read a charge count.
+It surfaced the instant F5-UI-001's row rendered `WAKEN X0`. `init_limits`
+seeds it from `bt_char_abil` through `pty_id` -- not the slot, because a party
+of two may occupy slots 0 and 3. **A write-only byte's lifecycle is an
+assumption until something reads it**, for the third time here after `bt_ehit`
+and `BT_F_CURSOR`; this is the variant where the byte was read and never
+WRITTEN.
+
+**`init_party`'s `bpl slot` HIT THE -128 LIMIT, EXACTLY AS PREDICTED.** It is
+`bmi exit` / `jmp slot` now, two bytes, so nothing inside that routine is
+constrained by the backward branch limit again. The three M2-F.1 controls that
+were kept size-neutral for it no longer need to be.
+
+**THE MENU ROW IS TEN CHARACTERS AND THAT IS EXACTLY THE QUEUE BUDGET.**
+F5-UI-001: cursor + six-character label + a three-character cost suffix, as
+ONE queued command per row, `6 * (10 + Q_CMD_HEADER) = 84`. A separate cost
+column would be a second command in the same frame -- 66 + 28 = 94, over the
+budget -- and `stream_queue_bytes` refuses a command WHOLE, so one of the two
+would simply not appear. **There is no margin left for another producer in
+that frame**, and the asset compiler now refuses an authored amount over 9
+because `cost_digit` adds it to the `'0'` glyph: 10 renders as the glyph after
+`'9'` rather than clipping. LUNGE's `hp`/5 was behaving exactly as authored;
+what was missing was any way to see it before committing.
+
+**`act_actor` IS `CB_EMPTY` AT A BATTLE FIXTURE'S SETUP, AND EVERY POKE
+INDEXED BY IT IS THEN POISONED.** A composed battle is not yet a battle with
+an actor. A group-reaction test wrote `cb_emag + 255`, published an action
+with no actor, the resolver correctly refused it, and the failure read as
+"the group ability damaged []" -- a damage defect. Call `wait_for_a_turn` and
+assert the actor is not `CB_EMPTY` before indexing by it.
+
+**A SENTINEL TEST ON A BYTE THAT BECAME A MASK IS TRUE ON THE FIRST FRAME.**
+`test_no_other_enemy_changes_while_one_reacts` tested `bt_ehit != 0xFF`,
+which was the sentinel index check and is now satisfied by the EMPTY set --
+so it read "enemy 0 was struck", broke immediately, and compared the other
+three across frames in which nothing had happened yet. It passes whatever the
+painter does. Test a set for being NON-EMPTY; the same distinction `anm_shake`
+needed.
+
 **AND THE PAINTER'S ONE-FRAME MARGIN IS ACCEPTED FOR THE CURRENT WORKLOAD
 ONLY.** Any presentation work that adds a per-frame VRAM producer to the
 battle scene must re-measure the longest paint pass per formation and the

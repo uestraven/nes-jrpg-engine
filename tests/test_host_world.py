@@ -6280,17 +6280,49 @@ class HostBattleCommandCursor(unittest.TestCase):
                       "bt_static_text does not draw the menu column")
 
     def test_the_column_cannot_collide_with_a_label(self):
-        """The cursor is column 1 and the label starts at column 2, inside
-        one seven-character field."""
+        """The cursor is column 1 and the label starts at column 2.
+
+        **THE FIELD IS TEN CHARACTERS SINCE F5-UI-001, NOT SEVEN, AND THE
+        QUEUE ARITHMETIC IS WHAT THIS PINS.** The row is cursor + a
+        six-character label + a three-character resource-cost suffix, written
+        as ONE queued command so the column stays one command per row:
+        6 * (10 + Q_CMD_HEADER) = 84, which is EXACTLY `Q_BUDGET_WORLD`. The
+        decomposition is asserted as well as the total, because a reader
+        checking 84 against the budget needs to see which of the three parts
+        moved if it ever changes.
+        """
         draw = self.proc("bt_menu_draw")
         self.assertRegex(draw, r"lda #BT_MENU_COL\s*(;|\n)",
                          "the column does not start at BT_MENU_COL")
         inc = (REPO / "src" / "world" / "world.inc").read_text()
-        m = re.search(r"^BT_MENU_FIELD\s*=\s*(\d+)", inc, re.M)
-        self.assertIsNotNone(m)
-        self.assertEqual(int(m.group(1)), 7,
-                         "the field is no longer a cursor plus six "
-                         "characters, so the queue arithmetic below is stale")
+        label = re.search(r"^BT_MENU_LABEL\s*=\s*(\d+)", inc, re.M)
+        cost = re.search(r"^BT_MENU_COST\s*=\s*(\d+)", inc, re.M)
+        self.assertIsNotNone(label, "BT_MENU_LABEL is gone")
+        self.assertIsNotNone(cost, "BT_MENU_COST is gone")
+        self.assertEqual(int(label.group(1)), 7,
+                         "the label is no longer a cursor plus six "
+                         "characters")
+        self.assertEqual(int(cost.group(1)), 3,
+                         "the cost suffix is no longer three characters, so "
+                         "the asset compiler's one-digit amount bound and "
+                         "the queue arithmetic below are both stale")
+        field = int(label.group(1)) + int(cost.group(1))
+        self.assertEqual(
+            field, 10,
+            "BT_MENU_FIELD is no longer ten characters")
+        # Read the queue arithmetic's own terms from `world.inc` rather than
+        # restating them: a figure of 84 copied here would keep agreeing with
+        # itself after the budget moved.
+        rows = int(re.search(r"^BT_CMD_COUNT\s*=\s*(\d+)", inc, re.M).group(1))
+        head = int(re.search(r"^Q_CMD_HEADER\s*=\s*(\d+)", inc, re.M).group(1))
+        budget = int(re.search(r"^Q_BUDGET_WORLD\s*=\s*(\d+)",
+                               inc, re.M).group(1))
+        self.assertEqual(
+            rows * (field + head), budget,
+            f"the menu column is {rows * (field + head)} of {budget} queue "
+            f"bytes. It was EXACTLY the budget and a row is refused WHOLE, "
+            f"so a field that no longer fits means a row that simply does "
+            f"not appear")
 
     def test_the_whole_column_is_rewritten_from_the_phase_alone(self):
         """SO A STALE MARKER IS UNREPRESENTABLE. Every row is derived from
@@ -6328,15 +6360,30 @@ class HostBattleCommandCursor(unittest.TestCase):
         self.assertIn("sta wtext_buf", emit)
         self.assertIn("jmp wtext_emit", emit)
 
-    def test_the_column_costs_sixty_six_of_the_eighty_four_byte_budget(self):
-        """Six rows of seven characters, each a byte run costing payload plus
-        `Q_CMD_HEADER`. This is why `bt_message` had to become deferred."""
-        self.assertEqual(support.BT_CMD_COUNT * (support.BT_MENU_FIELD + 4),
-                         66)
-        self.assertLessEqual(66, 84)
-        self.assertGreater(66 + 30, 84,
-                           "the column and a message line now fit one frame, "
-                           "so the deferral below is unnecessary")
+    def test_the_column_costs_the_whole_eighty_four_byte_budget(self):
+        """Six rows of ten characters, each a byte run costing payload plus
+        `Q_CMD_HEADER`. This is why `bt_message` had to become deferred.
+
+        **IT WAS 66 OF 84 AND IT IS NOW 84 OF 84.** F5-UI-001 widened the
+        field from 7 to 10 to carry each ability's resource cost; the
+        deferral argument below is unchanged in form and STRONGER in degree,
+        because the column now leaves nothing at all for a second producer
+        rather than 18 bytes too few for one.
+        """
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        head = int(re.search(r"^Q_CMD_HEADER\s*=\s*(\d+)", inc, re.M).group(1))
+        budget = int(re.search(r"^Q_BUDGET_WORLD\s*=\s*(\d+)",
+                               inc, re.M).group(1))
+        column = support.BT_CMD_COUNT * (support.BT_MENU_FIELD + head)
+        self.assertEqual(
+            column, budget,
+            f"the menu column is {column} of {budget} queue bytes; it was "
+            f"EXACTLY the budget and `stream_queue_bytes` refuses a command "
+            f"WHOLE, so a row that no longer fits simply does not appear")
+        self.assertGreater(
+            column + 30, budget,
+            "the column and a message line now fit one frame, so the "
+            "deferral below is unnecessary")
 
     def test_a_message_is_deferred_rather_than_written_immediately(self):
         """The consequence of the arithmetic above: two queued writes in one
@@ -6613,8 +6660,19 @@ class HostBattleResonanceMark(unittest.TestCase):
         tick = tick[:tick.index(".endproc")]
         self.assertIn("lda #BT_NO_MARK", tick,
                       "the animation does not clear the mark to BT_NO_MARK")
-        self.assertIn("sta bt_ehit", tick)
         self.assertIn("sta bt_mark", tick)
+        # **THE COMPLETION MUST NOT CLEAR `bt_ehit`, AND THAT IS A REVERSAL.**
+        # It did until F5-PRES-001, harmlessly, because `bt_hurt_tick` then
+        # wrote the subject again afterwards from `act_target`. With the
+        # resolver owning the set the order is fatal: measured frame by
+        # frame, `do_apply` set the mask, this site cleared it on the next
+        # frame, and the countdown then armed over an EMPTY set -- nothing
+        # was ever blanked. The set is released by the reaction's own expiry
+        # and by `do_retire`, which are the two events that end it.
+        self.assertNotIn(
+            "sta bt_ehit", tick,
+            "the animation completion clears the struck set again, which "
+            "arms the reaction over an empty set and blanks nothing")
 
 
 class HostNegativeControlAnchors(unittest.TestCase):
@@ -8806,14 +8864,27 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: evidence from the feasibility build rather than on an estimate. 025-C
     #: drew 115 of the 153 and left 35. The purpose-specific reading still
     #: holds: this is not general headroom.
-    BANK04_CEILING = 3720
+    #:
+    #: **025-F RAISES IT TO 3,916 FOR THE TWO EXECUTIVE PLAYTEST
+    #: CORRECTIONS**, measured on the linked artifact rather than estimated:
+    #: +71 for F5-PRES-001's multi-enemy damage reaction (the struck SET, the
+    #: per-enemy bit helpers and the painter's HOLD state) and +125 for
+    #: F5-UI-001's visible ability costs (`bt_menu_cost`, `cost_digit` and
+    #: the three widened field writes). The feasibility package reported
+    #: ~3,420 for the reaction work ALONE; the figure here is the whole
+    #: approved scope and supersedes it.
+    BANK04_CEILING = 3916
 
     #: **THE RATIFIED BANK 5 AND BANK 6 CEILINGS, ASSERTED FOR THE FIRST TIME
     #: HERE.** Bank 5 had only a figure in the record -- which is how it came to
     #: lag a change twice, each time costing a gate run -- and bank 6 had
     #: nothing at all. 025-B's escalation ratified 4,850 and 4,100, so both now
     #: fail on growth past the authorisation rather than on a reader noticing.
-    BANK05_CEILING = 4850
+    #: **025-F RAISES BANK 5 TO 4,959**: +36 for `do_apply` accumulating the
+    #: struck set and `do_retire` releasing it, and +73 for `init_limits`,
+    #: which seeds the limited-use charge nibbles. Bank 6 is UNCHANGED at
+    #: 3,731 -- neither correction authored a new resource.
+    BANK05_CEILING = 4959
     BTRES_CEILING = 4100
 
     @classmethod
@@ -9191,11 +9262,20 @@ class HostSchedulerDiscipline(unittest.TestCase):
             src.count(tail), 2,
             "the phase restore is no longer repeated, so this test's premise "
             "has gone and the anchor advice in the source is stale")
-        expiry = ("        lda #BT_NO_MARK\n        sta bt_ehit\n"
-                  "        sta bt_mark\n")
+        # **F5-PRES-001 TOOK `sta bt_ehit` OUT OF THIS ANCHOR**, because the
+        # completion clearing the struck set armed the reaction over an
+        # empty one and blanked nothing. The anchor is the MARK expiry alone
+        # now -- still two lines, still unique -- and the test asserts the
+        # removed line has not come back, so the reason it went is checked
+        # rather than merely recorded.
+        expiry = "        lda #BT_NO_MARK\n        sta bt_mark\n"
         self.assertEqual(src.count(expiry), 1,
                          "the mark expiry is no longer unique, so the "
                          "completion publication has no unambiguous anchor")
+        self.assertNotIn(
+            "        lda #BT_NO_MARK\n        sta bt_ehit\n", src,
+            "the completion clears the struck set again, which arms the "
+            "damage reaction over an empty set")
         # **THE SLICE'S END MARKER MOVED, NOT THE INVARIANT.** This used to
         # slice to the `jsr bt_message` that restored the prompt in the same
         # arm. 023-D.1 replaced that restore with the reading hold -- the
@@ -9422,14 +9502,40 @@ class HostBattleEnemyAnimation(unittest.TestCase):
         damage applies expires during the READING HOLD -- after the animation
         completion has already cleared the byte once.
         """
+        # **F5-PRES-001 SPLIT THE LIFECYCLE: THE REACTION NO LONGER NAMES A
+        # SUBJECT, IT ONLY RELEASES THE SET.** `bt_ehit` is a SET now, not an
+        # index, and `do_apply` is the only thing that knows which entries
+        # LANDED -- so the producer moved into the resolver and this routine
+        # keeps exactly one write, the release. Requiring two writes here
+        # would now require the presentation to invent a subject, which is
+        # the defect the finding reported: one enemy of four animating.
         hurt = self.code("bt_hurt_tick")
-        self.assertIn("sta bt_ehit", hurt,
-                      "the reaction neither names nor releases a struck "
-                      "enemy")
         self.assertEqual(
-            hurt.count("sta bt_ehit"), 2,
-            "the reaction must both NAME the struck enemy and RELEASE it at "
-            "its own expiry; one write is half a lifecycle")
+            hurt.count("sta bt_ehit"), 1,
+            "the reaction must RELEASE the struck set at its own expiry, and "
+            "exactly once; naming a subject here is the single-victim "
+            "behaviour F5-PRES-001 corrected")
+        self.assertIn(
+            "sta q_which", hurt,
+            "the painter's in-flight subject must be released with the set, "
+            "or a blanked enemy is never repainted")
+        # THE PRODUCER IS THE RESOLVER, AND THE SET DIES WITH ITS ACTION.
+        resolve = (REPO / "src" / "world" / "combat_resolve.s").read_text()
+        self.assertIn(
+            "ora bt_ehit", resolve,
+            "nothing ACCUMULATES the struck set, so a group ability can name "
+            "at most one victim")
+        writes = resolve.count("sta bt_ehit")
+        self.assertEqual(
+            writes, 3,
+            f"the resolver owns three points in the set's lifecycle and "
+            f"writes it {writes} times. `commit` CLEARS it, so a previous "
+            f"action's set cannot reach this one; `do_apply` ACCUMULATES a "
+            f"bit for every entry that lands; `do_retire` RELEASES it, "
+            f"because the reaction's own expiry only runs if a reaction "
+            f"armed -- measured without that third write, `bt_ehit` read 01 "
+            f"for 30 consecutive frames with `anm_kind` and `anm_timer` both "
+            f"zero, and the oracle broke on the stale value")
 
     def test_the_painter_reads_its_own_pass_and_not_the_desired_state(self):
         """Q04, and the claim is STRUCTURAL rather than statistical.

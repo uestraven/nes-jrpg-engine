@@ -686,10 +686,30 @@ POISON_STEP         = 4         ; HP per round, floored at 1 HP
 BT_READY_OFFSET     = 8
 
 ; The menu column's field: one cursor character plus a six-character label,
-; written at column 1 of the command panel. Six rows at 7 characters is
-; 6 * (7 + Q_CMD_HEADER) = 66 of the 84-byte queue budget.
+; then a three-character RESOURCE COST suffix.
+;
+; **F5-UI-001: THE COST IS PART OF THE ROW, NOT A SECOND PRODUCER.** The
+; Executive could not tell before committing that LUNGE spends HP -- its
+; authored cost is `hp`, amount 5, behaving exactly as written -- because the
+; row was cursor + label and nothing else. A separate cost column would be a
+; second queued command in the same frame, and the menu column plus a 4-row
+; cost column is 66 + 28 = 94, over the 84-byte budget; `stream_queue_bytes`
+; refuses a command WHOLE, so one of the two would simply not appear.
+;
+; Widening the existing field keeps it at ONE command per row:
+; 6 * (10 + Q_CMD_HEADER) = 84, which is EXACTLY the budget and is accepted
+; (the boundary is `ppubuf_len + payload + Q_CMD_HEADER <= Q_BUDGET_WORLD`).
+; The chain gates on `ppubuf_len == 0`, so the column starts from an empty
+; queue; there is no margin left for a second producer in that frame, and
+; that is a deliberate consequence rather than an oversight.
+;
+; The suffix is three characters because the asset compiler refuses an
+; authored amount over 9: `4MP`, `5HP`, `x2` for a limited-use charge count,
+; and three spaces for a free ability.
 BT_MENU_COL         = 1
-BT_MENU_FIELD       = 7
+BT_MENU_LABEL       = 7         ; cursor + six label characters
+BT_MENU_COST        = 3         ; the resource-cost suffix
+BT_MENU_FIELD       = BT_MENU_LABEL + BT_MENU_COST
 
 ; How many frames a demonstration animation runs. Even, because the advance
 ; and the return are each half of it.

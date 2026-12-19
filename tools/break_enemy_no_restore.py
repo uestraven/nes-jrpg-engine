@@ -25,12 +25,20 @@ import pathlib
 # start so the direction is CAPTURED in bit 7 of `anm_shake` rather than
 # re-read at completion. The arms are the same two and the DEFECT is
 # unchanged: a blanked enemy is never repainted.
-ANCHOR = """        ldx anm_shake
-        inx
-        bne repaint                 ; something is blanked: repaint it"""
-BROKEN = """        ldx anm_shake
-        inx
-        bne done                    ; NC: a blanked enemy is never repainted"""
+# **RETARGETED AGAIN BY F5-PRES-001.** `bt_enemy_tick` decides between the
+# two MASKS now rather than between the want and one subject, so the arm
+# that starts a repaint is the NONE want finding a non-empty `q_which`. The
+# DEFECT is unchanged and still the same one word: a blanked enemy is never
+# repainted. Breaking the hidden-set test is the precise equivalent of
+# breaking the old `anm_shake` test -- it is the branch that reaches the
+# repaint pass, and nothing else does.
+ANCHOR = """        lda q_which
+        beq done                    ; nothing wanted and nothing hidden
+        jsr bt_lowest_bit           ; -> A = its index"""
+BROKEN = """        lda q_which
+        beq done                    ; nothing wanted and nothing hidden
+        jmp done                    ; NC: a blanked enemy is never repainted
+        jsr bt_lowest_bit           ; -> A = its index"""
 
 p = pathlib.Path("src/world/battle.s")
 t = p.read_text()

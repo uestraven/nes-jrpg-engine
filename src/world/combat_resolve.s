@@ -366,6 +366,20 @@ no_ability:
         lda #1
         sta act_cost_paid
 already:
+        ; F5-PRES-001: the struck set belongs to ONE action. Cleared here
+        ; because `commit` runs once per action and `do_entry` does not.
+        ;
+        ; **THE HIDDEN SET GOES WITH IT, AND OMITTING THAT WAS A REGRESSION.**
+        ; `q_which` records which struck enemies are already blanked. Left
+        ; standing from the previous action, a second strike on the same enemy
+        ; computed `bt_ehit EOR q_which AND bt_ehit` = 0 -- "every struck
+        ; enemy is already hidden" -- so nothing was blanked at all. Measured:
+        ; `test_the_struck_enemy_disappears_and_returns` reported states
+        ; ['C'], the artwork never leaving the screen, on the SINGLE-target
+        ; path that this correction was not supposed to touch.
+        lda #0
+        sta bt_ehit
+        sta q_which
         lda #1
         sta act_committed
         lda act_flags
@@ -585,6 +599,41 @@ suspend:
         beq cleanse
 hp_path:
         jsr apply_hp
+        ; ---- F5-PRES-001, OPTION A: RECORD THE STRUCK ENEMY, PER ENTRY ----
+        ; **THE SET HAS TO BE BUILT WHERE THE ENTRY LANDS, AND NOWHERE ELSE
+        ; KNOWS.** `bt_hurt_tick` arms the reaction from `bt_anim_tick`'s
+        ; non-ANIM arm -- during the reading hold, after every entry has
+        ; resolved -- and `AF_PER_ENTRY` is cleared at the top of each entry,
+        ; so by then only the LAST entry's missed/negated flags survive.
+        ; Presentation can read all of `act_tseq` but cannot tell which of
+        ; those entries actually landed, which is exactly what "every enemy
+        ; that receives damage" needs. Measured before this: an all-foes
+        ; ability damaged 4 enemies and 1 reacted.
+        ;
+        ; **THIS IS RESOLUTION WRITING A PRESENTATION BYTE, AND IT IS THE
+        ; APPROVED EXCEPTION** -- Option A, authorised explicitly. The
+        ; addendum §1.9's split otherwise runs the other way; `bt_ehit` is
+        ; battle-scene BSS rather than a `cb_*` field, so nothing in the
+        ; combat model is written from here.
+        ;
+        ; It sits on the DAMAGE arm alone. A heal, a revival and a cleanse
+        ; must not produce a damage-receiving animation -- §5.3 -- and the
+        ; cheapest guarantee is that their arms do not contain this.
+        txa
+        sec
+        sbc #CB_ENEMY_BASE
+        bcc secondary               ; a party member: its POSE is the reaction
+        cmp #CB_ENEMY_MAX
+        bcs secondary               ; not an enemy slot at all
+        tay
+        lda #1
+ebit:   dey
+        bmi ebit_done
+        asl a
+        bne ebit                    ; always: four shifts cannot clear it
+ebit_done:
+        ora bt_ehit
+        sta bt_ehit
         jmp secondary
 heal:
         jsr cb_heal_hp          ; saturates at maximum; never revives
@@ -732,6 +781,20 @@ alive:
         sta act_sec_done
         sta act_hit_idx
         sta act_flags
+        ; ---- F5-PRES-001: THE STRUCK SET DIES WITH THE ACTION ----
+        ; **`commit` AND THE REACTION'S EXPIRY ARE NOT ENOUGH, AND LEAVING IT
+        ; AT THAT LET THE SET OUTLIVE ITS ACTION.** The expiry only runs if a
+        ; reaction ARMED, and `commit` is the NEXT action -- so an action that
+        ; applied damage without arming one left the mask standing for every
+        ; frame in between. Measured: `bt_ehit` read 01 for 30 consecutive
+        ; frames with `anm_kind` 0 and `anm_timer` 0, and the oracle that
+        ; watches for a struck enemy broke on that stale value and then
+        ; watched a quiet battle.
+        ;
+        ; Retirement is the one event that ends every action, armed or not.
+        ; It cannot clear the set too early the way the animation completion
+        ; did: `bt_hurt_tick` arms during PLAY, which precedes this.
+        sta bt_ehit
         ; **`act_ability` IS A PER-ACTION LATCH SINCE 025-C AND MUST CLEAR
         ; WITH THE REST.** `world-combat` requires every per-action latch
         ; clear on a settled scene and read 7 -- the last ability cast,
