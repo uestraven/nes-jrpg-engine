@@ -1,0 +1,552 @@
+{
+  "script": "qualify_world_sprites.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [
+    "step_frames=16",
+    "walk_frames=8",
+    "walk_map=2",
+    "scroll_map=4",
+    "npc_map=1"
+  ],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 5.4,
+  "timeouts": {
+    "mesen_seconds": 700,
+    "shell_seconds": 760,
+    "subprocess_seconds": 880
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/celestina-jrpg.nes",
+  "rom_name": "celestina-jrpg",
+  "symbol_profile": "world",
+  "rom_sha256": "5ca2870e1512ca9449490e80ad9f444fd23014586f03e8ed4b7041468b70143d",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "9000",
+    "frame_tile_table": "0,4,8,12,16,20,24,28,32,36,40,44",
+    "sprite_palette_boot_map": "0F,22,0C,37",
+    "sprite_palette_after_transition": "0F,22,0C,37",
+    "standing_down_tiles": "t0@(64,79)a00 t1@(72,79)a00 t2@(64,87)a00 t3@(72,87)a00",
+    "standing_up_tiles": "t12@(64,63)a00 t13@(72,63)a00 t14@(64,71)a00 t15@(72,71)a00",
+    "standing_left_tiles": "t24@(48,63)a00 t25@(56,63)a00 t26@(48,71)a00 t27@(56,71)a00",
+    "standing_right_tiles": "t36@(64,63)a00 t37@(72,63)a00 t38@(64,71)a00 t39@(72,71)a00",
+    "walking_down_oam_phase": "13/3/0",
+    "walking_down_pose_frames": "1/7/8",
+    "walking_up_oam_phase": "13/3/0",
+    "walking_up_pose_frames": "1/7/8",
+    "walking_left_oam_phase": "13/3/0",
+    "walking_left_pose_frames": "1/7/8",
+    "walking_right_oam_phase": "13/3/0",
+    "walking_right_pose_frames": "1/7/8",
+    "sequence_frames": "32",
+    "sequence_travel": "1,4 -> 1,7",
+    "environments_captured": "6",
+    "environment_tour_start": "2",
+    "npc_map_live_sprites": "12",
+    "npc_map_peak_per_scanline": "4",
+    "sprite_palette_with_npcs": "0F,22,0C,37",
+    "camera_oam_phase": "83/13/0",
+    "camera_advance": "112 px, cam_y 112",
+    "boundary_player_screen_y": "79",
+    "sprite_palette_after_scrolling": "0F,22,0C,37",
+    "final_missed_count": "0",
+    "final_demo_errors": "0",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "1426",
+    "checks": "277",
+    "failures": "0"
+  },
+  "report_lines": [
+    "-- the compiled frame table --",
+    "PASS all 12 frames start at 4 * index, so the twelve frames occupy native tiles 0-47 with no gap and no overlap (got 0, want 0)",
+    "PASS native tile 0 belongs to exactly one frame",
+    "PASS native tile 1 belongs to exactly one frame",
+    "PASS native tile 2 belongs to exactly one frame",
+    "PASS native tile 3 belongs to exactly one frame",
+    "PASS native tile 4 belongs to exactly one frame",
+    "PASS native tile 5 belongs to exactly one frame",
+    "PASS native tile 6 belongs to exactly one frame",
+    "PASS native tile 7 belongs to exactly one frame",
+    "PASS native tile 8 belongs to exactly one frame",
+    "PASS native tile 9 belongs to exactly one frame",
+    "PASS native tile 10 belongs to exactly one frame",
+    "PASS native tile 11 belongs to exactly one frame",
+    "PASS native tile 12 belongs to exactly one frame",
+    "PASS native tile 13 belongs to exactly one frame",
+    "PASS native tile 14 belongs to exactly one frame",
+    "PASS native tile 15 belongs to exactly one frame",
+    "PASS native tile 16 belongs to exactly one frame",
+    "PASS native tile 17 belongs to exactly one frame",
+    "PASS native tile 18 belongs to exactly one frame",
+    "PASS native tile 19 belongs to exactly one frame",
+    "PASS native tile 20 belongs to exactly one frame",
+    "PASS native tile 21 belongs to exactly one frame",
+    "PASS native tile 22 belongs to exactly one frame",
+    "PASS native tile 23 belongs to exactly one frame",
+    "PASS native tile 24 belongs to exactly one frame",
+    "PASS native tile 25 belongs to exactly one frame",
+    "PASS native tile 26 belongs to exactly one frame",
+    "PASS native tile 27 belongs to exactly one frame",
+    "PASS native tile 28 belongs to exactly one frame",
+    "PASS native tile 29 belongs to exactly one frame",
+    "PASS native tile 30 belongs to exactly one frame",
+    "PASS native tile 31 belongs to exactly one frame",
+    "PASS native tile 32 belongs to exactly one frame",
+    "PASS native tile 33 belongs to exactly one frame",
+    "PASS native tile 34 belongs to exactly one frame",
+    "PASS native tile 35 belongs to exactly one frame",
+    "PASS native tile 36 belongs to exactly one frame",
+    "PASS native tile 37 belongs to exactly one frame",
+    "PASS native tile 38 belongs to exactly one frame",
+    "PASS native tile 39 belongs to exactly one frame",
+    "PASS native tile 40 belongs to exactly one frame",
+    "PASS native tile 41 belongs to exactly one frame",
+    "PASS native tile 42 belongs to exactly one frame",
+    "PASS native tile 43 belongs to exactly one frame",
+    "PASS native tile 44 belongs to exactly one frame",
+    "PASS native tile 45 belongs to exactly one frame",
+    "PASS native tile 46 belongs to exactly one frame",
+    "PASS native tile 47 belongs to exactly one frame",
+    "INFO player_frame_tile = 0,4,8,12,16,20,24,28,32,36,40,44",
+    "PASS boot_map: sprite palette entry 0 reads $0F, the same as the background backdrop, as $3F10 mirrors $3F00 (got 15, want 15)",
+    "PASS boot_map: and the compiled entry 0 is that same value, so the mirror can never disagree with the table (got 15, want 15)",
+    "PASS boot_map: sprite palette 0 entries 1-3 are $22 $0C $37, byte-for-byte the compiled player_sprite_palette (got 0, want 0)",
+    "INFO screenshot celestina-boot-map: 4303 bytes PNG",
+    "PASS reached map 2, whose spawn has an open neighbour in every direction",
+    "PASS after_transition: sprite palette entry 0 reads $0F, the same as the background backdrop, as $3F10 mirrors $3F00 (got 15, want 15)",
+    "PASS after_transition: and the compiled entry 0 is that same value, so the mirror can never disagree with the table (got 15, want 15)",
+    "PASS after_transition: sprite palette 0 entries 1-3 are $22 $0C $37, byte-for-byte the compiled player_sprite_palette (got 0, want 0)",
+    "-- standing pose, all four orientations --",
+    "PASS facing down (got 0, want 0)",
+    "PASS facing down: at rest (got 0, want 0)",
+    "PASS facing down: the STANDING pose is selected when movement stops (got 0, want 0)",
+    "PASS standing down: native tiles 0-3 in quadrant order TL TR BL BR (t0@(64,79)a00 t1@(72,79)a00 t2@(64,87)a00 t3@(72,87)a00) (got 0, want 0)",
+    "PASS standing down: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)",
+    "PASS standing down: the four quadrants form one 16x16 block at (64,79)",
+    "INFO screenshot celestina-standing-down: 3180 bytes PNG",
+    "PASS facing up (got 1, want 1)",
+    "PASS facing up: at rest (got 0, want 0)",
+    "PASS facing up: the STANDING pose is selected when movement stops (got 0, want 0)",
+    "PASS standing up: native tiles 12-15 in quadrant order TL TR BL BR (t12@(64,63)a00 t13@(72,63)a00 t14@(64,71)a00 t15@(72,71)a00) (got 0, want 0)",
+    "PASS standing up: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)",
+    "PASS standing up: the four quadrants form one 16x16 block at (64,63)",
+    "INFO screenshot celestina-standing-up: 3135 bytes PNG",
+    "PASS facing left (got 2, want 2)",
+    "PASS facing left: at rest (got 0, want 0)",
+    "PASS facing left: the STANDING pose is selected when movement stops (got 0, want 0)",
+    "PASS standing left: native tiles 24-27 in quadrant order TL TR BL BR (t24@(48,63)a00 t25@(56,63)a00 t26@(48,71)a00 t27@(56,71)a00) (got 0, want 0)",
+    "PASS standing left: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)",
+    "PASS standing left: the four quadrants form one 16x16 block at (48,63)",
+    "INFO screenshot celestina-standing-left: 3167 bytes PNG",
+    "PASS facing right (got 3, want 3)",
+    "PASS facing right: at rest (got 0, want 0)",
+    "PASS facing right: the STANDING pose is selected when movement stops (got 0, want 0)",
+    "PASS standing right: native tiles 36-39 in quadrant order TL TR BL BR (t36@(64,63)a00 t37@(72,63)a00 t38@(64,71)a00 t39@(72,71)a00) (got 0, want 0)",
+    "PASS standing right: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)",
+    "PASS standing right: the four quadrants form one 16x16 block at (64,63)",
+    "INFO screenshot celestina-standing-right: 3158 bytes PNG",
+    "-- walking poses, all four orientations --",
+    "INFO screenshot celestina-walking-down: 3155 bytes PNG",
+    "PASS walking down: the facing held for the whole step, so no frame drew another direction's artwork (got 0, want 0)",
+    "PASS walking down: every frame's four OAM tiles are the compiled frame for the facing and pose the engine held on that frame or the one before -- never any other frame (13 current, 3 lagged by the OAM DMA) (got 0, want 0)",
+    "PASS walking down: the quadrants stayed a 16x16 block across every pose change -- stable alignment (got 0, want 0)",
+    "PASS walking down: BOTH walking poses were drawn during one step (step_a 7 frames, step_b 8 frames)",
+    "PASS walking down: a walking frame was captured",
+    "PASS walking down: returned to (4,4) for the next direction (got 4,4, want 4,4)",
+    "INFO screenshot celestina-walking-up: 3129 bytes PNG",
+    "PASS walking up: the facing held for the whole step, so no frame drew another direction's artwork (got 0, want 0)",
+    "PASS walking up: every frame's four OAM tiles are the compiled frame for the facing and pose the engine held on that frame or the one before -- never any other frame (13 current, 3 lagged by the OAM DMA) (got 0, want 0)",
+    "PASS walking up: the quadrants stayed a 16x16 block across every pose change -- stable alignment (got 0, want 0)",
+    "PASS walking up: BOTH walking poses were drawn during one step (step_a 7 frames, step_b 8 frames)",
+    "PASS walking up: a walking frame was captured",
+    "PASS walking up: returned to (4,4) for the next direction (got 4,4, want 4,4)",
+    "INFO screenshot celestina-walking-left: 3134 bytes PNG",
+    "PASS walking left: the facing held for the whole step, so no frame drew another direction's artwork (got 0, want 0)",
+    "PASS walking left: every frame's four OAM tiles are the compiled frame for the facing and pose the engine held on that frame or the one before -- never any other frame (13 current, 3 lagged by the OAM DMA) (got 0, want 0)",
+    "PASS walking left: the quadrants stayed a 16x16 block across every pose change -- stable alignment (got 0, want 0)",
+    "PASS walking left: BOTH walking poses were drawn during one step (step_a 7 frames, step_b 8 frames)",
+    "PASS walking left: a walking frame was captured",
+    "PASS walking left: returned to (4,4) for the next direction (got 4,4, want 4,4)",
+    "INFO screenshot celestina-walking-right: 3195 bytes PNG",
+    "PASS walking right: the facing held for the whole step, so no frame drew another direction's artwork (got 0, want 0)",
+    "PASS walking right: every frame's four OAM tiles are the compiled frame for the facing and pose the engine held on that frame or the one before -- never any other frame (13 current, 3 lagged by the OAM DMA) (got 0, want 0)",
+    "PASS walking right: the quadrants stayed a 16x16 block across every pose change -- stable alignment (got 0, want 0)",
+    "PASS walking right: BOTH walking poses were drawn during one step (step_a 7 frames, step_b 8 frames)",
+    "PASS walking right: a walking frame was captured",
+    "PASS walking right: returned to (4,4) for the next direction (got 4,4, want 4,4)",
+    "PASS all four directions were walked, not merely faced (got 4, want 4)",
+    "-- standing to walking and back --",
+    "PASS at rest in the standing pose (got 0, want 0)",
+    "PASS the standing frame is on screen before the walk begins (got 24, want 24)",
+    "PASS the standing pose was never drawn while a step was in progress, across 64 frames of continuous movement (got 0, want 0)",
+    "PASS both walking poses alternated across the continuous walk (step_a 21, step_b 24)",
+    "PASS the two walking poses are drawn in comparable measure (skew 3 frames over 45), the accepted frame-boundary asymmetry and nothing larger",
+    "PASS the walk has come to rest (got 0, want 0)",
+    "PASS the standing pose is restored when movement stops (got 0, want 0)",
+    "PASS and the standing frame is what OAM carries (got 24, want 24)",
+    "INFO screenshot celestina-seq-down-00: 3186 bytes PNG",
+    "SEQ down frame 00: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-01: 3186 bytes PNG",
+    "SEQ down frame 01: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-02: 3159 bytes PNG",
+    "SEQ down frame 02: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-03: 3148 bytes PNG",
+    "SEQ down frame 03: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-04: 3159 bytes PNG",
+    "SEQ down frame 04: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-05: 3147 bytes PNG",
+    "SEQ down frame 05: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-06: 3154 bytes PNG",
+    "SEQ down frame 06: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-07: 3126 bytes PNG",
+    "SEQ down frame 07: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-08: 3161 bytes PNG",
+    "SEQ down frame 08: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-09: 3148 bytes PNG",
+    "SEQ down frame 09: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-10: 3159 bytes PNG",
+    "SEQ down frame 10: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-11: 3124 bytes PNG",
+    "SEQ down frame 11: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-12: 3193 bytes PNG",
+    "SEQ down frame 12: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-13: 3209 bytes PNG",
+    "SEQ down frame 13: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-14: 3195 bytes PNG",
+    "SEQ down frame 14: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-15: 3192 bytes PNG",
+    "SEQ down frame 15: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-16: 3198 bytes PNG",
+    "SEQ down frame 16: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-17: 3196 bytes PNG",
+    "SEQ down frame 17: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-18: 3197 bytes PNG",
+    "SEQ down frame 18: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-19: 3188 bytes PNG",
+    "SEQ down frame 19: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-20: 3198 bytes PNG",
+    "SEQ down frame 20: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-21: 3189 bytes PNG",
+    "SEQ down frame 21: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-22: 3192 bytes PNG",
+    "SEQ down frame 22: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-23: 3200 bytes PNG",
+    "SEQ down frame 23: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-24: 3186 bytes PNG",
+    "SEQ down frame 24: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-25: 3174 bytes PNG",
+    "SEQ down frame 25: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-26: 3178 bytes PNG",
+    "SEQ down frame 26: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-27: 3178 bytes PNG",
+    "SEQ down frame 27: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-28: 3184 bytes PNG",
+    "SEQ down frame 28: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-29: 3198 bytes PNG",
+    "SEQ down frame 29: facing 0 pose 2 tile 8",
+    "INFO screenshot celestina-seq-down-30: 3211 bytes PNG",
+    "SEQ down frame 30: facing 0 pose 1 tile 4",
+    "INFO screenshot celestina-seq-down-31: 3208 bytes PNG",
+    "SEQ down frame 31: facing 0 pose 1 tile 4",
+    "PASS captured a 32-frame sequence of continuous downward movement (got 32, want 32)",
+    "PASS the player actually travelled during the sequence, from (1,4) to (1,7)",
+    "PASS and both walking poses appear in the captured frames (step_a 16, step_b 16)",
+    "-- representative environments --",
+    "INFO screenshot celestina-environment-2: 3150 bytes PNG",
+    "PASS environment 2: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)",
+    "PASS environment 2: the four quadrants form one 16x16 block at (16,111)",
+    "INFO screenshot celestina-environment-3: 2960 bytes PNG",
+    "PASS environment 3: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)",
+    "PASS environment 3: the four quadrants form one 16x16 block at (128,111)",
+    "INFO screenshot celestina-environment-4: 3528 bytes PNG",
+    "PASS environment 4: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)",
+    "PASS environment 4: the four quadrants form one 16x16 block at (120,111)",
+    "INFO screenshot celestina-environment-5: 3137 bytes PNG",
+    "PASS environment 5: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)",
+    "PASS environment 5: the four quadrants form one 16x16 block at (112,191)",
+    "INFO screenshot celestina-environment-0: 4280 bytes PNG",
+    "PASS environment 0: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)",
+    "PASS environment 0: the four quadrants form one 16x16 block at (128,111)",
+    "INFO screenshot celestina-environment-1: 3237 bytes PNG",
+    "PASS environment 1: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)",
+    "PASS environment 1: the four quadrants form one 16x16 block at (120,111)",
+    "PASS 6 distinct environments captured with the player drawn correctly in each",
+    "-- NPC coexistence and the sprite budget --",
+    "PASS reached map 1 for NPC evidence",
+    "PASS the map authors 6 NPCs",
+    "PASS all 6 are instantiated, which is the supported instantiate-all activation policy (got 6, want 6)",
+    "PASS 12 live OAM entries: the player's four quadrants plus at least one NPC's, so the two coexist",
+    "PASS within the 64-sprite hardware limit",
+    "PASS peak 4 sprites on a scanline, within the hardware's eight -- no scanline-limit regression",
+    "PASS beside NPCs: native tiles 0-3 in quadrant order TL TR BL BR (t0@(120,111)a00 t1@(128,111)a00 t2@(120,119)a00 t3@(128,119)a00) (got 0, want 0)",
+    "PASS beside NPCs: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)",
+    "PASS with_npcs: sprite palette entry 0 reads $0F, the same as the background backdrop, as $3F10 mirrors $3F00 (got 15, want 15)",
+    "PASS with_npcs: and the compiled entry 0 is that same value, so the mirror can never disagree with the table (got 15, want 15)",
+    "PASS with_npcs: sprite palette 0 entries 1-3 are $22 $0C $37, byte-for-byte the compiled player_sprite_palette (got 0, want 0)",
+    "INFO screenshot celestina-with-npcs: 3134 bytes PNG",
+    "-- camera tracking and screen boundaries --",
+    "PASS reached map 4 for camera evidence",
+    "PASS the camera advanced from 40 to 152 while the player walked east",
+    "PASS the player stayed inside the viewport for every frame of the scroll -- no quadrant reached the clipping threshold (got 0, want 0)",
+    "PASS and the artwork tracked facing and pose throughout the scroll (83 current, 13 lagged) (got 0, want 0)",
+    "INFO screenshot celestina-camera-scroll: 2158 bytes PNG",
+    "PASS near the screen boundary: the four quadrants form one 16x16 block at (120,79)",
+    "PASS near the screen boundary: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)",
+    "INFO screenshot celestina-screen-boundary: 2414 bytes PNG",
+    "PASS after_scrolling: sprite palette entry 0 reads $0F, the same as the background backdrop, as $3F10 mirrors $3F00 (got 15, want 15)",
+    "PASS after_scrolling: and the compiled entry 0 is that same value, so the mirror can never disagree with the table (got 15, want 15)",
+    "PASS after_scrolling: sprite palette 0 entries 1-3 are $22 $0C $37, byte-for-byte the compiled player_sprite_palette (got 0, want 0)",
+    "-- hardware state --",
+    "PASS PRG RAM protection is unchanged at $C0 (got 192, want 192)",
+    "PASS background rendering still on",
+    "PASS sprite rendering still on",
+    "PASS vblank NMI still enabled",
+    "PASS no missed frame deadline (got 0, want 0)",
+    "PASS no rejected engine operation (got 0, want 0)",
+    "PASS no refused VRAM operation (got 0, want 0)",
+    "SCREEN 00|!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"",
+    "SCREEN 01|\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!",
+    "SCREEN 02|!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"",
+    "SCREEN 03|\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!",
+    "SCREEN 04|+,+,+,+,+,+,+,+,!\"+,!\"+,+,+,+,+,",
+    "SCREEN 05|-.-.-.-.-.-.-.-.\"!-.\"!-.-.-.-.-.",
+    "SCREEN 06|!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"$%!\"!\"!\"!\"!\"",
+    "SCREEN 07|\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!%$\"!\"!\"!\"!\"!",
+    "SCREEN 08|!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"$%!\"!\"!\"!\"!\"",
+    "SCREEN 09|\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!%$\"!\"!\"!\"!\"!",
+    "SCREEN 10|!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"$%!\"!\"!\"!\"!\"",
+    "SCREEN 11|\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!%$\"!\"!\"!\"!\"!",
+    "SCREEN 12|!\"!\"!\"!\"12121212!\"!\"$%!\"!\"!\"!\"!\"",
+    "SCREEN 13|\"!\"!\"!\"!34343434\"!\"!%$\"!\"!\"!\"!\"!",
+    "SCREEN 14|!\"!\"!\"!\"12121212!\"!\"$%!\"!\"!\"!\"!\"",
+    "SCREEN 15|\"!\"!\"!\"!34343434\"!\"!%$\"!\"!\"!\"!\"!",
+    "SCREEN 16|!\"!\"!\"!\"009:5600!\"!\"$%!\"!\"!\"!\"!\"",
+    "SCREEN 17|\"!\"!\"!\"!00;<7800\"!\"!%$\"!\"!\"!\"!\"!",
+    "SCREEN 18|!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"$%!\"!\"//!\"!\"",
+    "SCREEN 19|\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!%$\"!\"!//\"!\"!",
+    "SCREEN 20|!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"$%!\"!\"!\"!\"!\"",
+    "SCREEN 21|\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!%$\"!\"!\"!\"!\"!",
+    "SCREEN 22|!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"$%!\"!\"!\"!\"!\"",
+    "SCREEN 23|\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!%$\"!\"!\"!\"!\"!",
+    "SCREEN 24|!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"$%!\"!\"!\"!\"!\"",
+    "SCREEN 25|\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!%$\"!\"!\"!\"!\"!",
+    "SCREEN 26|!\"!\"!\"!\"!\"!\"!\"!\"!\"!\"$%!\"!\"!\"!\"!\"",
+    "SCREEN 27|\"!\"!\"!\"!\"!\"!\"!\"!\"!\"!%$\"!\"!\"!\"!\"!",
+    "SCREEN 28|$%$%$%$%$%$%$%$%$%$%$%$%$%$%$%$%",
+    "SCREEN 29|%$%$%$%$%$%$%$%$%$%$%$%$%$%$%$%$"
+  ],
+  "checks": 156,
+  "failures": [],
+  "blobs": {
+    "celestina-boot-map": {
+      "bytes": 4303,
+      "crc32": "0DAC8E73"
+    },
+    "celestina-camera-scroll": {
+      "bytes": 2158,
+      "crc32": "040C1A7C"
+    },
+    "celestina-environment-0": {
+      "bytes": 4280,
+      "crc32": "3F197891"
+    },
+    "celestina-environment-1": {
+      "bytes": 3237,
+      "crc32": "B07DDFCC"
+    },
+    "celestina-environment-2": {
+      "bytes": 3150,
+      "crc32": "A435429F"
+    },
+    "celestina-environment-3": {
+      "bytes": 2960,
+      "crc32": "2D3E9DF9"
+    },
+    "celestina-environment-4": {
+      "bytes": 3528,
+      "crc32": "92020637"
+    },
+    "celestina-environment-5": {
+      "bytes": 3137,
+      "crc32": "9638801C"
+    },
+    "celestina-screen-boundary": {
+      "bytes": 2414,
+      "crc32": "E5173E60"
+    },
+    "celestina-seq-down-00": {
+      "bytes": 3186,
+      "crc32": "F7BC355D"
+    },
+    "celestina-seq-down-01": {
+      "bytes": 3186,
+      "crc32": "F7BC355D"
+    },
+    "celestina-seq-down-02": {
+      "bytes": 3159,
+      "crc32": "700592D8"
+    },
+    "celestina-seq-down-03": {
+      "bytes": 3148,
+      "crc32": "50AB9802"
+    },
+    "celestina-seq-down-04": {
+      "bytes": 3159,
+      "crc32": "704F47A7"
+    },
+    "celestina-seq-down-05": {
+      "bytes": 3147,
+      "crc32": "6BB116DB"
+    },
+    "celestina-seq-down-06": {
+      "bytes": 3154,
+      "crc32": "30C40EE9"
+    },
+    "celestina-seq-down-07": {
+      "bytes": 3126,
+      "crc32": "74DAA4DA"
+    },
+    "celestina-seq-down-08": {
+      "bytes": 3161,
+      "crc32": "B015C47B"
+    },
+    "celestina-seq-down-09": {
+      "bytes": 3148,
+      "crc32": "1CB25C2A"
+    },
+    "celestina-seq-down-10": {
+      "bytes": 3159,
+      "crc32": "7D630513"
+    },
+    "celestina-seq-down-11": {
+      "bytes": 3124,
+      "crc32": "F0AC0BAE"
+    },
+    "celestina-seq-down-12": {
+      "bytes": 3193,
+      "crc32": "F1AF4245"
+    },
+    "celestina-seq-down-13": {
+      "bytes": 3209,
+      "crc32": "98570569"
+    },
+    "celestina-seq-down-14": {
+      "bytes": 3195,
+      "crc32": "817C7072"
+    },
+    "celestina-seq-down-15": {
+      "bytes": 3192,
+      "crc32": "170711CF"
+    },
+    "celestina-seq-down-16": {
+      "bytes": 3198,
+      "crc32": "D1A1906F"
+    },
+    "celestina-seq-down-17": {
+      "bytes": 3196,
+      "crc32": "1CC331CD"
+    },
+    "celestina-seq-down-18": {
+      "bytes": 3197,
+      "crc32": "2F8AFEDB"
+    },
+    "celestina-seq-down-19": {
+      "bytes": 3188,
+      "crc32": "D832D697"
+    },
+    "celestina-seq-down-20": {
+      "bytes": 3198,
+      "crc32": "12B543CB"
+    },
+    "celestina-seq-down-21": {
+      "bytes": 3189,
+      "crc32": "EA4B191D"
+    },
+    "celestina-seq-down-22": {
+      "bytes": 3192,
+      "crc32": "1ECD3985"
+    },
+    "celestina-seq-down-23": {
+      "bytes": 3200,
+      "crc32": "6E614F68"
+    },
+    "celestina-seq-down-24": {
+      "bytes": 3186,
+      "crc32": "DC8A25DD"
+    },
+    "celestina-seq-down-25": {
+      "bytes": 3174,
+      "crc32": "E6A0F3DE"
+    },
+    "celestina-seq-down-26": {
+      "bytes": 3178,
+      "crc32": "F208BBAE"
+    },
+    "celestina-seq-down-27": {
+      "bytes": 3178,
+      "crc32": "6EF9D236"
+    },
+    "celestina-seq-down-28": {
+      "bytes": 3184,
+      "crc32": "F361053D"
+    },
+    "celestina-seq-down-29": {
+      "bytes": 3198,
+      "crc32": "BCF2D540"
+    },
+    "celestina-seq-down-30": {
+      "bytes": 3211,
+      "crc32": "071E25EA"
+    },
+    "celestina-seq-down-31": {
+      "bytes": 3208,
+      "crc32": "CEFF31A5"
+    },
+    "celestina-standing-down": {
+      "bytes": 3180,
+      "crc32": "81DEAD08"
+    },
+    "celestina-standing-left": {
+      "bytes": 3167,
+      "crc32": "663FF44B"
+    },
+    "celestina-standing-right": {
+      "bytes": 3158,
+      "crc32": "46C347C3"
+    },
+    "celestina-standing-up": {
+      "bytes": 3135,
+      "crc32": "305524AC"
+    },
+    "celestina-walking-down": {
+      "bytes": 3155,
+      "crc32": "F4CE3669"
+    },
+    "celestina-walking-left": {
+      "bytes": 3134,
+      "crc32": "56C5AA47"
+    },
+    "celestina-walking-right": {
+      "bytes": 3195,
+      "crc32": "44ADC707"
+    },
+    "celestina-walking-up": {
+      "bytes": 3129,
+      "crc32": "D61813C3"
+    },
+    "celestina-with-npcs": {
+      "bytes": 3134,
+      "crc32": "F4906CF6"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": null,
+  "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47",
+  "sram_channel": null
+}

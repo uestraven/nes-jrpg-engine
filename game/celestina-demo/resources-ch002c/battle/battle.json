@@ -201,14 +201,15 @@
       "palette": 2,
       "$combat_comment": "PROVISIONAL AND UNBALANCED. 022-C section 8.1 authorises the FIELDS, not the numbers: every balance parameter needs Headquarters authorisation (M2F_HANDOFF.md section 7.4) and no mechanic consumes any of these yet. They are internally ordered by size class so that a future measurement has something monotonic to read, and nothing more should be inferred from them. `ai` records a class; M2-F.1 implements no behaviour for any class.",
       "combat": {
-        "hp": 46,
+        "hp": 90,
         "attack": 14,
         "defense": 9,
         "agility": 5,
         "magic": 6,
         "resistance": 6,
         "luck": 4,
-        "ai": "caster"
+        "ai": "caster",
+        "$comment_hp": "RAISED FROM 46 FOR 025-E-R1, AND IT IS A DEMONSTRATION DECISION RATHER THAN A BALANCE ONE. The CRAWLER is the only CASTER in any formation, so it is the only enemy that can show the Executive an enemy using an authored ability. Turn order is by agility -- WREN 35, SABLE 8, GRUB 7, CELESTINA 6, CRAWLER 5, BRIAR 3 -- so three party members act before it does, and against 46 HP it was measured DEAD before its first turn: the two GRUBs beside it published 101 actions each and the caster published NONE, with all three enemies ending ALIVE-clear. 90 HP is what makes the mechanic observable in ordinary play. 025-A D4 marks every numerical parameter demonstration content."
       },
       "$comment": "medium: 48x48 px, 6x6 tiles.",
       "tiles": [
@@ -499,6 +500,249 @@
       ]
     }
   ],
+  "$element_comment": "Eight elements. The multiplier a target applies is its AFFINITY, which lives on the enemy definition; these are the element's own properties.",
+  "elements": [
+    "none",
+    "fire",
+    "ice",
+    "bolt",
+    "wind",
+    "earth",
+    "light",
+    "dark"
+  ],
+  "$ability_comment": "M2-F.5 functional abilities. RESOURCE-DEFINED, not hardcoded: the engine compiles whatever set a resource root supplies and nothing here is keyed to Celestina or to a particular enemy. `kind` selects the resolution path, `power` is in sixteenths so 16 is x1.0, `cost` is one of free/mp/hp/limited, and `target` is one of the authorized modes. Numerical values are DEMONSTRATION CONTENT and not final balance decisions -- 025-A D4.",
+  "abilities": [
+    {
+      "name": "FLAME",
+      "kind": "magical",
+      "power": 22,
+      "accuracy": 95,
+      "element": "fire",
+      "cost": "mp",
+      "amount": 4,
+      "target": "one_foe",
+      "$comment": "offensive magic, single target -- the playtest's FA01"
+    },
+    {
+      "name": "BLAZE",
+      "kind": "magical",
+      "power": 16,
+      "accuracy": 90,
+      "element": "fire",
+      "cost": "mp",
+      "amount": 9,
+      "target": "all_foes",
+      "$comment": "group offensive magic -- CT08"
+    },
+    {
+      "name": "FROST",
+      "kind": "magical",
+      "power": 20,
+      "accuracy": 95,
+      "element": "ice",
+      "cost": "mp",
+      "amount": 4,
+      "target": "one_foe",
+      "status": "slow",
+      "status_chance": 40,
+      "status_dur": 4,
+      "$comment": "magic that also applies a status -- ST08"
+    },
+    {
+      "name": "MEND",
+      "kind": "heal",
+      "power": 18,
+      "flat": 8,
+      "accuracy": 100,
+      "cost": "mp",
+      "amount": 3,
+      "target": "one_ally",
+      "$comment": "healing, single ally -- FA04"
+    },
+    {
+      "name": "RALLY",
+      "kind": "heal",
+      "power": 10,
+      "flat": 4,
+      "accuracy": 100,
+      "cost": "mp",
+      "amount": 8,
+      "target": "all_allies",
+      "$comment": "group healing -- FA04 with CT08"
+    },
+    {
+      "name": "WAKEN",
+      "kind": "revive",
+      "flat": 12,
+      "accuracy": 100,
+      "cost": "limited",
+      "amount": 1,
+      "slot": 0,
+      "target": "ko_ally",
+      "$comment": "revival, limited-use -- FA06 and CT04"
+    },
+    {
+      "name": "PURGE",
+      "kind": "cleanse",
+      "accuracy": 100,
+      "cost": "mp",
+      "amount": 2,
+      "target": "one_ally",
+      "status": "poison",
+      "$comment": "cleansing -- FA07"
+    },
+    {
+      "name": "LUNGE",
+      "kind": "physical",
+      "power": 26,
+      "accuracy": 85,
+      "cost": "hp",
+      "amount": 5,
+      "target": "one_foe",
+      "$comment": "a physical skill with an HP cost -- FA03 and CT03"
+    },
+    {
+      "name": "FLURRY",
+      "kind": "physical",
+      "power": 9,
+      "accuracy": 80,
+      "cost": "mp",
+      "amount": 5,
+      "target": "one_foe",
+      "hits": 3,
+      "$comment": "repeated hits, ordered and exactly-once -- CT10"
+    },
+    {
+      "name": "GUARD",
+      "kind": "physical",
+      "power": 0,
+      "accuracy": 100,
+      "cost": "free",
+      "target": "self",
+      "$comment": "a free self-targeted ability -- CT01 and CT07"
+    },
+    {
+      "name": "DRAIN",
+      "kind": "magical",
+      "power": 14,
+      "accuracy": 90,
+      "element": "dark",
+      "cost": "free",
+      "target": "random",
+      "$comment": "free random-target magic; an ENEMY ability -- CT09, EA01"
+    },
+    {
+      "name": "SPORE",
+      "kind": "magical",
+      "power": 6,
+      "accuracy": 85,
+      "cost": "free",
+      "target": "one_foe",
+      "status": "poison",
+      "status_chance": 60,
+      "status_dur": 5,
+      "$comment": "an enemy status-applier; free, so no MP -- EA05, ST01"
+    },
+    {
+      "name": "SOOTHE",
+      "kind": "heal",
+      "power": 12,
+      "flat": 6,
+      "accuracy": 100,
+      "cost": "limited",
+      "amount": 2,
+      "slot": 1,
+      "target": "one_ally",
+      "$comment": "an enemy SUPPORT heal, limited-use -- EA02 and EA03"
+    },
+    {
+      "name": "DAZE",
+      "kind": "magical",
+      "power": 4,
+      "accuracy": 80,
+      "cost": "free",
+      "target": "one_foe",
+      "status": "sleep",
+      "status_chance": 45,
+      "status_dur": 3,
+      "$comment": "an enemy incapacitation applier -- ST02"
+    }
+  ],
+  "$behaviour_comment": "Weighted, conditional rule lists per behaviour class. A rule contributes its weight only if the ability is EXECUTABLE -- affordable, not silenced away, with a legal target -- so an enemy never selects an action merely because its definition exists. The compiler bounds `sum(weight) * 4` to 255 so the runtime can draw ONE sample over the product and partition it.",
+  "behaviours": {
+    "aggressive": [
+      {
+        "ability": "ATTACK",
+        "weight": 10
+      },
+      {
+        "ability": "LUNGE",
+        "weight": 4
+      }
+    ],
+    "passive": [
+      {
+        "ability": "DEFEND",
+        "weight": 10
+      }
+    ],
+    "caster": [
+      {
+        "ability": "DRAIN",
+        "weight": 7
+      },
+      {
+        "ability": "SPORE",
+        "weight": 5
+      },
+      {
+        "ability": "DAZE",
+        "weight": 4
+      },
+      {
+        "ability": "ATTACK",
+        "weight": 3
+      }
+    ],
+    "support": [
+      {
+        "ability": "SOOTHE",
+        "weight": 8
+      },
+      {
+        "ability": "ATTACK",
+        "weight": 6
+      }
+    ]
+  },
+  "$party_abilities_comment": "WHICH ABILITIES EACH CELESTINA PARTY MEMBER MAY CHOOSE, by character NAME rather than by roster index, so a reordered roster cannot silently hand someone else's spell list to a character. Validated against characters/roster.json at compile time: an unknown character or an unknown ability is a BUILD error. DEMONSTRATION CONTENT -- 025-A D4, no balance decision. Assigned to the roster's actual statistics: CELESTINA leads with 48 HP and 12 MP and carries a heal; SABLE has 30 MP and magic 11 and is the caster, holding a GROUP ability on each side; BRIAR has 60 HP, 4 MP and attack 11 and is deliberately given BLAZE, which costs 9 MP against a maximum of 4 -- so an unaffordable ability is reachable in ordinary play and the refusal is something the Executive can SEE rather than something only a test injects. WREN has by far the highest agility and so owns the first turn of almost every battle, and carries one group ability per side plus a revival, which is what makes the single/all toggle and a revival reachable without waiting for a later round.",
+  "party_abilities": {
+    "CELESTINA": [
+      "LUNGE",
+      "MEND",
+      "GUARD",
+      "FLAME"
+    ],
+    "SABLE": [
+      "FLAME",
+      "FROST",
+      "BLAZE",
+      "RALLY"
+    ],
+    "BRIAR": [
+      "GUARD",
+      "LUNGE",
+      "BLAZE",
+      "WAKEN"
+    ],
+    "WREN": [
+      "FLAME",
+      "BLAZE",
+      "RALLY",
+      "WAKEN"
+    ]
+  },
   "$formation_comment": "Positions are TILE coordinates of the top-left corner and must be even in both axes, for the attribute reason above. Enemies are on the LEFT. A formation may declare its own background CHR bank; the compiler assigns one when the formations cannot share a window.",
   "formations": [
     {

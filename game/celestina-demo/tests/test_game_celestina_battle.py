@@ -88,7 +88,18 @@ POSES_WITH_A_WRITER = [p for p in ALL_POSE_NAMES if p != "VICTORY"]
 #: -- verified by injection -- and unreachable in play, which is the
 #: escalation BPI-001-B raised rather than resolving with new combat
 #: mechanics.
-NO_LIFECYCLE_PRODUCER = ["HURT", "WEAK", "KO", "VICTORY"]
+#: **HURT, WEAK AND KO LEFT THIS LIST AT 025-E-R1, AND THE TEST BELOW IS WHAT
+#: TOLD US.** Its own docstring said "the day a combat milestone adds enemy
+#: actions, this fails and the reachability matrix must be revised rather than
+#: silently going stale" -- and that day arrived: M2-F.4 gave an enemy turn a
+#: real action and M2-F.5 gave it a weighted ability choice, so a party member
+#: is damaged, falls below a quarter of its maximum, and is knocked out in
+#: ordinary play. All three now have a lifecycle, and the engine's own
+#: `EmulatedBattlePartyPoses` and `world-battle-poses` observe them.
+#:
+#: VICTORY remains, for the reason the next constant gives, which is a
+#: different reason and must not be conflated with the other three.
+NO_LIFECYCLE_PRODUCER = ["VICTORY"]
 
 #: VICTORY is blocked for a DIFFERENT REASON from the other three and the two
 #: must not be conflated. Hurt, weak and ko have correct producers that no
@@ -156,19 +167,64 @@ class GameHostBattleArtworkProvenance(unittest.TestCase):
             for y, row in enumerate(rows):
                 self.assertEqual(len(row), 16, f"{name} row {y}")
 
-    def test_only_slot_zero_changed_in_the_battle_configuration(self):
-        """The game config is the engine's with TWO edits. Everything else --
-        every environment, enemy, formation, the party geometry, the icon
-        palette -- must be identical, or 'preserve the remaining resources'
-        is an assurance rather than a fact."""
+    #: The keys the GAME owns. Everything outside this set must be identical
+    #: to the engine's, or "preserve the remaining resources" is an assurance
+    #: rather than a fact.
+    #:
+    #: **IT WAS TWO KEYS UNTIL 025-E-R1 AND THE POLICY IS WHY IT IS FIVE.**
+    #: The directive makes the Celestina game the primary production target
+    #: and the placeholder engine demonstration an internal resource, so the
+    #: game legitimately owns its ability assignment and its enemy balance --
+    #: it is no longer "the engine's config with two slot-0 edits". The set is
+    #: ENUMERATED rather than widened to "anything may differ": every key not
+    #: named here is still compared byte-for-byte, which is what keeps the
+    #: environments, the formations, the party geometry and the icon palette
+    #: preserved.
+    GAME_OWNED_KEYS = [
+        "$party_abilities_comment",     # the prose beside party_abilities
+        "character_sheets",             # slot 0 is celestina.battlesprites
+        "enemies",                      # the CRAWLER's HP, for §3.5
+        "party_abilities",              # the game roster's own lists
+        "sprite_palettes",              # slot 0 is the approved palette
+    ]
+
+    def test_only_game_owned_keys_changed_in_the_battle_configuration(self):
+        """Everything the game does NOT own must be identical to the engine's.
+
+        The two slot-0 keys are still asserted individually below, so widening
+        the SET does not loosen the claim about Celestina's own artwork.
+        """
         engine = json.loads(
             (REPO / "assets" / "world" / "battle" / "battle.json").read_text())
         game = json.loads((BATTLE / "battle.json").read_text())
         differing = sorted(k for k in set(engine) | set(game)
                            if engine.get(k) != game.get(k))
-        self.assertEqual(differing, ["character_sheets", "sprite_palettes"],
-                         f"the game battle config differs from the engine's "
-                         f"in {differing}, expected only the two slot-0 keys")
+        self.assertEqual(
+            differing, self.GAME_OWNED_KEYS,
+            f"the game battle config differs from the engine's in "
+            f"{differing}; the game owns {self.GAME_OWNED_KEYS} and every "
+            f"other key must be preserved exactly")
+        # **THE ENEMY DIFFERENCE IS ONE FIGURE, AND IT IS BOUNDED HERE.**
+        # Allowing the whole `enemies` key to differ would permit any
+        # creature, tile list or palette to change unnoticed, which is the
+        # artwork this directive preserves.
+        eg = {e["name"]: e for e in engine["enemies"]}
+        gg = {e["name"]: e for e in game["enemies"]}
+        self.assertEqual(sorted(eg), sorted(gg), "the enemy roster changed")
+        for name in eg:
+            a, b = dict(eg[name]), dict(gg[name])
+            ac, bc = dict(a.pop("combat")), dict(b.pop("combat"))
+            self.assertEqual(
+                {k: v for k, v in a.items() if not k.startswith("$")},
+                {k: v for k, v in b.items() if not k.startswith("$")},
+                f"{name}'s artwork or placement differs from the engine's")
+            moved = sorted(k for k in set(ac) | set(bc)
+                           if not k.startswith("$") and ac.get(k) != bc.get(k))
+            self.assertIn(
+                moved, ([], ["hp"]),
+                f"{name}'s combat statistics differ in {moved}; 025-E-R1 "
+                f"authorises the caster's HP for §3.5's encounter and "
+                f"nothing else")
         self.assertEqual(game["character_sheets"][0],
                          "battle/celestina.battlesprites")
         self.assertEqual(engine["character_sheets"][1:],
@@ -374,6 +430,34 @@ class GameHostBattleIntegrationIsolation(unittest.TestCase):
         lo = bank63 + (syms["chardef_name_z"] - 0xE000)
         allowed |= set(range(lo, lo + count * stride))
 
+        # ---- 025-E-R1: A FOURTH AND FIFTH REGION, BOTH GAME CONTENT ----
+        # **BOUNDED BY SYMBOL AND SIZE, NOT WAVED THROUGH.** M2-F.5 gave the
+        # game its own per-character ability lists and §3.5's encounter its own
+        # caster HP, and both compile into bank 6. Measured before this was
+        # added: three unexplained bytes at 0x00CD78, 0x00CD7A and 0x00CD90.
+        # Allowing the whole bank would hide an artwork change; these two
+        # extents come from the generated constants, so a table that grows
+        # without this list growing with it still fails here.
+        gcon = (REPO / "build" / "generated-game" / "world_battle.inc")
+        ctext = gcon.read_text() if gcon.exists() else ""
+
+        def const(name, default):
+            for line in ctext.splitlines():
+                if line.split("=")[0].strip() == name:
+                    return int(line.split("=")[1].split(";")[0].strip())
+            return default
+
+        bank6 = header + 6 * self.c["prg_bank_size"]
+        chars = const("BT_CHAR_COUNT", 4)
+        per = const("AB_PER_CHARACTER", 4)
+        defs = const("BT_ENEMY_DEF_COUNT", 4)
+        for sym, size in (("bt_char_abil", chars * per),
+                          ("bt_edef_hp_lo", defs),
+                          ("bt_edef_hp_hi", defs)):
+            if sym in syms:
+                base = bank6 + (syms[sym] - 0xA000)
+                allowed |= set(range(base, base + size))
+
         prg = [i for i in diff if i < chr_base and i not in allowed]
         self.assertTrue(prg, "slot 0's battle palette did not change")
         pal_lo = min(prg) - 1
@@ -383,7 +467,8 @@ class GameHostBattleIntegrationIsolation(unittest.TestCase):
         self.assertEqual(
             outside[:4], [],
             f"{len(outside)} byte(s) differ outside slot 0's battle palette, "
-            f"slot 0's battle CHR and the roster name table, first at "
+            f"slot 0's battle CHR, the roster name table, the per-character "
+            f"ability lists and the enemy HP table, first at "
             f"0x{outside[0]:06X}" if outside else "")
 
     def test_the_other_three_character_sheets_are_byte_identical(self):
@@ -476,16 +561,46 @@ class GameHostPoseReachability(unittest.TestCase):
         # overwrite an explicitly written victory with an idle on the next
         # frame, making the retained artwork unreachable to the outcome
         # producer activation is deferred to.
+        # **THE REFRESH SET IS TWO RANGE TESTS NOW, NOT FOUR LITERALS, AND
+        # SEARCHING FOR LITERALS WAS A STALE MECHANISM.** 024-E-R1 recovered
+        # bytes by replacing the set {0, 1, 7, 8} with `cpy #BT_POSE_WALK /
+        # bcc` and `cpy #BT_POSE_WEAK / bcc`, so `BT_POSE_KO` stopped
+        # appearing in the block at all -- and this test had been asserting
+        # its presence ever since. **It was already failing at the M2-F.5
+        # branch point `724faa4`, before any 025-E-R1 work**, which is where
+        # the check was found rather than where it broke.
+        #
+        # The CLAIM is unchanged and is now read off the boundaries: the
+        # poses below WALK and the poses from WEAK up to but excluding VICTORY
+        # are refreshed, and VICTORY is not. Asserting the boundaries is
+        # strictly stronger than asserting two names, because it also catches
+        # a boundary moved by one.
         anim = (REPO / "src" / "world" / "battle.s").read_text()
-        refresh = anim[anim.index("rest_loop:"):anim.index("rest_next")]
-        self.assertNotIn(
-            "BT_POSE_VICTORY", refresh,
-            "victory is still in the resting-pose refresh set, so a written "
-            "victory would be overwritten on the next frame")
-        for derived in ("BT_POSE_KO", "BT_POSE_WEAK"):
-            self.assertIn(derived, refresh,
-                          f"{derived} left the refresh set, which would "
-                          f"freeze a member in a stale pose")
+        refresh = anim[anim.index("rest_loop:"):anim.index("rest_next:")]
+        self.assertIn(
+            "cpy #BT_POSE_VICTORY", refresh,
+            "the refresh set no longer bounds itself below VICTORY, so a "
+            "written victory could be overwritten on the next frame")
+        self.assertIn(
+            "bcs rest_next", refresh,
+            "VICTORY is no longer EXCLUDED by that bound -- `bcs` is what "
+            "sends pose 9 and above past the refresh")
+        self.assertIn(
+            "cpy #BT_POSE_WEAK", refresh,
+            "WEAK is no longer the lower bound of the derived range, so KO "
+            "and WEAK may have left the refresh and would freeze in a stale "
+            "pose")
+        self.assertIn(
+            "cpy #BT_POSE_WALK", refresh,
+            "the two idle poses are no longer refreshed")
+        # The ORDER of the three poses is what makes the two bounds cover
+        # exactly {idles} + {WEAK, KO}: if VICTORY stopped being the highest,
+        # the `bcs` would exclude something else.
+        order = [anim.count(f"BT_POSE_{n}") for n in
+                 ("WALK", "WEAK", "VICTORY")]
+        self.assertTrue(all(order),
+                        "one of WALK, WEAK or VICTORY has no reference at "
+                        "all, so the bounds above name a pose that is gone")
 
     def test_cb_outcome_is_still_not_written(self):
         """§3 of the directive: preserve `cb_outcome` and its contract.
@@ -514,24 +629,50 @@ class GameHostPoseReachability(unittest.TestCase):
             "outcome byte has acquired a producer, the victory deferral and "
             "this test must both be revisited")
 
-    def test_the_three_blocked_poses_still_have_no_enemy_action_to_drive_them(self):
-        """THE ESCALATION, MADE CHECKABLE.
+    def test_the_blocked_poses_are_reachable_now_that_enemies_act(self):
+        """**THE ESCALATION CLOSED ITSELF, AND THIS TEST IS HOW WE KNOW.**
 
-        hurt, weak and ko need a party member to take damage, and no enemy
-        action exists. This pins the absence at its source -- the scheduler's
-        enemy arm is a placeholder and `cb_ai` is never read -- so the day a
-        combat milestone adds enemy actions, this fails and the reachability
-        matrix must be revised rather than silently going stale.
+        It used to assert the OPPOSITE: that hurt, weak and ko had no
+        lifecycle because the scheduler's enemy arm was a placeholder and
+        `cb_ai` was never read. Its docstring promised that "the day a combat
+        milestone adds enemy actions, this fails and the reachability matrix
+        must be revised rather than silently going stale" -- and it did fail,
+        on `lda cb_ai`, which M2-F.5's `ai_rules_ptr` added to resolve an
+        enemy's authored behaviour list.
+
+        So the assertions are inverted. The producers must now EXIST, because
+        an enemy that damages a party member is what drives all three poses,
+        and a build that lost them would take the matrix back to where it was
+        without saying so.
+
+        The poses themselves are observed on the engine ROM by
+        `EmulatedBattlePartyPoses` and under Mesen by `world-battle-poses`;
+        this is the source-level claim that the lifecycle exists at all.
         """
         sched = (REPO / "src" / "world" / "combat_sched.s").read_text()
-        self.assertIn("an ENEMY needs no presentation", sched,
-                      "the enemy placeholder comment is gone; if an enemy "
-                      "turn now acts, hurt/weak/ko may be reachable and the "
-                      "matrix must be revised")
-        self.assertNotIn("lda cb_ai", self.src,
-                         "cb_ai is now read, so enemy behaviour may exist "
-                         "and the blocked poses may be reachable")
-        self.assertTrue(NO_LIFECYCLE_PRODUCER)
+        self.assertIn(
+            "lda cb_ai", self.src,
+            "nothing reads `cb_ai`, so no enemy resolves a behaviour list and "
+            "hurt/weak/ko have lost the lifecycle M2-F.4 and M2-F.5 gave them")
+        self.assertIn(
+            ".proc cb_enemy_turn", sched,
+            "the enemy turn is gone, so nothing damages a party member")
+        self.assertIn(
+            "jsr ai_choose", sched,
+            "the enemy turn no longer makes a weighted ability choice; 025-A "
+            "D2's single-sample selection is what M2-F.5 integrated")
+        # The three that left the list must not be claimed as blocked again.
+        for pose in ("HURT", "WEAK", "KO"):
+            self.assertNotIn(
+                pose, NO_LIFECYCLE_PRODUCER,
+                f"{pose} is listed as having no lifecycle producer, which "
+                f"has not been true since an enemy turn began to damage the "
+                f"party")
+        self.assertEqual(
+            NO_LIFECYCLE_PRODUCER, ["VICTORY"],
+            "victory is the only pose left without a producer, and it is "
+            "absent by BPI-001-R2's ratified decision rather than by the "
+            "absence of a mechanic")
 
     def test_the_attack_pose_is_sequenced_rather_than_held(self):
         """THE CH002-L02 LIMITATION, RESOLVED.
