@@ -144,8 +144,17 @@ CONTROLS = {
         [Check("tool", "resolver_f18_queue_contention.py")],
         [unit("test_damage_is_applied_exactly_once_per_entry")],
     ),
+    # **THE ONE CONTROL THAT STILL BUILDS THE FIXTURE, AND ITS ORACLE SAYS
+    # WHY.** `EmulatedResolverCost` is deliberately not about the production
+    # configuration: every authorized action is ZERO-COST there, so dropping
+    # the `act_cost_paid` test changes no HP and no oracle can see it. The
+    # fixture defines RESOLVER_TEST_HOOKS, under which `commit` reads an HP
+    # cost from overlay-ledger spare. Retargeting this one at `world` with
+    # the rest made it skip -- "run `make resolver-fixture` first" -- and a
+    # skip reads as zero failures, which reads as NOT DISCRIMINATING. The
+    # target must follow the ORACLE's artifact, not the module's home.
     "costtwice": (
-        "break_resolve_cost_twice.py", "world",
+        "break_resolve_cost_twice.py", "resolver-fixture",
         [unit("test_the_cost_is_paid_exactly_once")],
         [unit("test_damage_is_applied_exactly_once_per_entry")],
     ),

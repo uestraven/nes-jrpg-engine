@@ -135,7 +135,17 @@ print()
 ok = (forced and label in known and not partial
       and s.u8("wtext_bad") == bad0
       and after_row != before_row)
-print(f"  VERDICT: {'CONTENTION IS HANDLED AND THE OUTCOME IS PUBLISHED' if ok else 'SEE ABOVE'}")
+# **THIS PRINTED `SEE ABOVE` AND EXITED 0 WHATEVER IT MEASURED, SO THE ONE
+# CONTROL THAT NAMES IT COULD NEVER DISCRIMINATE.**
+# `break_resolve_no_message_retry.py`'s own docstring says this tool "must
+# fail with this applied"; `run_tool` decides that from a line beginning
+# `FAIL` and a non-zero exit, and it had neither. The measurement was right
+# all along -- the numbers above distinguish the builds perfectly -- and a
+# reader had to interpret them, which is exactly what an oracle is for.
+print(f"  VERDICT: {'PASS -- CONTENTION IS HANDLED AND THE OUTCOME IS PUBLISHED' if ok else 'FAIL -- the outcome was not published through contention'}")
 if not forced:
     print("           (no refusal was forced -- the measurement verified "
           "NOTHING about the handling)")
+# A run that forced no refusal verified nothing and must not report success:
+# the same rule as a control key that selects no tests.
+sys.exit(0 if ok else 1)
