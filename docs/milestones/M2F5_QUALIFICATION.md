@@ -15,7 +15,7 @@ check did not fire, the reason is measured rather than assumed.
 | | |
 |---|---|
 | ROM | `build/jrpg-engine-demo.nes` |
-| SHA-256 | `c9d4ea7ef72dfb11764f4270566875b2bdfbce9f4189cb84f3b7fad141afcc93` |
+| SHA-256 | `45fd28782bfc5b1c79c9cec7a9d14e56f3470fb381c56bf27b42c91c3ba10863` |
 | determinism | a complete second build is **byte-identical** — `make world-validate`, nes/prg/chr all identical |
 | branch | `m2f5-functional-abilities-status` |
 
@@ -57,7 +57,7 @@ ceiling is 025-B's accepted escalation.
 
 | Bank | Holds | Ceiling | Spare |
 |---|---|---|---|
-| 4 (BANK04) | **3,716** | 3,720 | 4 |
+| 4 (BANK04) | **3,720** | 3,720 | **0 — the ceiling and the occupancy are the same number** |
 | 5 (BANK05) | **4,841** | 4,850 | 9 |
 | 6 (BTRES) | **3,731** | 4,100 | 369 |
 | 62 (WORLD + WORLDRO) | 6,879 | — | unchanged |
@@ -137,7 +137,28 @@ would have had to be re-derived rather than merely re-measured.
 
 ### 5.1 The gate
 
-<!--GATE-->
+`make test-parallel`, on the final artifact:
+
+| | |
+|---|---|
+| verdict | **PASS** |
+| passed | **1,533** |
+| failed / errored | **0 / 0** |
+| **skipped** | **0** |
+| wall clock | 2,403 s, four workers |
+| ROM before / after | `45fd2878…` / `45fd2878…`, unchanged |
+
+Inventory reconciled as set algebra — missing, duplicated and unexpected are
+each fatal, because a count alone would pass while running one test twice and
+omitting another.
+
+**THIS IS THE FOURTH GATE RUN OF 025-E AND THE THIRD WAS NOT CLEAN.** The
+first two passed at 1,531 and 1,533 on earlier artifacts; the third reported
+**1,532 of 1,533**, with
+`EmulatedOverlayBattleSideWrites.test_the_whole_range_holds_the_pattern_the_probe_reports`
+failing on `[230] != []`. That failure is retained rather than erased: §8
+records what it found, and the figure above is the run that followed the
+correction.
 
 ### 5.2 What is new in the inventory
 
@@ -157,7 +178,22 @@ DISCRIMINATING.
 
 ## 6. Independent emulation
 
-<!--MESEN-->
+`make mesen-qualify`, Mesen 2.1.1 in its container, on the final artifact:
+
+| | |
+|---|---|
+| items | **54** |
+| checks | **3,657** |
+| items failed | **0** |
+
+Per battle item: `world-battle` 183 checks, `world-battle-poses` 35,
+`world-battle-anim` 17, `world-combat` 894, **`world-abilities` 91**,
+`overlay-fixture` 205 — all 0 failed.
+
+**TWO EARLIER SWEEPS FAILED AND BOTH FAILURES ARE RESULTS.** The first
+reported `world-battle` and `world-combat` failing with seven assertions; the
+second reported `overlay-fixture` failing with one. §8 records what each
+found.
 
 ### 6.1 The first Mesen item about a mechanic
 
@@ -184,7 +220,30 @@ unmodified gameplay.
 Thirteen, in `tools/run_abil_controls.py`. **Three reintroduce defects that
 were real.**
 
-<!--CONTROLS-->
+`python3 -I tools/run_abil_controls.py`, on the final revision: **13
+controls, 12 DISCRIMINATING, 1 MASKED, 0 NOT PROVEN.**
+
+| Control | Defect reintroduced | Verdict |
+|---|---|---|
+| `abilcostentry` | the cost deducted per ENTRY | **MASKED** — §7.1 |
+| `abilunafford` | an unaffordable ability commits | DISCRIMINATING |
+| `abilhealrevive` | a heal revives — TWO-SITE | DISCRIMINATING |
+| `abilcleansebyte` | a cleanse clears the shared byte whole | DISCRIMINATING |
+| `abilmagicrows` | magic takes the melee pipeline | DISCRIMINATING |
+| `abilskillrest` | a physical skill resolves as restorative — **was real** | DISCRIMINATING |
+| `statuspoislethal` | Poison can kill | DISCRIMINATING |
+| `statustickrate` | durations tick twice per round | DISCRIMINATING |
+| `statuspoisorder` | Poison charged before the tick | DISCRIMINATING |
+| `statussilenceall` | Silence gates every kind | DISCRIMINATING |
+| `statusblindfloor` | Blind applied after the floor | DISCRIMINATING |
+| `aiorder` | the behaviour lists in the wrong order — **was real** | DISCRIMINATING |
+| `aiactor` | the actor cached where `range_reject` writes — **was real** | DISCRIMINATING |
+
+`HostNegativeControlAnchors` and `HostPythonDriverControlAnchors` both pass:
+every patch applies to the current sources and every key names a class or
+method that exists. The driver's parser now joins implicitly concatenated
+string literals, which is what lets a key be a full method name rather than an
+abbreviation the existence check would reject.
 
 ### 7.1 One control is MASKED, and the summary says so
 
@@ -212,7 +271,7 @@ defect.
 
 ## 8. Defects found, and what found each one
 
-**Eight, and not one was found by reading the code.**
+**NINE, AND NOT ONE WAS FOUND BY READING THE CODE.**
 
 | # | Defect | Found by |
 |---|---|---|
@@ -224,9 +283,41 @@ defect.
 | 6 | the status panel's MP field having no producer at all | the `world-abilities` Mesen item, decoding the field from the nametable |
 | 7 | `act_ability` surviving retirement as a per-action latch | `world-combat`'s settled-scene invariant |
 | 8 | the targeting cursor agreeing with the authored mode only by accident — a group ability entered all-target and SELECT narrowed the cursor while the resolver still struck every foe | the targeting tests, once they derived the row instead of naming it |
+| 9 | the MP refresh's countdown reaching `wtext_cursor` unvalidated, so a corrupted `q_pending` became a text row far outside the nametable | the **corrupted-overlay fixture**: 153 counted caller bugs in `wtext_bad` against a required zero |
 
 Defects 1, 2 and 5 are preserved as negative controls, because each is a case
 where every legality oracle passed and only one specific oracle saw the fault.
+
+**DEFECT 9 IS THE SECOND THING IN THIS MILESTONE THAT ONLY AN INDEPENDENT
+CHECK COULD SEE**, after defect 6. The production engine only ever stores
+`PTY_MAX` in that byte, so the value cannot be out of range in the shipped
+build — which is exactly the kind of cannot-happen a corrupted-overlay fixture
+exists to disbelieve. It is REFUSED rather than masked: `and #3` would map any
+byte into the slot space and accept a corrupt countdown silently.
+
+**AND ONE WASTED RUN IS RECORDED WITH IT.** `make world` does not rebuild
+`build/jrpg-overlay-fixture.nes`, so the first re-run after the correction
+reported the same 153 against a stale ROM. `make overlay-fixture` builds it
+and `make all` builds all six; a fixture result read without rebuilding the
+fixture is a measurement of the previous build.
+
+---
+
+## 8a. Three qualification runs failed first, and the failures are retained
+
+025-E did not pass on its first attempt at any of the three expensive gates,
+and compressing that into the clean figures above would misrepresent what the
+evidence cost.
+
+| Gate | First result | What it found |
+|---|---|---|
+| `make test-parallel` | 1,531 PASS, then 1,533 PASS, then **1,532 of 1,533** | the overlay probe's independent sample reading a byte the engine now writes every frame |
+| `make mesen-qualify` | **2 items failed, 7 assertions** | one real state-hygiene gap (`act_ability`), one classification (`q_pending`), five positional premises in `world-battle` |
+| `make mesen-qualify` (second) | **1 item failed, 1 assertion** | defect 9, the unvalidated countdown |
+| `run_abil_controls.py` | **8 of 13 discriminating** | one defect in this qualification's own oracle, two masked checks, one test that could not reach its window, one control naming an unreliable consequence |
+
+Every one of those is dispositioned above or in the commit history. None was
+removed from the record.
 
 ---
 
