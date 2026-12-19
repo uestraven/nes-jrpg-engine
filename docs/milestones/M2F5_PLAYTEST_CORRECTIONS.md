@@ -249,4 +249,110 @@ otherwise have advertised a mechanic that cannot be used.
 
 ## 6. Qualification evidence
 
-See §7. Figures are filled in from executed runs only.
+Every figure below is from an executed run whose result was observed.
+
+| item | result |
+|---|---|
+| parallel gate | **1,536 / 1,536, zero skips**, inventory reconciled, 2,175 s wall, efficiency 0.86 |
+| production ROM | `3954e0921a997cf80c8727e199e0c47549a30aef9a4caf4cfb1aedfc87d18686`, unchanged across the gate run |
+| determinism | `make world-validate` — nes, prg and chr all **byte-identical** on a complete second build |
+| Mesen suite | **54 items, 3,658 checks, 0 items failed** |
+| water vblank | **1,308 rendering-enabled writes, 0 outside vblank**, per workload 113 / 113 / 115 / **109** — minimum **109, unchanged** |
+| Celestina game ROM | `aace7f1c18a47a396a8c0f0073e1e59bb4a9ee49366545d6f029d7f95d341712` |
+| game regression | **65 / 65** |
+| host tier | **523 / 523** (`test_host_world`) |
+
+The water figure is a **sampled minimum, not an allowance**, and it did not
+move: bank 4 and bank 5 are switchable, and that measurement tracks banks 62
+and 63, which these corrections do not touch.
+
+### 6.1 Negative controls
+
+Two new, one per correction, and **both leave every damage oracle passing** —
+which is the point, since the finding forbids touching damage calculation.
+
+| control | verdict | what it breaks |
+|---|---|---|
+| `presonevictim` | **DISCRIMINATING** | the painter considers only the struck set's lowest member — one creature of four animates |
+| `uicostsuffix` | **DISCRIMINATING** | `bt_menu_cost` returns before writing any cost — the state stays correct and the screen goes silent |
+
+**The first target of `presonevictim` was wrong and the measurement is the
+result.** Making `do_apply` overwrite the struck set instead of accumulating
+into it does **not** reproduce the finding: entries resolve on separate
+frames, so successive overwrites still name each victim in turn and the
+painter visits every one — measured, `bt_ehit` seen as `0b1111` and 4 of 4
+reacting. So the single byte was never the whole cause; the producer reading
+`act_target`, which names one target for a four-entry action, was.
+
+**And that control then found the group oracle vacuous.** Its window is over
+a hundred frames, long enough for an enemy to take its own turn, and the
+attack cadence blanks the acting creature three times — so counting every
+non-`C` frame had marked every enemy absent at some point and the struck
+set's size made no difference. The oracle now counts an absence only while
+`anm_kind == 1` and the timer is above `BT_HURT_HIDE`, which is the
+reaction's own absence and nothing else's.
+
+### 6.2 The two re-anchored inherited controls
+
+| control | verdict |
+|---|---|
+| `doubleapply` (resolver) | **DISCRIMINATING** — re-anchored on the `hp_path:` label, because the struck-set accumulation now sits between the call and the jump |
+| `enemynorestore` (M2-F.4) | **DISCRIMINATING** — re-anchored on the hidden-set test, which is the branch that now reaches the repaint pass |
+
+### 6.3 The resolver control driver could only ever report BUILD FAILED
+
+Found while re-running the first of those two. **Three defects stacked, and
+each hid the one under it**, so none of that driver's eleven controls had
+ever reported anything.
+
+1. `sh` returns `(returncode, text)` and this driver alone tested
+   `built != 0` — a tuple is never `== 0`, so every control printed
+   `BUILD FAILED` over a build that had in fact succeeded. The other three
+   drivers normalise the tuple on the line after the call.
+2. With that corrected, every control built `resolver-fixture` while its
+   oracles load `build/jrpg-engine-demo.nes`, which that target never
+   produces — so every selected test **skipped**, `Ran 1 test` satisfied the
+   stale-key guard, and zero failures read as NOT DISCRIMINATING. M2-F.3
+   adopted `combat_resolve.s` into `WORLD_OWN`, so the target is `world`:
+   the same retirement `abil-feasibility` already took. **`costtwice` is the
+   exception** and stays on the fixture, because its oracle is deliberately
+   not about the production configuration.
+3. A `tool` check went through `run_unit`, which passes `-p None`: the sweep
+   **aborted** at `nomessageretry` with a `TypeError` and every control after
+   it never ran. A crash mid-sweep is not a verdict.
+
+The first sweep that could report anything gave **10 of 11 discriminating**.
+The remaining two were then resolved:
+
+* `unsupportedasattack` — the patched fall-through lands in `k_attack`,
+  whose own target bound refused the request on whatever `act_target`
+  happened to hold. The inert-command test now publishes a **valid** target,
+  which leaves its claim unchanged and makes it stricter: an inert command
+  resolves nothing even with a good target sitting there. **DISCRIMINATING.**
+* `nomessageretry` — `resolver_f18_queue_contention.py` printed
+  `VERDICT: SEE ABOVE` and exited 0 whatever it measured, while the control's
+  own docstring said the tool "must fail with this applied". It now reports
+  PASS or FAIL and exits accordingly — **and the verdict line had to start at
+  column 0**, because `run_tool` matches `^FAIL` and an indented FAIL is a
+  verdict no driver can parse. **DISCRIMINATING.**
+* `costtwice` — **MASKED**, and the mask is measured: the patch removes the
+  `act_cost_paid` test inside the payment and `commit` has no second route to
+  it, so the injected HP cost of 5 still costs exactly 5. The `abil_pay`
+  shape M2-F.5 already recorded. Retained, not deleted.
+
+**Resolver set: 10 discriminating, 1 masked, 1 previously retired.**
+
+---
+
+## 7. What a reader should not conclude
+
+* **Reactions are sequential, not simultaneous.** All four struck enemies are
+  visibly absent inside the reaction window; they are not blanked on the same
+  frame, and for the COLOSSUS they could not be.
+* **The water margin did not move and that is not a guarantee.** It is a
+  sampled minimum of 109 cycles and must be re-measured after any change that
+  moves bank 62 or 63 code.
+* **The limited-use seeding is a correction, not a new mechanic.** No balance
+  parameter changed; the authored allowance was simply never loaded.
+* **The menu column now consumes the whole 84-byte budget.** Any future
+  per-frame VRAM producer in a menu frame will have a row refused whole.
