@@ -993,6 +993,73 @@ class EmulatedBattleInterface(_Battle):
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["MENU"],
                          "B did not cancel the submenu")
 
+    def test_every_ability_row_shows_its_authored_resource_cost(self):
+        """F5-UI-001, READ FROM THE NAMETABLE.
+
+        **A VISIBLE INDICATOR NEEDS A VISIBLE ORACLE** -- `BT_F_CURSOR` was
+        defined, set on every cursor move, consumed by nothing, and three
+        tests that read the variable passed while no cursor was drawn at all.
+        The cost suffix is exactly that kind of thing: `bt_menu_cost` could
+        stage nothing and `bt_abil_ckind` would still be perfectly correct.
+
+        The expectation is DERIVED from the generated tables, not written
+        out, so a renamed or recosted ability moves both sides at once. A
+        limited-use ability shows what is LEFT, from `cb_limit`, because a
+        figure that did not count down would tell the player a spent ability
+        is still available.
+        """
+        s = self.s
+        s.enter_battle()
+        s.wait_for_a_turn()
+        s.chord(support.BUTTON_DOWN)                 # MAGIC
+        s.chord(support.BUTTON_A)
+        self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["SUBMENU"],
+                         "the ability list did not open")
+
+        t = support.ability_tables()
+        actor = s.u8("act_actor")
+        self.assertNotEqual(actor, 0xFF, "no actor owns the turn")
+        cid = s.u8("pty_id", actor)
+        self.assertLess(cid, len(t["char"]),
+                        "the acting member resolves to no roster character")
+        rows = t["char"][cid]
+
+        def suffix(row):
+            """-> the three characters the row must show."""
+            aid = rows[row]
+            if aid == support.AB_EMPTY:
+                return "   "
+            k = t["ckind"][aid]
+            if k == support.CK_MP:
+                return f"{t['camt'][aid]}MP"
+            if k == support.CK_HP:
+                return f"{t['camt'][aid]}HP"
+            if k == support.CK_LIMITED:
+                nib = s.u8("cb_limit", actor)
+                left = (nib >> 4) if t["cslot"][aid] else (nib & 0x0F)
+                return f"X{left} "
+            return "   "
+
+        seen, want = [], []
+        for row in range(support.BT_SUB_COUNT):
+            r = support.BT_UI_ROW + 1 + row
+            c0 = support.BT_MENU_COL + support.BT_MENU_LABEL
+            got = "".join(
+                support.wtext_decode(
+                    s.nes.ppu.vram_read(0x2000 + r * 32 + c0 + i))
+                for i in range(support.BT_MENU_COST))
+            seen.append(got)
+            want.append(suffix(row))
+        self.assertEqual(seen, want,
+                         f"the ability rows show {seen} and the authored "
+                         f"costs are {want}")
+        # **AND AT LEAST ONE MUST BE NON-BLANK**, or a build whose suffix
+        # writer does nothing passes against an all-free list.
+        self.assertTrue(
+            any(x.strip() for x in want),
+            "this character's list is entirely free-cost, so the test "
+            "verifies nothing; pick a character with a priced ability")
+
     def test_attack_goes_straight_to_target_selection(self):
         s = self.s
         s.enter_battle()

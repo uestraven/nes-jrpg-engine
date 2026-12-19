@@ -596,6 +596,21 @@ def wtext_tile(ch):
     return WTEXT_TILE_BASE + (c - WTEXT_FIRST_CHAR)
 
 
+def wtext_decode(tile):
+    """THE INVERSE of `wtext_tile`, for reading text OUT of the nametable.
+
+    A tile outside the font's range decodes to `.` rather than raising, so a
+    caller comparing a whole field sees WHERE it went wrong instead of only
+    that it did. The alternate (highlight) glyph set decodes to the same
+    character, because it is the same artwork plane-swapped.
+    """
+    if WTEXT_TILE_ALT_BASE <= tile < WTEXT_TILE_ALT_BASE + 63:
+        tile = tile - WTEXT_TILE_ALT_BASE + WTEXT_TILE_BASE
+    if not WTEXT_TILE_BASE <= tile < WTEXT_TILE_BASE + 63:
+        return "."
+    return chr(WTEXT_FIRST_CHAR + tile - WTEXT_TILE_BASE)
+
+
 def wtext_expected(text):
     return [wtext_tile(ch) for ch in text]
 
@@ -1165,6 +1180,7 @@ def battle_enemy_states(session, scene, env_tiles, ranges, env, form):
                    "?" if "?" in seen else "~")
     return out
 BT_SEP_ROW, BT_MSG_ROW, BT_UI_ROW = 18, 19, 22
+BT_SUB_COUNT = 4                 # mirrors world.inc
 BT_CMD_COL, BT_STATUS_COL = 1, 15
 #: 16 x 24, six native sprites -- the approved battle character size.
 BT_SPRITE_W, BT_SPRITE_H, BT_SPRITE_TILES = 16, 24, 6

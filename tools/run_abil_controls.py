@@ -179,6 +179,28 @@ CONTROLS = {
 
     # ---- EA01 / EA02: a behaviour list is indexed by cb_ai ----
     # A DEFECT THAT WAS REAL. Every legality oracle passes on it.
+    # ---- 025-F: the two Executive playtest corrections ----
+    # **THE DAMAGE ORACLES PASS ON BOTH OF THESE**, which is the whole
+    # reason they exist. `presonevictim` leaves every magnitude, cost and
+    # turn correct and breaks only which victims the presentation can name;
+    # `uicostsuffix` leaves every variable correct and breaks only what is
+    # on the screen. Each must-pass half names an oracle the defect cannot
+    # reach, so a key that fires there would say the patch is too broad.
+    "presonevictim": (
+        "break_pres_single_victim.py", "world",
+        [Check("unit", "test_every_enemy_a_group_ability_damages_also_reacts",
+               "test_emulated_enemy_ai.py")],
+        [resolver("test_damage_is_applied_exactly_once_per_entry"),
+         combat("EmulatedCombatInitialization")]),
+
+    "uicostsuffix": (
+        "break_ui_cost_suffix.py", "world",
+        [Check("unit", "test_every_ability_row_shows_its_authored_resource_cost",
+               "test_emulated_battle.py")],
+        [Check("unit", "test_magic_opens_a_submenu_and_b_cancels_it",
+               "test_emulated_battle.py"),
+         ab("test_an_mp_cost_is_deducted_exactly_once_for_a_multi_hit_ability")]),
+
     "aiorder": (
         "break_ai_behaviour_order.py", "world",
         [ab("test_an_enemy_does_use_an_ability_and_not_only_the_fallback")],
