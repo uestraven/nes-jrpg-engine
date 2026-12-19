@@ -34,7 +34,7 @@ import support
 LIVE, ALIVE, DEFEND, ACTED = 0x01, 0x04, 0x08, 0x10
 AF_MISSED, AF_CRITICAL, AF_APPLIED = 0x01, 0x02, 0x10
 ACT_STAGE_IDLE, ACT_STAGE_REQ, ACT_STAGE_READY, ACT_STAGE_PLAY = 0, 1, 6, 7
-CB_MAX, CB_EMPTY = 8, 0xFF
+CB_MAX, CB_EMPTY, CB_ENEMY_BASE = 8, 0xFF, 4
 BT_CMD_DEFEND, BT_CMD_ITEM, BT_CMD_FLEE = 3, 4, 5
 BT_PHASE_MENU, BT_PHASE_ANIM = 2, 5
 
@@ -187,6 +187,20 @@ class EmulatedResolverEligibility(_Resolver):
                 before = [self.hp(s, i) for i in range(4, CB_MAX)]
                 rng0 = s.u8("rng_calls")
                 s.nes.ram[s.addr("act_kind") & 0x07FF] = kind
+                # **A VALID TARGET IS PUBLISHED TOO, AND THAT IS WHAT MADE
+                # `break_resolve_unsupported_as_attack` DISCRIMINATING.**
+                # The inert arm does not read `act_target`, so this changes
+                # nothing about the claim -- an inert command must resolve
+                # nothing -- and it makes the claim STRICTER: nothing
+                # resolves even when a perfectly good target is sitting
+                # there. Without it the control's defect was injected and
+                # then masked: with `jmp k_inert` removed, ITEM and FLEE
+                # fall into `k_attack`, whose own `cmp #CB_MAX` and
+                # present-and-alive tests refused the request on whatever
+                # `act_target` happened to hold, so the control reported
+                # NOT DISCRIMINATING while both the engine and the oracle
+                # were correct. Defence in depth hid the fall-through.
+                s.nes.ram[s.addr("act_target") & 0x07FF] = CB_ENEMY_BASE
                 s.nes.ram[s.addr("act_stage") & 0x07FF] = ACT_STAGE_REQ
                 for _ in range(90):
                     s.nes.run_frames(1)

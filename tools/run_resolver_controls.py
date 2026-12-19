@@ -65,54 +65,71 @@ def combat(key):
 #
 # THE MUST-PASS HALF IS AS LOAD BEARING AS THE MUST-FAIL HALF. A control that
 # broke everything would prove only that the suite notices a broken build.
+# **EVERY CONTROL BUILDS `world`, NOT `resolver-fixture`, AND THAT IS THE
+# `abil-feasibility` RETIREMENT APPLIED HERE.** M2-F.3 adopted
+# `combat_resolve.s` into `WORLD_OWN` and removed every
+# `.ifdef ::RESOLVER_FEASIBILITY` gate, so the resolver IS the production
+# ROM -- but the controls still built the isolated fixture while their
+# oracles load `build/jrpg-engine-demo.nes`. The fixture build never
+# produces that artifact, so every selected test SKIPPED:
+#
+#     skipped 'run `make world` first; missing: .../jrpg-engine-demo.nes'
+#
+# `Ran 1 test` satisfied the stale-key guard and zero failures was read as
+# "no assertion failure -- NOT DISCRIMINATING". So the whole driver reported
+# a correct implementation as an unproven control -- had it reported
+# anything at all, which it could not: `sh` returns `(returncode, text)` and
+# `built != 0` is true for every tuple, so the first thing it printed was
+# always `BUILD FAILED`. Two defects stacked, and the outer one hid the
+# inner one.
 CONTROLS = {
     "rawtarget": (
-        "break_resolve_raw_target.py", "resolver-fixture",
+        "break_resolve_raw_target.py", "world",
         [unit("test_the_published_target_is_translated_to_a_combatant_slot")],
         [battle("EmulatedBattleInterface")],
     ),
     "doubleapply": (
-        "break_resolve_double_apply.py", "resolver-fixture",
+        "break_resolve_double_apply.py", "world",
         [unit("test_damage_is_applied_exactly_once_per_entry")],
         [combat("EmulatedCombatInitialization")],
     ),
     "missapplies": (
-        "break_resolve_miss_applies.py", "resolver-fixture",
+        "break_resolve_miss_applies.py", "world",
         [unit("test_a_miss_changes_no_hp")],
         [unit("test_damage_is_applied_exactly_once_per_entry")],
     ),
     "noselectrelease": (
-        "break_resolve_no_select_release.py", "resolver-fixture",
+        "break_resolve_no_select_release.py", "world",
         [unit("test_retirement_requires_the_select_release")],
         [combat("EmulatedCombatInitialization")],
     ),
     "noeligibility": (
-        "break_resolve_no_eligibility.py", "resolver-fixture",
+        "break_resolve_no_eligibility.py", "world",
         [unit("test_an_acted_actor_cannot_commit")],
         [unit("test_damage_is_applied_exactly_once_per_entry")],
     ),
     "playbackearly": (
-        "break_resolve_playback_early.py", "resolver-fixture",
+        "break_resolve_playback_early.py", "world",
         [unit("test_playback_begins_only_after_the_resolution_applied")],
         [combat("EmulatedCombatInitialization")],
     ),
     "duplicaterequest": (
-        "break_resolve_duplicate_request.py", "resolver-fixture",
+        "break_resolve_duplicate_request.py", "world",
         [unit("test_a_duplicate_request_does_not_restart_the_action")],
         [combat("EmulatedCombatInitialization")],
     ),
     "noviability": (
-        "break_resolve_no_viability.py", "resolver-fixture",
+        "break_resolve_no_viability.py", "world",
         [unit("test_no_actionable_actor_while_a_side_is_exhausted")],
         [combat("EmulatedCombatInitialization")],
     ),
     "defendlateexpiry": (
-        "break_resolve_defend_late_expiry.py", "resolver-fixture",
+        "break_resolve_defend_late_expiry.py", "world",
         [unit("test_defend_expires_when_the_turn_is_reached")],
         [combat("EmulatedCombatInitialization")],
     ),
     "unsupportedasattack": (
-        "break_resolve_unsupported_as_attack.py", "resolver-fixture",
+        "break_resolve_unsupported_as_attack.py", "world",
         [unit("test_an_unsupported_command_resolves_nothing")],
         [battle("EmulatedBattleInterface")],
     ),
@@ -128,7 +145,7 @@ CONTROLS = {
         [unit("test_damage_is_applied_exactly_once_per_entry")],
     ),
     "costtwice": (
-        "break_resolve_cost_twice.py", "resolver-fixture",
+        "break_resolve_cost_twice.py", "world",
         [unit("test_the_cost_is_paid_exactly_once")],
         [unit("test_damage_is_applied_exactly_once_per_entry")],
     ),
@@ -177,6 +194,17 @@ def main():
         log = OUT / f"{name}.build.log"
         built = sh(["bash", str(REPO / "tools" / "isolated_build.sh"), rev,
                     str(wt), f"tools/{patch}", target], log=log)
+        # **`sh` RETURNS `(returncode, text)` AND A TUPLE IS NEVER `== 0`, SO
+        # THIS DRIVER REPORTED `BUILD FAILED` FOR EVERY CONTROL, ALWAYS.**
+        # The build succeeded every time -- the log ends with the fixture's
+        # own sha256 and "the repository's own build/ directory was NOT
+        # touched" -- and the driver then printed BUILD FAILED and NOT PROVEN
+        # over the top of it. The other three drivers already normalise the
+        # tuple on the line after the call; this one did not, which is the
+        # `HostPythonDriverControlAnchors` lesson again: the anchors were
+        # checked and the DRIVER's own arithmetic was not. A control sweep
+        # that cannot report anything but failure verifies nothing.
+        built = built[0] if isinstance(built, tuple) else built
         if built != 0:
             print(f"  BUILD FAILED -- see {log}")
             results[name] = (False, "build failed")
@@ -184,7 +212,30 @@ def main():
         verdicts = []
         for c, expect_fail in ([(c, True) for c in must_fail]
                                + [(c, False) for c in must_pass]):
-            r = run_unit(wt, c, OUT / f"{name}.{c.spec}.log")
+            log_c = OUT / f"{name}.{c.spec}.log"
+            # **A `tool` CHECK MUST NOT GO THROUGH `run_unit`, AND THIS ONE
+            # DID.** `Check("tool", ...)` carries no `pattern`, so
+            # `unittest discover -p None` raised
+            # `TypeError: expected str, bytes or os.PathLike object, not
+            # NoneType` and the sweep ABORTED at `nomessageretry` -- every
+            # control after it never ran at all. The overlay driver has
+            # dispatched on `kind` since 021-B; this one assumed every check
+            # was a unit selection. A crash mid-sweep is not a verdict.
+            if c.kind == "tool":
+                r = run_tool(wt, c, log_c)
+                ok = (r["rc"] != 0 and r["verdict_fail"]
+                      and not r["traceback"]) if expect_fail \
+                    else r["rc"] == 0
+                verdicts.append((ok, str(c),
+                                 ("the oracle reported FAIL" if ok else
+                                  ("the oracle CRASHED rather than failing"
+                                   if r["traceback"] else
+                                   "the oracle did not report FAIL -- NOT "
+                                   "DISCRIMINATING")) if expect_fail
+                                 else ("the oracle passed" if ok else
+                                       "the oracle FAILED -- too broad")))
+                continue
+            r = run_unit(wt, c, log_c)
             if r["ran"] == 0:
                 verdicts.append((False, str(c), "SELECTED NO TESTS -- STALE KEY"))
             elif expect_fail:
