@@ -62,10 +62,31 @@ class EmulatedOverlayBattleSideWrites(unittest.TestCase):
         self.assertEqual(magic, support.OVP_MAGIC)
         want = support.overlay_expected(index)
         got = s.overlay()
-        bad = [i for i in range(support.OVP_RESULT) if got[i] != want[i]]
+        # **THE SAMPLE IS TAKEN A FRAME LATER THAN THE PROBE'S OWN PASS, SO A
+        # BYTE THE ENGINE WRITES EVERY FRAME IS NOT A PROBE FAILURE.**
+        # `ovp_tick` writes and reads back to back with no engine code between
+        # them; this test re-derives the pattern and samples at a FRAME
+        # BOUNDARY, by which time `battle_frame` has run again. That was a
+        # distinction without a difference while the only engine write to the
+        # overlay outside the combat model was `cb_initialize`'s one-time
+        # zeroing.
+        #
+        # 025-C's MP refresh changed it: the outcome publication sets
+        # `q_pending` and `bt_update` decrements it on each of the next four
+        # frames, so the byte legitimately differs from the pattern.
+        # Measured on the first run after the change: `[230] != []`, one byte
+        # of 284.
+        #
+        # It is excluded BY SYMBOL and the other 283 stay strict -- naming the
+        # offset as a literal is how this exclusion would quietly come to
+        # cover the wrong byte.
+        engine_owned = {s.addr("q_pending") - s.addr("cbv_base")}
+        bad = [i for i in range(support.OVP_RESULT)
+               if got[i] != want[i] and i not in engine_owned]
         self.assertEqual(bad[:12], [],
                          f"{len(bad)} of {support.OVP_RESULT} bytes do not "
-                         f"hold pattern {index}")
+                         f"hold pattern {index} (excluding the engine-owned "
+                         f"{sorted(engine_owned)})")
 
     def test_the_first_and_last_overlay_bytes_are_covered(self):
         """§5 requires EXPLICIT coverage of the boundary bytes. They are the
