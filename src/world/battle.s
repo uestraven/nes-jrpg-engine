@@ -1581,6 +1581,23 @@ try_mp:
         sec
         sbc #1
         sta q_pending
+        ; **THE COUNTDOWN IS BOUNDED BEFORE IT BECOMES A ROW, AND THE OVERLAY
+        ; FIXTURE IS WHY.** `overlay_probe` writes $00, $FF, $AA, $55 and an
+        ; address-dependent pattern over all 288 overlay bytes every battle
+        ; frame, `q_pending` among them -- so the decremented value arrives as
+        ; 169 or 254 rather than 0..3. `bt_status_row` turned that into a text
+        ; row far outside the nametable and `wtext_cursor` refused it, exactly
+        ; as it should: measured **153 counted caller bugs** in `wtext_bad` on
+        ; the fixture, against a required zero.
+        ;
+        ; The production engine only ever stores `PTY_MAX` here, so the value
+        ; cannot be out of range in the shipped build -- which is precisely
+        ; the kind of "cannot happen" a corrupted-overlay fixture exists to
+        ; disbelieve. It is REFUSED rather than masked: `and #3` would map any
+        ; byte into the slot space and accept a corrupt countdown silently,
+        ; and CLAUDE.md records that a mask is not a bounds check.
+        cmp #PTY_MAX
+        bcs drawn
         sta tmp7                ; the slot this frame rewrites; `bt_status_row`
         tax                     ;   reads it there, and `wtext` never touches
         lda pty_id, x           ;   tmp7 -- it owns tmp0/tmp1 and cnt0/cnt1
