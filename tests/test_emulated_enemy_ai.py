@@ -922,16 +922,27 @@ class EmulatedEnemyArtwork(_Enemy):
         self.poke("bt_flags", 0, self.s.u8("bt_flags") | support.BT_F_ALL)
         self.poke("act_stage", 0, 1)                      # ACT_STAGE_REQ
 
+        # **AN ABSENCE ONLY COUNTS WHILE THE REACTION COUNTDOWN IS LIVE, AND
+        # COUNTING EVERY ABSENCE MADE THIS ORACLE VACUOUS.** The window is
+        # over a hundred frames, long enough for an enemy to take its own
+        # turn -- and the attack cadence blanks the ACTING creature three
+        # times. Measured with `break_pres_single_victim.py` applied: the
+        # test PASSED, because unrelated pulses had marked every enemy
+        # absent at some point and the struck set's size made no difference.
+        # Gating on `anm_kind == 1` and a timer above `BT_HURT_HIDE` is the
+        # reaction's own absence and nothing else's.
         blanked, armed, mask_seen = set(), False, 0
         for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES
                        + support.BT_HURT_FRAMES + 8):
             self.s.nes.run_frames(1)
             mask_seen |= self.s.u8("bt_ehit")
-            for i, st in enumerate(self.states()):
-                if st != "C":
-                    blanked.add(CB_ENEMY_BASE + i)
-            if self.s.u8("anm_kind") == 1 and self.s.u8("anm_timer"):
+            reacting = (self.s.u8("anm_kind") == 1
+                        and self.s.u8("anm_timer") > support.BT_HURT_HIDE)
+            if reacting:
                 armed = True
+                for i, st in enumerate(self.states()):
+                    if st != "C":
+                        blanked.add(CB_ENEMY_BASE + i)
             elif armed and not self.s.u8("bt_ehit"):
                 break
 

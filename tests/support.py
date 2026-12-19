@@ -814,6 +814,9 @@ BT_ADV_HALF = BT_ANIM_FRAMES // 2
 #: rather than the two it could find.
 BT_READ_FRAMES = 48
 BT_HURT_FRAMES = 20
+#: THE STRUCK ENEMY IS ABSENT WHILE `anm_timer` IS ABOVE THIS -- mirrors
+#: world.inc, and `HostBattleTimingMirror` pins every harness literal to it.
+BT_HURT_HIDE = 8
 #: The switchable bank the battle scene's code and its tables occupy, reached
 #: by one far call per frame. `bank_read` needs it to read `bt_adv_ramp`
 #: without mapping the bank in under the running ROM.
