@@ -144,26 +144,29 @@ CONTROLS = {
         [Check("tool", "resolver_f18_queue_contention.py")],
         [unit("test_damage_is_applied_exactly_once_per_entry")],
     ),
-    # **THE ONE CONTROL THAT STILL BUILDS THE FIXTURE, AND ITS ORACLE SAYS
-    # WHY.** `EmulatedResolverCost` is deliberately not about the production
-    # configuration: every authorized action is ZERO-COST there, so dropping
-    # the `act_cost_paid` test changes no HP and no oracle can see it. The
-    # fixture defines RESOLVER_TEST_HOOKS, under which `commit` reads an HP
-    # cost from overlay-ledger spare. Retargeting this one at `world` with
-    # the rest made it skip -- "run `make resolver-fixture` first" -- and a
-    # skip reads as zero failures, which reads as NOT DISCRIMINATING. The
-    # target must follow the ORACLE's artifact, not the module's home.
-    "costtwice": (
-        "break_resolve_cost_twice.py", "resolver-fixture",
-        [unit("test_the_cost_is_paid_exactly_once")],
-        [unit("test_damage_is_applied_exactly_once_per_entry")],
-    ),
 }
 
 #: RETIRED, NOT DELETED -- the same discipline 022-C.1 applied to the seven
 #: dispatcher controls. A control that quietly vanishes from a driver is
 #: indistinguishable from one nobody noticed was stale.
 RETIRED = {
+    "costtwice": (
+        "break_resolve_cost_twice.py",
+        "MASKED by `commit`'s own cost latch, and the mask is measured "
+        "rather than assumed. This is the `abil_pay` shape M2-F.5 already "
+        "recorded: the patch removes the `act_cost_paid` test inside the "
+        "payment, and `commit` does not reach the payment a second time for "
+        "one action -- so the cost is still paid exactly once and the "
+        "fixture's injected HP cost of 5 still leaves the payer down "
+        "exactly 5. Measured on the patched fixture build: "
+        "`test_the_cost_is_paid_exactly_once` RAN and PASSED, 1 of 1, with "
+        "the patch applied and verified present. Retained because the patch "
+        "still applies and must keep applying: if a future change gives "
+        "`commit` a second route to the payment, this entry is what says "
+        "the latch was once unreachable. The cost mechanism itself is "
+        "qualified by the must-pass half and by M2-F.5's own twelve "
+        "ability-cost controls.",
+    ),
     "nopresentationinvalidation": (
         "break_resolve_no_presentation_invalidation.py",
         "MASKED, and the mask is measured rather than assumed. The patch "

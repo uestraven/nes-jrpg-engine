@@ -146,6 +146,13 @@ print(f"  VERDICT: {'PASS -- CONTENTION IS HANDLED AND THE OUTCOME IS PUBLISHED'
 if not forced:
     print("           (no refusal was forced -- the measurement verified "
           "NOTHING about the handling)")
+# **AND THE VERDICT LINE MUST START AT COLUMN 0.** `run_tool` decides a
+# failure with `re.search(r"^FAIL", text, re.M)`, so the indented
+# `  VERDICT: FAIL -- ...` above matched nothing and the driver still
+# reported "the oracle did not report FAIL". Measured: the tool printed FAIL
+# on the patched build and the control was still NOT DISCRIMINATING. A
+# verdict a driver cannot parse is a verdict nobody reads.
+print("PASS" if ok else "FAIL")
 # A run that forced no refusal verified nothing and must not report success:
 # the same rule as a control key that selects no tests.
 sys.exit(0 if ok else 1)
