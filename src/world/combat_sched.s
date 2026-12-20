@@ -691,6 +691,9 @@ store:  sta cb_init, x
 ; explicitly rather than by inheriting whatever segment happened to be open.
         .segment "BANK05"
         .export xorshift32_c, range_reject
+;: **CLOBBERS X.** The `<< 23` term shifts with `ldx #7` / `dex` / `bne`, so
+;: it returns X = 0. Nothing in the generator needs X, but two callers of
+;: `range_reject` did -- see that routine's header for what it cost.
 .proc xorshift32_c
         ; t = x << 8  -- a pure reindex, no bit shifts at all
         lda rng_state + 2
@@ -760,6 +763,24 @@ store:  sta cb_init, x
 ; acceptance with the value in A; C CLEAR when the slice's retry budget was
 ; exhausted, which the caller RESUMES later and which is unbiased because the
 ; generator state has simply advanced and nothing was discarded.
+;
+; **IT CLOBBERS X AND Y AS WELL AS `cmb_a + 6`, `cmb_a + 7` AND
+; `cmb_prod + 2`.** Y is the retry budget here; X belongs to `xorshift32_c`,
+; which ends with `ldx #7` and a `dex`/`bne` loop and therefore returns X = 0,
+; and to `reduce`, which uses it as a shift counter and leaves it at $FF. The
+; scratch bytes have been documented since the `ai_choose` defect; **the
+; REGISTER clobber was not, and 026-D measured two production defects that
+; depended on X surviving**:
+;
+;   * `tseq_build`'s `random` arm called `ai_nth_eligible` with X = 0, so
+;     `tseq_side_base` read a PARTY actor and an ENEMY's `random` ability
+;     struck another enemy;
+;   * `status_apply` wrote `cb_st_*, x` after the roll, so every PROBABILISTIC
+;     status landed on combatant 0 rather than on the target.
+;
+; Both are corrected at their call sites and both are held by a negative
+; control. **A caller that needs X must reload or stash it.** `ai_choose`
+; already did; `do_crit` is safe because `damage` reloads X itself.
 ;
 ; **THRESHOLD 256 IS NOT REPRESENTABLE IN A BYTE, AND THE FIRST VERSION OF
 ; THIS ROUTINE REJECTED EVERY DRAW FOR THE THREE BOUNDS THAT NEED NO

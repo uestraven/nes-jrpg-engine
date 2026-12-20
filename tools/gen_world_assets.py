@@ -3371,6 +3371,113 @@ def validate_abilities(b: dict, chars: list) -> dict:
     return b
 
 
+def _validate_mark_placement(b: dict, root: pathlib.Path) -> dict:
+    """026-E: prove every Resonance sigil's placement AT COMPILE TIME.
+
+    **THE GEOMETRY IS FULLY DETERMINED HERE, SO THIS IS A PROOF RATHER THAN AN
+    OBSERVATION.** A party sigil sits at `(party_x - 8, party_y - 8)` and an
+    enemy's at the formation's own cursor position less 8 in y; both tables are
+    emitted from this file. A runtime check can only report the states it
+    happened to reach, which for eight simultaneous marks is a state no
+    authored content produces -- 026-B had to inject it. So the bound is
+    computed over EVERY combination the content can ever show, and the runtime
+    qualification confirms the computed figure rather than standing in for it.
+
+    Three things are refused:
+
+      * a sigil not wholly on screen. The NES does not display a sprite whose
+        y reaches 239, so the last usable row is 231.
+      * a sigil sharing an 8x8 box with its own combatant's selection cursor.
+        A marked combatant that is also the current target must show two
+        distinguishable indicators, not one over the other -- 020-E §4.3's
+        rule about an indicator sitting on the artwork, applied to indicators
+        sitting on each other.
+      * a per-scanline sprite count above the hardware's EIGHT, with every
+        combatant marked at once. The party contributes two sprites per
+        scanline by construction -- `validate_battle` already enforces the
+        28-pixel stagger against a 24-pixel sprite -- and each sigil
+        contributes one over its own eight scanlines.
+
+    -> {"peak": the worst per-scanline count, "at": the scanline}
+    """
+    where = root / "battle" / "resonance.marks"
+    SCREEN_W, LAST_ROW = 256, 231
+
+    # ---- every sigil the content can ever draw --------------------------
+    sig = []                                   # (label, x, y)
+    for slot, y in enumerate(b["party_y"]):
+        back = slot in b.get("party_back_row", [])
+        x = b["party_back_x"] if back else b["party_front_x"]
+        sig.append((f"party slot {slot}", x - 8, y - 8))
+    per_form = []
+    for f in b["formations"]:
+        this = []
+        for n, m in enumerate(f["members"]):
+            e = m["_enemy"]
+            cx = m["col"] * 8 + e["_w"] * 8
+            cy = m["row"] * 8 + e["_h"] * 4 - 4
+            this.append((f"{f['name']} enemy {n}", cx, cy - 8, cy))
+        per_form.append(this)
+        sig += [(lab, x, y) for lab, x, y, _c in this]
+
+    for lab, x, y in sig:
+        if not 0 <= x <= SCREEN_W - 8:
+            raise AssetError(
+                f"{where}: the Resonance sigil for {lab} would be drawn at "
+                f"x={x}, which is not wholly on screen")
+        if y < 0:
+            raise AssetError(
+                f"{where}: the Resonance sigil for {lab} would be drawn at "
+                f"y={y}, above the top of the screen. A sigil sits EIGHT "
+                f"PIXELS ABOVE its combatant, so this is the party arm's "
+                f"reachable bound -- a member too high, not too low")
+        if y > LAST_ROW:
+            raise AssetError(
+                f"{where}: the Resonance sigil for {lab} would be drawn at "
+                f"y={y}; the NES does not display a sprite whose y reaches "
+                f"239, so the last usable row is {LAST_ROW}")
+
+    for this in per_form:
+        for lab, x, y, cy in this:
+            if y == cy:
+                raise AssetError(
+                    f"{where}: {lab}'s sigil and its selection cursor would "
+                    f"share one 8x8 box at y={y}; a marked combatant that is "
+                    f"also the current target must show two distinguishable "
+                    f"indicators")
+
+    # ---- the per-scanline bound, over every formation -------------------
+    # A sprite at OAM y occupies scanlines y+1 .. y+8. A party member is
+    # 16x24, which is two sprites wide and therefore TWO per scanline over its
+    # own 24 rows; `validate_battle`'s stagger check is what keeps that from
+    # becoming four.
+    peak, at, worst_form = 0, None, None
+    for i, this in enumerate(per_form):
+        rows = [0] * 262
+        for slot, y in enumerate(b["party_y"]):
+            for sl in range(y + 1, y + 1 + BT_SPRITE_H):
+                rows[sl] += 2
+        for _lab, _x, y in [(l, x, yy) for l, x, yy in sig
+                            if l.startswith("party")]:
+            for sl in range(y + 1, y + 9):
+                rows[sl] += 1
+        for _lab, _x, y, cy in this:
+            for sl in range(y + 1, y + 9):
+                rows[sl] += 1
+            for sl in range(cy + 1, cy + 9):        # the selection cursor
+                rows[sl] += 1
+        hi = max(rows)
+        if hi > peak:
+            peak, at, worst_form = hi, rows.index(hi), b["formations"][i]["name"]
+    if peak > 8:
+        raise AssetError(
+            f"{where}: with every combatant marked, {worst_form} would place "
+            f"{peak} sprites on scanline {at} and the hardware shows EIGHT. "
+            f"Marks are sprites; the party already contributes two per "
+            f"scanline and each sigil adds one")
+    return {"peak": peak, "at": at, "formation": worst_form}
+
+
 def _resonance_icons(b: dict, icons: dict, root: pathlib.Path) -> dict:
     """Validate the authored marks against the ELEMENTS and merge the sigils
     into the icon set, so they take tile indices and CHR through the one path
@@ -4009,6 +4116,10 @@ def validate_battle(b: dict, root: pathlib.Path) -> dict:
     b["_chr_units"] = units
     b["_tile_index"] = shared_index
     b["_enemies"] = enemies
+    # LAST, because it needs `m["_enemy"]` resolved for every formation
+    # member: the sigil's position is derived from the enemy's own width and
+    # height, exactly as the selection cursor's is.
+    b["_mark_placement"] = _validate_mark_placement(b, root)
     return b
 
 

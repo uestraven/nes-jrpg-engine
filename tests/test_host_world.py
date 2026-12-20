@@ -6861,6 +6861,390 @@ class HostBattleResonanceMark(unittest.TestCase):
             "arms the reaction over an empty set and blanks nothing")
 
 
+class HostResonanceAuthoring(unittest.TestCase):
+    """026-C/026-D: every refusal `resonance.marks` can produce.
+
+    **EACH REFUSAL EXISTS BECAUSE THE ALTERNATIVE IS A SILENT WRONG ANSWER**,
+    and the docstrings say which. A validator test that only checked the
+    must-pass half would be satisfied by a validator with no checks in it, so
+    every case here is a must-fail with the message asserted.
+    """
+
+    ROOT = REPO / "assets" / "world" / "battle"
+
+    def reso(self, text):
+        """Parse an authoring string through the real parser."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "resonance.marks"
+            p.write_text(text)
+            return gw.parse_resonance(p)
+
+    def battle(self, reso_text=None):
+        import json
+        b = json.loads((self.ROOT / "battle.json").read_text())
+        b["_path"] = str(self.ROOT / "battle.json")
+        b["_reso"] = (self.reso(reso_text) if reso_text
+                      else gw.parse_resonance(self.ROOT / "resonance.marks"))
+        return b
+
+    def chars(self):
+        """The REAL roster, validated. `validate_abilities` reads `c["name"]`,
+        so a list of strings is not a stand-in for it."""
+        return gw.validate_characters(gw.load_characters(self.ROOT.parent))
+
+    def refuses(self, expect, reso_text):
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_abilities(self.battle(reso_text),
+                                  self.chars())
+        self.assertIn(expect, str(ctx.exception),
+                      f"the error does not mention {expect!r}: "
+                      f"{ctx.exception}")
+
+    SIGILS = ("mark fire\n" + "...3....\n" * 8
+              + "mark dark\n" + "...3....\n" * 8)
+
+    def body(self, apply_lines, react_lines, sigils=None):
+        return (apply_lines + "\n" + react_lines + "\n"
+                + (self.SIGILS if sigils is None else sigils))
+
+    # ---- the must-pass half, and it is not decoration -------------------
+    def test_the_shipped_authoring_validates(self):
+        gw.validate_abilities(self.battle(),
+                              self.chars())
+
+    # ---- the format ------------------------------------------------------
+    def test_an_authoring_with_no_applier_is_refused(self):
+        with self.assertRaises(gw.AssetError) as ctx:
+            self.reso("react LUNGE fire 8\n" + self.SIGILS)
+        self.assertIn("nothing can resonate", str(ctx.exception))
+
+    def test_an_authoring_with_no_reactor_is_refused(self):
+        with self.assertRaises(gw.AssetError) as ctx:
+            self.reso("apply FLAME 50\n" + self.SIGILS)
+        self.assertIn("no reaction is reachable", str(ctx.exception))
+
+    def test_a_sigil_of_the_wrong_height_is_refused(self):
+        with self.assertRaises(gw.AssetError) as ctx:
+            self.reso("apply FLAME 50\nreact LUNGE fire 8\nmark fire\n"
+                      + "...3....\n" * 7)
+        self.assertIn("rows, expected 8", str(ctx.exception))
+
+    def test_a_sigil_pixel_outside_the_alphabet_is_refused(self):
+        with self.assertRaises(gw.AssetError) as ctx:
+            self.reso("apply FLAME 50\nreact LUNGE fire 8\nmark fire\n"
+                      + "...X....\n" * 8)
+        self.assertIn("outside '.0123'", str(ctx.exception))
+
+    def test_a_duplicate_apply_is_refused(self):
+        with self.assertRaises(gw.AssetError) as ctx:
+            self.reso("apply FLAME 50\napply FLAME 60\n"
+                      "react LUNGE fire 8\n" + self.SIGILS)
+        self.assertIn("applies twice", str(ctx.exception))
+
+    # ---- the content -----------------------------------------------------
+    def test_an_unknown_ability_is_refused(self):
+        self.refuses("not an authored ability",
+                     self.body("apply FLAME 50\napply NOSUCH 50",
+                               "react LUNGE fire 8"))
+
+    def test_a_base_of_zero_is_refused(self):
+        """Zero would be indistinguishable from applying no mark, because
+        `bt_abil_mbase` uses zero for exactly that."""
+        self.refuses("authorized range",
+                     self.body("apply FLAME 0", "react LUNGE fire 8"))
+
+    def test_a_base_above_the_runtime_cap_is_refused(self):
+        """The runtime clamps to 85, so a larger authored base is a figure
+        the game can never show."""
+        self.refuses("authorized range",
+                     self.body("apply FLAME 86", "react LUNGE fire 8"))
+
+    def test_an_applier_whose_element_is_none_is_refused(self):
+        """**A MARK'S TYPE IS THE ABILITY'S ELEMENT**, and element 0 is the
+        value that means NO MARK, so the application could never be
+        observed. SPORE is `none` in the shipped content."""
+        self.refuses("NO MARK",
+                     self.body("apply SPORE 50\napply FLAME 50",
+                               "react LUNGE fire 8"))
+
+    def test_a_restorative_applier_is_refused(self):
+        """`reso_mark` is reached from the DAMAGE arm's claim, so a heal's
+        mark would never be applied -- refused here rather than left to look
+        like a runtime defect.
+
+        **THE ELEMENT CHECK FIRES FIRST FOR EVERY AUTHORED RESTORATIVE**, all
+        of which are element `none`, so the kind check is unreachable on
+        shipped content and is defence in depth. Reaching it needs a
+        restorative that HAS an element, which is why this case gives MEND
+        one -- otherwise the test would pass on the element message and prove
+        nothing about the kind.
+        """
+        b = self.battle(self.body("apply MEND 50\napply FLAME 50",
+                                  "react LUNGE fire 8"))
+        for a in b["abilities"]:
+            if a["name"] == "MEND":
+                a["element"] = "fire"
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_abilities(b, self.chars())
+        self.assertIn("may not apply a mark", str(ctx.exception))
+
+    def test_a_restorative_reactor_is_refused(self):
+        """A reaction scales the magnitude `damage` produced and a
+        restorative ability has none to scale."""
+        self.refuses("may not react",
+                     self.body("apply FLAME 50",
+                               "react MEND fire 8\nreact LUNGE fire 8"))
+
+    def test_a_bonus_outside_the_sixteenths_range_is_refused(self):
+        self.refuses("SIXTEENTHS",
+                     self.body("apply FLAME 50", "react LUNGE fire 16"))
+
+    def test_a_bonus_of_zero_is_refused(self):
+        self.refuses("SIXTEENTHS",
+                     self.body("apply FLAME 50", "react LUNGE fire 0"))
+
+    def test_a_reactor_naming_element_zero_is_refused(self):
+        """Nothing can ever carry it: `cb_mark` uses element 0's value as the
+        no-mark sentinel's complement."""
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_battle(
+                self.battle(self.body("apply FLAME 50",
+                                      "react LUNGE none 8")), self.ROOT.parent)
+        self.assertIn("NO MARK", str(ctx.exception))
+
+    def test_an_unknown_reaction_element_is_refused(self):
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_battle(
+                self.battle(self.body("apply FLAME 50",
+                                      "react LUNGE plasma 8")),
+                self.ROOT.parent)
+        self.assertIn("not one of the authored elements", str(ctx.exception))
+
+    # ---- the artwork -----------------------------------------------------
+    def test_an_applied_element_with_no_sigil_is_refused(self):
+        """**R18 VIOLATED SILENTLY IS THE DEFECT THIS PREVENTS**: a mark that
+        is set, expires and reacts while nothing on the screen ever said
+        so."""
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_battle(
+                self.battle(self.body("apply FLAME 50", "react LUNGE fire 8",
+                                      sigils="mark dark\n"
+                                             + "...3....\n" * 8)),
+                self.ROOT.parent)
+        self.assertIn("no mark artwork for fire", str(ctx.exception))
+
+    def test_a_sigil_for_an_unapplied_element_is_refused(self):
+        """16 bytes of CHR and a tile index each, spent on something
+        unreachable."""
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_battle(
+                self.battle(self.body(
+                    "apply FLAME 50", "react LUNGE fire 8",
+                    sigils="mark fire\n" + "...3....\n" * 8
+                           + "mark light\n" + "...3....\n" * 8)),
+                self.ROOT.parent)
+        self.assertIn("which no ability applies", str(ctx.exception))
+
+    # ---- the per-ability key stays refused, permanently ------------------
+    def test_a_mark_key_on_an_ability_record_is_still_refused(self):
+        """**AND THE OLD MESSAGE WAS INACCURATE.** It said the record's mark
+        fields were "emitted inert"; 026-A measured that nothing was emitted
+        in any form, which is why 026-D was "add the fields". The refusal is
+        retained and is now permanent: a mark's type belongs to the ability's
+        `element` and its probability to `resonance.marks`, so a per-ability
+        key would be a second place for the same fact to live.
+        """
+        b = self.battle()
+        b["abilities"][0]["mark"] = "fire"
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw.validate_abilities(b, self.chars())
+        msg = str(ctx.exception)
+        self.assertIn("resonance.marks", msg)
+        self.assertNotIn("emitted inert", msg,
+                         "the inaccurate 025-A message has come back")
+
+
+class HostResonanceMarkPlacement(unittest.TestCase):
+    """026-E: the sigil placement proof, and that it can refuse.
+
+    **A COMPUTED BOUND AND A MEASURED OBSERVATION ARE DIFFERENT CLAIMS AND
+    BOTH ARE KEPT.** The compiler derives the worst per-scanline sprite count
+    over EVERY formation with EVERY combatant marked -- a state no authored
+    content reaches, which 026-B had to inject to observe at all -- and
+    `EmulatedResonanceOccupancy` confirms the figure on the real PPU. A runtime
+    check alone could only ever report the states it happened to reach.
+    """
+
+    ROOT = REPO / "assets" / "world"
+
+    def built(self):
+        return gw.validate_battle(gw.load_battle(self.ROOT), self.ROOT)
+
+    def test_the_shipped_layout_is_proven_within_the_hardware_limit(self):
+        got = self.built()["_mark_placement"]
+        self.assertLessEqual(
+            got["peak"], 8,
+            f"{got['formation']} would place {got['peak']} sprites on "
+            f"scanline {got['at']} with every combatant marked")
+        # **PINNED, NOT BOUNDED.** `<= 8` is satisfied by a layout that has
+        # quietly crept to 8, which is the hardware's exact limit and leaves
+        # no margin for a future indicator. The figure is 5; a change that
+        # moves it must move this number and say why.
+        self.assertEqual(
+            got["peak"], 5,
+            f"the proven per-scanline peak moved to {got['peak']}; it was 5, "
+            f"on scanline 53 of FOUR GRUBS, and the runtime oracle measured "
+            f"the same 5 independently")
+        self.assertEqual(got["at"], 53)
+        self.assertEqual(got["formation"], "FOUR GRUBS")
+
+    def test_a_sigil_off_the_top_of_the_screen_is_refused(self):
+        """**A PARTY SIGIL CAN ONLY FALL OFF THE TOP**, because it sits eight
+        pixels ABOVE the member: falling off the bottom would need a member
+        below y 239, which is already off screen itself. So the party arm's
+        reachable failure is a member too high."""
+        b = self.built()
+        b["party_y"] = list(b["party_y"])
+        b["party_y"][0] = 4
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw._validate_mark_placement(b, self.ROOT)
+        self.assertIn("above the top of the screen", str(ctx.exception))
+
+    def test_a_sigil_off_the_bottom_of_the_screen_is_refused(self):
+        """**239 IS NOT A USABLE SPRITE ROW**, and the ENEMY arm is where that
+        bound is reachable: an enemy's sigil is at `row * 8 + h * 4 - 12`, so a
+        tall creature placed low exceeds it where no party member could. The
+        battlefield is 18 rows tall, so this is defence in depth -- which is
+        exactly why it needs a test that trips it rather than a check nothing
+        can reach."""
+        b = self.built()
+        b["formations"][0]["members"][0]["row"] = 29
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw._validate_mark_placement(b, self.ROOT)
+        self.assertIn("last usable row", str(ctx.exception))
+
+    def test_a_sigil_off_the_left_of_the_screen_is_refused(self):
+        b = self.built()
+        b["party_front_x"] = 4
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw._validate_mark_placement(b, self.ROOT)
+        self.assertIn("not wholly on screen", str(ctx.exception))
+
+    def test_a_layout_over_the_eight_sprite_limit_is_refused(self):
+        """**THE CHECK THAT MATTERS, AND IT HAS TO BE SHOWN TO FIRE.** A
+        validator nothing can trip is indistinguishable from no validator, and
+        this project has found nine tests of that shape. Collapsing the party's
+        28-pixel stagger onto one y puts eight party sprites and four sigils on
+        the same scanlines.
+        """
+        b = self.built()
+        b["party_y"] = [60, 60, 60, 60]
+        with self.assertRaises(gw.AssetError) as ctx:
+            gw._validate_mark_placement(b, self.ROOT)
+        msg = str(ctx.exception)
+        self.assertIn("the hardware shows EIGHT", msg)
+        self.assertIn("scanline", msg)
+
+    def test_the_sigil_never_shares_a_box_with_its_own_cursor(self):
+        """They differ by 8 in y by construction, so a marked combatant that is
+        also the current target shows two indicators rather than one over the
+        other. The check is here so a future change to either offset fails
+        loudly."""
+        src = (REPO / "src" / "world" / "battle.s").read_text()
+        pos = src[src.index(".proc bt_mark_pos_any"):]
+        pos = pos[:pos.index(".endproc")]
+        self.assertIn("sbc #8", pos,
+                      "the sigil is no longer offset from the cursor, so the "
+                      "two would occupy one 8x8 box")
+
+
+class HostResonanceSharedSystem(unittest.TestCase):
+    """**R16: THE PARTY AND THE ENEMIES SHARE ONE SYSTEM, AND CONTENT IS HALF
+    OF WHETHER THAT IS OBSERVABLE.**
+
+    A mark lands on the side the applier ATTACKS, and a reaction requires
+    HITTING the marked combatant -- so a cross-side reaction is structurally
+    unreachable and each side resonates with itself. These tests assert the
+    authored content keeps both sides reachable, and they name the cause when
+    it stops, rather than letting an emulated test report it as an engine
+    defect.
+    """
+
+    ROOT = REPO / "assets" / "world" / "battle"
+
+    def setUp(self):
+        import json
+        self.b = json.loads((self.ROOT / "battle.json").read_text())
+        self.reso = gw.parse_resonance(self.ROOT / "resonance.marks")
+        self.elem = {a["name"]: a.get("element", "none")
+                     for a in self.b["abilities"]}
+        self.free = {a["name"] for a in self.b["abilities"]
+                     if a.get("cost", "free") == "free"}
+
+    def test_the_party_can_apply_and_a_different_member_can_react(self):
+        pa = self.b["party_abilities"]
+        for applier, base in sorted(self.reso["apply"].items()):
+            el = self.elem[applier]
+            for reactor, (want, _n) in sorted(self.reso["react"].items()):
+                if want != el:
+                    continue
+                a_has = {c for c, l in pa.items() if applier in l}
+                r_has = {c for c, l in pa.items() if reactor in l}
+                if a_has and r_has and (r_has - a_has or a_has - r_has):
+                    return
+        self.fail(
+            "no authored party combination pairs an applier on one character "
+            "with a reactor on a DIFFERENT one, so R06 makes every party "
+            "Resonance attempt impossible. Fix the CONTENT, not the engine")
+
+    def test_an_enemy_rule_list_can_apply_and_react_with_free_abilities(self):
+        """**AN ENEMY HAS NO MP, AND `ai_rule_ok` CALLS `abil_affordable`**,
+        so a rule naming an MP-cost ability is filtered out before it can ever
+        be chosen. An enemy applier or reactor must therefore be FREE, and a
+        list that pairs a costed applier with a free reactor pairs nothing.
+        """
+        for name, rules in sorted(self.b["behaviours"].items()):
+            named = {r["ability"] for r in rules}
+            appliers = {a for a in named
+                        if a in self.reso["apply"] and a in self.free}
+            reactors = {a for a in named
+                        if a in self.reso["react"] and a in self.free}
+            for a in sorted(appliers):
+                for r in sorted(reactors):
+                    if self.reso["react"][r][0] == self.elem[a] and a != r:
+                        return
+        self.fail(
+            "no enemy behaviour list pairs a FREE mark applier with a FREE "
+            "reactor of the same element, so no enemy can ever consume a "
+            "mark another enemy placed and R16's shared system is only half "
+            "observable. Fix the CONTENT, not the engine")
+
+    def test_a_formation_fields_two_enemies_of_a_resonating_class(self):
+        """**ONE ENEMY CANNOT RESONATE WITH ITSELF -- R06.** So the shared
+        system needs a formation with at least two members whose class both
+        applies and reacts; with one, the applier is always the creator and
+        `reso_evaluate` correctly refuses.
+        """
+        ai = {e["name"]: e.get("combat", {}).get("ai") for e in self.b["enemies"]}
+        good = set()
+        for name, rules in self.b["behaviours"].items():
+            named = {r["ability"] for r in rules}
+            if ({a for a in named if a in self.reso["apply"] and a in self.free}
+                    and {a for a in named
+                         if a in self.reso["react"] and a in self.free}):
+                good.add(name)
+        for f in self.b["formations"]:
+            n = sum(1 for m in f["members"] if ai.get(m["enemy"]) in good)
+            if n >= 2:
+                return
+        self.fail(
+            f"no authored formation fields two enemies of a class that both "
+            f"applies and reacts (classes that do: {sorted(good) or 'none'}), "
+            f"so an enemy-side Resonance event is unreachable in shipped "
+            f"content. Fix the CONTENT, not the engine")
+
+
 class HostNegativeControlAnchors(unittest.TestCase):
     """**EVERY NEGATIVE CONTROL MUST STILL FIND ITS PATCH TARGET.**
 

@@ -2965,6 +2965,100 @@ class EmulatedBattleResonanceMark(_Battle):
             f"oracle can cross-check the state against the sprites")
 
 
+class EmulatedResonanceOccupancy(_Battle):
+    """026-E: the RUNTIME per-scanline sprite qualification.
+
+    **IT CONFIRMS THE COMPILER'S PROOF RATHER THAN STANDING IN FOR IT.**
+    `_validate_mark_placement` derives the worst per-scanline count over every
+    formation with every combatant marked, which is a state no authored
+    content reaches; this reads the real OAM in that state and must agree. Two
+    independent derivations of one number is the point -- the measured 5 and
+    the computed 5 were obtained from different things, and either being wrong
+    alone would show up here.
+    """
+
+    def mark_everyone(self):
+        s = self.s
+        tiles = support.resonance_tables()["tile"]
+        el = next(i for i, t in enumerate(tiles) if t)
+        for i in range(support.CB_MAX):
+            s.nes.cpu_write(s.addr("cb_mark") + i, el)
+            s.nes.cpu_write(s.addr("cb_mark_meta") + i, (2 << 3) | 7)
+        s.nes.run_frames(4)
+
+    def per_scanline(self):
+        """-> the worst sprites-on-one-scanline count, from live OAM.
+
+        **A SPRITE AT OAM y OCCUPIES SCANLINES y+1 .. y+8**, which is the
+        hardware's own off-by-one and not a convention choice. 8x8 sprites
+        throughout: the party's 16x24 metasprites are six 8x8 entries.
+        """
+        rows = [0] * 262
+        oam = self.s.nes.ppu.oam
+        for i in range(64):
+            y = oam[i * 4]
+            if y >= 0xEF:
+                continue
+            for sl in range(y + 1, y + 9):
+                rows[sl] += 1
+        hi = max(rows)
+        return hi, rows.index(hi)
+
+    def test_eight_simultaneous_marks_stay_inside_the_hardware_limit(self):
+        s = self.s
+        s.enter_battle()
+        before, _at = self.per_scanline()
+        self.mark_everyone()
+        drawn = s.u8("mark_draw")
+        self.assertEqual(
+            drawn, 0xFF,
+            f"`mark_draw` is 0b{drawn:08b}; all eight combatants were marked "
+            f"and all eight sigils must have been drawn, or the occupancy "
+            f"figure below is about fewer sprites than it claims")
+        peak, at = self.per_scanline()
+        self.assertGreater(
+            peak, before,
+            f"the peak did not move ({before} -> {peak}), so the marks are "
+            f"not reaching OAM and this test would pass on a build that drew "
+            f"no sigils at all")
+        self.assertLessEqual(
+            peak, 8,
+            f"{peak} sprites on scanline {at}; the hardware shows EIGHT and "
+            f"the ninth onward are dropped")
+        proven = support.mark_placement_peak()
+        self.assertEqual(
+            peak, proven,
+            f"the measured per-scanline peak is {peak} and the compiler "
+            f"proved {proven}. One of the two derivations is wrong and they "
+            f"are deliberately independent")
+
+    def test_an_expired_mark_leaves_the_screen_on_the_next_frame(self):
+        """026-E: expired or invalid marks must be removed IMMEDIATELY.
+
+        **IT IS STRUCTURAL RATHER THAN A CLEANUP STEP.** `bt_draw_marks`
+        rebuilds the whole set from `cb_mark` every frame, so a mark that has
+        gone cannot leave a sprite behind -- the same property that makes a
+        stale command cursor unrepresentable. Clearing the state and advancing
+        one frame is the whole test.
+        """
+        s = self.s
+        s.enter_battle()
+        self.mark_everyone()
+        self.assertEqual(len(
+            [o for o in s.live_sprites()
+             if o["tile"] in support.mark_sigil_tiles()]), support.CB_MAX)
+        for i in range(support.CB_MAX):
+            s.nes.cpu_write(s.addr("cb_mark") + i, 0xFF)
+        s.nes.run_frames(2)
+        left = [o for o in s.live_sprites()
+                if o["tile"] in support.mark_sigil_tiles()]
+        self.assertEqual(
+            left, [],
+            f"{len(left)} sigil(s) survived the marks being cleared: {left}")
+        self.assertEqual(s.u8("mark_draw"), 0,
+                         "`mark_draw` still reports sigils drawn")
+
+
 class EmulatedBattleVramBudget(_Battle):
     """§10 and §11: the 84-byte queue ceiling and the high-water mark.
 

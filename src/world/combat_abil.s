@@ -475,6 +475,21 @@ speed:
         ; exception in `do_entry` instead. **Adding immunity means adding the
         ; call back AT THIS LINE, above the chance read**, so that an immune
         ; target still consumes no draw.
+        ; **AND X HAS TO SURVIVE THE ROLL TOO, FOR THE SAME REASON.** The
+        ; stash below is not symmetry with the Y stash: `range_reject` leaves
+        ; X at ZERO, and every write at `have_dur` is `sta cb_st_*, x` -- so a
+        ; probabilistic status landed on COMBATANT 0 whatever the target was.
+        ; Three of the four authored statuses are probabilistic (FROST's slow
+        ; at 40, SPORE's poison at 60, DAZE's sleep at 45), so an enemy's
+        ; poison and sleep always afflicted party slot 0 and a party FROST
+        ; slowed its OWN slot 0 rather than the enemy it struck. The `certain:`
+        ; path never took a draw and was always correct, which is why a 100%
+        ; status looked like proof the path worked.
+        ;
+        ; Stashed before the branch and reloaded at `have_dur`, because
+        ; `certain:` reaches that label with X still valid and one reload site
+        ; is cheaper than two.
+        stx cmb_a + 2
         lda bt_abil_schance, y
         cmp #100
         bcs certain
@@ -492,6 +507,7 @@ speed:
 certain:
         lda bt_abil_sdur, y
 have_dur:
+        ldx cmb_a + 2           ; the target, which the roll may have destroyed
         and #$0F                    ; a nibble, so 15 is the ceiling
         sta cmb_a + 1               ; now the duration
         lda cmb_a + 0
@@ -840,6 +856,21 @@ random:
         jsr range_reject
         bcc empty
         inc rng_calls
+        ; **`range_reject` CLOBBERS X AND `ai_nth_eligible` NEEDS THE ACTOR.**
+        ; 026-D measured the consequence: `xorshift32_c` ends with `ldx #7` and
+        ; a `dex`/`bne` loop, so X is ZERO on return -- which
+        ; `tseq_side_base` reads as a PARTY actor, laying its foe range down as
+        ; slots 4..7. An ENEMY casting a `random`-mode ability therefore struck
+        ; ANOTHER ENEMY. Measured on the accepted M2-F.5 build: an aggressive
+        ; GRUB's DRAIN resolved `act_tseq` to 4, 7, 6 and 4 over four
+        ; publications, and enemy HP fell 18 -> 17, 18 -> 17 and 18 -> 7 while
+        ; the party took none of it.
+        ;
+        ; It was invisible because nothing read the SIDE of a `random`
+        ; ability's target -- the state said an entry had resolved and applied,
+        ; and it had, to the wrong combatant. DRAIN is the only `random`
+        ; ability in the authored set.
+        ldx act_actor
         jsr ai_nth_eligible
         sta act_target
         jsr tseq_push

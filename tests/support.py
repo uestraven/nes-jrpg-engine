@@ -1127,6 +1127,23 @@ def resonance_tables(gen=None):
             "tile": _gen_bytes(t, "bt_mark_tile")}
 
 
+def mark_placement_peak():
+    """-> the per-scanline sprite peak the ASSET COMPILER proved.
+
+    Re-derived by running the validator, not restated: the runtime oracle and
+    the compile-time proof must be independent derivations of one number, and a
+    literal here would make them the same derivation twice.
+    """
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "gw_peak", REPO / "tools" / "gen_world_assets.py")
+    gw = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gw)
+    root = REPO / "assets" / "world"
+    return gw.validate_battle(gw.load_battle(root), root)["_mark_placement"][
+        "peak"]
+
+
 def mark_sigil_tiles(gen=None):
     """-> the set of sprite tile indices that are Resonance sigils."""
     return {t for t in resonance_tables(gen)["tile"] if t}

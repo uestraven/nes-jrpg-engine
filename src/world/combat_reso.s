@@ -203,9 +203,8 @@ next:
         ; the first entry decided. `act_res_done` is a BITMASK, one bit per
         ; combatant -- addendum §1.5a -- which is what makes the guarantee
         ; structural instead of a comparison.
-        jsr reso_claimed
-        bcs done                ; already claimed by an earlier entry
-        jsr reso_claim
+        jsr reso_claim          ; C SET when an earlier entry already claimed
+        bcs done
 
         lda cmb_a + 0
         beq pending             ; reacts to nothing; a mark may still apply
@@ -298,9 +297,12 @@ done:
         lsr a                   ; floor(LCK / 2)
         clc
         adc cmb_a + 1
-        bcc no_sat
-        lda #255                ; saturate before the cap, as crit_chance does
-no_sat:
+        ; **NO SATURATION GUARD, BECAUSE THE CARRY IS UNREACHABLE.** The asset
+        ; compiler bounds an authored base at `RESO_BASE_CAP` = 85 and
+        ; `cb_elck` is one byte, so `floor(LCK / 2)` is at most 127 and the sum
+        ; is at most 212. `crit_chance` keeps its guard because its base is an
+        ; engine constant rather than a compiler-bounded one.
+        ; `HostResonanceAuthoring` pins the 85 that makes this true.
         cmp #RESO_BASE_CAP + 1
         bcc capped
         lda #RESO_BASE_CAP      ; **NO GUARANTEED APPLICATION THROUGH LUCK.**
@@ -420,8 +422,14 @@ reso_ko_clear = reso_clear_mark
 ; reso_bit / reso_claimed / reso_claim -- `act_res_done` as a BITMASK.
 ;
 ;   reso_bit      -> A = 1 << X. X preserved, Y clobbered.
-;   reso_claimed  -> C SET when X's evaluation is already claimed.
-;   reso_claim    -> claims X's evaluation.
+;   reso_claim    -> TEST AND SET. C SET when an earlier entry had already
+;                    claimed X's evaluation, C CLEAR when this one just did.
+;
+; **ONE ROUTINE, NOT TWO, AND THE MERGE PAID FOR A DEFECT FIX.** It was
+; `reso_claimed` plus `reso_claim`, which meant two `jsr`s and two walks of the
+; same bit at the one call site. Collapsing them recovered the bytes 026-D's
+; `range_reject` X-clobber corrections needed, which is the order 024-E-R1 §6
+; established: recover first, escalate only for what is left.
 ;
 ; One bit per combatant in one byte, which CB_MAX = 8 makes exact. The field was
 ; reserved as a per-entry guard -- `ram_world.s` still says "this entry claimed
@@ -439,20 +447,17 @@ loop:   dey
 done:   rts
 .endproc
 
-.proc reso_claimed
-        jsr reso_bit
-        and act_res_done
-        beq clear
-        sec
-        rts
-clear:  clc
-        rts
-.endproc
-
 .proc reso_claim
         jsr reso_bit
+        tay                     ; the bit, across the test
+        and act_res_done
+        bne taken
+        tya
         ora act_res_done
         sta act_res_done
+        clc                     ; this entry claimed it
+        rts
+taken:  sec                     ; an earlier entry already had
         rts
 .endproc
 
