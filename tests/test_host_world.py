@@ -9001,7 +9001,12 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: 15 bytes. The 74 bytes the two generated tables cost went to bank 6,
     #: which is at 3,805 of its already-ratified 4,100 -- so the item needed
     #: no allocation at all.
-    BANK04_CEILING = 3901
+    #: **025-F-R2 LOWERED IT AGAIN, TO 3,898.** F5-PRES-002's correction is
+    #: one `cmp #ACT_STAGE_PLAY`, paid for by folding two reads of
+    #: `act_flags` into one: APPLIED set and MISSED clear is
+    #: `flags & (APPLIED | MISSED) == APPLIED`, five bytes cheaper than the
+    #: two-read form. No allocation was authorized and none was needed.
+    BANK04_CEILING = 3898
 
     #: **THE RATIFIED BANK 5 AND BANK 6 CEILINGS, ASSERTED FOR THE FIRST TIME
     #: HERE.** Bank 5 had only a figure in the record -- which is how it came to
