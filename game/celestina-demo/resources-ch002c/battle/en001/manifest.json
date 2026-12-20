@@ -1,0 +1,236 @@
+{
+  "asset_id": "EN001",
+  "assignment": "EN001-A-R2",
+  "working_name": "Thorn Hare (non-canonical until approved)",
+  "status": "proposed artistic concept",
+  "original_concept": "Corrupted hare with thorn-like fur and a crouched, right-facing ambush silhouette.",
+  "native_dimensions": [
+    32,
+    32
+  ],
+  "tile_grid": [
+    4,
+    4
+  ],
+  "tile_sheet": "thorn_hare.battletiles",
+  "tile_names": [
+    [
+      "en001_00",
+      "en001_01",
+      "en001_02",
+      "en001_03"
+    ],
+    [
+      "en001_10",
+      "en001_11",
+      "en001_12",
+      "en001_13"
+    ],
+    [
+      "en001_20",
+      "en001_21",
+      "en001_22",
+      "en001_23"
+    ],
+    [
+      "en001_30",
+      "en001_31",
+      "en001_32",
+      "en001_33"
+    ]
+  ],
+  "pixel_model": {
+    ".": "transparent mask; preserve terrain pixel",
+    "0": "opaque universal backdrop",
+    "2": "shade",
+    "3": "body"
+  },
+  "background_palette_slot": 2,
+  "environment_palette_codes": {
+    "MEADOW": [
+      "0F",
+      "1A",
+      "0A",
+      "28"
+    ],
+    "CAVERN": [
+      "0F",
+      "00",
+      "10",
+      "27"
+    ]
+  },
+  "preview_rgb": {
+    "MEADOW": [
+      [
+        16,
+        16,
+        20
+      ],
+      [
+        43,
+        113,
+        53
+      ],
+      [
+        14,
+        67,
+        24
+      ],
+      [
+        238,
+        180,
+        68
+      ]
+    ],
+    "CAVERN": [
+      [
+        16,
+        16,
+        20
+      ],
+      [
+        84,
+        84,
+        84
+      ],
+      [
+        151,
+        151,
+        151
+      ],
+      [
+        251,
+        160,
+        80
+      ]
+    ]
+  },
+  "pixel_rows": [
+    "....................000.........",
+    "..........000.......0330........",
+    ".........03300.....03230........",
+    ".........0323300...03230........",
+    "..........0322330..032230.......",
+    "...........0322330.032230.......",
+    "............0322330032230.......",
+    ".............032233032230.......",
+    "..............03223032230.......",
+    "...............03220323300......",
+    "................03223333330.....",
+    "................033333333330....",
+    "...............03333333333330...",
+    "..............003333333003330...",
+    "........00..033303333330003330..",
+    "........03003330332333303003300.",
+    "......00033033303323333000333300",
+    ".....03333303333322203333333300.",
+    "....03333333333332222033333300..",
+    "....0333222223333322222033000...",
+    ".00003323333300333222220000.....",
+    "033303233333333033332220........",
+    "03320233333333330233320.........",
+    "03220233333333332233320.........",
+    ".0000033333333322233320.........",
+    "....0233333333202203320.........",
+    "....0223333322000003320.........",
+    ".....022222222330.00320.........",
+    ".....00023333333330.033300......",
+    "......0333333332330..0332330....",
+    "......0000000000000..0000000....",
+    "................................"
+  ],
+  "cell_classes": {
+    "clear": 2,
+    "opaque": 2,
+    "partial": 12
+  },
+  "reference_sources": {
+    "battle": "https://github.com/uestraven/nes-jrpg-engine/blob/main/assets/world/battle/battle.json",
+    "field": "https://github.com/uestraven/nes-jrpg-engine/blob/main/assets/world/battle/field.battletiles",
+    "compiler": "https://github.com/uestraven/nes-jrpg-engine/blob/main/tools/gen_world_assets.py"
+  },
+  "composite_sample_checks": {
+    "MEADOW": [
+      {
+        "xy_tiles": [
+          6,
+          6
+        ],
+        "chr_bytes": 256,
+        "sha256": "b606bde7c1d2506c58e481097f7965de36f3bcbc120bb5016c223edc1c204cf7"
+      },
+      {
+        "xy_tiles": [
+          12,
+          6
+        ],
+        "chr_bytes": 256,
+        "sha256": "be703376d2f96c83a050f6530eb7eac7a417e3316abec2ee77278a1cdc484297"
+      },
+      {
+        "xy_tiles": [
+          2,
+          12
+        ],
+        "chr_bytes": 256,
+        "sha256": "b74b8bfb1bbb31fac9e27d276e5a015d5407246141455cadc21c79b2237a4a76"
+      },
+      {
+        "xy_tiles": [
+          8,
+          12
+        ],
+        "chr_bytes": 256,
+        "sha256": "223befde9e6fb58cdcbeb21f4c75f9d47d0e9c318dc4492d8fc96d50ec33c42c"
+      }
+    ],
+    "CAVERN": [
+      {
+        "xy_tiles": [
+          6,
+          6
+        ],
+        "chr_bytes": 256,
+        "sha256": "320c667e89cbd7e9d67bbc3697e37fd8aba0a280d6b21507ee2859f0d9e51642"
+      },
+      {
+        "xy_tiles": [
+          12,
+          6
+        ],
+        "chr_bytes": 256,
+        "sha256": "353e6571410fa2abfc2d5e32c46ac99d76df28b74138c70ae8b0fd7e9fe7ae6c"
+      },
+      {
+        "xy_tiles": [
+          2,
+          12
+        ],
+        "chr_bytes": 256,
+        "sha256": "bec5d500778227fb166cb66f950844ea812016dd9ff2d2d0b4246ec481bd027a"
+      },
+      {
+        "xy_tiles": [
+          8,
+          12
+        ],
+        "chr_bytes": 256,
+        "sha256": "a0d8e46461a1de651f33466435806ce1b200011919314b7b66958fbdb14c8fdf"
+      }
+    ]
+  },
+  "verification": {
+    "native_rgba": true,
+    "engine_tile_parser": true,
+    "tile_reconstruction_exact": true,
+    "composite_mask_and_chr_roundtrip_all_8_placements": true,
+    "same_existing_palette_at_all_sample_placements": true
+  },
+  "limitations": [
+    "No enemy statistics, AI, encounter, narrative canon or game balance assigned.",
+    "32x32 footprint is 16 tile cells; final composed and deduplicated CHR bank usage depends on actual engine formations and environments.",
+    "No engine build or Mesen test. RGB approximations rather than calibrated emulator colors.",
+    "Existing engine resource format verified from remote main; reconcile against most recent accepted local engine baseline at integration."
+  ]
+}

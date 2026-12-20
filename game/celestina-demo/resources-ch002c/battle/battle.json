@@ -155,7 +155,7 @@
   "$enemy_comment": "An enemy is a RECTANGLE OF BACKGROUND TILES, composited over the battlefield. Dimensions must be EVEN in tiles so an even-aligned placement occupies whole attribute quadrants. Every enemy is palette 2 -- THE GROUND -- because that is the band a grounded combatant stands in and because palette 2's colour 1 is the flat ground colour in both environments, which is what makes an enemy's filler invisible. 020-C \u00a74's size hierarchy: small 16-32, medium and humanoid bosses 33-48, large 49-64, major up to 80 and subject to qualification.",
   "enemies": [
     {
-      "name": "GRUB",
+      "name": "THORN HARE",
       "palette": 2,
       "$combat_comment": "PROVISIONAL AND UNBALANCED. 022-C section 8.1 authorises the FIELDS, not the numbers: every balance parameter needs Headquarters authorisation (M2F_HANDOFF.md section 7.4) and no mechanic consumes any of these yet. They are internally ordered by size class so that a future measurement has something monotonic to read, and nothing more should be inferred from them. `ai` records a class; M2-F.1 implements no behaviour for any class.",
       "combat": {
@@ -746,26 +746,26 @@
   "$formation_comment": "Positions are TILE coordinates of the top-left corner and must be even in both axes, for the attribute reason above. Enemies are on the LEFT. A formation may declare its own background CHR bank; the compiler assigns one when the formations cannot share a window.",
   "formations": [
     {
-      "name": "FOUR GRUBS",
+      "name": "FOUR HARES",
       "$comment": "TWO ROWS AND TWO COLUMNS -- 020-C \u00a73 replaces the horizontal line. The front pair sits lower and further left, which is what gives the arrangement depth.",
       "members": [
         {
-          "enemy": "GRUB",
+          "enemy": "THORN HARE",
           "col": 6,
           "row": 6
         },
         {
-          "enemy": "GRUB",
+          "enemy": "THORN HARE",
           "col": 12,
           "row": 6
         },
         {
-          "enemy": "GRUB",
+          "enemy": "THORN HARE",
           "col": 2,
           "row": 12
         },
         {
-          "enemy": "GRUB",
+          "enemy": "THORN HARE",
           "col": 8,
           "row": 12
         }
@@ -781,12 +781,12 @@
           "row": 10
         },
         {
-          "enemy": "GRUB",
+          "enemy": "THORN HARE",
           "col": 10,
           "row": 6
         },
         {
-          "enemy": "GRUB",
+          "enemy": "THORN HARE",
           "col": 14,
           "row": 12
         }

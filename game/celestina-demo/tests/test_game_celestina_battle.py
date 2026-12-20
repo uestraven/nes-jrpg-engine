@@ -183,7 +183,8 @@ class GameHostBattleArtworkProvenance(unittest.TestCase):
     GAME_OWNED_KEYS = [
         "$party_abilities_comment",     # the prose beside party_abilities
         "character_sheets",             # slot 0 is celestina.battlesprites
-        "enemies",                      # the CRAWLER's HP, for §3.5
+        "enemies",                      # the CRAWLER's HP, and EN001-B's name
+        "formations",                   # EN001-B renamed FOUR GRUBS
         "party_abilities",              # the game roster's own lists
         "sprite_palettes",              # slot 0 is the approved palette
     ]
@@ -208,23 +209,64 @@ class GameHostBattleArtworkProvenance(unittest.TestCase):
         # Allowing the whole `enemies` key to differ would permit any
         # creature, tile list or palette to change unnoticed, which is the
         # artwork this directive preserves.
-        eg = {e["name"]: e for e in engine["enemies"]}
-        gg = {e["name"]: e for e in game["enemies"]}
-        self.assertEqual(sorted(eg), sorted(gg), "the enemy roster changed")
-        for name in eg:
-            a, b = dict(eg[name]), dict(gg[name])
+        # **MATCHED BY POSITION, NOT BY NAME, SINCE EN001-B RENAMED ONE.**
+        # The approved Thorn Hare replaces the placeholder GRUB's artwork and
+        # takes its name; its tile NAMES, palette, size and placement are
+        # unchanged, and so is every statistic -- the directive retains the
+        # provisional GRUB numbers. Keying this on the name would report the
+        # rename as a roster change and say nothing about the record.
+        self.assertEqual(len(engine["enemies"]), len(game["enemies"]),
+                         "the enemy roster gained or lost a creature")
+        for i, (ee, ge) in enumerate(zip(engine["enemies"],
+                                         game["enemies"])):
+            a, b = dict(ee), dict(ge)
             ac, bc = dict(a.pop("combat")), dict(b.pop("combat"))
+            an, bn = a.pop("name"), b.pop("name")
+            if i == 0:
+                self.assertEqual(
+                    (an, bn), ("GRUB", "THORN HARE"),
+                    f"enemy 0 is {an!r} in the engine and {bn!r} in the "
+                    f"game; EN001-B names the approved creature and the "
+                    f"engine keeps its placeholder")
+            else:
+                self.assertEqual(an, bn, f"enemy {i} was renamed")
             self.assertEqual(
                 {k: v for k, v in a.items() if not k.startswith("$")},
                 {k: v for k, v in b.items() if not k.startswith("$")},
-                f"{name}'s artwork or placement differs from the engine's")
+                f"{bn}'s artwork reference, palette or placement differs "
+                f"from the engine's")
             moved = sorted(k for k in set(ac) | set(bc)
                            if not k.startswith("$") and ac.get(k) != bc.get(k))
             self.assertIn(
                 moved, ([], ["hp"]),
-                f"{name}'s combat statistics differ in {moved}; 025-E-R1 "
-                f"authorises the caster's HP for §3.5's encounter and "
-                f"nothing else")
+                f"{bn}'s combat statistics differ in {moved}; 025-E-R1 "
+                f"authorises the caster's HP for §3.5's encounter, EN001-B "
+                f"retains the provisional statistics, and nothing else")
+        # The formation difference is the NAME of the first one and no more.
+        for i, (ef, gf) in enumerate(zip(engine["formations"],
+                                         game["formations"])):
+            a, b = dict(ef), dict(gf)
+            an, bn = a.pop("name"), b.pop("name")
+            if i == 0:
+                self.assertEqual((an, bn), ("FOUR GRUBS", "FOUR HARES"))
+            else:
+                self.assertEqual(an, bn, f"formation {i} was renamed")
+            # A formation's members name their enemy, so the rename reaches
+            # here too. Normalising it is what keeps the comparison about
+            # PLACEMENT -- which must not move -- rather than about the name,
+            # which the test above has already pinned to exactly one value.
+            def norm(d):
+                out = {k: v for k, v in d.items() if not k.startswith("$")}
+                out["members"] = [
+                    {**m, "enemy": ("THORN HARE" if m.get("enemy") == "GRUB"
+                                    else m.get("enemy"))}
+                    for m in out.get("members", [])]
+                return out
+
+            self.assertEqual(
+                norm(a), norm(b),
+                f"formation {bn}'s slots or placement differ from the "
+                f"engine's")
         self.assertEqual(game["character_sheets"][0],
                          "battle/celestina.battlesprites")
         self.assertEqual(engine["character_sheets"][1:],
@@ -241,9 +283,18 @@ class GameHostBattleArtworkProvenance(unittest.TestCase):
 
     def test_the_other_sheets_and_field_resources_are_symlinks(self):
         """Reached by symlink so a game build cannot drift onto battle
-        artwork the engine does not ship."""
+        artwork the engine does not ship.
+
+        **`field.battletiles` LEFT THIS LIST AT EN001-B, AND THAT IS THE
+        DIRECTED CHANGE.** The approved Thorn Hare replaces the placeholder
+        "in the Celestina game only", and `battle.json` carries ONE
+        `tile_sheet` key -- so the game had to own its sheet or the
+        replacement would have reached the engine tree. The next test asserts
+        that the game-owned copy is DERIVED from the engine's, which is what
+        replaces the drift protection a symlink gave.
+        """
         for name in ("chars_sable.battlesprites", "chars_briar.battlesprites",
-                     "chars_wren.battlesprites", "field.battletiles",
+                     "chars_wren.battlesprites",
                      "field_cavern.battlefield", "field_meadow.battlefield",
                      "icons.battlesprites"):
             link = BATTLE / name
@@ -251,6 +302,47 @@ class GameHostBattleArtworkProvenance(unittest.TestCase):
             self.assertEqual(
                 link.resolve(),
                 (REPO / "assets" / "world" / "battle" / name).resolve())
+
+    def test_the_game_owned_tile_sheet_differs_only_in_the_enemy_artwork(self):
+        """EN001-B's containment, asserted rather than assumed.
+
+        The sheet is no longer a symlink, so the thing that used to be
+        structurally impossible -- drifting onto artwork the engine does not
+        ship -- is now a property to check. Every tile but the sixteen the
+        Hare occupies must be the engine's byte for byte, and the tile NAMES
+        must be identical, so no tile was added, removed or renamed and the
+        CHR arithmetic is still comparable.
+        """
+        sys.path.insert(0, str(REPO / "tools"))
+        import stage_en001_hare as st
+        eng = dict(st.parse(
+            (REPO / "assets" / "world" / "battle"
+             / "field.battletiles").read_text())[0])
+        game = dict(st.parse((BATTLE / "field.battletiles").read_text())[0])
+        self.assertEqual(sorted(eng), sorted(game),
+                         "the game sheet names a different set of tiles")
+        hare = {f"gru{r}{c}" for r in range(4) for c in range(4)}
+        for name in sorted(set(eng) - hare):
+            with self.subTest(tile=name):
+                self.assertEqual(
+                    eng[name], game[name],
+                    f"{name} differs from the engine's, and only the enemy "
+                    f"artwork was authorized to change")
+        # **NOT "EVERY ONE OF THE SIXTEEN DIFFERS" -- TWO LEGITIMATELY DO
+        # NOT.** Both artworks have an all-transparent top-left cell, and the
+        # delivered manifest declares two CLEAR cells; requiring each tile to
+        # differ failed on `gru00` with both sides identical and correct.
+        # The claim is about the BLOCK, and its exact content is asserted
+        # against `mask.json` by `GameHostEn001HareArtwork`.
+        changed = [n for n in sorted(hare) if eng[n] != game[n]]
+        self.assertTrue(
+            changed,
+            "not one of the sixteen enemy tiles changed, so the approved "
+            "artwork did not reach the game at all")
+        self.assertGreaterEqual(
+            len(changed), 12,
+            f"only {len(changed)} of the sixteen enemy tiles changed; the "
+            f"delivered artwork has 14 non-clear cells")
 
     def test_the_overworld_resources_are_the_approved_ch001d_set(self):
         """CH002-C section 6 asks that CH001-D be carried forward, so the
@@ -457,6 +549,45 @@ class GameHostBattleIntegrationIsolation(unittest.TestCase):
             if sym in syms:
                 base = bank6 + (syms[sym] - 0xA000)
                 allowed |= set(range(base, base + size))
+
+        # ---- EN001-B: A SIXTH REGION, THE APPROVED ENEMY ARTWORK ----
+        # **THE COMPOSITED PATTERNS AND THE SCENE TILE LISTS, BOTH BOUNDED.**
+        # Replacing the placeholder changes the composited CHR for every
+        # scene the creature appears in, and the tile INDICES the compiler
+        # assigned -- so `bt_scene_tiles_<env>_<form>` differs too. Each
+        # extent is read from the generated table's own declared length, so a
+        # list that grows without this growing with it still fails here, and
+        # allowing whole banks would hide an unrelated artwork change.
+        import re as _re
+        gdata = (REPO / "build" / "generated-ch002c"
+                 / "world_battle_data.inc")
+        dtext = gdata.read_text() if gdata.exists() else ""
+        for sym in _re.findall(r"^(bt_scene_tiles_\d+_\d+):$", dtext, _re.M):
+            if sym not in syms:
+                continue
+            raw = support._gen_bytes(dtext, sym)
+            base = bank6 + (syms[sym] - 0xA000)
+            allowed |= set(range(base, base + len(raw)))
+        # **AND THE FORMATION NAME, WHICH IS A DISPLAYED STRING.** It is
+        # written at column 13 of the message area, bounded by the compiler
+        # at BT_NAME_MAX = 10 -- so "FOUR THORN HARES" (16) is refused and
+        # the line reads "FOUR HARES". The extent is the string plus its
+        # terminator, from the generated table.
+        for sym in _re.findall(r"^(bt_form_name_\d+):$", dtext, _re.M):
+            if sym not in syms:
+                continue
+            m = _re.search(rf'^{sym}:\n\s*\.byte "([^"]*)"', dtext, _re.M)
+            if not m:
+                continue
+            base = bank6 + (syms[sym] - 0xA000)
+            allowed |= set(range(base, base + len(m.group(1)) + 1))
+
+        # The background CHR the scenes occupy. `bt_scene_chr` names the
+        # first unit of each 2 KiB window, so each covers TWO units.
+        for unit in set(support.battle_scene_chr(
+                REPO / "build" / "generated-ch002c")):
+            lo = chr_base + unit * CHR_UNIT_BYTES
+            allowed |= set(range(lo, lo + 2 * CHR_UNIT_BYTES))
 
         prg = [i for i in diff if i < chr_base and i not in allowed]
         self.assertTrue(prg, "slot 0's battle palette did not change")

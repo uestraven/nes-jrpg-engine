@@ -84,7 +84,12 @@ class _Battle(unittest.TestCase):
         # than it used to be and this wait is strictly safer than before.
         # The background CHR unit the scene wants is still the thing that
         # proves `bt_load` ran for THIS selection, so that is also waited on.
-        want = support.battle_scene_chr()[
+        # **`BATTLE_GEN` LETS A GAME SUITE REUSE THIS HELPER.** Since
+        # EN001-B the Celestina tree's enemy artwork differs from the
+        # engine's, so the scene-to-CHR-unit assignment is a property of the
+        # build under test rather than of the repository. Engine suites leave
+        # it unset and read `build/generated`, which is what they always did.
+        want = support.battle_scene_chr(getattr(self, "BATTLE_GEN", None))[
             env * len(self.res["formations"]) + form]
         # **A FORMATION CHANGE MUST RAISE BT_F_NEWFORM, AS THE GESTURE DOES.**
         # `bt_next_form` sets it and `bt_next_env` does not, and

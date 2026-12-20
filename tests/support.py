@@ -983,7 +983,7 @@ def composite_pattern(mask_rows, terrain_rows):
         for y in range(8))
 
 
-def battle_scene_chr():
+def battle_scene_chr(gen=None):
     """The background CHR unit each (environment, formation) SCENE needs in R0.
 
     From the generated table, because packing scenes into windows is the
@@ -991,9 +991,8 @@ def battle_scene_chr():
     Indexed `env * len(formations) + form`.
     """
     import re as _re
-    gen = REPO / "build" / "generated" / "world_battle_data.inc"
     m = _re.search(r"^bt_scene_chr:\n\s*\.byte ([0-9, ]+)",
-                   gen.read_text(), _re.M)
+                   _gen_file(gen), _re.M)
     assert m, "bt_scene_chr was not emitted"
     return [int(x) for x in m.group(1).split(",")]
 
@@ -1033,9 +1032,19 @@ def _gen_bytes(text, label):
     return out
 
 
-def _gen_file():
+#: The engine demonstration build's generated directory. A GAME build has
+#: its own -- `build/generated-ch002c` for CH002-C -- and the two differ
+#: wherever the resource trees do, which since EN001-B includes the enemy
+#: artwork itself. Every helper below takes the directory so a game test can
+#: read the tables its OWN ROM was built from; defaulting it keeps the ~40
+#: engine call sites unchanged.
+WORLD_BATTLE_GEN = BUILD / "generated"
+
+
+def _gen_file(gen=None):
     """The generated battle DATA include -- the tables."""
-    return (REPO / "build" / "generated" / "world_battle_data.inc").read_text()
+    root = pathlib.Path(gen) if gen else WORLD_BATTLE_GEN
+    return (root / "world_battle_data.inc").read_text()
 
 
 def _gen_const(text, name):
@@ -1055,7 +1064,7 @@ def _gen_const(text, name):
     raise AssertionError(f"neither generated include defines {name}")
 
 
-def ability_tables():
+def ability_tables(gen=None):
     """The authored ability set, one list per field, plus the per-character
     lists and the behaviour rule lists.
 
@@ -1067,7 +1076,7 @@ def ability_tables():
     definition of authored content, and the copy would be the one deciding
     whether the ROM was right.
     """
-    t = _gen_file()
+    t = _gen_file(gen)
     fields = ("kind", "power", "flat", "acc", "elem", "ckind", "camt",
               "cslot", "tmode", "hits", "sid", "schance", "sdur")
     out = {f: _gen_bytes(t, f"bt_abil_{f}") for f in fields}
@@ -1085,7 +1094,7 @@ def ability_tables():
     return out
 
 
-def ability_cost_tiles():
+def ability_cost_tiles(gen=None):
     """-> ([3 tile indices per ability], [2 tile indices per nibble value]).
 
     **READ FROM THE GENERATED SOURCE, NOT RESTATED HERE.** 025-G renders the
@@ -1094,7 +1103,7 @@ def ability_cost_tiles():
     the one thing build time cannot know. A test that spelled `4MP` out in
     Python would be a second definition of authored content.
     """
-    t = _gen_file()
+    t = _gen_file(gen)
     cost = _gen_bytes(t, "bt_abil_cost")
     dig = _gen_bytes(t, "bt_charge_digits")
     return ([cost[i:i + 3] for i in range(0, len(cost), 3)],
@@ -1122,7 +1131,7 @@ def submenu_row_matching(char_id, predicate):
     return None
 
 
-def battle_scene_tables():
+def battle_scene_tables(gen=None):
     """024-E-R2 §B: everything the enemy animation's oracle needs.
 
     -> (scene, env_tiles, ranges) where
@@ -1146,8 +1155,7 @@ def battle_scene_tables():
     is `battle_tile_patterns` and `battlefield_grid`, which other tests use.
     """
     import re as _re
-    gen = REPO / "build" / "generated" / "world_battle_data.inc"
-    t = gen.read_text()
+    t = _gen_file(gen)
     envs = len(_re.findall(r"^bt_env_tiles_\d+:$", t, _re.M))
     forms = len(_re.findall(r"^bt_form_cursor_\d+:$", t, _re.M))
     env_tiles = [_gen_bytes(t, f"bt_env_tiles_{e}") for e in range(envs)]

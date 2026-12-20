@@ -125,7 +125,7 @@ if [ "${1:-}" = "qualify" ]; then
     # directory, which several of them read by path.
     ( cd "$HERE/tests" && python3 -m unittest -v \
         test_game_celestina test_game_celestina_battle \
-        test_game_celestina_abilities )
+        test_game_celestina_abilities test_game_en001_hare )
 
     echo
     echo "---- Mesen qualification, this ROM ----"
@@ -133,7 +133,7 @@ if [ "${1:-}" = "qualify" ]; then
     echo "     INSTRUMENTED and its evidence is renderer evidence, not"
     echo "     gameplay. The two must not be cited interchangeably."
     python3 -I tools/container/qualify.py \
-        --out game/celestina-demo/evidence-m2f5/mesen \
+        --out game/celestina-demo/evidence-en001b/mesen \
         --world-rom-name "$NAME" \
         --only world --only world-player --only world-sprites \
         --only world-battle-poses --only battle-pose-review \
