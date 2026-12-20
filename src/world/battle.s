@@ -3951,6 +3951,15 @@ no_cursor:
         ; refreshes, replaces or consumes it -- rule 11 of the approved design
         ; is M2-D's only Resonance obligation. It is NOT a selection cursor,
         ; which is why it survives phases that hide every cursor.
+.ifdef ::RESONANCE_FEASIBILITY
+        ; ---- 026-B: EVERY MARKED COMBATANT, ON BOTH SIDES ----
+        ; **`bt_mark` CANNOT EXPRESS WHAT THE RULES REQUIRE.** It is one byte
+        ; naming one ENEMY; R01 gives every combatant its own mark and R16 puts
+        ; the party and the enemies in one system, so up to eight marks can
+        ; stand at once. `cb_mark` is the per-combatant state M2-F.1 reserved
+        ; for exactly this, and the walk below is what reads it.
+        jmp bt_draw_marks       ; tail call, so this costs no `rts`
+.else
         lda bt_mark
         cmp #BT_NO_MARK
         beq no_mark
@@ -3962,7 +3971,110 @@ no_cursor:
         jsr ms_draw_8x8
 no_mark:
         rts
+.endif
 .endproc
+
+
+.ifdef ::RESONANCE_FEASIBILITY
+; -----------------------------------------------------------------------------
+; bt_draw_marks -- 026-B. One sigil per marked combatant, party and enemies.
+;
+; **`mark_draw` GETS ITS FIRST READER HERE.** The byte has been allocated and
+; write-only since M2-F.1; it now carries the SET of combatants whose sigil was
+; drawn this frame, one bit per slot. That is what lets a rendered-frame oracle
+; cross-check "the state says marked" against "a sprite was emitted" -- the
+; "invisible or stale marks" negative control's subject -- and it is a SET
+; rather than a count for the same reason `bt_ehit` is: several marks can stand
+; at once and a count cannot say which.
+;
+; The loop index lives in `cnt0` because `bt_enemy_cursor` clobbers tmp0-tmp4
+; and `ptr`, and X is needed for the party position arm. `ms_draw_8x8` and the
+; cursor helper both preserve cnt0/cnt1, which is the documented contract the
+; all-target cursor loop above already relies on.
+;
+; **AN ELEMENT WITH NO AUTHORED SIGIL DRAWS NOTHING, AND THE COMPILER MAKES
+; THAT UNREACHABLE.** `_resonance_icons` refuses an applied element with no
+; artwork, so a zero in `bt_mark_tile` can only be element 0 -- which is `none`
+; and can never be a mark type. The test is defence in depth, three bytes.
+; -----------------------------------------------------------------------------
+.proc bt_draw_marks
+        lda #0
+        sta mark_draw
+        sta cnt0
+slot:
+        ldx cnt0
+        lda cb_mark, x
+        cmp #CB_NO_MARK
+        beq next
+        tay
+        lda bt_mark_tile, y
+        beq next
+        sta cnt1                ; the sigil tile, across the position helper
+        lda cnt0
+        jsr bt_mark_pos_any     ; -> tmp0/tmp1
+        lda cnt1
+        sta tmp2
+        lda #BT_ICON_PALETTE
+        sta tmp3
+        jsr ms_draw_8x8
+        ldy cnt0
+        jsr bt_enemy_bit        ; A = 1 << Y; the slot's bit, not an enemy's
+        ora mark_draw
+        sta mark_draw
+next:
+        inc cnt0
+        lda cnt0
+        cmp #CB_MAX
+        bcc slot
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_mark_pos_any -- A = a COMBATANT slot -> tmp0/tmp1, the sigil's position.
+;
+; **`bt_mark_pos` HAS NO PARTY ARM AND NEVER HAS.** It is `lda bt_mark` /
+; `jmp bt_enemy_cursor`, so a party-side mark had no position source at all --
+; 026-A records it as one of the seven differences between the historical
+; assessment and the accepted architecture. `bt_cursor_pos` already carries the
+; party arithmetic, so this is the two arms side by side.
+;
+; **THE SIGIL SITS ONE TILE ABOVE THE SELECTION CURSOR'S BOX**, so a marked
+; combatant that is also the current target shows two distinguishable
+; indicators rather than one overwriting the other. For a party member that is
+; above and to the left of the artwork; for an enemy it is above the cursor's
+; own position off the creature's right edge.
+;
+; `bt_enemy_cursor`'s out-of-range path parks the sprite at $F8/$F8, which this
+; moves to $F0 -- still below scanline 239 and therefore still not displayed,
+; so a formation change that leaves an index past the new enemy count for one
+; frame draws nothing rather than drawing in the wrong place.
+;
+; Clobbers A, X, Y, tmp0-tmp4, ptr. Preserves cnt0/cnt1.
+; -----------------------------------------------------------------------------
+.proc bt_mark_pos_any
+        cmp #CB_ENEMY_BASE
+        bcs enemy
+        tax
+        lda bt_party_x, x
+        sec
+        sbc #8
+        sta tmp0
+        lda bt_party_y, x
+        sec
+        sbc #8
+        sta tmp1
+        rts
+enemy:
+        sec
+        sbc #CB_ENEMY_BASE
+        jsr bt_enemy_cursor
+        lda tmp1
+        sec
+        sbc #8
+        sta tmp1
+        rts
+.endproc
+.endif
 
 ; -----------------------------------------------------------------------------
 ; bt_point_at -- A = target index. Draw the directional cursor beside it.

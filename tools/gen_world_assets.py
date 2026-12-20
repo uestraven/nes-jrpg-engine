@@ -2888,8 +2888,13 @@ def bt_quadrant_palette(env: dict, codes: dict, tr: int, tc: int):
     return None, seen
 
 
-def load_battle(root: pathlib.Path) -> dict:
-    """The battle resource set. Exactly one, like the tileset and sprites."""
+def load_battle(root: pathlib.Path, resonance: bool = False) -> dict:
+    """The battle resource set. Exactly one, like the tileset and sprites.
+
+    `resonance` additionally reads `battle/resonance.marks`. **WITHOUT IT
+    NOTHING IS READ AND NOTHING IS EMITTED**, which is what keeps the accepted
+    M2-F.5 production ROM byte-identical while 026-B measures the cost.
+    """
     d = root / "battle"
     if not d.is_dir():
         raise AssetError(f"{root}/battle: the battle resource directory is "
@@ -2903,6 +2908,9 @@ def load_battle(root: pathlib.Path) -> dict:
     b = json.loads(path.read_text())
     b["_path"] = str(path)
     b["_name"] = names[0]
+    b["_resonance"] = bool(resonance)
+    if resonance:
+        b["_reso"] = parse_resonance(d / "resonance.marks")
     return b
 
 
@@ -2996,6 +3004,103 @@ AB_NAME_STRIDE = 7
 #: The empty-slot sentinel. $FF, for the reason `CB_EMPTY`, `ENT_FREE` and
 #: `BT_NO_MARK` are: zero is ability 0 and ability 0 is a real spell.
 AB_EMPTY = 0xFF
+
+
+#: 026-B: the Resonance authoring, read ONLY under `--resonance`.
+#:
+#: **IT IS NOT A `.json` AND THAT IS NOT A STYLE CHOICE.** `load_battle` globs
+#: `battle/*.json` and refuses anything but exactly one match, so a second JSON
+#: file there would break the production build on sight. A text asset also
+#: suits the content: the sigils are pixel rows, exactly like
+#: `.battlesprites`, and they use the same `.0123` alphabet.
+RESO_BASE_MIN, RESO_BASE_MAX = 1, 85
+RESO_BONUS_MIN, RESO_BONUS_MAX = 1, 15
+
+
+def parse_resonance(path: pathlib.Path) -> dict:
+    """-> {"apply": {ability: base}, "react": {ability: (element, n)},
+           "marks": {element: 8 rows of 8}}
+
+    Names are resolved against the authored abilities and elements by
+    `validate_abilities`, not here: this function knows the FORMAT and the
+    validator knows the CONTENT, which is the split every other asset in this
+    tree uses.
+    """
+    if not path.exists():
+        raise AssetError(f"{path}: --resonance was given and the Resonance "
+                         f"authoring is missing")
+    out = {"apply": {}, "react": {}, "marks": {}}
+    elem, rows = None, []
+
+    def close(lineno):
+        if elem is None:
+            return
+        if len(rows) != 8:
+            raise AssetError(f"{path}:{lineno}: mark {elem!r} has "
+                             f"{len(rows)} rows, expected 8")
+        out["marks"][elem] = list(rows)
+
+    for lineno, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        head = line.split()
+        if head[0] == "apply":
+            close(lineno)
+            elem, rows = None, []
+            if len(head) != 3:
+                raise AssetError(f"{path}:{lineno}: `apply <ABILITY> <base>`")
+            try:
+                base = int(head[2])
+            except ValueError:
+                raise AssetError(f"{path}:{lineno}: base {head[2]!r} is not "
+                                 f"a number")
+            if head[1] in out["apply"]:
+                raise AssetError(f"{path}:{lineno}: {head[1]} applies twice")
+            out["apply"][head[1]] = base
+            continue
+        if head[0] == "react":
+            close(lineno)
+            elem, rows = None, []
+            if len(head) != 4:
+                raise AssetError(f"{path}:{lineno}: "
+                                 f"`react <ABILITY> <element> <sixteenths>`")
+            try:
+                bonus = int(head[3])
+            except ValueError:
+                raise AssetError(f"{path}:{lineno}: bonus {head[3]!r} is not "
+                                 f"a number")
+            if head[1] in out["react"]:
+                raise AssetError(f"{path}:{lineno}: {head[1]} reacts twice")
+            out["react"][head[1]] = (head[2], bonus)
+            continue
+        if head[0] == "mark":
+            close(lineno)
+            if len(head) != 2:
+                raise AssetError(f"{path}:{lineno}: `mark <element>`")
+            if head[1] in out["marks"]:
+                raise AssetError(f"{path}:{lineno}: duplicate mark "
+                                 f"{head[1]!r}")
+            elem, rows = head[1], []
+            continue
+        if elem is None:
+            raise AssetError(f"{path}:{lineno}: {line!r} is not a record and "
+                             f"no `mark` is open")
+        if len(line) != 8:
+            raise AssetError(f"{path}:{lineno}: mark {elem!r} row is "
+                             f"{len(line)} characters, expected 8")
+        if any(c not in ".0123" for c in line):
+            raise AssetError(f"{path}:{lineno}: mark {elem!r} row {line!r} "
+                             f"has a character outside '.0123'")
+        rows.append([0 if c == "." else int(c) for c in line])
+    close(len(path.read_text().splitlines()))
+    if not out["apply"]:
+        raise AssetError(f"{path}: no ability applies a mark, so nothing can "
+                         f"resonate")
+    if not out["react"]:
+        raise AssetError(f"{path}: no ability reacts to a mark, so no "
+                         f"reaction is reachable")
+    return out
 
 
 def validate_abilities(b: dict, chars: list) -> dict:
@@ -3097,16 +3202,68 @@ def validate_abilities(b: dict, chars: list) -> dict:
         if kind == "heal" and tmode in ("one_foe", "all_foes", "random"):
             raise AssetError(f"{tag}: a heal targets allies or self, not "
                              f"{tmode}")
-        # ---- Resonance stays INERT, 025-A D3 ----
+        # ---- Resonance is authored in `resonance.marks`, never here ----
+        # **THE OLD MESSAGE WAS INACCURATE AND 026-A RECORDS IT.** It said the
+        # record's mark fields "are emitted inert"; nothing was emitted at
+        # all, in any form, which is why 026-D is "add the fields" rather
+        # than "activate them". The refusal itself is RETAINED and is now
+        # permanent rather than milestone-scoped: a mark belongs to an
+        # ability's ELEMENT and to `resonance.marks`, so a per-ability `mark`
+        # key would be a second place for the same fact to live.
         if a.get("mark") or a.get("mark_base"):
-            raise AssetError(f"{tag}: Resonance is excluded from M2-F.5 "
-                             f"(§21); the record's mark fields are emitted "
-                             f"inert and may not be authored")
+            raise AssetError(f"{tag}: a mark is not authored on the ability "
+                             f"record. Its TYPE is the ability's own "
+                             f"`element` and its probability is an `apply` "
+                             f"record in battle/resonance.marks")
         el = a.get("element", "none")
         if el not in b.get("elements", ["none"]):
             raise AssetError(f"{tag}: element {el!r} is not one of the "
                              f"authored elements")
     b["_abil_index"] = names
+
+    # ---- 026-B: resolve the Resonance authoring against the abilities ----
+    if b.get("_resonance"):
+        reso = b["_reso"]
+        where = "battle/resonance.marks"
+        by_name = {a["name"]: a for a in abil}
+        for who in sorted(set(reso["apply"]) | set(reso["react"])):
+            if who not in by_name:
+                raise AssetError(f"{where}: {who} is not an authored ability")
+        for who, base in sorted(reso["apply"].items()):
+            a = by_name[who]
+            if not RESO_BASE_MIN <= base <= RESO_BASE_MAX:
+                raise AssetError(
+                    f"{where}: {who}'s mark base is {base}; the authorized "
+                    f"range is {RESO_BASE_MIN}..{RESO_BASE_MAX}. Zero would "
+                    f"be indistinguishable from applying no mark, and the "
+                    f"runtime caps the total at {RESO_BASE_MAX} anyway, so a "
+                    f"larger base is an authored figure the game cannot show")
+            if a.get("element", "none") == b["elements"][0]:
+                raise AssetError(
+                    f"{where}: {who} applies a mark and its element is "
+                    f"{b['elements'][0]!r}. **A MARK'S TYPE IS THE ABILITY'S "
+                    f"ELEMENT**, and element 0 is the value that means NO "
+                    f"MARK, so the application could never be observed")
+            if a["kind"] not in ("physical", "magical"):
+                raise AssetError(
+                    f"{where}: {who} is a {a['kind']} and may not apply a "
+                    f"mark. `reso_mark` is reached from the DAMAGE arm's "
+                    f"claim, so a restorative ability's mark would never be "
+                    f"applied -- refused here rather than left to look like "
+                    f"a runtime defect")
+        for who, (el, bonus) in sorted(reso["react"].items()):
+            a = by_name[who]
+            if not RESO_BONUS_MIN <= bonus <= RESO_BONUS_MAX:
+                raise AssetError(
+                    f"{where}: {who}'s reaction bonus is {bonus}; the range "
+                    f"is {RESO_BONUS_MIN}..{RESO_BONUS_MAX} SIXTEENTHS -- 4 "
+                    f"is +25% and 8 is +50%, which is 026 §9's provisional "
+                    f"range. The runtime masks to four bits")
+            if a["kind"] not in ("physical", "magical"):
+                raise AssetError(
+                    f"{where}: {who} is a {a['kind']} and may not react. A "
+                    f"reaction scales the magnitude `damage` produced, and a "
+                    f"restorative ability has none to scale")
 
     # ---- behaviours ---------------------------------------------------
     behav = b.get("behaviours") or {}
@@ -3212,6 +3369,58 @@ def validate_abilities(b: dict, chars: list) -> dict:
     return b
 
 
+def _resonance_icons(b: dict, icons: dict, root: pathlib.Path) -> dict:
+    """Validate the authored marks against the ELEMENTS and merge the sigils
+    into the icon set, so they take tile indices and CHR through the one path
+    the indicators already use -- and so the EXISTING sprite-pattern budget
+    check counts them. Merging later would bypass it.
+
+    **EVERY APPLIED ELEMENT NEEDS A SIGIL AND NO OTHER ELEMENT MAY HAVE ONE.**
+    A missing sigil is R18 violated silently -- a mark that is set, expires and
+    reacts while nothing on the screen ever said so, which is the "invisible or
+    stale marks" negative control's subject. A surplus sigil is 16 bytes of CHR
+    and a tile index spent on something unreachable.
+    """
+    reso = b["_reso"]
+    elements = b.get("elements", ["none"])
+    where = root / "battle" / "resonance.marks"
+
+    for name, (el, _n) in sorted(reso["react"].items()):
+        if el not in elements:
+            raise AssetError(f"{where}: {name} reacts to {el!r}, which is not "
+                             f"one of the authored elements")
+        if el == elements[0]:
+            raise AssetError(f"{where}: {name} reacts to {elements[0]!r}, "
+                             f"which is element 0 and therefore the value "
+                             f"that means NO MARK -- nothing can carry it")
+
+    applied = set()
+    for a in b.get("abilities", []):
+        if a["name"] in reso["apply"]:
+            applied.add(a.get("element", "none"))
+
+    missing = sorted(applied - set(reso["marks"]))
+    if missing:
+        raise AssetError(f"{where}: no mark artwork for {', '.join(missing)}, "
+                         f"and an ability applies a mark of that element. A "
+                         f"mark nothing draws is R18 violated silently")
+    surplus = sorted(set(reso["marks"]) - applied)
+    if surplus:
+        raise AssetError(f"{where}: mark artwork for {', '.join(surplus)}, "
+                         f"which no ability applies -- 16 bytes of CHR and a "
+                         f"tile index each, spent on something unreachable")
+
+    merged = dict(icons)
+    for el in elements:
+        if el in reso["marks"]:
+            key = f"mark_{el}"
+            if key in merged:
+                raise AssetError(f"{where}: {key!r} collides with an icon in "
+                                 f"{root / b['icon_sheet']}")
+            merged[key] = reso["marks"][el]
+    return merged
+
+
 def validate_battle(b: dict, root: pathlib.Path) -> dict:
     """Every check the runtime cannot make. Raises AssetError on bad content.
 
@@ -3253,6 +3462,8 @@ def validate_battle(b: dict, root: pathlib.Path) -> dict:
                 f"the same order, because BT_POSE_* names an INDEX.")
         per_char.append(frames)
     icons = parse_icon_sheet(root / b["icon_sheet"])
+    if b.get("_resonance"):
+        icons = _resonance_icons(b, icons, root)
     b["_tiles"] = tiles
     b["_chars"] = per_char
     b["_frames"] = per_char[0]      # the pose NAMES, shared by every sheet
@@ -3927,6 +4138,14 @@ def emit_battle_inc(b: dict) -> str:
     base = nchars * nposes * BT_SPRITE_TILES
     for i, name in enumerate(icons):
         L.append(f"BT_TILE_{name.upper():<13} = {base + i}")
+    if b.get("_resonance"):
+        L.append("")
+        L.append("; 026-B: how many elements carry mark artwork. Constants "
+                 "cost no bytes,")
+        L.append("; so this is emitted for the host tests rather than for "
+                 "the runtime.")
+        L.append(f"BT_MARK_COUNT         = "
+                 f"{sum(1 for n in icons if n.startswith('mark_'))}")
     L += ["", "BT_SPLIT_MARKER", "",
           "; ---- THE TABLES GO IN THE BATTLE RESOURCE BANK ----",
           "; Pushed, for the reason world_party_data.inc is: a generated file",
@@ -4203,6 +4422,40 @@ def emit_battle_inc(b: dict) -> str:
         # into `wtext_buf`: tile = WTEXT_TILE_BASE + (ascii - 32), which is
         # `wtext_tile`'s contract and `support.wtext_tile`'s independent
         # expectation.
+        # ---- 026-B: THREE TABLES, NOT FOUR, BECAUSE THE TYPE ALREADY EXISTS
+        # A mark's type is `bt_abil_elem`, which has been emitted since 025-C,
+        # so the milestone adds only whether an ability applies one and at
+        # what base, what it reacts to, and the reaction's bonus. Element 0 is
+        # `none`, so zero means "no mark" in both of the first two tables
+        # without needing a second sentinel.
+        if b.get("_resonance"):
+            reso = b["_reso"]
+            L.append(".global bt_abil_mbase, bt_abil_react, bt_abil_rbonus")
+            L.append(".global bt_mark_tile")
+            els = b["elements"]
+            for cname, cvals in (
+                ("bt_abil_mbase",
+                 [reso["apply"].get(a["name"], 0) for a in abil]),
+                ("bt_abil_react",
+                 [els.index(reso["react"][a["name"]][0])
+                  if a["name"] in reso["react"] else 0 for a in abil]),
+                ("bt_abil_rbonus",
+                 [reso["react"].get(a["name"], ("", 0))[1] for a in abil]),
+            ):
+                L.append(f"{cname}:")
+                L += byte_rows(cvals, 16)
+            # **INDEXED BY ELEMENT, SO IT IS AS LONG AS THE ELEMENT LIST AND
+            # NOT AS LONG AS THE SIGIL SET.** `reso_mark` stores an element
+            # index in `cb_mark`, and bank 4 reads this with that index
+            # directly; a packed table would need a second mapping, which is
+            # one more place for two facts to disagree. Zero is "no artwork",
+            # which the drawing walk treats as nothing to draw.
+            icon_names = list(b["_icons"])
+            icon_base = len(b["_chars"]) * len(b["_frames"]) * BT_SPRITE_TILES
+            L.append("bt_mark_tile:")
+            L += byte_rows([
+                icon_base + icon_names.index(f"mark_{el}")
+                if f"mark_{el}" in icon_names else 0 for el in els], 16)
         L.append(".global bt_abil_cost, bt_charge_digits")
         L.append("bt_abil_cost:")
         for a in abil:
@@ -4579,6 +4832,11 @@ def main() -> int:
                          "the seam for an external game repository")
     ap.add_argument("--out", required=True)
     ap.add_argument("--quiet", action="store_true")
+    #: 026-B FEASIBILITY. Without it `battle/resonance.marks` is not opened and
+    #: not one byte of Resonance data is emitted, which is what keeps the
+    #: accepted M2-F.5 production ROM byte-identical while the cost is
+    #: measured. `make resonance-feasibility` is the only caller.
+    ap.add_argument("--resonance", action="store_true")
     a = ap.parse_args()
 
     cfg = json.loads(pathlib.Path(a.config).read_text())
@@ -4661,7 +4919,7 @@ def main() -> int:
         # M2-D: the battle scene's resources. Also after the font, for the
         # same reason -- an environment or formation name is drawn with it.
         battle = validate_abilities(
-            validate_battle(load_battle(root), root), chars)
+            validate_battle(load_battle(root, a.resonance), root), chars)
 
         chr_data = build_chr(ts, tiles, cfg["chr_rom_bytes"],
                              ss, sprite_frames, sprite_order, anim, font,

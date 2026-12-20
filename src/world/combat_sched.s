@@ -85,6 +85,10 @@ rng_nm1   = cmb_prod + 2
 ; the coherent read needs the counter bytes as a PAIR, not as two names.
 
         .import cb_resolve, cb_invalidate, cb_row_all
+;: 026-B FEASIBILITY ONLY -- see the note in `combat_resolve.s`.
+.ifdef ::RESONANCE_FEASIBILITY
+        .import reso_expire
+.endif
 ; 025-C/D: the ability and status module, in this same bank. The scheduler
 ; needs four of its routines -- the round-boundary lifecycle, the effective
 ; agility, the turn-blocking predicate and the weighted enemy choice -- and
@@ -224,6 +228,21 @@ begin:  inc cb_round
         ; Poison cannot kill (`POISON_STEP` floors at 1 HP), so neither call
         ; can change liveness and the `both_sides_live` verdict taken above
         ; still holds when they return.
+        ; ---- 026-B R02: MARK EXPIRY, BEFORE THE STATUS LIFECYCLE ----
+        ; Addendum §3.5 puts it here and the order matters for the same reason
+        ; the two status calls are ordered: a mark expiring at this boundary
+        ; must not still be reactable during the round that follows, and
+        ; nothing in the status lifecycle may run between the expiry and the
+        ; initiative that is rolled below. The sweep reads `cb_round`, which
+        ; the `inc` above has already advanced, so it sees the round it is
+        ; ENTERING -- which is what makes the age arithmetic correct.
+        ;
+        ; It cannot change liveness, so the `both_sides_live` verdict taken
+        ; above still holds when it returns, exactly as the two status calls
+        ; are documented to.
+.ifdef ::RESONANCE_FEASIBILITY
+        jsr reso_expire
+.endif
         jsr status_tick
         jsr status_poison
 

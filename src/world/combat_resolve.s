@@ -47,6 +47,13 @@
         .import range_reject, xorshift32_c
         .import bt_party_back, bt_edef_hp_lo, bt_edef_hp_hi
         .import wtext_cursor, wtext_write, wtext_clear, wtext_decr
+;: 026-B FEASIBILITY ONLY. `combat_reso.s` is linked by
+;: `make resonance-feasibility` and by nothing else, so the import must be
+;: gated with the call sites or the ordinary production link fails on an
+;: undefined symbol.
+.ifdef ::RESONANCE_FEASIBILITY
+        .import reso_evaluate, reso_mark, reso_ko_clear
+.endif
 
         .segment "BANK05"
 
@@ -598,6 +605,18 @@ suspend:
         cmp #AK_CLEANSE
         beq cleanse
 hp_path:
+        ; ---- 026-B: THE RESONANCE EVALUATION, BEFORE THE HP MUTATION ----
+        ; 026 §9's ordering: claim the first qualifying evaluation, qualify and
+        ; commit a reaction, apply the reaction magnitude -- and only then the
+        ; primary HP mutation. The reaction SCALES `act_dmg_lo/hi`, so it has to
+        ; run before `apply_hp` reads it; there is no later point at which a
+        ; bonus could still reach the write. X is this entry's target.
+        ;
+        ; A miss or a full negation cannot reach here at all -- `do_apply`
+        ; returned at `finish` -- which is R07 made structural.
+.ifdef ::RESONANCE_FEASIBILITY
+        jsr reso_evaluate
+.endif
         jsr apply_hp
         ; ---- F5-PRES-001, OPTION A: RECORD THE STRUCK ENEMY, PER ENTRY ----
         ; **THE SET HAS TO BE BUILT WHERE THE ENTRY LANDS, AND NOWHERE ELSE
@@ -655,6 +674,15 @@ secondary:
         jsr abil_current
         bcc applied
         jsr status_apply        ; X = the target, Y = the ability
+        ; ---- 026-B: MARK APPLICATION, AFTER THE STATUS RIDER ----
+        ; 026 §9 again: "status -> mark application (only if eligible and no
+        ; reaction)". `reso_mark` reads its own eligibility out of the pending
+        ; bit `reso_evaluate` raised, so the "no reaction" half needs no test
+        ; here -- the reaction arm simply does not raise it. X is still the
+        ; target: nothing between `status_apply` and here touches X.
+.ifdef ::RESONANCE_FEASIBILITY
+        jsr reso_mark
+.endif
 applied:
         lda #1
         sta act_entry_done
@@ -727,6 +755,15 @@ store:
         lda cb_flags, x
         and #<~CB_F_ALIVE
         sta cb_flags, x
+        ; ---- 026-B R19: A KNOCKED-OUT COMBATANT CARRIES NO MARK ----
+        ; In the SAME code path as the write that reached zero, which is the
+        ; discipline the ALIVE bit above already follows: no second pass can
+        ; observe HP 0 with a mark still standing. It also clears the pending
+        ; bit, so a target killed by the very entry that claimed the
+        ; evaluation acquires no mark -- see `combat_reso.s`'s header.
+.ifdef ::RESONANCE_FEASIBILITY
+        jsr reso_ko_clear
+.endif
 alive:
         rts
 .endproc

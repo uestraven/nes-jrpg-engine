@@ -698,6 +698,22 @@ def require_resolver_build():
                                 + ", ".join(missing))
 
 
+#: 026-B: the Resonance feasibility build. NOT A PRODUCTION CANDIDATE -- the
+#: distinct artifact name is the first line of 026 §4's measurement-only scope.
+RESONANCE_ROM = BUILD / "jrpg-resonance-fixture.nes"
+RESONANCE_MAP = BUILD / "jrpg-resonance-fixture.map"
+RESONANCE_DBG = BUILD / "jrpg-resonance-fixture.dbg"
+RESONANCE_GEN = BUILD / "generated-resonance"
+
+
+def require_resonance_build():
+    missing = [str(p) for p in (RESONANCE_ROM, RESONANCE_MAP, RESONANCE_DBG)
+               if not p.exists()]
+    if missing:
+        raise unittest.SkipTest("run `make resonance-feasibility` first; "
+                                "missing: " + ", ".join(missing))
+
+
 def require_party_build():
     missing = [str(p) for p in (PARTY_ROM, PARTY_MAP, PARTY_DBG)
                if not p.exists()]
@@ -1627,6 +1643,36 @@ class ResolverSession(BattleSession):
     ARTIFACTS = staticmethod(lambda: (RESOLVER_ROM, RESOLVER_MAP,
                                       RESOLVER_DBG))
     REQUIRE = staticmethod(lambda: require_resolver_build())
+
+class ResonanceSession(BattleSession):
+    """A booted 026-B Resonance feasibility build.
+
+    THE PRODUCTION SCENE LIFECYCLE with the mechanic linked in, on the
+    `OverlaySession` pattern: the same gestures, the same `enter_battle` and
+    `leave_battle`, and the same generated-table accessors pointed at the
+    fixture's own GEN directory -- which matters, because the fixture's
+    `world_battle_data.inc` carries three tables the production one does not.
+    """
+
+    ARTIFACTS = staticmethod(lambda: (RESONANCE_ROM, RESONANCE_MAP,
+                                      RESONANCE_DBG))
+    REQUIRE = staticmethod(lambda: require_resonance_build())
+    BATTLE_GEN = RESONANCE_GEN
+
+    def marks(self):
+        """-> [(mark type, creator, round, pending)] for all eight slots.
+
+        Decoded from `cb_mark` and `cb_mark_meta` rather than from any routine
+        that also writes them: a reader that shared the accessor could not tell
+        a correct value from a consistently wrong address.
+        """
+        out = []
+        for i in range(8):
+            m = self.u8("cb_mark", i)
+            v = self.u8("cb_mark_meta", i)
+            out.append((m, v & 0x07, (v >> 3) & 0x03, bool(v & 0x80)))
+        return out
+
 
 class OverlaySession(BattleSession):
     """A booted M2-E overlay-qualification build.
