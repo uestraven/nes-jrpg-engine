@@ -878,6 +878,12 @@ AK_PHYSICAL, AK_MAGICAL, AK_HEAL, AK_CLEANSE, AK_REVIVE = 0, 1, 2, 3, 4
 CK_FREE, CK_MP, CK_HP, CK_LIMITED = 0, 1, 2, 3
 #: The empty submenu row sentinel and the two built-in command ids.
 AB_EMPTY, AB_BUILTIN_ATTACK, AB_BUILTIN_DEFEND = 0xFF, 254, 253
+
+#: `act_flags`, mirroring `world.inc`. AF_PER_ENTRY is the set cleared at the
+#: top of each entry, which is why a flag read after an action completes may
+#: describe only the LAST entry.
+AF_MISSED, AF_CRITICAL, AF_NEGATED, AF_REACTION = 0x01, 0x02, 0x04, 0x08
+AF_APPLIED, AF_ALL_TARGET, AF_HEALING, AF_MSG_PENDING = 0x10, 0x20, 0x40, 0x80
 BT_PANEL_NAME_COL, BT_PANEL_NAME_MAX = 14, 9
 BT_PANEL_HP_COL, BT_PANEL_MP_COL = 23, 27
 BT_PANEL_DIGITS = 4

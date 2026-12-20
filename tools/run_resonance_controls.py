@@ -40,6 +40,10 @@ def host(name):
     return ("test_host_world", name)
 
 
+def resolver(name):
+    return ("test_emulated_resolver", name)
+
+
 #: name -> (patch, make target, must-FAIL selections, must-PASS selections)
 CONTROLS = {
     # ---- 026-D: the two defects `range_reject`'s X clobber produced -------
@@ -59,11 +63,85 @@ CONTROLS = {
               "action")],
         [unit("EmulatedEnemyTurnDiscipline")],
     ),
+
+    # ---- 026-F: the ten the delegation names ----------------------------
+    "markonmiss": (
+        "break_reso_mark_on_miss.py", "world",
+        # BOTH, because the patch removes a structural guarantee and therefore
+        # everything that guarantee provided. Hiding the second would be the
+        # "a must-fail key that names a test the defect could not reach"
+        # mistake in reverse.
+        [battle("test_a_missed_action_applies_no_mark"),
+         resolver("test_a_miss_changes_no_hp")],
+        [battle("EmulatedResonanceOccupancy")],
+    ),
+    "markonnegated": (
+        "break_reso_mark_on_negated.py", "world",
+        [battle("test_a_missed_action_applies_no_mark")],
+        [battle("EmulatedResonanceOccupancy")],
+    ),
+    "selftrigger": (
+        "break_reso_self_trigger.py", "world",
+        [battle("test_a_combatant_cannot_react_to_its_own_mark")],
+        [battle("test_a_mark_from_another_combatant_does_react")],
+    ),
+    "remarkafter": (
+        "break_reso_replace_after_consume.py", "world",
+        [battle("test_a_reacting_action_does_not_remark_its_own_target")],
+        [battle("test_a_mark_from_another_combatant_does_react")],
+    ),
+    "expirywrap": (
+        "break_reso_expiry_wrap.py", "world",
+        [battle("test_the_expiry_age_is_correct_across_the_round_counter_"
+                "wrap")],
+        # **THE ORDINARY EXPIRY MUST STILL PASS**, which is what makes this a
+        # control about the WRAP rather than about expiry in general: the
+        # unmasked subtraction is correct for 254 rounds in 256.
+        [battle("test_a_mark_expires_two_round_boundaries_after_it_was_"
+                "applied")],
+    ),
+    "repeateval": (
+        "break_reso_repeat_evaluation.py", "world",
+        [battle("test_a_reacting_action_does_not_remark_its_own_target")],
+        [battle("test_a_mark_from_another_combatant_does_react")],
+    ),
+    "reactiondraws": (
+        "break_reso_reaction_draws.py", "world",
+        [battle("test_a_reaction_consumes_no_rng_draw")],
+        [battle("test_a_mark_from_another_combatant_does_react")],
+    ),
+    "invisiblemark": (
+        "break_reso_invisible_mark.py", "world",
+        # **THE SHARPEST OF THE TEN.** `cb_mark`, `cb_mark_meta`, the expiry
+        # and every reaction stay exactly correct, so every state oracle
+        # passes; only something that reads OAM sees it. That is the
+        # `BT_F_CURSOR` defect aimed at Resonance.
+        [battle("EmulatedResonanceOccupancy"),
+         battle("test_an_injected_mark_renders_its_own_elements_sigil")],
+        [battle("test_a_mark_from_another_combatant_does_react"),
+         battle("test_a_mark_expires_two_round_boundaries_after_it_was_"
+                "applied")],
+    ),
 }
 
 #: Controls retired with the thing they tested, named with the reason. Nothing
 #: is deleted: a qualification that cites a count must cite this table with it.
-RETIRED = {}
+RETIRED = {
+    # **TWO OF THE DELEGATION'S TEN HAVE NO PATCH, AND THE REASON IS RECORDED
+    # RATHER THAN THE COUNT SOFTENED.**
+    "recursivesecondary": (
+        "no patch: `act_sec_done` guards a secondary effect PER RECIPIENT PER "
+        "ENTRY and NOTHING AUTHORS A SECONDARY EFFECT, so there is no "
+        "producer to make recurse. R15 is satisfied by an absent producer, "
+        "not by a guard that fires -- the same disposition M2-F.2 recorded for "
+        "its revived check. A patch would break a path no fixture reaches."),
+    "prematurereaction": (
+        "already covered by `break_seq_premature_reaction.py`, 025-F-R2's "
+        "control, which restores `bt_hurt_tick` arming before "
+        "`ACT_STAGE_PLAY`. A second patch at the same site would be a second "
+        "copy of one control; `EmulatedActionSequencing` is its oracle and it "
+        "is in the gate."),
+}
 
 if __name__ == "__main__":
     raise SystemExit(_main(CONTROLS, sys.argv[1:], retired=RETIRED))

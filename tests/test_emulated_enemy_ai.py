@@ -201,17 +201,34 @@ class EmulatedEnemyAction(_Enemy):
         for _ in range(60):
             if self.run_to_enemy_action(limit=1800) is None:
                 break
-            target = self.s.u8("act_target")
-            before = self.hp(target)
+            # **THE RESOLVED TARGET, NOT THE PUBLISHED ONE, AND THAT IS A
+            # PREMISE THAT EXPIRED.** `tseq_build`'s `random` arm DRAWS AGAIN
+            # and overwrites `act_target`, so for a `random`-mode ability the
+            # combatant published at stage 1 is not the one the entry resolves
+            # against -- measured, `act_target` moving 1 -> 4 between stages 1
+            # and 2. The census read the published value and then asserted
+            # that combatant's HP fell, which failed as "an APPLIED attack
+            # left HP at 34" and reads as a damage defect. `act_tseq` is what
+            # the resolver actually walks.
+            #
+            # `act_hits` is zero until `tseq_build` returns, so waiting for it
+            # is waiting for the sequence to exist. HP is sampled then, which
+            # is still before `apply_hp` at stage 5.
+            target, before = None, None
             poses, flags = [], 0
             for _ in range(support.BT_ANIM_FRAMES + support.BT_READ_FRAMES
                            + 20):
                 self.s.nes.run_frames(1)
                 flags |= self.s.u8("act_flags")
-                if target < support.PTY_MAX:
+                if target is None and self.s.u8("act_hits"):
+                    target = self.s.u8("act_tseq")
+                    before = self.hp(target)
+                if target is not None and target < support.PTY_MAX:
                     poses.append(self.s.u8("bt_pose", target))
                 if self.s.u8("act_stage") == 0:
                     break
+            if target is None:
+                continue        # the action never built a sequence
             after = self.hp(target)
             reactions = sum(1 for a, b in zip([None] + poses, poses)
                             if b == POSE_HURT and a != POSE_HURT)

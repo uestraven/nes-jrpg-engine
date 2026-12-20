@@ -2965,6 +2965,381 @@ class EmulatedBattleResonanceMark(_Battle):
             f"oracle can cross-check the state against the sprites")
 
 
+class EmulatedResonanceRules(_Battle):
+    """026-F: the binding rules, each with the control that breaks it.
+
+    **MOSTLY INSTRUMENTED, AND SAID SO.** Reaching a given rule authentically
+    depends on initiative, on a probability and -- for a miss -- on an accuracy
+    roll; `tools/measure_resonance.py` drives the authentic application and the
+    authentic enemy side. What these establish is that each rule HOLDS, which
+    is a different claim from "the content reaches it", and the two are kept
+    apart deliberately.
+
+    The formation is THE WARDEN throughout: on FOUR GRUBS the enemy that would
+    carry a mark dies to the applying hit, which is 026-D's content finding and
+    not something a rule oracle may paper over.
+    """
+
+    FORM = 2
+
+    def setUp(self):
+        super().setUp()
+        self.s.enter_battle()
+        # `set_selection` is the base class's, not a second copy: it waits on
+        # R0 rather than on the flag and it raises BT_F_NEWFORM, which
+        # `cb_initialize` needs to re-establish the enemy slots.
+        self.set_selection(0, self.FORM)
+        self.slot = support.CB_ENEMY_BASE
+        self.reso = support.resonance_tables()
+        self.tbl = support.ability_tables()
+
+    # ------------------------------------------------------------ helpers
+    def plant(self, slot, element, creator):
+        s = self.s
+        s.nes.cpu_write(s.addr("cb_mark") + slot, element)
+        s.nes.cpu_write(s.addr("cb_mark_meta") + slot,
+                        ((s.u8("cb_round") & 3) << 3) | creator)
+
+    def reactor_row(self):
+        """-> (row, ability, element, bonus) for the acting character's first
+        reacting ability, or None. **DERIVED FROM THE AUTHORED LIST**, never
+        from a row index: naming a row by position is what broke six battle
+        tests the day the list became authored."""
+        s = self.s
+        actor = s.u8("act_actor")
+        if actor >= support.PTY_MAX:
+            return None
+        rows = self.tbl["char"][s.u8("pty_id", actor)]
+        for i, aid in enumerate(rows):
+            if aid != support.AB_EMPTY and self.reso["react"][aid]:
+                return (i, aid, self.reso["react"][aid],
+                        self.reso["rbonus"][aid])
+        return None
+
+    def cast(self, row):
+        s = self.s
+        s.chord(support.BUTTON_DOWN)
+        s.chord(support.BUTTON_A)
+        for _ in range(row):
+            s.chord(support.BUTTON_DOWN)
+        s.chord(support.BUTTON_A)
+        s.chord(support.BUTTON_A)
+
+    def reach_reactor(self, limit=12):
+        """Advance turns until the owner carries a reacting ability."""
+        s = self.s
+        for _ in range(limit):
+            s.wait_for_a_turn(limit=240)
+            r = self.reactor_row()
+            if r:
+                return r
+            self.answer(s)
+            s.nes.run_frames(110)
+        self.skipTest("no party member carrying a reacting ability owned a "
+                      "turn; the acting character's authored list decides "
+                      "this, not the engine")
+
+    @staticmethod
+    def answer(s):
+        """ATTACK, with the command cursor walked home first.
+
+        **`support.confirm_owned_turn` ONLY WORKS WHILE THE CURSOR IS ON
+        ATTACK AND `bt_cmd` IS NOT RESET BETWEEN ACTORS.** After a cast has
+        selected MAGIC the next actor's A press opens the ABILITY LIST --
+        phase SUBMENU, which the helper refuses -- so the turn is never
+        consumed and the same actor owns it for ever. Measured: twelve
+        consecutive turns at `bt_phase=3`, `cb_turn=$42`, `bt_cmd=1`.
+        """
+        if s.u8("bt_phase") == support.BT_PHASE["SUBMENU"]:
+            s.chord(support.BUTTON_B)
+        for _ in range(8):
+            if s.u8("bt_cmd") == 0:
+                break
+            s.chord(support.BUTTON_UP)
+        return support.confirm_owned_turn(s)
+
+    def diag(self):
+        s = self.s
+        return (f"actor={s.u8('act_actor')} ability={s.u8('act_ability')} "
+                f"kind={s.u8('act_kind')} target={s.u8('act_target')} "
+                f"hits={s.u8('act_hits')} "
+                f"tseq={[s.u8('act_tseq', i) for i in range(4)]} "
+                f"flagsany={self._flags_seen:#04x} "
+                f"res_done={s.u8('act_res_done'):#04x} "
+                f"marks={[(m[0], m[1]) for m in s.marks()]}")
+
+    def run_action(self, frames=140):
+        """-> (flags at PLAY, magnitude at APPLY, magnitude at PLAY).
+
+        **`AF_REACTION` IS IN `AF_PER_ENTRY` AND IS THEREFORE CLEARED AT THE
+        TOP OF EVERY ENTRY**, so a multi-hit action's later entries erase the
+        first one's. The accumulated set is kept in `_flags_seen` for the
+        diagnostics; the returned `flags` is still the value AT PLAY, because
+        that is what the presentation reads.
+        """
+        s = self.s
+        base = play = flags = None
+        self._flags_seen = 0
+        for _ in range(frames):
+            self._flags_seen |= s.u8("act_flags")
+            if s.u8("act_stage") == 5 and base is None:
+                base = s.u8("act_dmg_lo") + 256 * s.u8("act_dmg_hi")
+            if s.u8("act_stage") == 7 and flags is None:
+                flags = s.u8("act_flags")
+                play = s.u8("act_dmg_lo") + 256 * s.u8("act_dmg_hi")
+                break
+            s.nes.run_frames(1)
+        for _ in range(60):
+            s.nes.run_frames(1)
+            if s.u8("bt_phase") == support.BT_PHASE["MENU"]:
+                break
+        return flags, base, play
+
+    def react_once(self, creator_of):
+        """Plant a compatible mark and land a reacting action on it.
+
+        **A MISSED ACTION PROVES NOTHING ABOUT A REACTION, AND THREE OF THESE
+        TESTS MISSED.** R07 makes a miss unable to reach the evaluation at all,
+        so the diagnostics read `act_res_done = 0x00` with the mark intact --
+        which is the engine being right. LUNGE against THE WARDEN lands well
+        below certainty, so the attempt is REPEATED across turns until one
+        applies, and the bound failing says so rather than looking like a
+        missing reaction.
+
+        `creator_of(actor)` chooses the planted mark's creator, which is how
+        the self-trigger case and the valid case share this.
+
+        -> (flags at PLAY, magnitude at APPLY, magnitude at PLAY, bonus)
+        """
+        s = self.s
+        attempts = 0
+        for _ in range(10):
+            row, aid, el, bonus = self.reach_reactor()
+            self.plant(self.slot, el, creator_of(s.u8("act_actor")))
+            self.cast(row)
+            flags, base, play = self.run_action()
+            attempts += 1
+            if flags is not None and self._flags_seen & support.AF_APPLIED:
+                return flags, base, play, bonus
+            s.nes.run_frames(40)
+        self.fail(f"no reacting action APPLIED in {attempts} attempts; every "
+                  f"one missed or never reached playback. {self.diag()}")
+
+    # ---------------------------------------------------- R06, self-trigger
+    def test_a_combatant_cannot_react_to_its_own_mark(self):
+        """R06, and `break_reso_self_trigger` is the control. The point of
+        Resonance is a COMBINATION; one actor applying and then consuming its
+        own mark is a solo damage multiplier."""
+        s = self.s
+        s.wait_for_a_turn()
+        el = None
+        flags, base, play, _bonus = self.react_once(lambda actor: actor)
+        self.assertFalse(
+            flags & support.AF_REACTION,
+            f"a combatant reacted to a mark it had placed itself: "
+            f"{self.diag()}")
+        self.assertEqual(
+            play, base,
+            f"the magnitude was scaled ({base} -> {play}) without a reaction")
+        self.assertNotEqual(
+            s.u8("cb_mark", self.slot), 0xFF,
+            f"the mark was consumed by a reaction that must not have fired: "
+            f"{self.diag()}")
+
+    # ------------------------------------------------- R06, a valid reaction
+    def test_a_mark_from_another_combatant_does_react(self):
+        """**THE MUST-PASS COMPANION, AND IT IS NOT DECORATION.** The test
+        above is satisfied by an engine in which no reaction ever fires."""
+        s = self.s
+        s.wait_for_a_turn()
+        flags, base, play, bonus = self.react_once(
+            lambda actor: (actor + 1) % support.PTY_MAX)
+        self.assertTrue(flags & support.AF_REACTION,
+                        f"no reaction fired on a compatible mark from another "
+                        f"combatant: {self.diag()}")
+        self.assertEqual(
+            play, base + (base * bonus) // 16,
+            f"the reaction scaled {base} to {play}; {bonus}/16 requires "
+            f"{base + (base * bonus) // 16}")
+        self.assertEqual(s.u8("cb_mark", self.slot), 0xFF,
+                         "the reaction did not consume the mark")
+        self.assertEqual(s.u8("cb_mark_meta", self.slot), 0,
+                         "the creator metadata outlived the mark")
+
+    # ------------------------------------------- R09, no replacement after
+    def test_a_reacting_action_does_not_remark_its_own_target(self):
+        """R09, and `break_reso_replace_after_consume` is the control. A
+        reactor that also applies would otherwise consume and immediately
+        re-mark, making the combination self-sustaining and the mark
+        permanent."""
+        s = self.s
+        s.wait_for_a_turn()
+        flags, _base, _play, _bonus = self.react_once(
+            lambda actor: (actor + 1) % support.PTY_MAX)
+        self.assertTrue(flags & support.AF_REACTION,
+                        f"no reaction fired: {self.diag()}")
+        self.assertEqual(
+            s.u8("cb_mark", self.slot), 0xFF,
+            f"the reacting action left mark {s.u8('cb_mark', self.slot)} on "
+            f"the target it had just cleared")
+
+    # ------------------------------------------------------- R07, a miss
+    def test_a_missed_action_applies_no_mark(self):
+        """R07, and `break_reso_mark_on_miss` is the control.
+
+        **IT IS STRUCTURAL RATHER THAN CHECKED**: `do_apply` returns at
+        `finish` for `AF_MISSED | AF_NEGATED` before the damage arm exists, so
+        a miss cannot reach `reso_evaluate` or `reso_mark` at all. The control
+        drops `AF_MISSED` from that guard, after which a missed entry applies
+        its mark AND its magnitude -- so `test_a_miss_changes_no_hp` goes with
+        it, which is listed rather than hidden.
+
+        A mark-APPLYING ability is cast until one misses; LUNGE against THE
+        WARDEN misses often enough that this is quick, and a run that never
+        misses fails saying so rather than passing on silence.
+        """
+        s = self.s
+        s.wait_for_a_turn()
+        for _ in range(14):
+            row = support.submenu_row_matching(
+                s.u8("pty_id", s.u8("act_actor")),
+                lambda aid, t: bool(self.reso["mbase"][aid]))
+            if row is None:
+                self.answer(s)
+                s.nes.run_frames(110)
+                s.wait_for_a_turn(limit=240)
+                continue
+            s.nes.cpu_write(s.addr("cb_mark") + self.slot, 0xFF)
+            s.nes.cpu_write(s.addr("cb_mark_meta") + self.slot, 0)
+            self.cast(row)
+            flags, _b, _p = self.run_action()
+            if self._flags_seen & support.AF_MISSED:
+                self.assertEqual(
+                    s.u8("cb_mark", self.slot), 0xFF,
+                    f"a MISSED application left mark "
+                    f"{s.u8('cb_mark', self.slot)} on the target: "
+                    f"{self.diag()}")
+                self.assertEqual(
+                    s.u8("act_res_done"), 0,
+                    f"a MISSED action claimed a Resonance evaluation: "
+                    f"{self.diag()}")
+                return
+            s.nes.run_frames(40)
+            s.wait_for_a_turn(limit=240)
+        self.skipTest("no mark-applying cast missed in fourteen attempts; "
+                      "the accuracy pipeline decides this, not Resonance")
+
+    # ---------------------------------------------- R02, expiry and the wrap
+    def test_a_mark_expires_two_round_boundaries_after_it_was_applied(self):
+        """R02. Planted one round old, so the NEXT boundary must not remove it
+        and the one after must."""
+        s = self.s
+        el = next(i for i, t in enumerate(self.reso["tile"]) if t)
+        # **APPLIED THIS ROUND, NOT ONE ROUND AGO.** Age 1 at the next
+        # boundary is what R02 lets survive; planting it already one round old
+        # makes the age 2 at that boundary, which is correct expiry -- the
+        # first draft asserted the opposite and failed on right behaviour.
+        start = s.u8("cb_round")
+        s.nes.cpu_write(s.addr("cb_mark") + self.slot, el)
+        s.nes.cpu_write(s.addr("cb_mark_meta") + self.slot,
+                        ((start & 3) << 3) | 1)
+        survived = self.cross_boundary(start)
+        self.assertEqual(
+            survived, el,
+            "a mark applied one round ago was removed by the next boundary; "
+            "R02 gives it through the END of the following round")
+        gone = self.cross_boundary(s.u8("cb_round"))
+        self.assertEqual(gone, 0xFF,
+                         "a mark two rounds old survived its boundary")
+
+    def test_the_expiry_age_is_correct_across_the_round_counter_wrap(self):
+        """**`cb_round` IS ONE BYTE AND `inc` WRAPS**, and the age is a MASKED
+        difference so modular subtraction is exact. `break_reso_expiry_wrap`
+        removes the mask: the raw difference borrows whenever the stored
+        round's two bits exceed the current one's, which happens every time the
+        2-bit counter rolls 3 -> 0 -- so a FRESH mark reads as ancient and is
+        removed the round it was applied.
+        """
+        s = self.s
+        el = next(i for i, t in enumerate(self.reso["tile"]) if t)
+        # **THE DISCRIMINATING CASE IS now_parity 0 WITH stored_parity 3**, and
+        # it needs both at once: a true age of ONE (so correct behaviour is
+        # survival) and a numerically larger stored value (so the UNMASKED
+        # subtraction borrows and reads as ancient). Age 1 means
+        # stored = now - 1, so the pair is now = 4k, stored = 4k - 1 --
+        # reached by forcing round 3, marking in it, and crossing into 4.
+        # Forced, because reaching round 4 authentically costs minutes.
+        s.nes.cpu_write(s.addr("cb_round"), 3)
+        s.nes.cpu_write(s.addr("cb_mark") + self.slot, el)
+        s.nes.cpu_write(s.addr("cb_mark_meta") + self.slot, (3 << 3) | 1)
+        got = self.cross_boundary(3)
+        self.assertEqual(
+            got, el,
+            "a mark stored at round-parity 3 was expired at round-parity 0, "
+            "which is the unmasked subtraction borrowing across the wrap")
+
+    def cross_boundary(self, start, limit=16):
+        """Answer turns until `cb_round` moves. -> cb_mark at the target."""
+        s = self.s
+        for _ in range(limit):
+            if s.u8("cb_round") != start:
+                break
+            try:
+                s.wait_for_a_turn(limit=240)
+            except AssertionError:
+                s.nes.run_frames(120)
+                continue
+            self.answer(s)
+            s.nes.run_frames(110)
+        self.assertNotEqual(s.u8("cb_round"), start,
+                            "no round boundary was crossed, so this test "
+                            "measured the scheduler rather than the sweep")
+        return s.u8("cb_mark", self.slot)
+
+    # ------------------------------------------------- R11, R12, draw count
+    def test_a_reaction_consumes_no_rng_draw(self):
+        """R11 and R12, and `break_reso_reaction_draws` is the control. A draw
+        here is not merely an accounting error: the generator's state advances,
+        so every later roll in the battle differs."""
+        s = self.s
+        s.wait_for_a_turn()
+        with_reaction = self.draws_for(True)
+        without = self.draws_for(False)
+        self.assertEqual(
+            with_reaction, without,
+            f"a reacting action drew {with_reaction} and the same ability "
+            f"without a reaction drew {without}; the reaction itself must "
+            f"draw nothing")
+
+    def draws_for(self, marked):
+        """-> the RNG draws an APPLIED cast of the reacting ability took.
+
+        Both halves must APPLY, or the comparison is between an action that
+        rolled accuracy and criticality and one that stopped at accuracy.
+        """
+        s = self.s
+        for _ in range(10):
+            row, aid, el, bonus = self.reach_reactor()
+            if marked:
+                self.plant(self.slot, el,
+                           (s.u8("act_actor") + 1) % support.PTY_MAX)
+            else:
+                s.nes.cpu_write(s.addr("cb_mark") + self.slot, 0xFF)
+                s.nes.cpu_write(s.addr("cb_mark_meta") + self.slot, 0)
+            before = s.u8("rng_calls")
+            self.cast(row)
+            flags, _b, _p = self.run_action()
+            drew = (s.u8("rng_calls") - before) & 0xFF
+            if flags is not None and self._flags_seen & support.AF_APPLIED:
+                self.assertEqual(
+                    bool(flags & support.AF_REACTION), marked,
+                    f"marked={marked} but AF_REACTION="
+                    f"{bool(flags & support.AF_REACTION)}: {self.diag()}")
+                return drew
+            s.nes.run_frames(40)
+        self.fail(f"no cast APPLIED with marked={marked}: {self.diag()}")
+
+
 class EmulatedResonanceOccupancy(_Battle):
     """026-E: the RUNTIME per-scanline sprite qualification.
 

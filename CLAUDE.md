@@ -2249,6 +2249,42 @@ paint frames scarcer and narrows the margin from both ends at once. The
 five-byte fix is specified in `M2F4_ACCEPTANCE_MATRIX.md` §5 and is authorized
 for implementation only when bank 4 growth is.
 
+**`range_reject` CLOBBERS X AS WELL AS Y AND ITS THREE SCRATCH BYTES, AND
+THREE PRODUCTION SITES DEPENDED ON X SURVIVING IT.** `xorshift32_c` ends with
+`ldx #7` and a `dex`/`bne` loop, so it returns **X = 0**; `reduce` uses X as a
+shift counter and leaves it at **$FF**. The scratch bytes -- `cmb_a + 6`,
+`cmb_a + 7`, `cmb_prod + 2` -- have been documented since the `ai_choose`
+defect; the REGISTER clobber was not, and 026-D measured what it cost:
+
+1. **`tseq_build`'s `random` arm** called `ai_nth_eligible` with X = 0, which
+   `tseq_side_base` reads as a PARTY actor, so the foe range came back as
+   slots 4..7 and **an ENEMY's `random` ability struck another ENEMY**.
+   Measured: a GRUB's DRAIN resolved `act_tseq` to 4, 7, 6 and 4 over four
+   publications, enemy HP falling 18 -> 17, 18 -> 17 and 18 -> 7, the party
+   untouched.
+2. **`status_apply`** stashed Y across the roll and not X, and every write at
+   `have_dur` is `sta cb_st_*, x` -- so **every PROBABILISTIC status landed on
+   combatant 0**. Three of the four authored statuses are probabilistic
+   (FROST's slow 40, SPORE's poison 60, DAZE's sleep 45), so an enemy's poison
+   and sleep always afflicted party slot 0 and a party FROST slowed its own
+   slot 0 rather than the enemy it struck. **The `certain:` path takes no draw
+   and was always correct**, which is why a 100%-chance status looked like
+   proof the whole path worked.
+3. **`ai_fallback`**, reached from `ai_choose`'s budget-exhaustion branch with
+   X already zero, so on exactly that path an enemy's fallback ATTACK targeted
+   another enemy.
+
+**EVERY ONE WAS INVISIBLE TO EVERY STATE ORACLE AND THAT IS THE LESSON.** The
+entries resolved, applied, retired and reported exactly as they should; what
+was wrong was WHO they reached. `ai_choose` had already been corrected with an
+`ldx act_actor` and `do_crit` is safe because `damage` reloads X itself, so two
+of five call sites were right by accident rather than by contract. The clobber
+is now in both routine headers, the fixes cost **nine bytes paid for by
+recovering nine from `combat_reso.s`**, and
+`EmulatedRngClobberCorrections` plus `break_random_target_side.py` and
+`break_status_target_slot.py` hold them. **When a routine's header lists the
+scratch it destroys, ask what it does to the REGISTERS too.**
+
 **WITH THE SHIPPED CONTENT A RESONANCE MARK IS UNREACHABLE ON FORMATION 0, AND
 THAT IS A CONTENT FINDING RATHER THAN A RUNTIME ONE.** A GRUB has **18 HP** and
 FLAME does **56**, so the enemy that would carry the mark dies to the applying

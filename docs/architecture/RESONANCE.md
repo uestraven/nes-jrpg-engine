@@ -302,6 +302,44 @@ Zero missed deadlines throughout. Two things about that:
 
 ---
 
+## 8a. The enemy side, and why it needed content
+
+**A MARK LANDS ON THE SIDE THE APPLIER ATTACKS, AND A REACTION REQUIRES
+HITTING THE MARKED COMBATANT.** So a cross-side reaction is structurally
+unreachable: a party mark sits on an enemy and only a party action can consume
+it, and an enemy mark sits on a party member and only an enemy action can. Each
+side resonates with itself, and R16's one shared system is observable only if
+both sides can.
+
+The party side was already reachable: FLAME applies fire (WREN, SABLE) and
+LUNGE reacts to it (ROWAN, BRIAR) — two different characters, which R06
+requires.
+
+The enemy side was **not**. An enemy applier and an enemy reactor must both be
+FREE abilities, because an enemy has no MP and `ai_rule_ok` calls
+`abil_affordable` before a rule can be chosen; the `caster` list pairs DRAIN
+(free, dark) with DAZE (free, reacts to dark), and **no authored formation
+fields two casters**, so the applier was always the creator and `reso_evaluate`
+correctly refused. 026-D added DRAIN at weight 3 and DAZE at weight 2 to the
+**aggressive** list — both already authored, both free, ATTACK still dominant
+at 10 of 19 — which makes the four-enemy formation the accessible encounter.
+
+`HostResonanceSharedSystem` holds all three premises and names the CONTENT as
+the cause when one stops being true, so a content gap cannot present as an
+engine defect. It is what found this one.
+
+## 8b. The accessible encounter
+
+026 §11 requires one, and the shipped content needed choosing rather than
+changing. **On formation 0 a mark is unreachable**: a GRUB has 18 HP and FLAME
+does 56, so the enemy that would carry the mark dies to the applying hit and
+R19's KO clear correctly removes it. The first measurement reported zero
+applications over ten turns and read as a broken application path.
+
+A deliberate party attempt therefore needs an enemy that survives an applier:
+**formation 1 (MIXED, CRAWLER at 46 HP engine / 90 game) and formation 2 (THE
+WARDEN, 120)**. All measurement of the party side runs on formation 2.
+
 ## 9. Accepted limitations
 
 1. **`bt_mark` is superseded and still present.** 026-C left two writers and no
