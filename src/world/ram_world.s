@@ -859,7 +859,8 @@ act_committed   = cbv_base + 200    ; the double-execution latch
 ; and now correct semantics.
 .export act_entry_done, act_res_done, act_sec_done
 act_entry_done  = cbv_base + 201    ; HP applied by the CURRENT entry's primary hit
-act_res_done    = cbv_base + 202    ; this entry claimed the evaluation
+act_res_done    = cbv_base + 202    ; BITMASK: which combatants' Resonance
+                                    ; evaluation this ACTION has claimed
 act_sec_done    = cbv_base + 203    ; secondary effects done for this entry
 
 ; ---- arithmetic scratch, 12 bytes -----------------------------------------

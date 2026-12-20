@@ -47,13 +47,7 @@
         .import range_reject, xorshift32_c
         .import bt_party_back, bt_edef_hp_lo, bt_edef_hp_hi
         .import wtext_cursor, wtext_write, wtext_clear, wtext_decr
-;: 026-B FEASIBILITY ONLY. `combat_reso.s` is linked by
-;: `make resonance-feasibility` and by nothing else, so the import must be
-;: gated with the call sites or the ordinary production link fails on an
-;: undefined symbol.
-.ifdef ::RESONANCE_FEASIBILITY
         .import reso_evaluate, reso_mark, reso_ko_clear
-.endif
 
         .segment "BANK05"
 
@@ -614,9 +608,7 @@ hp_path:
         ;
         ; A miss or a full negation cannot reach here at all -- `do_apply`
         ; returned at `finish` -- which is R07 made structural.
-.ifdef ::RESONANCE_FEASIBILITY
         jsr reso_evaluate
-.endif
         jsr apply_hp
         ; ---- F5-PRES-001, OPTION A: RECORD THE STRUCK ENEMY, PER ENTRY ----
         ; **THE SET HAS TO BE BUILT WHERE THE ENTRY LANDS, AND NOWHERE ELSE
@@ -680,9 +672,7 @@ secondary:
         ; bit `reso_evaluate` raised, so the "no reaction" half needs no test
         ; here -- the reaction arm simply does not raise it. X is still the
         ; target: nothing between `status_apply` and here touches X.
-.ifdef ::RESONANCE_FEASIBILITY
         jsr reso_mark
-.endif
 applied:
         lda #1
         sta act_entry_done
@@ -761,9 +751,7 @@ store:
         ; observe HP 0 with a mark still standing. It also clears the pending
         ; bit, so a target killed by the very entry that claimed the
         ; evaluation acquires no mark -- see `combat_reso.s`'s header.
-.ifdef ::RESONANCE_FEASIBILITY
         jsr reso_ko_clear
-.endif
 alive:
         rts
 .endproc

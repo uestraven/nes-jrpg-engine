@@ -130,6 +130,7 @@ WORLD_OWN := \
   src/world/combat_adapt.s \
   src/world/combat_resolve.s \
   src/world/combat_abil.s \
+  src/world/combat_reso.s \
   src/world/demo.s \
   src/world/resources.s \
   src/world/chr_data.s
@@ -146,10 +147,6 @@ WORLD_INCDIRS := src src/hardware src/hardware/mapper src/runtime src/world $(GE
 # WORLD_CA65EXTRA is how an isolated test build adds a define without
 # touching the production flags. Empty for the production ROM.
 WORLD_CA65EXTRA ?=
-# WORLD_GENEXTRA is the generator's equivalent of WORLD_CA65EXTRA: an isolated
-# test build adds a resource flag without the production rule mentioning it.
-# 026-B uses it for --resonance.
-WORLD_GENEXTRA ?=
 # `WORLD_CA65_EXTRA` is empty for the production ROM and carries a -D for an
 # isolated feasibility build; 025-B uses it for ABIL_FEASIBILITY.
 WORLD_CA65_EXTRA ?=
@@ -237,7 +234,7 @@ $(WORLD_TXTINC): \
     $(shell find -L $(WORLD_ROOT) -type f 2>/dev/null)
 	@mkdir -p $(GEN)
 	$(PYTHON) -I tools/gen_world_assets.py --config $(WORLD_CONFIG) \
-	    --resource-root $(WORLD_ROOT) --out $(GEN) $(WORLD_GENEXTRA)
+	    --resource-root $(WORLD_ROOT) --out $(GEN)
 
 $(OBJ)/world/%.o: %.s $(WORLD_GEN) $(BUILDIDINC)
 	@mkdir -p $(dir $@)
@@ -268,7 +265,7 @@ world: $(WORLD_ROM) $(WORLD_PRG) $(WORLD_CHR) $(WORLD_MANIFEST)
 
 world-assets:
 	$(PYTHON) -I tools/gen_world_assets.py --config $(WORLD_CONFIG) \
-	    --resource-root $(WORLD_ROOT) --out $(GEN) $(WORLD_GENEXTRA)
+	    --resource-root $(WORLD_ROOT) --out $(GEN)
 
 # The demonstration package handed to the project owner for M1-A review. A
 # SEPARATE directory from release/, which holds the frozen accepted M0
@@ -444,36 +441,26 @@ resolver-fixture:
 # sources that build both candidate ROMs, and `release-m2f-candidates/` holds
 # the artifacts with their checksums. That branch is not modified.
 
-# ---- 026-B: THE RESONANCE FEASIBILITY BUILD, AN EIGHTH ISOLATED TARGET -----
-# On the `resolver-fixture` pattern: it links one extra module and defines a
-# symbol guarding conditional blocks inside PRODUCTION files, so the ordinary
-# `make world` assembles those files with the blocks ABSENT and must still
-# produce the accepted M2-F.5 artifact `e827681b...` byte for byte.
+# ---- 026-B: THE RESONANCE FEASIBILITY BUILD, RETIRED -----------------------
+# **RETIRED WITH THE GATE IT MEASURED, NOT DELETED**, exactly as
+# `abil-feasibility` was. 026-B needed the ASSEMBLED AND LINKED size of the
+# mark, evaluation, reaction and expiry paths and built them in isolation
+# behind `RESONANCE_FEASIBILITY` so the production ROM was untouched.
+# Headquarters accepted the measurement and expanded the ceilings, so 026-C
+# adopted `src/world/combat_reso.s` into `WORLD_OWN` and removed the gate --
+# after which this target would link the module TWICE and fail at the link
+# rather than measure anything.
 #
-# **FIVE OVERRIDES, AND THE FIFTH IS NEW.** WORLD_NAME, GEN and OBJ each stop
-# the fixture overwriting a production artifact -- the ROM, the compiled
-# resources, or the objects the production link consumes -- and CLAUDE.md
-# records why all of them matter. WORLD_GENEXTRA is the fifth: without
-# `--resonance` the generator does not open `battle/resonance.marks` and emits
-# no mark data, so the module would fail to link on three undefined tables.
-#
-# **THIS IS NOT A PRODUCTION CANDIDATE.** 026 §4 authorizes measurement only;
-# the distinct artifact name is the first line of that.
-RESO_NAME := jrpg-resonance-fixture
-RESO_GEN  := $(BUILD)/generated-resonance
-RESO_OBJ  := $(BUILD)/obj-resonance
-RESO_ROM  := $(BUILD)/$(RESO_NAME).nes
-
-resonance-fixture:
-	$(MAKE) --no-print-directory world \
-	    WORLD_EXTRA=src/world/combat_reso.s \
-	    WORLD_NAME=$(RESO_NAME) \
-	    GEN=$(RESO_GEN) OBJ=$(RESO_OBJ) \
-	    WORLD_GENEXTRA=--resonance \
-	    WORLD_CA65EXTRA=-DRESONANCE_FEASIBILITY=1
-
-#: 026-B's own name for it. The target reads as what it is at a call site.
-resonance-feasibility: resonance-fixture
+# It is kept as a recipe that says so, for the reason the retired dispatch
+# controls are: a target that quietly vanishes is indistinguishable from one
+# nobody noticed was stale. The figures it produced are the 026-B record in
+# `docs/milestones/M2F6_FEASIBILITY.md`.
+resonance-feasibility resonance-fixture:
+	@echo "RETIRED: combat_reso.s is in WORLD_OWN as of 026-C, and the"
+	@echo "RESONANCE_FEASIBILITY gate is gone. The 026-B figures stand in"
+	@echo "docs/milestones/M2F6_FEASIBILITY.md. Build the production ROM"
+	@echo "with 'make world' instead."
+	@false
 
 # Every isolated test build. `make all` builds them so that a gate run, which
 # must report zero skips, finds them present.

@@ -698,22 +698,6 @@ def require_resolver_build():
                                 + ", ".join(missing))
 
 
-#: 026-B: the Resonance feasibility build. NOT A PRODUCTION CANDIDATE -- the
-#: distinct artifact name is the first line of 026 §4's measurement-only scope.
-RESONANCE_ROM = BUILD / "jrpg-resonance-fixture.nes"
-RESONANCE_MAP = BUILD / "jrpg-resonance-fixture.map"
-RESONANCE_DBG = BUILD / "jrpg-resonance-fixture.dbg"
-RESONANCE_GEN = BUILD / "generated-resonance"
-
-
-def require_resonance_build():
-    missing = [str(p) for p in (RESONANCE_ROM, RESONANCE_MAP, RESONANCE_DBG)
-               if not p.exists()]
-    if missing:
-        raise unittest.SkipTest("run `make resonance-feasibility` first; "
-                                "missing: " + ", ".join(missing))
-
-
 def require_party_build():
     missing = [str(p) for p in (PARTY_ROM, PARTY_MAP, PARTY_DBG)
                if not p.exists()]
@@ -1126,6 +1110,28 @@ def ability_cost_tiles(gen=None):
             [dig[i:i + 2] for i in range(0, len(dig), 2)])
 
 
+def resonance_tables(gen=None):
+    """-> {"mbase": [...], "react": [...], "rbonus": [...], "tile": [...]}
+
+    **READ FROM THE GENERATED SOURCE, NOT RESTATED HERE**, for the reason
+    `ability_cost_tiles` is: these are authored content and a Python copy would
+    be a second definition of it. `tile` is indexed by ELEMENT, which is what
+    `cb_mark` holds, and a zero means that element carries no sigil -- only
+    reachable for element 0, `none`, because the compiler refuses an applied
+    element with no artwork and artwork for an element nothing applies.
+    """
+    t = _gen_file(gen)
+    return {"mbase": _gen_bytes(t, "bt_abil_mbase"),
+            "react": _gen_bytes(t, "bt_abil_react"),
+            "rbonus": _gen_bytes(t, "bt_abil_rbonus"),
+            "tile": _gen_bytes(t, "bt_mark_tile")}
+
+
+def mark_sigil_tiles(gen=None):
+    """-> the set of sprite tile indices that are Resonance sigils."""
+    return {t for t in resonance_tables(gen)["tile"] if t}
+
+
 def ability_rows(char_id):
     """-> the ability ids in character `char_id`'s submenu, AB_EMPTY padded."""
     return ability_tables()["char"][char_id]
@@ -1376,6 +1382,26 @@ class BattleSession(WorldSession):
 
     def in_battle(self):
         return self.u8("bt_phase") != BT_PHASE["OFF"]
+
+    def marks(self):
+        """-> [(mark type, creator, round, pending)] for all eight combatants.
+
+        **DECODED HERE RATHER THAN THROUGH ANY ROUTINE THAT WRITES THE
+        FIELDS.** A reader that shared an accessor with the writer could not
+        distinguish a correct value from a consistently wrong address -- the
+        reason `PartySession.field` bypasses `party_get` too.
+
+        `cb_mark_meta` is packed: creator in bits 0-2, the round of
+        application modulo 4 in bits 3-4, and the transient
+        application-pending flag in bit 7. The packing is what makes creator
+        identity cost no RAM; see `src/world/combat_reso.s`.
+        """
+        out = []
+        for i in range(CB_MAX):
+            v = self.u8("cb_mark_meta", i)
+            out.append((self.u8("cb_mark", i), v & 0x07,
+                        (v >> 3) & 0x03, bool(v & 0x80)))
+        return out
 
     def enter_battle(self, limit=240):
         """-> the frame count the first composed battle frame was reached on."""
@@ -1643,36 +1669,6 @@ class ResolverSession(BattleSession):
     ARTIFACTS = staticmethod(lambda: (RESOLVER_ROM, RESOLVER_MAP,
                                       RESOLVER_DBG))
     REQUIRE = staticmethod(lambda: require_resolver_build())
-
-class ResonanceSession(BattleSession):
-    """A booted 026-B Resonance feasibility build.
-
-    THE PRODUCTION SCENE LIFECYCLE with the mechanic linked in, on the
-    `OverlaySession` pattern: the same gestures, the same `enter_battle` and
-    `leave_battle`, and the same generated-table accessors pointed at the
-    fixture's own GEN directory -- which matters, because the fixture's
-    `world_battle_data.inc` carries three tables the production one does not.
-    """
-
-    ARTIFACTS = staticmethod(lambda: (RESONANCE_ROM, RESONANCE_MAP,
-                                      RESONANCE_DBG))
-    REQUIRE = staticmethod(lambda: require_resonance_build())
-    BATTLE_GEN = RESONANCE_GEN
-
-    def marks(self):
-        """-> [(mark type, creator, round, pending)] for all eight slots.
-
-        Decoded from `cb_mark` and `cb_mark_meta` rather than from any routine
-        that also writes them: a reader that shared the accessor could not tell
-        a correct value from a consistently wrong address.
-        """
-        out = []
-        for i in range(8):
-            m = self.u8("cb_mark", i)
-            v = self.u8("cb_mark_meta", i)
-            out.append((m, v & 0x07, (v >> 3) & 0x03, bool(v & 0x80)))
-        return out
-
 
 class OverlaySession(BattleSession):
     """A booted M2-E overlay-qualification build.

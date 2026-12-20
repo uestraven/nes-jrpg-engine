@@ -2888,12 +2888,15 @@ def bt_quadrant_palette(env: dict, codes: dict, tr: int, tc: int):
     return None, seen
 
 
-def load_battle(root: pathlib.Path, resonance: bool = False) -> dict:
+def load_battle(root: pathlib.Path) -> dict:
     """The battle resource set. Exactly one, like the tileset and sprites.
 
-    `resonance` additionally reads `battle/resonance.marks`. **WITHOUT IT
-    NOTHING IS READ AND NOTHING IS EMITTED**, which is what keeps the accepted
-    M2-F.5 production ROM byte-identical while 026-B measures the cost.
+    `battle/resonance.marks` is REQUIRED as of 026-C: Resonance is production,
+    and a tree without it would compile a game whose marked combatants have no
+    sigils. The fixture trees get it for free because they symlink the whole
+    `battle` directory; a tree that owns its own battle set needs its own file
+    or a symlink -- the hazard that broke `make axis-fixture` the day
+    `characters/` was added.
     """
     d = root / "battle"
     if not d.is_dir():
@@ -2908,9 +2911,7 @@ def load_battle(root: pathlib.Path, resonance: bool = False) -> dict:
     b = json.loads(path.read_text())
     b["_path"] = str(path)
     b["_name"] = names[0]
-    b["_resonance"] = bool(resonance)
-    if resonance:
-        b["_reso"] = parse_resonance(d / "resonance.marks")
+    b["_reso"] = parse_resonance(d / "resonance.marks")
     return b
 
 
@@ -3027,8 +3028,9 @@ def parse_resonance(path: pathlib.Path) -> dict:
     tree uses.
     """
     if not path.exists():
-        raise AssetError(f"{path}: --resonance was given and the Resonance "
-                         f"authoring is missing")
+        raise AssetError(f"{path}: the Resonance authoring is missing. Every "
+                         f"resource tree needs it as of 026-C; a tree that "
+                         f"symlinks the whole battle directory inherits it")
     out = {"apply": {}, "react": {}, "marks": {}}
     elem, rows = None, []
 
@@ -3221,8 +3223,8 @@ def validate_abilities(b: dict, chars: list) -> dict:
                              f"authored elements")
     b["_abil_index"] = names
 
-    # ---- 026-B: resolve the Resonance authoring against the abilities ----
-    if b.get("_resonance"):
+    # ---- 026-C: resolve the Resonance authoring against the abilities ----
+    if True:
         reso = b["_reso"]
         where = "battle/resonance.marks"
         by_name = {a["name"]: a for a in abil}
@@ -3462,8 +3464,7 @@ def validate_battle(b: dict, root: pathlib.Path) -> dict:
                 f"the same order, because BT_POSE_* names an INDEX.")
         per_char.append(frames)
     icons = parse_icon_sheet(root / b["icon_sheet"])
-    if b.get("_resonance"):
-        icons = _resonance_icons(b, icons, root)
+    icons = _resonance_icons(b, icons, root)
     b["_tiles"] = tiles
     b["_chars"] = per_char
     b["_frames"] = per_char[0]      # the pose NAMES, shared by every sheet
@@ -4138,9 +4139,9 @@ def emit_battle_inc(b: dict) -> str:
     base = nchars * nposes * BT_SPRITE_TILES
     for i, name in enumerate(icons):
         L.append(f"BT_TILE_{name.upper():<13} = {base + i}")
-    if b.get("_resonance"):
+    if True:
         L.append("")
-        L.append("; 026-B: how many elements carry mark artwork. Constants "
+        L.append("; 026-C: how many elements carry mark artwork. Constants "
                  "cost no bytes,")
         L.append("; so this is emitted for the host tests rather than for "
                  "the runtime.")
@@ -4428,7 +4429,7 @@ def emit_battle_inc(b: dict) -> str:
         # what base, what it reacts to, and the reaction's bonus. Element 0 is
         # `none`, so zero means "no mark" in both of the first two tables
         # without needing a second sentinel.
-        if b.get("_resonance"):
+        if True:
             reso = b["_reso"]
             L.append(".global bt_abil_mbase, bt_abil_react, bt_abil_rbonus")
             L.append(".global bt_mark_tile")
@@ -4832,11 +4833,6 @@ def main() -> int:
                          "the seam for an external game repository")
     ap.add_argument("--out", required=True)
     ap.add_argument("--quiet", action="store_true")
-    #: 026-B FEASIBILITY. Without it `battle/resonance.marks` is not opened and
-    #: not one byte of Resonance data is emitted, which is what keeps the
-    #: accepted M2-F.5 production ROM byte-identical while the cost is
-    #: measured. `make resonance-feasibility` is the only caller.
-    ap.add_argument("--resonance", action="store_true")
     a = ap.parse_args()
 
     cfg = json.loads(pathlib.Path(a.config).read_text())
@@ -4919,7 +4915,7 @@ def main() -> int:
         # M2-D: the battle scene's resources. Also after the font, for the
         # same reason -- an environment or formation name is drawn with it.
         battle = validate_abilities(
-            validate_battle(load_battle(root, a.resonance), root), chars)
+            validate_battle(load_battle(root), root), chars)
 
         chr_data = build_chr(ts, tiles, cfg["chr_rom_bytes"],
                              ss, sprite_frames, sprite_order, anim, font,

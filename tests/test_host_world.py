@@ -6753,24 +6753,89 @@ class HostBattleResonanceMark(unittest.TestCase):
                          "mark")
         self.assertNotIn("sta bt_ehit", disp)
 
-    def test_the_rendering_capability_is_preserved(self):
-        """020-E.2 §3: keep the artwork and the draw path for a future
-        functional implementation. Nothing in M2-D sets `bt_mark`, so this is
-        the only thing standing between the capability and bit rot."""
+    def test_the_mark_is_now_drawn_per_combatant_from_cb_mark(self):
+        """**THIS TEST'S PREMISE EXPIRED AND THE ASSERTIONS ARE INVERTED.**
+
+        It used to assert that 020-E.2 §3's PRESERVED capability had not rotted
+        -- `lda bt_mark`, `BT_TILE_IND_MARK` and the `ind_mark` artwork -- which
+        was the right check for a build where nothing set a mark. 026-C gives
+        Resonance a functional implementation, so the single-enemy draw path is
+        SUPERSEDED rather than preserved, and what has to be true now is that
+        the real one is there.
+
+        `bt_mark` named ONE ENEMY. R01 gives every combatant its own mark and
+        R16 puts the party and the enemies in one system, so the production
+        state is the per-combatant `cb_mark` and the drawing walks all eight.
+        """
         body = self.SRC.read_text()
         draw = body[body.index(".proc bt_draw_indicators"):]
         draw = draw[:draw.index(".endproc")]
-        self.assertIn("lda bt_mark", draw,
-                      "the mark's draw path was removed; §3 requires it kept")
-        self.assertIn("BT_TILE_IND_MARK", draw)
-        sheet = (REPO / "assets" / "world" / "battle"
-                 / "icons.battlesprites").read_text()
-        self.assertIn("icon ind_mark", sheet,
-                      "the Resonance artwork was removed")
+        self.assertIn(
+            "jmp bt_draw_marks", draw,
+            "the indicator pass no longer reaches the per-combatant mark "
+            "walk, so no mark can render at all")
+        walk = body[body.index(".proc bt_draw_marks"):]
+        walk = walk[:walk.index(".endproc")]
+        for want, why in (
+                ("lda cb_mark, x", "the walk does not read the per-combatant "
+                                   "mark state"),
+                ("cmp #CB_NO_MARK", "the walk does not test the sentinel, so "
+                                    "an unmarked combatant would draw mark "
+                                    "type $FF"),
+                ("lda bt_mark_tile, y",
+                 "the sigil is not selected by mark TYPE, so R18's "
+                 "distinguishable types cannot be satisfied"),
+                ("sta mark_draw", "the drawn SET is not published, so no "
+                                  "rendered-frame oracle can cross-check "
+                                  "state against sprites")):
+            self.assertIn(want, walk, why)
+        pos = body[body.index(".proc bt_mark_pos_any"):]
+        pos = pos[:pos.index(".endproc")]
+        self.assertIn(
+            "lda bt_party_x, x", pos,
+            "the position helper has no party arm, which is the gap 026-A "
+            "recorded in `bt_mark_pos`: a party-side mark had no position "
+            "source at all")
+        self.assertIn("bt_enemy_cursor", pos,
+                      "the position helper has no enemy arm")
         design = (REPO / "docs" / "design"
                   / "BATTLE_SYSTEM_DESIGN.md").read_text()
         self.assertIn("Resonance", design,
                       "the approved Resonance mechanic left the design")
+
+    def test_the_superseded_single_enemy_mark_state_is_recorded_as_such(self):
+        """**`bt_mark` IS WRITE-ONLY AGAIN AND THAT IS A KNOWN TRAP.**
+
+        026-C's adoption left two writers and no reader: `bt_anim_tick`'s
+        expiry and `battle_entry.s`'s initialization. A byte that looks like
+        live mark state beside the mark state that IS live is exactly the
+        second-copy hazard this project has found six times, so its removal is
+        scheduled for 026-E -- where the presentation oracles are rewritten
+        anyway, and where the negative-control anchor that currently depends on
+        the expiry line can be repointed in the same change.
+
+        This test exists so the obligation cannot be forgotten: it fails the
+        day `bt_mark` acquires a reader, which would mean two mark states are
+        both live, AND the day the removal happens without this test being
+        retired with it.
+        """
+        srcs = [(REPO / "src" / "world" / f).read_text()
+                for f in ("battle.s", "battle_entry.s", "combat.s",
+                          "combat_reso.s", "combat_resolve.s",
+                          "combat_sched.s")]
+        body = "\n".join(srcs)
+        code = "\n".join(l.split(";")[0] for l in body.splitlines())
+        self.assertEqual(
+            code.count("lda bt_mark\n"), 1,
+            "`bt_mark` has a reader outside the superseded `bt_mark_pos`, "
+            "which would mean two live mark states; the production state is "
+            "`cb_mark`")
+        self.assertGreater(
+            code.count("sta bt_mark"), 0,
+            "`bt_mark` has been removed -- retire this test with it and "
+            "re-anchor `test_the_completion_publication_is_anchored_on_the_"
+            "mark_expiry`, which uses the expiry line as its only unique "
+            "anchor")
 
     def test_the_mark_expires_with_the_animation(self):
         """BT_NO_MARK, not zero. Zero is ENEMY 0 and left the reaction
@@ -8383,6 +8448,13 @@ class HostBattleCombatValidation(unittest.TestCase):
         import json
         b = json.loads((self.ROOT / "battle.json").read_text())
         b["_path"] = str(self.ROOT / "battle.json")
+        # **THE REAL AUTHORING TOO, BECAUSE 026-C MADE IT MANDATORY.** This
+        # fixture reads `battle.json` directly rather than through
+        # `load_battle`, so it has to supply what the loader supplies: 19
+        # tests in this class errored inside `_resonance_icons` the moment
+        # Resonance stopped being optional, which is a fixture that had
+        # stopped resembling the real resource rather than a validator defect.
+        b["_reso"] = gw.parse_resonance(self.ROOT / "resonance.marks")
         cmb = b["enemies"][0]["combat"]
         for k, v in mutate.items():
             if v is None:
@@ -9006,7 +9078,12 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: `act_flags` into one: APPLIED set and MISSED clear is
     #: `flags & (APPLIED | MISSED) == APPLIED`, five bytes cheaper than the
     #: two-read form. No allocation was authorized and none was needed.
-    BANK04_CEILING = 3898
+    #: **RAISED BY HEADQUARTERS FOR 026-C**, from 3,898, by the measured
+    #: amount 026-B's consolidated request named: +77 for `bt_draw_marks` and
+    #: `bt_mark_pos_any`, less the 19 bytes the superseded single-enemy
+    #: `bt_mark` draw gave back. The equality-with-occupancy discipline is
+    #: retained -- any further growth fails here.
+    BANK04_CEILING = 3975
 
     #: **THE RATIFIED BANK 5 AND BANK 6 CEILINGS, ASSERTED FOR THE FIRST TIME
     #: HERE.** Bank 5 had only a figure in the record -- which is how it came to
@@ -9017,7 +9094,11 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: struck set and `do_retire` releasing it, and +73 for `init_limits`,
     #: which seeds the limited-use charge nibbles. Bank 6 is UNCHANGED at
     #: 3,731 -- neither correction authored a new resource.
-    BANK05_CEILING = 4959
+    #: **RAISED BY HEADQUARTERS FOR 026-C**, from 4,959, by 026-B's measured
+    #: +404: 392 bytes of `combat_reso.s` plus 12 of call site. The TUNABLE
+    #: reaction bonus was approved, so `reso_bonus` is the 93-byte
+    #: sixteenths variant and not the 46-byte shift-only one.
+    BANK05_CEILING = 5363
     BTRES_CEILING = 4100
 
     @classmethod

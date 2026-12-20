@@ -88,7 +88,9 @@ BT_FIELD_BYTES      = BT_COLS * BT_FIELD_ROWS
 
 ; ---- 024-E-R2 §B: the enemy animation's two cadences ----
 ;: `anm_shake` when every enemy's artwork is intact. The same `$FF` sentinel
-;: `bt_mark` and `mark_draw` use, and for the same reason: zero is enemy 0.
+;: `bt_mark` uses, and for the same reason: zero is enemy 0. **`mark_draw`
+;: LEFT THIS GROUP AT 026-C** -- it is a SET of drawn marks now, not a
+;: name, so its empty value is zero. See `cb_initialize`.
 BT_ENEMY_NONE       = $FF
 ; **HOLD IS NOT NONE, AND CONFLATING THEM MADE THE ENEMY FLICKER AT 30 Hz.**
 ; F5-PRES-001: once every struck enemy is hidden the want has nothing to
@@ -3951,31 +3953,16 @@ no_cursor:
         ; refreshes, replaces or consumes it -- rule 11 of the approved design
         ; is M2-D's only Resonance obligation. It is NOT a selection cursor,
         ; which is why it survives phases that hide every cursor.
-.ifdef ::RESONANCE_FEASIBILITY
-        ; ---- 026-B: EVERY MARKED COMBATANT, ON BOTH SIDES ----
+        ; ---- 026-C: EVERY MARKED COMBATANT, ON BOTH SIDES ----
         ; **`bt_mark` CANNOT EXPRESS WHAT THE RULES REQUIRE.** It is one byte
         ; naming one ENEMY; R01 gives every combatant its own mark and R16 puts
         ; the party and the enemies in one system, so up to eight marks can
         ; stand at once. `cb_mark` is the per-combatant state M2-F.1 reserved
         ; for exactly this, and the walk below is what reads it.
         jmp bt_draw_marks       ; tail call, so this costs no `rts`
-.else
-        lda bt_mark
-        cmp #BT_NO_MARK
-        beq no_mark
-        jsr bt_mark_pos
-        lda #BT_TILE_IND_MARK
-        sta tmp2
-        lda #BT_ICON_PALETTE
-        sta tmp3
-        jsr ms_draw_8x8
-no_mark:
-        rts
-.endif
 .endproc
 
 
-.ifdef ::RESONANCE_FEASIBILITY
 ; -----------------------------------------------------------------------------
 ; bt_draw_marks -- 026-B. One sigil per marked combatant, party and enemies.
 ;
@@ -4074,7 +4061,6 @@ enemy:
         sta tmp1
         rts
 .endproc
-.endif
 
 ; -----------------------------------------------------------------------------
 ; bt_point_at -- A = target index. Draw the directional cursor beside it.

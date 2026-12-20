@@ -63,8 +63,7 @@ case "$TARGET" in
     party-fixture)    ROM_NAME="jrpg-party-fixture" ;;
     overlay-fixture)  ROM_NAME="jrpg-overlay-fixture" ;;
     resolver-fixture) ROM_NAME="jrpg-resolver-fixture" ;;
-    resonance-fixture) ROM_NAME="jrpg-resonance-fixture" ;;
-    *) echo "FATAL: unknown target '$TARGET'; expected world, axis-fixture, capacity-fixture, probe-fixture, text-fixture, party-fixture, overlay-fixture, resolver-fixture or resonance-fixture" >&2
+    *) echo "FATAL: unknown target '$TARGET'; expected world, axis-fixture, capacity-fixture, probe-fixture, text-fixture, party-fixture, overlay-fixture or resolver-fixture" >&2
        exit 1 ;;
 esac
 

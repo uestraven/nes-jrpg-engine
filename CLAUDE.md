@@ -38,6 +38,7 @@ a change and a bug that is invisible until it runs on real hardware.
 | **calling code in a switchable bank** | `docs/architecture/BANKED_EXECUTION.md` |
 | **drawing text, or the font** | `docs/architecture/TEXT_RENDERING.md` |
 | **abilities, costs, statuses or enemy behaviour** | `docs/architecture/ABILITIES_AND_STATUS.md` |
+| **Resonance marks, reactions or their artwork** | `docs/architecture/RESONANCE.md` |
 
 **Before writing any constant that encodes a hardware behaviour — a threshold,
 a register value, a limit — open the reference page and quote it.** Two defects

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""026-B: measure the Resonance mechanic on the feasibility build.
+"""Measure the Resonance mechanic. 026-B feasibility, 026-C production.
 
-**WHAT THIS IS AND IS NOT.** It measures `build/jrpg-resonance-fixture.nes`,
-which is an ISOLATED TEST BUILD and not a production candidate. Nothing it
-reports may be quoted as a production measurement -- CLAUDE.md §13's rule about
-fixture results, applied to a fixture that is about the mechanic rather than
-about the engine.
+**IT NOW MEASURES THE PRODUCTION ROM.** 026-B ran it against
+`build/jrpg-resonance-fixture.nes`, an isolated build whose figures were
+fixture figures; 026-C adopted `combat_reso.s` into `WORLD_OWN`, retired that
+target, and this reads `build/jrpg-engine-demo.nes`. The 026-B record in
+`docs/milestones/M2F6_FEASIBILITY.md` stands as the FIXTURE measurement it was
+and must not be conflated with what this reports now.
 
 Three things, because they answer three different questions and none of them
 substitutes for another:
@@ -100,7 +101,7 @@ def set_formation(s, env, form, res_forms):
     change the engine read as an environment change, and every enemy would keep
     the previous formation's HP.
     """
-    want = support.battle_scene_chr(support.RESONANCE_GEN)[
+    want = support.battle_scene_chr(support.WORLD_BATTLE_GEN)[
         env * res_forms + form]
     was = s.u8("bt_sel") >> 4
     flags = s.u8("bt_flags") | support.BT_F_REDRAW
@@ -177,14 +178,14 @@ def main():
     ap.add_argument("--turns", type=int, default=12)
     a = ap.parse_args()
 
-    syms = maplib.symbols(str(support.RESONANCE_MAP),
-                          str(support.RESONANCE_DBG))
+    syms = maplib.symbols(str(support.WORLD_MAP),
+                          str(support.WORLD_DBG))
     if not any(k.startswith("reso_") for k in syms):
-        print("FAIL: the fixture exports no reso_* symbols; is this the "
-              "feasibility build?")
+        print("FAIL: the ROM exports no reso_* symbols; Resonance is not in "
+              "this build")
         return 1
-    segs = maplib.parse_segments(str(support.RESONANCE_MAP))
-    mapt = pathlib.Path(support.RESONANCE_MAP).read_text()
+    segs = maplib.parse_segments(str(support.WORLD_MAP))
+    mapt = pathlib.Path(support.WORLD_MAP).read_text()
     m = re.search(r"combat_reso\.o:\n\s+BANK05\s+Offs=([0-9A-F]+)\s+"
                   r"Size=([0-9A-F]+)", mapt)
     if not m:
@@ -195,7 +196,7 @@ def main():
     pres = {n: (syms[n], syms[n] + 0x100)
             for n in ("bt_draw_marks", "bt_mark_pos_any") if n in syms}
 
-    s = support.ResonanceSession()
+    s = support.BattleSession()
     probe = Probe(s, reso_lo, reso_hi, pres)
     print(f"module extent  ${reso_lo:04X}..${reso_hi:04X} "
           f"({reso_hi - reso_lo} bytes, bank {BANK_MECHANIC})")
@@ -204,11 +205,11 @@ def main():
 
     res = json.loads((REPO / "assets" / "world" / "battle"
                       / "battle.json").read_text())
-    gen = pathlib.Path(support.RESONANCE_GEN) / "world_battle_data.inc"
+    gen = pathlib.Path(support.WORLD_BATTLE_GEN) / "world_battle_data.inc"
     mbase = maplib_table(gen, "bt_abil_mbase")
     react = maplib_table(gen, "bt_abil_react")
     rbonus = maplib_table(gen, "bt_abil_rbonus")
-    tables = support.ability_tables(support.RESONANCE_GEN)
+    tables = support.ability_tables(support.WORLD_BATTLE_GEN)
     slot = support.CB_ENEMY_BASE
     results = {}
 

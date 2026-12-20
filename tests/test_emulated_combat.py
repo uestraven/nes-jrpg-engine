@@ -594,8 +594,15 @@ class EmulatedCombatInitialization(_Combat):
         """
         s = self.s
         s.enter_battle()
+        # **`mark_draw` MOVED INTO THIS GROUP AT 026-C AND THAT IS NOT A
+        # WEAKENING.** It named the one enemy showing a mark, so zero meant
+        # enemy 0 and the sentinel was mandatory; R01 and R16 make a single
+        # name unable to express what is drawn, so it is a BITMASK now and a
+        # mask's zero means "none drawn". The sentinel rule is about a byte
+        # that NAMES something. `$FF` here would mean all eight combatants
+        # have a sigil on screen before a battle has drawn a frame.
         for n in ("anm_stage", "anm_timer", "anm_kind",
-                  "anm_epos", "anm_eleft",
+                  "anm_epos", "anm_eleft", "mark_draw",
                   "q_pending", "q_which", "q_row", "q_stage", "q_cursor"):
             self.assertEqual(s.u8(n), 0, f"{n} is not cleared")
         self.assertEqual(s.u8_at(s.addr("anm_epos") + 1), 0,
@@ -603,11 +610,11 @@ class EmulatedCombatInitialization(_Combat):
         for i in range(3):
             self.assertEqual(s.u8("dmg_show", i), 0)
         self.assertEqual(s.u8("anm_subject"), support.CB_EMPTY)
-        for n in ("mark_draw", "anm_shake"):
-            self.assertEqual(
-                s.u8(n), support.CB_NO_MARK,
-                f"{n} is not the no-mark sentinel; zero names combatant 0 "
-                f"rather than none")
+        self.assertEqual(
+            s.u8("anm_shake"), support.CB_NO_MARK,
+            "anm_shake is not the no-mark sentinel; zero names enemy 0 "
+            "rather than none, and the first frame would repaint a creature "
+            "nothing had erased")
 
     def test_every_combatant_is_displayed_idle(self):
         s = self.s

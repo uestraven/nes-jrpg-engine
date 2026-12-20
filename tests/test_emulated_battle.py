@@ -2802,8 +2802,16 @@ class EmulatedBattleResonanceMark(_Battle):
     """
 
     def marks(self):
-        return [o for o in self.s.live_sprites()
-                if o["tile"] == support.BT_TILE_IND_MARK]
+        """Every Resonance sigil currently on screen.
+
+        **TILE 241 IS NO LONGER A MARK.** `ind_mark` was the single generic
+        indicator; 026-C draws one sigil PER ELEMENT, so the set comes from the
+        generated `bt_mark_tile` rather than from a constant here. A test that
+        kept the old literal would have read zero marks on every build and
+        passed by vacuity.
+        """
+        sig = support.mark_sigil_tiles()
+        return [o for o in self.s.live_sprites() if o["tile"] in sig]
 
     def run_action(self, pre):
         s = self.s
@@ -2820,13 +2828,27 @@ class EmulatedBattleResonanceMark(_Battle):
                 break
         return worst
 
-    def test_no_ordinary_action_produces_a_resonance_mark(self):
-        """**020-E.2 §2.** Not during playback and not after it."""
+    def test_no_unmarking_action_produces_a_resonance_mark(self):
+        """**R17, and the premise of one subcase expired at 026-C.**
+
+        An ordinary ATTACK creates no mark -- which was a statement about a
+        build with no mechanic and is now a real claim: `reso_evaluate`
+        returns at `abil_current`, so an attack reads, writes and consumes
+        nothing. A restorative ability creates none either, and the compiler
+        refuses to author one on a restorative kind rather than leaving it to
+        look like a runtime defect.
+
+        **THE "MAGIC AT AN ENEMY" SUBCASE IS GONE, BECAUSE IT WOULD NOW BE
+        ASSERTING THE OPPOSITE OF THE MECHANIC.** FLAME applies a fire mark;
+        that is the feature. What it is replaced by is
+        `test_an_injected_mark_renders_its_own_elements_sigil`, which checks
+        the thing this subcase used to stand in for -- that a mark appears
+        only when something puts one there.
+        """
         s = self.s
         s.enter_battle()
         for label, pre in (
                 ("ATTACK", ()),
-                ("MAGIC at an enemy", (support.BUTTON_DOWN, support.BUTTON_A)),
                 ("MEND at an ally", (support.BUTTON_DOWN, support.BUTTON_A,
                                      support.BUTTON_DOWN, support.BUTTON_DOWN)),
         ):
@@ -2839,8 +2861,9 @@ class EmulatedBattleResonanceMark(_Battle):
                 self.assertEqual(len(self.marks()), 0,
                                  f"{label} left a mark on screen")
                 self.assertEqual(
-                    s.u8("bt_mark"), 0xFF,
-                    f"{label} left bt_mark at {s.u8('bt_mark')}")
+                    [m[0] for m in s.marks()], [0xFF] * support.CB_MAX,
+                    f"{label} left a mark in the per-combatant state: "
+                    f"{[m[0] for m in s.marks()]}")
                 # **`bt_ehit` IS A SET SINCE F5-PRES-001, ITS EMPTY VALUE IS
                 # ZERO, AND IT LEGITIMATELY OUTLIVES THE PHASE RETURN.** Two
                 # premises expired at once. The `$FF` sentinel rule is about
@@ -2877,29 +2900,69 @@ class EmulatedBattleResonanceMark(_Battle):
         s = self.s
         s.enter_battle()
         self.run_action(())
+        # **THE CURSOR ONLY, NOT EVERY INDICATOR TILE.** It used to be
+        # `tile >= BT_TILE_IND_CURSOR`, which now includes the Resonance
+        # sigils -- and a sigil SURVIVING an action is the whole point of a
+        # mark. The action driven here is an ATTACK, which creates none, so
+        # the broad form would still pass; it would pass for the wrong reason
+        # and break the day the harness drove an applier.
         left = [o for o in s.live_sprites()
-                if o["tile"] >= support.BT_TILE_IND_CURSOR]
+                if o["tile"] == support.BT_TILE_IND_CURSOR]
         self.assertEqual(
             left, [],
             f"{len(left)} indicator sprite(s) survived the action: {left}")
 
-    def test_the_rendering_capability_is_preserved(self):
-        """**020-E.2 §3.** The artwork and the draw path must remain for a
-        future functional implementation, so this injects a mark and requires
-        it to render. INSTRUMENTED: nothing in M2-D sets `bt_mark`, which is
-        exactly why the capability needs a test of its own -- otherwise it
-        would rot unnoticed."""
+    def test_an_injected_mark_renders_its_own_elements_sigil(self):
+        """**THIS TEST'S PREMISE EXPIRED AND THE ASSERTIONS ARE INVERTED.**
+
+        It used to inject `bt_mark = 0` and require the one generic `ind_mark`
+        sprite, which was the right check for 020-E.2 §3's PRESERVED
+        capability. 026-C makes Resonance functional, so what must hold now is
+        that the per-combatant state renders, that the sigil is chosen by mark
+        TYPE -- R18's distinguishable types -- and that each marked combatant
+        gets its own sprite on BOTH sides, which R16 requires and which
+        `bt_mark_pos` could never have done.
+
+        INSTRUMENTED: the marks are injected. An authentic application is
+        `measure_resonance.py`'s check B, and it cannot be driven on this
+        formation at all -- a GRUB has 18 HP against FLAME's 56, so the enemy
+        that would carry the mark dies to the applying hit and R19's KO clear
+        correctly removes it.
+        """
         s = self.s
         s.enter_battle()
-        self.assertEqual(len(self.marks()), 0)
-        s.nes.cpu_write(s.addr("bt_mark"), 0)
+        self.assertEqual(len(self.marks()), 0,
+                         "a mark was on screen before one was injected")
+        tiles = support.resonance_tables()["tile"]
+        elements = [i for i, t in enumerate(tiles) if t]
+        self.assertTrue(elements, "no element carries a sigil at all")
+
+        # one combatant per side, so the party arm is exercised too
+        want = {}
+        for slot, el in ((0, elements[0]),
+                         (support.CB_ENEMY_BASE, elements[-1])):
+            s.nes.cpu_write(s.addr("cb_mark") + slot, el)
+            s.nes.cpu_write(s.addr("cb_mark_meta") + slot, (2 << 3) | 7)
+            want[slot] = tiles[el]
         s.nes.run_frames(4)
+
         drawn = self.marks()
         self.assertEqual(
-            len(drawn), 1,
-            "injecting bt_mark = 0 drew no mark, so the rendering capability "
-            "020-E.2 §3 requires preserved has been lost")
-        self.assertGreater(drawn[0]["x"], 0)
+            len(drawn), 2,
+            f"two combatants were marked and {len(drawn)} sigil(s) rendered; "
+            f"R16 puts the party and the enemies in one system and "
+            f"`bt_mark_pos_any` is what gives the party side a position")
+        self.assertEqual(
+            sorted(o["tile"] for o in drawn), sorted(want.values()),
+            "the rendered sigils are not the ones the marks' ELEMENTS select, "
+            "so R18's distinguishable mark types are not satisfied")
+        for o in drawn:
+            self.assertGreater(o["x"], 0, f"a sigil rendered off screen: {o}")
+        self.assertEqual(
+            s.u8("mark_draw"), (1 << 0) | (1 << support.CB_ENEMY_BASE),
+            f"`mark_draw` is 0b{s.u8('mark_draw'):08b}; it must publish the "
+            f"SET of combatants whose sigil was drawn, so a rendered-frame "
+            f"oracle can cross-check the state against the sprites")
 
 
 class EmulatedBattleVramBudget(_Battle):

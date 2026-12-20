@@ -297,13 +297,24 @@ slot:
         sta q_row
         sta q_stage
         sta q_cursor
-        ; The three that name a combatant or a mark, again not zero.
+        ; ---- 026-C: `mark_draw` IS A SET NOW, SO ITS EMPTY VALUE IS ZERO ----
+        ; It held `CB_NO_MARK` because it NAMED the one enemy showing a mark,
+        ; and zero would have meant enemy 0 -- 020-E.2's defect exactly. R01
+        ; gives every combatant its own mark and R16 puts both sides in one
+        ; system, so a single name cannot express what is drawn: it is now a
+        ; BITMASK, one bit per slot, published by `bt_draw_marks` for a
+        ; rendered-frame oracle to cross-check against the sprites.
+        ;
+        ; **THE SENTINEL RULE IS ABOUT A BYTE THAT NAMES SOMETHING, AND THIS
+        ; ONE NO LONGER DOES.** A mask's zero means "none drawn", which is
+        ; exactly right; `$FF` would mean all eight. The same distinction
+        ; `bt_ehit` carries, and `test_the_presentation_group_starts_cleared`
+        ; moved this byte between its two groups for the same reason.
+        sta mark_draw
+        ; The two that still NAME a combatant, and are therefore not zero.
         lda #CB_EMPTY
         sta anm_subject
         lda #CB_NO_MARK
-        sta mark_draw               ; NO MARK IS DRAWN -- 020-E.2's defect was
-                                    ; exactly this byte holding 0, which is
-                                    ; enemy 0 rather than none
         ; **AND `anm_shake` IS THE SAME HAZARD AGAIN.** 024-E-R2 §B gave it a
         ; reader: it now names the one enemy whose composited tiles are
         ; currently BLANKED, so zero would mean "enemy 0 is hidden" and the
