@@ -24,8 +24,16 @@ DEFAULT = 'src/world/combat_resolve.s'
 # identifies the damage arm's entry point and cannot be confused with the
 # heal, revive or cleanse arms -- and the duplicate call still goes
 # immediately after the first, so the defect is byte-for-byte the same one.
-ANCHOR = 'hp_path:\n        jsr apply_hp'
-REPLACE = 'hp_path:\n        jsr apply_hp\n        jsr apply_hp            ; DEFECT: applied twice'
+# RE-ANCHORED AGAIN AT 026-B: the Resonance evaluation sits between `hp_path:`
+# and `jsr apply_hp`, because a reaction scales `act_dmg_lo/hi` and `apply_hp`
+# is what reads it -- so the label and the call are no longer adjacent either.
+# The anchor is now the CALL ALONE, which occurs exactly once in the file and
+# is the thing the defect duplicates; `HostPythonDriverControlAnchors` checks
+# the count on every gate run, which is how this was caught within a second of
+# the hook being added.
+ANCHOR = '        jsr apply_hp\n'
+REPLACE = ('        jsr apply_hp\n'
+           '        jsr apply_hp            ; DEFECT: applied twice\n')
 
 
 def main(argv):
