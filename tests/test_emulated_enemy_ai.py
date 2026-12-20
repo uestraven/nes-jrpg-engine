@@ -570,6 +570,124 @@ class EmulatedEnemyBehaviourClasses(_Enemy):
                 f"the resolver does not execute")
 
 
+class EmulatedRngClobberCorrections(_Enemy):
+    """026-D: the two defects `range_reject`'s X clobber produced.
+
+    **`xorshift32_c` ENDS WITH `ldx #7` AND A `dex`/`bne` LOOP, SO IT RETURNS
+    X = 0**, and the scratch-byte hazard has been documented since the
+    `ai_choose` defect while the REGISTER clobber was not. Both oracles below
+    watch WHO an effect reached, which is the one thing every state oracle in
+    this project was blind to: the entries resolved, applied and retired
+    exactly as they should, against the wrong combatant.
+    """
+
+    STATUS = ("cb_st_incap", "cb_st_speed", "cb_st_pois_sil", "cb_st_blind")
+
+    def tseq(self):
+        n = self.s.u8("act_hits")
+        return [self.s.u8("act_tseq", i) for i in range(min(n, 8))]
+
+    def status_bytes(self):
+        return [[self.s.u8(n, i) for i in range(support.CB_MAX)]
+                for n in self.STATUS]
+
+    def test_a_random_target_ability_strikes_the_opposing_side(self):
+        """**AN ENEMY'S `random` ABILITY STRUCK ANOTHER ENEMY.** `tseq_build`'s
+        random arm calls `ai_nth_eligible`, whose `tseq_side_base` reads the
+        ACTOR out of X -- and X was zero, which is a PARTY actor, so the foe
+        range came back as slots 4..7. Measured on the accepted M2-F.5 build:
+        `act_tseq` resolved to 4, 7, 6 and 4 over four DRAIN publications,
+        with enemy HP falling 18 -> 17, 18 -> 17 and 18 -> 7.
+        """
+        s = self.s
+        reso = support.resonance_tables()
+        tbl = support.ability_tables()
+        random_mode = [i for i in range(len(tbl["tmode"]))
+                       if tbl["tmode"][i] == support.TM_RANDOM]
+        self.assertTrue(
+            random_mode,
+            "the authored content carries no `random`-target ability, so this "
+            "oracle has nothing to watch -- that is a CONTENT finding")
+        seen, bad = 0, []
+        last = None
+        for _ in range(6000):
+            s.nes.run_frames(1)
+            actor = s.u8("act_actor")
+            if (actor >= support.CB_ENEMY_BASE and s.u8("act_stage") >= 2
+                    and s.u8("act_ability") in random_mode
+                    and s.u8("act_kind") in (1, 2)):
+                key = (actor, s.u8("act_ability"), tuple(self.tseq()))
+                if key != last:
+                    last = key
+                    seen += 1
+                    for t in key[2]:
+                        if t >= support.PTY_MAX:
+                            bad.append(key)
+            elif s.u8("act_stage") == 0:
+                last = None
+            self.press_party_turn()
+            if seen >= 4 and not bad:
+                break
+        self.assertGreater(
+            seen, 0,
+            "no enemy ever published a `random`-target ability, so this test "
+            "proved nothing about where one lands")
+        self.assertEqual(
+            bad, [],
+            f"an enemy's `random` ability resolved against its OWN SIDE: "
+            f"{bad}. `tseq_side_base` read a party actor out of a clobbered X")
+
+    def test_a_probabilistic_status_lands_only_on_a_target_of_the_action(self):
+        """**EVERY PROBABILISTIC STATUS LANDED ON COMBATANT 0.** `status_apply`
+        stashed Y across `range_reject` and not X, and every write at
+        `have_dur` is `sta cb_st_*, x`. Three of the four authored statuses are
+        probabilistic, so an enemy's poison and sleep always afflicted party
+        slot 0 and a party FROST slowed its own slot 0 rather than the enemy it
+        struck. The `certain:` path took no draw and was always right, which is
+        why a 100%-chance status looked like proof the path worked.
+
+        **THE EVENT IS A NIBBLE INCREASING, NOT CHANGING.** `status_tick`
+        decrements every duration at the round boundary, which changes bytes on
+        combatants no action touched; only an APPLICATION raises one.
+        """
+        s = self.s
+        tbl = support.ability_tables()
+        prob = [i for i in range(len(tbl["schance"]))
+                if 0 < tbl["schance"][i] < 100]
+        self.assertTrue(
+            prob,
+            "no authored ability carries a probabilistic status, so this "
+            "oracle has nothing to watch -- a CONTENT finding")
+        prev = self.status_bytes()
+        seen, bad = 0, []
+        for _ in range(6000):
+            s.nes.run_frames(1)
+            now = self.status_bytes()
+            raised = [(f, slot) for f in range(len(self.STATUS))
+                      for slot in range(support.CB_MAX)
+                      if now[f][slot] > prev[f][slot]]
+            if raised:
+                targets = set(self.tseq())
+                for f, slot in raised:
+                    seen += 1
+                    if slot not in targets:
+                        bad.append((self.STATUS[f], slot, sorted(targets),
+                                    s.u8("act_actor"), s.u8("act_ability")))
+            prev = now
+            self.press_party_turn()
+            if seen >= 3 and not bad:
+                break
+        self.assertGreater(
+            seen, 0,
+            "no status was ever applied in 6000 frames, so this test proved "
+            "nothing about where one lands")
+        self.assertEqual(
+            bad, [],
+            f"a status landed on a combatant that was not a target of the "
+            f"action: {bad}. `status_apply` wrote `cb_st_*, x` with an X that "
+            f"`range_reject` had zeroed")
+
+
 class EmulatedEnemyTargetEligibility(_Enemy):
     """§5.3's liveness clause, with an incapacitated member present.
 

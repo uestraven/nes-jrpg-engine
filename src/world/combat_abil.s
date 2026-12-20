@@ -1328,6 +1328,13 @@ publish:
 .proc ai_fallback
         jsr ai_action
         sta act_kind
+        ; **THE THIRD SITE THAT DEPENDED ON X SURVIVING `range_reject`.** One
+        ; of the four branches into this routine is `ai_choose`'s
+        ; `bcc fallback`, taken when the slice's retry budget is exhausted --
+        ; and `range_reject` returns X = 0, which `tseq_side_base` reads as a
+        ; PARTY actor. So on exactly that path an enemy's fallback ATTACK
+        ; targeted another enemy. Rare, silent and wrong; three bytes.
+        ldx act_actor
         jsr ai_eligible_count
         beq none
         sec

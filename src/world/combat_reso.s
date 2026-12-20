@@ -136,9 +136,17 @@ RESO_GROUP_PENALTY  = 20
 ; =============================================================================
         .export reso_expire
 .proc reso_expire
+        ; **THE ROUND IS KEPT WHERE THE PACKING PUTS IT, IN BITS 3-4**, so the
+        ; age is computed without unpacking either operand: subtracting two
+        ; multiples of eight and masking to those two bits is the identical
+        ; modular subtraction, scaled by eight. Three `lsr a` cheaper, and the
+        ; three bytes paid for `ai_fallback`'s X reload.
         lda cb_round
-        and #$03
-        sta cmb_a + 0           ; the round being entered, two bits
+        asl a
+        asl a
+        asl a
+        and #RESO_ROUND_MASK
+        sta cmb_a + 0           ; the round being entered, in bits 3-4
         ldx #CB_MAX - 1
 slot:
         lda cb_mark, x
@@ -147,15 +155,12 @@ slot:
 
         lda cb_mark_meta, x
         and #RESO_ROUND_MASK
-        lsr a
-        lsr a
-        lsr a                   ; the stored round, 0 .. 3
         sta cmb_a + 1
         lda cmb_a + 0
         sec
         sbc cmb_a + 1
-        and #$03                ; the age, 0 .. 3
-        cmp #RESO_MAX_AGE
+        and #RESO_ROUND_MASK    ; the age, scaled by eight
+        cmp #RESO_MAX_AGE << 3
         bcc next                ; younger than two rounds: it survives
 
         ; EXPIRED. The creator metadata goes with the mark, which is R19's
@@ -216,7 +221,14 @@ next:
         cmp cmb_a + 0
         bne pending             ; incompatible type. R20's combinations are
                                 ; resource-defined and this is the whole test
-        jsr reso_creator
+        ; **INLINE, BECAUSE THERE IS EXACTLY ONE READER.** `reso_creator` was a
+        ; routine until 026-D needed three bytes for `ai_fallback`'s actor
+        ; reload; a `jsr` plus a six-byte proc for one call site is four bytes
+        ; more than the two instructions. The packing is documented in the
+        ; header and in `support.marks`, so this is not the extraction of a
+        ; shared definition -- there is nothing else to share it with.
+        lda cb_mark_meta, x
+        and #RESO_CREATOR_MASK
         cmp act_actor
         beq pending             ; **A COMBATANT CANNOT REACT TO ITS OWN MARK.**
                                 ; R06, and the "self-triggered reactions"
@@ -386,12 +398,11 @@ reso_ko_clear = reso_clear_mark
 
 
 ; =============================================================================
-; reso_pack / reso_creator -- the two halves of `cb_mark_meta`'s packing.
+; reso_pack -- compose `cb_mark_meta`: (round mod 4) << 3 | creator, from
+;              `cb_round` and `act_actor`. Bit 7 clear, which is what makes a
+;              successful application also clear the pending flag.
 ;
-;   reso_pack     -> A = (round mod 4) << 3 | creator, from `cb_round` and
-;                    `act_actor`. Bit 7 clear, which is what makes a successful
-;                    application also clear the pending flag.
-;   reso_creator  -> A = the creator slot of X's mark. X and Y preserved.
+; The DECOMPOSITION is inline in `reso_evaluate`, which is its only reader.
 ;
 ; **`act_actor` IS MASKED RATHER THAN TRUSTED.** It is a real slot inside
 ; `do_apply`, but `CB_EMPTY` is $FF and an unmasked `ora` would set the round
@@ -410,13 +421,6 @@ reso_ko_clear = reso_clear_mark
         ora cmb_a + 2
         rts
 .endproc
-
-.proc reso_creator
-        lda cb_mark_meta, x
-        and #RESO_CREATOR_MASK
-        rts
-.endproc
-
 
 ; =============================================================================
 ; reso_bit / reso_claimed / reso_claim -- `act_res_done` as a BITMASK.
