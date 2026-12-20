@@ -1085,6 +1085,22 @@ def ability_tables():
     return out
 
 
+def ability_cost_tiles():
+    """-> ([3 tile indices per ability], [2 tile indices per nibble value]).
+
+    **READ FROM THE GENERATED SOURCE, NOT RESTATED HERE.** 025-G renders the
+    cost suffix at build time, so the ROM's rows must equal these bytes --
+    with a limited-use row's two digits replaced by the LIVE count, which is
+    the one thing build time cannot know. A test that spelled `4MP` out in
+    Python would be a second definition of authored content.
+    """
+    t = _gen_file()
+    cost = _gen_bytes(t, "bt_abil_cost")
+    dig = _gen_bytes(t, "bt_charge_digits")
+    return ([cost[i:i + 3] for i in range(0, len(cost), 3)],
+            [dig[i:i + 2] for i in range(0, len(dig), 2)])
+
+
 def ability_rows(char_id):
     """-> the ability ids in character `char_id`'s submenu, AB_EMPTY padded."""
     return ability_tables()["char"][char_id]

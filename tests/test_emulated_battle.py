@@ -1024,41 +1024,125 @@ class EmulatedBattleInterface(_Battle):
                         "the acting member resolves to no roster character")
         rows = t["char"][cid]
 
+        # **THE EXPECTATION IS THE GENERATED TABLE, NOT A RULE RESTATED
+        # HERE.** 025-G renders the suffix at build time, so the contract is
+        # that the nametable equals `bt_abil_cost` -- and a third copy of
+        # "a one-digit amount keeps `MP`, a two-digit one collapses it" is
+        # exactly the shape this project has paid for four times. The layout
+        # RULE is qualified independently by `HostAbilityCostSuffix`, which
+        # computes it from the documented contract.
+        cost_tiles, charge_tiles = support.ability_cost_tiles()
+
         def suffix(row):
-            """-> the three characters the row must show."""
+            """-> the three TILE INDICES the row must show."""
             aid = rows[row]
             if aid == support.AB_EMPTY:
-                return "   "
-            k = t["ckind"][aid]
-            if k == support.CK_MP:
-                return f"{t['camt'][aid]}MP"
-            if k == support.CK_HP:
-                return f"{t['camt'][aid]}HP"
-            if k == support.CK_LIMITED:
+                return [support.wtext_tile(" ")] * 3
+            got = list(cost_tiles[aid])
+            if t["ckind"][aid] == support.CK_LIMITED:
+                # The live count replaces the `??` placeholder.
                 nib = s.u8("cb_limit", actor)
                 left = (nib >> 4) if t["cslot"][aid] else (nib & 0x0F)
-                return f"X{left} "
-            return "   "
+                got[1:] = charge_tiles[left]
+            return got
 
         seen, want = [], []
         for row in range(support.BT_SUB_COUNT):
             r = support.BT_UI_ROW + 1 + row
             c0 = support.BT_MENU_COL + support.BT_MENU_LABEL
-            got = "".join(
-                support.wtext_decode(
-                    s.nes.ppu.vram_read(0x2000 + r * 32 + c0 + i))
-                for i in range(support.BT_MENU_COST))
+            got = [s.nes.ppu.vram_read(0x2000 + r * 32 + c0 + i)
+                   for i in range(support.BT_MENU_COST)]
             seen.append(got)
             want.append(suffix(row))
-        self.assertEqual(seen, want,
-                         f"the ability rows show {seen} and the authored "
-                         f"costs are {want}")
+        def txt(tiles):
+            return "".join(support.wtext_decode(x) for x in tiles)
+
+        self.assertEqual(
+            seen, want,
+            f"the ability rows show {[txt(x) for x in seen]} and the "
+            f"authored costs are {[txt(x) for x in want]}")
         # **AND AT LEAST ONE MUST BE NON-BLANK**, or a build whose suffix
         # writer does nothing passes against an all-free list.
+        blank = [support.wtext_tile(" ")] * 3
         self.assertTrue(
-            any(x.strip() for x in want),
+            any(x != blank for x in want),
             "this character's list is entirely free-cost, so the test "
             "verifies nothing; pick a character with a priced ability")
+        # **AND THE PLACEHOLDER MUST NEVER REACH THE SCREEN.** `X??` means
+        # the charge lookup did not run; it is emitted precisely so that
+        # failure is visible rather than plausible.
+        self.assertNotIn(support.wtext_tile("?"),
+                         [x for row in seen for x in row],
+                         "a row shows the `X??` placeholder, so the live "
+                         "charge count was never substituted")
+
+    def test_a_limited_rows_figure_follows_the_live_charge_count(self):
+        """025-G item 2: the remaining-charge display is ACCURATE.
+
+        **A FIGURE THAT DID NOT COUNT DOWN WOULD BE WORSE THAN NONE** -- it
+        would tell the player a spent ability is still available. The
+        authored allowance is what `init_limits` seeds; what the row shows is
+        what is LEFT, so this drives the live nibble and reads the screen
+        back for each value, including the two-digit ones no authored
+        allowance reaches and ZERO, which must render `0` rather than blank.
+
+        INSTRUMENTED: the nibble is written directly. Consumption itself is
+        qualified by M2-F.5's ability-cost controls; this is about the
+        display tracking it.
+        """
+        s = self.s
+        s.enter_battle()
+        s.wait_for_a_turn()
+        # **NAVIGATE TO MAGIC FIRST.** A on the command column's first row is
+        # ATTACK, which goes straight to TARGET selection -- the loop below
+        # then read phase 4 and reported "the ability list did not reopen",
+        # which names the wrong thing entirely.
+        s.chord(support.BUTTON_DOWN)
+        t = support.ability_tables()
+        actor = s.u8("act_actor")
+        cid = s.u8("pty_id", actor)
+        rows = t["char"][cid]
+        lim = [(i, a) for i, a in enumerate(rows)
+               if a != support.AB_EMPTY
+               and t["ckind"][a] == support.CK_LIMITED]
+        if not lim:
+            self.skipTest("the acting character carries no limited-use "
+                          "ability, so there is no charge count to follow")
+        row, aid = lim[0]
+        _cost, charge_tiles = support.ability_cost_tiles()
+        hi = bool(t["cslot"][aid])
+
+        seen = {}
+        for left in (0, 1, 9, 10, 15):
+            nib = s.u8("cb_limit", actor)
+            nib = ((left << 4) | (nib & 0x0F)) if hi \
+                else ((nib & 0xF0) | left)
+            s.nes.ram[(s.addr("cb_limit") + actor) & 0x07FF] = nib
+            # Leave and re-enter the list so the column is redrawn from the
+            # state, rather than assuming a redraw happens on its own.
+            s.chord(support.BUTTON_B)
+            s.chord(support.BUTTON_A)
+            self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["SUBMENU"],
+                             "the ability list did not reopen")
+            r = support.BT_UI_ROW + 1 + row
+            c0 = support.BT_MENU_COL + support.BT_MENU_LABEL
+            seen[left] = [s.nes.ppu.vram_read(0x2000 + r * 32 + c0 + i)
+                          for i in range(support.BT_MENU_COST)]
+
+        for left, got in seen.items():
+            want = [support.wtext_tile("X")] + list(charge_tiles[left])
+            with self.subTest(charges=left):
+                self.assertEqual(
+                    got, want,
+                    f"with {left} charge(s) left the row shows "
+                    f"{''.join(support.wtext_decode(x) for x in got)!r}, "
+                    f"not {''.join(support.wtext_decode(x) for x in want)!r}")
+        # **AND THE FIVE MUST NOT ALL READ THE SAME**, or a build that shows
+        # a constant passes every comparison above.
+        self.assertGreater(
+            len({tuple(v) for v in seen.values()}), 1,
+            "every charge count rendered identically, so the row is not "
+            "following the live value at all")
 
     def test_attack_goes_straight_to_target_selection(self):
         s = self.s

@@ -1,0 +1,3 @@
+4af3c3edd155fb1701b2d751fd16f35e644f325700a1b2483353c39db18dfec1  celestina-jrpg.nes
+b4e9f5687b1a13e71fc0e3e71d203bc2860ee73359813a687533746a7b064278  jrpg-engine-demo.nes
+6bad67fa0341b228cd05ba49c77058cfefdbba09f18af98688ca6d74484c1513  celestina-jrpg-manifest.json

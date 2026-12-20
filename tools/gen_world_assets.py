@@ -2914,6 +2914,62 @@ AB_STATUSES = ("none", "sleep", "paralysis", "confusion",
                "haste", "slow", "poison", "silence", "blind")
 AB_KINDS = ("physical", "magical", "heal", "cleanse", "revive")
 AB_COSTS = ("free", "mp", "hp", "limited")
+
+#: The font's encoding, and the ONE definition of it on this side.
+#: tile = WTEXT_TILE_BASE + (ascii - WTEXT_FIRST_CHAR). `support.wtext_tile`
+#: computes the same thing from the documented contract rather than from
+#: here, so the two cannot agree by construction.
+WTEXT_TILE_BASE, WTEXT_FIRST_CHAR = 128, 32
+
+
+def _tile(ch):
+    return WTEXT_TILE_BASE + (ord(ch) - WTEXT_FIRST_CHAR)
+
+
+def cost_suffix_text(a):
+    """-> the THREE characters an ability's menu row shows for its cost.
+
+    **025-G: TWO DIGITS FIT BY COLLAPSING THE UNIT, NOT BY WIDENING THE
+    FIELD.** The menu column is already `6 * (10 + Q_CMD_HEADER) = 84`,
+    exactly `Q_BUDGET_WORLD`, and a queued command is refused WHOLE -- so an
+    eleventh character would mean a row that does not appear. Three
+    characters hold either a one-digit amount with a two-letter unit or a
+    two-digit amount with a one-letter unit, and that is the whole rule:
+
+        free         '   '
+        mp,  4       ' 4MP'[1:]  ->  '4MP'
+        mp,  12      '12M'
+        hp,  5       '5HP'
+        hp,  10      '10H'
+        limited      'X' + the LIVE count, filled in at run time
+
+    Every amount the shipped content authors is a single digit, so this
+    renders today's rows exactly as F5-UI-001 did -- the restriction is gone
+    and the screen is unchanged.
+    """
+    ck = a.get("cost", "free")
+    n = a.get("amount", 0)
+    if ck == "free":
+        return "   "
+    if ck == "limited":
+        # **UPPERCASE `X`, BECAUSE THE FONT HAS NO LOWERCASE.** The
+        # repertoire is ASCII 32-94, so `wtext_tile('x')` falls outside it
+        # and renders as a SPACE -- the suffix would have read `  3`.
+        return "X??"            # the two digits come from `bt_charge_digits`
+    unit = "MP" if ck == "mp" else "HP"
+    return f"{n}{unit}" if n < 10 else f"{n}{unit[0]}"
+
+
+def cost_suffix(a):
+    """-> the three tile indices, as a ca65 byte list."""
+    txt = cost_suffix_text(a)
+    if txt == "X??":
+        # The `x` is all that is known at build time; the runtime overwrites
+        # the two question marks. They are emitted rather than left blank so
+        # that a build whose charge lookup never runs shows `x??` -- visibly
+        # wrong -- instead of a plausible `x  `.
+        return f"{_tile('X')}, {_tile('?')}, {_tile('?')}"
+    return ", ".join(str(_tile(c)) for c in txt)
 AB_TARGETS = ("one_foe", "one_ally", "self", "all_foes", "all_allies",
               "random", "ko_ally")
 #: Two reserved names the behaviour lists may use without an ability record:
@@ -2983,18 +3039,18 @@ def validate_abilities(b: dict, chars: list) -> dict:
             if amount:
                 raise AssetError(f"{tag}: a free ability may not carry an "
                                  f"amount ({amount})")
-        elif not 1 <= amount <= 9:
-            # **F5-UI-001: THE MENU ROW SHOWS THE COST, AND IT HAS THREE
-            # CHARACTERS FOR IT.** `4MP`, `5HP`, `x2`. A two-digit amount
-            # would render WRONG rather than clip -- `cost_digit` adds the
-            # amount to the '0' glyph, so 10 becomes the glyph after '9' --
-            # which is the same failure mode the panel's four-digit cap
-            # exists to prevent. A wider suffix is not available: the menu
-            # column is already 6 * (10 + Q_CMD_HEADER) = 84, exactly the
-            # queue budget. Raising this bound means widening the field,
-            # which means a second queued command per frame.
-            raise AssetError(f"{tag}: cost kind {ck} needs an amount of 1-9; "
-                             f"{amount} does not fit the menu row's "
+        elif not 1 <= amount <= 99:
+            # **025-G LIFTED THIS FROM 1-9 BY RENDERING THE SUFFIX HERE.**
+            # F5-UI-001 shipped a runtime emitter that added the amount to
+            # the `'0'` glyph, so 10 became the glyph after `'9'` -- wrong
+            # rather than clipped -- and the bound existed to make that
+            # unreachable. The suffix is now rendered at BUILD TIME, to tile
+            # indices, by `cost_suffix` below: two digits fit the same three
+            # characters by collapsing `MP` to `M`, so no field widened and
+            # no queue byte moved. 99 is the real bound: three characters
+            # cannot hold a third digit and a unit together.
+            raise AssetError(f"{tag}: cost kind {ck} needs an amount of "
+                             f"1-99; {amount} does not fit the menu row's "
                              f"three-character cost suffix")
         if ck == "limited":
             if a.get("slot") not in (0, 1):
@@ -4134,6 +4190,34 @@ def emit_battle_inc(b: dict) -> str:
         # stride that is not a power of two costs the reader one `sbc` rather
         # than a multiply. Padding to six keeps the stride constant; the
         # terminator is the seventh byte.
+        # ---- 025-G: THE COST SUFFIX, RENDERED HERE ----
+        # **THE RUNTIME COPIES THREE BYTES; IT DOES NOT CONVERT.** F5-UI-001
+        # converted at run time and could therefore only ever show one digit:
+        # the emitter added the amount to the `'0'` glyph. Rendering here
+        # removes the restriction AND shrinks bank 4, because a copy is
+        # smaller than a four-way branch with a digit conversion in it -- and
+        # it puts the layout rule in the one place that can refuse an amount
+        # that does not fit.
+        #
+        # Already font-encoded, so `bt_menu_cost` stores the bytes straight
+        # into `wtext_buf`: tile = WTEXT_TILE_BASE + (ascii - 32), which is
+        # `wtext_tile`'s contract and `support.wtext_tile`'s independent
+        # expectation.
+        L.append(".global bt_abil_cost, bt_charge_digits")
+        L.append("bt_abil_cost:")
+        for a in abil:
+            L.append(f'        .byte {cost_suffix(a)}'
+                     f'   ; {cost_suffix_text(a)!r}')
+        # **AND THE LIVE CHARGE COUNT CANNOT BE RENDERED HERE**, because it
+        # is what is LEFT rather than what was authored. Two digits per
+        # possible nibble value is 32 bytes against a two-digit converter in
+        # bank 4, and the table is a copy at the call site. 0 renders as `0`
+        # and not as blank: a spent ability must say so.
+        L.append("bt_charge_digits:")
+        for n in range(16):
+            txt = f"{n:<2d}" if n < 10 else f"{n:2d}"
+            L.append(f'        .byte {", ".join(str(_tile(c)) for c in txt)}'
+                     f'   ; {txt!r}')
         L.append("bt_abil_name:")
         for a in abil:
             L.append(f'        .byte "{a["name"]:<6s}", 0')

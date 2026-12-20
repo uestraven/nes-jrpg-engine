@@ -1227,27 +1227,35 @@ emit:
 ; -----------------------------------------------------------------------------
 ; bt_menu_cost -- stage tmp7's three-character resource-cost suffix.
 ;
-; F5-UI-001. Writes `wtext_buf + BT_MENU_LABEL` .. `+ BT_MENU_FIELD - 1` and
-; nothing else, so `bt_menu_emit` can write the whole row as one command.
+; F5-UI-001, rewritten by 025-G. Writes `wtext_buf + BT_MENU_LABEL` ..
+; `+ BT_MENU_FIELD - 1` and nothing else, so `bt_menu_emit` can write the
+; whole row as one command.
 ;
-; **THE COST IS READ FROM THE AUTHORED TABLES, NOT RESTATED HERE.** A second
-; copy of "FLAME costs 4 MP" in bank 4 is the `bt_sub_1`..`bt_sub_4` mistake
-; again: the menu would say one figure while `abil_pay` deducted another, and
-; nothing would fail. `bt_abil_ckind` and `bt_abil_camt` are the same bytes
-; `abil_affordable` and `abil_pay` consult.
+; **IT COPIES; IT DOES NOT CONVERT, AND THAT IS WHAT LIFTED THE ONE-DIGIT
+; RESTRICTION.** F5-UI-001 added the authored amount to the `'0'` glyph, so
+; 10 rendered as the glyph after `'9'` and the asset compiler had to refuse
+; any amount over 9. `bt_abil_cost` now holds the three TILE INDICES the row
+; shows, rendered by `cost_suffix` at build time, where the layout rule can
+; also refuse an amount that does not fit: two digits collapse `MP` to `M`
+; inside the same three characters, so no field widened and no queue byte
+; moved. The bound is 99.
 ;
-; **A LIMITED-USE ABILITY SHOWS WHAT IS LEFT, NOT WHAT WAS AUTHORED.** The
-; authored amount is the charge cost; `cb_limit` holds the remaining charges
-; two nibbles per combatant, and a figure that did not count down would be
-; worse than none -- it would tell the player a spent ability is still
-; available. The nibble is selected by `bt_abil_cslot`, exactly as
-; `abil_limit_nibble` does; the arithmetic is repeated rather than called
-; because that routine is in BANK05 and invariant 11 forbids the call.
+; **THE LIVE CHARGE COUNT IS THE ONE THING BUILD TIME CANNOT KNOW**, because
+; it is what is LEFT rather than what was authored -- a figure that did not
+; count down would tell the player a spent ability is still available. The
+; authored bytes are `x??`, and the two digits come from
+; `bt_charge_digits`, two per nibble value, so this stays a copy. `x??` on
+; screen means the lookup did not run, which is visibly wrong rather than
+; plausibly blank.
+;
+; The nibble selection repeats `abil_limit_nibble`'s arithmetic rather than
+; calling it: that routine is in BANK05 and invariant 11 forbids the call.
+; Both sites read the same `bt_abil_cslot`.
 ;
 ; Clobbers A, X, Y, tmp5 and tmp6. Must run BEFORE `wtext_cursor`.
 ; -----------------------------------------------------------------------------
 .proc bt_menu_cost
-        ; ---- blank by default, which is also the FREE case ----
+        ; ---- blank by default, which is also a command row ----
         lda #WTEXT_TILE_BASE
         sta wtext_buf + BT_MENU_LABEL
         sta wtext_buf + BT_MENU_LABEL + 1
@@ -1261,36 +1269,28 @@ emit:
         jsr bt_sub_ability
         cmp #AB_EMPTY
         beq done
-        tay
-        lda bt_abil_ckind, y
-        cmp #CK_MP
-        beq mp
-        cmp #CK_HP
-        beq hp
-        cmp #CK_LIMITED
-        beq limited
-        rts                         ; CK_FREE: the blanks already written
-mp:
-        jsr cost_digit
-        lda #(WTEXT_TILE_BASE + ('M' - WTEXT_FIRST_CHAR))
-        sta wtext_buf + BT_MENU_LABEL + 1
-        jmp unit_p
-hp:
-        jsr cost_digit
-        lda #(WTEXT_TILE_BASE + ('H' - WTEXT_FIRST_CHAR))
-        sta wtext_buf + BT_MENU_LABEL + 1
-unit_p:
-        lda #(WTEXT_TILE_BASE + ('P' - WTEXT_FIRST_CHAR))
-        sta wtext_buf + BT_MENU_LABEL + 2
-done:   rts
 
-        ; ---- "x<remaining>", from the live counter ----
-limited:
-        lda #(WTEXT_TILE_BASE + ('X' - WTEXT_FIRST_CHAR))
+        ; ---- the authored three, at id * 3 = (id << 1) + id ----
+        sta tmp6                    ; the ability id, kept for the tables
+        asl a
+        clc
+        adc tmp6
+        tay
+        lda bt_abil_cost, y
         sta wtext_buf + BT_MENU_LABEL
+        lda bt_abil_cost + 1, y
+        sta wtext_buf + BT_MENU_LABEL + 1
+        lda bt_abil_cost + 2, y
+        sta wtext_buf + BT_MENU_LABEL + 2
+
+        ; ---- a limited-use row shows what is LEFT ----
+        ldy tmp6
+        lda bt_abil_ckind, y
+        cmp #CK_LIMITED
+        bne done
         ldx act_actor
         cpx #PTY_MAX
-        bcs no_slot                 ; no acting member: leave it at "x "
+        bcs done                    ; no acting member: the `x??` stands
         lda bt_abil_cslot, y
         bne high
         lda cb_limit, x
@@ -1303,27 +1303,15 @@ high:
         lsr a
         lsr a
 charges:
-        clc
-        adc #(WTEXT_TILE_BASE + ('0' - WTEXT_FIRST_CHAR))
+        asl a                       ; two digit bytes per nibble value
+        tay
+        lda bt_charge_digits, y
         sta wtext_buf + BT_MENU_LABEL + 1
-no_slot:
-        rts
+        lda bt_charge_digits + 1, y
+        sta wtext_buf + BT_MENU_LABEL + 2
+done:   rts
 .endproc
 
-; -----------------------------------------------------------------------------
-; cost_digit -- Y = ability -> its authored amount as a glyph in buf + LABEL.
-;
-; ONE DIGIT, and the asset compiler is what makes that safe: it refuses an
-; authored amount over 9, so a two-digit cost is a BUILD error rather than a
-; figure rendered wrong. The same rule the panel's four-digit cap follows.
-; -----------------------------------------------------------------------------
-.proc cost_digit
-        lda bt_abil_camt, y
-        clc
-        adc #(WTEXT_TILE_BASE + ('0' - WTEXT_FIRST_CHAR))
-        sta wtext_buf + BT_MENU_LABEL
-        rts
-.endproc
 
 ; -----------------------------------------------------------------------------
 ; bt_menu_selected -- carry set if tmp7 is the selected row of this phase.

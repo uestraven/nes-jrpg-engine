@@ -1337,7 +1337,7 @@ bt_pose:        .res PTY_MAX ; per-member demonstration pose, so the four
                             ; four distinguishable characters, and one shared
                             ; pose byte would move them in lockstep
 bt_mark:        .res 1      ; which combatant shows a Resonance mark, + side
-bt_ehit:        .res 1      ; which enemy shows a damage reaction
+bt_ehit:        .res 1      ; the struck SET, one bit per enemy slot
 
 .assert (bt_ehit + 1 - bt_phase) = 16, error, "the battle scene's allocation is no longer the 16 bytes assignment 020 §10 approved"
 

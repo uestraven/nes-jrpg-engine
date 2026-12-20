@@ -601,6 +601,30 @@ there is no save system.
 
 ---
 
+## 4b. The two damage masks, and why they are in different places
+
+025-G item 4. The battle scene carries two one-bit-per-enemy masks and they
+do **not** share a storage class:
+
+| byte | address | storage | reclaimed by exploration |
+|---|---|---|---|
+| `bt_ehit` — the **struck** set | `$06AD` | `.res 1`, permanent BSS, inside M2-D's 16-byte battle-scene allocation | **never** |
+| `q_which` — the **hidden** set | `$0589` | `=` alias over the M2-E overlay, `cbv_base + 231` | at the next `load_scene` |
+
+**Neither costs a byte that was not already allocated.** `bt_ehit` has been in
+that 16-byte block since M2-D, where it was written in three places and read
+nowhere; `q_which` was an M2-F.1 overlay declaration that nothing used. 025-F
+gave both a reader and allocated nothing.
+
+The asymmetry is deliberate: `bt_ehit` is written by **bank 5** (the
+resolver, which is the only code that knows which entries landed) and read by
+**bank 4** (the painter), while `q_which` is bank 4's own bookkeeping with no
+meaning outside a battle. Moving `bt_ehit` into the overlay would buy one
+byte of BSS and cost a ledger change for nothing.
+
+The full ownership table, including what clears each mask and when, is
+`BATTLE_SCENE.md` §10.8.
+
 ## 5. How later systems fit
 
 Assignment 005 §7 asks how combat, inventory, dialogue, NPC and save state

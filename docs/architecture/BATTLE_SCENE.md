@@ -1233,3 +1233,65 @@ from the mask therefore closed 21 frames before the artwork ever left, and a
 `watch_reaction` runs until the set is released, bounded, and returns whether
 the reaction armed at all — so a build whose reaction never arms fails saying
 that, instead of looking like a painter defect.
+
+### 10.8 The damage masks: where they live and who owns them
+
+025-G item 4. **The two masks are in different storage classes with
+different lifetimes, and nothing in the source said so.**
+
+| | `bt_ehit` — the STRUCK set | `q_which` — the HIDDEN set |
+|---|---|---|
+| address | **`$06AD`** | **`$0589`** |
+| storage | `.res 1` in **permanent BSS** | `=` **alias** over the M2-E overlay (`cbv_base + 231`) |
+| declared in | `ram_world.s`, inside M2-D's 16-byte battle-scene allocation | `ram_world.s`, inside M2-F.1's 235-byte combat model |
+| reclaimed by exploration | **never** | at the next `load_scene` |
+| meaning | one bit per enemy slot: this creature took damage from the action in flight | one bit per enemy slot: this creature's composited tiles are currently blanked |
+| written by | **bank 5** (`commit`, `do_apply`, `do_retire`) | **bank 4** (`bt_enemy_tick`) and bank 4's `bt_hurt_tick` |
+| read by | bank 4 (`bt_enemy_want`) | bank 4 (`bt_enemy_want`, `bt_enemy_tick`) |
+
+**Neither is a combatant NAME, which is why both are zero when empty.** Every
+byte in this scene that names a combatant — `bt_mark`, `anm_shake`,
+`mark_draw`, `bt_actor` — carries `$FF`, because zero is enemy 0 and this
+project has paid for that four times. A mask's zero means "no enemy", so the
+masks deliberately leave `cb_initialize`'s sentinel group and sit in its
+zeroed one. A test that asserts `bt_ehit == 0xFF` after an ordinary action is
+applying the sentinel rule to the wrong kind of byte.
+
+**The struck set is permanent and the hidden set is not, and that asymmetry
+is deliberate rather than accidental.** `bt_ehit` is written by the resolver,
+which is bank 5 code reached by a far call, and read by the painter in bank 4
+— two sides of a scene that both run inside one `battle_frame`. It predates
+the overlay (M2-D allocated it) and moving it into the overlay now would buy
+one byte of BSS and cost a documented ledger change for nothing. `q_which` is
+pure presentation bookkeeping with no meaning outside a battle, so the
+overlay is exactly where it belongs.
+
+#### Ownership across the three lifecycle points
+
+```
+  commit     (bank 5)  bt_ehit <- 0        a previous action's set
+                       q_which <- 0        cannot reach this one
+  do_apply   (bank 5)  bt_ehit |= 1<<n     per entry, where the hit LANDS
+  bt_hurt_tick (bank 4) arms anm_kind/anm_timer; on expiry clears BOTH
+  do_retire  (bank 5)  bt_ehit <- 0        the action ends, armed or not
+  bt_enemy_tick (bank 4) q_which tracks what the painter has blanked
+```
+
+**`do_retire`'s clear is not redundant with the expiry.** The expiry only runs
+if a reaction ARMED, and an action can apply damage without one — a miss on
+the last entry, or an action whose playback the phase leaves early. Without
+it the set stood for 30 consecutive frames with `anm_kind` and `anm_timer`
+both zero.
+
+**And the animation completion must NOT clear `bt_ehit`.** It did until
+F5-PRES-001, harmlessly, because `bt_hurt_tick` then rewrote the subject from
+`act_target`. With the resolver owning the set the order is fatal: the
+completion cleared it one frame before the countdown armed, and the painter
+walked an empty set. `HostBattleResonanceMark` asserts the clear has not come
+back, and `HostSchedulerDiscipline` asserts the completion's anchor is the
+mark expiry alone.
+
+**No test may infer one mask from the other.** They differ by construction
+for the whole reaction: `bt_ehit` is the set that should be hidden and
+`q_which` the set that is, and `bt_enemy_want` returns `BT_ENEMY_HOLD`
+precisely when they agree.

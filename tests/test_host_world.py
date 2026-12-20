@@ -6086,6 +6086,127 @@ class HostBattleTimingMirror(unittest.TestCase):
             "at 4/3 of a pixel per frame the steps are 1, 1, 2 repeating")
 
 
+class HostAbilityCostSuffix(unittest.TestCase):
+    """025-G: the three-character cost suffix, and the bound that replaced 1-9.
+
+    **THE SUFFIX IS RENDERED AT BUILD TIME NOW, SO THIS IS WHERE MULTI-DIGIT
+    COSTS ARE QUALIFIED.** The runtime copies three tile indices; it cannot
+    get a digit wrong, because it computes no digit. What it can get wrong is
+    the LAYOUT, and that lives in `cost_suffix_text` -- which these tests
+    drive directly, including the amounts the shipped content does not
+    author.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(REPO / "tools"))
+        import gen_world_assets as g
+        cls.g = g
+
+    def suffix(self, ck, amount):
+        return self.g.cost_suffix_text({"cost": ck, "amount": amount})
+
+    def test_every_suffix_is_exactly_three_characters(self):
+        """**THE FIELD CANNOT GROW**: the menu column is already
+        6 * (10 + Q_CMD_HEADER) = 84, exactly Q_BUDGET_WORLD, and a queued
+        command is refused WHOLE -- so a fourth character is a row that does
+        not appear."""
+        for ck in ("free", "mp", "hp", "limited"):
+            for n in (0,) if ck == "free" else (1, 9, 10, 99):
+                with self.subTest(cost=ck, amount=n):
+                    self.assertEqual(
+                        len(self.suffix(ck, n)), 3,
+                        f"{ck}/{n} does not render in three characters")
+
+    def test_a_one_digit_amount_keeps_the_two_letter_unit(self):
+        """And today's content therefore renders EXACTLY as F5-UI-001 left
+        it: every authored amount is a single digit, so lifting the bound
+        changed no pixel of the shipped game."""
+        self.assertEqual(self.suffix("mp", 4), "4MP")
+        self.assertEqual(self.suffix("hp", 5), "5HP")
+
+    def test_a_two_digit_amount_collapses_the_unit_to_one_letter(self):
+        """THE WHOLE OF THE 1-9 LIFT. Three characters hold either one digit
+        and `MP`, or two digits and `M` -- and nothing else, which is why 99
+        is the bound rather than a widened field."""
+        self.assertEqual(self.suffix("mp", 10), "10M")
+        self.assertEqual(self.suffix("mp", 12), "12M")
+        self.assertEqual(self.suffix("mp", 99), "99M")
+        self.assertEqual(self.suffix("hp", 10), "10H")
+        self.assertEqual(self.suffix("hp", 99), "99H")
+
+    def test_a_free_ability_renders_three_blanks(self):
+        self.assertEqual(self.suffix("free", 0), "   ")
+
+    def test_a_limited_ability_leaves_its_digits_to_the_runtime(self):
+        """**AND THE PLACEHOLDER IS `??`, NOT BLANK.** The live count is what
+        is LEFT, which build time cannot know; emitting `X??` means a build
+        whose charge lookup never runs shows something visibly wrong instead
+        of a plausible `X  `. Uppercase, because the font has no lowercase."""
+        self.assertEqual(self.suffix("limited", 3), "X??")
+
+    def test_the_compiler_refuses_an_amount_that_cannot_be_rendered(self):
+        """100 needs three digits AND a unit, which is four characters."""
+        b = {"_path": "<synthetic>",
+             "abilities": [{"name": "OVER", "kind": "physical",
+                            "target": "one_foe", "cost": "mp",
+                            "amount": 100}],
+             "elements": ["none"], "statuses": ["none"]}
+        with self.assertRaises(self.g.AssetError) as cm:
+            self.g.validate_abilities(b, ["ROWAN"])
+        self.assertIn("1-99", str(cm.exception),
+                      "the refusal does not name the bound")
+        self.assertIn("three-character", str(cm.exception),
+                      "the refusal does not say WHY 99 is the bound")
+
+    def test_the_generated_table_matches_the_renderer_byte_for_byte(self):
+        """The emitted bytes are the FONT ENCODING of what `cost_suffix_text`
+        returns, computed here from the documented contract rather than read
+        back from the generator -- so the two cannot agree by construction."""
+        gen = (REPO / "build" / "generated" / "world_battle_data.inc")
+        if not gen.exists():
+            self.skipTest("run `make world-assets` first")
+        body = gen.read_text()
+        rows = body[body.index("bt_abil_cost:"):]
+        rows = rows[:rows.index("bt_charge_digits:")].splitlines()[1:]
+        emitted = [[int(x) for x in ln.split(";")[0].replace(".byte", "")
+                    .strip().split(",")] for ln in rows if ".byte" in ln]
+        tables = support.ability_tables()
+        self.assertEqual(len(emitted), len(tables["kind"]),
+                         "one cost entry per ability")
+        for i, got in enumerate(emitted):
+            ck = ("free", "mp", "hp", "limited")[tables["ckind"][i]]
+            want_text = self.suffix(ck, tables["camt"][i])
+            want = [support.wtext_tile(c) for c in want_text.replace("?", "?")]
+            with self.subTest(ability=i, cost=ck):
+                self.assertEqual(got, want,
+                                 f"ability {i} emits {got} and {want_text!r} "
+                                 f"encodes to {want}")
+
+    def test_the_charge_digits_cover_every_nibble_value(self):
+        """0 to 15, two bytes each, and **0 renders as `0` rather than
+        blank** -- a spent ability must say so."""
+        gen = (REPO / "build" / "generated" / "world_battle_data.inc")
+        if not gen.exists():
+            self.skipTest("run `make world-assets` first")
+        body = gen.read_text()
+        rows = body[body.index("bt_charge_digits:"):]
+        rows = rows[:rows.index("bt_abil_name:")].splitlines()[1:]
+        emitted = [[int(x) for x in ln.split(";")[0].replace(".byte", "")
+                    .strip().split(",")] for ln in rows if ".byte" in ln][:16]
+        self.assertEqual(len(emitted), 16,
+                         "the table does not cover all sixteen nibble values")
+        for n, got in enumerate(emitted):
+            want = f"{n:<2d}" if n < 10 else f"{n:2d}"
+            with self.subTest(charges=n):
+                self.assertEqual(
+                    got, [support.wtext_tile(c) for c in want],
+                    f"{n} charges emits {got}, not {want!r}")
+        self.assertEqual(emitted[0], [support.wtext_tile("0"),
+                                      support.wtext_tile(" ")],
+                         "zero charges must render `0 `, not blank")
+
+
 class HostBattleHarnessAbilityNames(unittest.TestCase):
     """**THE MESEN SCRIPT MIRRORS THE AUTHORED ABILITY NAMES AND CANNOT READ
     THEM.**
@@ -8873,7 +8994,14 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: the three widened field writes). The feasibility package reported
     #: ~3,420 for the reaction work ALONE; the figure here is the whole
     #: approved scope and supersedes it.
-    BANK04_CEILING = 3916
+    #:
+    #: **025-G LOWERED IT TO 3,901.** Rendering the cost suffix at build time
+    #: replaced a four-way branch with a digit conversion in it by two table
+    #: copies, so lifting the one-digit restriction made bank 4 SMALLER by
+    #: 15 bytes. The 74 bytes the two generated tables cost went to bank 6,
+    #: which is at 3,805 of its already-ratified 4,100 -- so the item needed
+    #: no allocation at all.
+    BANK04_CEILING = 3901
 
     #: **THE RATIFIED BANK 5 AND BANK 6 CEILINGS, ASSERTED FOR THE FIRST TIME
     #: HERE.** Bank 5 had only a figure in the record -- which is how it came to
