@@ -80,7 +80,24 @@ class EmulatedOverlayBattleSideWrites(unittest.TestCase):
         # It is excluded BY SYMBOL and the other 283 stay strict -- naming the
         # offset as a literal is how this exclusion would quietly come to
         # cover the wrong byte.
-        engine_owned = {s.addr("q_pending") - s.addr("cbv_base")}
+        # **AND 025-F-R2 ADDED A SECOND.** F5-PRES-002 changed
+        # `bt_hurt_tick`'s producer from `act_stage != 0` to
+        # `== ACT_STAGE_PLAY`, so the latch-release path now runs on every
+        # stage that is not playback rather than on stage 0 alone. The old
+        # form reached `live_action` for a non-zero stage, found the probe's
+        # own pattern in `anm_kind`, read it as "already shown for this
+        # action" and returned WITHOUT writing; the new form writes 0.
+        # Measured on the first run after the change: `[224] != []`, one byte
+        # of 284, and 224 is `anm_kind`.
+        #
+        # That write is correct -- clearing the latch outside playback is
+        # what makes one action produce exactly one reaction -- so the byte
+        # is engine-owned on more frames than before, not wrongly written.
+        # The reaction's ordering is qualified by `EmulatedActionSequencing`,
+        # which watches the rendered nametable; this probe is about who may
+        # write the overlay, and `anm_kind` belongs to the engine.
+        engine_owned = {s.addr("q_pending") - s.addr("cbv_base"),
+                        s.addr("anm_kind") - s.addr("cbv_base")}
         bad = [i for i in range(support.OVP_RESULT)
                if got[i] != want[i] and i not in engine_owned]
         self.assertEqual(bad[:12], [],
