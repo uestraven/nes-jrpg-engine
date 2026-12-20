@@ -67,8 +67,26 @@ running one test twice and omitting another.
 | | |
 |---|---|
 | discovered | **1,551** |
-| executed / passed | *(filled from the closure run)* |
-| skipped | *(a gate run must report zero)* |
+| executed / passed | **1,551** |
+| failed / errored / skipped | **0 / 0 / 0** |
+| wall clock | 2,049.7 s across 4 workers, efficiency 0.92 |
+| ROM during the run | `e827681b…`, **unchanged** |
+| verdict | **PASS — every test with a terminal outcome of pass, inventory reconciled, artifacts unchanged** |
+
+**The first closure run failed at 1,550 of 1,551 and that failure is retained
+rather than erased.** `EmulatedOverlayBattleSideWrites` reported `[224] != []`
+— offset 224 is `anm_kind`. F5-PRES-002 changed `bt_hurt_tick`'s producer from
+`act_stage != 0` to `== ACT_STAGE_PLAY`, so the latch-release path now runs on
+every stage that is not playback rather than on stage 0 alone: the old form
+reached `live_action` for a non-zero stage, found the probe's own pattern in
+`anm_kind`, read it as "already shown for this action" and returned **without
+writing**; the new form writes 0.
+
+That write is correct — clearing the latch outside playback is what makes one
+action produce exactly one reaction — so the byte is engine-owned on more
+frames than before, not wrongly written. It joins `q_pending` in the probe's
+engine-owned set, **excluded by symbol**, with the other 282 still strict. No
+production source changed; the ROM is byte-identical across both runs.
 
 ### 4.2 Game regression inventory
 
@@ -94,7 +112,11 @@ its run recorded, not by its mtime* — is the same hazard one level up: a
 summary file is attributed by the ROM it ran against, and nothing in the file
 itself says which.
 
-Re-run against the current engine ROM: *(filled from the closure run)*.
+**Re-run at closure against `e827681b…`: 54 items, 3,658 checks, 0 items
+failed.** The figures match the stale summary's exactly — which is the point
+worth stating: identical numbers would have hidden the staleness completely,
+and only the timestamp and the ROM hash distinguished a current result from a
+plausible one.
 
 The **game** ROM's 25-item run is current and was executed against
 `4e83f70a…` as part of 025-F-R2's qualification.
