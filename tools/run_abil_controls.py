@@ -201,6 +201,21 @@ CONTROLS = {
                "test_emulated_battle.py"),
          ab("test_an_mp_cost_is_deducted_exactly_once_for_a_multi_hit_ability")]),
 
+    # ---- 025-F-R2: F5-PRES-002, the premature group reaction ----
+    # **EVERY STATE-LEVEL ORACLE PASSES WITH THIS APPLIED** -- the flags and
+    # the masks stay internally consistent and every struck enemy still
+    # blanks and returns. Only the frame ORDER is wrong, so the must-fail
+    # half names the oracles that watch the phase against the rendered
+    # nametable, and the must-pass half names ones the defect cannot reach.
+    "seqpremature": (
+        "break_seq_premature_reaction.py", "world",
+        [Check("unit",
+               "test_group_target_animation_precedes_the_damage_reactions",
+               "test_emulated_battle.py")],
+        [Check("unit", "test_every_damaged_enemy_reacts_and_the_set_is_"
+                       "preserved", "test_emulated_battle.py"),
+         combat("EmulatedCombatInitialization")]),
+
     "aiorder": (
         "break_ai_behaviour_order.py", "world",
         [ab("test_an_enemy_does_use_an_ability_and_not_only_the_fallback")],

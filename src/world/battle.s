@@ -3265,21 +3265,50 @@ weak:
         jsr bt_pose_rest            ; RESTORE THE PERSISTENT STATE, not idle
         sta bt_pose, x
 arm:
-        ; ---- release the latch when the action is over ----
+        ; ---- F5-PRES-002: A REACTION MAY ONLY ARM ONCE PLAYBACK HAS BEGUN --
+        ; **`AF_APPLIED` ALONE IS NOT "THE BLOW HAS LANDED ON SCREEN", AND FOR
+        ; A GROUP ACTION IT PRECEDES THE ATTACK ANIMATION BY ELEVEN FRAMES.**
+        ; `bt_begin_anim` runs when bank 5 publishes `ACT_STAGE_READY`, which
+        ; is AFTER the whole entry walk -- and a multi-entry action walks one
+        ; entry per frame, raising AF_APPLIED on the first of them. This test
+        ; was `bne live_action`, true of every non-zero stage, so the reaction
+        ; armed in the middle of resolution while the phase was still TARGET.
+        ; Traced on the Celestina ROM, all-foes ability, four enemies:
+        ;
+        ;    f  phase  stage flags ehit kind timer  enemies
+        ;    4  TARGET     2    10    1    1    20  CCCC   <- armed
+        ;    5  TARGET     3     0    1    1    20  BCCC   <- already blanked
+        ;   16  ANIM       7    90    F    1     9  BBBC   <- animation STARTS
+        ;
+        ; `ACT_STAGE_PLAY` is the stage bank 4 itself sets when it arms
+        ; playback, so requiring it makes the producer "the animation for this
+        ; action has started" instead of "some damage has been computed". It
+        ; introduces NO DELAY: `bt_hurt_tick` runs from the non-ANIM arm, so
+        ; the first frame it can arm on is still the frame after the animation
+        ; ends -- which is exactly where the single-target case already armed,
+        ; and why that case never showed the defect.
+        ;
+        ; Stages 2-5 now take the release path, which is correct and not
+        ; merely harmless: no reaction has been armed during resolution, so
+        ; clearing a latch that is already zero costs nothing, and the latch
+        ; must still be released when the action ends at stage 0.
         lda act_stage
-        bne live_action
+        cmp #ACT_STAGE_PLAY
+        beq live_action
         lda #0
         sta anm_kind
         rts
 live_action:
         lda anm_kind
         bne done                    ; already shown for this action
+        ; **ONE READ OF `act_flags`, NOT TWO, AND THAT IS WHAT PAID FOR THE
+        ; COMPARE ABOVE.** APPLIED set and MISSED clear is exactly
+        ; `flags & (AF_APPLIED | AF_MISSED) == AF_APPLIED`; the two-read form
+        ; cost five bytes more and no additional allocation is authorized.
         lda act_flags
-        and #AF_APPLIED
-        beq done                    ; nothing applied yet
-        lda act_flags
-        and #AF_MISSED
-        bne done                    ; a miss produces no reaction
+        and #(AF_APPLIED | AF_MISSED)
+        cmp #AF_APPLIED
+        bne done                    ; nothing applied, or it missed
         ldx act_target
         cpx #PTY_MAX
         bcc party_hit

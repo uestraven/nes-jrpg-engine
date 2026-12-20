@@ -2487,6 +2487,311 @@ class EmulatedBattleTargetMode(_Battle):
                     f"{'has no' if occupied else 'has a'} pointer")
 
 
+class EmulatedActionSequencing(_Battle):
+    """F5-PRES-002: cause before effect, on the RENDERED frames.
+
+    **THE EXECUTIVE SAW GROUP REACTIONS BEFORE THE ATTACK ANIMATION, AND THE
+    TRACE AGREED.** `bt_begin_anim` runs when bank 5 publishes
+    `ACT_STAGE_READY`, which is after the whole entry walk -- and a
+    multi-entry action walks one entry per frame, raising `AF_APPLIED` on the
+    first. `bt_hurt_tick`'s producer tested `act_stage != 0`, true of every
+    resolution stage, so the reaction armed mid-resolution while the phase was
+    still TARGET. Measured on the defective build, all-foes ability, four
+    enemies: armed at frame 4, the first enemy blanked at frame 5, and the
+    animation did not start until frame 16.
+
+    **THESE ORACLES WATCH THE NAMETABLE, NOT `anm_kind`.** The delegation asks
+    for the rendered sequence, and an internal flag is exactly what a
+    state-only test would have been satisfied by -- the flag was correct for
+    what it meant; what it meant was wrong.
+
+    The engine owns this ordering, so it is qualified here; the Celestina ROM
+    is built from the same bank 4 and bank 5 bytes, and `EN001B_REPORT.md`
+    covers the artifact.
+    """
+
+    #: Every phase that is NOT playback. A blanked enemy in any of them,
+    #: before playback has been entered, is the defect.
+    PHASE_ANIM = 5
+
+    def states(self):
+        sel = self.s.u8("bt_sel")
+        return support.battle_enemy_states(
+            self.s, self.scene, self.env_tiles, self.ranges,
+            sel & 0x0F, sel >> 4)
+
+    def setUp(self):
+        super().setUp()
+        self.scene, self.env_tiles, self.ranges = \
+            support.battle_scene_tables()
+
+    def arm_actor(self):
+        """Pin accuracy and magnitude: a MISS produces no reaction at all,
+        and these tests are about ORDER rather than about a roll."""
+        s = self.s
+        a = s.u8("act_actor")
+        for n, v in (("cb_eatk", 60), ("cb_emag", 60), ("cb_elck", 0)):
+            s.nes.ram[(s.addr(n) + a) & 0x07FF] = v
+        for i in range(4, 8):
+            if s.u8("cb_flags", i) & 0x01:
+                s.nes.ram[(s.addr("cb_hp_lo") + i) & 0x07FF] = 0xFF
+                s.nes.ram[(s.addr("cb_hp_hi") + i) & 0x07FF] = 0x03
+                s.nes.ram[(s.addr("cb_edef") + i) & 0x07FF] = 0
+                s.nes.ram[(s.addr("cb_eres") + i) & 0x07FF] = 0
+                s.nes.ram[(s.addr("cb_eagi") + i) & 0x07FF] = 1
+        return a
+
+    def observe(self, frames=170):
+        """Run, and return the frame each event first occurred on.
+
+        -> (anim, react, blank, premature) where `premature` is the first
+        frame an enemy was blanked BEFORE playback was ever entered.
+        """
+        s = self.s
+        anim = react = blank = premature = None
+        for f in range(frames):
+            ph = s.u8("bt_phase")
+            st = self.states()
+            if ph == self.PHASE_ANIM and anim is None:
+                anim = f
+            if s.u8("anm_kind") == 1 and react is None:
+                react = f
+            if "B" in st:
+                if blank is None:
+                    blank = f
+                if anim is None and premature is None:
+                    premature = f
+            s.nes.run_frames(1)
+        return anim, react, blank, premature
+
+    def choose_group(self):
+        """Select an all-foes ability through the MENU and widen to all.
+
+        -> True when one was reachable. Derived from the acting character's
+        authored list, because naming a row by position is what broke six
+        tests when the list became authored.
+        """
+        s = self.s
+        t = support.ability_tables()
+        rows = t["char"][s.u8("pty_id", s.u8("act_actor"))]
+        grp = [i for i, aid in enumerate(rows)
+               if aid != support.AB_EMPTY
+               and t["tmode"][aid] == support.TM_ALL_FOES]
+        if not grp:
+            return False
+        s.chord(support.BUTTON_DOWN)          # MAGIC
+        s.chord(support.BUTTON_A)             # the ability list
+        for _ in range(grp[0]):
+            s.chord(support.BUTTON_DOWN)
+        s.chord(support.BUTTON_A)             # choose -> targeting
+        s.chord(support.BUTTON_SELECT)        # widen to ALL
+        return True
+
+    # ---------------------------------------------------------- SEQ01 --
+    def test_single_target_attack_sequencing_remains_correct(self):
+        """SEQ01. This case never showed the defect -- apply and READY land in
+        one resolver pass -- so it is the regression half."""
+        s = self.s
+        s.enter_battle()
+        s.wait_for_a_turn()
+        self.arm_actor()
+        s.chord(support.BUTTON_A)             # ATTACK -> targeting
+        s.chord(support.BUTTON_A)             # confirm
+        anim, react, blank, premature = self.observe()
+        self.assertIsNotNone(anim, "no attack animation ever played")
+        self.assertIsNotNone(react, "no damage reaction ever armed")
+        self.assertIsNone(
+            premature,
+            f"an enemy was blanked at frame {premature}, before playback was "
+            f"ever entered")
+        self.assertLess(
+            anim, react,
+            f"the animation started at frame {anim} and the reaction at "
+            f"{react}")
+
+    # ------------------------------------------------------ SEQ02, SEQ06 --
+    def test_group_target_animation_precedes_the_damage_reactions(self):
+        """SEQ02 and SEQ06, which are the defect itself."""
+        s = self.s
+        s.enter_battle()
+        s.wait_for_a_turn()
+        self.arm_actor()
+        if not self.choose_group():
+            self.skipTest("the acting character carries no all-foes ability")
+        s.chord(support.BUTTON_A)             # confirm
+        anim, react, blank, premature = self.observe()
+        self.assertIsNotNone(anim, "no attack animation ever played")
+        self.assertIsNotNone(blank, "no enemy was ever blanked")
+        self.assertIsNone(
+            premature,
+            f"an enemy was blanked at frame {premature}, before playback was "
+            f"entered -- the animation did not start until frame {anim}")
+        self.assertLess(
+            anim, blank,
+            f"the animation started at frame {anim} and an enemy was already "
+            f"absent at frame {blank}")
+
+    # ---------------------------------------------------------- SEQ03 --
+    def test_every_damaged_enemy_reacts_and_the_set_is_preserved(self):
+        """SEQ03, and "preserve accumulated multi-target damage outcomes".
+
+        The gate must not have cost the accumulation: all four bits still
+        arrive, they arrive while the action is in flight, and every one of
+        them is shown.
+        """
+        s = self.s
+        s.enter_battle()
+        s.wait_for_a_turn()
+        self.arm_actor()
+        if not self.choose_group():
+            self.skipTest("the acting character carries no all-foes ability")
+        s.chord(support.BUTTON_A)
+        mask, seen = 0, [[] for _ in range(4)]
+        for _ in range(200):
+            s.nes.run_frames(1)
+            mask |= s.u8("bt_ehit")
+            for i, st in enumerate(self.states()):
+                if not seen[i] or seen[i][-1] != st:
+                    seen[i].append(st)
+        struck = {i for i in range(4) if mask & (1 << i)}
+        self.assertGreater(
+            len(struck), 1,
+            f"the group ability struck {sorted(struck)}; fewer than two, so "
+            f"this measures nothing about accumulation")
+        for i in sorted(struck):
+            with self.subTest(enemy=i):
+                self.assertIn("B", seen[i],
+                              f"enemy {i} was struck and never left the "
+                              f"screen: {seen[i]}")
+                self.assertEqual(seen[i][-1], "C",
+                                 f"enemy {i} did not come back: {seen[i]}")
+
+    # ---------------------------------------------------------- SEQ04 --
+    def test_a_missed_attack_shows_no_damage_reaction(self):
+        """SEQ04. A miss sets AF_MISSED and never AF_APPLIED, so the producer
+        cannot reach the reaction -- and the folded single read of `act_flags`
+        must not have changed that. The folded test is
+        `flags & (APPLIED|MISSED) == APPLIED`, which is false for a miss
+        whether or not APPLIED is somehow also set."""
+        s = self.s
+        s.enter_battle()
+        s.wait_for_a_turn()
+        a = s.u8("act_actor")
+        # Pin a miss: minimum agility against a maximum-agility target.
+        s.nes.ram[(s.addr("cb_eagi") + a) & 0x07FF] = 1
+        for i in range(4, 8):
+            if s.u8("cb_flags", i) & 0x01:
+                s.nes.ram[(s.addr("cb_eagi") + i) & 0x07FF] = 255
+                s.nes.ram[(s.addr("cb_hp_lo") + i) & 0x07FF] = 0xFF
+                s.nes.ram[(s.addr("cb_hp_hi") + i) & 0x07FF] = 0x03
+        missed = False
+        for _ in range(10):
+            s.chord(support.BUTTON_A)
+            s.chord(support.BUTTON_A)
+            blanked = False
+            for _ in range(support.BT_ANIM_FRAMES
+                           + support.BT_READ_FRAMES + 24):
+                s.nes.run_frames(1)
+                if s.u8("act_flags") & 0x01:          # AF_MISSED
+                    missed = True
+                if "B" in self.states():
+                    blanked = True
+                if s.u8("act_stage") == 0 and missed:
+                    break
+            if missed:
+                self.assertFalse(
+                    blanked,
+                    "an enemy showed a damage reaction on an attack that "
+                    "MISSED")
+                break
+        self.assertTrue(
+            missed,
+            "no attack missed in ten attempts, so SEQ04 verified nothing")
+
+    # ---------------------------------------------------------- SEQ05 --
+    def test_an_enemy_action_shows_the_party_reaction_after_its_playback(self):
+        """SEQ05, in the only form the authored content can take.
+
+        **AN ENEMY GROUP ATTACK IS UNREACHABLE, AND THAT IS A COMPILER RULE
+        RATHER THAN AN OMISSION.** `validate_abilities` refuses a group-target
+        or MP-cost ability in a behaviour list, and every authored rule is
+        `one_foe`, `one_ally`, `random` or a built-in -- measured across all
+        four classes. So what SEQ05 can assert is that the enemy's side of
+        the same producer orders correctly: `bt_hurt_tick` serves the party
+        path too, through `act_target < PTY_MAX`, and the `ACT_STAGE_PLAY`
+        gate is shared. A party member must not show HURT before the enemy's
+        playback has begun.
+        """
+        s = self.s
+        s.enter_battle()
+        s.wait_for_a_turn()
+        self.arm_actor()
+        acted, anim, hurt_before, hurt_after = False, None, None, None
+        for _ in range(12):
+            support.confirm_owned_turn(s)
+            for f in range(260):
+                s.nes.run_frames(1)
+                a = s.u8("act_actor")
+                if a >= support.PTY_MAX and s.u8("act_stage") != 0:
+                    acted = True
+                    if s.u8("bt_phase") == self.PHASE_ANIM and anim is None:
+                        anim = f
+                    hurting = any(s.u8("bt_pose", i) == 6
+                                  for i in range(support.PTY_MAX))
+                    if hurting:
+                        if anim is None and hurt_before is None:
+                            hurt_before = f
+                        elif hurt_after is None:
+                            hurt_after = f
+                if acted and s.u8("act_stage") == 0 and anim is not None:
+                    break
+            if acted and anim is not None:
+                break
+        self.assertTrue(acted, "no enemy ever published an action")
+        self.assertIsNotNone(anim, "the enemy action never reached playback")
+        self.assertIsNone(
+            hurt_before,
+            f"a party member showed HURT at frame {hurt_before}, before the "
+            f"enemy's playback began at frame {anim}")
+
+    # ---------------------------------------------------------- SEQ07 --
+    def test_the_approved_animation_cadence_is_unchanged(self):
+        """SEQ07, and "do not introduce arbitrary delays".
+
+        The correction is a CONDITION, not a timer: every locked duration
+        must still be the approved one, and the fix must not have added a
+        constant anywhere near them.
+        """
+        import re
+        src = support.REPO / "src" / "world"
+        # **`BT_HURT_HIDE` IS DECLARED IN `battle.s`, NOT `world.inc`**, so
+        # searching one file reported it as gone. Both are searched rather
+        # than the constant moved: relocating a declaration to suit a test is
+        # the wrong direction.
+        inc = (src / "world.inc").read_text() + (src / "battle.s").read_text()
+        for name, want in (("BT_ANIM_FRAMES", 48), ("BT_READ_FRAMES", 48),
+                           ("BT_HURT_FRAMES", 20), ("BT_HURT_HIDE", 8)):
+            m = re.search(rf"^{name}\s*=\s*(\d+)", inc, re.M)
+            self.assertIsNotNone(m, f"{name} is gone")
+            self.assertEqual(int(m.group(1)), want,
+                             f"{name} is {m.group(1)} and the approved "
+                             f"cadence is {want}")
+        # **AND THE PRODUCER IS A STAGE COMPARE, NOT A COUNTDOWN.** A delay
+        # inserted to hide the ordering would show up here as a new timer
+        # beside the arming test.
+        body = (src / "battle.s").read_text()
+        arm = body[body.index("\narm:"):]
+        arm = arm[:arm.index("party_hit")]
+        self.assertIn("cmp #ACT_STAGE_PLAY", arm,
+                      "the reaction no longer requires that playback has "
+                      "begun")
+        for forbidden in ("bt_timer", "anm_delay", "wait"):
+            self.assertNotIn(forbidden, arm,
+                             f"the arming path reads {forbidden!r}; the "
+                             f"correction must be a condition and not a "
+                             f"delay")
+
+
 class EmulatedBattleResonanceMark(_Battle):
     """020-E.1 §4 and 020-E.2 §2: the mark the Executive saw, and its removal.
 
