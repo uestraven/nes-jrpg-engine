@@ -510,7 +510,8 @@ class GameEmulatedEn001Hare(unittest.TestCase):
         s = self.s
         s.enter_battle()
         s.wait_for_a_turn()
-        support.battle_open_category(s, 0)           # MAGIC
+        self.assertTrue(support.battle_open_category(s, 0),
+                        "the acting character is not offered MAGIC")
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["SUBMENU"],
                          "the ability list did not open")
         t = support.ability_tables(GEN)

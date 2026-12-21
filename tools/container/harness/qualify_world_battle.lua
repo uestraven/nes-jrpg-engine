@@ -87,6 +87,17 @@ end
 -- is a failure rather than something nobody looked at.
 local CMD_COUNT = 6
 local function checkCursor(label, want)
+  -- 026-G-R1: `want` is resolved from the rendered labels, so nil means the
+  -- selected command is not on screen at all -- which is a finding rather
+  -- than a reason to skip, because `cb_sync_actor` clamps the cursor onto a
+  -- command the character has.
+  if want == nil then
+    H.check(false,
+            label .. ": the selected command (bt_cmd " .. H.u8("bt_cmd") ..
+            ") is not on any row of the column, so the cursor cannot be on " ..
+            "it -- the actor-change clamp did not run")
+    return
+  end
   -- **023-D.1's READING HOLD WITHHOLDS THE COMMAND COLUMN, SO A SAMPLE TAKEN
   -- INSIDE IT READS AN EMPTY COLUMN.** After an outcome the phase returns to
   -- MENU immediately but `bt_timer` is re-armed for BT_READ_FRAMES, and until
@@ -156,6 +167,37 @@ local function checkCursor(label, want)
           " wtext_bad " .. H.u8("wtext_bad") ..
           " cursorcell " .. H.ppu8(NT + (UI_ROW + 1) * COLS + CMD_COL) ..
           " row1cell " .. H.ppu8(NT + (UI_ROW + 2) * COLS + CMD_COL) .. ")")
+end
+
+-- 026-G-R1: THE COMMAND COLUMN IS COMPACTED, SO A ROW IS NOT A COMMAND.
+-- MAGIC is omitted when the acting character has no magic and SKILL when it
+-- has no skills, and the commands below the omission move up -- so "the
+-- cursor sits on row `bt_cmd`" stopped being true, and so did "row 2 reads
+-- SKILL". Both are resolved from the LABELS ON SCREEN instead, which needs no
+-- new symbol and makes the claim a rendered one: the cursor marks the row
+-- whose label is the selected command.
+local CMD_NAMES = { "ATTACK", "MAGIC", "SKILL", "DEFEND", "ITEM", "FLEE" }
+
+-- -> the command NAME each row shows, or nil for a blank row below the list.
+local function cmdLabels()
+  local out = {}
+  for i = 0, CMD_COUNT - 1 do
+    for _, name in ipairs(CMD_NAMES) do
+      local want, got = expect(name), ntSpan(CMD_COL + 1, UI_ROW + 1 + i,
+                                            #name)
+      if sameList(got, want) then out[i] = name; break end
+    end
+  end
+  return out
+end
+
+-- -> the row the command `cmd` occupies, or nil when it is omitted.
+local function rowOfCommand(cmd)
+  local name = CMD_NAMES[cmd + 1]
+  for row, shown in pairs(cmdLabels()) do
+    if shown == name then return row end
+  end
+  return nil
 end
 
 local function checkText(label, col, row, text)
@@ -489,11 +531,41 @@ H.run(function()
           "battle-field-composed: the battlefield's first row is all " ..
           "backdrop, so nothing was composed")
 
-  -- ---- the six commands, against the font contract ----
-  local commands = { "ATTACK", "MAGIC", "SKILL", "DEFEND", "ITEM", "FLEE" }
-  for i, name in ipairs(commands) do
-    checkText("battle-cmd-" .. name, CMD_COL + 1, UI_ROW + i - 1 + 1, name)
+  -- ---- the commands THIS CHARACTER HAS, against the font contract ----
+  -- **"ROW 2 READS SKILL" EXPIRED AT 026-G-R1.** The column is compacted, so
+  -- a character with no skills shows DEFEND where SKILL used to be. What is
+  -- asserted now holds whatever the acting character carries and is a
+  -- stronger statement about the ENGINE: every row reads a RECOGNISED
+  -- command label in ASCENDING command order, the rows below the last one are
+  -- blank, and ATTACK is always first. Which commands a character has is
+  -- authored content, checked against the compiler by
+  -- `HostCommandVisibility`; what cannot be authored away is the shape.
+  local labels = cmdLabels()
+  local order, blanks = {}, 0
+  for i = 0, CMD_COUNT - 1 do
+    if labels[i] then
+      order[#order + 1] = labels[i]
+      H.check(blanks == 0,
+              "battle-cmd-compact: row " .. i .. " reads " .. labels[i] ..
+              " below a blank row, so the column is not compacted")
+    else
+      blanks = blanks + 1
+    end
   end
+  H.check(#order > 0 and order[1] == "ATTACK",
+          "battle-cmd-attack-first: the column reads {" ..
+          table.concat(order, ",") .. "} and must begin with ATTACK, which " ..
+          "is what `cb_sync_actor` clamps onto")
+  local prev = 0
+  for _, name in ipairs(order) do
+    local idx = 0
+    for k, n in ipairs(CMD_NAMES) do if n == name then idx = k end end
+    H.check(idx > prev,
+            "battle-cmd-order: the column reads {" ..
+            table.concat(order, ",") .. "}, which is not in command order")
+    prev = idx
+  end
+  H.meta("command_rows_shown", #order)
 
   -- ---- THE COMMAND CURSOR, READ OUT OF THE NAMETABLE ----
   -- The Executive's playtest finding was that there was no visible
@@ -501,7 +573,7 @@ H.run(function()
   -- nothing. `bt_cmd` was right throughout, so the two checks below that
   -- read it (`battle-cursor-down` / `-up`) passed the whole time. These read
   -- the SCREEN.
-  checkCursor("battle-cursor-composed", H.u8("bt_cmd"))
+  checkCursor("battle-cursor-composed", rowOfCommand(H.u8("bt_cmd")))
 
   -- ---- a party name, which §9 requires come from party state ----
   -- The name is not hard-coded here: it is read from the ROSTER through the
@@ -583,18 +655,34 @@ H.run(function()
           "battle-turn-owned: no party actor owned a scheduled turn, so " ..
           "every input check below would assert the engine's refusal rather " ..
           "than its behaviour")
+  -- **ONE ROW DOWN, WHICHEVER COMMAND THAT IS.** 026-G-R1 compacts the
+  -- column, so "DOWN makes bt_cmd 1" is a statement about a character that
+  -- happens to have magic rather than about the cursor. What holds for every
+  -- character is that DOWN moves the cursor exactly one ROW down, UP returns
+  -- it, and the command it lands on is one the column actually shows.
+  local shown0 = cmdLabels()
+  local nShown = 0
+  for i = 0, CMD_COUNT - 1 do if shown0[i] then nShown = nShown + 1 end end
+  H.meta("cursor_rows_available", nShown)
   H.press("down")
-  H.check(H.u8("bt_cmd") == 1,
-          "battle-cursor-down: bt_cmd is " .. H.u8("bt_cmd") .. ", expected 1")
+  H.check(rowOfCommand(H.u8("bt_cmd")) == 1,
+          "battle-cursor-down: the cursor is on row " ..
+          tostring(rowOfCommand(H.u8("bt_cmd"))) .. " (bt_cmd " ..
+          H.u8("bt_cmd") .. "), expected row 1")
   checkCursor("battle-cursor-drawn-down", 1)
   H.press("up")
-  H.check(H.u8("bt_cmd") == 0,
-          "battle-cursor-up: bt_cmd is " .. H.u8("bt_cmd") .. ", expected 0")
+  H.check(rowOfCommand(H.u8("bt_cmd")) == 0,
+          "battle-cursor-up: the cursor is on row " ..
+          tostring(rowOfCommand(H.u8("bt_cmd"))) .. " (bt_cmd " ..
+          H.u8("bt_cmd") .. "), expected row 0")
   checkCursor("battle-cursor-drawn-up", 0)
 
   -- BOTH WRAPS, on screen. UP from the first command and DOWN from the last.
+  -- **THE LAST ROW IS `nShown - 1`, NOT `CMD_COUNT - 1`** -- a character with
+  -- no skills has five rows, so wrapping upward lands on row 4 and the old
+  -- literal would have looked for the cursor on a blank row.
   H.press("up")
-  checkCursor("battle-cursor-wrap-up", CMD_COUNT - 1)
+  checkCursor("battle-cursor-wrap-up", nShown - 1)
   H.press("down")
   checkCursor("battle-cursor-wrap-down", 0)
 
@@ -703,7 +791,8 @@ H.run(function()
       H.check(n >= 3,
               "battle-scene-rendered-" .. env .. "-" .. form ..
               ": the enemy region shows " .. n .. " distinct colour(s)")
-      checkCursor("battle-cursor-" .. env .. "-" .. form, H.u8("bt_cmd"))
+      checkCursor("battle-cursor-" .. env .. "-" .. form,
+                  rowOfCommand(H.u8("bt_cmd")))
       H.screenshot("battle-" .. (envSlug[env + 1] or ("env" .. env)) .. "-"
                    .. (formSlug[form + 1] or ("form" .. form)))
       nForm = form + 1
@@ -733,7 +822,8 @@ H.run(function()
           startEnv .. "/" .. startForm)
   H.check(waitBattleVisible(),
           "battle-selection-settled: the scene never settled after the sweep")
-  checkCursor("battle-cursor-after-sweep", H.u8("bt_cmd"))
+  checkCursor("battle-cursor-after-sweep",
+              rowOfCommand(H.u8("bt_cmd")))
 
   -- ===================== 020-E: THE UNIFIED SELECTION INTERFACE =========
   -- §10 requires RENDERED-PIXEL evidence of cursor visibility and placement:
@@ -850,7 +940,8 @@ H.run(function()
     lastActor = actor
     H.check(H.u8("bt_phase") == BT_PHASE_MENU,
             "iface-menu-phase: bt_phase is " .. H.u8("bt_phase"))
-    checkCursor("iface-menu-cursor-" .. actor, H.u8("bt_cmd"))
+    checkCursor("iface-menu-cursor-" .. actor,
+                rowOfCommand(H.u8("bt_cmd")))
     checkCursorsRendered("iface-menu-no-target-cursor-" .. actor, 0)
     -- **THE RESTING POSITION, FROM THE FRAME -- 022-E.7 §5.** The automatic
     -- forward displacement is removed, so what the frame must show is EVERY
@@ -1105,7 +1196,7 @@ H.run(function()
   H.check(H.u8("bt_phase") == BT_PHASE_MENU,
           "iface-anim-returns: the animation never returned to the menu")
   H.wait(4)
-  checkCursor("iface-restored-cursor", H.u8("bt_cmd"))
+  checkCursor("iface-restored-cursor", rowOfCommand(H.u8("bt_cmd")))
   checkCursorsRendered("iface-restored-no-target-cursor", 0)
   H.screenshot("iface-restored")
 

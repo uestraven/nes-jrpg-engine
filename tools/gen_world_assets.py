@@ -3031,6 +3031,71 @@ AB_NAME_STRIDE = 7
 #: `BT_NO_MARK` are: zero is ability 0 and ability 0 is a real spell.
 AB_EMPTY = 0xFF
 
+#: 026-G-R1: the battle command identities, MIRRORED from `world.inc`. The
+#: compiler now emits a per-character command list, so it has to agree with the
+#: runtime about which number is MAGIC -- `HostCommandVisibility` asserts the
+#: mirror rather than trusting it, the way `HostBattlePanelMirror` already does
+#: for the panel columns.
+BT_CMD_ATTACK = 0
+BT_CMD_MAGIC = 1
+BT_CMD_COUNT = 6
+#: The absent-command sentinel, $FF for the reason `AB_EMPTY` is.
+BT_CMD_NONE = 0xFF
+
+
+def command_blocks(cat_counts: list) -> tuple:
+    """026-G-R1 -> one character's four command blocks from its category counts.
+
+    `cat_counts[cat]` is how many abilities of that category the character has
+    -- the figures already emitted as `bt_char_cat_count`, so nothing new is
+    authored. -> `(cmds, row, next, prev)`, each `BT_CMD_COUNT + 2` bytes:
+
+        cmds  row -> command, BT_CMD_NONE padded, and [BT_CMD_COUNT] = how many
+        row   command -> the row it occupies, BT_CMD_NONE when it is omitted
+        next  command -> the selectable command below it, wrapping
+        prev  command -> the selectable command above it, wrapping
+
+    **A FUNCTION RATHER THAN A LOOP BODY, BECAUSE CV04 IS UNREACHABLE IN
+    CONTENT.** No shipped character lacks BOTH categories, so the only way to
+    qualify the both-empty case is to drive the derivation directly -- the same
+    reason `cost_suffix_text` is callable and `HostAbilityCostSuffix` drives
+    amounts the content does not author.
+    """
+    shown = []
+    for cmd in range(BT_CMD_COUNT):
+        cat = cmd - BT_CMD_MAGIC
+        if 0 <= cat < len(cat_counts) and cat_counts[cat] == 0:
+            continue                    # the category is empty: omit it
+        shown.append(cmd)
+    # **ATTACK IS ALWAYS SELECTABLE AND THE CLAMP DEPENDS ON IT.** A character
+    # with no selectable command at all would leave the cursor nowhere to go
+    # and `cb_sync_actor`'s clamp nothing to clamp to; ATTACK carries no
+    # category, so the list can never be empty -- asserted, not assumed.
+    assert shown and shown[0] == BT_CMD_ATTACK, \
+        f"a command list derived from {cat_counts} does not begin with ATTACK"
+    cmds = shown + [BT_CMD_NONE] * (BT_CMD_COUNT - len(shown)) \
+        + [len(shown), 0]
+    row = [shown.index(c) if c in shown else BT_CMD_NONE
+           for c in range(BT_CMD_COUNT)] + [0, 0]
+    nxt, prv = [], []
+    for c in range(BT_CMD_COUNT):
+        below = [s for s in shown if s < c]
+        above = [s for s in shown if s > c]
+        if c in shown:
+            i = shown.index(c)
+            nxt.append(shown[(i + 1) % len(shown)])
+            prv.append(shown[(i - 1) % len(shown)])
+        else:
+            # **A HIDDEN COMMAND STILL NEEDS AN ANSWER**, because the cursor
+            # can be standing on one when the actor changes and a key pressed
+            # before the clamp is seen. The nearest selectable in that
+            # direction is what a player would expect, which is NOT the same as
+            # stepping from where the hidden command would have sat -- a first
+            # draft did that and DOWN from a hidden SKILL skipped DEFEND.
+            nxt.append(above[0] if above else shown[0])
+            prv.append(below[-1] if below else shown[-1])
+    return cmds, row, nxt + [0, 0], prv + [0, 0]
+
 
 #: 026-B: the Resonance authoring, read ONLY under `--resonance`.
 #:
@@ -4723,6 +4788,53 @@ def emit_battle_inc(b: dict) -> str:
         L.append("bt_char_cat_count:")
         L += byte_rows(counts, 16)
         L.append(".global bt_char_abil_cat, bt_char_cat_count")
+        L.append("")
+
+        # ---- 026-G-R1: THE SELECTABLE COMMANDS, PER CHARACTER -------------
+        # **DERIVED FROM THE COUNTS ABOVE, WHICH IS WHAT THE DELEGATION ASKS
+        # FOR.** A character with no magic must not be offered MAGIC and a
+        # character with no skills must not be offered SKILL, and whether it
+        # has any is exactly `bt_char_cat_count`. Nothing new is authored.
+        #
+        # ONE EIGHT-BYTE BLOCK PER CHARACTER, so the index is `char << 3`:
+        # three shifts, no multiply, and the two scalars ride in the padding
+        # the stride already pays for rather than needing tables of their own.
+        #
+        #   [0..5]  the selectable command ids, ASCENDING, BT_CMD_NONE padded
+        #           -- the row -> command map, already compacted
+        #   [6]     how many rows are selectable, which the cursor wraps on
+        #   [7]     the mask, bit n set when command n is selectable, which is
+        #           the command -> selectable test
+        #
+        # Both directions are needed and neither is derivable from the other
+        # cheaply in 6502: the runtime draws by ROW and navigates by COMMAND.
+        #
+        # **AND THE NEIGHBOURS ARE TABULATED RATHER THAN SEARCHED.** A probe
+        # loop -- step the command id, ask whether it is selectable, repeat --
+        # measured nine bytes of BANK 4 per cursor arm plus a twenty-byte
+        # predicate, in a bank at its ratified ceiling. Four bytes of bank 6
+        # per character replace all of it with one indexed read, which is the
+        # same trade F6-UI-001 made and the same reason: bank 6 has room and
+        # bank 4 has none.
+        cmds, rows, nxt, prv = [], [], [], []
+        for ci in range(len(counts) // len(AB_CATEGORIES)):
+            mine = counts[ci * len(AB_CATEGORIES):
+                          (ci + 1) * len(AB_CATEGORIES)]
+            blk_c, blk_r, blk_n, blk_p = command_blocks(mine)
+            cmds += blk_c
+            rows += blk_r
+            nxt += blk_n
+            prv += blk_p
+        for label, data, what in (
+                ("bt_char_cmds", cmds, "row -> command, [6] = how many"),
+                ("bt_char_cmd_row", rows, "command -> row, NONE if hidden"),
+                ("bt_char_cmd_next", nxt, "command -> the one below it"),
+                ("bt_char_cmd_prev", prv, "command -> the one above it")):
+            L.append(f"; 026-G-R1: {what}, eight bytes per character")
+            L.append(f"{label}:")
+            L += byte_rows(data, 8)
+        L.append(".global bt_char_cmds, bt_char_cmd_row")
+        L.append(".global bt_char_cmd_next, bt_char_cmd_prev")
         L.append("")
         L.append("bt_behav_lo:")
         L.append("        .byte " + ", ".join(f"<bt_behav_{i}"

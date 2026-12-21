@@ -7063,6 +7063,191 @@ class HostAbilityCategories(unittest.TestCase):
             "multiply, because the character term is scaled by AB_CAT_COUNT")
 
 
+class HostCommandVisibility(unittest.TestCase):
+    """026-G-R1: the per-character command lists, where they are derived.
+
+    **CV04 IS UNREACHABLE IN CONTENT AND IS QUALIFIED HERE.** No shipped
+    character lacks BOTH categories, so the both-empty case cannot be reached
+    by playing -- `command_blocks` is callable precisely so it can be driven
+    with counts the content does not author, the same reason
+    `HostAbilityCostSuffix` drives amounts it does not author.
+
+    `EmulatedCommandVisibility` reads the same answers out of the RENDERED
+    nametable. Neither side is taken on trust from the other: this one
+    re-derives the lists from `bt_char_cat_count`, and the emulated one
+    compares pixels against the EMITTED table.
+    """
+
+    ROOT = REPO / "assets" / "world"
+
+    @classmethod
+    def setUpClass(cls):
+        chars = gw.validate_characters(gw.load_characters(cls.ROOT))
+        cls.b = gw.validate_abilities(
+            gw.validate_battle(gw.load_battle(cls.ROOT), cls.ROOT), chars)
+
+    # ------------------------------------------------------------ helpers
+    def counts(self):
+        """-> the authored category counts, per character, as pairs."""
+        abil = self.b["abilities"]
+        flat = self.b["_char_abil"]
+        per = gw.AB_PER_CHARACTER
+        out = []
+        for ci in range(len(flat) // per):
+            mine = [a for a in flat[ci * per:(ci + 1) * per]
+                    if a != gw.AB_EMPTY]
+            out.append([sum(1 for a in mine
+                            if gw.ability_category(abil[a]) == cat)
+                        for cat in range(len(gw.AB_CATEGORIES))])
+        return out
+
+    def shown(self, block):
+        return [c for c in block[:gw.BT_CMD_COUNT] if c != gw.BT_CMD_NONE]
+
+    # ------------------------------------------------------- CV01 -- CV04
+    def test_a_character_with_both_categories_keeps_every_command(self):
+        """CV01."""
+        cmds, _r, _n, _p = gw.command_blocks([1, 1])
+        self.assertEqual(self.shown(cmds), list(range(gw.BT_CMD_COUNT)))
+        self.assertEqual(cmds[gw.BT_CMD_COUNT], gw.BT_CMD_COUNT)
+
+    def test_a_character_with_no_magic_is_not_offered_magic(self):
+        """CV02. SKILL stays, and the commands below MAGIC move up a row."""
+        cmds, row, _n, _p = gw.command_blocks([0, 2])
+        self.assertNotIn(gw.BT_CMD_MAGIC, self.shown(cmds))
+        self.assertIn(2, self.shown(cmds))          # SKILL
+        self.assertEqual(row[gw.BT_CMD_MAGIC], gw.BT_CMD_NONE)
+        self.assertEqual(row[2], 1, "SKILL did not move up into MAGIC's row")
+
+    def test_a_character_with_no_skills_is_not_offered_skill(self):
+        """CV03, and this one IS the shipped case -- two of the four
+        characters in each tree have no physical ability at all."""
+        cmds, row, _n, _p = gw.command_blocks([2, 0])
+        self.assertNotIn(2, self.shown(cmds))
+        self.assertIn(gw.BT_CMD_MAGIC, self.shown(cmds))
+        self.assertEqual(row[2], gw.BT_CMD_NONE)
+        self.assertEqual(row[3], 2, "DEFEND did not move up into SKILL's row")
+
+    def test_a_character_with_neither_category_is_offered_neither(self):
+        """CV04, which no authored character reaches. ATTACK, DEFEND, ITEM and
+        FLEE remain, because none of them carries a category."""
+        cmds, row, nxt, prv = gw.command_blocks([0, 0])
+        self.assertEqual(self.shown(cmds), [0, 3, 4, 5])
+        self.assertEqual(cmds[gw.BT_CMD_COUNT], 4)
+        self.assertEqual(row[gw.BT_CMD_MAGIC], gw.BT_CMD_NONE)
+        self.assertEqual(row[2], gw.BT_CMD_NONE)
+        # and the cursor can still get everywhere: no neighbour names an
+        # omitted command, from ANY starting point including an omitted one.
+        for c in range(gw.BT_CMD_COUNT):
+            for table, what in ((nxt, "next"), (prv, "prev")):
+                self.assertIn(
+                    table[c], self.shown(cmds),
+                    f"{what} from command {c} names {table[c]}, which this "
+                    f"character cannot choose")
+
+    # ------------------------------------------------------- the invariants
+    def test_attack_is_always_the_first_selectable_command(self):
+        """**THE CLAMP DEPENDS ON IT.** `cb_sync_actor` falls back to ATTACK
+        when the incoming character cannot choose the command the cursor
+        stands on; a list that could omit ATTACK would leave it clamping onto
+        something unselectable."""
+        for m in range(3):
+            for s in range(3):
+                with self.subTest(magic=m, skill=s):
+                    cmds, _r, _n, _p = gw.command_blocks([m, s])
+                    self.assertEqual(cmds[0], gw.BT_CMD_ATTACK)
+
+    def test_every_neighbour_is_selectable_for_every_count_combination(self):
+        """CV06's build-time half, exhaustively over the four shapes a
+        two-category roster can take. A cursor that could step onto an omitted
+        command would mark no row and open an empty list."""
+        for m in (0, 1):
+            for s in (0, 1):
+                cmds, row, nxt, prv = gw.command_blocks([m, s])
+                shown = self.shown(cmds)
+                with self.subTest(magic=m, skill=s):
+                    for c in range(gw.BT_CMD_COUNT):
+                        self.assertIn(nxt[c], shown)
+                        self.assertIn(prv[c], shown)
+                    # and the two are inverses ON the selectable commands,
+                    # which is what makes UP undo DOWN.
+                    for c in shown:
+                        self.assertEqual(prv[nxt[c]], c)
+                        self.assertEqual(nxt[prv[c]], c)
+
+    def test_the_row_table_is_the_inverse_of_the_command_list(self):
+        """CV05's build-time half: the two directions cannot disagree, because
+        the runtime draws through one and clamps through the other."""
+        for m in (0, 1, 2):
+            for s in (0, 1, 2):
+                cmds, row, _n, _p = gw.command_blocks([m, s])
+                with self.subTest(magic=m, skill=s):
+                    for r, c in enumerate(self.shown(cmds)):
+                        self.assertEqual(row[c], r)
+                    for c in range(gw.BT_CMD_COUNT):
+                        if row[c] != gw.BT_CMD_NONE:
+                            self.assertEqual(cmds[row[c]], c)
+
+    def test_the_emitted_tables_match_the_derivation(self):
+        """And the EMITTED bytes, so a correct derivation cannot ship beside a
+        wrong `.byte` row -- the F6-UI-001 precedent."""
+        src = REPO / "build" / "generated" / "world_battle_data.inc"
+        if not src.exists():                       # pragma: no cover
+            self.skipTest("the generated battle data has not been built")
+        text = src.read_text()
+        want = {k: [] for k in ("bt_char_cmds", "bt_char_cmd_row",
+                                "bt_char_cmd_next", "bt_char_cmd_prev")}
+        for mine in self.counts():
+            for key, blk in zip(want, gw.command_blocks(mine)):
+                want[key] += blk
+        for label, expect in want.items():
+            got = []
+            after = text.split(label + ":", 1)[1]
+            for line in after.splitlines()[1:]:
+                s = line.strip()
+                if not s.startswith(".byte"):
+                    break
+                got += [int(v, 0) for v in s[5:].split(",")]
+            self.assertEqual(got, expect, f"{label} was emitted as {got}")
+
+    def test_the_compiler_mirrors_the_runtime_command_constants(self):
+        """The compiler now emits command IDENTITIES, so it has to agree with
+        `world.inc` about which number is which -- the `HostBattlePanelMirror`
+        discipline. A disagreement would omit the wrong command."""
+        inc = (REPO / "src" / "world" / "world.inc").read_text()
+        for name, value in (("BT_CMD_ATTACK", gw.BT_CMD_ATTACK),
+                            ("BT_CMD_MAGIC", gw.BT_CMD_MAGIC),
+                            ("BT_CMD_COUNT", gw.BT_CMD_COUNT)):
+            with self.subTest(constant=name):
+                m = re.search(rf"^{name}\s*=\s*(\d+)\s*$", inc, re.M)
+                self.assertIsNotNone(m, f"{name} is not in world.inc")
+                self.assertEqual(int(m.group(1)), value)
+        m = re.search(r"^BT_CMD_NONE\s*=\s*\$([0-9A-F]+)\s*$", inc, re.M)
+        self.assertIsNotNone(m, "BT_CMD_NONE is not in world.inc")
+        self.assertEqual(int(m.group(1), 16), gw.BT_CMD_NONE)
+
+    def test_the_runtime_never_treats_bt_cmd_as_a_row(self):
+        """**THE RATIFIED ARCHITECTURAL CHOICE, ASSERTED.** `bt_cmd` is the
+        command IDENTITY; the row is derived from it. If a future change made
+        it a filtered row index, the nine routines that compare it against
+        `BT_CMD_*` would each become wrong in a way nothing else would catch,
+        so the two accessors must remain the ONLY places a row and a command
+        are converted."""
+        src = (REPO / "src" / "world" / "battle.s").read_text()
+        code = "\n".join(l.split(";")[0] for l in src.splitlines())
+        self.assertEqual(
+            code.count("lda bt_char_cmds, y"), 1,
+            "the row -> command map has more than one reader")
+        self.assertIn("cmp bt_cmd", code,
+                      "the cursor mark no longer compares the row's COMMAND "
+                      "against the identity")
+        for table in ("bt_char_cmd_next", "bt_char_cmd_prev"):
+            self.assertEqual(
+                code.count(f"lda {table}, y"), 1,
+                f"{table} has more than one reader, so the cursor's skip "
+                f"rule would live in two places")
+
+
 class HostResonanceAuthoring(unittest.TestCase):
     """026-C/026-D: every refusal `resonance.marks` can produce.
 
@@ -9902,7 +10087,18 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: `bt_mark_pos_any`, less the 19 bytes the superseded single-enemy
     #: `bt_mark` draw gave back. The equality-with-occupancy discipline is
     #: retained -- any further growth fails here.
-    BANK04_CEILING = 3975
+    #: **RAISED BY HEADQUARTERS FOR 026-G-R1**, from 3,975 to 4,056, on the
+    #: measured figure rather than an estimate: context-sensitive command
+    #: visibility could not be built inside the 7 bytes F6-UI-001 left, and the
+    #: decision was explicit that command visibility and cursor correctness
+    #: must not be compromised to recover the 81. As much as could be was
+    #: pushed into the asset compiler -- four 8-byte blocks per character in
+    #: bank 6, all DERIVED from `bt_char_cat_count` -- which is what replaced a
+    #: probe loop and a visibility predicate with one indexed read per cursor
+    #: arm. What remains in bank 4 is the character resolution, the two table
+    #: indexes, the label path, the blank guard, the cursor-mark comparison,
+    #: the two cursor arms and the clamp.
+    BANK04_CEILING = 4056
 
     #: **THE RATIFIED BANK 5 AND BANK 6 CEILINGS, ASSERTED FOR THE FIRST TIME
     #: HERE.** Bank 5 had only a figure in the record -- which is how it came to

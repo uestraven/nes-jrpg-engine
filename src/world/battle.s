@@ -1152,7 +1152,12 @@ row_loop:
         lda bt_phase
         cmp #BT_PHASE_SUBMENU
         beq ability
+        ; 026-G-R1: the row's command, which a compacted menu makes different
+        ; from the row. `bt_cmd_string` blanks BT_CMD_NONE, so a character
+        ; with fewer commands leaves its tail rows clear rather than repeating
+        ; the last label.
         lda tmp7
+        jsr bt_row_cmd
         jmp bt_cmd_string
 ability:
         ; **NO ROW BOUND HERE ANY MORE.** `bt_sub_string` blanks whenever
@@ -1327,8 +1332,16 @@ done:   rts
         clc
         rts
 on_cmd:
-        lda bt_cmd
-        jmp compare
+        ; 026-G-R1: the cursor sits on the row whose COMMAND is selected, not
+        ; on row `bt_cmd` -- a compacted menu moves DEFEND up to row 1 for a
+        ; character with no magic, and comparing the row against the identity
+        ; would mark the wrong row or none at all.
+        lda tmp7
+        jsr bt_row_cmd
+        cmp bt_cmd
+        beq yes
+        clc
+        rts
 on_sub:
         lda bt_sub
 compare:
@@ -1841,23 +1854,24 @@ menu:
         lda pad1_new
         and #PAD_UP
         beq :+
-        lda bt_cmd
-        bne dec_cmd
-        lda #BT_CMD_COUNT
-dec_cmd:
-        sec
-        sbc #1
-        sta bt_cmd
-        jmp bt_menu_dirty
+        ; ---- 026-G-R1: THE NEIGHBOUR IS TABULATED, NOT COMPUTED ----
+        ; A compacted menu's cursor must skip the commands this character
+        ; cannot use, and the obvious shape -- step the id, ask whether it is
+        ; selectable, repeat -- costs a probe loop in each arm plus a
+        ; predicate, in a bank at its ratified ceiling. The ASSET COMPILER
+        ; knows the whole list, so it emits "the selectable command above this
+        ; one" per character and each arm is one indexed read. Same trade as
+        ; F6-UI-001's split, same reason.
+        jsr bt_cmd_index
+        bcc store_cmd               ; unreachable in production: see below
+        lda bt_char_cmd_prev, y
+        jmp store_cmd
 :       lda pad1_new
         and #PAD_DOWN
         beq :+
-        lda bt_cmd
-        clc
-        adc #1
-        cmp #BT_CMD_COUNT
+        jsr bt_cmd_index
         bcc store_cmd
-        lda #0
+        lda bt_char_cmd_next, y
 store_cmd:
         sta bt_cmd
         jmp bt_menu_dirty
@@ -2623,10 +2637,22 @@ party_side:
 ; bt_cmd_string -- A = command index -> ptr = its label.
 ; -----------------------------------------------------------------------------
 .proc bt_cmd_string
+        ; 026-G-R1: a compacted menu has rows below its last command, and
+        ; `bt_row_cmd` answers BT_CMD_NONE for them. Blanking HERE rather than
+        ; in the caller is the `bt_sub_string` precedent: one guard where the
+        ; table is indexed, not a compare at every site that asks.
+        cmp #BT_CMD_COUNT
+        bcs blank
         tay
         lda bt_cmd_lo, y
         sta ptr
         lda bt_cmd_hi, y
+        sta ptr + 1
+        rts
+blank:
+        lda #<bt_str_blank
+        sta ptr
+        lda #>bt_str_blank
         sta ptr + 1
         rts
 .endproc
@@ -2747,6 +2773,102 @@ blank:
 count:  lda bt_char_cat_count, y
         rts
 none:   lda #AB_EMPTY
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_cmd_block -- 026-G-R1. -> Y = the acting character's eight-byte command
+;                 block offset, C SET when it is valid. C CLEAR for an enemy,
+;                 for CB_EMPTY and for a character id out of range, in which
+;                 case Y is NOT meaningful and the caller falls back to the
+;                 plain command order.
+;
+; Clobbers A, X.
+;
+; **THE SAME `pty_id` RESOLUTION `bt_sub_ability` DOES, FOR THE SAME REASON.**
+; `bt_char_cmds` is in ROSTER order and a party of two can occupy slots 0 and
+; 3, so indexing it by slot would offer one member another's commands. The
+; character id is bounded before it is dereferenced -- the `ent_def` hazard.
+;
+; The stride is EIGHT so the offset is three shifts rather than a multiply, and
+; the two bytes that stride wastes carry the count, which is why no fifth table
+; exists.
+; -----------------------------------------------------------------------------
+; **THE FAILURE ARM CLEARS THE CARRY EXPLICITLY, AND SHARING THE `rts` DID
+; NOT.** Both guards reach the exit through a `bcs`, which is taken with C
+; SET -- so a shared `sec / out: rts` returned "valid" for exactly the cases it
+; was written to reject, with Y holding whatever the caller left there.
+; Measured: the command column is redrawn from the DIRTY CHAIN, a frame or
+; more after `cb_sync_actor` asked for it, so `act_actor` can be CB_EMPTY or an
+; enemy when the draw runs -- and it was. Character 1's menu rendered ATTACK,
+; ITEM, FLEE, blank, FLEE, ATTACK with the cursor on two rows at once.
+.proc bt_cmd_block
+        ldx act_actor
+        cpx #PTY_MAX
+        bcs bad                     ; an enemy or CB_EMPTY has no command list
+        lda pty_id, x
+        cmp #BT_CHAR_COUNT
+        bcs bad
+        asl a
+        asl a
+        asl a                       ; character * 8
+        tay
+        sec
+        rts
+bad:    clc
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_cmd_index -- 026-G-R1. -> Y = the acting character's block PLUS `bt_cmd`,
+;                 which is the index into every command-keyed table, and C SET.
+;                 On failure C is CLEAR and A holds `bt_cmd` unchanged, so a
+;                 caller can store it and move nothing.
+;
+; **THE FAILURE ARM IS UNREACHABLE IN PRODUCTION AND IS KEPT ANYWAY.**
+; `bt_input` runs only when `cb_sync_actor` returned C set, which requires an
+; ELIGIBLE SCHEDULED PARTY ACTOR -- so `act_actor` is a party slot with a
+; character whenever a cursor key is read. The guard costs three bytes and
+; makes "the cursor does not move" the worst case instead of an index into
+; whatever follows the table, which is the `ent_def` discipline.
+; -----------------------------------------------------------------------------
+.proc bt_cmd_index
+        jsr bt_cmd_block
+        bcc keep
+        tya
+        clc
+        adc bt_cmd
+        tay
+        sec
+        rts
+keep:   lda bt_cmd                  ; C is clear from `bt_cmd_block`
+        rts
+.endproc
+
+; -----------------------------------------------------------------------------
+; bt_row_cmd -- 026-G-R1. A = a MENU row -> A = the command it shows, or
+;               BT_CMD_NONE for a row past the end of a compacted list.
+;
+; Clobbers X, Y, tmp6.
+;
+; **THE MENU IS COMPACTED, SO A ROW IS NO LONGER A COMMAND.** A character with
+; no magic is not offered MAGIC, and the commands below it move up a row -- so
+; row 1 of SABLE's menu is DEFEND where row 1 of ROWAN's is MAGIC. Everything
+; that draws or marks a row resolves through here; `bt_cmd` itself remains the
+; COMMAND IDENTITY and is never a row, which is what keeps the nine routines
+; that read it as an identity correct without touching one of them.
+; -----------------------------------------------------------------------------
+.proc bt_row_cmd
+        sta tmp6
+        jsr bt_cmd_block
+        bcc plain
+        tya
+        clc
+        adc tmp6
+        tay
+        lda bt_char_cmds, y
+        rts
+plain:  lda tmp6                    ; no character: row IS command
         rts
 .endproc
 

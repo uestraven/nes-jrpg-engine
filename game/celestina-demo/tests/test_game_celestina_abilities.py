@@ -326,8 +326,10 @@ class GameEmulatedAbilityIntegration(unittest.TestCase):
         actor = s.u8("act_actor")
         self.assertLess(actor, 4, "no party member owns the turn")
         char_id = s.u8("pty_id", actor)
-        s.chord(support.BUTTON_DOWN)            # MAGIC
-        s.chord(support.BUTTON_A)
+        # 026-G-R1: reached by IDENTITY, not by press count -- the column is
+        # compacted, so one DOWN is MAGIC only for a character that has it.
+        self.assertTrue(support.battle_open_category(s, 0),
+                        "the acting character is not offered MAGIC")
         self.assertEqual(s.u8("bt_phase"), BT_PHASE_SUBMENU,
                          "MAGIC did not open the game's ability list")
         s.chord(support.BUTTON_A)
@@ -351,6 +353,58 @@ if __name__ == "__main__":                      # pragma: no cover
 def resonance():
     import gen_world_assets as gw
     return gw.parse_resonance(RESOURCES / "battle" / "resonance.marks")
+
+
+class GameHostCommandVisibility(unittest.TestCase):
+    """026-G-R1 in the SHIPPED CONTENT: which Celestina characters are offered
+    which commands, and the fact that the feature is reachable by playing.
+
+    The engine demonstration and the game author different rosters, so the
+    engine's tables are the wrong answer here -- this reads the GAME build's
+    own. `HostCommandVisibility` qualifies the derivation; what this adds is
+    that the shipped party actually exercises it.
+    """
+
+    GEN = BUILD / "generated-game"
+
+    def blocks(self):
+        return support.command_tables(self.GEN)
+
+    def test_the_shipped_party_reaches_the_omission_at_all(self):
+        """**OTHERWISE THE FEATURE IS UNREACHABLE AND THE PLAYTEST PROVES
+        NOTHING.** If every Celestina character carried both categories the
+        column would always show six commands and the Executive would see no
+        difference -- which is a CONTENT finding, and this says so rather than
+        letting the build look qualified."""
+        cmds = self.blocks()[0]
+        short = [i for i, b in enumerate(cmds)
+                 if b[support.BT_CMD_COUNT] < support.BT_CMD_COUNT]
+        self.assertTrue(
+            short,
+            "no Celestina character is missing a category, so the compacted "
+            "command column cannot be observed in the shipped game")
+        for ci in short:
+            with self.subTest(character=ci):
+                self.assertEqual(cmds[ci][0], support.BT_CMD["ATTACK"])
+
+    def test_every_characters_commands_match_its_authored_abilities(self):
+        """The column is derived from the GAME's own ability lists, so a
+        substitution like WREN's FLURRY-for-BLAZE moves it -- WREN gained a
+        physical ability and therefore gained SKILL."""
+        b = json.loads((RESOURCES / "battle" / "battle.json").read_text())
+        abil = {a["name"]: a for a in b["abilities"]}
+        names = [c["name"] for c in roster()["characters"]]
+        cmds = self.blocks()[0]
+        for ci, name in enumerate(names):
+            mine = b["party_abilities"].get(name, [])
+            has_skill = any(abil[a]["kind"] == "physical" for a in mine)
+            has_magic = any(abil[a]["kind"] != "physical" for a in mine)
+            shown = support.character_commands(ci, gen=self.GEN)
+            with self.subTest(character=name):
+                self.assertEqual(support.BT_CMD["SKILL"] in shown, has_skill,
+                                 f"{name} carries {mine}")
+                self.assertEqual(support.BT_CMD["MAGIC"] in shown, has_magic,
+                                 f"{name} carries {mine}")
 
 
 class GameHostResonanceAccessibility(unittest.TestCase):

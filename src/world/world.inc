@@ -653,6 +653,8 @@ POISON_STEP         = 4         ; HP per round, floored at 1 HP
 ; 022-E.2: the bank-5 service entry, the bank-4 actor synchroniser, and the
 ; inherited names-redraw request the synchroniser publishes through.
 .global cb_entry, cb_sync_actor, bt_names_dirty, bt_menu_dirty
+;: 026-G-R1: the command-visibility accessors, shared with `combat_adapt.s`
+.global bt_cmd_index, bt_row_cmd, bt_char_cmd_row
 ; 024-E-R2 §3 A1: the adapter publishes the command prompt at the one
 ; edge where a PARTY actor newly owns a turn, so the prompt is a
 ; statement about ownership rather than about elapsed time.
@@ -791,6 +793,10 @@ BT_CMD_DEFEND       = 3
 BT_CMD_ITEM         = 4
 BT_CMD_FLEE         = 5
 BT_CMD_COUNT        = 6
+;: 026-G-R1: the absent-command sentinel, for a compacted menu's rows below its
+;: last command and for a command the acting character cannot choose. $FF for
+;: the reason `AB_EMPTY`, `CB_EMPTY` and `ENT_FREE` are: command 0 is ATTACK.
+BT_CMD_NONE         = $FF
 
 ; ---- the screen composition, §6. TILE ALIGNED, and the numbers are the
 ; ---- contract: BATTLE_SCENE.md §4 derives every one of them.

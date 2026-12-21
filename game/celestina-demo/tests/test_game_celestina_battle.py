@@ -1094,16 +1094,46 @@ class GameEmulatedFullName(unittest.TestCase):
         self.assertEqual(self.text(row, 23, 4), "  48", "HP field")
         self.assertEqual(self.text(row, 27, 4), "  12", "MP field")
 
+    #: 026-G-R1: the command column is COMPACTED, so a row is not a command.
+    CMD_LABELS = ("ATTACK", "MAGIC", "SKILL", "DEFEND", "ITEM", "FLEE")
+
+    def shown_commands(self):
+        """-> the commands the acting character is offered, from the GAME
+        build's own generated table. The game tree authors a different roster
+        from the engine's, so the engine's table would be the wrong answer."""
+        return support.character_commands(
+            self.s.u8("pty_id", self.s.u8("act_actor")),
+            gen=BUILD / "generated-game")
+
     def test_every_command_label_survived_the_narrower_panel(self):
-        for i, label in enumerate(("ATTACK", "MAGIC", "SKILL",
-                                   "DEFEND", "ITEM", "FLEE")):
+        """**THE ROWS ARE THE CHARACTER'S OWN NOW.** 026-G-R1 omits MAGIC or
+        SKILL when the acting character has none, so asserting all six at
+        fixed rows tested a roster rather than the panel. What this is about
+        is CLIPPING, and that holds for whichever labels appear."""
+        shown = self.shown_commands()
+        self.assertTrue(shown, "the acting character is offered no commands")
+        for i, cmd in enumerate(shown):
+            label = self.CMD_LABELS[cmd]
             with self.subTest(label=label):
                 self.assertEqual(self.text(23 + i, 2, 6), label.ljust(6),
                                  f"{label} is clipped by the narrower "
                                  f"command panel")
+        for i in range(len(shown), len(self.CMD_LABELS)):
+            self.assertEqual(
+                self.text(23 + i, 2, 6).strip(), "",
+                f"row {i} is below the character's last command and is not "
+                f"blank, so the column is not compacted")
 
     def test_the_cursor_is_still_drawn_beside_the_command(self):
-        self.assertEqual(self.text(23 + self.s.u8("bt_cmd"), 1, 1), ">",
+        """And beside the ROW that command occupies, which a compacted column
+        makes a different number."""
+        shown = self.shown_commands()
+        cmd = self.s.u8("bt_cmd")
+        self.assertIn(
+            cmd, shown,
+            f"the cursor is on command {cmd}, which the acting character "
+            f"cannot choose -- the actor-change clamp did not run")
+        self.assertEqual(self.text(23 + shown.index(cmd), 1, 1), ">",
                          "the selection cursor is not in the command column")
 
 

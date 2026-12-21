@@ -161,6 +161,27 @@ ST_ACTIVE = $40
         ; services at most one, so the column, the names and the message line
         ; are written on three successive frames and none is refused.
         jsr bt_menu_dirty
+        ; ---- 026-G-R1: AND THE CURSOR IS CLAMPED ONTO A COMMAND THIS
+        ; ---- CHARACTER ACTUALLY HAS ----
+        ; `bt_cmd` is deliberately NOT reset between actors -- that is
+        ; established behaviour and three harnesses depend on it -- but a
+        ; compacted menu can leave it standing on a command the incoming
+        ; character does not have. SABLE has no SKILL, so a cursor left on
+        ; SKILL by ROWAN would mark no row at all and A would open an empty
+        ; list. `bt_char_cmd_row` answers BT_CMD_NONE for exactly that, and
+        ; ATTACK is the fallback because the compiler guarantees every
+        ; character's list begins with it.
+        ;
+        ; **ONLY WHEN IT IS INVALID.** Clamping unconditionally would reset
+        ; the cursor on every actor change, which is a behaviour change this
+        ; delegation forbids.
+        jsr bt_cmd_index
+        bcc allow
+        lda bt_char_cmd_row, y
+        cmp #BT_CMD_NONE
+        bne allow
+        lda #BT_CMD_ATTACK
+        sta bt_cmd
 allow:  sec
         rts
 refuse: jsr clear_highlight      ; initiative, selection, or no actor

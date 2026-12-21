@@ -167,6 +167,23 @@ CONTROLS = {
          battle("test_a_mark_from_another_combatant_does_react")],
     ),
 
+    # ---- 026-G-R1: the compacted command column -------------------------
+    "cmdcursorrow": (
+        "break_cmd_cursor_row.py", "world",
+        # **ONLY THE RENDERED CURSOR SEES IT.** `bt_cmd` is correct, the arms
+        # skip correctly, the clamp works and A executes the right command --
+        # so the key names the one oracle that compares the MARKED ROW
+        # against the row the command occupies.
+        [battle("test_every_displayed_row_executes_the_command_it_shows")],
+        # The labels, the compaction, the navigation and the whole compiler
+        # side are untouched, and must stay passing or the control would only
+        # show that something broke rather than that THIS broke.
+        [battle("test_each_character_is_offered_only_the_commands_it_has"),
+         battle("test_the_cursor_skips_an_omitted_command_in_both_"
+                "directions"),
+         host("HostCommandVisibility")],
+    ),
+
     # ---- 026-F-R2 / F6-UI-001: the filtered row -> ability mapping -------
     "menucategory": (
         "break_menu_category_offset.py", "world",

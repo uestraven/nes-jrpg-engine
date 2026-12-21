@@ -798,6 +798,9 @@ BT_F_TSIDE, BT_F_ALL, BT_F_EXIT, BT_F_REDRAW, BT_F_CURSOR = 1, 2, 4, 8, 16
 BT_CMD = {"ATTACK": 0, "MAGIC": 1, "SKILL": 2, "DEFEND": 3, "ITEM": 4,
           "FLEE": 5}
 BT_CMD_COUNT = 6
+#: 026-G-R1: the absent-command sentinel, mirroring `world.inc`. A compacted
+#: menu has rows below its last command, and a character can lack a category.
+BT_CMD_NONE = 0xFF
 #: **BPI-001-R1 §1: 48 FRAMES OF DURATION, 32 PIXELS OF REACH, DECOUPLED.**
 #: They were one number -- the displacement was the triangle phase shifted
 #: left once, so the reach was twice the half-duration and raising the
@@ -1194,7 +1197,17 @@ def battle_cast_row(s, row, cat=0):
     # reaction that did not fire. Two presses make the helper self-contained.
     if s.u8("bt_phase") == BT_PHASE["SUBMENU"]:
         s.chord(BUTTON_B)                   # back out of a list left open
-    battle_open_category(s, cat)            # ATTACK -> the command, then A
+    # **THE COMMAND IS REACHED BY IDENTITY, NOT BY PRESS COUNT.** 026-G-R1
+    # omits a category the acting character has none of, so the row that used
+    # to be SKILL may now be DEFEND; `battle_open_category` walks until
+    # `bt_cmd` IS the category and says so if the character cannot choose it.
+    # A caller that has already derived a `(category, row)` from the authored
+    # tables cannot be in that position, which is why this asserts.
+    assert battle_open_category(s, cat), (
+        f"the acting character cannot choose command {BT_CMD['MAGIC'] + cat}, "
+        f"so the position this was given cannot be reached -- derive it with "
+        f"`ability_menu_position`, which returns None for a category the "
+        f"character does not have")
     for _ in range(row):
         s.chord(BUTTON_DOWN)
     s.chord(BUTTON_A)                       # choose -> targeting
@@ -1256,16 +1269,71 @@ def battle_menu_rows(s, width=BT_MENU_FIELD):
             for r in range(BT_CMD_COUNT)]
 
 
-def battle_open_category(s, cat):
-    """Open MAGIC (0) or SKILL (1) from the command menu, authentically."""
-    for _ in range(8):
-        if s.u8("bt_cmd") == 0:
-            break
-        s.chord(BUTTON_UP)
-    for _ in range(cat + 1):            # ATTACK -> MAGIC -> SKILL
+def command_tables(gen=None):
+    """026-G-R1 -> the four per-character command blocks, as lists of lists.
+
+    Each is `BT_CMD_COUNT + 2` bytes per character:
+
+        cmds[char][row]  the command that row shows, BT_CMD_NONE past the end
+                         (and `[BT_CMD_COUNT]` is how many rows there are)
+        row[char][cmd]   the row it occupies, BT_CMD_NONE when it is omitted
+        next[char][cmd]  the selectable command below it, wrapping
+        prev[char][cmd]  the selectable command above it, wrapping
+
+    **READ FROM THE GENERATED SOURCE**, because the visibility is the asset
+    compiler's -- derived from `bt_char_cat_count` -- and a Python copy of the
+    derivation would be a second definition of it. `HostCommandVisibility`
+    re-derives it from the counts to check the compiler, which is a different
+    claim and deliberately a separate one.
+    """
+    t = _gen_file(gen)
+    stride = BT_CMD_COUNT + 2
+    out = []
+    for label in ("bt_char_cmds", "bt_char_cmd_row",
+                  "bt_char_cmd_next", "bt_char_cmd_prev"):
+        flat = _gen_bytes(t, label)
+        out.append([flat[i:i + stride] for i in range(0, len(flat), stride)])
+    return tuple(out)
+
+
+def character_commands(char, gen=None):
+    """-> the command ids `char` can choose, in the order the menu shows them."""
+    cmds = command_tables(gen)[0][char]
+    return [c for c in cmds[:BT_CMD_COUNT] if c != BT_CMD_NONE]
+
+
+def battle_move_to_command(s, cmd, limit=8):
+    """Walk the command cursor onto `cmd`, authentically. -> True if it landed.
+
+    **COUNTING DOWN PRESSES STOPPED WORKING AT 026-G-R1.** The menu is
+    compacted: a character with no skills is not offered SKILL, so DEFEND sits
+    where SKILL used to and "press DOWN twice" reaches a different command. The
+    cursor is walked until `bt_cmd` IS the wanted command instead, which is
+    what `battle_answer_with_attack` has always done for ATTACK -- and it
+    returns False rather than asserting, because "this character cannot choose
+    that command" is now a legitimate answer a caller may want to skip on.
+    """
+    if s.u8("bt_phase") == BT_PHASE["SUBMENU"]:
+        s.chord(BUTTON_B)
+    for _ in range(limit):
+        if s.u8("bt_cmd") == cmd:
+            return True
         s.chord(BUTTON_DOWN)
+    return s.u8("bt_cmd") == cmd
+
+
+def battle_open_category(s, cat):
+    """Open MAGIC (0) or SKILL (1) from the command menu, authentically.
+
+    -> True if the list opened. False means the acting character has no
+    ability of that category, so 026-G-R1 omits the command entirely and there
+    is nothing to open -- a caller that needs the list must say so itself.
+    """
+    if not battle_move_to_command(s, BT_CMD["MAGIC"] + cat):
+        return False
     s.chord(BUTTON_A)
     s.nes.run_frames(20)
+    return True
 
 
 def battle_message_line(s, width=16):

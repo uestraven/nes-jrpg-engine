@@ -554,3 +554,71 @@ it. No Resonance mechanic. No victory or defeat handling, so **a wiped party
 idles forever** and leaving and re-entering is the authentic remedy. No
 per-status presentation: a slept combatant's turn is skipped silently, with no
 message, because bank 4 has 32 bytes left.
+
+### 8.4 The command column is context-sensitive — 026-G-R1
+
+MAGIC is omitted when the acting character has no magic and SKILL when it has
+no skills, and the column is **compacted** — the commands below the omission
+move up a row, and there is no empty selectable row.
+
+**`bt_cmd` REMAINS THE COMMAND IDENTITY AND IS NEVER A FILTERED ROW.** That is
+the ratified architectural choice and it is what keeps the nine routines that
+compare `bt_cmd` against `BT_CMD_*` correct without touching one of them —
+`bt_command_chosen`, `bt_group_ok`, `bt_sub_ability`'s category term, the
+request publication, the pose sequencer and the rest. The row is *derived*
+from the identity, in two accessors and nowhere else.
+
+| | |
+|---|---|
+| `bt_cmd_block` | → `Y` = the acting character's eight-byte block, through `pty_id` |
+| `bt_cmd_index` | → `Y` = that block plus `bt_cmd`, the index into every command-keyed table |
+| `bt_row_cmd` | a MENU row → the command it shows, `BT_CMD_NONE` past the end |
+
+`bt_cmd_string` blanks `BT_CMD_NONE`, so a short list leaves its tail rows
+clear; `bt_menu_selected` marks the row whose **command** is selected rather
+than row `bt_cmd`; and `cb_sync_actor` clamps the cursor onto ATTACK when — and
+only when — the incoming character cannot choose the command it stands on.
+
+**THE VISIBILITY IS THE RESOURCE'S AND THE NEIGHBOURS ARE TABULATED.** The
+asset compiler emits four eight-byte blocks per character into bank 6, all
+derived from `bt_char_cat_count` so nothing new is authored:
+
+| table | contents |
+|---|---|
+| `bt_char_cmds` | row → command, `BT_CMD_NONE` padded; `[6]` is the row count |
+| `bt_char_cmd_row` | command → its row, `BT_CMD_NONE` when omitted — also the "is it selectable" test |
+| `bt_char_cmd_next` | command → the selectable command below it, wrapping |
+| `bt_char_cmd_prev` | command → the selectable command above it, wrapping |
+
+The neighbour tables are what let a cursor arm skip an omitted command in **one
+indexed read**. The obvious alternative — step the id, ask whether it is
+selectable, repeat — measured nine bytes of bank 4 per arm plus a twenty-byte
+predicate, in a bank that had seven. The stride is eight so the index is three
+shifts and no multiply, and the row count rides in the padding the stride
+already pays for.
+
+**ATTACK IS ALWAYS SELECTABLE AND THE CLAMP DEPENDS ON IT.** It carries no
+category, so a list can never be empty; the compiler asserts it rather than
+assuming it. A character with **neither** category is offered ATTACK, DEFEND,
+ITEM and FLEE — no shipped character reaches that, which is why
+`command_blocks` is a callable function and `HostCommandVisibility` drives it
+with counts the content does not author.
+
+**A hidden command still has neighbour entries**, because the cursor can be
+standing on one when the actor changes and a key is pressed before the clamp is
+seen. The answer is the nearest selectable command in that direction, which is
+*not* the same as stepping from where the hidden command would have sat — a
+first draft did that and DOWN from a hidden SKILL skipped DEFEND entirely.
+
+**A STALE CHARACTER INDEX WAS FOUND HERE.** Both of `bt_cmd_block`'s guards
+reach the exit through a `bcs`, which is taken with the carry **set** — so a
+shared `sec` / `rts` returned "valid" for exactly the cases it was written to
+reject, with `Y` holding whatever the caller left there. The column is redrawn
+from the **dirty chain**, a frame or more after `cb_sync_actor` asks, so
+`act_actor` really can be `CB_EMPTY` at the draw: character 1's menu rendered
+`ATTACK, ITEM, FLEE, blank, FLEE, ATTACK` with the cursor on two rows at once.
+
+Affordability is **not** visibility: a category whose abilities are all
+unaffordable is still listed, because hiding it would conceal the reason the
+player cannot cast. The resources are bank 4 **4,056** of the ceiling
+Headquarters raised to 4,056, and bank 6 **4,049** of the ratified 4,100.

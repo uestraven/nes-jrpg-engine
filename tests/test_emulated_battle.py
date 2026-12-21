@@ -1440,8 +1440,20 @@ class EmulatedBattleCommandCursor(_Battle):
         self.assertEqual(self.s.u8("bt_cmd"), 0)
         self.assert_exactly_on(0, "on entry")
 
+    def shown(self):
+        """026-G-R1 -> the commands the acting character is offered.
+
+        **"ALL SIX" EXPIRED WITH THE COMPACTED COLUMN.** A character with no
+        skills is not offered SKILL, so iterating 0..5 asserted a roster
+        rather than the cursor. What §2's criteria are about is that the
+        cursor follows EVERY command the column shows, individually, and that
+        is what these check now.
+        """
+        return support.character_commands(
+            self.s.u8("pty_id", self.s.u8("act_actor")))
+
     def test_the_cursor_follows_every_command(self):
-        """All six, which §2's acceptance criteria require individually."""
+        """Every command the acting character is offered, individually."""
         s = self.s
         s.enter_battle()
         # 022-E.2-R D01: READINESS ONLY -- no assertion below is
@@ -1451,10 +1463,12 @@ class EmulatedBattleCommandCursor(_Battle):
         # `cb_sync_actor` refuses ordinary input until a party
         # actor owns an interactive phase.
         s.wait_for_a_turn()
-        for i in range(support.BT_CMD_COUNT):
-            with self.subTest(command=i):
-                self.assertEqual(s.u8("bt_cmd"), i)
-                self.assert_exactly_on(i, f"command {i}")
+        shown = self.shown()
+        self.assertTrue(shown, "the acting character is offered no commands")
+        for row, cmd in enumerate(shown):
+            with self.subTest(command=cmd, row=row):
+                self.assertEqual(s.u8("bt_cmd"), cmd)
+                self.assert_exactly_on(row, f"command {cmd} on row {row}")
             s.chord(support.BUTTON_DOWN)
         self.assert_exactly_on(0, "after a full cycle")
 
@@ -1468,8 +1482,9 @@ class EmulatedBattleCommandCursor(_Battle):
         # `cb_sync_actor` refuses ordinary input until a party
         # actor owns an interactive phase.
         s.wait_for_a_turn()
+        last = len(self.shown()) - 1            # NOT BT_CMD_COUNT - 1
         s.chord(support.BUTTON_UP)              # wrap upward from 0
-        self.assert_exactly_on(support.BT_CMD_COUNT - 1, "after upward wrap")
+        self.assert_exactly_on(last, "after upward wrap")
         s.chord(support.BUTTON_DOWN)            # wrap downward
         self.assert_exactly_on(0, "after downward wrap")
         s.chord(support.BUTTON_DOWN)
@@ -1480,11 +1495,14 @@ class EmulatedBattleCommandCursor(_Battle):
         """It occupies column 1 only; the labels start at column 2."""
         s = self.s
         s.enter_battle()
+        s.wait_for_a_turn()
         labels = ("ATTACK", "MAGIC", "SKILL", "DEFEND", "ITEM", "FLEE")
-        for i in range(support.BT_CMD_COUNT):
+        shown = self.shown()
+        for i in range(len(shown)):
             s.chord(support.BUTTON_DOWN)
-            row = support.BT_UI_ROW + 1 + ((i + 1) % support.BT_CMD_COUNT)
-            name = labels[(i + 1) % support.BT_CMD_COUNT]
+            nth = (i + 1) % len(shown)
+            row = support.BT_UI_ROW + 1 + nth
+            name = labels[shown[nth]]
             with self.subTest(row=row):
                 self.assertEqual(
                     s.nt_span(support.BT_CMD_COL + 1, row, len(name)),
@@ -3671,7 +3689,17 @@ class EmulatedMenuCategories(_Battle):
                 continue
             seen.add(char)
             for cat, label in ((0, "MAGIC"), (1, "SKILL")):
-                support.battle_open_category(s, cat)
+                # **026-G-R1 OMITS THE COMMAND ENTIRELY** when the character
+                # has no ability of the category, so there is no list to open
+                # -- and asserting an empty one here would contradict CV02.
+                # The absence itself is `EmulatedCommandVisibility`'s claim;
+                # what this still owns is that an OFFERED list is filtered.
+                if not support.battle_open_category(s, cat):
+                    self.assertEqual(
+                        self.authored(char, cat), [],
+                        f"character {char} is not offered {label} but the "
+                        f"compiler authored abilities for it")
+                    continue
                 rows = support.battle_menu_rows(s)
                 want = self.authored(char, cat)
                 # The cursor comes off FIRST: an empty category still renders
@@ -3701,9 +3729,17 @@ class EmulatedMenuCategories(_Battle):
             "fewer than two distinct characters owned a turn, so this "
             "compared one list rather than two")
 
-    def test_an_empty_category_offers_nothing_and_cancels(self):
-        """UI04 and UI07. A character with no ability of a category sees every
-        row blank, A selects nothing, and B returns to the commands."""
+    def test_an_empty_category_is_not_offered_at_all(self):
+        """UI04, **SUPERSEDED BY CV02/CV03 AND RETAINED AS THE STRICTER
+        CLAIM.** F6-UI-001 left the command present with an empty list; the
+        Executive judged that wrong and 026-G-R1 omits the command instead.
+        So what UI04 asked -- "A selects nothing, B returns" -- is no longer
+        reachable through that command, because the cursor cannot stop on it.
+
+        This asserts the replacement: the category's command is absent from
+        the column, the cursor cannot reach it, and the commands below it have
+        moved up. A build that went back to the empty list fails here.
+        """
         s = self.s
         for _ in range(10):
             s.wait_for_a_turn(limit=300)
@@ -3713,25 +3749,27 @@ class EmulatedMenuCategories(_Battle):
                 support.battle_answer_with_attack(s)
                 s.nes.run_frames(110)
                 continue
-            support.battle_open_category(s, empty[0])
-            rows = support.battle_menu_rows(s)
-            self.assertEqual(
-                [r for r in rows if r.strip().lstrip(">")], [],
-                f"an empty category rendered {rows}")
+            cmd = support.BT_CMD["MAGIC"] + empty[0]
+            shown = support.character_commands(char)
+            self.assertNotIn(
+                cmd, shown,
+                f"character {char} has no ability of category {empty[0]} and "
+                f"the command is still offered")
+            # the cursor cannot be walked onto it -- a full cycle and more
+            for _ in range(support.BT_CMD_COUNT + 2):
+                self.assertNotEqual(
+                    s.u8("bt_cmd"), cmd,
+                    f"the cursor reached command {cmd}, which this character "
+                    f"cannot choose")
+                s.chord(support.BUTTON_DOWN)
+            # and B from the command column is still harmless, which is the
+            # half of UI04 that survives
             before = s.u8("act_stage")
-            s.chord(support.BUTTON_A)
+            s.chord(support.BUTTON_B)
             s.nes.run_frames(10)
             self.assertEqual(
                 s.u8("act_stage"), before,
-                "A on an empty category committed an action")
-            self.assertEqual(
-                s.u8("bt_phase"), support.BT_PHASE["SUBMENU"],
-                "A on an empty category left the list")
-            s.chord(support.BUTTON_B)
-            s.nes.run_frames(20)
-            self.assertEqual(
-                s.u8("bt_phase"), support.BT_PHASE["MENU"],
-                "B did not return to the command column")
+                "B in the command column committed an action")
             return
         self.skipTest("no character with an empty category owned a turn")
 
@@ -3803,6 +3841,286 @@ class EmulatedMenuCategories(_Battle):
                 f"{s.u8('act_ability')}")
             return
         self.skipTest("no character with any ability owned a turn")
+
+
+class EmulatedCommandVisibility(_Battle):
+    """026-G-R1: the command column, read from the RENDERED nametable.
+
+    **THE COLUMN IS DRAWN FROM THE DIRTY CHAIN, NOT IN THE PRESS'S FRAME.**
+    `cb_sync_actor` asks for the redraw on the actor edge and `bt_update`
+    services at most one queued producer per frame -- the names, the message
+    and the column are three requests -- so a sample taken the instant a turn
+    is owned reads the PREVIOUS character's menu. The first run of this class
+    did exactly that and reported SKILL present for a character that has none.
+    Every read here settles the column first.
+
+    `HostCommandVisibility` qualifies the derivation and the both-empty case
+    the content cannot reach; this is the other half, and neither substitutes
+    for the other.
+    """
+
+    #: Each command's observable consequence, which is how CV05 is checked
+    #: without a second copy of `bt_command_chosen`'s dispatch living here.
+    SUBMENU_COMMANDS = (support.BT_CMD["MAGIC"], support.BT_CMD["SKILL"])
+
+    def setUp(self):
+        super().setUp()
+        self.s.enter_battle()
+        self.cmds, self.rowof, self.nxt, self.prv = support.command_tables()
+        self.labels = {0: "ATTACK", 1: "MAGIC", 2: "SKILL",
+                       3: "DEFEND", 4: "ITEM", 5: "FLEE"}
+
+    # ------------------------------------------------------------ helpers
+    def char(self):
+        return self.s.u8("pty_id", self.s.u8("act_actor"))
+
+    def settle_menu(self):
+        """Let the dirty chain write the command column, then read it.
+
+        The chain services one producer per frame; nudging the cursor and
+        putting it back requests the column directly, which is the cheapest
+        way to be sure the rows on screen belong to the CURRENT character.
+
+        **THE PHASE IS WAITED FOR FIRST, AND LEAVING THAT OUT COST A FALSE
+        FAILURE.** `bt_begin_anim` draws the column WITHOUT a cursor for §4.6,
+        and `wait_for_a_turn` returns on OWNERSHIP rather than on the phase --
+        so a nudge during playback moves nothing, the column keeps its
+        cursor-less form, and the clamp test reported the cursor on no row
+        while `bt_cmd` was perfectly correct.
+        """
+        s = self.s
+        for _ in range(240):
+            phase = s.u8("bt_phase")
+            if phase == support.BT_PHASE["MENU"]:
+                break
+            if phase in (support.BT_PHASE["SUBMENU"],
+                         support.BT_PHASE["TARGET"]):
+                s.chord(support.BUTTON_B)   # a selection left open
+                continue
+            s.nes.run_frames(1)
+        self.assertEqual(
+            s.u8("bt_phase"), support.BT_PHASE["MENU"],
+            "the command column is not on screen: the scene never returned "
+            "to the command phase")
+        before = s.u8("bt_cmd")
+        s.chord(support.BUTTON_DOWN)
+        s.nes.run_frames(6)
+        s.chord(support.BUTTON_UP)
+        s.nes.run_frames(6)
+        self.assertEqual(
+            s.u8("bt_cmd"), before,
+            "UP did not undo DOWN, so the cursor's two directions disagree")
+        return support.battle_menu_rows(s)
+
+    def rendered(self):
+        """-> the command NAMES the column shows, in row order."""
+        return [r.lstrip(">").strip() for r in self.settle_menu()]
+
+    def reach_characters(self, want=2, limit=12):
+        """-> {character: rendered rows}, over distinct acting characters."""
+        s, seen = self.s, {}
+        for _ in range(limit):
+            s.wait_for_a_turn(limit=300)
+            c = self.char()
+            if c not in seen:
+                seen[c] = self.rendered()
+                if len(seen) >= want:
+                    return seen
+            support.battle_answer_with_attack(s)
+            s.nes.run_frames(110)
+        return seen
+
+    # ------------------------------------------------------- CV01 -- CV03
+    def test_each_character_is_offered_only_the_commands_it_has(self):
+        """CV01, CV02 and CV03 together, against the COMPILED list.
+
+        The expectation is the emitted table, which `HostCommandVisibility`
+        independently re-derives from the authored category counts -- so a
+        wrong classification fails there and a wrong PRESENTATION fails here.
+        """
+        seen = self.reach_characters(want=2)
+        self.assertGreaterEqual(
+            len(seen), 2,
+            "fewer than two distinct characters owned a turn, so this "
+            "compared one menu rather than two")
+        omitted = 0
+        for char, rows in seen.items():
+            want = [self.labels[c] for c in support.character_commands(char)]
+            got = [r for r in rows if r]
+            with self.subTest(character=char):
+                self.assertEqual(
+                    got, want,
+                    f"character {char}'s command column rendered {got} and "
+                    f"the compiler authored {want}")
+                # **COMPACT: NO BLANK ROW ABOVE A FILLED ONE.** A column that
+                # left a hole where the omitted command was would still
+                # contain the right names.
+                filled = [bool(r) for r in rows]
+                self.assertEqual(
+                    filled, sorted(filled, reverse=True),
+                    f"character {char}'s column has a blank row above a "
+                    f"filled one: {rows}")
+            if len(want) < support.BT_CMD_COUNT:
+                omitted += 1
+        self.assertGreater(
+            omitted, 0,
+            "no character a turn reached is missing a category, so this run "
+            "did not exercise an omission at all -- revise the reachability "
+            "matrix rather than letting it go stale")
+
+    # --------------------------------------------------------------- CV05
+    def test_every_displayed_row_executes_the_command_it_shows(self):
+        """CV05. Each row is reached, confirmed to be the one the cursor
+        marks, and PRESSED -- and what happens is classified against the
+        command the row displays rather than against its position."""
+        s = self.s
+        s.wait_for_a_turn(limit=300)
+        char = self.char()
+        rows = self.rendered()
+        shown = support.character_commands(char)
+        self.assertTrue(shown, "the acting character has no commands at all")
+        for row, cmd in enumerate(shown):
+            with self.subTest(row=row, command=self.labels[cmd]):
+                self.assertTrue(
+                    support.battle_move_to_command(s, cmd),
+                    f"the cursor could not reach {self.labels[cmd]}")
+                # the RENDERED cursor must be on that row and nowhere else
+                marked = [i for i, r in enumerate(self.settle_menu())
+                          if r.startswith(">")]
+                self.assertEqual(
+                    marked, [row],
+                    f"{self.labels[cmd]} is row {row} of {rows} and the "
+                    f"cursor glyph is on row(s) {marked}")
+                if cmd not in self.SUBMENU_COMMANDS:
+                    continue            # pressing these commits a turn
+                s.chord(support.BUTTON_A)
+                s.nes.run_frames(8)
+                self.assertEqual(
+                    s.u8("bt_phase"), support.BT_PHASE["SUBMENU"],
+                    f"{self.labels[cmd]} did not open an ability list")
+                # and the list is that category's, which is F6-UI-001's
+                # claim reached through the COMPACTED column
+                cat = cmd - support.BT_CMD["MAGIC"]
+                first = support.ability_at_menu_position(char, (cat, 0))
+                self.assertNotEqual(
+                    first, support.AB_EMPTY,
+                    f"{self.labels[cmd]} is offered but its category is "
+                    f"empty, which is the defect this work removes")
+                s.chord(support.BUTTON_B)   # CV06: cancellation
+                s.nes.run_frames(8)
+                self.assertEqual(
+                    s.u8("bt_phase"), support.BT_PHASE["MENU"],
+                    "B did not return to the command column")
+                self.assertEqual(
+                    s.u8("bt_cmd"), cmd,
+                    "cancelling moved the cursor off the command it opened")
+
+    # --------------------------------------------------------------- CV06
+    def test_the_cursor_skips_an_omitted_command_in_both_directions(self):
+        """CV06's navigation half, against the compiled neighbour tables."""
+        s = self.s
+        s.wait_for_a_turn(limit=300)
+        char = self.char()
+        shown = support.character_commands(char)
+        if len(shown) == support.BT_CMD_COUNT:
+            self.skipTest(f"character {char} has every command, so there is "
+                          f"nothing for the cursor to skip")
+        support.battle_move_to_command(s, shown[0])
+        for _ in range(len(shown) + 1):
+            here = s.u8("bt_cmd")
+            s.chord(support.BUTTON_DOWN)
+            s.nes.run_frames(4)
+            self.assertEqual(
+                s.u8("bt_cmd"), self.nxt[char][here],
+                f"DOWN from {self.labels[here]} reached "
+                f"{self.labels.get(s.u8('bt_cmd'), '?')}")
+            self.assertIn(
+                s.u8("bt_cmd"), shown,
+                "the cursor stepped onto a command this character cannot "
+                "choose")
+        for _ in range(len(shown) + 1):
+            here = s.u8("bt_cmd")
+            s.chord(support.BUTTON_UP)
+            s.nes.run_frames(4)
+            self.assertEqual(s.u8("bt_cmd"), self.prv[char][here])
+            self.assertIn(s.u8("bt_cmd"), shown)
+
+    def test_the_cursor_is_clamped_when_the_new_character_lacks_its_command(
+            self):
+        """CV06's transition half, and the reason the clamp is mandatory.
+
+        The cursor is deliberately NOT reset between actors -- established
+        behaviour three harnesses depend on -- so it can be left standing on a
+        command the incoming character does not have. `cb_sync_actor` clamps
+        it onto ATTACK, and ONLY then: a character that can still choose the
+        command keeps it.
+        """
+        s = self.s
+        for _ in range(12):
+            s.wait_for_a_turn(limit=300)
+            char = self.char()
+            shown = support.character_commands(char)
+            missing = [c for c in range(support.BT_CMD_COUNT)
+                       if c not in shown]
+            if not missing or len(shown) < 2:
+                support.battle_answer_with_attack(s)
+                s.nes.run_frames(110)
+                continue
+            # park the cursor somewhere this character CAN use, answer the
+            # turn, and see where the next character finds it
+            park = shown[-1]
+            self.assertTrue(support.battle_move_to_command(s, park))
+            before = s.u8("bt_cmd")
+            support.battle_answer_with_attack(s)
+            s.nes.run_frames(150)
+            s.wait_for_a_turn(limit=300)
+            nxt_char = self.char()
+            now = s.u8("bt_cmd")
+            self.assertIn(
+                now, support.character_commands(nxt_char),
+                f"character {nxt_char} owns the turn with the cursor on "
+                f"{self.labels.get(now, '?')}, which it cannot choose "
+                f"(it came from character {char} on "
+                f"{self.labels.get(before, '?')})")
+            # and the rendered cursor is on exactly one row
+            marked = [i for i, r in enumerate(self.settle_menu())
+                      if r.startswith(">")]
+            self.assertEqual(
+                len(marked), 1,
+                f"the cursor glyph is on row(s) {marked} after the actor "
+                f"changed")
+            return
+        self.skipTest("no character with an omitted command owned a turn")
+
+    # --------------------------------------------------------------- CV07
+    def test_an_unaffordable_ability_does_not_remove_its_category(self):
+        """CV07. Visibility is decided by the asset compiler from what the
+        character HAS, and affordability is decided per cast at run time -- so
+        draining the pool must change the menu not at all. A category that
+        vanished when its spells became unaffordable would hide the reason the
+        player cannot cast."""
+        s = self.s
+        for _ in range(10):
+            s.wait_for_a_turn(limit=300)
+            char = self.char()
+            if support.BT_CMD["MAGIC"] not in support.character_commands(char):
+                support.battle_answer_with_attack(s)
+                s.nes.run_frames(110)
+                continue
+            before = self.rendered()
+            actor = s.u8("act_actor")
+            s.nes.cpu_write(s.addr("cb_mp_lo") + actor, 0)
+            s.nes.cpu_write(s.addr("cb_mp_hi") + actor, 0)
+            s.nes.run_frames(4)
+            self.assertEqual(
+                self.rendered(), before,
+                "the command column changed when the acting character's MP "
+                "was spent")
+            self.assertTrue(
+                support.battle_move_to_command(s, support.BT_CMD["MAGIC"]),
+                "MAGIC became unreachable once its spells were unaffordable")
+            return
+        self.skipTest("no character carrying magic owned a turn")
 
 
 class EmulatedResonanceOccupancy(_Battle):
