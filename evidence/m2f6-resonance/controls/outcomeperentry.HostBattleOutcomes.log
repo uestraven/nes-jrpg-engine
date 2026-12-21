@@ -1,0 +1,22 @@
+test_a_defeat_writes_no_persistent_party_state (test_host_world.HostBattleOutcomes.test_a_defeat_writes_no_persistent_party_state)
+027-D's retention boundary: the final combat state is RETAINED for ... ok
+test_defeat_is_tested_before_victory (test_host_world.HostBattleOutcomes.test_defeat_is_tested_before_victory)
+**THE ORDER IS THE PRECEDENCE.** Where both sides are exhausted the ... ok
+test_every_enemy_authors_an_experience_reward (test_host_world.HostBattleOutcomes.test_every_enemy_authors_an_experience_reward) ... ok
+test_four_of_the_largest_rewards_fit_the_published_total (test_host_world.HostBattleOutcomes.test_four_of_the_largest_rewards_fit_the_published_total)
+`cb_reward_lo`/`cb_reward_hi` is 16-bit for this reason, and the ... ok
+test_the_clamp_binds_at_both_ends (test_host_world.HostBattleOutcomes.test_the_clamp_binds_at_both_ends)
+Five and ninety, so no encounter is a certain escape and none is ... ok
+test_the_escape_restriction_is_a_boolean_and_a_typo_is_refused (test_host_world.HostBattleOutcomes.test_the_escape_restriction_is_a_boolean_and_a_typo_is_refused)
+A misspelt key would read as false and silently make a designated ... ok
+test_the_formula_floors_toward_negative_infinity (test_host_world.HostBattleOutcomes.test_the_formula_floors_toward_negative_infinity)
+**AN ARITHMETIC SHIFT, NOT A LOGICAL ONE.** `lsr` would shift a zero ... ok
+test_the_runtime_implements_the_approved_arithmetic (test_host_world.HostBattleOutcomes.test_the_runtime_implements_the_approved_arithmetic)
+The source, so a future edit cannot quietly replace the arithmetic ... ok
+test_the_terminal_evaluation_has_exactly_one_reachable_hook (test_host_world.HostBattleOutcomes.test_the_terminal_evaluation_has_exactly_one_reachable_hook)
+**027-B's DISPOSITION, AND THE TRACE DECIDED IT.** The publication ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.056s
+
+OK

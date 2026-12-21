@@ -355,6 +355,71 @@ def resonance():
     return gw.parse_resonance(RESOURCES / "battle" / "resonance.marks")
 
 
+class GameHostBattleOutcomes(unittest.TestCase):
+    """027: the authored outcome content in the SHIPPED game.
+
+    The engine's tables are the wrong answer here -- the game tree authors its
+    own roster, and EN001-B replaced the placeholder GRUB with the Thorn Hare.
+    """
+
+    GEN = BUILD / "generated-game"
+
+    def test_every_celestina_enemy_authors_an_experience_reward(self):
+        xp = support.enemy_experience(self.GEN)
+        b = json.loads((RESOURCES / "battle" / "battle.json").read_text())
+        self.assertEqual(
+            len(xp), len(b["enemies"]),
+            "the reward table and the authored enemies disagree in length")
+        for i, e in enumerate(b["enemies"]):
+            with self.subTest(enemy=e["name"]):
+                self.assertEqual(xp[i], e["combat"]["experience"])
+                self.assertGreater(xp[i], 0)
+
+    def test_no_shipped_formation_forbids_escape(self):
+        """**A CONTENT STATEMENT, NOT A CAPABILITY ONE.** 027-B requires the
+        restriction be SUPPORTED; whether any encounter uses it is authored
+        content, and none does. `HostBattleOutcomes` drives the refusal at the
+        compiler, which is where CV04's precedent put an unreachable case."""
+        self.assertEqual(
+            set(support.formation_noflee(self.GEN)), {0},
+            "a Celestina formation forbids escape; the playtest instructions "
+            "must say which, because a refused FLEE costs a turn")
+
+
+class GameEmulatedBattleOutcomes(unittest.TestCase):
+    """027-F: a complete battle lifecycle in the PRODUCTION GAME ROM."""
+
+    def setUp(self):
+        self.s = GameSession()
+        self.s.nes.run_frames(40)
+        self.s.enter_battle()
+
+    def test_the_game_battle_concludes_announces_and_returns(self):
+        s = self.s
+        seen = support.battle_drive_to_victory(s)
+        self.assertEqual(
+            s.u8("cb_outcome"), support.CB_OUT["VICTORY"],
+            f"the Celestina battle did not conclude: {sorted(seen)}")
+        self.assertTrue(
+            [l for l in seen if l.startswith("VICTORY")],
+            f"VICTORY was never rendered: {sorted(seen)}")
+        reward = s.u8("cb_reward_lo") + 256 * s.u8("cb_reward_hi")
+        form = s.u8("bt_sel") >> 4
+        xp = support.enemy_experience(BUILD / "generated-game")
+        roster = support.formation_roster(form)
+        want = sum(xp[d] for d in roster if d != support.CB_EMPTY)
+        self.assertEqual(
+            reward, want,
+            f"formation {form} is worth {want} and the game published "
+            f"{reward}")
+        for _ in range(600):
+            s.nes.run_frames(1)
+            if s.u8("bt_phase") == 0:
+                break
+        self.assertEqual(s.u8("bt_phase"), 0,
+                         "the Celestina battle never released the scene")
+
+
 class GameHostCommandVisibility(unittest.TestCase):
     """026-G-R1 in the SHIPPED CONTENT: which Celestina characters are offered
     which commands, and the fact that the feature is reachable by playing.

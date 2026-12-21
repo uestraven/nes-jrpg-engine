@@ -1,0 +1,7 @@
+test_the_reward_is_the_authored_sum_and_is_calculated_once (test_emulated_battle.EmulatedBattleOutcomes.test_the_reward_is_the_authored_sum_and_is_calculated_once)
+027-D. The total is the authored experience of the enemies that ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 16.690s
+
+OK

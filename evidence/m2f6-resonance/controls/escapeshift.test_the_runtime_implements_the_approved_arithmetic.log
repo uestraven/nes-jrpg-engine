@@ -1,0 +1,21 @@
+test_the_runtime_implements_the_approved_arithmetic (test_host_world.HostBattleOutcomes.test_the_runtime_implements_the_approved_arithmetic)
+The source, so a future edit cannot quietly replace the arithmetic ... FAIL
+
+======================================================================
+FAIL: test_the_runtime_implements_the_approved_arithmetic (test_host_world.HostBattleOutcomes.test_the_runtime_implements_the_approved_arithmetic)
+The source, so a future edit cannot quietly replace the arithmetic
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-escapeshift-451/tests/test_host_world.py", line 7133, in test_the_runtime_implements_the_approved_arithmetic
+    self.assertIn("cmp #$80", code,
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+                  "the halving is not an ARITHMETIC shift: the sign is "
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  "never copied into the carry")
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'cmp #$80' not found in '.proc cb_escape\n        \n        \n        \n        \n        jsr cb_form_index\n        lda bt_form_noflee, y\n        bne refuse\n\n        \n        lda #0\n        sta cmb_a + 0\n        ldx #CB_ENEMY_BASE + CB_ENEMY_MAX - 1\nfastest:\n        lda cb_flags, x\n        and #(CB_F_LIVE | CB_F_ALIVE)\n        cmp #(CB_F_LIVE | CB_F_ALIVE)\n        bne f_next\n        lda cb_eagi, x\n        cmp cmb_a + 0\n        bcc f_next\n        sta cmb_a + 0\nf_next: dex\n        cpx #CB_ENEMY_BASE - 1\n        bne fastest\n\n        \n        ldx act_actor\n        lda cb_eagi, x\n        sec\n        sbc cmb_a + 0\n        lsr a                   \n                                \n        bmi slower\n\n        clc                     \n        adc #50\n        jmp luck\nslower:\n        \n        \n        \n        \n        \n        \n        \n        clc\n        adc #50\n        bcs luck                \n        lda #0                  \nluck:\n        sta cmb_a + 1\n        ldx act_actor           \n        lda cb_elck, x\n        lsr a\n        lsr a\n        lsr a                   \n        clc\n        adc cmb_a + 1\n\n        \n        cmp #91\n        bcc not_high\n        lda #90\nnot_high:\n        cmp #5\n        bcs have\n        lda #5\nhave:   sta cmb_a + 1\n\n        \n        lda #100\n        jsr range_reject\n        bcc refuse              \n        inc rng_calls\n        cmp cmb_a + 1\n        bcs refuse              \n        sec\n        rts\nrefuse: clc\n        rts' : the halving is not an ARITHMETIC shift: the sign is never copied into the carry
+
+----------------------------------------------------------------------
+Ran 1 test in 0.024s
+
+FAILED (failures=1)

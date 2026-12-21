@@ -1,0 +1,7 @@
+test_a_successful_escape_ends_the_battle_and_earns_nothing (test_emulated_battle.EmulatedBattleOutcomes.test_a_successful_escape_ends_the_battle_and_earns_nothing)
+027-B escape. It terminates combat WITHOUT victory rewards. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 2.477s
+
+OK
