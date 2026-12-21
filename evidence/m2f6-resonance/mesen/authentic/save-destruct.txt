@@ -1,0 +1,11 @@
+-- save phase: destruct --
+PASS entered the save memory screen
+INFO destruct_before: slot A VALID seq 1, slot B NO RECORD seq 0, wp 0, scan 0
+PASS SELECT+START opened the destructive-test confirmation
+INFO screenshot save-confirm-page: 1389 bytes PNG
+PASS A confirmed the destructive test
+INFO after the destructive test: action=4 scan=1
+PASS the ROM reports it erased all of save memory (got 4, want 4)
+PASS both slots are gone after the erase (A NO RECORD, B NO RECORD)
+INFO screenshot save-after-destruct: 2499 bytes PNG
+PASS returned to the menu before exit

@@ -1,0 +1,49 @@
+test_a_random_target_ability_strikes_the_opposing_side (test_emulated_enemy_ai.EmulatedRngClobberCorrections.test_a_random_target_ability_strikes_the_opposing_side)
+**AN ENEMY'S `random` ABILITY STRUCK ANOTHER ENEMY.** `tseq_build`'s ... FAIL
+
+======================================================================
+FAIL: test_a_random_target_ability_strikes_the_opposing_side (test_emulated_enemy_ai.EmulatedRngClobberCorrections.test_a_random_target_ability_strikes_the_opposing_side)
+**AN ENEMY'S `random` ABILITY STRUCK ANOTHER ENEMY.** `tseq_build`'s
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-randomside-9861/tests/test_emulated_enemy_ai.py", line 652, in test_a_random_target_ability_strikes_the_opposing_side
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        bad, [],
+        ^^^^^^^^
+        f"an enemy's `random` ability resolved against its OWN SIDE: "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"{bad}. `tseq_side_base` read a party actor out of a clobbered X")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [(6, 10, (4,)), (5, 10, (7,)), (5, 10, (6,[253 chars]5,))] != []
+
+First list contains 20 additional elements.
+First extra element 0:
+(6, 10, (4,))
+
++ []
+- [(6, 10, (4,)),
+-  (5, 10, (7,)),
+-  (5, 10, (6,)),
+-  (7, 10, (4,)),
+-  (5, 10, (7,)),
+-  (4, 10, (4,)),
+-  (4, 10, (4,)),
+-  (7, 10, (4,)),
+-  (7, 10, (4,)),
+-  (5, 10, (6,)),
+-  (4, 10, (7,)),
+-  (4, 10, (5,)),
+-  (4, 10, (4,)),
+-  (5, 10, (4,)),
+-  (6, 10, (4,)),
+-  (5, 10, (8,)),
+-  (6, 10, (5,)),
+-  (6, 10, (6,)),
+-  (6, 10, (6,)),
+-  (5, 10, (5,))] : an enemy's `random` ability resolved against its OWN SIDE: [(6, 10, (4,)), (5, 10, (7,)), (5, 10, (6,)), (7, 10, (4,)), (5, 10, (7,)), (4, 10, (4,)), (4, 10, (4,)), (7, 10, (4,)), (7, 10, (4,)), (5, 10, (6,)), (4, 10, (7,)), (4, 10, (5,)), (4, 10, (4,)), (5, 10, (4,)), (6, 10, (4,)), (5, 10, (8,)), (6, 10, (5,)), (6, 10, (6,)), (6, 10, (6,)), (5, 10, (5,))]. `tseq_side_base` read a party actor out of a clobbered X
+
+----------------------------------------------------------------------
+Ran 1 test in 788.381s
+
+FAILED (failures=1)

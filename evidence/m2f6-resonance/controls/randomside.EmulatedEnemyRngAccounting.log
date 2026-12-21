@@ -1,0 +1,9 @@
+test_presentation_does_not_advance_gameplay_rng (test_emulated_enemy_ai.EmulatedEnemyRngAccounting.test_presentation_does_not_advance_gameplay_rng)
+§5.4's prohibition, checked where it could now break: the enemy ... ok
+test_the_target_draw_is_counted_as_one_logical_sample (test_emulated_enemy_ai.EmulatedEnemyRngAccounting.test_the_target_draw_is_counted_as_one_logical_sample)
+A rejected draw and an exhausted budget both count zero, which is ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 53.089s
+
+OK

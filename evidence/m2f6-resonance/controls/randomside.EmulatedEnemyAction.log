@@ -1,0 +1,11 @@
+test_an_enemy_publishes_a_request_through_the_shared_lifecycle (test_emulated_enemy_ai.EmulatedEnemyAction.test_an_enemy_publishes_a_request_through_the_shared_lifecycle)
+PC01. The SAME three fields a player command publishes. ... ok
+test_every_enemy_action_lands_or_misses_correctly (test_emulated_enemy_ai.EmulatedEnemyAction.test_every_enemy_action_lands_or_misses_correctly)
+PC02, PC03, PC04 and PC09, as ONE census over many actions. ... ok
+test_the_enemy_target_is_a_living_party_member (test_emulated_enemy_ai.EmulatedEnemyAction.test_the_enemy_target_is_a_living_party_member)
+PC01 and §5.3. The eligibility the resolver would otherwise refuse. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 312.850s
+
+OK

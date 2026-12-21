@@ -99,3 +99,22 @@ judged too harsh for the first encounter.
 5. **Ice marks are reachable but their reactor is not in the shipped party.**
    FROST applies an ice mark and FLURRY reacts to it; FLURRY is on no
    character's authored list in the Celestina roster.
+
+---
+
+## The captures in this directory
+
+Nine frames the emulator rendered **while the qualification items were
+passing**, from `game/celestina-demo/evidence-026f/mesen/authentic/`. Each is
+attributed by the `rom_sha256` its own run recorded, not by its timestamp:
+`make validate` performs a complete second build, so a mtime comparison drops
+captures that are perfectly valid for the ROM.
+
+They are the composed battle scenes and the ability interface. **None of them
+shows a Resonance sigil**, and that is honest rather than an omission: the
+authentic Mesen items drive the inherited battle checks, and a mark requires a
+successful application the item does not force. The sigil's appearance is
+qualified by `EmulatedResonanceOccupancy` and
+`test_an_injected_mark_renders_its_own_elements_sigil`, which read OAM
+directly, and by the compile-time placement proof — §6 of
+`docs/milestones/M2F6_QUALIFICATION.md`.

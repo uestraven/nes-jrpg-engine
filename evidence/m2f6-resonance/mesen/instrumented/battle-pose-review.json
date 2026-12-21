@@ -1,0 +1,129 @@
+{
+  "script": "review_battle_poses.lua",
+  "declared_mode": "instrumented",
+  "reported_mode": "instrumented",
+  "args": [
+    "slot=0"
+  ],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 1.0,
+  "timeouts": {
+    "mesen_seconds": 900,
+    "shell_seconds": 960,
+    "subprocess_seconds": 1080
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
+  "rom_name": "jrpg-engine-demo",
+  "symbol_profile": "world",
+  "rom_sha256": "f2b870f78e854d11a055378a73dd2887c986e9cca2db326bd19b3046f8ef490c",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, instrumented execution",
+  "meta": {
+    "mode": "instrumented",
+    "frame_budget": "9000",
+    "poses_displayed": "10",
+    "unreachable_poses_displayed": "4",
+    "mode_final": "instrumented",
+    "mutating_calls": "42",
+    "frames": "109",
+    "checks": "44",
+    "failures": "0"
+  },
+  "report_lines": [
+    "PASS the battle scene was entered by SELECT + A",
+    "INFO instrumented from here: bt_pose is written directly so that poses with no runtime writer can be displayed through the existing renderer. CH002-C section 9. This is RENDERER evidence and must not be read as gameplay.",
+    "PASS pose 0 (idle_a): the renderer placed tiles 6-11 in palette 0, unflipped (either idle base is accepted: the engine's own breather rewrites these two every frame) (t6@(176,31)a00 t7@(184,31)a00 t8@(176,39)a00 t9@(184,39)a00 t10@(176,47)a00 t11@(184,47)a00)",
+    "PASS pose 0 (idle_a): the six tiles form one 16x24 block at (176,31)",
+    "INFO screenshot pose-0-idle_a: 3684 bytes PNG",
+    "POSE 0 idle_a   tiles 0-5  gameplay-reachable  t6@(176,31)a00 t7@(184,31)a00 t8@(176,39)a00 t9@(184,39)a00 t10@(176,47)a00 t11@(184,47)a00",
+    "PASS pose 1 (idle_b): the renderer placed tiles 6-11 in palette 0, unflipped (either idle base is accepted: the engine's own breather rewrites these two every frame) (t6@(176,31)a00 t7@(184,31)a00 t8@(176,39)a00 t9@(184,39)a00 t10@(176,47)a00 t11@(184,47)a00)",
+    "PASS pose 1 (idle_b): the six tiles form one 16x24 block at (176,31)",
+    "INFO screenshot pose-1-idle_b: 3684 bytes PNG",
+    "POSE 1 idle_b   tiles 6-11  gameplay-reachable  t6@(176,31)a00 t7@(184,31)a00 t8@(176,39)a00 t9@(184,39)a00 t10@(176,47)a00 t11@(184,47)a00",
+    "PASS pose 2 (walk): the renderer placed tiles 12-17 in palette 0, unflipped (t12@(176,31)a00 t13@(184,31)a00 t14@(176,39)a00 t15@(184,39)a00 t16@(176,47)a00 t17@(184,47)a00)",
+    "PASS pose 2 (walk): the six tiles form one 16x24 block at (176,31)",
+    "INFO screenshot pose-2-walk: 3684 bytes PNG",
+    "POSE 2 walk     tiles 12-17  gameplay-reachable  t12@(176,31)a00 t13@(184,31)a00 t14@(176,39)a00 t15@(184,39)a00 t16@(176,47)a00 t17@(184,47)a00",
+    "PASS pose 3 (attack): the renderer placed tiles 18-23 in palette 0, unflipped (t18@(176,31)a00 t19@(184,31)a00 t20@(176,39)a00 t21@(184,39)a00 t22@(176,47)a00 t23@(184,47)a00)",
+    "PASS pose 3 (attack): the six tiles form one 16x24 block at (176,31)",
+    "INFO screenshot pose-3-attack: 3692 bytes PNG",
+    "POSE 3 attack   tiles 18-23  gameplay-reachable  t18@(176,31)a00 t19@(184,31)a00 t20@(176,39)a00 t21@(184,39)a00 t22@(176,47)a00 t23@(184,47)a00",
+    "PASS pose 4 (cast): the renderer placed tiles 24-29 in palette 0, unflipped (t24@(176,31)a00 t25@(184,31)a00 t26@(176,39)a00 t27@(184,39)a00 t28@(176,47)a00 t29@(184,47)a00)",
+    "PASS pose 4 (cast): the six tiles form one 16x24 block at (176,31)",
+    "INFO screenshot pose-4-cast: 3694 bytes PNG",
+    "POSE 4 cast     tiles 24-29  gameplay-reachable  t24@(176,31)a00 t25@(184,31)a00 t26@(176,39)a00 t27@(184,39)a00 t28@(176,47)a00 t29@(184,47)a00",
+    "PASS pose 5 (defend): the renderer placed tiles 30-35 in palette 0, unflipped (t30@(176,31)a00 t31@(184,31)a00 t32@(176,39)a00 t33@(184,39)a00 t34@(176,47)a00 t35@(184,47)a00)",
+    "PASS pose 5 (defend): the six tiles form one 16x24 block at (176,31)",
+    "INFO screenshot pose-5-defend: 3696 bytes PNG",
+    "POSE 5 defend   tiles 30-35  gameplay-reachable  t30@(176,31)a00 t31@(184,31)a00 t32@(176,39)a00 t33@(184,39)a00 t34@(176,47)a00 t35@(184,47)a00",
+    "PASS pose 6 (hurt): the renderer placed tiles 36-41 in palette 0, unflipped (t36@(176,31)a00 t37@(184,31)a00 t38@(176,39)a00 t39@(184,39)a00 t40@(176,47)a00 t41@(184,47)a00)",
+    "PASS pose 6 (hurt): the six tiles form one 16x24 block at (176,31)",
+    "INFO screenshot pose-6-hurt: 3665 bytes PNG",
+    "POSE 6 hurt     tiles 36-41  PRODUCER PRESENT, NO LIFECYCLE  t36@(176,31)a00 t37@(184,31)a00 t38@(176,39)a00 t39@(184,39)a00 t40@(176,47)a00 t41@(184,47)a00",
+    "PASS pose 7 (weak): the renderer placed tiles 42-47 in palette 0, unflipped (t42@(176,31)a00 t43@(184,31)a00 t44@(176,39)a00 t45@(184,39)a00 t46@(176,47)a00 t47@(184,47)a00)",
+    "PASS pose 7 (weak): the six tiles form one 16x24 block at (176,31)",
+    "INFO screenshot pose-7-weak: 3694 bytes PNG",
+    "POSE 7 weak     tiles 42-47  PRODUCER PRESENT, NO LIFECYCLE  t42@(176,31)a00 t43@(184,31)a00 t44@(176,39)a00 t45@(184,39)a00 t46@(176,47)a00 t47@(184,47)a00",
+    "PASS pose 8 (ko): the renderer placed tiles 48-53 in palette 0, unflipped (t48@(176,31)a00 t49@(184,31)a00 t50@(176,39)a00 t51@(184,39)a00 t52@(176,47)a00 t53@(184,47)a00)",
+    "PASS pose 8 (ko): the six tiles form one 16x24 block at (176,31)",
+    "INFO screenshot pose-8-ko: 3677 bytes PNG",
+    "POSE 8 ko       tiles 48-53  PRODUCER PRESENT, NO LIFECYCLE  t48@(176,31)a00 t49@(184,31)a00 t50@(176,39)a00 t51@(184,39)a00 t52@(176,47)a00 t53@(184,47)a00",
+    "PASS pose 9 (victory): the renderer placed tiles 54-59 in palette 0, unflipped (t54@(176,31)a00 t55@(184,31)a00 t56@(176,39)a00 t57@(184,39)a00 t58@(176,47)a00 t59@(184,47)a00)",
+    "PASS pose 9 (victory): the six tiles form one 16x24 block at (176,31)",
+    "INFO screenshot pose-9-victory: 3630 bytes PNG",
+    "POSE 9 victory  tiles 54-59  NO PRODUCER, BY DECISION  t54@(176,31)a00 t55@(184,31)a00 t56@(176,39)a00 t57@(184,39)a00 t58@(176,47)a00 t59@(184,47)a00",
+    "PASS all 10 poses were displayed and captured (got 10, want 10)",
+    "PASS the four poses no gameplay path can reach were displayed through the existing renderer. hurt, weak and ko have REAL producers, driven here by injecting the combat state they derive from, and nothing in the engine damages a party member. victory has NO producer by ratified decision: BPI-001-R2 removed the enemy-liveness trigger and deferred activation to an authoritative battle outcome, so it is driven by an explicit write -- which HOLDS, and holding is the retained renderer support. THIS IS RENDERER EVIDENCE AND NOT GAMEPLAY. (got 4, want 4)"
+  ],
+  "checks": 23,
+  "failures": [],
+  "blobs": {
+    "pose-0-idle_a": {
+      "bytes": 3684,
+      "crc32": "75BB8718"
+    },
+    "pose-1-idle_b": {
+      "bytes": 3684,
+      "crc32": "75BB8718"
+    },
+    "pose-2-walk": {
+      "bytes": 3684,
+      "crc32": "75BB8718"
+    },
+    "pose-3-attack": {
+      "bytes": 3692,
+      "crc32": "C176730D"
+    },
+    "pose-4-cast": {
+      "bytes": 3694,
+      "crc32": "AF2DE1BC"
+    },
+    "pose-5-defend": {
+      "bytes": 3696,
+      "crc32": "00CFBC86"
+    },
+    "pose-6-hurt": {
+      "bytes": 3665,
+      "crc32": "14C1DB8C"
+    },
+    "pose-7-weak": {
+      "bytes": 3694,
+      "crc32": "EE3EB884"
+    },
+    "pose-8-ko": {
+      "bytes": 3677,
+      "crc32": "67935830"
+    },
+    "pose-9-victory": {
+      "bytes": 3630,
+      "crc32": "A5215A74"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": null,
+  "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47",
+  "sram_channel": null
+}

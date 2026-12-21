@@ -37,20 +37,28 @@ import run_resolver_controls as _rc                 # noqa: E402
 from run_overlay_controls import Check              # noqa: E402,F401
 
 
+#: **THE HELPERS BUILD `Check` OBJECTS, NOT TUPLES.** The borrowed loop reads
+#: `c.kind`, `c.spec` and the module pattern off them; a plain tuple raised
+#: `'tuple' object has no attribute 'spec'` on the first control, which is the
+#: price of reusing a loop without reading what it expects. Reported as a
+#: crash rather than as a verdict, which is exactly the failure mode the shared
+#: loop exists to avoid -- so the lesson applies to the adapter too.
 def unit(name):
-    return ("test_emulated_enemy_ai", name)
+    """A selection from the enemy-AI suite, which owns the X-clobber oracles."""
+    return Check("unit", name, "test_emulated_enemy_ai.py")
 
 
 def battle(name):
-    return ("test_emulated_battle", name)
+    """A selection from the battle suite, which owns the Resonance rules."""
+    return Check("unit", name, "test_emulated_battle.py")
 
 
 def host(name):
-    return ("test_host_world", name)
+    return Check("unit", name, "test_host_world.py")
 
 
 def resolver(name):
-    return ("test_emulated_resolver", name)
+    return Check("unit", name, "test_emulated_resolver.py")
 
 
 #: name -> (patch, make target, must-FAIL selections, must-PASS selections)

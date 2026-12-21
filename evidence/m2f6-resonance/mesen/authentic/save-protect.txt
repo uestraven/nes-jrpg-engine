@@ -1,0 +1,13 @@
+-- save phase: protect --
+PASS entered the save memory screen
+INFO protect_before: slot A VALID seq 1, slot B NO RECORD seq 0, wp 0, scan 0
+PASS the write-protect probe produced a verdict
+INFO WRITE_PROTECT=0 (the mapper blocked the protected write)
+INFO mmc3_ram_prot shadow = $C0
+PASS the ROM leaves PRG RAM enabled and write-protected ($A001 = $C0) (got 192, want 192)
+PASS SELECT runs the safe bit scan
+PASS the ROM reports it ran a bit scan (got 2, want 2)
+PASS every byte of $6040-$7FFF held both test patterns (got 1, want 1)
+PASS the bit scan left the existing record intact
+INFO screenshot save-bit-scan: 2444 bytes PNG
+PASS returned to the menu before exit

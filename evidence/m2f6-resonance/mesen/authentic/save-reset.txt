@@ -1,0 +1,12 @@
+-- save phase: reset --
+PASS booted into the menu (got 0, want 0)
+INFO issuing a console reset at frame 151
+PASS booted back into the menu after the reset (got 0, want 0)
+PASS the menu is drawn after the reset
+PASS entered the save memory screen
+PASS opened the save screen after the reset
+INFO after_reset: slot A VALID seq 1, slot B NO RECORD seq 0, wp 0, scan 0
+PASS the record is still VALID after a reset
+PASS the sequence number survived the reset (got 1, want 1)
+INFO screenshot save-after-reset: 2463 bytes PNG
+PASS returned to the menu before exit

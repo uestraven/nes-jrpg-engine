@@ -1,0 +1,57 @@
+{
+  "script": "qualify_world_tear.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 5.9,
+  "timeouts": {
+    "mesen_seconds": 1800,
+    "shell_seconds": 1860,
+    "subprocess_seconds": 1980
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
+  "rom_name": "jrpg-engine-demo",
+  "symbol_profile": "world",
+  "rom_sha256": "f2b870f78e854d11a055378a73dd2887c986e9cca2db326bd19b3046f8ef490c",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "200000",
+    "subject": "animated water: spatial frame consistency (tearing)",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "1425",
+    "checks": "11",
+    "failures": "0"
+  },
+  "report_lines": [
+    "PASS tear: reached the overworld (got 1, want 1)",
+    "PASS tear: horizontal camera clamped (got 256, want 256)",
+    "PASS tear: vertical camera clamped (got 0, want 0)",
+    "PASS tear: the region's left column should be world metatile column 16, the river (got 16, want 16)",
+    "PASS tear: the region should start at world metatile row 2 (got 2, want 2)",
+    "PASS tear: the player sprite is at (240,0), inside the water region -- the region or the route must move",
+    "PASS tear: captured 3 distinct settled pattern(s); the authored artwork has 3 (got 3, want 3)",
+    "tear: 64 of 64 frames matched exactly one settled pattern",
+    "PASS tear: 0 frame(s) of a full animation cycle did NOT match exactly one settled pattern. Such a frame contains a MIXTURE of two animation states -- the bank-data write landed part way down the picture instead of in vertical blank.  (got 0, want 0)",
+    "INFO screenshot tear-settled: 2703 bytes PNG",
+    "PASS tear: no frame deadline was missed (got 0, want 0)"
+  ],
+  "checks": 9,
+  "failures": [],
+  "blobs": {
+    "tear-settled": {
+      "bytes": 2703,
+      "crc32": "2078B1E6"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": null,
+  "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47",
+  "sram_channel": null
+}
