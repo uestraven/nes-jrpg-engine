@@ -4267,13 +4267,22 @@ class EmulatedBattleOutcomes(_Battle):
                 s.nes.cpu_write(s.addr("cb_hp_hi") + i, 0x18)
         lines = set()
         outcome, wrote, reward = 0, None, None
-        # **THE LOOP IS THE MEASURED TRACE's, NOT A VARIATION ON IT.** Three
-        # earlier shapes reported `cb_outcome` 0 with `DEFEATED` on the line --
-        # a working defeat path failing because the drive was wrong, not the
-        # engine. What works: set the HP once, answer every owned turn, and
-        # run a fixed window after each. An enemy-owned turn raises from
-        # `wait_for_a_turn`, which is expected and is simply waited through.
-        for _ in range(16):
+
+        def party_alive():
+            return sum(1 for i in range(support.PTY_MAX)
+                       if s.u8("cb_flags", i) & support.CB_F_ALIVE)
+
+        # **ANSWER TURNS UNTIL THE PARTY IS WIPED, THEN STOP ANSWERING AND
+        # RUN.** `tools/trace_defeat.py` establishes the sequence: the killing
+        # enemy action plays for its 48 frames, the phase returns to MENU with
+        # the reading hold re-armed, and the defeat is published at trace frame
+        # 95 -- stage 5, ST_ACTIVE, which is why the per-frame `sched_only`
+        # evaluation is the one that fires. Three earlier versions of this
+        # oracle stopped driving at the wipe and never ran those ninety-five
+        # frames, reporting a working engine as broken.
+        for _ in range(24):
+            if party_alive() == 0 or s.u8("cb_outcome"):
+                break
             try:
                 s.wait_for_a_turn(limit=200)
                 support.battle_answer_with_attack(s)
@@ -4284,22 +4293,30 @@ class EmulatedBattleOutcomes(_Battle):
                 m = support.battle_message_line(s)
                 if m:
                     lines.add(m)
-                # **CAPTURED THE INSTANT IT APPEARS, BECAUSE THE SCENE LEAVES
-                # AND TAKES THE OVERLAY WITH IT.** A concluded battle returns
-                # to exploration and `load_scene` reclaims these bytes; read a
-                # moment too late and `cb_outcome` is attribute data. Measured:
-                # phase 0 with the party HP reading 170 and 2048 -- the
-                # `overlay_probe` patterns $AA and $55 -- which looks exactly
-                # like a defeat that was never published.
-                if s.u8("cb_outcome"):
-                    outcome = s.u8("cb_outcome")
-                    wrote = [s.u8("pty_hp_lo", i)
-                             for i in range(support.PTY_MAX)]
-                    reward = (s.u8("cb_reward_lo")
-                              + 256 * s.u8("cb_reward_hi"))
+                if party_alive() == 0 or s.u8("cb_outcome"):
                     break
-            if outcome or s.u8("bt_phase") == 0:
+        self.assertEqual(
+            party_alive(), 0,
+            f"the party was not wiped in twenty-four turns; lines seen were "
+            f"{sorted(lines)}")
+        # no turn can be answered now: run until the outcome is published, and
+        # CAPTURE it, because the scene then leaves and reclaims the overlay
+        for _ in range(240):
+            s.nes.run_frames(1)
+            m = support.battle_message_line(s)
+            if m:
+                lines.add(m)
+            if s.u8("cb_outcome"):
+                outcome = s.u8("cb_outcome")
+                wrote = [s.u8("pty_hp_lo", i)
+                         for i in range(support.PTY_MAX)]
+                reward = s.u8("cb_reward_lo") + 256 * s.u8("cb_reward_hi")
                 break
+        for _ in range(10):             # let the announcement reach the screen
+            s.nes.run_frames(1)
+            m = support.battle_message_line(s)
+            if m:
+                lines.add(m)
         self.assertEqual(
             outcome, support.CB_OUT["DEFEAT"],
             f"the party was not wiped, or the defeat was not published; "
@@ -4337,19 +4354,34 @@ class EmulatedBattleOutcomes(_Battle):
             self.skipTest(f"formation {form} fields {len(live)} enemies, so "
                           f"no neighbour can be preserved")
         victim, neighbour = live[0], live[1]
-        s.wait_for_a_turn(limit=300)
-        # defeat ONE through an ordinary attack
         slot = support.CB_ENEMY_BASE + victim
-        s.nes.cpu_write(s.addr("cb_hp_lo") + slot, 1)
-        s.nes.cpu_write(s.addr("cb_hp_hi") + slot, 0)
-        support.battle_answer_with_attack(s)
-        for _ in range(260):
-            s.nes.run_frames(1)
+        # **RETRIED ACROSS TURNS, BECAUSE AN ATTACK CAN MISS.** The first
+        # version attacked once and asserted the victim was dead; a MISS left
+        # it at one HP and the oracle reported the removal as broken. The
+        # victim is kept at one HP each turn so any landed hit finishes it.
+        for _ in range(10):
             if not s.u8("cb_flags", slot) & support.CB_F_ALIVE:
+                break
+            try:
+                s.wait_for_a_turn(limit=240)
+            except AssertionError:
+                s.nes.run_frames(150)
+                continue
+            s.nes.cpu_write(s.addr("cb_hp_lo") + slot, 1)
+            s.nes.cpu_write(s.addr("cb_hp_hi") + slot, 0)
+            support.battle_answer_with_attack(s)
+            for _ in range(260):
+                s.nes.run_frames(1)
+                if not s.u8("cb_flags", slot) & support.CB_F_ALIVE:
+                    break
+                if s.u8("cb_outcome"):
+                    break
+            if s.u8("cb_outcome"):
                 break
         self.assertFalse(
             s.u8("cb_flags", slot) & support.CB_F_ALIVE,
-            "the targeted enemy was not defeated, so nothing was removed")
+            "the targeted enemy was not defeated in ten turns, so nothing "
+            "was removed")
         # let the reaction and the paint settle
         for _ in range(140):
             s.nes.run_frames(1)

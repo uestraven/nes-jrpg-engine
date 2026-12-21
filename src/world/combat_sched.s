@@ -208,21 +208,6 @@ stage_select:
 .proc do_init
         jsr both_sides_live
         bcs begin
-        ; ---- 027-B: THE HOLD IS ALSO WHERE A WIPE BECOMES VISIBLE ----
-        ; **RETIREMENT ALONE CANNOT DETECT A DEFEAT, AND THAT IS MEASURED.**
-        ; `cb_terminal` runs from `do_retire`, whose seventh condition requires
-        ; the scheduler to have reached CB_STAGE_SELECT -- and when the enemy
-        ; action that kills the last party member completes, THIS hold engages
-        ; first and the scheduler never advances, so the action never retires
-        ; and nothing is ever evaluated. Measured: both sides dead, `cb_outcome`
-        ; still 0, the scene sitting in the hold with `DEFEATED` on the line.
-        ;
-        ; Evaluating here as well costs one call on a path that already
-        ; refuses to do anything, and it is IDEMPOTENT: `cb_outcome` is never
-        ; revised, so the first non-zero value stands whichever point reaches
-        ; it first. The delegation's "once after the complete committed action"
-        ; still holds -- this hold is only reached between actions.
-        jsr cb_terminal
         ; NO_ELIGIBLE_HOLD: stay at stage 0 and consume nothing. The hold is
         ; stable because `both_sides_live` reads flags and draws nothing.
         lda #CB_EMPTY
@@ -404,7 +389,6 @@ no:     clc
         ; nothing, which is what keeps the amendment bounded.
         jsr both_sides_live
         bcs viable
-        jsr cb_terminal             ; 027-B: the same hold, the same reason
         lda #ST_INIT
         sta cb_turn
         lda #CB_EMPTY
