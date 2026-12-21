@@ -4236,6 +4236,147 @@ class EmulatedBattleOutcomes(_Battle):
         self.assertGreater(matched, 0, "no live party slot was examined")
         del before
 
+    # -------------------------------------------------------------- defeat
+    def test_a_wiped_party_publishes_defeat_and_writes_nothing_back(self):
+        """027-B defeat and 027-D's retention boundary.
+
+        **DEFEAT MUST NOT WRITE BACK.** 027-D requires the defeated-party
+        outcome and the final combat state be RETAINED for the future defeat
+        handler rather than reconciled by a policy this milestone would have to
+        invent -- and writing a wiped party's zero HP into `pty_hp` would be
+        exactly such a policy, an unrecoverable one, because nothing heals.
+        """
+        s = self.s
+        s.wait_for_a_turn(limit=300)
+        before = [s.u8("pty_hp_lo", i) for i in range(support.PTY_MAX)]
+        # one HP each, so an ordinary enemy attack finishes one per action
+        for i in range(support.PTY_MAX):
+            if s.u8("cb_flags", i) & support.CB_F_LIVE:
+                s.nes.cpu_write(s.addr("cb_hp_lo") + i, 1)
+                s.nes.cpu_write(s.addr("cb_hp_hi") + i, 0)
+        # **AND THE ENEMIES MUST BE UNKILLABLE, OR THE PARTY WINS INSTEAD.**
+        # The first version of this test left them at their authored HP and
+        # answered every turn with ATTACK -- a GRUB has 18 HP and a party hit
+        # lands 19, so the enemies died first and the battle reached NEITHER
+        # terminal state inside the loop. It then reported `cb_outcome` 0 with
+        # `DEFEATED` on the line, which reads as a broken defeat path and was
+        # a test driving the wrong outcome. 026-B's `min_hp` lesson exactly.
+        for i in range(support.CB_ENEMY_BASE, support.CB_MAX):
+            if s.u8("cb_flags", i) & support.CB_F_LIVE:
+                s.nes.cpu_write(s.addr("cb_hp_lo") + i, 0xFF)
+                s.nes.cpu_write(s.addr("cb_hp_hi") + i, 0x18)
+        lines = set()
+        outcome, wrote, reward = 0, None, None
+        # **THE LOOP IS THE MEASURED TRACE's, NOT A VARIATION ON IT.** Three
+        # earlier shapes reported `cb_outcome` 0 with `DEFEATED` on the line --
+        # a working defeat path failing because the drive was wrong, not the
+        # engine. What works: set the HP once, answer every owned turn, and
+        # run a fixed window after each. An enemy-owned turn raises from
+        # `wait_for_a_turn`, which is expected and is simply waited through.
+        for _ in range(16):
+            try:
+                s.wait_for_a_turn(limit=200)
+                support.battle_answer_with_attack(s)
+            except AssertionError:
+                pass                    # an enemy owns the turn
+            for _ in range(200):
+                s.nes.run_frames(1)
+                m = support.battle_message_line(s)
+                if m:
+                    lines.add(m)
+                # **CAPTURED THE INSTANT IT APPEARS, BECAUSE THE SCENE LEAVES
+                # AND TAKES THE OVERLAY WITH IT.** A concluded battle returns
+                # to exploration and `load_scene` reclaims these bytes; read a
+                # moment too late and `cb_outcome` is attribute data. Measured:
+                # phase 0 with the party HP reading 170 and 2048 -- the
+                # `overlay_probe` patterns $AA and $55 -- which looks exactly
+                # like a defeat that was never published.
+                if s.u8("cb_outcome"):
+                    outcome = s.u8("cb_outcome")
+                    wrote = [s.u8("pty_hp_lo", i)
+                             for i in range(support.PTY_MAX)]
+                    reward = (s.u8("cb_reward_lo")
+                              + 256 * s.u8("cb_reward_hi"))
+                    break
+            if outcome or s.u8("bt_phase") == 0:
+                break
+        self.assertEqual(
+            outcome, support.CB_OUT["DEFEAT"],
+            f"the party was not wiped, or the defeat was not published; "
+            f"lines seen were {sorted(lines)}")
+        self.assertIn("DEFEATED", lines,
+                      f"the defeat was not announced: {sorted(lines)}")
+        # **NOTHING WAS WRITTEN BACK**, which is the claim this test exists
+        # for -- and it is read from the capture taken at the conclusion, not
+        # from the reclaimed overlay afterwards.
+        self.assertEqual(
+            wrote, before,
+            "a defeat wrote the wiped party's HP into the persistent arrays")
+        self.assertEqual(reward, 0, "a defeat published a reward")
+
+    # ------------------------------------------------------- disappearance
+    def test_a_defeated_enemys_artwork_is_gone_and_the_ground_restored(self):
+        """027-C, read from the RENDERED nametable.
+
+        **THE FINAL DAMAGE REACTION IS THE DISAPPEARANCE**: the defeated enemy
+        is in both the struck set and the set derived from `cb_flags`, so it
+        blanks on the frame it is struck and is never restored. What this
+        asserts is the END STATE -- its cells hold the battlefield's own tiles,
+        and a surviving neighbour's do not.
+        """
+        s = self.s
+        scene, env_tiles, ranges = support.battle_scene_tables()
+        env = s.u8("bt_sel") & 0x0F
+        form = s.u8("bt_sel") >> 4
+        triples = scene[(env, form)]
+        # a formation with at least two enemies, so a neighbour can be checked
+        live = [i for i in range(support.CB_ENEMY_MAX)
+                if s.u8("cb_flags", support.CB_ENEMY_BASE + i)
+                & support.CB_F_LIVE]
+        if len(live) < 2:
+            self.skipTest(f"formation {form} fields {len(live)} enemies, so "
+                          f"no neighbour can be preserved")
+        victim, neighbour = live[0], live[1]
+        s.wait_for_a_turn(limit=300)
+        # defeat ONE through an ordinary attack
+        slot = support.CB_ENEMY_BASE + victim
+        s.nes.cpu_write(s.addr("cb_hp_lo") + slot, 1)
+        s.nes.cpu_write(s.addr("cb_hp_hi") + slot, 0)
+        support.battle_answer_with_attack(s)
+        for _ in range(260):
+            s.nes.run_frames(1)
+            if not s.u8("cb_flags", slot) & support.CB_F_ALIVE:
+                break
+        self.assertFalse(
+            s.u8("cb_flags", slot) & support.CB_F_ALIVE,
+            "the targeted enemy was not defeated, so nothing was removed")
+        # let the reaction and the paint settle
+        for _ in range(140):
+            s.nes.run_frames(1)
+        first, count = ranges[form][victim]
+        gone = 0
+        for col, row, _tile in triples[first:first + count]:
+            want = env_tiles[env][row * 32 + col]
+            got = s.nt_tile(col, row)
+            self.assertEqual(
+                got, want,
+                f"the defeated enemy's cell ({col},{row}) holds tile {got}; "
+                f"the battlefield's own tile there is {want}")
+            gone += 1
+        self.assertGreater(gone, 0, "the victim occupies no cells at all, so "
+                                    "this compared nothing")
+        # **AND THE NEIGHBOUR IS PRESERVED** -- the complement, without which
+        # a painter that blanked the whole battlefield would pass.
+        nfirst, ncount = ranges[form][neighbour]
+        kept = 0
+        for col, row, tile in triples[nfirst:nfirst + ncount]:
+            if s.nt_tile(col, row) == tile:
+                kept += 1
+        self.assertGreater(
+            kept, 0,
+            f"none of the surviving neighbour's {ncount} cells still shows "
+            f"its own artwork")
+
     # -------------------------------------------------------------- escape
     def test_a_successful_escape_ends_the_battle_and_earns_nothing(self):
         """027-B escape. It terminates combat WITHOUT victory rewards."""

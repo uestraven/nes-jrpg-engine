@@ -1478,8 +1478,7 @@ slot:   stx cmb_a + 2
         lda cb_hp_lo, x
         sta tmp4
         lda cb_hp_hi, x
-        sta tmp5
-        ldx cmb_a + 2
+        sta tmp5                    ; X is still the slot: no reload needed
         lda #PF_HP
         jsr party_put
 
@@ -1680,18 +1679,22 @@ refuse: clc
 ; escaped combatant would have counted toward its own side's survival. Eighth
 ; instance of that shape in this project; the first seven each cost a defect.
 ; ===========================================================================
+        .assert (CB_ENEMY_MAX & (CB_ENEMY_MAX - 1)) = 0, error, "cb_side_alive walks a side by its 4-alignment, which needs CB_ENEMY_MAX to be a power of two"
+        .assert (CB_ENEMY_BASE .mod CB_ENEMY_MAX) = 0, error, "cb_side_alive needs each side's base to be a multiple of CB_ENEMY_MAX"
         .export cb_side_alive
 .proc cb_side_alive
-        txa
-        clc
-        adc #CB_ENEMY_MAX
-        sta cmb_a + 4               ; one past the side's last slot
+        ; **THE SIDE'S END IS ITS 4-ALIGNMENT, NOT A STORED LIMIT.** Both
+        ; bases are multiples of CB_ENEMY_MAX, so X leaves the side exactly
+        ; when its low two bits wrap to zero -- five bytes cheaper than
+        ; computing and parking `base + 4`, and it needs no scratch byte at
+        ; all. `.assert` below pins the power-of-two that makes it true.
         ldy #0                      ; the count
 count:  jsr participates
         bcc next
         iny
 next:   inx
-        cpx cmb_a + 4
+        txa
+        and #CB_ENEMY_MAX - 1
         bne count
         tya                         ; sets Z, and returns the count
         rts

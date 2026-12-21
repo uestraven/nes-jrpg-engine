@@ -161,6 +161,21 @@ frame:  jmp cb_schedule
         beq sched_only          ; ACT_STAGE_IDLE
         jmp cb_resolve
 sched_only:
+        ; ---- 027-B: THE TERMINAL EVALUATION LIVES HERE, AND IT HAS TO ----
+        ; **NEITHER ROUND-BOUNDARY HOOK IS REACHABLE WHEN THE PARTY IS WIPED.**
+        ; At ST_ACTIVE with no action pending the dispatch below routes to
+        ; `cb_enemy_turn`, which returns at once for a party actor -- so the
+        ; machine sits at ACTIVE for ever and `do_init` and `do_select` are
+        ; never called again. Measured: the party fully dead at iteration 11
+        ; with `bt_phase` MENU and `cb_outcome` still 0 on every one of 2,400
+        ; sampled frames, the scene leaving without ever publishing a defeat.
+        ;
+        ; This is the ONE point that runs every frame, and it is guarded by
+        ; `act_stage == 0` above -- so no action is in flight and no entry is
+        ; mid-resolution, which is what "after the complete committed action"
+        ; requires. It is IDEMPOTENT: `cb_outcome` is never revised, so the
+        ; first non-zero value stands however many frames reach this.
+        jsr cb_terminal
         lda cb_turn
         and #CB_STAGE_MASK
         cmp #ST_ACTIVE
@@ -193,6 +208,21 @@ stage_select:
 .proc do_init
         jsr both_sides_live
         bcs begin
+        ; ---- 027-B: THE HOLD IS ALSO WHERE A WIPE BECOMES VISIBLE ----
+        ; **RETIREMENT ALONE CANNOT DETECT A DEFEAT, AND THAT IS MEASURED.**
+        ; `cb_terminal` runs from `do_retire`, whose seventh condition requires
+        ; the scheduler to have reached CB_STAGE_SELECT -- and when the enemy
+        ; action that kills the last party member completes, THIS hold engages
+        ; first and the scheduler never advances, so the action never retires
+        ; and nothing is ever evaluated. Measured: both sides dead, `cb_outcome`
+        ; still 0, the scene sitting in the hold with `DEFEATED` on the line.
+        ;
+        ; Evaluating here as well costs one call on a path that already
+        ; refuses to do anything, and it is IDEMPOTENT: `cb_outcome` is never
+        ; revised, so the first non-zero value stands whichever point reaches
+        ; it first. The delegation's "once after the complete committed action"
+        ; still holds -- this hold is only reached between actions.
+        jsr cb_terminal
         ; NO_ELIGIBLE_HOLD: stay at stage 0 and consume nothing. The hold is
         ; stable because `both_sides_live` reads flags and draws nothing.
         lda #CB_EMPTY
@@ -374,6 +404,7 @@ no:     clc
         ; nothing, which is what keeps the amendment bounded.
         jsr both_sides_live
         bcs viable
+        jsr cb_terminal             ; 027-B: the same hold, the same reason
         lda #ST_INIT
         sta cb_turn
         lda #CB_EMPTY
@@ -470,6 +501,7 @@ round_done:
 ; ---------------------------------------------------------------------------
 ; complete_turn -- consume the published actor's turn exactly once.
 ; ---------------------------------------------------------------------------
+.import cb_terminal
 .export complete_turn
 .proc complete_turn
         lda act_actor
