@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 2.5,
+  "wall_clock_seconds": 2.7,
   "timeouts": {
     "mesen_seconds": 900,
     "shell_seconds": 960,
@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-party-fixture.nes",
   "rom_name": "jrpg-party-fixture",
   "symbol_profile": "party",
-  "rom_sha256": "cecea762d0f61068630a4bba710473a8ade92ecf82f9be5bd04e2ed9a71fe48a",
+  "rom_sha256": "3204dde838dda2a80a47d3c3f9f4176b04127dc6e4c4da578a4f80fad06a3f86",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {

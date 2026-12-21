@@ -21,7 +21,7 @@ PASS ability-kind: the committed command was 1, which is not MAGIC or SKILL
 PASS mp-direction: the actor's MP rose from 999 to 995
 PASS panel-mp-follows: MP fell from 999 to 995 and the panel renders 995. This is the 024-E-R1 defect's twin: the state changed and the screen did not
 INFO screenshot abilities-mp-spent: 4077 bytes PNG
-PASS enemy-command: slot 5 published command 0, which the resolver does not execute
+PASS enemy-command: slot 5 published command 2, which the resolver does not execute
 PASS enemy-target: slot 5 published target 2 on its own side
 PASS command-cursor: could not reach command 3 (bt_cmd=3)
 PASS command-cursor: could not reach command 3 (bt_cmd=3)
@@ -37,7 +37,7 @@ PASS command-cursor: could not reach command 3 (bt_cmd=3)
 PASS enemy-command: slot 7 published command 2, which the resolver does not execute
 PASS enemy-target: slot 7 published target 2 on its own side
 PASS command-cursor: could not reach command 3 (bt_cmd=3)
-PASS enemy-command: slot 6 published command 2, which the resolver does not execute
+PASS enemy-command: slot 6 published command 0, which the resolver does not execute
 PASS enemy-target: slot 6 published target 2 on its own side
 PASS command-cursor: could not reach command 3 (bt_cmd=3)
 PASS command-cursor: could not reach command 3 (bt_cmd=3)
@@ -46,7 +46,7 @@ PASS enemy-target: slot 7 published target 3 on its own side
 PASS enemy-command: slot 5 published command 2, which the resolver does not execute
 PASS enemy-target: slot 5 published target 1 on its own side
 PASS command-cursor: could not reach command 3 (bt_cmd=3)
-PASS enemy-command: slot 6 published command 0, which the resolver does not execute
+PASS enemy-command: slot 6 published command 2, which the resolver does not execute
 PASS enemy-target: slot 6 published target 2 on its own side
 PASS command-cursor: could not reach command 3 (bt_cmd=3)
 PASS command-cursor: could not reach command 3 (bt_cmd=3)
@@ -59,7 +59,7 @@ PASS enemy-command: slot 6 published command 0, which the resolver does not exec
 PASS enemy-target: slot 6 published target 3 on its own side
 PASS command-cursor: could not reach command 3 (bt_cmd=3)
 PASS enemy-actions: no enemy published an action in 2400 frames
-INFO screenshot abilities-enemy-turns: 4105 bytes PNG
+INFO screenshot abilities-enemy-turns: 4094 bytes PNG
 PASS status-representable: the battle ended before the status bytes were read, so they are exploration's attribute data and not a combat model
 PASS status-representable: cb_st_incap[0] is $00 -- a kind with no duration
 PASS status-representable: cb_st_incap[0] is $00 -- a duration with no kind

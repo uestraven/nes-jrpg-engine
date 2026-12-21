@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 10.0,
+  "wall_clock_seconds": 10.2,
   "timeouts": {
     "mesen_seconds": 1800,
     "shell_seconds": 1860,
@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/celestina-jrpg.nes",
   "rom_name": "celestina-jrpg",
   "symbol_profile": "world",
-  "rom_sha256": "e9ec3411cf87eacc3521c96748b5bcc8b1ce103da6176b775ef34221840ec9ea",
+  "rom_sha256": "4e83f70ad0f3feff33c8a1859b39149c124a967ac6eb3fc5f00331b8f247f0bc",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -25,7 +25,7 @@
     "mp_before": "999",
     "mp_after": "995",
     "enemy_actions": "12",
-    "enemy_abilities": "5",
+    "enemy_abilities": "6",
     "rounds": "4",
     "rng_calls": "95",
     "mode_final": "authentic",
@@ -58,7 +58,7 @@
     "PASS mp-direction: the actor's MP rose from 999 to 995",
     "PASS panel-mp-follows: MP fell from 999 to 995 and the panel renders 995. This is the 024-E-R1 defect's twin: the state changed and the screen did not",
     "INFO screenshot abilities-mp-spent: 4077 bytes PNG",
-    "PASS enemy-command: slot 5 published command 0, which the resolver does not execute",
+    "PASS enemy-command: slot 5 published command 2, which the resolver does not execute",
     "PASS enemy-target: slot 5 published target 2 on its own side",
     "PASS command-cursor: could not reach command 3 (bt_cmd=3)",
     "PASS command-cursor: could not reach command 3 (bt_cmd=3)",
@@ -74,7 +74,7 @@
     "PASS enemy-command: slot 7 published command 2, which the resolver does not execute",
     "PASS enemy-target: slot 7 published target 2 on its own side",
     "PASS command-cursor: could not reach command 3 (bt_cmd=3)",
-    "PASS enemy-command: slot 6 published command 2, which the resolver does not execute",
+    "PASS enemy-command: slot 6 published command 0, which the resolver does not execute",
     "PASS enemy-target: slot 6 published target 2 on its own side",
     "PASS command-cursor: could not reach command 3 (bt_cmd=3)",
     "PASS command-cursor: could not reach command 3 (bt_cmd=3)",
@@ -83,7 +83,7 @@
     "PASS enemy-command: slot 5 published command 2, which the resolver does not execute",
     "PASS enemy-target: slot 5 published target 1 on its own side",
     "PASS command-cursor: could not reach command 3 (bt_cmd=3)",
-    "PASS enemy-command: slot 6 published command 0, which the resolver does not execute",
+    "PASS enemy-command: slot 6 published command 2, which the resolver does not execute",
     "PASS enemy-target: slot 6 published target 2 on its own side",
     "PASS command-cursor: could not reach command 3 (bt_cmd=3)",
     "PASS command-cursor: could not reach command 3 (bt_cmd=3)",
@@ -96,7 +96,7 @@
     "PASS enemy-target: slot 6 published target 3 on its own side",
     "PASS command-cursor: could not reach command 3 (bt_cmd=3)",
     "PASS enemy-actions: no enemy published an action in 2400 frames",
-    "INFO screenshot abilities-enemy-turns: 4105 bytes PNG",
+    "INFO screenshot abilities-enemy-turns: 4094 bytes PNG",
     "PASS status-representable: the battle ended before the status bytes were read, so they are exploration's attribute data and not a combat model",
     "PASS status-representable: cb_st_incap[0] is $00 -- a kind with no duration",
     "PASS status-representable: cb_st_incap[0] is $00 -- a duration with no kind",
@@ -136,8 +136,8 @@
   "failures": [],
   "blobs": {
     "abilities-enemy-turns": {
-      "bytes": 4105,
-      "crc32": "1C84DD95"
+      "bytes": 4094,
+      "crc32": "9D63F35F"
     },
     "abilities-mp-spent": {
       "bytes": 4077,
