@@ -1,0 +1,82 @@
+test_every_displayed_row_executes_the_command_it_shows (test_emulated_battle.EmulatedCommandVisibility.test_every_displayed_row_executes_the_command_it_shows)
+CV05. Each row is reached, confirmed to be the one the cursor ... 
+  test_every_displayed_row_executes_the_command_it_shows (test_emulated_battle.EmulatedCommandVisibility.test_every_displayed_row_executes_the_command_it_shows) (row=2, command='DEFEND')
+CV05. Each row is reached, confirmed to be the one the cursor ... FAIL
+  test_every_displayed_row_executes_the_command_it_shows (test_emulated_battle.EmulatedCommandVisibility.test_every_displayed_row_executes_the_command_it_shows) (row=3, command='ITEM')
+CV05. Each row is reached, confirmed to be the one the cursor ... FAIL
+  test_every_displayed_row_executes_the_command_it_shows (test_emulated_battle.EmulatedCommandVisibility.test_every_displayed_row_executes_the_command_it_shows) (row=4, command='FLEE')
+CV05. Each row is reached, confirmed to be the one the cursor ... FAIL
+
+======================================================================
+FAIL: test_every_displayed_row_executes_the_command_it_shows (test_emulated_battle.EmulatedCommandVisibility.test_every_displayed_row_executes_the_command_it_shows) (row=2, command='DEFEND')
+CV05. Each row is reached, confirmed to be the one the cursor
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-cmdcursorrow-12726/tests/test_emulated_battle.py", line 3990, in test_every_displayed_row_executes_the_command_it_shows
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        marked, [row],
+        ^^^^^^^^^^^^^^
+        f"{self.labels[cmd]} is row {row} of {rows} and the "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"cursor glyph is on row(s) {marked}")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [3] != [2]
+
+First differing element 0:
+3
+2
+
+- [3]
++ [2] : DEFEND is row 2 of ['ATTACK', 'MAGIC', 'DEFEND', 'ITEM', 'FLEE', ''] and the cursor glyph is on row(s) [3]
+
+======================================================================
+FAIL: test_every_displayed_row_executes_the_command_it_shows (test_emulated_battle.EmulatedCommandVisibility.test_every_displayed_row_executes_the_command_it_shows) (row=3, command='ITEM')
+CV05. Each row is reached, confirmed to be the one the cursor
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-cmdcursorrow-12726/tests/test_emulated_battle.py", line 3990, in test_every_displayed_row_executes_the_command_it_shows
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        marked, [row],
+        ^^^^^^^^^^^^^^
+        f"{self.labels[cmd]} is row {row} of {rows} and the "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"cursor glyph is on row(s) {marked}")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [4] != [3]
+
+First differing element 0:
+4
+3
+
+- [4]
++ [3] : ITEM is row 3 of ['ATTACK', 'MAGIC', 'DEFEND', 'ITEM', 'FLEE', ''] and the cursor glyph is on row(s) [4]
+
+======================================================================
+FAIL: test_every_displayed_row_executes_the_command_it_shows (test_emulated_battle.EmulatedCommandVisibility.test_every_displayed_row_executes_the_command_it_shows) (row=4, command='FLEE')
+CV05. Each row is reached, confirmed to be the one the cursor
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-cmdcursorrow-12726/tests/test_emulated_battle.py", line 3990, in test_every_displayed_row_executes_the_command_it_shows
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        marked, [row],
+        ^^^^^^^^^^^^^^
+        f"{self.labels[cmd]} is row {row} of {rows} and the "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"cursor glyph is on row(s) {marked}")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [5] != [4]
+
+First differing element 0:
+5
+4
+
+- [5]
++ [4] : FLEE is row 4 of ['ATTACK', 'MAGIC', 'DEFEND', 'ITEM', 'FLEE', ''] and the cursor glyph is on row(s) [5]
+
+----------------------------------------------------------------------
+Ran 1 test in 4.886s
+
+FAILED (failures=3)

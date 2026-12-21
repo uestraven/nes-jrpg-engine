@@ -174,14 +174,24 @@ CONTROLS = {
         # skip correctly, the clamp works and A executes the right command --
         # so the key names the one oracle that compares the MARKED ROW
         # against the row the command occupies.
-        [battle("test_every_displayed_row_executes_the_command_it_shows")],
-        # The labels, the compaction, the navigation and the whole compiler
-        # side are untouched, and must stay passing or the control would only
-        # show that something broke rather than that THIS broke.
+        # **TWO DETECTORS, AND LISTING THE WHOLE HOST CLASS AS MUST-PASS WAS
+        # WRONG.** The rendered oracle sees the glyph on the wrong row -- 3
+        # assertion failures of 1 -- and `HostCommandVisibility`'s
+        # source-level check sees the resolution itself disappear, because the
+        # patch removes the very `cmp bt_cmd` it pins. The first sweep
+        # reported NOT PROVEN for that reason: a must-pass key the defect
+        # legitimately breaks is a misclassification, not a weak oracle.
+        [battle("test_every_displayed_row_executes_the_command_it_shows"),
+         host("test_the_runtime_never_treats_bt_cmd_as_a_row")],
+        # The labels, the compaction, the navigation and the COMPILER side are
+        # untouched, and must stay passing or the control would only show that
+        # something broke rather than that THIS broke. The compiler-side tests
+        # are named individually rather than by class, for the reason above.
         [battle("test_each_character_is_offered_only_the_commands_it_has"),
          battle("test_the_cursor_skips_an_omitted_command_in_both_"
                 "directions"),
-         host("HostCommandVisibility")],
+         host("test_the_emitted_tables_match_the_derivation"),
+         host("test_a_character_with_no_skills_is_not_offered_skill")],
     ),
 
     # ---- 026-F-R2 / F6-UI-001: the filtered row -> ability mapping -------

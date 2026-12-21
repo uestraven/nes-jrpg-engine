@@ -1,0 +1,7 @@
+test_each_character_is_offered_only_the_commands_it_has (test_emulated_battle.EmulatedCommandVisibility.test_each_character_is_offered_only_the_commands_it_has)
+CV01, CV02 and CV03 together, against the COMPILED list. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 6.993s
+
+OK

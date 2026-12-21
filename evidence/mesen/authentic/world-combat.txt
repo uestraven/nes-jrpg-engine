@@ -140,7 +140,7 @@ PASS entry-order-structure: cb_order is {3,5,1,4,7,2,0,6}; its first 8 entries m
 PASS entry-order-derived: cb_order is {3,5,1,4,7,2,0,6} and the order derived from the CURRENT cb_flags, cb_init and cb_tie is {3,5,1,4,7,2,0,6}, which is not an order-preserving subsequence of it -- only combatants defeated since the sort may be missing, and they may not be reordered
 PASS entry-rng-accounting: rng_calls is 16 and the contract gives 2 x 8 = 16 completed logical samples for the first round after a battle entry
 PASS entry-rng-population: no combatant was eligible, so the accounting expectation above asserted nothing
-INFO screenshot combat-entry: 3705 bytes PNG
+INFO screenshot combat-entry: 3654 bytes PNG
 PASS model-base: cbv_base is $04A2
 PASS model-last: cbv_last is $0597, not $0597
 PASS model-contained: the model ends past the M2-E overlay
@@ -152,7 +152,7 @@ PASS env-gameplay-preserved: 0 combatant gameplay field(s) changed
 PASS env-preserves-model: an environment change wrote 0 model byte(s) at offset(s) {} that ordinary play does not touch; the whole difference was {230} and the autonomous set was {11,12,13,16,20,112,176,185,187,189,193,194,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,235,236}
 PASS env-no-formation-signal: SELECT raised BT_F_NEWFORM, so the two selectors would be indistinguishable
 PASS env-rng-preserved: rng_calls is 22 and was 22 before the environment change; environment-only maintenance consumes no sample and resets nothing
-INFO screenshot combat-environment-changed: 3522 bytes PNG
+INFO screenshot combat-environment-changed: 3479 bytes PNG
 PASS form-recomposed-0: the formation change never settled
 PASS form1-enemy-flags-4: flags are 7, expected at least LIVE|ENEMY for an instantiated slot
 PASS form1-enemy-hp-4: ALIVE is true and HP is 46; a combatant is alive if and only if its HP is non-zero, so these two disagree
@@ -315,7 +315,7 @@ PASS form1-initiative-populated: no eligible combatant carried a rolled initiati
 PASS form1-order-structure: cb_order is {3,5,6,0,1,4,2,255}; its first 7 entries must be distinct LIVE slots below 8 and every entry after them the end sentinel
 PASS form1-order-derived: cb_order is {3,5,6,0,1,4,2,255} and the order derived from the CURRENT cb_flags, cb_init and cb_tie is {3,5,6,0,1,4,2}, which is not an order-preserving subsequence of it -- only combatants defeated since the sort may be missing, and they may not be reordered
 PASS form1-signal-consumed: BT_F_NEWFORM is still set after the replacement, so a later environment change would wipe the enemies
-INFO screenshot combat-formation-1: 3713 bytes PNG
+INFO screenshot combat-formation-1: 3663 bytes PNG
 PASS form-recomposed-1: the formation change never settled
 PASS form2-enemy-flags-4: flags are 7, expected at least LIVE|ENEMY for an instantiated slot
 PASS form2-enemy-hp-4: ALIVE is true and HP is 120; a combatant is alive if and only if its HP is non-zero, so these two disagree
@@ -474,7 +474,7 @@ PASS form2-initiative-populated: no eligible combatant carried a rolled initiati
 PASS form2-order-structure: cb_order is {3,1,4,0,2,255,255,255}; its first 5 entries must be distinct LIVE slots below 8 and every entry after them the end sentinel
 PASS form2-order-derived: cb_order is {3,1,4,0,2,255,255,255} and the order derived from the CURRENT cb_flags, cb_init and cb_tie is {3,1,4,0,2}, which is not an order-preserving subsequence of it -- only combatants defeated since the sort may be missing, and they may not be reordered
 PASS form2-signal-consumed: BT_F_NEWFORM is still set after the replacement, so a later environment change would wipe the enemies
-INFO screenshot combat-formation-2: 3601 bytes PNG
+INFO screenshot combat-formation-2: 3550 bytes PNG
 PASS form-recomposed-2: the formation change never settled
 PASS form3-enemy-flags-4: flags are 7, expected at least LIVE|ENEMY for an instantiated slot
 PASS form3-enemy-hp-4: ALIVE is true and HP is 240; a combatant is alive if and only if its HP is non-zero, so these two disagree
@@ -633,7 +633,7 @@ PASS form3-initiative-populated: no eligible combatant carried a rolled initiati
 PASS form3-order-structure: cb_order is {3,1,0,4,2,255,255,255}; its first 5 entries must be distinct LIVE slots below 8 and every entry after them the end sentinel
 PASS form3-order-derived: cb_order is {3,1,0,4,2,255,255,255} and the order derived from the CURRENT cb_flags, cb_init and cb_tie is {3,1,0,4,2}, which is not an order-preserving subsequence of it -- only combatants defeated since the sort may be missing, and they may not be reordered
 PASS form3-signal-consumed: BT_F_NEWFORM is still set after the replacement, so a later environment change would wipe the enemies
-INFO screenshot combat-formation-3: 3593 bytes PNG
+INFO screenshot combat-formation-3: 3542 bytes PNG
 PASS form-recomposed-3: the formation change never settled
 PASS form0-enemy-flags-4: flags are 7, expected at least LIVE|ENEMY for an instantiated slot
 PASS form0-enemy-hp-4: ALIVE is true and HP is 18; a combatant is alive if and only if its HP is non-zero, so these two disagree
@@ -798,7 +798,7 @@ PASS form0-initiative-populated: no eligible combatant carried a rolled initiati
 PASS form0-order-structure: cb_order is {3,6,1,4,7,5,0,2}; its first 8 entries must be distinct LIVE slots below 8 and every entry after them the end sentinel
 PASS form0-order-derived: cb_order is {3,6,1,4,7,5,0,2} and the order derived from the CURRENT cb_flags, cb_init and cb_tie is {3,6,1,4,7,5,0,2}, which is not an order-preserving subsequence of it -- only combatants defeated since the sort may be missing, and they may not be reordered
 PASS form0-signal-consumed: BT_F_NEWFORM is still set after the replacement, so a later environment change would wipe the enemies
-INFO screenshot combat-formation-0: 3551 bytes PNG
+INFO screenshot combat-formation-0: 3499 bytes PNG
 PASS form-coverage: only 4 formation(s) were visited
 PASS form-repeats: only 4 replacement(s) happened
 PASS anim-turn-owned: no party actor owned a turn before the demonstration dispatch, so every press below would be refused
@@ -806,9 +806,9 @@ PASS nav-rng-unchanged: rng_calls moved from 72 to 72 across cursor movement, a 
 PASS nav-turn-retained: the turn left slot 3 after a cancellation, which must not consume it
 PASS anim-attack-selected: the cursor is on command 0
 PASS anim-target-phase: bt_phase is 4
-INFO screenshot combat-targeting: 3547 bytes PNG
+INFO screenshot combat-targeting: 3496 bytes PNG
 PASS anim-phase: bt_phase is 5 and playback never began within 120 frames of the dispatch (act_stage $07 act_committed 1)
-INFO screenshot combat-animation: 3541 bytes PNG
+INFO screenshot combat-animation: 3490 bytes PNG
 PASS anim-returns: the animation never returned to the menu
 PASS anim-duration: the playback lasted 48 frames against BPI-001-R1 §1's 48, which is neither a hang nor the doubled duration Candidate A produced; the comparable 26-frame figure is qualify_dispatch_ordering.py's sampling of a 32-frame build and is checked there (got 48, want 30..60)
 PASS after-anim-rng-accounting: rng_calls advanced by 0 across the dispatch while cb_round advanced by 0, so the contract gives 0; the dispatch itself is not a logical sample

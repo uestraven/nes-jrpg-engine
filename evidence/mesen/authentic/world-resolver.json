@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 7.2,
+  "wall_clock_seconds": 7.4,
   "timeouts": {
     "mesen_seconds": 1800,
     "shell_seconds": 1860,
@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
   "rom_name": "jrpg-engine-demo",
   "symbol_profile": "world",
-  "rom_sha256": "b7a06486f025de0076beee5c172e74a5275c37c371b85a646220b363a48f117e",
+  "rom_sha256": "3177e65cbac0b8943280b927f605e9207a780f4b12dee66aeb9160e3ecfc3f8c",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -24,7 +24,7 @@
     "frame_budget": "200000",
     "mode_final": "authentic",
     "mutating_calls": "0",
-    "frames": "1875",
+    "frames": "1870",
     "checks": "26",
     "failures": "0"
   },
@@ -40,44 +40,44 @@
     "PASS resolver-outcome-line-published-after-the-animation",
     "PASS resolver-message-is-an-outcome-label  got tiles 168,169,180,128,128,128,128,128",
     "PASS resolver-message-pixels-reach-the-screen  distinct colours 2",
-    "INFO screenshot resolver-outcome-message: 3511 bytes PNG",
+    "INFO screenshot resolver-outcome-message: 3464 bytes PNG",
     "PASS resolver-two-samples-per-attack (got 2, want 2)",
     "PASS resolver-action-retired",
-    "INFO screenshot resolver-after-retirement: 3576 bytes PNG",
+    "INFO screenshot resolver-after-retirement: 3529 bytes PNG",
     "PASS resolver-defend-party-owns-turn: no party actor owned an interactive turn within 900 frames, so the DEFEND presses below could not be accepted (act_actor is 1, bt_timer 0)",
     "PASS resolver-cursor-reached-defend (got 3, want 3)",
     "PASS resolver-defend-publishes-its-label  got tiles 164,165,166,165,174,164,169,174,167",
     "PASS resolver-defend-draws-no-rng (got 0, want 0)",
-    "INFO screenshot resolver-defend-message: 3508 bytes PNG",
+    "INFO screenshot resolver-defend-message: 3467 bytes PNG",
     "PASS resolver-further-actions-resolved  count 11",
     "PASS resolver-enemies-were-knocked-out  still alive 0",
-    "INFO screenshot resolver-after-further-actions: 3563 bytes PNG",
+    "INFO screenshot resolver-after-further-actions: 3512 bytes PNG",
     "PASS resolver-hold-publishes-no-actor (got 0, want 0)",
     "PASS resolver-hold-draws-no-rng (got 0, want 0)",
-    "INFO screenshot resolver-exhaustion-hold: 3555 bytes PNG"
+    "INFO screenshot resolver-exhaustion-hold: 3505 bytes PNG"
   ],
   "checks": 21,
   "failures": [],
   "blobs": {
     "resolver-after-further-actions": {
-      "bytes": 3563,
-      "crc32": "AC11A120"
+      "bytes": 3512,
+      "crc32": "1E4DE279"
     },
     "resolver-after-retirement": {
-      "bytes": 3576,
-      "crc32": "2018CF07"
+      "bytes": 3529,
+      "crc32": "09BE2BBB"
     },
     "resolver-defend-message": {
-      "bytes": 3508,
-      "crc32": "AEEC2115"
+      "bytes": 3467,
+      "crc32": "638CC077"
     },
     "resolver-exhaustion-hold": {
-      "bytes": 3555,
-      "crc32": "1540E4DF"
+      "bytes": 3505,
+      "crc32": "54CF0152"
     },
     "resolver-outcome-message": {
-      "bytes": 3511,
-      "crc32": "4BC2F3E3"
+      "bytes": 3464,
+      "crc32": "04BD3618"
     }
   },
   "transport_problems": [],

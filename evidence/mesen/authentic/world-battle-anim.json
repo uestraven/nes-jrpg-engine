@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
   "rom_name": "jrpg-engine-demo",
   "symbol_profile": "world",
-  "rom_sha256": "b7a06486f025de0076beee5c172e74a5275c37c371b85a646220b363a48f117e",
+  "rom_sha256": "3177e65cbac0b8943280b927f605e9207a780f4b12dee66aeb9160e3ecfc3f8c",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -42,23 +42,23 @@
     "PASS anim-no-pass-at-entry: anm_eleft is 0",
     "PASS anim-reaction-reached: no party attack ever struck an enemy",
     "PASS anim-reaction-armed: the struck set was 1 and `bt_hurt_tick` never armed a countdown, so no reaction could be drawn at all",
-    "INFO screenshot anim-reaction-absent: 3582 bytes PNG",
-    "INFO screenshot anim-reaction-step-01: 3582 bytes PNG",
-    "INFO screenshot anim-reaction-step-02: 3528 bytes PNG",
-    "INFO screenshot anim-reaction-step-03: 3528 bytes PNG",
-    "INFO screenshot anim-reaction-step-04: 3521 bytes PNG",
-    "INFO screenshot anim-reaction-step-05: 3521 bytes PNG",
-    "INFO screenshot anim-reaction-step-06: 3521 bytes PNG",
-    "INFO screenshot anim-reaction-step-07: 3521 bytes PNG",
-    "INFO screenshot anim-reaction-step-08: 3521 bytes PNG",
-    "INFO screenshot anim-reaction-present: 3521 bytes PNG",
+    "INFO screenshot anim-reaction-absent: 3534 bytes PNG",
+    "INFO screenshot anim-reaction-step-01: 3534 bytes PNG",
+    "INFO screenshot anim-reaction-step-02: 3480 bytes PNG",
+    "INFO screenshot anim-reaction-step-03: 3480 bytes PNG",
+    "INFO screenshot anim-reaction-step-04: 3473 bytes PNG",
+    "INFO screenshot anim-reaction-step-05: 3473 bytes PNG",
+    "INFO screenshot anim-reaction-step-06: 3473 bytes PNG",
+    "INFO screenshot anim-reaction-step-07: 3473 bytes PNG",
+    "INFO screenshot anim-reaction-step-08: 3473 bytes PNG",
+    "INFO screenshot anim-reaction-present: 3473 bytes PNG",
     "PASS anim-reaction-region: the struck enemy's artwork never changed a single battlefield tile",
     "PASS anim-reaction-localised: the changed region is 4x4 tiles, which is larger than the largest authored creature (10x10) -- more than one enemy moved",
     "PASS anim-reaction-enemy-half: the changed region reaches column 9, which is the party's half of the field",
     "PASS anim-reaction-on-screen: the struck enemy's own screen region is pixel-identical with its artwork present and absent, so the reaction did not reach the framebuffer",
     "PASS anim-reaction-neighbours-still: the rest of the enemy half of the battlefield changed on screen while one creature reacted",
     "PASS anim-attack-reached: no enemy ever acted",
-    "INFO screenshot anim-attack-step-06: 3525 bytes PNG",
+    "INFO screenshot anim-attack-step-06: 3476 bytes PNG",
     "INFO screenshot anim-attack-step-12: 3562 bytes PNG",
     "INFO screenshot anim-attack-step-18: 3499 bytes PNG",
     "INFO screenshot anim-attack-step-24: 3499 bytes PNG",
@@ -79,8 +79,8 @@
   "failures": [],
   "blobs": {
     "anim-attack-step-06": {
-      "bytes": 3525,
-      "crc32": "3584D934"
+      "bytes": 3476,
+      "crc32": "33BDCE3B"
     },
     "anim-attack-step-12": {
       "bytes": 3562,
@@ -111,44 +111,44 @@
       "crc32": "B76711CF"
     },
     "anim-reaction-absent": {
-      "bytes": 3582,
-      "crc32": "42847C8C"
+      "bytes": 3534,
+      "crc32": "27360EB1"
     },
     "anim-reaction-present": {
-      "bytes": 3521,
-      "crc32": "2D13DBFC"
+      "bytes": 3473,
+      "crc32": "D7445590"
     },
     "anim-reaction-step-01": {
-      "bytes": 3582,
-      "crc32": "42847C8C"
+      "bytes": 3534,
+      "crc32": "27360EB1"
     },
     "anim-reaction-step-02": {
-      "bytes": 3528,
-      "crc32": "35E3B22D"
+      "bytes": 3480,
+      "crc32": "B5ABBDFD"
     },
     "anim-reaction-step-03": {
-      "bytes": 3528,
-      "crc32": "35E3B22D"
+      "bytes": 3480,
+      "crc32": "B5ABBDFD"
     },
     "anim-reaction-step-04": {
-      "bytes": 3521,
-      "crc32": "2D13DBFC"
+      "bytes": 3473,
+      "crc32": "D7445590"
     },
     "anim-reaction-step-05": {
-      "bytes": 3521,
-      "crc32": "2D13DBFC"
+      "bytes": 3473,
+      "crc32": "D7445590"
     },
     "anim-reaction-step-06": {
-      "bytes": 3521,
-      "crc32": "2D13DBFC"
+      "bytes": 3473,
+      "crc32": "D7445590"
     },
     "anim-reaction-step-07": {
-      "bytes": 3521,
-      "crc32": "2D13DBFC"
+      "bytes": 3473,
+      "crc32": "D7445590"
     },
     "anim-reaction-step-08": {
-      "bytes": 3521,
-      "crc32": "2D13DBFC"
+      "bytes": 3473,
+      "crc32": "D7445590"
     },
     "anim-settled": {
       "bytes": 3570,

@@ -9,7 +9,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 9.6,
+  "wall_clock_seconds": 9.8,
   "timeouts": {
     "mesen_seconds": 900,
     "shell_seconds": 960,
@@ -18,7 +18,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
   "rom_name": "jrpg-engine-demo",
   "symbol_profile": "world",
-  "rom_sha256": "b7a06486f025de0076beee5c172e74a5275c37c371b85a646220b363a48f117e",
+  "rom_sha256": "3177e65cbac0b8943280b927f605e9207a780f4b12dee66aeb9160e3ecfc3f8c",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -55,14 +55,14 @@
     "reachable_ko": "producer present, BLOCKED: no enemy action",
     "mode_final": "authentic",
     "mutating_calls": "0",
-    "frames": "2486",
+    "frames": "2484",
     "checks": "56",
     "failures": "0"
   },
   "report_lines": [
     "PASS booted",
     "PASS the battle scene was entered by SELECT + A",
-    "INFO screenshot celestina-battle-entry: 3684 bytes PNG",
+    "INFO screenshot celestina-battle-entry: 3633 bytes PNG",
     "-- the compiled pose tables --",
     "PASS bt_char_offset is slot * 10 for all 4 slots (0,10,20,30) (got 0, want 0)",
     "INFO slot 0 pose tile bases: 0,6,12,18,24,30,36,42,48,54",
@@ -73,7 +73,7 @@
     "PASS BOTH idle poses are drawn while the menu waits -- idle_a 59 frames, idle_b 61; a single idle would read as a screenshot",
     "PASS the two idle poses are drawn in comparable measure (skew 2 of 120 frames), consistent with the 16-frame cadence",
     "PASS every sampled idle frame's six OAM tiles are the compiled frame for the live pose or the one before, in palette 0, unflipped, as one 16x24 block (got 0, want 0)",
-    "INFO screenshot celestina-battle-idle: 3677 bytes PNG",
+    "INFO screenshot celestina-battle-idle: 3627 bytes PNG",
     "-- DEFEND --",
     "INFO DEFEND: slot 0 owns the turn after 14 other member turn(s)",
     "PASS DEFEND: pose 5 (defend) was drawn during the animation; observed defend=46, bt_cmd at animation start 3, act_kind 3",
@@ -133,12 +133,12 @@
       "crc32": "9C8C1580"
     },
     "celestina-battle-entry": {
-      "bytes": 3684,
-      "crc32": "75BB8718"
+      "bytes": 3633,
+      "crc32": "023C0959"
     },
     "celestina-battle-idle": {
-      "bytes": 3677,
-      "crc32": "B38BA221"
+      "bytes": 3627,
+      "crc32": "3A7F6641"
     }
   },
   "transport_problems": [],

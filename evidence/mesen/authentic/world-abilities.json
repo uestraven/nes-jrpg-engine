@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 10.0,
+  "wall_clock_seconds": 10.2,
   "timeouts": {
     "mesen_seconds": 1800,
     "shell_seconds": 1860,
@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
   "rom_name": "jrpg-engine-demo",
   "symbol_profile": "world",
-  "rom_sha256": "b7a06486f025de0076beee5c172e74a5275c37c371b85a646220b363a48f117e",
+  "rom_sha256": "3177e65cbac0b8943280b927f605e9207a780f4b12dee66aeb9160e3ecfc3f8c",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -30,7 +30,7 @@
     "rng_calls": "95",
     "mode_final": "authentic",
     "mutating_calls": "0",
-    "frames": "2646",
+    "frames": "2641",
     "checks": "96",
     "failures": "0"
   },
@@ -52,12 +52,12 @@
     "INFO screenshot abilities-submenu: 3734 bytes PNG",
     "PASS submenu-chosen: selecting an ability did not enter target selection (phase=4)",
     "PASS ability-published: act_ability is 0, which is not an authored index",
-    "INFO screenshot abilities-targeting: 3700 bytes PNG",
+    "INFO screenshot abilities-targeting: 3650 bytes PNG",
     "PASS ability-committed: the chosen ability never committed, so no cost could have been paid",
     "PASS ability-kind: the committed command was 1, which is not MAGIC or SKILL",
     "PASS mp-direction: the actor's MP rose from 999 to 995",
     "PASS panel-mp-follows: MP fell from 999 to 995 and the panel renders 995. This is the 024-E-R1 defect's twin: the state changed and the screen did not",
-    "INFO screenshot abilities-mp-spent: 3598 bytes PNG",
+    "INFO screenshot abilities-mp-spent: 3552 bytes PNG",
     "PASS enemy-command: slot 5 published command 0, which the resolver does not execute",
     "PASS enemy-target: slot 5 published target 2 on its own side",
     "PASS command-cursor: could not reach command 3 (bt_cmd=3)",
@@ -96,7 +96,7 @@
     "PASS enemy-target: slot 6 published target 3 on its own side",
     "PASS command-cursor: could not reach command 3 (bt_cmd=3)",
     "PASS enemy-actions: no enemy published an action in 2400 frames",
-    "INFO screenshot abilities-enemy-turns: 3633 bytes PNG",
+    "INFO screenshot abilities-enemy-turns: 3589 bytes PNG",
     "PASS status-representable: the battle ended before the status bytes were read, so they are exploration's attribute data and not a combat model",
     "PASS status-representable: cb_st_incap[0] is $00 -- a kind with no duration",
     "PASS status-representable: cb_st_incap[0] is $00 -- a duration with no kind",
@@ -136,20 +136,20 @@
   "failures": [],
   "blobs": {
     "abilities-enemy-turns": {
-      "bytes": 3633,
-      "crc32": "3EBC233F"
+      "bytes": 3589,
+      "crc32": "9072BEF8"
     },
     "abilities-mp-spent": {
-      "bytes": 3598,
-      "crc32": "08A6A660"
+      "bytes": 3552,
+      "crc32": "B4BE4ECC"
     },
     "abilities-submenu": {
       "bytes": 3734,
       "crc32": "FD9E5C4E"
     },
     "abilities-targeting": {
-      "bytes": 3700,
-      "crc32": "38FB3762"
+      "bytes": 3650,
+      "crc32": "9CC2B407"
     },
     "abilities-turn-owned": {
       "bytes": 3691,

@@ -21,7 +21,7 @@ INFO screenshot overlay-battle-composed: 3691 bytes PNG
 PASS overlay-battle-still-running-after-navigation (got true, want true)
 PASS overlay-recomposition-selection-observed: bt_sel is 1
 PASS overlay-recomposition-left-rendering-on
-INFO screenshot overlay-battle-recomposed: 3542 bytes PNG
+INFO screenshot overlay-battle-recomposed: 3489 bytes PNG
 INFO the production battle scene wrote no overlay byte; this is an OBSERVATION about the production build, NOT evidence that reconstruction survives overwritten contents -- there is no battle-side writer here. See qualify_overlay_fixture.lua.
 PASS overlay-battle-exited
 PASS overlay-return-map (got 1, want 1)

@@ -1,6 +1,6 @@
 PASS booted
 PASS the battle scene was entered by SELECT + A
-INFO screenshot celestina-battle-entry: 3684 bytes PNG
+INFO screenshot celestina-battle-entry: 3633 bytes PNG
 -- the compiled pose tables --
 PASS bt_char_offset is slot * 10 for all 4 slots (0,10,20,30) (got 0, want 0)
 INFO slot 0 pose tile bases: 0,6,12,18,24,30,36,42,48,54
@@ -11,7 +11,7 @@ PASS sampled 120 menu frames
 PASS BOTH idle poses are drawn while the menu waits -- idle_a 59 frames, idle_b 61; a single idle would read as a screenshot
 PASS the two idle poses are drawn in comparable measure (skew 2 of 120 frames), consistent with the 16-frame cadence
 PASS every sampled idle frame's six OAM tiles are the compiled frame for the live pose or the one before, in palette 0, unflipped, as one 16x24 block (got 0, want 0)
-INFO screenshot celestina-battle-idle: 3677 bytes PNG
+INFO screenshot celestina-battle-idle: 3627 bytes PNG
 -- DEFEND --
 INFO DEFEND: slot 0 owns the turn after 14 other member turn(s)
 PASS DEFEND: pose 5 (defend) was drawn during the animation; observed defend=46, bt_cmd at animation start 3, act_kind 3
