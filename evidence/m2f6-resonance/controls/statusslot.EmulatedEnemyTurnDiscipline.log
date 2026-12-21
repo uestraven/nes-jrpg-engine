@@ -6,6 +6,6 @@ test_successive_rounds_need_no_memory_injection (test_emulated_enemy_ai.Emulated
 PC18 and C5. Both sides act, repeatedly, from presses alone. ... ok
 
 ----------------------------------------------------------------------
-Ran 3 tests in 159.636s
+Ran 3 tests in 162.390s
 
 OK

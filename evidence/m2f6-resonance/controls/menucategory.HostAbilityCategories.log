@@ -1,0 +1,21 @@
+test_an_explicit_category_overrides_the_derivation (test_host_world.HostAbilityCategories.test_an_explicit_category_overrides_the_derivation)
+The override exists so future content can classify freely without ... ok
+test_every_ability_is_classified_from_its_authored_kind (test_host_world.HostAbilityCategories.test_every_ability_is_classified_from_its_authored_kind)
+UI01 and UI02 at the source. A `physical` ability is a SKILL and ... ok
+test_no_ability_is_lost_or_duplicated_by_the_split (test_host_world.HostAbilityCategories.test_no_ability_is_lost_or_duplicated_by_the_split)
+UI03's build-time half: the two category lists are a PARTITION of ... ok
+test_the_category_count_constant_is_generated_once (test_host_world.HostAbilityCategories.test_the_category_count_constant_is_generated_once)
+`AB_CAT_COUNT` is the compiler's own figure. `bt_sub_ability`'s ... ok
+test_the_generated_tables_match_the_derivation (test_host_world.HostAbilityCategories.test_the_generated_tables_match_the_derivation)
+And the EMITTED bytes, read back out of the generated source, so a ... ok
+test_the_runtime_indexes_the_category_rather_than_walking_it (test_host_world.HostAbilityCategories.test_the_runtime_indexes_the_category_rather_than_walking_it)
+**THE SPLIT IS NOT IN BANK 4 AND MUST NOT RETURN THERE.** A ... ok
+test_the_two_tables_agree_with_a_second_derivation (test_host_world.HostAbilityCategories.test_the_two_tables_agree_with_a_second_derivation)
+**NEITHER TABLE MAY BE READ FROM THE OTHER.** The count is what the ... ok
+test_the_validator_names_the_offending_ability (test_host_world.HostAbilityCategories.test_the_validator_names_the_offending_ability)
+A typo would otherwise classify silently -- the ability would ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.044s
+
+OK

@@ -341,6 +341,7 @@ The project's credibility rests on these.
 | **M2-F.6** | **026-C through 026-F complete, qualification complete, pending Executive playtest (026-G) and closure (026-H).** Resonance is PRODUCTION: `src/world/combat_reso.s` is in `WORLD_OWN`, every `RESONANCE_FEASIBILITY` gate is gone and `make resonance-feasibility` is RETIRED. **Celestina game ROM `e9ec3411c…`**, engine ROM `f2b870f78…`, both reproducible byte-identically. `M2F6_QUALIFICATION.md`, living description `docs/architecture/RESONANCE.md`, package `release-celestina-026f/`. **A MARK'S TYPE IS THE ABILITY'S AUTHORED `element`** (three tables, not four) and **creator identity plus the round of application are PACKED into the already-reserved `cb_mark_meta`** -- creator bits 0-2, round mod 4 bits 3-4, application-pending bit 7 -- so **ZERO new RAM, CHR, overlay or zero-page**. Banks: 4 at **3,975/3,975**, 5 at **5,361/5,363**, 6 at 3,859/4,100, 62 and 63 unchanged; the bank 4 and 5 draws equal 026-B's measured request exactly (+77, +404). Gate **1,591/1,591 zero skips**, game regression **81/81**, engine Mesen **54 items / 3,658 checks / 0 failed** (attribution verified against the current ROM, not assumed), game Mesen **25 items / 2,484 checks / 0 failed**, water margin **109** with 1,308 writes and 0 outside vblank, determinism byte-identical. Controls: **twelve patches -- 7 discriminating, 3 unreachable with a MEASURED reason, 2 retired with a reason**. **FOUR PRE-EXISTING DEFECTS WERE FOUND BY MEASURING THE ENEMY SIDE AND NONE BY READING THE CODE**; the sigil placement is PROVEN at compile time (peak 5 on scanline 53) and confirmed independently at run time; and the reaction event is the weakest of the three presentation events, with a `RESONANCE` outcome message priced at ~25 bytes of bank 5 and NOT taken |
 | **026-F-R1** | **the corrective delegation, complete. Celestina ROM `f10c1786e…`, engine ROM `9db2709a2…`, both reproducible byte-identically; `M2F6R1_REQUALIFICATION.md`, `M2F6R1_ARCHITECTURE_CONFIRMATION.md`, package `release-celestina-026fr1/`. The 026-F candidate `e9ec3411c…` and its package and evidence are PRESERVED.** (A) The reaction announces itself: `cb_outcome_msg` gained a `RESONANCE` arm tested BEFORE criticality, with the damage figure preserved after it. **THE TRIGGER IS `act_react_src`, NOT `AF_REACTION`** -- that flag is in `AF_PER_ENTRY`, so the top of every entry clears it and a MULTI-ENTRY action whose first entry reacted would announce nothing, which is exactly the group case the delegation asked for; `act_react_src` was allocated by M2-F.1 as "whose mark a reaction consumed", write-only until now, and is cleared at RETIREMENT (not commitment -- the reading hold publishes first). `break_reso_announce_per_entry.py` restores the obvious trigger and **fails the multi-entry oracle while passing both single-entry ones**. **IT COST NOTHING NET: `1 << n` WAS COMPUTED BY A `dex`/`asl`/`bne` LOOP IN FOUR PLACES** -- `reso_bit`, `hp_path`, `bt_enemy_bit` and `reso_claim` -- and collapsing them into eight bytes of `bt_bit` in bank 6, tabulating `reso_pack`'s round shift, and dropping the `abil_current` call the old `reso_claim` forced by clobbering Y paid for the whole arm. The message text lives in bank 6 too. (B) The playtest instructions OPEN with THE WARDEN; FOUR HARES is retained unchanged and §1 explains why it cannot demonstrate Resonance. **The in-battle formation gesture is `B` HELD + `SELECT`, not `B` + `A`** -- the first draft had the exploration selector. (C) Five architecture confirmations, each with its sentry test. (D) Gate **1,602/1,602 zero skips**, game **81/81**, engine Mesen **54 items / 3,658 checks / 0 failed**, game Mesen **25 / 2,484 / 0**, water margin **109** with 0 outside vblank, both ROMs deterministic, banks 4 **3,970** / 5 **5,363** / 6 **3,881**, **zero new RAM across all of 026**. Controls: **eleven patches, 8 discriminating, 3 unreachable with a measured reason** -- `M2F6_QUALIFICATION.md`'s "twelve" overstated it by counting two retired objectives that have no patch |
 | **026-F-R2** | **the approved WREN substitution, complete. Celestina ROM `408adf25a…`, reproducible byte-identically; engine ROM `9db2709a2…` BYTE-IDENTICAL and therefore not requalified.** Headquarters approved Option 1 -- make the ice combination accessible rather than remove it -- so **WREN's BLAZE becomes FLURRY in the GAME TREE ONLY**; the engine demonstration's roster is untouched and `test_the_engine_demonstration_roster_is_untouched` asserts it, because the six fixture trees symlink the engine's battle set. **ZERO allocation**: party lists are fixed-width. Three combinations now ship -- fire (FLAME/BLAZE -> LUNGE), ice (FROST/SABLE -> FLURRY/WREN), dark (DRAIN -> SPORE, between two hares). **BOTH PARTY COMBINATIONS VERIFIED THROUGH AUTHENTIC CONTROLLER INPUT**, formation reached with the real `B` held + `SELECT` gesture and nothing injected: the ice run consumed the mark and its metadata, dealt 47, and rendered `RESONANCE   14`. Game regression **86/86**, game Mesen **25 items / 2,484 checks / 0 failed**, determinism IDENTICAL, engine battle suite **110/110**, host **759/759**. **THE STANDING CONTENT REQUIREMENT IS NOW A TEST**: every mark-bearing ability in playable content must have a follow-up carried by a DIFFERENT character and AFFORDABLE by them -- listed is not reachable, which is why BRIAR's unaffordable BLAZE does not count. `M2F6R1_REQUALIFICATION.md` §8 |
+| **026-F-R2 / F6-UI-001** | **MAGIC and SKILL are distinct filtered menus, and UI06 found a real pre-existing engine defect. Celestina ROM `b47e7f4d…`, engine ROM `b7a06486…`, both reproducible byte-identically; `M2F6R1_REQUALIFICATION.md` §9, package `release-celestina-026fr2/`. The 026-F-R2 candidate `408adf25a…` and its package are PRESERVED.** `bt_sub_ability` indexed `bt_char_abil` with **no reference to `bt_cmd` at all**, so every character's whole list appeared under both commands. **THE CLASSIFICATION IS THE RESOURCE'S AND THE SPLIT HAPPENS AT BUILD TIME**: an ability's category is DERIVED from its authored `kind` -- physical is a SKILL, everything else MAGIC -- so no ability record was edited and no provisional assignment or balance parameter moved, which the delegation forbids doing merely to separate menus. The compiler emits `bt_char_abil_cat` (32 B) and `bt_char_cat_count` (8 B) into bank 6 and the runtime is an INDEX again. **A FILTERED WALK WAS WRITTEN FIRST AND MEASURED 68 BYTES AGAINST THE 25 THE INDEX COSTS**, in a bank at its ratified ceiling; three rounds of tightening left it 26 over, and moving the split into the compiler is what made the correction fit. Banks: 4 **3,968**/3,975 (SMALLER by 2), 5 **5,363** unchanged, 6 **3,921**/4,100; **39 bytes recovered first** from the dead `bt_cursor_pos` (33, no caller since 020-E) and `bt_mark_pos` (6, no caller since 026-C). **ZERO new RAM, zero-page, overlay, CHR or palette.** Gate tiers: game regression **86/86**, game Mesen **25 items / 2,484 checks / 0 failed**, engine Mesen **54 items / 3,658 checks / 0 failed**, engine battle **115/115**, host **767/767**, tool **64/64**, water margin **109** with 1,308 writes and 0 outside vblank, both ROMs deterministic. Three controls swept, **all three discriminating** |
 | M2-F.6 and later | **not authorised.** No initiative, RNG algorithm, turn lifecycle, damage, status processing or Resonance mechanics. The visual damage reaction is deferred here with `bt_ehit` retained. `M2F_HANDOFF.md` transfers knowledge and **authorises nothing** — §7.4 lists what still needs Headquarters authorisation, including **every numerical balance parameter**, **Resonance mark storage**, **any further permanent RAM draw against the 19-byte remaining headroom**, **far-call nesting** and **simultaneous text rendering and world streaming**. RES and LCK are no longer on that list: 022-C §8 authorised the eight bytes and M2-F.1 drew them |
 | **M1-F** | complete, accepted — assignment 015-A. All six gaps closed with **test-only** work: the production ROM is byte-identical at `2e14dbc3…`. Two isolated test builds (`make axis-fixture`, `make capacity-fixture`) from resource trees under `tests/fixtures/`. `M1F_ASSESSMENT.md`, `M1_COVERAGE.md`, `M1_RESOURCE_LEDGER.md`, `M2_READINESS.md`, `ENGINE_OVERVIEW.md`, `MAP_CONTRACT.md` |
 | M2 and later | **not authorised.** No gameplay systems are authorised for implementation |
@@ -2363,6 +2364,59 @@ game build is INCOMPLETE**; the placeholder engine demonstration remains an
 internal engineering and regression resource; and no Celestina-specific
 dependency may enter reusable engine code. 025-E-R1, recorded as binding in
 `M2F5_CLOSURE.md` §9.
+
+**A ROUTINE THAT RESTORES A CLOBBERED REGISTER WHERE IT USES IT HAS NOT
+RESTORED IT FOR ITS CALLER, AND 026-D's OWN FIX WAS HALF A FIX.**
+`status_apply` stashed the target across `range_reject` -- which leaves X at
+zero -- and reloaded it at **`have_dur`, where the status is WRITTEN**. That
+protects every `sta cb_st_*, x` in the routine and leaves the two post-roll
+refusals, a spent retry budget and the far more common "the roll missed",
+returning **X = 0** to the caller. `do_apply`'s very next line is
+`jsr reso_mark`, on the strength of a comment saying nothing between the two
+touches X. So **a probabilistic status that MISSED sent the mark application
+to combatant 0**: it read a party member's `cb_mark_meta`, found no pending
+bit and returned, leaving the real target's bit raised and **no mark rolled
+for at all** -- and had combatant 0's bit been raised it would have MARKED a
+party member. Measured on the Celestina ice line: FROST's slow is 40%, so
+**9 of 13 landed hits never reached the mark roll** and one application in
+thirteen, where ~7 is expected, read as a broken application path. **FLAME
+carries no status, so the fire line always worked and FROST is the only
+mark-applier with a probabilistic one** -- which is why only the ice
+walkthrough could find it. The reload is now immediately after the draw:
+`ldx` leaves C and A alone so neither refusal test moves, `certain:` reaches
+`have_dur` with X already valid, and the change is **size-neutral**. The
+oracle is the PENDING BIT's lifecycle -- raised by `reso_evaluate`, it must be
+consumed by `reso_mark` in the same entry -- because every status, damage,
+message and retirement oracle passed throughout. **Ask what a routine does to
+the REGISTERS at EVERY exit, not at the exit you were thinking about.**
+
+**A HARNESS PREMISE THAT A MENU ROW IS USABLE EXPIRES THE DAY THE LIST IS
+FILTERED.** `qualify_world_battle.lua` dispatched "row 0" of MAGIC; after
+F6-UI-001 that is the character's first SPELL rather than the first entry of
+its authored list, and for BRIAR it is **BLAZE at 9 MP, which BRIAR cannot
+afford**. `abil_affordable` refuses PRE-COMMIT and consumes no turn -- correct
+behaviour -- so `bt_phase` stayed at TARGET with `act_stage` 0 and **seven
+checks failed on a working build**. The harness DISCOVERS an affordable row
+now and says plainly when the acting character can afford none, which is a
+statement about content. Same shape as 026-F-R2's "a refused cast consumes no
+turn".
+
+**A MENU ROW NUMBER IS NOT AN ADDRESS ANY MORE: IT IS `(category, row)`.**
+`support.ability_menu_position` and `ability_at_menu_position` are the two
+definitions, read from the GENERATED split so no test carries a copy of the
+classification rule, and `submenu_row_matching` returns the pair. A relative
+walk between two abilities is also gone -- they need not share a command, so
+`abs(single - group)` DOWN presses inside one list reach whatever happens to
+be there.
+
+**THE COUNT SENTINEL MUST NOT BE A NUMBER A ROW CAN TAKE.** `BT_SUB_COUNT` was
+`bt_sub_ability`'s "give me the count" sentinel first, and `bt_menu_draw`
+iterates **six** rows -- so row 4 asked for the count and got it back as an
+ability id, rendered as MAGIC's fifth and sixth rows reading `RALLY 8MP` and
+`MEND  3MP`. `AB_EMPTY` cannot collide, because a row indexes four slots. And
+the row BOUND belongs inside the resolver after the sentinel test: removing it
+let rows 4 and 5 read the next (character, category) block, so a character
+with no skills rendered a SKILL list of `BLAZE 9MP` and `MEND  3MP`.
 
 **EN001-B IS ACCEPTED AND INTEGRATED.** The approved Thorn Hare replaces the
 placeholder GRUB's artwork **in the Celestina game only** -- the engine

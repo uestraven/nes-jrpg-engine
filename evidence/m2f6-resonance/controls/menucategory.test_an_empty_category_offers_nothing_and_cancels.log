@@ -1,0 +1,28 @@
+test_an_empty_category_offers_nothing_and_cancels (test_emulated_battle.EmulatedMenuCategories.test_an_empty_category_offers_nothing_and_cancels)
+UI04 and UI07. A character with no ability of a category sees every ... FAIL
+
+======================================================================
+FAIL: test_an_empty_category_offers_nothing_and_cancels (test_emulated_battle.EmulatedMenuCategories.test_an_empty_category_offers_nothing_and_cancels)
+UI04 and UI07. A character with no ability of a category sees every
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-menucategory-16829/tests/test_emulated_battle.py", line 3718, in test_an_empty_category_offers_nothing_and_cancels
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        [r for r in rows if r.strip().lstrip(">")], [],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"an empty category rendered {rows}")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['>FLAME 4MP', ' BLAZE 9MP', ' RALLY 8MP', ' WAKEN X1'] != []
+
+First list contains 4 additional elements.
+First extra element 0:
+'>FLAME 4MP'
+
+- ['>FLAME 4MP', ' BLAZE 9MP', ' RALLY 8MP', ' WAKEN X1']
++ [] : an empty category rendered ['>FLAME 4MP', ' BLAZE 9MP', ' RALLY 8MP', ' WAKEN X1', '', '']
+
+----------------------------------------------------------------------
+Ran 1 test in 2.652s
+
+FAILED (failures=1)

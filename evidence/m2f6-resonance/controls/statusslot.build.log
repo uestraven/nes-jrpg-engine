@@ -1,9 +1,141 @@
 repository root : /local/home/paulcoh/workplace/jrpg-engine
-worktree path   : /tmp/resolver-ctl-statusslot-13192
-revision        : HEAD -> 2e746a18a67477fde58863e6c1812efd7851c316
-HEAD is now at 2e746a1 docs(026-F-R2): the milestone row and the authentic-drive lessons
-verified        : /tmp/resolver-ctl-statusslot-13192 is at 2e746a18a67477fde58863e6c1812efd7851c316
+worktree path   : /tmp/resolver-ctl-statusslot-23388
+revision        : HEAD -> 371537d398c0f05b8f07c98c2e7eeca2271f32c0
+HEAD is now at 371537d fix(026-F-R2 / F6-UI-001): MAGIC and SKILL are distinct filtered menus, and a status roll no longer destroys the mark application
+verified        : /tmp/resolver-ctl-statusslot-23388 is at 371537d398c0f05b8f07c98c2e7eeca2271f32c0
 applying patch  : /home/paulcoh/workplace/jrpg-engine/tools/break_status_target_slot.py
-Preparing worktree (detached HEAD 2e746a1)
-FATAL: 0 match(es) for the anchor in src/world/combat_abil.s; expected exactly one. The control is STALE and must be repointed before it can prove anything.
-FATAL: patch script failed; not building
+negative control applied to src/world/combat_abil.s: a probabilistic status lands on combatant 0
+building        : make world in /tmp/resolver-ctl-statusslot-23388
+python3 -I tools/gen_linker_cfg.py --config config/engine-demo.json --out build/generated/world_mmc3_512k.cfg
+python3 -I tools/gen_world_assets.py --config config/engine-demo.json \
+    --resource-root assets/world --out build/generated
+world resources from assets/world
+  tileset village: 39 tiles (624 bytes of CHR), 19 metatiles (95 bytes of tables)
+  sprites player: 12 frames of 16x16 (48 native tiles, 768 bytes of CHR unit 4)
+  battle battle: 241 authored background tiles, 24 shared terrain + interface, 353 composited patterns, in 3 background CHR banks (6144 bytes of CHR)
+    bg bank 0: CHR units 14-15, 122 of 128 tiles (95.3%), 1952 of 2048 bytes -- MEADOW/FOUR GRUBS, MEADOW/MIXED, MEADOW/THE WARDEN
+    bg bank 1: CHR units 20-21, 109 of 128 tiles (85.2%), 1744 of 2048 bytes -- MEADOW/COLOSSUS, CAVERN/FOUR GRUBS, CAVERN/COLOSSUS
+    bg bank 2: CHR units 22-23, 118 of 128 tiles (92.2%), 1888 of 2048 bytes -- CAVERN/MIXED, CAVERN/THE WARDEN
+    enemy GRUB: 32x32 px (4x4 tiles), palette 2, cells 16 = 0 opaque + 14 partial + 2 CLEAR, artwork bounds 30x24 px at (1,7), 45% ink, class small
+    enemy CRAWLER: 48x48 px (6x6 tiles), palette 2, cells 36 = 2 opaque + 29 partial + 5 CLEAR, artwork bounds 45x40 px at (3,7), 49% ink, class medium
+    enemy WARDEN: 64x64 px (8x8 tiles), palette 2, cells 64 = 7 opaque + 49 partial + 8 CLEAR, artwork bounds 64x63 px at (0,0), 62% ink, class large
+    enemy COLOSSUS: 80x80 px (10x10 tiles), palette 2, cells 100 = 40 opaque + 50 partial + 10 CLEAR, artwork bounds 80x79 px at (0,0), 72% ink, class major
+    scene MEADOW/FOUR GRUBS: 4 enemy(s), bg bank 0 (CHR unit 14), 56 VRAM writes of 64 cells, 23 distinct tiles, 122 of 128 mapped, span 14x10 tiles at (2,6)
+    scene MEADOW/MIXED: 3 enemy(s), bg bank 0 (CHR unit 14), 59 VRAM writes of 68 cells, 50 distinct tiles, 122 of 128 mapped, span 16x10 tiles at (2,6)
+    scene MEADOW/THE WARDEN: 1 enemy(s), bg bank 0 (CHR unit 14), 56 VRAM writes of 64 cells, 56 distinct tiles, 122 of 128 mapped, span 8x8 tiles at (4,8)
+    scene MEADOW/COLOSSUS: 1 enemy(s), bg bank 1 (CHR unit 20), 90 VRAM writes of 100 cells, 90 distinct tiles, 109 of 128 mapped, span 10x10 tiles at (2,6)
+    scene CAVERN/FOUR GRUBS: 4 enemy(s), bg bank 1 (CHR unit 20), 56 VRAM writes of 64 cells, 23 distinct tiles, 109 of 128 mapped, span 14x10 tiles at (2,6)
+    scene CAVERN/MIXED: 3 enemy(s), bg bank 2 (CHR unit 22), 59 VRAM writes of 68 cells, 51 distinct tiles, 118 of 128 mapped, span 16x10 tiles at (2,6)
+    scene CAVERN/THE WARDEN: 1 enemy(s), bg bank 2 (CHR unit 22), 56 VRAM writes of 64 cells, 56 distinct tiles, 118 of 128 mapped, span 8x8 tiles at (4,8)
+    scene CAVERN/COLOSSUS: 1 enemy(s), bg bank 1 (CHR unit 20), 90 VRAM writes of 100 cells, 90 distinct tiles, 109 of 128 mapped, span 10x10 tiles at (2,6)
+      FOUR GRUBS  GRUB      32x32 at tile (6,6) = px (48,48)
+      FOUR GRUBS  GRUB      32x32 at tile (12,6) = px (96,48)
+      FOUR GRUBS  GRUB      32x32 at tile (2,12) = px (16,96)
+      FOUR GRUBS  GRUB      32x32 at tile (8,12) = px (64,96)
+      MIXED       CRAWLER   48x48 at tile (2,10) = px (16,80)
+      MIXED       GRUB      32x32 at tile (10,6) = px (80,48)
+      MIXED       GRUB      32x32 at tile (14,12) = px (112,96)
+      THE WARDEN  WARDEN    64x64 at tile (4,8) = px (32,64)
+      COLOSSUS    COLOSSUS  80x80 at tile (2,6) = px (16,48)
+    environment MEADOW: palette 1 on tile rows 0-5, palette 2 on tile rows 6-17
+    environment CAVERN: palette 1 on tile rows 0-5, palette 2 on tile rows 6-17
+  map 0 village: 16x15 metatiles, 256x240 px, 346 bytes, 1.00 screens
+      header 23 + row table 30 + tile data 240 + transitions 18 + NPC records 35
+  map 1 overworld: 32x30 metatiles, 512x480 px, 1091 bytes, 4.00 screens
+      header 23 + row table 60 + tile data 960 + transitions 6 + NPC records 42
+  map 2 interior: 16x15 metatiles, 256x240 px, 320 bytes, 1.00 screens
+      header 23 + row table 30 + tile data 240 + transitions 6 + NPC records 21
+  map 3 palette_demo: 16x15 metatiles, 256x240 px, 293 bytes, 1.00 screens
+      header 23 + row table 30 + tile data 240 + transitions 0 + NPC records 0
+  map 4 expanse: 64x60 metatiles, 1024x960 px, 3983 bytes, 16.00 screens
+      header 23 + row table 120 + tile data 3840 + transitions 0 + NPC records 0
+  map 5 storeroom: 16x15 metatiles, 256x240 px, 306 bytes, 1.00 screens
+      header 23 + row table 30 + tile data 240 + transitions 6 + NPC records 7
+  map bank: 6351 of 8192 bytes (77.5%), 1841 free -- 6 maps plus a 12-byte map table
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/boot/header.d \
+    -o build/obj/world/src/boot/header.o --listing build/obj/world/src/boot/header.lst src/boot/header.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/boot/reset.d \
+    -o build/obj/world/src/boot/reset.o --listing build/obj/world/src/boot/reset.lst src/boot/reset.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/boot/vectors.d \
+    -o build/obj/world/src/boot/vectors.o --listing build/obj/world/src/boot/vectors.lst src/boot/vectors.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/runtime/frame.d \
+    -o build/obj/world/src/runtime/frame.o --listing build/obj/world/src/runtime/frame.lst src/runtime/frame.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/hardware/ppu/ppu.d \
+    -o build/obj/world/src/hardware/ppu/ppu.o --listing build/obj/world/src/hardware/ppu/ppu.lst src/hardware/ppu/ppu.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/hardware/apu/apu.d \
+    -o build/obj/world/src/hardware/apu/apu.o --listing build/obj/world/src/hardware/apu/apu.lst src/hardware/apu/apu.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/hardware/input/input.d \
+    -o build/obj/world/src/hardware/input/input.o --listing build/obj/world/src/hardware/input/input.lst src/hardware/input/input.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/hardware/mapper/mmc3.d \
+    -o build/obj/world/src/hardware/mapper/mmc3.o --listing build/obj/world/src/hardware/mapper/mmc3.lst src/hardware/mapper/mmc3.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/ram_world.d \
+    -o build/obj/world/src/world/ram_world.o --listing build/obj/world/src/world/ram_world.lst src/world/ram_world.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/app_entry.d \
+    -o build/obj/world/src/world/app_entry.o --listing build/obj/world/src/world/app_entry.lst src/world/app_entry.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/renderer.d \
+    -o build/obj/world/src/world/renderer.o --listing build/obj/world/src/world/renderer.lst src/world/renderer.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/metasprite.d \
+    -o build/obj/world/src/world/metasprite.o --listing build/obj/world/src/world/metasprite.lst src/world/metasprite.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/camera.d \
+    -o build/obj/world/src/world/camera.o --listing build/obj/world/src/world/camera.lst src/world/camera.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/stream.d \
+    -o build/obj/world/src/world/stream.o --listing build/obj/world/src/world/stream.lst src/world/stream.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/player.d \
+    -o build/obj/world/src/world/player.o --listing build/obj/world/src/world/player.lst src/world/player.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/entity.d \
+    -o build/obj/world/src/world/entity.o --listing build/obj/world/src/world/entity.lst src/world/entity.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/occupancy.d \
+    -o build/obj/world/src/world/occupancy.o --listing build/obj/world/src/world/occupancy.lst src/world/occupancy.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/interact.d \
+    -o build/obj/world/src/world/interact.o --listing build/obj/world/src/world/interact.lst src/world/interact.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/npc.d \
+    -o build/obj/world/src/world/npc.o --listing build/obj/world/src/world/npc.lst src/world/npc.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/fade.d \
+    -o build/obj/world/src/world/fade.o --listing build/obj/world/src/world/fade.lst src/world/fade.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/water.d \
+    -o build/obj/world/src/world/water.o --listing build/obj/world/src/world/water.lst src/world/water.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/farcall.d \
+    -o build/obj/world/src/world/farcall.o --listing build/obj/world/src/world/farcall.lst src/world/farcall.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/wtext.d \
+    -o build/obj/world/src/world/wtext.o --listing build/obj/world/src/world/wtext.lst src/world/wtext.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/party.d \
+    -o build/obj/world/src/world/party.o --listing build/obj/world/src/world/party.lst src/world/party.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/battle.d \
+    -o build/obj/world/src/world/battle.o --listing build/obj/world/src/world/battle.lst src/world/battle.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/battle_entry.d \
+    -o build/obj/world/src/world/battle_entry.o --listing build/obj/world/src/world/battle_entry.lst src/world/battle_entry.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/combat.d \
+    -o build/obj/world/src/world/combat.o --listing build/obj/world/src/world/combat.lst src/world/combat.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/combat_sched.d \
+    -o build/obj/world/src/world/combat_sched.o --listing build/obj/world/src/world/combat_sched.lst src/world/combat_sched.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/combat_adapt.d \
+    -o build/obj/world/src/world/combat_adapt.o --listing build/obj/world/src/world/combat_adapt.lst src/world/combat_adapt.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/combat_resolve.d \
+    -o build/obj/world/src/world/combat_resolve.o --listing build/obj/world/src/world/combat_resolve.lst src/world/combat_resolve.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/combat_abil.d \
+    -o build/obj/world/src/world/combat_abil.o --listing build/obj/world/src/world/combat_abil.lst src/world/combat_abil.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/combat_reso.d \
+    -o build/obj/world/src/world/combat_reso.o --listing build/obj/world/src/world/combat_reso.lst src/world/combat_reso.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/demo.d \
+    -o build/obj/world/src/world/demo.o --listing build/obj/world/src/world/demo.lst src/world/demo.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/resources.d \
+    -o build/obj/world/src/world/resources.o --listing build/obj/world/src/world/resources.lst src/world/resources.s
+/home/paulcoh/.local/cc65-2.19/bin/ca65 --cpu 6502 -g -t none  -I src -I src/hardware -I src/hardware/mapper -I src/runtime -I src/world -I build/generated --bin-include-dir build/generated  --create-full-dep build/obj/world/src/world/chr_data.d \
+    -o build/obj/world/src/world/chr_data.o --listing build/obj/world/src/world/chr_data.lst src/world/chr_data.s
+/home/paulcoh/.local/cc65-2.19/bin/ld65 -C build/generated/world_mmc3_512k.cfg -o build/jrpg-engine-demo.nes -m build/jrpg-engine-demo.map --dbgfile build/jrpg-engine-demo.dbg \
+    build/obj/world/src/boot/header.o build/obj/world/src/boot/reset.o build/obj/world/src/boot/vectors.o build/obj/world/src/runtime/frame.o build/obj/world/src/hardware/ppu/ppu.o build/obj/world/src/hardware/apu/apu.o build/obj/world/src/hardware/input/input.o build/obj/world/src/hardware/mapper/mmc3.o build/obj/world/src/world/ram_world.o build/obj/world/src/world/app_entry.o build/obj/world/src/world/renderer.o build/obj/world/src/world/metasprite.o build/obj/world/src/world/camera.o build/obj/world/src/world/stream.o build/obj/world/src/world/player.o build/obj/world/src/world/entity.o build/obj/world/src/world/occupancy.o build/obj/world/src/world/interact.o build/obj/world/src/world/npc.o build/obj/world/src/world/fade.o build/obj/world/src/world/water.o build/obj/world/src/world/farcall.o build/obj/world/src/world/wtext.o build/obj/world/src/world/party.o build/obj/world/src/world/battle.o build/obj/world/src/world/battle_entry.o build/obj/world/src/world/combat.o build/obj/world/src/world/combat_sched.o build/obj/world/src/world/combat_adapt.o build/obj/world/src/world/combat_resolve.o build/obj/world/src/world/combat_abil.o build/obj/world/src/world/combat_reso.o build/obj/world/src/world/demo.o build/obj/world/src/world/resources.o build/obj/world/src/world/chr_data.o
+python3 -I tools/split_rom.py --config config/engine-demo.json --rom build/jrpg-engine-demo.nes \
+    --prg build/jrpg-engine-demo.prg --chr build/jrpg-engine-demo.chr
+python3 -I tools/make_manifest.py --config config/engine-demo.json \
+    --rom build/jrpg-engine-demo.nes --prg build/jrpg-engine-demo.prg --chr build/jrpg-engine-demo.chr \
+    --map build/jrpg-engine-demo.map --out build/jrpg-engine-demo-manifest.json --ca65 /home/paulcoh/.local/cc65-2.19/bin/ca65 --ld65 /home/paulcoh/.local/cc65-2.19/bin/ld65
+
+ROM             : /tmp/resolver-ctl-statusslot-23388/build/jrpg-engine-demo.nes
+sha256          : 62c5c2630b1ba7b8392260c65ea3adc532f690d90627ccc61343e4c2314171db
+size            : 786448 bytes
+
+The repository's own build/ directory was NOT touched.
+Remove this worktree with: git worktree remove --force /tmp/resolver-ctl-statusslot-23388
+Preparing worktree (detached HEAD 371537d)
+ld65: Warning: Address size mismatch for 'npc_refused': Exported from ram_world.o, src/world/ram_world.s(306) as 'zeropage', import in npc.o, src/world/world.inc(62) as 'absolute'
+ld65: Warning: Address size mismatch for 'npc_tier2': Exported from ram_world.o, src/world/ram_world.s(312) as 'zeropage', import in npc.o, src/world/world.inc(62) as 'absolute'

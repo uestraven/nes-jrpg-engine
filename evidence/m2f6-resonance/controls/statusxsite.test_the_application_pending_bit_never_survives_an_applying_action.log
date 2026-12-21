@@ -1,0 +1,24 @@
+test_the_application_pending_bit_never_survives_an_applying_action (test_emulated_battle.EmulatedResonanceRules.test_the_application_pending_bit_never_survives_an_applying_action)
+**THE BIT IS RAISED BY `reso_evaluate` AND MUST BE CONSUMED BY ... FAIL
+
+======================================================================
+FAIL: test_the_application_pending_bit_never_survives_an_applying_action (test_emulated_battle.EmulatedResonanceRules.test_the_application_pending_bit_never_survives_an_applying_action)
+**THE BIT IS RAISED BY `reso_evaluate` AND MUST BE CONSUMED BY
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-statusxsite-17665/tests/test_emulated_battle.py", line 3239, in test_the_application_pending_bit_never_survives_an_applying_action
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        meta & 0x80, 0,
+        ^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        f"{s.u8('cb_mark', self.slot)}): the mark step did not run, "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"so no mark was rolled for at all")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 128 != 0 : the application-pending bit is still raised on the target after an applying action (meta=0x80, mark=255): the mark step did not run, so no mark was rolled for at all
+
+----------------------------------------------------------------------
+Ran 1 test in 8.063s
+
+FAILED (failures=1)

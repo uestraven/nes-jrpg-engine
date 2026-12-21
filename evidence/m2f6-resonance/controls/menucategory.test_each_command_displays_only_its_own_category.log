@@ -1,0 +1,30 @@
+test_each_command_displays_only_its_own_category (test_emulated_battle.EmulatedMenuCategories.test_each_command_displays_only_its_own_category)
+UI01, UI02 and UI08 together, over every character a turn reaches. ... FAIL
+
+======================================================================
+FAIL: test_each_command_displays_only_its_own_category (test_emulated_battle.EmulatedMenuCategories.test_each_command_displays_only_its_own_category)
+UI01, UI02 and UI08 together, over every character a turn reaches.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-menucategory-16829/tests/test_emulated_battle.py", line 3682, in test_each_command_displays_only_its_own_category
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        got, want,
+        ^^^^^^^^^^
+        f"character {char}'s {label} list rendered {got} and the "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"compiler authored {want}; rows were {rows}")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['FLAME', 'BLAZE', 'RALLY', 'WAKEN'] != []
+
+First list contains 4 additional elements.
+First extra element 0:
+'FLAME'
+
+- ['FLAME', 'BLAZE', 'RALLY', 'WAKEN']
++ [] : character 3's SKILL list rendered ['FLAME', 'BLAZE', 'RALLY', 'WAKEN'] and the compiler authored []; rows were ['>FLAME 4MP', ' BLAZE 9MP', ' RALLY 8MP', ' WAKEN X1', '', '']
+
+----------------------------------------------------------------------
+Ran 1 test in 3.676s
+
+FAILED (failures=1)

@@ -23,8 +23,19 @@ every character's whole list appeared under both commands, so pressing SKILL
 offered spells. Each command now lists only its own abilities, and **the
 command each Resonance ability lives under is named in every step below**.
 
-Nothing else changed: the same characters have the same abilities at the same
-costs, and every Resonance combination is the same combination.
+Nothing else changed about the menus: the same characters have the same
+abilities at the same costs, and every Resonance combination is the same
+combination.
+
+**AND THE ICE COMBINATION NOW LANDS AS OFTEN AS IT SHOULD.** Testing the ice
+walkthrough found a real engine defect that had nothing to do with the menus:
+FROST carries a 40% chance of slowing its target, and when that chance FAILED
+the mark application was sent to the wrong combatant and never rolled for at
+all. FROST is the only mark-applying ability with a chance-based side effect,
+which is why only the ice line showed it and why the fire line always worked.
+Measured before the fix: nine of thirteen landed FROST casts never rolled for
+a mark. Expect the ice sigil roughly half the time now, as the fire sigil
+already appeared.
 
 **Resonance.** A damaging ability can leave a **mark** on the combatant it
 strikes; a later compatible ability from a **different** combatant consumes the
