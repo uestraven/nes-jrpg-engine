@@ -14,8 +14,12 @@ import pathlib
 import sys
 
 DEFAULT = "src/world/combat_reso.s"
-ANCHOR = '        jsr abil_current        ; Y again\n        lda bt_abil_rbonus, y'
-REPLACE = '        inc rng_calls           ; DEFECT: the reaction draws\n        jsr abil_current        ; Y again\n        lda bt_abil_rbonus, y'
+# RE-ANCHORED AT 026-F-R1: `reso_claim` stopped clobbering Y, so the
+# `jsr abil_current ; Y again` this used to anchor on is gone. The anchor is
+# now the table read alone, which occurs exactly once.
+ANCHOR = '        lda bt_abil_rbonus, y'
+REPLACE = ('        inc rng_calls           ; DEFECT: the reaction draws\n'
+           '        lda bt_abil_rbonus, y')
 
 
 def main(argv):

@@ -12,8 +12,14 @@ import pathlib
 import sys
 
 DEFAULT = "src/world/combat_reso.s"
-ANCHOR = '        jsr abil_current        ; Y again\n        lda bt_abil_rbonus, y\n        jmp reso_bonus'
-REPLACE = '        lda cb_mark_meta, x     ; DEFECT: re-mark the same target\n        ora #RESO_PENDING\n        sta cb_mark_meta, x\n        jsr abil_current        ; Y again\n        lda bt_abil_rbonus, y\n        jmp reso_bonus'
+# RE-ANCHORED AT 026-F-R1, for the reason `break_reso_reaction_draws.py`
+# records: the `jsr abil_current ; Y again` is gone.
+ANCHOR = '        lda bt_abil_rbonus, y\n        jmp reso_bonus'
+REPLACE = ('        lda cb_mark_meta, x     ; DEFECT: re-mark the target\n'
+           '        ora #RESO_PENDING\n'
+           '        sta cb_mark_meta, x\n'
+           '        lda bt_abil_rbonus, y\n'
+           '        jmp reso_bonus')
 
 
 def main(argv):

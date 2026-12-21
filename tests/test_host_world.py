@@ -9216,7 +9216,54 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
                # M2-F.4's six enemy-AI controls.
                "run_m2f4_controls.py",
                # 025-E's twelve ability, cost, status and behaviour controls.
-               "run_abil_controls.py")
+               "run_abil_controls.py",
+               # 026-F's twelve Resonance controls.
+               "run_resonance_controls.py")
+    #: **EXEMPT, WITH THE REASON, AND NOTHING ELSE MAY BE.** A driver that is
+    #: neither checked nor exempt is a driver nobody validates -- which is how
+    #: `run_resonance_controls.py` went three work packages without its
+    #: anchors being seen.
+    EXEMPT = {
+        # 022-E.1's NC01-NC29 driver patches a PROTOTYPE TREE that this
+        # repository no longer contains, and it carries no `CONTROLS` dict for
+        # the parser to read. Its first-sweep evidence is the 022-E.1 record;
+        # the patches cannot apply to current sources because the sources they
+        # named are gone.
+        "run_nc_controls.py":
+            "patches a 022-E.1 prototype tree that no longer exists, and "
+            "carries no CONTROLS dict; its evidence is the 022-E.1 record",
+        # Its `break_sched_*` controls patch
+        # `evidence/m2f2-feasibility/scheduler_e1g.s` -- the PRESERVED M2-F.2
+        # scheduler prototype, not production source. This class copies the
+        # PATCHABLE production files and applies each patch to the copy, so a
+        # patch aimed outside that set reads as a stale anchor, which is the
+        # false alarm the class must not raise. The prototype is an accepted
+        # record under `evidence/` and its first-sweep results are the M2-F.2
+        # record; the anonymous-label control among them is the one CLAUDE.md
+        # cites, and it was proven then.
+        "run_scheduler_controls.py":
+            "patches the preserved M2-F.2 scheduler prototype under "
+            "evidence/, not production sources; its evidence is the M2-F.2 "
+            "record",
+        # **EXEMPT WITH A FINDING AGAINST IT, NOT WITH A CLEAN BILL.** Adding
+        # it to DRIVERS was tried first and it reports, measured:
+        #   * `break_prod_ready_displacement.py` is STALE -- "the composition
+        #     anchor matched 0 times, expected 1";
+        #   * the parser reads ZERO test keys out of it, so its key shape is a
+        #     third spelling neither this class nor the sweep understands.
+        # Both are PRE-EXISTING, both predate 026, and repairing 022-E.3-R's
+        # controls is outside a corrective delegation that did not ask for it.
+        # The exemption exists so the gate is not broken by a finding it was
+        # not asked to fix; the FINDING is reported in
+        # `M2F6R1_REQUALIFICATION.md` for Headquarters to direct, and
+        # `test_the_exempt_table_is_reported_in_the_record` is what stops this
+        # comment being the only place it lives.
+        "run_reconciliation_controls.py":
+            "ADDED TO DRIVERS AND REMOVED AGAIN, WITH THE MEASUREMENT: one "
+            "stale control (break_prod_ready_displacement.py, composition "
+            "anchor 0 of 1) and zero parseable test keys. Pre-existing, "
+            "reported in M2F6R1_REQUALIFICATION.md",
+    }
     #: **THE FIXTURE-ONLY MODULES ARE PATCHABLE TOO.** The overlay controls
     #: patch `src/world/overlay_probe.s`, which the inherited list omits
     #: because the farcall controls never touch it -- and a missing file
@@ -9230,6 +9277,14 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
         #: ADOPTED INTO PRODUCTION BY 023-D, and patchable because eleven of
         #: the twelve resolver controls break it.
         "src/world/combat_resolve.s",
+        #: ADOPTED INTO PRODUCTION BY 026-C, and patchable because five of the
+        #: twelve Resonance controls break it. **A FILE MISSING FROM THIS LIST
+        #: READS AS A STALE ANCHOR**, which is the false alarm this class must
+        #: not raise -- the patch is applied to a COPY of the sources and a
+        #: copy without the file cannot be patched. Three controls reported
+        #: exactly that the moment `run_resonance_controls.py` entered
+        #: DRIVERS.
+        "src/world/combat_reso.s",
         #: ADOPTED INTO PRODUCTION BY 025-C. Three of M2-F.4's enemy-AI
         #: controls moved here with `ai_target`'s selection logic, and the
         #: new ability and status controls patch it. **A MISSING FILE READS
@@ -9311,6 +9366,54 @@ class HostPythonDriverControlAnchors(unittest.TestCase):
                     self.assertTrue(
                         (self.TOOLS / name).exists(),
                         f"{d} runs {name}, which does not exist")
+
+    def test_the_exempt_table_is_reported_in_the_record(self):
+        """**AN EXEMPTION THAT LIVES ONLY IN A COMMENT IS A FINDING NOBODY
+        SEES.** `run_reconciliation_controls.py` is exempt because checking it
+        surfaced a stale control and an unparseable key shape, both
+        pre-existing -- and an exemption on those terms is only honest if the
+        finding reaches a document Headquarters reads.
+        """
+        rec = (REPO / "docs" / "milestones"
+               / "M2F6R1_REQUALIFICATION.md")
+        self.assertTrue(rec.exists(), f"{rec} is missing")
+        text = rec.read_text()
+        for name in self.EXEMPT:
+            self.assertIn(
+                name, text,
+                f"{name} is exempt from anchor validation and the "
+                f"requalification record does not mention it, so the reason "
+                f"exists only in a source comment")
+
+    def test_every_control_driver_in_the_tree_is_in_this_class_s_list(self):
+        """**A DRIVER THIS CLASS DOES NOT LIST IS UNCHECKED, AND ONE WAS.**
+
+        `run_resonance_controls.py` was missing from `DRIVERS` for the whole of
+        026-C through 026-F -- which is the exact defect this class was written
+        to fix, "a control that no driver lists was outside every check",
+        reproduced one level up. Two of its twelve controls then went stale
+        against an edit made in the same revision that edited the code they
+        anchored on (`break_reso_reaction_draws.py` and
+        `break_reso_replace_after_consume.py`, both on a `jsr abil_current`
+        that 026-F-R1 removed) and the host tier reported 757 of 757 passing.
+        The staleness was found by applying the patches by hand, which is
+        precisely the hour this class exists to save.
+
+        A glob alone would be WORSE than the tuple -- it would shrink silently
+        if the naming convention changed -- so the tuple stays authoritative
+        for what is checked and the directory decides whether it is complete.
+        """
+        found = sorted(p.name for p in self.TOOLS.glob("run_*_controls.py"))
+        self.assertGreater(len(found), 5,
+                           f"only {found} match the driver naming convention; "
+                           f"the convention has changed and this check has "
+                           f"stopped meaning anything")
+        missing = sorted(set(found) - set(self.DRIVERS) - set(self.EXEMPT))
+        self.assertEqual(
+            missing, [],
+            f"{missing} are control drivers in tools/ that this class does "
+            f"not check, so nothing validates their anchors or their keys. "
+            f"Add them to DRIVERS in the same change that adds the driver")
 
     def test_every_control_applies_to_the_current_sources(self):
         """THE ONE THAT WOULD HAVE CAUGHT BOTH OF M2-D's STALE ANCHORS."""

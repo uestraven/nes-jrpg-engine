@@ -1,0 +1,177 @@
+# 026-F-R1 — corrective delegation: implementation and focused requalification
+
+**Assignment:** 026-F-R1, Work Packages A through D, following the 026-F
+qualification. **Branch:** `m2f6-resonance`.
+
+**The 026-F candidate is preserved.** Celestina ROM
+`e9ec3411cf87eacc3521c96748b5bcc8b1ce103da6176b775ef34221840ec9ea`, engine ROM
+`f2b870f78e854d11a055378a73dd2887c986e9cca2db326bd19b3046f8ef490c`, the package
+in `release-celestina-026f/` as it was built, and every file under
+`evidence/m2f6-resonance/` and `game/celestina-demo/evidence-026f/` are
+unchanged by this revision except where §4 records a re-run.
+
+---
+
+## 1. Work Package A — the reaction announcement
+
+**`RESONANCE`, on the message line, followed by the damage figure.**
+`cb_outcome_msg` gained an arm tested **before** criticality, because a
+critical hit is an amplification the player already understands and a reaction
+is the thing the mechanic exists for.
+
+### 1.1 The trigger is `act_react_src`, not `AF_REACTION`, and that is the whole design
+
+`AF_REACTION` is in `AF_PER_ENTRY`, which the top of every entry clears. **A
+multi-entry action whose first entry reacted therefore reaches the reading hold
+with the bit gone** — so the obvious trigger misses exactly the multi-hit and
+group case §D.3 requires.
+
+`act_react_src` was allocated by M2-F.1 as "whose mark a reaction consumed",
+written once to its sentinel and read by nothing. 026-F-R1 gives it its first
+reader: the reaction arm stores the consumed mark's **creator**, which is the
+field's documented content, and `do_retire` clears it to its **sentinel** —
+`CB_EMPTY`, not zero, because zero is combatant 0.
+
+**The clearing point is load bearing in both directions.** Clearing at
+commitment would delete the thing being announced, because the reading hold
+publishes before retirement; not clearing at all would let a stale announcement
+reach the next action, which §A forbids.
+
+### 1.2 Every requirement in §A, and where it is held
+
+| Requirement | How |
+|---|---|
+| Display only when a legitimate reaction occurs | `act_react_src` is written only on the reaction arm, which is reached only after the type match and the different-creator test |
+| Both player- and enemy-triggered | `cb_outcome_msg` is side-agnostic; the enemy side is covered by `measure_resonance.py` checks E and F |
+| Preserve damage, healing and status feedback | `put_number` follows the label exactly as it does for `HIT` and `CRITICAL`, so the figure is kept rather than replaced. `test_a_reaction_announces_itself_on_the_message_line` asserts the figure is present |
+| Preserve attack-before-damage sequencing | untouched. `EmulatedActionSequencing`'s six oracles are unchanged and re-run; the announcement is published by the reading hold, after playback |
+| No additional combat mutations or RNG draws | one already-allocated byte is written; no draw. `test_a_reaction_consumes_no_rng_draw` compares the draw count of a reacting and a non-reacting cast of the SAME ability |
+| No stale messages in subsequent actions | `test_no_stale_announcement_survives_into_the_next_action` drives an ordinary action afterwards and requires the line never to say `RESONANCE` |
+| Qualify actual rendered output | every announcement oracle decodes the **nametable**, not the state |
+
+### 1.3 It cost nothing net, and four duplicate bit-walks paid for it
+
+Bank 5 was at its ratified ceiling with two bytes spare. The announcement needs
+about 25. The bytes came from removing a second copy rather than from a new
+request:
+
+| Recovery | Bytes |
+|---|---:|
+| `reso_bit` deleted; `reso_claim` indexes the generated `bt_bit` table with the slot | −11 |
+| `hp_path`'s own `1 << n` walk → the same table | −5 |
+| `reso_pack`'s three shifts → the generated `bt_round_bits` table | −5 |
+| `reso_evaluate`'s second `jsr abil_current`, needed only because the old `reso_claim` clobbered Y | −3 |
+| `bt_enemy_bit`'s walk → the same table (**bank 4**) | −5 |
+
+**`1 << n` was computed by a `dex`/`asl`/`bne` loop in four places across two
+banks that have no spare bytes** — `reso_bit`, `hp_path`, `bt_enemy_bit` and
+`reso_claim`'s own. It is the second-copy shape in the one form where every
+copy was correct, and collapsing it is what funded Work Package A.
+
+The message text lives in **bank 6** as `bt_msg_reso`, not as a `.byte` beside
+`s_hit` and `s_crit`: `put_label` reads through `ptr` and window B is mapped for
+the whole battle, so a pointer into `$A000` is an ordinary read. Ten more bytes
+of bank 5 saved for nothing but moving a literal.
+
+### 1.4 The control that justifies the trigger
+
+`break_reso_announce_per_entry.py` restores the obvious `AF_REACTION` trigger.
+It **passes the single-entry oracle and fails the multi-entry one** — which is
+the whole claim, and a control whose must-pass half was empty could not have
+made it.
+
+---
+
+## 2. Work Package B — the accessible Executive encounter
+
+**FOUR HARES is retained unchanged** as the ordinary low-level encounter it was.
+
+`release-celestina-026f/README.md` now **opens** with a START HERE section that
+sends the Executive to THE WARDEN before anything else, with the two-step
+walkthrough, and explains in §1 why FOUR HARES cannot demonstrate Resonance
+rather than leaving it to be discovered.
+
+**The gesture in the instructions was wrong and was corrected before shipping.**
+The first draft said `B` held + `A`, which is the *exploration* map selector;
+the in-battle formation selector is **`B` held + `SELECT`**, with `SELECT`
+alone cycling the environment and `SELECT` during targeting being the
+single/all-target toggle. All three are now stated, because the delegation's
+own requirement is that the Executive not have to discover things by trial and
+error — and a wrong gesture is the worst case of that.
+
+---
+
+## 3. Work Package C — architecture confirmation
+
+`docs/milestones/M2F6R1_ARCHITECTURE_CONFIRMATION.md`, with all five
+confirmations and the test that fails if each stops being true. In summary:
+
+* **C.1** — three verdicts at three scopes: `act_res_done` (per action, a
+  bitmask), bit 7 of `cb_mark_meta` (per entry), `act_react_src` (per action).
+  Each lifetime is bounded by a clear at a named point.
+* **C.2** — the transient bit shares a byte with the creator and the round, and
+  is raised with `ora` and consumed with `and`, neither touching bits 0-4. The
+  case that matters is a FAILED application, and
+  `test_a_failed_application_preserves_the_existing_marks_metadata` plants a
+  mark of an element the cast is not applying so success and failure differ in
+  the stored type rather than by inference.
+* **C.3** — there is **no elemental affinity at all** (`damage`'s step 9 is
+  absent), and `bt_abil_react` is authored independently of `bt_abil_elem`:
+  LUNGE's element is `none` and it reacts to fire. Both halves asserted.
+* **C.4** — measured from the built CHR image: the battle sprite reservation is
+  **CHR units 16–19**, 4,096 bytes, 237 non-empty tiles, highest index 244,
+  **11 tile indices and 176 bytes remaining**. The three sigils carry 16, 14
+  and 14 non-zero bytes, so none is a blank allocation. **No new CHR.**
+* **C.5** — compile-time proof (peak **5** on scanline 53, FOUR GRUBS) and the
+  independent runtime confirmation (**32 sprites, peak 5**), both complete, with
+  `break_reso_invisible_mark.py` discriminating.
+
+---
+
+## 4. Work Package D — focused requalification
+
+Only what this revision affects. §D's instruction not to repeat unaffected
+experiments is followed: the 109,000-frame engine stress run, the M1-era world
+items and the host tiers unrelated to battle were not re-measured, and the
+026-F figures for them stand.
+
+Results are in §6 with the run's own figures.
+
+---
+
+## 5. A FINDING THE CORRECTIVE WORK SURFACED, REPORTED RATHER THAN FIXED
+
+**`HostPythonDriverControlAnchors` had a hard-coded driver list, and
+`run_resonance_controls.py` was not in it.** That is the exact defect the class
+was written to fix — "a control that no driver lists was outside every check" —
+reproduced one level up, and it cost this revision two stale controls:
+`break_reso_reaction_draws.py` and `break_reso_replace_after_consume.py` both
+anchored on a `jsr abil_current` that §1.3's recovery removed, and **a passing
+757-test host tier said nothing**. They were found by applying the patches by
+hand.
+
+The list is now checked against the directory —
+`test_every_control_driver_in_the_tree_is_in_this_class_s_list` — and that
+immediately found **three more drivers that had never been anchor-checked**:
+
+| Driver | Disposition |
+|---|---|
+| `run_nc_controls.py` | **EXEMPT.** Patches a 022-E.1 prototype tree this repository no longer contains and carries no `CONTROLS` dict. Its evidence is the 022-E.1 record |
+| `run_scheduler_controls.py` | **EXEMPT.** Its `break_sched_*` controls patch `evidence/m2f2-feasibility/scheduler_e1g.s` — the preserved M2-F.2 scheduler prototype, not production source. The class copies production files, so a patch aimed outside that set reads as a stale anchor, which is the false alarm it must not raise |
+| `run_reconciliation_controls.py` | **EXEMPT, WITH A FINDING AGAINST IT.** Adding it to `DRIVERS` was tried and it reports, measured: `break_prod_ready_displacement.py` is **STALE** — "the composition anchor matched 0 times, expected 1" — and the parser reads **zero** test keys out of it, so its key shape is a third spelling neither this class nor the sweep understands |
+
+**The third is a pre-existing defect in 022-E.3-R's controls and it is NOT
+fixed here.** Repairing it means re-anchoring a control against two years of
+intervening change and teaching the parser a third key shape, which is outside
+a corrective delegation that asked for a reaction message and an encounter.
+**It is reported for Headquarters to direct.** A qualification that cites
+022-E.3-R's reconciliation controls must cite this finding with them.
+
+`test_the_exempt_table_is_reported_in_the_record` asserts every exemption is
+named in this document, so the reason cannot live only in a source comment.
+
+---
+
+## 6. Requalification results
+
+To be completed with the runs' own figures.
