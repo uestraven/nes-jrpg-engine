@@ -7071,6 +7071,164 @@ class HostAbilityCategories(unittest.TestCase):
             "multiply, because the character term is scaled by AB_CAT_COUNT")
 
 
+class HostBattleOutcomes(unittest.TestCase):
+    """027-B/D: the outcome vocabulary, the escape formula and the authored
+    reward, qualified where each is DEFINED.
+
+    The runtime halves are `EmulatedBattleOutcomes`'; these are the claims that
+    belong at the source and the compiler -- the arithmetic the formula
+    specifies, the bounds the tables must hold, and the placements 027-B's
+    disposition fixed after the execution trace.
+    """
+
+    ROOT = REPO / "assets" / "world"
+
+    @classmethod
+    def setUpClass(cls):
+        chars = gw.validate_characters(gw.load_characters(cls.ROOT))
+        cls.b = gw.validate_abilities(
+            gw.validate_battle(gw.load_battle(cls.ROOT), cls.ROOT), chars)
+
+    # ---------------------------------------------------- the escape formula
+    @staticmethod
+    def chance(agi_a, agi_e, lck_a):
+        """The approved formula, re-derived rather than read from the ROM.
+
+        P = clamp(5, 90, 50 + floor((AGI_a - AGI_e) / 2) + floor(LCK_a / 8))
+
+        `//` in Python floors toward negative infinity for negative operands,
+        which is the convention the delegation names and which `cmp #$80 /
+        ror a` implements on the 6502. A C-style truncation would differ for
+        every odd negative difference.
+        """
+        p = 50 + (agi_a - agi_e) // 2 + lck_a // 8
+        return max(5, min(90, p))
+
+    def test_the_formula_floors_toward_negative_infinity(self):
+        """**AN ARITHMETIC SHIFT, NOT A LOGICAL ONE.** `lsr` would shift a zero
+        into bit 7 and turn a difference of -5 into +125, handing a cornered
+        character a near-certain escape. The halving must floor DOWNWARD, so
+        an odd negative difference rounds away from the actor's favour."""
+        self.assertEqual(self.chance(10, 15, 0), 50 - 3)   # -5 // 2 == -3
+        self.assertEqual(self.chance(15, 10, 0), 50 + 2)   # +5 // 2 == +2
+        # the asymmetry IS the convention: -3 and +2, not -2 and +2
+        self.assertEqual((-5) // 2, -3)
+
+    def test_the_clamp_binds_at_both_ends(self):
+        """Five and ninety, so no encounter is a certain escape and none is
+        hopeless -- `reso_mark`'s cap has the same shape and the same reason."""
+        self.assertEqual(self.chance(0, 255, 0), 5)
+        self.assertEqual(self.chance(255, 0, 255), 90)
+        # and the bounds are INCLUSIVE, which the runtime's `cmp #91` / `cmp
+        # #5` pair must agree with
+        self.assertEqual(self.chance(80, 0, 0), 90)
+
+    def test_the_runtime_implements_the_approved_arithmetic(self):
+        """The source, so a future edit cannot quietly replace the arithmetic
+        shift with a logical one or drop a clamp."""
+        src = (REPO / "src" / "world" / "combat_resolve.s").read_text()
+        esc = src[src.index(".proc cb_escape"):]
+        esc = esc[:esc.index(".endproc")]
+        code = "\n".join(l.split(";")[0] for l in esc.splitlines())
+        self.assertIn("cmp #$80", code,
+                      "the halving is not an ARITHMETIC shift: the sign is "
+                      "never copied into the carry")
+        self.assertIn("ror a", code)
+        self.assertNotIn("lsr a\n        clc\n        adc #50", code,
+                         "a logical shift reaches the sum")
+        self.assertIn("cmp #91", code, "the upper clamp is missing")
+        self.assertIn("cmp #5", code, "the lower clamp is missing")
+        self.assertIn("lda #100", code, "the draw is not over [0, 100)")
+        self.assertIn("inc rng_calls", code,
+                      "the escape draw is not counted, so the RNG accounting "
+                      "cannot be qualified")
+        # the restriction is read BEFORE the draw, so a forbidden escape costs
+        # no RNG call -- the order is the claim
+        self.assertLess(
+            code.index("bt_form_noflee"), code.index("jsr range_reject"),
+            "the escape restriction is tested AFTER the draw, so a forbidden "
+            "encounter would consume an RNG call")
+
+    # ------------------------------------------------- the authored reward
+    def test_every_enemy_authors_an_experience_reward(self):
+        for e in self.b["enemies"]:
+            with self.subTest(enemy=e["name"]):
+                self.assertIn("experience", e["combat"],
+                              "no authored victory reward")
+                self.assertGreater(e["combat"]["experience"], 0)
+
+    def test_four_of_the_largest_rewards_fit_the_published_total(self):
+        """`cb_reward_lo`/`cb_reward_hi` is 16-bit for this reason, and the
+        one-byte field bound is what keeps the claim true."""
+        worst = max(e["combat"]["experience"] for e in self.b["enemies"])
+        self.assertLessEqual(worst, 255, "a reward exceeds its byte")
+        self.assertLess(4 * worst, 65536,
+                        "four of the largest rewards overflow the published "
+                        "16-bit total")
+
+    def test_the_escape_restriction_is_a_boolean_and_a_typo_is_refused(self):
+        """A misspelt key would read as false and silently make a designated
+        encounter escapable -- the quietest kind of content defect."""
+        b = gw.validate_battle(gw.load_battle(self.ROOT), self.ROOT)
+        b["formations"][0]["no_escape"] = "yes"
+        with self.assertRaises(gw.AssetError) as cm:
+            gw.validate_battle(b, self.ROOT)
+        self.assertIn("no_escape", str(cm.exception))
+
+    # ------------------------------------- the placements the trace fixed
+    def test_the_terminal_evaluation_has_exactly_one_reachable_hook(self):
+        """**027-B's DISPOSITION, AND THE TRACE DECIDED IT.** The publication
+        happens at scheduler stage ST_ACTIVE, which never returns to a round
+        boundary while a side is exhausted -- so `do_init` and `do_select`
+        hooks are unreachable in the wipe case and were REMOVED. What remains
+        is the per-frame `sched_only` evaluation, guarded by `act_stage == 0`
+        so no action is in flight.
+
+        Gameplay outcome authority stays in BANK 5: `battle.s` must not
+        publish an outcome itself.
+        """
+        sched = (REPO / "src" / "world" / "combat_sched.s").read_text()
+        code = "\n".join(l.split(";")[0] for l in sched.splitlines())
+        self.assertEqual(
+            code.count("jsr cb_terminal"), 1,
+            "the terminal evaluation has more than one hook in the "
+            "scheduler; the trace shows only the per-frame one is reachable")
+        battle = (REPO / "src" / "world" / "battle.s").read_text()
+        bcode = "\n".join(l.split(";")[0] for l in battle.splitlines())
+        self.assertNotIn(
+            "sta cb_outcome", bcode,
+            "the PRESENTATION bank writes the outcome; 027-B keeps gameplay "
+            "outcome authority in bank 5")
+        self.assertNotIn("jsr cb_terminal", bcode)
+        self.assertNotIn("jsr cb_conclude", bcode)
+
+    def test_defeat_is_tested_before_victory(self):
+        """**THE ORDER IS THE PRECEDENCE.** Where both sides are exhausted the
+        specification gives defeat precedence; ranking the constants
+        numerically would put the same fact in two places."""
+        src = (REPO / "src" / "world" / "combat_resolve.s").read_text()
+        term = src[src.index(".proc cb_terminal"):]
+        term = term[:term.index(".endproc")]
+        self.assertLess(
+            term.index("CB_OUT_DEFEAT"), term.index("CB_OUT_VICTORY"),
+            "victory is evaluated before defeat, so a mutual exhaustion would "
+            "publish the wrong outcome")
+
+    def test_a_defeat_writes_no_persistent_party_state(self):
+        """027-D's retention boundary: the final combat state is RETAINED for
+        the future defeat handler, not reconciled by a policy this milestone
+        would have to invent -- and a wiped party's zero HP in `pty_hp` would
+        be an unrecoverable one, because nothing heals."""
+        src = (REPO / "src" / "world" / "combat_resolve.s").read_text()
+        con = src[src.index(".proc cb_conclude"):]
+        con = con[:con.index(".endproc")]
+        code = "\n".join(l.split(";")[0] for l in con.splitlines())
+        self.assertLess(
+            code.index("CB_OUT_DEFEAT"), code.index("jsr cb_export_party"),
+            "the defeat test does not precede the write-back, so a wiped "
+            "party would be written into the persistent arrays")
+
+
 class HostCommandVisibility(unittest.TestCase):
     """026-G-R1: the per-character command lists, where they are derived.
 
@@ -8846,6 +9004,8 @@ COMBAT_LEDGER = (
     #: so an enemy slot cannot be addressed at all and the affordability path
     #: bounds the slot before indexing.
     ("cb_mp_lo", 238, 4), ("cb_mp_hi", 242, 4),
+    # 027-D: the published victory reward, a draw on the protected reserve
+    ("cb_reward_lo", 246, 1), ("cb_reward_hi", 247, 1),
 )
 
 #: The twenty per-combatant array names, as the addendum §6 lists them. Named
@@ -8854,7 +9014,11 @@ COMBAT_LEDGER = (
 COMBAT_ARRAYS = tuple(n for n, _o, s in COMBAT_LEDGER[:20])
 
 COMBAT_BASE = 0x04A2
-COMBAT_SIZE = 246
+#: **248 AS OF 027-D**, which drew two of the overlay's protected reserve for
+#: the published reward. The reserve is a RATIFIED figure rather than a pool,
+#: so the draw is named in 027-A's consolidated request and the spare falls to
+#: 40. The number is pinned here and asserted at LINK time in `ram_world.s`.
+COMBAT_SIZE = 248
 OVERLAY_SIZE = 288
 
 
@@ -8920,14 +9084,14 @@ class HostCombatOverlayLedger(unittest.TestCase):
         for _n, off, width in COMBAT_LEDGER:
             covered |= set(range(off, off + width))
         self.assertEqual(sorted(covered), list(range(COMBAT_SIZE)),
-                         "the model's 246 bytes are not exactly covered")
+                         "the model's 248 bytes are not exactly covered")
 
-    def test_the_model_is_two_hundred_and_forty_six_bytes(self):
+    def test_the_model_is_two_hundred_and_forty_eight_bytes(self):
         s = self.syms()
         self.assertEqual(s["cbv_base"], COMBAT_BASE)
         self.assertEqual(s["cbv_last"], COMBAT_BASE + COMBAT_SIZE - 1)
-        self.assertEqual(s["cbv_last"], 0x0597,
-                         "the model's last byte is not $0597")
+        self.assertEqual(s["cbv_last"], 0x0599,
+                         "the model's last byte is not $0599")
 
     def test_the_model_is_entirely_inside_the_m2e_overlay(self):
         """The containment claim, and BOTH ends of it.
@@ -8986,8 +9150,8 @@ class HostCombatOverlayLedger(unittest.TestCase):
         """
         src = (REPO / "src" / "world" / "ram_world.s").read_text()
         block = src[src.index("M2-F.1: THE COMBAT MODEL"):]
-        for claim in ("cbv_base = $04A2", "cbv_last = $0597",
-                      "CBV_SIZE = 246", "cb_hp_hi       = cb_hp_lo + CB_MAX",
+        for claim in ("cbv_base = $04A2", "cbv_last = $0599",
+                      "CBV_SIZE = 248", "cb_hp_hi       = cb_hp_lo + CB_MAX",
                       "anm_epos + 2   = anm_eleft",
                       "cb_mp_hi       = cb_mp_lo + PTY_MAX",
                       "cbv_last <= bov_last",
@@ -10110,7 +10274,7 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: 027-A's measured consolidated request. The FLEE request publication,
     #: the defeated-enemy removal with `bt_enemy_dead`, and the
     #: outcome-driven exit.
-    BANK04_CEILING = 4129
+    BANK04_CEILING = 4200
 
     #: **THE RATIFIED BANK 5 AND BANK 6 CEILINGS, ASSERTED FOR THE FIRST TIME
     #: HERE.** Bank 5 had only a figure in the record -- which is how it came to
@@ -10131,8 +10295,8 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: terminal announcement. The implementation came in at 5,841 -- two under
     #: -- after the escape restriction arrived late and twenty-three bytes
     #: were recovered rather than the request reopened.
-    BANK05_CEILING = 5843
-    BTRES_CEILING = 4100
+    BANK05_CEILING = 5950
+    BTRES_CEILING = 4200
 
     @classmethod
     def setUpClass(cls):

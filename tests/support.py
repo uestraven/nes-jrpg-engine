@@ -1612,7 +1612,7 @@ CB_STAT_FROM_EDEF = (
 #: The scene overlay, which the model lies inside.
 BOV_BASE_ADDR, BOV_SIZE = 0x04A2, 288
 #: The model's own extent inside it: 235 bytes, 53 spare.
-CBV_SIZE, CBV_SPARE = 246, 42
+CBV_SIZE, CBV_SPARE = 248, 40   # 027-D drew 2 of the protected reserve
 
 
 def enemy_definitions(root=None):

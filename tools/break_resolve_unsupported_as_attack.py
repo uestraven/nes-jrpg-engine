@@ -18,7 +18,10 @@ DEFAULT = 'src/world/combat_resolve.s'
 # unsupported kind falls through to the attack path instead of being
 # refused, and it is STRICTER now, because the attack path it falls into
 # would resolve real damage for a command that has no target validation.
-ANCHOR = '        cmp #BT_CMD_COUNT\n        bcs rej                 ; an UNKNOWN kind is rejected outright\n        jmp k_inert             ; MAGIC/SKILL execute; ITEM/FLEE are inert'
+# RE-ANCHORED AT 027-B: FLEE now RESOLVES, so it left the inert set and the
+# comment on the `jmp` changed with it. The defect is unchanged and is stricter
+# again for the same reason as before.
+ANCHOR = '        cmp #BT_CMD_COUNT\n        bcs rej                 ; an UNKNOWN kind is rejected outright\n        jmp k_inert             ; MAGIC/SKILL execute; ITEM is inert'
 REPLACE = '        cmp #BT_CMD_COUNT\n        bcs rej\n        ; DEFECT: unsupported kinds fall through to the attack path'
 
 

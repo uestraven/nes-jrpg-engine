@@ -167,6 +167,40 @@ CONTROLS = {
          battle("test_a_mark_from_another_combatant_does_react")],
     ),
 
+    # ---- 027-B/D: the battle's terminal outcomes -------------------------
+    "outcomeperentry": (
+        "break_outcome_per_entry.py", "world",
+        # A group kill concludes the battle before the later entries land, so
+        # the reward is short and the scene leaves mid-action.
+        [battle("test_the_reward_is_the_authored_sum_and_is_calculated_once")],
+        # Single-target victory still works completely, which is what makes
+        # this a control about the PLACEMENT rather than about the mechanism.
+        [host("HostBattleOutcomes"),
+         battle("test_a_successful_escape_ends_the_battle_and_earns_"
+                "nothing")],
+    ),
+    "escapeshift": (
+        "break_escape_logical_shift.py", "world",
+        # **ONLY THE ARITHMETIC ITSELF CAN BE ASKED.** The draw still happens,
+        # one RNG call is still consumed, the outcome is still written and the
+        # turn is still consumed on failure -- the PROBABILITY is what moves,
+        # and the clamp keeps every value in range so nothing refuses.
+        [host("test_the_runtime_implements_the_approved_arithmetic")],
+        [battle("test_a_successful_escape_ends_the_battle_and_earns_"
+                "nothing"),
+         host("test_the_clamp_binds_at_both_ends")],
+    ),
+    "defeatwriteback": (
+        "break_defeat_writes_back.py", "world",
+        [battle("test_a_wiped_party_publishes_defeat_and_writes_nothing_"
+                "back"),
+         host("test_a_defeat_writes_no_persistent_party_state")],
+        # victory's write-back is untouched, which is the distinction: the
+        # defect is about WHICH outcomes reconcile, not about whether the
+        # interface works.
+        [battle("test_the_surviving_party_is_written_back")],
+    ),
+
     # ---- 026-G-R1: the compacted command column -------------------------
     "cmdcursorrow": (
         "break_cmd_cursor_row.py", "world",

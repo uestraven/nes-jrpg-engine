@@ -50,7 +50,7 @@ local PTY_MAX, PTY_EMPTY = 4, 0xFF
 -- the environment-change test cares about EXCEPT the three the animation
 -- writes, which is the one place a preservation claim could be wrong and
 -- unnoticed. `HostCombatOverlayLedger` pins the figure on the host side.
-local CBV_SIZE = 246
+local CBV_SIZE = 248
 
 local BT_PHASE_OFF, BT_PHASE_MENU = 0, 2
 local BT_PHASE_TARGET, BT_PHASE_ANIM = 4, 5

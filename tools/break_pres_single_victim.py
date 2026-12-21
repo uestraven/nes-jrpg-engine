@@ -35,8 +35,14 @@ DEFAULT = 'src/world/battle.s'
 # What this breaks instead is the painter's WALK: only the set's lowest
 # member is ever considered, so one creature of four animates and the rest
 # stay put, which is exactly what the Executive saw.
+#: **REPOINTED BY 027-C, WHICH MADE THE WANTED SET WIDER THAN `bt_ehit`.** A
+#: defeated enemy must be hidden permanently, so the set that should be hidden
+#: is the struck mask ORed with the derived defeated mask and is held in `tmp4`.
+#: The defect this reintroduces is unchanged -- only enemy 0 is ever blanked --
+#: and it now also suppresses a defeated enemy's removal, which is strictly
+#: more than it broke before.
 ANCHOR = """        eor q_which
-        and bt_ehit                 ; struck AND not yet hidden"""
+        and tmp4                    ; should be hidden AND is not yet"""
 BROKEN = """        eor q_which
         and #1                      ; NC: only enemy 0 is ever blanked"""
 

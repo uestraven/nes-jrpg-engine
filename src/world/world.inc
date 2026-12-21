@@ -535,8 +535,10 @@ CB_INIT_MAX         = 255
 ; battle-local to spend it -- and writing persistent party state would breach
 ; the separation between combat and exploration. Four 16-bit party values;
 ; **enemy MP storage is not authorized** and none is allocated.
-CBV_SIZE            = 248       ; 027-D drew 2 of the protected reserve
-CBV_SPARE           = 40        ; 288 - 248, and the assertion proves it
+;: 027-D drew two of the protected reserve for the published reward.
+CBV_SIZE            = 248
+;: 288 - 248, and the link-time assertion proves it.
+CBV_SPARE           = 40
 
 ; **THE COMBAT RNG's FIXED SEED, AND ITS TWO PROPERTIES ARE BOTH LOAD
 ; BEARING.** NON-ZERO, because the state is an LFSR-shaped 32-bit word and

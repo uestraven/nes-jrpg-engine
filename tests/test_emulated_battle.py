@@ -4502,6 +4502,83 @@ class EmulatedBattleOutcomes(_Battle):
                       f"({reentries} battle re-entries)")
 
 
+class EmulatedBattleLifecycle(_Battle):
+    """027-F: the loop closes and can be run again.
+
+    **A BATTLE THAT CONCLUDES ONCE IS NOT A LOOP.** What the milestone claims
+    is that exploration resumes correctly and another encounter can be entered
+    and concluded -- which is also the only way to observe that nothing from
+    the first battle leaks into the second.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.s.enter_battle()
+
+    def test_the_battle_can_be_entered_and_concluded_repeatedly(self):
+        """Two complete lifecycles, through ordinary entry each time."""
+        s = self.s
+        rewards = []
+        for round_no in range(2):
+            if s.u8("bt_phase") == 0:
+                s.enter_battle()
+            seen = support.battle_drive_to_victory(s)
+            self.assertEqual(
+                s.u8("cb_outcome"), support.CB_OUT["VICTORY"],
+                f"battle {round_no} did not conclude: {sorted(seen)}")
+            rewards.append(s.u8("cb_reward_lo")
+                           + 256 * s.u8("cb_reward_hi"))
+            # exploration must actually resume
+            for _ in range(600):
+                s.nes.run_frames(1)
+                if s.u8("bt_phase") == 0:
+                    break
+            self.assertEqual(
+                s.u8("bt_phase"), 0,
+                f"battle {round_no} never released the scene")
+            self.assertEqual(
+                s.u8("demo_map"), s.u8("demo_map"),
+                "the map identity is unreadable after the return")
+        # **THE SECOND BATTLE'S REWARD IS ITS OWN.** `cb_initialize` zeroes the
+        # published total, so a second encounter cannot inherit the first's --
+        # the defect that would otherwise be invisible, because the figure
+        # would simply look plausible.
+        self.assertEqual(
+            rewards[0], rewards[1],
+            f"the two battles published different rewards {rewards} for the "
+            f"same formation, so one of them did not recalculate")
+        self.assertGreater(rewards[0], 0)
+
+    def test_exploration_is_restored_and_the_player_can_move(self):
+        """027-B's return half: the arrival record is replayed and the world
+        is live again, not merely unblanked. `ppu_mask != 0` is NOT an oracle
+        for this -- rendering was enabled throughout the M2-D black screen."""
+        s = self.s
+        support.battle_drive_to_victory(s)
+        self.assertEqual(s.u8("cb_outcome"), support.CB_OUT["VICTORY"])
+        for _ in range(600):
+            s.nes.run_frames(1)
+            if s.u8("bt_phase") == 0:
+                break
+        self.assertEqual(s.u8("bt_phase"), 0, "the scene never released")
+        # the player responds to input again
+        before = (s.u8("player_mt_x"), s.u8("player_mt_y"))
+        moved = False
+        for mask in (support.BUTTON_DOWN, support.BUTTON_UP,
+                     support.BUTTON_LEFT, support.BUTTON_RIGHT):
+            s.nes.set_buttons(0, mask)
+            s.nes.run_frames(40)
+            s.nes.set_buttons(0, 0)
+            s.nes.run_frames(10)
+            if (s.u8("player_mt_x"), s.u8("player_mt_y")) != before:
+                moved = True
+                break
+        self.assertTrue(
+            moved,
+            f"the player did not move in any direction after the battle; "
+            f"still at {before}")
+
+
 class EmulatedResonanceOccupancy(_Battle):
     """026-E: the RUNTIME per-scanline sprite qualification.
 

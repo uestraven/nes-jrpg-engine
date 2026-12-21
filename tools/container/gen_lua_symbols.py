@@ -265,6 +265,10 @@ COMBAT_SYMBOLS = (
     "anm_stage", "anm_timer", "anm_subject", "anm_kind", "anm_shake",
     "anm_epos", "anm_eleft",
     "cb_mp_lo", "cb_mp_hi",
+    # 027-D: the published victory reward. A Mesen script RAISES on a
+    # symbol the prelude lacks, so a new overlay field must join here in
+    # the same change that declares it.
+    "cb_reward_lo", "cb_reward_hi",
     "dmg_show", "mark_draw",
     "q_pending", "q_which", "q_row", "q_stage", "q_cursor",
     #: The initializer itself, so a script can watch bank 5 execute.
