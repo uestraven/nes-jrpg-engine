@@ -34,7 +34,8 @@ playtesting target — 025-E-R1's game-first policy.
 | | |
 |---|---|
 | Branch | `m2f6-resonance` |
-| Revision | **`431c76d373c1ba7472d91e0336f50eb448925967`** |
+| Production-source revision | **`81436ee2cc40b6db1b9d70fc5ed6158e678d35a4`** — what both accepted ROMs build from, and what the tag names |
+| Implementation revision | `431c76d373c1ba7472d91e0336f50eb448925967` — 026-G-R1's last code commit; `81436ee` adds only the two harness corrections §4a records |
 | Tag | `m2f6-complete`, annotated, **local only** |
 | Integrated into `main` | by **FAST-FORWARD** |
 
@@ -286,6 +287,15 @@ Both ROMs were rebuilt in a **clean detached worktree checked out at
 Verified, not assumed. The worktree was removed afterwards and reported clean.
 
 ---
+
+## 10a. A note on the tag's position
+
+The tag is on **`81436ee`**, the revision both accepted ROMs reproduce from.
+This closure record is committed **after** it, so `main`'s tip is one
+documentation commit ahead of the tag. That is deliberate: the tag names the
+revision whose artifacts were verified, and **the tag was not moved** to absorb
+a later commit. No artifact changes between the two — the documentation commit
+touches no source, no asset and no configuration the build reads.
 
 ## 11. Closure
 
