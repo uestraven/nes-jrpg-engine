@@ -166,7 +166,8 @@
         "magic": 0,
         "resistance": 2,
         "luck": 3,
-        "ai": "aggressive"
+        "ai": "aggressive",
+        "experience": 4
       },
       "$comment": "small: 32x32 px, 4x4 tiles.",
       "tiles": [
@@ -208,7 +209,8 @@
         "magic": 6,
         "resistance": 6,
         "luck": 4,
-        "ai": "caster"
+        "ai": "caster",
+        "experience": 9
       },
       "$comment": "medium: 48x48 px, 6x6 tiles.",
       "tiles": [
@@ -274,7 +276,8 @@
         "magic": 10,
         "resistance": 12,
         "luck": 5,
-        "ai": "aggressive"
+        "ai": "aggressive",
+        "experience": 30
       },
       "$comment": "large: 64x64 px, 8x8 tiles.",
       "tiles": [
@@ -372,7 +375,8 @@
         "magic": 14,
         "resistance": 18,
         "luck": 6,
-        "ai": "passive"
+        "ai": "passive",
+        "experience": 60
       },
       "$comment": "major: 80x80 px, 10x10 tiles.",
       "tiles": [

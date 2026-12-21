@@ -535,8 +535,8 @@ CB_INIT_MAX         = 255
 ; battle-local to spend it -- and writing persistent party state would breach
 ; the separation between combat and exploration. Four 16-bit party values;
 ; **enemy MP storage is not authorized** and none is allocated.
-CBV_SIZE            = 246
-CBV_SPARE           = 42        ; 288 - 246, and the assertion proves it
+CBV_SIZE            = 248       ; 027-D drew 2 of the protected reserve
+CBV_SPARE           = 40        ; 288 - 248, and the assertion proves it
 
 ; **THE COMBAT RNG's FIXED SEED, AND ITS TWO PROPERTIES ARE BOTH LOAD
 ; BEARING.** NON-ZERO, because the state is an LFSR-shaped 32-bit word and
@@ -601,6 +601,31 @@ ACT_STAGE_APPLY     = 5         ; magnitude resolved, application pending
 ACT_STAGE_READY     = 6         ; resolution complete; playback may begin
 ACT_STAGE_PLAY      = 7         ; bank 4 has armed playback
 ACT_STAGE_COUNT     = 8
+
+; ---- 027: the battle's terminal outcomes, in `cb_outcome` -----------------
+;: **ZERO IS "NOTHING HAS CONCLUDED" AND IS THE VALUE `cb_initialize` WRITES**,
+;: so a battle in progress is distinguishable from one whose outcome has been
+;: evaluated and found to be none -- there is no such state. Every non-zero
+;: value is terminal and the scene is over.
+;:
+;: **DEFEAT OUTRANKS VICTORY WHEN BOTH SIDES ARE EXHAUSTED**, per the binding
+;: specification, which is why it is evaluated first rather than being given a
+;: higher number: the ORDER of the two tests is the precedence, and a numeric
+;: ranking would be a second place for the same fact to live.
+;: 027-D: the PERSISTENT status bits, in `pty_status`. M2-C declared the array
+;: with "bit meanings TBD"; these are the two 027-D authorises crossing the
+;: boundary, and the array already exists so this costs no RAM.
+;:
+;: **PRESENCE, NOT DURATION.** A remaining count is a property of the battle
+;: that produced it, and carrying one would need a decrement in exploration
+;: that no system owns.
+PTY_ST_POISON       = $01
+PTY_ST_BLIND        = $02
+
+CB_OUT_NONE         = 0
+CB_OUT_VICTORY      = 1
+CB_OUT_DEFEAT       = 2
+CB_OUT_ESCAPE       = 3
 
 ; act_flags bits. Bits 0-4 are PER ENTRY in meaning and action-wide in
 ; storage -- addendum §1.3 -- so all five are cleared at the top of each
@@ -677,6 +702,11 @@ POISON_STEP         = 4         ; HP per round, floored at 1 HP
 .global anm_stage, anm_timer, anm_subject, anm_kind, anm_shake
 .global anm_epos, anm_eleft
 .global cb_mp_lo, cb_mp_hi
+;: 027-D: the published reward, a draw on the overlay's protected reserve
+.global cb_reward_lo, cb_reward_hi
+;: 027-B: the battle's terminal outcome services
+.global cb_terminal, cb_side_alive, cb_escape, cb_conclude
+.global cb_export_party, cb_status_export, cb_reward
 .global dmg_show, mark_draw, q_pending, q_which, q_row, q_stage, q_cursor
 .global cbv_base, cbv_last
 

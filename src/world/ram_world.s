@@ -937,6 +937,20 @@ anm_eleft       = cbv_base + 237
 cb_mp_lo        = cbv_base + 238    ; PTY_MAX bytes
 cb_mp_hi        = cbv_base + 242    ; PTY_MAX bytes
 
+; ---- 027-D: the published reward, 2 bytes, A DRAW ON THE PROTECTED RESERVE
+; **THIS IS NOT FREE SPACE AND IT IS NOT PERMANENT RAM EITHER.** The overlay's
+; 42 spare bytes are a RATIFIED RESERVE, not a pool -- 026-H §3 fixed the
+; ledger at 246 occupied and 42 protected -- so these two are a draw against it
+; and are named in 027-A's consolidated request. Zero permanent RAM, which is
+; what 027-A has none of to spend.
+;
+; 16-bit because four large rewards exceed a byte. It is PUBLISHED for the
+; progression system M3 owns: nothing here accumulates it into a character,
+; and `cb_initialize` zeroes it with the rest of the scene scalars.
+.export cb_reward_lo, cb_reward_hi
+cb_reward_lo    = cbv_base + 246
+cb_reward_hi    = cbv_base + 247
+
 ;: The model's last byte, INCLUSIVE. Named so a boundary test can reach the
 ;: final byte without recomputing the arithmetic it is trying to check --
 ;: `bov_last` exists for the same reason and is 50 bytes higher.
@@ -949,8 +963,8 @@ cbv_last        = cbv_base + CBV_SIZE - 1
 ; assertion follows the declarations if they move, which is the failure it is
 ; supposed to catch.
 .assert cbv_base = $04A2, error, "the combat model's base moved: it must start at the overlay base $04A2"
-.assert cbv_last = $0597, error, "the combat model's last byte moved: 025-B approves exactly 246 bytes ending at $0597"
-.assert CBV_SIZE = 246, error, "the combat model's size changed: 024-E-R2's 238 plus 025-C's eight battle-local MP bytes"
+.assert cbv_last = $0599, error, "the combat model's last byte moved: 027-D approves exactly 248 bytes ending at $0599 -- 246 plus the two published reward bytes"
+.assert CBV_SIZE = 248, error, "the combat model's size changed: 024-E-R2's 238, 025-C's eight battle-local MP bytes and 027-D's two published reward bytes"
 .assert CBV_SIZE + CBV_SPARE = BOV_SIZE, error, "246 + 42 must be the overlay's 288: the ledger and the capacity disagree"
 
 ; ---- COMPLETE CONTAINMENT IN THE OVERLAY ----------------------------------
@@ -1000,7 +1014,9 @@ cbv_last        = cbv_base + CBV_SIZE - 1
 .assert anm_epos + 2   = anm_eleft,               error, "anm_eleft must follow anm_epos's TWO bytes: the painter writes a 16-bit position there"
 .assert anm_eleft + 1  = cb_mp_lo,                error, "battle-local MP must follow the paint cursor"
 .assert cb_mp_hi       = cb_mp_lo + PTY_MAX,      error, "cb_mp_hi must be exactly PTY_MAX above cb_mp_lo: an accessor reaches the high byte there, and separating the pair leaves every value looking plausible"
-.assert cb_mp_hi + PTY_MAX - 1 = cbv_last,        error, "cb_mp_hi must END the model: the ledger ends with it"
+.assert cb_mp_hi + PTY_MAX = cb_reward_lo,        error, "027-D's published reward must follow the battle-local MP arrays"
+.assert cb_reward_hi   = cb_reward_lo + 1,        error, "cb_reward_hi must be adjacent to cb_reward_lo, low first: the pair is read as a 16-bit figure and separating it leaves both halves looking plausible"
+.assert cb_reward_hi   = cbv_last,                error, "cb_reward_hi must END the model: the ledger ends with it"
 
 ; ---- the twenty per-combatant arrays occupy exactly 160 bytes -------------
 ; Stated as its own claim because "20 arrays" is the figure the addendum

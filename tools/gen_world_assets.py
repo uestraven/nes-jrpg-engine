@@ -2599,7 +2599,7 @@ BT_NAME_MAX = 10
 # `cb_hp_lo`/`cb_hp_hi` are a pair and the six statistics are single bytes.
 # The ranges below are those storage widths, not balance judgements.
 BT_ENEMY_STATS = ("hp", "attack", "defense", "agility", "magic",
-                  "resistance", "luck")
+                  "resistance", "luck", "experience")
 BT_ENEMY_STAT_RANGE = {
     "hp":         (1, 9999),     # 16-bit, and 9999 is the panel's four digits
     "attack":     (0, 255),
@@ -2610,6 +2610,11 @@ BT_ENEMY_STAT_RANGE = {
     "magic":      (0, 255),
     "resistance": (0, 255),
     "luck":       (0, 255),
+    # 027-D: the authored victory reward. ONE BYTE, because four of the
+    # largest must still fit the 16-bit total `cb_reward_lo/hi` publishes --
+    # 4 x 255 is 1020, comfortably inside it. Provisional like every other
+    # figure here: 027 authorises the FIELD, not the numbers.
+    "experience": (0, 255),
 }
 
 #: The AI classes, in the order the generated constants number them.
@@ -4702,6 +4707,22 @@ def emit_battle_inc(b: dict) -> str:
             L += byte_rows([
                 icon_base + icon_names.index(f"mark_{el}")
                 if f"mark_{el}" in icon_names else 0 for el in els], 16)
+        # ---- 027-E: the terminal-outcome lines, in BANK 6 ----------------
+        # Same reason `bt_msg_reso` is here: bank 5 publishes them through
+        # `put_label`, which reads via `ptr`, and window B is mapped for the
+        # whole battle -- so the literal costs bank 6 rather than a bank that
+        # has nothing left. VICTORY carries the experience figure after it,
+        # which is why it is a LABEL and the others are whole lines.
+        L.append(".global bt_msg_victory, bt_msg_defeat")
+        L.append(".global bt_msg_escaped, bt_msg_no_escape")
+        L.append("bt_msg_victory:")
+        L.append('        .byte "VICTORY", 0')
+        L.append("bt_msg_defeat:")
+        L.append('        .byte "DEFEATED", 0')
+        L.append("bt_msg_escaped:")
+        L.append('        .byte "ESCAPED", 0')
+        L.append("bt_msg_no_escape:")
+        L.append('        .byte "CANNOT ESCAPE", 0')
         L.append(".global bt_abil_cost, bt_charge_digits")
         L.append("bt_abil_cost:")
         for a in abil:
@@ -4864,7 +4885,7 @@ def emit_battle_inc(b: dict) -> str:
           "; the same shape the rest of the project uses.",
           ".global bt_edef_hp_lo, bt_edef_hp_hi, bt_edef_att, bt_edef_def",
           ".global bt_edef_agi, bt_edef_mag, bt_edef_res, bt_edef_luc",
-          ".global bt_edef_ai, bt_form_edef",
+          ".global bt_edef_ai, bt_edef_xp, bt_form_edef",
           "",
           "; ---- the enemy combat definitions, one table per field ----",
           "; Indexed by the definition id `cb_id` holds for an enemy slot.",
@@ -4883,6 +4904,15 @@ def emit_battle_inc(b: dict) -> str:
     L.append("bt_edef_ai:")
     L.append("        .byte " + ", ".join(
         str(BT_ENEMY_AI.index(e["_combat"]["ai"])) for e in edefs))
+    # ---- 027-D: the authored experience reward, one byte per definition ----
+    # **RESOURCE-DEFINED, AND PROVISIONAL LIKE EVERY OTHER COMBAT FIGURE.**
+    # The runtime sums these for the DEFEATED enemies on victory and publishes
+    # the total; M3 owns what happens to it. A byte per definition because four
+    # of the largest still fit a 16-bit total, which is what `cb_reward_lo/hi`
+    # carries.
+    L.append("bt_edef_xp:")
+    L.append("        .byte " + ", ".join(
+        str(e["_combat"]["experience"]) for e in edefs))
 
     # ---- the per-formation enemy roster ----
     # **`$FF` IS AN ABSENT SLOT AND IT IS CB_EMPTY, NOT ZERO.** Zero is

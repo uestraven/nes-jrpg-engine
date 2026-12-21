@@ -166,7 +166,8 @@
         "magic": 0,
         "resistance": 2,
         "luck": 3,
-        "ai": "aggressive"
+        "ai": "aggressive",
+        "experience": 4
       },
       "$comment": "small: 32x32 px, 4x4 tiles.",
       "tiles": [
@@ -209,7 +210,8 @@
         "resistance": 6,
         "luck": 4,
         "ai": "caster",
-        "$comment_hp": "RAISED FROM 46 FOR 025-E-R1, AND IT IS A DEMONSTRATION DECISION RATHER THAN A BALANCE ONE. The CRAWLER is the only CASTER in any formation, so it is the only enemy that can show the Executive an enemy using an authored ability. Turn order is by agility -- WREN 35, SABLE 8, GRUB 7, CELESTINA 6, CRAWLER 5, BRIAR 3 -- so three party members act before it does, and against 46 HP it was measured DEAD before its first turn: the two GRUBs beside it published 101 actions each and the caster published NONE, with all three enemies ending ALIVE-clear. 90 HP is what makes the mechanic observable in ordinary play. 025-A D4 marks every numerical parameter demonstration content."
+        "$comment_hp": "RAISED FROM 46 FOR 025-E-R1, AND IT IS A DEMONSTRATION DECISION RATHER THAN A BALANCE ONE. The CRAWLER is the only CASTER in any formation, so it is the only enemy that can show the Executive an enemy using an authored ability. Turn order is by agility -- WREN 35, SABLE 8, GRUB 7, CELESTINA 6, CRAWLER 5, BRIAR 3 -- so three party members act before it does, and against 46 HP it was measured DEAD before its first turn: the two GRUBs beside it published 101 actions each and the caster published NONE, with all three enemies ending ALIVE-clear. 90 HP is what makes the mechanic observable in ordinary play. 025-A D4 marks every numerical parameter demonstration content.",
+        "experience": 9
       },
       "$comment": "medium: 48x48 px, 6x6 tiles.",
       "tiles": [
@@ -275,7 +277,8 @@
         "magic": 10,
         "resistance": 12,
         "luck": 5,
-        "ai": "aggressive"
+        "ai": "aggressive",
+        "experience": 30
       },
       "$comment": "large: 64x64 px, 8x8 tiles.",
       "tiles": [
@@ -373,7 +376,8 @@
         "magic": 14,
         "resistance": 18,
         "luck": 6,
-        "ai": "passive"
+        "ai": "passive",
+        "experience": 60
       },
       "$comment": "major: 80x80 px, 10x10 tiles.",
       "tiles": [

@@ -495,7 +495,14 @@ none:   clc
 
 ; ---------------------------------------------------------------------------
 ; both_sides_live -- C set iff each side has a present, alive, unfled member.
+;
+; **`participates` IS THE ONE DEFINITION OF "COUNTS AS STILL IN THE BATTLE"**,
+; and 027-B exports it rather than copying it. A first draft of `cb_terminal`
+; re-derived the LIVE-and-ALIVE test for itself and was a second copy within
+; minutes of being written -- and it had already lost the `CB_F_FLED` arm,
+; so an escaped combatant would have counted toward its own side's survival.
 ; ---------------------------------------------------------------------------
+        .export participates
 .proc both_sides_live
         ldx #0
         ldy #0                  ; party count

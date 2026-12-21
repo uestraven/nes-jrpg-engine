@@ -304,6 +304,26 @@ enemy:
         cmp #BT_PHASE_MENU
         bne none                ; submenu/target inherited; anim/enter/exit none
 
+        ; ---- 027-B: A CONCLUDED BATTLE LEAVES BY ITSELF ----
+        ; **THE SAME EXIT THE DIAGNOSTIC GESTURE USES, AND DELIBERATELY SO.**
+        ; `battle_restore` already rebuilds the arrival record and restores
+        ; exploration banking; what was missing was anything but START reaching
+        ; it. Testing `cb_outcome` here keeps ONE exit site rather than giving
+        ; the natural conclusion a second path that could diverge from it.
+        ;
+        ; It is tested in the MENU phase only -- the guard above -- so the
+        ; final action's playback and the reading hold have both finished and
+        ; the outcome message has been on screen. `bt_timer` is zero in MENU
+        ; once the hold expires, which is what the hold is for.
+        lda cb_outcome
+        beq no_outcome
+        ldx bt_timer
+        bne none                    ; the reading hold is still running
+        lda #BT_PHASE_EXIT
+        sta bt_phase
+        sec
+        rts
+no_outcome:
         ; ---- START, first, because exit outranks maintenance ----
         lda pad1_new
         and #PAD_START

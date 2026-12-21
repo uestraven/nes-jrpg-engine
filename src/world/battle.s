@@ -675,17 +675,64 @@ done:   tya
         rts
 .endproc
 
+; -----------------------------------------------------------------------------
+; bt_enemy_dead -- 027-C. -> A = the mask of enemy slots that are PRESENT and
+;                  NOT ALIVE, which is exactly the set whose artwork must be
+;                  gone. Clobbers X and Y.
+;
+; **DERIVED, NEVER STORED.** A defeated-enemy mask kept in a byte would go
+; stale the moment a revival or a KO wrote `cb_flags` without updating it --
+; the `ent_count` lesson, and the reason `party_count` is a routine. Deriving
+; it also costs no RAM, which 027-A has none to spend.
+;
+; Both bits are tested because an ABSENT slot has LIVE *and* ALIVE clear, so
+; ALIVE alone would call an empty formation slot defeated and blank tiles no
+; enemy ever occupied.
+; -----------------------------------------------------------------------------
+.proc bt_enemy_dead
+        ldy #0                      ; the mask
+        ldx #0
+slot:   lda cb_flags + CB_ENEMY_BASE, x
+        and #(CB_F_LIVE | CB_F_ALIVE)
+        cmp #CB_F_LIVE              ; present, and not alive
+        bne next
+        tya
+        ora bt_bit, x
+        tay
+next:   inx
+        cpx #CB_ENEMY_MAX
+        bne slot
+        tya
+        rts
+.endproc
+
 .proc bt_enemy_want
         ; ---- §C2: the struck enemy's damage reaction ----
         ; `bt_ehit` has been written and never read since M2-D -- "no damage
         ; reaction renders at all" is the limitation this closes. It names the
         ; struck enemy and `bt_anim_tick` already returns it to BT_NO_MARK at
         ; the end of the action.
+        ; ---- 027-C: A DEFEATED ENEMY IS HIDDEN PERMANENTLY ----
+        ; **THE FINAL DAMAGE REACTION *IS* THE DISAPPEARANCE.** A struck enemy
+        ; is already blanked for the reaction's duration; a DEFEATED one is in
+        ; both sets, so it blanks on the same frame and is simply never
+        ; restored. That needs no second lifecycle, no removal queue and no new
+        ; state -- the set is DERIVED from `cb_flags` every frame, so a stale
+        ; mask is unrepresentable and a revival puts the artwork back for free.
+        ;
+        ; The derived set is ORed in AFTER the visible tail is tested, which is
+        ; what stops a defeated enemy reappearing during it.
+        jsr bt_enemy_dead
+        sta tmp3
         lda bt_ehit
-        beq attacking               ; an EMPTY set: nobody was struck
         ldx anm_timer
         cpx #BT_HURT_HIDE + 1
-        bcc none                    ; the reaction's visible tail
+        bcs past_tail               ; past the tail: the struck set counts
+        lda #0                      ; inside it: only the DEFEATED stay hidden
+past_tail:
+        ora tmp3
+        beq attacking               ; nothing to hide at all
+        sta tmp4                    ; the set that SHOULD be hidden
         ; ---- F5-PRES-001: THE LOWEST STRUCK ENEMY NOT YET HIDDEN ----
         ; `q_which` is the hidden set. It is NOT a new allocation: M2-F.1
         ; declared five bytes for a queued figure write and nothing ever used
@@ -707,7 +754,7 @@ done:   tya
         ; is what tells the painter to HOLD, and the restore is driven by the
         ; set emptying instead.
         eor q_which
-        and bt_ehit                 ; struck AND not yet hidden
+        and tmp4                    ; should be hidden AND is not yet
         beq hold                    ; all of them are: HOLD, do not restore
         jmp bt_lowest_bit
 hold:   lda #BT_ENEMY_HOLD
@@ -3159,7 +3206,21 @@ not_defend:
         jsr bt_message
         jmp bt_begin_anim
 not_item:
-        ; FLEE
+        ; ---- 027-B: FLEE PUBLISHES A REQUEST; BANK 5 ROLLS AND RESOLVES ----
+        ; The same shape DEFEND has used since 023-C.2, and for the same
+        ; reason: the addendum forbids this bank writing a `cb_*` field, so
+        ; the escape chance, the draw and `cb_outcome` are all bank 5's. What
+        ; this arm owns is the REQUEST, which is what gives a failed escape
+        ; the existing turn-consumption path instead of a second one.
+        lda act_stage
+        bne flee_pub                ; an action is already in flight
+        lda #BT_CMD_FLEE
+        sta act_kind
+        lda bt_actor
+        sta act_target              ; the actor is its own subject
+        lda #ACT_STAGE_REQ
+        sta act_stage
+flee_pub:
         lda #BT_MSG_FLEE
         jsr bt_message
         jmp bt_begin_anim
