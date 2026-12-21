@@ -1,11 +1,11 @@
 repository root : /local/home/paulcoh/workplace/jrpg-engine
-worktree path   : /tmp/resolver-ctl-randomside-9861
-revision        : HEAD -> 9f351dc4537752043daac37bdbeb82b37b8dc134
-HEAD is now at 9f351dc feat(026-F): the resonance control driver reuses the resolver sweep loop
-verified        : /tmp/resolver-ctl-randomside-9861 is at 9f351dc4537752043daac37bdbeb82b37b8dc134
-applying patch  : /local/home/paulcoh/workplace/jrpg-engine/tools/break_random_target_side.py
+worktree path   : /tmp/resolver-ctl-randomside-12738
+revision        : HEAD -> 431c76d373c1ba7472d91e0336f50eb448925967
+HEAD is now at 431c76d docs(026-G-R1): the qualification record, the milestone row, the carry lesson and the playtest package
+verified        : /tmp/resolver-ctl-randomside-12738 is at 431c76d373c1ba7472d91e0336f50eb448925967
+applying patch  : /home/paulcoh/workplace/jrpg-engine/tools/break_random_target_side.py
 negative control applied to src/world/combat_abil.s: a `random` ability resolves against the actor's own side
-building        : make world in /tmp/resolver-ctl-randomside-9861
+building        : make world in /tmp/resolver-ctl-randomside-12738
 python3 -I tools/gen_linker_cfg.py --config config/engine-demo.json --out build/generated/world_mmc3_512k.cfg
 python3 -I tools/gen_world_assets.py --config config/engine-demo.json \
     --resource-root assets/world --out build/generated
@@ -130,12 +130,53 @@ python3 -I tools/make_manifest.py --config config/engine-demo.json \
     --rom build/jrpg-engine-demo.nes --prg build/jrpg-engine-demo.prg --chr build/jrpg-engine-demo.chr \
     --map build/jrpg-engine-demo.map --out build/jrpg-engine-demo-manifest.json --ca65 /home/paulcoh/.local/cc65-2.19/bin/ca65 --ld65 /home/paulcoh/.local/cc65-2.19/bin/ld65
 
-ROM             : /tmp/resolver-ctl-randomside-9861/build/jrpg-engine-demo.nes
-sha256          : 4ca62ffe1661f9af9476bbde7d1ea1c02691bd3d610591ecc688905d3643e376
+ROM             : /tmp/resolver-ctl-randomside-12738/build/jrpg-engine-demo.nes
+sha256          : 41eaa6354eb3fd2155b47f65f6a9de12ceb3a08ae933e50ea18674c1ce7d5653
 size            : 786448 bytes
 
 The repository's own build/ directory was NOT touched.
-Remove this worktree with: git worktree remove --force /tmp/resolver-ctl-randomside-9861
-Preparing worktree (detached HEAD 9f351dc)
+Remove this worktree with: git worktree remove --force /tmp/resolver-ctl-randomside-12738
+Preparing worktree (detached HEAD 431c76d)
+Updating files:  61% (5324/8645)
+Updating files:  62% (5360/8645)
+Updating files:  63% (5447/8645)
+Updating files:  64% (5533/8645)
+Updating files:  65% (5620/8645)
+Updating files:  66% (5706/8645)
+Updating files:  67% (5793/8645)
+Updating files:  68% (5879/8645)
+Updating files:  69% (5966/8645)
+Updating files:  70% (6052/8645)
+Updating files:  71% (6138/8645)
+Updating files:  72% (6225/8645)
+Updating files:  73% (6311/8645)
+Updating files:  74% (6398/8645)
+Updating files:  75% (6484/8645)
+Updating files:  76% (6571/8645)
+Updating files:  77% (6657/8645)
+Updating files:  78% (6744/8645)
+Updating files:  79% (6830/8645)
+Updating files:  80% (6916/8645)
+Updating files:  81% (7003/8645)
+Updating files:  82% (7089/8645)
+Updating files:  83% (7176/8645)
+Updating files:  84% (7262/8645)
+Updating files:  85% (7349/8645)
+Updating files:  86% (7435/8645)
+Updating files:  87% (7522/8645)
+Updating files:  88% (7608/8645)
+Updating files:  89% (7695/8645)
+Updating files:  90% (7781/8645)
+Updating files:  91% (7867/8645)
+Updating files:  92% (7954/8645)
+Updating files:  93% (8040/8645)
+Updating files:  94% (8127/8645)
+Updating files:  95% (8213/8645)
+Updating files:  96% (8300/8645)
+Updating files:  97% (8386/8645)
+Updating files:  98% (8473/8645)
+Updating files:  99% (8559/8645)
+Updating files: 100% (8645/8645)
+Updating files: 100% (8645/8645), done.
 ld65: Warning: Address size mismatch for 'npc_refused': Exported from ram_world.o, src/world/ram_world.s(306) as 'zeropage', import in npc.o, src/world/world.inc(62) as 'absolute'
 ld65: Warning: Address size mismatch for 'npc_tier2': Exported from ram_world.o, src/world/ram_world.s(312) as 'zeropage', import in npc.o, src/world/world.inc(62) as 'absolute'
