@@ -1,0 +1,7 @@
+test_the_emitted_tables_match_the_derivation (test_host_world.HostCommandVisibility.test_the_emitted_tables_match_the_derivation)
+And the EMITTED bytes, so a correct derivation cannot ship beside a ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.023s
+
+OK

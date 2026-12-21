@@ -42,6 +42,12 @@ through a full cycle and confirm the cursor never stops on an empty row.
 Nothing else about the commands changed: each one still does exactly what it
 did, the cursor still wraps, and `B` still backs out of a list.
 
+`command-column-party-slot-0.png` to `…-slot-3.png` are the four columns as the
+emulator rendered them during qualification, one per party slot in roster order
+(CELESTINA, SABLE, BRIAR, WREN). **Slot 1 is the five-row one.** The emulator
+names its own captures after the engine demonstration's roster, so they are
+renamed here rather than shipped with the wrong character's name on them.
+
 ### What was new in 026-F-R2
 
 **MAGIC and SKILL are now different menus.** They showed the same abilities —

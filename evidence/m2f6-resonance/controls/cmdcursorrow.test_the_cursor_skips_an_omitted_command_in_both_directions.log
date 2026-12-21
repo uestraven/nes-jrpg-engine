@@ -2,6 +2,6 @@ test_the_cursor_skips_an_omitted_command_in_both_directions (test_emulated_battl
 CV06's navigation half, against the compiled neighbour tables. ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 3.771s
+Ran 1 test in 3.751s
 
 OK

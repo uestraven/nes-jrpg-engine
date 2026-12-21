@@ -534,3 +534,156 @@ Keyed to the delegation's criteria.
 | UI09 | resource and timing ceilings compliant | §9.6; water margin re-measured |
 | UI10 | the game ROM reproduces byte-identically | `build-game.sh qualify`'s complete second build |
 
+
+---
+
+## 10. 026-G-R1 — context-sensitive command visibility
+
+The Executive reported that a character is offered commands it cannot use.
+MAGIC is now omitted when the acting character knows no magic and SKILL when it
+has no weapon skills, and the column is **compacted**.
+
+### 10.1 The architecture, as ratified
+
+**`bt_cmd` REMAINS THE COMMAND IDENTITY AND IS NEVER A FILTERED ROW.**
+Headquarters ratified that choice explicitly, and it is what keeps the nine
+routines that compare `bt_cmd` against `BT_CMD_*` correct without touching one
+of them — `bt_command_chosen`, `bt_group_ok`, `bt_sub_ability`'s category term,
+the request publication and the pose sequencer among them. The row is derived
+from the identity in two accessors and nowhere else, which
+`HostCommandVisibility.test_the_runtime_never_treats_bt_cmd_as_a_row` pins.
+
+The alternative — making `bt_cmd` a row index — would have been byte-neutral at
+the call sites, because `lda abs` and `jsr abs` are both three bytes. It was
+rejected: nine fragile swaps, each having to tolerate the accessor's register
+clobber, for a cosmetic feature.
+
+| | |
+|---|---|
+| `bt_cmd_block` | → `Y` = the character's eight-byte block, resolved through `pty_id` |
+| `bt_cmd_index` | → `Y` = that block plus `bt_cmd` |
+| `bt_row_cmd` | a MENU row → the command it shows, `BT_CMD_NONE` past the end |
+
+### 10.2 The visibility is the resource's
+
+Four eight-byte blocks per character in bank 6 — row→command (with the row
+count in the padding the stride already pays for), command→row,
+and the selectable command below and above each one — all **derived from
+`bt_char_cat_count`**, nothing newly authored. The stride is eight so the
+runtime's index is three shifts and no multiply.
+
+**THE NEIGHBOUR TABLES ARE WHAT MADE THE CURSOR AFFORDABLE.** The obvious
+shape — step the id, ask whether it is selectable, repeat — measured **nine
+bytes of bank 4 per arm plus a twenty-byte predicate**, in a bank that had
+seven. Four bytes of bank 6 per character replace all of it with one indexed
+read.
+
+**A hidden command still has neighbour entries**, because the cursor can be
+standing on one when the actor changes and a key pressed before the clamp is
+seen. The answer is the nearest selectable command in that direction, which is
+not the same as stepping from where the hidden command would have sat — a first
+draft did that and **DOWN from a hidden SKILL skipped DEFEND entirely**.
+
+### 10.3 The resource request, and why it was made on a measurement
+
+The work could not be built inside the 7 bytes F6-UI-001 left. The request was
+submitted with the **measured** figure rather than an estimate — the
+implementation was completed and demonstrated working first — and Headquarters
+raised the ceiling to exactly that figure.
+
+| Bank | Before | After | Ceiling |
+|---|---|---|---|
+| **4** (presentation) | 3,968 | **4,056** | **4,056**, raised for this work |
+| 5 (combat execution) | 5,363 | **5,363** | 5,363 — unchanged |
+| 6 (battle resources) | 3,921 | **4,049** | 4,100 — inside, no request |
+| 62 + 63 (fixed) | unchanged | unchanged | — |
+
+**Zero new RAM, zero-page, overlay, CHR or palette.** There was no dead code to
+fund it: the only unreferenced routine is `bt_next_actor` (39 bytes), whose
+retention Headquarters confirmed is not being reversed.
+
+### 10.4 A stale character index, found and corrected
+
+Both of `bt_cmd_block`'s guards reach the exit through a `bcs`, which is **taken
+with the carry set** — so a shared `sec` / `rts` returned "valid" for exactly
+the cases it was written to reject, with `Y` holding whatever the caller left
+there.
+
+The consequence is not theoretical. The command column is redrawn from the
+**dirty chain**, a frame or more after `cb_sync_actor` asks for it, so
+`act_actor` really is `CB_EMPTY` at the draw. Measured: character 1's menu
+rendered `ATTACK, ITEM, FLEE, blank, FLEE, ATTACK` **with the cursor on two
+rows at once**.
+
+### 10.5 Qualification — CV01 to CV08
+
+| | Criterion | Evidence |
+|---|---|---|
+| CV01 | both categories → both commands | `HostCommandVisibility` at the compiler; `EmulatedCommandVisibility.test_each_character_is_offered_only_the_commands_it_has` from the rendered nametable |
+| CV02 | no magic → no MAGIC | the same pair, and the emulated one **asserts an omission was actually exercised** rather than passing on a roster that has none |
+| CV03 | no skills → no SKILL | the same pair; this is the shipped case — SABLE in the game, two of four in the engine demonstration |
+| CV04 | neither → neither | **`HostCommandVisibility.test_a_character_with_neither_category_is_offered_neither`** — unreachable in content, so `command_blocks` is callable and is driven with counts nothing authors |
+| CV05 | compacted rows execute the correct commands | `test_every_displayed_row_executes_the_command_it_shows` — each row reached, the **rendered** cursor confirmed on it and nowhere else, then pressed and classified; plus the build-time inverse check |
+| CV06 | transitions and cancellation | `test_the_cursor_skips_an_omitted_command_in_both_directions`, `test_the_cursor_is_clamped_when_the_new_character_lacks_its_command`, and the cancellation assertion inside CV05's walk |
+| CV07 | unaffordability does not remove a category | `test_an_unaffordable_ability_does_not_remove_its_category` — the pool is drained to zero and the column must not change |
+| CV08 | Resonance unchanged | `EmulatedResonanceRules` 12/12, `GameEmulatedResonanceCombinations` both combinations through authentic input, game Mesen 25 items unchanged |
+
+### 10.6 Results
+
+| Run | Result |
+|---|---|
+| Engine host tier | **777 of 777** |
+| Engine tool tier | **64 of 64** |
+| Engine battle suite | **120 of 120** |
+| Engine Mesen | **54 items, 3,665 checks, 0 failed** — attribution verified against ROM `3177e65c…`, not assumed |
+| Game regression | **88 of 88** |
+| Game Mesen | **25 items, 2,491 checks, 0 failed** |
+| Water vblank margin | **109**, 1,308 writes, **0 outside vblank** — unchanged |
+| Determinism | engine `3177e65c…` and game `c87289d8…`, both byte-identical on a complete second build |
+| Negative control | `cmdcursorrow` **DISCRIMINATING**, both halves |
+
+### 10.7 The control, and the misclassification it exposed
+
+`break_cmd_cursor_row.py` marks the cursor on row `bt_cmd` — the pre-026-G
+comparison, correct only while row and command were the same number. **Every
+state value stays perfect**: `bt_cmd` is right, the arms still skip, the clamp
+still works, the labels are right, and A still executes the command `bt_cmd`
+names. What moves is the glyph: for a character missing a category, every
+command below the omission is marked one row too far down.
+
+The first sweep reported **NOT PROVEN**, and the reason is worth recording.
+`HostCommandVisibility` was listed as must-PASS, and the patch removes the very
+`cmp bt_cmd` that class pins — so a key the defect *legitimately* breaks sat in
+the wrong half. That is a misclassification, not a weak oracle, and the fix was
+to name the two detectors as must-fail and the compiler-side tests individually
+as must-pass.
+
+### 10.8 Harnesses reconciled
+
+Counting DOWN presses to reach a command stopped working, which is the
+delegation's item 3 and cost ten oracle failures before it was done.
+
+* **`support.battle_move_to_command`** walks by identity, and
+  `battle_open_category` **reports** a category the character does not have
+  rather than walking somewhere else and opening it.
+* **The Lua harness resolves the cursor's row from the RENDERED LABELS**, which
+  needs no new symbol and makes the claim a rendered one: the cursor marks the
+  row whose label is the selected command. Its "row 2 reads SKILL" check became
+  "every row reads a recognised label in ascending command order, the rows below
+  the last are blank, and ATTACK is first" — stronger, and true of any roster.
+  `world-battle` went from 183 checks to **190**.
+* **The upward wrap lands on `nShown - 1`, not `CMD_COUNT - 1`.** A character
+  with five rows wrapping upward lands on row 4, and the literal would have
+  looked for the cursor on a blank row.
+* **F6-UI-001's UI04 is SUPERSEDED, not deleted.** It asserted the command
+  present with an empty list; the Executive judged that wrong, so the oracle now
+  asserts the stricter replacement — the command is absent, the cursor cannot
+  reach it, and a build that went back to the empty list fails there. The
+  renamed key moved into `menucategory`'s must-pass half, and **not because it
+  went stale**: the absence is decided by the asset compiler, which that control
+  does not touch, so it passes under that defect.
+* The capture slugs in `qualify_world_battle.lua` are the ENGINE roster's names,
+  hard-coded, so a Celestina run writes `iface-command-rowan.png` for
+  CELESTINA. The harness is **left alone** — an accepted qualification record
+  cites those CRCs by name — and the playtest package renames them by party slot
+  instead.

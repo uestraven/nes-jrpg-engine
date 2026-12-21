@@ -2,6 +2,6 @@ test_each_character_is_offered_only_the_commands_it_has (test_emulated_battle.Em
 CV01, CV02 and CV03 together, against the COMPILED list. ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 6.993s
+Ran 1 test in 6.941s
 
 OK

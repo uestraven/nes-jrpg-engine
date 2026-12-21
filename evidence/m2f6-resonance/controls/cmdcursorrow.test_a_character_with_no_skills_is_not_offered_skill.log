@@ -1,0 +1,7 @@
+test_a_character_with_no_skills_is_not_offered_skill (test_host_world.HostCommandVisibility.test_a_character_with_no_skills_is_not_offered_skill)
+CV03, and this one IS the shipped case -- two of the four ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.023s
+
+OK
