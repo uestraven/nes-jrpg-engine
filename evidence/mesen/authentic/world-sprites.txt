@@ -1,0 +1,277 @@
+-- the compiled frame table --
+PASS all 12 frames start at 4 * index, so the twelve frames occupy native tiles 0-47 with no gap and no overlap (got 0, want 0)
+PASS native tile 0 belongs to exactly one frame
+PASS native tile 1 belongs to exactly one frame
+PASS native tile 2 belongs to exactly one frame
+PASS native tile 3 belongs to exactly one frame
+PASS native tile 4 belongs to exactly one frame
+PASS native tile 5 belongs to exactly one frame
+PASS native tile 6 belongs to exactly one frame
+PASS native tile 7 belongs to exactly one frame
+PASS native tile 8 belongs to exactly one frame
+PASS native tile 9 belongs to exactly one frame
+PASS native tile 10 belongs to exactly one frame
+PASS native tile 11 belongs to exactly one frame
+PASS native tile 12 belongs to exactly one frame
+PASS native tile 13 belongs to exactly one frame
+PASS native tile 14 belongs to exactly one frame
+PASS native tile 15 belongs to exactly one frame
+PASS native tile 16 belongs to exactly one frame
+PASS native tile 17 belongs to exactly one frame
+PASS native tile 18 belongs to exactly one frame
+PASS native tile 19 belongs to exactly one frame
+PASS native tile 20 belongs to exactly one frame
+PASS native tile 21 belongs to exactly one frame
+PASS native tile 22 belongs to exactly one frame
+PASS native tile 23 belongs to exactly one frame
+PASS native tile 24 belongs to exactly one frame
+PASS native tile 25 belongs to exactly one frame
+PASS native tile 26 belongs to exactly one frame
+PASS native tile 27 belongs to exactly one frame
+PASS native tile 28 belongs to exactly one frame
+PASS native tile 29 belongs to exactly one frame
+PASS native tile 30 belongs to exactly one frame
+PASS native tile 31 belongs to exactly one frame
+PASS native tile 32 belongs to exactly one frame
+PASS native tile 33 belongs to exactly one frame
+PASS native tile 34 belongs to exactly one frame
+PASS native tile 35 belongs to exactly one frame
+PASS native tile 36 belongs to exactly one frame
+PASS native tile 37 belongs to exactly one frame
+PASS native tile 38 belongs to exactly one frame
+PASS native tile 39 belongs to exactly one frame
+PASS native tile 40 belongs to exactly one frame
+PASS native tile 41 belongs to exactly one frame
+PASS native tile 42 belongs to exactly one frame
+PASS native tile 43 belongs to exactly one frame
+PASS native tile 44 belongs to exactly one frame
+PASS native tile 45 belongs to exactly one frame
+PASS native tile 46 belongs to exactly one frame
+PASS native tile 47 belongs to exactly one frame
+INFO player_frame_tile = 0,4,8,12,16,20,24,28,32,36,40,44
+PASS boot_map: sprite palette entry 0 reads $0F, the same as the background backdrop, as $3F10 mirrors $3F00 (got 15, want 15)
+PASS boot_map: and the compiled entry 0 is that same value, so the mirror can never disagree with the table (got 15, want 15)
+PASS boot_map: sprite palette 0 entries 1-3 are $12 $27 $07, byte-for-byte the compiled player_sprite_palette (got 0, want 0)
+INFO screenshot celestina-boot-map: 3995 bytes PNG
+PASS reached map 2, whose spawn has an open neighbour in every direction
+PASS after_transition: sprite palette entry 0 reads $0F, the same as the background backdrop, as $3F10 mirrors $3F00 (got 15, want 15)
+PASS after_transition: and the compiled entry 0 is that same value, so the mirror can never disagree with the table (got 15, want 15)
+PASS after_transition: sprite palette 0 entries 1-3 are $12 $27 $07, byte-for-byte the compiled player_sprite_palette (got 0, want 0)
+-- standing pose, all four orientations --
+PASS facing down (got 0, want 0)
+PASS facing down: at rest (got 0, want 0)
+PASS facing down: the STANDING pose is selected when movement stops (got 0, want 0)
+PASS standing down: native tiles 0-3 in quadrant order TL TR BL BR (t0@(64,79)a00 t1@(72,79)a00 t2@(64,87)a00 t3@(72,87)a00) (got 0, want 0)
+PASS standing down: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)
+PASS standing down: the four quadrants form one 16x16 block at (64,79)
+INFO screenshot celestina-standing-down: 2934 bytes PNG
+PASS facing up (got 1, want 1)
+PASS facing up: at rest (got 0, want 0)
+PASS facing up: the STANDING pose is selected when movement stops (got 0, want 0)
+PASS standing up: native tiles 12-15 in quadrant order TL TR BL BR (t12@(64,63)a00 t13@(72,63)a00 t14@(64,71)a00 t15@(72,71)a00) (got 0, want 0)
+PASS standing up: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)
+PASS standing up: the four quadrants form one 16x16 block at (64,63)
+INFO screenshot celestina-standing-up: 2934 bytes PNG
+PASS facing left (got 2, want 2)
+PASS facing left: at rest (got 0, want 0)
+PASS facing left: the STANDING pose is selected when movement stops (got 0, want 0)
+PASS standing left: native tiles 24-27 in quadrant order TL TR BL BR (t24@(48,63)a00 t25@(56,63)a00 t26@(48,71)a00 t27@(56,71)a00) (got 0, want 0)
+PASS standing left: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)
+PASS standing left: the four quadrants form one 16x16 block at (48,63)
+INFO screenshot celestina-standing-left: 2978 bytes PNG
+PASS facing right (got 3, want 3)
+PASS facing right: at rest (got 0, want 0)
+PASS facing right: the STANDING pose is selected when movement stops (got 0, want 0)
+PASS standing right: native tiles 36-39 in quadrant order TL TR BL BR (t36@(64,63)a00 t37@(72,63)a00 t38@(64,71)a00 t39@(72,71)a00) (got 0, want 0)
+PASS standing right: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)
+PASS standing right: the four quadrants form one 16x16 block at (64,63)
+INFO screenshot celestina-standing-right: 2965 bytes PNG
+-- walking poses, all four orientations --
+INFO screenshot celestina-walking-down: 2951 bytes PNG
+PASS walking down: the facing held for the whole step, so no frame drew another direction's artwork (got 0, want 0)
+PASS walking down: every frame's four OAM tiles are the compiled frame for the facing and pose the engine held on that frame or the one before -- never any other frame (13 current, 3 lagged by the OAM DMA) (got 0, want 0)
+PASS walking down: the quadrants stayed a 16x16 block across every pose change -- stable alignment (got 0, want 0)
+PASS walking down: BOTH walking poses were drawn during one step (step_a 7 frames, step_b 8 frames)
+PASS walking down: a walking frame was captured
+PASS walking down: returned to (4,4) for the next direction (got 4,4, want 4,4)
+INFO screenshot celestina-walking-up: 2930 bytes PNG
+PASS walking up: the facing held for the whole step, so no frame drew another direction's artwork (got 0, want 0)
+PASS walking up: every frame's four OAM tiles are the compiled frame for the facing and pose the engine held on that frame or the one before -- never any other frame (13 current, 3 lagged by the OAM DMA) (got 0, want 0)
+PASS walking up: the quadrants stayed a 16x16 block across every pose change -- stable alignment (got 0, want 0)
+PASS walking up: BOTH walking poses were drawn during one step (step_a 7 frames, step_b 8 frames)
+PASS walking up: a walking frame was captured
+PASS walking up: returned to (4,4) for the next direction (got 4,4, want 4,4)
+INFO screenshot celestina-walking-left: 2948 bytes PNG
+PASS walking left: the facing held for the whole step, so no frame drew another direction's artwork (got 0, want 0)
+PASS walking left: every frame's four OAM tiles are the compiled frame for the facing and pose the engine held on that frame or the one before -- never any other frame (13 current, 3 lagged by the OAM DMA) (got 0, want 0)
+PASS walking left: the quadrants stayed a 16x16 block across every pose change -- stable alignment (got 0, want 0)
+PASS walking left: BOTH walking poses were drawn during one step (step_a 7 frames, step_b 8 frames)
+PASS walking left: a walking frame was captured
+PASS walking left: returned to (4,4) for the next direction (got 4,4, want 4,4)
+INFO screenshot celestina-walking-right: 2969 bytes PNG
+PASS walking right: the facing held for the whole step, so no frame drew another direction's artwork (got 0, want 0)
+PASS walking right: every frame's four OAM tiles are the compiled frame for the facing and pose the engine held on that frame or the one before -- never any other frame (13 current, 3 lagged by the OAM DMA) (got 0, want 0)
+PASS walking right: the quadrants stayed a 16x16 block across every pose change -- stable alignment (got 0, want 0)
+PASS walking right: BOTH walking poses were drawn during one step (step_a 7 frames, step_b 8 frames)
+PASS walking right: a walking frame was captured
+PASS walking right: returned to (4,4) for the next direction (got 4,4, want 4,4)
+PASS all four directions were walked, not merely faced (got 4, want 4)
+-- standing to walking and back --
+PASS at rest in the standing pose (got 0, want 0)
+PASS the standing frame is on screen before the walk begins (got 24, want 24)
+PASS the standing pose was never drawn while a step was in progress, across 64 frames of continuous movement (got 0, want 0)
+PASS both walking poses alternated across the continuous walk (step_a 21, step_b 24)
+PASS the two walking poses are drawn in comparable measure (skew 3 frames over 45), the accepted frame-boundary asymmetry and nothing larger
+PASS the walk has come to rest (got 0, want 0)
+PASS the standing pose is restored when movement stops (got 0, want 0)
+PASS and the standing frame is what OAM carries (got 24, want 24)
+INFO screenshot celestina-seq-down-00: 2958 bytes PNG
+SEQ down frame 00: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-01: 2958 bytes PNG
+SEQ down frame 01: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-02: 2959 bytes PNG
+SEQ down frame 02: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-03: 2953 bytes PNG
+SEQ down frame 03: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-04: 2947 bytes PNG
+SEQ down frame 04: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-05: 2951 bytes PNG
+SEQ down frame 05: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-06: 2952 bytes PNG
+SEQ down frame 06: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-07: 2938 bytes PNG
+SEQ down frame 07: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-08: 2947 bytes PNG
+SEQ down frame 08: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-09: 2942 bytes PNG
+SEQ down frame 09: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-10: 2946 bytes PNG
+SEQ down frame 10: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-11: 2942 bytes PNG
+SEQ down frame 11: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-12: 2953 bytes PNG
+SEQ down frame 12: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-13: 2951 bytes PNG
+SEQ down frame 13: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-14: 2955 bytes PNG
+SEQ down frame 14: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-15: 2949 bytes PNG
+SEQ down frame 15: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-16: 2973 bytes PNG
+SEQ down frame 16: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-17: 2969 bytes PNG
+SEQ down frame 17: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-18: 2962 bytes PNG
+SEQ down frame 18: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-19: 2967 bytes PNG
+SEQ down frame 19: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-20: 2973 bytes PNG
+SEQ down frame 20: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-21: 2967 bytes PNG
+SEQ down frame 21: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-22: 2965 bytes PNG
+SEQ down frame 22: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-23: 2953 bytes PNG
+SEQ down frame 23: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-24: 2962 bytes PNG
+SEQ down frame 24: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-25: 2963 bytes PNG
+SEQ down frame 25: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-26: 2962 bytes PNG
+SEQ down frame 26: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-27: 2959 bytes PNG
+SEQ down frame 27: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-28: 2975 bytes PNG
+SEQ down frame 28: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-29: 2961 bytes PNG
+SEQ down frame 29: facing 0 pose 2 tile 8
+INFO screenshot celestina-seq-down-30: 2954 bytes PNG
+SEQ down frame 30: facing 0 pose 1 tile 4
+INFO screenshot celestina-seq-down-31: 2957 bytes PNG
+SEQ down frame 31: facing 0 pose 1 tile 4
+PASS captured a 32-frame sequence of continuous downward movement (got 32, want 32)
+PASS the player actually travelled during the sequence, from (1,4) to (1,7)
+PASS and both walking poses appear in the captured frames (step_a 16, step_b 16)
+-- representative environments --
+INFO screenshot celestina-environment-2: 2966 bytes PNG
+PASS environment 2: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)
+PASS environment 2: the four quadrants form one 16x16 block at (16,111)
+INFO screenshot celestina-environment-3: 2898 bytes PNG
+PASS environment 3: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)
+PASS environment 3: the four quadrants form one 16x16 block at (128,111)
+INFO screenshot celestina-environment-4: 3441 bytes PNG
+PASS environment 4: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)
+PASS environment 4: the four quadrants form one 16x16 block at (120,111)
+INFO screenshot celestina-environment-5: 2996 bytes PNG
+PASS environment 5: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)
+PASS environment 5: the four quadrants form one 16x16 block at (112,191)
+INFO screenshot celestina-environment-0: 3965 bytes PNG
+PASS environment 0: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)
+PASS environment 0: the four quadrants form one 16x16 block at (128,111)
+INFO screenshot celestina-environment-1: 3130 bytes PNG
+PASS environment 1: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)
+PASS environment 1: the four quadrants form one 16x16 block at (120,111)
+PASS 6 distinct environments captured with the player drawn correctly in each
+-- NPC coexistence and the sprite budget --
+PASS reached map 1 for NPC evidence
+PASS the map authors 6 NPCs
+PASS all 6 are instantiated, which is the supported instantiate-all activation policy (got 6, want 6)
+PASS 12 live OAM entries: the player's four quadrants plus at least one NPC's, so the two coexist
+PASS within the 64-sprite hardware limit
+PASS peak 4 sprites on a scanline, within the hardware's eight -- no scanline-limit regression
+PASS beside NPCs: native tiles 0-3 in quadrant order TL TR BL BR (t0@(120,111)a00 t1@(128,111)a00 t2@(120,119)a00 t3@(128,119)a00) (got 0, want 0)
+PASS beside NPCs: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)
+PASS with_npcs: sprite palette entry 0 reads $0F, the same as the background backdrop, as $3F10 mirrors $3F00 (got 15, want 15)
+PASS with_npcs: and the compiled entry 0 is that same value, so the mirror can never disagree with the table (got 15, want 15)
+PASS with_npcs: sprite palette 0 entries 1-3 are $12 $27 $07, byte-for-byte the compiled player_sprite_palette (got 0, want 0)
+INFO screenshot celestina-with-npcs: 3029 bytes PNG
+-- camera tracking and screen boundaries --
+PASS reached map 4 for camera evidence
+PASS the camera advanced from 40 to 152 while the player walked east
+PASS the player stayed inside the viewport for every frame of the scroll -- no quadrant reached the clipping threshold (got 0, want 0)
+PASS and the artwork tracked facing and pose throughout the scroll (83 current, 13 lagged) (got 0, want 0)
+INFO screenshot celestina-camera-scroll: 2061 bytes PNG
+PASS near the screen boundary: the four quadrants form one 16x16 block at (120,79)
+PASS near the screen boundary: every quadrant uses sprite palette 0, draws in front of the background, and has both flip bits CLEAR -- no runtime mirroring (got 0, want 0)
+INFO screenshot celestina-screen-boundary: 2349 bytes PNG
+PASS after_scrolling: sprite palette entry 0 reads $0F, the same as the background backdrop, as $3F10 mirrors $3F00 (got 15, want 15)
+PASS after_scrolling: and the compiled entry 0 is that same value, so the mirror can never disagree with the table (got 15, want 15)
+PASS after_scrolling: sprite palette 0 entries 1-3 are $12 $27 $07, byte-for-byte the compiled player_sprite_palette (got 0, want 0)
+-- hardware state --
+PASS PRG RAM protection is unchanged at $C0 (got 192, want 192)
+PASS background rendering still on
+PASS sprite rendering still on
+PASS vblank NMI still enabled
+PASS no missed frame deadline (got 0, want 0)
+PASS no rejected engine operation (got 0, want 0)
+PASS no refused VRAM operation (got 0, want 0)
+SCREEN 00|!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"
+SCREEN 01|"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!
+SCREEN 02|!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"
+SCREEN 03|"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!"!
+SCREEN 04|+,+,+,+,+,+,+,+,!"+,!"+,+,+,+,+,
+SCREEN 05|-.-.-.-.-.-.-.-."!-."!-.-.-.-.-.
+SCREEN 06|!"!"!"!"!"!"!"!"!"!"$%!"!"!"!"!"
+SCREEN 07|"!"!"!"!"!"!"!"!"!"!%$"!"!"!"!"!
+SCREEN 08|!"!"!"!"!"!"!"!"!"!"$%!"!"!"!"!"
+SCREEN 09|"!"!"!"!"!"!"!"!"!"!%$"!"!"!"!"!
+SCREEN 10|!"!"!"!"!"!"!"!"!"!"$%!"!"!"!"!"
+SCREEN 11|"!"!"!"!"!"!"!"!"!"!%$"!"!"!"!"!
+SCREEN 12|!"!"!"!"12121212!"!"$%!"!"!"!"!"
+SCREEN 13|"!"!"!"!34343434"!"!%$"!"!"!"!"!
+SCREEN 14|!"!"!"!"12121212!"!"$%!"!"!"!"!"
+SCREEN 15|"!"!"!"!34343434"!"!%$"!"!"!"!"!
+SCREEN 16|!"!"!"!"009:5600!"!"$%!"!"!"!"!"
+SCREEN 17|"!"!"!"!00;<7800"!"!%$"!"!"!"!"!
+SCREEN 18|!"!"!"!"!"!"!"!"!"!"$%!"!"//!"!"
+SCREEN 19|"!"!"!"!"!"!"!"!"!"!%$"!"!//"!"!
+SCREEN 20|!"!"!"!"!"!"!"!"!"!"$%!"!"!"!"!"
+SCREEN 21|"!"!"!"!"!"!"!"!"!"!%$"!"!"!"!"!
+SCREEN 22|!"!"!"!"!"!"!"!"!"!"$%!"!"!"!"!"
+SCREEN 23|"!"!"!"!"!"!"!"!"!"!%$"!"!"!"!"!
+SCREEN 24|!"!"!"!"!"!"!"!"!"!"$%!"!"!"!"!"
+SCREEN 25|"!"!"!"!"!"!"!"!"!"!%$"!"!"!"!"!
+SCREEN 26|!"!"!"!"!"!"!"!"!"!"$%!"!"!"!"!"
+SCREEN 27|"!"!"!"!"!"!"!"!"!"!%$"!"!"!"!"!
+SCREEN 28|$%$%$%$%$%$%$%$%$%$%$%$%$%$%$%$%
+SCREEN 29|%$%$%$%$%$%$%$%$%$%$%$%$%$%$%$%$

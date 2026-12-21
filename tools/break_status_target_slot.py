@@ -16,9 +16,19 @@ import pathlib
 import sys
 
 DEFAULT = "src/world/combat_abil.s"
-ANCHOR = ("have_dur:\n        ldx cmb_a + 2           "
-          "; the target, which the roll may have destroyed\n")
-REPLACE = "have_dur:\n"
+#: **REPOINTED BY 026-F-R2, WHICH MOVED THE RELOAD.** 026-D put `ldx cmb_a + 2`
+#: at `have_dur`; that protected this routine's own stores and left the two
+#: post-roll refusals returning X = 0 to the caller, so the reload is now
+#: immediately after the draw. Removing it there reintroduces the SAME defect
+#: this control was written for -- a probabilistic status landing on combatant
+#: 0 -- and `break_status_x_restore_site.py` is the companion that reintroduces
+#: only the half 026-D left behind.
+ANCHOR = ("        jsr range_reject\n"
+          "        ldx cmb_a + 2           ; the target, which the roll DID "
+          "destroy --\n")
+REPLACE = ("        jsr range_reject\n"
+           "        ; DEFECT: X is left at 0 and every store below is "
+           "`sta cb_st_*, x`\n")
 
 
 def main(argv):

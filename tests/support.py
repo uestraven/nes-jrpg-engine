@@ -1133,14 +1133,57 @@ def resonance_tables(gen=None):
             "tile": _gen_bytes(t, "bt_mark_tile")}
 
 
-def battle_cast_row(s, row):
-    """Drive the command menu: MAGIC -> the ability list -> `row` -> confirm.
+def ability_menu_position(aid, char, gen=None):
+    """-> (category, row) of one ability in one character's SPLIT menu.
+
+    **F6-UI-001 MADE A ROW NUMBER MEANINGLESS ON ITS OWN.** MAGIC and SKILL are
+    separate compacted lists now, so `rows.index(name)` over the authored list
+    names a position in neither of them -- a caller needs the command too. The
+    answer is read from the generated split, which is the compiler's, so no
+    test carries a copy of the classification rule. -> None if the character
+    does not have the ability.
+    """
+    t = _gen_file(gen)
+    split = _gen_bytes(t, "bt_char_abil_cat")
+    per = int(_gen_const(t, "AB_PER_CHARACTER"))
+    #: **THE CATEGORY COUNT CANNOT BE DERIVED FROM THE TWO TABLES** -- both
+    #: scale with it -- so it is read from the generated constant, which is the
+    #: compiler's own figure.
+    cats = int(_gen_const(t, "AB_CAT_COUNT"))
+    for cat in range(cats):
+        base = (char * cats + cat) * per
+        block = split[base:base + per]
+        if aid in block:
+            return cat, block.index(aid)
+    return None
+
+
+def ability_at_menu_position(char, pos, gen=None):
+    """-> the ability id at `(category, row)` of `char`'s split menu.
+
+    The inverse of `ability_menu_position`, and the ONE place the layout
+    arithmetic appears on this side: a test that needs the ability a row will
+    commit must not recompute `(char * AB_CAT_COUNT + cat) * AB_PER_CHARACTER`
+    itself. -> AB_EMPTY for a row the category does not have.
+    """
+    t = _gen_file(gen)
+    split = _gen_bytes(t, "bt_char_abil_cat")
+    per = int(_gen_const(t, "AB_PER_CHARACTER"))
+    cats = int(_gen_const(t, "AB_CAT_COUNT"))
+    cat, row = pos
+    return split[(char * cats + cat) * per + row]
+
+
+def battle_cast_row(s, row, cat=0):
+    """Drive the command menu: a category -> the ability list -> row -> confirm.
 
     **ONE DEFINITION, BECAUSE TWO SUITES NEED IT.** The engine battle suite and
     the Celestina game suite both drive ability casts, and a second copy of a
     menu walk is how `tile_path`, `bench_labels` and the palette oracle each
-    went wrong. The row is a position in the acting character's AUTHORED list;
-    callers derive it from the tables, never from a literal.
+    went wrong. **THE ROW IS A POSITION IN ONE CATEGORY'S LIST, NOT IN THE
+    AUTHORED ONE** -- F6-UI-001 split MAGIC and SKILL, so a row number alone
+    names a position in neither. Callers get both from
+    `ability_menu_position`, never from a literal.
     """
     # **THE CURSOR IS WALKED HOME FIRST, BECAUSE `bt_cmd` IS NOT RESET
     # BETWEEN ACTORS.** A previous cast leaves it on MAGIC, so a second call
@@ -1151,12 +1194,7 @@ def battle_cast_row(s, row):
     # reaction that did not fire. Two presses make the helper self-contained.
     if s.u8("bt_phase") == BT_PHASE["SUBMENU"]:
         s.chord(BUTTON_B)                   # back out of a list left open
-    for _ in range(8):
-        if s.u8("bt_cmd") == 0:
-            break
-        s.chord(BUTTON_UP)
-    s.chord(BUTTON_DOWN)                    # ATTACK -> MAGIC
-    s.chord(BUTTON_A)                       # open the ability list
+    battle_open_category(s, cat)            # ATTACK -> the command, then A
     for _ in range(row):
         s.chord(BUTTON_DOWN)
     s.chord(BUTTON_A)                       # choose -> targeting
@@ -1180,6 +1218,54 @@ def battle_answer_with_attack(s):
             break
         s.chord(BUTTON_UP)
     return confirm_owned_turn(s)
+
+
+def ability_names(gen=None):
+    """-> {ability id: NAME}, from the generated label table."""
+    import re
+    t = _gen_file(gen)
+    body = t[t.index("bt_abil_name:"):]
+    out, i = {}, 0
+    for line in body.splitlines()[1:]:
+        m = re.search(r'\.byte\s+"([^"]*)"', line)
+        if not m:
+            break
+        out[i] = m.group(1).strip()
+        i += 1
+    return out
+
+
+def ability_category_tables(gen=None):
+    """-> (split lists, counts) for the per-command submenu.
+
+    `split[(char * AB_CAT_COUNT + cat) * AB_PER_CHARACTER + row]` is the
+    ability id, AB_EMPTY padded; `counts[char * AB_CAT_COUNT + cat]` is how
+    many rows that (character, category) has. **READ FROM THE GENERATED
+    SOURCE**, because the split is the asset compiler's and a Python copy of
+    the classification rule would be a second definition of it.
+    """
+    t = _gen_file(gen)
+    return (_gen_bytes(t, "bt_char_abil_cat"),
+            _gen_bytes(t, "bt_char_cat_count"))
+
+
+def battle_menu_rows(s, width=BT_MENU_FIELD):
+    """-> the six command/ability column rows, decoded from the NAMETABLE."""
+    return ["".join(wtext_decode(s.nt_byte(BT_MENU_COL + c, BT_UI_ROW + 1 + r))
+                    for c in range(width)).rstrip()
+            for r in range(BT_CMD_COUNT)]
+
+
+def battle_open_category(s, cat):
+    """Open MAGIC (0) or SKILL (1) from the command menu, authentically."""
+    for _ in range(8):
+        if s.u8("bt_cmd") == 0:
+            break
+        s.chord(BUTTON_UP)
+    for _ in range(cat + 1):            # ATTACK -> MAGIC -> SKILL
+        s.chord(BUTTON_DOWN)
+    s.chord(BUTTON_A)
+    s.nes.run_frames(20)
 
 
 def battle_message_line(s, width=16):
@@ -1222,18 +1308,25 @@ def ability_rows(char_id):
 
 
 def submenu_row_matching(char_id, predicate):
-    """-> the first submenu row of `char_id` whose ability satisfies
+    """-> `(category, row)` for the first ability of `char_id` satisfying
     `predicate(ability_id, tables)`, or None.
 
     The replacement for asserting a row POSITION. A test that needs a
     group-targeted ability asks for one; if the authored list stops carrying
     one, the test fails with "no such row" rather than silently exercising a
     different ability.
+
+    **IT RETURNS A PAIR AS OF F6-UI-001**, because a row number alone no
+    longer names a menu entry: MAGIC and SKILL are separate compacted lists
+    and the same row exists in both. The authored list is still what is
+    SEARCHED -- the predicate sees every ability the character has, whatever
+    command it now lives under -- and `ability_menu_position` turns the answer
+    into the two presses that reach it.
     """
     t = ability_tables()
-    for row, aid in enumerate(t["char"][char_id]):
+    for aid in t["char"][char_id]:
         if aid != AB_EMPTY and predicate(aid, t):
-            return row
+            return ability_menu_position(aid, char_id)
     return None
 
 

@@ -1,0 +1,9 @@
+repository root : /local/home/paulcoh/workplace/jrpg-engine
+worktree path   : /tmp/resolver-ctl-menucategory-13038
+revision        : HEAD -> 2e746a18a67477fde58863e6c1812efd7851c316
+HEAD is now at 2e746a1 docs(026-F-R2): the milestone row and the authentic-drive lessons
+verified        : /tmp/resolver-ctl-menucategory-13038 is at 2e746a18a67477fde58863e6c1812efd7851c316
+applying patch  : /home/paulcoh/workplace/jrpg-engine/tools/break_menu_category_offset.py
+Preparing worktree (detached HEAD 2e746a1)
+FATAL: 0 match(es) for the anchor in src/world/battle.s; expected exactly one. The control is STALE and must be repointed before it can prove anything.
+FATAL: patch script failed; not building

@@ -153,6 +153,35 @@ CONTROLS = {
          battle("test_a_mark_expires_two_round_boundaries_after_it_was_"
                 "applied")],
     ),
+
+    # ---- 026-F-R2: the incomplete half of 026-D's X-clobber fix ----------
+    "statusxsite": (
+        "break_status_x_restore_site.py", "world",
+        [battle("test_the_application_pending_bit_never_survives_an_"
+                "applying_action")],
+        # **EVERY STATUS ORACLE PASSES UNDER IT.** The status lands correctly
+        # whenever it lands and a failed roll is meant to do nothing, so the
+        # defect is invisible from the status side entirely -- it is only the
+        # CALLER that was handed a destroyed X.
+        [unit("EmulatedEnemyTurnDiscipline"),
+         battle("test_a_mark_from_another_combatant_does_react")],
+    ),
+
+    # ---- 026-F-R2 / F6-UI-001: the filtered row -> ability mapping -------
+    "menucategory": (
+        "break_menu_category_offset.py", "world",
+        # **THE MUST-FAIL HALF READS THE RENDERED NAMETABLE**, which is the
+        # only place the defect exists: `bt_sub` is a correct row number
+        # throughout and the published id is a legal ability the resolver
+        # accepts, pays for and commits -- as the wrong action.
+        [battle("test_each_command_displays_only_its_own_category"),
+         battle("test_an_empty_category_offers_nothing_and_cancels")],
+        # **AND THE HOST TIER MUST STILL PASS.** The compiler's split is
+        # untouched, so `HostAbilityCategories` is perfect with the defect
+        # applied -- which is the whole claim: the classification being right
+        # at build time says nothing about the row resolving through it.
+        [host("HostAbilityCategories")],
+    ),
 }
 
 #: **THREE CONTROLS DO NOT FIRE, AND EACH REASON IS MEASURED RATHER THAN

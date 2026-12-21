@@ -1,0 +1,11 @@
+-- save phase: write --
+PASS entered the save memory screen
+INFO before: slot A NO RECORD seq 0, slot B NO RECORD seq 0, wp 0, scan 0
+PASS A requests the ROM to write the next save record
+INFO after: slot A VALID seq 1, slot B NO RECORD seq 0, wp 0, scan 0
+PASS the ROM reports it wrote a record (got 1, want 1)
+PASS at least one slot is VALID after the write (A VALID, B NO RECORD)
+PASS the sequence number advanced (0 -> 1)
+INFO WROTE_SEQ=1
+INFO screenshot save-after-write: 2518 bytes PNG
+PASS returned to the menu before exit

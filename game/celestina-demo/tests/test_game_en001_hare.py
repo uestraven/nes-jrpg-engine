@@ -498,18 +498,27 @@ class GameEmulatedEn001Hare(unittest.TestCase):
     def test_the_ability_cost_display_is_unaffected(self):
         """Point 8. The artwork integration must not have disturbed the
         correction 025-G landed, so the suffix is read from the GAME ROM's
-        nametable against the GAME's own generated table."""
+        nametable against the GAME's own generated table.
+
+        **THE ROWS COME FROM THE SPLIT TABLE AS OF F6-UI-001.** MAGIC lists
+        only the character's magic now, so comparing its rendered rows against
+        the first four of the UNSPLIT authored list compares a correct menu
+        against the wrong expectation -- measured as row 1 rendering BLAZE's
+        suffix where FLURRY's was expected. The premise expired with the
+        split; the oracle is otherwise unchanged.
+        """
         s = self.s
         s.enter_battle()
         s.wait_for_a_turn()
-        s.chord(support.BUTTON_DOWN)                 # MAGIC
-        s.chord(support.BUTTON_A)
+        support.battle_open_category(s, 0)           # MAGIC
         self.assertEqual(s.u8("bt_phase"), support.BT_PHASE["SUBMENU"],
                          "the ability list did not open")
         t = support.ability_tables(GEN)
         cost_tiles, charge_tiles = support.ability_cost_tiles(GEN)
         actor = s.u8("act_actor")
-        rows = t["char"][s.u8("pty_id", actor)]
+        char = s.u8("pty_id", actor)
+        rows = [support.ability_at_menu_position(char, (0, r), gen=GEN)
+                for r in range(support.BT_SUB_COUNT)]
         seen, want = [], []
         for row in range(support.BT_SUB_COUNT):
             aid = rows[row]

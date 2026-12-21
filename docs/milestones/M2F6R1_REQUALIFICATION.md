@@ -385,3 +385,152 @@ buys about seven attempts per battle at roughly even odds, so an unlucky fight
 can show none — the oracle needed one battle re-entry to land it. This is
 recorded in the playtest instructions rather than tuned, because balance is not
 approved here.
+---
+
+## 9. 026-F-R2 — defect F6-UI-001, MAGIC and SKILL separated
+
+The Executive reported that both commands displayed the same abilities. They
+did, and the cause was architectural rather than presentational.
+
+### 9.1 The defect
+
+`bt_sub_ability` resolved a submenu row as `bt_char_abil[character * 4 + row]`
+**with no reference to `bt_cmd` at all**. Every character's whole authored list
+appeared under both commands, so a player pressing SKILL was offered spells and
+a player pressing MAGIC was offered weapon skills. Nothing was wrong with the
+costs, the affordability checks, the commitment or the resolution: the row
+resolved to a real ability and the action executed correctly. What was missing
+was any notion of category anywhere in the engine or the resources.
+
+### 9.2 The correction, and why it is in the asset compiler
+
+**The classification is the RESOURCE's.** An ability's category is DERIVED from
+its authored `kind` — `physical` is a **SKILL**, everything else is **MAGIC** —
+so no ability record needed editing and no provisional assignment or balance
+parameter moved, which §2 of the delegation forbids doing merely to achieve
+menu separation. An explicit `category` key overrides the derivation, so future
+content can classify freely without the engine learning a second rule;
+`validate_battle` refuses a value that is not one of the two and names the
+offending ability.
+
+| Command | abilities | authored `kind` |
+|---|---|---|
+| **MAGIC** | FLAME, BLAZE, FROST, MEND, RALLY, WAKEN, PURGE, SOOTHE, DAZE, DRAIN, SPORE | `magical`, `heal`, `revive`, `cleanse`, `status` |
+| **SKILL** | LUNGE, FLURRY, GUARD | `physical` |
+
+The compiler emits two new tables into bank 6 — `bt_char_abil_cat` (32 B, the
+lists split by command and compacted, `AB_EMPTY` padded) and
+`bt_char_cat_count` (8 B, how many rows each pair has) — and `bt_sub_ability`
+is an **index** again rather than a walk.
+
+**A FILTERED WALK WAS WRITTEN FIRST AND MEASURED 68 BYTES AGAINST THE 25 THE
+DIRECT INDEX COSTS**, in a bank already at its ratified ceiling. Three rounds
+of tightening left it 26 over. Moving the split into the compiler is what made
+the correction fit without an allocation request — and it removes the
+possibility of the classifying rule living in two places.
+
+### 9.3 Two defects the implementation produced, both found by rendering
+
+* **The count sentinel collided with a real row.** The cursor asks
+  `bt_sub_ability` how many rows exist; `BT_SUB_COUNT` was the sentinel first,
+  and `bt_menu_draw` iterates **six** rows — so row 4 asked for the count and
+  got it back as an ability id. Rendered as MAGIC's fifth and sixth rows
+  reading `RALLY 8MP` and `MEND  3MP`. The sentinel is `AB_EMPTY`, which cannot
+  be a row because a row indexes four slots.
+* **Removing the row bound let rows 4 and 5 read the next block.** A character
+  with no skills rendered a SKILL list of `BLAZE 9MP` and `MEND  3MP`. The
+  bound lives inside `bt_sub_ability`, after the sentinel test and nowhere
+  else.
+
+Neither was visible in state: `bt_sub` was a correct row number throughout.
+
+### 9.4 A REAL PRE-EXISTING ENGINE DEFECT, FOUND BY UI06
+
+**`status_apply` returned with X destroyed on the two post-roll refusal exits,
+and `do_apply` called `reso_mark` with it.**
+
+026-D documented that `range_reject` leaves X at zero and stashed the target
+across the draw — but reloaded it at `have_dur`, where the status is
+**written**. That protects every `sta cb_st_*, x` in the routine and leaves the
+spent-retry-budget and roll-missed exits returning `X = 0` to the caller.
+`do_apply`'s next line is `jsr reso_mark`, on the strength of a comment saying
+nothing between the two touches X.
+
+So **a probabilistic status that MISSED sent the mark application to combatant
+0**: it read a party member's `cb_mark_meta`, found no pending bit, and
+returned — leaving the real target's bit raised and no mark rolled for at all.
+Had combatant 0's pending bit been raised, it would have MARKED a party member.
+
+| | |
+|---|---|
+| Measured | FROST's slow is 40%, so **9 of 13 landed hits never reached the mark roll**; one application in thirteen, where ~7 is expected |
+| Presented as | a broken application path — 120 turns, 13 casts, one mark, one break attempt |
+| Invisible to | every status oracle (the status lands correctly whenever it lands, and a failed roll is meant to do nothing) and every damage, message and retirement oracle |
+| Why fire worked | FLAME carries no status, so `status_apply` returns at its FIRST exit with X intact. **FROST is the only mark-applier with a probabilistic status**, which is why the ice walkthrough is what found it |
+| Fix | the reload moves to immediately after `jsr range_reject`. `ldx` leaves C and A alone, so neither refusal test moves, and `certain:` reaches `have_dur` with X already valid — **size-neutral, bank 5 unchanged at 5,363** |
+| Effect | the ice oracle went from **356 seconds and a failure** to **28 seconds and a pass** |
+
+`EmulatedResonanceRules.test_the_application_pending_bit_never_survives_an_applying_action`
+is the oracle: the pending bit raised by `reso_evaluate` must be consumed by
+`reso_mark` in the same entry, and no party slot may acquire one. It derives
+the ability from the authored tables and fails saying so if the content stops
+carrying a mark-applier with a probabilistic status.
+`break_status_x_restore_site.py` is the control, and
+`break_status_target_slot.py` — 026-D's — was **repointed in the same change**,
+because moving the reload made its anchor stale.
+`HostPythonDriverControlAnchors` caught that within three seconds of the move.
+
+### 9.5 Three expired premises, none a defect
+
+Each failed looking like something it was not.
+
+1. **`world-battle`'s interface walk dispatched "row 0".** MAGIC row 0 is now
+   the character's first SPELL, and for BRIAR that is **BLAZE at 9 MP, which
+   BRIAR cannot afford**. `abil_affordable` refuses pre-commit and consumes no
+   turn — correct behaviour — so `bt_phase` stayed at TARGET with
+   `act_stage` 0 and seven checks failed on a working build. Measured: actor 2,
+   cmd 1, sub 0, ability 1, stage 0. The harness now **discovers** an
+   affordable row and says plainly when the acting character can afford none,
+   which is a statement about content.
+2. **`test_the_ability_cost_display_is_unaffected`** compared MAGIC's rendered
+   rows against the first four of the UNSPLIT list — a correct menu against the
+   wrong expectation.
+3. **`test_only_slot_zero_battle_chr_and_palette_differ_from_ch001d`** did not
+   allow the two new split tables, which differ between the trees for exactly
+   the reason `bt_char_abil` does: WREN's FLURRY-for-BLAZE substitution.
+
+And one host premise was **half discharged**: `bt_mark`'s only reader,
+`bt_mark_pos`, was six of the thirty-nine dead bytes this work recovered, so
+`test_the_superseded_single_enemy_mark_state_is_recorded_as_such` now requires
+**zero** readers — stricter than the one it required before.
+
+### 9.6 Resources — no allocation, and bank 4 got smaller
+
+| Bank | Before | After | Ceiling |
+|---|---|---|---|
+| 4 (BANK04) | 3,970 | **3,968** | 3,975 ratified — **7 spare** |
+| 5 (BANK05) | 5,363 | **5,363** | 5,363 ratified — unchanged, the X fix is size-neutral |
+| 6 (BTRES) | 3,881 | **3,921** | 4,100 ratified |
+| 62 + 63 | unchanged | unchanged | — |
+
+**39 bytes were recovered before a byte was spent**: the dead `bt_cursor_pos`
+(33 B, no caller since 020-E) and `bt_mark_pos` (6 B, no caller since 026-C).
+**Zero new RAM, zero-page, overlay, CHR or palette.**
+
+### 9.7 Qualification
+
+Keyed to the delegation's criteria.
+
+| | Criterion | Evidence |
+|---|---|---|
+| UI01 | MAGIC shows only magic | `EmulatedMenuCategories.test_each_command_displays_only_its_own_category`, over two distinct characters, read from the RENDERED nametable |
+| UI02 | SKILL likewise | the same test, both categories per character |
+| UI03 | every displayed ability executes the correct action | `test_a_displayed_row_commits_the_ability_it_shows`; `HostAbilityCategories.test_no_ability_is_lost_or_duplicated_by_the_split` is its build-time half |
+| UI04 | empty categories behave understandably | `test_an_empty_category_offers_nothing_and_cancels` — one cursor row, five blanks, A refused, B returns |
+| UI05 | costs remain accurate | `test_the_ability_cost_display_is_unaffected` against the game's own generated tables |
+| UI06 | fire and ice combinations remain accessible | `GameEmulatedResonanceCombinations`, both through AUTHENTIC controller input — **and this is what found §9.4** |
+| UI07 | navigation and cancellation correct | `test_the_cursor_wraps_within_the_filtered_list`; `EmulatedBattleTargetMode` re-derives its rows |
+| UI08 | rendered menus match authored categories | every assertion in `EmulatedMenuCategories` reads the nametable, which is also why the negative control is discriminating |
+| UI09 | resource and timing ceilings compliant | §9.6; water margin re-measured |
+| UI10 | the game ROM reproduces byte-identically | `build-game.sh qualify`'s complete second build |
+

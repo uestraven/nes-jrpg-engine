@@ -524,10 +524,24 @@ class GameEmulatedResonanceCombinations(unittest.TestCase):
         return self.s.u8("act_actor")
 
     def rows_of(self, slot):
-        """-> the acting character's authored ability names, by menu row."""
+        """-> the acting character's authored ability names.
+
+        **NO LONGER A ROW ORDER.** F6-UI-001 split MAGIC and SKILL into
+        separate compacted lists, so a name's position in the authored list is
+        not the number of DOWN presses that reaches it. Membership is what
+        this answers; `position_of` answers where.
+        """
         cid = self.s.u8("pty_id", slot)
         lst = self.b["party_abilities"].get(self.names[cid], [])
         return list(lst)
+
+    def position_of(self, slot, name):
+        """-> `(category, row)` the live menu reaches `name` at, from the
+        GAME build's own generated split -- not the engine's, because the two
+        trees authored different lists for WREN."""
+        return support.ability_menu_position(
+            self.ids.index(name), self.s.u8("pty_id", slot),
+            gen=BUILD / "generated-game")
 
     def pass_turn(self):
         """DEFEND: retires the turn, damages nothing."""
@@ -593,6 +607,14 @@ class GameEmulatedResonanceCombinations(unittest.TestCase):
             self.by[applier].get("element", "none"))
         applied_by = None
         attempts = missed = refused = casts = reentries = 0
+        # **THREE COUNTERS THAT NAME THE REAL CAUSE OF A FAILURE.** "no
+        # sequence completed" is true of a build whose reaction is broken, of
+        # a run where the mark never stood, and of a run where the breaker
+        # never owned a turn while it did -- and those are three different
+        # findings. The first version reported only the attempt count, which
+        # left the engine and the harness indistinguishable.
+        breaker_turns = marked_turns = ready_turns = deaths = 0
+        cast_log = []
         for turn in range(self.TURN_BUDGET):
             try:
                 s.wait_for_a_turn(limit=300)
@@ -601,11 +623,33 @@ class GameEmulatedResonanceCombinations(unittest.TestCase):
                 continue
             who = self.owner()
             rows = self.rows_of(who)
-            mark, creator, _rnd, _p = s.marks()[slot]
 
+            # **A DEAD TARGET CARRIES NO MARK AND THE BATTLE NEVER ENDS.**
+            # R19 clears a mark when the marked combatant is defeated, and
+            # victory handling does not exist -- so once the applier has
+            # killed the Warden the loop spends its whole budget on a
+            # formation with nothing to mark. Measured on the ice line: 13
+            # FROST casts, the mark standing on 3 turns of 120, and the
+            # failure read as an application path that had stopped working.
+            # Leaving and re-entering is the authentic remedy, the same one an
+            # exhausted caster uses, and the count is REPORTED: a run that
+            # spent itself restarting is a different result from one that did
+            # not.
+            if not s.u8("cb_flags", slot) & support.CB_F_ALIVE:
+                deaths += 1
+                self.restart_battle()
+                continue
+
+            mark, creator, _rnd, _p = s.marks()[slot]
+            if breaker in rows:
+                breaker_turns += 1
+            if mark == want:
+                marked_turns += 1
             if mark == want and creator != who and breaker in rows:
+                ready_turns += 1
                 before = s.u8("cb_hp_lo", slot) + 256 * s.u8("cb_hp_hi", slot)
-                support.battle_cast_row(s, rows.index(breaker))
+                cat, r = self.position_of(who, breaker)
+                support.battle_cast_row(s, r, cat)
                 # **ACCUMULATE THE FLAGS AND CAPTURE `act_react_src`.**
                 # `AF_REACTION` is in `AF_PER_ENTRY`, so the top of every
                 # entry clears it -- and FLURRY is a THREE-HIT ability, so by
@@ -651,42 +695,22 @@ class GameEmulatedResonanceCombinations(unittest.TestCase):
                     "applier_casts": casts, "reentries": reentries}
 
             if mark != want and applier in rows:
-                support.battle_cast_row(s, rows.index(applier))
+                cat, r = self.position_of(who, applier)
+                support.battle_cast_row(s, r, cat)
                 published = False
                 for _ in range(30):
                     if s.u8("act_stage") != 0:
                         published = True
                         break
                     s.nes.run_frames(1)
+                # **WHAT THE CAST PUBLISHED, NOT JUST THAT IT DID.** A menu
+                # walk that reaches the wrong row still publishes a legal
+                # action -- 026-F-R2 found exactly that when a second cast
+                # resolved as DEFEND -- so the kind and the ability are
+                # recorded and reported on failure.
+                if published:
+                    cast_log.append((s.u8("act_kind"), s.u8("act_ability")))
                 self.settle()
-                # **A REFUSED CAST CONSUMES NO TURN, AND THE LOOP MUST NOT
-                # TREAT IT AS ONE.** `abil_affordable` refuses pre-commit, so
-                # once the caster's MP is spent the same actor owns the turn
-                # for ever and the budget drains with nothing happening --
-                # measured on the ice line, where SABLE is the only FROST
-                # carrier and 30 MP buys seven casts: 120 turns, zero break
-                # attempts, no action ever published.
-                if not published:
-                    refused += 1
-                    # **AN EXHAUSTED CASTER IS REFRESHED BY LEAVING AND
-                    # RE-ENTERING, WHICH IS THE AUTHENTIC REMEDY.**
-                    # `init_party` reads the PERSISTENT `pty_*` state and no
-                    # battle writes it back, so a fresh battle starts at full
-                    # MP. Measured without this: SABLE is the only FROST
-                    # carrier and 30 MP buys exactly SEVEN casts, after which
-                    # 91 consecutive attempts were refused pre-commit and the
-                    # whole 120-turn budget drained with the mark never
-                    # applied. Seven chances at about 53% is a real chance and
-                    # a thin one -- roughly one battle in two hundred lands
-                    # none -- so the sample is widened rather than the
-                    # criterion weakened.
-                    if refused >= 3:
-                        reentries += 1
-                        refused = 0
-                        self.restart_battle()
-                        continue
-                    self.pass_turn()
-                    continue
                 m, c, _r, _p = s.marks()[slot]
                 if m == want:
                     applied_by = (who, turn)
@@ -700,6 +724,10 @@ class GameEmulatedResonanceCombinations(unittest.TestCase):
             f"{casts} applier cast(s), {reentries} battle re-entries "
             f"to refresh MP, "
             f"break attempts={attempts} of which {missed} missed, "
+            f"turns the breaker owned={breaker_turns}, turns the mark "
+            f"stood={marked_turns}, turns both held={ready_turns}, "
+            f"target deaths={deaths}, "
+            f"casts (kind, ability, flags)={cast_log}, "
             f"mark={s.marks()[slot]}")
 
     def check(self, applier, breaker, applied_by, got):

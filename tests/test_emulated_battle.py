@@ -133,8 +133,11 @@ class _Battle(unittest.TestCase):
         return self.s.u8("pty_id", slot)
 
     def row_with_target(self, *modes):
-        """-> a submenu row of the acting character whose ability targets in
-        one of `modes`, failing the test if the authored list has none.
+        """-> `(category, row)` for an ability of the acting character
+        targeting in one of `modes`, failing the test if it has none.
+
+        **A PAIR AS OF F6-UI-001**: MAGIC and SKILL are separate compacted
+        lists, so the row alone names a position in neither.
 
         **THE REPLACEMENT FOR ASSERTING A ROW POSITION.** `BT_SUB_FIRST_ALLY`
         and `BT_SUB_SINGLE_ONLY` named rows 2 and 3, which was a true statement
@@ -1196,14 +1199,15 @@ class EmulatedBattleInterface(_Battle):
         # `cb_sync_actor` refuses ordinary input until a party
         # actor owns an interactive phase.
         s.wait_for_a_turn()
-        s.chord(support.BUTTON_DOWN)
-        s.chord(support.BUTTON_A)       # the ability list
-        # **A GROUP-CAPABLE ROW, DERIVED.** The toggle is offered only for an
-        # ability whose authored `target` is a group mode, so pressing it on a
-        # single-target one correctly does nothing -- which is what row 0 of
-        # the acting character's list happens to be.
-        for _ in range(self.row_with_target(support.TM_ALL_FOES,
-                                            support.TM_ALL_ALLIES)):
+        # **A GROUP-CAPABLE ROW, DERIVED, AND ITS COMMAND WITH IT.** The
+        # toggle is offered only for an ability whose authored `target` is a
+        # group mode, so pressing it on a single-target one correctly does
+        # nothing. F6-UI-001 split the list by command, so the walk needs the
+        # category too -- a bare row reaches a different ability.
+        cat, row = self.row_with_target(support.TM_ALL_FOES,
+                                        support.TM_ALL_ALLIES)
+        support.battle_open_category(s, cat)
+        for _ in range(row):
             s.chord(support.BUTTON_DOWN)
         before = s.u8("bt_flags") & support.BT_F_ALL
         s.chord(support.BUTTON_SELECT)
@@ -2309,12 +2313,20 @@ class EmulatedBattleTargetMode(_Battle):
         return [o for o in self.s.live_sprites()
                 if o["tile"] == support.BT_TILE_IND_CURSOR]
 
-    def enter_ability(self, index):
-        """Open the ability list and select `index`, then target."""
+    def enter_ability(self, pos):
+        """Open `pos`'s CATEGORY, select its row, then target.
+
+        `pos` is `(category, row)` from `row_with_target`. The command walk is
+        `support.battle_open_category`'s, which starts by walking the cursor
+        home -- so this is safe from any menu state, including a list left
+        open on another category's row.
+        """
         s = self.s
-        s.chord(support.BUTTON_DOWN)        # MAGIC
-        s.chord(support.BUTTON_A)
-        for _ in range(index):
+        if s.u8("bt_phase") == support.BT_PHASE["SUBMENU"]:
+            s.chord(support.BUTTON_B)
+        cat, row = pos
+        support.battle_open_category(s, cat)
+        for _ in range(row):
             s.chord(support.BUTTON_DOWN)
         s.chord(support.BUTTON_A)
 
@@ -2434,12 +2446,12 @@ class EmulatedBattleTargetMode(_Battle):
         s.chord(support.BUTTON_SELECT)
         self.assertGreater(len(self.cursors()), 1)
         s.chord(support.BUTTON_B)
-        # Back in the list, the cursor is still on the group ability's row, so
-        # the walk to the single-target one is relative.
-        for _ in range(abs(single - group)):
-            s.chord(support.BUTTON_DOWN if single > group
-                    else support.BUTTON_UP)
-        s.chord(support.BUTTON_A)
+        # **AND BACK IN VIA THE CATEGORY, NOT BY A RELATIVE WALK.** The two
+        # abilities need not share a command any more: F6-UI-001 put MAGIC and
+        # SKILL in separate lists, so a group spell and a single-target weapon
+        # skill are rows of DIFFERENT columns and `abs(single - group)` steps
+        # inside one of them reaches whatever happens to be there.
+        self.enter_ability(single)
         self.assertEqual(s.u8("bt_flags") & support.BT_F_ALL, 0,
                          "a single-target ability inherited the previous "
                          "one's all-target state")
@@ -3001,25 +3013,27 @@ class EmulatedResonanceRules(_Battle):
                         ((s.u8("cb_round") & 3) << 3) | creator)
 
     def reactor_row(self):
-        """-> (row, ability, element, bonus) for the acting character's first
-        reacting ability, or None. **DERIVED FROM THE AUTHORED LIST**, never
-        from a row index: naming a row by position is what broke six battle
-        tests the day the list became authored."""
+        """-> ((category, row), ability, element, bonus) for the acting
+        character's first reacting ability, or None. **DERIVED FROM THE
+        AUTHORED LIST**, never from a row index: naming a row by position is
+        what broke six battle tests the day the list became authored -- and
+        F6-UI-001 made the POSITION itself a pair, because the same row number
+        exists in both MAGIC and SKILL."""
         s = self.s
         actor = s.u8("act_actor")
         if actor >= support.PTY_MAX:
             return None
-        rows = self.tbl["char"][s.u8("pty_id", actor)]
-        for i, aid in enumerate(rows):
+        char = s.u8("pty_id", actor)
+        for aid in self.tbl["char"][char]:
             if aid != support.AB_EMPTY and self.reso["react"][aid]:
-                return (i, aid, self.reso["react"][aid],
-                        self.reso["rbonus"][aid])
+                return (support.ability_menu_position(aid, char), aid,
+                        self.reso["react"][aid], self.reso["rbonus"][aid])
         return None
 
-    def cast(self, row):
+    def cast(self, pos):
         """Delegated to `support.battle_cast_row` -- see it for why there is
-        exactly one copy of this walk."""
-        support.battle_cast_row(self.s, row)
+        exactly one copy of this walk. `pos` is `(category, row)`."""
+        support.battle_cast_row(self.s, pos[1], pos[0])
 
     def reach_reactor(self, limit=12):
         """Advance turns until the owner carries a reacting ability."""
@@ -3165,6 +3179,84 @@ class EmulatedResonanceRules(_Battle):
             s.u8("cb_mark", self.slot), 0xFF,
             f"the reacting action left mark {s.u8('cb_mark', self.slot)} on "
             f"the target it had just cleared")
+
+    # ------------------------- the pending bit's lifecycle, on the TARGET
+    def test_the_application_pending_bit_never_survives_an_applying_action(
+            self):
+        """**THE BIT IS RAISED BY `reso_evaluate` AND MUST BE CONSUMED BY
+        `reso_mark` IN THE SAME ENTRY.** Left standing, it says the mark step
+        did not run -- and the step not running is indistinguishable, from
+        every other angle, from a roll that lost: the damage lands, the status
+        behaves, the action retires and the message is right.
+
+        That is exactly what 026-F-R2 found. `status_apply` reloaded the
+        target into X at `have_dur`, which a REFUSED probabilistic roll never
+        reaches, so it returned X = 0 and `do_apply`'s next line sent
+        `reso_mark` to combatant 0. The real target's bit stayed raised and no
+        mark was ever rolled for. Measured on the Celestina ice line: FROST's
+        slow is 40%, 9 of 13 landed hits never reached the mark roll, and the
+        single application in thirteen read as a broken application path.
+
+        **THE ABILITY MUST CARRY A PROBABILISTIC STATUS OR THIS PROVES
+        NOTHING** -- an ability with no status returns at `status_apply`'s
+        first exit with X intact, and a CERTAIN one reaches `have_dur`. Both
+        were always correct, which is why nothing saw this. The test derives
+        the ability from the authored tables and says so if the content stops
+        carrying one.
+        """
+        s = self.s
+        want = [aid for aid in range(len(self.reso["mbase"]))
+                if self.reso["mbase"][aid]
+                and self.tbl["sid"][aid]
+                and self.tbl["schance"][aid] < 100]
+        self.assertTrue(
+            want,
+            "no authored ability both applies a mark and carries a "
+            "PROBABILISTIC status, so the refused-roll path this guards is "
+            "unreachable -- revise the reachability matrix rather than "
+            "letting this go stale")
+        seen = 0
+        for _ in range(14):
+            s.wait_for_a_turn(limit=240)
+            char = s.u8("pty_id", s.u8("act_actor"))
+            pos = next((p for p in
+                        (support.ability_menu_position(a, char)
+                         for a in want) if p), None)
+            if pos is None:
+                self.answer(s)
+                s.nes.run_frames(110)
+                continue
+            # A clean slate, so a surviving bit can only be this action's.
+            s.nes.cpu_write(s.addr("cb_mark") + self.slot, 0xFF)
+            s.nes.cpu_write(s.addr("cb_mark_meta") + self.slot, 0)
+            self.cast(pos)
+            flags, _b, _p = self.run_action()
+            if flags is None or not self._flags_seen & support.AF_APPLIED:
+                s.nes.run_frames(40)
+                continue
+            seen += 1
+            meta = s.u8("cb_mark_meta", self.slot)
+            self.assertEqual(
+                meta & 0x80, 0,
+                f"the application-pending bit is still raised on the target "
+                f"after an applying action (meta=0x{meta:02X}, mark="
+                f"{s.u8('cb_mark', self.slot)}): the mark step did not run, "
+                f"so no mark was rolled for at all")
+            # **AND NO PARTY SLOT MAY HAVE ACQUIRED ONE.** The defect did not
+            # merely skip the step -- it aimed it at combatant 0, which would
+            # have MARKED a party member had its pending bit been raised.
+            self.assertEqual(
+                s.u8("cb_mark_meta", 0) & 0x80, 0,
+                "combatant 0 carries a pending bit after an action aimed at "
+                "an enemy")
+            if seen >= 3:
+                return
+            self.answer(s)
+            s.nes.run_frames(110)
+        self.assertGreaterEqual(
+            seen, 1,
+            "no applying cast of a mark-applying, probabilistically-statused "
+            "ability completed, so nothing was checked")
 
     # ------------------------------------------------------- R07, a miss
     def test_a_missed_action_applies_no_mark(self):
@@ -3327,7 +3419,7 @@ class EmulatedResonanceRules(_Battle):
             # and a failure differ in the stored TYPE rather than having to be
             # inferred. The applier's own element comes from the authored
             # tables, never from a guess.
-            aid = self.tbl["char"][s.u8("pty_id", actor)][row]
+            aid = support.ability_at_menu_position(s.u8("pty_id", actor), row)
             applying = self.tbl["elem"][aid]
             planted = next(e for e in els if e != applying)
             meta = ((s.u8("cb_round") & 3) << 3) | 5
@@ -3423,14 +3515,15 @@ class EmulatedResonanceRules(_Battle):
         el = self.reso["react"][aid]
         for _ in range(12):
             s.wait_for_a_turn(limit=240)
-            rows = list(self.tbl["char"][s.u8("pty_id", s.u8("act_actor"))])
-            if aid not in rows:
+            pos = support.ability_menu_position(
+                aid, s.u8("pty_id", s.u8("act_actor")))
+            if pos is None:
                 self.answer(s)
                 s.nes.run_frames(110)
                 continue
             self.plant(self.slot, el,
                        (s.u8("act_actor") + 1) % support.PTY_MAX)
-            self.cast(rows.index(aid))
+            self.cast(pos)
             flags, _b, _p = self.run_action()
             if flags is None or not self._flags_seen & support.AF_APPLIED:
                 s.nes.run_frames(40)
@@ -3527,6 +3620,189 @@ class EmulatedResonanceRules(_Battle):
                 return drew
             s.nes.run_frames(40)
         self.fail(f"no cast APPLIED with marked={marked}: {self.diag()}")
+
+
+class EmulatedMenuCategories(_Battle):
+    """F6-UI-001: MAGIC and SKILL are distinct, compact, correct lists.
+
+    **THEY DISPLAYED THE SAME FOUR SLOTS.** `bt_sub_ability` indexed
+    `bt_char_abil` with no reference to `bt_cmd` at all, so every character's
+    whole list appeared under both commands and the two menus were
+    indistinguishable -- a player pressing SKILL saw spells and a player
+    pressing MAGIC saw weapon skills.
+
+    Every assertion here reads the RENDERED NAMETABLE, which is UI08's
+    requirement and this project's standing rule: a list that is filtered in
+    state and drawn unfiltered is invisible to a state oracle.
+    """
+
+    AB_PER_CHARACTER = 4
+
+    def setUp(self):
+        super().setUp()
+        self.s.enter_battle()
+        self.tbl = support.ability_tables()
+        self.split, self.counts = support.ability_category_tables()
+        self.names = support.ability_names()
+
+    def authored(self, char, cat):
+        """-> the authored ability NAMES for one (character, category)."""
+        base = (char * 2 + cat) * self.AB_PER_CHARACTER
+        return [self.names[a] for a in
+                self.split[base:base + self.AB_PER_CHARACTER]
+                if a != support.AB_EMPTY]
+
+    def test_each_command_displays_only_its_own_category(self):
+        """UI01, UI02 and UI08 together, over every character a turn reaches.
+
+        The rows are compared against the COMPILER's split, and the compiler's
+        split is itself checked against the authored `kind` by
+        `HostAbilityCategories` -- so neither side is taken on trust from the
+        other.
+        """
+        s = self.s
+        seen = set()
+        for _ in range(10):
+            s.wait_for_a_turn(limit=300)
+            char = s.u8("pty_id", s.u8("act_actor"))
+            if char in seen:
+                support.battle_answer_with_attack(s)
+                s.nes.run_frames(110)
+                continue
+            seen.add(char)
+            for cat, label in ((0, "MAGIC"), (1, "SKILL")):
+                support.battle_open_category(s, cat)
+                rows = support.battle_menu_rows(s)
+                want = self.authored(char, cat)
+                # The cursor comes off FIRST: an empty category still renders
+                # its cursor row, so filtering on the raw row keeps a `>` and
+                # compares [''] against [].
+                got = [r.lstrip(">")[:6].strip() for r in rows]
+                got = [g for g in got if g]
+                self.assertEqual(
+                    got, want,
+                    f"character {char}'s {label} list rendered {got} and the "
+                    f"compiler authored {want}; rows were {rows}")
+                # **COMPACT: NO BLANK ROW ABOVE A FILLED ONE.** A filtered
+                # list that left holes would still contain the right names.
+                filled = [bool(r.strip()) for r in rows]
+                self.assertEqual(
+                    filled, sorted(filled, reverse=True),
+                    f"character {char}'s {label} list has a blank row above a "
+                    f"filled one: {rows}")
+                s.chord(support.BUTTON_B)
+                s.nes.run_frames(20)
+            if len(seen) >= 2:
+                return
+            support.battle_answer_with_attack(s)
+            s.nes.run_frames(110)
+        self.assertGreaterEqual(
+            len(seen), 2,
+            "fewer than two distinct characters owned a turn, so this "
+            "compared one list rather than two")
+
+    def test_an_empty_category_offers_nothing_and_cancels(self):
+        """UI04 and UI07. A character with no ability of a category sees every
+        row blank, A selects nothing, and B returns to the commands."""
+        s = self.s
+        for _ in range(10):
+            s.wait_for_a_turn(limit=300)
+            char = s.u8("pty_id", s.u8("act_actor"))
+            empty = [c for c in (0, 1) if self.counts[char * 2 + c] == 0]
+            if not empty:
+                support.battle_answer_with_attack(s)
+                s.nes.run_frames(110)
+                continue
+            support.battle_open_category(s, empty[0])
+            rows = support.battle_menu_rows(s)
+            self.assertEqual(
+                [r for r in rows if r.strip().lstrip(">")], [],
+                f"an empty category rendered {rows}")
+            before = s.u8("act_stage")
+            s.chord(support.BUTTON_A)
+            s.nes.run_frames(10)
+            self.assertEqual(
+                s.u8("act_stage"), before,
+                "A on an empty category committed an action")
+            self.assertEqual(
+                s.u8("bt_phase"), support.BT_PHASE["SUBMENU"],
+                "A on an empty category left the list")
+            s.chord(support.BUTTON_B)
+            s.nes.run_frames(20)
+            self.assertEqual(
+                s.u8("bt_phase"), support.BT_PHASE["MENU"],
+                "B did not return to the command column")
+            return
+        self.skipTest("no character with an empty category owned a turn")
+
+    def test_the_cursor_wraps_within_the_filtered_list(self):
+        """UI07. The list is compact, so the cursor's range is the CATEGORY's
+        count and not the array's width -- wrapping on four would park it on
+        rows that display nothing and select nothing."""
+        s = self.s
+        for _ in range(10):
+            s.wait_for_a_turn(limit=300)
+            char = s.u8("pty_id", s.u8("act_actor"))
+            cat = next((c for c in (0, 1)
+                        if 0 < self.counts[char * 2 + c] < 4), None)
+            if cat is None:
+                support.battle_answer_with_attack(s)
+                s.nes.run_frames(110)
+                continue
+            n = self.counts[char * 2 + cat]
+            support.battle_open_category(s, cat)
+            self.assertEqual(s.u8("bt_sub"), 0)
+            for i in range(1, n):
+                s.chord(support.BUTTON_DOWN)
+                s.nes.run_frames(6)
+                self.assertEqual(s.u8("bt_sub"), i,
+                                 f"DOWN {i} of {n} left the cursor at "
+                                 f"{s.u8('bt_sub')}")
+            s.chord(support.BUTTON_DOWN)
+            s.nes.run_frames(6)
+            self.assertEqual(
+                s.u8("bt_sub"), 0,
+                f"DOWN past the last of {n} rows did not wrap to 0")
+            s.chord(support.BUTTON_UP)
+            s.nes.run_frames(6)
+            self.assertEqual(
+                s.u8("bt_sub"), n - 1,
+                f"UP from row 0 did not wrap to row {n - 1}; a list of {n} "
+                f"must not reach row {support.BT_SUB_COUNT - 1}")
+            return
+        self.skipTest("no character with a partly filled category owned a turn")
+
+    def test_a_displayed_row_commits_the_ability_it_shows(self):
+        """UI03 and UI05, and the negative control's target. A filtered list
+        whose rows mapped to the wrong ability would RENDER plausibly and
+        execute something else."""
+        s = self.s
+        for _ in range(10):
+            s.wait_for_a_turn(limit=300)
+            char = s.u8("pty_id", s.u8("act_actor"))
+            cat = next((c for c in (0, 1)
+                        if self.counts[char * 2 + c] > 0), None)
+            if cat is None:
+                support.battle_answer_with_attack(s)
+                s.nes.run_frames(110)
+                continue
+            base = (char * 2 + cat) * self.AB_PER_CHARACTER
+            want = self.split[base]            # row 0's authored ability
+            support.battle_open_category(s, cat)
+            rows = support.battle_menu_rows(s)
+            self.assertTrue(
+                rows[0].lstrip(">").startswith(self.names[want][:6].strip()),
+                f"row 0 renders {rows[0]!r} and the compiler authored "
+                f"{self.names[want]!r}")
+            s.chord(support.BUTTON_A)          # -> targeting
+            s.chord(support.BUTTON_A)          # confirm
+            s.nes.run_frames(6)
+            self.assertEqual(
+                s.u8("act_ability"), want,
+                f"row 0 displayed {self.names[want]} and committed ability "
+                f"{s.u8('act_ability')}")
+            return
+        self.skipTest("no character with any ability owned a turn")
 
 
 class EmulatedResonanceOccupancy(_Battle):

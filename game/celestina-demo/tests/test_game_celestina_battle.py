@@ -543,7 +543,16 @@ class GameHostBattleIntegrationIsolation(unittest.TestCase):
         chars = const("BT_CHAR_COUNT", 4)
         per = const("AB_PER_CHARACTER", 4)
         defs = const("BT_ENEMY_DEF_COUNT", 4)
+        cats = const("AB_CAT_COUNT", 2)
+        # **THE SPLIT TABLES DIFFER FOR THE SAME REASON `bt_char_abil` DOES.**
+        # F6-UI-001 compiles each character's list into per-command compacted
+        # blocks, so WREN's FLURRY-for-BLAZE substitution moves bytes in all
+        # three. Each extent comes from the generated constants, not a
+        # literal, so a table that grows without this growing with it still
+        # fails here.
         for sym, size in (("bt_char_abil", chars * per),
+                          ("bt_char_abil_cat", chars * cats * per),
+                          ("bt_char_cat_count", chars * cats),
                           ("bt_edef_hp_lo", defs),
                           ("bt_edef_hp_hi", defs)):
             if sym in syms:

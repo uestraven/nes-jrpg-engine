@@ -1155,15 +1155,11 @@ row_loop:
         lda tmp7
         jmp bt_cmd_string
 ability:
-        lda tmp7
-        cmp #BT_SUB_COUNT
-        bcc in_list
-        lda #<bt_str_blank          ; rows past the ability list are blank
-        sta ptr
-        lda #>bt_str_blank
-        sta ptr + 1
-        rts
-in_list:
+        ; **NO ROW BOUND HERE ANY MORE.** `bt_sub_string` blanks whenever
+        ; `bt_sub_ability` returns AB_EMPTY, and a filtered walk returns that
+        ; for any row past the category's own count -- including rows 4 and 5,
+        ; which are past the array. The compare and the duplicate blank block
+        ; were fourteen bytes saying what the resolver already says.
         lda tmp7
         jmp bt_sub_string
 .endproc
@@ -1268,10 +1264,8 @@ emit:
         lda bt_phase
         cmp #BT_PHASE_SUBMENU
         bne done                    ; a command row has no resource cost
-        lda tmp7
-        cmp #BT_SUB_COUNT
-        bcs done                    ; a row past the ability list is blank
-        jsr bt_sub_ability
+        lda tmp7                    ; the resolver blanks a row past the
+        jsr bt_sub_ability          ; category's count, including rows 4-5
         cmp #AB_EMPTY
         beq done
 
@@ -1917,7 +1911,18 @@ submenu:
         beq :+
         lda bt_sub
         bne dec_sub
-        lda #BT_SUB_COUNT
+        ; **WRAP TO THE LAST ROW THAT EXISTS, NOT TO `BT_SUB_COUNT`.** The
+        ; list is compact, so the array's width is not the cursor's range --
+        ; wrapping on it would park the cursor on rows that display nothing
+        ; and select nothing. The count comes from `bt_sub_ability`'s sentinel
+        ; row, so there is one definition of which rows exist, and the
+        ; `sbc #1` below is the same one that turns a count into its last
+        ; index.
+        lda #AB_EMPTY               ; the sentinel row: how many exist
+        jsr bt_sub_ability
+        bne dec_sub
+        sta bt_sub                  ; an empty category: A is 0, stay put
+        jmp bt_menu_dirty
 dec_sub:
         sec
         sbc #1
@@ -1930,9 +1935,16 @@ dec_sub:
         clc
         adc #1
         cmp #BT_SUB_COUNT
-        bcc store_sub
+        bcs store_zero              ; past the array entirely
+        sta tmp6
+        jsr bt_sub_ability          ; does the NEXT row exist in this category?
+        cmp #AB_EMPTY
+        beq store_zero
+        lda tmp6
+        sta bt_sub
+        jmp bt_menu_dirty
+store_zero:
         lda #0
-store_sub:
         sta bt_sub
         jmp bt_menu_dirty
         ; **THE SINGLE/ALL TOGGLE MOVED OUT OF HERE** -- 020-E.1 §3. It now
@@ -2678,23 +2690,66 @@ blank:
 ; name is highlighted" and clears to CB_EMPTY during playback.
 ; -----------------------------------------------------------------------------
 .proc bt_sub_ability
-        sta tmp5
+        ; **A ROW OF `AB_EMPTY` ASKS FOR THE COUNT INSTEAD**, because the
+        ; cursor needs to know how many rows exist and both answers come from
+        ; the same (character, category) index. `AB_EMPTY` cannot collide with
+        ; a row: a row is an index into four slots. **`BT_SUB_COUNT` WAS THE
+        ; SENTINEL FIRST AND IT DID COLLIDE** -- `bt_menu_draw` iterates SIX
+        ; rows, so row 4 asked for the count and got it back as an ability id;
+        ; measured on the rendered menu as MAGIC's fifth and sixth rows
+        ; reading `RALLY 8MP` and `MEND 3MP`.
+        sta tmp5                    ; the row, or the count sentinel
         ldx act_actor
         cpx #PTY_MAX
         bcs none                    ; an enemy or CB_EMPTY has no menu
         lda pty_id, x
         cmp #BT_CHAR_COUNT
         bcs none
+        ; ---- F6-UI-001: (character, category), and the SPLIT IS COMPILED ----
+        ; MAGIC and SKILL displayed the same four slots because this routine
+        ; indexed `bt_char_abil` with no reference to `bt_cmd` at all. A
+        ; filtered WALK over the unsplit list was written first and measured
+        ; 68 bytes against this 25 in a bank at its ratified ceiling, so the
+        ; asset compiler splits and compacts the lists instead -- which is
+        ; also what makes the classification the RESOURCE's rather than a rule
+        ; the runtime carries. `bt_cmd` is MAGIC 1 and SKILL 2, so the
+        ; category costs no RAM to remember.
+        asl a                       ; character * AB_CAT_COUNT
+        sta tmp3
+        lda bt_cmd
+        sec
+        sbc #BT_CMD_MAGIC           ; + the category
+        clc
+        adc tmp3
+        tay
+        lda tmp5
+        cmp #AB_EMPTY
+        beq count                   ; the sentinel is tested FIRST, because
+                                    ; $FF is also past the row bound below
+        ; **THE ROW IS BOUNDED HERE AND NOWHERE ELSE.** `bt_menu_draw`
+        ; iterates `BT_CMD_COUNT` rows and the category's block is only
+        ; `AB_PER_CHARACTER` long, so an unbounded row 4 reads into the NEXT
+        ; (character, category) block -- measured on the rendered menu as
+        ; SKILL's fifth and sixth rows showing `BLAZE 9MP` and `MEND 3MP` for
+        ; a character with no skills at all. One bound in the resolver serves
+        ; every caller, which is why `bt_menu_label`'s and `bt_menu_cost`'s
+        ; own compares could go.
+        cmp #BT_SUB_COUNT
+        bcs none
+        tya
         asl a                       ; x AB_PER_CHARACTER, which is 4
         asl a
         clc
         adc tmp5
         tay
-        lda bt_char_abil, y
+        lda bt_char_abil_cat, y
+        rts
+count:  lda bt_char_cat_count, y
         rts
 none:   lda #AB_EMPTY
         rts
 .endproc
+
 
 ; -----------------------------------------------------------------------------
 ; bt_sub_publish -- commit the chosen ability and derive its targeting mode.
@@ -4132,33 +4187,22 @@ draw:
 
 
 ; -----------------------------------------------------------------------------
-; bt_cursor_pos / bt_mark_pos -- tmp0/tmp1 = the indicator's screen position
-;                                for the current target, from the formation's
-;                                compiled cursor table.
+; **`bt_cursor_pos` AND `bt_mark_pos` ARE GONE -- 026-F-R2, AND THEY WERE DEAD
+; CODE RATHER THAN A SIMPLIFICATION.**
+;
+; `bt_cursor_pos` lost its last caller at 020-E, when the unified directional
+; cursor replaced the two indicators and `bt_point_at` took over the geometry
+; with its own party and enemy arms. `bt_mark_pos` lost its last caller at
+; 026-C, when the per-combatant mark walk replaced the single-enemy draw and
+; `bt_mark_pos_any` gave the party side the arm `bt_mark_pos` never had.
+;
+; Measured before removal: 33 bytes and 6 bytes, with ZERO `jsr` or `jmp` to
+; either anywhere in the tree. **ld65 does not eliminate dead code**, so both
+; were occupying a bank sitting at its ratified ceiling. They were found by
+; counting call sites against `ld65`'s own per-proc sizes while looking for the
+; bytes F6-UI-001's menu separation needs -- the order 024-E-R1 §6 set:
+; recover first, escalate only for what is left.
 ; -----------------------------------------------------------------------------
-.proc bt_cursor_pos
-        lda bt_flags
-        and #BT_F_TSIDE
-        bne on_party
-        lda bt_target
-        jmp bt_enemy_cursor
-on_party:
-        ldx bt_target
-        lda bt_party_x, x
-        sec
-        sbc #8
-        sta tmp0
-        lda bt_party_y, x
-        clc
-        adc #8
-        sta tmp1
-        rts
-.endproc
-
-.proc bt_mark_pos
-        lda bt_mark
-        jmp bt_enemy_cursor
-.endproc
 
 ;: A = enemy index -> tmp0/tmp1. The table is (x, y) pairs after a count byte.
 .proc bt_enemy_cursor

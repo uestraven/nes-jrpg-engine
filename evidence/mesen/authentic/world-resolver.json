@@ -1,0 +1,87 @@
+{
+  "script": "qualify_world_resolver.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 7.2,
+  "timeouts": {
+    "mesen_seconds": 1800,
+    "shell_seconds": 1860,
+    "subprocess_seconds": 1980
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
+  "rom_name": "jrpg-engine-demo",
+  "symbol_profile": "world",
+  "rom_sha256": "b7a06486f025de0076beee5c172e74a5275c37c371b85a646220b363a48f117e",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "200000",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "1875",
+    "checks": "26",
+    "failures": "0"
+  },
+  "report_lines": [
+    "PASS resolver-battle-entered",
+    "PASS resolver-symbol-act_stage",
+    "PASS resolver-symbol-act_committed",
+    "PASS resolver-symbol-act_dmg_lo",
+    "PASS resolver-actor-published",
+    "PASS resolver-action-committed",
+    "PASS resolver-outcome-applied",
+    "PASS resolver-magnitude-nonzero",
+    "PASS resolver-outcome-line-published-after-the-animation",
+    "PASS resolver-message-is-an-outcome-label  got tiles 168,169,180,128,128,128,128,128",
+    "PASS resolver-message-pixels-reach-the-screen  distinct colours 2",
+    "INFO screenshot resolver-outcome-message: 3511 bytes PNG",
+    "PASS resolver-two-samples-per-attack (got 2, want 2)",
+    "PASS resolver-action-retired",
+    "INFO screenshot resolver-after-retirement: 3576 bytes PNG",
+    "PASS resolver-defend-party-owns-turn: no party actor owned an interactive turn within 900 frames, so the DEFEND presses below could not be accepted (act_actor is 1, bt_timer 0)",
+    "PASS resolver-cursor-reached-defend (got 3, want 3)",
+    "PASS resolver-defend-publishes-its-label  got tiles 164,165,166,165,174,164,169,174,167",
+    "PASS resolver-defend-draws-no-rng (got 0, want 0)",
+    "INFO screenshot resolver-defend-message: 3508 bytes PNG",
+    "PASS resolver-further-actions-resolved  count 11",
+    "PASS resolver-enemies-were-knocked-out  still alive 0",
+    "INFO screenshot resolver-after-further-actions: 3563 bytes PNG",
+    "PASS resolver-hold-publishes-no-actor (got 0, want 0)",
+    "PASS resolver-hold-draws-no-rng (got 0, want 0)",
+    "INFO screenshot resolver-exhaustion-hold: 3555 bytes PNG"
+  ],
+  "checks": 21,
+  "failures": [],
+  "blobs": {
+    "resolver-after-further-actions": {
+      "bytes": 3563,
+      "crc32": "AC11A120"
+    },
+    "resolver-after-retirement": {
+      "bytes": 3576,
+      "crc32": "2018CF07"
+    },
+    "resolver-defend-message": {
+      "bytes": 3508,
+      "crc32": "AEEC2115"
+    },
+    "resolver-exhaustion-hold": {
+      "bytes": 3555,
+      "crc32": "1540E4DF"
+    },
+    "resolver-outcome-message": {
+      "bytes": 3511,
+      "crc32": "4BC2F3E3"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": null,
+  "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47",
+  "sram_channel": null
+}

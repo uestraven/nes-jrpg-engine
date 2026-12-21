@@ -486,9 +486,21 @@ speed:
         ; path never took a draw and was always correct, which is why a 100%
         ; status looked like proof the path worked.
         ;
-        ; Stashed before the branch and reloaded at `have_dur`, because
-        ; `certain:` reaches that label with X still valid and one reload site
-        ; is cheaper than two.
+        ; **AND THE RELOAD IS AFTER THE CALL, NOT AT `have_dur` -- 026-D PUT IT
+        ; AT `have_dur` AND THAT WAS HALF A FIX.** Reloading where the status is
+        ; WRITTEN protects this routine's own stores and leaves the two
+        ; post-roll refusals -- a spent retry budget, and the far more common
+        ; "the roll missed" -- returning to the caller with X = 0. `do_apply`
+        ; calls `reso_mark` immediately afterwards on the strength of "nothing
+        ; between `status_apply` and here touches X", so a status that FAILED
+        ; its roll sent the mark application to combatant 0: it read
+        ; `cb_mark_meta` of a party member, found no pending bit and returned,
+        ; leaving the real target's bit raised and no mark applied. Measured on
+        ; the Celestina ice line -- FROST's slow is 40%, so 9 of 13 landed hits
+        ; never reached the mark roll at all and the one application in 13 read
+        ; as a broken application path. **The `certain:` path reaches
+        ; `have_dur` with X still valid, so moving the reload costs nothing and
+        ; the routine is size-neutral.**
         stx cmb_a + 2
         lda bt_abil_schance, y
         cmp #100
@@ -498,6 +510,10 @@ speed:
         sta cmb_a + 3               ; stash: range_reject clobbers Y
         lda #100
         jsr range_reject
+        ldx cmb_a + 2           ; the target, which the roll DID destroy --
+                                ; restored here so BOTH refusals below also
+                                ; return it. `ldx` sets N and Z and leaves C
+                                ; and A alone, so neither test moves.
         bcc done                    ; the retry budget is spent: no effect
         inc rng_calls
         cmp cmb_a + 1
@@ -507,7 +523,6 @@ speed:
 certain:
         lda bt_abil_sdur, y
 have_dur:
-        ldx cmb_a + 2           ; the target, which the roll may have destroyed
         and #$0F                    ; a nibble, so 15 is the ceiling
         sta cmb_a + 1               ; now the duration
         lda cmb_a + 0

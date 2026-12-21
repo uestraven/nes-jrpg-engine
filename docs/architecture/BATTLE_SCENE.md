@@ -232,7 +232,7 @@ only; the battle scene does not scroll, so no ring and no second nametable.
 | sky / scenery | rows 0–5 | clouds, treeline, hills; the cave roof and walls |
 | combat surface | rows 6–17 | the ground, and enemy artwork (background tiles) |
 | message | rows 19–21 | demonstration feedback, ≤ 28 characters |
-| command menu | rows 22–29, col 1 cursor, cols 2–12 labels | ATTACK, MAGIC, SKILL, DEFEND, ITEM, FLEE |
+| command menu | rows 22–29, col 1 cursor, cols 2–12 labels | ATTACK, MAGIC, SKILL, DEFEND, ITEM, FLEE — **replaced** by the chosen command's ability list in SUBMENU, and **MAGIC and SKILL show different lists** (`ABILITIES_AND_STATUS.md` §8.3) |
 | party status | rows 22–29, cols 14–31 | row 23 an `HP` / `MP` header, then **one row per member**: name, HP, MP |
 
 **Party and enemy sprites live over the battlefield region**; the two

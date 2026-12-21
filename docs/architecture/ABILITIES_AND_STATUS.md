@@ -490,6 +490,60 @@ someone else's charges.
 `init_party`'s closing `bpl slot` sat at exactly −128, as CLAUDE.md predicted
 the next change inside it would discover; it is `bmi exit` / `jmp slot` now.
 
+### 8.3 MAGIC and SKILL are distinct lists — F6-UI-001
+
+The Executive reported that both commands showed the same abilities. They did:
+**`bt_sub_ability` indexed `bt_char_abil` with no reference to `bt_cmd` at
+all**, so a character's whole list appeared under both, and a player pressing
+SKILL saw spells.
+
+**The classification is the RESOURCE's and the split happens at build time.**
+An ability's category is derived from its authored `kind` — `physical` is a
+**SKILL**, everything else is **MAGIC** — so no ability record needed editing
+and no provisional assignment or balance parameter moved, which the delegation
+forbids doing merely to separate the menus. An explicit `category` key
+overrides the derivation, so future content can classify freely without the
+engine learning a second rule; the validator refuses a value that is not one
+of the two and names the ability.
+
+| | authored `kind` | command |
+|---|---|---|
+| FLAME, BLAZE, FROST, MEND, RALLY, WAKEN, PURGE, SOOTHE, DAZE, DRAIN, SPORE | `magical`, `heal`, `revive`, `cleanse`, `status` | **MAGIC** |
+| LUNGE, FLURRY, GUARD | `physical` | **SKILL** |
+
+The asset compiler emits two tables into bank 6:
+
+| table | size | contents |
+|---|---|---|
+| `bt_char_abil_cat` | 32 B | the split lists, `AB_EMPTY` padded, at `(character * AB_CAT_COUNT + category) * AB_PER_CHARACTER + row` |
+| `bt_char_cat_count` | 8 B | how many rows each (character, category) actually has |
+
+`bt_sub_ability` is therefore an **index** again, not a walk: it adds
+`bt_cmd - BT_CMD_MAGIC` to the character term and reads the row. **A filtered
+walk over the unsplit list was written first and measured 68 bytes against
+this 25**, in a bank already at its ratified ceiling — so splitting in the
+compiler is what made the correction fit without an allocation request. It
+also removes the possibility of the classifying rule living in two places.
+
+**The lists are COMPACT, so the array's width is not the cursor's range.**
+`bt_char_cat_count` is what the cursor wraps on; UP from row 0 asks for the
+count and DOWN probes the candidate row and wraps to 0 on `AB_EMPTY`. The
+count is requested through `bt_sub_ability` itself with a row of **`AB_EMPTY`**
+— `BT_SUB_COUNT` was the sentinel first and it **collided**, because
+`bt_menu_draw` iterates six rows, so row 4 asked for the count and got it back
+as an ability id: measured on the rendered menu as MAGIC's fifth and sixth
+rows reading `RALLY 8MP` and `MEND  3MP`. The row bound lives inside
+`bt_sub_ability`, after the sentinel test and nowhere else; removing it let
+rows 4 and 5 read into the next (character, category) block, which rendered a
+character with no skills a SKILL list of `BLAZE 9MP` and `MEND  3MP`.
+
+**A character with no ability of a category sees an empty list**, which is one
+cursor row and five blanks. A is refused, B returns to the commands.
+
+Costs, affordability, commitment and every Resonance combination are
+unchanged: the row resolves to the same ability id it always did, through a
+different index.
+
 ---
 
 ## 9. What is not here

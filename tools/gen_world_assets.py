@@ -2922,6 +2922,31 @@ def load_battle(root: pathlib.Path) -> dict:
 AB_STATUSES = ("none", "sleep", "paralysis", "confusion",
                "haste", "slow", "poison", "silence", "blind")
 AB_KINDS = ("physical", "magical", "heal", "cleanse", "revive")
+#: **F6-UI-001: THE COMMAND AN ABILITY APPEARS UNDER, AND IT IS RESOURCE
+#: DEFINED.** MAGIC and SKILL displayed the same four-slot list because no
+#: category existed anywhere -- `bt_sub_ability` resolved a row straight out of
+#: `bt_char_abil` with no reference to `bt_cmd`, so every character's whole
+#: list appeared under both commands and the two menus were indistinguishable.
+#:
+#: The default is DERIVED FROM THE AUTHORED `kind`, which is what makes the
+#: classification the resource's rather than the runtime's: a `physical`
+#: ability is a SKILL and everything else is MAGIC. On the shipped content that
+#: is exactly the natural split -- LUNGE, FLURRY and GUARD are skills; the
+#: spells, heals, the cleanse and the revival are magic -- so NO ability record
+#: needed editing and no provisional assignment or balance parameter moved,
+#: which 026-F-R2 §2 forbids doing merely to achieve menu separation.
+#:
+#: An explicit `category` key OVERRIDES the derivation, so future content can
+#: classify freely without the engine learning a second rule.
+AB_CATEGORIES = ("magic", "skill")
+
+
+def ability_category(a: dict) -> int:
+    """-> the index into AB_CATEGORIES this ability appears under."""
+    explicit = a.get("category")
+    if explicit is not None:
+        return AB_CATEGORIES.index(explicit)
+    return AB_CATEGORIES.index("skill" if a["kind"] == "physical" else "magic")
 AB_COSTS = ("free", "mp", "hp", "limited")
 
 #: The font's encoding, and the ONE definition of it on this side.
@@ -3217,6 +3242,13 @@ def validate_abilities(b: dict, chars: list) -> dict:
                              f"record. Its TYPE is the ability's own "
                              f"`element` and its probability is an `apply` "
                              f"record in battle/resonance.marks")
+        cat = a.get("category")
+        if cat is not None and cat not in AB_CATEGORIES:
+            raise AssetError(
+                f"{tag}: category {cat!r} is not one of "
+                f"{', '.join(AB_CATEGORIES)}. The default is derived from the "
+                f"authored `kind` -- physical is a SKILL and everything else "
+                f"is MAGIC -- so the key is only needed to override that")
         el = a.get("element", "none")
         if el not in b.get("elements", ["none"]):
             raise AssetError(f"{tag}: element {el!r} is not one of the "
@@ -4250,6 +4282,13 @@ def emit_battle_inc(b: dict) -> str:
     base = nchars * nposes * BT_SPRITE_TILES
     for i, name in enumerate(icons):
         L.append(f"BT_TILE_{name.upper():<13} = {base + i}")
+    L.append("")
+    L.append("; F6-UI-001: the ability CATEGORIES, in the order the command")
+    L.append("; column presents them. `bt_cmd` is MAGIC 1 and SKILL 2, so the")
+    L.append("; category is `bt_cmd - 1` and costs no RAM to remember.")
+    for i, c in enumerate(AB_CATEGORIES):
+        L.append(f"AB_CAT_{c.upper():<14} = {i}")
+    L.append(f"AB_CAT_COUNT          = {len(AB_CATEGORIES)}")
     if True:
         L.append("")
         L.append("; 026-C: how many elements carry mark artwork. Constants "
@@ -4653,6 +4692,37 @@ def emit_battle_inc(b: dict) -> str:
         L.append("bt_char_abil:")
         L += byte_rows(b["_char_abil"], 16)
         L.append(".global bt_char_abil")
+        # ---- F6-UI-001: THE SAME LISTS, SPLIT BY COMMAND AND COMPACTED ----
+        # **THE FILTERING IS THE COMPILER'S, NOT THE RUNTIME'S**, which is what
+        # "classification is resource-defined" means taken seriously. The
+        # runtime indexed `bt_char_abil` directly and showed the same four
+        # slots under MAGIC and under SKILL; a filtered WALK in bank 4 was
+        # written first and measured 68 bytes against the 25 the direct index
+        # cost, in a bank already at its ratified ceiling. Splitting here puts
+        # the cost in bank 6 -- which has over two hundred bytes spare -- and
+        # leaves the runtime an index again.
+        #
+        # Layout: `(character * AB_CAT_COUNT + category) * AB_PER_CHARACTER`,
+        # AB_EMPTY padded, in AUTHORED order within each category so the rows
+        # read as the author wrote them. The companion count table is what the
+        # cursor wraps on, because the list is COMPACT and the array's width is
+        # therefore not the cursor's range.
+        split, counts = [], []
+        for ci in range(len(b["_char_abil"]) // AB_PER_CHARACTER):
+            base = ci * AB_PER_CHARACTER
+            mine = [a for a in b["_char_abil"][base:base + AB_PER_CHARACTER]
+                    if a != AB_EMPTY]
+            for cat in range(len(AB_CATEGORIES)):
+                got = [a for a in mine if ability_category(abil[a]) == cat]
+                counts.append(len(got))
+                split += got + [AB_EMPTY] * (AB_PER_CHARACTER - len(got))
+        L.append("; F6-UI-001: the same lists, split by command and compacted")
+        L.append("bt_char_abil_cat:")
+        L += byte_rows(split, 16)
+        L.append("; and how many rows each (character, category) actually has")
+        L.append("bt_char_cat_count:")
+        L += byte_rows(counts, 16)
+        L.append(".global bt_char_abil_cat, bt_char_cat_count")
         L.append("")
         L.append("bt_behav_lo:")
         L.append("        .byte " + ", ".join(f"<bt_behav_{i}"

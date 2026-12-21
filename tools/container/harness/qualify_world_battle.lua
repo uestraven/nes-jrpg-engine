@@ -1047,21 +1047,50 @@ H.run(function()
   -- authored set at all. The claim is unchanged and is now made for every row
   -- the acting character carries rather than for one named ability.
 
-  -- Re-enter targeting on the first usable row, so the animation checks below
-  -- have an action to dispatch. The pass above left the list open.
-  for _ = 1, 8 do
-    if H.u8("bt_sub") == 0 then break end
-    H.press("up")
+  -- Re-enter targeting on the first AFFORDABLE row, so the animation checks
+  -- below have an action to dispatch. The pass above left the list open.
+  --
+  -- **"ROW 0" WAS NOT A USABLE ROW, AND F6-UI-001 IS WHERE THAT SHOWED.**
+  -- MAGIC and SKILL are separate compacted lists now, so MAGIC row 0 is the
+  -- character's first SPELL rather than the first entry of its authored list
+  -- -- and for BRIAR that is BLAZE at 9 MP, which BRIAR cannot afford.
+  -- `abil_affordable` refuses PRE-COMMIT and consumes no turn, which is
+  -- correct behaviour, so the second A left `bt_phase` at TARGET with
+  -- `act_stage` 0 and every animation check below failed on a working build.
+  -- Measured: actor 2, cmd 1, sub 0, ability 1, stage 0.
+  --
+  -- So the row is DISCOVERED rather than assumed: each candidate is entered,
+  -- committed, and kept if it reaches the animation; one that refuses is
+  -- backed out of and the next tried. The check below says plainly when the
+  -- acting character can afford none, which is a statement about CONTENT.
+  local dispatched = -1
+  for row = 0, 3 do
+    if H.u8("bt_phase") == BT_PHASE_TARGET then H.press("b") end
+    if H.u8("bt_phase") ~= BT_PHASE_SUBMENU then break end
+    for _ = 1, 8 do
+      if H.u8("bt_sub") == row then break end
+      H.press("down")
+    end
+    if H.u8("bt_sub") ~= row then break end   -- a list shorter than four rows
+    H.press("a")
+    if H.u8("bt_phase") == BT_PHASE_TARGET then
+      H.press("a")                            -- dispatch
+      H.wait(2)
+      if H.u8("bt_phase") == BT_PHASE_ANIM then
+        dispatched = row
+        break
+      end
+    end
   end
-  H.press("a")
-  H.check(H.u8("bt_phase") == BT_PHASE_TARGET,
-          "iface-dispatch-ready: row 0 did not enter target selection, so " ..
-          "the animation checks below have nothing to dispatch (phase=" ..
-          H.u8("bt_phase") .. ")")
+  H.check(dispatched >= 0,
+          "iface-dispatch-ready: the acting character could not dispatch " ..
+          "any row of command " .. H.u8("bt_cmd") .. ", so the animation " ..
+          "checks below have nothing to examine (phase=" ..
+          H.u8("bt_phase") .. " actor=" .. H.u8("act_actor") ..
+          " stage=" .. H.u8("act_stage") .. ")")
+  H.meta("dispatched_submenu_row", dispatched)
 
   -- ---- §4.6: no cursor survives into the animation ----
-  H.press("a")                          -- dispatch
-  H.wait(2)
   H.check(H.u8("bt_phase") == BT_PHASE_ANIM,
           "iface-anim-phase: bt_phase is " .. H.u8("bt_phase"))
   checkCursorsRendered("iface-anim-no-target-cursor", 0)

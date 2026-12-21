@@ -1,0 +1,408 @@
+{
+  "script": "capture_transition.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [
+    "frames=72"
+  ],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 1.3,
+  "timeouts": {
+    "mesen_seconds": 1800,
+    "shell_seconds": 1860,
+    "subprocess_seconds": 1980
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
+  "rom_name": "jrpg-engine-demo",
+  "symbol_profile": "world",
+  "rom_sha256": "b7a06486f025de0076beee5c172e74a5275c37c371b85a646220b363a48f117e",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "200000",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "208",
+    "checks": "77",
+    "failures": "0"
+  },
+  "report_lines": [
+    "PASS capture: capturing the approved presentation, with no candidate-selection machinery left to choose it",
+    "PASS capture: starting in the village (got 0, want 0)",
+    "PASS capture: one step from the trigger (got 12, want 12)",
+    "INFO screenshot cap-f001: 3981 bytes PNG",
+    "INFO screenshot cap-f002: 3981 bytes PNG",
+    "INFO screenshot cap-f003: 4001 bytes PNG",
+    "INFO screenshot cap-f004: 3998 bytes PNG",
+    "INFO screenshot cap-f005: 3987 bytes PNG",
+    "INFO screenshot cap-f006: 3980 bytes PNG",
+    "INFO screenshot cap-f007: 3972 bytes PNG",
+    "INFO screenshot cap-f008: 3974 bytes PNG",
+    "INFO screenshot cap-f009: 3965 bytes PNG",
+    "INFO screenshot cap-f010: 3966 bytes PNG",
+    "INFO screenshot cap-f011: 3973 bytes PNG",
+    "INFO screenshot cap-f012: 3964 bytes PNG",
+    "INFO screenshot cap-f013: 3956 bytes PNG",
+    "INFO screenshot cap-f014: 3970 bytes PNG",
+    "INFO screenshot cap-f015: 3969 bytes PNG",
+    "INFO screenshot cap-f016: 3960 bytes PNG",
+    "INFO screenshot cap-f017: 3962 bytes PNG",
+    "INFO screenshot cap-f018: 3377 bytes PNG",
+    "INFO screenshot cap-f019: 3377 bytes PNG",
+    "INFO screenshot cap-f020: 3377 bytes PNG",
+    "INFO screenshot cap-f021: 3377 bytes PNG",
+    "INFO screenshot cap-f022: 1287 bytes PNG",
+    "INFO screenshot cap-f023: 1287 bytes PNG",
+    "INFO screenshot cap-f024: 1287 bytes PNG",
+    "INFO screenshot cap-f025: 1287 bytes PNG",
+    "INFO screenshot cap-f026: 879 bytes PNG",
+    "INFO screenshot cap-f027: 879 bytes PNG",
+    "INFO screenshot cap-f028: 258 bytes PNG",
+    "INFO screenshot cap-f029: 258 bytes PNG",
+    "INFO screenshot cap-f030: 258 bytes PNG",
+    "INFO screenshot cap-f031: 258 bytes PNG",
+    "INFO screenshot cap-f032: 258 bytes PNG",
+    "INFO screenshot cap-f033: 258 bytes PNG",
+    "INFO screenshot cap-f034: 258 bytes PNG",
+    "INFO screenshot cap-f035: 258 bytes PNG",
+    "INFO screenshot cap-f036: 258 bytes PNG",
+    "INFO screenshot cap-f037: 258 bytes PNG",
+    "INFO screenshot cap-f038: 258 bytes PNG",
+    "INFO screenshot cap-f039: 258 bytes PNG",
+    "INFO screenshot cap-f040: 258 bytes PNG",
+    "INFO screenshot cap-f041: 258 bytes PNG",
+    "INFO screenshot cap-f042: 258 bytes PNG",
+    "INFO screenshot cap-f043: 258 bytes PNG",
+    "INFO screenshot cap-f044: 258 bytes PNG",
+    "INFO screenshot cap-f045: 258 bytes PNG",
+    "INFO screenshot cap-f046: 258 bytes PNG",
+    "INFO screenshot cap-f047: 258 bytes PNG",
+    "INFO screenshot cap-f048: 258 bytes PNG",
+    "INFO screenshot cap-f049: 258 bytes PNG",
+    "INFO screenshot cap-f050: 258 bytes PNG",
+    "INFO screenshot cap-f051: 258 bytes PNG",
+    "INFO screenshot cap-f052: 258 bytes PNG",
+    "INFO screenshot cap-f053: 258 bytes PNG",
+    "INFO screenshot cap-f054: 258 bytes PNG",
+    "INFO screenshot cap-f055: 258 bytes PNG",
+    "INFO screenshot cap-f056: 258 bytes PNG",
+    "INFO screenshot cap-f057: 258 bytes PNG",
+    "INFO screenshot cap-f058: 258 bytes PNG",
+    "INFO screenshot cap-f059: 258 bytes PNG",
+    "INFO screenshot cap-f060: 663 bytes PNG",
+    "INFO screenshot cap-f061: 663 bytes PNG",
+    "INFO screenshot cap-f062: 1044 bytes PNG",
+    "INFO screenshot cap-f063: 1044 bytes PNG",
+    "INFO screenshot cap-f064: 1044 bytes PNG",
+    "INFO screenshot cap-f065: 1044 bytes PNG",
+    "INFO screenshot cap-f066: 3084 bytes PNG",
+    "INFO screenshot cap-f067: 3084 bytes PNG",
+    "INFO screenshot cap-f068: 3084 bytes PNG",
+    "INFO screenshot cap-f069: 3084 bytes PNG",
+    "INFO screenshot cap-f070: 3113 bytes PNG",
+    "INFO screenshot cap-f071: 3113 bytes PNG",
+    "INFO screenshot cap-f072: 3113 bytes PNG",
+    "PASS capture: the transition happened",
+    "CAPTURE: 72 frames of the approved fade"
+  ],
+  "checks": 4,
+  "failures": [],
+  "blobs": {
+    "cap-f001": {
+      "bytes": 3981,
+      "crc32": "1D5885BB"
+    },
+    "cap-f002": {
+      "bytes": 3981,
+      "crc32": "63237EE5"
+    },
+    "cap-f003": {
+      "bytes": 4001,
+      "crc32": "87D45682"
+    },
+    "cap-f004": {
+      "bytes": 3998,
+      "crc32": "ED98FE75"
+    },
+    "cap-f005": {
+      "bytes": 3987,
+      "crc32": "60C162AC"
+    },
+    "cap-f006": {
+      "bytes": 3980,
+      "crc32": "7F45CB65"
+    },
+    "cap-f007": {
+      "bytes": 3972,
+      "crc32": "078C8902"
+    },
+    "cap-f008": {
+      "bytes": 3974,
+      "crc32": "E8F313E4"
+    },
+    "cap-f009": {
+      "bytes": 3965,
+      "crc32": "4D6BD796"
+    },
+    "cap-f010": {
+      "bytes": 3966,
+      "crc32": "82A553D1"
+    },
+    "cap-f011": {
+      "bytes": 3973,
+      "crc32": "6582809F"
+    },
+    "cap-f012": {
+      "bytes": 3964,
+      "crc32": "A81967EC"
+    },
+    "cap-f013": {
+      "bytes": 3956,
+      "crc32": "12354C59"
+    },
+    "cap-f014": {
+      "bytes": 3970,
+      "crc32": "592C9B71"
+    },
+    "cap-f015": {
+      "bytes": 3969,
+      "crc32": "4AC3DA7A"
+    },
+    "cap-f016": {
+      "bytes": 3960,
+      "crc32": "0D87F314"
+    },
+    "cap-f017": {
+      "bytes": 3962,
+      "crc32": "B21AE275"
+    },
+    "cap-f018": {
+      "bytes": 3377,
+      "crc32": "6741E002"
+    },
+    "cap-f019": {
+      "bytes": 3377,
+      "crc32": "6741E002"
+    },
+    "cap-f020": {
+      "bytes": 3377,
+      "crc32": "6741E002"
+    },
+    "cap-f021": {
+      "bytes": 3377,
+      "crc32": "6741E002"
+    },
+    "cap-f022": {
+      "bytes": 1287,
+      "crc32": "AE086A5B"
+    },
+    "cap-f023": {
+      "bytes": 1287,
+      "crc32": "AE086A5B"
+    },
+    "cap-f024": {
+      "bytes": 1287,
+      "crc32": "AE086A5B"
+    },
+    "cap-f025": {
+      "bytes": 1287,
+      "crc32": "AE086A5B"
+    },
+    "cap-f026": {
+      "bytes": 879,
+      "crc32": "36E2B467"
+    },
+    "cap-f027": {
+      "bytes": 879,
+      "crc32": "36E2B467"
+    },
+    "cap-f028": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f029": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f030": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f031": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f032": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f033": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f034": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f035": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f036": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f037": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f038": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f039": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f040": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f041": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f042": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f043": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f044": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f045": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f046": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f047": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f048": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f049": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f050": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f051": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f052": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f053": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f054": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f055": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f056": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f057": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f058": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f059": {
+      "bytes": 258,
+      "crc32": "AFDC13A4"
+    },
+    "cap-f060": {
+      "bytes": 663,
+      "crc32": "4F04E88B"
+    },
+    "cap-f061": {
+      "bytes": 663,
+      "crc32": "4F04E88B"
+    },
+    "cap-f062": {
+      "bytes": 1044,
+      "crc32": "56B07EFD"
+    },
+    "cap-f063": {
+      "bytes": 1044,
+      "crc32": "56B07EFD"
+    },
+    "cap-f064": {
+      "bytes": 1044,
+      "crc32": "56B07EFD"
+    },
+    "cap-f065": {
+      "bytes": 1044,
+      "crc32": "56B07EFD"
+    },
+    "cap-f066": {
+      "bytes": 3084,
+      "crc32": "5EF64689"
+    },
+    "cap-f067": {
+      "bytes": 3084,
+      "crc32": "5EF64689"
+    },
+    "cap-f068": {
+      "bytes": 3084,
+      "crc32": "5EF64689"
+    },
+    "cap-f069": {
+      "bytes": 3084,
+      "crc32": "5EF64689"
+    },
+    "cap-f070": {
+      "bytes": 3113,
+      "crc32": "9D0771B4"
+    },
+    "cap-f071": {
+      "bytes": 3113,
+      "crc32": "9D0771B4"
+    },
+    "cap-f072": {
+      "bytes": 3113,
+      "crc32": "9D0771B4"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": null,
+  "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47",
+  "sram_channel": null
+}

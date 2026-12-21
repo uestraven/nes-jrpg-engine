@@ -51,7 +51,7 @@ ROOT="game/celestina-demo/resources-ch002c"
 # evidence is an ACCEPTED RECORD -- CLAUDE.md is explicit that it must not be
 # overwritten or regenerated -- and both times the restore came out of a commit
 # rather than out of a backup. Bump this one line with the revision.
-EVIDENCE_DIR="game/celestina-demo/evidence-026fr1"
+EVIDENCE_DIR="game/celestina-demo/evidence-026fr2ui"
 GEN="build/generated-game"
 OBJ="build/obj-game"
 

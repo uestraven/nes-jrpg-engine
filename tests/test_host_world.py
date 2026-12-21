@@ -6818,6 +6818,15 @@ class HostBattleResonanceMark(unittest.TestCase):
         day `bt_mark` acquires a reader, which would mean two mark states are
         both live, AND the day the removal happens without this test being
         retired with it.
+
+        **THE SUPERSEDED READER IS NOW GONE AND THE OBLIGATION IS HALF
+        DISCHARGED.** F6-UI-001 needed bank 4 bytes and `bt_mark_pos` -- the
+        one `lda bt_mark` in the tree, with no caller since 026-C -- was six of
+        the thirty-nine it recovered. So the count this asserts is **zero**,
+        which is stricter than the one it asserted before: there is no longer
+        any site at all that could be mistaken for live mark state. The
+        WRITERS remain, and removing them is still scheduled rather than done
+        -- the assertion below is what makes that visible.
         """
         srcs = [(REPO / "src" / "world" / f).read_text()
                 for f in ("battle.s", "battle_entry.s", "combat.s",
@@ -6826,10 +6835,9 @@ class HostBattleResonanceMark(unittest.TestCase):
         body = "\n".join(srcs)
         code = "\n".join(l.split(";")[0] for l in body.splitlines())
         self.assertEqual(
-            code.count("lda bt_mark\n"), 1,
-            "`bt_mark` has a reader outside the superseded `bt_mark_pos`, "
-            "which would mean two live mark states; the production state is "
-            "`cb_mark`")
+            code.count("lda bt_mark\n"), 0,
+            "`bt_mark` has acquired a reader, which would mean two live mark "
+            "states; the production state is `cb_mark`")
         self.assertGreater(
             code.count("sta bt_mark"), 0,
             "`bt_mark` has been removed -- retire this test with it and "
@@ -6859,6 +6867,200 @@ class HostBattleResonanceMark(unittest.TestCase):
             "sta bt_ehit", tick,
             "the animation completion clears the struck set again, which "
             "arms the reaction over an empty set and blanks nothing")
+
+
+class HostAbilityCategories(unittest.TestCase):
+    """F6-UI-001: the MAGIC/SKILL split, qualified where the split happens.
+
+    **THE RUNTIME NO LONGER CLASSIFIES ANYTHING.** `bt_sub_ability` indexes
+    `bt_char_abil_cat` and wraps on `bt_char_cat_count`; both tables are
+    emitted by the asset compiler, so a wrong classification is a BUILD-TIME
+    fact and belongs here. `EmulatedMenuCategories` reads the same split out
+    of the rendered nametable, which is what stops either side being taken on
+    trust from the other -- a filtered table drawn by an unfiltered painter
+    looks perfect from here.
+
+    The split is DERIVED from the authored `kind`, deliberately: 026-F-R2 §2
+    forbids moving a provisional ability assignment or balance parameter
+    merely to separate the menus, and physical -> SKILL / everything else ->
+    MAGIC classifies all fourteen authored abilities without editing one
+    record.
+    """
+
+    ROOT = REPO / "assets" / "world"
+    AB_PER_CHARACTER = 4
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = cls.build()
+        #: `abilities` is a LIST and `_char_abil` holds INDICES into it, so a
+        #: name-keyed view here would have to agree with that indexing -- it
+        #: does not exist in the compiler and is not invented.
+        cls.abil = cls.b["abilities"]
+
+    @classmethod
+    def build(cls):
+        chars = gw.validate_characters(gw.load_characters(cls.ROOT))
+        return gw.validate_abilities(
+            gw.validate_battle(gw.load_battle(cls.ROOT), cls.ROOT), chars)
+
+    def split_and_counts(self):
+        """Re-derive the two tables from the authored records.
+
+        Deliberately a SECOND derivation rather than a read of the emitter's
+        output: the emitter is what this is testing.
+        """
+        flat = self.b["_char_abil"]
+        n = len(flat) // self.AB_PER_CHARACTER
+        split, counts = [], []
+        for ci in range(n):
+            base = ci * self.AB_PER_CHARACTER
+            mine = [a for a in flat[base:base + self.AB_PER_CHARACTER]
+                    if a != gw.AB_EMPTY]
+            for cat in range(len(gw.AB_CATEGORIES)):
+                got = [a for a in mine
+                       if gw.ability_category(self.abil[a]) == cat]
+                counts.append(len(got))
+                split += got + [gw.AB_EMPTY] * (self.AB_PER_CHARACTER
+                                                - len(got))
+        return split, counts
+
+    def test_every_ability_is_classified_from_its_authored_kind(self):
+        """UI01 and UI02 at the source. A `physical` ability is a SKILL and
+        everything else is MAGIC -- and because the content authors no
+        `category` override, that rule alone decides all fourteen."""
+        self.assertTrue(self.abil, "the content authors no abilities at all, "
+                                   "so this compared nothing")
+        for a in self.abil:
+            with self.subTest(ability=a["name"]):
+                want = 1 if a["kind"] == "physical" else 0
+                self.assertEqual(
+                    gw.ability_category(a), want,
+                    f"{a['name']} is kind {a['kind']!r} and classified "
+                    f"{gw.AB_CATEGORIES[gw.ability_category(a)]!r}")
+        self.assertFalse(
+            [a["name"] for a in self.abil if a.get("category")],
+            "an authored `category` override is in the shipped content, so "
+            "the derivation above is no longer the whole rule and the "
+            "override's own test below is what qualifies those abilities")
+
+    def test_an_explicit_category_overrides_the_derivation(self):
+        """The override exists so future content can classify freely without
+        the ENGINE learning a second rule -- the runtime still just indexes."""
+        self.assertEqual(gw.ability_category(
+            {"kind": "physical", "category": "magic"}), 0)
+        self.assertEqual(gw.ability_category(
+            {"kind": "magical", "category": "skill"}), 1)
+
+    def test_the_validator_names_the_offending_ability(self):
+        """A typo would otherwise classify silently -- the ability would
+        simply appear under the wrong command, which is the defect this whole
+        work package exists to correct. The refusal is in `validate_battle`
+        rather than in `ability_category`, so the message can name the ability
+        and say what the default rule is."""
+        chars = gw.validate_characters(gw.load_characters(self.ROOT))
+        b = gw.validate_battle(gw.load_battle(self.ROOT), self.ROOT)
+        name = b["abilities"][0]["name"]
+        b["abilities"][0]["category"] = "spell"
+        with self.assertRaises(gw.AssetError) as cm:
+            gw.validate_abilities(b, chars)
+        self.assertIn(name, str(cm.exception))
+        self.assertIn("spell", str(cm.exception))
+        self.assertIn("physical", str(cm.exception),
+                      "the message does not say what the default rule is, so "
+                      "an author cannot tell whether the key was needed")
+
+    def test_the_two_tables_agree_with_a_second_derivation(self):
+        """**NEITHER TABLE MAY BE READ FROM THE OTHER.** The count is what the
+        cursor wraps on and the split is what the row resolves through; a
+        count that disagreed by one would put `AB_EMPTY` on a reachable row,
+        and `bt_sub_ability` would publish $FF as an ability id."""
+        split, counts = self.split_and_counts()
+        self.assertEqual(
+            len(split), len(counts) * self.AB_PER_CHARACTER,
+            "the split and the count table disagree about how many "
+            "(character, category) pairs exist")
+        for i, c in enumerate(counts):
+            row = split[i * self.AB_PER_CHARACTER:
+                        (i + 1) * self.AB_PER_CHARACTER]
+            self.assertEqual(
+                [a for a in row if a != gw.AB_EMPTY], row[:c],
+                f"pair {i} says {c} rows and its block is {row}")
+            self.assertTrue(
+                all(a == gw.AB_EMPTY for a in row[c:]),
+                f"pair {i} has a live ability above its count: {row}")
+
+    def test_no_ability_is_lost_or_duplicated_by_the_split(self):
+        """UI03's build-time half: the two category lists are a PARTITION of
+        the character's authored list, so every ability the player had before
+        the separation is still reachable under exactly one command."""
+        split, _ = self.split_and_counts()
+        flat = self.b["_char_abil"]
+        cats = len(gw.AB_CATEGORIES)
+        for ci in range(len(flat) // self.AB_PER_CHARACTER):
+            want = sorted(a for a in
+                          flat[ci * self.AB_PER_CHARACTER:
+                               (ci + 1) * self.AB_PER_CHARACTER]
+                          if a != gw.AB_EMPTY)
+            base = ci * cats * self.AB_PER_CHARACTER
+            got = sorted(a for a in
+                         split[base:base + cats * self.AB_PER_CHARACTER]
+                         if a != gw.AB_EMPTY)
+            self.assertEqual(
+                got, want,
+                f"character {ci}'s abilities {want} came out of the split as "
+                f"{got}")
+
+    def test_the_generated_tables_match_the_derivation(self):
+        """And the EMITTED bytes, read back out of the generated source, so a
+        correct derivation cannot ship beside a wrong `.byte` row."""
+        src = (REPO / "build" / "generated" / "world_battle_data.inc")
+        if not src.exists():                       # pragma: no cover
+            self.skipTest("the generated battle data has not been built")
+        text = src.read_text()
+        split, counts = self.split_and_counts()
+        for label, want in (("bt_char_abil_cat", split),
+                            ("bt_char_cat_count", counts)):
+            got = []
+            after = text.split(label + ":", 1)[1]
+            for line in after.splitlines()[1:]:
+                s = line.strip()
+                if not s.startswith(".byte"):
+                    break
+                got += [int(v, 0) for v in s[5:].split(",")]
+            self.assertEqual(got, want, f"{label} was emitted as {got}")
+
+    def test_the_runtime_indexes_the_category_rather_than_walking_it(self):
+        """**THE SPLIT IS NOT IN BANK 4 AND MUST NOT RETURN THERE.** A
+        filtered walk was written first and measured 68 bytes against the 25
+        the direct index costs, in a bank already at its ratified ceiling. So
+        `bt_sub_ability` reads `bt_char_abil_cat` and nothing in bank 4 reads
+        the unsplit `bt_char_abil` -- if it ever does again, the classifying
+        rule has two homes."""
+        src = (REPO / "src" / "world" / "battle.s").read_text()
+        self.assertIn("bt_char_abil_cat, y", src,
+                      "bt_sub_ability no longer indexes the split table")
+        self.assertIn("bt_char_cat_count, y", src,
+                      "the cursor no longer wraps on the live category count")
+        self.assertNotIn(
+            "bt_char_abil,", src,
+            "bank 4 reads the UNSPLIT ability list again, so a row could "
+            "resolve to an ability of the other category")
+
+    def test_the_category_count_constant_is_generated_once(self):
+        """`AB_CAT_COUNT` is the compiler's own figure. `bt_sub_ability`'s
+        `asl a` for the character term is correct only for two categories, so
+        a third would need that shift replaced -- and this is what fails when
+        it happens."""
+        p = REPO / "build" / "generated" / "world_battle.inc"
+        if not p.exists():                         # pragma: no cover
+            self.skipTest("the generated battle header has not been built")
+        self.assertIn(f"AB_CAT_COUNT          = {len(gw.AB_CATEGORIES)}",
+                      p.read_text())
+        self.assertEqual(
+            len(gw.AB_CATEGORIES), 2,
+            "a third category needs bt_sub_ability's `asl a` replaced by a "
+            "multiply, because the character term is scaled by AB_CAT_COUNT")
 
 
 class HostResonanceAuthoring(unittest.TestCase):

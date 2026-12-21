@@ -667,8 +667,16 @@ secondary:
         ; 026 §9 again: "status -> mark application (only if eligible and no
         ; reaction)". `reso_mark` reads its own eligibility out of the pending
         ; bit `reso_evaluate` raised, so the "no reaction" half needs no test
-        ; here -- the reaction arm simply does not raise it. X is still the
-        ; target: nothing between `status_apply` and here touches X.
+        ; here -- the reaction arm simply does not raise it.
+        ;
+        ; **X IS THE TARGET, AND THAT IS `status_apply`'s GUARANTEE RATHER
+        ; THAN AN OBSERVATION ABOUT THIS LINE.** It held for an ability with no
+        ; status and for a CERTAIN one, and was false on the two post-roll
+        ; refusal exits -- `range_reject` leaves X at 0 and the reload sat at
+        ; `have_dur`, which a refused roll never reaches. So a probabilistic
+        ; status that MISSED sent this call to combatant 0, and the real
+        ; target's mark was never rolled for. `status_apply` now reloads X
+        ; immediately after the draw; `EmulatedRngClobberCorrections` holds it.
         jsr reso_mark
 applied:
         lda #1
