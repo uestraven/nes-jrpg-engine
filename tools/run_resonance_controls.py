@@ -132,6 +132,15 @@ CONTROLS = {
         [battle("test_a_reaction_consumes_no_rng_draw")],
         [battle("test_a_mark_from_another_combatant_does_react")],
     ),
+    "announceperentry": (
+        "break_reso_announce_per_entry.py", "world",
+        [battle("test_a_multi_entry_reaction_still_announces")],
+        # **THE SINGLE-ENTRY ORACLE MUST STILL PASS**, or the control would
+        # only show that the announcement broke, not that it broke in the one
+        # case the rejected trigger cannot see.
+        [battle("test_a_reaction_announces_itself_on_the_message_line"),
+         battle("test_no_stale_announcement_survives_into_the_next_action")],
+    ),
     "invisiblemark": (
         "break_reso_invisible_mark.py", "world",
         # **THE SHARPEST OF THE TEN.** `cb_mark`, `cb_mark_meta`, the expiry

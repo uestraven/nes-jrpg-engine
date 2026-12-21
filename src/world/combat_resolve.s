@@ -44,6 +44,7 @@
         .import abil_scale
         .import status_blind_penalty, tseq_build
         .import bt_abil_kind, bt_abil_acc
+        .import bt_bit, bt_msg_reso
         .import range_reject, xorshift32_c
         .import bt_party_back, bt_edef_hp_lo, bt_edef_hp_hi
         .import wtext_cursor, wtext_write, wtext_clear, wtext_decr
@@ -636,13 +637,9 @@ hp_path:
         bcc secondary               ; a party member: its POSE is the reaction
         cmp #CB_ENEMY_MAX
         bcs secondary               ; not an enemy slot at all
+        ; **THE THIRD COPY OF `1 << n` IS GONE TOO** -- see `reso_claim`.
         tay
-        lda #1
-ebit:   dey
-        bmi ebit_done
-        asl a
-        bne ebit                    ; always: four shifts cannot clear it
-ebit_done:
+        lda bt_bit, y
         ora bt_ehit
         sta bt_ehit
         jmp secondary
@@ -841,6 +838,14 @@ alive:
         ; MAGIC reports "ability 0 is in flight" on a scene with no action.
         sta act_kind
         sta act_stage           ; ACT_STAGE_IDLE
+        ; **AND THE REACTION SOURCE, TO ITS SENTINEL AND NOT TO ZERO.** Zero
+        ; is combatant 0, which is the hazard `bt_mark`, `bt_ehit`,
+        ; `mark_draw` and `anm_shake` each cost a defect to learn. Cleared
+        ; HERE rather than at commitment because the reading hold publishes
+        ; the announcement before retirement, and clearing earlier would
+        ; delete the thing being announced.
+        lda #CB_EMPTY
+        sta act_react_src
 refuse:
         ; **A REJECTED COMPLETION RETAINS EVERY LATCH** and consumes no turn.
         ; Falling through here writes nothing, which is the whole contract.
@@ -1376,12 +1381,42 @@ front:
         bcs alive               ; first half: label the damage, not the death
         jmp m_ko
 alive:
+        ; ---- 026-F-R1 WORK PACKAGE A: THE REACTION ANNOUNCEMENT ----
+        ; **IT IS TESTED BEFORE CRITICALITY BECAUSE IT IS THE RARER AND MORE
+        ; INFORMATIVE EVENT.** A critical hit is an amplification the player
+        ; already understands; a Resonance reaction is the thing the whole
+        ; mechanic exists for, and the Executive playtest found its previous
+        ; feedback -- a sigil vanishing plus a larger number -- too quiet to
+        ; read.
+        ;
+        ; **`act_react_src` AND NOT `AF_REACTION`.** The flag is in
+        ; `AF_PER_ENTRY`, so the top of every entry clears it: a group action
+        ; whose first entry reacted arrives here with the bit gone, and the
+        ; announcement would be absent from exactly the case §D.3 requires.
+        ; `act_react_src` is written by the reaction arm, survives every later
+        ; entry and is cleared at RETIREMENT -- after the reading hold has
+        ; published, and before the next action can read it. That is what
+        ; stops a stale announcement, which §A also requires.
+        ;
+        ; The figure still follows the label, exactly as `HIT` and `CRITICAL`
+        ; do, so damage feedback is preserved rather than replaced.
+        lda act_react_src
+        cmp #CB_EMPTY
+        bne m_reso
         lda act_flags
         and #AF_CRITICAL
         bne m_crit
 m_hit:
         lda #<s_hit
         ldx #>s_hit
+        jsr put_label
+        jmp put_number
+m_reso:
+        ; The text is `bt_msg_reso` in BANK 6, not a local `.byte`: bank 5 is
+        ; at its ratified ceiling and `put_label` reads through `ptr`, which
+        ; reaches window B as readily as window A.
+        lda #<bt_msg_reso
+        ldx #>bt_msg_reso
         jsr put_label
         jmp put_number
 m_crit:

@@ -7131,6 +7131,46 @@ class HostResonanceControlReachability(unittest.TestCase):
             "AF_NEGATED has no producer at all, which would make "
             "`do_apply`'s guard half dead rather than merely unreached")
 
+    def test_elemental_affinity_and_resonance_compatibility_stay_distinct(self):
+        """**026-F-R1 §C.3.** A mark's TYPE is the applying ability's authored
+        `element`, which is a deliberate reuse -- and it must not become a
+        conflation.
+
+        Two facts keep them apart, and both are asserted because either alone
+        would be satisfied by an accident:
+
+        1. **There is no elemental affinity at all yet.** `damage`'s step 9 is
+           where an element multiplier would go and it is absent, so an
+           element currently has exactly one mechanical meaning: which sigil a
+           mark shows and which `react` record matches it.
+        2. **`bt_abil_react` is independent of `bt_abil_elem`.** What an
+           ability REACTS to is authored separately from what it IS; LUNGE's
+           element is `none` and it reacts to fire. A design that derived one
+           from the other would make "reacts to fire" mean "is fire", and a
+           future affinity table would then silently also be the compatibility
+           table.
+        """
+        src = (REPO / "src" / "world" / "combat_resolve.s").read_text()
+        self.assertIn(
+            "the element multiplier would go here", src,
+            "the marker for `damage`'s absent element multiplier is gone; if "
+            "affinity has been implemented, this test must be replaced with "
+            "one that keeps the affinity table and the compatibility table "
+            "SEPARATE rather than merely noting the absence")
+        import sys
+        sys.path.insert(0, str(REPO / "tests"))
+        import support as sup
+        t = sup.ability_tables()
+        r = sup.resonance_tables()
+        differ = [i for i in range(len(r["react"]))
+                  if r["react"][i] and r["react"][i] != t["elem"][i]]
+        self.assertTrue(
+            differ,
+            "every reacting ability reacts to its OWN element, so nothing in "
+            "the authored content distinguishes compatibility from affinity "
+            "-- author one that differs, or the two concepts are only "
+            "nominally separate")
+
     def test_the_unreachable_table_names_a_live_control_for_each(self):
         """**AN UNREACHABLE ENTRY MUST NAME A CONTROL THAT STILL EXISTS AND
         STILL APPLIES.** An entry naming nothing is a reason detached from the

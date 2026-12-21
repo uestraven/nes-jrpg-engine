@@ -651,12 +651,15 @@ refused:
 ; because it is in BANK 5 and invariant 11 forbids the call.
 ; -----------------------------------------------------------------------------
 .proc bt_enemy_bit
-        lda #1
-loop:   dey
-        bmi done
-        asl a
-        bne loop                    ; always: four shifts cannot clear it
-done:   rts
+        ; **THE FOURTH AND LAST COPY OF `1 << n`.** It was a `dey`/`asl`/`bne`
+        ; walk here, in `reso_bit` and in `hp_path` -- three correct copies of
+        ; one trivial function across two banks that have no spare bytes, which
+        ; is the second-copy shape in the one form where no copy was wrong.
+        ; `bt_bit` is eight bytes of bank 6, which this milestone has over two
+        ; hundred spare in, and collapsing the copies is what funded the
+        ; reaction announcement.
+        lda bt_bit, y
+        rts
 .endproc
 
 ; -----------------------------------------------------------------------------

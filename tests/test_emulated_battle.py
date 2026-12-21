@@ -3307,6 +3307,203 @@ class EmulatedResonanceRules(_Battle):
                             "measured the scheduler rather than the sweep")
         return s.u8("cb_mark", self.slot)
 
+    # ------------------------- 026-F-R1 C.2: the overload vs the metadata
+    def test_a_failed_application_preserves_the_existing_marks_metadata(self):
+        """**R10, AND THE ONE THING THE BIT-7 OVERLOAD COULD HAVE BROKEN.**
+
+        `cb_mark_meta` carries the creator in bits 0-2, the round of
+        application in bits 3-4 and the transient application-pending verdict
+        in bit 7 -- one byte holding a persistent fact and a transient one.
+        The pending bit is raised with `ora #$80` and consumed with
+        `and #$7F`, neither of which touches bits 0-4, so a roll that FAILS
+        must leave the existing mark exactly as it was. If either operation
+        were a plain store, a failed application would silently rewrite the
+        creator and the round of a mark it did not replace -- and the mark
+        would then expire at the wrong boundary, or react for the wrong
+        combatant.
+
+        A mark of a DIFFERENT element is planted, so a success and a failure
+        are told apart by the stored type rather than by inference.
+        """
+        s = self.s
+        s.wait_for_a_turn()
+        tiles = self.reso["tile"]
+        els = [i for i, t in enumerate(tiles) if t]
+        self.assertGreaterEqual(len(els), 2, "fewer than two mark types exist")
+        for _ in range(16):
+            s.wait_for_a_turn(limit=240)
+            actor = s.u8("act_actor")
+            row = support.submenu_row_matching(
+                s.u8("pty_id", actor),
+                lambda aid, t: bool(self.reso["mbase"][aid]))
+            if row is None:
+                self.answer(s)
+                s.nes.run_frames(110)
+                continue
+            # **A PLANTED ELEMENT THE CAST IS NOT APPLYING**, so a success
+            # and a failure differ in the stored TYPE rather than having to be
+            # inferred. The applier's own element comes from the authored
+            # tables, never from a guess.
+            aid = self.tbl["char"][s.u8("pty_id", actor)][row]
+            applying = self.tbl["elem"][aid]
+            planted = next(e for e in els if e != applying)
+            meta = ((s.u8("cb_round") & 3) << 3) | 5
+            s.nes.cpu_write(s.addr("cb_mark") + self.slot, planted)
+            s.nes.cpu_write(s.addr("cb_mark_meta") + self.slot, meta)
+            self.cast(row)
+            self.run_action()
+            got, got_meta = (s.u8("cb_mark", self.slot),
+                             s.u8("cb_mark_meta", self.slot))
+            if got == planted:
+                # the roll failed, or the cast missed -- either way nothing
+                # replaced the mark, which is the case under test
+                self.assertEqual(
+                    got_meta, meta,
+                    f"a failed application rewrote the existing mark's "
+                    f"metadata: {got_meta:#04x} was {meta:#04x}. The creator "
+                    f"is bits 0-2 and the round bits 3-4; the pending bit is "
+                    f"bit 7 and must not disturb either")
+                return
+            s.nes.run_frames(40)
+        self.skipTest("every application replaced the planted mark in sixteen "
+                      "attempts, so no failure was observed -- the roll is "
+                      "about 41% and this is a one-in-a-million run")
+
+    # ------------------------------- 026-F-R1 A: the reaction announcement
+    def msg_line(self, width=16):
+        """-> the message line as text, decoded from the NAMETABLE.
+
+        **THE RENDERED OUTPUT, NOT THE STATE.** 026-F-R1 §A requires the
+        announcement qualified as actual rendered output, and the previous
+        milestone's lesson is why: a flag that is set and never read is
+        invisible to every test that reads the variable, which let the battle
+        menu navigate correctly while drawing no cursor at all.
+        `put_label` writes at `BT_MSG_ROW + 1`, column 1.
+        """
+        row = support.BT_MSG_ROW + 1
+        return "".join(support.wtext_decode(self.s.nt_byte(1 + i, row))
+                       for i in range(width)).rstrip()
+
+    def watch_message(self, frames=200):
+        """-> every distinct message-line text seen, in order."""
+        seen, last = [], None
+        for _ in range(frames):
+            now = self.msg_line()
+            if now != last:
+                seen.append(now)
+                last = now
+            self.s.nes.run_frames(1)
+        return seen
+
+    def test_a_reaction_announces_itself_on_the_message_line(self):
+        """026-F-R1 §A and §D.4. The sigil vanishing plus a larger figure was
+        judged too quiet to read, so the reaction now says so."""
+        s = self.s
+        s.wait_for_a_turn()
+        flags, base, play, _bonus = self.react_once(
+            lambda actor: (actor + 1) % support.PTY_MAX)
+        self.assertTrue(flags & support.AF_REACTION, f"no reaction: "
+                        f"{self.diag()}")
+        seen = self.watch_message()
+        self.assertTrue(
+            any(t.startswith("RESONANCE") for t in seen),
+            f"the message line never announced the reaction; it showed "
+            f"{seen}")
+        # **THE FIGURE IS PRESERVED, NOT REPLACED** -- §A requires accurate
+        # damage feedback kept, and `put_number` follows the label exactly as
+        # it does for HIT and CRITICAL.
+        announced = next(t for t in seen if t.startswith("RESONANCE"))
+        self.assertRegex(
+            announced, r"RESONANCE\s*\d+",
+            f"the announcement carries no damage figure: {announced!r}")
+
+    def test_a_multi_entry_reaction_still_announces(self):
+        """**THE CASE `AF_REACTION` WOULD HAVE MISSED, AND THE REASON
+        `act_react_src` IS THE TRIGGER.**
+
+        `AF_REACTION` is in `AF_PER_ENTRY`, so the top of every entry clears
+        it. A multi-entry action whose FIRST entry reacted therefore reaches
+        the reading hold with the bit gone -- and the announcement would be
+        absent from exactly the multi-hit and group case §D.3 requires. The
+        reacting ability driven here is the one with more than one hit, chosen
+        from the authored tables rather than by name.
+        """
+        s = self.s
+        s.wait_for_a_turn()
+        multi = [i for i in range(len(self.tbl["hits"]))
+                 if self.reso["react"][i] and self.tbl["hits"][i] > 1]
+        if not multi:
+            self.fail("the authored content carries no multi-hit reacting "
+                      "ability, so this oracle cannot see the case it exists "
+                      "for -- that is a CONTENT finding, and "
+                      "`HostResonanceControlReachability` is where it belongs")
+        aid = multi[0]
+        hits = self.tbl["hits"][aid]
+        el = self.reso["react"][aid]
+        for _ in range(12):
+            s.wait_for_a_turn(limit=240)
+            rows = list(self.tbl["char"][s.u8("pty_id", s.u8("act_actor"))])
+            if aid not in rows:
+                self.answer(s)
+                s.nes.run_frames(110)
+                continue
+            self.plant(self.slot, el,
+                       (s.u8("act_actor") + 1) % support.PTY_MAX)
+            self.cast(rows.index(aid))
+            flags, _b, _p = self.run_action()
+            if flags is None or not self._flags_seen & support.AF_APPLIED:
+                s.nes.run_frames(40)
+                continue
+            self.assertEqual(
+                s.u8("act_hits"), hits,
+                f"the ability resolved {s.u8('act_hits')} entries, not {hits}")
+            self.assertEqual(
+                s.u8("act_react_src") != support.CB_EMPTY, True,
+                f"no reaction was recorded for the action: {self.diag()}")
+            seen = self.watch_message()
+            self.assertTrue(
+                any(t.startswith("RESONANCE") for t in seen),
+                f"a {hits}-entry action reacted on an entry and the message "
+                f"line never said so; it showed {seen}. `AF_REACTION` is "
+                f"cleared by every later entry, which is why the trigger is "
+                f"`act_react_src`")
+            return
+        self.fail("no multi-hit reacting cast APPLIED in twelve attempts")
+
+    def test_no_stale_announcement_survives_into_the_next_action(self):
+        """026-F-R1 §A and §D.6. `act_react_src` is cleared at RETIREMENT --
+        after the reading hold has published and before the next action can
+        read it."""
+        s = self.s
+        s.wait_for_a_turn()
+        flags, _b, _p, _bonus = self.react_once(
+            lambda actor: (actor + 1) % support.PTY_MAX)
+        self.assertTrue(flags & support.AF_REACTION)
+        self.watch_message()                    # let the hold publish
+        for _ in range(8):
+            if s.u8("act_stage") == 0:
+                break
+            s.nes.run_frames(20)
+        self.assertEqual(
+            s.u8("act_react_src"), support.CB_EMPTY,
+            "the reaction source outlived its action, so the next action "
+            "would announce a reaction it never had")
+        # an ordinary action, with no mark standing
+        s.nes.cpu_write(s.addr("cb_mark") + self.slot, 0xFF)
+        s.nes.cpu_write(s.addr("cb_mark_meta") + self.slot, 0)
+        for _ in range(10):
+            s.wait_for_a_turn(limit=240)
+            before = s.u8("rng_calls")
+            self.answer(s)
+            seen = self.watch_message(frames=160)
+            if before != s.u8("rng_calls"):
+                self.assertFalse(
+                    any(t.startswith("RESONANCE") for t in seen),
+                    f"an ordinary action announced a reaction: {seen}")
+                return
+            s.nes.run_frames(60)
+        self.fail("no ordinary action resolved in ten attempts")
+
     # ------------------------------------------------- R11, R12, draw count
     def test_a_reaction_consumes_no_rng_draw(self):
         """R11 and R12, and `break_reso_reaction_draws` is the control. A draw

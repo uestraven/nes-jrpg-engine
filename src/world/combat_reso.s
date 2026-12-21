@@ -90,6 +90,7 @@
 
         .import range_reject, abil_current
         .import bt_abil_elem, bt_abil_mbase, bt_abil_react, bt_abil_rbonus
+        .import bt_bit, bt_round_bits
 ;: **A MARK'S TYPE IS THE ABILITY'S AUTHORED ELEMENT, WHICH ALREADY EXISTS.**
 ;: `bt_abil_elem` has been emitted since 025-C and indexes `battle.json`'s own
 ;: `elements` list -- none, fire, ice, bolt, wind, earth, light, dark. So the
@@ -240,6 +241,19 @@ next:
                                 ; negative control's subject.
 
         ; ---- THE REACTION FIRES ----
+        ; **`act_react_src` IS WHAT THE ANNOUNCEMENT READS, AND M2-F.1
+        ; RESERVED IT FOR EXACTLY THIS** -- "whose mark a reaction consumed",
+        ; allocated, written once to its sentinel and read by nothing until
+        ; now. A is the creator, which is the field's documented content.
+        ;
+        ; **IT IS ACTION-SCOPED AND `AF_REACTION` IS NOT, WHICH IS THE WHOLE
+        ; REASON IT IS NEEDED.** `AF_REACTION` is in `AF_PER_ENTRY`, so the
+        ; top of every entry clears it -- a group action whose FIRST entry
+        ; reacted reaches the reading hold with the bit gone, and the
+        ; announcement would be missing from exactly the case 026-F-R1 §D.3
+        ; asks for. This byte survives to retirement, which is where it is
+        ; cleared.
+        sta act_react_src
         ; R08: it consumes the mark. R09: and therefore no replacement mark may
         ; be applied to this target by this action, which is exactly why the
         ; pending bit is NOT raised on this path.
@@ -251,7 +265,9 @@ next:
         ; R12: no extra accuracy or Resonance roll. The reaction is
         ; deterministic once it qualifies, so `rng_calls` must not move here --
         ; the "incorrect RNG draw accounting" control watches precisely that.
-        jsr abil_current        ; Y again
+        ; **Y STILL HOLDS THE ABILITY.** `reso_claim` used to clobber it, so
+        ; this arm re-fetched with a second `jsr abil_current`; the table read
+        ; leaves Y alone and the call is gone.
         lda bt_abil_rbonus, y
         jmp reso_bonus          ; tail call; scales act_dmg_lo/hi
 pending:
@@ -415,15 +431,15 @@ reso_ko_clear = reso_clear_mark
 ; ancient and pending. Two bytes buys the guarantee.
 ; =============================================================================
 .proc reso_pack
-        lda act_actor
-        and #RESO_CREATOR_MASK
-        sta cmb_a + 2
+        ; The round's two bits come pre-shifted out of `bt_round_bits`, which
+        ; removes the three `asl` and the scratch byte the old order needed to
+        ; hold the masked actor across them. Four bytes of bank 6.
         lda cb_round
         and #$03
-        asl a
-        asl a
-        asl a
-        ora cmb_a + 2
+        tay
+        lda act_actor
+        and #RESO_CREATOR_MASK
+        ora bt_round_bits, y
         rts
 .endproc
 
@@ -445,23 +461,20 @@ reso_ko_clear = reso_clear_mark
 ; the evaluation" -- and addendum §1.5a makes it per combatant, action-wide.
 ; 026-A records the stale comment; 026-C corrects it.
 ; =============================================================================
-.proc reso_bit
-        txa
-        tay
-        lda #1
-loop:   dey
-        bmi done
-        asl a
-        bne loop                ; at most seven shifts, so it cannot clear
-done:   rts
-.endproc
-
 .proc reso_claim
-        jsr reso_bit
-        tay                     ; the bit, across the test
+        ; **THE BIT COMES FROM A TABLE AND THE SLOT INDEXES IT DIRECTLY.**
+        ; `reso_bit` walked `1 << X` with a `dey`/`asl`/`bne` loop, which is
+        ; the same loop `hp_path` and `bt_enemy_bit` each carried -- three
+        ; correct copies of one trivial function across two banks with no
+        ; spare bytes. `bt_bit` is eight bytes of bank 6.
+        ;
+        ; **AND IT IS READ TWICE RATHER THAN HELD IN Y**, which costs one byte
+        ; and saves three: `reso_evaluate` needed a second `jsr abil_current`
+        ; purely to recover Y after this routine clobbered it.
+        lda bt_bit, x
         and act_res_done
         bne taken
-        tya
+        lda bt_bit, x
         ora act_res_done
         sta act_res_done
         clc                     ; this entry claimed it

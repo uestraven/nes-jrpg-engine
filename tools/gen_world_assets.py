@@ -4564,6 +4564,36 @@ def emit_battle_inc(b: dict) -> str:
             # which the drawing walk treats as nothing to draw.
             icon_names = list(b["_icons"])
             icon_base = len(b["_chars"]) * len(b["_frames"]) * BT_SPRITE_TILES
+            # ---- 026-F-R1: ONE BIT TABLE, WHERE THERE WERE THREE WALKS ----
+            # `1 << n` was computed by a `dex`/`asl`/`bne` loop in THREE
+            # places -- `reso_bit` in bank 5, `hp_path`'s `ebit` in bank 5 and
+            # `bt_enemy_bit` in bank 4 -- which is the second-copy shape this
+            # project has paid for seven times, in the one form where every
+            # copy was correct. Eight bytes of a bank the milestone has 241
+            # spare in replaces 25 bytes across two banks that have none, and
+            # the collapse is what paid for the reaction announcement.
+            #
+            # **INDEXED BY THE SLOT, SO THE READER NEEDS NO REGISTER DANCE.**
+            # `lda bt_bit, x` leaves Y alone, which is what let
+            # `reso_evaluate` drop its second `abil_current` call.
+            L.append("bt_bit:")
+            L.append("        .byte " + ", ".join(str(1 << i)
+                                                  for i in range(8)))
+            # The round of application, pre-shifted into `cb_mark_meta`'s
+            # bits 3-4. `reso_pack` indexed this instead of shifting.
+            L.append("bt_round_bits:")
+            L.append("        .byte " + ", ".join(str(i << 3)
+                                                  for i in range(4)))
+            # **THE REACTION ANNOUNCEMENT'S TEXT LIVES HERE AND NOT IN BANK
+            # 5.** `s_hit`, `s_crit` and the rest are `.byte` strings inside
+            # `combat_resolve.s`, which is bank 5 -- and bank 5 is at its
+            # ratified ceiling. `put_label` takes a pointer and reads through
+            # `ptr`, and bank 6 is mapped into window B for the whole battle,
+            # so a pointer into $A000+ is an ordinary read. Ten bytes of bank
+            # 5 saved for nothing but moving the literal.
+            L.append(".global bt_bit, bt_round_bits, bt_msg_reso")
+            L.append("bt_msg_reso:")
+            L.append('        .byte "RESONANCE", 0')
             L.append("bt_mark_tile:")
             L += byte_rows([
                 icon_base + icon_names.index(f"mark_{el}")

@@ -28,27 +28,47 @@ element, and it disappears the moment it is consumed or expires.
 
 ---
 
-## What to look for, in order
+## START HERE — the encounter where Resonance works
 
-### 1. A deliberate party combination
+**Enter a battle, then from the command menu hold `B` and press `SELECT`
+twice, to reach THE WARDEN.** Do the first walkthrough there. One press reaches
+MIXED, which also works; **FOUR HARES, the encounter you land in first, is the
+one place a mark cannot be made to stick**, and §1 explains why so you do not
+have to find out by trying.
 
-**This is the thing to try first, and it needs the right encounter.**
+Two notes on the gesture, both worth having before you use it:
 
-* Enter a battle and press **`B` held + `A`** to cycle to a formation with a
-  creature that survives a spell — **THE WARDEN** or **MIXED**. On **FOUR
-  HARES** the hares have 18 HP and FLAME does about 56, so the hare that would
-  carry the mark dies to the spell that applies it. That is the mechanic
-  behaving correctly and it is why the first formation is the wrong place to
-  look.
-* With **SABLE** or **WREN**, cast **FLAME** at the creature. A **fire sigil**
-  should appear above it. It will not appear every time — the chance is about
-  41% for these characters, and a miss applies nothing at all.
-* Then, with **CELESTINA** or **BRIAR** — a *different* character — use
-  **LUNGE** on the same creature. The sigil should **vanish** and the damage
-  should be about **half again** what LUNGE normally does.
+* **`SELECT` alone cycles the ENVIRONMENT** (meadow / cavern) and leaves the
+  creatures alone. It is `B` **held** plus `SELECT` that changes the formation.
+* **Use it from the command menu, not while choosing a target.** During
+  targeting, `SELECT` is the single/all-target toggle.
+
+### The walkthrough, at THE WARDEN
+
+1. With **SABLE** or **WREN**, cast **FLAME** at the Warden. A **fire sigil**
+   should appear above it. It will not appear every time — the chance is about
+   41% for these characters, and a miss applies nothing at all, so repeat the
+   spell until a sigil appears.
+2. Then, with **CELESTINA** or **BRIAR** — a **different** character — use
+   **LUNGE** on the Warden. Three things should happen together: the sigil
+   **vanishes**, the message line reads **`RESONANCE`** followed by the damage
+   figure, and that figure is about **half again** what LUNGE normally does.
 
 **A character cannot react to its own mark.** CELESTINA carries both FLAME and
-LUNGE; using both herself will not produce a reaction, by design.
+LUNGE; using both herself will not produce a reaction, by design — the mechanic
+is a combination between characters.
+
+---
+
+## What to look for, in order
+
+### 1. Why FOUR HARES is not the place to start
+
+A hare has **18 HP** and FLAME does about **56**, so the hare that would carry
+the mark **dies to the spell that applies it** — and a defeated combatant
+carries no mark. That is the mechanic behaving correctly, and FOUR HARES is
+retained unchanged as the ordinary low-level encounter it was. It simply cannot
+demonstrate Resonance, which is why the walkthrough above starts elsewhere.
 
 ### 2. The mark's lifetime
 
@@ -70,6 +90,8 @@ judged too harsh for the first encounter.
 
 ### 4. What should NOT happen
 
+* The message line should never say `RESONANCE` for an ordinary hit, and never
+  keep saying it into the next action.
 * A sigil should never appear on a character or creature an attack **missed**.
 * A sigil should never be left behind after the creature carrying it is
   defeated.
@@ -84,19 +106,14 @@ judged too harsh for the first encounter.
 
 1. **Victory and defeat are still not processed.** A wiped party idles; leave
    and re-enter the battle.
-2. **No message says "Resonance".** The feedback is visual — the sigil
-   appearing, persisting and vanishing, with a larger damage figure. A dedicated
-   outcome message was priced and not taken, because both code banks are at
-   their authorised ceilings; §9 of `docs/milestones/M2F6_QUALIFICATION.md`
-   states the cost.
-3. **The sigil artwork is placeholder.** Three shapes — fire, ice, dark — drawn
+2. **The sigil artwork is placeholder.** Three shapes — fire, ice, dark — drawn
    to be distinct in silhouette rather than finished. Artistic approval has not
    been sought.
 4. **A party member cannot consume a mark on another party member**, and an
    enemy cannot consume one on another enemy. A mark lands on the side the
    applier attacks and a reaction needs that combatant hit, so each side
    resonates with itself. This is structural, not a gap in the content.
-5. **Ice marks are reachable but their reactor is not in the shipped party.**
+4. **Ice marks are reachable but their reactor is not in the shipped party.**
    FROST applies an ice mark and FLURRY reacts to it; FLURRY is on no
    character's authored list in the Celestina roster.
 
