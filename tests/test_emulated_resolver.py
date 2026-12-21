@@ -326,8 +326,14 @@ class EmulatedResolverLifecycle(_Resolver):
         for _i in range(4, CB_MAX):
             if s.u8("cb_flags", _i) & LIVE:
                 self.set_hp(s, _i, 9999)
-        for _ in range(3):
-            s.chord(support.BUTTON_DOWN)
+        # **THREE DOWN PRESSES STOPPED REACHING DEFEND AT 026-G-R1.** The
+        # command column is COMPACTED -- a character with no skills is not
+        # offered SKILL, so DEFEND sits at row 2 and the third press lands on
+        # ITEM. The cursor is walked by IDENTITY now, which is what the
+        # assertion below was always really about.
+        self.assertTrue(
+            support.battle_move_to_command(s, BT_CMD_DEFEND),
+            "the acting character is not offered DEFEND")
         self.assertEqual(s.u8("bt_cmd"), BT_CMD_DEFEND,
                          "the cursor did not reach DEFEND")
         s.chord(support.BUTTON_A)
@@ -590,8 +596,14 @@ class EmulatedResolverPresentation(_Resolver):
         build where nothing moves at all.
         """
         s = self.battle()
-        for _ in range(3):
-            s.chord(support.BUTTON_DOWN)
+        # **THREE DOWN PRESSES STOPPED REACHING DEFEND AT 026-G-R1.** The
+        # command column is COMPACTED -- a character with no skills is not
+        # offered SKILL, so DEFEND sits at row 2 and the third press lands on
+        # ITEM. The cursor is walked by IDENTITY now, which is what the
+        # assertion below was always really about.
+        self.assertTrue(
+            support.battle_move_to_command(s, BT_CMD_DEFEND),
+            "the acting character is not offered DEFEND")
         self.assertEqual(s.u8("bt_cmd"), BT_CMD_DEFEND,
                          "the cursor did not reach DEFEND")
         s.chord(support.BUTTON_A)
