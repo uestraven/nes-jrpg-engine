@@ -801,6 +801,10 @@ BT_CMD_COUNT = 6
 #: 026-G-R1: the absent-command sentinel, mirroring `world.inc`. A compacted
 #: menu has rows below its last command, and a character can lack a category.
 BT_CMD_NONE = 0xFF
+#: 027: the terminal outcomes in `cb_outcome`, mirroring `world.inc`.
+CB_OUT = {"NONE": 0, "VICTORY": 1, "DEFEAT": 2, "ESCAPE": 3}
+#: 027-D: the persistent status bits exported into `pty_status`.
+PTY_ST_POISON, PTY_ST_BLIND = 0x01, 0x02
 #: **BPI-001-R1 §1: 48 FRAMES OF DURATION, 32 PIXELS OF REACH, DECOUPLED.**
 #: They were one number -- the displacement was the triangle phase shifted
 #: left once, so the reach was twice the half-duration and raising the
@@ -1267,6 +1271,69 @@ def battle_menu_rows(s, width=BT_MENU_FIELD):
     return ["".join(wtext_decode(s.nt_byte(BT_MENU_COL + c, BT_UI_ROW + 1 + r))
                     for c in range(width)).rstrip()
             for r in range(BT_CMD_COUNT)]
+
+
+def enemy_experience(gen=None):
+    """027-D -> the authored victory reward per enemy definition."""
+    return _gen_bytes(_gen_file(gen), "bt_edef_xp")
+
+
+def formation_noflee(gen=None):
+    """027-B -> per formation, non-zero when escaping it is refused."""
+    return _gen_bytes(_gen_file(gen), "bt_form_noflee")
+
+
+def battle_drive_to_victory(s, limit=24):
+    """Drive the battle to a natural victory, authentically answering turns.
+
+    **THE ENEMIES ARE REDUCED TO ONE HP, NOT KILLED.** Injecting `cb_flags`
+    directly would defeat them OUTSIDE an action, and `cb_terminal` runs from
+    `do_retire` -- so nothing would retire, nothing would evaluate, and the
+    test would report a working engine as broken. Measured: with every enemy
+    dead by injection the next A press reads `NO TARGET`, because there is no
+    legal target left to confirm. One HP each lets an ordinary ATTACK finish
+    one per action, through the whole committed-action path.
+
+    -> the set of message lines rendered along the way.
+    """
+    seen = set()
+    for _ in range(limit):
+        s.wait_for_a_turn(limit=300)
+        if s.u8("cb_outcome"):
+            break
+        for i in range(CB_ENEMY_BASE, CB_MAX):
+            if s.u8("cb_flags", i) & CB_F_LIVE:
+                s.nes.cpu_write(s.addr("cb_hp_lo") + i, 1)
+                s.nes.cpu_write(s.addr("cb_hp_hi") + i, 0)
+        battle_answer_with_attack(s)
+        for _ in range(260):
+            s.nes.run_frames(1)
+            m = battle_message_line(s)
+            if m:
+                seen.add(m)
+            if s.u8("cb_outcome"):
+                break
+            if s.u8("act_stage") == 0 and s.u8("bt_timer") == 0:
+                break
+        if s.u8("cb_outcome"):
+            # **IT RETURNS INSIDE THE READING HOLD, AND THAT IS NOT A
+            # CONVENIENCE.** The concluded scene leaves by itself and
+            # `load_scene` RECLAIMS the overlay -- the combat model, the
+            # reward and `cb_flags` all become attribute data. Measured: the
+            # reward read 16 inside the hold and 0 a hundred and twenty frames
+            # later, which looked like a second evaluation zeroing it. Any
+            # caller that wants to read combat state must do so HERE.
+            #
+            # `cb_conclude` re-arms `bt_timer`, so there is a full hold to
+            # work in; a few frames are run first because `put_label` QUEUES
+            # its write and the line appears a frame or two later.
+            for _ in range(8):
+                s.nes.run_frames(1)
+                m = battle_message_line(s)
+                if m:
+                    seen.add(m)
+            break
+    return seen
 
 
 def command_tables(gen=None):

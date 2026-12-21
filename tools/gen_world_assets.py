@@ -3939,6 +3939,13 @@ def validate_battle(b: dict, root: pathlib.Path) -> dict:
         if len(fname) > BT_NAME_MAX:
             raise AssetError(f"{where}: formation name {fname!r} is longer "
                              f"than {BT_NAME_MAX}")
+        # 027-B: the escape restriction is a BOOLEAN and a typo must not
+        # read as false. A misspelt key would silently make a designated
+        # encounter escapable, which is the quietest kind of content defect.
+        esc = f.get("no_escape", False)
+        if not isinstance(esc, bool):
+            raise AssetError(f"{where}: formation {fname!r} has no_escape "
+                             f"{esc!r}; it is true or false")
         members = f.get("members")
         if not isinstance(members, list) or not members:
             raise AssetError(f"{where}: formation {fname!r} has no members")
@@ -4713,6 +4720,16 @@ def emit_battle_inc(b: dict) -> str:
         # whole battle -- so the literal costs bank 6 rather than a bank that
         # has nothing left. VICTORY carries the experience figure after it,
         # which is why it is a LABEL and the others are whole lines.
+        # ---- 027-B: the per-formation escape restriction -----------------
+        # **RESOURCE-DEFINED, which is what the delegation requires**: whether
+        # an encounter can be fled is authored content, not a runtime rule. One
+        # byte per formation, non-zero meaning the escape is refused -- read by
+        # `cb_escape` before any draw is taken, so a forbidden escape costs no
+        # RNG call and the accounting stays exact.
+        L.append(".global bt_form_noflee")
+        L.append("bt_form_noflee:")
+        L.append("        .byte " + ", ".join(
+            "1" if f.get("no_escape") else "0" for f in b["formations"]))
         L.append(".global bt_msg_victory, bt_msg_defeat")
         L.append(".global bt_msg_escaped, bt_msg_no_escape")
         L.append("bt_msg_victory:")

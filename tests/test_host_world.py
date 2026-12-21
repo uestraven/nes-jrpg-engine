@@ -10106,7 +10106,11 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: arm. What remains in bank 4 is the character resolution, the two table
     #: indexes, the label path, the blank guard, the cursor-mark comparison,
     #: the two cursor arms and the clamp.
-    BANK04_CEILING = 4056
+    #: **RAISED BY HEADQUARTERS FOR 027 (M2-F.7)**, from 4,056 to 4,129, on
+    #: 027-A's measured consolidated request. The FLEE request publication,
+    #: the defeated-enemy removal with `bt_enemy_dead`, and the
+    #: outcome-driven exit.
+    BANK04_CEILING = 4129
 
     #: **THE RATIFIED BANK 5 AND BANK 6 CEILINGS, ASSERTED FOR THE FIRST TIME
     #: HERE.** Bank 5 had only a figure in the record -- which is how it came to
@@ -10121,7 +10125,13 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: +404: 392 bytes of `combat_reso.s` plus 12 of call site. The TUNABLE
     #: reaction bonus was approved, so `reso_bonus` is the 93-byte
     #: sixteenths variant and not the 46-byte shift-only one.
-    BANK05_CEILING = 5363
+    #: **RAISED BY HEADQUARTERS FOR 027 (M2-F.7)**, from 5,363 to 5,843, on
+    #: 027-A's measured request: outcome detection, the escape formula and its
+    #: draw, the reward calculation, the persistent write-back and the
+    #: terminal announcement. The implementation came in at 5,841 -- two under
+    #: -- after the escape restriction arrived late and twenty-three bytes
+    #: were recovered rather than the request reopened.
+    BANK05_CEILING = 5843
     BTRES_CEILING = 4100
 
     @classmethod

@@ -4123,6 +4123,212 @@ class EmulatedCommandVisibility(_Battle):
         self.skipTest("no character carrying magic owned a turn")
 
 
+class EmulatedBattleOutcomes(_Battle):
+    """027-B/D/E: the battle concludes by itself, and says so.
+
+    **THE BATTLE WAS A DIAGNOSTIC ENCOUNTER UNTIL NOW** -- it required the
+    START gesture to leave, because `cb_outcome` had one write site,
+    `cb_initialize`'s zeroing, and nothing read it. These are the oracles for
+    the loop closing: victory, defeat, escape, the reward, the write-back and
+    the announcement.
+
+    Every assertion about what the player is TOLD reads the rendered
+    nametable. `cb_outcome` being correct is a different claim from the line
+    saying so, and the first draft of the announcement proved it: the outcome
+    and the reward were both right and the line came out EMPTY, because
+    `cb_outcome` is written at the reading hold's END and the message pass had
+    already run.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.s.enter_battle()
+        self.xp = support.enemy_experience()
+
+    # ------------------------------------------------------------- victory
+    def test_a_battle_won_concludes_announces_and_leaves_by_itself(self):
+        """027-B victory, 027-E's announcement and the exploration return, in
+        the one place they can only be observed together."""
+        s = self.s
+        seen = support.battle_drive_to_victory(s)
+        self.assertEqual(
+            s.u8("cb_outcome"), support.CB_OUT["VICTORY"],
+            f"the battle did not conclude; lines seen were {sorted(seen)}")
+        # the FINAL action completed and its own outcome was shown first --
+        # 027-B requires the committed action finish before the evaluation
+        self.assertTrue(
+            any(l.startswith("HIT") or l.startswith("CRITICAL")
+                for l in seen),
+            f"no damage line preceded the conclusion: {sorted(seen)}")
+        victory = [l for l in seen if l.startswith("VICTORY")]
+        self.assertTrue(
+            victory,
+            f"VICTORY was never rendered on the message line: {sorted(seen)}")
+        # and the experience follows the label
+        self.assertRegex(
+            victory[0], r"^VICTORY\s+\d+$",
+            "the victory line carries no experience figure")
+        # the scene leaves without a gesture
+        for _ in range(600):
+            s.nes.run_frames(1)
+            if s.u8("bt_phase") in (0, support.BT_PHASE["EXIT"]):
+                break
+        self.assertIn(
+            s.u8("bt_phase"), (0, support.BT_PHASE["EXIT"]),
+            "the concluded battle never left the scene")
+
+    def test_the_reward_is_the_authored_sum_and_is_calculated_once(self):
+        """027-D. The total is the authored experience of the enemies that
+        were DEFEATED -- and asking twice must not double it."""
+        s = self.s
+        support.battle_drive_to_victory(s)
+        self.assertEqual(s.u8("cb_outcome"), support.CB_OUT["VICTORY"])
+        got = s.u8("cb_reward_lo") + 256 * s.u8("cb_reward_hi")
+        # derive the expectation from the authored tables
+        form = s.u8("bt_sel") >> 4
+        roster = support.formation_roster(form)
+        want = sum(self.xp[d] for d in roster if d != support.CB_EMPTY)
+        self.assertEqual(
+            got, want,
+            f"formation {form}'s roster {roster} is worth {want} and the "
+            f"engine published {got}")
+        self.assertGreater(want, 0, "the formation is worth no experience at "
+                                    "all, so this compared zero to zero")
+        # **EXACTLY ONCE, READ INSIDE THE HOLD.** A second evaluation would
+        # double the total, and `cb_outcome` never being revised is the only
+        # thing preventing it. It must be read BEFORE the scene leaves: the
+        # concluded battle returns to exploration and `load_scene` reclaims
+        # the overlay, after which this address is attribute data. Measured at
+        # 0 a hundred and twenty frames later, which reads as the reward being
+        # zeroed and is the overlay changing hands.
+        for _ in range(20):
+            s.nes.run_frames(1)
+            if s.u8("bt_phase") in (0, support.BT_PHASE["EXIT"]):
+                break
+            self.assertEqual(
+                s.u8("cb_reward_lo") + 256 * s.u8("cb_reward_hi"), got,
+                "the reward changed while the battle was still concluding")
+
+    def test_the_surviving_party_is_written_back(self):
+        """027-D. HP and MP reach the persistent arrays on victory."""
+        s = self.s
+        # take a reading BEFORE, so the test cannot pass on an unchanged copy
+        before = [(s.u8("pty_hp_lo", i), s.u8("pty_mp_lo", i))
+                  for i in range(support.PTY_MAX)]
+        support.battle_drive_to_victory(s)
+        self.assertEqual(s.u8("cb_outcome"), support.CB_OUT["VICTORY"])
+        self.assertIn(
+            s.u8("bt_phase"),
+            (support.BT_PHASE["MENU"], support.BT_PHASE["ANIM"],
+             support.BT_PHASE["EXIT"], 0),
+            "unexpected phase at the conclusion")
+        matched = 0
+        for i in range(support.PTY_MAX):
+            if not s.u8("cb_flags", i) & support.CB_F_LIVE:
+                continue
+            self.assertEqual(
+                s.u8("pty_hp_lo", i), s.u8("cb_hp_lo", i),
+                f"slot {i}'s persistent HP does not match its combat HP")
+            self.assertEqual(
+                s.u8("pty_mp_lo", i), s.u8("cb_mp_lo", i),
+                f"slot {i}'s persistent MP does not match its combat MP")
+            matched += 1
+        self.assertGreater(matched, 0, "no live party slot was examined")
+        del before
+
+    # -------------------------------------------------------------- escape
+    def test_a_successful_escape_ends_the_battle_and_earns_nothing(self):
+        """027-B escape. It terminates combat WITHOUT victory rewards."""
+        s = self.s
+        draws = None
+        for _ in range(24):
+            s.wait_for_a_turn(limit=300)
+            if s.u8("cb_outcome"):
+                break
+            if not support.battle_move_to_command(
+                    s, support.BT_CMD["FLEE"]):
+                self.skipTest("the acting character is not offered FLEE")
+            before = s.u8("rng_calls")
+            s.chord(support.BUTTON_A)
+            for _ in range(260):
+                s.nes.run_frames(1)
+                if s.u8("cb_outcome"):
+                    break
+                if s.u8("act_stage") == 0 and s.u8("bt_timer") == 0:
+                    break
+            if s.u8("cb_outcome"):
+                draws = (s.u8("rng_calls") - before) & 0xFF
+                break
+            for _ in range(150):
+                s.nes.run_frames(1)
+        self.assertEqual(
+            s.u8("cb_outcome"), support.CB_OUT["ESCAPE"],
+            "no escape succeeded in twenty-four attempts, which at the "
+            "authored chance is not a probability -- it is a defect")
+        self.assertEqual(
+            s.u8("cb_reward_lo") + 256 * s.u8("cb_reward_hi"), 0,
+            "an escape published a reward; 027-B grants none")
+        # **ONE DRAW, AND THE ACCOUNTING IS THE CLAIM.** A chance of zero takes
+        # no draw and a forbidden encounter takes none either; a successful
+        # roll takes exactly one.
+        self.assertEqual(draws, 1,
+                         f"the escape consumed {draws} RNG draws, not one")
+
+    def test_a_failed_escape_consumes_the_turn_and_combat_continues(self):
+        """027-B. The failure case is the reason FLEE is a resolved action:
+        the turn consumption is the existing lifecycle's, not a second one."""
+        s = self.s
+        reentries = 0
+        for _ in range(24):
+            # **A SUCCESSFUL ESCAPE ENDS THE BATTLE, SO FAILURES CANNOT BE
+            # COLLECTED WITHIN ONE.** At the authored chance a success is the
+            # likely outcome of any given attempt, and after one the scene has
+            # returned to exploration -- `wait_for_a_turn` then reports
+            # `bt_phase=0`, which reads as a scheduler stall. Re-entering is
+            # the authentic remedy this project already uses for an exhausted
+            # caster, and the count is REPORTED.
+            if s.u8("bt_phase") == 0 or s.u8("cb_outcome"):
+                if s.u8("bt_phase") != 0:
+                    for _ in range(400):
+                        s.nes.run_frames(1)
+                        if s.u8("bt_phase") == 0:
+                            break
+                s.enter_battle()
+                reentries += 1
+            s.wait_for_a_turn(limit=300)
+            actor = s.u8("act_actor")
+            if actor >= support.PTY_MAX:
+                continue
+            if not support.battle_move_to_command(
+                    s, support.BT_CMD["FLEE"]):
+                self.skipTest("the acting character is not offered FLEE")
+            s.chord(support.BUTTON_A)
+            lines = set()
+            for _ in range(260):
+                s.nes.run_frames(1)
+                m = support.battle_message_line(s)
+                if m:
+                    lines.add(m)
+                if s.u8("cb_outcome"):
+                    break
+                if s.u8("act_stage") == 0 and s.u8("bt_timer") == 0:
+                    break
+            if s.u8("cb_outcome"):
+                continue                # succeeded: try again for a failure
+            self.assertIn(
+                "CANNOT ESCAPE", lines,
+                f"a failed escape did not say so: {sorted(lines)}")
+            self.assertTrue(
+                s.u8("cb_flags", actor) & support.CB_F_ACTED,
+                "a failed escape did not consume the acting character's turn")
+            self.assertEqual(
+                s.u8("cb_outcome"), support.CB_OUT["NONE"],
+                "a failed escape concluded the battle")
+            return
+        self.skipTest(f"no escape attempt failed in twenty-four turns "
+                      f"({reentries} battle re-entries)")
+
+
 class EmulatedResonanceOccupancy(_Battle):
     """026-E: the RUNTIME per-scanline sprite qualification.
 

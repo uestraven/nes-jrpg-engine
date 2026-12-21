@@ -218,6 +218,15 @@ slot:
         sta cb_round                ; round 0; mark expiry reads it modulo 4
         sta cb_turn
         sta cb_outcome              ; "none", and nothing has concluded
+        ; ---- 027-D: AND THE PUBLISHED REWARD, WITH THE SCENE SCALARS ----
+        ; **A STALE REWARD WOULD BE PUBLISHED BY THE NEXT BATTLE.** The figure
+        ; is only written on victory, so a battle that ends any other way would
+        ; carry the previous one's total -- and the overlay persists within a
+        ; battle, so entering a second one without this reads the first one's
+        ; reward as its own. The `bt_ehit` lesson applied before it cost
+        ; anything.
+        sta cb_reward_lo
+        sta cb_reward_hi
 
         ; ---- the fourteen action singletons ----
         ; Zero for everything that counts or accumulates; CB_EMPTY for the two

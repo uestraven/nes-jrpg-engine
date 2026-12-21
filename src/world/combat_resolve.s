@@ -39,7 +39,7 @@
 
         .import cb_entry, complete_turn, schedulable, both_sides_live
         .import participates
-        .import bt_form_edef, bt_edef_xp
+        .import bt_form_edef, bt_edef_xp, bt_form_noflee
         .import bt_msg_victory, bt_msg_defeat
         .import bt_msg_escaped, bt_msg_no_escape
         .import party_put
@@ -208,8 +208,14 @@ idx_ok:
         ; `cb_terminal`, because escape is not a liveness condition: both sides
         ; are still standing, which is the entire point of fleeing.
 k_flee:
+        ; **`commit` RETURNS NO SUCCESS CARRY AND TESTING ONE SENT EVERY
+        ; ESCAPE TO `reject`.** It ends on `and #<~AF_PER_ENTRY`, so the carry
+        ; it leaves is whatever that AND produced -- meaningless to a caller.
+        ; `k_defend` does not test it either, and the first draft of this arm
+        ; did: the symptom was `NO TARGET` on the message line with ZERO RNG
+        ; draws, which reads as a targeting defect rather than as a carry that
+        ; was never defined. Same class as `bt_cmd_block`'s shared exit.
         jsr commit
-        bcc rej
         jsr cb_escape
         bcc flee_done           ; refused: the turn is spent, combat continues
         lda #CB_OUT_ESCAPE
@@ -1315,6 +1321,26 @@ enemy:
 
 
 ; ===========================================================================
+; cb_form_index -- 027-B. -> A = the selected formation index, Y = the same.
+;
+; **THE THIRD COPY OF THIS SHIFT CHAIN IS WHY IT EXISTS.** `init_enemies` had
+; it, `cb_reward` wrote it again and `cb_escape` was about to make three -- the
+; shape that cost this project the palette oracle, `tile_path`, `bench_labels`
+; and the exhaustive sampler. `bt_sel`'s high nibble is the formation and its
+; low nibble the environment; nothing else may decode it.
+; ===========================================================================
+        .export cb_form_index
+.proc cb_form_index
+        lda bt_sel
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        tay
+        rts
+.endproc
+
+; ===========================================================================
 ; cb_conclude -- 027-B/027-D. A = the terminal outcome. Writes `cb_outcome`,
 ;                exports the persistent party state and, on victory, publishes
 ;                the reward.
@@ -1340,8 +1366,49 @@ enemy:
         jsr cb_export_party
         lda cb_outcome
         cmp #CB_OUT_VICTORY
-        bne done                    ; an escape earns nothing -- 027-B
-        jmp cb_reward
+        bne announce                ; an escape earns nothing -- 027-B
+        jsr cb_reward
+announce:
+        ; ---- 027-E: THE OUTCOME ANNOUNCES ITSELF, AND RE-ARMS THE HOLD ----
+        ; **IT CANNOT BE PUBLISHED FROM `cb_outcome_msg`.** That runs when
+        ; playback releases and again at the hold's midpoint; `cb_outcome` is
+        ; written HERE, in `do_retire`, which condition 6 gates on `bt_timer`
+        ; reaching zero -- so every frame the message pass can see still reads
+        ; zero. The first draft put an arm there and the line came out EMPTY
+        ; with the outcome and the reward both perfectly correct.
+        ;
+        ; Re-arming `bt_timer` gives the player a full reading hold for the
+        ; final line, and it is also what holds the scene open: the exit in
+        ; `cb_diag_request` waits for the hold to expire.
+        ;
+        ; Bank 5 writing `bt_timer` extends the approved G1-G5 deviation that
+        ; already gives it the outcome message line. It is the same byte the
+        ; line's own lifetime is measured in.
+        jsr clear_msg_line
+        lda cb_outcome
+        cmp #CB_OUT_VICTORY
+        beq a_victory
+        cmp #CB_OUT_DEFEAT
+        beq a_defeat
+        lda #<bt_msg_escaped
+        ldx #>bt_msg_escaped
+        bne a_put               ; always: a bank-6 pointer's high byte is >= $A0
+a_defeat:
+        lda #<bt_msg_defeat
+        ldx #>bt_msg_defeat
+a_put:  jsr put_label
+        jmp held
+a_victory:
+        lda #<bt_msg_victory
+        ldx #>bt_msg_victory
+        jsr put_label
+        lda cb_reward_lo            ; the experience follows the label
+        sta act_dmg_lo
+        lda cb_reward_hi
+        sta act_dmg_hi
+        jsr put_number
+held:   lda #BT_READ_FRAMES
+        sta bt_timer
 done:   rts
 .endproc
 
@@ -1362,21 +1429,22 @@ done:   rts
 ; ===========================================================================
         .export cb_status_export
 .proc cb_status_export
-        lda #0
-        sta cmb_a + 3
+        ; The accumulator is Y rather than a scratch byte: nothing here calls
+        ; anything, so Y is free, and it saves twelve bytes of a bank with
+        ; none -- which is the whole reason to notice.
+        ldy #0
         lda cb_st_pois_sil, x
         and #$0F
         beq no_poison
-        lda #PTY_ST_POISON
-        sta cmb_a + 3
+        ldy #PTY_ST_POISON
 no_poison:
         lda cb_st_blind, x
         and #$0F
         beq done
-        lda cmb_a + 3
+        tya
         ora #PTY_ST_BLIND
-        sta cmb_a + 3
-done:   lda cmb_a + 3
+        tay
+done:   tya
         rts
 .endproc
 
@@ -1467,11 +1535,7 @@ slot:   stx cmb_a + 2
         ; the definition this slot was built from: the formation's block,
         ; stride BT_FORM_EDEF_STRIDE, plus the enemy ordinal -- the same
         ; arithmetic `init_enemies` uses and for the same reason.
-        lda bt_sel
-        lsr a
-        lsr a
-        lsr a
-        lsr a                       ; the formation index
+        jsr cb_form_index
         asl a
         asl a                       ; * BT_FORM_EDEF_STRIDE
         clc
@@ -1522,6 +1586,14 @@ next:   ldx cmb_a + 2
 ; ===========================================================================
         .export cb_escape
 .proc cb_escape
+        ; ---- 027-B: A DESIGNATED ENCOUNTER REFUSES OUTRIGHT ----
+        ; Tested BEFORE the scan and before the draw, so a forbidden escape
+        ; consumes no RNG call and the accounting stays exact -- the same
+        ; discipline `reso_mark`'s zero-chance arm follows.
+        jsr cb_form_index
+        lda bt_form_noflee, y
+        bne refuse
+
         ; ---- AGI_e: the fastest LIVING enemy ----
         lda #0
         sta cmb_a + 0
@@ -1552,14 +1624,16 @@ f_next: dex
         adc #50
         jmp luck
 slower:
-        eor #$FF                ; the magnitude of a negative difference
+        ; **ADDING THE NEGATIVE DIRECTLY, AND THE CARRY IS THE TEST.** Two's
+        ; complement makes `A + 50` the right answer whenever it does not go
+        ; below zero, and for a NEGATIVE addend the carry is set in exactly
+        ; that case -- so no magnitude, no negate and no scratch byte. It
+        ; needs the sign test above to stay: a POSITIVE addend also leaves the
+        ; carry clear, and reading that as an underflow would floor a fast
+        ; character's chance instead of raising it.
         clc
-        adc #1
-        sta cmb_a + 1
-        lda #50
-        sec
-        sbc cmb_a + 1
-        bcs luck                ; still at or above zero
+        adc #50
+        bcs luck                ; the sum stayed at or above zero
         lda #0                  ; below it: the clamp lifts this to the floor
 luck:
         sta cmb_a + 1
@@ -1619,7 +1693,7 @@ count:  jsr participates
 next:   inx
         cpx cmb_a + 4
         bne count
-        cpy #0
+        tya                         ; sets Z, and returns the count
         rts
 .endproc
 
@@ -1627,7 +1701,11 @@ next:   inx
 ; cb_terminal -- 027-B. Evaluate the battle's terminal outcome, ONCE, after a
 ;                complete committed action including every secondary effect.
 ;
-; Writes `cb_outcome` and returns with it in A. Clobbers X and Y.
+; Writes `cb_outcome` when the battle has ended. **A IS NOT MEANINGFUL ON
+; RETURN** -- it carries the outcome only on the path that wrote one, and a
+; surviving-count on the path that did not. No caller reads it; promising a
+; value nothing consumes cost three bytes of a bank with none.
+; Clobbers A, X and Y.
 ;
 ; **IT IS CALLED FROM `do_retire` AND NOWHERE ELSE, AND THAT IS THE "ONCE".**
 ; Retirement is the single event that ends every action, armed or not -- the
@@ -1660,12 +1738,10 @@ next:   inx
 enemies:
         ldx #CB_ENEMY_BASE
         jsr cb_side_alive
-        bne none                    ; both sides still stand: continue
+        bne done                    ; both sides still stand: continue
         lda #CB_OUT_VICTORY
 store:  jmp cb_conclude
 done:   rts
-none:   lda #CB_OUT_NONE
-        rts
 .endproc
 
 ; ===========================================================================
@@ -1751,45 +1827,17 @@ front:
         sta act_flags
         jsr clear_msg_line
         ; ---- choose the label from state the pipeline already wrote ----
-        ; ---- 027-E: A TERMINAL OUTCOME OUTRANKS THE ACTION'S OWN LINE ----
-        ; **TESTED FIRST, BECAUSE IT IS THE LAST THING THE PLAYER READS.** The
-        ; action that concluded the battle has a perfectly good outcome line of
-        ; its own -- `HIT 47`, or `RESONANCE 14` -- and showing that instead of
-        ; VICTORY would end the fight with no statement that it had ended. The
-        ; damage figure is not lost: it was on screen for the hit that produced
-        ; it, and this replaces only the final line.
-        lda cb_outcome
-        beq no_outcome
-        cmp #CB_OUT_VICTORY
-        beq m_victory
-        cmp #CB_OUT_DEFEAT
-        beq m_defeat
-        ; ESCAPE, and whether it succeeded is `cb_outcome` itself: a FAILED
-        ; escape never wrote one, so it falls through to the action's line --
-        ; which is why `CANNOT ESCAPE` is published from the FLEE kind below
-        ; rather than from here.
-        lda #<bt_msg_escaped
-        ldx #>bt_msg_escaped
-        jmp put_label
-m_victory:
-        lda #<bt_msg_victory
-        ldx #>bt_msg_victory
-        jsr put_label
-        ; the experience follows the label, as the damage figure does
-        lda cb_reward_lo
-        sta act_dmg_lo
-        lda cb_reward_hi
-        sta act_dmg_hi
-        jmp put_number
-m_defeat:
-        lda #<bt_msg_defeat
-        ldx #>bt_msg_defeat
-        jmp put_label
-no_outcome:
+        ; ---- 027-E: A FAILED ESCAPE SAYS SO ----
+        ; A FLEE that published no outcome is a failed escape. The SUCCESSFUL
+        ; one is announced by `cb_conclude` instead, and the reason is the
+        ; ordering: `cb_outcome` is written in `do_retire`, which runs at the
+        ; END of the reading hold -- after this routine has already published.
+        ; An arm here would test a byte that is still zero on every frame it
+        ; can see, which is exactly what the first draft did: VICTORY never
+        ; appeared and the line read empty.
         lda act_kind
         cmp #BT_CMD_FLEE
         bne not_flee
-        ; a FLEE that published no outcome is a FAILED escape
         lda #<bt_msg_no_escape
         ldx #>bt_msg_no_escape
         jmp put_label
