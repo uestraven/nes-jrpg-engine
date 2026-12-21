@@ -83,7 +83,13 @@ CHR image is the same size and **11 tile indices and 176 bytes remain**.
 
 ### 3a. The engine emulator qualification
 
-Recorded in §10 with the run's own figures.
+**54 items, 3,658 checks, 0 items failed**, including the 109,000-frame stress
+run. The figures equal M2-F.5's exactly -- and **that is why the attribution
+was checked rather than assumed**: M2-F.5's closure found an engine Mesen
+summary whose figures were identical to a current run's and which predated the
+ROM, so only the timestamp and the hash distinguished a result from a plausible
+one. Every world item in `evidence/m2f6-resonance/mesen/` records
+`rom_sha256 = f2b870f78e854d11a055378a...`, which is this build.
 
 ---
 
@@ -266,6 +272,25 @@ rather than relaxed.
 
 ---
 
+## 8a. The acceptance matrix
+
+026 §12's mandatory categories, each against the evidence that covers it.
+
+| Category | Evidence | Verdict |
+|---|---|---|
+| **Mark lifecycle** | `measure_resonance.py` A (entry sentinel, authentic), B (application, authentic), D (expiry, instrumented); `EmulatedResonanceRules` expiry and wrap | PASS |
+| **Probability** | `HostResonanceAuthoring` bounds the authored base at 1..85 and the bonus at 1..15; the runtime caps BEFORE the group penalty; measured 10 enemy attempts / 4 landings against a computed 41% | PASS |
+| **Compatibility** | `test_a_combatant_cannot_react_to_its_own_mark` and `test_a_mark_from_another_combatant_does_react`, with `selftrigger` discriminating between them | PASS |
+| **Multi-hit** | R13 structural via `act_res_done` as a per-combatant bitmask; `repeateval` unreachable with a measured reason (§10.2) | PASS, with the reachability recorded |
+| **Group targeting** | R14 — each entry claims its own evaluation; the group penalty applied after the cap; `AF_ALL_TARGET` read in `reso_mark` | PASS |
+| **Secondary effects** | R15 — `act_sec_done` per recipient per entry; no producer exists, so the control is retired with the reason (§5a) | PASS, with the absence recorded |
+| **Enemy behaviour** | `measure_resonance.py` E (4 enemy-created marks over 13 rounds, authentic) and F (an enemy reaction, instrumented); `HostResonanceSharedSystem` holds the three content premises | PASS |
+| **Presentation** | the compile-time placement proof (peak 5 on scanline 53) and the independent runtime confirmation (peak 5, 32 sprites); `invisiblemark` discriminating | PASS |
+| **Performance** | mechanic 86.7 cycles mean per entry; presentation +1,442 cycles/frame at eight simultaneous marks; **0 missed deadlines, 0 queue refusals**; water margin 109 unchanged | PASS |
+| **Preservation** | both ROMs deterministic; banks 62 and 63 byte-identical; RAM, CHR and the overlay unchanged; 1,591 engine tests and 81 game tests with zero skips | PASS |
+
+---
+
 ## 9. Accepted limitations
 
 1. **No textual reaction feedback** — §6.3, priced at ~25 bytes of bank 5 and
@@ -294,12 +319,70 @@ rather than relaxed.
 
 ---
 
-## 10. The engine emulator qualification
+## 10. The control sweep, in full
 
-To be completed with the run's own figures.
+`python3 -I tools/run_resonance_controls.py`. **Twelve patches: seven
+discriminating, three unreachable with a measured reason, two retired with a
+reason.** Every patch on disk applies to the current sources --
+`HostNegativeControlAnchors` and `HostPythonDriverControlAnchors` check that
+from the GATE, which is the hour M2-D paid twice to learn.
+
+### 10.1 Discriminating -- seven
+
+| Control | Must-fail oracle | Result |
+|---|---|---|
+| `randomside` | `test_a_random_target_ability_strikes_the_opposing_side` | 1 of 1 failed; `EmulatedEnemyAction` (3) and `EmulatedEnemyRngAccounting` (2) passed |
+| `statusslot` | `test_a_probabilistic_status_lands_only_on_a_target_of_the_action` | 1 of 1 failed; `EmulatedEnemyTurnDiscipline` (3) passed |
+| `markonmiss` | `test_a_missed_action_applies_no_mark` | 1 of 1 failed; `EmulatedResonanceOccupancy` (2) and `test_a_miss_changes_no_hp` passed |
+| `selftrigger` | `test_a_combatant_cannot_react_to_its_own_mark` | failed; `test_a_mark_from_another_combatant_does_react` passed |
+| `expirywrap` | `test_the_expiry_age_is_correct_across_the_round_counter_wrap` | failed; **the ordinary expiry still passed**, which is what makes it a control about the WRAP rather than about expiry |
+| `reactiondraws` | `test_a_reaction_consumes_no_rng_draw` | 1 of 1 failed; the reaction oracle passed |
+| `invisiblemark` | `EmulatedResonanceOccupancy` **and** `test_an_injected_mark_renders_its_own_elements_sigil` | 2 of 2 and 1 of 1 failed, while **both state oracles passed** |
+
+**`invisiblemark` is the sharpest and `randomside` and `statusslot` are the
+most valuable.** The first withholds the sprite and leaves every byte of state
+correct; the other two restore defects that **shipped**, and under both of them
+every state oracle in the suite passes.
+
+### 10.2 Unreachable, with the reason measured -- three
+
+CLAUDE.md's rule is that a control which does not fire is a result about
+reachability **but only once the reason is measured**. These stay LIVE, not
+retired: the patch still applies, and the day the content makes the defect
+reachable the control starts discriminating. `HostResonanceControlReachability`
+holds the content fact each rests on and fails if it changes.
+
+| Control | Measured reason |
+|---|---|
+| `markonnegated` | **AF_NEGATED has exactly one producer** -- `do_entry`'s post-commit re-validation -- and nothing in the shipped content reaches it: each entry of a group action has a distinct target and poison floors at 1 HP. Dropping it from `do_apply`'s guard changes nothing observable |
+| `remarkafter` | **No authored ability both applies a mark and reacts to one.** The appliers are FLAME, BLAZE, FROST and DRAIN; the reactors are LUNGE, FLURRY, SPORE and DAZE; the intersection is empty. So re-raising the pending bit reaches `reso_mark`, which returns at `bt_abil_mbase == 0` |
+| `repeateval` | **Neither half of what a repeated evaluation needs exists.** The only multi-hit ability is FLURRY at three hits and it REACTS, so its first hit consumes the mark and the later two find nothing; and no multi-hit ability APPLIES, so there is no second roll to double |
+
+### 10.3 Retired, with the reason -- two
+
+See §5a.
+
+### 10.4 One must-fail key was wrong, and the sweep is what said so
+
+`markonmiss` listed `test_a_miss_changes_no_hp` as must-fail, reasoning that
+removing a structural guard removes everything the structure guaranteed. The
+sweep measured "no assertion failure", and the reason is that a **missed entry
+never computes a magnitude at all**, so `apply_hp` subtracts nothing however far
+down the path it gets. The key moved to the must-pass half, where it says
+something -- the mark guard and the HP guarantee are independent, and the patch
+removes only the first. **A must-fail key that names a test the defect cannot
+reach reports a correct implementation as an unproven control.**
 
 ---
 
-## 11. The control sweep
+## 11. Reproducing this qualification
 
-To be completed with the sweep's own figures.
+```
+make world && make world-validate                 # engine + determinism
+make test-parallel                                # 1,591 tests, zero skips
+make mesen-qualify EVIDENCE=evidence/m2f6-resonance/mesen
+python3 -I tools/measure_water_vblank.py          # 1,308 writes, 0 outside
+python3 -I tools/measure_resonance.py             # the six functional checks
+python3 -I tools/run_resonance_controls.py        # the twelve controls
+bash game/celestina-demo/build-game.sh qualify    # 81/81, 25 items, identical
+```

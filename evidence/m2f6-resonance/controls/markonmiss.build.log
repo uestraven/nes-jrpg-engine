@@ -1,11 +1,11 @@
 repository root : /local/home/paulcoh/workplace/jrpg-engine
-worktree path   : /tmp/resolver-ctl-markonmiss-9861
-revision        : HEAD -> 447ae97b8f275e36531638bc1d30b3dea5629506
-HEAD is now at 447ae97 docs(026-F): the integrated qualification record, the playtest package and the engine Mesen evidence
-verified        : /tmp/resolver-ctl-markonmiss-9861 is at 447ae97b8f275e36531638bc1d30b3dea5629506
+worktree path   : /tmp/resolver-ctl-markonmiss-17408
+revision        : HEAD -> e044236c3d28b0e5586b171d3f4a14884e4721f1
+HEAD is now at e044236 fix(026-F): markonmiss's key placement and the three reachability sentries
+verified        : /tmp/resolver-ctl-markonmiss-17408 is at e044236c3d28b0e5586b171d3f4a14884e4721f1
 applying patch  : /local/home/paulcoh/workplace/jrpg-engine/tools/break_reso_mark_on_miss.py
 negative control applied to src/world/combat_resolve.s: a missed entry applies a mark
-building        : make world in /tmp/resolver-ctl-markonmiss-9861
+building        : make world in /tmp/resolver-ctl-markonmiss-17408
 python3 -I tools/gen_linker_cfg.py --config config/engine-demo.json --out build/generated/world_mmc3_512k.cfg
 python3 -I tools/gen_world_assets.py --config config/engine-demo.json \
     --resource-root assets/world --out build/generated
@@ -130,12 +130,12 @@ python3 -I tools/make_manifest.py --config config/engine-demo.json \
     --rom build/jrpg-engine-demo.nes --prg build/jrpg-engine-demo.prg --chr build/jrpg-engine-demo.chr \
     --map build/jrpg-engine-demo.map --out build/jrpg-engine-demo-manifest.json --ca65 /home/paulcoh/.local/cc65-2.19/bin/ca65 --ld65 /home/paulcoh/.local/cc65-2.19/bin/ld65
 
-ROM             : /tmp/resolver-ctl-markonmiss-9861/build/jrpg-engine-demo.nes
+ROM             : /tmp/resolver-ctl-markonmiss-17408/build/jrpg-engine-demo.nes
 sha256          : a9137ac8bd7c1f6e03536c88c476215cbafcb0d3841f5e16f37a3a675b972fd3
 size            : 786448 bytes
 
 The repository's own build/ directory was NOT touched.
-Remove this worktree with: git worktree remove --force /tmp/resolver-ctl-markonmiss-9861
-Preparing worktree (detached HEAD 447ae97)
+Remove this worktree with: git worktree remove --force /tmp/resolver-ctl-markonmiss-17408
+Preparing worktree (detached HEAD e044236)
 ld65: Warning: Address size mismatch for 'npc_refused': Exported from ram_world.o, src/world/ram_world.s(306) as 'zeropage', import in npc.o, src/world/world.inc(62) as 'absolute'
 ld65: Warning: Address size mismatch for 'npc_tier2': Exported from ram_world.o, src/world/ram_world.s(312) as 'zeropage', import in npc.o, src/world/world.inc(62) as 'absolute'
