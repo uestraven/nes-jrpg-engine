@@ -36,6 +36,7 @@ playtesting target — 025-E-R1's game-first policy.
 | Branch | `m2f6-resonance` |
 | Revision | **`431c76d373c1ba7472d91e0336f50eb448925967`** |
 | Tag | `m2f6-complete`, annotated, **local only** |
+| Integrated into `main` | by **FAST-FORWARD** |
 
 ## 3. Technical qualification and Executive acceptance
 
@@ -46,7 +47,7 @@ gate results and subsequent targeted qualification be distinguished. They are:
 
 | Tier | Result |
 |---|---|
-| Engine gate, complete inventory, zero skips | **see §4** |
+| Engine gate, complete inventory, zero skips | **1,630 of 1,630** |
 | Game regression, four modules | **88 of 88** |
 
 ### 3.2 Targeted qualification after 026-F-R1
@@ -73,10 +74,42 @@ preserved unmodified — see §6.
 
 ## 4. Regression inventory reconciliation
 
-See the gate record appended at §4a. The runner reconciles the inventory as
-**set algebra over test identifiers** — missing, duplicated and unexpected are
-each fatal — because a count alone would pass while running one test twice and
-omitting another.
+```
+inventory          : 1630 tests, discovered
+  PASSING                    1630
+  skipped                    0
+VERDICT: PASS -- 1630 tests, every one with a terminal outcome of pass,
+         inventory reconciled, artifacts unchanged
+```
+
+The runner reconciles the inventory as **set algebra over test identifiers** —
+missing, duplicated and unexpected are each fatal — because a count alone would
+pass while running one test twice and omitting another. A gate run reports
+**zero skips**; this one does.
+
+### 4a. THE FIRST GATE RUN FAILED, AND THAT FAILURE IS RETAINED
+
+**1,628 of 1,630.** Two failures, both in `test_emulated_resolver`:
+
+```
+FAILURE: EmulatedResolverLifecycle.test_defend_expires_when_the_turn_is_reached
+FAILURE: EmulatedResolverPresentation.test_defend_does_not_leave_its_formation_position
+```
+
+Both reached DEFEND with **three DOWN presses**, which lands on ITEM for a
+character with no skills because 026-G-R1 compacts the command column. The
+assertion message said exactly what happened — *"the cursor did not reach
+DEFEND"* — and neither is an engine defect.
+
+**THE COMPLETE GATE FOUND THEM AND THE TARGETED RUNS COULD NOT.** The battle
+suite, both game suites and the Lua harness had all been reconciled for the
+press-count premise; the resolver suite was the ninth and tenth site and
+nothing short of the full inventory touched it. They were **reproduced serially
+before being believed**, as CLAUDE.md requires, then corrected to walk by
+identity — `support.battle_move_to_command` — and the gate re-run clean.
+
+This is why §3.1 and §3.2 are separate: the targeted runs after 026-F-R1 were
+all green while the protected inventory was not.
 
 ## 5. Acceptance criteria, negative controls and retained limitations
 
@@ -220,3 +253,41 @@ mistaken for spare capacity, the `bt_mark` discipline applied to an allowance.
 `M2F7_HANDOFF.md` transfers knowledge and **authorises nothing**. The mandatory
 requirements 026-H §4 names are recorded there, under M2-F.7, BPI-002, combat
 balancing and M2-F.8.
+
+
+## 9. Integration
+
+`main` was at `f054d78` (M2-F.5's closure) and was verified an **ancestor** of
+the development branch at integration time — 29 commits ahead, **0 behind** —
+so the merge is a true fast-forward and **no merge commit was manufactured**.
+Re-derived at integration time rather than quoted from the earlier check, which
+is the discipline M2-F.3's reconciliation established.
+
+| | |
+|---|---|
+| Before | `main` `f054d78`, `m2f6-resonance` `81436ee` |
+| After | both at **`81436ee2cc40b6db1b9d70fc5ed6158e678d35a4`** |
+| Merge commits created | **none** — the tip has one parent |
+| Tag | **`m2f6-complete`**, annotated, on that commit |
+
+**Nothing is published.** No remote operation of any kind was performed, no
+force-push, no history rewriting — 026-H §5.
+
+## 10. Reproduction from the tag
+
+Both ROMs were rebuilt in a **clean detached worktree checked out at
+`m2f6-complete`**, not in the working tree:
+
+| Artifact | Rebuilt | Accepted | |
+|---|---|---|---|
+| `celestina-jrpg.nes` | `c87289d8914d1631db6268f9cd64c21c6cd6ffc3d1d2b166ca0051958751fbeb` | the same | **IDENTICAL** |
+| `jrpg-engine-demo.nes` | `3177e65cbac0b8943280b927f605e9207a780f4b12dee66aeb9160e3ecfc3f8c` | the same | **IDENTICAL** |
+
+Verified, not assumed. The worktree was removed afterwards and reported clean.
+
+---
+
+## 11. Closure
+
+M2-F.6 is **CLOSED**. No new production engineering was performed under 026-H.
+M2-F.7 does not commence until its own engineering delegation is issued.
