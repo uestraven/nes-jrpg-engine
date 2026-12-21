@@ -1,0 +1,162 @@
+{
+  "script": "qualify_world_battle_anim.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 2.1,
+  "timeouts": {
+    "mesen_seconds": 1800,
+    "shell_seconds": 1860,
+    "subprocess_seconds": 1980
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
+  "rom_name": "jrpg-engine-demo",
+  "symbol_profile": "world",
+  "rom_sha256": "9db2709a2f9f71c308078fa057e5818efabe665961afaa42d310fad96522d9e3",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "200000",
+    "reaction_box": "4x4 at (6,6)",
+    "reaction_absent_frames": "12",
+    "attack_actor": "1",
+    "attack_was_defend": "0",
+    "attack_box": "4x4",
+    "attack_absences": "3",
+    "reaction_steps_captured": "8",
+    "attack_steps_captured": "8",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "406",
+    "checks": "37",
+    "failures": "0"
+  },
+  "report_lines": [
+    "PASS anim-entered: the battle never became visible",
+    "PASS anim-nothing-hidden-at-entry: anm_shake is 255, so an enemy is recorded as blanked before anything has been erased -- zero would name enemy 0",
+    "PASS anim-no-pass-at-entry: anm_eleft is 0",
+    "PASS anim-reaction-reached: no party attack ever struck an enemy",
+    "PASS anim-reaction-armed: the struck set was 1 and `bt_hurt_tick` never armed a countdown, so no reaction could be drawn at all",
+    "INFO screenshot anim-reaction-absent: 3582 bytes PNG",
+    "INFO screenshot anim-reaction-step-01: 3582 bytes PNG",
+    "INFO screenshot anim-reaction-step-02: 3528 bytes PNG",
+    "INFO screenshot anim-reaction-step-03: 3528 bytes PNG",
+    "INFO screenshot anim-reaction-step-04: 3521 bytes PNG",
+    "INFO screenshot anim-reaction-step-05: 3521 bytes PNG",
+    "INFO screenshot anim-reaction-step-06: 3521 bytes PNG",
+    "INFO screenshot anim-reaction-step-07: 3521 bytes PNG",
+    "INFO screenshot anim-reaction-step-08: 3521 bytes PNG",
+    "INFO screenshot anim-reaction-present: 3521 bytes PNG",
+    "PASS anim-reaction-region: the struck enemy's artwork never changed a single battlefield tile",
+    "PASS anim-reaction-localised: the changed region is 4x4 tiles, which is larger than the largest authored creature (10x10) -- more than one enemy moved",
+    "PASS anim-reaction-enemy-half: the changed region reaches column 9, which is the party's half of the field",
+    "PASS anim-reaction-on-screen: the struck enemy's own screen region is pixel-identical with its artwork present and absent, so the reaction did not reach the framebuffer",
+    "PASS anim-reaction-neighbours-still: the rest of the enemy half of the battlefield changed on screen while one creature reacted",
+    "PASS anim-attack-reached: no enemy ever acted",
+    "INFO screenshot anim-attack-step-06: 3525 bytes PNG",
+    "INFO screenshot anim-attack-step-12: 3562 bytes PNG",
+    "INFO screenshot anim-attack-step-18: 3499 bytes PNG",
+    "INFO screenshot anim-attack-step-24: 3499 bytes PNG",
+    "INFO screenshot anim-attack-step-30: 3562 bytes PNG",
+    "INFO screenshot anim-attack-step-36: 3562 bytes PNG",
+    "INFO screenshot anim-attack-step-42: 3562 bytes PNG",
+    "INFO screenshot anim-attack-step-48: 3562 bytes PNG",
+    "PASS anim-attack-pulses: the acting enemy's artwork left the screen 3 time(s); the attack cadence is a repeated pulse and the reaction's single absence must stay distinguishable from it",
+    "PASS anim-attack-on-screen: the acting enemy's own screen region is pixel-identical with its artwork present and absent",
+    "PASS anim-attack-localised: the changed region is 4x4 tiles",
+    "PASS anim-nothing-hidden-after: anm_shake is 255 once the action is over, so a creature is still erased -- 020-E.1 \u00a74 forbids an unexplained graphic remaining",
+    "PASS anim-no-pass-after: a paint pass is still in progress",
+    "INFO screenshot anim-settled: 3570 bytes PNG",
+    "PASS anim-no-text-refusal: wtext_refused is 0; the enemy paint cost a text update its place in the frame budget",
+    "PASS anim-no-queue-overflow: str_overflow is 0"
+  ],
+  "checks": 18,
+  "failures": [],
+  "blobs": {
+    "anim-attack-step-06": {
+      "bytes": 3525,
+      "crc32": "3584D934"
+    },
+    "anim-attack-step-12": {
+      "bytes": 3562,
+      "crc32": "B76711CF"
+    },
+    "anim-attack-step-18": {
+      "bytes": 3499,
+      "crc32": "2BCCA5FA"
+    },
+    "anim-attack-step-24": {
+      "bytes": 3499,
+      "crc32": "2BCCA5FA"
+    },
+    "anim-attack-step-30": {
+      "bytes": 3562,
+      "crc32": "B76711CF"
+    },
+    "anim-attack-step-36": {
+      "bytes": 3562,
+      "crc32": "B76711CF"
+    },
+    "anim-attack-step-42": {
+      "bytes": 3562,
+      "crc32": "B76711CF"
+    },
+    "anim-attack-step-48": {
+      "bytes": 3562,
+      "crc32": "B76711CF"
+    },
+    "anim-reaction-absent": {
+      "bytes": 3582,
+      "crc32": "42847C8C"
+    },
+    "anim-reaction-present": {
+      "bytes": 3521,
+      "crc32": "2D13DBFC"
+    },
+    "anim-reaction-step-01": {
+      "bytes": 3582,
+      "crc32": "42847C8C"
+    },
+    "anim-reaction-step-02": {
+      "bytes": 3528,
+      "crc32": "35E3B22D"
+    },
+    "anim-reaction-step-03": {
+      "bytes": 3528,
+      "crc32": "35E3B22D"
+    },
+    "anim-reaction-step-04": {
+      "bytes": 3521,
+      "crc32": "2D13DBFC"
+    },
+    "anim-reaction-step-05": {
+      "bytes": 3521,
+      "crc32": "2D13DBFC"
+    },
+    "anim-reaction-step-06": {
+      "bytes": 3521,
+      "crc32": "2D13DBFC"
+    },
+    "anim-reaction-step-07": {
+      "bytes": 3521,
+      "crc32": "2D13DBFC"
+    },
+    "anim-reaction-step-08": {
+      "bytes": 3521,
+      "crc32": "2D13DBFC"
+    },
+    "anim-settled": {
+      "bytes": 3570,
+      "crc32": "D7D5FD29"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": null,
+  "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47",
+  "sram_channel": null
+}

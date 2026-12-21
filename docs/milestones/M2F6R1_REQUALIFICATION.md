@@ -174,4 +174,109 @@ named in this document, so the reason cannot live only in a source comment.
 
 ## 6. Requalification results
 
-To be completed with the runs' own figures.
+### 6.1 The artifacts
+
+| Artifact | 026-F | **026-F-R1** |
+|---|---|---|
+| **Celestina game ROM** | `e9ec3411c…` (preserved) | **`f10c1786e198e8e7358e2789e87142a5801b96deea670d193e81a970b11710b2`** |
+| Engine demonstration ROM | `f2b870f78…` (preserved) | **`9db2709a2f9f71c308078fa057e5818efabe665961afaa42d310fad96522d9e3`** |
+| Package | `release-celestina-026f/` | **`release-celestina-026fr1/`** |
+
+**The 026-F package was RESTORED after this revision edited its README.** Work
+Package B's rewrite was applied to `release-celestina-026f/README.md` before the
+new candidate existed, which would have left that package describing a message
+its ROM does not contain. It is restored verbatim from `447ae97` and its
+checksums regenerated; the corrected instructions ship in the new package.
+
+### 6.2 §D's nine items
+
+| # | Item | Evidence | Result |
+|---|---|---|---|
+| 1 | Successful player Resonance | `measure_resonance.py` B; `EmulatedResonanceRules.test_a_mark_from_another_combatant_does_react` | **PASS** |
+| 2 | Successful enemy Resonance | `measure_resonance.py` E (4 enemy-created marks over 13 rounds, authentic) and F | **PASS** |
+| 3 | Group-target reactions | `test_a_multi_entry_reaction_still_announces`, driving the three-hit reactor | **PASS** |
+| 4 | Correct reaction announcement | the three nametable oracles; `break_reso_announce_per_entry` discriminating | **PASS** |
+| 5 | Attack and damage presentation timing | `EmulatedActionSequencing`'s six oracles, unchanged and re-run inside the battle suite | **PASS** |
+| 6 | Absence of stale feedback | `test_no_stale_announcement_survives_into_the_next_action` | **PASS** |
+| 7 | Resource and frame-budget compliance | §6.3 | **PASS** |
+| 8 | Preservation of approved artwork | game regression 81/81, including the EN001-B Thorn Hare isolation tests and the CHR byte-identity check | **PASS** |
+| 9 | Reproducible Celestina production ROM | `build-game.sh qualify` reports **IDENTICAL** across a complete second build | **PASS** |
+
+### 6.3 The runs
+
+| Run | Result |
+|---|---|
+| **Engine gate** | **1,602 tests, 0 failed, 0 skipped**, inventory reconciled, 2,573.8 s at efficiency 0.89, ROM `9db2709a…` unchanged across the run |
+| **Game regression** | **81 of 81** |
+| **Game emulator qualification** | **25 items, 2,484 checks, 0 failed** |
+| **Engine emulator qualification** | **54 items, 3,658 checks, 0 failed**, `world-combat` attributed to `rom_sha256 = 9db2709a2f9f71c308078fa0…` |
+| **Water-animation vblank margin** | **1,308 rendering-enabled writes, 0 outside vblank, minimum 109** (per workload 113 / 113 / 115 / 109). Banks 62 and 63 are byte-identical to 026-F's, so nothing that decides the figure moved — measured rather than inferred |
+| **Determinism** | engine `9db2709a…` and game `f10c1786…` both byte-identical across a complete second build |
+| **Missed deadlines** | 0 |
+
+### 6.4 Resources
+
+| Bank | 026-F | **026-F-R1** | Ratified ceiling |
+|---|---:|---:|---:|
+| 4 — presentation | 3,975 | **3,970** | 3,975 |
+| 5 — combat execution | 5,363 | **5,363** | 5,363 |
+| 6 — battle resources | 3,859 | **3,881** | 4,100 |
+| 62 — fixed | 6,879 | **6,879** | — |
+| 63 — fixed | 4,269 | **4,269** | 4,269 |
+
+**Inside every ceiling. Bank 4 went DOWN by five**, bank 5 is unchanged at its
+ceiling, and bank 6 took 22 — every one of which bought bank 4 or bank 5 bytes
+back.
+
+**RAM: still zero new.** `git diff f054d78..HEAD -- src/world/ram_world.s` is
+**two inserted comment lines and one deleted one, and nothing else** — the
+correction of `act_res_done`'s stale description. No `.res`, no new alias, no
+new zero-page byte across the whole of 026.
+
+**CHR: still no new allocation** — §C.4's measurement, 11 tile indices and 176
+bytes remaining in a reservation that already existed.
+
+### 6.5 The control sweep, re-run for what changed
+
+§D forbids repeating unaffected experiments, so `randomside` and `statusslot`
+were not re-swept: their patch target `combat_abil.s` is untouched by this
+revision and their oracles passed in the enemy-AI suite (37 of 37). The other
+nine were re-swept because their patched code or their oracle changed.
+
+**Eleven patches on disk: eight discriminating, three unreachable with a
+measured reason.** Two further objectives are retired with a reason and have no
+patch of their own.
+
+| Control | Result |
+|---|---|
+| `announceperentry` | **DISCRIMINATING** — the multi-entry oracle fails 1 of 1 while BOTH single-entry oracles pass, which is precisely the claim |
+| `selftrigger`, `expirywrap`, `reactiondraws`, `markonmiss`, `invisiblemark` | **DISCRIMINATING**, unchanged from 026-F |
+| `randomside`, `statusslot` | **DISCRIMINATING** at 026-F; not re-swept, unaffected |
+| `markonnegated`, `remarkafter`, `repeateval` | **unreachable**, with the same measured reasons §10.2 of `M2F6_QUALIFICATION.md` records, re-confirmed |
+
+**`M2F6_QUALIFICATION.md` §10 says "twelve patches" and the correct figure is
+eleven.** The two retired objectives have no patch of their own — one has no
+producer to break and one is covered by 025-F-R2's existing control — so
+counting them as patches overstated the inventory by two. Corrected here rather
+than left to be quoted.
+
+---
+
+## 7. Limitations, revised
+
+`M2F6_QUALIFICATION.md` §9 stands except for its first entry, which this
+revision closes:
+
+* ~~**No textual reaction feedback.**~~ **Closed.** The message line announces
+  `RESONANCE` with the damage figure.
+* The sigil artwork is still placeholder and artistic approval has not been
+  sought.
+* `bt_mark` is still superseded and present, for the reason §9.3 records.
+* Cross-side reactions are still structurally unreachable.
+* The ice mark's reactor is still on no Celestina character's list.
+* Victory and defeat are still not processed.
+* Enemy-side **reaction** is still demonstrated by injection; enemy-side
+  **application** is authentic.
+* The eight-mark occupancy figure is still a forced state.
+* **New:** `run_reconciliation_controls.py` carries one stale control and an
+  unparseable key shape, both pre-existing — §5.
