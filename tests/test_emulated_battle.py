@@ -3200,7 +3200,16 @@ class EmulatedResonanceRules(_Battle):
         """
         s = self.s
         s.wait_for_a_turn()
+        # **THE MISS IS FORCED, BECAUSE HOPING FOR ONE IS A SKIP.** The first
+        # version cast until one missed and skipped when none did -- and a
+        # gate run must report ZERO skips. `acc_chance` is
+        # `authored + (agi_actor - agi_target) / 4`, clamped to [5, 99], so
+        # flooring the actor's effective agility and raising the target's puts
+        # every cast at the 5% floor. INSTRUMENTED, and it changes only the
+        # accuracy: the mark path is untouched.
+        s.nes.cpu_write(s.addr("cb_eagi") + self.slot, 255)
         for _ in range(14):
+            s.nes.cpu_write(s.addr("cb_eagi") + s.u8("act_actor"), 1)
             row = support.submenu_row_matching(
                 s.u8("pty_id", s.u8("act_actor")),
                 lambda aid, t: bool(self.reso["mbase"][aid]))
@@ -3226,8 +3235,10 @@ class EmulatedResonanceRules(_Battle):
                 return
             s.nes.run_frames(40)
             s.wait_for_a_turn(limit=240)
-        self.skipTest("no mark-applying cast missed in fourteen attempts; "
-                      "the accuracy pipeline decides this, not Resonance")
+        self.fail("no mark-applying cast missed in fourteen attempts at the "
+                  "5% accuracy floor, which is about one chance in 10^18 -- "
+                  "so the agility injection is no longer reaching "
+                  "`acc_chance`, not that Resonance is wrong")
 
     # ---------------------------------------------- R02, expiry and the wrap
     def test_a_mark_expires_two_round_boundaries_after_it_was_applied(self):

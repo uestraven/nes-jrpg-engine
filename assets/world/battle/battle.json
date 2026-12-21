@@ -799,7 +799,7 @@
       "WAKEN"
     ]
   },
-  "$behaviour_comment": "Weighted, conditional rule lists per behaviour class. A rule contributes its weight only if the ability is EXECUTABLE -- affordable, not silenced away, with a legal target -- so an enemy never selects an action merely because its definition exists. The compiler bounds `sum(weight) * 4` to 255 so the runtime can draw ONE sample over the product and partition it.  026-D: DRAIN and DAZE join the aggressive list so an enemy-side Resonance event is reachable. ONE ENEMY CANNOT RESONATE WITH ITSELF (R06), and a mark lands on the side the applier ATTACKS while a reaction requires HITTING the marked combatant -- so each side resonates with itself and the enemy side needs two members of a class that both applies and reacts. Only `caster` did, and no formation fields two casters, so enemy Resonance was unreachable in shipped content. Both abilities are already authored and both are FREE, which is required: an enemy has no MP and `ai_rule_ok` calls `abil_affordable`, so an MP-cost rule is filtered out before it can be chosen. The weights keep ATTACK dominant at 10 of 19.",
+  "$behaviour_comment": "Weighted, conditional rule lists per behaviour class. A rule contributes its weight only if the ability is EXECUTABLE -- affordable, not silenced away, with a legal target -- so an enemy never selects an action merely because its definition exists. The compiler bounds `sum(weight) * 4` to 255 so the runtime can draw ONE sample over the product and partition it.  026-D: DRAIN and SPORE join the aggressive list so an enemy-side Resonance event is reachable. ONE ENEMY CANNOT RESONATE WITH ITSELF (R06), and a mark lands on the side the applier ATTACKS while a reaction requires HITTING the marked combatant -- so each side resonates with itself and the enemy side needs two members of a class that both applies and reacts. Only `caster` did, and no formation fields two casters, so enemy Resonance was unreachable in shipped content. Both abilities are already authored and both are FREE, which is required: an enemy has no MP and `ai_rule_ok` calls `abil_affordable`, so an MP-cost rule is filtered out before it can be chosen. The weights keep ATTACK dominant at 10 of 19.  **SPORE RATHER THAN DAZE, AND MEASUREMENT DECIDED IT**: DAZE inflicts SLEEP, and party slot 0 then failed to own a turn in 3,600 frames across 40 other turns -- the mechanic working, and a first encounter able to lock a character out. SPORE reacts to the same element and inflicts POISON, which blocks no turn.",
   "behaviours": {
     "aggressive": [
       {
@@ -815,7 +815,7 @@
         "weight": 3
       },
       {
-        "ability": "DAZE",
+        "ability": "SPORE",
         "weight": 2
       }
     ],

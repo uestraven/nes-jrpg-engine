@@ -146,7 +146,12 @@ RESO_GROUP_PENALTY  = 20
         asl a
         asl a
         and #RESO_ROUND_MASK
-        sta cmb_a + 0           ; the round being entered, in bits 3-4
+        tay                     ; the round being entered, in bits 3-4.
+                                ; **IN Y, NOT IN SCRATCH**: X is the slot and A
+                                ; is the working byte, Y is free, and
+                                ; `reso_clear_mark` clobbers only A -- four
+                                ; bytes, which paid for `act_kind` joining the
+                                ; cleared latches in `do_retire`.
         ldx #CB_MAX - 1
 slot:
         lda cb_mark, x
@@ -156,7 +161,7 @@ slot:
         lda cb_mark_meta, x
         and #RESO_ROUND_MASK
         sta cmb_a + 1
-        lda cmb_a + 0
+        tya
         sec
         sbc cmb_a + 1
         and #RESO_ROUND_MASK    ; the age, scaled by eight

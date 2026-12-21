@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 7.4,
+  "wall_clock_seconds": 7.3,
   "timeouts": {
     "mesen_seconds": 1800,
     "shell_seconds": 1860,
@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/celestina-jrpg.nes",
   "rom_name": "celestina-jrpg",
   "symbol_profile": "world",
-  "rom_sha256": "4e83f70ad0f3feff33c8a1859b39149c124a967ac6eb3fc5f00331b8f247f0bc",
+  "rom_sha256": "e9ec3411cf87eacc3521c96748b5bcc8b1ce103da6176b775ef34221840ec9ea",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -24,7 +24,7 @@
     "frame_budget": "200000",
     "mode_final": "authentic",
     "mutating_calls": "0",
-    "frames": "1875",
+    "frames": "1874",
     "checks": "26",
     "failures": "0"
   },
@@ -51,17 +51,17 @@
     "INFO screenshot resolver-defend-message: 3981 bytes PNG",
     "PASS resolver-further-actions-resolved  count 11",
     "PASS resolver-enemies-were-knocked-out  still alive 0",
-    "INFO screenshot resolver-after-further-actions: 4034 bytes PNG",
+    "INFO screenshot resolver-after-further-actions: 4042 bytes PNG",
     "PASS resolver-hold-publishes-no-actor (got 0, want 0)",
     "PASS resolver-hold-draws-no-rng (got 0, want 0)",
-    "INFO screenshot resolver-exhaustion-hold: 4019 bytes PNG"
+    "INFO screenshot resolver-exhaustion-hold: 4025 bytes PNG"
   ],
   "checks": 21,
   "failures": [],
   "blobs": {
     "resolver-after-further-actions": {
-      "bytes": 4034,
-      "crc32": "15FD27AB"
+      "bytes": 4042,
+      "crc32": "DDF87FCA"
     },
     "resolver-after-retirement": {
       "bytes": 4047,
@@ -72,8 +72,8 @@
       "crc32": "20FD4F21"
     },
     "resolver-exhaustion-hold": {
-      "bytes": 4019,
-      "crc32": "DB13D417"
+      "bytes": 4025,
+      "crc32": "95546F47"
     },
     "resolver-outcome-message": {
       "bytes": 3985,

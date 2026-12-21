@@ -20,7 +20,7 @@ PASS resolver-defend-draws-no-rng (got 0, want 0)
 INFO screenshot resolver-defend-message: 3981 bytes PNG
 PASS resolver-further-actions-resolved  count 11
 PASS resolver-enemies-were-knocked-out  still alive 0
-INFO screenshot resolver-after-further-actions: 4034 bytes PNG
+INFO screenshot resolver-after-further-actions: 4042 bytes PNG
 PASS resolver-hold-publishes-no-actor (got 0, want 0)
 PASS resolver-hold-draws-no-rng (got 0, want 0)
-INFO screenshot resolver-exhaustion-hold: 4019 bytes PNG
+INFO screenshot resolver-exhaustion-hold: 4025 bytes PNG

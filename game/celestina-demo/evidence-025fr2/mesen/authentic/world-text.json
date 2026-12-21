@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-text-fixture.nes",
   "rom_name": "jrpg-text-fixture",
   "symbol_profile": "text",
-  "rom_sha256": "25d41ca92f54c33c134c9bf2656221dacd4cc81bed0fccf0a105def51798f42b",
+  "rom_sha256": "7bcc7a61b7826b6e59508bb1c7cecd129d1ba16a43f57f64e0bdd6cdb61dd570",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {

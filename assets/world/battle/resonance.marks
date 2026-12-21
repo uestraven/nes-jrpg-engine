@@ -61,7 +61,18 @@
 # -----------------------------------------------------------------------------
 # THE COMBINATIONS
 #
-# Four appliers and three reactors, chosen so a deliberate attempt is reachable
+# **THE ENEMY-SIDE REACTOR IS SPORE AND NOT DAZE, AND THAT IS A BALANCE
+# DECISION MADE ON MEASUREMENT.** Enemy-side Resonance needs a formation with
+# two members of a class that both applies and reacts, so 026-D put a free
+# applier and a free reactor in the `aggressive` list. DAZE was the first
+# choice and it inflicts SLEEP: measured, party slot 0 then failed to own a
+# turn in 3,600 frames across 40 other turns, because an incapacitated member
+# cannot be scheduled. That is the mechanic working, and it makes the demo's
+# FIRST encounter able to lock a character out -- a harshness the Executive has
+# not asked for. SPORE reacts to the same element and inflicts POISON, which
+# `POISON_STEP` floors at 1 HP and which blocks no turn.
+#
+# Four appliers and four reactors, chosen so a deliberate attempt is reachable
 # from the shipped party: FLAME marks one foe with fire and LUNGE reacts to
 # fire, and the two sit on different characters, which R06 requires -- a
 # combatant cannot react to its own mark.
@@ -73,6 +84,7 @@ apply DRAIN  40
 react LUNGE  fire 8
 react FLURRY ice  6
 react DAZE   dark 4
+react SPORE  dark 4
 
 # -----------------------------------------------------------------------------
 # THE SIGILS

@@ -83,7 +83,7 @@ PASS battle-scene-index: bt_sel is $21, expected environment 1 formation 2
 PASS battle-scene-chr: R0 is 22, which is not a battle background bank
 PASS battle-scene-rendered-1-2: the enemy region shows 3 distinct colour(s)
 PASS battle-cursor-1-2: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else (phase 2 timer 0 flags $00 wtext_refused 0 wtext_bad 0 cursorcell 158 row1cell 128)
-INFO screenshot battle-cavern-warden: 3710 bytes PNG
+INFO screenshot battle-cavern-warden: 3693 bytes PNG
 PASS battle-scene-visible-1-3: the scene never settled
 PASS battle-scene-index: bt_sel is $31, expected environment 1 formation 3
 PASS battle-scene-chr: R0 is 20, which is not a battle background bank
@@ -131,14 +131,14 @@ PASS iface-menu-cursor-2: the cursor glyph is on row(s) {0} with 0 other non-bla
 PASS iface-menu-no-target-cursor-2: 0 battlefield cursor sprite(s), expected 0
 PASS iface-resting-position-2: only 4 of 4 member bands have their LEFTMOST sprite column at the authored x; the acting member is slot 2 (assigned 176)
 PASS iface-none-displaced-2: 0 member band(s) show a sprite at the RETIRED ready position, which 022-E.7 removed
-INFO screenshot iface-command-briar: 4023 bytes PNG
+INFO screenshot iface-command-briar: 4028 bytes PNG
 PASS iface-actor-progression: only 3 scheduled actor transfer(s) were observed across four turns
 PASS iface-ability-owned: no owned turn for the ability list, so the submenu checks below would assert a refusal
 PASS iface-submenu-phase: bt_phase is 3
 PASS iface-submenu-list: row 23 col 2 reads 167,181,161,178,164,128, which spells none of the authored ability names
 PASS iface-submenu-cursor: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else (phase 3 timer 0 flags $00 wtext_refused 0 wtext_bad 0 cursorcell 158 row1cell 128)
 PASS iface-submenu-no-target-cursor: 0 battlefield cursor sprite(s), expected 0
-INFO screenshot iface-ability: 4173 bytes PNG
+INFO screenshot iface-ability: 4172 bytes PNG
 PASS iface-target-menu-hidden: the menu cursor is still on row(s) {} while targeting row 0
 PASS iface-target-cursor: row 0 shows no battlefield pointer at all
 PASS iface-target-orientation: row 0 targets the party and its pointer is mirrored, so it points away from its target
@@ -154,7 +154,7 @@ PASS iface-all-row2: 4 battlefield cursor sprite(s), expected 4
 PASS iface-all-row2: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
 PASS iface-all-row2: the state was not restored after the pixel proof
 PASS iface-all-menu-hidden-row2
-INFO screenshot iface-all-row2: 4115 bytes PNG
+INFO screenshot iface-all-row2: 4118 bytes PNG
 PASS iface-all-toggle-off: SELECT did not return row 2 to single-target
 PASS iface-single-restored: row 2 came back with bt_target 1 and was 1
 PASS iface-target-menu-hidden: the menu cursor is still on row(s) {} while targeting row 3
@@ -163,31 +163,31 @@ PASS iface-target-orientation: row 3 targets the party and its pointer is mirror
 PASS iface-single-only-cursor: row 3 refuses the toggle but shows 1 pointer(s)
 PASS iface-rows: no submenu row entered target selection, so none of the orientation or toggle checks above examined anything
 PASS iface-sides: 4 of 4 rows showed a pointer whose orientation could be read
-INFO screenshot iface-target-pass: 4172 bytes PNG
+INFO screenshot iface-target-pass: 4168 bytes PNG
 PASS iface-dispatch-ready: row 0 did not enter target selection, so the animation checks below have nothing to dispatch (phase=4)
 PASS iface-anim-phase: bt_phase is 5
 PASS iface-anim-no-target-cursor: 0 battlefield cursor sprite(s), expected 0
 PASS iface-anim-menu-hidden: a menu cursor survived into the animation on row(s) {}
-INFO screenshot iface-animation: 4054 bytes PNG
+INFO screenshot iface-animation: 4059 bytes PNG
 PASS iface-anim-returns: the animation never returned to the menu
 INFO iface-restored-cursor: the cursor appeared 56 frames after the sample point
 PASS iface-restored-cursor: the cursor glyph is on row(s) {1} with 0 other non-blank cell(s); bt_cmd is 1, so it should be on exactly that row and nowhere else (phase 2 timer 0 flags $01 wtext_refused 0 wtext_bad 0 cursorcell 128 row1cell 158)
 PASS iface-restored-no-target-cursor: 0 battlefield cursor sprite(s), expected 0
-INFO screenshot iface-restored: 3999 bytes PNG
+INFO screenshot iface-restored: 4006 bytes PNG
 PASS iface-formation-warden: could not reach it
 PASS iface-warden-attack: the cursor is on command 0, not ATTACK
 PASS iface-warden-phase: bt_phase is 4
 PASS iface-target-warden: 1 battlefield cursor sprite(s), expected 1
 PASS iface-target-warden: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
 PASS iface-target-warden: the state was not restored after the pixel proof
-INFO screenshot iface-target-warden: 3890 bytes PNG
+INFO screenshot iface-target-warden: 3896 bytes PNG
 PASS iface-formation-colossus: could not reach it
 PASS iface-colossus-attack: the cursor is on command 0, not ATTACK
 PASS iface-colossus-phase: bt_phase is 4
 PASS iface-target-colossus: 1 battlefield cursor sprite(s), expected 1
 PASS iface-target-colossus: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
 PASS iface-target-colossus: the state was not restored after the pixel proof
-INFO screenshot iface-target-colossus: 3949 bytes PNG
+INFO screenshot iface-target-colossus: 3982 bytes PNG
 PASS iface-formation-restored
 PASS battle-exited: the battle never returned to a settled exploration frame
 PASS return-map: demo_map is 0, was 0

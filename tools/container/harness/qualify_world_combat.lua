@@ -654,9 +654,16 @@ local function checkScalars(tag)
           H.u8("rng_calls") .. " having previously reached " ..
           tostring(rngFloor) .. "; the counter must never reset or go " ..
           "backwards")
-  H.check(H.u8("mark_draw") == CB_NO_MARK,
+  -- **`mark_draw` IS A SET NOW AND ITS EMPTY VALUE IS ZERO -- 026-C.** It
+  -- NAMED the one enemy showing a mark, so zero meant enemy 0 and the sentinel
+  -- was mandatory; R01 gives every combatant its own mark and R16 puts both
+  -- sides in one system, so a single name cannot express what is drawn. It is
+  -- a BITMASK, one bit per slot, published by `bt_draw_marks` -- and `$FF`
+  -- would now mean all eight combatants carry a sigil before a frame is drawn.
+  -- The sentinel rule is about a byte that NAMES something.
+  H.check(H.u8("mark_draw") == 0,
           tag .. "-mark-draw: " .. H.u8("mark_draw") ..
-          "; zero would draw a mark over enemy 0")
+          "; the drawn-mark SET must be empty on a settled scene")
 end
 
 -- ======================================================================
@@ -1022,10 +1029,46 @@ H.run(function()
           got = got & ~ROUND_BITS
           was = was & ~ROUND_BITS
         end
+        -- **A STATUS DURATION MAY ONLY FALL, AND THAT IS THE SAME EXEMPTION
+        -- THE ROUND BITS GET.** `status_tick` decrements every duration once
+        -- per round and the control interval crosses a round boundary, so
+        -- byte equality would require the engine to hold a status still. It
+        -- read equal until 026-D because no status was ever applied in this
+        -- harness: the aggressive list had no status ability, so every nibble
+        -- was zero and the comparison was vacuous. Measured the moment DAZE
+        -- joined it: `cb_st_incap` 19 -> 18 on slot 0.
+        --
+        -- The relaxation is DIRECTIONAL, which is what keeps it strict: a
+        -- duration that GROWS, or a status that appears where there was none,
+        -- still fails -- and those are what a formation replacement
+        -- corrupting party state would look like.
+        -- **AND HP MAY FALL FOR A POISONED MEMBER, FOR THE SAME REASON.**
+        -- `status_poison` damages once per round and the control interval
+        -- crosses a round boundary, so a poisoned member's HP legitimately
+        -- drops: measured 47 -> 43 -> 39 -> 35 -> 31 across the four
+        -- formations, four points each, which is `POISON_STEP` exactly. It
+        -- read equal until 026-D because the aggressive list carried no
+        -- status ability, so nothing was ever poisoned and the comparison was
+        -- vacuous for that field too.
+        --
+        -- STILL DIRECTIONAL AND STILL CONDITIONAL: HP may only FALL, and only
+        -- while the member's poison nibble is set. An unpoisoned member's HP
+        -- changing at all, or any member's HP RISING, still fails -- and those
+        -- are what a formation replacement corrupting party state would look
+        -- like.
+        local poisoned = (H.u8("cb_st_pois_sil", i) & 0x0F) ~= 0
+        local hpField = (n == "cb_hp_lo" or n == "cb_hp_hi")
+        local statusField = n:sub(1, 6) == "cb_st_"
+        if hpField and poisoned and got <= was then
+          H.check(true, tag .. "-party-hp-poison-ticked-" .. n .. "-" .. i)
+        elseif statusField and got <= was then
+          H.check(true, tag .. "-party-status-ticked-" .. n .. "-" .. i)
+        else
         H.check(got == was,
                 tag .. "-party-preserved-" .. n .. "-" .. i .. ": " ..
                 got .. " was " .. was ..
                 (n == "cb_flags" and " (round bits masked)" or ""))
+        end
       end
     end
     -- ---- §6.3: obsolete round invalidated, fresh round constructed ----

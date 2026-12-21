@@ -830,6 +830,16 @@ alive:
         ; cost a defect to learn that. One byte, cleared where every other
         ; latch is.
         sta act_ability
+        ; **AND `act_kind`, WHICH WAS NEVER CLEARED AND READ ZERO BY LUCK.**
+        ; `world-combat` has required every per-action latch clear on a settled
+        ; scene since 023-D, and `act_kind` passed because an ATTACK's kind IS
+        ; zero -- the only enemy commands were ATTACK and LUNGE. 026-D gave the
+        ; aggressive list two MAGIC abilities and the check failed at once,
+        ; reading `act_kind` = 1 on two settled scenes. It is not cosmetic:
+        ; `abil_current` tests the KIND and the ability index, and
+        ; `act_ability` is cleared to ZERO, which is in range -- so a stale
+        ; MAGIC reports "ability 0 is in flight" on a scene with no action.
+        sta act_kind
         sta act_stage           ; ACT_STAGE_IDLE
 refuse:
         ; **A REJECTED COMPLETION RETAINS EVERY LATCH** and consumes no turn.
