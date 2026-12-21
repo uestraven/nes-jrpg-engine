@@ -2,6 +2,6 @@ test_a_missed_action_applies_no_mark (test_emulated_battle.EmulatedResonanceRule
 R07, and `break_reso_mark_on_miss` is the control. ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 5.437s
+Ran 1 test in 10.679s
 
 OK

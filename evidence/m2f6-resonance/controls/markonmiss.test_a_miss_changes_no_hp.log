@@ -2,6 +2,6 @@ test_a_miss_changes_no_hp (test_emulated_resolver.EmulatedResolverApplication.te
 A MISS CARRIES NO MAGNITUDE, so the HP write and the magnitude must ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 1.597s
+Ran 1 test in 3.446s
 
 OK

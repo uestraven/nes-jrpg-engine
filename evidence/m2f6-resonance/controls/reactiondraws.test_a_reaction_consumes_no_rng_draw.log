@@ -6,7 +6,7 @@ FAIL: test_a_reaction_consumes_no_rng_draw (test_emulated_battle.EmulatedResonan
 R11 and R12, and `break_reso_reaction_draws` is the control. A draw
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/tmp/resolver-ctl-reactiondraws-9861/tests/test_emulated_battle.py", line 3319, in test_a_reaction_consumes_no_rng_draw
+  File "/tmp/resolver-ctl-reactiondraws-3763/tests/test_emulated_battle.py", line 3516, in test_a_reaction_consumes_no_rng_draw
     self.assertEqual(
     ~~~~~~~~~~~~~~~~^
         with_reaction, without,
@@ -20,6 +20,6 @@ Traceback (most recent call last):
 AssertionError: 3 != 2 : a reacting action drew 3 and the same ability without a reaction drew 2; the reaction itself must draw nothing
 
 ----------------------------------------------------------------------
-Ran 1 test in 27.402s
+Ran 1 test in 48.987s
 
 FAILED (failures=1)

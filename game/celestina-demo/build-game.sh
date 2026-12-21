@@ -44,6 +44,14 @@ REPO=$(cd "$HERE/../.." && pwd)
 
 NAME="celestina-jrpg"
 ROOT="game/celestina-demo/resources-ch002c"
+# **THE EVIDENCE DIRECTORY IS DEFINED ONCE, HERE, AND THAT IS NOT TIDINESS.**
+# It was spelled inline at the `qualify.py` call site 90 lines below, so it
+# lagged the revision TWICE: three 026-F runs overwrote 025-F-R2's accepted
+# evidence, and then an 026-F-R1 run overwrote 026-F's. Committed qualification
+# evidence is an ACCEPTED RECORD -- CLAUDE.md is explicit that it must not be
+# overwritten or regenerated -- and both times the restore came out of a commit
+# rather than out of a backup. Bump this one line with the revision.
+EVIDENCE_DIR="game/celestina-demo/evidence-026fr1"
 GEN="build/generated-game"
 OBJ="build/obj-game"
 
@@ -133,7 +141,7 @@ if [ "${1:-}" = "qualify" ]; then
     echo "     INSTRUMENTED and its evidence is renderer evidence, not"
     echo "     gameplay. The two must not be cited interchangeably."
     python3 -I tools/container/qualify.py \
-        --out game/celestina-demo/evidence-026f/mesen \
+        --out "$EVIDENCE_DIR/mesen" \
         --world-rom-name "$NAME" \
         --only world --only world-player --only world-sprites \
         --only world-battle-poses --only battle-pose-review \

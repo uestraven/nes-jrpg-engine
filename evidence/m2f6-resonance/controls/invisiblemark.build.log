@@ -1,11 +1,11 @@
 repository root : /local/home/paulcoh/workplace/jrpg-engine
-worktree path   : /tmp/resolver-ctl-invisiblemark-9861
-revision        : HEAD -> 447ae97b8f275e36531638bc1d30b3dea5629506
-HEAD is now at 447ae97 docs(026-F): the integrated qualification record, the playtest package and the engine Mesen evidence
-verified        : /tmp/resolver-ctl-invisiblemark-9861 is at 447ae97b8f275e36531638bc1d30b3dea5629506
+worktree path   : /tmp/resolver-ctl-invisiblemark-11945
+revision        : HEAD -> 2ac9c9bd36c250b83ab2557ab118192d67d2fbf5
+HEAD is now at 2ac9c9b fix(026-F-R1): the anchor class's driver list is checked against the directory, and two stale Resonance anchors repointed
+verified        : /tmp/resolver-ctl-invisiblemark-11945 is at 2ac9c9bd36c250b83ab2557ab118192d67d2fbf5
 applying patch  : /local/home/paulcoh/workplace/jrpg-engine/tools/break_reso_invisible_mark.py
 negative control applied to src/world/battle.s: a marked combatant shows no sigil
-building        : make world in /tmp/resolver-ctl-invisiblemark-9861
+building        : make world in /tmp/resolver-ctl-invisiblemark-11945
 python3 -I tools/gen_linker_cfg.py --config config/engine-demo.json --out build/generated/world_mmc3_512k.cfg
 python3 -I tools/gen_world_assets.py --config config/engine-demo.json \
     --resource-root assets/world --out build/generated
@@ -130,12 +130,12 @@ python3 -I tools/make_manifest.py --config config/engine-demo.json \
     --rom build/jrpg-engine-demo.nes --prg build/jrpg-engine-demo.prg --chr build/jrpg-engine-demo.chr \
     --map build/jrpg-engine-demo.map --out build/jrpg-engine-demo-manifest.json --ca65 /home/paulcoh/.local/cc65-2.19/bin/ca65 --ld65 /home/paulcoh/.local/cc65-2.19/bin/ld65
 
-ROM             : /tmp/resolver-ctl-invisiblemark-9861/build/jrpg-engine-demo.nes
-sha256          : 3f851e31c594286c9bffc16280baa4b30eaa977f0823de183df87af5ebca9221
+ROM             : /tmp/resolver-ctl-invisiblemark-11945/build/jrpg-engine-demo.nes
+sha256          : c015c7ec42a41138762e76fb6270beeb46a79f170181dc708c08864e74bc933c
 size            : 786448 bytes
 
 The repository's own build/ directory was NOT touched.
-Remove this worktree with: git worktree remove --force /tmp/resolver-ctl-invisiblemark-9861
-Preparing worktree (detached HEAD 447ae97)
+Remove this worktree with: git worktree remove --force /tmp/resolver-ctl-invisiblemark-11945
+Preparing worktree (detached HEAD 2ac9c9b)
 ld65: Warning: Address size mismatch for 'npc_refused': Exported from ram_world.o, src/world/ram_world.s(306) as 'zeropage', import in npc.o, src/world/world.inc(62) as 'absolute'
 ld65: Warning: Address size mismatch for 'npc_tier2': Exported from ram_world.o, src/world/ram_world.s(312) as 'zeropage', import in npc.o, src/world/world.inc(62) as 'absolute'

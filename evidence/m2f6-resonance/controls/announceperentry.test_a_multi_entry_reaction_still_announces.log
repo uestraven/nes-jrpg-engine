@@ -1,0 +1,24 @@
+test_a_multi_entry_reaction_still_announces (test_emulated_battle.EmulatedResonanceRules.test_a_multi_entry_reaction_still_announces)
+**THE CASE `AF_REACTION` WOULD HAVE MISSED, AND THE REASON ... FAIL
+
+======================================================================
+FAIL: test_a_multi_entry_reaction_still_announces (test_emulated_battle.EmulatedResonanceRules.test_a_multi_entry_reaction_still_announces)
+**THE CASE `AF_REACTION` WOULD HAVE MISSED, AND THE REASON
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-announceperentry-14998/tests/test_emulated_battle.py", line 3464, in test_a_multi_entry_reaction_still_announces
+    self.assertTrue(
+    ~~~~~~~~~~~~~~~^
+        any(t.startswith("RESONANCE") for t in seen),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        f"cleared by every later entry, which is why the trigger is "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"`act_react_src`")
+        ^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : a 3-entry action reacted on an entry and the message line never said so; it showed ['', 'HIT          1', '', 'CHOOSE A COMMAND']. `AF_REACTION` is cleared by every later entry, which is why the trigger is `act_react_src`
+
+----------------------------------------------------------------------
+Ran 1 test in 23.446s
+
+FAILED (failures=1)

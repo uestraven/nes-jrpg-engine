@@ -6,7 +6,7 @@ FAIL: test_a_combatant_cannot_react_to_its_own_mark (test_emulated_battle.Emulat
 R06, and `break_reso_self_trigger` is the control. The point of
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/tmp/resolver-ctl-selftrigger-9861/tests/test_emulated_battle.py", line 3137, in test_a_combatant_cannot_react_to_its_own_mark
+  File "/tmp/resolver-ctl-selftrigger-21710/tests/test_emulated_battle.py", line 3137, in test_a_combatant_cannot_react_to_its_own_mark
     self.assertFalse(
     ~~~~~~~~~~~~~~~~^
         flags & support.AF_REACTION,
@@ -18,6 +18,6 @@ Traceback (most recent call last):
 AssertionError: 8 is not false : a combatant reacted to a mark it had placed itself: actor=2 ability=7 kind=2 target=4 hits=1 tseq=[4, 255, 255, 255] flagsany=0x98 res_done=0x10 marks=[(255, 0), (255, 0), (255, 0), (255, 0), (255, 0), (255, 0), (255, 0), (255, 0)]
 
 ----------------------------------------------------------------------
-Ran 1 test in 15.792s
+Ran 1 test in 27.802s
 
 FAILED (failures=1)

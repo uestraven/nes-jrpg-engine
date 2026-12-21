@@ -1,0 +1,7 @@
+test_no_stale_announcement_survives_into_the_next_action (test_emulated_battle.EmulatedResonanceRules.test_no_stale_announcement_survives_into_the_next_action)
+026-F-R1 §A and §D.6. `act_react_src` is cleared at RETIREMENT -- ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 50.628s
+
+OK

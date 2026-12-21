@@ -2,6 +2,6 @@ test_a_mark_expires_two_round_boundaries_after_it_was_applied (test_emulated_bat
 R02. Planted one round old, so the NEXT boundary must not remove it ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 38.156s
+Ran 1 test in 67.196s
 
 OK

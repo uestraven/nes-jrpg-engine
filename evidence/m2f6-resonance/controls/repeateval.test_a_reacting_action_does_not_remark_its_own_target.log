@@ -2,6 +2,6 @@ test_a_reacting_action_does_not_remark_its_own_target (test_emulated_battle.Emul
 R09, and `break_reso_replace_after_consume` is the control. A ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 15.386s
+Ran 1 test in 25.265s
 
 OK

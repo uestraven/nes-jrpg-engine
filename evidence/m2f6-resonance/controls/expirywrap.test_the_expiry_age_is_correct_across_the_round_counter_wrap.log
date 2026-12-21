@@ -6,7 +6,7 @@ FAIL: test_the_expiry_age_is_correct_across_the_round_counter_wrap (test_emulate
 **`cb_round` IS ONE BYTE AND `inc` WRAPS**, and the age is a MASKED
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/tmp/resolver-ctl-expirywrap-9861/tests/test_emulated_battle.py", line 3287, in test_the_expiry_age_is_correct_across_the_round_counter_wrap
+  File "/tmp/resolver-ctl-expirywrap-27411/tests/test_emulated_battle.py", line 3287, in test_the_expiry_age_is_correct_across_the_round_counter_wrap
     self.assertEqual(
     ~~~~~~~~~~~~~~~~^
         got, el,
@@ -18,6 +18,6 @@ Traceback (most recent call last):
 AssertionError: 255 != 1 : a mark stored at round-parity 3 was expired at round-parity 0, which is the unmasked subtraction borrowing across the wrap
 
 ----------------------------------------------------------------------
-Ran 1 test in 20.142s
+Ran 1 test in 40.597s
 
 FAILED (failures=1)
