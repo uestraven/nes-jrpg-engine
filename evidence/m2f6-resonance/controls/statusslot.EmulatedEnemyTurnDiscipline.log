@@ -1,0 +1,11 @@
+test_a_knocked_out_member_is_never_published_as_an_actor (test_emulated_enemy_ai.EmulatedEnemyTurnDiscipline.test_a_knocked_out_member_is_never_published_as_an_actor)
+PC08, as an invariant over a long authentic stretch. ... ok
+test_an_enemy_turn_retires_exactly_once (test_emulated_enemy_ai.EmulatedEnemyTurnDiscipline.test_an_enemy_turn_retires_exactly_once)
+PC14 and §5.1's prohibition on independent retirement. ... ok
+test_successive_rounds_need_no_memory_injection (test_emulated_enemy_ai.EmulatedEnemyTurnDiscipline.test_successive_rounds_need_no_memory_injection)
+PC18 and C5. Both sides act, repeatedly, from presses alone. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 159.636s
+
+OK

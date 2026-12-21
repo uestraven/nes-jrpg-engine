@@ -84,13 +84,18 @@ CONTROLS = {
     # ---- 026-F: the ten the delegation names ----------------------------
     "markonmiss": (
         "break_reso_mark_on_miss.py", "world",
-        # BOTH, because the patch removes a structural guarantee and therefore
-        # everything that guarantee provided. Hiding the second would be the
-        # "a must-fail key that names a test the defect could not reach"
-        # mistake in reverse.
-        [battle("test_a_missed_action_applies_no_mark"),
+        [battle("test_a_missed_action_applies_no_mark")],
+        # **`test_a_miss_changes_no_hp` IS IN THE MUST-PASS HALF, AND IT WAS
+        # IN THE MUST-FAIL HALF FIRST.** The reasoning was that removing a
+        # structural guard removes everything the structure guaranteed; the
+        # sweep measured otherwise -- "no assertion failure" -- and the reason
+        # is that a MISSED entry never computes a magnitude at all, so
+        # `apply_hp` subtracts nothing however far down the path it gets. A
+        # must-fail key must name something the defect actually breaks;
+        # otherwise it belongs here, where it says something: the mark guard
+        # and the HP guarantee are independent, and only the first is removed.
+        [battle("EmulatedResonanceOccupancy"),
          resolver("test_a_miss_changes_no_hp")],
-        [battle("EmulatedResonanceOccupancy")],
     ),
     "markonnegated": (
         "break_reso_mark_on_negated.py", "world",
@@ -139,6 +144,43 @@ CONTROLS = {
          battle("test_a_mark_expires_two_round_boundaries_after_it_was_"
                 "applied")],
     ),
+}
+
+#: **THREE CONTROLS DO NOT FIRE, AND EACH REASON IS MEASURED RATHER THAN
+#: ASSUMED.** CLAUDE.md's rule is that a control that does not fire is a result
+#: about REACHABILITY, but only once the reason is measured -- M2-F.2 recorded
+#: exactly this for three of its objectives and was right to. These stay LIVE
+#: rather than retired: the patch still applies, and the day the content makes
+#: the defect reachable the control starts discriminating. The host tests named
+#: beside each are what fail if that day comes silently.
+UNREACHABLE = {
+    "markonnegated": (
+        "no authored path sets AF_NEGATED. Its ONE producer is `do_entry`'s "
+        "post-commit re-validation, which fires when a committed target is no "
+        "longer LIVE and ALIVE -- and nothing in the shipped content can do "
+        "that between commitment and resolution: each entry of a group action "
+        "has a distinct target, and poison floors at 1 HP. So dropping "
+        "AF_NEGATED from `do_apply`'s guard changes nothing observable. "
+        "`HostResonanceControlReachability."
+        "test_af_negated_still_has_exactly_one_producer` is the sentry."),
+    "remarkafter": (
+        "NO AUTHORED ABILITY BOTH APPLIES A MARK AND REACTS TO ONE -- "
+        "measured over the whole set: the three appliers are FLAME, BLAZE and "
+        "FROST plus DRAIN, and the four reactors are LUNGE, FLURRY, SPORE and "
+        "DAZE, with no overlap. So re-raising the pending bit on the reaction "
+        "arm reaches `reso_mark`, which returns at `bt_abil_mbase == 0`, and "
+        "nothing is re-applied. R09 is a guarantee about a combination the "
+        "content does not yet contain. `HostResonanceControlReachability."
+        "test_no_authored_ability_both_applies_and_reacts` is the sentry."),
+    "repeateval": (
+        "a repeated evaluation needs a SECOND qualifying hit with something "
+        "left to act on, and the content has neither half: the only "
+        "multi-hit ability is FLURRY at three hits and it REACTS, so its "
+        "first hit consumes the mark and the second and third find nothing; "
+        "and no multi-hit ability APPLIES, so there is no second roll to "
+        "double. Discarding `reso_claim`'s verdict is therefore "
+        "unobservable. `HostResonanceControlReachability."
+        "test_no_multi_hit_ability_applies_a_mark` is the sentry."),
 }
 
 #: Controls retired with the thing they tested, named with the reason. Nothing

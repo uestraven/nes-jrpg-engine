@@ -1,0 +1,25 @@
+test_a_reaction_consumes_no_rng_draw (test_emulated_battle.EmulatedResonanceRules.test_a_reaction_consumes_no_rng_draw)
+R11 and R12, and `break_reso_reaction_draws` is the control. A draw ... FAIL
+
+======================================================================
+FAIL: test_a_reaction_consumes_no_rng_draw (test_emulated_battle.EmulatedResonanceRules.test_a_reaction_consumes_no_rng_draw)
+R11 and R12, and `break_reso_reaction_draws` is the control. A draw
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-reactiondraws-9861/tests/test_emulated_battle.py", line 3319, in test_a_reaction_consumes_no_rng_draw
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        with_reaction, without,
+        ^^^^^^^^^^^^^^^^^^^^^^^
+        f"a reacting action drew {with_reaction} and the same ability "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"without a reaction drew {without}; the reaction itself must "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"draw nothing")
+        ^^^^^^^^^^^^^^^^
+AssertionError: 3 != 2 : a reacting action drew 3 and the same ability without a reaction drew 2; the reaction itself must draw nothing
+
+----------------------------------------------------------------------
+Ran 1 test in 27.402s
+
+FAILED (failures=1)

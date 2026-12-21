@@ -1,0 +1,7 @@
+test_a_reacting_action_does_not_remark_its_own_target (test_emulated_battle.EmulatedResonanceRules.test_a_reacting_action_does_not_remark_its_own_target)
+R09, and `break_reso_replace_after_consume` is the control. A ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 15.389s
+
+OK

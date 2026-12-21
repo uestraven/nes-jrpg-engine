@@ -1,0 +1,23 @@
+test_a_probabilistic_status_lands_only_on_a_target_of_the_action (test_emulated_enemy_ai.EmulatedRngClobberCorrections.test_a_probabilistic_status_lands_only_on_a_target_of_the_action)
+**EVERY PROBABILISTIC STATUS LANDED ON COMBATANT 0.** `status_apply` ... FAIL
+
+======================================================================
+FAIL: test_a_probabilistic_status_lands_only_on_a_target_of_the_action (test_emulated_enemy_ai.EmulatedRngClobberCorrections.test_a_probabilistic_status_lands_only_on_a_target_of_the_action)
+**EVERY PROBABILISTIC STATUS LANDED ON COMBATANT 0.** `status_apply`
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-statusslot-9861/tests/test_emulated_enemy_ai.py", line 697, in test_a_probabilistic_status_lands_only_on_a_target_of_the_action
+    self.assertGreater(
+    ~~~~~~~~~~~~~~~~~~^
+        seen, 0,
+        ^^^^^^^^
+        "no status was ever applied in 6000 frames, so this test proved "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        "nothing about where one lands")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 not greater than 0 : no status was ever applied in 6000 frames, so this test proved nothing about where one lands
+
+----------------------------------------------------------------------
+Ran 1 test in 778.834s
+
+FAILED (failures=1)

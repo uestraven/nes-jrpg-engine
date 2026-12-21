@@ -1,0 +1,23 @@
+test_a_missed_action_applies_no_mark (test_emulated_battle.EmulatedResonanceRules.test_a_missed_action_applies_no_mark)
+R07, and `break_reso_mark_on_miss` is the control. ... FAIL
+
+======================================================================
+FAIL: test_a_missed_action_applies_no_mark (test_emulated_battle.EmulatedResonanceRules.test_a_missed_action_applies_no_mark)
+R07, and `break_reso_mark_on_miss` is the control.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-markonmiss-9861/tests/test_emulated_battle.py", line 3231, in test_a_missed_action_applies_no_mark
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        s.u8("act_res_done"), 0,
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+        f"a MISSED action claimed a Resonance evaluation: "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"{self.diag()}")
+        ^^^^^^^^^^^^^^^^^
+AssertionError: 16 != 0 : a MISSED action claimed a Resonance evaluation: actor=1 ability=0 kind=2 target=4 hits=1 tseq=[4, 255, 255, 255] flagsany=0x91 res_done=0x10 marks=[(255, 0), (255, 0), (255, 0), (255, 0), (255, 0), (255, 0), (255, 0), (255, 0)]
+
+----------------------------------------------------------------------
+Ran 1 test in 5.552s
+
+FAILED (failures=1)

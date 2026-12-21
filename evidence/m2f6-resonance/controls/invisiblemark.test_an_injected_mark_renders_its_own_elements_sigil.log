@@ -1,0 +1,25 @@
+test_an_injected_mark_renders_its_own_elements_sigil (test_emulated_battle.EmulatedBattleResonanceMark.test_an_injected_mark_renders_its_own_elements_sigil)
+**THIS TEST'S PREMISE EXPIRED AND THE ASSERTIONS ARE INVERTED.** ... FAIL
+
+======================================================================
+FAIL: test_an_injected_mark_renders_its_own_elements_sigil (test_emulated_battle.EmulatedBattleResonanceMark.test_an_injected_mark_renders_its_own_elements_sigil)
+**THIS TEST'S PREMISE EXPIRED AND THE ASSERTIONS ARE INVERTED.**
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-invisiblemark-9861/tests/test_emulated_battle.py", line 2950, in test_an_injected_mark_renders_its_own_elements_sigil
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        len(drawn), 2,
+        ^^^^^^^^^^^^^^
+        f"two combatants were marked and {len(drawn)} sigil(s) rendered; "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"R16 puts the party and the enemies in one system and "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"`bt_mark_pos_any` is what gives the party side a position")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : two combatants were marked and 0 sigil(s) rendered; R16 puts the party and the enemies in one system and `bt_mark_pos_any` is what gives the party side a position
+
+----------------------------------------------------------------------
+Ran 1 test in 2.073s
+
+FAILED (failures=1)

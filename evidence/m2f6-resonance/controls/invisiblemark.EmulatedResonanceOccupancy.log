@@ -1,0 +1,39 @@
+test_an_expired_mark_leaves_the_screen_on_the_next_frame (test_emulated_battle.EmulatedResonanceOccupancy.test_an_expired_mark_leaves_the_screen_on_the_next_frame)
+026-E: expired or invalid marks must be removed IMMEDIATELY. ... FAIL
+test_eight_simultaneous_marks_stay_inside_the_hardware_limit (test_emulated_battle.EmulatedResonanceOccupancy.test_eight_simultaneous_marks_stay_inside_the_hardware_limit) ... FAIL
+
+======================================================================
+FAIL: test_an_expired_mark_leaves_the_screen_on_the_next_frame (test_emulated_battle.EmulatedResonanceOccupancy.test_an_expired_mark_leaves_the_screen_on_the_next_frame)
+026-E: expired or invalid marks must be removed IMMEDIATELY.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-invisiblemark-9861/tests/test_emulated_battle.py", line 3433, in test_an_expired_mark_leaves_the_screen_on_the_next_frame
+    self.assertEqual(len(
+    ~~~~~~~~~~~~~~~~^^^^^
+        [o for o in s.live_sprites()
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+         if o["tile"] in support.mark_sigil_tiles()]), support.CB_MAX)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 8
+
+======================================================================
+FAIL: test_eight_simultaneous_marks_stay_inside_the_hardware_limit (test_emulated_battle.EmulatedResonanceOccupancy.test_eight_simultaneous_marks_stay_inside_the_hardware_limit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-invisiblemark-9861/tests/test_emulated_battle.py", line 3405, in test_eight_simultaneous_marks_stay_inside_the_hardware_limit
+    self.assertGreater(
+    ~~~~~~~~~~~~~~~~~~^
+        peak, before,
+        ^^^^^^^^^^^^^
+        f"the peak did not move ({before} -> {peak}), so the marks are "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"not reaching OAM and this test would pass on a build that drew "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"no sigils at all")
+        ^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 not greater than 2 : the peak did not move (2 -> 2), so the marks are not reaching OAM and this test would pass on a build that drew no sigils at all
+
+----------------------------------------------------------------------
+Ran 2 tests in 4.294s
+
+FAILED (failures=2)

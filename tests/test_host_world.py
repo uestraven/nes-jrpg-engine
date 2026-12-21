@@ -7065,6 +7065,96 @@ class HostResonanceAuthoring(unittest.TestCase):
                          "the inaccurate 025-A message has come back")
 
 
+class HostResonanceControlReachability(unittest.TestCase):
+    """**THE SENTRIES FOR THE THREE CONTROLS THAT DO NOT FIRE.**
+
+    `tools/run_resonance_controls.py`'s `UNREACHABLE` table records, with a
+    measurement each, why three of the delegation's ten named defects change
+    nothing observable on the authored content. A reason recorded in a comment
+    rots; these fail the day the content makes one of them reachable, which is
+    the day the control starts earning its place -- and the day a qualification
+    that still called it unreachable would be wrong.
+
+    They are deliberately NOT assertions that the defects are impossible. They
+    assert the CONTENT FACTS the unreachability rests on.
+    """
+
+    ROOT = REPO / "assets" / "world" / "battle"
+
+    def setUp(self):
+        import json
+        self.b = json.loads((self.ROOT / "battle.json").read_text())
+        self.reso = gw.parse_resonance(self.ROOT / "resonance.marks")
+        self.names = [a["name"] for a in self.b["abilities"]]
+
+    def test_no_authored_ability_both_applies_and_reacts(self):
+        """`remarkafter`'s reason. R09 forbids a reacting action re-marking
+        the target it just cleared, and the patch that restores that defect
+        reaches `reso_mark`, which returns immediately because the reactor
+        applies nothing."""
+        both = sorted(set(self.reso["apply"]) & set(self.reso["react"]))
+        self.assertEqual(
+            both, [],
+            f"{both} both applies a mark and reacts to one, so R09 is now "
+            f"reachable -- `break_reso_replace_after_consume.py` should "
+            f"discriminate and the UNREACHABLE entry for `remarkafter` in "
+            f"`run_resonance_controls.py` must be removed")
+
+    def test_no_multi_hit_ability_applies_a_mark(self):
+        """`repeateval`'s reason, and the second half of it: the only
+        multi-hit ability REACTS, so its first hit consumes the mark and the
+        later hits find nothing."""
+        by_name = {a["name"]: a for a in self.b["abilities"]}
+        multi_appliers = sorted(
+            n for n in self.reso["apply"] if by_name[n].get("hits", 1) > 1)
+        self.assertEqual(
+            multi_appliers, [],
+            f"{multi_appliers} applies a mark over more than one hit, so a "
+            f"repeated evaluation is now observable -- "
+            f"`break_reso_repeat_evaluation.py` should discriminate and the "
+            f"UNREACHABLE entry for `repeateval` must be removed")
+
+    def test_af_negated_still_has_exactly_one_producer(self):
+        """`markonnegated`'s reason. A negation is the only thing besides a
+        miss that `do_apply`'s guard excludes, and nothing in the shipped
+        content reaches it."""
+        src = (REPO / "src" / "world" / "combat_resolve.s").read_text()
+        code = "\n".join(l.split(";")[0] for l in src.splitlines())
+        producers = code.count("ora #AF_NEGATED")
+        self.assertEqual(
+            producers, 1,
+            f"AF_NEGATED now has {producers} producers; the reachability "
+            f"argument for `markonnegated` rested on there being exactly one, "
+            f"in `do_entry`'s post-commit re-validation")
+        self.assertIn(
+            "ora #AF_NEGATED", code,
+            "AF_NEGATED has no producer at all, which would make "
+            "`do_apply`'s guard half dead rather than merely unreached")
+
+    def test_the_unreachable_table_names_a_live_control_for_each(self):
+        """**AN UNREACHABLE ENTRY MUST NAME A CONTROL THAT STILL EXISTS AND
+        STILL APPLIES.** An entry naming nothing is a reason detached from the
+        thing it is a reason for -- the shape `HostNegativeControlAnchors`
+        exists to prevent for the retired tables."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "rrc", REPO / "tools" / "run_resonance_controls.py")
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        for name, why in sorted(m.UNREACHABLE.items()):
+            self.assertIn(
+                name, m.CONTROLS,
+                f"UNREACHABLE names {name!r}, which is not a live control; an "
+                f"unreachable control stays LIVE so it starts discriminating "
+                f"the day the content changes")
+            self.assertIn(
+                "HostResonanceControlReachability", why,
+                f"the reason for {name!r} names no sentry test, so nothing "
+                f"would fail if the content made it reachable")
+            self.assertNotIn(name, m.RETIRED,
+                             f"{name!r} is both unreachable and retired")
+
+
 class HostResonanceMarkPlacement(unittest.TestCase):
     """026-E: the sigil placement proof, and that it can refuse.
 
