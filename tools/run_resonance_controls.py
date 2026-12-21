@@ -191,13 +191,19 @@ CONTROLS = {
         # only place the defect exists: `bt_sub` is a correct row number
         # throughout and the published id is a legal ability the resolver
         # accepts, pays for and commits -- as the wrong action.
-        [battle("test_each_command_displays_only_its_own_category"),
-         battle("test_an_empty_category_offers_nothing_and_cancels")],
+        # **THE EMPTY-CATEGORY KEY IS GONE, AND NOT BECAUSE IT WENT STALE.**
+        # 026-G-R1 superseded UI04: a category the character has none of is
+        # not OFFERED, and that absence is decided by the asset compiler --
+        # which this control does not touch. The renamed oracle therefore
+        # passes under the defect and would have reported it as
+        # non-discriminating, so it belongs in the must-pass half below.
+        [battle("test_each_command_displays_only_its_own_category")],
         # **AND THE HOST TIER MUST STILL PASS.** The compiler's split is
         # untouched, so `HostAbilityCategories` is perfect with the defect
         # applied -- which is the whole claim: the classification being right
         # at build time says nothing about the row resolving through it.
-        [host("HostAbilityCategories")],
+        [host("HostAbilityCategories"),
+         battle("test_an_empty_category_is_not_offered_at_all")],
     ),
 }
 

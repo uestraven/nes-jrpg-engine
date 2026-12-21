@@ -7,7 +7,7 @@
   "exit_meaning": "an execution-mode rule was broken",
   "expected_exit": 95,
   "ok": true,
-  "wall_clock_seconds": 0.9,
+  "wall_clock_seconds": 0.8,
   "timeouts": {
     "mesen_seconds": 300,
     "shell_seconds": 360,

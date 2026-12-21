@@ -6453,12 +6453,20 @@ class HostBattleCommandCursor(unittest.TestCase):
         self.assertIn("cmp #BT_CMD_COUNT", draw,
                       "the draw does not loop over every row")
         sel = self.proc("bt_menu_selected")
-        self.assertIn("lda bt_cmd", sel,
+        # **026-G-R1 CHANGED THE DIRECTION OF THE COMMAND COMPARISON AND NOT
+        # ITS SOURCE.** The column is compacted, so the selected row is the
+        # one whose COMMAND is `bt_cmd` rather than row `bt_cmd` -- the arm
+        # resolves the row through `bt_row_cmd` and compares the other way
+        # round. Still derived from `bt_cmd` alone, still nothing remembered.
+        self.assertIn("cmp bt_cmd", sel,
                       "the command phase's selection is not read from bt_cmd")
+        self.assertIn("jsr bt_row_cmd", sel,
+                      "the command arm does not resolve the row's command, so "
+                      "a compacted column would mark the wrong row")
         self.assertIn("lda bt_sub", sel,
                       "the ability phase's selection is not read from bt_sub")
         self.assertIn("cmp tmp7", sel,
-                      "the selection is not compared against the row")
+                      "the ability selection is not compared against the row")
         ram = (REPO / "src" / "world" / "ram_world.s").read_text()
         for forbidden in ("bt_cursor", "bt_menu_buf", "bt_last"):
             self.assertNotIn(forbidden, ram,

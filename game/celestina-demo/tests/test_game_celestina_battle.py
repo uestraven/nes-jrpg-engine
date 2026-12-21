@@ -550,9 +550,18 @@ class GameHostBattleIntegrationIsolation(unittest.TestCase):
         # three. Each extent comes from the generated constants, not a
         # literal, so a table that grows without this growing with it still
         # fails here.
+        # 026-G-R1: and the four command blocks, which differ for the same
+        # reason -- they are DERIVED from the category counts, so WREN gaining
+        # a physical ability moved every one of them. Eight bytes per
+        # character, the stride the runtime indexes by.
+        cmd_stride = const("BT_CMD_COUNT", 6) + 2
         for sym, size in (("bt_char_abil", chars * per),
                           ("bt_char_abil_cat", chars * cats * per),
                           ("bt_char_cat_count", chars * cats),
+                          ("bt_char_cmds", chars * cmd_stride),
+                          ("bt_char_cmd_row", chars * cmd_stride),
+                          ("bt_char_cmd_next", chars * cmd_stride),
+                          ("bt_char_cmd_prev", chars * cmd_stride),
                           ("bt_edef_hp_lo", defs),
                           ("bt_edef_hp_hi", defs)):
             if sym in syms:
