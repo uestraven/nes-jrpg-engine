@@ -25,7 +25,16 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from run_overlay_controls import main as _main       # noqa: E402
+# **THE SWEEP LOOP IS `run_resolver_controls`'s, REUSED, NOT COPIED.** It is
+# about a hundred lines -- the disposable worktree, the patch, the named build,
+# the `unittest -k` selection, the `tool` dispatch and the `SELECTED NO TESTS
+# -- STALE KEY` guard -- and every one of those lines exists because a sweep
+# once reported something it had not measured. A fifth copy of it is the
+# second-copy defect this project has paid for six times, so this module
+# supplies the TABLE and borrows the loop by rebinding the two globals the loop
+# reads. The adapter is three lines and is visible; a copy would not be.
+import run_resolver_controls as _rc                 # noqa: E402
+from run_overlay_controls import Check              # noqa: E402,F401
 
 
 def unit(name):
@@ -144,4 +153,8 @@ RETIRED = {
 }
 
 if __name__ == "__main__":
-    raise SystemExit(_main(CONTROLS, sys.argv[1:], retired=RETIRED))
+    _rc.CONTROLS = CONTROLS
+    _rc.RETIRED = RETIRED
+    _rc.OUT = pathlib.Path(__file__).resolve().parent.parent / \
+        "evidence" / "m2f6-resonance" / "controls"
+    raise SystemExit(_rc.main())
