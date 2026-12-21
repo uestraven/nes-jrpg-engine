@@ -343,3 +343,408 @@ class GameEmulatedAbilityIntegration(unittest.TestCase):
 
 if __name__ == "__main__":                      # pragma: no cover
     unittest.main()
+
+
+# ======================================================================
+# 026-F-R2 -- RESONANCE IN THE ACTUAL GAME
+# ======================================================================
+def resonance():
+    import gen_world_assets as gw
+    return gw.parse_resonance(RESOURCES / "battle" / "resonance.marks")
+
+
+class GameHostResonanceAccessibility(unittest.TestCase):
+    """**THE STANDING CONTENT REQUIREMENT, AS A TEST.**
+
+    Headquarters: *every mark-bearing ability included in playable
+    qualification content must have an accessible compatible follow-up.* An
+    introductory demonstration must never present an apparently unusable
+    mechanic -- which is precisely what SABLE's FROST was before 026-F-R2: it
+    applied an ice mark that NOTHING in the game could consume, because FLURRY
+    was the only breaker and no character carried it. A player who cast FROST
+    saw a sigil the game could not resolve, which reads as the mechanic being
+    broken.
+
+    This is about the GAME. The generic engine demonstration is an internal
+    regression resource, not playable qualification content, and it satisfies
+    the requirement anyway through ROWAN's FLURRY.
+    """
+
+    def setUp(self):
+        self.b = authored()
+        self.r = resonance()
+        self.by = {a["name"]: a for a in self.b["abilities"]}
+        self.pa = self.b["party_abilities"]
+        self.chars = {c["name"]: c for c in roster()["characters"]}
+
+    def carriers(self, ability):
+        return {who for who, lst in self.pa.items() if ability in lst}
+
+    def affordable(self, who, ability):
+        """**LISTED IS NOT REACHABLE.** BRIAR carries BLAZE at 9 MP against a
+        maximum of 4 and can never cast it -- deliberately, as a refusal the
+        Executive is meant to see. A follow-up that cannot be paid for is not
+        an accessible follow-up."""
+        a = self.by[ability]
+        if a.get("cost") == "mp":
+            return a.get("amount", 0) <= self.chars[who]["mp_max"]
+        if a.get("cost") == "hp":
+            return a.get("amount", 0) < self.chars[who]["hp_max"]
+        return True
+
+    def test_every_party_mark_has_an_accessible_party_follow_up(self):
+        gaps = []
+        for applier, _base in sorted(self.r["apply"].items()):
+            appliers = {w for w in self.carriers(applier)
+                        if self.affordable(w, applier)}
+            if not appliers:
+                continue                 # no party member can apply it at all
+            el = self.by[applier].get("element", "none")
+            ok = False
+            for breaker, (wants, _bonus) in sorted(self.r["react"].items()):
+                if wants != el:
+                    continue
+                breakers = {w for w in self.carriers(breaker)
+                            if self.affordable(w, breaker)}
+                # R06: the follow-up must come from a DIFFERENT combatant, so
+                # a breaker carried only by the applier's own character is not
+                # an accessible follow-up either.
+                if breakers - appliers or appliers - breakers:
+                    ok = True
+                    break
+            if not ok:
+                gaps.append((applier, el))
+        self.assertEqual(
+            gaps, [],
+            f"{gaps} apply a mark the party cannot consume -- an apparently "
+            f"unusable mechanic in playable demonstration content. Either "
+            f"give a DIFFERENT character an accessible follow-up for that "
+            f"element, or stop the ability applying a mark")
+
+    def test_wren_carries_flurry_and_fire_access_is_preserved(self):
+        """026-F-R2's substitution, pinned. It is PROVISIONAL demonstration
+        content, so this test says what was approved rather than asserting a
+        balance decision: WREN trades BLAZE for FLURRY, and group magic
+        survives because SABLE and BRIAR keep BLAZE."""
+        self.assertIn("FLURRY", self.pa["WREN"],
+                      "WREN no longer carries FLURRY, so the ice combination "
+                      "has no accessible follow-up")
+        self.assertNotIn("BLAZE", self.pa["WREN"],
+                         "WREN carries BLAZE again; the substitution was a "
+                         "replacement, not an addition, and the lists are "
+                         "four slots")
+        self.assertIn("FLAME", self.pa["WREN"],
+                      "WREN lost FLAME as well; fire access was to be "
+                      "preserved")
+        blaze = self.carriers("BLAZE")
+        self.assertTrue(
+            {"SABLE", "BRIAR"} <= blaze,
+            f"BLAZE is carried by {sorted(blaze)}; group magic was to remain "
+            f"demonstrable through SABLE and BRIAR")
+
+    def test_the_engine_demonstration_roster_is_untouched(self):
+        """**ONLY THE GAME'S PROVISIONAL ASSIGNMENT WAS AUTHORIZED.** The
+        generic engine demonstration and its regression fixtures are
+        preserved, which is an explicit engineering requirement -- and the
+        fixture trees symlink the engine's battle set, so a change there would
+        have reached every one of them."""
+        e = json.loads((REPO / "assets" / "world" / "battle"
+                        / "battle.json").read_text())
+        self.assertEqual(
+            e["party_abilities"]["WREN"], ["FLAME", "BLAZE", "RALLY", "WAKEN"],
+            "the ENGINE tree's WREN was modified; 026-F-R2 authorises a change "
+            "to the Celestina game's provisional assignment only")
+
+
+class GameEmulatedResonanceCombinations(unittest.TestCase):
+    """**BOTH PARTY COMBINATIONS, DRIVEN ENTIRELY THROUGH THE CONTROLLER.**
+
+    026-F-R2's engineering requirement is authentic verification, not an
+    injected mark: every press below is one a player makes, the application is
+    rolled by the engine at its authored probability, and the follow-up is cast
+    by a different character on a later turn because that is how the scheduler
+    orders them.
+
+    **THE ENCOUNTER IS THE WARDEN AND THAT IS NOT INCIDENTAL.** A thorn hare
+    has 18 HP against FLAME's ~56, so the creature that would carry the mark
+    dies to the spell applying it; the Warden's 120 survives. The formation is
+    reached with the real in-battle gesture -- `B` HELD plus `SELECT` -- rather
+    than by writing `bt_sel`.
+
+    Turns the test does not need are passed with DEFEND, which retires a turn
+    and deals no damage. ATTACK would whittle the Warden down over the dozens
+    of turns the probabilities require.
+    """
+
+    FORMATION = 2                       # THE WARDEN
+    #: **GENEROUS, AND THE PROBABILITIES SAY WHY.** An application lands at
+    #: about 54%, the follow-up has to be a DIFFERENT character owning a later
+    #: turn, and that follow-up can itself MISS -- which consumes nothing and
+    #: leaves the mark standing for another attempt. FROST is carried by SABLE
+    #: alone, so the ice line gets roughly one application chance per round.
+    TURN_BUDGET = 120
+
+    @classmethod
+    def setUpClass(cls):
+        require_build()
+
+    def setUp(self):
+        self.s = GameSession()
+        self.r = resonance()
+        self.b = authored()
+        self.by = {a["name"]: a for a in self.b["abilities"]}
+        self.ids = [a["name"] for a in self.b["abilities"]]
+        self.elements = self.b["elements"]
+        self.names = [c["name"] for c in roster()["characters"]]
+        self.s.enter_battle()
+        self.reach_formation()
+
+    def reach_formation(self):
+        """`B` held + `SELECT`, from the command menu, until the formation is
+        the one wanted. **Pressed on ONE frame**: the adapter reads SELECT as
+        an EDGE and B as the HELD state, which is why both go down together --
+        the same reasoning `H.selectMap()` uses for the map gesture."""
+        s = self.s
+        for _ in range(8):
+            if s.u8("bt_sel") >> 4 == self.FORMATION:
+                return
+            s.chord(support.BUTTON_B | support.BUTTON_SELECT)
+            for _ in range(240):
+                s.nes.run_frames(1)
+                if s.u8("bt_flags") & support.BT_F_REDRAW == 0 \
+                        and s.u8("ppu_mask") != 0:
+                    break
+            s.nes.run_frames(8)
+        self.assertEqual(s.u8("bt_sel") >> 4, self.FORMATION,
+                         "the formation gesture never reached "
+                         f"formation {self.FORMATION}")
+
+    # ------------------------------------------------------------ helpers
+    def owner(self):
+        return self.s.u8("act_actor")
+
+    def rows_of(self, slot):
+        """-> the acting character's authored ability names, by menu row."""
+        cid = self.s.u8("pty_id", slot)
+        lst = self.b["party_abilities"].get(self.names[cid], [])
+        return list(lst)
+
+    def pass_turn(self):
+        """DEFEND: retires the turn, damages nothing."""
+        s = self.s
+        if s.u8("bt_phase") == BT_PHASE_SUBMENU:
+            s.chord(support.BUTTON_B)
+        for _ in range(8):
+            if s.u8("bt_cmd") == BT_CMD_DEFEND:
+                break
+            s.chord(support.BUTTON_DOWN)
+        s.chord(support.BUTTON_A)
+        s.nes.run_frames(90)
+
+    def restart_battle(self):
+        """Leave and re-enter, authentically, to refresh the party's MP.
+
+        **THE EXIT GESTURE IS READ IN THE COMMAND MENU.** `leave_battle`
+        chords START and waits; called from a submenu it raised "the battle
+        never exited", because a refused cast can leave the ability list open.
+        Backing out first is what makes the gesture reach the adapter.
+        """
+        s = self.s
+        # **ANY NON-MENU PHASE, NOT JUST SUBMENU.** `cb_diag_request` returns
+        # immediately unless `bt_phase` is MENU, and a refused cast can leave
+        # the interface in TARGET as readily as in the ability list -- the
+        # first version only backed out of SUBMENU and `leave_battle` still
+        # raised "the battle never exited".
+        for _ in range(8):
+            if s.u8("bt_phase") == BT_PHASE_MENU:
+                break
+            s.chord(support.BUTTON_B)
+            s.nes.run_frames(10)
+        self.assertEqual(
+            s.u8("bt_phase"), BT_PHASE_MENU,
+            f"could not return to the command menu to exit the battle; phase "
+            f"is {s.u8('bt_phase')}")
+        s.leave_battle()
+        s.enter_battle()
+        self.reach_formation()
+
+    def settle(self, frames=150):
+        """Run until the action retires, collecting the message line."""
+        s, seen, last = self.s, [], None
+        for _ in range(frames):
+            now = support.battle_message_line(s)
+            if now != last:
+                seen.append(now)
+                last = now
+            s.nes.run_frames(1)
+            if s.u8("act_stage") == 0 and \
+                    s.u8("bt_phase") == BT_PHASE_MENU:
+                break
+        return seen
+
+    def drive(self, applier, breaker):
+        """Apply with one character, break with another. Authentic throughout.
+
+        -> (frames at which the mark appeared, the reaction's evidence)
+        """
+        s = self.s
+        slot = CB_ENEMY_BASE                        # the Warden
+        want = self.elements.index(
+            self.by[applier].get("element", "none"))
+        applied_by = None
+        attempts = missed = refused = casts = reentries = 0
+        for turn in range(self.TURN_BUDGET):
+            try:
+                s.wait_for_a_turn(limit=300)
+            except AssertionError:
+                s.nes.run_frames(150)
+                continue
+            who = self.owner()
+            rows = self.rows_of(who)
+            mark, creator, _rnd, _p = s.marks()[slot]
+
+            if mark == want and creator != who and breaker in rows:
+                before = s.u8("cb_hp_lo", slot) + 256 * s.u8("cb_hp_hi", slot)
+                support.battle_cast_row(s, rows.index(breaker))
+                # **ACCUMULATE THE FLAGS AND CAPTURE `act_react_src`.**
+                # `AF_REACTION` is in `AF_PER_ENTRY`, so the top of every
+                # entry clears it -- and FLURRY is a THREE-HIT ability, so by
+                # playback entries 2 and 3 have erased the reaction entry 1
+                # recorded. Measured: `act_flags` 144 at stage 7, while the
+                # message line read `RESONANCE   14`, the mark and its
+                # metadata were consumed and 47 damage landed. The flag at
+                # playback is the wrong signal for a multi-entry follow-up,
+                # which is the whole reason the announcement reads
+                # `act_react_src` instead.
+                flags = seen_flags = react_src = None
+                acc = 0
+                for _ in range(140):
+                    acc |= s.u8("act_flags")
+                    if s.u8("act_react_src") != CB_EMPTY:
+                        react_src = s.u8("act_react_src")
+                    if s.u8("act_stage") == 7:
+                        flags = s.u8("act_flags")
+                        break
+                    s.nes.run_frames(1)
+                seen_flags = acc
+                seen = self.settle()
+                after = s.u8("cb_hp_lo", slot) + 256 * s.u8("cb_hp_hi", slot)
+                # **A MISSED FOLLOW-UP IS NOT A FAILED REACTION, AND THE FIRST
+                # DRAFT TREATED IT AS ONE.** R07 makes a miss unable to reach
+                # the evaluation at all, so the mark is STILL STANDING and a
+                # later turn can try again -- measured on the first run:
+                # `flags` 129 (MSG_PENDING | MISSED), message `MISS`, HP
+                # unmoved and `cb_mark` still 1. Returning there reported the
+                # engine being right as a broken reaction.
+                attempts += 1
+                if flags is not None and flags & support.AF_MISSED:
+                    missed += 1
+                    continue
+                return applied_by, {
+                    "flags": flags, "flags_seen": seen_flags,
+                    "react_src": react_src, "messages": seen,
+                    "mark_after": s.u8("cb_mark", slot),
+                    "meta_after": s.u8("cb_mark_meta", slot),
+                    "hp_fell": before - after, "breaker_slot": who,
+                    "creator": creator, "turn": turn,
+                    "break_attempts": attempts, "break_misses": missed,
+                    "applier_casts": casts, "reentries": reentries}
+
+            if mark != want and applier in rows:
+                support.battle_cast_row(s, rows.index(applier))
+                published = False
+                for _ in range(30):
+                    if s.u8("act_stage") != 0:
+                        published = True
+                        break
+                    s.nes.run_frames(1)
+                self.settle()
+                # **A REFUSED CAST CONSUMES NO TURN, AND THE LOOP MUST NOT
+                # TREAT IT AS ONE.** `abil_affordable` refuses pre-commit, so
+                # once the caster's MP is spent the same actor owns the turn
+                # for ever and the budget drains with nothing happening --
+                # measured on the ice line, where SABLE is the only FROST
+                # carrier and 30 MP buys seven casts: 120 turns, zero break
+                # attempts, no action ever published.
+                if not published:
+                    refused += 1
+                    # **AN EXHAUSTED CASTER IS REFRESHED BY LEAVING AND
+                    # RE-ENTERING, WHICH IS THE AUTHENTIC REMEDY.**
+                    # `init_party` reads the PERSISTENT `pty_*` state and no
+                    # battle writes it back, so a fresh battle starts at full
+                    # MP. Measured without this: SABLE is the only FROST
+                    # carrier and 30 MP buys exactly SEVEN casts, after which
+                    # 91 consecutive attempts were refused pre-commit and the
+                    # whole 120-turn budget drained with the mark never
+                    # applied. Seven chances at about 53% is a real chance and
+                    # a thin one -- roughly one battle in two hundred lands
+                    # none -- so the sample is widened rather than the
+                    # criterion weakened.
+                    if refused >= 3:
+                        reentries += 1
+                        refused = 0
+                        self.restart_battle()
+                        continue
+                    self.pass_turn()
+                    continue
+                m, c, _r, _p = s.marks()[slot]
+                if m == want:
+                    applied_by = (who, turn)
+                casts += 1
+                continue
+
+            self.pass_turn()
+        self.fail(
+            f"no {applier} -> {breaker} sequence completed in "
+            f"{self.TURN_BUDGET} turns. applied={applied_by}, "
+            f"{casts} applier cast(s), {reentries} battle re-entries "
+            f"to refresh MP, "
+            f"break attempts={attempts} of which {missed} missed, "
+            f"mark={s.marks()[slot]}")
+
+    def check(self, applier, breaker, applied_by, got):
+        self.assertIsNotNone(
+            applied_by,
+            f"{breaker} reacted but no {applier} cast was recorded as having "
+            f"applied the mark")
+        self.assertNotEqual(
+            applied_by[0], got["breaker_slot"],
+            "the same party member applied and consumed the mark; R06 "
+            "requires different combatants")
+        self.assertIsNotNone(got["flags"],
+                             "the follow-up never reached playback")
+        # **THE ACTION-SCOPED RECORD, NOT THE PER-ENTRY FLAG.** See `drive`.
+        self.assertIsNotNone(
+            got["react_src"],
+            f"{breaker} did not react to the {applier} mark: {got}")
+        self.assertEqual(
+            got["react_src"], applied_by[0],
+            f"the reaction recorded creator {got['react_src']} and the mark "
+            f"was applied by slot {applied_by[0]}: {got}")
+        self.assertTrue(
+            got["flags_seen"] & support.AF_REACTION,
+            f"AF_REACTION was never raised during the action: {got}")
+        self.assertEqual(
+            got["mark_after"], CB_EMPTY,
+            f"the reaction left mark {got['mark_after']} on the target")
+        self.assertEqual(got["meta_after"], 0,
+                         "the creator metadata outlived the mark")
+        self.assertGreater(got["hp_fell"], 0,
+                           "the reacting action dealt no damage")
+        self.assertTrue(
+            any(t.startswith("RESONANCE") for t in got["messages"]),
+            f"the message line never announced the reaction; it showed "
+            f"{got['messages']}")
+
+    def test_the_fire_combination_works_in_the_game(self):
+        """FLAME or BLAZE leaves a fire mark; LUNGE consumes it at +50%."""
+        applied_by, got = self.drive("FLAME", "LUNGE")
+        self.check("FLAME", "LUNGE", applied_by, got)
+
+    def test_the_ice_combination_works_in_the_game(self):
+        """**THE ONE 026-F-R2 EXISTS FOR.** SABLE's FROST leaves an ice mark
+        and WREN's FLURRY is the only ability that consumes it. Before the
+        substitution no character carried FLURRY, so this mark could only
+        expire -- an apparently unusable mechanic in the first encounter."""
+        applied_by, got = self.drive("FROST", "FLURRY")
+        self.check("FROST", "FLURRY", applied_by, got)

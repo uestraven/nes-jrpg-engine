@@ -1133,6 +1133,67 @@ def resonance_tables(gen=None):
             "tile": _gen_bytes(t, "bt_mark_tile")}
 
 
+def battle_cast_row(s, row):
+    """Drive the command menu: MAGIC -> the ability list -> `row` -> confirm.
+
+    **ONE DEFINITION, BECAUSE TWO SUITES NEED IT.** The engine battle suite and
+    the Celestina game suite both drive ability casts, and a second copy of a
+    menu walk is how `tile_path`, `bench_labels` and the palette oracle each
+    went wrong. The row is a position in the acting character's AUTHORED list;
+    callers derive it from the tables, never from a literal.
+    """
+    # **THE CURSOR IS WALKED HOME FIRST, BECAUSE `bt_cmd` IS NOT RESET
+    # BETWEEN ACTORS.** A previous cast leaves it on MAGIC, so a second call
+    # that assumed ATTACK moved it to SKILL and the presses then navigated the
+    # COMMAND column instead of the ability list. Measured in the game suite:
+    # the follow-up resolved as DEFEND, `act_flags` 128 and the message line
+    # reading `DEFENDING`, while the mark stood untouched -- which reads as a
+    # reaction that did not fire. Two presses make the helper self-contained.
+    if s.u8("bt_phase") == BT_PHASE["SUBMENU"]:
+        s.chord(BUTTON_B)                   # back out of a list left open
+    for _ in range(8):
+        if s.u8("bt_cmd") == 0:
+            break
+        s.chord(BUTTON_UP)
+    s.chord(BUTTON_DOWN)                    # ATTACK -> MAGIC
+    s.chord(BUTTON_A)                       # open the ability list
+    for _ in range(row):
+        s.chord(BUTTON_DOWN)
+    s.chord(BUTTON_A)                       # choose -> targeting
+    s.chord(BUTTON_A)                       # confirm
+
+
+def battle_answer_with_attack(s):
+    """Answer an owned turn with ATTACK, walking the command cursor home first.
+
+    **`confirm_owned_turn` ONLY WORKS WHILE THE CURSOR IS ON ATTACK, AND
+    `bt_cmd` IS NOT RESET BETWEEN ACTORS.** After `battle_cast_row` has
+    selected MAGIC the next actor's A press opens the ABILITY LIST -- phase
+    SUBMENU, which the helper refuses -- so the turn is never consumed and the
+    same actor owns it for ever. Measured: twelve consecutive turns at
+    `bt_phase=3`, `cb_turn=$42`, `bt_cmd=1`, whole party alive.
+    """
+    if s.u8("bt_phase") == BT_PHASE["SUBMENU"]:
+        s.chord(BUTTON_B)
+    for _ in range(8):
+        if s.u8("bt_cmd") == 0:
+            break
+        s.chord(BUTTON_UP)
+    return confirm_owned_turn(s)
+
+
+def battle_message_line(s, width=16):
+    """-> the battle message line as text, decoded from the NAMETABLE.
+
+    `put_label` writes at `BT_MSG_ROW + 1`, column 1. Reading the rendered
+    tiles rather than the state is the point: a flag that is set and never read
+    is invisible to every test that reads the variable.
+    """
+    row = BT_MSG_ROW + 1
+    return "".join(wtext_decode(s.nt_byte(1 + i, row))
+                   for i in range(width)).rstrip()
+
+
 def mark_placement_peak():
     """-> the per-scanline sprite peak the ASSET COMPILER proved.
 

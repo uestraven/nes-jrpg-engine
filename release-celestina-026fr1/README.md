@@ -43,16 +43,43 @@ Two notes on the gesture, both worth having before you use it:
 * **Use it from the command menu, not while choosing a target.** During
   targeting, `SELECT` is the single/all-target toggle.
 
-### The walkthrough, at THE WARDEN
+### Walkthrough 1 — fire
 
-1. With **SABLE** or **WREN**, cast **FLAME** at the Warden. A **fire sigil**
-   should appear above it. It will not appear every time — the chance is about
-   41% for these characters, and a miss applies nothing at all, so repeat the
+1. With **SABLE**, **WREN** or **CELESTINA**, cast **FLAME** at the Warden. A
+   **fire sigil** should appear above it. It will not appear every time — the
+   chance is roughly half, and a miss applies nothing at all, so repeat the
    spell until a sigil appears.
 2. Then, with **CELESTINA** or **BRIAR** — a **different** character — use
    **LUNGE** on the Warden. Three things should happen together: the sigil
    **vanishes**, the message line reads **`RESONANCE`** followed by the damage
    figure, and that figure is about **half again** what LUNGE normally does.
+
+### Walkthrough 2 — ice
+
+1. With **SABLE**, cast **FROST** at the Warden. An **ice sigil** should
+   appear. SABLE is the only character who can apply it, and she has 30 MP
+   against FROST's 4 — so there are about seven attempts per battle. Leave and
+   re-enter the fight (`START`, then the entry gesture) if you run her dry.
+2. Then, with **WREN**, use **FLURRY** on the Warden. The same three things:
+   the sigil vanishes, the line reads `RESONANCE` with the figure, and the
+   damage is higher than FLURRY's usual.
+
+**FLURRY strikes three times**, so the reaction's bonus lands on the hit that
+consumed the mark rather than on all three.
+
+### The three combinations
+
+| Mark | Applied by | Consumed by |
+|---|---|---|
+| **fire** | FLAME — SABLE, WREN, CELESTINA · BLAZE — SABLE, BRIAR | **LUNGE** — CELESTINA, BRIAR |
+| **ice** | FROST — SABLE | **FLURRY** — WREN |
+| **dark** | DRAIN — a thorn hare | **SPORE** — a different thorn hare |
+
+**WREN carries FLURRY instead of BLAZE in this build.** That is a provisional
+demonstration substitution, not a progression or balance decision: before it,
+FROST applied an ice mark that nothing in the game could consume, which reads
+as the mechanic being broken. SABLE and BRIAR keep BLAZE, so group magic is
+unchanged, and WREN keeps FLAME.
 
 **A character cannot react to its own mark.** CELESTINA carries both FLAME and
 LUNGE; using both herself will not produce a reaction, by design — the mechanic
@@ -113,9 +140,11 @@ judged too harsh for the first encounter.
    enemy cannot consume one on another enemy. A mark lands on the side the
    applier attacks and a reaction needs that combatant hit, so each side
    resonates with itself. This is structural, not a gap in the content.
-4. **Ice marks are reachable but their reactor is not in the shipped party.**
-   FROST applies an ice mark and FLURRY reacts to it; FLURRY is on no
-   character's authored list in the Celestina roster.
+4. **The ice line is rate-limited by SABLE's MP.** She is the only FROST
+   carrier and 30 MP buys about seven attempts per battle at roughly even
+   odds, so an unlucky fight can show none. Leaving and re-entering restores
+   it. Both combinations were verified through authentic controller input
+   before this package was built.
 
 ---
 

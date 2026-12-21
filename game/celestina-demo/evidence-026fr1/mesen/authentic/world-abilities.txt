@@ -12,7 +12,7 @@ PASS panel-mp-at-entry: slot 3 renders 999 for a battle-local 999
 PASS panel-mp-at-entry: no occupied slot was compared, so the check above passed over an empty set
 PASS command-cursor: could not reach command 1 (bt_cmd=1)
 PASS submenu-open: MAGIC did not open the ability list (phase=3)
-INFO screenshot abilities-submenu: 4205 bytes PNG
+INFO screenshot abilities-submenu: 4209 bytes PNG
 PASS submenu-chosen: selecting an ability did not enter target selection (phase=4)
 PASS ability-published: act_ability is 0, which is not an authored index
 INFO screenshot abilities-targeting: 4174 bytes PNG

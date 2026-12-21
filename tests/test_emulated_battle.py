@@ -3017,13 +3017,9 @@ class EmulatedResonanceRules(_Battle):
         return None
 
     def cast(self, row):
-        s = self.s
-        s.chord(support.BUTTON_DOWN)
-        s.chord(support.BUTTON_A)
-        for _ in range(row):
-            s.chord(support.BUTTON_DOWN)
-        s.chord(support.BUTTON_A)
-        s.chord(support.BUTTON_A)
+        """Delegated to `support.battle_cast_row` -- see it for why there is
+        exactly one copy of this walk."""
+        support.battle_cast_row(self.s, row)
 
     def reach_reactor(self, limit=12):
         """Advance turns until the owner carries a reacting ability."""
@@ -3041,22 +3037,8 @@ class EmulatedResonanceRules(_Battle):
 
     @staticmethod
     def answer(s):
-        """ATTACK, with the command cursor walked home first.
-
-        **`support.confirm_owned_turn` ONLY WORKS WHILE THE CURSOR IS ON
-        ATTACK AND `bt_cmd` IS NOT RESET BETWEEN ACTORS.** After a cast has
-        selected MAGIC the next actor's A press opens the ABILITY LIST --
-        phase SUBMENU, which the helper refuses -- so the turn is never
-        consumed and the same actor owns it for ever. Measured: twelve
-        consecutive turns at `bt_phase=3`, `cb_turn=$42`, `bt_cmd=1`.
-        """
-        if s.u8("bt_phase") == support.BT_PHASE["SUBMENU"]:
-            s.chord(support.BUTTON_B)
-        for _ in range(8):
-            if s.u8("bt_cmd") == 0:
-                break
-            s.chord(support.BUTTON_UP)
-        return support.confirm_owned_turn(s)
+        """Delegated to `support.battle_answer_with_attack`."""
+        return support.battle_answer_with_attack(s)
 
     def diag(self):
         s = self.s
@@ -3066,6 +3048,7 @@ class EmulatedResonanceRules(_Battle):
                 f"tseq={[s.u8('act_tseq', i) for i in range(4)]} "
                 f"flagsany={self._flags_seen:#04x} "
                 f"res_done={s.u8('act_res_done'):#04x} "
+                f"react_src={s.u8('act_react_src'):#04x} "
                 f"marks={[(m[0], m[1]) for m in s.marks()]}")
 
     def run_action(self, frames=140):
@@ -3380,9 +3363,7 @@ class EmulatedResonanceRules(_Battle):
         menu navigate correctly while drawing no cursor at all.
         `put_label` writes at `BT_MSG_ROW + 1`, column 1.
         """
-        row = support.BT_MSG_ROW + 1
-        return "".join(support.wtext_decode(self.s.nt_byte(1 + i, row))
-                       for i in range(width)).rstrip()
+        return support.battle_message_line(self.s, width)
 
     def watch_message(self, frames=200):
         """-> every distinct message-line text seen, in order."""

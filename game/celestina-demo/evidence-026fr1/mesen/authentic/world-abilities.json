@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 17.9,
+  "wall_clock_seconds": 10.1,
   "timeouts": {
     "mesen_seconds": 1800,
     "shell_seconds": 1860,
@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/celestina-jrpg.nes",
   "rom_name": "celestina-jrpg",
   "symbol_profile": "world",
-  "rom_sha256": "f10c1786e198e8e7358e2789e87142a5801b96deea670d193e81a970b11710b2",
+  "rom_sha256": "408adf25a1ee953ac223a63630856ec29e1c597a0c8ba6002bf053341707c5de",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -49,7 +49,7 @@
     "PASS panel-mp-at-entry: no occupied slot was compared, so the check above passed over an empty set",
     "PASS command-cursor: could not reach command 1 (bt_cmd=1)",
     "PASS submenu-open: MAGIC did not open the ability list (phase=3)",
-    "INFO screenshot abilities-submenu: 4205 bytes PNG",
+    "INFO screenshot abilities-submenu: 4209 bytes PNG",
     "PASS submenu-chosen: selecting an ability did not enter target selection (phase=4)",
     "PASS ability-published: act_ability is 0, which is not an authored index",
     "INFO screenshot abilities-targeting: 4174 bytes PNG",
@@ -144,8 +144,8 @@
       "crc32": "162DA35F"
     },
     "abilities-submenu": {
-      "bytes": 4205,
-      "crc32": "9EDC80F7"
+      "bytes": 4209,
+      "crc32": "F6A17DDE"
     },
     "abilities-targeting": {
       "bytes": 4174,

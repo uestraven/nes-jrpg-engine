@@ -280,3 +280,108 @@ revision closes:
 * The eight-mark occupancy figure is still a forced state.
 * **New:** `run_reconciliation_controls.py` carries one stale control and an
   unparseable key shape, both pre-existing — §5.
+
+---
+
+## 8. 026-F-R2 — the approved WREN substitution
+
+Headquarters approved **Option 1**: make the ice combination accessible rather
+than remove it. **WREN's BLAZE becomes FLURRY, in the Celestina game tree
+only.**
+
+| Artifact | |
+|---|---|
+| **Celestina game ROM** | **`408adf25a1ee953ac223a63630856ec29e1c597a0c8ba6002bf053341707c5de`** |
+| Engine demonstration ROM | `9db2709a2f9f71c308078fa057e5818efabe665961afaa42d310fad96522d9e3` — **byte-identical**, verified |
+| Package | `release-celestina-026fr1/`, refreshed |
+
+**Preserved:** `e9ec3411c…` (026-F), `f10c1786e…` (026-F-R1 before the
+substitution) and all historical evidence.
+
+### 8.1 The three combinations, as shipped
+
+| Mark | Applied by | Consumed by |
+|---|---|---|
+| fire | FLAME — SABLE, WREN, CELESTINA · BLAZE — SABLE, BRIAR | **LUNGE** — CELESTINA, BRIAR |
+| ice | FROST — SABLE | **FLURRY** — WREN |
+| dark | DRAIN — a thorn hare | **SPORE** — a different thorn hare |
+
+Fire access and group magic are preserved: WREN keeps FLAME, and SABLE and
+BRIAR keep BLAZE. **No resource allocation**: the party lists are fixed-width,
+so bank 6 is unchanged at 3,881 and banks 4, 5, 62 and 63 are untouched.
+
+### 8.2 Authentic verification — the engineering requirement
+
+`GameEmulatedResonanceCombinations` drives both combinations **entirely through
+the controller**: the formation is reached with the real `B` held + `SELECT`
+gesture, the application is rolled by the engine at its authored probability,
+and the follow-up is cast by a different character on a later turn because that
+is how the scheduler orders them. Nothing is injected.
+
+Both **PASS**. The ice run's evidence, verbatim from the oracle:
+
+```
+messages ['', 'RESONANCE   14']   mark_after 255   meta_after 0
+hp_fell 47   breaker_slot 3 (WREN)   creator 1 (SABLE)
+applier_casts 11   reentries 1   break_attempts 1
+```
+
+— the mark and its creator metadata consumed, damage dealt, and the
+announcement rendered.
+
+### 8.3 Four harness defects the authentic drive exposed, every one mine
+
+The engine was right in all four cases, and each read as a broken reaction:
+
+1. **A missed follow-up is not a failed reaction.** R07 makes a miss unable to
+   reach the evaluation, so the mark is still standing and a later turn can try
+   again — measured: `act_flags` 129, message `MISS`, HP unmoved, `cb_mark`
+   still 1. The first draft returned there.
+2. **`battle_cast_row` assumed the command cursor started at ATTACK.**
+   `bt_cmd` is not reset between actors, so a second cast navigated the command
+   column and resolved as **DEFEND** — `act_flags` 128, message `DEFENDING`,
+   mark untouched. The helper walks the cursor home itself now, in `support`,
+   so both suites get the fix.
+3. **A refused cast consumes no turn.** `abil_affordable` refuses pre-commit,
+   so once SABLE's 30 MP is spent the same actor owns the turn for ever —
+   measured: **7 FROST casts then 91 consecutive refusals**, the whole budget
+   drained with no mark. Leaving and re-entering refreshes MP, which is the
+   authentic remedy, and the re-entry count is reported.
+4. **`AF_REACTION` is not the signal for a multi-entry follow-up.** FLURRY is
+   three hits, so entries 2 and 3 clear the flag entry 1 raised: `act_flags`
+   read 144 at playback while the line said `RESONANCE   14` and the mark was
+   gone. **This is the same phenomenon that made `act_react_src` the
+   announcement's trigger**, arriving from the other direction — the oracle now
+   reads the action-scoped record and checks it names the applier's slot.
+
+### 8.4 The standing content requirement, as a test
+
+`GameHostResonanceAccessibility.test_every_party_mark_has_an_accessible_party_follow_up`
+asserts that every mark-bearing ability in the game has a follow-up carried by
+a **different** character and **affordable** by them — listed is not reachable,
+which is why BRIAR's unaffordable BLAZE does not count as access. It fails on
+the pre-substitution content and passes now.
+
+Two companions pin the rest: the substitution itself (WREN has FLURRY, not
+BLAZE, and keeps FLAME; SABLE and BRIAR keep BLAZE) and
+`test_the_engine_demonstration_roster_is_untouched`, because the fixture trees
+symlink the engine's battle set and a change there would have reached all six.
+
+### 8.5 Targeted requalification
+
+| Run | Result |
+|---|---|
+| **Game regression** | **86 of 86** (81 + 5 new) |
+| **Game emulator qualification** | **25 items, 2,484 checks, 0 failed** |
+| **Game determinism** | **IDENTICAL** across a complete second build |
+| **Engine battle suite** | **110 of 110** — the shared `support` helpers changed, so the suite that uses them was re-run in full |
+| **Engine host / tool tiers** | **759 of 759** and **64 of 64** |
+| **Engine ROM** | **byte-identical** to 026-F-R1's, so the engine gate, its Mesen qualification and the water margin are unaffected and were not re-run — §D's instruction not to repeat unaffected experiments |
+
+### 8.6 One content figure worth knowing
+
+**The ice line is rate-limited.** SABLE is the only FROST carrier and 30 MP
+buys about seven attempts per battle at roughly even odds, so an unlucky fight
+can show none — the oracle needed one battle re-entry to land it. This is
+recorded in the playtest instructions rather than tuned, because balance is not
+approved here.
