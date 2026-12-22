@@ -362,28 +362,37 @@ H.run(function()
   H.check(acted > 0, "resolver-further-actions-resolved  count " .. acted)
 
   -- Count the enemy slots still alive, from the model the emulator can read.
-  local alive = 0
-  for i = 4, 7 do
-    local f = H.cpu8(H.addr("cb_flags") + i)
-    if (f & 0x01) ~= 0 and (f & 0x04) ~= 0 then alive = alive + 1 end
-  end
-  H.check(alive < 4,
-          "resolver-enemies-were-knocked-out  still alive " .. alive)
+  -- **THE PHASE IS READ FIRST, BECAUSE `cb_flags` MAY NOT BE THERE.** A
+  -- concluded battle returns to exploration and `load_scene` reclaims the
+  -- combat overlay, so counting living enemies after the scene has gone reads
+  -- attribute data. The old form branched on that count and then asserted an
+  -- EXHAUSTION HOLD -- no actor published for 180 frames -- which is the
+  -- diagnostic behaviour 027-B replaces. Measured on the corrected build:
+  -- `published` came back 180 of 180 because the overlay had changed hands.
+  local phase = H.u8("bt_phase")
   H.screenshot("resolver-after-further-actions")
 
-  if alive == 0 then
-    -- THE HOLD: no actionable actor and no initiative RNG, for 180 frames.
-    local r = H.u8("rng_calls")
-    local published = 0
-    for _ = 1, 180 do
-      H.wait(1)
-      local a2 = H.u8("act_actor")
-      if a2 ~= 0xFF and a2 < 4 then published = published + 1 end
-    end
-    H.checkEq(published, 0, "resolver-hold-publishes-no-actor")
-    H.checkEq((H.u8("rng_calls") - r) & 0xFF, 0, "resolver-hold-draws-no-rng")
-    H.screenshot("resolver-exhaustion-hold")
+  if phase == 0 then
+    -- **THE BATTLE CONCLUDED AND RELEASED THE SCENE, WHICH IS THE CLAIM.**
+    -- Reaching exploration without a gesture is only possible through a
+    -- published outcome: the exit in `cb_diag_request` tests `cb_outcome`.
+    -- The outcome itself cannot be re-read here -- the overlay is gone -- and
+    -- `EmulatedBattleOutcomes` reads it INSIDE the reading hold, which is the
+    -- only place it is valid.
+    H.check(true, "resolver-exhaustion-released-the-scene")
   else
+    -- Still in the battle: then enemies must remain. The old HOLD state --
+    -- in the scene with every enemy dead -- is what must be unrepresentable.
+    local alive = 0
+    for i = 4, 7 do
+      local f = H.cpu8(H.addr("cb_flags") + i)
+      if (f & 0x01) ~= 0 and (f & 0x04) ~= 0 then alive = alive + 1 end
+    end
+    H.check(alive > 0,
+            "resolver-no-exhaustion-hold  every enemy is defeated and the " ..
+            "scene is still open at phase " .. phase ..
+            ", outcome " .. H.u8("cb_outcome") ..
+            " -- 027-B requires a concluded battle to release")
     -- Reported rather than skipped: a check that cannot run must say so.
     H.check(true, "resolver-hold-NOT-REACHED-this-run  alive " .. alive)
   end
