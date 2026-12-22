@@ -1,0 +1,41 @@
+test_a_defending_enemy_does_not_look_like_an_attacker (test_emulated_enemy_ai.EmulatedEnemyArtwork.test_a_defending_enemy_does_not_look_like_an_attacker)
+§4: an enemy's DEFEND must be distinguishable. ... ok
+test_every_enemy_a_group_ability_damages_also_reacts (test_emulated_enemy_ai.EmulatedEnemyArtwork.test_every_enemy_a_group_ability_damages_also_reacts)
+F5-PRES-001: the finding, as an oracle. ... ok
+test_every_enemy_is_composited_again_once_the_action_is_over (test_emulated_enemy_ai.EmulatedEnemyArtwork.test_every_enemy_is_composited_again_once_the_action_is_over)
+No residue. 020-E.1 §4: no unexplained graphic may remain. ... ok
+test_no_cell_ever_holds_an_unexpected_tile (test_emulated_enemy_ai.EmulatedEnemyArtwork.test_no_cell_ever_holds_an_unexpected_tile)
+A TORN RUN, stated as its own claim. ... ok
+test_no_other_enemy_changes_while_one_reacts (test_emulated_enemy_ai.EmulatedEnemyArtwork.test_no_other_enemy_changes_while_one_reacts)
+§4: other enemies remain visually stable. ... ok
+test_nothing_outside_the_enemies_own_cells_is_ever_written (test_emulated_enemy_ai.EmulatedEnemyArtwork.test_nothing_outside_the_enemies_own_cells_is_ever_written)
+**THE ORACLE GAP A NEGATIVE CONTROL FOUND, AND IT IS THE WHOLE ... ok
+test_the_acting_enemy_pulses_during_its_attack (test_emulated_enemy_ai.EmulatedEnemyArtwork.test_the_acting_enemy_pulses_during_its_attack)
+§B: only the ACTING enemy animates, and it animates more than once. ... ok
+test_the_paint_never_costs_a_text_update_its_place (test_emulated_enemy_ai.EmulatedEnemyArtwork.test_the_paint_never_costs_a_text_update_its_place)
+The queue contract, and why the paint waits for an empty frame. ... ok
+test_the_struck_enemy_disappears_and_returns (test_emulated_enemy_ai.EmulatedEnemyArtwork.test_the_struck_enemy_disappears_and_returns)
+`bt_ehit` finally has a reader, and this is it. ... ok
+test_a_defending_enemy_does_not_look_like_an_attacker (test_emulated_enemy_ai.EmulatedEnemyArtworkWarden.test_a_defending_enemy_does_not_look_like_an_attacker)
+§4: an enemy's DEFEND must be distinguishable. ... ok
+test_every_enemy_a_group_ability_damages_also_reacts (test_emulated_enemy_ai.EmulatedEnemyArtworkWarden.test_every_enemy_a_group_ability_damages_also_reacts)
+**OVERRIDDEN FOR THE SAME REASON AS THE NEIGHBOUR TEST ABOVE.** ... ok
+test_every_enemy_is_composited_again_once_the_action_is_over (test_emulated_enemy_ai.EmulatedEnemyArtworkWarden.test_every_enemy_is_composited_again_once_the_action_is_over)
+No residue. 020-E.1 §4: no unexplained graphic may remain. ... ok
+test_no_cell_ever_holds_an_unexpected_tile (test_emulated_enemy_ai.EmulatedEnemyArtworkWarden.test_no_cell_ever_holds_an_unexpected_tile)
+A TORN RUN, stated as its own claim. ... ok
+test_no_other_enemy_changes_while_one_reacts (test_emulated_enemy_ai.EmulatedEnemyArtworkWarden.test_no_other_enemy_changes_while_one_reacts)
+**OVERRIDDEN TO ASSERT THE PREMISE RATHER THAN TO SKIP.** ... ok
+test_nothing_outside_the_enemies_own_cells_is_ever_written (test_emulated_enemy_ai.EmulatedEnemyArtworkWarden.test_nothing_outside_the_enemies_own_cells_is_ever_written)
+**THE ORACLE GAP A NEGATIVE CONTROL FOUND, AND IT IS THE WHOLE ... ok
+test_the_acting_enemy_pulses_during_its_attack (test_emulated_enemy_ai.EmulatedEnemyArtworkWarden.test_the_acting_enemy_pulses_during_its_attack)
+§B: only the ACTING enemy animates, and it animates more than once. ... ok
+test_the_paint_never_costs_a_text_update_its_place (test_emulated_enemy_ai.EmulatedEnemyArtworkWarden.test_the_paint_never_costs_a_text_update_its_place)
+The queue contract, and why the paint waits for an empty frame. ... ok
+test_the_struck_enemy_disappears_and_returns (test_emulated_enemy_ai.EmulatedEnemyArtworkWarden.test_the_struck_enemy_disappears_and_returns)
+`bt_ehit` finally has a reader, and this is it. ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 130.701s
+
+OK

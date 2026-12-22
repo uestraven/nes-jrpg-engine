@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "build_id": "0843919B",
+  "build_id": "F1F28975",
   "git": {
-    "commit": "0843919bfd43acbe6a2cdb8505116934e5475735",
-    "short": "0843919B",
-    "working_tree_dirty": false
+    "commit": "f1f28975071341824f90273aad3c2dd0f2c2881b",
+    "short": "F1F28975",
+    "working_tree_dirty": true
   },
   "toolchain": {
     "pinned": {
@@ -67,13 +67,13 @@
       "kind": "nes",
       "path": "build/celestina-jrpg.nes",
       "bytes": 786448,
-      "sha256": "340c7a202d79615c6d916dd4619ba5e68e441453b070bd0e1d666053c63a03e2"
+      "sha256": "5e53fda762308319432d9317f69409abaec4d7f6b8114aa197fa354731352700"
     },
     {
       "kind": "prg",
       "path": "build/celestina-jrpg.prg",
       "bytes": 524288,
-      "sha256": "996280421e0c7edf4aa261de0d54ef36cfaa52470bdb5d9a522781229c6fe80e"
+      "sha256": "ca9ccd0f0cb75b51a9ed8030e2e918dc0309ab817a75578c19a769b697fea9d1"
     },
     {
       "kind": "chr",
@@ -85,13 +85,13 @@
       "kind": "map",
       "path": "build/celestina-jrpg.map",
       "bytes": 106896,
-      "sha256": "69485c5a25fbd585de0bfe027179533f3e98e198956041effed50901f54f121a"
+      "sha256": "4b7867b7181b0f5449fd484b9b6b9cc5d599c49e74469a47c3d000f58d73237f"
     },
     {
       "kind": "dbg",
       "path": "build/celestina-jrpg.dbg",
-      "bytes": 3001642,
-      "sha256": "924d0782e70ffd13917af1d63ead9079ab1adcb00ea97d340588254926fdf771"
+      "bytes": 3003199,
+      "sha256": "10142a4deeab033cfcae13d7711861ccbe206d96bbf9838102ab6a89b0879ae2"
     }
   ],
   "prg_banks": [
@@ -121,9 +121,9 @@
     },
     {
       "bank": 4,
-      "linked_bytes": 4158,
-      "non_fill_bytes": 4127,
-      "sha256": "e760e63a22959709d3f71ba7a2ad5c4e6979873a81bf3e619fe50f044bd5ffba"
+      "linked_bytes": 4197,
+      "non_fill_bytes": 4164,
+      "sha256": "27bcce3b04b5940ba2270c7251ab683a0e3f1cad1d9f44c3aab1c5ada08ddf4b"
     },
     {
       "bank": 5,
@@ -477,14 +477,14 @@
       "bank": 63,
       "linked_bytes": 1628,
       "non_fill_bytes": 4300,
-      "sha256": "15c6c33437f5115efa2c588ce235a4c3aa300ec28c64db06e00869725f55889b"
+      "sha256": "7bd12122263bd0e3bccc91b5f0f18610cc67b416b60a64ad5ab647f1ddc52be5"
     }
   ],
   "rom_utilisation": {
-    "prg_linked_bytes": 11620,
+    "prg_linked_bytes": 11659,
     "prg_capacity_bytes": 524288,
-    "prg_used_percent": 2.2163,
-    "prg_non_fill_bytes": 31577,
+    "prg_used_percent": 2.2238,
+    "prg_non_fill_bytes": 31614,
     "chr_bytes": 262144,
     "chr_used_percent": 100.0,
     "chr_note": "every CHR 1 KiB unit carries generated content, so CHR utilisation is 100% by construction"

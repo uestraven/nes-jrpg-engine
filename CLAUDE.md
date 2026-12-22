@@ -1950,6 +1950,37 @@ back" stays literally true) and the seeder seeds it to the value every entry
 establishes. **A fixture-only conditional inside the production scene
 lifecycle was the alternative and is a worse thing to own.**
 
+**LOGICAL DEATH IS NOT VISUAL REMOVAL, AND DERIVING THE REMOVAL FROM
+`cb_flags` PUTS IT ELEVEN FRAMES BEFORE THE ANIMATION THAT CAUSED IT.**
+F7-PRES-001. `cb_flags` loses ALIVE inside `do_apply`, which precedes
+playback, so a want derived from it alone blanked a lethally struck creature
+at the instant its damage was computed -- and the attack animation, the damage
+figure and the outcome line then played out against empty ground. **The
+mechanism was recorded in one of this project's own harness comments during
+027 and read as an expired premise rather than as a defect.** The required
+visible sequence is attack animation -> damage feedback -> disappearance ->
+next action or victory, and it is produced with NO ADDED DELAY by making the
+damage reaction the thing that blanks a casualty: permanence is `D & q_which`,
+which contributes nothing while the creature is on screen; the reaction's hide
+window does the blanking, so the removal and the feedback are THE SAME EVENT;
+a catch-up term gated on `bt_ehit` being clear covers a death no reaction
+carries (a poisoned enemy at a round boundary); and the reaction's expiry
+narrows `q_which` to the casualties instead of clearing it, because the
+permanence term reads that byte. **A per-cell oracle cannot see any of this**
+-- under the negative control all eighteen of them pass, because every cell
+holds the right tile in the right place and only the TIMING is wrong.
+
+**AND `anm_timer` FREEZES WHEN A REACTION IS RELEASED, SO THE LATCH IS THE
+SIGNAL AND THE TIMER IS NOT.** `bt_hurt_tick` decrements it only while
+`anm_kind` is 1, so a released reaction leaves the countdown standing -- and a
+frozen value inside the hide window satisfied a timer-only test on a LATER
+action, blanking the struck set during playback. Measured on the rendered
+battlefield: fourteen cells replaced at playback frame 3 with `anm_kind` 0,
+`bt_timer` 45 and a party member acting. **Only the independent emulator's run
+reached it**, because it arrives through a formation recomposition that no
+fresh-battle fixture performs -- the third time here that `anm_timer` has
+needed its latch (F5-PRES-002, `bt_hurt_tick`'s own expiry, and now this).
+
 **THE DEFEATED, STRUCK AND ATTACKING SETS ARE INDEPENDENT, AND TREATING THEM
 AS ALTERNATIVES SILENTLY DELETES AN APPROVED ANIMATION CADENCE.** 027-C's
 first `bt_enemy_want` ORed the defeated mask into `bt_ehit` and branched to

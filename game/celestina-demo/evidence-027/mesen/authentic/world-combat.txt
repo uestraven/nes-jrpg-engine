@@ -149,7 +149,7 @@ PASS env-autonomous-control: the model did not change at all across a completed 
 PASS env-recomposed: the environment change never settled
 PASS env-changed: the environment is still 0, so this check asserted nothing
 PASS env-gameplay-preserved: 0 combatant gameplay field(s) changed
-PASS env-preserves-model: an environment change wrote 0 model byte(s) at offset(s) {} that ordinary play does not touch; the whole difference was {230} and the autonomous set was {11,12,13,16,20,112,176,185,187,189,193,194,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,225,231,235,236}
+PASS env-preserves-model: an environment change wrote 0 model byte(s) at offset(s) {} that ordinary play does not touch; the whole difference was {230} and the autonomous set was {11,12,13,16,20,112,176,185,187,189,193,194,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,231,235,236}
 PASS env-no-formation-signal: SELECT raised BT_F_NEWFORM, so the two selectors would be indistinguishable
 PASS env-rng-preserved: rng_calls is 22 and was 22 before the environment change; environment-only maintenance consumes no sample and resets nothing
 INFO screenshot combat-environment-changed: 3990 bytes PNG

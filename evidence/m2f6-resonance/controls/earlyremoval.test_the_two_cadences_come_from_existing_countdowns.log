@@ -1,0 +1,7 @@
+test_the_two_cadences_come_from_existing_countdowns (test_host_world.HostBattleEnemyAnimation.test_the_two_cadences_come_from_existing_countdowns)
+No new timer, which is what makes them impossible to desynchronise. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+OK

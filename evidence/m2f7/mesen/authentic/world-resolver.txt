@@ -9,7 +9,7 @@ PASS resolver-magnitude-nonzero
 PASS resolver-outcome-line-published-after-the-animation
 PASS resolver-message-is-an-outcome-label  got tiles 168,169,180,128,128,128,128,128
 PASS resolver-message-pixels-reach-the-screen  distinct colours 2
-INFO screenshot resolver-outcome-message: 3411 bytes PNG
+INFO screenshot resolver-outcome-message: 3464 bytes PNG
 PASS resolver-two-samples-per-attack (got 2, want 2)
 PASS resolver-action-retired
 INFO screenshot resolver-after-retirement: 3476 bytes PNG

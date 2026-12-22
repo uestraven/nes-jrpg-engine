@@ -1,4 +1,4 @@
-# Celestina — M2-F.7 playtest package (027)
+# Celestina — M2-F.7 playtest package (027-R1)
 
 **This is the Celestina game ROM, which is the primary production target and
 the sole Executive playtesting target.** The placeholder engine demonstration
@@ -16,7 +16,36 @@ The SHA-256 of every file is in `SHA256SUMS.txt`. Verify with
 
 ---
 
-## What is new — read this first
+## The correction in this build — read this first
+
+**A defeated creature no longer vanishes before the attack that killed it.**
+In the previous candidate a lethally struck enemy disappeared the instant its
+damage was calculated, so you watched the attack animation, the damage figure
+and the outcome line play out against empty ground. The visible order is now
+
+> attack animation → damage feedback → the creature disappears → next action
+> or victory
+
+and **nothing was slowed down to achieve it**: the creature's disappearance IS
+its final damage reaction, which is the same brief absence every struck
+creature already shows. A survivor comes back from that absence; a casualty
+does not.
+
+Worth watching for specifically:
+
+* the last hit on a creature plays its **whole** animation with the creature
+  still there;
+* the creature then blinks out, exactly as a damaged creature blinks, and
+  stays out;
+* its neighbours are untouched, and an already-dead creature never flickers
+  back during a later attack;
+* `VICTORY` arrives after the final creature has gone, not before.
+
+A second route to the same symptom was found while qualifying this and is
+also fixed: after changing formation mid-battle, a stale countdown could blank
+a struck creature during playback.
+
+## What is new in M2-F.7 — read this next
 
 **A battle can now END.** Before this build a fight went on for ever: the
 enemies could be reduced to nothing and the scene simply kept asking you to

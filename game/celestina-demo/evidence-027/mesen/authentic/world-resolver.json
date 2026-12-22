@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 6.9,
+  "wall_clock_seconds": 7.0,
   "timeouts": {
     "mesen_seconds": 1800,
     "shell_seconds": 1860,
@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/celestina-jrpg.nes",
   "rom_name": "celestina-jrpg",
   "symbol_profile": "world",
-  "rom_sha256": "340c7a202d79615c6d916dd4619ba5e68e441453b070bd0e1d666053c63a03e2",
+  "rom_sha256": "5e53fda762308319432d9317f69409abaec4d7f6b8114aa197fa354731352700",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -40,7 +40,7 @@
     "PASS resolver-outcome-line-published-after-the-animation",
     "PASS resolver-message-is-an-outcome-label  got tiles 168,169,180,128,128,128,128,128",
     "PASS resolver-message-pixels-reach-the-screen  distinct colours 2",
-    "INFO screenshot resolver-outcome-message: 3916 bytes PNG",
+    "INFO screenshot resolver-outcome-message: 3985 bytes PNG",
     "PASS resolver-two-samples-per-attack (got 2, want 2)",
     "PASS resolver-action-retired",
     "INFO screenshot resolver-after-retirement: 3979 bytes PNG",
@@ -69,8 +69,8 @@
       "crc32": "6A2063E1"
     },
     "resolver-outcome-message": {
-      "bytes": 3916,
-      "crc32": "2A989E71"
+      "bytes": 3985,
+      "crc32": "464CF717"
     }
   },
   "transport_problems": [],

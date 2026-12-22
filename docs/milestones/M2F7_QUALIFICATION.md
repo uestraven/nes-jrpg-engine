@@ -64,7 +64,7 @@ Against the ceilings the 027-B disposition states.
 
 | Resource | Baseline | Now | Authorized | Remaining |
 |---|---|---|---|---|
-| Bank 4 | 4,056 | **4,158** | 4,200 | 42 |
+| Bank 4 | 4,056 | **4,197** | 4,200 | 3 |
 | Bank 5 | 5,363 | **5,834** | 5,950 | 116 |
 | Bank 6 | 4,049 | **4,098** | 4,200 | 102 |
 | Combat overlay | 246 | **248** | 248 | **40 protected** |
@@ -163,6 +163,69 @@ demonstration is an internal engineering and regression resource.
 | `escapeshift` | **discriminating** — restores the logical shift, which turns a −5 difference into +125 and hands a cornered character a near-certain escape. The draw still happens, one RNG call is still consumed, the outcome is still written and the turn still consumed; only the ARITHMETIC can be asked, which is why the key names the host oracle |
 | `defeatwriteback` | **discriminating on BOTH must-fail halves, after the host half was corrected.** The patch removes the BRANCH past the write-back and leaves the compare, and `test_a_defeat_writes_no_persistent_party_state` asserted only that `CB_OUT_DEFEAT` appeared before `jsr cb_export_party` -- so it passed on a build where every defeat persists a wiped party, and the control came back NOT PROVEN with its emulated half failing exactly as it should. That asymmetry is what pointed at the oracle rather than at the patch |
 | `outcomeperentry` | **UNREACHABLE, with a measured reason.** Restoring the rejected per-entry placement changes nothing observable because the shipped drive is single-target: for a single-target kill the entry's completion and the action's coincide, so neither a value nor the announcement order moves. Measured twice — against the reward oracle and against the victory oracle's message sequence. `HostResonanceControlReachability.test_the_terminal_evaluation_is_still_per_action` is the sentry |
+
+## 4-R1. F7-PRES-001 — THE DISAPPEARANCE PRECEDED THE ANIMATION THAT CAUSED IT
+
+**The Executive's report was exact and the mechanism was already written down
+in one of my own harness comments.** 027-C derives the defeated set from
+`cb_flags` every frame, and `cb_flags` loses ALIVE inside `do_apply` — before
+playback begins. So a lethally struck creature vanished at the instant its
+damage was computed, and the attack animation, the damage figure and the
+outcome line all played out against empty ground. While correcting a Mesen
+item during 027 I wrote that "a defeated enemy is removed when `cb_flags`
+loses ALIVE, during the apply — before `bt_hurt_tick` arms anything" and
+treated it as a premise that had expired, rather than as the presentation
+defect it describes.
+
+### The correction: four terms, and no delay
+
+| Term | When it contributes | What it is for |
+|---|---|---|
+| **permanence** `D & q_which` | once a casualty is already hidden | makes the removal permanent — and contributes **nothing** while the creature is still on screen |
+| **the damage reaction** `bt_ehit` | the hide window, gated on `anm_kind == 1` | what actually blanks a casualty, so the disappearance and the feedback are **the same event** |
+| **the catch-up** `D` | no playback, no reaction pending | a death no reaction carries — a poisoned enemy expiring at a round boundary |
+| **the attack cadence** | unchanged | — |
+
+**Not one delay was added.** Every boundary is an event the presentation
+already publishes, which is what §4 of the delegation requires. The reaction's
+expiry now narrows `q_which` to the casualties instead of clearing it, because
+the permanence term reads that byte.
+
+### A second route to the same symptom, found by the rendered-frame evidence
+
+**`bt_hurt_tick` decrements `anm_timer` only while `anm_kind` is 1, so
+RELEASING a reaction leaves the countdown FROZEN** — the same property
+F5-PRES-002 records of a reaction armed too early. A frozen value of 9 or more
+then satisfied the hide-window test on a LATER action and the struck set was
+blanked during playback. Measured on the battlefield's own tiles: **fourteen
+cells replaced at playback frame 3, with `anm_kind` 0, `bt_timer` 45 and a
+party member acting** — indistinguishable from the primary defect, and only
+the independent emulator's run reached it, because it arrives through a
+formation recomposition that no fresh-battle fixture performs. The term is
+gated on the latch now, for the same reason `bt_hurt_tick` gates its own
+expiry on it.
+
+### Acceptance criteria
+
+| ID | Evidence |
+|---|---|
+| DP01 | `test_a_lethally_struck_enemy_is_visible_for_the_whole_animation` — every frame of the first contiguous playback run, plus `removal-after-playback` on rendered frames |
+| DP02 | the same two, asserting the first absent frame carries `anm_kind == 1`; measured **frame 50, animation ended** |
+| DP03 | `test_a_group_attack_distinguishes_casualties_from_survivors` — one group attack, casualties blanked and held, survivors composited at the end |
+| DP04 | `test_a_casualty_never_comes_back_and_a_survivor_does`, every frame from the removal to the end of the window |
+| DP05 | the complement in the same test, and `EmulatedEnemyArtwork`'s cadence counts, unchanged |
+| DP06 | `test_victory_is_announced_after_the_last_creature_has_gone` — the rendered message line against the rendered cells in one log |
+| DP07 | `test_no_cell_ever_holds_an_unexpected_tile` and `test_nothing_outside_the_enemies_own_cells_is_ever_written`, both inherited and both passing |
+| DP08 | no timing constant and no combat arithmetic was touched; bank 4 **4,197 of 4,200**, every other resource unmoved |
+
+### The negative control is the sharpest in this milestone
+
+`break_enemy_early_removal.py` restores the unconditional want. Measured with
+it applied: **`EmulatedEnemyArtwork`'s eighteen per-cell oracles ALL PASS** —
+every cell holds the right tile in the right place and nothing is written
+outside a creature's own range, because the removal is correct in every
+respect except WHEN — while `EmulatedEnemyRemovalSequence` fails 2 of 13.
+Verdict **DISCRIMINATING**.
 
 ## 4a. THE DEFEAT ANNOUNCEMENT COLLIDED WITH AN EXISTING MESSAGE, AND THE ORACLE SAID SO IN ITS OWN COMMENT
 

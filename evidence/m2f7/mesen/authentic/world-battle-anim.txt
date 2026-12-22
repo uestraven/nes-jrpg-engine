@@ -31,8 +31,22 @@ INFO screenshot anim-attack-step-48: 3715 bytes PNG
 PASS anim-attack-pulses: the acting enemy's artwork left the screen 3 time(s); the attack cadence is a repeated pulse and the reaction's single absence must stay distinguishable from it
 PASS anim-attack-on-screen: the acting enemy's own screen region is pixel-identical with its artwork present and absent
 PASS anim-attack-localised: the changed region is 4x4 tiles
-PASS anim-nothing-hidden-after: the hidden set is 0 and the defeated set is 0 -- a survivor is erased, or a casualty is still drawn (got 0, want 0)
+PASS removal-formation: the gesture never returned to the lethal formation, so no lethal hit can be driven (got 0, want 0)
+INFO screenshot removal-step-01: 3653 bytes PNG
+INFO screenshot removal-step-02: 3514 bytes PNG
+INFO screenshot removal-step-03: 3463 bytes PNG
+INFO screenshot removal-step-04: 3468 bytes PNG
+INFO screenshot removal-step-05: 3462 bytes PNG
+INFO screenshot removal-step-06: 3464 bytes PNG
+INFO screenshot removal-step-07: 3471 bytes PNG
+INFO screenshot removal-step-08: 3474 bytes PNG
+INFO screenshot removal-first-absent: 3523 bytes PNG
+PASS removal-lethal-hit: no party attack killed a creature, so the order could not be observed
+PASS removal-happened: the defeated creature's artwork never left the battlefield
+PASS removal-after-playback: the battlefield changed on frame 50 while the attack was still being played back, so the disappearance preceded the animation
+PASS removal-carried-by-the-reaction: anm_kind was 1 on the frame the creature left, so the removal is not the damage feedback (got 1, want 1)
+PASS anim-nothing-hidden-after: the hidden set is 1 and the defeated set is 1 -- a survivor is erased, or a casualty is still drawn (got 1, want 1)
 PASS anim-no-pass-after: a paint pass is still in progress
-INFO screenshot anim-settled: 3726 bytes PNG
+INFO screenshot anim-settled: 3464 bytes PNG
 PASS anim-no-text-refusal: wtext_refused is 0; the enemy paint cost a text update its place in the frame budget
 PASS anim-no-queue-overflow: str_overflow is 0
