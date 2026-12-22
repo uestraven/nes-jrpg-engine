@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 12.0,
+  "wall_clock_seconds": 11.9,
   "timeouts": {
     "mesen_seconds": 1800,
     "shell_seconds": 1860,
@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/celestina-jrpg.nes",
   "rom_name": "celestina-jrpg",
   "symbol_profile": "world",
-  "rom_sha256": "b03f21daa7bb140de42e42df830741e1b58b9613ea37d4d23e582e81ada35d85",
+  "rom_sha256": "310d7e9cf581943dddd5ca438e862860487c5b03438bd141f277a2cd4237e5d9",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {

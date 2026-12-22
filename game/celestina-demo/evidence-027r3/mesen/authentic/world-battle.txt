@@ -53,7 +53,7 @@ PASS battle-scene-chr: R0 is 14, which is not a battle background bank
 PASS battle-scene-rendered-0-0: the enemy region shows 4 distinct colour(s)
 INFO battle-cursor-0-0: the cursor appeared 42 frames after the sample point
 PASS battle-cursor-0-0: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else (phase 2 timer 0 flags $00 wtext_refused 0 wtext_bad 0 cursorcell 158 row1cell 128)
-INFO screenshot battle-meadow-grubs: 3955 bytes PNG
+INFO screenshot battle-meadow-grubs: 3967 bytes PNG
 PASS battle-scene-visible-0-1: the scene never settled
 PASS battle-scene-index: bt_sel is $10, expected environment 0 formation 1
 PASS battle-scene-chr: R0 is 14, which is not a battle background bank
@@ -118,7 +118,7 @@ PASS iface-menu-cursor-0: the cursor glyph is on row(s) {0} with 0 other non-bla
 PASS iface-menu-no-target-cursor-0: 0 battlefield cursor sprite(s), expected 0
 PASS iface-resting-position-0: only 4 of 4 member bands have their LEFTMOST sprite column at the authored x; the acting member is slot 0 (assigned 176)
 PASS iface-none-displaced-0: 0 member band(s) show a sprite at the RETIRED ready position, which 022-E.7 removed
-INFO screenshot iface-command-rowan: 3967 bytes PNG
+INFO screenshot iface-command-rowan: 3948 bytes PNG
 PASS iface-advance-2-attack-selected: the cursor is on command 0
 PASS iface-advance-2-target-phase: bt_phase is not target selection after A (phase=4 stage=$40 act_actor=0 bt_actor=0)
 PASS iface-actor-transferred-3: the turn passed back to slot 1, the member that had just acted
@@ -128,7 +128,7 @@ PASS iface-menu-cursor-1: the cursor glyph is on row(s) {0} with 0 other non-bla
 PASS iface-menu-no-target-cursor-1: 0 battlefield cursor sprite(s), expected 0
 PASS iface-resting-position-1: only 4 of 4 member bands have their LEFTMOST sprite column at the authored x; the acting member is slot 1 (assigned 200)
 PASS iface-none-displaced-1: 0 member band(s) show a sprite at the RETIRED ready position, which 022-E.7 removed
-INFO screenshot iface-command-sable: 3890 bytes PNG
+INFO screenshot iface-command-sable: 3910 bytes PNG
 PASS iface-advance-3-attack-selected: the cursor is on command 0
 PASS iface-advance-3-target-phase: bt_phase is not target selection after A (phase=4 stage=$40 act_actor=1 bt_actor=1)
 PASS iface-actor-transferred-4: the turn passed back to slot 2, the member that had just acted
@@ -138,14 +138,14 @@ PASS iface-menu-cursor-2: the cursor glyph is on row(s) {0} with 0 other non-bla
 PASS iface-menu-no-target-cursor-2: 0 battlefield cursor sprite(s), expected 0
 PASS iface-resting-position-2: only 4 of 4 member bands have their LEFTMOST sprite column at the authored x; the acting member is slot 2 (assigned 176)
 PASS iface-none-displaced-2: 0 member band(s) show a sprite at the RETIRED ready position, which 022-E.7 removed
-INFO screenshot iface-command-briar: 3942 bytes PNG
+INFO screenshot iface-command-briar: 3961 bytes PNG
 PASS iface-actor-progression: only 3 scheduled actor transfer(s) were observed across four turns
 PASS iface-ability-owned: no owned turn for the ability list, so the submenu checks below would assert a refusal
 PASS iface-submenu-phase: bt_phase is 3
 PASS iface-submenu-list: row 23 col 2 reads 162,172,161,186,165,128, which spells none of the authored ability names
 PASS iface-submenu-cursor: the cursor glyph is on row(s) {0} with 0 other non-blank cell(s); bt_cmd is 0, so it should be on exactly that row and nowhere else (phase 3 timer 0 flags $00 wtext_refused 0 wtext_bad 0 cursorcell 158 row1cell 128)
 PASS iface-submenu-no-target-cursor: 0 battlefield cursor sprite(s), expected 0
-INFO screenshot iface-ability: 4002 bytes PNG
+INFO screenshot iface-ability: 3985 bytes PNG
 PASS iface-target-menu-hidden: the menu cursor is still on row(s) {} while targeting row 0
 PASS iface-target-cursor: row 0 shows no battlefield pointer at all
 PASS iface-target-orientation: row 0 targets the enemies and its pointer is unmirrored, so it points away from its target
@@ -153,7 +153,7 @@ PASS iface-all-row0: 3 battlefield cursor sprite(s), expected 3
 PASS iface-all-row0: the pixels inside the cursor sprites' own boxes are IDENTICAL with the cursor up and down, so nothing is being drawn there
 PASS iface-all-row0: the state was not restored after the pixel proof
 PASS iface-all-menu-hidden-row0
-INFO screenshot iface-all-row0: 4051 bytes PNG
+INFO screenshot iface-all-row0: 4085 bytes PNG
 PASS iface-all-toggle-off: SELECT did not return row 0 to single-target
 PASS iface-single-restored: row 0 came back with bt_target 1 and was 1
 PASS iface-target-menu-hidden: the menu cursor is still on row(s) {} while targeting row 1
@@ -170,17 +170,17 @@ PASS iface-target-orientation: row 3 targets the party and its pointer is mirror
 PASS iface-single-only-cursor: row 3 refuses the toggle but shows 1 pointer(s)
 PASS iface-rows: no submenu row entered target selection, so none of the orientation or toggle checks above examined anything
 PASS iface-sides: 4 of 4 rows showed a pointer whose orientation could be read
-INFO screenshot iface-target-pass: 4002 bytes PNG
+INFO screenshot iface-target-pass: 3984 bytes PNG
 PASS iface-dispatch-ready: the acting character could not dispatch any row of command 1, so the animation checks below have nothing to examine (phase=5 actor=2 stage=7)
 PASS iface-anim-phase: bt_phase is 5
 PASS iface-anim-no-target-cursor: 0 battlefield cursor sprite(s), expected 0
 PASS iface-anim-menu-hidden: a menu cursor survived into the animation on row(s) {}
-INFO screenshot iface-animation: 3993 bytes PNG
+INFO screenshot iface-animation: 3983 bytes PNG
 PASS iface-anim-returns: the animation never returned to the menu
 INFO iface-restored-cursor: the cursor appeared 56 frames after the sample point
 PASS iface-restored-cursor: the cursor glyph is on row(s) {1} with 0 other non-blank cell(s); bt_cmd is 1, so it should be on exactly that row and nowhere else (phase 2 timer 0 flags $01 wtext_refused 0 wtext_bad 0 cursorcell 128 row1cell 158)
 PASS iface-restored-no-target-cursor: 0 battlefield cursor sprite(s), expected 0
-INFO screenshot iface-restored: 3935 bytes PNG
+INFO screenshot iface-restored: 3954 bytes PNG
 PASS iface-formation-warden: could not reach it
 PASS iface-warden-attack: the cursor is on command 0, not ATTACK
 PASS iface-warden-phase: bt_phase is 4
@@ -208,7 +208,7 @@ PASS return-sprites-live: no sprite is live after returning, so the player is no
 PASS return-palette-restored: all 16 bytes match. A direct scene load that installs palettes while fade_level is non-zero writes them DARK, and clearing the variable afterwards does not rewrite the PPU.
 PASS return-framebuffer-not-black: the returned frame shows 12 distinct colour(s). An all-black framebuffer has ONE, and that is what the M2-D review found while every logical return assertion passed.
 PASS return-frame-matches-exploration: only 3840 of 3840 sampled pixels match the frame captured before the battle. The player's pose and the water animation move, so exact equality is not required -- but the same map at the same position should agree substantially.
-INFO screenshot battle-returned: 4294 bytes PNG
+INFO screenshot battle-returned: 4277 bytes PNG
 PASS battle-entered-twice: the second entry failed
 PASS battle-exited-twice: the second exit failed
 PASS return-position-twice: after two battles the player is at (8,7), left from (8,7)

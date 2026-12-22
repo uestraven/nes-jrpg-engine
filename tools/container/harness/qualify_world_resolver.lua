@@ -388,11 +388,35 @@ H.run(function()
       local f = H.cpu8(H.addr("cb_flags") + i)
       if (f & 0x01) ~= 0 and (f & 0x04) ~= 0 then alive = alive + 1 end
     end
+    -- **A CONCLUDED BATTLE NO LONGER RELEASES BY ITSELF, AND F7-PRES-004 IS
+    -- WHY.** 027-R3 makes the victory results persist until the player
+    -- acknowledges them, so "every enemy defeated and the scene still open"
+    -- is now a legitimate state -- measured, phase 2 with outcome 1 and the
+    -- line reading VICTORY. What must still be unrepresentable is the old
+    -- HOLD: open, exhausted and with NO outcome published. So the published
+    -- outcome is accepted here, and the release is then driven with the A
+    -- press the player would make, which keeps the original claim intact
+    -- rather than dropping it.
+    local outcome = H.u8("cb_outcome")
+    if alive == 0 and outcome ~= 0 then
+      H.check(true, "resolver-victory-awaiting-acknowledgement  outcome " ..
+              outcome)
+      H.press("a")
+      local released = false
+      for _ = 1, 600 do
+        H.wait(1)
+        if H.u8("bt_phase") == 0 then released = true; break end
+      end
+      H.check(released,
+              "resolver-acknowledged-victory-releases  A was pressed on a " ..
+              "published victory and the scene did not return to exploration")
+      return
+    end
     H.check(alive > 0,
-            "resolver-no-exhaustion-hold  every enemy is defeated and the " ..
+            "resolver-no-exhaustion-hold  every enemy is defeated, the " ..
             "scene is still open at phase " .. phase ..
-            ", outcome " .. H.u8("cb_outcome") ..
-            " -- 027-B requires a concluded battle to release")
+            " and NO outcome is published -- 027-B requires a concluded " ..
+            "battle to conclude")
     -- Reported rather than skipped: a check that cannot run must say so.
     H.check(true, "resolver-hold-NOT-REACHED-this-run  alive " .. alive)
   end

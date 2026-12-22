@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 3.4,
+  "wall_clock_seconds": 3.2,
   "timeouts": {
     "mesen_seconds": 1800,
     "shell_seconds": 1860,
@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/celestina-jrpg.nes",
   "rom_name": "celestina-jrpg",
   "symbol_profile": "world",
-  "rom_sha256": "b03f21daa7bb140de42e42df830741e1b58b9613ea37d4d23e582e81ada35d85",
+  "rom_sha256": "310d7e9cf581943dddd5ca438e862860487c5b03438bd141f277a2cd4237e5d9",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -31,7 +31,7 @@
     "formation_replacements": "4",
     "mode_final": "authentic",
     "mutating_calls": "0",
-    "frames": "713",
+    "frames": "732",
     "checks": "904",
     "failures": "0"
   },
@@ -512,7 +512,7 @@
     "PASS form2-order-structure: cb_order is {3,1,4,0,2,255,255,255}; its first 5 entries must be distinct LIVE slots below 8 and every entry after them the end sentinel",
     "PASS form2-order-derived: cb_order is {3,1,4,0,2,255,255,255} and the order derived from the CURRENT cb_flags, cb_init and cb_tie is {3,1,4,0,2}, which is not an order-preserving subsequence of it -- only combatants defeated since the sort may be missing, and they may not be reordered",
     "PASS form2-signal-consumed: BT_F_NEWFORM is still set after the replacement, so a later environment change would wipe the enemies",
-    "INFO screenshot combat-formation-2: 3732 bytes PNG",
+    "INFO screenshot combat-formation-2: 3748 bytes PNG",
     "PASS form-recomposed-2: the formation change never settled",
     "PASS form3-enemy-flags-4: flags are 7, expected at least LIVE|ENEMY for an instantiated slot",
     "PASS form3-enemy-hp-4: ALIVE is true and HP is 240; a combatant is alive if and only if its HP is non-zero, so these two disagree",
@@ -671,7 +671,7 @@
     "PASS form3-order-structure: cb_order is {3,1,0,4,2,255,255,255}; its first 5 entries must be distinct LIVE slots below 8 and every entry after them the end sentinel",
     "PASS form3-order-derived: cb_order is {3,1,0,4,2,255,255,255} and the order derived from the CURRENT cb_flags, cb_init and cb_tie is {3,1,0,4,2}, which is not an order-preserving subsequence of it -- only combatants defeated since the sort may be missing, and they may not be reordered",
     "PASS form3-signal-consumed: BT_F_NEWFORM is still set after the replacement, so a later environment change would wipe the enemies",
-    "INFO screenshot combat-formation-3: 3755 bytes PNG",
+    "INFO screenshot combat-formation-3: 3741 bytes PNG",
     "PASS form-recomposed-3: the formation change never settled",
     "PASS form0-enemy-flags-4: flags are 7, expected at least LIVE|ENEMY for an instantiated slot",
     "PASS form0-enemy-hp-4: ALIVE is true and HP is 18; a combatant is alive if and only if its HP is non-zero, so these two disagree",
@@ -846,7 +846,7 @@
     "PASS anim-target-phase: bt_phase is 4",
     "INFO screenshot combat-targeting: 4054 bytes PNG",
     "PASS anim-phase: bt_phase is 5 and playback never began within 120 frames of the dispatch (act_stage $07 act_committed 1)",
-    "INFO screenshot combat-animation: 4060 bytes PNG",
+    "INFO screenshot combat-animation: 4059 bytes PNG",
     "PASS anim-returns: the animation never returned to the menu",
     "PASS anim-duration: the playback lasted 48 frames against BPI-001-R1 \u00a71's 48, which is neither a hang nor the doubled duration Candidate A produced; the comparable 26-frame figure is qualify_dispatch_ordering.py's sampling of a 32-frame build and is checked there (got 48, want 30..60)",
     "PASS after-anim-rng-accounting: rng_calls advanced by 0 across the dispatch while cb_round advanced by 0, so the contract gives 0; the dispatch itself is not a logical sample",
@@ -939,14 +939,14 @@
     "PASS battle-exited: exploration never came back (phase=0 mask=28 fade=0)",
     "PASS exploration-restored: the returned frame shows 13 distinct colour(s); an all-black frame has exactly one, and M2-D shipped exactly that past a passing qualification",
     "PASS exploration-restored-sprites: no sprite is live after the return",
-    "INFO screenshot combat-exploration-restored: 4294 bytes PNG"
+    "INFO screenshot combat-exploration-restored: 4324 bytes PNG"
   ],
   "checks": 894,
   "failures": [],
   "blobs": {
     "combat-animation": {
-      "bytes": 4060,
-      "crc32": "CB33CF7A"
+      "bytes": 4059,
+      "crc32": "601082B3"
     },
     "combat-entry": {
       "bytes": 4164,
@@ -961,8 +961,8 @@
       "crc32": "C4F77602"
     },
     "combat-exploration-restored": {
-      "bytes": 4294,
-      "crc32": "DB9D2D94"
+      "bytes": 4324,
+      "crc32": "1AE4BB69"
     },
     "combat-formation-0": {
       "bytes": 4048,
@@ -973,12 +973,12 @@
       "crc32": "52BDA36F"
     },
     "combat-formation-2": {
-      "bytes": 3732,
-      "crc32": "35C373FF"
+      "bytes": 3748,
+      "crc32": "A06AF5EE"
     },
     "combat-formation-3": {
-      "bytes": 3755,
-      "crc32": "8BAAA540"
+      "bytes": 3741,
+      "crc32": "FE2DA4E9"
     },
     "combat-targeting": {
       "bytes": 4054,

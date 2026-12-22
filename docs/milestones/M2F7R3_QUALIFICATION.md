@@ -136,6 +136,46 @@ Headquarters authorised **4,418** on the measured figure for the four
 corrections; **resolving VP14, directed in the same message, cost 12 more.**
 That is reported rather than absorbed.
 
+## 7a. 027-R3.1 — the interval at 24 frames
+
+A Headquarters-selected refinement: `BT_DEATH_HOLD` 15 → **24**, about 0.40
+seconds against 0.25. **Nothing derives from the number** — unlike
+`BT_DEATH_FRAMES`, which the stage arithmetic requires to be a multiple of
+eight — so it is one literal in one place and **bank 4 is unmoved at 4,430**.
+
+Measured: the interval runs frames **72–96** where it ran 72–88; the dissolve
+is unchanged at 32 frames; the nonlethal sequence has the same eight changes
+in the same places. `evidence/m2f7r31/death-sequence/`.
+
+### VP15, completed — and asserted where a group cast actually works
+
+A new oracle in the Resonance class could not reach a group attack at all:
+that class runs on a **single-enemy formation, because that is where a mark
+can stick**, and after three corrections it still reported *the committed
+action was not all-target (act_flags 0x90)*. **A derived `(category, row)`
+that reaches the menu is not proof the menu committed it**, so the flag the
+engine itself records is what the oracle tests, and it skips honestly rather
+than passing on a single-target cast.
+
+The assertion therefore lives in the enemy-AI group test, which already
+drives a genuine group attack with a mixed outcome: **no mark may be drawn
+over any struck combatant while the action is still being presented**, read
+from the same frames that prove the casualties and survivors animate
+correctly. Nothing is injected there — `reso_mark`'s own writes during those
+entries are what would show.
+
+Two further oracles: a defeated enemy shows no mark on **any** frame of its
+death presentation, and an untouched combatant's standing mark is drawn
+throughout.
+
+### Two more expired premises
+
+| What failed | Why, and what it says now |
+|---|---|
+| the game's victory oracle | waited 600 frames for an automatic release and reported it never came — true, and now the authorised behaviour. It asserts BOTH halves: the scene must not leave unacknowledged, and must leave when A is pressed |
+| `world-resolver`'s exhaustion check | required a concluded battle to RELEASE. "Every enemy defeated and the scene still open" is now legitimate; what stays unrepresentable is open, exhausted and **no outcome published**. The harness accepts the published outcome and then drives the release with the A press a player would make, so the original claim is kept rather than dropped |
+| `iface-all-row0` | expected **four** cursors because four was the formation's size — right by accident while a corpse was highlighted. The expectation is derived from the same condition the engine checks |
+
 ## 8. Results
 
 *The complete gate runs after the Executive preview, per §7 of the
