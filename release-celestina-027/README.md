@@ -184,8 +184,9 @@ accident.
 
 The PNGs are frames the emulator rendered **while the qualification items were
 passing against this exact ROM**, attributed by the ROM hash each run
-recorded. Two captures from a different ROM were excluded and the count is
-printed by the packager rather than hidden.
+recorded: **34 of them, with 2 excluded as another ROM's and 0
+unattributable**. The counts are printed by the packager rather than
+hidden.
 
 `command-column-party-slot-0.png` to `…-slot-3.png` are the four command
 columns in roster order (CELESTINA, SABLE, BRIAR, WREN); slot 1 is the

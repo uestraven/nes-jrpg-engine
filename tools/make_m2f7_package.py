@@ -39,8 +39,18 @@ def sha(p):
 
 
 def collect(src, out, digest, keys):
-    """-> (kept names, foreign count, orphan count)."""
-    kept, foreign, orphan = [], 0, 0
+    """-> (kept names, foreign count, orphan count).
+
+    **ONE ITEM'S STEM IS ANOTHER'S PREFIX, SO A NAIVE COUNT DOUBLE-COUNTS.**
+    `world-battle`, `world-battle-poses` and `world-battle-anim` all exist,
+    and `world-battle-*.png` matches the other two items' captures as well --
+    so the first run reported 39 captures kept with 34 files in the package.
+    Nothing was lost and nothing was misattributed: each PNG is copied from
+    its own path and is checked against ITS OWN item's recorded ROM hash
+    under whichever stem matched. `kept` is a SET so the printed figure is
+    the number of files a reader will actually find.
+    """
+    kept, foreign, orphan = set(), 0, 0
     if not src.is_dir():
         return kept, foreign, orphan
     for meta in sorted(src.glob("*.json")):
@@ -65,12 +75,12 @@ def collect(src, out, digest, keys):
                     name = f"command-column-party-slot-{slot}.png"
                     break
             shutil.copy2(png, out / name)
-            kept.append(name)
+            kept.add(name)
     known = {m.stem for m in src.glob("*.json")}
     for png in src.glob("*.png"):
         if not any(png.name.startswith(k + "-") for k in known):
             orphan += 1
-    return kept, foreign, orphan
+    return sorted(kept), foreign, orphan
 
 
 def main():

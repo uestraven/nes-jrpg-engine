@@ -135,7 +135,7 @@ Accepted artifacts:
 |---|---|
 | Celestina game ROM | `340c7a202d79615c6d916dd4619ba5e68e441453b070bd0e1d666053c63a03e2` |
 | Engine demonstration ROM | `f20fda0458890e4c5fc01fbb832624ff3c917e677104b7b468c34c46dcefe081` |
-| Playtest package | `release-celestina-027/` — 39 captures attributed by ROM hash, 2 excluded as another ROM's, 0 unattributable |
+| Playtest package | `release-celestina-027/` — **34 captures** attributed by the ROM hash each run recorded, 2 excluded as another ROM's, 0 unattributable; all 37 files verify against `SHA256SUMS.txt` |
 
 **The game ROM is the Executive playtesting target** (025-E-R1); the engine
 demonstration is an internal engineering and regression resource.
