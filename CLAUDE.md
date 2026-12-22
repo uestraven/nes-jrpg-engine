@@ -1905,6 +1905,69 @@ animation, which is the enemy's own turn. Measured: an enemy attack with
 `bt_ehit` reading 0 for all 48 frames of its playback and **zero** absences.
 A write-only byte's lifecycle is an assumption until something reads it.
 
+**AN EARLY RETURN THAT SKIPS ONE RESPONSIBILITY SKIPS EVERY LATER ONE, AND
+"A DEFEAT IS NOT WRITTEN BACK" SILENTLY BECAME "A DEFEAT IS NOT ANNOUNCED".**
+`cb_conclude` opened with `cmp #CB_OUT_DEFEAT / beq done` -- right about the
+write-back, 027-D retains a wiped party's state rather than persisting it --
+and the same branch jumped past `clear_msg_line`, `put_label` AND the reading
+hold. The `a_defeat` arm was present and **unreachable**, a defeat left the
+scene with no line on the screen, and **every other assertion passed**: the
+outcome was published, nothing was written back, the reward was zero, the
+scene returned and the player walked. One branch target (`beq announce`),
+zero bytes. **When a terminal path opts out of a step, make it opt out of
+THAT step** -- and the companion lesson is that the defect was only visible
+once the announcement had a word nothing else emits.
+
+**A NEW MESSAGE MUST NOT REUSE A WORD THE LINE ALREADY MEANS SOMETHING ELSE
+BY, AND THE ORACLE THAT CHECKS IT GOES VACUOUS FIRST.** 023-D.1a emits
+`DEFEATED` on the battle message line whenever the struck TARGET is dead;
+027-E's first draft announced a PARTY WIPE with the same word, on the same
+row, inside the same reading hold. The defeat oracle asserted `DEFEATED` was
+among the lines seen -- and **a party wipe is reached by enemy attacks that
+each kill a member**, so every one of them puts that word on the line on the
+way past and the assertion would have passed on a build that never announced
+the outcome at all. The authored line is `PARTY DOWN`, which only
+`cb_conclude` emits. **Before adding a message, grep the line's existing
+vocabulary**; and when two events can produce the same text, the test for the
+new one is satisfied by the old one.
+
+**THE DAY A BYTE ACQUIRES ITS FIRST CONSUMER, EVERY FIXTURE THAT WRITES
+ARBITRARY VALUES OVER IT BECOMES A DRIVER OF THAT CONSUMER.** 027-B gave
+`cb_outcome` a reader -- `cb_diag_request` leaves the scene when it is
+non-zero -- and two long-standing fixtures write patterns across the whole
+combat overlay on purpose. `overlay_probe.s` writes `$00`, `$FF`, `$AA`, `$55`
+and the address's low byte over all 288 bytes **every battle frame**, so the
+fixture battle ended after three frames and **126 of 284 bytes held reclaimed
+EXPLORATION state** rather than the pattern: five oracles reported the overlay
+as never written when what had happened was that the battle was over. And
+`test_an_environment_change_preserves_the_whole_model` seeds all 248 model
+bytes with `(i * 7 + 3)`, non-zero at that offset, so it compared a reclaimed
+overlay against a battle-owned one and reported most of the model as altered.
+Both are corrected where the pattern is written, not where it is read: the
+probe RELEASES the byte after its read pass (so "all 288 written and read
+back" stays literally true) and the seeder seeds it to the value every entry
+establishes. **A fixture-only conditional inside the production scene
+lifecycle was the alternative and is a worse thing to own.**
+
+**THE DEFEATED, STRUCK AND ATTACKING SETS ARE INDEPENDENT, AND TREATING THEM
+AS ALTERNATIVES SILENTLY DELETES AN APPROVED ANIMATION CADENCE.** 027-C's
+first `bt_enemy_want` ORed the defeated mask into `bt_ehit` and branched to
+the attack cadence only when the result was EMPTY -- the plausible reading of
+the inherited code, one branch, and wrong in two directions at once: one
+defeated creature suppressed **every** later attack pulse, because the wanted
+set is never empty again; and a struck SURVIVOR in the reaction's visible tail
+was never restored, because "nothing to hide" and "restore now" had become one
+answer. Measured: **0 absences during an attack** where three are approved,
+and a struck enemy's cells reading blank where composited was required.
+**NEITHER SYMPTOM IS VISIBLE TO A STATE ORACLE** -- the flags, timers, phase
+and queue were correct throughout. The want is a SET with three contributors
+ORed, `bt_attack_absent` carries the cadence so it is reached every frame, and
+the painter's restore arm takes the complement **against the wanted set**
+rather than against emptiness -- repainting `q_which`'s lowest member, which
+the inherited code did, puts the battle's FIRST CASUALTY back on screen the
+instant a pulse ends. **The complete gate found this and nine targeted suites
+passed on it.**
+
 **A WIPED PARTY IDLES FOREVER, BECAUSE VICTORY AND DEFEAT ARE DEFERRED.**
 Nothing heals the party and no defeat handling exists, so once every member is
 incapacitated the scheduler has no eligible party actor and a measurement loop

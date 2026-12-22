@@ -1362,7 +1362,18 @@ enemy:
 .proc cb_conclude
         sta cb_outcome
         cmp #CB_OUT_DEFEAT
-        beq done                    ; the final state is retained, not written
+        ; **PAST THE WRITE-BACK, NOT PAST THE ANNOUNCEMENT.** This was
+        ; `beq done`, which skipped `cb_export_party` -- correct, 027-D
+        ; retains the final state rather than writing a wiped party back --
+        ; and also skipped `clear_msg_line`, `put_label` and the reading
+        ; hold. So **a defeat was never announced at all**, the `a_defeat`
+        ; arm below was dead code, and the scene left without a line. The
+        ; oracle could not see it because it asserted `DEFEATED` appeared,
+        ; and 023-D.1a puts that word on this very row whenever a struck
+        ; target dies -- which every attack that wipes a member does. The
+        ; authored line is `PARTY DOWN`, emitted here and nowhere else, and
+        ; it is what made the defect visible. Zero bytes: one branch target.
+        beq announce                ; the final state is retained, not written
         jsr cb_export_party
         lda cb_outcome
         cmp #CB_OUT_VICTORY

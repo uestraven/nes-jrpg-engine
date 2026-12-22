@@ -4735,7 +4735,16 @@ def emit_battle_inc(b: dict) -> str:
         L.append("bt_msg_victory:")
         L.append('        .byte "VICTORY", 0')
         L.append("bt_msg_defeat:")
-        L.append('        .byte "DEFEATED", 0')
+        # **NOT "DEFEATED", AND THAT WORD WAS ALREADY TAKEN.** 023-D.1a emits
+        # `DEFEATED` on this very line at the reading hold's midpoint when the
+        # struck TARGET is dead -- so a party defeat announced with the same
+        # word is indistinguishable from an enemy falling, on the same row, in
+        # the same hold. The defeat oracle asserted `DEFEATED` was among the
+        # lines seen and would have passed on a build whose announcement never
+        # appeared at all: a party wipe is reached by enemy attacks, every one
+        # of which emits the per-target word on its way. The two claims are
+        # different and must read differently.
+        L.append('        .byte "PARTY DOWN", 0')
         L.append("bt_msg_escaped:")
         L.append('        .byte "ESCAPED", 0')
         L.append("bt_msg_no_escape:")

@@ -876,6 +876,22 @@ class EmulatedEnemyArtwork(_Enemy):
         self.env, self.form = sel & 0x0F, sel >> 4
         self.enemies = len(self.ranges[self.form])
 
+    def defeated(self):
+        """The enemy indices whose artwork 027-C removes PERMANENTLY.
+
+        **A BLANK CELL IS NOT ALWAYS A PAINTER DEFECT ANY MORE.** Before
+        027-C nothing erased a dead combatant, so "every enemy not the
+        subject of this cadence stays composited" was a complete statement.
+        A defeated creature is now blanked by its final damage reaction and
+        never restored, so three oracles in this class had a premise that
+        expired with the milestone. The set is read from `cb_flags` rather
+        than inferred from the screen, which is the same distinction
+        `bt_enemy_dead` makes in the runtime.
+        """
+        return {i for i in range(self.enemies)
+                if not self.s.u8("cb_flags", support.CB_ENEMY_BASE + i)
+                & support.CB_F_ALIVE}
+
     def states(self):
         return support.battle_enemy_states(
             self.s, self.scene, self.env_tiles, self.ranges,
@@ -980,6 +996,25 @@ class EmulatedEnemyArtwork(_Enemy):
         for i in sorted(struck):
             with self.subTest(enemy=i):
                 seq = seqs[i]
+                # **A DEFEATED ENEMY DOES NOT COME BACK, AND THAT IS 027-C.**
+                # This test predates the removal: it required every struck
+                # enemy's artwork to return, which was right while nothing
+                # erased a dead combatant. A creature struck down on its last
+                # hit is now blanked by the reaction and never restored, so
+                # the "returns" half applies only to a SURVIVOR. The
+                # distinction is read from `cb_flags`, not guessed from the
+                # sequence.
+                slot = support.CB_ENEMY_BASE + i
+                if not self.s.u8("cb_flags", slot) & support.CB_F_ALIVE:
+                    self.assertIn(
+                        "B", seq,
+                        f"enemy {i} was defeated and its artwork was never "
+                        f"blanked: states {seq}")
+                    self.assertEqual(
+                        seq[-1], "B",
+                        f"enemy {i} was DEFEATED and came back: states {seq}; "
+                        f"027-C requires the removal be permanent")
+                    continue
                 self.assertIn(
                     "B", seq,
                     f"enemy {i} was struck -- the mask was "
@@ -1116,8 +1151,9 @@ class EmulatedEnemyArtwork(_Enemy):
         seen, armed = self.watch_reaction()
         self.assertTrue(armed, f"the mask was 0b{mask:04b} and the reaction "
                                f"never armed")
+        gone = self.defeated()
         for i, seq in enumerate(seen):
-            if i in struck:
+            if i in struck or i in gone:
                 continue
             self.assertEqual(
                 set(seq), {"C"},
@@ -1144,8 +1180,9 @@ class EmulatedEnemyArtwork(_Enemy):
             f"the acting enemy {actor} showed {absences} absences during its "
             f"attack; §4's attack cadence is a repeated pulse and the "
             f"reaction's single absence must stay distinguishable from it")
+        gone = self.defeated()
         for i, seq in enumerate(seen):
-            if i == actor:
+            if i == actor or i in gone:
                 continue
             self.assertEqual(set(seq), {"C"},
                              f"enemy {i} changed to {seq} while enemy "
@@ -1244,10 +1281,13 @@ class EmulatedEnemyArtwork(_Enemy):
                 if (self.s.u8("act_stage") == 0
                         and self.s.u8("bt_timer") == 0):
                     break
+            gone = self.defeated()
+            live = [st for i, st in enumerate(self.states())
+                    if i not in gone]
             self.assertEqual(
-                set(self.states()), {"C"},
+                set(live), {"C"},
                 f"an action ended with the enemies showing "
-                f"{self.states()}")
+                f"{self.states()}, of which {sorted(gone)} are defeated")
 
     def test_nothing_outside_the_enemies_own_cells_is_ever_written(self):
         """**THE ORACLE GAP A NEGATIVE CONTROL FOUND, AND IT IS THE WHOLE

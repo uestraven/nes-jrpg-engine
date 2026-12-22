@@ -658,8 +658,18 @@ class GameHostPoseReachability(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        # **THE FIXTURE-ONLY MODULES ARE NOT PRODUCTION SOURCES, AND
+        # COUNTING WRITE SITES IN THEM IS HOW A FIXTURE BECOMES A DEFECT.**
+        # `overlay_probe.s` is linked by `make overlay-fixture` alone -- the
+        # production ROM does not contain one byte of it -- and since 027-B it
+        # releases `cb_outcome` after its pass, because the pattern it writes
+        # over all 288 overlay bytes would otherwise end the battle through
+        # the scene's own exit. That is a third `sta cb_outcome` in this
+        # directory and the SECOND in anything the game ships.
+        FIXTURE_ONLY = {"overlay_probe.s"}
         cls.src = "\n".join(
-            p.read_text() for p in sorted((REPO / "src" / "world").glob("*.s")))
+            p.read_text() for p in sorted((REPO / "src" / "world").glob("*.s"))
+            if p.name not in FIXTURE_ONLY)
 
     def test_every_pose_now_has_a_runtime_writer(self):
         """The CH002-L01 limitation, resolved for the writer half.
@@ -765,6 +775,9 @@ class GameHostPoseReachability(unittest.TestCase):
         and the persistent write-back exactly-once without a latch.
         """
         sites = self.src.count("sta cb_outcome")
+        # The fixture probe's release is deliberately NOT counted; see
+        # `setUpClass`. `HostOverlayFixtureIsolation` is what holds
+        # `overlay_probe.s` out of the production link.
         self.assertEqual(
             sites, 2,
             f"`cb_outcome` has {sites} write sites; 027 expects exactly two -- "

@@ -712,6 +712,7 @@ next:   inx
         ; reaction renders at all" is the limitation this closes. It names the
         ; struck enemy and `bt_anim_tick` already returns it to BT_NO_MARK at
         ; the end of the action.
+        ;
         ; ---- 027-C: A DEFEATED ENEMY IS HIDDEN PERMANENTLY ----
         ; **THE FINAL DAMAGE REACTION *IS* THE DISAPPEARANCE.** A struck enemy
         ; is already blanked for the reaction's duration; a DEFEATED one is in
@@ -720,46 +721,79 @@ next:   inx
         ; state -- the set is DERIVED from `cb_flags` every frame, so a stale
         ; mask is unrepresentable and a revival puts the artwork back for free.
         ;
-        ; The derived set is ORed in AFTER the visible tail is tested, which is
-        ; what stops a defeated enemy reappearing during it.
+        ; **THE WANT IS A SET WITH THREE CONTRIBUTORS, AND THE FIRST DRAFT OF
+        ; 027-C MADE THEM ALTERNATIVES.** It tested the struck and defeated
+        ; sets and branched to the attack cadence only when BOTH were empty --
+        ; so one defeated creature suppressed the acting enemy's pulse for the
+        ; rest of the battle, and a struck survivor in its visible tail was
+        ; never restored. Measured: the acting enemy showed 0 absences during
+        ; its attack and a struck enemy's cells read 'B' where 'C' was
+        ; required. The three contributors are independent and are ORed:
+        ;
+        ;   * the DEFEATED set, every frame, for ever;
+        ;   * the STRUCK set, while the reaction's hide window is open;
+        ;   * the ACTING enemy, on the absent half of its attack pulse.
+        ;
+        ; What the painter is then told is the difference between that set and
+        ; `q_which`, which is what the screen actually shows.
         jsr bt_enemy_dead
-        sta tmp3
+        sta tmp4                    ; the defeated set: hidden permanently
+        ; **`anm_timer` AT OR BELOW `BT_HURT_HIDE` IS THE REACTION'S VISIBLE
+        ; TAIL**, where the struck set stops counting and the creature is back
+        ; in place -- the 8 frames of the 20 that follow its 12-frame absence.
+        lda anm_timer
+        cmp #BT_HURT_HIDE + 1
+        bcc react_done
         lda bt_ehit
-        ldx anm_timer
-        cpx #BT_HURT_HIDE + 1
-        bcs past_tail               ; past the tail: the struck set counts
-        lda #0                      ; inside it: only the DEFEATED stay hidden
-past_tail:
-        ora tmp3
-        beq attacking               ; nothing to hide at all
-        sta tmp4                    ; the set that SHOULD be hidden
-        ; ---- F5-PRES-001: THE LOWEST STRUCK ENEMY NOT YET HIDDEN ----
+        ora tmp4
+        sta tmp4
+react_done:
+        jsr bt_attack_absent        ; -> the acting enemy, or NONE
+        cmp #BT_ENEMY_NONE
+        beq have_set
+        tay
+        jsr bt_enemy_bit
+        ora tmp4
+        sta tmp4
+have_set:
+        ; ---- F5-PRES-001: THE LOWEST ENEMY WANTED AND NOT YET HIDDEN ----
         ; `q_which` is the hidden set. It is NOT a new allocation: M2-F.1
         ; declared five bytes for a queued figure write and nothing ever used
-        ; this one, so it is inside the authorised 246 overlay bytes.
+        ; this one, so it is inside the authorised overlay bytes.
         ;
         ; **ONE SUBJECT PER PASS, AND THE CADENCE IS UNTOUCHED.** The pass
-        ; machinery below paints a single enemy with resumption, and the
-        ; approved three-pulse attack and one-absence reaction rhythms are
-        ; properties of `anm_timer`, which this does not move. A struck enemy
-        ; is blanked on its own frame -- 18 bytes of the 84-byte budget for a
-        ; GRUB -- and once all of them are hidden they stay hidden together
-        ; for the rest of the reaction's window, which is what "simultaneous"
-        ; looks like on screen. Blanking all four at once would cost 72 of 84
-        ; and fits, but it would mean a multi-enemy pass; this reuses the
-        ; existing one.
-        ; **THE WANT IS "WHICH ENEMY STILL NEEDS BLANKING", NOT "WHICH SHOULD
-        ; BE HIDDEN".** `q_which` is the hidden set and `bt_enemy_tick` holds
-        ; whatever is in it; returning NONE once every struck enemy is hidden
-        ; is what tells the painter to HOLD, and the restore is driven by the
-        ; set emptying instead.
-        eor q_which
-        and tmp4                    ; should be hidden AND is not yet
-        beq hold                    ; all of them are: HOLD, do not restore
+        ; machinery paints a single enemy with resumption, and the approved
+        ; three-pulse attack and one-absence reaction rhythms are properties
+        ; of `bt_timer` and `anm_timer`, which this does not move. A struck
+        ; enemy is blanked on its own frame -- 18 bytes of the 84-byte budget
+        ; for a GRUB -- and once all of them are hidden they stay hidden
+        ; together for the rest of the window, which is what "simultaneous"
+        ; looks like on screen.
+        lda q_which
+        eor #$FF
+        and tmp4                    ; wanted hidden AND is not yet
+        beq restoring
         jmp bt_lowest_bit
+restoring:
+        ; **HIDDEN AND NO LONGER WANTED IS THE ONLY THING THAT RESTORES.**
+        ; Returning NONE whenever there was nothing to blank is what made the
+        ; enemy flicker at 30 Hz before F5-PRES-001, and with 027-C it would
+        ; also put a defeated creature back: the complement is taken against
+        ; the WANTED set rather than against emptiness, so the three
+        ; contributors each keep their own members hidden independently.
+        lda tmp4
+        eor #$FF
+        and q_which
+        beq hold                    ; the screen matches the want: HOLD
+        lda #BT_ENEMY_NONE
+        rts
 hold:   lda #BT_ENEMY_HOLD
         rts
-attacking:
+.endproc
+
+; bt_attack_absent -- the acting enemy's index while its attack pulse is in
+; its ABSENT half, else BT_ENEMY_NONE. Clobbers A and Y; preserves tmp4.
+.proc bt_attack_absent
         ; ---- §B: the acting enemy's attack ----
         ; **DEFEND IS NOT AN OFFENSIVE ACTION AND MUST NOT LOOK LIKE ONE.**
         ; §4 asks that an enemy's DEFEND be distinguishable, and the honest
@@ -836,8 +870,16 @@ done:   rts
         beq done                    ; every struck enemy is already hidden
         cmp #BT_ENEMY_NONE
         bne want_blank
-        lda q_which
-        beq done                    ; nothing wanted and nothing hidden
+        ; **RESTORE THE EXCESS, NOT THE LOWEST HIDDEN MEMBER.** 027-C: the
+        ; hidden set can legitimately hold a DEFEATED enemy for the rest of
+        ; the battle, so repainting `q_which`'s lowest member would put the
+        ; first casualty back on screen the moment an attack pulse ended.
+        ; `tmp4` is the wanted set `bt_enemy_want` just computed and nothing
+        ; between the call and here touches it.
+        lda tmp4
+        eor #$FF
+        and q_which                 ; hidden, and no longer wanted
+        beq done                    ; nothing to restore
         jsr bt_lowest_bit           ; -> A = its index
         sta anm_shake               ; a REPAINT pass; bit 7 clear
         bpl begin                   ; always: 0..3

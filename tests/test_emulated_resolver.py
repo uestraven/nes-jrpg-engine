@@ -377,14 +377,26 @@ class EmulatedResolverLifecycle(_Resolver):
 
 
 class EmulatedResolverHold(_Resolver):
-    """The exhausted-side hold, and what must not happen inside it."""
+    """027-B: AN EXHAUSTED SIDE NOW CONCLUDES THE BATTLE."""
 
-    def test_no_actionable_actor_while_a_side_is_exhausted(self):
-        """**THE HOLD IS OBSERVED AFTER RETIREMENT, NOT FROM THE KILL.** The
+    def test_an_exhausted_enemy_side_concludes_the_battle(self):
+        """**AN EXPIRED PROMISE, INVERTED RATHER THAN DELETED.**
+
+        This asserted that nothing was published while a side was exhausted
+        -- the M2-F.3 exhaustion HOLD, which was correct while victory did
+        not exist: the scheduler had no eligible enemy actor, so the battle
+        idled for ever and the honest claim was that it idled quietly. 027-B
+        replaces the hold with a terminal evaluation, so the same drive must
+        now reach `CB_OUT_VICTORY` and leave the scene.
+
+        **THE HOLD IS STILL OBSERVED, AND ONLY UP TO THE PUBLICATION.** The
         action that caused the exhaustion is still in flight and its actor is
-        still latched, so observing from the moment HP reaches zero counts the
-        tail of a legitimate action as a violation -- 21 frames of it, on a
-        correct build."""
+        still latched, which is why the drive starts ten frames after the
+        attack; and once the outcome is published the scene is concluding,
+        where an actor latch says nothing. Reading `cb_outcome` after the
+        phase reaches EXIT reads reclaimed EXPLORATION state, so the sample
+        is taken every frame INSIDE the scene.
+        """
         s = self.battle()
         for i in (5, 6, 7):
             self.poke(s, "cb_flags", i, 0)
@@ -394,17 +406,30 @@ class EmulatedResolverHold(_Resolver):
         self.attack(s)
         s.nes.run_frames(10)
         rng0 = s.u8("rng_calls")
-        published = []
-        for _ in range(90):
+        outcome, published, left = 0, [], False
+        for _ in range(240):
             s.nes.run_frames(1)
-            actor = s.u8("act_actor")
-            if actor != CB_EMPTY and actor < 4:
-                published.append(actor)
+            if s.u8("bt_phase") == support.BT_PHASE["EXIT"]:
+                left = True
+                break
+            seen = s.u8("cb_outcome")
+            if seen and not outcome:
+                outcome = seen
+            if not outcome:
+                actor = s.u8("act_actor")
+                if actor != CB_EMPTY and actor < 4:
+                    published.append(actor)
+        self.assertEqual(
+            outcome, support.CB_OUT["VICTORY"],
+            f"the enemy side was exhausted and the battle published "
+            f"outcome {outcome} rather than VICTORY")
+        self.assertTrue(
+            left, "the battle published VICTORY and never left the scene")
         self.assertEqual(published, [],
                          "an actionable actor was published while the enemy "
-                         "side was exhausted")
+                         "side was exhausted and before the conclusion")
         self.assertEqual((s.u8("rng_calls") - rng0) & 0xFF, 0,
-                         "the hold drew combat RNG")
+                         "concluding a victory drew combat RNG")
 
 
 class EmulatedResolverTarget(_Resolver):

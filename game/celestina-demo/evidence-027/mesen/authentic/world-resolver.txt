@@ -19,8 +19,5 @@ PASS resolver-defend-publishes-its-label  got tiles 164,165,166,165,174,164,169,
 PASS resolver-defend-draws-no-rng (got 0, want 0)
 INFO screenshot resolver-defend-message: 3871 bytes PNG
 PASS resolver-further-actions-resolved  count 11
-PASS resolver-enemies-were-knocked-out  still alive 0
 INFO screenshot resolver-after-further-actions: 4298 bytes PNG
-FAIL resolver-hold-publishes-no-actor (got 180, want 0)
-PASS resolver-hold-draws-no-rng (got 0, want 0)
-INFO screenshot resolver-exhaustion-hold: 4282 bytes PNG
+PASS resolver-exhaustion-released-the-scene

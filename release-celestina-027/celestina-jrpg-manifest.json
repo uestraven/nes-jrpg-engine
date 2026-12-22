@@ -1,0 +1,534 @@
+{
+  "schema": 1,
+  "build_id": "B03F0E1+",
+  "git": {
+    "commit": "ace75f4fc88fe2b1e466329b85656dea201ee6b5",
+    "short": "ACE75F4F",
+    "working_tree_dirty": true
+  },
+  "toolchain": {
+    "pinned": {
+      "name": "cc65",
+      "source_tag": "V2.19",
+      "source_url": "https://github.com/cc65/cc65/archive/refs/tags/V2.19.tar.gz",
+      "source_sha256": "157b8051aed7f534e5093471e734e7a95e509c577324099c3c81324ed9d0de77",
+      "note": "binaries built from the V2.19 source tarball self-report 'V2.18' because the release archive carries no git metadata for the version string; see docs/architecture/BUILD_SYSTEM.md"
+    },
+    "ca65_reported": "ca65 V2.18 - N/A",
+    "ld65_reported": "ld65 V2.18 - N/A",
+    "generator_python": "3.15"
+  },
+  "rom_configuration": {
+    "mapper": 4,
+    "mapper_name": "MMC3",
+    "submapper": 0,
+    "header_format": "NES 2.0",
+    "timing": "NTSC",
+    "prg_rom_bytes": 524288,
+    "chr_rom_bytes": 262144,
+    "prg_nvram_bytes": 8192,
+    "prg_bank_count": 64,
+    "prg_bank_size": 8192,
+    "chr_unit_count": 256,
+    "chr_unit_size": 1024,
+    "chr_initial_mode": 0,
+    "prg_layout": {
+      "window_a": {
+        "cpu_range": "8000-9FFF",
+        "mmc3_register": "R6",
+        "kind": "switchable",
+        "role": "map and tileset resource banks, mapped for data reads"
+      },
+      "window_b": {
+        "cpu_range": "A000-BFFF",
+        "mmc3_register": "R7",
+        "kind": "switchable",
+        "role": "second resource window, data reads only"
+      },
+      "window_c": {
+        "cpu_range": "C000-DFFF",
+        "kind": "fixed",
+        "bank": 62,
+        "role": "world engine: renderer, map and tileset decoders, demo application"
+      },
+      "window_d": {
+        "cpu_range": "E000-FFFF",
+        "kind": "fixed",
+        "bank": 63,
+        "role": "boot, frame scheduler, hardware services, interrupt handlers, vectors"
+      }
+    },
+    "battery": true,
+    "trainer": false,
+    "expansion_device": "standard NES controller"
+  },
+  "artifacts": [
+    {
+      "kind": "nes",
+      "path": "build/celestina-jrpg.nes",
+      "bytes": 786448,
+      "sha256": "ed442d93c2f7bea1a19637f0f32c0df20b6c27537c60890c962ce9cc5c7f9115"
+    },
+    {
+      "kind": "prg",
+      "path": "build/celestina-jrpg.prg",
+      "bytes": 524288,
+      "sha256": "4ce35263b5eca402bf13807ad70da1b678a6076559a79d9b78171dc90c0af710"
+    },
+    {
+      "kind": "chr",
+      "path": "build/celestina-jrpg.chr",
+      "bytes": 262144,
+      "sha256": "9e3ac1172f18c500e3d291ceb699c295b97b508f4b1fb1c2ba4a57b75c45b400"
+    },
+    {
+      "kind": "map",
+      "path": "build/celestina-jrpg.map",
+      "bytes": 106896,
+      "sha256": "69485c5a25fbd585de0bfe027179533f3e98e198956041effed50901f54f121a"
+    },
+    {
+      "kind": "dbg",
+      "path": "build/celestina-jrpg.dbg",
+      "bytes": 3001646,
+      "sha256": "d2b94571919d396e2e82b3e6f4b0cb00fc7d1015b3b012838899bf7de3642427"
+    }
+  ],
+  "prg_banks": [
+    {
+      "bank": 0,
+      "linked_bytes": 0,
+      "non_fill_bytes": 135,
+      "sha256": "1c75452678a195102aa1d60a645386740d6229f2cd8188553a403d8ff0031fa0"
+    },
+    {
+      "bank": 1,
+      "linked_bytes": 0,
+      "non_fill_bytes": 6351,
+      "sha256": "0cd5be179b5001fef6a5f2f273346b9999bf0d32c7ad148e940ed732efa73625"
+    },
+    {
+      "bank": 2,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 3,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 4,
+      "linked_bytes": 4158,
+      "non_fill_bytes": 4127,
+      "sha256": "e760e63a22959709d3f71ba7a2ad5c4e6979873a81bf3e619fe50f044bd5ffba"
+    },
+    {
+      "bank": 5,
+      "linked_bytes": 5834,
+      "non_fill_bytes": 5798,
+      "sha256": "bed35de03b0b8e5f8be847b52d1762695cba0eb59a2e32c1dfebcd76754785fa"
+    },
+    {
+      "bank": 6,
+      "linked_bytes": 0,
+      "non_fill_bytes": 4025,
+      "sha256": "04eaa31d690e5bcb995bdf60ea9ff622ca563ebb46d379593d22fe707840738a"
+    },
+    {
+      "bank": 7,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 8,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 9,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 10,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 11,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 12,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 13,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 14,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 15,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 16,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 17,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 18,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 19,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 20,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 21,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 22,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 23,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 24,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 25,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 26,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 27,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 28,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 29,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 30,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 31,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 32,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 33,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 34,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 35,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 36,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 37,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 38,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 39,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 40,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 41,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 42,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 43,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 44,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 45,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 46,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 47,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 48,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 49,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 50,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 51,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 52,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 53,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 54,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 55,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 56,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 57,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 58,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 59,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 60,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 61,
+      "linked_bytes": 0,
+      "non_fill_bytes": 0,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    },
+    {
+      "bank": 62,
+      "linked_bytes": 0,
+      "non_fill_bytes": 6841,
+      "sha256": "3a059ebed66e7c5cb03f0a55e6b9fea7ce5b1779c3d6299b057972a05bfa4ef9"
+    },
+    {
+      "bank": 63,
+      "linked_bytes": 1628,
+      "non_fill_bytes": 4300,
+      "sha256": "15c6c33437f5115efa2c588ce235a4c3aa300ec28c64db06e00869725f55889b"
+    }
+  ],
+  "rom_utilisation": {
+    "prg_linked_bytes": 11620,
+    "prg_capacity_bytes": 524288,
+    "prg_used_percent": 2.2163,
+    "prg_non_fill_bytes": 31577,
+    "chr_bytes": 262144,
+    "chr_used_percent": 100.0,
+    "chr_note": "every CHR 1 KiB unit carries generated content, so CHR utilisation is 100% by construction"
+  },
+  "internal_ram": {
+    "total_bytes": 2048,
+    "segments": {
+      "ZEROPAGE": 166,
+      "OAM": 256,
+      "PPUQUEUE": 256,
+      "BSS": 694
+    },
+    "layout": [
+      {
+        "range": "0000-00FF",
+        "name": "ZEROPAGE",
+        "purpose": "zero-page variables: shared hardware service state and world engine state"
+      },
+      {
+        "range": "0100-01FF",
+        "name": "STACK",
+        "purpose": "CPU hardware stack"
+      },
+      {
+        "range": "0200-02FF",
+        "name": "OAMBUF",
+        "purpose": "OAM shadow buffer, page aligned, OAM DMA source"
+      },
+      {
+        "range": "0300-03FF",
+        "name": "PPUBUF",
+        "purpose": "PPU VRAM update queue"
+      },
+      {
+        "range": "0400-07FF",
+        "name": "BSS",
+        "purpose": "world engine working memory: row decode buffers, map header, provisional reservations"
+      }
+    ],
+    "compiler_runtime_bytes": 0,
+    "compiler_runtime_note": "the ROM is pure ca65 assembly; no C compiler software stack or runtime is linked"
+  },
+  "prg_nvram": {
+    "bytes": 8192,
+    "linked_reservation_bytes": 0
+  }
+}

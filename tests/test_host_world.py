@@ -10810,13 +10810,20 @@ class HostBattleEnemyAnimation(unittest.TestCase):
         | mechanism | three short pulses off `bt_timer` against one long absence off `anm_timer` |
         | why it matters | a third timer could drift from the playback it is meant to describe, and nothing would notice until a duration changed |
         """
-        want = self.code("bt_enemy_want")
+        # **THE WANT IS NOW TWO PROCS, AND 027-C IS WHY.** The attack
+        # cadence moved into `bt_attack_absent` when the want became a SET
+        # with three independent contributors: the old form branched to the
+        # cadence only when nothing was struck or defeated, so one defeated
+        # creature suppressed the acting enemy's pulse for the rest of the
+        # battle. Both halves are read here, which keeps the claim about the
+        # CADENCES rather than about one routine's text.
+        want = self.code("bt_enemy_want") + self.code("bt_attack_absent")
         self.assertIn("lda bt_timer", want,
                       "the attack cadence does not read the playback "
                       "countdown")
         self.assertIn("and #BT_ATTACK_PULSE", want,
                       "the attack cadence does not use the pulse mask")
-        self.assertIn("cpx #BT_HURT_HIDE + 1", want,
+        self.assertIn("cmp #BT_HURT_HIDE + 1", want,
                       "the reaction cadence does not read the hurt countdown")
         # **AND NOTHING ELSE MAY COUNT.** A new `.res` or a new overlay field
         # for the animation's own schedule is the defect this forbids.
@@ -10825,7 +10832,7 @@ class HostBattleEnemyAnimation(unittest.TestCase):
                              f"{forbidden} is a second schedule")
 
     def test_defend_is_suppressed_rather_than_given_a_third_rhythm(self):
-        want = self.code("bt_enemy_want")
+        want = self.code("bt_enemy_want") + self.code("bt_attack_absent")
         self.assertIn("cmp #BT_CMD_DEFEND", want,
                       "a defending enemy is animated like an attacking one")
 

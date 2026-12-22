@@ -120,7 +120,7 @@ CONTROLS = {
     ),
     "noviability": (
         "break_resolve_no_viability.py", "world",
-        [unit("test_no_actionable_actor_while_a_side_is_exhausted")],
+        [unit("test_an_exhausted_enemy_side_concludes_the_battle")],
         [combat("EmulatedCombatInitialization")],
     ),
     "defendlateexpiry": (

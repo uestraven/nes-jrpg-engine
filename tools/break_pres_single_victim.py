@@ -41,9 +41,15 @@ DEFAULT = 'src/world/battle.s'
 #: The defect this reintroduces is unchanged -- only enemy 0 is ever blanked --
 #: and it now also suppresses a defeated enemy's removal, which is strictly
 #: more than it broke before.
-ANCHOR = """        eor q_which
-        and tmp4                    ; should be hidden AND is not yet"""
-BROKEN = """        eor q_which
+#: **REPOINTED AGAIN BY 027-C's SECOND DRAFT.** The want is now a SET with
+#: three independent contributors -- defeated, struck and the acting enemy's
+#: pulse -- so the blank arm reads the complement of the hidden set against
+#: the wanted one rather than the other way round. The defect is unchanged.
+ANCHOR = """        lda q_which
+        eor #$FF
+        and tmp4                    ; wanted hidden AND is not yet"""
+BROKEN = """        lda q_which
+        eor #$FF
         and #1                      ; NC: only enemy 0 is ever blanked"""
 
 

@@ -3,11 +3,11 @@
   "declared_mode": "authentic",
   "reported_mode": "authentic",
   "args": [],
-  "exit_code": 1,
-  "exit_meaning": "at least one assertion failed (see the report)",
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
   "expected_exit": 0,
-  "ok": false,
-  "wall_clock_seconds": 7.8,
+  "ok": true,
+  "wall_clock_seconds": 12.2,
   "timeouts": {
     "mesen_seconds": 1800,
     "shell_seconds": 1860,
@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/celestina-jrpg.nes",
   "rom_name": "celestina-jrpg",
   "symbol_profile": "world",
-  "rom_sha256": "81ba62dda1bdd9fb7dea06093d4ad8c291af8490d23ce8667f513ef815cdb20f",
+  "rom_sha256": "ed442d93c2f7bea1a19637f0f32c0df20b6c27537c60890c962ce9cc5c7f9115",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {
@@ -24,9 +24,9 @@
     "frame_budget": "200000",
     "mode_final": "authentic",
     "mutating_calls": "0",
-    "frames": "1942",
-    "checks": "26",
-    "failures": "1"
+    "frames": "1762",
+    "checks": "23",
+    "failures": "0"
   },
   "report_lines": [
     "PASS resolver-battle-entered",
@@ -50,16 +50,11 @@
     "PASS resolver-defend-draws-no-rng (got 0, want 0)",
     "INFO screenshot resolver-defend-message: 3871 bytes PNG",
     "PASS resolver-further-actions-resolved  count 11",
-    "PASS resolver-enemies-were-knocked-out  still alive 0",
     "INFO screenshot resolver-after-further-actions: 4298 bytes PNG",
-    "FAIL resolver-hold-publishes-no-actor (got 180, want 0)",
-    "PASS resolver-hold-draws-no-rng (got 0, want 0)",
-    "INFO screenshot resolver-exhaustion-hold: 4282 bytes PNG"
+    "PASS resolver-exhaustion-released-the-scene"
   ],
-  "checks": 21,
-  "failures": [
-    "FAIL resolver-hold-publishes-no-actor (got 180, want 0)"
-  ],
+  "checks": 19,
+  "failures": [],
   "blobs": {
     "resolver-after-further-actions": {
       "bytes": 4298,
@@ -72,10 +67,6 @@
     "resolver-defend-message": {
       "bytes": 3871,
       "crc32": "6A2063E1"
-    },
-    "resolver-exhaustion-hold": {
-      "bytes": 4282,
-      "crc32": "6DDB2375"
     },
     "resolver-outcome-message": {
       "bytes": 3916,

@@ -993,6 +993,16 @@ class EmulatedCombatEnvironmentPreservation(_Combat):
         base = s.addr("cbv_base")
         for i in range(support.CBV_SIZE):
             s.nes.cpu_write(base + i, (i * 7 + 3) & 0xFF)
+        # **ONE SEEDED BYTE NOW ENDS THE BATTLE, SO IT IS SEEDED TO ZERO.**
+        # 027-B gave `cb_outcome` a consumer: `cb_diag_request` leaves the
+        # scene when it is non-zero, and `(i * 7 + 3)` is non-zero at that
+        # offset. The gesture then measured a RECLAIMED overlay against a
+        # battle-owned one and reported most of the model as altered -- a
+        # correct conclusion being read as corruption. Zero is the value
+        # every entry establishes, so the byte is still compared across the
+        # gesture; what it no longer does is conclude the battle under the
+        # seed. The other 247 keep their arbitrary pattern.
+        s.nes.cpu_write(s.addr("cb_outcome"), support.CB_OUT["NONE"])
         # 022-E.2-R §3: ALL 235 BYTES, at the maintenance boundary.
         before, after = self.model_across_gesture(support.BUTTON_SELECT)
         bad = [i for i in range(support.CBV_SIZE) if before[i] != after[i]]

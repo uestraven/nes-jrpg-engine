@@ -96,8 +96,16 @@ class EmulatedOverlayBattleSideWrites(unittest.TestCase):
         # The reaction's ordering is qualified by `EmulatedActionSequencing`,
         # which watches the rendered nametable; this probe is about who may
         # write the overlay, and `anm_kind` belongs to the engine.
+        # **AND 027-B ADDED A THIRD, FOR A DIFFERENT REASON.** `cb_outcome`
+        # is released by the probe itself at the end of every pass: since
+        # 027-B a non-zero outcome ends the scene, and the pattern writes
+        # `$AA` there. The byte IS written and IS read back inside the pass
+        # -- which is all §5 requires -- and then cleared, so at a frame
+        # boundary it legitimately holds zero rather than the pattern. See
+        # `ovp_tick`.
         engine_owned = {s.addr("q_pending") - s.addr("cbv_base"),
-                        s.addr("anm_kind") - s.addr("cbv_base")}
+                        s.addr("anm_kind") - s.addr("cbv_base"),
+                        s.addr("cb_outcome") - s.addr("cbv_base")}
         bad = [i for i in range(support.OVP_RESULT)
                if got[i] != want[i] and i not in engine_owned]
         self.assertEqual(bad[:12], [],

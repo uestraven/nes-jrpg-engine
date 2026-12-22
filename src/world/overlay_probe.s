@@ -233,6 +233,27 @@ read_addr:
         bne :--
 
 done:
+        ; ---- 027-B: RELEASE THE ONE BYTE THE SCENE LIFECYCLE READS ----
+        ; **THE PROBE WRITES ARBITRARY BYTES OVER THE COMBAT MODEL, AND SINCE
+        ; 027-B ONE OF THEM ENDS THE BATTLE.** `cb_diag_request` leaves the
+        ; scene when `cb_outcome` is non-zero, which is correct for a real
+        ; battle and is reached here because the pattern writes `$AA` into
+        ; that alias -- measured on the first run after 027-B: `bt_phase` 6
+        ; after three probe frames, 126 of 284 bytes holding reclaimed
+        ; EXPLORATION state rather than the pattern, and the fixture reporting
+        ; the overlay as unwritten when what had actually happened was that
+        ; the battle was over.
+        ;
+        ; The release goes AFTER the read pass, so "all 288 bytes written and
+        ; read back" -- 021-B §5's requirement -- is still literally true of
+        ; the byte; what is given up is only its persistence into the NEXT
+        ; frame, which no part of §5 asks for. The alternative was a
+        ; fixture-only guard on the production exit, and a conditional in the
+        ; scene lifecycle is a worse thing to own than one store in a module
+        ; the production ROM does not link.
+        lda #CB_OUT_NONE
+        sta cb_outcome
+
         ; ---- publish ----
         lda #OVP_MAGIC
         sta bov_base + OVP_RESULT

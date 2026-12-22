@@ -4329,8 +4329,23 @@ class EmulatedBattleOutcomes(_Battle):
             outcome, support.CB_OUT["DEFEAT"],
             f"the party was not wiped, or the defeat was not published; "
             f"lines seen were {sorted(lines)}")
-        self.assertIn("DEFEATED", lines,
+        # **`DEFEATED` WOULD NOT HAVE DISCRIMINATED, AND THIS TEST'S OWN
+        # COMMENT ABOVE SAYS WHY.** 023-D.1a puts that word on this line
+        # whenever the struck target is dead, and a party wipe is reached by
+        # enemy attacks that each kill a member -- so asserting `DEFEATED`
+        # would have passed on a build that never announced the OUTCOME. The
+        # authored line is `PARTY DOWN`, which only `cb_conclude` emits.
+        self.assertIn("PARTY DOWN", lines,
                       f"the defeat was not announced: {sorted(lines)}")
+        # **AND `DEFEATED` IS EXPECTED TO BE HERE TOO.** A draft of this test
+        # additionally forbade the bare word, which is wrong: every enemy
+        # attack that kills a member emits it at the hold's midpoint, so
+        # forbidding it fails a correct build. The discrimination comes from
+        # requiring the line only `cb_conclude` can produce, not from denying
+        # one that something else legitimately produces.
+        self.assertIn("DEFEATED", lines,
+                      "no member was killed, so the drive never wiped the "
+                      "party and the announcement above proves nothing")
         # **NOTHING WAS WRITTEN BACK**, which is the claim this test exists
         # for -- and it is read from the capture taken at the conclusion, not
         # from the reclaimed overlay afterwards.

@@ -32,11 +32,17 @@ import pathlib
 # repainted. Breaking the hidden-set test is the precise equivalent of
 # breaking the old `anm_shake` test -- it is the branch that reaches the
 # repaint pass, and nothing else does.
-ANCHOR = """        lda q_which
-        beq done                    ; nothing wanted and nothing hidden
+# **RETARGETED BY 027-C.** The repaint arm no longer asks whether ANYTHING is
+# hidden -- a defeated enemy is legitimately hidden for the rest of the battle,
+# so repainting `q_which`'s lowest member would put the first casualty back on
+# screen. It asks for the EXCESS: hidden, and no longer wanted. That is still
+# the one branch that reaches the repaint pass, and this is still the same one
+# word: a blanked enemy is never repainted.
+ANCHOR = """        and q_which                 ; hidden, and no longer wanted
+        beq done                    ; nothing to restore
         jsr bt_lowest_bit           ; -> A = its index"""
-BROKEN = """        lda q_which
-        beq done                    ; nothing wanted and nothing hidden
+BROKEN = """        and q_which                 ; hidden, and no longer wanted
+        beq done                    ; nothing to restore
         jmp done                    ; NC: a blanked enemy is never repainted
         jsr bt_lowest_bit           ; -> A = its index"""
 
