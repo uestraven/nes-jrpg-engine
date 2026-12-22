@@ -1,0 +1,522 @@
+{
+ "nonlethal": {
+  "note": "the creature survived",
+  "frames": 192,
+  "changes": [
+   {
+    "frame": 1,
+    "phase": 4,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCCC",
+    "line": "CHOOSE A TARGET"
+   },
+   {
+    "frame": 4,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCCC",
+    "line": ""
+   },
+   {
+    "frame": 51,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCCC",
+    "line": ""
+   },
+   {
+    "frame": 52,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCCC",
+    "line": "HIT          1"
+   },
+   {
+    "frame": 53,
+    "phase": 2,
+    "anm_kind": 1,
+    "anm_timer": 20,
+    "states": "BBCC",
+    "line": "HIT          1"
+   },
+   {
+    "frame": 65,
+    "phase": 2,
+    "anm_kind": 1,
+    "anm_timer": 8,
+    "states": "BCCC",
+    "line": "HIT          1"
+   },
+   {
+    "frame": 100,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCCC",
+    "line": ""
+   },
+   {
+    "frame": 104,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCCC",
+    "line": "CHOOSE A COMMAND"
+   }
+  ]
+ },
+ "lethal": {
+  "note": "victim 0",
+  "frames": 192,
+  "changes": [
+   {
+    "frame": 1,
+    "phase": 4,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "CCCC",
+    "line": "CHOOSE A TARGET"
+   },
+   {
+    "frame": 4,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "CCCC",
+    "line": ""
+   },
+   {
+    "frame": 51,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "CCCC",
+    "line": ""
+   },
+   {
+    "frame": 52,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "CCCC",
+    "line": "HIT         19"
+   },
+   {
+    "frame": 53,
+    "phase": 2,
+    "anm_kind": 1,
+    "anm_timer": 20,
+    "states": "BCCC",
+    "line": "HIT         19"
+   },
+   {
+    "frame": 65,
+    "phase": 2,
+    "anm_kind": 1,
+    "anm_timer": 8,
+    "states": "CCCC",
+    "line": "HIT         19"
+   },
+   {
+    "frame": 76,
+    "phase": 2,
+    "anm_kind": 3,
+    "anm_timer": 11,
+    "states": "CCCC",
+    "line": "DEFEATED"
+   },
+   {
+    "frame": 88,
+    "phase": 2,
+    "anm_kind": 2,
+    "anm_timer": 31,
+    "states": "~CCC",
+    "line": "DEFEATED"
+   },
+   {
+    "frame": 100,
+    "phase": 2,
+    "anm_kind": 2,
+    "anm_timer": 19,
+    "states": "~CCC",
+    "line": ""
+   },
+   {
+    "frame": 112,
+    "phase": 2,
+    "anm_kind": 2,
+    "anm_timer": 7,
+    "states": "BCCC",
+    "line": ""
+   },
+   {
+    "frame": 119,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCCC",
+    "line": ""
+   },
+   {
+    "frame": 125,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCCC",
+    "line": ""
+   },
+   {
+    "frame": 127,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCBC",
+    "line": ""
+   },
+   {
+    "frame": 130,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCCC",
+    "line": ""
+   },
+   {
+    "frame": 134,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCBC",
+    "line": ""
+   },
+   {
+    "frame": 138,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCCC",
+    "line": ""
+   },
+   {
+    "frame": 142,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCBC",
+    "line": ""
+   },
+   {
+    "frame": 146,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCCC",
+    "line": ""
+   },
+   {
+    "frame": 172,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCCC",
+    "line": ""
+   },
+   {
+    "frame": 173,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCCC",
+    "line": "HIT          9"
+   },
+   {
+    "frame": 174,
+    "phase": 2,
+    "anm_kind": 1,
+    "anm_timer": 20,
+    "states": "BCCC",
+    "line": "HIT          9"
+   }
+  ]
+ },
+ "group": {
+  "note": "casualties [0], survivors [1, 2]",
+  "frames": 192,
+  "changes": [
+   {
+    "frame": 1,
+    "phase": 4,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "CCC",
+    "line": "CAST: 1 TARGET"
+   },
+   {
+    "frame": 4,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "CCC",
+    "line": ""
+   },
+   {
+    "frame": 51,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "CCC",
+    "line": ""
+   },
+   {
+    "frame": 52,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "CCC",
+    "line": "HIT          8"
+   },
+   {
+    "frame": 53,
+    "phase": 2,
+    "anm_kind": 1,
+    "anm_timer": 20,
+    "states": "BCC",
+    "line": "HIT          8"
+   },
+   {
+    "frame": 65,
+    "phase": 2,
+    "anm_kind": 1,
+    "anm_timer": 8,
+    "states": "CCC",
+    "line": "HIT          8"
+   },
+   {
+    "frame": 76,
+    "phase": 2,
+    "anm_kind": 3,
+    "anm_timer": 11,
+    "states": "CCC",
+    "line": "DEFEATED"
+   },
+   {
+    "frame": 88,
+    "phase": 2,
+    "anm_kind": 2,
+    "anm_timer": 31,
+    "states": "~CC",
+    "line": "DEFEATED"
+   },
+   {
+    "frame": 100,
+    "phase": 2,
+    "anm_kind": 2,
+    "anm_timer": 19,
+    "states": "~CC",
+    "line": ""
+   },
+   {
+    "frame": 112,
+    "phase": 2,
+    "anm_kind": 2,
+    "anm_timer": 7,
+    "states": "BCC",
+    "line": ""
+   },
+   {
+    "frame": 119,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCC",
+    "line": ""
+   },
+   {
+    "frame": 125,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCC",
+    "line": ""
+   },
+   {
+    "frame": 127,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCB",
+    "line": ""
+   },
+   {
+    "frame": 130,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCC",
+    "line": ""
+   },
+   {
+    "frame": 134,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCB",
+    "line": ""
+   },
+   {
+    "frame": 138,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCC",
+    "line": ""
+   },
+   {
+    "frame": 142,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCB",
+    "line": ""
+   },
+   {
+    "frame": 146,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCC",
+    "line": ""
+   },
+   {
+    "frame": 172,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCC",
+    "line": ""
+   },
+   {
+    "frame": 173,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BCC",
+    "line": "HIT          3"
+   },
+   {
+    "frame": 174,
+    "phase": 2,
+    "anm_kind": 1,
+    "anm_timer": 20,
+    "states": "BCC",
+    "line": "HIT          3"
+   }
+  ]
+ },
+ "victory": {
+  "note": "the last creature, then the announcement",
+  "frames": 248,
+  "changes": [
+   {
+    "frame": 1,
+    "phase": 4,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BBBC",
+    "line": "CHOOSE A TARGET"
+   },
+   {
+    "frame": 4,
+    "phase": 5,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BBBC",
+    "line": ""
+   },
+   {
+    "frame": 51,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BBBC",
+    "line": ""
+   },
+   {
+    "frame": 52,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BBBC",
+    "line": "HIT         19"
+   },
+   {
+    "frame": 53,
+    "phase": 2,
+    "anm_kind": 1,
+    "anm_timer": 20,
+    "states": "BBBB",
+    "line": "HIT         19"
+   },
+   {
+    "frame": 65,
+    "phase": 2,
+    "anm_kind": 1,
+    "anm_timer": 8,
+    "states": "BBBC",
+    "line": "HIT         19"
+   },
+   {
+    "frame": 76,
+    "phase": 2,
+    "anm_kind": 3,
+    "anm_timer": 11,
+    "states": "BBBC",
+    "line": "DEFEATED"
+   },
+   {
+    "frame": 89,
+    "phase": 2,
+    "anm_kind": 2,
+    "anm_timer": 30,
+    "states": "BBB~",
+    "line": "DEFEATED"
+   },
+   {
+    "frame": 100,
+    "phase": 2,
+    "anm_kind": 2,
+    "anm_timer": 19,
+    "states": "BBB~",
+    "line": ""
+   },
+   {
+    "frame": 115,
+    "phase": 2,
+    "anm_kind": 2,
+    "anm_timer": 4,
+    "states": "BBBB",
+    "line": ""
+   },
+   {
+    "frame": 119,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BBBB",
+    "line": ""
+   },
+   {
+    "frame": 120,
+    "phase": 2,
+    "anm_kind": 0,
+    "anm_timer": 0,
+    "states": "BBBB",
+    "line": "VICTORY     16"
+   }
+  ]
+ }
+}

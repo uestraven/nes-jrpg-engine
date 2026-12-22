@@ -412,12 +412,27 @@ class GameEmulatedBattleOutcomes(unittest.TestCase):
             reward, want,
             f"formation {form} is worth {want} and the game published "
             f"{reward}")
+        # **A VICTORY NO LONGER RETURNS BY ITSELF, AND THAT IS F7-PRES-004.**
+        # This waited 600 frames for the scene to release and then reported
+        # that it never did -- which was true, and is now the authorised
+        # behaviour: the results stay up until the player acknowledges them.
+        # The premise is inverted rather than relaxed, so the test asserts
+        # BOTH halves -- it must not leave on its own, and it must leave when
+        # A is pressed.
+        for _ in range(240):
+            s.nes.run_frames(1)
+        self.assertNotEqual(
+            s.u8("bt_phase"), 0,
+            "the Celestina battle returned to exploration without the "
+            "player acknowledging the results")
+        s.chord(support.BUTTON_A)
         for _ in range(600):
             s.nes.run_frames(1)
             if s.u8("bt_phase") == 0:
                 break
         self.assertEqual(s.u8("bt_phase"), 0,
-                         "the Celestina battle never released the scene")
+                         "the Celestina battle never released the scene "
+                         "after the results were acknowledged")
 
 
 class GameHostCommandVisibility(unittest.TestCase):

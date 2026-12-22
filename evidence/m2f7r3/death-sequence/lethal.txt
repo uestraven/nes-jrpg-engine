@@ -1,0 +1,25 @@
+# lethal -- victim 0
+
+frame phase kind timer states  message
+----------------------------------------------------
+    1     4    0     0 CCCC    CHOOSE A TARGET
+    4     5    0     0 CCCC    
+   51     2    0     0 CCCC    
+   52     2    0     0 CCCC    HIT         19
+   53     2    1    20 BCCC    HIT         19
+   65     2    1     8 CCCC    HIT         19
+   76     2    3    11 CCCC    DEFEATED
+   88     2    2    31 ~CCC    DEFEATED
+  100     2    2    19 ~CCC    
+  112     2    2     7 BCCC    
+  119     2    0     0 BCCC    
+  125     5    0     0 BCCC    
+  127     5    0     0 BCBC    
+  130     5    0     0 BCCC    
+  134     5    0     0 BCBC    
+  138     5    0     0 BCCC    
+  142     5    0     0 BCBC    
+  146     5    0     0 BCCC    
+  172     2    0     0 BCCC    
+  173     2    0     0 BCCC    HIT          9
+  174     2    1    20 BCCC    HIT          9

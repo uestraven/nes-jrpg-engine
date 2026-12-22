@@ -1094,7 +1094,24 @@ H.run(function()
         H.press("select")
         if (H.u8("bt_flags") & 0x02) ~= 0 then
           togglesSeen = togglesSeen + 1
-          checkCursorsRendered("iface-all-row" .. row, 4,
+          -- **FOUR WAS THE FORMATION'S SIZE, NOT THE ELIGIBLE POPULATION,
+          -- AND F7-UI-002 IS THE DIFFERENCE.** The all-target pointer used
+          -- to be drawn over every formation member including the defeated
+          -- ones -- the renderer decided from occupancy instead of from the
+          -- eligibility contract -- so a literal 4 was right by accident
+          -- while a corpse was being highlighted. The expectation is now
+          -- derived from the same condition the engine checks, which is
+          -- what makes this item fail if the renderer ever goes back to
+          -- counting slots.
+          local eligible = 0
+          for i = 0, 3 do
+            local f = H.u8("cb_flags", 4 + i)
+            if (f & 0x01) ~= 0 and (f & 0x04) ~= 0 then
+              eligible = eligible + 1
+            end
+          end
+          H.meta("all_target_eligible_row" .. row, tostring(eligible))
+          checkCursorsRendered("iface-all-row" .. row, eligible,
                                function() H.press("select") end,
                                function() H.press("select") end)
           H.check(#menuCursorRows() == 0, "iface-all-menu-hidden-row" .. row)
