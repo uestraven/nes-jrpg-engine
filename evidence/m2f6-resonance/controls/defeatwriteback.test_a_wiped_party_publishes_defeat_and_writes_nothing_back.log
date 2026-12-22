@@ -6,7 +6,7 @@ FAIL: test_a_wiped_party_publishes_defeat_and_writes_nothing_back (test_emulated
 027-B defeat and 027-D's retention boundary.
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/tmp/resolver-ctl-defeatwriteback-23776/tests/test_emulated_battle.py", line 4352, in test_a_wiped_party_publishes_defeat_and_writes_nothing_back
+  File "/tmp/resolver-ctl-defeatwriteback-17882/tests/test_emulated_battle.py", line 4352, in test_a_wiped_party_publishes_defeat_and_writes_nothing_back
     self.assertEqual(
     ~~~~~~~~~~~~~~~~^
         wrote, before,
@@ -23,6 +23,6 @@ First differing element 0:
 + [48, 34, 60, 231] : a defeat wrote the wiped party's HP into the persistent arrays
 
 ----------------------------------------------------------------------
-Ran 1 test in 54.449s
+Ran 1 test in 54.522s
 
 FAILED (failures=1)

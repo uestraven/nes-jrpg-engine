@@ -118,12 +118,27 @@ reward be recalculated.
 
 | Run | Result |
 |---|---|
-| Engine gate, complete inventory | see §4.4 |
+| Engine gate, complete inventory | **1,649 of 1,649, zero skips** |
 | Engine host tier | **787 of 787** |
+| Engine tool tier | **64 of 64** |
+| Engine Mesen | **54 items, 3,664 checks, 0 failed** |
 | Game regression | **91 of 91** |
-| Game Mesen | **25 items, 2,491 checks** |
+| Game Mesen | **25 items, 2,489 checks, 0 failed** |
+| Engine determinism | **IDENTICAL** — production `f20fda04…`, diagnostic `43336f4f…` |
 | Game determinism | **IDENTICAL** on a complete second build |
-| Negative controls | 2 discriminating, 1 unreachable with a measured reason |
+| Water vblank margin | **109**, 1,308 rendering-enabled writes, **0 outside vblank** |
+| Negative controls | **2 discriminating**, 1 unreachable with a measured reason |
+
+Accepted artifacts:
+
+| | |
+|---|---|
+| Celestina game ROM | `340c7a202d79615c6d916dd4619ba5e68e441453b070bd0e1d666053c63a03e2` |
+| Engine demonstration ROM | `f20fda0458890e4c5fc01fbb832624ff3c917e677104b7b468c34c46dcefe081` |
+| Playtest package | `release-celestina-027/` — 39 captures attributed by ROM hash, 2 excluded as another ROM's, 0 unattributable |
+
+**The game ROM is the Executive playtesting target** (025-E-R1); the engine
+demonstration is an internal engineering and regression resource.
 
 ### 4.2 The mandatory list, 027-F
 
@@ -146,7 +161,7 @@ reward be recalculated.
 | Control | Verdict |
 |---|---|
 | `escapeshift` | **discriminating** — restores the logical shift, which turns a −5 difference into +125 and hands a cornered character a near-certain escape. The draw still happens, one RNG call is still consumed, the outcome is still written and the turn still consumed; only the ARITHMETIC can be asked, which is why the key names the host oracle |
-| `defeatwriteback` | **discriminating** — writes the wiped party into the persistent arrays, which nothing refuses and nothing heals |
+| `defeatwriteback` | **discriminating on BOTH must-fail halves, after the host half was corrected.** The patch removes the BRANCH past the write-back and leaves the compare, and `test_a_defeat_writes_no_persistent_party_state` asserted only that `CB_OUT_DEFEAT` appeared before `jsr cb_export_party` -- so it passed on a build where every defeat persists a wiped party, and the control came back NOT PROVEN with its emulated half failing exactly as it should. That asymmetry is what pointed at the oracle rather than at the patch |
 | `outcomeperentry` | **UNREACHABLE, with a measured reason.** Restoring the rejected per-entry placement changes nothing observable because the shipped drive is single-target: for a single-target kill the entry's completion and the action's coincide, so neither a value nor the announcement order moves. Measured twice — against the reward oracle and against the victory oracle's message sequence. `HostResonanceControlReachability.test_the_terminal_evaluation_is_still_per_action` is the sentry |
 
 ## 4a. THE DEFEAT ANNOUNCEMENT COLLIDED WITH AN EXISTING MESSAGE, AND THE ORACLE SAID SO IN ITS OWN COMMENT

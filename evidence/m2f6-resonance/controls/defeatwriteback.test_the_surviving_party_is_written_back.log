@@ -2,6 +2,6 @@ test_the_surviving_party_is_written_back (test_emulated_battle.EmulatedBattleOut
 027-D. HP and MP reach the persistent arrays on victory. ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 16.126s
+Ran 1 test in 16.030s
 
 OK

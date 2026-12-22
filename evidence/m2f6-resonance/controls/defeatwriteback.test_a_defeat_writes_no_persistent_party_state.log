@@ -1,7 +1,25 @@
 test_a_defeat_writes_no_persistent_party_state (test_host_world.HostBattleOutcomes.test_a_defeat_writes_no_persistent_party_state)
-027-D's retention boundary: the final combat state is RETAINED for ... ok
+027-D's retention boundary: the final combat state is RETAINED for ... FAIL
+
+======================================================================
+FAIL: test_a_defeat_writes_no_persistent_party_state (test_host_world.HostBattleOutcomes.test_a_defeat_writes_no_persistent_party_state)
+027-D's retention boundary: the final combat state is RETAINED for
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-defeatwriteback-17882/tests/test_host_world.py", line 7241, in test_a_defeat_writes_no_persistent_party_state
+    self.assertIn(
+    ~~~~~~~~~~~~~^
+        "beq announce", branch,
+        ^^^^^^^^^^^^^^^^^^^^^^^
+        "nothing branches past the write-back between the defeat test "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        "and `cb_export_party`, so a wiped party is persisted whatever "
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        "the compare says")
+        ^^^^^^^^^^^^^^^^^^^
+AssertionError: 'beq announce' not found in 'cmp #CB_OUT_DEFEAT\n        \n        \n        \n        \n        \n        \n        \n        \n        \n        \n        \n                                    \n        ' : nothing branches past the write-back between the defeat test and `cb_export_party`, so a wiped party is persisted whatever the compare says
 
 ----------------------------------------------------------------------
-Ran 1 test in 0.023s
+Ran 1 test in 0.025s
 
-OK
+FAILED (failures=1)
