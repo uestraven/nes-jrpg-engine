@@ -118,13 +118,13 @@ reward be recalculated.
 
 | Run | Result |
 |---|---|
-| Engine gate, complete inventory | **1,649 of 1,649, zero skips** |
+| Engine gate, complete inventory | **1,662 of 1,662, zero skips, inventory reconciled, artifacts unchanged** (027-R1; 1,649 at 027) |
 | Engine host tier | **787 of 787** |
 | Engine tool tier | **64 of 64** |
-| Engine Mesen | **54 items, 3,664 checks, 0 failed** |
+| Engine Mesen | **54 items, 3,669 checks, 0 failed** — attribution verified against `8718cc09…`, not assumed |
 | Game regression | **91 of 91** |
 | Game Mesen | **25 items, 2,489 checks, 0 failed** |
-| Engine determinism | **IDENTICAL** — production `f20fda04…`, diagnostic `43336f4f…` |
+| Engine determinism | **IDENTICAL** on a complete second build — production `8718cc09…`, diagnostic `43336f4f…` |
 | Game determinism | **IDENTICAL** on a complete second build |
 | Water vblank margin | **109**, 1,308 rendering-enabled writes, **0 outside vblank** |
 | Negative controls | **2 discriminating**, 1 unreachable with a measured reason |
@@ -133,8 +133,8 @@ Accepted artifacts:
 
 | | |
 |---|---|
-| Celestina game ROM | `340c7a202d79615c6d916dd4619ba5e68e441453b070bd0e1d666053c63a03e2` |
-| Engine demonstration ROM | `f20fda0458890e4c5fc01fbb832624ff3c917e677104b7b468c34c46dcefe081` |
+| Celestina game ROM | `5e53fda762308319432d9317f69409abaec4d7f6b8114aa197fa354731352700` (027-R1); the 027 candidate `340c7a20…` is PRESERVED |
+| Engine demonstration ROM | `8718cc09a6c1890ca5e75bc3e594464ef42714563066c8ee50d24ff169cad14d` (027-R1); the 027 candidate `f20fda04…` is PRESERVED |
 | Playtest package | `release-celestina-027/` — **34 captures** attributed by the ROM hash each run recorded, 2 excluded as another ROM's, 0 unattributable; all 37 files verify against `SHA256SUMS.txt` |
 
 **The game ROM is the Executive playtesting target** (025-E-R1); the engine
