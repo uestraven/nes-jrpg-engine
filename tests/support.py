@@ -1304,6 +1304,14 @@ def battle_drive_to_victory(s, limit=24):
     """
     seen = []
     for _ in range(limit):
+        # **THE OUTCOME IS CHECKED BEFORE THE WAIT, NOT AFTER IT.** 027-R2
+        # holds the terminal evaluation until the death dissolve finishes, so
+        # the frame the inner loop settles on is one or two frames BEFORE the
+        # publication -- and asking for another turn in that window meets a
+        # scene that is already leaving: `bt_phase` 0, `cb_turn` 0x00, which
+        # reads as a scheduler stall.
+        if s.u8("cb_outcome"):
+            break
         s.wait_for_a_turn(limit=300)
         if s.u8("cb_outcome"):
             break
@@ -1319,7 +1327,24 @@ def battle_drive_to_victory(s, limit=24):
                 seen.append(m)
             if s.u8("cb_outcome"):
                 break
-            if s.u8("act_stage") == 0 and s.u8("bt_timer") == 0:
+            # **"THE ACTION IS OVER" NOW INCLUDES ITS PRESENTATION.**
+            # 027-R2's death dissolve runs with `act_stage` 0 and the reading
+            # hold expired, so this test became true 32 frames before the
+            # creature had finished going -- the helper then asked for
+            # another turn, the scheduler was holding the enemy turn for the
+            # dissolve, the battle concluded underneath it and
+            # `wait_for_a_turn` raised with `bt_phase` 0. That reads as a
+            # scheduler stall and is a harness premise that expired.
+            if (s.u8("act_stage") == 0 and s.u8("bt_timer") == 0
+                    and s.u8("anm_kind") == 0):
+                # Give the held evaluation the frames it needs to publish.
+                for _ in range(6):
+                    s.nes.run_frames(1)
+                    m = battle_message_line(s)
+                    if m and (not seen or seen[-1] != m):
+                        seen.append(m)
+                    if s.u8("cb_outcome"):
+                        break
                 break
         if s.u8("cb_outcome"):
             # **IT RETURNS INSIDE THE READING HOLD, AND THAT IS NOT A

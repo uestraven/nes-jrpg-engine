@@ -1,0 +1,74 @@
+{
+  "script": "qualify_world_clamp.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 10.0,
+  "timeouts": {
+    "mesen_seconds": 1800,
+    "shell_seconds": 1860,
+    "subprocess_seconds": 1980
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
+  "rom_name": "jrpg-engine-demo",
+  "symbol_profile": "world",
+  "rom_sha256": "40f8d272fc1912fbbbb2b5b7589426eb5ec173fde89026b789115786302f1101",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "200000",
+    "subject": "eastern camera clamp: rendered left-edge pixels",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "2392",
+    "checks": "24",
+    "failures": "0"
+  },
+  "report_lines": [
+    "PASS clamp: reached the overworld (got 1, want 1)",
+    "PASS clamp: the overworld camera can scroll",
+    "PASS clamp: the route must reach the eastern camera maximum (got 256, want 256)",
+    "clamp: at the clamp, cam_shown = (256,128), player (31,15)",
+    "PASS clamp: at the clamp, the left strip has 2 colour(s); it should carry water and its highlights",
+    "PASS clamp: at the clamp, 0 colour(s) in the left-edge strip do not appear in the shoreline strip beside it (first $000000). Both are the river and both are palette 1, so a stray colour means the left strip is drawn through another palette (got 0, want 0)",
+    "PASS clamp: at the clamp, the grass strip shares every colour with the water strip, so this check could not discriminate -- the camera is probably not where this test thinks it is",
+    "PASS clamp: at the clamp, the left-edge strip carries 0 colour(s) belonging only to the GRASS palette -- the defect this correction exists for (got 0, want 0)",
+    "INFO screenshot clamp-corrected: 2501 bytes PNG",
+    "PASS clamp: grass colours appeared after 90 stationary frames (got 0, want 0)",
+    "PASS clamp: the camera left the clamp westward (cam_shown_x = 0 of 256, player 4,15)",
+    "PASS clamp: re-reached the clamp (got 256, want 256)",
+    "PASS clamp: after re-entry, the left strip has 2 colour(s); it should carry water and its highlights",
+    "PASS clamp: after re-entry, 0 colour(s) in the left-edge strip do not appear in the shoreline strip beside it (first $000000). Both are the river and both are palette 1, so a stray colour means the left strip is drawn through another palette (got 0, want 0)",
+    "PASS clamp: after re-entry, the grass strip shares every colour with the water strip, so this check could not discriminate -- the camera is probably not where this test thinks it is",
+    "PASS clamp: after re-entry, the left-edge strip carries 0 colour(s) belonging only to the GRASS palette -- the defect this correction exists for (got 0, want 0)",
+    "PASS clamp: vertical travel must not unclamp the horizontal camera (got 256, want 256)",
+    "PASS clamp: reached the northern limit (got 0, want 0)",
+    "PASS clamp: at the north-east corner, the left strip has 2 colour(s); it should carry water and its highlights",
+    "PASS clamp: at the north-east corner, 0 colour(s) in the left-edge strip do not appear in the shoreline strip beside it (first $000000). Both are the river and both are palette 1, so a stray colour means the left strip is drawn through another palette (got 0, want 0)",
+    "PASS clamp: at the north-east corner, the grass strip shares every colour with the water strip, so this check could not discriminate -- the camera is probably not where this test thinks it is",
+    "PASS clamp: at the north-east corner, the left-edge strip carries 0 colour(s) belonging only to the GRASS palette -- the defect this correction exists for (got 0, want 0)",
+    "INFO screenshot clamp-corrected-ne: 2705 bytes PNG",
+    "PASS clamp: no frame deadline was missed (got 0, want 0)"
+  ],
+  "checks": 21,
+  "failures": [],
+  "blobs": {
+    "clamp-corrected": {
+      "bytes": 2501,
+      "crc32": "F05EE968"
+    },
+    "clamp-corrected-ne": {
+      "bytes": 2705,
+      "crc32": "504A6622"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": null,
+  "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47",
+  "sram_channel": null
+}

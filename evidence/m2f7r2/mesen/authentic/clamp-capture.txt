@@ -1,0 +1,34 @@
+PASS clamp: reached the overworld (got 1, want 1)
+clamp: on map 1 at (8,15)
+clamp: cam_max_x = 256
+INFO screenshot clamp-before-233: 2716 bytes PNG
+INFO screenshot clamp-before-234: 2591 bytes PNG
+INFO screenshot clamp-before-235: 2725 bytes PNG
+INFO screenshot clamp-before-236: 2661 bytes PNG
+INFO screenshot clamp-before-237: 2672 bytes PNG
+INFO screenshot clamp-before-238: 2663 bytes PNG
+INFO screenshot clamp-before-239: 2667 bytes PNG
+INFO screenshot clamp-before-240: 2689 bytes PNG
+INFO screenshot clamp-before-241: 2708 bytes PNG
+INFO screenshot clamp-before-242: 2701 bytes PNG
+INFO screenshot clamp-before-243: 2783 bytes PNG
+INFO screenshot clamp-before-244: 2674 bytes PNG
+INFO screenshot clamp-before-245: 2830 bytes PNG
+INFO screenshot clamp-before-246: 2901 bytes PNG
+INFO screenshot clamp-before-247: 2676 bytes PNG
+INFO screenshot clamp-before-249: 2681 bytes PNG
+INFO screenshot clamp-before-250: 2677 bytes PNG
+INFO screenshot clamp-before-251: 2638 bytes PNG
+INFO screenshot clamp-before-252: 2646 bytes PNG
+INFO screenshot clamp-before-253: 2638 bytes PNG
+INFO screenshot clamp-before-254: 2642 bytes PNG
+INFO screenshot clamp-before-255: 2648 bytes PNG
+INFO screenshot clamp-at-256: 2666 bytes PNG
+INFO screenshot clamp-stationary: 2475 bytes PNG
+clamp: stationary at cam_shown_x = 256, player (31,15)
+INFO screenshot clamp-after-reversal: 3346 bytes PNG
+clamp: after reversal cam_shown_x = 56
+INFO screenshot clamp-returned: 2580 bytes PNG
+clamp: returned cam_shown_x = 256
+PASS clamp: the camera reached its eastern limit
+clamp: 23 screenshot(s) around the clamp

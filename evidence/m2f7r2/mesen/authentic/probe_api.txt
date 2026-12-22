@@ -1,0 +1,31 @@
+-- sandbox globals --
+note: the print/emu.log/io.write channel markers are checked
+      host-side by grepping the captured stdout.
+_G: ARGS:tbl H:tbl SYM:tbl _G:tbl _VERSION:string assert:fn collectgarbage:fn coroutine:tbl debug:tbl dofile:fn emu:tbl error:fn getmetatable:fn ipairs:fn load:fn loadfile:fn math:tbl next:fn pairs:fn pcall:fn print:fn rawequal:fn rawget:fn rawlen:fn rawset:fn select:fn setmetatable:fn string:tbl table:tbl tonumber:fn tostring:fn type:fn utf8:tbl warn:fn xpcall:fn
+io: ABSENT
+os: ABSENT
+package: ABSENT
+debug (tbl): debug:fn gethook:fn getinfo:fn getlocal:fn getmetatable:fn getregistry:fn getupvalue:fn getuservalue:fn setcstacklimit:fn sethook:fn setlocal:fn setmetatable:fn setupvalue:fn setuservalue:fn traceback:fn upvalueid:fn upvaluejoin:fn
+coroutine (tbl): close:fn create:fn isyieldable:fn resume:fn running:fn status:fn wrap:fn yield:fn
+require: ABSENT
+dofile: present
+loadfile: present
+load: present
+loadstring: ABSENT
+print: present
+-- emu --
+emu: addCheat:fn addEventCallback:fn addMemoryCallback:fn breakExecution:fn callbackType:tbl cheatType:tbl clearCheats:fn clearScreen:fn convertAddress:fn counterType:tbl cpuType:tbl createSavestate:fn displayMessage:fn drawLine:fn drawPixel:fn drawRectangle:fn drawString:fn drawSurface:tbl eventType:tbl getAccessCounters:fn getCdlData:fn getDrawSurfaceSize:fn getInput:fn getLabelAddress:fn getLogWindowLog:fn getMemorySize:fn getMouseState:fn getPixel:fn getRomInfo:fn getScreenBuffer:fn getScreenSize:fn getScriptDataFolder:fn getState:fn isKeyPressed:fn loadSavestate:fn log:fn measureString:fn memType:tbl read16:fn read32:fn read:fn readWord:fn removeEventCallback:fn removeMemoryCallback:fn reset:fn resetAccessCounters:fn resume:fn rewind:fn selectDrawSurface:fn setInput:fn setScreenBuffer:fn setState:fn step:fn stepType:tbl stop:fn takeScreenshot:fn write16:fn write32:fn write:fn writeWord:fn
+emu.takeScreenshot: fn
+emu.saveSavestate: ABSENT
+emu.loadSavestate: fn
+emu.saveSavestateAsync: ABSENT
+emu.getScreenBuffer: fn
+emu.setScreenBuffer: fn
+emu.log: fn
+emu.displayMessage: fn
+emu.getLogWindowLog: fn
+emu.getLabelAddress: fn
+takeScreenshot: ok, 2235 bytes, magic=89504E47
+memType.nesSaveRam=48 nesMemory=8 nesPpuMemory=9
+eventType: codeBreak:number endFrame:number inputPolled:number irq:number nmi:number reset:number scriptEnded:number startFrame:number stateLoaded:number stateSaved:number
+PASS probe completed

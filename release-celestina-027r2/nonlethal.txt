@@ -1,0 +1,12 @@
+# nonlethal -- the creature survived
+
+frame phase kind timer states  message
+----------------------------------------------------
+    1     4    0     0 BCCC    CHOOSE A TARGET
+    4     5    0     0 BCCC    
+   51     2    0     0 BCCC    
+   52     2    0     0 BCCC    HIT          1
+   53     2    1    20 BBCC    HIT          1
+   65     2    1     8 BCCC    HIT          1
+  100     2    0     0 BCCC    
+  104     2    0     0 BCCC    CHOOSE A COMMAND
