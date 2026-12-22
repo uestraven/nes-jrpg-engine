@@ -10331,7 +10331,12 @@ class HostM2f1ResourceMetadata(unittest.TestCase):
     #: request with the implementation measured rather than estimated --
     #: +123 over the 4,200 the 027-B disposition states, of which 3 came from
     #: the headroom and 5 were recovered by dropping a duplicate derivation.
-    BANK04_CEILING = 4323
+    #: **4,430 AT 027-R3.** Headquarters authorised 4,418 on the measured
+    #: figure for the four presentation corrections, and resolving VP14 --
+    #: directed in the same message -- cost 12 more: the consumed mark's
+    #: element is recorded before `reso_claim` clears it and the renderer
+    #: keeps the sigil up until the consuming attack reaches its outcome.
+    BANK04_CEILING = 4430
 
     #: **THE RATIFIED BANK 5 AND BANK 6 CEILINGS, ASSERTED FOR THE FIRST TIME
     #: HERE.** Bank 5 had only a figure in the record -- which is how it came to
