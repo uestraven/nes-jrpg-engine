@@ -589,7 +589,17 @@ test-pregate: build test-fixtures
 	@echo "PRE-GATE PASSED -- now run the gate ONCE."
 
 # inventory that does not reconcile exactly.
-GATE_WORKERS ?= 4
+# **SIX, NOT FOUR, AND THE FIGURE IS MEASURED.** The 027-R1 gate ran 1,662
+# tests in 2,613 s wall across four workers -- 9,558 CPU-seconds on an
+# EIGHT-core host with a 114 MB peak, so half the machine sat idle for
+# three quarters of an hour. The partitioner deals the quick-guarded long
+# runs one per worker before anything else, so more workers also spreads the
+# three 36,230-frame stability runs further apart rather than merely slicing
+# the short tests thinner. The floor is the longest single test, not the
+# worker count. Override with `make test-parallel GATE_WORKERS=n` on a
+# smaller host; the serial `make test` is unchanged and remains the
+# reference.
+GATE_WORKERS ?= 6
 test-parallel: build test-fixtures
 	unset JRPG_QUICK; $(PYTHON) -I tools/gate_runner.py \
 	    --workers $(GATE_WORKERS) --outdir $(BUILD)/gate-parallel
