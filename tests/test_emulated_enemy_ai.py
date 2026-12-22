@@ -1387,7 +1387,9 @@ class EmulatedEnemyRemovalSequence(EmulatedEnemyArtwork):
                         self.s.u8("anm_kind"),
                         self.s.u8("anm_timer"),
                         self.states(),
-                        support.battle_message_line(self.s)))
+                        support.battle_message_line(self.s),
+                        self.s.u8("mark_draw"),
+                        self.s.u8("bt_ehit")))
         return out
 
     def kill_one(self, limit=10):
@@ -1655,6 +1657,35 @@ class EmulatedEnemyRemovalSequence(EmulatedEnemyArtwork):
             # DE07 with DE03 and DE04: each casualty of a GROUP attack takes
             # the same reaction-then-dissolve path a single victim does.
             self.assert_death_sequence(log, k)
+        # ---- VP15: THE GROUP'S MARK PRESENTATION, IN THE SAME LOG ----
+        # **THE DRIVE IS ALREADY HERE, SO THE ASSERTION BELONGS HERE.** A
+        # separate oracle in the Resonance class could not reach a group cast
+        # at all -- that class runs on a single-enemy formation, because that
+        # is where a mark can stick -- and skipping is not qualification. The
+        # action above is a real group attack with a mixed outcome, which is
+        # exactly the case VP15 names, so the mark claim is read from the
+        # same frames.
+        #
+        # No mark is injected: what is asserted is that the renderer draws
+        # NOTHING for the combatants this action struck while it is still
+        # being presented, whatever `cb_mark` holds for them. On a build that
+        # drew a newly applied mark immediately, `reso_mark`'s own writes
+        # during these entries would show here.
+        presenting = [r for r in log
+                      if r[0] == support.BT_PHASE["ANIM"] or r[1] == 1]
+        self.assertTrue(presenting,
+                        "the window covered neither playback nor a reaction")
+        struck_mask = 0
+        for r in log:
+            struck_mask |= r[6]
+        self.assertTrue(struck_mask, "nothing was recorded as struck")
+        for r in presenting:
+            self.assertEqual(
+                r[5] & (struck_mask << support.CB_ENEMY_BASE), 0,
+                f"a mark was drawn over a struck combatant while the group "
+                f"attack was still being presented: mark_draw {r[5]:#04x}, "
+                f"struck {struck_mask:#04x}")
+
         # Every survivor is blanked for the feedback and COMES BACK.
         # **A SURVIVOR IS NOT REQUIRED TO BLANK, AND ASSERTING THAT FAILED A
         # CORRECT BUILD.** A draft required every struck survivor to show an

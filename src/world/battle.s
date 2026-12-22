@@ -113,14 +113,19 @@ BT_HURT_HIDE        = 8
 ;: derivation and the stage-boundary test in `death:` both assume it -- and
 ;: `HostEnemyDeathAnimation` asserts that rather than leaving it to a reader.
 BT_DEATH_FRAMES     = 32
-;: F7-PRES-003. THE READING INTERVAL BETWEEN THE DAMAGE REACTION AND THE
+;: F7-PRES-003, revised by 027-R3.1. THE READING INTERVAL BETWEEN THE DAMAGE REACTION AND THE
 ;: DISSOLVE -- the creature stays on screen and the damage figure stays
 ;: readable. **A PROVISIONAL PRESENTATION PARAMETER, NOT A LOCKED CONSTANT**:
 ;: 027-R3 §2 says so explicitly, so it is one number in one place and no
 ;: arithmetic derives anything from it. It is ONE interval per ACTION rather
 ;: than per casualty, because a single latch carries it -- which is what §2
 ;: means by not multiplying the pause by the number of defeated enemies.
-BT_DEATH_HOLD       = 15
+;: **24 AT 027-R3.1, A HEADQUARTERS-SELECTED REFINEMENT.** 15 frames read as
+;: slightly too brisk in the Executive preview; 24 is about 0.40 seconds
+;: against 0.25. Nothing derives from this number -- unlike `BT_DEATH_FRAMES`,
+;: which the stage arithmetic requires to be a multiple of eight -- so it is
+;: one literal in one place and changing it changes only the interval.
+BT_DEATH_HOLD       = 24
 ;: THE ACTING ENEMY PULSES ON BIT 2 OF `bt_timer` -- four frames absent, four
 ;: present -- and only while the countdown is in its upper half, so an attack
 ;: is THREE short pulses in the approach (timer 47-44, 39-36, 31-28) and a

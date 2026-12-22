@@ -823,6 +823,10 @@ BT_READ_FRAMES = 48
 #: F7-PRES-002. The enemy death dissolve: four stages of eight frames.
 #: Mirrored from `world.inc` and pinned by `HostBattleTimingMirror`.
 BT_DEATH_FRAMES = 32
+#: The resolver's playback stage: every entry of the action has
+#: resolved by the time it is reached, which is what makes it the
+#: right moment to read an accumulated per-entry set like `bt_ehit`.
+ACT_STAGE_PLAY = 7
 BT_HURT_FRAMES = 20
 #: THE STRUCK ENEMY IS ABSENT WHILE `anm_timer` IS ABOVE THIS -- mirrors
 #: world.inc, and `HostBattleTimingMirror` pins every harness literal to it.

@@ -1,0 +1,25 @@
+# group -- casualties [0], survivors [1, 2]
+
+frame phase kind timer states  message
+----------------------------------------------------
+    1     4    0     0 CCC     CAST: 1 TARGET
+    4     5    0     0 CCC     
+   51     2    0     0 CCC     
+   52     2    0     0 CCC     HIT          8
+   53     2    1    20 BCC     HIT          8
+   65     2    1     8 CCC     HIT          8
+   76     2    3    20 CCC     DEFEATED
+   97     2    2    31 ~CC     DEFEATED
+  100     2    2    28 ~CC     
+  121     2    2     7 BCC     
+  128     2    0     0 BCC     
+  134     5    0     0 BCC     
+  136     5    0     0 BCB     
+  139     5    0     0 BCC     
+  143     5    0     0 BCB     
+  147     5    0     0 BCC     
+  151     5    0     0 BCB     
+  155     5    0     0 BCC     
+  181     2    0     0 BCC     
+  182     2    0     0 BCC     HIT          3
+  183     2    1    20 BCC     HIT          3
