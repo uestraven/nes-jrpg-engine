@@ -1294,9 +1294,12 @@ def battle_drive_to_victory(s, limit=24):
     legal target left to confirm. One HP each lets an ordinary ATTACK finish
     one per action, through the whole committed-action path.
 
-    -> the set of message lines rendered along the way.
+    -> the message lines rendered along the way, IN ORDER and without
+       consecutive duplicates. **ORDER MATTERS AND A SET LOSES IT**: the
+       terminal announcement must come AFTER the final action's own outcome
+       line, and the rejected per-entry evaluation publishes it mid-action.
     """
-    seen = set()
+    seen = []
     for _ in range(limit):
         s.wait_for_a_turn(limit=300)
         if s.u8("cb_outcome"):
@@ -1309,8 +1312,8 @@ def battle_drive_to_victory(s, limit=24):
         for _ in range(260):
             s.nes.run_frames(1)
             m = battle_message_line(s)
-            if m:
-                seen.add(m)
+            if m and (not seen or seen[-1] != m):
+                seen.append(m)
             if s.u8("cb_outcome"):
                 break
             if s.u8("act_stage") == 0 and s.u8("bt_timer") == 0:
@@ -1330,8 +1333,8 @@ def battle_drive_to_victory(s, limit=24):
             for _ in range(8):
                 s.nes.run_frames(1)
                 m = battle_message_line(s)
-                if m:
-                    seen.add(m)
+                if m and (not seen or seen[-1] != m):
+                    seen.append(m)
             break
     return seen
 

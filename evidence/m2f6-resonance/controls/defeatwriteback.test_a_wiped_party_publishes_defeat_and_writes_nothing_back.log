@@ -1,0 +1,28 @@
+test_a_wiped_party_publishes_defeat_and_writes_nothing_back (test_emulated_battle.EmulatedBattleOutcomes.test_a_wiped_party_publishes_defeat_and_writes_nothing_back)
+027-B defeat and 027-D's retention boundary. ... FAIL
+
+======================================================================
+FAIL: test_a_wiped_party_publishes_defeat_and_writes_nothing_back (test_emulated_battle.EmulatedBattleOutcomes.test_a_wiped_party_publishes_defeat_and_writes_nothing_back)
+027-B defeat and 027-D's retention boundary.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/resolver-ctl-defeatwriteback-939/tests/test_emulated_battle.py", line 4329, in test_a_wiped_party_publishes_defeat_and_writes_nothing_back
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        wrote, before,
+        ^^^^^^^^^^^^^^
+        "a defeat wrote the wiped party's HP into the persistent arrays")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [0, 0, 0, 0] != [48, 34, 60, 231]
+
+First differing element 0:
+0
+48
+
+- [0, 0, 0, 0]
++ [48, 34, 60, 231] : a defeat wrote the wiped party's HP into the persistent arrays
+
+----------------------------------------------------------------------
+Ran 1 test in 54.503s
+
+FAILED (failures=1)

@@ -751,32 +751,32 @@ class GameHostPoseReachability(unittest.TestCase):
                         "one of WALK, WEAK or VICTORY has no reference at "
                         "all, so the bounds above name a pose that is gone")
 
-    def test_cb_outcome_is_still_not_written(self):
-        """§3 of the directive: preserve `cb_outcome` and its contract.
+    def test_cb_outcome_now_has_exactly_one_producer(self):
+        """**THIS PROMISE EXPIRED AT 027, AND THE FAILURE WAS THE FEATURE.**
 
-        R2 must not turn the byte into a victory flag by another name while
-        removing the pose trigger.
+        It said `cb_outcome` must be written exactly once, to "none", because
+        a second write site "would be a mechanic recording an outcome". That
+        is precisely what M2-F.7 authorises: battles conclude now.
 
-        **IT IS WRITTEN EXACTLY ONCE, TO "NONE", AND THAT WRITE IS THE
-        CONTRACT.** The first version of this forbade `sta cb_outcome`
-        outright and failed on `cb_initialize`'s own zeroing -- which is the
-        thing that establishes "nothing has concluded" in the first place.
-        What must not exist is a SECOND write site, because that would be a
-        mechanic recording an outcome.
+        The assertion is INVERTED rather than deleted, and is stricter than a
+        bare count. There must be `cb_initialize`'s zeroing AND exactly one
+        producer, and the producer must be `cb_conclude` -- the single
+        conclusion point whose never-revised value is what makes the reward
+        and the persistent write-back exactly-once without a latch.
         """
         sites = self.src.count("sta cb_outcome")
         self.assertEqual(
-            sites, 1,
-            f"cb_outcome is written at {sites} sites; exactly one is "
-            f"authorised -- `cb_initialize`'s zeroing -- and a second would "
-            f"be an outcome mechanic, which nothing authorises")
-        combat = (REPO / "src" / "world" / "combat.s").read_text()
+            sites, 2,
+            f"`cb_outcome` has {sites} write sites; 027 expects exactly two -- "
+            f"`cb_initialize`'s zeroing and `cb_conclude`'s publication")
         self.assertIn(
-            'sta cb_outcome              ; "none", and nothing has concluded',
-            combat,
-            "the one authorised write is no longer the initializer's; if the "
-            "outcome byte has acquired a producer, the victory deferral and "
-            "this test must both be revisited")
+            ".proc cb_conclude", self.src,
+            "the single conclusion point is gone; a producer elsewhere would "
+            "mean the outcome could be recorded in more than one place")
+        self.assertIn(
+            "sta cb_reward_lo", self.src,
+            "the published reward is not zeroed at initialization, so a "
+            "second battle would inherit the first's total")
 
     def test_the_blocked_poses_are_reachable_now_that_enemies_act(self):
         """**THE ESCALATION CLOSED ITSELF, AND THIS TEST IS HOW WE KNOW.**

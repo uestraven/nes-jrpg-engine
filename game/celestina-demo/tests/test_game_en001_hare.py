@@ -392,19 +392,19 @@ class GameEmulatedEn001Hare(unittest.TestCase):
                                  f"Thorn Hare {i} did not come back: "
                                  f"{seen[i]}")
 
-    def test_a_defeated_hares_artwork_is_restored_not_left_blanked(self):
-        """Point 5, and the honest form of it.
+    def test_a_defeated_hares_artwork_is_removed_and_stays_removed(self):
+        """Point 5, **INVERTED AT 027-C, AND THE FAILURE WAS THE FEATURE.**
 
-        **NO DEFEAT PRESENTATION EXISTS** -- victory and defeat are deferred,
-        and nothing erases a dead combatant's artwork, so a defeated Thorn
-        Hare stays on screen. That is inherited behaviour and not this
-        integration's subject.
+        EN001-B asserted the opposite: that a defeated hare's cells hold the
+        composited tile afterwards, because no defeat presentation existed and
+        nothing erased a dead combatant's artwork. 027-C is the correction of
+        exactly that inherited limitation -- the delegation names it -- so the
+        promise this test made expired the day the removal arrived.
 
-        What IS this integration's subject is the failure mode the artwork
-        could introduce: a creature struck down on its LAST hit has its cells
-        blanked by the reaction, and if the restore did not run its negative
-        space would be left in the battlefield permanently. So this kills one
-        and requires its cells to hold the composited tile afterwards.
+        What it asserts now is the new contract and it is STRICTER: the cells
+        hold the BATTLEFIELD's own tiles, and they still do after a further
+        delay, so a removal that was merely the reaction's transient blank
+        would fail here when the restore put the creature back.
         """
         s = self.s
         s.enter_battle()
@@ -435,13 +435,23 @@ class GameEmulatedEn001Hare(unittest.TestCase):
                 break
         self.assertTrue(killed, "no attack ever defeated a Thorn Hare")
         s.nes.run_frames(30)
-        st = self.states()
         idx = victim - CB_ENEMY_BASE
+        st = self.states()
         self.assertEqual(
-            st[idx], "C",
-            f"the defeated Thorn Hare's cells read {st[idx]!r}; its artwork "
-            f"was blanked by the final reaction and never restored, which "
-            f"would leave its negative space in the battlefield")
+            st[idx], "B",
+            f"the defeated Thorn Hare's cells read {st[idx]!r}; 027-C "
+            f"requires its artwork be GONE and the battlefield restored "
+            f"underneath it")
+        # **AND IT STAYS GONE.** The removal reuses the reaction's blank, so a
+        # restore that still ran would put the creature back a few frames
+        # later -- which is the one way this could be wrong while looking
+        # right at a single sample.
+        s.nes.run_frames(90)
+        st = self.states()
+        self.assertEqual(
+            st[idx], "B",
+            f"the defeated Thorn Hare came back: its cells read {st[idx]!r} "
+            f"ninety frames after the removal")
 
     def test_the_paint_costs_no_more_than_the_placeholder_did(self):
         """Point 7, and it is arithmetic the compiler already settled.

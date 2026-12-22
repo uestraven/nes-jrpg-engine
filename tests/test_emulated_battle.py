@@ -4153,17 +4153,25 @@ class EmulatedBattleOutcomes(_Battle):
         seen = support.battle_drive_to_victory(s)
         self.assertEqual(
             s.u8("cb_outcome"), support.CB_OUT["VICTORY"],
-            f"the battle did not conclude; lines seen were {sorted(seen)}")
+            f"the battle did not conclude; lines seen were {seen}")
         # the FINAL action completed and its own outcome was shown first --
         # 027-B requires the committed action finish before the evaluation
         self.assertTrue(
             any(l.startswith("HIT") or l.startswith("CRITICAL")
                 for l in seen),
-            f"no damage line preceded the conclusion: {sorted(seen)}")
+            f"no damage line preceded the conclusion: {seen}")
         victory = [l for l in seen if l.startswith("VICTORY")]
         self.assertTrue(
             victory,
-            f"VICTORY was never rendered on the message line: {sorted(seen)}")
+            f"VICTORY was never rendered on the message line: {seen}")
+        # **IT MUST BE THE LAST LINE, AND THAT IS WHAT MAKES THE PER-ENTRY
+        # PLACEMENT OBSERVABLE.** Evaluating the outcome inside `do_apply`
+        # publishes the conclusion mid-action, so VICTORY appears BEFORE the
+        # damage it was caused by -- every value still correct, only the order
+        # wrong. A set of lines cannot see that; the sequence can.
+        self.assertTrue(
+            seen[-1].startswith("VICTORY"),
+            f"the announcement is not the last line shown: {seen}")
         # and the experience follows the label
         self.assertRegex(
             victory[0], r"^VICTORY\s+\d+$",
@@ -4525,7 +4533,7 @@ class EmulatedBattleLifecycle(_Battle):
             seen = support.battle_drive_to_victory(s)
             self.assertEqual(
                 s.u8("cb_outcome"), support.CB_OUT["VICTORY"],
-                f"battle {round_no} did not conclude: {sorted(seen)}")
+                f"battle {round_no} did not conclude: {seen}")
             rewards.append(s.u8("cb_reward_lo")
                            + 256 * s.u8("cb_reward_hi"))
             # exploration must actually resume

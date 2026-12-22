@@ -170,9 +170,15 @@ CONTROLS = {
     # ---- 027-B/D: the battle's terminal outcomes -------------------------
     "outcomeperentry": (
         "break_outcome_per_entry.py", "world",
-        # A group kill concludes the battle before the later entries land, so
-        # the reward is short and the scene leaves mid-action.
-        [battle("test_the_reward_is_the_authored_sum_and_is_calculated_once")],
+        # **THE ORDER IS WHAT SEES IT, NOT THE VALUES.** The first sweep
+        # reported NOT DISCRIMINATING against the reward oracle, and the
+        # reason is measured: the shipped drive is SINGLE-TARGET, so a
+        # per-entry evaluation and a per-action one coincide on the reward --
+        # every figure stays correct. What moves is WHEN the conclusion is
+        # published: inside `do_apply`, so VICTORY is rendered before the
+        # damage line that caused it. The victory oracle records the message
+        # SEQUENCE for exactly this.
+        [battle("test_a_battle_won_concludes_announces_and_leaves_by_itself")],
         # Single-target victory still works completely, which is what makes
         # this a control about the PLACEMENT rather than about the mechanism.
         [host("HostBattleOutcomes"),
