@@ -18,11 +18,15 @@ import pathlib
 import sys
 
 DEFAULT = "src/world/combat_resolve.s"
-ANCHOR = ("        sta cb_outcome\n"
-          "        cmp #CB_OUT_DEFEAT\n"
-          "        beq done                    ; the final state is retained, not written\n")
-REPLACE = ("        sta cb_outcome\n"
-           "                                    ; DEFECT: defeat writes back too\n")
+# **REPOINTED WITHIN ITS OWN REVISION, WHICH IS THE 024-E-R2 LESSON AGAIN.**
+# The branch target changed from `done` to `announce` when it turned out that
+# skipping the write-back was also skipping the announcement and the reading
+# hold -- so a defeat was never announced at all. The DEFECT this reintroduces
+# is unchanged: the branch goes away entirely and a wiped party is persisted.
+ANCHOR = ("        beq announce                ; the final state is retained, not written\n"
+          "        jsr cb_export_party\n")
+REPLACE = ("                                    ; DEFECT: defeat writes back too\n"
+           "        jsr cb_export_party\n")
 
 
 def main(argv):

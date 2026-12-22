@@ -1,0 +1,137 @@
+{
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "roms_used": {
+    "jrpg-overlay-fixture": {
+      "path": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-overlay-fixture.nes",
+      "sha256": "63301ffaaec908f3e26e0a12da9b50cd6d31370d224d29da716296299a3dfdb3"
+    },
+    "jrpg-engine-demo": {
+      "path": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
+      "sha256": "f20fda0458890e4c5fc01fbb832624ff3c917e677104b7b468c34c46dcefe081"
+    }
+  },
+  "items": [
+    {
+      "name": "overlay-fixture",
+      "script": "qualify_overlay_fixture.lua",
+      "mode": "authentic",
+      "rom": "jrpg-overlay-fixture",
+      "ok": true,
+      "wall_clock_seconds": 6.9,
+      "note": "M2-E scene overlay, FIXTURE-AUTHENTIC. The isolated qualification ROM running unmodified, whose battle-side writer puts all 288 bytes through the approved aliases with executed 6502 instructions and reads them back. All five poison patterns, both endpoints explicitly, three repeated transitions with restoration verified after each. EVIDENCE ABOUT THE ENGINE MECHANISM, not about shipped gameplay: a fixture ROM is the engine in a state no authored map can reach.",
+      "exit_code": 0,
+      "checks": 205,
+      "failures": [],
+      "evidence_class": "emulation-verified, authentic execution",
+      "transport_problems": [],
+      "blobs": [
+        "overlay-fixture-battle-round-1",
+        "overlay-fixture-battle-round-2",
+        "overlay-fixture-battle-round-3",
+        "overlay-fixture-restored-round-1",
+        "overlay-fixture-restored-round-2",
+        "overlay-fixture-restored-round-3"
+      ],
+      "meta": {
+        "mode": "authentic",
+        "frame_budget": "200000",
+        "mode_final": "authentic",
+        "mutating_calls": "0",
+        "frames": "1351",
+        "checks": "212",
+        "failures": "0"
+      },
+      "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47"
+    },
+    {
+      "name": "world-overlay-poison",
+      "script": "qualify_world_overlay_poison.lua",
+      "mode": "instrumented",
+      "rom": "jrpg-engine-demo",
+      "ok": true,
+      "wall_clock_seconds": 6.1,
+      "note": "M2-E scene overlay, INSTRUMENTED, on the PRODUCTION ROM. Deliberate poisoning with $00, $FF, $AA, $55 and an address-dependent pattern, then reconstruction, invalidation, isolation, subsequent rendering and persistent state. NOTHING HERE DESCRIBES UNMODIFIED GAMEPLAY. The save-RAM transport is never used in this script, because 5.3 forbids it in any test claiming NVRAM integrity -- the channel would overwrite the bytes under test.",
+      "exit_code": 0,
+      "checks": 125,
+      "failures": [],
+      "evidence_class": "emulation-verified, instrumented execution",
+      "transport_problems": [],
+      "blobs": [
+        "overlay-poison-00-restored",
+        "overlay-poison-55-restored",
+        "overlay-poison-AA-restored",
+        "overlay-poison-FF-restored",
+        "overlay-poison-address-restored"
+      ],
+      "meta": {
+        "mode": "instrumented",
+        "frame_budget": "200000",
+        "mode_final": "instrumented",
+        "mutating_calls": "1445",
+        "frames": "1182",
+        "checks": "131",
+        "failures": "0"
+      },
+      "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47"
+    },
+    {
+      "name": "world-battle-anim",
+      "script": "qualify_world_battle_anim.lua",
+      "mode": "authentic",
+      "rom": "jrpg-engine-demo",
+      "ok": true,
+      "wall_clock_seconds": 4.3,
+      "note": "024-E-R2 enemy animation, AUTHENTIC: a party attack that strikes an enemy and an enemy's own action, both driven through the controller. The claims are PIXEL claims made by DIFFERENCE -- the creature's own screen region must differ between a frame on which it is present and one on which it is absent, and the rest of the enemy half must not -- because a correct nametable is not a visible change: 020-D's enemies had every tile index right and were invisible. No palette index is compared against a screen pixel, which is the vacuous shape 020-E.1 recorded. Sequential captures of both reactions are written as the frames this run actually rendered.",
+      "exit_code": 0,
+      "checks": 19,
+      "failures": [],
+      "evidence_class": "emulation-verified, authentic execution",
+      "transport_problems": [],
+      "blobs": [
+        "anim-attack-step-06",
+        "anim-attack-step-12",
+        "anim-attack-step-18",
+        "anim-attack-step-24",
+        "anim-attack-step-30",
+        "anim-attack-step-36",
+        "anim-attack-step-42",
+        "anim-attack-step-48",
+        "anim-reaction-absent",
+        "anim-reaction-present",
+        "anim-reaction-step-01",
+        "anim-reaction-step-02",
+        "anim-reaction-step-03",
+        "anim-reaction-step-04",
+        "anim-reaction-step-05",
+        "anim-reaction-step-06",
+        "anim-reaction-step-07",
+        "anim-reaction-step-08",
+        "anim-settled"
+      ],
+      "meta": {
+        "mode": "authentic",
+        "frame_budget": "200000",
+        "formation": "1",
+        "reaction_box": "6x6 at (2,10)",
+        "reaction_absent_frames": "12",
+        "attack_actor": "2",
+        "attack_was_defend": "0",
+        "attack_box": "4x4",
+        "attack_absences": "3",
+        "reaction_steps_captured": "8",
+        "attack_steps_captured": "8",
+        "mode_final": "authentic",
+        "mutating_calls": "0",
+        "frames": "632",
+        "checks": "38",
+        "failures": "0"
+      },
+      "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47"
+    }
+  ],
+  "item_count": 3,
+  "total_checks": 349,
+  "failed_items": [],
+  "stress_frames_requested": 109000,
+  "all_ok": true
+}

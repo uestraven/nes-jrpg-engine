@@ -17,6 +17,6 @@ test_the_terminal_evaluation_has_exactly_one_reachable_hook (test_host_world.Hos
 **027-B's DISPOSITION, AND THE TRACE DECIDED IT.** The publication ... ok
 
 ----------------------------------------------------------------------
-Ran 9 tests in 0.056s
+Ran 9 tests in 0.057s
 
 OK

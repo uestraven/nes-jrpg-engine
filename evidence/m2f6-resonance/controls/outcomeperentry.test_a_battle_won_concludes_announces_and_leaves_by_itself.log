@@ -2,6 +2,6 @@ test_a_battle_won_concludes_announces_and_leaves_by_itself (test_emulated_battle
 027-B victory, 027-E's announcement and the exploration return, in ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 16.887s
+Ran 1 test in 16.958s
 
 OK

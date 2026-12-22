@@ -1,11 +1,11 @@
 repository root : /local/home/paulcoh/workplace/jrpg-engine
-worktree path   : /tmp/resolver-ctl-defeatwriteback-939
-revision        : HEAD -> b03f0e1b63203ea11ce7025f8497b971f5db2d8c
-HEAD is now at b03f0e1 feat(027-B/D/F): the host oracles, three negative controls and the lifecycle tests
-verified        : /tmp/resolver-ctl-defeatwriteback-939 is at b03f0e1b63203ea11ce7025f8497b971f5db2d8c
+worktree path   : /tmp/resolver-ctl-defeatwriteback-23776
+revision        : HEAD -> 0843919bfd43acbe6a2cdb8505116934e5475735
+HEAD is now at 0843919 fix(027): a defeat was never announced, and the enemy painter lost its cadence
+verified        : /tmp/resolver-ctl-defeatwriteback-23776 is at 0843919bfd43acbe6a2cdb8505116934e5475735
 applying patch  : /home/paulcoh/workplace/jrpg-engine/tools/break_defeat_writes_back.py
 negative control applied to src/world/combat_resolve.s: a defeat writes the wiped party's HP into the persistent arrays
-building        : make world in /tmp/resolver-ctl-defeatwriteback-939
+building        : make world in /tmp/resolver-ctl-defeatwriteback-23776
 python3 -I tools/gen_linker_cfg.py --config config/engine-demo.json --out build/generated/world_mmc3_512k.cfg
 python3 -I tools/gen_world_assets.py --config config/engine-demo.json \
     --resource-root assets/world --out build/generated
@@ -130,12 +130,12 @@ python3 -I tools/make_manifest.py --config config/engine-demo.json \
     --rom build/jrpg-engine-demo.nes --prg build/jrpg-engine-demo.prg --chr build/jrpg-engine-demo.chr \
     --map build/jrpg-engine-demo.map --out build/jrpg-engine-demo-manifest.json --ca65 /home/paulcoh/.local/cc65-2.19/bin/ca65 --ld65 /home/paulcoh/.local/cc65-2.19/bin/ld65
 
-ROM             : /tmp/resolver-ctl-defeatwriteback-939/build/jrpg-engine-demo.nes
-sha256          : 9eebf2ce562556e94b04b65a457d25d4f7ab4ad68d9949b94817c174695c289d
+ROM             : /tmp/resolver-ctl-defeatwriteback-23776/build/jrpg-engine-demo.nes
+sha256          : fdde2eee5b8a58db005da411f0b29bda2ced0efae1120a0cb9ccbcc6bf913eb3
 size            : 786448 bytes
 
 The repository's own build/ directory was NOT touched.
-Remove this worktree with: git worktree remove --force /tmp/resolver-ctl-defeatwriteback-939
-Preparing worktree (detached HEAD b03f0e1)
+Remove this worktree with: git worktree remove --force /tmp/resolver-ctl-defeatwriteback-23776
+Preparing worktree (detached HEAD 0843919)
 ld65: Warning: Address size mismatch for 'npc_refused': Exported from ram_world.o, src/world/ram_world.s(306) as 'zeropage', import in npc.o, src/world/world.inc(62) as 'absolute'
 ld65: Warning: Address size mismatch for 'npc_tier2': Exported from ram_world.o, src/world/ram_world.s(312) as 'zeropage', import in npc.o, src/world/world.inc(62) as 'absolute'

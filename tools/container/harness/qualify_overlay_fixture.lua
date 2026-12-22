@@ -155,9 +155,23 @@ H.run(function()
     -- are asserted individually: $04A2 by its pattern value and $05C1 as the
     -- result block's final byte, which only a pass that REACHED it could
     -- leave consistent.
+    -- **ONE BYTE IS RELEASED BY THE WRITER ITSELF, AND 027-B IS WHY.**
+    -- `cb_outcome` acquired a consumer: the scene leaves when it is
+    -- non-zero, and the pattern writes $AA there -- so the fixture battle
+    -- ended after three probe frames and 126 of these 284 bytes held
+    -- reclaimed EXPLORATION state. `ovp_tick` clears it AFTER its read
+    -- pass, so the byte is still written and still read back inside the
+    -- pass, which is all 021-B section 5 requires; what it no longer does
+    -- is survive to this frame-boundary sample. Excluded BY SYMBOL --
+    -- naming the offset as a literal is how an exclusion comes to cover the
+    -- wrong byte.
+    local released = H.addr("cb_outcome") - BOV_BASE
     local wrong = 0
     for i = 0, OVP_RESULT - 1 do
-      if H.cpu8(BOV_BASE + i) ~= expected(index, i) then wrong = wrong + 1 end
+      if i ~= released
+         and H.cpu8(BOV_BASE + i) ~= expected(index, i) then
+        wrong = wrong + 1
+      end
     end
     H.checkEq(wrong, 0, "fixture-whole-range-holds-the-pattern-round-"
               .. round .. " (" .. wrong .. " of " .. OVP_RESULT .. " wrong)")

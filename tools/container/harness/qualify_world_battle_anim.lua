@@ -32,6 +32,7 @@
 -- reaction. Each is the frame this authentic run actually rendered.
 
 local CB_EMPTY, CB_ENEMY_BASE, CB_ENEMY_MAX = 0xFF, 4, 4
+local CB_F_LIVE, CB_F_ALIVE = 0x01, 0x04
 local PTY_MAX = 4
 local BT_NO_MARK = 0xFF
 local BT_PHASE_OFF, BT_PHASE_MENU = 0, 2
@@ -61,6 +62,39 @@ local function enterGesture()
     H.wait(1)
     if H.u8("pad1") == 0 then break end
   end
+end
+
+--- 027-C: the DEFEATED enemies, as a mask, read the way the runtime reads it.
+local function defeatedMask()
+  local m = 0
+  for i = 0, CB_ENEMY_MAX - 1 do
+    local f = H.u8("cb_flags", CB_ENEMY_BASE + i)
+    if (f & CB_F_LIVE) ~= 0 and (f & CB_F_ALIVE) == 0 then
+      m = m | (1 << i)
+    end
+  end
+  return m
+end
+
+--- B HELD + SELECT: the in-battle formation gesture. Returns the new
+--- formation index, or nil if the gesture did not take.
+local function nextFormation()
+  local was = H.u8("bt_sel") >> 4
+  for _ = 1, 180 do
+    H.wait(1)
+    if H.u8("pad1") == 0 then break end
+  end
+  H.holdMany({ "b", "select" }, 2)
+  H.holdMany({}, 2)
+  for _ = 1, 300 do
+    H.wait(1)
+    if (H.u8("bt_sel") >> 4) ~= was and H.u8("bt_phase") == BT_PHASE_MENU
+       and H.u8("ppu_mask") ~= 0 then
+      H.wait(6)
+      return H.u8("bt_sel") >> 4
+    end
+  end
+  return nil
 end
 
 local function waitBattleVisible()
@@ -201,19 +235,46 @@ H.run(function()
   -- restored at 61, released at 68. So the watch below must start when the
   -- reaction ARMS, not when the mask appears, or it closes 21 frames early
   -- and reports a correct engine as never changing a tile.
+  -- **AND THE THIRD PREMISE EXPIRED AT 027-C: THE CREATURE MUST SURVIVE.**
+  -- A defeated enemy's artwork is removed PERMANENTLY -- the final damage
+  -- reaction IS the disappearance -- and it is removed on the frame
+  -- `cb_flags` loses ALIVE, during the apply, which is before
+  -- `bt_hurt_tick` arms anything. So on formation 0 the creature was
+  -- already gone by the time `atRest` was re-sampled at the arming frame,
+  -- nothing changed afterwards, and a correct engine reported "the struck
+  -- enemy's artwork never changed a single battlefield tile".
+  --
+  -- A GRUB has 18 HP and a party ATTACK lands 19, so formation 0 cannot
+  -- produce a survivor at all. MIXED can: its CRAWLER has 46 and takes
+  -- several hits, AND it has neighbours, which is what the
+  -- `anim-reaction-neighbours-still` claim needs. Same reasoning as 026-B's
+  -- "measure on the WARDEN": an enemy that dies to the hit under
+  -- observation cannot demonstrate a transient.
+  local form = nextFormation()
+  H.check(form ~= nil,
+          "anim-formation-gesture: B held + SELECT never recomposed the " ..
+          "scene, so the survivor formation was never reached")
+  H.meta("formation", tostring(form))
+
   local struck, atRest = nil, nil
-  for _ = 1, 8 do
+  for _ = 1, 10 do
     atRest = fieldTiles()
     pressPartyTurn()
     for _ = 1, BT_ANIM_FRAMES + BT_READ_FRAMES do
       H.wait(1)
       local e = H.u8("bt_ehit")
-      if e ~= 0 then struck = e; break end
+      if e ~= 0 then
+        -- Only a SURVIVOR demonstrates the transient. A casualty is a
+        -- different claim and `EmulatedBattleOutcomes` owns it.
+        if (e & defeatedMask()) == 0 then struck = e end
+        break
+      end
     end
     if struck ~= nil then break end
   end
   H.check(struck ~= nil,
-          "anim-reaction-reached: no party attack ever struck an enemy")
+          "anim-reaction-reached: no party attack ever struck an enemy " ..
+          "that survived it")
 
   -- Advance to the frame the countdown is actually armed on, and re-sample
   -- the resting field there: the playback in between moves the acting
@@ -358,10 +419,18 @@ H.run(function()
     H.wait(1)
     if H.u8("act_stage") == 0 and H.u8("bt_timer") == 0 then break end
   end
-  H.check(H.u8("anm_shake") == BT_NO_MARK,
-          "anim-nothing-hidden-after: anm_shake is " .. H.u8("anm_shake") ..
-          " once the action is over, so a creature is still erased -- " ..
-          "020-E.1 §4 forbids an unexplained graphic remaining")
+  -- **"NOTHING IS HIDDEN" BECAME "ONLY THE DEFEATED ARE HIDDEN", AND THAT
+  -- IS STRICTER RATHER THAN LOOSER.** 020-E.1 §4 forbids an UNEXPLAINED
+  -- graphic remaining; 027-C gives exactly one explanation for an absent
+  -- creature -- it was defeated -- and a defeated enemy is never repainted,
+  -- so `anm_shake` keeps naming the last blank pass's subject. Comparing
+  -- the hidden SET against the DEFEATED set says both halves at once: no
+  -- survivor may be hidden, and every casualty must be.
+  H.checkEq(H.u8("q_which"), defeatedMask(),
+            "anim-nothing-hidden-after: the hidden set is " ..
+            H.u8("q_which") .. " and the defeated set is " ..
+            defeatedMask() .. " -- a survivor is erased, or a casualty is " ..
+            "still drawn")
   H.check(H.u8("anm_eleft") == 0,
           "anim-no-pass-after: a paint pass is still in progress")
   H.screenshot("anim-settled")

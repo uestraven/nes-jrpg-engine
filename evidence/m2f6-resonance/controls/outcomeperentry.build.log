@@ -1,11 +1,11 @@
 repository root : /local/home/paulcoh/workplace/jrpg-engine
-worktree path   : /tmp/resolver-ctl-outcomeperentry-5779
-revision        : HEAD -> 028f7b8f7055e9b50fea033ca654a51bcba04683
-HEAD is now at 028f7b8 feat(027-F): two expired promises inverted, and the announcement order asserted
-verified        : /tmp/resolver-ctl-outcomeperentry-5779 is at 028f7b8f7055e9b50fea033ca654a51bcba04683
+worktree path   : /tmp/resolver-ctl-outcomeperentry-29797
+revision        : HEAD -> 0843919bfd43acbe6a2cdb8505116934e5475735
+HEAD is now at 0843919 fix(027): a defeat was never announced, and the enemy painter lost its cadence
+verified        : /tmp/resolver-ctl-outcomeperentry-29797 is at 0843919bfd43acbe6a2cdb8505116934e5475735
 applying patch  : /home/paulcoh/workplace/jrpg-engine/tools/break_outcome_per_entry.py
 negative control applied to src/world/combat_resolve.s: the outcome is evaluated per entry, so a group kill concludes the battle mid-action
-building        : make world in /tmp/resolver-ctl-outcomeperentry-5779
+building        : make world in /tmp/resolver-ctl-outcomeperentry-29797
 python3 -I tools/gen_linker_cfg.py --config config/engine-demo.json --out build/generated/world_mmc3_512k.cfg
 python3 -I tools/gen_world_assets.py --config config/engine-demo.json \
     --resource-root assets/world --out build/generated
@@ -130,12 +130,12 @@ python3 -I tools/make_manifest.py --config config/engine-demo.json \
     --rom build/jrpg-engine-demo.nes --prg build/jrpg-engine-demo.prg --chr build/jrpg-engine-demo.chr \
     --map build/jrpg-engine-demo.map --out build/jrpg-engine-demo-manifest.json --ca65 /home/paulcoh/.local/cc65-2.19/bin/ca65 --ld65 /home/paulcoh/.local/cc65-2.19/bin/ld65
 
-ROM             : /tmp/resolver-ctl-outcomeperentry-5779/build/jrpg-engine-demo.nes
-sha256          : 6984578b7b0e84ff5b167eaa67aaf6868b1f948bb3da7e8de5ec41ab67af29c8
+ROM             : /tmp/resolver-ctl-outcomeperentry-29797/build/jrpg-engine-demo.nes
+sha256          : 21cfeffb9e729d73273b7f59559d18ba1d3e06cc434cccf308e32c5babc4dd06
 size            : 786448 bytes
 
 The repository's own build/ directory was NOT touched.
-Remove this worktree with: git worktree remove --force /tmp/resolver-ctl-outcomeperentry-5779
-Preparing worktree (detached HEAD 028f7b8)
+Remove this worktree with: git worktree remove --force /tmp/resolver-ctl-outcomeperentry-29797
+Preparing worktree (detached HEAD 0843919)
 ld65: Warning: Address size mismatch for 'npc_refused': Exported from ram_world.o, src/world/ram_world.s(306) as 'zeropage', import in npc.o, src/world/world.inc(62) as 'absolute'
 ld65: Warning: Address size mismatch for 'npc_tier2': Exported from ram_world.o, src/world/ram_world.s(312) as 'zeropage', import in npc.o, src/world/world.inc(62) as 'absolute'

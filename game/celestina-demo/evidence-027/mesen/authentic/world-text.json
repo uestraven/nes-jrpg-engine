@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 2.4,
+  "wall_clock_seconds": 2.1,
   "timeouts": {
     "mesen_seconds": 900,
     "shell_seconds": 960,
@@ -16,7 +16,7 @@
   "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-text-fixture.nes",
   "rom_name": "jrpg-text-fixture",
   "symbol_profile": "text",
-  "rom_sha256": "953dae3ad03eb7f3455fc7fb3254e8e3bafd29e8cae593c46ec41d3a0a7035d5",
+  "rom_sha256": "01b51bba4b59c044b9c32c5cee101ad2dbb633fa3e103579281ecf65fbd538fa",
   "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
   "evidence_class": "emulation-verified, authentic execution",
   "meta": {

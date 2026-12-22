@@ -1,0 +1,33 @@
+PASS anim-entered: the battle never became visible
+PASS anim-nothing-hidden-at-entry: anm_shake is 255, so an enemy is recorded as blanked before anything has been erased -- zero would name enemy 0
+PASS anim-no-pass-at-entry: anm_eleft is 0
+PASS anim-reaction-reached: no party attack ever struck an enemy
+PASS anim-reaction-armed: the struck set was 1 and `bt_hurt_tick` never armed a countdown, so no reaction could be drawn at all
+INFO screenshot anim-reaction-step-01: 3480 bytes PNG
+INFO screenshot anim-reaction-step-02: 3480 bytes PNG
+INFO screenshot anim-reaction-step-03: 3480 bytes PNG
+INFO screenshot anim-reaction-step-04: 3473 bytes PNG
+INFO screenshot anim-reaction-step-05: 3473 bytes PNG
+INFO screenshot anim-reaction-step-06: 3473 bytes PNG
+INFO screenshot anim-reaction-step-07: 3473 bytes PNG
+INFO screenshot anim-reaction-step-08: 3473 bytes PNG
+FAIL anim-reaction-region: the struck enemy's artwork never changed a single battlefield tile
+FAIL anim-reaction-on-screen: the struck enemy's own screen region is pixel-identical with its artwork present and absent, so the reaction did not reach the framebuffer
+FAIL anim-reaction-neighbours-still: the rest of the enemy half of the battlefield changed on screen while one creature reacted
+PASS anim-attack-reached: no enemy ever acted
+INFO screenshot anim-attack-step-06: 3422 bytes PNG
+INFO screenshot anim-attack-step-12: 3499 bytes PNG
+INFO screenshot anim-attack-step-18: 3366 bytes PNG
+INFO screenshot anim-attack-step-24: 3366 bytes PNG
+INFO screenshot anim-attack-step-30: 3499 bytes PNG
+INFO screenshot anim-attack-step-36: 3499 bytes PNG
+INFO screenshot anim-attack-step-42: 3499 bytes PNG
+INFO screenshot anim-attack-step-48: 3499 bytes PNG
+PASS anim-attack-pulses: the acting enemy's artwork left the screen 3 time(s); the attack cadence is a repeated pulse and the reaction's single absence must stay distinguishable from it
+PASS anim-attack-on-screen: the acting enemy's own screen region is pixel-identical with its artwork present and absent
+PASS anim-attack-localised: the changed region is 4x4 tiles
+FAIL anim-nothing-hidden-after: anm_shake is 0 once the action is over, so a creature is still erased -- 020-E.1 §4 forbids an unexplained graphic remaining
+PASS anim-no-pass-after: a paint pass is still in progress
+INFO screenshot anim-settled: 3517 bytes PNG
+PASS anim-no-text-refusal: wtext_refused is 0; the enemy paint cost a text update its place in the frame budget
+PASS anim-no-queue-overflow: str_overflow is 0

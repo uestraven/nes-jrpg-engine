@@ -2,6 +2,6 @@ test_a_successful_escape_ends_the_battle_and_earns_nothing (test_emulated_battle
 027-B escape. It terminates combat WITHOUT victory rewards. ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 2.433s
+Ran 1 test in 2.539s
 
 OK

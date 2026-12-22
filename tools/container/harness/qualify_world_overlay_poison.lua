@@ -149,6 +149,18 @@ H.run(function()
     H.checkEq(H.cpu8(BOV_END), before.upper,
               "poison-" .. label .. "-upper-boundary-untouched")
 
+    -- ---- 027-B: RELEASE THE ONE BYTE THAT IS A SCENE-LIFECYCLE INPUT ----
+    -- **ALL 288 BYTES WERE POISONED AND THE CHECK ABOVE PROVES IT; THIS
+    -- RETURNS ONE OF THEM.** `cb_outcome` acquired a consumer at 027-B --
+    -- the battle leaves when it is non-zero -- so every pattern but $00
+    -- concluded the battle, and `poison-*-battlefield-still-rendered`
+    -- measured a faded, departing scene: one colour in the frame, reported
+    -- as a black screen. That is the exit working, not the poison being
+    -- survived. The question this item asks is whether the BATTLE survives
+    -- arbitrary contents of its own working memory, which needs a battle
+    -- still on screen to ask it of.
+    emu.write(H.addr("cb_outcome"), 0, CPU)
+
     H.wait(20)
     H.check(H.u8("bt_phase") ~= BT_PHASE_OFF,
             "poison-" .. label .. "-battle-survived-the-poison")
