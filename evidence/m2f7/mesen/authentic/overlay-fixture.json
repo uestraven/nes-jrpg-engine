@@ -3,11 +3,11 @@
   "declared_mode": "authentic",
   "reported_mode": "authentic",
   "args": [],
-  "exit_code": 1,
-  "exit_meaning": "at least one assertion failed (see the report)",
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
   "expected_exit": 0,
-  "ok": false,
-  "wall_clock_seconds": 5.5,
+  "ok": true,
+  "wall_clock_seconds": 5.4,
   "timeouts": {
     "mesen_seconds": 1800,
     "shell_seconds": 1860,
@@ -26,7 +26,7 @@
     "mutating_calls": "0",
     "frames": "1351",
     "checks": "212",
-    "failures": "3"
+    "failures": "0"
   },
   "report_lines": [
     "PASS fixture-alias-present-bov_base",
@@ -76,7 +76,7 @@
     "PASS fixture-writer-ran-round-1: the magic in the overlay's result block (got 90, want 90)",
     "PASS fixture-writer-completed-a-pass-round-1",
     "PASS fixture-writer-pattern-index-round-1",
-    "FAIL fixture-whole-range-holds-the-pattern-round-1 (1 of 284 wrong) (got 1, want 0)",
+    "PASS fixture-whole-range-holds-the-pattern-round-1 (0 of 284 wrong) (got 0, want 0)",
     "PASS fixture-endpoint-04A2-written-round-1 (got 162, want 162)",
     "PASS fixture-endpoint-05C1-written-round-1 (got 85, want 85)",
     "PASS fixture-lower-boundary-untouched-round-1 (got 0, want 0)",
@@ -142,7 +142,7 @@
     "PASS fixture-writer-ran-round-2: the magic in the overlay's result block (got 90, want 90)",
     "PASS fixture-writer-completed-a-pass-round-2",
     "PASS fixture-writer-pattern-index-round-2",
-    "FAIL fixture-whole-range-holds-the-pattern-round-2 (1 of 284 wrong) (got 1, want 0)",
+    "PASS fixture-whole-range-holds-the-pattern-round-2 (0 of 284 wrong) (got 0, want 0)",
     "PASS fixture-endpoint-04A2-written-round-2 (got 162, want 162)",
     "PASS fixture-endpoint-05C1-written-round-2 (got 85, want 85)",
     "PASS fixture-lower-boundary-untouched-round-2 (got 0, want 0)",
@@ -207,7 +207,7 @@
     "PASS fixture-writer-ran-round-3: the magic in the overlay's result block (got 90, want 90)",
     "PASS fixture-writer-completed-a-pass-round-3",
     "PASS fixture-writer-pattern-index-round-3",
-    "FAIL fixture-whole-range-holds-the-pattern-round-3 (1 of 284 wrong) (got 1, want 0)",
+    "PASS fixture-whole-range-holds-the-pattern-round-3 (0 of 284 wrong) (got 0, want 0)",
     "PASS fixture-endpoint-04A2-written-round-3 (got 162, want 162)",
     "PASS fixture-endpoint-05C1-written-round-3 (got 85, want 85)",
     "PASS fixture-lower-boundary-untouched-round-3 (got 0, want 0)",
@@ -243,11 +243,7 @@
     "PASS fixture-mode-stayed-authentic (got authentic, want authentic)"
   ],
   "checks": 205,
-  "failures": [
-    "FAIL fixture-whole-range-holds-the-pattern-round-1 (1 of 284 wrong) (got 1, want 0)",
-    "FAIL fixture-whole-range-holds-the-pattern-round-2 (1 of 284 wrong) (got 1, want 0)",
-    "FAIL fixture-whole-range-holds-the-pattern-round-3 (1 of 284 wrong) (got 1, want 0)"
-  ],
+  "failures": [],
   "blobs": {
     "overlay-fixture-battle-round-1": {
       "bytes": 4244,

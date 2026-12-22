@@ -7,7 +7,7 @@
   "exit_meaning": "all assertions passed",
   "expected_exit": 0,
   "ok": true,
-  "wall_clock_seconds": 9.5,
+  "wall_clock_seconds": 8.3,
   "timeouts": {
     "mesen_seconds": 1800,
     "shell_seconds": 1860,
@@ -24,7 +24,7 @@
     "frame_budget": "200000",
     "mode_final": "authentic",
     "mutating_calls": "0",
-    "frames": "2415",
+    "frames": "2237",
     "checks": "83",
     "failures": "0"
   },
@@ -69,6 +69,10 @@
     "PASS collision: interior at least two metasprites stayed live in OAM while the player was blocked (worst frame 16 sprites)",
     "PASS collision: interior movement resumed under a HELD button after the refusal, with no release and re-press (escaped left)",
     "INFO screenshot collision-interior-solid-refused: 2900 bytes PNG",
+    "PASS collision: reached storeroom",
+    "PASS collision: storeroom has 1 solid NPCs resident, as authored (got 1, want 1)",
+    "PASS collision: storeroom slot 0 (NPC 0) solidity matches its authored flag (got true, want true)",
+    "PASS collision: storeroom loads with no two solid entities on one metatile",
     "PASS collision: reached village",
     "PASS collision: village has 4 solid NPCs resident, as authored (got 4, want 4)",
     "PASS collision: village slot 0 (NPC 0) solidity matches its authored flag (got true, want true)",
@@ -95,10 +99,6 @@
     "PASS collision: village a non-solid NPC produced NO occupancy refusal -- it is not treated as an obstacle (got 360, want 360)",
     "PASS collision: village the frame is still being rendered with the player on top of the NPC",
     "INFO screenshot collision-village-nonsolid-passthrough: 3904 bytes PNG",
-    "PASS collision: reached storeroom",
-    "PASS collision: storeroom has 1 solid NPCs resident, as authored (got 1, want 1)",
-    "PASS collision: storeroom slot 0 (NPC 0) solidity matches its authored flag (got true, want true)",
-    "PASS collision: storeroom loads with no two solid entities on one metatile",
     "PASS collision: at least three populated maps were exercised, got 4",
     "PASS collision: reached the busiest map for the traversal",
     "PASS collision: the traversal ran 800 frames",
@@ -111,7 +111,7 @@
     "PASS collision: no engine error was counted (got 0, want 0)",
     "PASS collision: no required VRAM update was refused (got 0, want 0)",
     "PASS collision: no eligible NPC was refused a slot (got 0, want 0)",
-    "INFO screenshot collision-traversal-end: 3168 bytes PNG"
+    "INFO screenshot collision-traversal-end: 3287 bytes PNG"
   ],
   "checks": 78,
   "failures": [],
@@ -125,8 +125,8 @@
       "crc32": "59569D0C"
     },
     "collision-traversal-end": {
-      "bytes": 3168,
-      "crc32": "2AC4D43F"
+      "bytes": 3287,
+      "crc32": "635AEE14"
     },
     "collision-village-nonsolid-passthrough": {
       "bytes": 3904,

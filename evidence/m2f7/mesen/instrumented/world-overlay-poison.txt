@@ -28,7 +28,7 @@ PASS poison-FF-injection-took (got 288, want 288)
 PASS poison-FF-lower-boundary-untouched (got 0, want 0)
 PASS poison-FF-upper-boundary-untouched (got 0, want 0)
 PASS poison-FF-battle-survived-the-poison
-FAIL poison-FF-battlefield-still-rendered
+PASS poison-FF-battlefield-still-rendered
 PASS poison-FF-battle-exited
 PASS poison-FF-256-reconstructed (0 still poisoned)
 PASS poison-FF-mirror-copies-shadow (got 0, want 0)
@@ -53,7 +53,7 @@ PASS poison-AA-injection-took (got 288, want 288)
 PASS poison-AA-lower-boundary-untouched (got 0, want 0)
 PASS poison-AA-upper-boundary-untouched (got 0, want 0)
 PASS poison-AA-battle-survived-the-poison
-FAIL poison-AA-battlefield-still-rendered
+PASS poison-AA-battlefield-still-rendered
 PASS poison-AA-battle-exited
 PASS poison-AA-256-reconstructed (16 still poisoned)
 PASS poison-AA-mirror-copies-shadow (got 0, want 0)
@@ -69,7 +69,7 @@ PASS poison-AA-palette-compared-on-the-same-map (got 0, want 0)
 PASS poison-AA-restored-frame-is-not-blank
 PASS poison-AA-oam-composed
 PASS poison-AA-not-faded (got 0, want 0)
-INFO screenshot overlay-poison-AA-restored: 3954 bytes PNG
+INFO screenshot overlay-poison-AA-restored: 3972 bytes PNG
 PASS poison-AA-no-refused-line (got 0, want 0)
 PASS poison-AA-no-queue-refusal (got 0, want 0)
 PASS poison-AA-frame-is-not-blank-after-streaming
@@ -78,7 +78,7 @@ PASS poison-55-injection-took (got 288, want 288)
 PASS poison-55-lower-boundary-untouched (got 0, want 0)
 PASS poison-55-upper-boundary-untouched (got 0, want 0)
 PASS poison-55-battle-survived-the-poison
-FAIL poison-55-battlefield-still-rendered
+PASS poison-55-battlefield-still-rendered
 PASS poison-55-battle-exited
 PASS poison-55-256-reconstructed (8 still poisoned)
 PASS poison-55-mirror-copies-shadow (got 0, want 0)
@@ -103,7 +103,7 @@ PASS poison-address-injection-took (got 288, want 288)
 PASS poison-address-lower-boundary-untouched (got 0, want 0)
 PASS poison-address-upper-boundary-untouched (got 0, want 0)
 PASS poison-address-battle-survived-the-poison
-FAIL poison-address-battlefield-still-rendered
+PASS poison-address-battlefield-still-rendered
 PASS poison-address-battle-exited
 PASS poison-address-256-reconstructed (2 still poisoned)
 PASS poison-address-mirror-copies-shadow (got 0, want 0)
@@ -119,7 +119,7 @@ PASS poison-address-palette-compared-on-the-same-map (got 0, want 0)
 PASS poison-address-restored-frame-is-not-blank
 PASS poison-address-oam-composed
 PASS poison-address-not-faded (got 0, want 0)
-INFO screenshot overlay-poison-address-restored: 3944 bytes PNG
+INFO screenshot overlay-poison-address-restored: 3972 bytes PNG
 PASS poison-address-no-refused-line (got 0, want 0)
 PASS poison-address-no-queue-refusal (got 0, want 0)
 PASS poison-address-frame-is-not-blank-after-streaming

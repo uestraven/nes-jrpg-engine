@@ -45,7 +45,7 @@ PASS fixture-writer-readback-pattern-4-round-1 (got 0, want 0)
 PASS fixture-writer-ran-round-1: the magic in the overlay's result block (got 90, want 90)
 PASS fixture-writer-completed-a-pass-round-1
 PASS fixture-writer-pattern-index-round-1
-FAIL fixture-whole-range-holds-the-pattern-round-1 (1 of 284 wrong) (got 1, want 0)
+PASS fixture-whole-range-holds-the-pattern-round-1 (0 of 284 wrong) (got 0, want 0)
 PASS fixture-endpoint-04A2-written-round-1 (got 162, want 162)
 PASS fixture-endpoint-05C1-written-round-1 (got 85, want 85)
 PASS fixture-lower-boundary-untouched-round-1 (got 0, want 0)
@@ -111,7 +111,7 @@ PASS fixture-writer-readback-pattern-4-round-2 (got 0, want 0)
 PASS fixture-writer-ran-round-2: the magic in the overlay's result block (got 90, want 90)
 PASS fixture-writer-completed-a-pass-round-2
 PASS fixture-writer-pattern-index-round-2
-FAIL fixture-whole-range-holds-the-pattern-round-2 (1 of 284 wrong) (got 1, want 0)
+PASS fixture-whole-range-holds-the-pattern-round-2 (0 of 284 wrong) (got 0, want 0)
 PASS fixture-endpoint-04A2-written-round-2 (got 162, want 162)
 PASS fixture-endpoint-05C1-written-round-2 (got 85, want 85)
 PASS fixture-lower-boundary-untouched-round-2 (got 0, want 0)
@@ -176,7 +176,7 @@ PASS fixture-writer-readback-pattern-4-round-3 (got 0, want 0)
 PASS fixture-writer-ran-round-3: the magic in the overlay's result block (got 90, want 90)
 PASS fixture-writer-completed-a-pass-round-3
 PASS fixture-writer-pattern-index-round-3
-FAIL fixture-whole-range-holds-the-pattern-round-3 (1 of 284 wrong) (got 1, want 0)
+PASS fixture-whole-range-holds-the-pattern-round-3 (0 of 284 wrong) (got 0, want 0)
 PASS fixture-endpoint-04A2-written-round-3 (got 162, want 162)
 PASS fixture-endpoint-05C1-written-round-3 (got 85, want 85)
 PASS fixture-lower-boundary-untouched-round-3 (got 0, want 0)

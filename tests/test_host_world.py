@@ -7223,10 +7223,26 @@ class HostBattleOutcomes(unittest.TestCase):
         con = src[src.index(".proc cb_conclude"):]
         con = con[:con.index(".endproc")]
         code = "\n".join(l.split(";")[0] for l in con.splitlines())
+        # **A MENTION BEFORE THE WRITE-BACK IS NOT A BRANCH AROUND IT, AND
+        # THE NEGATIVE CONTROL FOUND THAT.** This asserted only that
+        # `CB_OUT_DEFEAT` appeared before `jsr cb_export_party`, and
+        # `break_defeat_writes_back.py` removes the BRANCH while leaving the
+        # compare -- so a build in which every defeat persists a wiped party
+        # passed this completely, and the control came back NOT PROVEN on its
+        # host half while the emulated half failed exactly as it should. The
+        # three must appear in order and the branch must be among them.
+        i_cmp = code.index("cmp #CB_OUT_DEFEAT")
+        i_wb = code.index("jsr cb_export_party")
         self.assertLess(
-            code.index("CB_OUT_DEFEAT"), code.index("jsr cb_export_party"),
+            i_cmp, i_wb,
             "the defeat test does not precede the write-back, so a wiped "
             "party would be written into the persistent arrays")
+        branch = code[i_cmp:i_wb]
+        self.assertIn(
+            "beq announce", branch,
+            "nothing branches past the write-back between the defeat test "
+            "and `cb_export_party`, so a wiped party is persisted whatever "
+            "the compare says")
 
 
 class HostCommandVisibility(unittest.TestCase):

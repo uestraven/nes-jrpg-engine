@@ -38,6 +38,10 @@ PASS collision: interior the refusal was counted as a block
 PASS collision: interior at least two metasprites stayed live in OAM while the player was blocked (worst frame 16 sprites)
 PASS collision: interior movement resumed under a HELD button after the refusal, with no release and re-press (escaped left)
 INFO screenshot collision-interior-solid-refused: 2900 bytes PNG
+PASS collision: reached storeroom
+PASS collision: storeroom has 1 solid NPCs resident, as authored (got 1, want 1)
+PASS collision: storeroom slot 0 (NPC 0) solidity matches its authored flag (got true, want true)
+PASS collision: storeroom loads with no two solid entities on one metatile
 PASS collision: reached village
 PASS collision: village has 4 solid NPCs resident, as authored (got 4, want 4)
 PASS collision: village slot 0 (NPC 0) solidity matches its authored flag (got true, want true)
@@ -64,10 +68,6 @@ PASS collision: village stands on the non-solid NPC (y) (got 11, want 11)
 PASS collision: village a non-solid NPC produced NO occupancy refusal -- it is not treated as an obstacle (got 360, want 360)
 PASS collision: village the frame is still being rendered with the player on top of the NPC
 INFO screenshot collision-village-nonsolid-passthrough: 3904 bytes PNG
-PASS collision: reached storeroom
-PASS collision: storeroom has 1 solid NPCs resident, as authored (got 1, want 1)
-PASS collision: storeroom slot 0 (NPC 0) solidity matches its authored flag (got true, want true)
-PASS collision: storeroom loads with no two solid entities on one metatile
 PASS collision: at least three populated maps were exercised, got 4
 PASS collision: reached the busiest map for the traversal
 PASS collision: the traversal ran 800 frames
@@ -80,4 +80,4 @@ PASS collision: no frame deadline was missed across the whole run (got 0, want 0
 PASS collision: no engine error was counted (got 0, want 0)
 PASS collision: no required VRAM update was refused (got 0, want 0)
 PASS collision: no eligible NPC was refused a slot (got 0, want 0)
-INFO screenshot collision-traversal-end: 3168 bytes PNG
+INFO screenshot collision-traversal-end: 3287 bytes PNG
