@@ -185,6 +185,20 @@ CONTROLS = {
          battle("test_a_successful_escape_ends_the_battle_and_earns_"
                 "nothing")],
     ),
+    "earlyremoval": (
+        "break_enemy_early_removal.py", "world",
+        # **THE MUST-FAIL HALF IS THE ONLY ORACLE THAT CAN SEE IT, AND THE
+        # MUST-PASS HALF IS THE REASON IT EXISTS.** With the patch applied
+        # every per-cell claim still holds completely -- the creature's cells
+        # hold the battlefield's own tiles, in the right places, with nothing
+        # written outside its range -- because the removal is correct in
+        # every respect except WHEN. `EmulatedEnemyArtwork` is therefore in
+        # the must-PASS half deliberately, the same placement
+        # `break_battle_cursor.py` gives the variable-reading test.
+        [unit("EmulatedEnemyRemovalSequence")],
+        [unit("EmulatedEnemyArtwork"),
+         host("test_the_two_cadences_come_from_existing_countdowns")],
+    ),
     "escapeshift": (
         "break_escape_logical_shift.py", "world",
         # **ONLY THE ARITHMETIC ITSELF CAN BE ASKED.** The draw still happens,

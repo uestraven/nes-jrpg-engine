@@ -1342,6 +1342,327 @@ class EmulatedEnemyArtwork(_Enemy):
             "run and this test proved nothing")
 
 
+class EmulatedEnemyRemovalSequence(EmulatedEnemyArtwork):
+    """F7-PRES-001: WHEN a defeated creature leaves the screen, per frame.
+
+    **`EmulatedEnemyArtwork` OWNS WHICH CELLS CHANGE; THIS OWNS WHEN.** The
+    027-C defect was invisible to every per-cell oracle because every cell was
+    correct -- the creature's tiles really had been replaced by the
+    battlefield's, exactly as a removal should -- and the only thing wrong was
+    that it happened at the instant `cb_flags` lost ALIVE, which is inside
+    `do_apply`, BEFORE playback begins. So the player watched an attack
+    animation against empty ground.
+
+    The claim here is an ORDER, recorded frame by frame against the
+    presentation state the engine itself publishes: `bt_phase`, `anm_kind` and
+    `anm_timer`. Nothing is injected and no delay is asserted -- a test that
+    required N frames between two events would pass on a build that reached
+    them in the wrong order with a long enough pause.
+    """
+
+    def record(self, frames):
+        """-> a list of (phase, anm_kind, anm_timer, states, line) per frame."""
+        out = []
+        for _ in range(frames):
+            self.s.nes.run_frames(1)
+            out.append((self.s.u8("bt_phase"),
+                        self.s.u8("anm_kind"),
+                        self.s.u8("anm_timer"),
+                        self.states(),
+                        support.battle_message_line(self.s)))
+        return out
+
+    def kill_one(self, limit=10):
+        """Drive party ATTACKs until one lands lethally.
+
+        -> (the victim's index, the frame log covering that action).
+
+        **THE ACTION MUST BE RECORDED FROM ITS FIRST FRAME**, because the
+        defect's whole signature is in the frames BEFORE the reaction, so the
+        drive presses and then records rather than recording after a settle.
+        """
+        for _ in range(limit):
+            before = [self.s.u8("cb_flags", support.CB_ENEMY_BASE + i)
+                      & support.CB_F_ALIVE for i in range(self.enemies)]
+            if not any(before):
+                break
+            self.press_party_turn()
+            log = self.record(support.BT_ANIM_FRAMES
+                              + support.BT_READ_FRAMES + 40)
+            after = [self.s.u8("cb_flags", support.CB_ENEMY_BASE + i)
+                     & support.CB_F_ALIVE for i in range(self.enemies)]
+            killed = [i for i in range(self.enemies)
+                      if before[i] and not after[i]]
+            if killed:
+                return killed[0], log
+        return None, []
+
+    def reach_formation(self, want, limit=8):
+        """B HELD + SELECT until the wanted formation is composed. -> index."""
+        for _ in range(limit):
+            if self.form == want:
+                return want
+            self.s.chord(support.BUTTON_B | support.BUTTON_SELECT)
+            self.s.nes.run_frames(40)
+            sel = self.s.u8("bt_sel")
+            self.env, self.form = sel & 0x0F, sel >> 4
+            self.enemies = len(self.ranges[self.form])
+        return want if self.form == want else None
+
+    def wait_group_actor(self, limit=10):
+        """Pass turns until an actor carrying an AFFORDABLE group attack owns
+        one. -> ((category, row), actor) or None.
+
+        **A REFUSED CAST CONSUMES NO TURN**, so an unaffordable group ability
+        would leave the same actor owning the turn for ever -- 026-F-R2
+        measured 91 consecutive refusals that way. Affordability is checked
+        before the walk, and a turn that cannot be used is answered with
+        DEFEND, which is inert for the enemies and still retires.
+        """
+        tabs = support.ability_tables()
+        for _ in range(limit):
+            self.s.wait_for_a_turn()
+            actor = self.s.u8("act_actor")
+            if actor == support.CB_EMPTY or actor >= support.PTY_MAX:
+                self.s.nes.run_frames(8)
+                continue
+            char = self.s.u8("pty_id", actor)
+            pos = support.submenu_row_matching(
+                char, lambda a, t: t["tmode"][a] == support.TM_ALL_FOES
+                and t["kind"][a] != support.AK_HEAL)
+            if pos is not None and self.affordable(actor, char, pos, tabs):
+                return pos, actor
+            support.battle_move_to_command(self.s, support.BT_CMD["DEFEND"])
+            self.s.chord(support.BUTTON_A)
+            self.s.nes.run_frames(support.BT_ANIM_FRAMES
+                                  + support.BT_READ_FRAMES + 8)
+        return None
+
+    def affordable(self, actor, char, pos, tabs):
+        """Can this combatant pay for the ability at `pos`? MP only -- the
+        other cost kinds are not carried by any group attack in the set."""
+        aid = support.ability_at_menu_position(char, pos)
+        if tabs["ckind"][aid] != support.CK_MP:
+            return True
+        have = (self.s.u8("cb_mp_lo", actor)
+                + 256 * self.s.u8("cb_mp_hi", actor))
+        return have >= tabs["camt"][aid]
+
+    def test_a_lethally_struck_enemy_is_visible_for_the_whole_animation(self):
+        """DP01 and DP02: the animation completes, THEN the creature goes.
+
+        The two are one assertion made twice over the same log: no frame of
+        the attack playback may show the victim absent, and the first frame
+        that does must be one on which the damage reaction has armed.
+        """
+        victim, log = self.kill_one()
+        self.assertIsNotNone(victim, "no party attack ever killed an enemy, "
+                                     "so this test asserted nothing")
+        # **THE FIRST CONTIGUOUS RUN, NOT EVERY ANIM FRAME IN THE LOG.** The
+        # window outlives the action: a surviving enemy's counter-attack
+        # enters playback inside it, and during THAT playback the casualty is
+        # correctly absent. A draft of this test collected every ANIM frame
+        # and reported "already removed on playback frame 104 of 79", which
+        # is the giveaway -- an index past the run length means two runs.
+        anim = []
+        for i, r in enumerate(log):
+            if r[0] == support.BT_PHASE["ANIM"]:
+                anim.append(i)
+            elif anim:
+                break
+        self.assertTrue(anim, "the action never entered playback")
+        for i in anim:
+            self.assertEqual(
+                log[i][3][victim], "C",
+                f"enemy {victim} was already removed on playback frame {i} "
+                f"of {len(anim)}: the disappearance preceded the attack "
+                f"animation it is supposed to follow")
+        gone = [i for i, r in enumerate(log) if r[3][victim] == "B"]
+        self.assertTrue(gone, f"enemy {victim} was defeated and its artwork "
+                              f"never left the screen")
+        first = gone[0]
+        self.assertGreater(
+            first, anim[-1],
+            f"enemy {victim} left the screen on frame {first}, before "
+            f"playback ended on frame {anim[-1]}")
+        self.assertEqual(
+            log[first][1], 1,
+            f"enemy {victim} left the screen on frame {first} with "
+            f"anm_kind {log[first][1]}: the removal is not carried by the "
+            f"damage reaction, so the feedback does not precede it")
+
+    def test_a_casualty_never_comes_back_and_a_survivor_does(self):
+        """DP04 and DP05, as each other's complement.
+
+        A test that only watched the casualty would pass on a build that
+        removed everything, and one that only watched survivors would pass on
+        a build that removed nothing.
+        """
+        victim, log = self.kill_one()
+        self.assertIsNotNone(victim, "no party attack ever killed an enemy")
+        gone = [i for i, r in enumerate(log) if r[3][victim] == "B"]
+        self.assertTrue(gone, "the casualty's artwork never left")
+        for i in range(gone[0], len(log)):
+            self.assertEqual(
+                log[i][3][victim], "B",
+                f"enemy {victim} came back on frame {i} after being removed "
+                f"on frame {gone[0]}")
+        live = [i for i in range(self.enemies)
+                if i != victim
+                and self.s.u8("cb_flags", support.CB_ENEMY_BASE + i)
+                & support.CB_F_ALIVE]
+        self.assertTrue(live, "the formation has no survivor, so the "
+                              "complement asserts nothing")
+        for i in live:
+            self.assertEqual(
+                log[-1][3][i], "C",
+                f"surviving enemy {i} is absent once the action is over")
+
+    def test_a_group_attack_distinguishes_casualties_from_survivors(self):
+        """DP03, on the only formation whose content can express it.
+
+        **ONE GROUP ATTACK, TWO DIFFERENT OUTCOMES, IN ONE ACTION.** A
+        single-target kill already shows a casualty beside survivors, but it
+        cannot show the mask being SPLIT: `bt_ehit` names one creature there.
+        A group attack names several, and the engine must blank them all for
+        the damage feedback and then bring back exactly the ones that lived.
+
+        The ability is found by its authored targeting rather than by a row
+        number -- F6-UI-001 made a row meaningless on its own -- and the test
+        says plainly when the content stops carrying a group attack or stops
+        producing a mixed outcome, instead of exercising something else.
+        """
+        # MIXED: a CRAWLER at 46 HP beside two 18-HP creatures, so one group
+        # attack can be lethal to some and not to others. On the four-GRUB
+        # formation every one of them dies and there is no survivor to be the
+        # other half of the claim.
+        form = self.reach_formation(1)
+        if form is None:
+            self.skipTest("the formation gesture never reached MIXED")
+        # **ONE CAST DOES NOT PRODUCE THE MIXED OUTCOME AND THAT IS THE
+        # CONTENT, NOT A DEFECT.** The only authored group attack has power
+        # 16 against an 18-HP creature with 4 defence, so the first cast
+        # leaves everything alive; the SECOND finishes the small creatures
+        # while the 46-HP one is still standing. The loop casts until one
+        # ACTION produces both outcomes, which is the claim -- a test that
+        # cast once would report the authored magnitudes as a failure.
+        killed, lived, log = [], [], []
+        for _ in range(8):
+            actor = self.wait_group_actor()
+            if actor is None:
+                self.skipTest("no actor carrying an affordable group attack "
+                              "owned a turn within the budget")
+            pos, _ = actor
+            before = [self.s.u8("cb_flags", support.CB_ENEMY_BASE + i)
+                      & support.CB_F_ALIVE for i in range(self.enemies)]
+            support.battle_cast_row(self.s, pos[1], pos[0])
+            log = self.record(support.BT_ANIM_FRAMES
+                              + support.BT_READ_FRAMES + 40)
+            after = [self.s.u8("cb_flags", support.CB_ENEMY_BASE + i)
+                     & support.CB_F_ALIVE for i in range(self.enemies)]
+            killed = [i for i in range(self.enemies)
+                      if before[i] and not after[i]]
+            lived = [i for i in range(self.enemies) if before[i] and after[i]]
+            if killed and lived:
+                break
+            if not any(after):
+                break
+        if not killed or not lived:
+            self.skipTest(
+                f"the last group attack killed {killed} and left {lived}; "
+                f"the authored magnitudes no longer produce a MIXED outcome "
+                f"on this formation, so the split cannot be observed")
+
+        anim = []
+        for i, r in enumerate(log):
+            if r[0] == support.BT_PHASE["ANIM"]:
+                anim.append(i)
+            elif anim:
+                break
+        self.assertTrue(anim, "the group action never entered playback")
+        for i in anim:
+            for k in killed:
+                self.assertEqual(
+                    log[i][3][k], "C",
+                    f"enemy {k} was removed on playback frame {i} of the "
+                    f"group attack that killed it")
+        # Every casualty is blanked, and stays blanked.
+        for k in killed:
+            gone = [i for i, r in enumerate(log) if r[3][k] == "B"]
+            self.assertTrue(gone, f"casualty {k} never left the screen")
+            self.assertGreater(
+                gone[0], anim[-1],
+                f"casualty {k} left on frame {gone[0]}, before playback "
+                f"ended on frame {anim[-1]}")
+            for i in range(gone[0], len(log)):
+                self.assertEqual(log[i][3][k], "B",
+                                 f"casualty {k} came back on frame {i}")
+        # Every survivor is blanked for the feedback and COMES BACK.
+        # **A SURVIVOR IS NOT REQUIRED TO BLANK, AND ASSERTING THAT FAILED A
+        # CORRECT BUILD.** A draft required every struck survivor to show an
+        # absence. MIXED's survivor is the CRAWLER, whose blank costs 48 of
+        # the 84 queue bytes and whose pass RESUMES across frames -- and the
+        # painter takes only frames nothing else queued, inside a 12-frame
+        # hide window that also carries the message line. Measured: all 'C'
+        # for the whole log. The engine's promise is that a survivor KEEPS
+        # its artwork, which is DP05; whether it also flickers is a budget
+        # outcome, not a contract. What must hold is that it is composited at
+        # the end and that any absence was transient.
+        for v in lived:
+            seq = [r[3][v] for r in log]
+            self.assertEqual(
+                log[-1][3][v], "C",
+                f"survivor {v} is still absent once the action is over: "
+                f"{seq}")
+            if "B" in seq:
+                self.assertEqual(
+                    seq[-1], "C",
+                    f"survivor {v} was blanked and never restored: {seq}")
+
+    def test_victory_is_announced_after_the_last_creature_has_gone(self):
+        """DP06: the announcement follows the final removal, on the screen.
+
+        Read from the rendered message line and the rendered cells in one
+        log, so neither is taken on trust from the other.
+        """
+        # **A MISS IS NOT A FAILURE TO KILL, AND `limit=1` READ IT AS ONE.**
+        # `kill_one` returns None when its presses did not land lethally, so
+        # a single-press budget per round gave up on the first miss and the
+        # test reported "the last enemy was never killed" of a working
+        # engine. The budget is per CREATURE, and the loop ends on the wipe.
+        victim, log = None, []
+        for _ in range(self.enemies + 4):
+            victim, log = self.kill_one(limit=8)
+            if victim is None:
+                self.skipTest("no attack landed lethally within the budget")
+            if not any(self.s.u8("cb_flags", support.CB_ENEMY_BASE + i)
+                       & support.CB_F_ALIVE for i in range(self.enemies)):
+                break
+        else:
+            self.skipTest("the formation was never wiped")
+        self.assertIsNotNone(victim, "the last enemy was never killed")
+        gone = [i for i, r in enumerate(log) if r[3][victim] == "B"]
+        self.assertTrue(gone, "the last creature's artwork never left")
+        shown = [i for i, r in enumerate(log) if "VICTORY" in (r[4] or "")]
+        if not shown:
+            # The announcement can land after this action's window; extend it
+            # rather than widen the claim.
+            more = self.record(support.BT_READ_FRAMES + 80)
+            base = len(log)
+            log = log + more
+            shown = [i for i, r in enumerate(log) if "VICTORY" in (r[4] or "")]
+            self.assertTrue(
+                shown, f"the battle was won and VICTORY never reached the "
+                       f"line within {base + len(more)} frames")
+        self.assertGreater(
+            shown[0], gone[0],
+            f"VICTORY appeared on frame {shown[0]} and the last creature was "
+            f"still on screen until frame {gone[0]}")
+        for i in range(gone[0], len(log)):
+            self.assertEqual(log[i][3][victim], "B",
+                             f"the last creature came back on frame {i}")
+
+
 class EmulatedEnemyArtworkWarden(EmulatedEnemyArtwork):
     """The SAME claims on THE WARDEN, which is the thin-margin case.
 

@@ -736,11 +736,77 @@ next:   inx
         ;
         ; What the painter is then told is the difference between that set and
         ; `q_which`, which is what the screen actually shows.
+        ; ---- F7-PRES-001: DEATH IS NOT THE SAME EVENT AS REMOVAL ----
+        ; **THE DEFEATED SET WAS WANTED FROM THE FRAME `cb_flags` LOST ALIVE,
+        ; AND THAT IS DURING `do_apply` -- BEFORE PLAYBACK STARTS.** So a
+        ; lethally struck creature vanished at the instant its damage was
+        ; computed, and the player then watched an attack animation against an
+        ; empty patch of ground with the damage feedback and the outcome line
+        ; arriving after it had already gone. The Executive reported it as
+        ; premature disappearance and that is exactly what it was.
+        ;
+        ; The required visible sequence is attack animation -> damage feedback
+        ; -> disappearance -> next action or victory, and NO DELAY IS ADDED to
+        ; produce it: every boundary below is an event the presentation
+        ; already publishes.
+        ;
+        ;   * **permanence** -- a casualty that is ALREADY hidden stays
+        ;     hidden, for ever, which is `D & q_which`. This is what makes the
+        ;     removal permanent, and it contributes NOTHING while the creature
+        ;     is still on screen;
+        ;   * **the damage reaction** -- `bt_ehit` during the hide window,
+        ;     which is what actually blanks a casualty, so the disappearance
+        ;     and the damage feedback are THE SAME EVENT and cannot be
+        ;     reordered;
+        ;   * **the catch-up** -- the defeated set when no action presentation
+        ;     is in progress AND no reaction is pending, which covers a death
+        ;     no reaction carries. A poisoned enemy expiring at a round
+        ;     boundary is the reachable case: nothing strikes it, so `bt_ehit`
+        ;     never names it and the reaction never arms;
+        ;   * **the attack cadence**, unchanged.
+        ;
+        ; **`bt_ehit` NON-ZERO IS WHAT DISTINGUISHES "THE REACTION HAS NOT
+        ; ARMED YET" FROM "THERE IS NO REACTION COMING".** It is set by
+        ; `do_apply` before playback and released by the reaction's own
+        ; expiry, so the catch-up cannot fire in the window between the
+        ; animation ending and the countdown arming.
         jsr bt_enemy_dead
-        sta tmp4                    ; the defeated set: hidden permanently
+        sta tmp3                    ; D, the defeated set
+        and q_which
+        sta tmp4                    ; permanence: a casualty already removed
+        lda bt_ehit
+        bne no_catch                ; a reaction is pending or running
+        lda anm_kind
+        bne no_catch                ; a reaction is running
+        lda bt_phase
+        cmp #BT_PHASE_ANIM
+        beq no_catch                ; an action is being played back
+        ; **`D | (D & q_which)` IS `D`**, so the catch-up STORES rather than
+        ; accumulating: three bytes, in a bank that had one spare.
+        lda tmp3                    ; nothing is presenting: catch up
+        sta tmp4
+no_catch:
+        ; **THE LATCH IS THE SIGNAL, NOT THE TIMER, AND THIS COST A WHOLE
+        ; ROUND OF DIAGNOSIS.** `bt_hurt_tick` decrements `anm_timer` only
+        ; while `anm_kind` is 1, so RELEASING a reaction leaves the countdown
+        ; FROZEN at whatever it held -- the same property F5-PRES-002 records
+        ; of a reaction armed too early. A frozen value of 9 or more then
+        ; satisfied the window test on a later action, and the struck set was
+        ; blanked DURING playback: measured on the rendered battlefield,
+        ; enemy 0's fourteen cells replaced at playback frame 3 with
+        ; `anm_kind` 0, `bt_timer` 45 and a party member acting, which looks
+        ; exactly like the F7-PRES-001 defect and is a second route to it.
+        ; `bt_hurt_tick` gates its own expiry on `anm_kind == 1` for the
+        ; identical reason; this is the consumer side of that rule.
+        lda anm_kind
+        cmp #1
+        bne react_done              ; no reaction is running
         ; **`anm_timer` AT OR BELOW `BT_HURT_HIDE` IS THE REACTION'S VISIBLE
         ; TAIL**, where the struck set stops counting and the creature is back
         ; in place -- the 8 frames of the 20 that follow its 12-frame absence.
+        ; A CASUALTY DOES NOT COME BACK THERE: the permanence term above holds
+        ; it, which is the whole distinction between a survivor and a
+        ; casualty and is why the tail needs no test of its own.
         lda anm_timer
         cmp #BT_HURT_HIDE + 1
         bcc react_done
@@ -3540,8 +3606,17 @@ weak:
         ;
         ; The reaction's own expiry is the right owner. The completion's clear
         ; is retained: it covers a reaction the action's end interrupts.
-        lda #0                      ; F5-PRES-001: the whole struck SET,
-        sta bt_ehit                 ;   and nothing is hidden any more
+        ; **THE HIDDEN SET IS NARROWED TO THE CASUALTIES, NOT CLEARED.**
+        ; F5-PRES-001 cleared it outright, which was right while nothing
+        ; stayed hidden past a reaction; 027-C made a defeated creature's
+        ; removal permanent, so clearing it said "nothing is hidden" of a
+        ; screen with a creature missing from it -- and F7-PRES-001's
+        ; permanence term reads exactly this byte. The survivors' bits go and
+        ; the casualties' remain, which is what the screen shows.
+        lda #0                      ; F5-PRES-001: the whole struck SET
+        sta bt_ehit
+        jsr bt_enemy_dead
+        and q_which
         sta q_which
         ldx anm_stage
         cpx #PTY_MAX

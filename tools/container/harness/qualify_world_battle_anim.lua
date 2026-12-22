@@ -80,9 +80,14 @@ end
 --- formation index, or nil if the gesture did not take.
 local function nextFormation()
   local was = H.u8("bt_sel") >> 4
-  for _ = 1, 180 do
+  -- **THE GESTURE IS READ IN THE MENU PHASE ONLY.** `cb_diag_request`
+  -- returns at its first test unless `bt_phase` is MENU, so a press made
+  -- while an action is playing back is simply discarded -- and a draft of
+  -- this helper pressed straight after the attack-cadence block, had the
+  -- press ignored, and reported "the gesture never recomposed the scene".
+  for _ = 1, 300 do
+    if H.u8("bt_phase") == BT_PHASE_MENU and H.u8("pad1") == 0 then break end
     H.wait(1)
-    if H.u8("pad1") == 0 then break end
   end
   H.holdMany({ "b", "select" }, 2)
   H.holdMany({}, 2)
@@ -412,6 +417,184 @@ H.run(function()
       end
     end
     H.meta("attack_absences", attackAbsences)
+  end
+
+  -- ============ F7-PRES-001: WHEN A CASUALTY LEAVES THE SCREEN ===========
+  -- **THE ORDER, ON RENDERED FRAMES, FROM AN UNRELATED EMULATOR.** The
+  -- 027-C defect put a lethally struck creature's removal at the instant
+  -- `cb_flags` lost ALIVE -- inside `do_apply`, before playback -- so the
+  -- attack animation played against empty ground. Every per-cell oracle
+  -- passed on it, because every cell was correct and only the TIMING was
+  -- wrong.
+  --
+  -- The claim is made from the battlefield's own tiles, sampled every frame
+  -- against the presentation state the engine publishes, and the frames are
+  -- captured so the sequence can be read rather than taken on trust. NO
+  -- DURATION IS ASSERTED: a minimum gap would pass on a build that reached
+  -- the events in the wrong order with a long enough pause between them.
+  --
+  -- Formation 0 is deliberate here, the opposite of the survivor the
+  -- reaction block above needs: its creatures have 18 HP against a party
+  -- hit's 19, so the first landed ATTACK is always lethal.
+  -- The gesture CYCLES, so returning to formation 0 means pressing until it
+  -- comes round again -- not pressing once. A draft called it unconditionally
+  -- first and then looped, which left the scene one formation past the one it
+  -- wanted and reported "the gesture never returned".
+  for _ = 1, 6 do
+    if (H.u8("bt_sel") >> 4) == 0 then break end
+    if nextFormation() == nil then break end
+  end
+  H.checkEq(H.u8("bt_sel") >> 4, 0,
+            "removal-formation: the gesture never returned to the lethal " ..
+            "formation, so no lethal hit can be driven")
+
+  -- **AN OWNED TURN, WITH THE CURSOR ON ATTACK.** `pressPartyTurn` above
+  -- presses A twice and relies on the scene opening on ATTACK, which is true
+  -- at entry and not after a formation gesture -- `bt_cmd` is not reset
+  -- between actors. A draft pressed blind here, nothing was committed, and
+  -- all eight captured frames came back with the same CRC: a run that
+  -- observed nothing while reporting a missing removal.
+  local function settled()
+    -- **THE PREVIOUS ACTION'S REACTION IS STILL IN FLIGHT, AND IT PAINTS.**
+    -- A draft sampled the reference field once an owned turn appeared, and
+    -- the earlier block's reaction then completed its blank four frames into
+    -- the recorded window -- reported as a removal during playback with
+    -- `anm_kind` 0, which is indistinguishable from the defect under test.
+    -- Settle on every producer: the resolver, the reading hold, the
+    -- reaction latch, the struck set and the paint pass.
+    for _ = 1, 600 do
+      if H.u8("act_stage") == 0 and H.u8("bt_timer") == 0
+         and H.u8("anm_kind") == 0 and H.u8("bt_ehit") == 0
+         and H.u8("anm_eleft") == 0 then
+        return true
+      end
+      H.wait(1)
+    end
+    return false
+  end
+
+  local function attackNow()
+    if not settled() then return false end
+    for _ = 1, 600 do
+      local a = H.u8("act_actor")
+      if a ~= CB_EMPTY and a < PTY_MAX
+         and (H.u8("bt_phase") == BT_PHASE_MENU)
+         and H.u8("bt_timer") == 0 and H.u8("act_stage") == 0 then
+        for _ = 1, 8 do
+          if H.u8("bt_cmd") == 0 then break end
+          H.press("up")
+        end
+        if H.u8("bt_cmd") == 0 then
+          H.press("a")
+          H.press("a")
+          return true
+        end
+      end
+      H.wait(1)
+    end
+    return false
+  end
+
+  local victim, animFrames, firstGone, goneKind = nil, 0, nil, nil
+  local goneAfterAnim = false
+  local trace = ""
+  local sawAnim, animEnded = false, false
+  local before, rest = {}, nil
+  for attempt = 1, 8 do
+    for i = 0, CB_ENEMY_MAX - 1 do
+      before[i] = H.u8("cb_flags", CB_ENEMY_BASE + i) & CB_F_ALIVE
+    end
+    -- **THE REFERENCE FIELD IS SAMPLED AFTER THE PRESSES, NOT BEFORE
+    -- THEM.** `attackNow` waits for an owned turn, and an ENEMY can act
+    -- inside that wait -- its attack cadence blanks and restores its own
+    -- cells, which a reference taken earlier counts as this action's
+    -- change. Measured: a first absence reported on frame 4 with the phase
+    -- still ANIM and `anm_kind` 0, which reads exactly like the defect
+    -- under test and was the harness looking at the wrong creature.
+    if not attackNow() then break end
+    rest = fieldTiles()
+    trace = ""
+    sawAnim, animEnded = false, false
+    animFrames = 0
+    for step = 1, BT_ANIM_FRAMES + BT_READ_FRAMES + 40 do
+      H.wait(1)
+      local inAnim = H.u8("bt_phase") == BT_PHASE_ANIM
+      if step <= 12 then
+        trace = trace .. step .. ":p" .. H.u8("bt_phase") ..
+                "s" .. H.u8("act_stage") .. "e" .. H.u8("bt_ehit") ..
+                "q" .. H.u8("q_which") .. "l" .. H.u8("anm_eleft") ..
+                "f" .. H.u8("cb_flags", CB_ENEMY_BASE) ..
+                "a" .. H.u8("act_actor") .. "k" .. H.u8("act_kind") ..
+                "t" .. H.u8("bt_timer") .. " "
+      end
+      if inAnim then sawAnim = true; animFrames = animFrames + 1
+      elseif sawAnim then animEnded = true end
+      -- The victim is whichever creature lost ALIVE during this action.
+      if victim == nil then
+        for i = 0, CB_ENEMY_MAX - 1 do
+          if before[i] ~= 0
+             and (H.u8("cb_flags", CB_ENEMY_BASE + i) & CB_F_ALIVE) == 0 then
+            victim = i
+            H.meta("removal_victim", tostring(i))
+            H.meta("removal_died_in_anim", tostring(inAnim))
+          end
+        end
+      end
+      -- Absence is read from the SCREEN's own tiles: any cell of the
+      -- battlefield that changed inside the victim's region.
+      if victim ~= nil and firstGone == nil then
+        local cells = changedCells(rest, fieldTiles())
+        if #cells > 0 then
+          firstGone = step
+          goneKind = H.u8("anm_kind")
+          -- CAPTURED AT THE CHANGE. A draft read `animEnded` after the
+          -- loop, by which time it is true of every run, so the DP01 check
+          -- passed while the recorded metadata said the animation had not
+          -- ended.
+          goneAfterAnim = animEnded
+          H.meta("removal_first_absent_frame", tostring(step))
+          H.meta("removal_anm_kind_then", tostring(goneKind))
+          H.meta("removal_anim_had_ended", tostring(animEnded))
+          H.meta("removal_changed_cells", tostring(#cells))
+          H.meta("removal_first_cell", cells[1].col .. "," .. cells[1].row)
+          H.meta("removal_state", "phase=" .. H.u8("bt_phase") ..
+                 " stage=" .. H.u8("act_stage") ..
+                 " ehit=" .. H.u8("bt_ehit") ..
+                 " qwhich=" .. H.u8("q_which") ..
+                 " eleft=" .. H.u8("anm_eleft") ..
+                 " alive=" .. H.u8("cb_flags", CB_ENEMY_BASE) .. "," ..
+                 H.u8("cb_flags", CB_ENEMY_BASE + 1) .. "," ..
+                 H.u8("cb_flags", CB_ENEMY_BASE + 2) .. "," ..
+                 H.u8("cb_flags", CB_ENEMY_BASE + 3))
+          H.screenshot("removal-first-absent")
+        end
+      end
+      if step <= 8 then
+        H.screenshot(string.format("removal-step-%02d", step))
+      end
+      if firstGone ~= nil and animEnded then break end
+    end
+    if victim ~= nil then break end
+  end
+
+  H.meta("removal_trace", trace)
+  H.check(victim ~= nil,
+          "removal-lethal-hit: no party attack killed a creature, so the " ..
+          "order could not be observed")
+  H.check(firstGone ~= nil,
+          "removal-happened: the defeated creature's artwork never left " ..
+          "the battlefield")
+  if victim ~= nil and firstGone ~= nil then
+    -- DP01: the animation COMPLETED before anything was removed.
+    H.check(goneAfterAnim,
+            "removal-after-playback: the battlefield changed on frame " ..
+            firstGone .. " while the attack was still being played back, " ..
+            "so the disappearance preceded the animation")
+    -- DP02: and what removed it is the damage reaction.
+    H.checkEq(goneKind, 1,
+              "removal-carried-by-the-reaction: anm_kind was " ..
+              tostring(goneKind) .. " on the frame the creature left, so " ..
+              "the removal is not the damage feedback")
   end
 
   -- ================= NOTHING IS LEFT BEHIND AFTER THE ACTION =============
