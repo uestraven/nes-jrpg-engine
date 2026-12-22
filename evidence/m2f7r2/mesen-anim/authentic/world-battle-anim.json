@@ -1,0 +1,223 @@
+{
+  "script": "qualify_world_battle_anim.lua",
+  "declared_mode": "authentic",
+  "reported_mode": "authentic",
+  "args": [],
+  "exit_code": 0,
+  "exit_meaning": "all assertions passed",
+  "expected_exit": 0,
+  "ok": true,
+  "wall_clock_seconds": 3.3,
+  "timeouts": {
+    "mesen_seconds": 1800,
+    "shell_seconds": 1860,
+    "subprocess_seconds": 1980
+  },
+  "rom": "/local/home/paulcoh/workplace/jrpg-engine/build/jrpg-engine-demo.nes",
+  "rom_name": "jrpg-engine-demo",
+  "symbol_profile": "world",
+  "rom_sha256": "40f8d272fc1912fbbbb2b5b7589426eb5ec173fde89026b789115786302f1101",
+  "emulator": "Mesen 2.1.1 (containerised, reference configuration)",
+  "evidence_class": "emulation-verified, authentic execution",
+  "meta": {
+    "mode": "authentic",
+    "frame_budget": "200000",
+    "formation": "1",
+    "reaction_box": "6x6 at (2,10)",
+    "reaction_absent_frames": "12",
+    "attack_actor": "2",
+    "attack_was_defend": "0",
+    "attack_box": "4x4",
+    "attack_absences": "3",
+    "removal_victim": "0",
+    "removal_died_in_anim": "true",
+    "removal_first_absent_frame": "50",
+    "removal_anm_kind_then": "1",
+    "removal_anim_had_ended": "true",
+    "removal_changed_cells": "14",
+    "removal_first_cell": "8,6",
+    "removal_state": "phase=2 stage=7 ehit=1 qwhich=1 eleft=0 alive=3,7,7,7",
+    "removal_trace": "1:p5s7e1q0l0f3a3k0t47 2:p5s7e1q0l0f3a3k0t46 3:p5s7e1q0l0f3a3k0t45 4:p5s7e1q0l0f3a3k0t44 5:p5s7e1q0l0f3a3k0t43 6:p5s7e1q0l0f3a3k0t42 7:p5s7e1q0l0f3a3k0t41 8:p5s7e1q0l0f3a3k0t40 9:p5s7e1q0l0f3a3k0t39 10:p5s7e1q0l0f3a3k0t38 11:p5s7e1q0l0f3a3k0t37 12:p5s7e1q0l0f3a3k0t36 ",
+    "reaction_steps_captured": "8",
+    "attack_steps_captured": "8",
+    "mode_final": "authentic",
+    "mutating_calls": "0",
+    "frames": "724",
+    "checks": "52",
+    "failures": "0"
+  },
+  "report_lines": [
+    "PASS anim-entered: the battle never became visible",
+    "PASS anim-nothing-hidden-at-entry: anm_shake is 255, so an enemy is recorded as blanked before anything has been erased -- zero would name enemy 0",
+    "PASS anim-no-pass-at-entry: anm_eleft is 0",
+    "PASS anim-formation-gesture: B held + SELECT never recomposed the scene, so the survivor formation was never reached",
+    "PASS anim-reaction-reached: no party attack ever struck an enemy that survived it",
+    "PASS anim-reaction-armed: the struck set was 1 and `bt_hurt_tick` never armed a countdown, so no reaction could be drawn at all",
+    "INFO screenshot anim-reaction-absent: 3686 bytes PNG",
+    "INFO screenshot anim-reaction-step-01: 3686 bytes PNG",
+    "INFO screenshot anim-reaction-step-02: 3378 bytes PNG",
+    "INFO screenshot anim-reaction-step-03: 3378 bytes PNG",
+    "INFO screenshot anim-reaction-step-04: 3378 bytes PNG",
+    "INFO screenshot anim-reaction-step-05: 3378 bytes PNG",
+    "INFO screenshot anim-reaction-step-06: 3378 bytes PNG",
+    "INFO screenshot anim-reaction-step-07: 3378 bytes PNG",
+    "INFO screenshot anim-reaction-step-08: 3378 bytes PNG",
+    "INFO screenshot anim-reaction-present: 3383 bytes PNG",
+    "PASS anim-reaction-region: the struck enemy's artwork never changed a single battlefield tile",
+    "PASS anim-reaction-localised: the changed region is 6x6 tiles, which is larger than the largest authored creature (10x10) -- more than one enemy moved",
+    "PASS anim-reaction-enemy-half: the changed region reaches column 7, which is the party's half of the field",
+    "PASS anim-reaction-on-screen: the struck enemy's own screen region is pixel-identical with its artwork present and absent, so the reaction did not reach the framebuffer",
+    "PASS anim-reaction-neighbours-still: the rest of the enemy half of the battlefield changed on screen while one creature reacted",
+    "PASS anim-attack-reached: no enemy ever acted",
+    "INFO screenshot anim-attack-step-06: 3688 bytes PNG",
+    "INFO screenshot anim-attack-step-12: 3715 bytes PNG",
+    "INFO screenshot anim-attack-step-18: 3597 bytes PNG",
+    "INFO screenshot anim-attack-step-24: 3597 bytes PNG",
+    "INFO screenshot anim-attack-step-30: 3715 bytes PNG",
+    "INFO screenshot anim-attack-step-36: 3715 bytes PNG",
+    "INFO screenshot anim-attack-step-42: 3715 bytes PNG",
+    "INFO screenshot anim-attack-step-48: 3715 bytes PNG",
+    "PASS anim-attack-pulses: the acting enemy's artwork left the screen 3 time(s); the attack cadence is a repeated pulse and the reaction's single absence must stay distinguishable from it",
+    "PASS anim-attack-on-screen: the acting enemy's own screen region is pixel-identical with its artwork present and absent",
+    "PASS anim-attack-localised: the changed region is 4x4 tiles",
+    "PASS removal-formation: the gesture never returned to the lethal formation, so no lethal hit can be driven (got 0, want 0)",
+    "INFO screenshot removal-step-01: 3653 bytes PNG",
+    "INFO screenshot removal-step-02: 3514 bytes PNG",
+    "INFO screenshot removal-step-03: 3463 bytes PNG",
+    "INFO screenshot removal-step-04: 3468 bytes PNG",
+    "INFO screenshot removal-step-05: 3462 bytes PNG",
+    "INFO screenshot removal-step-06: 3464 bytes PNG",
+    "INFO screenshot removal-step-07: 3471 bytes PNG",
+    "INFO screenshot removal-step-08: 3474 bytes PNG",
+    "INFO screenshot removal-first-absent: 3523 bytes PNG",
+    "PASS removal-lethal-hit: no party attack killed a creature, so the order could not be observed",
+    "PASS removal-happened: the defeated creature's artwork never left the battlefield",
+    "PASS removal-after-playback: the battlefield changed on frame 50 while the attack was still being played back, so the disappearance preceded the animation",
+    "PASS removal-carried-by-the-reaction: anm_kind was 1 on the frame the creature left, so the removal is not the damage feedback (got 1, want 1)",
+    "PASS anim-nothing-hidden-after: the hidden set is 1 and the defeated set is 1 -- a survivor is erased, or a casualty is still drawn (got 1, want 1)",
+    "PASS anim-no-pass-after: a paint pass is still in progress",
+    "INFO screenshot anim-settled: 3464 bytes PNG",
+    "PASS anim-no-text-refusal: wtext_refused is 0; the enemy paint cost a text update its place in the frame budget",
+    "PASS anim-no-queue-overflow: str_overflow is 0"
+  ],
+  "checks": 24,
+  "failures": [],
+  "blobs": {
+    "anim-attack-step-06": {
+      "bytes": 3688,
+      "crc32": "3C7D7CEA"
+    },
+    "anim-attack-step-12": {
+      "bytes": 3715,
+      "crc32": "2EB599E7"
+    },
+    "anim-attack-step-18": {
+      "bytes": 3597,
+      "crc32": "56063C7F"
+    },
+    "anim-attack-step-24": {
+      "bytes": 3597,
+      "crc32": "56063C7F"
+    },
+    "anim-attack-step-30": {
+      "bytes": 3715,
+      "crc32": "2EB599E7"
+    },
+    "anim-attack-step-36": {
+      "bytes": 3715,
+      "crc32": "2EB599E7"
+    },
+    "anim-attack-step-42": {
+      "bytes": 3715,
+      "crc32": "2EB599E7"
+    },
+    "anim-attack-step-48": {
+      "bytes": 3715,
+      "crc32": "2EB599E7"
+    },
+    "anim-reaction-absent": {
+      "bytes": 3686,
+      "crc32": "D22CBF55"
+    },
+    "anim-reaction-present": {
+      "bytes": 3383,
+      "crc32": "F85C07D0"
+    },
+    "anim-reaction-step-01": {
+      "bytes": 3686,
+      "crc32": "D22CBF55"
+    },
+    "anim-reaction-step-02": {
+      "bytes": 3378,
+      "crc32": "CC7C1D6D"
+    },
+    "anim-reaction-step-03": {
+      "bytes": 3378,
+      "crc32": "CC7C1D6D"
+    },
+    "anim-reaction-step-04": {
+      "bytes": 3378,
+      "crc32": "CC7C1D6D"
+    },
+    "anim-reaction-step-05": {
+      "bytes": 3378,
+      "crc32": "CC7C1D6D"
+    },
+    "anim-reaction-step-06": {
+      "bytes": 3378,
+      "crc32": "CC7C1D6D"
+    },
+    "anim-reaction-step-07": {
+      "bytes": 3378,
+      "crc32": "CC7C1D6D"
+    },
+    "anim-reaction-step-08": {
+      "bytes": 3378,
+      "crc32": "CC7C1D6D"
+    },
+    "anim-settled": {
+      "bytes": 3464,
+      "crc32": "3D41D7A2"
+    },
+    "removal-first-absent": {
+      "bytes": 3523,
+      "crc32": "F9F3B55E"
+    },
+    "removal-step-01": {
+      "bytes": 3653,
+      "crc32": "4F20C074"
+    },
+    "removal-step-02": {
+      "bytes": 3514,
+      "crc32": "3BE6CDA0"
+    },
+    "removal-step-03": {
+      "bytes": 3463,
+      "crc32": "8A74C685"
+    },
+    "removal-step-04": {
+      "bytes": 3468,
+      "crc32": "3911C473"
+    },
+    "removal-step-05": {
+      "bytes": 3462,
+      "crc32": "26B29568"
+    },
+    "removal-step-06": {
+      "bytes": 3464,
+      "crc32": "FE90725C"
+    },
+    "removal-step-07": {
+      "bytes": 3471,
+      "crc32": "F32D5171"
+    },
+    "removal-step-08": {
+      "bytes": 3474,
+      "crc32": "F30F888D"
+    }
+  },
+  "transport_problems": [],
+  "nvram_seeded_sha256": null,
+  "nvram_result_sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47",
+  "sram_channel": null
+}

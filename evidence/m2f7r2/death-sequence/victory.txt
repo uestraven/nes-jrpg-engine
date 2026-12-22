@@ -1,0 +1,15 @@
+# victory -- the last creature, then the announcement
+
+frame phase kind timer states  message
+----------------------------------------------------
+    1     4    0     4 BBBC    CHOOSE A TARGET
+    4     5    0     4 BBBC    
+   51     2    0     4 BBBC    
+   52     2    0     4 BBBC    HIT         19
+   53     2    1    20 BBBB    HIT         19
+   65     2    1     8 BBBC    HIT         19
+   74     2    2    30 BBB~    HIT         19
+   76     2    2    28 BBB~    DEFEATED
+  100     2    0     4 BBB~    
+  101     2    0     4 BBBB    VICTORY     16
+  149     6    0     4 BBBB    
