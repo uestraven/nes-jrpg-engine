@@ -113,6 +113,14 @@ BT_HURT_HIDE        = 8
 ;: derivation and the stage-boundary test in `death:` both assume it -- and
 ;: `HostEnemyDeathAnimation` asserts that rather than leaving it to a reader.
 BT_DEATH_FRAMES     = 32
+;: F7-PRES-003. THE READING INTERVAL BETWEEN THE DAMAGE REACTION AND THE
+;: DISSOLVE -- the creature stays on screen and the damage figure stays
+;: readable. **A PROVISIONAL PRESENTATION PARAMETER, NOT A LOCKED CONSTANT**:
+;: 027-R3 §2 says so explicitly, so it is one number in one place and no
+;: arithmetic derives anything from it. It is ONE interval per ACTION rather
+;: than per casualty, because a single latch carries it -- which is what §2
+;: means by not multiplying the pause by the number of defeated enemies.
+BT_DEATH_HOLD       = 15
 ;: THE ACTING ENEMY PULSES ON BIT 2 OF `bt_timer` -- four frames absent, four
 ;: present -- and only while the countdown is in its upper half, so an attack
 ;: is THREE short pulses in the approach (timer 47-44, 39-36, 31-28) and a
@@ -2728,6 +2736,13 @@ yes:
 ; -----------------------------------------------------------------------------
 .proc bt_target_ok
         ldx bt_target
+with_x:
+        ; ---- F7-UI-002: AN ENTRY FOR A CALLER THAT ALREADY HAS AN INDEX ----
+        ; The all-target pointer loop walks indices and must NOT write
+        ; `bt_target` to ask about one: that byte is the player's remembered
+        ; single target, which all-target mode deliberately preserves at zero
+        ; RAM by not touching it. Entering after the `ldx` costs nothing and
+        ; keeps ONE predicate, which is the whole point of this routine.
         lda bt_flags
         and #BT_F_TSIDE
         bne party
@@ -3669,6 +3684,22 @@ weak:
         lda anm_kind
         cmp #2
         beq tick
+        cmp #3
+        beq holding             ; F7-PRES-003: the reading interval
+        rts
+holding:
+        ; **THE CREATURE IS VISIBLE AND THE FIGURE IS READABLE THROUGHOUT.**
+        ; Nothing wants it hidden: the reaction restored it and `q_which` lost
+        ; its bit, so permanence contributes nothing, and the catch-up is
+        ; blocked by this very latch being non-zero. The scheduler's enemy
+        ; turn and `cb_terminal` are held by it too, so no later action and no
+        ; victory can cut the interval short.
+        dec anm_timer
+        bne hold
+        lda #2                  ; the interval is over: dissolve
+        sta anm_kind
+        lda #BT_DEATH_FRAMES
+        sta anm_timer
         rts
 tick:   lda anm_timer
         beq over
@@ -3705,7 +3736,21 @@ over:   lda #0
         lda anm_kind
         cmp #1
         beq reaction
+        ; **THE RELEASE ARM MUST NOT CLEAR A DEATH LATCH, AND IT WAS.**
+        ; `arm:` clears `anm_kind` whenever `act_stage` is not PLAY, which is
+        ; right for a stale REACTION and wrong for the death presentation:
+        ; measured, the dissolve was cut off at `anm_timer` 19 with the
+        ; creature still partially dissolved, and the catch-up then blanked
+        ; the rest in one frame -- a progressive effect that ended in a jump.
+        ; 027-R2 hid it because the four stages had already finished by the
+        ; time the clear landed; the reading interval moved the clear 15
+        ; frames earlier and exposed it. Kinds 2 and 3 own the latch until
+        ; their own countdowns end it.
+        cmp #2
+        bcs presenting_death
         jmp arm
+presenting_death:
+        rts
 reaction:        lda anm_timer
         beq arm
         dec anm_timer
@@ -3756,9 +3801,12 @@ reaction:        lda anm_timer
         eor #$FF
         and tmp3
         beq no_death                ; nothing defeated is still on screen
-        lda #2
+        ; F7-PRES-003: the READING INTERVAL first. `anm_kind` 3 holds the
+        ; creature on screen with its damage figure still up; the dissolve
+        ; follows when it expires.
+        lda #3
         sta anm_kind
-        lda #BT_DEATH_FRAMES
+        lda #BT_DEATH_HOLD
         sta anm_timer
         rts                         ; the pose restore belongs to a PARTY
                                     ; reaction; an enemy death has none
@@ -3946,6 +3994,19 @@ anim_refuse:
         ; actor published, no action in flight, an interactive phase. When it
         ; is false the line is CLEARED instead, so the hold's outcome does not
         ; linger either.
+        ; ---- F7-PRES-004: A CONCLUDED BATTLE KEEPS ITS RESULTS UP ----
+        ; **AUTOMATIC RETURN IS GONE, SO THIS LINE OUTLIVES THE HOLD.** While
+        ; the scene left by itself the prompt-or-clear below was harmless:
+        ; the reading hold expired a frame or two before the exit. Now the
+        ; results must stay up until the player presses A, and measured on
+        ; the first build of this correction the line went BLANK a second
+        ; after `VICTORY 16` appeared -- the outcome was right, the scene was
+        ; waiting correctly, and there was nothing on screen to acknowledge.
+        ;
+        ; Neither arm may run once an outcome is published: the prompt would
+        ; replace the results and the clear would erase them.
+        lda cb_outcome
+        bne breathe
         jsr bt_highlight_on
         beq hold_clear
         lda #BT_MSG_CHOOSE
@@ -4440,9 +4501,19 @@ next_member:
 selecting:
 
         ; ALL-TARGET DRAWS ONE CURSOR PER ELIGIBLE TARGET -- §4.5 -- and
-        ; single-target exactly one. Nothing marks an INELIGIBLE target, which
-        ; §4.5 also requires: the loop walks `bt_target_count`, which is the
-        ; eligible population of the chosen side.
+        ; single-target exactly one.
+        ;
+        ; **F7-UI-002: AND IT DREW ONE OVER EVERY CORPSE, BECAUSE THE COMMENT
+        ; HERE WAS WRONG ABOUT ITS OWN LOOP.** `bt_target_count` is the
+        ; FORMATION'S OCCUPANCY, not the eligible population -- it reads the
+        ; enemy count straight out of the cursor block -- so this walked
+        ; 0..count-1 and pointed at defeated enemies alongside living ones.
+        ; That is exactly what the delegation forbids: the renderer must
+        ; follow the authoritative eligibility contract rather than deciding
+        ; for itself from occupancy. Every index now goes through
+        ; `bt_target_ok`, the same predicate single-target selection and
+        ; `bt_target_step` use, so the three cannot disagree about what a
+        ; hole is.
         lda bt_flags
         and #BT_F_ALL
         beq single
@@ -4452,8 +4523,12 @@ selecting:
         lda #0
         sta cnt0
 all_loop:
+        ldx cnt0
+        jsr bt_target_ok::with_x
+        bcc not_eligible
         lda cnt0
         jsr bt_point_at
+not_eligible:
         inc cnt0
         lda cnt0
         cmp cnt1
@@ -4504,8 +4579,65 @@ no_cursor:
         lda #0
         sta mark_draw
         sta cnt0
+        ; ---- F7-PRES-005: A MARK IS A CONSEQUENCE, NOT A PREVIEW ----
+        ; **THE RESOLVER RUNS AHEAD OF THE PRESENTATION, SO THE SIGIL WAS ON
+        ; SCREEN BEFORE THE ATTACK THAT CAUSED IT.** `reso_mark` writes
+        ; `cb_mark` during `do_apply`, which is stages before `bt_begin_anim`
+        ; publishes playback -- so the player saw the outcome of the attack
+        ; while still watching the attack begin, which is the cause-and-effect
+        ; inversion 027-R3's supplement describes.
+        ;
+        ; **NO MECHANIC MOVES.** The application, its probability, the RNG
+        ; draw, the creator identity, the duration and the reaction
+        ; eligibility are all exactly where they were; what changes is when
+        ; the result becomes VISIBLE, which is what the supplement asks for.
+        ;
+        ; The rule is one compare: while an action is still being presented,
+        ; a combatant this action STRUCK does not show a mark. `bt_ehit` is
+        ; already "who this action hit", accumulated by `do_apply` and
+        ; released at retirement, so it names exactly the combatants whose
+        ; mark state this action has just changed -- and it covers a group
+        ; attack for the same reason, with no per-target bookkeeping.
+        ;
+        ; An untouched combatant's standing mark keeps drawing throughout,
+        ; which is what stops this becoming a blanket suppression.
+        lda act_stage
+        bne presenting
+        lda anm_kind
+        cmp #1
+        beq presenting
+        lda #0                  ; nothing is presenting: show every mark
+        beq have_mask           ; always
+presenting:
+        ; **`bt_ehit` IS ENEMY-INDEXED AND THIS LOOP WALKS ALL EIGHT SLOTS.**
+        ; Bit 0 of the struck set is enemy 0, which is combatant slot 4, so
+        ; the set is shifted into slot space -- four `asl` -- and the party
+        ; slots are then never in it, which is correct because the struck set
+        ; only ever names enemies. A first draft compared the two directly
+        ; and would have suppressed party marks 0-3 for enemies 0-3.
+        lda bt_ehit
+        asl a
+        asl a
+        asl a
+        asl a
+        sta tmp4
+        ; **AND THE PARTY SIDE NEEDS ITS OWN STRUCK SLOT**, because an enemy
+        ; can apply a mark too and VP16 asks both sides to behave the same.
+        ; There is no party equivalent of `bt_ehit` -- the party's reaction is
+        ; carried by poses -- so the action's own target serves, which is
+        ; exact for the single-target case an enemy's marking ability is.
+        ldx act_target
+        cpx #PTY_MAX
+        bcs have_mask
+        lda bt_bit, x
+        ora tmp4
+have_mask:
+        sta tmp4
 slot:
         ldx cnt0
+        lda bt_bit, x
+        and tmp4
+        bne next                ; struck by the action now being presented
         lda cb_mark, x
         cmp #CB_NO_MARK
         beq next

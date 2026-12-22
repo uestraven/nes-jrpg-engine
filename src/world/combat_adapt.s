@@ -317,8 +317,30 @@ enemy:
         ; once the hold expires, which is what the hold is for.
         lda cb_outcome
         beq no_outcome
+        ; ---- F7-PRES-004: A VICTORY WAITS FOR THE PLAYER ----
+        ; **AUTOMATIC RETURN IS NO LONGER AUTHORIZED**, so the results stay
+        ; up indefinitely and a FRESH A press acknowledges them. Escape and
+        ; defeat keep the reading hold they were accepted with.
+        ;
+        ; **`pad1_new` IS ALREADY THE EDGE SET, SO "HELD A MUST NOT DISMISS"
+        ; COSTS NOTHING.** `input_poll` computes `pad1 & ~pad1_prev` every
+        ; frame in the NMI, so the A still held from confirming the killing
+        ; action produces no edge at all -- the player must release and press
+        ; again. A latch, a timer or a "the discard must consume the edge"
+        ; rule would all have been inventions on top of a byte that already
+        ; says exactly this.
+        ;
+        ; Only A is tested, so a direction or B cannot dismiss the results.
+        cmp #CB_OUT_VICTORY
+        beq confirm
         ldx bt_timer
         bne none                    ; the reading hold is still running
+        beq leave                   ; always: X is zero here
+confirm:
+        lda pad1_new
+        and #PAD_A
+        beq none                    ; the results stay up
+leave:
         lda #BT_PHASE_EXIT
         sta bt_phase
         sec
